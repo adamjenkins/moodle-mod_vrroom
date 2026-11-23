@@ -3,6 +3,13 @@
 All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- In a VR headset with controllers or tracked hands, a room with a titled item (its label is a sprite) made every frame fail before it was drawn, so the headset flickered and items could not be pointed at or selected: `runtime/builtin/amd/src/xrinput.js` now gives the controller ray a camera (three's `Sprite.raycast` needs `Raycaster.camera`).
+- `viewer.js`: a frame whose update fails is still drawn (the first error is logged).
+
 ## [0.1.3] - 2026-11-15
 
 ### Added

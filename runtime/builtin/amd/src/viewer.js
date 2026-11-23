@@ -1347,9 +1347,13 @@ const run = (p) => {
     // Frame loop. THREE.Timer (not the deprecated THREE.Clock) skips the time a hidden tab was away.
     const timer = new THREE.Timer();
     timer.connect(document);
-    renderer.setAnimationLoop((time, frame) => {
-        timer.update(time);
-        const dt = timer.getDelta();
+    /**
+     * Everything a frame does before it is drawn.
+     *
+     * @param {number} dt Seconds since the last frame.
+     * @param {XRFrame} [frame] The XR frame, in an immersive session.
+     */
+    const updateFrame = (dt, frame) => {
         if (!xrmode) {
             controls.update(dt);
         } else {
@@ -1378,6 +1382,21 @@ const run = (p) => {
         current.handle.update(dt, timer.getElapsed());
         if (avatars) {
             avatars.update(dt, performance.now());
+        }
+    };
+
+    let framefailed = false;
+    renderer.setAnimationLoop((time, frame) => {
+        timer.update(time);
+        const dt = timer.getDelta();
+        try {
+            updateFrame(dt, frame);
+        } catch (error) {
+            // A frame whose update fails is still drawn: an undrawn frame shows as a black flash in a headset.
+            if (!framefailed) {
+                framefailed = true;
+                Log.debug(error);
+            }
         }
         renderer.render(scene3, camera);
     });

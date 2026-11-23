@@ -119,6 +119,9 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
         raycaster.ray.direction.set(0, 0, -1).applyMatrix4(rotation);
         raycaster.near = 0;
         raycaster.far = far;
+        // Sprites (the items' labels) are tested against the camera: without one, three's Sprite.raycast throws on
+        // every frame, and the frame is never drawn (the headset then flickers) and nothing can be pointed at.
+        raycaster.camera = camera || renderer.xr.getCamera();
     };
 
     // The first visible thing a controller's ray hits (sprites are see-through).
