@@ -224,7 +224,8 @@ const start = (container, model, context, headings, texts) => {
             // A photo-only editor (backend features.photoonly) offers photo rooms only, as a strip of tiles.
             photoonly: photoonly,
             haspresets: !photoonly && Object.keys(context.presets || {}).length > 0,
-            str: texts,
+            // Not "str": that name is the core template string helper and would hide these texts.
+            labels: texts,
             canmoveup: index > 0,
             canmovedown: index >= 0 && index < scenes.length - 1,
             candelete: index >= 0 && scenes.length > 1,
