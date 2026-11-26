@@ -47,7 +47,7 @@ const STRINGKEYS = [
     'editorquestion', 'editornoquestion', 'editorzone', 'editornozone', 'editoropens', 'editornothing', 'editorfile',
     'editornofile', 'editorfit', 'editorwidth', 'editorheight', 'editorshape', 'editorshape_box', 'editorshape_cylinder',
     'editorshape_sphere', 'editorcolour', 'editortargetscene', 'editortargetspawn', 'editormedia', 'editormedia_audio',
-    'editormedia_video', 'editorloop', 'editorautoplay', 'editorenvironment', 'editorenvironmentpreset',
+    'editormedia_video', 'editorloop', 'editorautoplay', 'editorenvironment', 'editorenvironmentfile', 'editorenvironmentpreset',
     'editorenvironmentmodel', 'editorsky', 'editorarscale', 'editorarscalehint', 'editorrenamescene',
     'editoraddhotspot', 'editoraddmodel', 'editoraddimage', 'editoraddtext', 'editoraddzone', 'editoraddspawn',
     'editoraddportal', 'editoraddgrabbable', 'editoraddmedia', 'editoraddprop', 'editorquestionunavailable',
@@ -327,7 +327,7 @@ const start = (container, model, context, str) => {
                 }
                 extra.preview = {url: url, alt: name, caption: name, placeholder: placeholder};
             }
-            fields.push(field('environment', str.editorenvironment, 'environment', 'envsource', extra));
+            fields.push(field('environment', str.editorenvironmentfile, 'environment', 'envsource', extra));
             if (photo) {
                 fields.push(field('environment-northoffset', str.editornorthoffset, 'environment.northoffset', 'northoffset',
                     {value: num(env.northoffset), step: '1', min: '-180', max: '180'}));

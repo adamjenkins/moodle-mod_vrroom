@@ -31,7 +31,8 @@ import {getString, getStrings} from 'core/str';
 export const LABELKEYS = Object.freeze([
     'editorscenes', 'editoraddphotoscene', 'editoraddscene', 'editormovesceneup', 'editormovescenedown',
     'editordeletescene', 'editorstartscene', 'editoraddhotspot', 'editoraddportal', 'editortargetscene',
-    'editoruploadtitle', 'editorenvironment', 'editorrenamescene', 'editornorthoffset', 'editorsky',
+    'editoruploadtitle', 'editorenvironment', 'editorenvironmentfile', 'editorrenamescene', 'editornorthoffset',
+    'editorsky',
 ]);
 
 /**
@@ -40,6 +41,7 @@ export const LABELKEYS = Object.freeze([
  */
 export const PHOTOONLY_KEYS = Object.freeze({
     editorenvironment: 'editorphotoenvironment',
+    editorenvironmentfile: 'editorphotoenvironmentfile',
     editorrenamescene: 'editorname',
     editornorthoffset: 'editorphotoforward',
     editorsky: 'editorphotosky',
