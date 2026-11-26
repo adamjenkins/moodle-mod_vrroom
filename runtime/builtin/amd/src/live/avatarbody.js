@@ -36,8 +36,8 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-/** Version of this module's interface. */
-export const AVATAR_BODY_API = 1;
+/** Version of this module's interface: 1 the arms and neck, 2 adds createTorso(). */
+export const AVATAR_BODY_API = 2;
 
 /** Arm sizes for the capsule body (m); other body shapes scale them by their height. */
 const ARM = Object.freeze({
@@ -64,7 +64,24 @@ const SHOULDER = Object.freeze({out: 0.9, down: 0.65});
 const POLE = Object.freeze([-0.25, -0.7, 1]);
 
 /** Neck: radius and how far it reaches into the head and the body (m). */
-const NECK = Object.freeze({radius: 0.045, overlap: 0.03});
+const NECK = Object.freeze({radius: 0.058, overlap: 0.03});
+
+/**
+ * The torso's outline, bottom to top, for the lathe: [radius in body radii, height in half body
+ * heights from the body's centre]. A hem that flares a little at the bottom (the body's intended
+ * end, a short hover skirt), hips, a narrower waist, a chest, shoulders wider than the waist, and a
+ * rounded top round the neck.
+ */
+const TORSO = Object.freeze([
+    [0, -0.93], [0.55, -0.93], [0.97, -0.91], [1.02, -0.86], [0.9, -0.62], [0.84, -0.4], [0.8, -0.12],
+    [0.86, 0.12], [0.98, 0.36], [1.05, 0.58], [1.0, 0.72], [0.82, 0.86], [0.5, 0.97], [0, 1.0],
+]);
+
+/** The torso is a little flatter front to back than side to side. */
+const TORSO_DEPTH = 0.84;
+
+/** Accent rings on the torso: [height in half body heights, radius in body radii, tube (m)]. */
+const TORSO_RINGS = Object.freeze({hem: [-0.885, 1.0, 0.012], belt: [-0.2, 0.81, 0.016], collar: [0.95, 0.56, 0.014]});
 
 /** Breathing: how far the shoulders rise (m) and the period (s). */
 const BREATH = Object.freeze({rise: 0.004, period: 4.6});
@@ -299,4 +316,71 @@ export const createUpperBody = (THREE, materials) => {
             geometries.length = 0;
         },
     };
+};
+
+/**
+ * Create the torso that replaces the capsule body: same height and centre as the capsule of that
+ * body shape (so the head, the arms and the name tag stay where they were), but shaped: shoulders
+ * wider than the waist, a hint of chest and hips, and a flared hem as its bottom. The accent colour
+ * makes a hem, a belt and a collar that sit on the surface (the capsule's own collar and belt are
+ * not needed with it).
+ *
+ * Place its group like the body: at the body's centre, turned by the body's yaw.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} shape {radius, length} of the body shape (m), as BODIES.
+ * @param {Object} materials {body, accent}: the caller's MeshStandardMaterial.
+ * @returns {Object} {group, bottom (m below the centre), setMaterials(materials), setShape(shape), dispose()}
+ */
+export const createTorso = (THREE, shape, materials) => {
+    const group = new THREE.Group();
+    group.name = 'torso';
+    let mats = Object.assign({}, materials);
+    let made = [];
+    const api = {group: group, bottom: 0};
+
+    const build = (spec) => {
+        made.forEach((thing) => {
+            thing.removeFromParent();
+            thing.geometry.dispose();
+        });
+        made = [];
+        const radius = spec.radius;
+        const half = spec.length / 2 + spec.radius;
+        const points = TORSO.map(([r, y]) => new THREE.Vector2(r * radius, y * half));
+        const body = new THREE.Mesh(new THREE.LatheGeometry(points, 28), mats.body);
+        body.name = 'torsobody';
+        body.scale.z = TORSO_DEPTH;
+        group.add(body);
+        made.push(body);
+        Object.keys(TORSO_RINGS).forEach((name) => {
+            const [y, r, tube] = TORSO_RINGS[name];
+            const ring = new THREE.Mesh(new THREE.TorusGeometry(r * radius, tube, 8, 28), mats.accent);
+            ring.name = 'torso' + name;
+            ring.rotation.x = Math.PI / 2;
+            ring.position.y = y * half;
+            ring.scale.y = TORSO_DEPTH;
+            group.add(ring);
+            made.push(ring);
+        });
+        api.bottom = -TORSO[0][1] * half;
+    };
+    build(shape);
+
+    api.setMaterials = (next) => {
+        mats = Object.assign({}, mats, next || {});
+        made.forEach((mesh) => {
+            mesh.material = mesh.name === 'torsobody' ? mats.body : mats.accent;
+        });
+    };
+    api.setShape = (next) => build(next);
+    api.dispose = () => {
+        made.forEach((thing) => {
+            thing.removeFromParent();
+            thing.geometry.dispose();
+        });
+        made = [];
+        group.removeFromParent();
+    };
+    return api;
 };

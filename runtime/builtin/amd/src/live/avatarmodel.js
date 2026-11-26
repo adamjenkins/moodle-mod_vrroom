@@ -112,7 +112,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-import {createUpperBody} from 'vrroomruntime_builtin/live/avatarbody';
+import {createUpperBody, createTorso} from 'vrroomruntime_builtin/live/avatarbody';
 
 /** Schema name of the appearance document. */
 export const SCHEMA = 'vrroom-avatar/1';
@@ -2002,6 +2002,8 @@ export const createAvatar = (THREE, appearance, options) => {
     let outfit = null;
     // Neck, shoulders and arms that reach the hands (live/avatarbody), made with the first look.
     let upperbody = null;
+    // A designed avatar's torso (live/avatarbody): shoulders, waist and a flared hem instead of the capsule.
+    let torso = null;
     // The worn model hat: {url, top (m above the head centre, before fit), fit} or null.
     let modelhat = null;
     // Costume URLs that are being loaded by this avatar (so a finished load re-dresses it once).
@@ -2939,21 +2941,18 @@ export const createAvatar = (THREE, appearance, options) => {
         const spec = BODIES[shape] || BODIES.capsule;
         bodyshape = BODIES[shape] ? shape : 'capsule';
         bodydrop = HEAD_RADIUS + NECK + spec.radius + spec.length / 2;
-        // Today's capsule keeps its segments; designed bodies use a few less.
-        const geometry = accent ? new THREE.CapsuleGeometry(spec.radius, spec.length, 4, 14) :
-            new THREE.CapsuleGeometry(spec.radius, spec.length, 6, 16);
-        body.add(new THREE.Mesh(bg(geometry), material));
-        if (accent) {
-            // Collar and belt: short open cylinders just outside the body.
-            const collar = new THREE.Mesh(bg(new THREE.CylinderGeometry(spec.radius * 0.78, spec.radius * 0.95, 0.05, 14, 1, true)),
-                accent);
-            collar.position.y = spec.length / 2 + spec.radius * 0.45;
-            body.add(collar);
-            const belt = new THREE.Mesh(bg(new THREE.CylinderGeometry(spec.radius * 1.03, spec.radius * 1.03, 0.06, 14, 1, true)),
-                accent);
-            belt.position.y = -spec.length * 0.2;
-            body.add(belt);
+        if (torso) {
+            torso.dispose();
+            torso = null;
         }
+        if (accent) {
+            // Designed bodies: the shaped torso brings its own collar, belt and hem.
+            torso = createTorso(THREE, spec, {body: material, accent: accent});
+            body.add(torso.group);
+            return;
+        }
+        // The first version's anonymous look keeps its capsule.
+        body.add(new THREE.Mesh(bg(new THREE.CapsuleGeometry(spec.radius, spec.length, 6, 16)), material));
     };
 
     const clearParts = () => {
@@ -3929,6 +3928,10 @@ export const createAvatar = (THREE, appearance, options) => {
             if (upperbody) {
                 upperbody.dispose();
                 upperbody = null;
+            }
+            if (torso) {
+                torso.dispose();
+                torso = null;
             }
             hands.forEach((hand) => undressHand(hand));
             geometries.forEach((g) => g.dispose());
