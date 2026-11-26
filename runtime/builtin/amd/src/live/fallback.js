@@ -37,7 +37,7 @@ const PILL = 'vrroom-livefallback';
 const PILLS_SLOT = 'vrroom-hud-pills';
 
 /** Join failure reasons after which the room carries on alone. */
-export const SOLO_REASONS = ['servererror', 'network', 'mismatch'];
+export const SOLO_REASONS = ['servererror', 'network', 'mismatch', 'full'];
 
 /** Line icon of one person (the shared icon set's style). */
 const SOLO_ICON = '<svg class="vrroom-icon" aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24"'
