@@ -700,7 +700,7 @@
       "category": "home",
       "file": "rooms/cafe-bar/room.glb",
       "preview": "rooms/cafe-bar/preview.jpg",
-      "bytes": 2143636,
+      "bytes": 2409852,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
@@ -910,14 +910,14 @@
       ],
       "view": {
         "position": [
-          -1.9,
+          -1.0,
           1.6,
-          4.4
+          4.55
         ],
         "look": [
-          4.0,
-          1.5,
-          -0.6
+          4.4,
+          1.3,
+          -0.4
         ]
       },
       "ambient": {
@@ -928,13 +928,14 @@
       "lights": [
         {
           "type": "hemisphere",
-          "intensity": 2.6,
-          "skycolor": "#fff6e8",
-          "groundcolor": "#c8b8a0"
+          "intensity": 3.4,
+          "skycolor": "#eef2fb",
+          "groundcolor": "#c8b08c"
         },
         {
           "type": "directional",
-          "intensity": 1.52,
+          "intensity": 1.6,
+          "color": "#ffe2b4",
           "position": [
             -6,
             12,
@@ -945,7 +946,7 @@
       "lightmap": false,
       "env": {
         "sky": "#b7d3ea",
-        "ground": "#c8b8a0",
+        "ground": "#c8b08c",
         "horizon": "#d6e4ef",
         "sun": {
           "color": "#fff1d6",
@@ -957,9 +958,9 @@
         }
       },
       "stats": {
-        "triangles": 35406,
-        "vertices": 39274,
-        "textures": 13
+        "triangles": 37530,
+        "vertices": 42530,
+        "textures": 18
       }
     },
     "fire-station": {
@@ -1230,7 +1231,7 @@
       "category": "work",
       "file": "rooms/airport/room.glb",
       "preview": "rooms/airport/preview.jpg",
-      "bytes": 2468908,
+      "bytes": 2651068,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
@@ -1400,7 +1401,7 @@
             "position": [
               -8.4,
               0,
-              7.9
+              8.2
             ],
             "yaw": 0
           },
@@ -1429,7 +1430,7 @@
             "position": [
               3.8,
               0,
-              5.4
+              5.9
             ],
             "yaw": 0
           },
@@ -1458,7 +1459,7 @@
             "position": [
               -8.0,
               0,
-              -7.1
+              -6.6
             ],
             "yaw": 0
           },
@@ -1513,14 +1514,14 @@
       ],
       "view": {
         "position": [
-          2.5,
           1.6,
-          10.8
+          1.6,
+          10.0
         ],
         "look": [
-          -4.0,
-          1.6,
-          5.0
+          -4.6,
+          1.3,
+          4.9
         ]
       },
       "ambient": {
@@ -1560,9 +1561,9 @@
         }
       },
       "stats": {
-        "triangles": 31754,
-        "vertices": 42821,
-        "textures": 12
+        "triangles": 32146,
+        "vertices": 43613,
+        "textures": 11
       }
     },
     "home-kitchen": {
@@ -1570,7 +1571,7 @@
       "category": "home",
       "file": "rooms/home-kitchen/room.glb",
       "preview": "rooms/home-kitchen/preview.jpg",
-      "bytes": 2171404,
+      "bytes": 2232076,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
@@ -1800,14 +1801,14 @@
       ],
       "view": {
         "position": [
-          0.4,
+          0.6,
           1.6,
-          0.1
+          0.4
         ],
         "look": [
           -3.4,
-          0.9,
-          -3.6
+          0.55,
+          -3.5
         ]
       },
       "ambient": {
@@ -1818,13 +1819,14 @@
       "lights": [
         {
           "type": "hemisphere",
-          "intensity": 1.8,
-          "skycolor": "#fff6e8",
-          "groundcolor": "#c8b8a0"
+          "intensity": 2.4,
+          "skycolor": "#eef2fb",
+          "groundcolor": "#c8b08c"
         },
         {
           "type": "directional",
-          "intensity": 1.47,
+          "intensity": 1.5,
+          "color": "#ffe2b4",
           "position": [
             6,
             10,
@@ -1835,7 +1837,7 @@
       "lightmap": false,
       "env": {
         "sky": "#b7d3ea",
-        "ground": "#c8b8a0",
+        "ground": "#c8b08c",
         "horizon": "#d6e4ef",
         "sun": {
           "color": "#fff1d6",
@@ -1847,9 +1849,9 @@
         }
       },
       "stats": {
-        "triangles": 25440,
-        "vertices": 33851,
-        "textures": 19
+        "triangles": 28028,
+        "vertices": 37220,
+        "textures": 21
       }
     },
     "restaurant": {
