@@ -17,6 +17,11 @@
  * Arriving in a room and moving the camera for the student: a fade in from black, eased moves
  * (Home, level jumps, the test hooks' zone visits) and the opening view with its establishing sweep.
  *
+ * A programmatic move glides only along a clear straight line on one floor (travel(): no wall, no
+ * furniture, no floor slab in the way, and the floor rises or falls by GLIDE_RISE at most); otherwise it
+ * fades out (JUMP_OUT), moves and fades in (JUMP_IN), so the camera never slides through geometry.
+ * Flying with no-clip is the student's own movement and is not touched.
+ *
  * The controls stay in charge of where the walker is. The director only changes what is drawn:
  * just before a frame is drawn it puts the camera on the eased or sweeping pose, and right after it
  * puts it back, so picking, zones and the controls always see the real place. Nothing moves under
@@ -41,6 +46,16 @@ const FADE_IN = 0.3;
 
 /** An eased camera move (s). */
 const EASE_TIME = 0.6;
+
+/** Each half of the fade around a move that cannot glide: out, then in (s). */
+const JUMP_OUT = 0.25;
+const JUMP_IN = 0.25;
+
+/** A move whose floor rises or falls more than this fades instead of gliding (m). */
+const GLIDE_RISE = 0.5;
+
+/** Heights above the floor at which the way of a glide must be clear (m): knee and eyes. */
+const GLIDE_HEIGHTS = [0.5, 1.6];
 
 /** The establishing sweep (s), and the quick settle when it is skipped (s). */
 const SWEEP_TIME = 2;
@@ -110,6 +125,62 @@ const aim = (eye, look) => {
 };
 
 /**
+ * Whether a camera glide from one floor point to another is clear: the floor rises or falls by
+ * GLIDE_RISE at most and nothing of the blockers (faces from either side) lies on the straight line
+ * between them at knee or eye height.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {number[]} from Start feet [x, y, z].
+ * @param {number[]} to End feet [x, y, z].
+ * @param {Object[]} blockers THREE.Mesh list (walls, furniture, the room).
+ * @returns {boolean}
+ */
+export const glideClear = (THREE, from, to, blockers) => {
+    const a = vector(from);
+    const b = vector(to);
+    if (!a || !b) {
+        return false;
+    }
+    if (Math.abs(b[1] - a[1]) > GLIDE_RISE) {
+        return false;
+    }
+    const meshes = Array.isArray(blockers) ? blockers.filter((m) => m && m.isMesh && m.visible !== false) : [];
+    if (!meshes.length) {
+        return true;
+    }
+    const sides = new Map();
+    meshes.forEach((mesh) => (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).forEach((m) => {
+        if (m && !sides.has(m)) {
+            sides.set(m, m.side);
+            m.side = THREE.DoubleSide;
+        }
+    }));
+    try {
+        const ray = new THREE.Raycaster();
+        const start = new THREE.Vector3();
+        const end = new THREE.Vector3();
+        const dir = new THREE.Vector3();
+        return GLIDE_HEIGHTS.every((h) => {
+            start.set(a[0], a[1] + h, a[2]);
+            end.set(b[0], b[1] + h, b[2]);
+            dir.subVectors(end, start);
+            const length = dir.length();
+            if (length < 1e-3) {
+                return true;
+            }
+            ray.set(start, dir.divideScalar(length));
+            ray.near = 0;
+            ray.far = length;
+            return !ray.intersectObjects(meshes, false).length;
+        });
+    } finally {
+        sides.forEach((side, m) => {
+            m.side = side;
+        });
+    }
+};
+
+/**
  * The camera director: fade in, eased moves and the establishing sweep.
  *
  * Options: camera, rig (the controls' rig; the camera is its child at eye height), stage (element
@@ -117,8 +188,8 @@ const aim = (eye, look) => {
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object} options Options.
- * @returns {Object} {arrive(), easeMove(fn), sweepFrom(start, look), isSweeping(), update(dt), beforeRender(),
- *     afterRender(), dispose()}
+ * @returns {Object} {arrive(), easeMove(fn), fadeMove(fn), travel(fn, opts), sweepFrom(start, look), isSweeping(),
+ *     update(dt), beforeRender(), afterRender(), dispose()}
  */
 export const createDirector = (THREE, options) => {
     const camera = options.camera;
@@ -140,6 +211,8 @@ export const createDirector = (THREE, options) => {
     camera.add(veil);
 
     let fade = null;
+    // A faded move: {from: {p, q} (drawn until the view is black), time}.
+    let jump = null;
     // An eased move: {from: {p, q}, time, length}.
     let move = null;
     // The sweep: {from: THREE.Vector3, look: THREE.Vector3, time, length}.
@@ -172,7 +245,7 @@ export const createDirector = (THREE, options) => {
      *
      * @returns {Object} {p, q}
      */
-    const seenPose = () => ((move || sweep) && shown ? {p: shown.p.clone(), q: shown.q.clone()} : realPose());
+    const seenPose = () => ((move || sweep || jump) && shown ? {p: shown.p.clone(), q: shown.q.clone()} : realPose());
 
     // Any key, click, touch or wheel in the stage skips the sweep (an object listener, so it can be removed).
     const skipper = {handleEvent: () => null};
@@ -198,9 +271,64 @@ export const createDirector = (THREE, options) => {
             if (reducedMotion()) {
                 return;
             }
-            fade = {time: 0};
+            fade = {time: 0, length: FADE_IN};
             veil.material.opacity = 1;
             veil.visible = true;
+        },
+
+        /**
+         * Run a programmatic move (fn changes the controls' place at once) behind a short fade: the old
+         * view darkens over JUMP_OUT, the new one comes up over JUMP_IN. At once under reduced motion or
+         * in a headset (the viewer fades there itself).
+         *
+         * @param {Function} fn The move.
+         */
+        fadeMove(fn) {
+            if (isXr() || reducedMotion()) {
+                fn();
+                return;
+            }
+            const from = seenPose();
+            fn();
+            removeSkip();
+            sweep = null;
+            move = null;
+            fade = null;
+            jump = {from: from, time: 0};
+            veil.visible = true;
+        },
+
+        /**
+         * Run a programmatic move (Home, a level jump, a test hook's visit): the camera glides there when
+         * the straight way is clear on one floor (glideClear), else the view fades out and in.
+         *
+         * Options: feet() → the controls' feet [x, y, z]; blockers → THREE.Mesh[] (or a function giving them).
+         *
+         * @param {Function} fn The move.
+         * @param {Object} [opts] Options.
+         */
+        travel(fn, opts = {}) {
+            const feet = typeof opts.feet === 'function' ? opts.feet : null;
+            if (!feet || isXr() || reducedMotion()) {
+                fn();
+                return;
+            }
+            const before = feet().slice();
+            const from = seenPose();
+            fn();
+            const after = feet().slice();
+            const blockers = typeof opts.blockers === 'function' ? opts.blockers() : opts.blockers;
+            removeSkip();
+            sweep = null;
+            if (glideClear(THREE, before, after, blockers || [])) {
+                jump = null;
+                move = {from: from, time: 0, length: EASE_TIME};
+            } else {
+                move = null;
+                fade = null;
+                jump = {from: from, time: 0};
+                veil.visible = true;
+            }
         },
 
         /**
@@ -254,9 +382,20 @@ export const createDirector = (THREE, options) => {
          */
         update(dt) {
             const step = Math.min(0.1, Math.max(0, Number(dt) || 0));
+            if (jump) {
+                jump.time += step;
+                const t = jump.time;
+                veil.material.opacity = t < JUMP_OUT ? t / JUMP_OUT : Math.max(0, 1 - (t - JUMP_OUT) / JUMP_IN);
+                veil.visible = true;
+                if (t >= JUMP_OUT + JUMP_IN) {
+                    jump = null;
+                    veil.visible = false;
+                    veil.material.opacity = 0;
+                }
+            }
             if (fade) {
                 fade.time += step;
-                const t = Math.min(1, fade.time / FADE_IN);
+                const t = Math.min(1, fade.time / fade.length);
                 veil.material.opacity = 1 - t;
                 if (t >= 1) {
                     fade = null;
@@ -265,6 +404,7 @@ export const createDirector = (THREE, options) => {
             }
             if (isXr()) {
                 move = null;
+                jump = null;
                 if (sweep) {
                     sweep = null;
                     removeSkip();
@@ -289,7 +429,8 @@ export const createDirector = (THREE, options) => {
         /** Just before drawing: put the camera on the eased or sweeping pose. */
         beforeRender() {
             saved = null;
-            if ((!move && !sweep) || isXr()) {
+            const holding = jump && jump.time < JUMP_OUT;
+            if ((!move && !sweep && !holding) || isXr()) {
                 shown = null;
                 return;
             }
@@ -304,6 +445,10 @@ export const createDirector = (THREE, options) => {
                 lookquat.setFromRotationMatrix(lookmatrix);
                 const settle = Math.max(0, Math.min(1, (t - 0.7) / 0.3));
                 drawquat.copy(lookquat).slerp(truequat, settle * settle * (3 - 2 * settle));
+            } else if (holding) {
+                // Still the old view while it darkens; the new one shows once it is black.
+                drawpos.copy(jump.from.p);
+                drawquat.copy(jump.from.q);
             } else {
                 const e = easeInOut(Math.min(1, move.time / move.length));
                 drawpos.copy(move.from.p).lerp(truepos, e);

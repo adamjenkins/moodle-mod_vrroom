@@ -18,9 +18,11 @@
  * usable, and the strong glow on the next station for the coached start.
  *
  * Deliberate visit: walking into a station's zone no longer counts at once. It counts after a dwell
- * (DWELL_TIME inside the zone, looking within DWELL_ANGLE of the station's marker, an amber arc
- * filling round the marker), or a click, tap, trigger or Enter (the viewer calls onComplete for
- * those). In a headset the dwell follows the head.
+ * (DWELL_TIME within DWELL_RANGE of the station's content, looking within DWELL_ANGLE of it, an amber
+ * arc filling round the marker), or a click, tap, trigger or Enter (the viewer calls onComplete for
+ * those). The range is measured from the content (the picture, model or screen the station is about),
+ * not the zone box: the dwell counts from the viewing spot a walk to the station ends at (1.7 m in front),
+ * and stepping into the marker is not what does it. In a headset the dwell follows the head.
  *
  * Outline: what the pointer is over (desktop), or what the middle of the view rests on (touch, a
  * headset, pointer lock), gets an amber outline: a copy of each of its meshes drawn back faces only,
@@ -41,6 +43,18 @@ const DWELL_TIME = 1.5;
 
 /** How far off the middle of the view a station may be and still be looked at (degrees). */
 const DWELL_ANGLE = 35;
+
+/** How near a station's content (on the floor plane) the walker's eyes must be for the dwell to count (m). */
+const DWELL_RANGE = 2.5;
+
+/** How far above or below the eyes the content may be for the dwell (m): no dwell from another floor. */
+const DWELL_HEIGHT = 2.2;
+
+/** How often a station's looked-at point is found again (s). */
+const LOOK_REFRESH = 1;
+
+/** How often the open station zones are asked for (s). */
+const OPEN_REFRESH = 0.25;
 
 /** How long the done card stays (ms). */
 const CARD_TIME = 2500;
@@ -94,7 +108,10 @@ const isShown = (object) => {
  * Env: stage (HTMLElement), canvas, scene3 (THREE.Scene), camera, getHandle() → the current room's
  * SceneHandle, pick(ndc, far) → the interactable item there or null, reach() → how far the gaze picks
  * (m), isXr() → whether a headset or AR session is running, onComplete(zoneid) → a dwell is over
- * (the viewer records the visit), announce(text) → says a text in the live region.
+ * (the viewer records the visit), announce(text) → says a text in the live region; optional:
+ * viewOf(record) → {look: [x, y, z]} (guide3d stationView: the content's middle) or null, rangeDwell() →
+ * whether dwells count by range from the content (screen and VR), openZones() → ids of the station zones
+ * whose visit is still open.
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object} env Env.
@@ -306,43 +323,123 @@ export const createStations = (THREE, env) => {
         followOutline();
     };
 
-    // Each frame: the dwell of every zone the walker is in without its visit counted yet.
+    // Each frame: the dwell of every open station zone. With range dwells (on the screen and in VR) a
+    // station counts when the walker is within DWELL_RANGE of its content and looks at it, wherever the
+    // zone box is: from the viewing spot a walk to it ends at, not at the marker. Otherwise (AR, MR) only
+    // the zones the walker stands in dwell, as before.
     const eye = new THREE.Vector3();
     const forward = new THREE.Vector3();
     const target = new THREE.Vector3();
+    // Looked-at points by station record: {look: THREE.Vector3, time}, kept LOOK_REFRESH seconds.
+    const looks = new Map();
+    let lookclock = 0;
+    // The open station zones (env.openZones), refreshed every OPEN_REFRESH seconds; zones done meanwhile.
+    let open = [];
+    let openclock = 0;
+    const finished = new Set();
+
+    /**
+     * The point a station is looked at by: the middle of its content, else its marker.
+     *
+     * @param {Object} record The station's record.
+     * @returns {Object} THREE.Vector3 (shared: use at once)
+     */
+    const lookPoint = (record) => {
+        let cached = looks.get(record);
+        if (!cached || lookclock - cached.time > LOOK_REFRESH) {
+            let point = null;
+            try {
+                const view = typeof env.viewOf === 'function' ? env.viewOf(record) : null;
+                point = view && Array.isArray(view.look) ? new THREE.Vector3(view.look[0], view.look[1], view.look[2]) : null;
+            } catch (error) {
+                point = null;
+            }
+            cached = {look: point || record.sphere.getWorldPosition(new THREE.Vector3()), time: lookclock};
+            looks.set(record, cached);
+        }
+        return target.copy(cached.look);
+    };
+
+    /**
+     * Stop a zone's dwell and clear its arc.
+     *
+     * @param {string} zoneid Zone id.
+     * @param {Object} handle The room's handle.
+     */
+    const dropDwell = (zoneid, handle) => {
+        const dwell = dwells.get(zoneid);
+        if (dwell && dwell.handle === handle && dwell.id) {
+            handle.setProgress(dwell.id, null);
+        }
+        dwells.delete(zoneid);
+    };
+
     const updateDwell = (dt, handle, awaiting) => {
+        lookclock += dt;
+        openclock -= dt;
+        const ranged = typeof env.rangeDwell === 'function' && !!env.rangeDwell() && typeof env.openZones === 'function';
+        if (ranged && openclock <= 0) {
+            openclock = OPEN_REFRESH;
+            try {
+                open = (env.openZones() || []).slice();
+            } catch (error) {
+                open = [];
+            }
+            finished.clear();
+        }
+        const zones = new Set(awaiting);
+        if (ranged) {
+            open.forEach((zoneid) => (finished.has(zoneid) ? null : zones.add(zoneid)));
+        }
         dwells.forEach((dwell, zoneid) => {
-            if (!awaiting.has(zoneid) || dwell.handle !== handle) {
-                if (dwell.handle === handle && dwell.id) {
-                    handle.setProgress(dwell.id, null);
-                }
-                dwells.delete(zoneid);
+            if (!zones.has(zoneid) || dwell.handle !== handle) {
+                dropDwell(zoneid, handle);
             }
         });
-        if (!awaiting.size || typeof handle.stationsInZone !== 'function') {
+        if (!zones.size || typeof handle.stationsInZone !== 'function') {
             return;
         }
         camera.getWorldPosition(eye);
         camera.getWorldDirection(forward);
-        Array.from(awaiting).forEach((zoneid) => {
+        Array.from(zones).forEach((zoneid) => {
             const records = handle.stationsInZone(zoneid);
             if (!records.length) {
-                // Nothing shown to look at: the visit counts as it did before (on entering).
-                env.onComplete(zoneid);
+                if (awaiting.has(zoneid)) {
+                    // Nothing shown to look at: the visit counts as it did before (on entering).
+                    env.onComplete(zoneid);
+                }
                 return;
             }
             let best = null;
             let bestcos = -2;
+            let bestnear = false;
             records.forEach((record) => {
-                record.sphere.getWorldPosition(target).sub(eye);
-                const length = target.length();
-                const cos = length > 1e-3 ? target.dot(forward) / length : 1;
-                if (cos > bestcos) {
+                const point = lookPoint(record);
+                const near = !ranged || (Math.hypot(point.x - eye.x, point.z - eye.z) <= DWELL_RANGE &&
+                    Math.abs(point.y - eye.y) <= DWELL_HEIGHT);
+                point.sub(eye);
+                const length = point.length();
+                const cos = length > 1e-3 ? point.dot(forward) / length : 1;
+                if ((near && !bestnear) || (near === bestnear && cos > bestcos)) {
                     bestcos = cos;
                     best = record;
+                    bestnear = near;
                 }
             });
-            const dwell = dwells.get(zoneid) || {time: 0, id: null, handle: handle};
+            let dwell = dwells.get(zoneid) || null;
+            if (!bestnear) {
+                // Too far away: the arc runs back down, and goes when it is empty.
+                if (dwell) {
+                    dwell.time = Math.max(0, dwell.time - 2 * dt);
+                    if (dwell.time <= 0) {
+                        dropDwell(zoneid, handle);
+                    } else {
+                        handle.setProgress(dwell.id, dwell.time / DWELL_TIME);
+                    }
+                }
+                return;
+            }
+            dwell = dwell || {time: 0, id: null, handle: handle};
             if (bestcos >= mincos) {
                 dwell.time += dt;
             } else {
@@ -357,10 +454,11 @@ export const createStations = (THREE, env) => {
             if (dwell.time >= DWELL_TIME) {
                 handle.setProgress(dwell.id, null);
                 dwells.delete(zoneid);
+                finished.add(zoneid);
                 env.onComplete(zoneid);
                 return;
             }
-            handle.setProgress(dwell.id, dwell.time / DWELL_TIME);
+            handle.setProgress(dwell.id, dwell.time > 0 ? dwell.time / DWELL_TIME : null);
         });
     };
 
@@ -381,7 +479,8 @@ export const createStations = (THREE, env) => {
          * Each frame: dwells, the outline, and the next station's glow.
          *
          * @param {number} dt Seconds since the last frame.
-         * @param {Set} awaiting Zones the walker is in whose visit waits for a deliberate act.
+         * @param {Set} awaiting Zones the walker is in whose visit waits for a deliberate act (with range
+         *     dwells, the open station zones dwell too, wherever the walker is).
          */
         update(dt, awaiting) {
             const handle = env.getHandle();
@@ -392,7 +491,8 @@ export const createStations = (THREE, env) => {
             if (typeof handle.setHighlight === 'function') {
                 handle.setHighlight(highlighted);
             }
-            updateDwell(step, handle, awaiting);
+            // The dwell counts real time, so a slow device does not make the student look for longer.
+            updateDwell(Math.min(0.5, Math.max(0, Number(dt) || 0)), handle, awaiting);
             updateHover(step, handle);
         },
 

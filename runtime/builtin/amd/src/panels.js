@@ -32,6 +32,7 @@ import Templates from 'core/templates';
 import {getString, getStrings} from 'core/str';
 import {renderQuestion} from 'vrroomruntime_builtin/question';
 import {mediaItems} from 'vrroomruntime_builtin/media';
+import {attachScrollCue} from 'vrroomruntime_builtin/scrollcue';
 import {BADGES, plainText, formatPoints, startScene, announce, showMessage} from 'vrroomruntime_builtin/util';
 
 /** How long the pill says which task was just done (ms). */
@@ -325,6 +326,8 @@ const buildProgress = (host, session, options, strings) => {
     let ticker = null;
     // The task just done, shown on the pill for a few seconds: {objective, until, timer}, or null.
     let flash = null;
+    // Over the room the panel scrolls: a fade and a chevron while more follows (not in the list view).
+    const cue = host.classList.contains('vrroom-progress') ? attachScrollCue(host) : null;
 
     /**
      * Show the time left in the timer region and announce the warnings.
@@ -397,6 +400,9 @@ const buildProgress = (host, session, options, strings) => {
             if (!destroyed && mine === sequence) {
                 Templates.replaceNodeContents(host, html, js);
                 tick();
+                if (cue) {
+                    cue.refresh();
+                }
             }
             return undefined;
         }).catch(Notification.exception).then(() => pending.resolve());
@@ -566,6 +572,9 @@ const buildProgress = (host, session, options, strings) => {
                 ticker = null;
             }
             host.removeEventListener('click', onClick);
+            if (cue) {
+                cue.dispose();
+            }
             host.replaceChildren();
             if (options.hudtimer) {
                 options.hudtimer.hidden = true;

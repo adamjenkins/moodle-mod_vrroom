@@ -657,5 +657,6 @@ $string['vrroom:view'] = 'View a VR room activity';
 $string['vrroom:viewreports'] = 'View VR room reports';
 $string['vrroomsettings'] = 'Room settings';
 $string['whattoexpect'] = 'What to expect';
+$string['xrneedshttps'] = 'Headsets (virtual and augmented reality) need this site on HTTPS. Here students can still use the 3D room in the browser.';
 $string['yourattempts'] = 'Your attempts';
 $string['yourfinalgrade'] = 'Your final grade: {$a}';

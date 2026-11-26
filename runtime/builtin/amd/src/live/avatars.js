@@ -772,6 +772,35 @@ export const createAvatarLayer = (THREE, options) => {
         },
 
         /**
+         * Where the heads of the avatars drawn now are, in world coordinates: the others in the current
+         * room and the test peers. Station labels and markers make way for these faces.
+         *
+         * @returns {Object[]} THREE.Vector3 list (new vectors)
+         */
+        headPositions() {
+            const list = [];
+            if (disposed) {
+                return list;
+            }
+            const now = clockNow();
+            const add = (avatar) => {
+                if (avatar && typeof avatar.headWorldPosition === 'function' && avatar.object && avatar.object.visible) {
+                    const where = avatar.headWorldPosition(new THREE.Vector3());
+                    if (where) {
+                        list.push(where);
+                    }
+                }
+            };
+            peers.forEach((entry) => {
+                if (entry.avatar && isDrawn(entry, now)) {
+                    add(entry.avatar);
+                }
+            });
+            testpeers.forEach((test) => add(test.avatar));
+            return list;
+        },
+
+        /**
          * Show a person's webcam on their avatar, or stop showing it.
          *
          * The stream stays the caller's: its tracks are never stopped here. Without a live video

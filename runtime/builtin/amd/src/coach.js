@@ -31,6 +31,16 @@
  * While the tip says "Walk to the glowing station", options.highlightNext(true) asks the viewer to
  * make the next station's marker glow; highlightNext(false) ends it.
  *
+ * "Drag to look around" does not wait for ever: any key, click or tap in the room moves on to the next
+ * tip, and after 8 seconds with no input the coach shows what it means (the view turns gently 15° left,
+ * then right, then back, through options.look) and the tip pulses with two amber rings. With reduced
+ * motion the view does not turn and the tip only turns amber. A click-to-walk or "Take me there"
+ * (options.walking() while the student acts) counts as having moved.
+ *
+ * While a panel is open over the room (a station's panel, the progress panel, the guide, the More menu,
+ * the view settings, the Exit dialog, the people list, the finish card or the intro) the stage carries
+ * vrroom-panelopen and the tip is hidden; it comes back when they close.
+ *
  * @module     vrroomruntime_builtin/coach
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -50,6 +60,15 @@ const DONE_TIME = 9000;
 const LOOK_ANGLE = 20;
 /** @var {number} Distance on the floor, in metres, that counts as having moved. */
 const MOVE_DISTANCE = 0.6;
+/** @var {number} Time with no input on "Drag to look around" before the coach shows it (ms). */
+const DEMO_WAIT = 8000;
+/** @var {number} How long the shown look round lasts (ms). */
+const DEMO_TIME = 1600;
+/** @var {number} How far the shown look round turns each way (degrees). */
+const DEMO_ANGLE = 15;
+/** @var {string[]} Regions over the room that, while shown, hide the tip. */
+const PANEL_REGIONS = ['vrroom-progress', 'vrroom-guide', 'vrroom-moremenu', 'vrroom-settings', 'vrroom-exitmenu',
+    'vrroom-peoplepop', 'vrroom-finishcard', 'vrroom-intro'];
 /** @var {string[]} Every tip key; the string is 'coach' + key. */
 const TIPS = ['look', 'move', 'movetouch', 'station', 'stationphoto', 'done'];
 
@@ -116,6 +135,32 @@ const angleBetween = (a, b) => {
 };
 
 /**
+ * Whether the user asks for less motion.
+ *
+ * @returns {boolean}
+ */
+const reducedMotion = () => {
+    try {
+        return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    } catch (e) {
+        return false;
+    }
+};
+
+/**
+ * The shown look round at a moment: left, then right, then back, eased (smooth at both ends).
+ *
+ * @param {number} f Fraction of the time, 0 to 1.
+ * @returns {number} Degrees to add to the starting yaw (positive turns left).
+ */
+export const demoOffset = (f) => {
+    const t = Math.max(0, Math.min(1, Number(f) || 0));
+    // An eased clock, then one full sine: 0 → +A → 0 → −A → 0.
+    const eased = t * t * (3 - 2 * t);
+    return DEMO_ANGLE * Math.sin(eased * 2 * Math.PI);
+};
+
+/**
  * Number of completed objectives and whether any is still to do.
  *
  * @param {Object} session The session.
@@ -139,11 +184,14 @@ const countObjectives = (session) => {
  * Create the coach over a 3D stage.
  *
  * Options: touch() → boolean (the device is a touch screen), panorama() → boolean (the room is a
- * 360° photo), highlightNext(on) (glow the next station's marker while the tip asks to walk to it).
+ * 360° photo), highlightNext(on) (glow the next station's marker while the tip asks to walk to it),
+ * look {getYaw() → degrees, setYaw(degrees)} (turns the view for the shown look round), walking() →
+ * boolean (a click-to-walk or "Take me there" is on its way), panelOpen() → boolean (more panels the
+ * coach cannot see).
  *
  * @param {HTMLElement} root The viewer root (holding the vrroom-coach region).
  * @param {Object} session The session (getState(), on()).
- * @param {Object} options {touch, panorama, highlightNext}
+ * @param {Object} options {touch, panorama, highlightNext, look, walking, panelOpen}
  * @returns {Object} {update(yaw, position), replay(), setRoom(), dispose()}
  */
 export const createCoach = (root, session, options = {}) => {
@@ -178,6 +226,86 @@ export const createCoach = (root, session, options = {}) => {
     let tip = null;
     let glowing = false;
     let donetimer = null;
+    // The look tip's wait: when the last input (or the tip) came, whether it was shown, the look round on its way.
+    let idlesince = Date.now();
+    let demoed = false;
+    let demo = null;
+    let panelopen = false;
+    const panelregions = PANEL_REGIONS.map((name) => region(root, name)).filter((element) => !!element);
+    const overlay = region(root, 'vrroom-overlay');
+
+    // Whether anything is open over the room (then the tip is hidden and does not count the wait).
+    const anyPanelOpen = () => {
+        if (overlay && overlay.childElementCount > 0) {
+            return true;
+        }
+        if (panelregions.some((element) => !element.classList.contains('d-none'))) {
+            return true;
+        }
+        try {
+            return typeof options.panelOpen === 'function' && !!options.panelOpen();
+        } catch (e) {
+            return false;
+        }
+    };
+
+    const walking = () => {
+        try {
+            return typeof options.walking === 'function' && !!options.walking();
+        } catch (e) {
+            return false;
+        }
+    };
+
+    const setPulse = (on) => {
+        pill.classList.remove('vrroom-coach-pulse');
+        if (on) {
+            // Restart the animation: a reflow between removing and adding the class.
+            pill.getBoundingClientRect();
+            pill.classList.add('vrroom-coach-pulse');
+        }
+    };
+
+    // The look round ends (finished or cut short by the student): back to the start when it finished.
+    const endDemo = (finished) => {
+        if (!demo) {
+            return;
+        }
+        if (finished && options.look && typeof options.look.setYaw === 'function') {
+            try {
+                options.look.setYaw(demo.yaw);
+            } catch (e) {
+                Log.debug(e);
+            }
+        }
+        demo = null;
+    };
+
+    // The wait is over: turn the view to show what the tip means, then pulse (only the colour with reduced motion).
+    const startDemo = () => {
+        demoed = true;
+        const look = options.look;
+        if (reducedMotion() || !look || typeof look.getYaw !== 'function' || typeof look.setYaw !== 'function') {
+            setPulse(true);
+            return;
+        }
+        demo = {start: Date.now(), yaw: Number(look.getYaw()) || 0};
+    };
+
+    const stepDemo = () => {
+        const f = (Date.now() - demo.start) / DEMO_TIME;
+        if (f >= 1) {
+            endDemo(true);
+            setPulse(true);
+            return;
+        }
+        try {
+            options.look.setYaw(demo.yaw + demoOffset(f));
+        } catch (e) {
+            Log.debug(e);
+            demo = null;
+        }
+    };
 
     const glow = (on) => {
         if (glowing === on) {
@@ -201,8 +329,12 @@ export const createCoach = (root, session, options = {}) => {
             window.clearTimeout(donetimer);
             donetimer = null;
         }
+        endDemo(false);
+        setPulse(false);
         pill.classList.add('d-none');
         stage.classList.remove('vrroom-coaching');
+        stage.classList.remove('vrroom-panelopen');
+        panelopen = false;
     };
 
     // Gone for good: the cookie, then hidden.
@@ -227,6 +359,9 @@ export const createCoach = (root, session, options = {}) => {
             return;
         }
         tip = now;
+        endDemo(false);
+        setPulse(false);
+        idlesince = Date.now();
         text.textContent = strings[now] || '';
         pill.dataset.tip = now;
         pill.classList.remove('d-none');
@@ -253,6 +388,8 @@ export const createCoach = (root, session, options = {}) => {
         tip = null;
         donebase = counts.done;
         cando = counts.todo;
+        idlesince = Date.now();
+        demoed = false;
         if (donetimer) {
             window.clearTimeout(donetimer);
             donetimer = null;
@@ -261,10 +398,19 @@ export const createCoach = (root, session, options = {}) => {
         render();
     };
 
-    // The student's own input starts the counting (not an opening camera sweep).
-    const onInput = () => {
-        if (active) {
-            started = true;
+    // The student's own input starts the counting (not an opening camera sweep). Any key, click or tap
+    // moves "Drag to look around" on: they have found the room answers.
+    const onInput = (e) => {
+        if (!active) {
+            return;
+        }
+        started = true;
+        idlesince = Date.now();
+        endDemo(false);
+        const closing = !!(e.target && e.target.closest && e.target.closest('[data-action="vrroom-coach-close"]'));
+        if (e.type !== 'wheel' && !looked && !closing) {
+            looked = true;
+            render();
         }
     };
     const onClick = (e) => {
@@ -314,9 +460,23 @@ export const createCoach = (root, session, options = {}) => {
          * @param {number} yaw The view's yaw in degrees.
          * @param {number[]} position The standing position [x, y, z].
          */
+        // eslint-disable-next-line complexity
         update(yaw, position) {
             if (!active || !Array.isArray(position)) {
                 return;
+            }
+            const open = anyPanelOpen();
+            if (open !== panelopen) {
+                panelopen = open;
+                stage.classList.toggle('vrroom-panelopen', open);
+            }
+            if (demo) {
+                stepDemo();
+            } else if (open || tip !== 'look' || demoed) {
+                // The wait counts only while the look tip shows on its own.
+                idlesince = Date.now();
+            } else if (Date.now() - idlesince >= DEMO_WAIT) {
+                startDemo();
             }
             if (!started || !base) {
                 // Until the student acts, the view's place is the baseline.
@@ -326,6 +486,12 @@ export const createCoach = (root, session, options = {}) => {
                 }
             }
             let changed = false;
+            if (!moved && walking()) {
+                // A click-to-walk or "Take me there": that is moving.
+                moved = true;
+                looked = true;
+                changed = true;
+            }
             if (!looked && angleBetween(Number(yaw) || 0, base.yaw) >= LOOK_ANGLE) {
                 looked = true;
                 changed = true;

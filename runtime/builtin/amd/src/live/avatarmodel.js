@@ -3819,6 +3819,20 @@ export const createAvatar = (THREE, appearance, options) => {
         },
 
         /**
+         * Where the head is in the world (so station labels can make way for a face), or null while
+         * the avatar is hidden or has no pose yet.
+         *
+         * @param {Object} target THREE.Vector3 to write into.
+         * @returns {Object|null} target, or null
+         */
+        headWorldPosition(target) {
+            if (disposed || !lastpose || !group.visible) {
+                return null;
+            }
+            return head.getWorldPosition(target);
+        },
+
+        /**
          * Set the name on the label.
          *
          * @param {string} value Plain text.

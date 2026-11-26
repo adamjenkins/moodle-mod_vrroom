@@ -44,7 +44,9 @@
  * grows gently with the path's length (ROUTE_SPEED to ROUTE_FAST over ROUTE_LONG metres; Shift doubles
  * it, as it doubles walking by the keys). Without a grid yet, or without a way there, the walk is
  * straight as before. Any key but a modifier, the stick or another click ends or replaces the walk;
- * getRoute() tells the path view (guide3d.js) where the walker is going.
+ * getRoute() tells the path view (guide3d.js) where the walker is going. A walk to a station (its
+ * marker, its content, the floor right at it, "take me there") ends at a viewing spot 1.5 to 2.2 m in
+ * front of its content, facing it (walkToView).
  *
  * Walking or flying into a wall or the room's edge gives a soft bump: the view gives back BUMP_DEPTH
  * over BUMP_TIME (not under prefers-reduced-motion) and a quiet thud plays (sound.js, muted with the
@@ -163,6 +165,22 @@ const BUMP_GAP = 400;
 const BUMP_SHARE = 0.35;
 /** @var {number} Seconds between two checks that the navigation grid is the current room's. */
 const NAV_CHECK = 1;
+/** @var {number} Distance a walk to a station stops at, in front of its content (m, on the floor plane). */
+const VIEW_IDEAL = 1.7;
+/** @var {number} Nearest a walk to a station may stop (m). */
+const VIEW_MIN = 1.5;
+/** @var {number} Farthest a walk to a station may stop when the ideal spot is taken (m). */
+const VIEW_MAX = 2.2;
+/** @var {number} A walker this near a station's content (and not nearer than VIEW_NEAR) already sees it (m). */
+const VIEW_RANGE = 2.5;
+/** @var {number} A walker nearer than this to the content is moved back to a viewing spot (m). */
+const VIEW_NEAR = 1.2;
+/** @var {number} Most viewing spots tested for a clear line of sight. */
+const VIEW_SIGHTS = 12;
+/** @var {number} Most viewing spots a path is searched to. */
+const VIEW_TRIES = 4;
+/** @var {number} A hit this close in front of the looked-at point does not hide it (m). */
+const VIEW_SLACK = 0.35;
 /** @var {string[]} Keys that never end a walk. */
 const QUIET_KEYS = ['ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'MetaLeft',
     'MetaRight', 'CapsLock', 'Tab'];
@@ -226,11 +244,12 @@ export const motionLookAvailable = () => {
  * posts() → [{x, z, r, y0, y1}] upright round posts the walker stops at (station markers: the walker
  * stops RADIUS beyond r from the centre, so in front of the station), or none;
  * onZoom(factor) (wheel or pinch while walking is off: multiply the field of view by factor);
- * walkmesh() → the current room's walk API or null (flat floor at y = 0); onJump([x, y, z]) (a click on
- * a walk-mesh floor that cannot be walked to straight: the caller fades and calls teleport; without it
- * the walker is moved at once); onHome() (Home, or nowhere to land after flight: back to the start);
- * onMovement(state) (the movement state changed); flyUp, flyDown (HTMLElements: touch buttons that fly
- * up and down while flying).
+ * walkmesh() → the current room's walk API or null (flat floor at y = 0); onJump([x, y, z], yaw|null)
+ * (a click on a walk-mesh floor that cannot be walked to: the caller fades and calls teleport, facing
+ * yaw degrees when given; without it the walker is moved at once); onHome() (Home, or nowhere to land
+ * after flight: back to the start); onMovement(state) (the movement state changed); flyUp, flyDown
+ * (HTMLElements: touch buttons that fly up and down while flying); retarget([x, y, z]) → a view (see
+ * walkToView) when a clicked floor point is at a station, so the walk ends at its viewing spot, or null.
  *
  * @param {Object} camera THREE.PerspectiveCamera.
  * @param {HTMLCanvasElement} canvas The canvas.
@@ -238,7 +257,8 @@ export const motionLookAvailable = () => {
  * @returns {Object} {update(dt), teleport(position, yaw), findStart(position, yaw, opts), canStand(position),
  *     getPosition(), getYaw(), setBounds(bounds), setInvert(x, y), setLockY(locked), setEnabled(enabled),
  *     setWalk(on), setPitchLimit(degrees), setMotionLook(on) → Promise<boolean>, isMotionLook(),
- *     walkToGoal(position, opts), findPath(position, opts), floorAt(x, z, nearY), getRoute(), stopWalk(), detach()}
+ *     walkToGoal(position, opts), walkToView(view, opts), inView(view), findViewPath(view), findPath(position, opts),
+ *     floorAt(x, z, nearY), getRoute(), stopWalk(), detach()}
  */
 export const attach = (camera, canvas, options = {}) => {
     const eye = Number.isFinite(options.eyeHeight) ? options.eyeHeight : 1.6;
@@ -1354,7 +1374,12 @@ export const attach = (camera, canvas, options = {}) => {
         }
         route = null;
         if (typeof options.onJump === 'function') {
-            options.onJump([goal.x, goal.y, goal.z]);
+            // A jump to a station lands facing it (yaw θ looks toward (−sin θ, 0, −cos θ)).
+            let facing = null;
+            if (opts.face && Math.hypot(opts.face.x - goal.x, opts.face.z - goal.z) > 0.05) {
+                facing = Math.atan2(-(opts.face.x - goal.x), -(opts.face.z - goal.z)) * 180 / Math.PI;
+            }
+            options.onJump([goal.x, goal.y, goal.z], facing);
         } else {
             position.copy(goal);
             showny = goal.y;
@@ -1397,6 +1422,246 @@ export const attach = (camera, canvas, options = {}) => {
             }
         }
         return startWalk(goal, opts);
+    };
+
+    // Line of sight from a viewing spot to what it looks at.
+    const sightorigin = new THREE.Vector3();
+    const sightdir = new THREE.Vector3();
+    const sightray = new THREE.Raycaster();
+
+    /**
+     * Whether an object is one of the given ones or inside one of them.
+     *
+     * @param {Object} object THREE.Object3D.
+     * @param {Object[]} roots THREE.Object3D list.
+     * @returns {boolean}
+     */
+    const isWithin = (object, roots) => {
+        for (let o = object; o; o = o.parent) {
+            if (roots.includes(o)) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    /**
+     * Whether nothing stands between an eye point and a point looked at: no obstacle (made
+     * double-sided by the caller) other than the looked-at thing itself.
+     *
+     * @param {Object[]} meshes Obstacles.
+     * @param {number[]} from Eye point [x, y, z].
+     * @param {Object} to THREE.Vector3 looked at.
+     * @param {Object[]} exclude What is looked at (its meshes never hide it).
+     * @returns {boolean}
+     */
+    const seesPoint = (meshes, from, to, exclude) => {
+        sightorigin.set(from[0], from[1], from[2]);
+        sightdir.subVectors(to, sightorigin);
+        const distance = sightdir.length();
+        if (distance < 1e-3) {
+            return true;
+        }
+        sightdir.divideScalar(distance);
+        sightray.set(sightorigin, sightdir);
+        sightray.near = 0;
+        sightray.far = Math.max(0, distance - VIEW_SLACK);
+        const hits = sightray.intersectObjects(meshes, false);
+        return !hits.some((hit) => hit.object.visible !== false && !isWithin(hit.object, exclude));
+    };
+
+    /**
+     * Read a view (see walkToView) into the numbers the planning works with, or null.
+     *
+     * @param {Object} view The view.
+     * @returns {Object|null} {look: THREE.Vector3, floor (the level's height), front, strict, exclude}
+     */
+    const readView = (view) => {
+        if (!view || !Array.isArray(view.look) || view.look.length < 3) {
+            return null;
+        }
+        const look = new THREE.Vector3(Number(view.look[0]), Number(view.look[1]), Number(view.look[2]));
+        if (![look.x, look.y, look.z].every(Number.isFinite)) {
+            return null;
+        }
+        const near = Number.isFinite(Number(view.floor)) ? Number(view.floor) : look.y - 1.3;
+        const ground = Array.isArray(view.ground) && view.ground.length >= 3 ? view.ground : [look.x, near, look.z];
+        let floory = floorUnder(Number(ground[0]), Number(ground[2]), near);
+        if (floory === null) {
+            floory = walkmesh() ? near : 0;
+        }
+        const front = Array.isArray(view.front) && view.front.length >= 2 &&
+            Number.isFinite(Number(view.front[0])) && Number.isFinite(Number(view.front[1]))
+            ? [Number(view.front[0]), Number(view.front[1])] : null;
+        return {look: look, floor: floory, front: front, strict: !!view.strict && !!front,
+            exclude: Array.isArray(view.exclude) ? view.exclude : []};
+    };
+
+    /**
+     * Viewing spots found without the navigation grid: round the thing at the viewing distances, the
+     * front first, where a person fits on the thing's level.
+     *
+     * @param {Object} v readView().
+     * @param {number[]|null} prefer Unit [dx, dz] towards the walker.
+     * @returns {number[][]} [[x, y, z]]
+     */
+    const ringSpots = (v, prefer) => {
+        const wm = walkmesh();
+        const meshes = obstacles() || [];
+        const base = v.front || prefer || [0, 1];
+        const start = Math.atan2(base[0], base[1]);
+        const turns = [0];
+        const widest = v.strict ? 60 : 180;
+        for (let a = 15; a <= widest; a += 15) {
+            turns.push(a, -a);
+        }
+        const spots = [];
+        const fits = (x, y, z) => {
+            if (!meshes.length) {
+                return true;
+            }
+            return withDoubleSided(meshes, (originals) => {
+                probebase = y;
+                try {
+                    return roomToStand(meshes, originals, x, z, false, STANDCLEARANCE, false);
+                } finally {
+                    probebase = 0;
+                }
+            });
+        };
+        turns.forEach((turn) => {
+            const angle = start + turn * Math.PI / 180;
+            [VIEW_IDEAL, VIEW_MIN, 1.9, VIEW_MAX].forEach((r) => {
+                if (spots.length >= VIEW_SIGHTS * 2) {
+                    return;
+                }
+                const x = v.look.x + Math.sin(angle) * r;
+                const z = v.look.z + Math.cos(angle) * r;
+                if (!insideBounds(bounds, x, z, MARGIN)) {
+                    return;
+                }
+                const y = wm ? wm.heightAt(x, z, v.floor, SAMELEVEL) : 0;
+                if (y === null || !fits(x, y, z)) {
+                    return;
+                }
+                spots.push([x, y, z]);
+            });
+        });
+        return spots;
+    };
+
+    /**
+     * Where to stand to look at something: VIEW_IDEAL metres in front of it on its level, else the
+     * best free spot VIEW_MIN to VIEW_MAX metres away with a clear line of sight, reached along a path
+     * round the furniture when the grid finds one (up and down stairs).
+     *
+     * @param {Object} v readView().
+     * @returns {Object} {goal: THREE.Vector3, path: {points, length}|null}
+     */
+    // eslint-disable-next-line complexity
+    const planView = (v) => {
+        const dx = position.x - v.look.x;
+        const dz = position.z - v.look.z;
+        const length = Math.hypot(dx, dz);
+        const prefer = length > 1e-3 ? [dx / length, dz / length] : null;
+        let spots = nav.viewSpots([v.look.x, v.floor, v.look.z], {front: v.front, strict: v.strict, prefer: prefer,
+            min: VIEW_MIN, max: VIEW_MAX, ideal: VIEW_IDEAL});
+        const gridded = Array.isArray(spots);
+        if (!gridded || !spots.length) {
+            spots = ringSpots(v, prefer);
+        }
+        const meshes = obstacles() || [];
+        const seen = [];
+        if (meshes.length) {
+            withDoubleSided(meshes, () => {
+                for (let i = 0; i < spots.length && seen.length < VIEW_SIGHTS; i++) {
+                    const s = spots[i];
+                    // From the eyes, and no higher than the thing itself when it stands low.
+                    const eyey = s[1] + Math.max(0.8, Math.min(eye, v.look.y - s[1] + 0.3));
+                    if (seesPoint(meshes, [s[0], eyey, s[2]], v.look, v.exclude)) {
+                        seen.push(s);
+                    }
+                }
+            });
+        } else {
+            seen.push(...spots.slice(0, VIEW_SIGHTS));
+        }
+        if (!seen.length && spots.length) {
+            // Nothing in clear sight: the best spot all the same, still at a viewing distance.
+            seen.push(spots[0]);
+        }
+        if (!seen.length) {
+            // Nowhere found: straight in front (or on the walker's side) at the ideal distance.
+            const way = v.front || prefer || [0, 1];
+            const goal = clamp(new THREE.Vector3(v.look.x + way[0] * VIEW_IDEAL, v.floor, v.look.z + way[1] * VIEW_IDEAL));
+            const wm = walkmesh();
+            const y = wm ? wm.heightAt(goal.x, goal.z, v.floor) : 0;
+            goal.y = y === null ? v.floor : y;
+            return {goal: goal, path: null};
+        }
+        if (movement === 'walk') {
+            for (let i = 0; i < seen.length && i < VIEW_TRIES; i++) {
+                const s = seen[i];
+                const path = nav.findPath([position.x, position.y, position.z], s, {});
+                if (path && path.points.length >= 2) {
+                    const end = path.points[path.points.length - 1];
+                    if (Math.hypot(end[0] - s[0], end[2] - s[2]) <= 0.3 && Math.abs(end[1] - s[1]) < 0.5) {
+                        return {goal: new THREE.Vector3(s[0], s[1], s[2]), path: path};
+                    }
+                }
+                if (!gridded) {
+                    break;
+                }
+            }
+        }
+        return {goal: new THREE.Vector3(seen[0][0], seen[0][1], seen[0][2]), path: null};
+    };
+
+    /**
+     * Whether the walker already looks at something from a viewing distance: on its level, VIEW_NEAR to
+     * VIEW_RANGE metres from it on the floor plane.
+     *
+     * @param {Object} v readView().
+     * @returns {boolean}
+     */
+    const inViewOf = (v) => {
+        const d = Math.hypot(position.x - v.look.x, position.z - v.look.z);
+        return d >= VIEW_NEAR && d <= VIEW_RANGE && Math.abs(position.y - v.floor) < 0.6;
+    };
+
+    /**
+     * Walk to a viewing spot of something (see walkToView).
+     *
+     * @param {Object} view The view.
+     * @param {Object} [opts] {land, nojump}
+     * @returns {boolean} whether a walk (or a jump, or a turn on the spot) started
+     */
+    const walkToViewOf = (view, opts = {}) => {
+        const v = readView(view);
+        if (!v || !walk || !enabled) {
+            return false;
+        }
+        if (movement === 'walk' && inViewOf(v)) {
+            // Already there: only turn to it.
+            route = null;
+            faceTowards(v.look);
+            return true;
+        }
+        const plan = planView(v);
+        const goal = plan.goal;
+        if (!insideBounds(bounds, goal.x, goal.z, MARGIN)) {
+            clamp(goal);
+        }
+        const walkopts = {face: v.look, land: !!opts.land, nojump: !!opts.nojump, y: goal.y};
+        if (movement !== 'walk') {
+            return walkToPoint(goal.x, goal.z, walkopts);
+        }
+        turning = null;
+        if (plan.path) {
+            followRoute(plan.path.points, v.look);
+            return true;
+        }
+        return startWalk(goal, walkopts);
     };
 
     const apply = () => {
@@ -1486,7 +1751,21 @@ export const attach = (camera, canvas, options = {}) => {
         if (!insideBounds(bounds, goal.x, goal.z, MARGIN)) {
             return;
         }
-        startWalk(goal.clone());
+        walkToClicked(goal.clone());
+    };
+
+    /**
+     * Walk to a clicked floor point; one right at a station (options.retarget gives its view) goes to
+     * the station's viewing spot instead, so nobody ends with the nose against it.
+     *
+     * @param {Object} goal THREE.Vector3 on the floor.
+     */
+    const walkToClicked = (goal) => {
+        const view = typeof options.retarget === 'function' ? options.retarget([goal.x, goal.y, goal.z]) : null;
+        if (view && walkToViewOf(view, {})) {
+            return;
+        }
+        startWalk(goal);
     };
 
     const walkToFloor = (point) => {
@@ -1500,7 +1779,7 @@ export const attach = (camera, canvas, options = {}) => {
         const hit = new THREE.Vector3();
         if (raycaster.ray.intersectPlane(floor, hit)) {
             if (hit.distanceTo(camera.getWorldPosition(new THREE.Vector3())) < 60) {
-                startWalk(clamp(hit));
+                walkToClicked(clamp(hit));
             }
         }
     };
@@ -1939,6 +2218,53 @@ export const attach = (camera, canvas, options = {}) => {
         },
 
         /**
+         * Walk to where something is seen well: VIEW_IDEAL (1.7) metres in front of it on its level,
+         * facing it, else the nearest free spot 1.5 to 2.2 m away with a clear line of sight (the
+         * navigation grid's, else a ring of spots round it), never nearer. The walk goes along the path
+         * round the furniture, up and down stairs the walk mesh joins; with no way there it ends in a
+         * jump (onJump: the viewer fades). A walker already 1.2 to 2.5 m from it only turns to it.
+         *
+         * The view: look [x, y, z] (the point looked at: the content's middle), floor (a height near the
+         * floor of its level), ground [x, y, z] (where that floor is looked for: under the marker), front
+         * [dx, dz] (unit, the way the content faces) or null, strict (a flat thing: only spots in front),
+         * exclude (THREE.Object3D[] that never hide it: the content itself).
+         *
+         * @param {Object} view The view.
+         * @param {Object} [opts] {land (when flying: land first), nojump}
+         * @returns {boolean} whether a walk (or a jump, or a turn) started
+         */
+        walkToView(view, opts = {}) {
+            return walkToViewOf(view, opts || {});
+        },
+
+        /**
+         * Whether the walker stands 1.2 to 2.5 m from what a view looks at, on its level.
+         *
+         * @param {Object} view The view (see walkToView).
+         * @returns {boolean}
+         */
+        inView(view) {
+            const v = readView(view);
+            return !!v && inViewOf(v);
+        },
+
+        /**
+         * The way to a view's viewing spot, without walking it (the guide's chevrons).
+         *
+         * @param {Object} view The view (see walkToView).
+         * @returns {Object|null} {points: [[x, y, z]] from the walker, goal: [x, y, z]}, or null
+         */
+        findViewPath(view) {
+            const v = readView(view);
+            if (!v || movement !== 'walk' || !walk) {
+                return null;
+            }
+            const plan = planView(v);
+            const goal = [plan.goal.x, plan.goal.y, plan.goal.z];
+            return {points: plan.path ? plan.path.points : [[position.x, position.y, position.z], goal], goal: goal};
+        },
+
+        /**
          * A path round the furniture from the walker to a floor point, without walking it.
          *
          * @param {number[]} pos [x, y, z]: y is the goal's floor (or a height near it).
@@ -2000,7 +2326,8 @@ export const attach = (camera, canvas, options = {}) => {
         },
 
         /**
-         * Prototype-only test aid: remove before release. Look in a direction.
+         * Look in a direction. Also the coach's shown look round (coach.js), so it stays when the
+         * prototype-only test aids go.
          *
          * @param {number} yawdeg Yaw in degrees.
          * @param {number} pitchdeg Pitch in degrees (up is positive), kept within the tilt limit.

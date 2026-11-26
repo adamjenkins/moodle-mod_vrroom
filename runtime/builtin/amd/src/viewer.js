@@ -39,7 +39,7 @@ import Pending from 'core/pending';
 import {getString, getStrings} from 'core/str';
 import {buildScene, DEG} from 'vrroomruntime_builtin/scenebuilder';
 import {attach} from 'vrroomruntime_builtin/controls';
-import {createGuide, placeOf as placeOfObjective} from 'vrroomruntime_builtin/guide3d';
+import {createGuide, placeOf as placeOfObjective, stationView, viewNear} from 'vrroomruntime_builtin/guide3d';
 import {createPanels} from 'vrroomruntime_builtin/panels';
 import {detect, createXr, createWristPanel} from 'vrroomruntime_builtin/xr';
 import {createXrInput} from 'vrroomruntime_builtin/xrinput';
@@ -111,11 +111,11 @@ const ARROW_MARGIN = 34;
 /** Radius of the post a station marker is for the walker (m): walking stops RADIUS (0.3 m) beyond it. */
 const POST_RADIUS = 0.5;
 
-/** A click on a station this close (m) opens it at once; farther away the walker walks up to it first. */
+/**
+ * A click on a station this close to its marker (m) opens it at once (as does one from a viewing distance
+ * of its content); farther away the walker walks to its viewing spot first (controls.walkToView).
+ */
 const APPROACH_NEAR = 1.6;
-
-/** Where the walker stops in front of a clicked station (m from its marker). */
-const APPROACH_STOP = 0.95;
 
 /** The longest walk up to a clicked station before it opens anyway (ms). */
 const APPROACH_TIMEOUT = 10000;
@@ -477,6 +477,7 @@ export const start = (root, session, config, options = {}) => {
  * @param {Object} p Everything prepared by start().
  * @returns {Object} {stop()}
  */
+// eslint-disable-next-line complexity
 const run = (p) => {
     const {root, session, scenes, stage, canvas, renderer, scene3, camera, rig, strings, roomOptions, resume} = p;
     let current = {doc: p.doc, handle: p.handle};
@@ -739,9 +740,22 @@ const run = (p) => {
         pick: (ndc, far) => pick(ndc, far),
         reach: () => (isPanorama() ? PANORAMA_REACH : REACH),
         isXr: () => !!xrmode,
-        onComplete: (zoneid) => confirmZone(zoneid),
+        // A dwell from the viewing spot (outside the zone box) counts as a click on the station would.
+        onComplete: (zoneid) => confirmZone(zoneid) || dwellVisit(zoneid),
         announce: (text) => announce(root, text),
+        // Dwells count from the station's content (1.7 m viewing spot), not the zone box: screen and VR.
+        viewOf: (record) => stationView(THREE, current.doc, current.handle, record.item),
+        rangeDwell: () => !isPanorama() && (!xrmode || xrmode === 'vr'),
+        openZones: () => zonesOf(current.doc).map((z) => z.id).filter((id) => zoneOpen(id) && stations.isStationZone(id)),
     });
+    // A dwell finished outside the zone box: the visit counts as a click from outside the zone does.
+    const dwellVisit = (zoneid) => {
+        if (!zoneOpen(zoneid)) {
+            return false;
+        }
+        session.record('interacted', 'zone', zoneid, sceneid());
+        return true;
+    };
 
     // Zones the player is in, and leaving them all (room change, XR mode change).
     const leaveZones = () => {
@@ -1274,6 +1288,8 @@ const run = (p) => {
             veil.material.opacity = 0;
         }
     };
+    // How a programmatic move on the screen decides between a glide and a fade (arrival.js travel).
+    const travelOptions = {feet: () => controls.getPosition(), blockers: () => obstacleMeshes()};
     /**
      * Jump to a floor point of the current room (desktop: the controls; VR: the rig) with a short fade.
      *
@@ -1285,8 +1301,9 @@ const run = (p) => {
             return;
         }
         if (!xrmode) {
-            // On the screen the camera glides there (arrival.js); in a headset it fades.
-            director.easeMove(() => controls.teleport(position, yaw));
+            // On the screen the camera glides there when the way is clear on one floor, else it fades
+            // out and in (arrival.js travel); in a headset it fades.
+            director.travel(() => controls.teleport(position, yaw), travelOptions);
             return;
         }
         fadeAround(() => {
@@ -1428,31 +1445,21 @@ const run = (p) => {
     };
     buildPads();
 
-    // A click on a station far away: walk up to it, stop in front of it (in its zone when it has one)
-    // and open it there. {item, until} while walking.
+    // A click on a station far away (its marker or its content): walk to its viewing spot, 1.7 m in
+    // front of the content facing it (controls.walkToView), and open it there. {item, handle, until, view}.
     let approaching = null;
     /**
-     * Where to stop in front of a station: towards its zone's centre when the zone is beside the
-     * marker, else on the line from the walker, APPROACH_STOP short of the marker.
+     * The station a clicked interactable belongs to: itself (a marker) or the one it opens (content).
      *
-     * @param {Object} item The station.
-     * @param {Object} station World position of its marker (THREE.Vector3).
-     * @param {number} ux Unit direction from the walker to the station, x.
-     * @param {number} uz Unit direction from the walker to the station, z.
-     * @returns {number[]} [x, z]
+     * @param {Object} item The interactable.
+     * @returns {Object|null} the hotspot item
      */
-    const stopPoint = (item, station, ux, uz) => {
-        const zone = item.zone ? zonesOf(current.doc).find((z) => z.id === item.zone) : null;
-        if (zone) {
-            const c = vec3(zone.center, [0, 0, 0]);
-            const dx = c[0] - station.x;
-            const dz = c[2] - station.z;
-            const length = Math.hypot(dx, dz);
-            if (length > 0.3 && length < 3) {
-                return [station.x + dx / length * APPROACH_STOP, station.z + dz / length * APPROACH_STOP];
-            }
+    const stationOfItem = (item) => {
+        if (item.kind === 'hotspot') {
+            return item;
         }
-        return [station.x - ux * APPROACH_STOP, station.z - uz * APPROACH_STOP];
+        const target = item.opens ? findItem(item.opens) : null;
+        return target && target.kind === 'hotspot' ? target : null;
     };
     /**
      * Open a clicked interactable: a station far away is walked up to first (walking only, not in a
@@ -1461,42 +1468,46 @@ const run = (p) => {
      * @param {Object} item The interactable.
      */
     const approach = (item) => {
-        const record = current.handle.items.get(item.id);
-        if (item.kind !== 'hotspot' || !record || !record.sphere || isPanorama() || xrmode ||
-                controls.getMovement() !== 'walk') {
+        const station = stationOfItem(item);
+        const record = station ? current.handle.items.get(station.id) : null;
+        if (!station || !record || !record.sphere || isPanorama() || xrmode || controls.getMovement() !== 'walk') {
             activate(item);
             return;
         }
-        const station = record.sphere.getWorldPosition(new THREE.Vector3());
+        const view = stationView(THREE, current.doc, current.handle, station);
+        const marker = record.sphere.getWorldPosition(new THREE.Vector3());
         const here = controls.getPosition();
-        const dx = station.x - here[0];
-        const dz = station.z - here[2];
-        const distance = Math.hypot(dx, dz);
-        if (distance <= APPROACH_NEAR) {
+        // Near the marker, or already looking at it from a viewing distance: open it at once.
+        if (!view || Math.hypot(marker.x - here[0], marker.z - here[2]) <= APPROACH_NEAR || controls.inView(view)) {
             activate(item);
             return;
         }
-        const stop = stopPoint(item, station, dx / distance, dz / distance);
-        if (!controls.walkTo(stop[0], stop[1])) {
+        if (!controls.walkToView(view, {})) {
             activate(item);
             return;
         }
-        approaching = {item: item, handle: current.handle, until: Date.now() + APPROACH_TIMEOUT, stop: stop};
+        approaching = {item: item, handle: current.handle, until: Date.now() + APPROACH_TIMEOUT, view: view};
     };
     /** Each frame: open the station walked up to once the walk is over. */
     const checkApproach = () => {
         if (!approaching || (controls.isWalking() && Date.now() < approaching.until)) {
             return;
         }
-        const {item, handle, stop} = approaching;
+        const {item, handle, view} = approaching;
         approaching = null;
         // A walk cut short by a key, the stick or another click is not an arrival: open nothing.
-        const here = controls.getPosition();
-        const short = Math.hypot(stop[0] - here[0], stop[1] - here[2]) > APPROACH_NEAR;
-        if (handle === current.handle && !switching && !short) {
+        if (handle === current.handle && !switching && controls.inView(view)) {
             activate(item);
         }
     };
+    /**
+     * A clicked floor point right at a station (controls retarget): the station's view, so the walk
+     * ends at its viewing spot rather than at the marker.
+     *
+     * @param {number[]} point [x, y, z]
+     * @returns {Object|null}
+     */
+    const retargetClick = (point) => (isPanorama() || xrmode ? null : viewNear(THREE, current.doc, current.handle, point));
 
     // The way out of an escape room: the door fades away, the light comes up and a door sound plays.
     let celebration = null;
@@ -1590,7 +1601,8 @@ const run = (p) => {
         stick: region(root, 'vrroom-stick'),
         // The walk mesh of a pack room that has one (floors, stairs, upper levels); none elsewhere.
         walkmesh: () => currentWalk(),
-        onJump: (position) => jumpTo(position, null),
+        onJump: (position, yaw) => jumpTo(position, Number.isFinite(yaw) ? yaw : null),
+        retarget: (point) => retargetClick(point),
         onClick: (ndc) => {
             const pad = pickPad(ndc);
             if (pad) {
@@ -1652,7 +1664,19 @@ const run = (p) => {
         active: () => !xrmode && !isPanorama() && !panels.isOpen(),
         nextTarget: (vector) => (typeof current.handle.stationPosition === 'function'
             ? current.handle.stationPosition('next', vector) : null),
+        room: () => ({doc: current.doc, handle: current.handle}),
     });
+    // The stick fades while a path shows on the floor (a walk on its way, or the guide's chevrons when
+    // guide3d tells: isShowing()), so it never hides the way.
+    let pathshown = false;
+    const showPathShown = () => {
+        const chevrons = typeof guide.isShowing === 'function' && !!guide.isShowing();
+        const on = !xrmode && (controls.getRoute() !== null || chevrons);
+        if (on !== pathshown) {
+            pathshown = on;
+            stage.classList.toggle('vrroom-pathshown', on);
+        }
+    };
 
     // Movement: walk, fly, fly through walls (no-clip). The activity's graph may set the most it allows
     // ('movement': 'walk' | 'fly' | 'noclip'); without it escape rooms walk only and every other room allows all three.
@@ -1756,8 +1780,9 @@ const run = (p) => {
             controls.setMovement('walk', false);
         }
         if (!xrmode) {
-            // On the screen the camera glides back to the start (arrival.js); in a headset it fades.
-            director.easeMove(() => placeAtSpawn(null));
+            // On the screen the camera glides back to the start when the way is clear on one floor, else
+            // it fades out and in (arrival.js travel); in a headset it fades.
+            director.travel(() => placeAtSpawn(null), travelOptions);
             return;
         }
         fadeAround(() => placeAtSpawn(null));
@@ -1794,6 +1819,10 @@ const run = (p) => {
         touch: () => stage.classList.contains('vrroom-touch'),
         panorama: () => isPanorama(),
         highlightNext: (on) => stations.highlightNext(on),
+        // The look tip's shown look round turns the view; a click-to-walk or "Take me there" counts as moving.
+        look: {getYaw: () => controls.getYaw(), setYaw: (deg) => controls.setLook(deg)},
+        walking: () => controls.getRoute() !== null,
+        panelOpen: () => panels.isOpen(),
     });
     const roleplay = createRolePlay(root);
     // Sound: the HUD's switch, and the audio context made on the first click or key in the room.
@@ -2187,9 +2216,17 @@ const run = (p) => {
     };
     stage.addEventListener('beforexrselect', onBeforeXrSelect);
 
-    if (!window.isSecureContext && xrnote) {
-        xrnote.textContent = strings.xrinsecure;
-        xrnote.classList.remove('d-none');
+    // Without HTTPS there is no headset mode. Nobody in the room can change that, so it is said once in
+    // the help panel (and to teachers on the activity page), not as a notice that stays in the room.
+    const guidepanel = region(root, 'vrroom-guide');
+    if (!window.isSecureContext && guidepanel && !guidepanel.querySelector('.vrroom-guide-xrnote')) {
+        const note = document.createElement('p');
+        note.className = 'vrroom-guide-xrnote vrroom-muted small mb-3';
+        note.textContent = strings.xrinsecure;
+        const list = guidepanel.querySelector('.vrroom-guide-list');
+        if (list && list.parentNode) {
+            list.parentNode.insertBefore(note, list.nextSibling);
+        }
     }
     // What the device offers (from detect()); AR and mixed reality are not offered in a photo room.
     let xrinfo = null;
@@ -2446,6 +2483,10 @@ const run = (p) => {
         if (!xrmode && typeof current.handle.declutter === 'function') {
             current.handle.declutter(camera, dt, canvas.clientHeight);
         }
+        if (typeof current.handle.makeWay === 'function') {
+            // Station labels and markers fade for a face in front of them, and labels for an open role card.
+            current.handle.makeWay(camera, avatars ? avatars.headPositions() : [], dt, !xrmode && roleplay.isOpen());
+        }
         updateNextArrow();
         if (!xrmode) {
             // The coach watches the view turn and move; the role-play badge follows where the student stands.
@@ -2454,6 +2495,7 @@ const run = (p) => {
             roleplay.update(standing);
         }
         guide.update(dt);
+        showPathShown();
         if (avatars) {
             avatars.update(dt, performance.now());
         }
@@ -2504,8 +2546,9 @@ const run = (p) => {
             // The zone's floor: its centre less half its height (0 for a zone standing on the ground).
             // A test hook's visit counts at once (no dwell): flagged, and confirmed if already inside.
             instantzones.add(zone.id);
-            // The place changes at once; only the camera glides there (arrival.js).
-            director.easeMove(() => controls.teleport([c[0], c[1] - size[1] / 2, c[2]], null));
+            // The place changes at once; only the camera glides there, or fades when the way is not
+            // clear on one floor (arrival.js travel).
+            director.travel(() => controls.teleport([c[0], c[1] - size[1] / 2, c[2]], null), travelOptions);
             confirmZone(zone.id);
             return true;
         },

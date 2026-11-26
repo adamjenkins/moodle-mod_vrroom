@@ -747,6 +747,11 @@ class template extends \mod_vrroom\local\template\base {
                     'question' => $questionslot,
                 ],
             ];
+            // An explicit marker kind in the station's settings wins over the one the viewer picks.
+            $marker = $station->marker ?? null;
+            if (is_string($marker) && in_array($marker, ['talk', 'inspect', 'puzzle', 'info', 'disc'], true)) {
+                $interactables[count($interactables) - 1]['marker'] = $marker;
+            }
 
             $visitid = "v-{$sid}";
             $visit = [

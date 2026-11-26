@@ -251,6 +251,15 @@ export const createRolePlay = (root) => {
             show(best);
         },
 
+        /**
+         * Whether a role card is open on screen now (station labels fade while it is).
+         *
+         * @returns {boolean}
+         */
+        isOpen() {
+            return !!(card && !card.classList.contains('d-none'));
+        },
+
         /** Hide the badge and the card (entering a headset). */
         hide() {
             show(null);

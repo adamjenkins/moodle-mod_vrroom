@@ -30,6 +30,14 @@
  * mesh, the bounds or the set of obstacles really change; meanwhile the old grid of the same room is
  * still used. Until a grid exists findPath() returns null and the walker walks straight, as before.
  *
+ * Floors join through stairs and ramps on their own: a stair's treads are nodes of their columns (the
+ * walk mesh covers them), neighbouring treads are within a step (WALK_STEP 0.35 m) of each other, and a
+ * riser (under BAND_LOW above the tread below) never blocks, so A* walks up and down the flights. Two
+ * floors that the walk mesh does not join (a pack room's link pads) have no path between them.
+ *
+ * viewSpots() offers the free spots at a viewing distance from a station's content (controls.js
+ * walkToView), so a walk to a station ends in front of it, never with the nose against it.
+ *
  * @module     vrroomruntime_builtin/nav
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -190,7 +198,7 @@ const triangleDistance2 = (px, pz, t) => {
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object} options Options.
- * @returns {Object} {ensure(), isReady(), findPath(from, to, opts), dispose()}
+ * @returns {Object} {ensure(), isReady(), findPath(from, to, opts), viewSpots(target, opts), dispose()}
  */
 export const createNav = (THREE, options) => {
     const obstacles = typeof options.obstacles === 'function' ? options.obstacles : () => [];
@@ -858,6 +866,74 @@ export const createNav = (THREE, options) => {
                 length += Math.hypot(route[i][0] - route[i - 1][0], route[i][2] - route[i - 1][2], route[i][1] - route[i - 1][1]);
             }
             return {points: route, length: length};
+        },
+
+        /**
+         * Free floor spots from which to look at something: on the level of its floor, between min
+         * and max metres from it on the floor plane, best first. A spot scores by how far it is from
+         * the ideal distance, and, with a facing, by how far round from the front it is; a strict
+         * facing (a picture, a screen, a board) never offers a spot beside or behind the thing.
+         *
+         * Options: front [dx, dz] (unit, the way the thing faces) or null, strict, prefer [dx, dz]
+         * (unit, a weak preference when there is no front: the walker's side), min, max, ideal (m),
+         * most (how many spots at most).
+         *
+         * @param {number[]} target The thing on the floor plane [x, y, z] (y: the floor it stands on, or near it).
+         * @param {Object} [opts] Options.
+         * @returns {number[][]|null} [[x, y, z]] node centres, best first, or null (no grid yet)
+         */
+        // eslint-disable-next-line complexity
+        viewSpots(target, opts = {}) {
+            const gr = ensure();
+            if (!gr) {
+                return null;
+            }
+            const min = Number.isFinite(opts.min) ? opts.min : 1.5;
+            const max = Number.isFinite(opts.max) ? opts.max : 2.2;
+            const ideal = Number.isFinite(opts.ideal) ? opts.ideal : (min + max) / 2;
+            const most = Number.isFinite(opts.most) ? opts.most : 40;
+            const front = Array.isArray(opts.front) ? opts.front : null;
+            const prefer = Array.isArray(opts.prefer) ? opts.prefer : null;
+            const strict = !!opts.strict && !!front;
+            const tx = Number(target[0]);
+            const ty = Number(target[1]);
+            const tz = Number(target[2]);
+            const cx = Math.floor((tx - gr.minx) / gr.cell);
+            const cz = Math.floor((tz - gr.minz) / gr.cell);
+            const reach = Math.ceil(max / gr.cell) + 1;
+            const found = [];
+            for (let iz = cz - reach; iz <= cz + reach; iz++) {
+                for (let ix = cx - reach; ix <= cx + reach; ix++) {
+                    if (ix < 0 || iz < 0 || ix >= gr.nx || iz >= gr.nz) {
+                        continue;
+                    }
+                    const px = gr.minx + (ix + 0.5) * gr.cell;
+                    const pz = gr.minz + (iz + 0.5) * gr.cell;
+                    const d = Math.hypot(px - tx, pz - tz);
+                    if (d < min || d > max) {
+                        continue;
+                    }
+                    const n = nodeAt(gr, ix, iz, ty, SNAPLEVEL);
+                    if (n < 0) {
+                        continue;
+                    }
+                    let score = Math.abs(d - ideal) + 2 * Math.abs(gr.nodey[n] - ty);
+                    const ux = (px - tx) / d;
+                    const uz = (pz - tz) / d;
+                    if (front) {
+                        const cos = ux * front[0] + uz * front[1];
+                        if (strict && cos < 0.5) {
+                            continue;
+                        }
+                        score += 2.5 * (1 - cos);
+                    } else if (prefer) {
+                        score += 0.5 * (1 - (ux * prefer[0] + uz * prefer[1]));
+                    }
+                    found.push({score: score, point: [px, gr.nodey[n], pz]});
+                }
+            }
+            found.sort((a, b) => a.score - b.score);
+            return found.slice(0, most).map((f) => f.point);
         },
 
         /** Stop building and forget the grid. */

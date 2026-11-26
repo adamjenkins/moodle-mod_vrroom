@@ -72,6 +72,7 @@ import {getStrings} from 'core/str';
 import {setUserPreference} from 'core_user/repository';
 import {region} from 'vrroomruntime_builtin/util';
 import {motionLookAvailable} from 'vrroomruntime_builtin/controls';
+import {attachScrollCue} from 'vrroomruntime_builtin/scrollcue';
 
 /** @var {string} Preference that reverses left/right dragging. */
 const PREFX = 'mod_vrroom_invertx';
@@ -549,6 +550,8 @@ const createMoreMenu = (root) => {
         return {dispose: () => null};
     }
     let open = false;
+    // A long menu on a small screen scrolls: a fade and a chevron while more rows follow.
+    const cue = attachScrollCue(menu);
     const rows = () => Array.from(menu.querySelectorAll('[data-more-for]'));
     const build = () => {
         menu.replaceChildren();
@@ -658,6 +661,7 @@ const createMoreMenu = (root) => {
         /** Close the menu and remove the listeners. */
         dispose() {
             setOpen(false, false);
+            cue.dispose();
             menu.replaceChildren();
             button.removeEventListener('click', onToggle);
             menu.removeEventListener('click', onMenuClick);

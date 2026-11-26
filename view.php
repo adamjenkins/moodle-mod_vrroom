@@ -296,6 +296,10 @@ if ($runtime !== null && $canpreview && (int)($vrroom->livemode ?? live_settings
         echo $OUTPUT->notification(preflight::render_body($livecheck), preflight::notification_type($livecheck), false);
     }
 }
+// Headsets need HTTPS: one line for teachers here (students see it only in the room's help).
+if ($canpreview && !is_https()) {
+    echo $OUTPUT->notification(get_string('xrneedshttps', 'vrroom'), \core\output\notification::NOTIFY_INFO);
+}
 if ($environments['missing'] && $canpreview) {
     echo $OUTPUT->notification(
         get_string('envmissing', 'vrroom', s(implode(', ', $environments['missing']))),

@@ -25,6 +25,10 @@
  *   idle spell after some activity.
  * - placeOf(doc, handle, objective, here) is where a task can be walked to, and takeMeThere(place)
  *   walks there along the path round the furniture, turning to the station at the end.
+ * - A station is walked to its viewing spot (stationView, controls.walkToView): 1.7 m in front of its
+ *   content (the picture, model or screen it is about, by the anchor's facing), on the floor, facing it,
+ *   never nearer than 1.5 m. The path's dots and the ring end there; viewNear() turns a click on the
+ *   floor right at a station into the same walk.
  *
  * Nothing moves under prefers-reduced-motion (no flowing dots or chevrons, no pulsing ring, no fades).
  *
@@ -55,16 +59,24 @@ const SHOW = 8;
 const GUIDE_LENGTH = 1.5;
 /** @var {number} Where the chevron ribbon starts along the path, in front of the student (m). */
 const GUIDE_AHEAD = 0.6;
-/** @var {number} The student has arrived when this close to the next station's marker (m, on the floor plane). */
-const ARRIVE = 1.8;
+/** @var {number} The student has arrived when this close to the next station's content (m, on the floor plane). */
+const ARRIVE = 2.5;
 /** @var {number} Seconds of the ribbons' fade in and out. */
 const FADE = 0.2;
 /** @var {number} The chevron ribbon follows the student when they have moved this far (m). */
 const REBUILD_MOVE = 0.4;
-/** @var {number} How far in front of a station without a zone the walker is taken (m), as viewer.js APPROACH_STOP. */
-const STOP = 0.95;
+/** @var {number} How far in front of a station the walker is taken (m), as controls.js VIEW_IDEAL. */
+const STOP = 1.7;
 /** @var {number} How far below a station's marker its floor is looked for (m). */
 const MARKER_HEIGHT = 1.3;
+/** @var {string[]} Kinds of item a station can be about (its content). */
+const CONTENT_KINDS = ['image', 'model', 'media', 'text', 'grabbable'];
+/** @var {string[]} Flat content, seen from the front only. */
+const FLAT_KINDS = ['image', 'media', 'text'];
+/** @var {number} A click on the floor this near a station's content is a walk to the station (m). */
+const NEAR_CONTENT = 1.4;
+/** @var {number} A click on the floor this near a station's marker is a walk to the station (m). */
+const NEAR_MARKER = 0.9;
 
 /** Vertex shader of the ribbons: distance along the line and side across it go to the fragments. */
 const VERTEX = `
@@ -153,21 +165,182 @@ const slotOf = (item) => {
 };
 
 /**
+ * Whether an object and all its parents are visible.
+ *
+ * @param {Object} object THREE.Object3D.
+ * @returns {boolean}
+ */
+const isShown = (object) => {
+    for (let o = object; o; o = o.parent) {
+        if (o.visible === false) {
+            return false;
+        }
+    }
+    return true;
+};
+
+/**
+ * The way an object faces on the floor plane: its local +z in the world (an object at yaw θ faces
+ * (sin θ, 0, cos θ), vrroom-scene/1), or null when it faces up or down.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} object THREE.Object3D.
+ * @returns {number[]|null} unit [dx, dz]
+ */
+const frontOf = (THREE, object) => {
+    object.updateWorldMatrix(true, false);
+    const v = new THREE.Vector3(0, 0, 1).transformDirection(object.matrixWorld);
+    const length = Math.hypot(v.x, v.z);
+    return length > 0.2 ? [v.x / length, v.z / length] : null;
+};
+
+/**
+ * The shown records of what a station is about: the items that open it, else the content items of its
+ * zone (a picture, a model, a screen, a board).
+ *
+ * @param {Object} doc The room's document.
+ * @param {Object} handle The room's handle (buildScene).
+ * @param {Object} station The station (a hotspot item).
+ * @returns {Object[]} records {item, group, …}
+ */
+const contentOf = (doc, handle, station) => {
+    const items = Array.isArray(doc.interactables) ? doc.interactables : [];
+    const shown = (item) => {
+        const record = handle.items ? handle.items.get(item.id) : null;
+        return record && record.group && isShown(record.group) ? record : null;
+    };
+    let list = items.filter((i) => i && i.kind !== 'hotspot' && i.opens === station.id).map(shown).filter(Boolean);
+    if (!list.length && station.zone) {
+        list = items.filter((i) => i && i.zone === station.zone && CONTENT_KINDS.includes(i.kind)).map(shown).filter(Boolean);
+    }
+    return list;
+};
+
+/**
+ * How a station is looked at: the point looked at (the middle of its content: the picture, the model
+ * or the screen; without content, its marker), the way the content faces (the anchor's yaw, as the
+ * templates place it: the gallery's painting faces into the room, its marker 0.6 m and its zone in
+ * front of it), and where the floor of its level is (under the marker). This is the view
+ * controls.walkToView walks to and the dwell (stations.js) measures from.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} doc The room's document.
+ * @param {Object} handle The room's handle.
+ * @param {Object} station The station (a hotspot item).
+ * @returns {Object|null} {look: [x, y, z], floor, ground: [x, y, z], front: [dx, dz]|null, strict, exclude}, or
+ *     null (not shown)
+ */
+// eslint-disable-next-line complexity
+export const stationView = (THREE, doc, handle, station) => {
+    if (!doc || !handle || !station || !handle.items) {
+        return null;
+    }
+    const record = handle.items.get(station.id);
+    if (!record || !record.group || !isShown(record.group)) {
+        return null;
+    }
+    const marker = (record.sphere || record.group).getWorldPosition(new THREE.Vector3());
+    const exclude = [record.group];
+    const contents = contentOf(doc, handle, station);
+    const zones = Array.isArray(doc.zones) ? doc.zones : [];
+    const zone = station.zone ? zones.find((z) => z.id === station.zone) || null : null;
+    let look = null;
+    let front = null;
+    let strict = false;
+    if (contents.length) {
+        const box = new THREE.Box3();
+        contents.forEach((r) => {
+            box.expandByObject(r.group);
+            exclude.push(r.group);
+        });
+        if (!box.isEmpty()) {
+            look = box.getCenter(new THREE.Vector3());
+            front = frontOf(THREE, contents[0].group);
+            strict = FLAT_KINDS.includes(contents[0].item.kind);
+            // The marker stands in front of the content: a front pointing away from it is the back.
+            const mx = marker.x - look.x;
+            const mz = marker.z - look.z;
+            const ml = Math.hypot(mx, mz);
+            if (ml > 0.3) {
+                const toward = [mx / ml, mz / ml];
+                if (!front) {
+                    front = toward;
+                } else if (front[0] * toward[0] + front[1] * toward[1] < 0) {
+                    front = strict ? [-front[0], -front[1]] : toward;
+                }
+            }
+        }
+    }
+    if (!look) {
+        // Only the marker: seen from its zone's side, else from the way the station was turned.
+        look = marker.clone();
+        const c = zone ? triple(zone.center) : null;
+        if (c && Math.hypot(c[0] - marker.x, c[2] - marker.z) > 0.3) {
+            const l = Math.hypot(c[0] - marker.x, c[2] - marker.z);
+            front = [(c[0] - marker.x) / l, (c[2] - marker.z) / l];
+        } else {
+            const r = triple(station.rotation);
+            if (r && Math.abs(r[1]) > 1e-3) {
+                front = [Math.sin(r[1] * Math.PI / 180), Math.cos(r[1] * Math.PI / 180)];
+            }
+        }
+    }
+    const floor = marker.y - MARKER_HEIGHT;
+    return {look: [look.x, look.y, look.z], floor: floor, ground: [marker.x, floor, marker.z], front: front,
+        strict: strict, exclude: exclude};
+};
+
+/**
+ * The station whose view a clicked floor point is right at (NEAR_CONTENT of its content, or
+ * NEAR_MARKER of its marker, on that floor), as stationView, or null: the walk then ends at the
+ * station's viewing spot rather than with the nose against it.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} doc The room's document.
+ * @param {Object} handle The room's handle.
+ * @param {number[]} point The clicked floor point [x, y, z].
+ * @returns {Object|null}
+ */
+export const viewNear = (THREE, doc, handle, point) => {
+    const items = doc && Array.isArray(doc.interactables) ? doc.interactables : [];
+    let best = null;
+    let bestd = Infinity;
+    items.forEach((item) => {
+        if (!item || item.kind !== 'hotspot') {
+            return;
+        }
+        const view = stationView(THREE, doc, handle, item);
+        if (!view || Math.abs(view.floor - point[1]) > 1) {
+            return;
+        }
+        const dc = Math.hypot(view.look[0] - point[0], view.look[2] - point[2]);
+        const dm = Math.hypot(view.ground[0] - point[0], view.ground[2] - point[2]);
+        const d = Math.min(dc / NEAR_CONTENT, dm / NEAR_MARKER);
+        if (d <= 1 && d < bestd) {
+            best = view;
+            bestd = d;
+        }
+    });
+    return best;
+};
+
+/**
  * Where a task can be walked to in the current room, or null (it has no place here: another room,
  * a hidden station, or nothing in the room stands for it).
  *
  * The station is found as the station markers find it (viewer.js stationStateFn): a station in the
- * task's zone (visit a zone), asking its question (answer a question) or being its target. With a zone
- * (the task's, else the station's) the place is the zone's floor centre and the walk ends inside the zone,
- * so arriving counts as entering it (viewer.js zonePoint/zoneContains); without one it is STOP metres in
- * front of the station, on the walker's side.
+ * task's zone (visit a zone), asking its question (answer a question) or being its target. A station
+ * (or another target) is walked to its viewing spot: 1.7 m in front of its content, facing it
+ * (place.view, controls.walkToView); the visit then counts by the dwell from there (stations.js), not by
+ * stepping into the zone at the marker. A plain zone with nothing in it is walked into (its floor centre).
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object} doc The current room's document.
  * @param {Object} handle The current room's handle (buildScene): items, props.
  * @param {Object} objective The task, as session.getState().objectives holds it ({type, zone, slot, target}).
  * @param {number[]} here The walker's feet [x, y, z].
- * @returns {Object|null} {position: [x, y, z], face: [x, y, z]|null, box: {minx, maxx, minz, maxz}|null}
+ * @returns {Object|null} {position: [x, y, z], face: [x, y, z]|null, box: {minx, maxx, minz, maxz}|null,
+ *     view: (see stationView)|null}
  */
 // eslint-disable-next-line complexity
 export const placeOf = (THREE, doc, handle, objective, here) => {
@@ -182,32 +355,58 @@ export const placeOf = (THREE, doc, handle, objective, here) => {
         (objective.type === 'answer_question' && slot !== null && slotOf(item) === slot) ||
         (objective.target && objective.target === item.id))) || null;
     const target = station || (objective.target ? items.find((item) => item.id === objective.target) || null : null);
-    // Where the thing to go to stands.
-    let marker = null;
-    const record = target && handle.items ? handle.items.get(target.id) : null;
-    if (record) {
-        if (record.group && !record.group.visible) {
+    let view = null;
+    if (station) {
+        const record = handle.items ? handle.items.get(station.id) : null;
+        if (record && record.group && !isShown(record.group)) {
             return null;
         }
-        const object = record.sphere || record.group;
-        if (object) {
-            if (record.sphere) {
-                marker = object.getWorldPosition(new THREE.Vector3());
-            } else {
-                const box = new THREE.Box3().setFromObject(object);
-                marker = box.isEmpty() ? object.getWorldPosition(new THREE.Vector3()) : box.getCenter(new THREE.Vector3());
-            }
+        view = stationView(THREE, doc, handle, station);
+    }
+    if (!view && target && !station) {
+        // A target that is no station: looked at from its walker's side.
+        let object = null;
+        const record = handle.items ? handle.items.get(target.id) : null;
+        if (record && record.group) {
+            object = record.group;
         }
-    } else if (objective.target && handle.props && handle.props.get(objective.target)) {
+        if (object && !isShown(object)) {
+            return null;
+        }
+        if (object) {
+            const box = new THREE.Box3().setFromObject(object);
+            const c = box.isEmpty() ? object.getWorldPosition(new THREE.Vector3()) : box.getCenter(new THREE.Vector3());
+            const floor = box.isEmpty() ? c.y - MARKER_HEIGHT : box.min.y;
+            view = {look: [c.x, c.y, c.z], floor: floor, ground: [c.x, floor, c.z], front: null, strict: false,
+                exclude: [object]};
+        }
+    }
+    if (!view && objective.target && handle.props && handle.props.get(objective.target)) {
         const prop = handle.props.get(objective.target);
         if (prop.mesh && prop.mesh.visible) {
             const box = new THREE.Box3().setFromObject(prop.mesh);
-            marker = box.isEmpty() ? null : box.getCenter(new THREE.Vector3());
+            if (!box.isEmpty()) {
+                const c = box.getCenter(new THREE.Vector3());
+                view = {look: [c.x, c.y, c.z], floor: box.min.y, ground: [c.x, box.min.y, c.z], front: null, strict: false,
+                    exclude: [prop.mesh]};
+            }
         }
     }
-    const zoneid = objective.type === 'visit_zone' && objective.zone ? objective.zone : (target && target.zone) || null;
+    if (view) {
+        // The spot straight in front (or on the walker's side): what a caller without the controls shows.
+        let way = view.front;
+        if (!way) {
+            const from = triple(here) || [view.look[0], 0, view.look[2] + 1];
+            const dx = from[0] - view.look[0];
+            const dz = from[2] - view.look[2];
+            const length = Math.hypot(dx, dz);
+            way = length < 1e-3 ? [0, 1] : [dx / length, dz / length];
+        }
+        return {position: [view.look[0] + way[0] * STOP, view.floor, view.look[2] + way[1] * STOP], face: view.look.slice(),
+            box: null, view: view};
+    }
+    const zoneid = objective.type === 'visit_zone' && objective.zone ? objective.zone : null;
     const zone = zoneid ? zones.find((z) => z.id === zoneid) || null : null;
-    const face = marker ? [marker.x, marker.y, marker.z] : null;
     if (zone) {
         const c = triple(zone.center);
         const s = triple(zone.size);
@@ -215,29 +414,16 @@ export const placeOf = (THREE, doc, handle, objective, here) => {
             const inset = (size) => Math.max(0, Math.min(0.15, size / 4));
             return {
                 position: [c[0], c[1] - s[1] / 2, c[2]],
-                face: face,
+                face: null,
                 box: {
                     minx: c[0] - s[0] / 2 + inset(s[0]), maxx: c[0] + s[0] / 2 - inset(s[0]),
                     minz: c[2] - s[2] / 2 + inset(s[2]), maxz: c[2] + s[2] / 2 - inset(s[2]),
                 },
+                view: null,
             };
         }
     }
-    if (!marker) {
-        return null;
-    }
-    const from = triple(here) || [marker.x, 0, marker.z + 1];
-    let dx = from[0] - marker.x;
-    let dz = from[2] - marker.z;
-    const length = Math.hypot(dx, dz);
-    if (length < 1e-3) {
-        dx = 0;
-        dz = 1;
-    } else {
-        dx /= length;
-        dz /= length;
-    }
-    return {position: [marker.x + dx * STOP, marker.y - MARKER_HEIGHT, marker.z + dz * STOP], face: face, box: null};
+    return null;
 };
 
 /**
@@ -246,16 +432,36 @@ export const placeOf = (THREE, doc, handle, objective, here) => {
  * Options: parent (THREE.Object3D in world space: the scene), controls (controls.attach's API), element
  * (HTMLElement whose pointer and key input counts as activity), active() → whether guidance may show
  * (no headset, no photo room, no panel open), nextTarget(vector) → the next station's marker position
- * (THREE.Vector3 filled) or null.
+ * (THREE.Vector3 filled) or null, room() → {doc, handle} of the room shown (the chevrons then lead to the
+ * next station's viewing spot, not to its marker).
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object} options Options.
- * @returns {Object} {update(dt), showNext(), takeMeThere(place) → boolean, hide(), dispose()}
+ * @returns {Object} {update(dt), showNext(), takeMeThere(place) → boolean, isShowing(), hide(), dispose()}
  */
 export const createGuide = (THREE, options) => {
     const controls = options.controls;
     const active = typeof options.active === 'function' ? options.active : () => true;
     const nextTarget = typeof options.nextTarget === 'function' ? options.nextTarget : () => null;
+    const room = typeof options.room === 'function' ? options.room : () => null;
+
+    /**
+     * The view of the next station (stationView), or null.
+     *
+     * @returns {Object|null}
+     */
+    const nextView = () => {
+        const shown = room();
+        if (!shown || !shown.doc || !shown.handle || !shown.handle.items) {
+            return null;
+        }
+        for (const record of shown.handle.items.values()) {
+            if (record.badgecanvas && record.state === 'next' && record.group && isShown(record.group)) {
+                return stationView(THREE, shown.doc, shown.handle, record.item);
+            }
+        }
+        return null;
+    };
     const group = new THREE.Group();
     group.name = 'vrroom-guide';
     options.parent.add(group);
@@ -400,14 +606,6 @@ export const createGuide = (THREE, options) => {
     };
 
     /**
-     * The part of a line from `from` to `to` metres along it.
-     *
-     * @param {number[][]} points [[x, y, z]]
-     * @param {number} from Start (m).
-     * @param {number} to End (m).
-     * @returns {number[][]}
-     */
-    /**
      * The point a distance along one segment of a path.
      *
      * @param {number[]} a Segment start.
@@ -421,6 +619,14 @@ export const createGuide = (THREE, options) => {
         return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
     };
 
+    /**
+     * The part of a line from `from` to `to` metres along it.
+     *
+     * @param {number[][]} points [[x, y, z]]
+     * @param {number} from Start (m).
+     * @param {number} to End (m).
+     * @returns {number[][]}
+     */
     const cut = (points, from, to) => {
         const out = [];
         let along = 0;
@@ -457,8 +663,14 @@ export const createGuide = (THREE, options) => {
         dx /= length;
         dz /= length;
         const goal = [target.x + dx * STOP, target.y - MARKER_HEIGHT, target.z + dz * STOP];
-        const path = controls.findPath(goal);
-        const line = path ? path.points : [here, goal];
+        // To the station's viewing spot when it is known (the same spot "take me there" walks to).
+        const view = nextView();
+        const viewpath = view && typeof controls.findViewPath === 'function' ? controls.findViewPath(view) : null;
+        const path = viewpath ? null : controls.findPath(goal);
+        let line = path ? path.points : [here, goal];
+        if (viewpath) {
+            line = viewpath.points;
+        }
         const part = cut(line, GUIDE_AHEAD, GUIDE_AHEAD + GUIDE_LENGTH);
         if (part.length < 2) {
             return false;
@@ -625,7 +837,21 @@ export const createGuide = (THREE, options) => {
                 return false;
             }
             guide = null;
+            if (place.view && typeof controls.walkToView === 'function') {
+                // A station: to its viewing spot in front of the content, facing it (up the stairs when the
+                // walk mesh joins the floors; otherwise the controls jump and the viewer fades).
+                return controls.walkToView(place.view, {land: true});
+            }
             return controls.walkToGoal(place.position, {face: place.face || null, box: place.box || null, land: true});
+        },
+
+        /**
+         * Whether the walk's path and ring or the chevrons are on the floor now (as of the last update).
+         *
+         * @returns {boolean}
+         */
+        isShowing() {
+            return group.visible && (pathmesh.visible || ring.visible || guidemesh.visible);
         },
 
         /** Hide the chevrons. */

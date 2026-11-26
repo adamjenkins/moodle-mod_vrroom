@@ -64,10 +64,37 @@ const RING_RADIUS = 0.45;
  * a tick when done, a dim ring and a padlock while locked.
  */
 const BADGE_COLOURS = {
-    todo: {disc: 'rgba(18, 22, 28, 0.72)', ring: '#ffffff', width: 5, icon: '#ffffff'},
+    todo: {disc: 'rgba(18, 22, 28, 0.72)', ring: '#ffffff', width: 7, icon: '#ffffff'},
     next: {disc: 'rgba(18, 22, 28, 0.78)', ring: '#ffc107', width: 8, icon: '#ffffff'},
     done: {disc: '#2fbf71', ring: '#ffffff', width: 5, icon: '#ffffff'},
     locked: {disc: 'rgba(18, 22, 28, 0.6)', ring: 'rgba(255, 255, 255, 0.5)', width: 4, icon: 'rgba(255, 255, 255, 0.8)'},
+};
+
+/**
+ * Ring colour of a station to do, by marker kind, so the kinds differ at a glance (amber stays for
+ * the next step and green for done). The floor ring under the marker takes the same colour.
+ */
+const KIND_TINTS = {
+    talk: '#20c997',
+    inspect: '#6ea8fe',
+    puzzle: '#b197fc',
+    info: '#ffffff',
+    disc: 'rgba(255, 255, 255, 0.75)',
+};
+
+/**
+ * The floor ring's colour for a marker kind and state.
+ *
+ * @param {string} kind Marker kind.
+ * @param {string} state Station state.
+ * @returns {number} 0xrrggbb
+ */
+const floorTint = (kind, state) => {
+    if (state === 'next') {
+        return 0xffc107;
+    }
+    const tint = KIND_TINTS[kind];
+    return tint && tint.charAt(0) === '#' && kind !== 'info' ? parseInt(tint.slice(1), 16) : 0x6ec1ff;
 };
 
 /** Amber of the next step, the dwell ring and the halo. */
@@ -96,6 +123,25 @@ const LABEL_HUD_PX = 56;
 /** How often each label checks whether its station is in sight (s). */
 const LABEL_SIGHT_TIME = 0.3;
 
+/**
+ * Station labels and markers make way for faces: they fade to YIELD_OPACITY over YIELD_TIME (s) while
+ * a head is within YIELD_ANGLE of them as seen from the camera, and nearer (HEAD_RADIUS m: a head's
+ * own size, for a face close by).
+ */
+const YIELD_OPACITY = 0.15;
+const YIELD_TIME = 0.15;
+const YIELD_ANGLE = 6 * Math.PI / 180;
+const HEAD_RADIUS = 0.16;
+
+/**
+ * How much of a station's label or marker shows while it makes way for a face (1 when clear).
+ *
+ * @param {Object} record The station's record.
+ * @param {string} key labelyield or markeryield.
+ * @returns {number}
+ */
+const yieldOf = (record, key) => (typeof record[key] === 'number' ? record[key] : 1);
+
 /** How long a station marker's pop takes when it turns to done (s). */
 const POP_TIME = 0.45;
 
@@ -107,19 +153,22 @@ const STATE_OPACITY = {todo: 1, next: 1, done: 0.85, locked: 0.6};
  * states. Drawn for this viewer in the shared icon style (round caps, stroke 2).
  */
 const ICONS = {
-    // A speech bubble.
-    talk: 'M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H10l-5 4v-4H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z',
-    // A magnifier.
-    inspect: 'M10.5 3.5a7 7 0 1 0 0 14a7 7 0 1 0 0-14M15.5 15.5L21 21',
-    // A key.
-    puzzle: 'M7.5 12a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9M10.7 13.3L20 4M16 8l2.5 2.5M18.5 5.5L21 8',
-    // An "i".
-    info: 'M12 17v-6.5M12 7h.01',
+    // A speech bubble with a tail at the lower left.
+    talk: 'M5.5 4h13a2.5 2.5 0 0 1 2.5 2.5v8a2.5 2.5 0 0 1-2.5 2.5H11l-5 4v-4h-.5A2.5 2.5 0 0 1 3 14.5v-8A2.5 2.5 0 0 1 5.5 4z',
+    // A magnifier: a round lens and a short thick handle.
+    inspect: 'M10 3.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13M15 15l5.5 5.5',
+    // A key: a round bow, the shaft and two teeth.
+    puzzle: 'M7.5 11.5a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9M10.7 12.8L20 3.5M15.5 8l3 3M18 5.5l2.5 2.5',
+    // The stem of a bold "i" (its dot is filled: INFO_DOT).
+    info: 'M12 10.5v8',
     // A dot (filled).
-    disc: 'M12 8.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7',
+    disc: 'M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6',
     done: 'M20 6L9 17l-5-5',
     locked: 'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4',
 };
+
+/** The dot of the "i" (filled). */
+const INFO_DOT = 'M12 4.6a1.9 1.9 0 1 0 0 3.8a1.9 1.9 0 1 0 0-3.8';
 
 /**
  * Whether the user asked for less motion.
@@ -170,7 +219,9 @@ const floorPoint = (value) => {
 /**
  * The marker of a station, from what it holds: a place to talk (on a role-play spot), something to
  * inspect (pictures, models, sound or video), a puzzle (a question, or a step of an escape room), or
- * something to read; else a plain disc. An explicit item.marker (or content.marker) wins.
+ * something to read; else a plain disc (a station with no content). In a role-play room a station
+ * whose text is a line to say (a question, an exclamation or a quotation) is a place to talk too.
+ * An explicit item.marker (or content.marker) wins.
  *
  * Context: zones (Map or list of zones by id: a station's place is its zone's centre), roleplay
  * ([{a: {position}, b: {position}}]), openers (interactables that open this station), escape
@@ -220,7 +271,15 @@ export const markerKind = (item, context = {}) => {
             openers.some((o) => o && ['image', 'model', 'media'].indexOf(o.kind) >= 0)) {
         return 'inspect';
     }
-    const text = typeof content.text === 'string' ? content.text.replace(/<[^>]*>/g, '').trim() : '';
+    // The server sends the text formatted as html (scene_formatter::prepare_content); the editor has text.
+    const text = [content.html, content.text].filter((t) => typeof t === 'string').join(' ')
+        .replace(/<[^>]*>/g, ' ').replace(/&nbsp;|&#160;/g, ' ').replace(/&quot;|&#0?34;/g, '"')
+        .replace(/\s+/g, ' ').trim();
+    // In a role-play room, a station whose text is a line to say (a question, an exclamation or a
+    // quotation) is a place to talk.
+    if (text && spots.length && /[?!\u00bf\u00a1\u00ab\u00bb\u201c\u201d"]/.test(text)) {
+        return 'talk';
+    }
     return text ? 'info' : 'disc';
 };
 
@@ -229,7 +288,7 @@ export const markerKind = (item, context = {}) => {
  * white line icon; an amber ring for the next station, a green disc with a tick when done, a
  * padlock while locked. A dwell in progress draws an amber arc round the outside.
  *
- * @param {HTMLCanvasElement} canvas The canvas (128 × 128).
+ * @param {HTMLCanvasElement} canvas The canvas (square: 256 × 256 in the room).
  * @param {string} kind Marker kind (talk, inspect, puzzle, info, disc).
  * @param {string} state todo, next, done or locked.
  * @param {number|null} [progress] Share of the dwell done (0–1), or null.
@@ -237,28 +296,35 @@ export const markerKind = (item, context = {}) => {
 const drawBadge = (canvas, kind, state, progress = null) => {
     const ctx = canvas.getContext('2d');
     const size = canvas.width;
+    // Line widths are given for a 128 px canvas.
+    const k = size / 128;
     const c = size / 2;
     const look = BADGE_COLOURS[state] || BADGE_COLOURS.todo;
-    const radius = size / 2 - 16;
+    const radius = size / 2 - 14 * k;
+    let ring = look.ring;
+    if (state === 'todo') {
+        // A station to do: the ring in the kind's colour.
+        ring = KIND_TINTS[kind] || look.ring;
+    }
     ctx.clearRect(0, 0, size, size);
     ctx.beginPath();
     ctx.arc(c, c, radius, 0, Math.PI * 2);
     ctx.fillStyle = look.disc;
     ctx.fill();
-    ctx.lineWidth = look.width;
-    ctx.strokeStyle = look.ring;
+    ctx.lineWidth = look.width * k;
+    ctx.strokeStyle = ring;
     ctx.stroke();
     if (typeof progress === 'number' && progress > 0) {
         // The dwell: a faint track and the amber share done, clockwise from the top.
         ctx.lineCap = 'round';
-        ctx.lineWidth = 7;
+        ctx.lineWidth = 7 * k;
         ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
         ctx.beginPath();
-        ctx.arc(c, c, size / 2 - 5, 0, Math.PI * 2);
+        ctx.arc(c, c, size / 2 - 5 * k, 0, Math.PI * 2);
         ctx.stroke();
         ctx.strokeStyle = AMBER;
         ctx.beginPath();
-        ctx.arc(c, c, size / 2 - 5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, progress));
+        ctx.arc(c, c, size / 2 - 5 * k, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, progress));
         ctx.stroke();
     }
     let icon = ICONS[kind] || ICONS.disc;
@@ -269,12 +335,13 @@ const drawBadge = (canvas, kind, state, progress = null) => {
         return;
     }
     ctx.save();
-    const box = radius * 1.05;
+    // A big bold icon: its 24-unit box spans about 62% of the disc, so the drawn shape fills about 55%.
+    const box = radius * 2 * 0.62;
     ctx.translate(c - box / 2, c - box / 2);
     ctx.scale(box / 24, box / 24);
     ctx.strokeStyle = look.icon;
     ctx.fillStyle = look.icon;
-    ctx.lineWidth = state === 'done' ? 2.8 : 2.2;
+    ctx.lineWidth = state === 'done' ? 3.4 : 2.8;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     const path = new Path2D(icon);
@@ -282,6 +349,9 @@ const drawBadge = (canvas, kind, state, progress = null) => {
         ctx.fill(path);
     } else {
         ctx.stroke(path);
+    }
+    if (icon === ICONS.info) {
+        ctx.fill(new Path2D(INFO_DOT));
     }
     ctx.restore();
 };
@@ -761,8 +831,9 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
     const buildHotspot = (record) => {
         const item = record.item;
         const canvas = document.createElement('canvas');
-        canvas.width = 128;
-        canvas.height = 128;
+        // Drawn at 256 px so the icon's lines stay crisp on a marker seen close in a headset.
+        canvas.width = 256;
+        canvas.height = 256;
         record.kindicon = kindOf(item);
         record.state = 'todo';
         record.progress = null;
@@ -798,8 +869,8 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
         if (!panoramic && height > 0.3 && height < 3) {
             const ring = new THREE.Mesh(
                 new THREE.RingGeometry(RING_RADIUS * 0.7, RING_RADIUS, 48),
-                new THREE.MeshBasicMaterial({color: 0x6ec1ff, transparent: true, opacity: 0.45, depthWrite: false,
-                    side: THREE.DoubleSide})
+                new THREE.MeshBasicMaterial({color: floorTint(record.kindicon, 'todo'), transparent: true, opacity: 0.45,
+                    depthWrite: false, side: THREE.DoubleSide})
             );
             ring.rotation.x = -Math.PI / 2;
             ring.position.y = 0.02 - height;
@@ -913,7 +984,7 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
         record.progress = null;
         redrawBadge(record);
         if (record.ring) {
-            record.ring.material.color.set(state === 'next' ? 0xffc107 : 0x6ec1ff);
+            record.ring.material.color.set(floorTint(record.kindicon, state));
         }
         refreshItem(record);
         return justdone;
@@ -1110,12 +1181,13 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
                 opacity = Math.min(opacity, STATE_OPACITY.locked);
             }
             record.baseopacity = opacity;
-            record.sphere.material.opacity = opacity;
+            record.sphere.material.opacity = opacity * yieldOf(record, 'markeryield');
             if (record.ring) {
                 record.ring.material.opacity = 0.45 * opacity;
             }
             if (record.label) {
-                record.label.material.opacity = opacity * (record.labelshown === undefined ? 1 : record.labelshown);
+                record.label.material.opacity = opacity * (record.labelshown === undefined ? 1 : record.labelshown) *
+                    yieldOf(record, 'labelyield');
             }
         }
     };
@@ -1432,7 +1504,7 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
                             glow = Math.max(glow, 0.4);
                         }
                         const base = record.baseopacity === undefined ? 1 : record.baseopacity;
-                        record.halo.material.opacity = glow * base;
+                        record.halo.material.opacity = glow * base * yieldOf(record, 'markeryield');
                         record.halo.visible = glow > 0 && record.group.visible;
                         const halosize = BADGE_SIZE * (lit ? 3.2 : 2.4) * (size / BADGE_SIZE);
                         record.halo.scale.set(halosize, halosize, 1);
@@ -1547,6 +1619,9 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
                     if (kind !== record.kindicon) {
                         record.kindicon = kind;
                         redrawBadge(record);
+                        if (record.ring) {
+                            record.ring.material.color.set(floorTint(kind, record.state));
+                        }
                     }
                 }
             });
@@ -1651,8 +1726,69 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
                 record.labelshown = shown + (goal - shown) * rate;
                 const base = record.baseopacity === undefined ? 1 : record.baseopacity;
                 // The whole label fades (one opacity), and an invisible one is not drawn at all.
-                record.label.material.opacity = base * record.labelshown;
+                record.label.material.opacity = base * record.labelshown * yieldOf(record, 'labelyield');
                 record.label.visible = record.labelshown > 0.02;
+            });
+        },
+
+        /**
+         * Make way for people: a station label or marker fades to YIELD_OPACITY (over YIELD_TIME)
+         * while someone's head is in front of it, within YIELD_ANGLE of it as seen from the camera and
+         * nearer than it; every label fades the same way while dimlabels is set (a role card is open).
+         * Call every frame, on a screen and in a headset, after declutter().
+         *
+         * @param {Object} camera THREE.Camera (its world position is the eye).
+         * @param {Object[]} heads THREE.Vector3 world positions of the heads drawn now.
+         * @param {number} dt Seconds since the last frame.
+         * @param {boolean} [dimlabels] Whether every label fades (a role card is open).
+         */
+        makeWay(camera, heads, dt, dimlabels = false) {
+            if (editor || !camera) {
+                return;
+            }
+            const campos = camera.getWorldPosition(new THREE.Vector3());
+            const faces = (Array.isArray(heads) ? heads : []).map((h) => {
+                const direction = h.clone().sub(campos);
+                const distance = direction.length();
+                // A near face covers more of the view than YIELD_ANGLE: its own size counts too.
+                const angle = Math.max(YIELD_ANGLE, Math.atan2(HEAD_RADIUS, Math.max(distance, 1e-3)));
+                return distance > 1e-3 ? {direction: direction.divideScalar(distance), distance: distance,
+                    cos: Math.cos(angle)} : null;
+            }).filter((f) => f);
+            const where = new THREE.Vector3();
+            const covered = (object) => {
+                if (!object || !faces.length) {
+                    return false;
+                }
+                object.getWorldPosition(where).sub(campos);
+                const distance = where.length();
+                if (distance < 1e-3) {
+                    return false;
+                }
+                where.divideScalar(distance);
+                return faces.some((f) => f.distance < distance - 0.1 && f.direction.dot(where) >= f.cos);
+            };
+            const step = Math.min(1, Math.max(0, Number(dt) || 0) / YIELD_TIME) * (1 - YIELD_OPACITY);
+            const toward = (value, goal) => {
+                const now = value === undefined ? 1 : value;
+                return goal < now ? Math.max(goal, now - step) : Math.min(goal, now + step);
+            };
+            items.forEach((record) => {
+                if ((!record.label && !record.badgecanvas) || !record.group.visible) {
+                    return;
+                }
+                // The marker and its label go together when a face is in front of either.
+                const face = covered(record.badgecanvas ? record.sphere : null) || covered(record.label);
+                const base = record.baseopacity === undefined ? 1 : record.baseopacity;
+                if (record.badgecanvas && record.sphere) {
+                    record.markeryield = toward(record.markeryield, face ? YIELD_OPACITY : 1);
+                    record.sphere.material.opacity = base * record.markeryield;
+                }
+                if (record.label) {
+                    record.labelyield = toward(record.labelyield, face || dimlabels ? YIELD_OPACITY : 1);
+                    const shown = record.labelshown === undefined ? 1 : record.labelshown;
+                    record.label.material.opacity = base * shown * record.labelyield;
+                }
             });
         },
 
