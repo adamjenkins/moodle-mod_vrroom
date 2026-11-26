@@ -436,7 +436,7 @@ const start = (root, api, response, strings) => {
     const features = featuresOf(context.info);
     context.info.features = features;
     // The backend's own words for some labels (info.labels), before anything is drawn.
-    setLabels(context.info.labels);
+    setLabels(context.info.labels, features.photoonly);
     Object.keys(strings).forEach((key) => {
         strings[key] = labelOf(key, strings[key]);
     });
@@ -1354,6 +1354,16 @@ const start = (root, api, response, strings) => {
             buttons.title = why;
         } else {
             buttons.removeAttribute('title');
+        }
+        // The phone's "More" menu (the buttons after the first two): usable with a photo, gone when it has no item.
+        const more = region(buttons, 'vrroom-editor-addmore');
+        if (more) {
+            const items = Array.from(more.querySelectorAll('.dropdown-menu > li'));
+            more.classList.toggle('d-none', items.every((item) => item.classList.contains('d-none')));
+            const toggle = more.querySelector('.dropdown-toggle');
+            if (toggle) {
+                toggle.disabled = !active;
+            }
         }
     };
 

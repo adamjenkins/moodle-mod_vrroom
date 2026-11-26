@@ -20,6 +20,9 @@
     The live room panel of the built-in viewer: the notice about what joining shares (IP address
     included), the group room choice, join and leave, the voice controls (with the Camera button and a
     small self view when webcams are allowed) and the people in the room.
+    Once joined, live/panel collapses it to one line (vrroom-liveroom-collapsed on the section): the
+    summary ("You are in Room 1 · 2 people"), "Show details" and Leave; the parts marked vrroom-live-more
+    show only before joining or with the details open.
     With roomlist, the single Join button is replaced by the list of rooms
     (vrroomruntime_builtin/liveroomlist, rendered into vrroom-live-roomsbody by live/panel).
 
@@ -29,9 +32,10 @@
     Data attributes required for JS:
     * data-region: vrroom-live-notice, vrroom-live-group, vrroom-live-status, vrroom-live-voice, vrroom-live-ptt,
       vrroom-live-insecure, vrroom-live-people, vrroom-live-participants, vrroom-live-count, vrroom-live-current,
-      vrroom-live-rooms, vrroom-live-roomsheading, vrroom-live-roomsbody, vrroom-live-camcontrol, vrroom-live-selfview
+      vrroom-live-rooms, vrroom-live-roomsheading, vrroom-live-roomsbody, vrroom-live-camcontrol, vrroom-live-selfview,
+      vrroom-live-summary, vrroom-live-summarytext
     * data-action: vrroom-live-join, vrroom-live-leave, vrroom-live-mic, vrroom-live-mute, vrroom-live-talk,
-      vrroom-live-cam
+      vrroom-live-cam, vrroom-live-details
 
     Context variables required for this template:
     * cmid - course module id
@@ -63,21 +67,25 @@
         "roomlist": true
     }
 }}
-<h3 class="h5" id="vrroom-liveroom-heading-{{cmid}}">{{#str}}liveroom, vrroomruntime_builtin{{/str}}</h3>
+<h3 class="h5 vrroom-live-more" id="vrroom-liveroom-heading-{{cmid}}">{{#str}}liveroom, vrroomruntime_builtin{{/str}}</h3>
 {{#noticeshort}}
-<p class="small mb-1" data-region="vrroom-live-noticeshort">{{noticeshort}} <button type="button" class="btn btn-link btn-sm p-0 align-baseline" data-action="vrroom-live-noticemore" aria-expanded="false" aria-controls="vrroom-live-noticefull-{{cmid}}">{{#str}}livenoticemore, vrroomruntime_builtin{{/str}}</button></p>
-<p class="small d-none" id="vrroom-live-noticefull-{{cmid}}" data-region="vrroom-live-noticefull">{{#notice}}{{notice}}{{/notice}}{{^notice}}{{#video}}{{#str}}livenoticevideo, vrroomruntime_builtin{{/str}}{{/video}}{{^video}}{{#str}}livenotice, vrroomruntime_builtin{{/str}}{{/video}}{{/notice}}</p>
+<p class="small mb-1 vrroom-live-more" data-region="vrroom-live-noticeshort">{{noticeshort}} <button type="button" class="btn btn-link btn-sm p-0 align-baseline" data-action="vrroom-live-noticemore" aria-expanded="false" aria-controls="vrroom-live-noticefull-{{cmid}}">{{#str}}livenoticemore, vrroomruntime_builtin{{/str}}</button></p>
+<p class="small d-none vrroom-live-more" id="vrroom-live-noticefull-{{cmid}}" data-region="vrroom-live-noticefull">{{#notice}}{{notice}}{{/notice}}{{^notice}}{{#video}}{{#str}}livenoticevideo, vrroomruntime_builtin{{/str}}{{/video}}{{^video}}{{#str}}livenotice, vrroomruntime_builtin{{/str}}{{/video}}{{/notice}}</p>
 {{/noticeshort}}
 {{^noticeshort}}
-<p class="small" data-region="vrroom-live-notice">{{#notice}}{{notice}}{{/notice}}{{^notice}}{{#video}}{{#str}}livenoticevideo, vrroomruntime_builtin{{/str}}{{/video}}{{^video}}{{#str}}livenotice, vrroomruntime_builtin{{/str}}{{/video}}{{/notice}}</p>
+<p class="small vrroom-live-more" data-region="vrroom-live-notice">{{#notice}}{{notice}}{{/notice}}{{^notice}}{{#video}}{{#str}}livenoticevideo, vrroomruntime_builtin{{/str}}{{/video}}{{^video}}{{#str}}livenotice, vrroomruntime_builtin{{/str}}{{/video}}{{/notice}}</p>
 {{/noticeshort}}
 {{#nogroup}}
 <p class="alert alert-info">{{#str}}livenogroup, vrroomruntime_builtin{{/str}}</p>
 {{/nogroup}}
 {{#canjoin}}
 <div class="vrroom-live-controls d-flex flex-wrap align-items-end gap-2 mb-2">
+    <span class="vrroom-live-summary align-items-center flex-wrap gap-2 align-self-center" data-region="vrroom-live-summary">
+        <span class="vrroom-live-summarytext fw-bold" data-region="vrroom-live-summarytext"></span>
+        <button type="button" class="btn btn-link btn-sm p-0" data-action="vrroom-live-details" aria-expanded="false" aria-controls="vrroom-live-people-{{cmid}}">{{#str}}livedetailsshow, vrroomruntime_builtin{{/str}}</button>
+    </span>
     {{#hasgroups}}
-    <div class="vrroom-live-groupchoice">
+    <div class="vrroom-live-groupchoice vrroom-live-more">
         <label class="form-label mb-1" for="vrroom-live-group-{{cmid}}">{{#str}}livegroupselect, vrroomruntime_builtin{{/str}}</label>
         <select id="vrroom-live-group-{{cmid}}" class="form-select" data-region="vrroom-live-group">
             {{#groups}}
@@ -90,19 +98,19 @@
     <button type="button" class="btn btn-primary" data-action="vrroom-live-join">{{#str}}livejoin, vrroomruntime_builtin{{/str}}</button>
     {{/roomlist}}
     {{#roomlist}}
-    <p class="vrroom-live-current fw-bold mb-0 align-self-center d-none" data-region="vrroom-live-current"></p>
+    <p class="vrroom-live-current vrroom-live-more fw-bold mb-0 align-self-center d-none" data-region="vrroom-live-current"></p>
     {{/roomlist}}
     <button type="button" class="btn btn-secondary d-none" data-action="vrroom-live-leave">{{#str}}liveleave, vrroomruntime_builtin{{/str}}</button>
 </div>
 {{#roomlist}}
-<div class="vrroom-live-rooms mb-2" data-region="vrroom-live-rooms">
+<div class="vrroom-live-rooms vrroom-live-more mb-2" data-region="vrroom-live-rooms">
     <h4 class="h6" id="vrroom-live-roomsheading-{{cmid}}" tabindex="-1" data-region="vrroom-live-roomsheading">{{#str}}liverooms, vrroomruntime_builtin{{/str}}</h4>
     <div data-region="vrroom-live-roomsbody"></div>
 </div>
 {{/roomlist}}
 {{/canjoin}}
 <p class="vrroom-live-status mb-2" data-region="vrroom-live-status" role="status"></p>
-<div class="vrroom-live-voice d-none mb-2" data-region="vrroom-live-voice">
+<div class="vrroom-live-voice vrroom-live-more d-none mb-2" data-region="vrroom-live-voice">
     {{#secure}}
     <div class="d-flex flex-wrap align-items-center gap-2">
         <button type="button" class="btn btn-outline-primary btn-sm" data-action="vrroom-live-mic">{{#str}}livemicon, vrroomruntime_builtin{{/str}}</button>
@@ -122,7 +130,7 @@
     <p class="small text-muted mb-0" data-region="vrroom-live-insecure">{{#str}}livemicinsecure, vrroomruntime_builtin{{/str}}</p>
     {{/secure}}
 </div>
-<div class="vrroom-live-people d-none" data-region="vrroom-live-people">
+<div class="vrroom-live-people vrroom-live-more d-none" id="vrroom-live-people-{{cmid}}" data-region="vrroom-live-people">
     <h4 class="h6" data-region="vrroom-live-count">{{#str}}liveparticipants, vrroomruntime_builtin, {{count}}{{/str}}</h4>
     <div class="vrroom-live-participants mb-0" data-region="vrroom-live-participants"></div>
 </div>

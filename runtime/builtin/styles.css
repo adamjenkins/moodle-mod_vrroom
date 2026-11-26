@@ -28,8 +28,10 @@
     display: none;
 }
 
-/* Fullscreen: the viewport fills the screen, the room takes all but the bar. */
-.vrroom-viewport:fullscreen {
+/* Fullscreen: the viewport fills the screen, the room takes all but the bar. The same for pseudo
+   fullscreen (browsers without element fullscreen, such as iPhone Safari, or when it is refused). */
+.vrroom-viewport:fullscreen,
+.vrroom-viewport.vrroom-pseudo-fullscreen {
     display: flex;
     flex-direction: column;
     /* Clip, not hidden: nothing may scroll the room up inside the screen (a panel taking the focus). */
@@ -37,7 +39,34 @@
     background-color: #20242a;
 }
 
-.vrroom-viewport:fullscreen .vrroom-stage {
+/* Pseudo fullscreen: fixed over the whole page, above Moodle's navigation bar (1030), sticky footer
+   and drawers (1035), below modals (1055). */
+.vrroom-viewport.vrroom-pseudo-fullscreen {
+    position: fixed;
+    inset: 0;
+    z-index: 1050;
+    width: 100%;
+    height: 100vh;
+    margin: 0;
+    overscroll-behavior: none;
+}
+
+/* The visible height on phones, without the browser's address bar. */
+@supports (height: 100dvh) {
+    .vrroom-viewport.vrroom-pseudo-fullscreen {
+        height: 100dvh;
+    }
+}
+
+/* The page under a pseudo fullscreen room does not scroll. */
+html.vrroom-noscroll,
+html.vrroom-noscroll body {
+    overflow: hidden;
+    overscroll-behavior: none;
+}
+
+.vrroom-viewport:fullscreen .vrroom-stage,
+.vrroom-viewport.vrroom-pseudo-fullscreen .vrroom-stage {
     flex: 1 1 0;
     height: auto;
     min-height: 0;
@@ -61,6 +90,28 @@
     display: inline-flex;
 }
 
+/* The live room panel once joined: one line (who is where, "Show details", Leave) until the details
+   are opened; before joining it shows everything. */
+.vrroom-live-summary {
+    display: none;
+}
+
+.vrroom-liveroom.vrroom-liveroom-joined .vrroom-live-summary {
+    display: inline-flex;
+}
+
+.vrroom-liveroom.vrroom-liveroom-joined:not(.vrroom-liveroom-collapsed) .vrroom-live-summarytext,
+.vrroom-liveroom.vrroom-liveroom-collapsed .vrroom-live-more {
+    display: none;
+}
+
+/* Out of fullscreen too, once joined, the microphone, the people and Leave are among the room's
+   buttons (on screens wide enough for them), as the panel under the room is down to one line. */
+@media (min-width: 576px) {
+    .vrroom-viewport.vrroom-live-joined .vrroom-hud-live {
+        display: inline-flex;
+    }
+}
 
 /* Fullscreen with the controls hidden ("Hide controls"): the room fills the whole screen. */
 .vrroom-viewport.vrroom-controls-hidden > .vrroom-stagebar,
@@ -748,7 +799,8 @@
 
     /* Fullscreen: a sheet at the bottom of the room, above the bar under it (fixed to the bottom
        of the screen it would lie over the bar and take its clicks), below the room's buttons. */
-    .vrroom-viewport:fullscreen .vrroom-overlay {
+    .vrroom-viewport:fullscreen .vrroom-overlay,
+    .vrroom-viewport.vrroom-pseudo-fullscreen .vrroom-overlay {
         position: absolute;
         bottom: 0;
         max-height: calc(100% - 3.5rem);

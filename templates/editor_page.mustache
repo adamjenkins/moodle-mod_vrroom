@@ -34,7 +34,8 @@
     * data-action="vrroom-editor-undo", "vrroom-editor-redo", "vrroom-editor-save", "vrroom-editor-tab" with data-tab
     * data-action="vrroom-editor-note-close", "vrroom-editor-exit", "vrroom-editor-empty-add"
     * data-region="vrroom-editor-addbuttons": the Add menu's items as buttons, shown instead of the menu in a
-      photo-only editor
+      photo-only editor; on a phone only the first two stay, the others (class vrroom-editor-addextra) go into
+      data-region="vrroom-editor-addmore", a "More" menu
     * data-label="<string key>" on labels whose text the editor's backend may replace (mod_vrroom/editor_labels)
     * data-region="vrroom-editor-modes", "vrroom-editor-add-mediahead", "vrroom-editor-done", "vrroom-editor-tabs",
       "vrroom-editor-photohelp", "vrroom-editor-adddropdown", "vrroom-editor-exit", "vrroom-editor-keyhint",
@@ -86,21 +87,34 @@
             <button type="button" class="btn btn-secondary" data-action="vrroom-editor-add" data-kind="portal" disabled>
                 {{#pix}}t/add, core{{/pix}}<span data-label="editoraddportal">{{#str}}editoraddportal, mod_vrroom{{/str}}</span>
             </button>
-            <button type="button" class="btn btn-secondary" data-action="vrroom-editor-add" data-kind="image" disabled>
+            <button type="button" class="btn btn-secondary vrroom-editor-addextra" data-action="vrroom-editor-add" data-kind="image" disabled>
                 {{#pix}}t/add, core{{/pix}}<span>{{#str}}editoraddimage, mod_vrroom{{/str}}</span>
             </button>
-            <button type="button" class="btn btn-secondary" data-action="vrroom-editor-add" data-kind="text" disabled>
+            <button type="button" class="btn btn-secondary vrroom-editor-addextra" data-action="vrroom-editor-add" data-kind="text" disabled>
                 {{#pix}}t/add, core{{/pix}}<span>{{#str}}editoraddtext, mod_vrroom{{/str}}</span>
             </button>
-            <button type="button" class="btn btn-secondary" data-action="vrroom-editor-add" data-kind="model" disabled>
+            <button type="button" class="btn btn-secondary vrroom-editor-addextra" data-action="vrroom-editor-add" data-kind="model" disabled>
                 {{#pix}}t/add, core{{/pix}}<span>{{#str}}editoraddmodel, mod_vrroom{{/str}}</span>
             </button>
-            <button type="button" class="btn btn-secondary" data-action="vrroom-editor-add" data-kind="media" data-media="audio" disabled>
+            <button type="button" class="btn btn-secondary vrroom-editor-addextra" data-action="vrroom-editor-add" data-kind="media" data-media="audio" disabled>
                 {{#pix}}t/add, core{{/pix}}<span>{{#str}}editormedia_audio, mod_vrroom{{/str}}</span>
             </button>
-            <button type="button" class="btn btn-secondary" data-action="vrroom-editor-add" data-kind="media" data-media="video" disabled>
+            <button type="button" class="btn btn-secondary vrroom-editor-addextra" data-action="vrroom-editor-add" data-kind="media" data-media="video" disabled>
                 {{#pix}}t/add, core{{/pix}}<span>{{#str}}editormedia_video, mod_vrroom{{/str}}</span>
             </button>
+            <div class="dropdown vrroom-editor-addmore" data-region="vrroom-editor-addmore">
+                <button type="button" class="btn btn-secondary dropdown-toggle" id="vrroom-editor-addmore-{{cmid}}"
+                        data-bs-toggle="dropdown" aria-haspopup="true" aria-expanded="false" disabled>
+                    {{#pix}}t/add, core{{/pix}}<span>{{#str}}editoraddmore, mod_vrroom{{/str}}</span>
+                </button>
+                <ul class="dropdown-menu" aria-labelledby="vrroom-editor-addmore-{{cmid}}">
+                    <li><button type="button" class="dropdown-item" data-action="vrroom-editor-add" data-kind="image" disabled>{{#str}}editoraddimage, mod_vrroom{{/str}}</button></li>
+                    <li><button type="button" class="dropdown-item" data-action="vrroom-editor-add" data-kind="text" disabled>{{#str}}editoraddtext, mod_vrroom{{/str}}</button></li>
+                    <li><button type="button" class="dropdown-item" data-action="vrroom-editor-add" data-kind="model" disabled>{{#str}}editoraddmodel, mod_vrroom{{/str}}</button></li>
+                    <li><button type="button" class="dropdown-item" data-action="vrroom-editor-add" data-kind="media" data-media="audio" disabled>{{#str}}editormedia_audio, mod_vrroom{{/str}}</button></li>
+                    <li><button type="button" class="dropdown-item" data-action="vrroom-editor-add" data-kind="media" data-media="video" disabled>{{#str}}editormedia_video, mod_vrroom{{/str}}</button></li>
+                </ul>
+            </div>
         </div>
         <div class="btn-group" role="group" data-region="vrroom-editor-modes" aria-label="{{#str}}editormodetranslate, mod_vrroom{{/str}}, {{#str}}editormoderotate, mod_vrroom{{/str}}, {{#str}}editormodescale, mod_vrroom{{/str}}">
             <button type="button" class="btn btn-outline-secondary active" data-action="vrroom-editor-mode" data-mode="translate" aria-pressed="true">{{#str}}editormodetranslate, mod_vrroom{{/str}}</button>

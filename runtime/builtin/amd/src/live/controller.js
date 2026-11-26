@@ -56,6 +56,7 @@ const STRINGS = [
     'livecambusy', 'livecamdenied', 'livecamerror', 'livecaminsecure', 'livecamnone', 'livecamoff', 'livecamon',
     'livecamstate_on', 'livehidevideopeer', 'liveshowvideopeer', 'livevoiceunreachable',
     'livevoiceoff', 'livevoicedisabled', 'noticeclose', 'livenoticemore', 'livenoticeless', 'livepeople',
+    'livedetailshide', 'livedetailsshow', 'livesummaryjoined', 'livesummaryone', 'livesummarypeople', 'livesummaryroom',
 ];
 
 /** Camera failure reasons (live/videostate cameraErrorReason) → strings. */
@@ -965,6 +966,7 @@ class LiveController extends Emitter {
             if (this.roomlist) {
                 this.panel.setCurrentRoom(this.roomname ? this.str('livecurrentroom', this.roomname) : '');
             }
+            this.panel.setRoomName(this.roomname || '');
         }
         this.updatePresenceStatus(true);
         this.updateVoiceControls();

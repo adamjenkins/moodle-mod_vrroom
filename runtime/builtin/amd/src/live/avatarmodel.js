@@ -290,12 +290,22 @@ const HAND_RADIUS = 0.045;
 /** Height of the name label above the head centre (m). */
 const LABEL_HEIGHT = 0.3;
 
-/** Size of the label in the room (m). */
-const LABEL_WIDTH = 0.5;
+/** Size of the label in the room (m) up to LABEL_NEAR away. */
+const LABEL_WIDTH = 0.6;
 
-/** Label canvas size (px). */
+/** Height of the label in the room (m) at its own size. */
+const LABEL_TALL = LABEL_WIDTH * 64 / 256;
+
+/** Distance (m) up to which the label keeps its size in the room; further away it keeps its size on screen. */
+const LABEL_NEAR = 3;
+
+/** Most the label grows with distance: a name 8 m away reads as one 3 m away. */
+const LABEL_GROW_MAX = 2.8;
+
+/** Label canvas size (drawing units) and its pixels per unit (sharp when the label grows). */
 const CANVAS_WIDTH = 256;
 const CANVAS_HEIGHT = 64;
+const CANVAS_PIXELS = 2;
 
 /** Longest name shown on the label (characters, then an ellipsis). */
 const NAME_MAX = 24;
@@ -1266,55 +1276,58 @@ const HAND_CURLS = Object.freeze({
  * ry (added to the palm at the forearm end), rx2, ry2 (at the palm end), sides}) or false; extras: more
  * fixed parts (prisms; group 1 is the accent colour); accent: whether the style uses the accent colour.
  *
- * Each style is a silhouette of its own, readable across a room: the mitten one block; the cartoon
- * hand three fat round fingers and a thumb, oversized; the glove a full hand with a flared cuff; the
- * robot a square palm with three square segmented fingers and a wrist joint; the paw a round pad with
- * four short toe beans and a pad in the accent colour, no thumb.
+ * Each style is a silhouette of its own, bold enough to read at 3 m: the mitten one rounded block
+ * and a thumb; the cartoon hand four fat round fingers and a thumb, oversized (scale: its own size on
+ * top of HAND_SCALE); the glove a full hand with a wide flared cuff in the accent colour; the robot a
+ * square palm with three square segmented fingers and a wrist joint in the accent colour; the paw a
+ * round pad with four fat toe beans and a pad in the accent colour, no thumb.
  */
 const HAND_SPECS = Object.freeze({
-    mitten: {sides: 6, palm: {rx: 0.042, ry: 0.015, rx2: 0.044}, cuff: false, accent: false,
-        fingers: [{x: 0, curl: 'block', lengths: [0.045, 0.04], rx: 0.04, ry: 0.013}],
-        thumb: {lengths: [0.035, 0.032], radius: 0.012}},
-    cartoon: {sides: 8, palm: {rx: 0.05, ry: 0.022, rx2: 0.055}, cuff: false, accent: false, spread: 1.6, taper: 0.96,
-        fingers: [{x: -0.035, curl: 'index', lengths: [0.034, 0.03], radius: 0.0175},
-            {x: 0, curl: 'middle', lengths: [0.037, 0.032], radius: 0.0185},
-            {x: 0.035, curl: 'ring', lengths: [0.033, 0.029], radius: 0.0175}],
-        thumb: {lengths: [0.03, 0.027], radius: 0.0175}},
-    glove: {sides: 6, palm: {rx: 0.041, ry: 0.014, rx2: 0.044}, accent: true,
-        cuff: {back: 0.062, length: 0.066, rx: 0.03, ry: 0.03, rx2: 0.007, ry2: 0.009, sides: 8},
-        fingers: [{x: -0.0285, curl: 'index', lengths: [0.036, 0.022, 0.018], radius: 0.0092},
-            {x: -0.0095, curl: 'middle', lengths: [0.039, 0.024, 0.019], radius: 0.0095},
-            {x: 0.0095, curl: 'ring', lengths: [0.036, 0.022, 0.018], radius: 0.009},
-            {x: 0.0285, curl: 'little', lengths: [0.03, 0.017, 0.015], radius: 0.008}],
-        thumb: {lengths: [0.034, 0.03, 0.024], radius: 0.0105}},
-    robot: {sides: 4, palm: {rx: 0.052, ry: 0.026, rx2: 0.052}, cuff: false, accent: true, spread: 0.4, taper: 1, gap: 0.005,
-        fingers: [{x: -0.03, curl: 'index', lengths: [0.024, 0.02, 0.016], radius: 0.0125},
-            {x: 0, curl: 'middle', lengths: [0.026, 0.022, 0.016], radius: 0.0125},
-            {x: 0.03, curl: 'ring', lengths: [0.024, 0.02, 0.016], radius: 0.0125}],
-        thumb: {lengths: [0.024, 0.02], radius: 0.0125},
+    mitten: {sides: 8, palm: {rx: 0.044, ry: 0.019, rx2: 0.047}, cuff: false, accent: false, taper: 0.94,
+        fingers: [{x: 0, curl: 'block', lengths: [0.046, 0.04], rx: 0.043, ry: 0.018}],
+        thumb: {lengths: [0.036, 0.032], radius: 0.015}},
+    cartoon: {sides: 8, palm: {rx: 0.056, ry: 0.024, rx2: 0.06}, cuff: false, accent: false, spread: 1.2, taper: 0.97,
+        scale: 1.12,
+        fingers: [{x: -0.041, curl: 'index', lengths: [0.032, 0.028], radius: 0.0165},
+            {x: -0.0135, curl: 'middle', lengths: [0.036, 0.031], radius: 0.0175},
+            {x: 0.0135, curl: 'ring', lengths: [0.034, 0.029], radius: 0.017},
+            {x: 0.041, z: -0.02, curl: 'little', lengths: [0.027, 0.024], radius: 0.0155}],
+        thumb: {lengths: [0.03, 0.027], radius: 0.018}},
+    glove: {sides: 6, palm: {rx: 0.042, ry: 0.016, rx2: 0.045}, accent: true,
+        cuff: {back: 0.068, length: 0.072, rx: 0.04, ry: 0.038, rx2: 0.008, ry2: 0.01, sides: 8},
+        fingers: [{x: -0.0285, curl: 'index', lengths: [0.036, 0.022, 0.018], radius: 0.0105},
+            {x: -0.0095, curl: 'middle', lengths: [0.039, 0.024, 0.019], radius: 0.0108},
+            {x: 0.0095, curl: 'ring', lengths: [0.036, 0.022, 0.018], radius: 0.0102},
+            {x: 0.0285, curl: 'little', lengths: [0.03, 0.017, 0.015], radius: 0.0092}],
+        thumb: {lengths: [0.034, 0.03, 0.024], radius: 0.012}},
+    robot: {sides: 4, palm: {rx: 0.054, ry: 0.028, rx2: 0.054}, cuff: false, accent: true, spread: 0.4, taper: 1, gap: 0.007,
+        fingers: [{x: -0.034, curl: 'index', lengths: [0.026, 0.022, 0.017], radius: 0.0145},
+            {x: 0, curl: 'middle', lengths: [0.028, 0.024, 0.017], radius: 0.0145},
+            {x: 0.034, curl: 'ring', lengths: [0.026, 0.022, 0.017], radius: 0.0145}],
+        thumb: {lengths: [0.026, 0.022], radius: 0.0145},
         extras: [
             // The wrist joint: a round collar in the accent colour between the palm and the forearm.
-            {group: 1, start: [0, 0.016, 0.074], direction: [0, 0, -1], length: 0.018, p1: [1, 0, 0], rx: 0.03, ry: 0.03,
+            {group: 1, start: [0, 0.016, 0.074], direction: [0, 0, -1], length: 0.022, p1: [1, 0, 0], rx: 0.036, ry: 0.036,
                 sides: 8},
             // A short square forearm behind it.
-            {group: 0, start: [0, 0.016, 0.12], direction: [0, 0, -1], length: 0.048, p1: [1, 0, 0], rx: 0.03, ry: 0.024,
+            {group: 0, start: [0, 0.016, 0.124], direction: [0, 0, -1], length: 0.05, p1: [1, 0, 0], rx: 0.032, ry: 0.026,
                 sides: 4},
         ]},
-    paw: {sides: 8, palm: {rx: 0.046, ry: 0.026, rx2: 0.054}, cuff: false, accent: true, spread: 1.2, taper: 0.92,
-        fingers: [{x: -0.04, z: -0.02, curl: 'toe', lengths: [0.016, 0.012], radius: 0.0135},
-            {x: -0.0135, curl: 'toe', lengths: [0.018, 0.013], radius: 0.0145},
-            {x: 0.0135, curl: 'toe', lengths: [0.018, 0.013], radius: 0.0145},
-            {x: 0.04, z: -0.02, curl: 'toe', lengths: [0.016, 0.012], radius: 0.0135}],
+    paw: {sides: 8, palm: {rx: 0.05, ry: 0.03, rx2: 0.058}, cuff: false, accent: true, spread: 1.2, taper: 0.95,
+        fingers: [{x: -0.044, z: -0.018, curl: 'toe', lengths: [0.014, 0.01], radius: 0.0165},
+            {x: -0.0148, curl: 'toe', lengths: [0.016, 0.011], radius: 0.018},
+            {x: 0.0148, curl: 'toe', lengths: [0.016, 0.011], radius: 0.018},
+            {x: 0.044, z: -0.018, curl: 'toe', lengths: [0.014, 0.01], radius: 0.0165}],
         thumb: null,
         extras: [
             // The big pad on the palm side, in the accent colour.
-            {group: 1, start: [0, -0.006, 0.004], direction: [0, -1, 0], length: 0.007, p1: [1, 0, 0], rx: 0.026, ry: 0.02,
+            {group: 1, start: [0, -0.008, 0.004], direction: [0, -1, 0], length: 0.009, p1: [1, 0, 0], rx: 0.03, ry: 0.024,
                 sides: 8},
         ]},
 });
 
-/** Size of the styled hands relative to life size (they are seen across a room). */
-const HAND_SCALE = 1.25;
+/** Size of the styled hands relative to life size (about 1.4: they are seen across a room). */
+const HAND_SCALE = 1.4;
 
 /** The wrist end and the knuckle end of the palm in the grip frame (m). */
 const PALM_WRIST = Object.freeze([0, 0.016, 0.06]);
@@ -1469,8 +1482,9 @@ export const handShapeData = (style, shape) => {
     }
     (spec.extras || []).forEach((part) => addPrism(out, part.group === 1 ? 1 : 0, part));
     // Bigger than life, so the shape reads across a room (about the grip point).
+    const scale = HAND_SCALE * (spec.scale || 1);
     for (let i = 0; i < out.positions.length; i++) {
-        out.positions[i] *= HAND_SCALE;
+        out.positions[i] *= scale;
     }
     return out;
 };
@@ -1545,7 +1559,7 @@ export const handGeometry = (THREE, style, side) => {
         geometry.morphAttributes.normal = targets.map((t) => flat(t.normals));
         geometry.computeBoundingSphere();
         // The curled and pointing shapes reach further than the open one.
-        geometry.boundingSphere.radius += 0.04 * HAND_SCALE;
+        geometry.boundingSphere.radius += 0.05 * HAND_SCALE;
     }
     geometry.userData.vrroomShared = true;
     handgeometries.set(key, geometry);
@@ -1826,12 +1840,12 @@ export const createAvatar = (THREE, appearance, options) => {
     head.add(videoscreen);
 
     // Name label: a canvas drawn with fillText (never HTML).
-    const canvas = makeCanvas(CANVAS_WIDTH, CANVAS_HEIGHT);
+    const canvas = makeCanvas(CANVAS_WIDTH * CANVAS_PIXELS, CANVAS_HEIGHT * CANVAS_PIXELS);
     const texture = keep(textures, srgb(new THREE.CanvasTexture(canvas)));
     const labelmaterial = keep(materials, new THREE.SpriteMaterial({map: texture, transparent: true, depthTest: true}));
     const label = new THREE.Sprite(labelmaterial);
     label.name = 'label';
-    label.scale.set(LABEL_WIDTH, LABEL_WIDTH * CANVAS_HEIGHT / CANVAS_WIDTH, 1);
+    label.scale.set(LABEL_WIDTH, LABEL_TALL, 1);
     group.add(label);
 
     // Speaking ring above the label.
@@ -1846,6 +1860,28 @@ export const createAvatar = (THREE, appearance, options) => {
     ring.rotation.x = Math.PI / 2;
     ring.visible = false;
     group.add(ring);
+
+    // Further than LABEL_NEAR away the label grows with the distance (up to LABEL_GROW_MAX), so a name
+    // stays readable across the room, and its bottom stays where it was, just above the head; the
+    // speaking ring stays above it. Set just before the label is drawn, for the camera drawing it.
+    const labelat = new THREE.Vector3();
+    const viewerat = new THREE.Vector3();
+    let labelgrow = 1;
+    const ringAboveLabel = () => label.position.y + RING_HEIGHT - LABEL_HEIGHT + LABEL_TALL * (labelgrow - 1);
+    label.onBeforeRender = (renderer, scene, camera) => {
+        label.getWorldPosition(labelat);
+        camera.getWorldPosition(viewerat);
+        const grow = Math.min(LABEL_GROW_MAX, Math.max(1, labelat.distanceTo(viewerat) / LABEL_NEAR));
+        if (Math.abs(grow - labelgrow) < 0.005) {
+            return;
+        }
+        labelgrow = grow;
+        label.scale.set(LABEL_WIDTH * grow, LABEL_TALL * grow, 1);
+        label.center.set(0.5, 0.5 / grow);
+        label.updateMatrixWorld(true);
+        ring.position.y = ringAboveLabel();
+        ring.updateMatrixWorld(true);
+    };
 
     let name = '';
     let micstate = 'off';
@@ -1909,8 +1945,10 @@ export const createAvatar = (THREE, appearance, options) => {
         if (!ctx) {
             return;
         }
+        // Drawn in CANVAS_WIDTH × CANVAS_HEIGHT units on a canvas CANVAS_PIXELS times as sharp.
+        ctx.setTransform(CANVAS_PIXELS, 0, 0, CANVAS_PIXELS, 0, 0);
         ctx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
-        ctx.fillStyle = 'rgba(20, 24, 28, 0.72)';
+        ctx.fillStyle = 'rgba(20, 24, 28, 0.8)';
         roundRect(ctx, 0, 4, CANVAS_WIDTH, CANVAS_HEIGHT - 8, 14);
         ctx.fill();
         // Microphone dot.
@@ -1921,7 +1959,7 @@ export const createAvatar = (THREE, appearance, options) => {
         // Name, shrunk to fit.
         const text = shortName(name);
         const space = CANVAS_WIDTH - 48;
-        let size = 28;
+        let size = 30;
         ctx.font = `600 ${size}px sans-serif`;
         while (size > 14 && ctx.measureText(text).width > space) {
             size -= 2;
@@ -3384,7 +3422,8 @@ export const createAvatar = (THREE, appearance, options) => {
             tag = Math.max(tag, outfit.top + LABEL_CLEAR);
         }
         label.position.set(h[0], h[1] + tag, h[2]);
-        ring.position.set(h[0], h[1] + tag + RING_HEIGHT - LABEL_HEIGHT, h[2]);
+        ring.position.set(h[0], 0, h[2]);
+        ring.position.y = ringAboveLabel();
         const immersive = lastmode === 'vr' || lastmode === 'mr' || lastmode === 'ar';
         const at = now();
         const dt = handclock === null ? 0 : Math.min(0.5, Math.max(0, (at - handclock) / 1000));

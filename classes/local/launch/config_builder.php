@@ -19,6 +19,7 @@ namespace mod_vrroom\local\launch;
 use mod_vrroom\local\attempt\attempt_manager;
 use mod_vrroom\local\attempt\event_store;
 use mod_vrroom\local\attempt\hint_manager;
+use mod_vrroom\local\grading\grader;
 use mod_vrroom\local\graph\evaluator;
 use mod_vrroom\local\instance_manager;
 use mod_vrroom\local\questions\mode;
@@ -150,8 +151,30 @@ final class config_builder {
             // the score times the activity's maximum grade, and "Back to the course page" goes here.
             'timestart' => $preview ? 0 : (int)$attempt->timestart,
             'grademax' => (int)($vrroom->grade ?? 0),
+            // Which attempt counts for the grade (the finish card says so under the grade): '' when only one
+            // attempt is allowed, so there is nothing to choose between.
+            'grademethod' => self::grade_method_name($vrroom),
             'courseurl' => (new \moodle_url('/course/view.php', ['id' => $cm->course]))->out(false),
         ];
+    }
+
+    /**
+     * The activity's grading method as a name for the viewer: highest, average or last; '' when only one
+     * attempt is allowed.
+     *
+     * @param \stdClass $vrroom The vrroom row.
+     * @return string
+     */
+    private static function grade_method_name(\stdClass $vrroom): string {
+        if ((int)($vrroom->maxattempts ?? 0) === 1) {
+            return '';
+        }
+        $names = [
+            grader::GRADE_HIGHEST => 'highest',
+            grader::GRADE_AVERAGE => 'average',
+            grader::GRADE_LAST => 'last',
+        ];
+        return $names[(int)($vrroom->grademethod ?? grader::GRADE_HIGHEST)] ?? 'highest';
     }
 
     /**

@@ -33,7 +33,7 @@ import Templates from 'core/templates';
 import Notification from 'core/notification';
 import Pending from 'core/pending';
 import {getStrings, getString} from 'core/str';
-import {labelOf} from 'mod_vrroom/editor_labels';
+import {keyOf, labelOf} from 'mod_vrroom/editor_labels';
 import {findRef, findScene} from 'mod_vrroom/editor_model';
 import {assetsOfKind, findAsset, parseKey, refKey, toRef} from 'mod_vrroom/editor_assets';
 import {boundsOf, fitToEnvironment, keepInside, moveStation} from 'mod_vrroom/editor_layout';
@@ -146,9 +146,10 @@ export const displayName = (object) => {
  * @returns {Promise<Object>} {refresh(), destroy()}
  */
 export const init = (container, model, context) => {
-    const keys = STRINGKEYS.map((key) => ({key: key, component: 'mod_vrroom'}))
-        .concat(FORMATKEYS.map(([key]) => ({key: key, component: 'core'})));
-    return getStrings(keys).then((values) => {
+    // A photo-only editor loads its photo wording for some keys (mod_vrroom/editor_labels keyOf()).
+    const keys = STRINGKEYS.map((key) => ({key: key, load: keyOf(key), component: 'mod_vrroom'}))
+        .concat(FORMATKEYS.map(([key]) => ({key: key, load: key, component: 'core'})));
+    return getStrings(keys.map((k) => ({key: k.load, component: k.component}))).then((values) => {
         const str = {};
         keys.forEach((k, i) => {
             // The backend may give its own words for some labels (mod_vrroom/editor_labels).

@@ -28,8 +28,9 @@
  * attempt or to leave it open and go back to the activity page.
  *
  * Finishing in the 3D room (the progress panel's Finish, or the Exit dialog's) keeps the room on
- * screen and shows a finish card over it: "You escaped in 9:42" in an escape room, else "Walk
- * complete: 6 of 7 tasks", the grade when there is one, "Back to the course page" and "Look around"
+ * screen and shows a finish card over it: "You escaped in 9:42" through an escape room's exit, "Time's
+ * up" when the time ran out, "Walk complete: all 7 tasks done" or "You finished the walk: 6 of 7 tasks
+ * done", the grade when there is one with which attempt counts, "Back to the course page" and "Look around"
  * (closes the card; the room stays, the attempt is finished). In an escape room, using the exit door
  * (the graph's finish rule) opens the door and brings the light up, then finishes by itself.
  *
@@ -49,7 +50,7 @@ import * as Viewer from 'vrroomruntime_builtin/viewer';
 import * as ListView from 'vrroomruntime_builtin/listview';
 import {createProgress} from 'vrroomruntime_builtin/panels';
 import {createLiveController} from 'vrroomruntime_builtin/live/controller';
-import {enterStageFullscreen, leaveStageFullscreen} from 'vrroomruntime_builtin/stagebar';
+import {enterStageFullscreen, isStageFullscreen, leaveStageFullscreen} from 'vrroomruntime_builtin/stagebar';
 import {region, announce, showMessage, showMessageWithLink, clearMessage, formatPoints} from 'vrroomruntime_builtin/util';
 
 /**
@@ -141,6 +142,8 @@ class Controller {
         this.finished = false;
         this.finishing = false;
         this.finishresult = null;
+        // The escape room was left through its exit (not finished by hand or by the time running out).
+        this.escaped = false;
         root.addEventListener('click', (e) => this.onClick(e));
         root.addEventListener('keydown', (e) => this.onKeydown(e));
         this.offerHeadset();
@@ -723,7 +726,7 @@ class Controller {
      */
     bringIntoView() {
         const viewport = region(this.root, 'vrroom-viewport');
-        if (!viewport || document.fullscreenElement || document.webkitFullscreenElement) {
+        if (!viewport || isStageFullscreen(this.root)) {
             return;
         }
         const message = region(this.root, 'vrroom-message');
@@ -818,6 +821,7 @@ class Controller {
      */
     escapeOut(completed) {
         this.finishing = true;
+        this.escaped = true;
         const pending = new Pending('vrroomruntime_builtin/launch:escape');
         const view = this.view;
         const opening = view && typeof view.celebrate === 'function' ? view.celebrate(completed) : Promise.resolve();
@@ -833,8 +837,34 @@ class Controller {
     }
 
     /**
-     * The finish card over the room: the time an escape took, or how many tasks were done; the grade
-     * when the activity has one; "Back to the course page" and "Look around".
+     * The finish card's title: the time an escape took, "Time's up" when the time ran out, "Walk complete"
+     * when every visible task is done, otherwise how many of them were.
+     *
+     * @returns {Promise<string>}
+     */
+    finishTitle() {
+        const state = this.session.getState();
+        const visible = state.objectives.filter((o) => !state.hidden.has(o.id));
+        const done = visible.filter((o) => o.status === 'completed').length;
+        const total = visible.length;
+        if (this.session.timeupsent) {
+            return getString('finishtimeup', 'vrroomruntime_builtin');
+        }
+        if (this.config.template === 'escape' && this.escaped) {
+            return getString('finishescaped', 'vrroomruntime_builtin', clockText(this.session.getElapsed()));
+        }
+        if (total === 0) {
+            return getString('finishwalknotasks', 'vrroomruntime_builtin');
+        }
+        if (done === total) {
+            return getString('finishcomplete', 'vrroomruntime_builtin', total);
+        }
+        return getString('finishwalk', 'vrroomruntime_builtin', {done: done, total: total});
+    }
+
+    /**
+     * The finish card over the room: the title (finishTitle), the grade when the activity has one with
+     * which attempt counts for it, "Back to the course page" and "Look around".
      *
      * @param {Object} result What finishing returned ({score} for an attempt).
      * @returns {Promise}
@@ -848,29 +878,36 @@ class Controller {
             return Promise.resolve();
         }
         region(this.root, 'vrroom-shell').classList.add('vrroom-finished');
-        const state = this.session.getState();
-        const visible = state.objectives.filter((o) => !state.hidden.has(o.id));
-        const done = visible.filter((o) => o.status === 'completed').length;
-        const title = this.config.template === 'escape'
-            ? getString('finishescaped', 'vrroomruntime_builtin', clockText(this.session.getElapsed()))
-            : getString('finishcomplete', 'vrroomruntime_builtin', {done: done, total: visible.length});
+        const title = this.finishTitle();
         const max = Number(this.config.grademax) || 0;
         const graded = !this.config.preview && max > 0 && typeof result.score === 'number';
         const grade = graded
             ? getString('finishgrade', 'vrroomruntime_builtin', {grade: formatPoints(result.score * max), max: formatPoints(max)})
             : Promise.resolve('');
+        // Which attempt counts: only for a graded activity that allows more than one attempt.
+        const methods = ['highest', 'average', 'last'];
+        const method = graded && methods.includes(this.config.grademethod)
+            ? getString('finishgrade' + this.config.grademethod, 'vrroomruntime_builtin')
+            : Promise.resolve('');
         const pending = new Pending('vrroomruntime_builtin/launch:finishcard');
-        return Promise.all([title, grade]).then(([titletext, gradetext]) => {
+        return Promise.all([title, grade, method]).then(([titletext, gradetext, methodtext]) => {
             region(this.root, 'vrroom-finish-title').textContent = titletext;
             const gradeline = region(this.root, 'vrroom-finish-grade');
             gradeline.textContent = gradetext;
             gradeline.classList.toggle('d-none', gradetext === '');
+            gradeline.classList.toggle('mb-1', methodtext !== '');
+            gradeline.classList.toggle('mb-3', methodtext === '');
+            const methodline = region(this.root, 'vrroom-finish-method');
+            if (methodline) {
+                methodline.textContent = methodtext;
+                methodline.classList.toggle('d-none', methodtext === '');
+            }
             const back = region(this.root, 'vrroom-finish-back');
             back.setAttribute('href', this.config.courseurl || this.config.finishurl);
             card.classList.remove('d-none');
             const heading = region(this.root, 'vrroom-finish-title');
             heading.focus({preventScroll: true});
-            announce(this.root, gradetext ? titletext + ' ' + gradetext : titletext);
+            announce(this.root, [titletext, gradetext, methodtext].filter((text) => text !== '').join(' '));
             return undefined;
         }).catch(Notification.exception).then(() => pending.resolve());
     }

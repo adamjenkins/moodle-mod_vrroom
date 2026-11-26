@@ -20,6 +20,11 @@
  * state and reports clicks; live/controller decides. The panel is moved into the viewport in
  * fullscreen (stagebar), so the Camera button is there too.
  *
+ * Once joined, the panel collapses to one line: "You are in Room 1 · 2 people", "Show details" and
+ * Leave (the class vrroom-liveroom-collapsed on the section hides the parts marked vrroom-live-more:
+ * the privacy notice, the rooms, the voice controls, the people). "Show details" opens them again;
+ * leaving the room shows everything again for the next join.
+ *
  * @module     vrroomruntime_builtin/live/panel
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -85,6 +90,10 @@ class Panel {
         this.roomlist = !!(options.live && options.live.roomlist === true);
         this.roomsseq = 0;
         this.canstart = false;
+        // The one-line summary once joined: the room's name, the number of people, details open or not.
+        this.roomname = '';
+        this.peoplecount = 0;
+        this.expanded = false;
     }
 
     /**
@@ -143,6 +152,10 @@ class Panel {
             if (name === 'vrroom-live-noticemore') {
                 e.preventDefault();
                 this.toggleNotice(button);
+            } else if (name === 'vrroom-live-details') {
+                e.preventDefault();
+                this.expanded = !this.expanded;
+                this.showSummary();
             } else if (name === 'vrroom-live-join') {
                 e.preventDefault();
                 this.call('join');
@@ -275,13 +288,59 @@ class Panel {
             this.listseq++;
             part(this.container, 'vrroom-live-participants').textContent = '';
             this.setCurrentRoom('');
+            this.roomname = '';
+            this.peoplecount = 0;
         }
+        if (changed) {
+            // Each join starts as one line.
+            this.expanded = false;
+        }
+        this.showSummary();
         this.setBusy(this.busy);
         if (this.roomlist && changed && focushere) {
             const target = this.joined ? leave : part(this.container, 'vrroom-live-roomsheading');
             if (target) {
                 target.focus();
             }
+        }
+    }
+
+    /**
+     * Give the summary line the name of the room one is in ('' for the activity's only room).
+     *
+     * @param {string} name Plain text, for example "Room 2".
+     */
+    setRoomName(name) {
+        this.roomname = String(name || '');
+        this.showSummary();
+    }
+
+    /**
+     * Collapse the panel to its one-line summary once joined, or show all of it (not joined, or the
+     * details opened), and write the summary: "You are in Room 1 · 2 people".
+     */
+    showSummary() {
+        if (!this.rendered) {
+            return;
+        }
+        const collapsed = this.joined && !this.expanded;
+        this.container.classList.toggle('vrroom-liveroom-joined', this.joined);
+        this.container.classList.toggle('vrroom-liveroom-collapsed', collapsed);
+        const text = part(this.container, 'vrroom-live-summarytext');
+        if (text) {
+            const where = this.roomname ? this.str('livesummaryroom', this.roomname) : this.str('livesummaryjoined');
+            const parts = [where];
+            if (this.peoplecount === 1) {
+                parts.push(this.str('livesummaryone'));
+            } else if (this.peoplecount > 1) {
+                parts.push(this.str('livesummarypeople', this.peoplecount));
+            }
+            text.textContent = parts.join(' · ');
+        }
+        const details = action(this.container, 'vrroom-live-details');
+        if (details) {
+            details.textContent = this.str(collapsed ? 'livedetailsshow' : 'livedetailshide');
+            details.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
         }
     }
 
@@ -643,6 +702,8 @@ class Panel {
             return Promise.resolve();
         }
         const seq = ++this.listseq;
+        this.peoplecount = people.length;
+        this.showSummary();
         const count = part(this.container, 'vrroom-live-count');
         if (count) {
             count.textContent = this.str('liveparticipants', people.length);

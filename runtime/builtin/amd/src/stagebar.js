@@ -41,6 +41,13 @@
  * enterStageFullscreen() is for launch.js: on a phone, entering the room goes fullscreen straight
  * from the user's click (browsers allow fullscreen only during one).
  *
+ * Where the browser has no element fullscreen (iPhone Safari) or refuses it, the viewport goes
+ * "pseudo fullscreen" instead: the class vrroom-pseudo-fullscreen fixes it over the whole page, above
+ * Moodle's navigation bar, footer and drawers, and the page under it stops scrolling. Both kinds count
+ * as fullscreen everywhere here (vrroom-fullscreen, the HUD button, the live room panel). Pseudo
+ * fullscreen adds a history entry, so the phone's back gesture leaves it rather than the page; the HUD
+ * button and Escape leave it too.
+ *
  * @module     vrroomruntime_builtin/stagebar
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -102,8 +109,125 @@ const exitFullscreen = () => Promise.resolve(
     document.exitFullscreen ? document.exitFullscreen() : document.webkitExitFullscreen()
 );
 
+/** @var {string} Class of the viewport while it covers the page without the Fullscreen API. */
+const PSEUDO = 'vrroom-pseudo-fullscreen';
+/** @var {string} Class of <html> and <body> while a viewport is pseudo fullscreen: the page stops scrolling. */
+const NOSCROLL = 'vrroom-noscroll';
+/** @var {string} Event fired on the document when pseudo fullscreen starts or ends. */
+const PSEUDO_CHANGE = 'vrroom-pseudofullscreenchange';
+/** @var {string} Key of the history state that pseudo fullscreen adds. */
+const HISTORY_KEY = 'vrroomPseudoFullscreen';
+/** @var {Object|null} The pseudo fullscreen now: {viewport, onPop, onKey}. */
+let pseudo = null;
+
 /**
- * Go fullscreen on the room's viewport (the room and the bar under it), when the browser can.
+ * Whether a viewport is pseudo fullscreen.
+ *
+ * @param {HTMLElement} viewport The viewport.
+ * @returns {boolean}
+ */
+const isPseudo = (viewport) => !!pseudo && pseudo.viewport === viewport;
+
+/**
+ * Whether a viewport is fullscreen, by the Fullscreen API or pseudo fullscreen.
+ *
+ * @param {HTMLElement} viewport The viewport.
+ * @returns {boolean}
+ */
+const isViewportFullscreen = (viewport) => fullscreenElement() === viewport || isPseudo(viewport);
+
+/**
+ * Tell the stage bars that pseudo fullscreen started or ended.
+ */
+const firePseudoChange = () => {
+    document.dispatchEvent(new CustomEvent(PSEUDO_CHANGE));
+};
+
+/**
+ * Leave pseudo fullscreen.
+ *
+ * @param {boolean} back Go back over the history entry it added (the user left it with a button or
+ *     Escape). False when the back gesture already did, or when the page may be navigating away.
+ */
+const leavePseudo = (back) => {
+    if (!pseudo) {
+        return;
+    }
+    const {viewport, onPop, onKey} = pseudo;
+    pseudo = null;
+    viewport.classList.remove(PSEUDO);
+    document.documentElement.classList.remove(NOSCROLL);
+    document.body.classList.remove(NOSCROLL);
+    window.removeEventListener('popstate', onPop);
+    document.removeEventListener('keydown', onKey);
+    const ours = !!(window.history.state && window.history.state[HISTORY_KEY]);
+    if (ours && back) {
+        window.history.back();
+    } else if (ours) {
+        // No going back while the page may be leaving: just drop the mark from the entry.
+        window.history.replaceState(null, '');
+    }
+    firePseudoChange();
+};
+
+/**
+ * Cover the page with the viewport (pseudo fullscreen): for browsers without element fullscreen
+ * (iPhone Safari) or when they refuse it.
+ *
+ * @param {HTMLElement} viewport The viewport.
+ */
+const enterPseudo = (viewport) => {
+    if (isPseudo(viewport)) {
+        return;
+    }
+    leavePseudo(false);
+    // The phone's back gesture leaves the room's fullscreen, not the page.
+    const onPop = () => leavePseudo(false);
+    // Escape leaves it, unless a dialog or panel in the room used the key first.
+    const onKey = (e) => {
+        if (e.key === 'Escape' && !e.defaultPrevented) {
+            leavePseudo(true);
+        }
+    };
+    pseudo = {viewport, onPop, onKey};
+    viewport.classList.add(PSEUDO);
+    document.documentElement.classList.add(NOSCROLL);
+    document.body.classList.add(NOSCROLL);
+    try {
+        window.history.pushState({[HISTORY_KEY]: true}, '');
+    } catch (e) {
+        Log.debug(e);
+    }
+    window.addEventListener('popstate', onPop);
+    document.addEventListener('keydown', onKey);
+    firePseudoChange();
+};
+
+/**
+ * Go fullscreen on a viewport: by the Fullscreen API when the browser has it and allows it,
+ * otherwise pseudo fullscreen.
+ *
+ * @param {HTMLElement} viewport The viewport.
+ * @returns {Promise<boolean>} Always true: one way or the other the viewport covers the screen.
+ */
+const enterViewportFullscreen = (viewport) => {
+    if (isViewportFullscreen(viewport)) {
+        return Promise.resolve(true);
+    }
+    if (!canFullscreen(viewport)) {
+        enterPseudo(viewport);
+        return Promise.resolve(true);
+    }
+    return enterFullscreen(viewport).then(() => true).catch((error) => {
+        Log.debug(error);
+        enterPseudo(viewport);
+        return true;
+    });
+};
+
+/**
+ * Go fullscreen on the room's viewport (the room and the bar under it): the Fullscreen API when the
+ * browser has it, otherwise (or when it refuses) pseudo fullscreen.
  *
  * Call it straight from a click handler: browsers refuse fullscreen outside a user gesture.
  *
@@ -112,16 +236,21 @@ const exitFullscreen = () => Promise.resolve(
  */
 export const enterStageFullscreen = (root) => {
     const viewport = region(root, 'vrroom-viewport');
-    if (!viewport || !canFullscreen(viewport)) {
+    if (!viewport) {
         return Promise.resolve(false);
     }
-    if (fullscreenElement() === viewport) {
-        return Promise.resolve(true);
-    }
-    return enterFullscreen(viewport).then(() => true).catch((error) => {
-        Log.debug(error);
-        return false;
-    });
+    return enterViewportFullscreen(viewport);
+};
+
+/**
+ * Whether the room's viewport is fullscreen (by the Fullscreen API or pseudo fullscreen).
+ *
+ * @param {HTMLElement} root The viewer root.
+ * @returns {boolean}
+ */
+export const isStageFullscreen = (root) => {
+    const viewport = region(root, 'vrroom-viewport');
+    return !!viewport && isViewportFullscreen(viewport);
 };
 
 /**
@@ -131,7 +260,13 @@ export const enterStageFullscreen = (root) => {
  */
 export const leaveStageFullscreen = (root) => {
     const viewport = region(root, 'vrroom-viewport');
-    if (viewport && fullscreenElement() === viewport) {
+    if (!viewport) {
+        return;
+    }
+    if (isPseudo(viewport)) {
+        leavePseudo(false);
+    }
+    if (fullscreenElement() === viewport) {
         exitFullscreen().catch((error) => Log.debug(error));
     }
 };
@@ -541,9 +676,9 @@ export const createStagebar = (root, controls, look) => {
         showControls(hidden);
     };
 
-    // Fullscreen.
+    // Fullscreen (by the Fullscreen API or pseudo fullscreen).
     const showLabel = () => {
-        const on = fullscreenElement() === viewport;
+        const on = isViewportFullscreen(viewport);
         viewport.classList.toggle('vrroom-fullscreen', on);
         placeLive(on);
         if (togglebar) {
@@ -560,10 +695,15 @@ export const createStagebar = (root, controls, look) => {
     };
     const onClick = (e) => {
         e.preventDefault();
-        const action = fullscreenElement() === viewport ? exitFullscreen() : enterFullscreen(viewport);
+        if (isPseudo(viewport)) {
+            leavePseudo(true);
+            return;
+        }
+        const action = fullscreenElement() === viewport ? exitFullscreen() : enterViewportFullscreen(viewport);
         action.catch((error) => Log.debug(error));
     };
-    if (button && canFullscreen(viewport)) {
+    if (button) {
+        // Every browser gets the button: without the Fullscreen API it is pseudo fullscreen.
         button.classList.remove('d-none');
         button.addEventListener('click', onClick);
         if (togglebar) {
@@ -571,6 +711,9 @@ export const createStagebar = (root, controls, look) => {
         }
         document.addEventListener('fullscreenchange', showLabel);
         document.addEventListener('webkitfullscreenchange', showLabel);
+        document.addEventListener(PSEUDO_CHANGE, showLabel);
+        // Fullscreen may have started before the bar existed (entering the room on a phone).
+        showLabel();
         getStrings([
             {key: 'fullscreen', component: 'vrroomruntime_builtin'},
             {key: 'exitfullscreen', component: 'vrroomruntime_builtin'},
@@ -614,6 +757,10 @@ export const createStagebar = (root, controls, look) => {
             showControls(true);
             document.removeEventListener('fullscreenchange', showLabel);
             document.removeEventListener('webkitfullscreenchange', showLabel);
+            document.removeEventListener(PSEUDO_CHANGE, showLabel);
+            if (isPseudo(viewport)) {
+                leavePseudo(false);
+            }
             if (fullscreenElement() === viewport) {
                 exitFullscreen().catch((error) => Log.debug(error));
             }

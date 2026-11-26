@@ -17,7 +17,8 @@
  * The room editor's own words for a few labels, given by its backend (editor info labels:
  * {stringkey: text}). A virtual tour says "Photos" and "Add a photo" where a VR room says
  * "Rooms" and "New photo room". Only the keys in LABELKEYS can be replaced; every other key, and
- * a key the backend leaves out, keeps its mod_vrroom string.
+ * a key the backend leaves out, keeps its mod_vrroom string, except that a photo-only editor
+ * (features.photoonly) uses PHOTOONLY_KEYS' photo wording for a key the backend leaves out.
  *
  * @module     mod_vrroom/editor_labels
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -30,19 +31,35 @@ import {getString, getStrings} from 'core/str';
 export const LABELKEYS = Object.freeze([
     'editorscenes', 'editoraddphotoscene', 'editoraddscene', 'editormovesceneup', 'editormovescenedown',
     'editordeletescene', 'editorstartscene', 'editoraddhotspot', 'editoraddportal', 'editortargetscene',
-    'editoruploadtitle',
+    'editoruploadtitle', 'editorenvironment', 'editorrenamescene', 'editornorthoffset', 'editorsky',
 ]);
+
+/**
+ * In a photo-only editor, the mod_vrroom string used instead of a key the backend gives no text for:
+ * the side panel of a photo speaks of the photo, not of a room's surroundings.
+ */
+export const PHOTOONLY_KEYS = Object.freeze({
+    editorenvironment: 'editorphotoenvironment',
+    editorrenamescene: 'editorname',
+    editornorthoffset: 'editorphotoforward',
+    editorsky: 'editorphotosky',
+});
 
 /** The backend's texts by key (one editor per page). */
 let overrides = {};
+
+/** The string key to load in place of a key, by key (PHOTOONLY_KEYS in a photo-only editor). */
+let aliases = {};
 
 /**
  * Take the backend's labels, keeping only known keys with a non-empty plain-text value.
  *
  * @param {*} labels info.labels ({stringkey: text}).
+ * @param {boolean} [photoonly] Whether the editor is photo-only (its photo wording for keys left out).
  */
-export const setLabels = (labels) => {
+export const setLabels = (labels, photoonly = false) => {
     overrides = {};
+    aliases = photoonly ? Object.assign({}, PHOTOONLY_KEYS) : {};
     if (!labels || typeof labels !== 'object' || Array.isArray(labels)) {
         return;
     }
@@ -53,6 +70,15 @@ export const setLabels = (labels) => {
         }
     });
 };
+
+/**
+ * The mod_vrroom string key to load for a key: its photo-only wording in a photo-only editor, else the key.
+ * A caller that loads strings itself loads this key and passes its text to labelOf() as the fallback.
+ *
+ * @param {string} key String key (mod_vrroom).
+ * @returns {string}
+ */
+export const keyOf = (key) => (Object.prototype.hasOwnProperty.call(aliases, key) ? aliases[key] : key);
 
 /**
  * The backend's text for a key, or the given text.
@@ -71,7 +97,7 @@ export const labelOf = (key, fallback) => (Object.prototype.hasOwnProperty.call(
  * @returns {Promise<string>}
  */
 export const getLabel = (key, a) => (Object.prototype.hasOwnProperty.call(overrides, key) ? Promise.resolve(overrides[key])
-    : getString(key, 'mod_vrroom', a));
+    : getString(keyOf(key), 'mod_vrroom', a));
 
 /**
  * Like getLabel(), for a place that takes HTML (a dialogue's title or button): the backend's text is
@@ -82,7 +108,7 @@ export const getLabel = (key, a) => (Object.prototype.hasOwnProperty.call(overri
  */
 export const getLabelHTML = (key) => {
     if (!Object.prototype.hasOwnProperty.call(overrides, key)) {
-        return getString(key, 'mod_vrroom');
+        return getString(keyOf(key), 'mod_vrroom');
     }
     const span = document.createElement('span');
     span.textContent = overrides[key];
@@ -95,7 +121,7 @@ export const getLabelHTML = (key) => {
  * @param {string[]} keys String keys (mod_vrroom).
  * @returns {Promise<Object>} Texts by key.
  */
-export const getLabels = (keys) => getStrings(keys.map((key) => ({key: key, component: 'mod_vrroom'})))
+export const getLabels = (keys) => getStrings(keys.map((key) => ({key: keyOf(key), component: 'mod_vrroom'})))
     .then((values) => {
         const texts = {};
         keys.forEach((key, i) => {
@@ -106,7 +132,8 @@ export const getLabels = (keys) => getStrings(keys.map((key) => ({key: key, comp
 
 /**
  * Put the backend's texts on server-rendered labels: elements with data-label="<key>" get the text
- * (or, with data-label-attr="aria-label" or "title", that attribute).
+ * (or, with data-label-attr="aria-label" or "title", that attribute). A photo-only wording (keyOf()) is not
+ * applied here: the keys of PHOTOONLY_KEYS are not on server-rendered labels.
  *
  * @param {HTMLElement} container Where to look.
  */

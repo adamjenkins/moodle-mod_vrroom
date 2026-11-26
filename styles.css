@@ -91,6 +91,21 @@
     margin-right: 0.25rem;
 }
 
+/* The "More" menu holds the Add buttons after the first two on a phone only. */
+.vrroom-editor .vrroom-editor-addmore {
+    display: none;
+}
+
+@media (max-width: 575.98px) {
+    .vrroom-editor .vrroom-editor-addbuttons .vrroom-editor-addextra {
+        display: none;
+    }
+
+    .vrroom-editor .vrroom-editor-addmore {
+        display: block;
+    }
+}
+
 /* A photo-only editor: the outline is a full-width strip under the preview (editor_app moves it after the
    inspector), with the photos as tiles and the chosen photo's things beside each other. */
 
@@ -206,12 +221,18 @@
         flex: 1 1 100%;
         max-height: none;
     }
-    /* On a narrow screen a photo-only editor shows the photo strip straight under the photo, then the details. */
-    .vrroom-editor.vrroom-editor-photoonly .vrroom-editor-outline {
+    /* On a narrow screen the 3D preview or photo comes first, then the outline (a photo-only editor's photo strip),
+       then the details, each a full-width row. */
+    .vrroom-editor .vrroom-editor-stage {
+        flex-basis: 100%;
+        min-width: 0;
+    }
+
+    .vrroom-editor .vrroom-editor-outline {
         order: 1;
     }
 
-    .vrroom-editor.vrroom-editor-photoonly .vrroom-editor-inspector {
+    .vrroom-editor .vrroom-editor-inspector {
         order: 2;
     }
 }
