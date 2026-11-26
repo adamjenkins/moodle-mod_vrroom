@@ -373,8 +373,29 @@ const FACE_WIDTH = 192;
 const FACE_HEIGHT = Math.round(FACE_WIDTH * SCREEN_HEIGHT / SCREEN_WIDTH);
 
 /** Eyes (and glasses): distance from the middle and height in the head (m). */
-const EYE_X = 0.035;
-const EYE_Y = 0.012;
+const EYE_X = 0.04;
+const EYE_Y = 0.014;
+
+/** How much bigger the drawn eyes, brows, nose and mouth are than first drawn, so a face reads across a room. */
+const FEATURE = Object.freeze({eye: 1.6, mouth: 1.4, nose: 1.5});
+
+/**
+ * Draw something scaled about a point of the face canvas.
+ *
+ * @param {CanvasRenderingContext2D} ctx Face canvas context.
+ * @param {number} x Point x.
+ * @param {number} y Point y.
+ * @param {number} scale Scale.
+ * @param {Function} draw Draws in the scaled frame.
+ */
+const drawScaled = (ctx, x, y, scale, draw) => {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+    ctx.translate(-x, -y);
+    draw();
+    ctx.restore();
+};
 
 /** Colour of the face screen and the visor. */
 const SCREEN_COLOUR = '#1b1f24';
@@ -2123,16 +2144,18 @@ export const createAvatar = (THREE, appearance, options) => {
                 drawNose(ctx, style.nose);
             }
             const [mx, my] = facePixel(0, MOUTH_Y);
-            if (mouthshown > 0) {
-                drawOpenMouth(ctx, mx, my, mouthshown, inks);
-            } else {
-                ctx.strokeStyle = inks.ink;
-                ctx.lineWidth = 6;
-                ctx.lineCap = 'round';
-                ctx.beginPath();
-                ctx.arc(mx, my - 14, 26, Math.PI * 0.22, Math.PI * 0.78);
-                ctx.stroke();
-            }
+            drawScaled(ctx, mx, my, FEATURE.mouth, () => {
+                if (mouthshown > 0) {
+                    drawOpenMouth(ctx, mx, my, mouthshown, inks);
+                } else {
+                    ctx.strokeStyle = inks.ink;
+                    ctx.lineWidth = 6;
+                    ctx.lineCap = 'round';
+                    ctx.beginPath();
+                    ctx.arc(mx, my - 14, 26, Math.PI * 0.22, Math.PI * 0.78);
+                    ctx.stroke();
+                }
+            });
         }
         facetexture.needsUpdate = true;
     };
@@ -2149,10 +2172,12 @@ export const createAvatar = (THREE, appearance, options) => {
         ctx.lineCap = 'round';
         [-EYE_X, EYE_X].forEach((x) => {
             const [px, py] = facePixel(x, EYE_Y);
-            ctx.beginPath();
-            ctx.moveTo(px - 13, py);
-            ctx.quadraticCurveTo(px, py + 6, px + 13, py);
-            ctx.stroke();
+            drawScaled(ctx, px, py, FEATURE.eye, () => {
+                ctx.beginPath();
+                ctx.moveTo(px - 13, py);
+                ctx.quadraticCurveTo(px, py + 6, px + 13, py);
+                ctx.stroke();
+            });
         });
     }
 
@@ -2219,6 +2244,10 @@ export const createAvatar = (THREE, appearance, options) => {
             const [px, py] = facePixel(x, EYE_Y);
             // -1 for the eye on the left of the canvas, 1 for the right one.
             const side = x < 0 ? -1 : 1;
+            ctx.save();
+            ctx.translate(px, py);
+            ctx.scale(FEATURE.eye, FEATURE.eye);
+            ctx.translate(-px, -py);
             ctx.fillStyle = style === 'dots' ? inks.ink : inks.light;
             ctx.beginPath();
             if (style === 'round') {
@@ -2256,6 +2285,7 @@ export const createAvatar = (THREE, appearance, options) => {
                 ctx.ellipse(px, py, 10, 13, 0, 0, Math.PI * 2);
                 ctx.fill();
             }
+            ctx.restore();
         });
     }
 
@@ -2276,18 +2306,20 @@ export const createAvatar = (THREE, appearance, options) => {
         [-EYE_X, EYE_X].forEach((x) => {
             const [px, py] = facePixel(x, EYE_Y);
             const side = x < 0 ? -1 : 1;
-            const y = py - 24;
+            const y = py - 20;
             const inner = px - side * 13;
             const outer = px + side * 14;
-            ctx.beginPath();
-            if (style === 'arched') {
-                ctx.moveTo(inner, y + 3);
-                ctx.quadraticCurveTo(px + side * 2, y - 9, outer, y + 4);
-            } else {
-                ctx.moveTo(inner, y + 1);
-                ctx.lineTo(outer, y - 1);
-            }
-            ctx.stroke();
+            drawScaled(ctx, px, py, FEATURE.eye, () => {
+                ctx.beginPath();
+                if (style === 'arched') {
+                    ctx.moveTo(inner, y + 3);
+                    ctx.quadraticCurveTo(px + side * 2, y - 7, outer, y + 4);
+                } else {
+                    ctx.moveTo(inner, y + 1);
+                    ctx.lineTo(outer, y - 1);
+                }
+                ctx.stroke();
+            });
         });
     }
 
@@ -2305,17 +2337,19 @@ export const createAvatar = (THREE, appearance, options) => {
         ctx.strokeStyle = mixHex(faceskin, '#000000', 0.35);
         ctx.lineWidth = 4;
         ctx.lineCap = 'round';
-        ctx.beginPath();
-        if (style === 'round') {
-            ctx.arc(nx, ny, 8, Math.PI * 0.1, Math.PI * 0.9);
-        } else if (style === 'pointed') {
-            ctx.moveTo(nx - 2, ny - 14);
-            ctx.lineTo(nx + 7, ny + 4);
-            ctx.lineTo(nx - 3, ny + 5);
-        } else {
-            ctx.arc(nx, ny, 5, Math.PI * 0.15, Math.PI * 0.85);
-        }
-        ctx.stroke();
+        drawScaled(ctx, nx, ny, FEATURE.nose, () => {
+            ctx.beginPath();
+            if (style === 'round') {
+                ctx.arc(nx, ny, 8, Math.PI * 0.1, Math.PI * 0.9);
+            } else if (style === 'pointed') {
+                ctx.moveTo(nx - 2, ny - 14);
+                ctx.lineTo(nx + 7, ny + 4);
+                ctx.lineTo(nx - 3, ny + 5);
+            } else {
+                ctx.arc(nx, ny, 5, Math.PI * 0.15, Math.PI * 0.85);
+            }
+            ctx.stroke();
+        });
     }
 
     /**
