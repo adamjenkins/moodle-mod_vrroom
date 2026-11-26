@@ -30,6 +30,7 @@ use mod_vrroom\local\grading\grader;
 use mod_vrroom\local\instance_manager;
 use mod_vrroom\local\live_settings;
 use mod_vrroom\local\questions\mode;
+use mod_vrroom\local\runtime\preflight;
 use mod_vrroom\local\runtime\registry as runtime_registry;
 use mod_vrroom\local\template\field_carry;
 use mod_vrroom\local\template\registry as template_registry;
@@ -369,6 +370,19 @@ class mod_vrroom_mod_form extends moodleform_mod {
         );
         $mform->setDefault('livemode', live_settings::MODE_OFF);
         $mform->addHelpButton('livemode', 'livemode', 'vrroom');
+        // Each live run mode may say plainly whether its live rooms will work here, shown for that run mode only.
+        $allruntimes = runtime_registry::get_all();
+        $vrroom = $this->_instance && $this->current ? (object)(array)$this->current : null;
+        foreach ($livecapable as $runtimename) {
+            $check = preflight::check($allruntimes[$runtimename], $vrroom, $this->context);
+            if ($check === null) {
+                continue;
+            }
+            $element = 'livepreflight_' . $runtimename;
+            $mform->addElement('static', $element, get_string('livepreflight', 'vrroom'), preflight::render_alert($check));
+            $mform->hideIf($element, 'livemode', 'eq', live_settings::MODE_OFF);
+            $mform->hideIf($element, 'runtime', 'neq', $runtimename);
+        }
         $rooms = [0 => get_string('liveroomsnolimit', 'vrroom')];
         for ($i = 1; $i <= live_settings::MAX_ROOMS; $i++) {
             $rooms[$i] = $i;

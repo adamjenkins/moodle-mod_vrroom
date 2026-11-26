@@ -112,6 +112,8 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+import {createUpperBody} from 'vrroomruntime_builtin/live/avatarbody';
+
 /** Schema name of the appearance document. */
 export const SCHEMA = 'vrroom-avatar/1';
 
@@ -324,6 +326,29 @@ export const LIGHT_HALO = 0.11;
 
 /** Side of the halo's soft round texture (pixels). */
 const HALO_SIZE = 32;
+
+/** Name tags are fully shown up to this distance (m)... */
+const LABEL_FADE_NEAR = 4;
+
+/** ...and fade out by this distance (m). */
+const LABEL_FADE_FAR = 12;
+
+/** Shortest and longest time between two blinks (ms). */
+const BLINK_MIN = 3000;
+const BLINK_MAX = 6000;
+
+/** How long the eyes stay closed in a blink (ms). */
+const BLINK_MS = 120;
+
+/** Shortest time between two face redraws while the mouth moves (ms, about 15 frames a second). */
+const MOUTH_FRAME_MS = 66;
+
+/** Voice level below which the mouth stays closed, and the level span that opens it fully. */
+const MOUTH_QUIET = 0.04;
+const MOUTH_SPAN = 0.45;
+
+/** Steps of mouth opening drawn (fewer redraws for tiny changes). */
+const MOUTH_STEPS = 6;
 
 /** Height of the speaking ring above the head centre (m). */
 const RING_HEIGHT = 0.42;
@@ -881,6 +906,20 @@ export const fadeValue = (fade, now, duration = FADE_MS) => {
     }
     const t = Math.min(1, Math.max(0, (Number(now) - fade.start) / duration));
     return fade.from + (fade.to - fade.from) * t;
+};
+
+/**
+ * Opacity of a name tag seen from a distance: 1 up to LABEL_FADE_NEAR, 0 from LABEL_FADE_FAR, linear between.
+ *
+ * @param {number} distance Metres from the viewer's eyes to the tag.
+ * @returns {number} 0..1
+ */
+export const labelOpacity = (distance) => {
+    const d = Number(distance);
+    if (!Number.isFinite(d) || d <= LABEL_FADE_NEAR) {
+        return 1;
+    }
+    return Math.max(0, 1 - (d - LABEL_FADE_NEAR) / (LABEL_FADE_FAR - LABEL_FADE_NEAR));
 };
 
 /**
@@ -1871,7 +1910,10 @@ export const createAvatar = (THREE, appearance, options) => {
     label.onBeforeRender = (renderer, scene, camera) => {
         label.getWorldPosition(labelat);
         camera.getWorldPosition(viewerat);
-        const grow = Math.min(LABEL_GROW_MAX, Math.max(1, labelat.distanceTo(viewerat) / LABEL_NEAR));
+        const distance = labelat.distanceTo(viewerat);
+        // Names fade with distance: full up close, gone across a big hall, so a crowd stays calm.
+        labelmaterial.opacity = labelOpacity(distance);
+        const grow = Math.min(LABEL_GROW_MAX, Math.max(1, distance / LABEL_NEAR));
         if (Math.abs(grow - labelgrow) < 0.005) {
             return;
         }
@@ -1887,6 +1929,13 @@ export const createAvatar = (THREE, appearance, options) => {
     let micstate = 'off';
     let yaw = 0;
     let disposed = false;
+    // Face life (animateFace()): when the next blink starts, whether the eyes are shut now, the voice
+    // level given, the mouth opening drawn (0..1) and when it was last drawn.
+    let blinkat = 0;
+    let eyesclosed = false;
+    let mouthlevel = 0;
+    let mouthshown = 0;
+    let mouthdrawnat = 0;
     let look = null;
     let pictureurl = '';
     let picture = null;
@@ -1920,6 +1969,8 @@ export const createAvatar = (THREE, appearance, options) => {
     // point), screen ({width, height}) or null, lights [{mesh, index}], resources} or null.
     let assets = parseAssets(opts.assets);
     let outfit = null;
+    // Neck, shoulders and arms that reach the hands (live/avatarbody), made with the first look.
+    let upperbody = null;
     // The worn model hat: {url, top (m above the head centre, before fit), fit} or null.
     let modelhat = null;
     // Costume URLs that are being loaded by this avatar (so a finished load re-dresses it once).
@@ -2029,21 +2080,99 @@ export const createAvatar = (THREE, appearance, options) => {
             if (style.beard === 'stubble') {
                 drawStubble(ctx, drawn ? HAIR_COLOURS[style.haircolor] : mixHex(HAIR_COLOURS[style.haircolor], '#ffffff', 0.3));
             }
-            drawEyes(ctx, style.eyes, inks);
+            if (eyesclosed) {
+                drawClosedEyes(ctx, inks);
+            } else {
+                drawEyes(ctx, style.eyes, inks);
+            }
             drawBrows(ctx, style.brows, inks);
             if (drawn) {
                 drawNose(ctx, style.nose);
             }
             const [mx, my] = facePixel(0, MOUTH_Y);
-            ctx.strokeStyle = inks.ink;
-            ctx.lineWidth = 6;
-            ctx.lineCap = 'round';
-            ctx.beginPath();
-            ctx.arc(mx, my - 14, 26, Math.PI * 0.22, Math.PI * 0.78);
-            ctx.stroke();
+            if (mouthshown > 0) {
+                drawOpenMouth(ctx, mx, my, mouthshown, inks);
+            } else {
+                ctx.strokeStyle = inks.ink;
+                ctx.lineWidth = 6;
+                ctx.lineCap = 'round';
+                ctx.beginPath();
+                ctx.arc(mx, my - 14, 26, Math.PI * 0.22, Math.PI * 0.78);
+                ctx.stroke();
+            }
         }
         facetexture.needsUpdate = true;
     };
+
+    /**
+     * Draw the eyes shut, for a blink: a short curved lid line where each eye is.
+     *
+     * @param {CanvasRenderingContext2D} ctx Face canvas context.
+     * @param {Object} inks FACE_INKS entry.
+     */
+    function drawClosedEyes(ctx, inks) {
+        ctx.strokeStyle = inks.ink;
+        ctx.lineWidth = 4;
+        ctx.lineCap = 'round';
+        [-EYE_X, EYE_X].forEach((x) => {
+            const [px, py] = facePixel(x, EYE_Y);
+            ctx.beginPath();
+            ctx.moveTo(px - 13, py);
+            ctx.quadraticCurveTo(px, py + 6, px + 13, py);
+            ctx.stroke();
+        });
+    }
+
+    /**
+     * Draw the mouth open while the person speaks: a rounded opening that grows with the voice.
+     *
+     * @param {CanvasRenderingContext2D} ctx Face canvas context.
+     * @param {number} mx Mouth centre x on the canvas.
+     * @param {number} my Mouth centre y on the canvas.
+     * @param {number} open 0..1
+     * @param {Object} inks FACE_INKS entry.
+     */
+    function drawOpenMouth(ctx, mx, my, open, inks) {
+        const rx = 15 + 7 * open;
+        const ry = 3 + 10 * open;
+        ctx.beginPath();
+        ctx.ellipse(mx, my + 4, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fillStyle = inks.dark;
+        ctx.fill();
+        ctx.strokeStyle = inks.ink;
+        ctx.lineWidth = 5;
+        ctx.stroke();
+    }
+
+    // Face life: a blink every BLINK_MIN..BLINK_MAX ms and a mouth that follows the voice. The face
+    // canvas is drawn again only when the eyes open or close, and at most MOUTH_FRAME_MS apart while
+    // the mouth moves. Driven from the face screen's own render, so a face nobody sees costs nothing.
+    const nextBlink = (at) => at + BLINK_MIN + Math.random() * (BLINK_MAX - BLINK_MIN);
+    const animateFace = (at) => {
+        if (disposed || picture) {
+            return;
+        }
+        if (!blinkat) {
+            blinkat = nextBlink(at);
+        }
+        if (at >= blinkat + BLINK_MS) {
+            blinkat = nextBlink(at);
+        }
+        const closed = at >= blinkat;
+        let redraw = closed !== eyesclosed;
+        eyesclosed = closed;
+        const open = mouthlevel > MOUTH_QUIET
+            ? Math.ceil(Math.min(1, (mouthlevel - MOUTH_QUIET) / MOUTH_SPAN) * MOUTH_STEPS) / MOUTH_STEPS : 0;
+        if (open !== mouthshown && (redraw || at - mouthdrawnat >= MOUTH_FRAME_MS)) {
+            mouthshown = open;
+            mouthdrawnat = at;
+            redraw = true;
+        }
+        if (redraw) {
+            drawFace();
+        }
+    };
+    facescreen.onBeforeRender = () => animateFace(now());
 
     /**
      * Draw the eyes of the designed face.
@@ -3151,6 +3280,16 @@ export const createAvatar = (THREE, appearance, options) => {
         } else {
             buildPlain(skin);
         }
+        // The arms: sleeves in the body colour, cuffs in the accent colour (one colour for the anonymous look).
+        const armaccent = look ? bm(new THREE.MeshStandardMaterial({color: new THREE.Color(accentcss), roughness: 0.7,
+            metalness: 0})) : bodymaterial;
+        const armmaterials = {sleeve: bodymaterial, skin: skin, accent: armaccent};
+        if (!upperbody) {
+            upperbody = createUpperBody(THREE, armmaterials);
+            group.add(upperbody.group);
+        } else {
+            upperbody.setMaterials(armmaterials);
+        }
         facescreen.geometry = bg(screenGeometry(shape, 0));
         videoscreen.geometry = bg(screenGeometry(shape, 0.002));
         dress();
@@ -3429,6 +3568,44 @@ export const createAvatar = (THREE, appearance, options) => {
         const dt = handclock === null ? 0 : Math.min(0.5, Math.max(0, (at - handclock) / 1000));
         handclock = at;
         hands.forEach((hand) => placeHand(hand, immersive, at, dt));
+        placeArms(h, grown.scale * headscale, immersive, at);
+    }
+
+    /**
+     * Reach the arms to the hands just placed: a tracked hand's wrist is behind the hand along its
+     * grip, a resting hand's wrist is just above it, a hidden hand lets the arm hang.
+     *
+     * @param {number[]} h Head pose.
+     * @param {number} headgrowth Head scale (the camera video and a body costume grow it).
+     * @param {boolean} immersive The peer is in VR, MR or AR.
+     * @param {number} at Now (ms).
+     */
+    function placeArms(h, headgrowth, immersive, at) {
+        if (!upperbody) {
+            return;
+        }
+        upperbody.setVisible(!outfit);
+        if (outfit) {
+            return;
+        }
+        const wrists = hands.map((hand) => {
+            if (!hand.holder.visible) {
+                return null;
+            }
+            const offset = immersive ? new THREE.Vector3(0, 0, 0.07 * HAND_SCALE).applyQuaternion(hand.holder.quaternion) :
+                new THREE.Vector3(0, 0.05 * HAND_SCALE, 0);
+            const p = hand.holder.position;
+            return [p.x + offset.x, p.y + offset.y, p.z + offset.z];
+        });
+        const spec = BODIES[bodyshape] || BODIES.capsule;
+        upperbody.update({
+            head: [h[0], h[1], h[2]],
+            headradius: HEAD_RADIUS * headgrowth,
+            yaw: yaw,
+            body: {drop: bodydrop, radius: spec.radius, length: spec.length},
+            wrists: wrists,
+            now: reducedMotion() ? NaN : at,
+        });
     }
 
     // Webcam.
@@ -3593,6 +3770,8 @@ export const createAvatar = (THREE, appearance, options) => {
             ring.visible = value > 0.02;
             ring.scale.setScalar(1 + value * 0.8);
             ringmaterial.opacity = 0.25 + 0.75 * value;
+            // The mouth follows the voice (drawn by animateFace() when the face is rendered).
+            mouthlevel = value;
         },
 
         /**
@@ -3684,6 +3863,7 @@ export const createAvatar = (THREE, appearance, options) => {
                 const at = Number.isFinite(Number(nowms)) ? Number(nowms) : now();
                 applyVideoState(at);
                 pulseLights(at);
+                animateFace(at);
             }
         },
 
@@ -3710,6 +3890,10 @@ export const createAvatar = (THREE, appearance, options) => {
             }
             undress();
             clearParts();
+            if (upperbody) {
+                upperbody.dispose();
+                upperbody = null;
+            }
             hands.forEach((hand) => undressHand(hand));
             geometries.forEach((g) => g.dispose());
             materials.forEach((m) => m.dispose());

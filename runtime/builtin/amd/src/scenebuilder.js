@@ -58,13 +58,34 @@ const LABEL_BEHIND = 0.12;
 const BADGE_SIZE = 0.34;
 const RING_RADIUS = 0.45;
 
-/** Badge colours by station state: background and icon. */
+/**
+ * Marker look by station state (the shared chrome): disc, ring, ring width and icon colour. A dark
+ * glass disc with a white ring for a station to do, an amber ring for the next one, a green disc with
+ * a tick when done, a dim ring and a padlock while locked.
+ */
 const BADGE_COLOURS = {
-    todo: ['#1d6fb8', '#ffffff'],
-    next: ['#f0ad4e', '#1d2125'],
-    done: ['#2e7d32', '#ffffff'],
-    locked: ['#6c757d', '#ffffff'],
+    todo: {disc: 'rgba(18, 22, 28, 0.72)', ring: '#ffffff', width: 5, icon: '#ffffff'},
+    next: {disc: 'rgba(18, 22, 28, 0.78)', ring: '#ffc107', width: 8, icon: '#ffffff'},
+    done: {disc: '#2fbf71', ring: '#ffffff', width: 5, icon: '#ffffff'},
+    locked: {disc: 'rgba(18, 22, 28, 0.6)', ring: 'rgba(255, 255, 255, 0.5)', width: 4, icon: 'rgba(255, 255, 255, 0.8)'},
 };
+
+/** Amber of the next step, the dwell ring and the halo. */
+const AMBER = '#ffc107';
+
+/** Marker kinds (the icon on the disc). */
+const MARKER_KINDS = ['talk', 'inspect', 'puzzle', 'info', 'disc'];
+
+/** A station within this distance (m, on the floor) of a role-play spot is a place to talk. */
+const TALK_RADIUS = 1.5;
+
+/** How far a marker bobs up and down (m, each way: 2 cm in all) and how long one bob takes (s). */
+const BOB_HEIGHT = 0.01;
+const BOB_PERIOD = 2;
+
+/** The done moment's burst: points and how long it lasts (s). */
+const BURST_POINTS = 50;
+const BURST_TIME = 0.8;
 
 /** Station labels show their text up to this distance (m); beyond it only the marker shows. */
 const LABEL_FAR = 15;
@@ -78,18 +99,26 @@ const LABEL_SIGHT_TIME = 0.3;
 /** How long a station marker's pop takes when it turns to done (s). */
 const POP_TIME = 0.45;
 
-/** Opacity of a station marker by state: done and locked ones are dimmed. */
-const STATE_OPACITY = {todo: 1, next: 1, done: 0.55, locked: DIMMED};
+/** Opacity of a station marker by state: done ones are slightly dimmed, locked ones more. */
+const STATE_OPACITY = {todo: 1, next: 1, done: 0.85, locked: 0.6};
 
-/** SVG path data (24 × 24) of the station icons: by kind of station, and the done and locked states. */
+/**
+ * Line icons (24 × 24 path data) drawn on the marker discs: by marker kind, and the done and locked
+ * states. Drawn for this viewer in the shared icon style (round caps, stroke 2).
+ */
 const ICONS = {
-    read: 'M12 16v-5M12 8h.01M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20',
-    question: 'M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01',
-    object: 'M18 11V6a2 2 0 0 0-4 0v5M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8' +
-        'h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15',
-    media: 'M8 5v14l11-7z',
+    // A speech bubble.
+    talk: 'M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H10l-5 4v-4H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z',
+    // A magnifier.
+    inspect: 'M10.5 3.5a7 7 0 1 0 0 14a7 7 0 1 0 0-14M15.5 15.5L21 21',
+    // A key.
+    puzzle: 'M7.5 12a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9M10.7 13.3L20 4M16 8l2.5 2.5M18.5 5.5L21 8',
+    // An "i".
+    info: 'M12 17v-6.5M12 7h.01',
+    // A dot (filled).
+    disc: 'M12 8.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7',
     done: 'M20 6L9 17l-5-5',
-    locked: 'M5 11h14v10H5zM7 11V7a5 5 0 0 1 10 0v4',
+    locked: 'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4',
 };
 
 /**
@@ -124,26 +153,115 @@ export const stationKind = (item) => {
 };
 
 /**
- * Draw a station badge: a round disc in the state's colour with the station's icon (or a tick, or
- * a padlock) in the middle.
+ * A point on the floor as [x, z], or null.
+ *
+ * @param {*} value A 3-vector.
+ * @returns {number[]|null}
+ */
+const floorPoint = (value) => {
+    if (!Array.isArray(value) || value.length !== 3) {
+        return null;
+    }
+    const x = Number(value[0]);
+    const z = Number(value[2]);
+    return Number.isFinite(x) && Number.isFinite(z) ? [x, z] : null;
+};
+
+/**
+ * The marker of a station, from what it holds: a place to talk (on a role-play spot), something to
+ * inspect (pictures, models, sound or video), a puzzle (a question, or a step of an escape room), or
+ * something to read; else a plain disc. An explicit item.marker (or content.marker) wins.
+ *
+ * Context: zones (Map or list of zones by id: a station's place is its zone's centre), roleplay
+ * ([{a: {position}, b: {position}}]), openers (interactables that open this station), escape
+ * (whether the room is an escape room).
+ *
+ * @param {Object} item The hotspot.
+ * @param {Object} [context] Context.
+ * @returns {string} talk, inspect, puzzle, info or disc
+ */
+// eslint-disable-next-line complexity
+export const markerKind = (item, context = {}) => {
+    const content = item && item.content && typeof item.content === 'object' ? item.content : {};
+    const explicit = (item && item.marker) || content.marker;
+    if (MARKER_KINDS.indexOf(explicit) >= 0) {
+        return explicit;
+    }
+    // A station on (or beside) a role-play spot is a place to talk.
+    let place = floorPoint(item && item.position);
+    const zones = context.zones;
+    if (item && item.zone && zones) {
+        let zone = null;
+        if (typeof zones.get === 'function') {
+            zone = zones.get(item.zone);
+        } else if (Array.isArray(zones)) {
+            zone = zones.find((z) => z && z.id === item.zone);
+        }
+        const record = zone && zone.zone ? zone.zone : zone;
+        const centre = record ? floorPoint(record.center) : null;
+        if (centre) {
+            place = centre;
+        }
+    }
+    const spots = Array.isArray(context.roleplay) ? context.roleplay : [];
+    if (place && spots.some((spot) => spot && ['a', 'b'].some((side) => {
+        const p = spot[side] && typeof spot[side] === 'object' ? floorPoint(spot[side].position) : null;
+        return p && Math.hypot(p[0] - place[0], p[1] - place[1]) <= TALK_RADIUS;
+    }))) {
+        return 'talk';
+    }
+    const kind = stationKind(item);
+    if (kind === 'question' || (context.escape && item && item.zone && /^h-/.test(item.id || ''))) {
+        return 'puzzle';
+    }
+    const media = Array.isArray(content.media) ? content.media.filter((m) => m) : [];
+    const openers = Array.isArray(context.openers) ? context.openers : [];
+    if (kind === 'media' || kind === 'object' || media.length ||
+            openers.some((o) => o && ['image', 'model', 'media'].indexOf(o.kind) >= 0)) {
+        return 'inspect';
+    }
+    const text = typeof content.text === 'string' ? content.text.replace(/<[^>]*>/g, '').trim() : '';
+    return text ? 'info' : 'disc';
+};
+
+/**
+ * Draw a station marker in the shared chrome: a dark glass disc with a white ring and the kind's
+ * white line icon; an amber ring for the next station, a green disc with a tick when done, a
+ * padlock while locked. A dwell in progress draws an amber arc round the outside.
  *
  * @param {HTMLCanvasElement} canvas The canvas (128 × 128).
- * @param {string} kind Station kind.
+ * @param {string} kind Marker kind (talk, inspect, puzzle, info, disc).
  * @param {string} state todo, next, done or locked.
+ * @param {number|null} [progress] Share of the dwell done (0–1), or null.
  */
-const drawBadge = (canvas, kind, state) => {
+const drawBadge = (canvas, kind, state, progress = null) => {
     const ctx = canvas.getContext('2d');
     const size = canvas.width;
-    const [bg, fg] = BADGE_COLOURS[state] || BADGE_COLOURS.todo;
+    const c = size / 2;
+    const look = BADGE_COLOURS[state] || BADGE_COLOURS.todo;
+    const radius = size / 2 - 16;
     ctx.clearRect(0, 0, size, size);
     ctx.beginPath();
-    ctx.arc(size / 2, size / 2, size / 2 - 6, 0, Math.PI * 2);
-    ctx.fillStyle = bg;
+    ctx.arc(c, c, radius, 0, Math.PI * 2);
+    ctx.fillStyle = look.disc;
     ctx.fill();
-    ctx.lineWidth = 6;
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+    ctx.lineWidth = look.width;
+    ctx.strokeStyle = look.ring;
     ctx.stroke();
-    let icon = ICONS[kind] || ICONS.read;
+    if (typeof progress === 'number' && progress > 0) {
+        // The dwell: a faint track and the amber share done, clockwise from the top.
+        ctx.lineCap = 'round';
+        ctx.lineWidth = 7;
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+        ctx.beginPath();
+        ctx.arc(c, c, size / 2 - 5, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = AMBER;
+        ctx.beginPath();
+        ctx.arc(c, c, size / 2 - 5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, progress));
+        ctx.stroke();
+    }
+    let icon = ICONS[kind] || ICONS.disc;
     if (state === 'done' || state === 'locked') {
         icon = ICONS[state];
     }
@@ -151,21 +269,37 @@ const drawBadge = (canvas, kind, state) => {
         return;
     }
     ctx.save();
-    const scale = size * 0.5 / 24;
-    ctx.translate(size * 0.25, size * 0.25);
-    ctx.scale(scale, scale);
-    ctx.strokeStyle = fg;
-    ctx.fillStyle = fg;
-    ctx.lineWidth = 2.4;
+    const box = radius * 1.05;
+    ctx.translate(c - box / 2, c - box / 2);
+    ctx.scale(box / 24, box / 24);
+    ctx.strokeStyle = look.icon;
+    ctx.fillStyle = look.icon;
+    ctx.lineWidth = state === 'done' ? 2.8 : 2.2;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     const path = new Path2D(icon);
-    if (kind === 'media' && state !== 'done' && state !== 'locked') {
+    if (icon === ICONS.disc) {
         ctx.fill(path);
     } else {
         ctx.stroke(path);
     }
     ctx.restore();
+};
+
+/**
+ * Draw the soft amber halo behind a marker (a radial glow).
+ *
+ * @param {HTMLCanvasElement} canvas The canvas (128 × 128).
+ */
+const drawHalo = (canvas) => {
+    const ctx = canvas.getContext('2d');
+    const c = canvas.width / 2;
+    const gradient = ctx.createRadialGradient(c, c, c * 0.3, c, c, c);
+    gradient.addColorStop(0, 'rgba(255, 193, 7, 0.9)');
+    gradient.addColorStop(0.45, 'rgba(255, 193, 7, 0.35)');
+    gradient.addColorStop(1, 'rgba(255, 193, 7, 0)');
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
 };
 
 /** Colours of the editor helpers and portals. */
@@ -412,6 +546,15 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
     let zonesvisible = editor;
     let disposed = false;
     const loads = [];
+    // Role-play spots (stations on them are places to talk): options.roleplay, else the room's own.
+    let roleplay = Array.isArray(options.roleplay) ? options.roleplay : null;
+    // Whether the next station glows strongly (the coached start), and the marker under the pointer.
+    let highlight = false;
+    let hoverid = null;
+    // Whether the room is an escape room (its stations are puzzles): it has the escape story board.
+    const escaperoom = (Array.isArray(doc.interactables) ? doc.interactables : []).some((i) => i && i.id === 't-story');
+    // One halo picture for every marker of the room.
+    let halocanvas = null;
 
     // Track a background load: settles the ready promise, reports failures.
     const track = (promise, item) => {
@@ -581,22 +724,76 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
 
     // A station marker: a round badge facing the viewer with an icon for the kind of station, and
     // a soft ring of light on the floor under it (when the badge floats over a floor).
+    // What decides a station's marker kind: zones, role-play spots, what opens it, escape room.
+    const roleplaySpots = () => {
+        if (roleplay) {
+            return roleplay;
+        }
+        const env = handle.environment;
+        if (env && Array.isArray(env.roleplay)) {
+            return env.roleplay;
+        }
+        if (Array.isArray(doc.roleplay)) {
+            return doc.roleplay;
+        }
+        return doc.environment && Array.isArray(doc.environment.roleplay) ? doc.environment.roleplay : [];
+    };
+    const kindOf = (item) => {
+        const openers = [];
+        items.forEach((other) => {
+            if (other.item.opens === item.id) {
+                openers.push(other.item);
+            }
+        });
+        (Array.isArray(doc.interactables) ? doc.interactables : []).forEach((other) => {
+            if (other && other.opens === item.id && !items.has(other.id)) {
+                openers.push(other);
+            }
+        });
+        return markerKind(item, {zones: zones, roleplay: roleplaySpots(), openers: openers, escape: escaperoom});
+    };
+    // Redraw a marker's disc (state, kind, dwell).
+    const redrawBadge = (record) => {
+        drawBadge(record.badgecanvas, record.kindicon, record.state, record.progress);
+        record.sphere.material.map.needsUpdate = true;
+    };
+
     const buildHotspot = (record) => {
         const item = record.item;
         const canvas = document.createElement('canvas');
         canvas.width = 128;
         canvas.height = 128;
-        record.kindicon = stationKind(item);
+        record.kindicon = kindOf(item);
         record.state = 'todo';
+        record.progress = null;
         drawBadge(canvas, record.kindicon, record.state);
         record.badgecanvas = canvas;
+        // The marker bobs gently (badge, halo, label and hit area together).
+        const bob = new THREE.Group();
+        bob.name = 'vrroom-marker';
+        record.group.add(bob);
+        record.bob = bob;
+        record.bobphase = Math.random() * Math.PI * 2;
+        if (!halocanvas) {
+            halocanvas = document.createElement('canvas');
+            halocanvas.width = 128;
+            halocanvas.height = 128;
+            drawHalo(halocanvas);
+        }
+        const halo = new THREE.Sprite(new THREE.SpriteMaterial({map: canvasTexture(halocanvas), transparent: true,
+            opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending}));
+        halo.scale.set(BADGE_SIZE * 2.4, BADGE_SIZE * 2.4, 1);
+        halo.renderOrder = 1;
+        halo.visible = false;
+        bob.add(halo);
+        record.halo = halo;
         const badge = new THREE.Sprite(new THREE.SpriteMaterial({map: canvasTexture(canvas), transparent: true,
             depthWrite: false}));
         badge.scale.set(BADGE_SIZE, BADGE_SIZE, 1);
-        badge.renderOrder = 1;
-        record.group.add(badge);
+        badge.renderOrder = 2;
+        bob.add(badge);
         const hit = new THREE.Mesh(new THREE.SphereGeometry(0.35, 12, 8), new THREE.MeshBasicMaterial({visible: false}));
-        record.group.add(hit);
+        bob.add(hit);
         const height = vec3(item.position, [0, 0, 0])[1];
         if (!panoramic && height > 0.3 && height < 3) {
             const ring = new THREE.Mesh(
@@ -614,7 +811,7 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
         if (title) {
             const label = makeLabel(title);
             label.position.set(0, BADGE_SIZE / 2 + 0.12, 0);
-            record.group.add(label);
+            bob.add(label);
             record.label = label;
         }
         if (!editor) {
@@ -624,22 +821,102 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
         record.sphere = badge;
     };
 
-    // Show a station's state on its marker: colour and icon of the badge, the ring, the dimming.
-    const showState = (record, state) => {
-        if (!record.badgecanvas || record.state === state) {
+    // The done moment's burst: BURST_POINTS soft additive sparks flying out of the marker.
+    const startBurst = (record) => {
+        const positions = new Float32Array(BURST_POINTS * 3);
+        const colours = new Float32Array(BURST_POINTS * 3);
+        const velocities = new Float32Array(BURST_POINTS * 3);
+        const palette = [new THREE.Color(0x2fbf71), new THREE.Color(0xffc107), new THREE.Color(0xffffff)];
+        for (let i = 0; i < BURST_POINTS; i++) {
+            const theta = Math.random() * Math.PI * 2;
+            const z = Math.random() * 2 - 1;
+            const r = Math.sqrt(1 - z * z);
+            const speed = 0.6 + Math.random() * 0.7;
+            velocities[i * 3] = r * Math.cos(theta) * speed;
+            velocities[i * 3 + 1] = Math.abs(z) * speed * 0.8 + 0.3;
+            velocities[i * 3 + 2] = r * Math.sin(theta) * speed;
+            const colour = palette[i % palette.length];
+            colours[i * 3] = colour.r;
+            colours[i * 3 + 1] = colour.g;
+            colours[i * 3 + 2] = colour.b;
+        }
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        geometry.setAttribute('color', new THREE.BufferAttribute(colours, 3));
+        // Round soft sparks, not squares: a small radial glow as each point's picture.
+        const dot = document.createElement('canvas');
+        dot.width = 32;
+        dot.height = 32;
+        const ctx = dot.getContext('2d');
+        const glow = ctx.createRadialGradient(16, 16, 0, 16, 16, 16);
+        glow.addColorStop(0, 'rgba(255,255,255,1)');
+        glow.addColorStop(0.45, 'rgba(255,255,255,0.8)');
+        glow.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = glow;
+        ctx.fillRect(0, 0, 32, 32);
+        const sprite = new THREE.CanvasTexture(dot);
+        sprite.colorSpace = THREE.SRGBColorSpace;
+        const points = new THREE.Points(geometry, new THREE.PointsMaterial({size: 0.06, vertexColors: true, map: sprite,
+            alphaTest: 0.01, transparent: true, opacity: 1, depthWrite: false, blending: THREE.AdditiveBlending}));
+        points.renderOrder = 3;
+        points.frustumCulled = false;
+        points.raycast = () => null;
+        record.bob.add(points);
+        if (record.burst) {
+            removeObject(record.burst.points);
+        }
+        record.burst = {points: points, velocities: velocities, time: 0};
+    };
+
+    // Advance a burst; it goes after BURST_TIME.
+    const updateBurst = (record, dt) => {
+        const burst = record.burst;
+        burst.time += dt;
+        if (burst.time >= BURST_TIME || record.disposed) {
+            if (burst.points.material.map) {
+                burst.points.material.map.dispose();
+            }
+            removeObject(burst.points);
+            record.burst = null;
             return;
         }
-        if (statesshown && state === 'done' && !reducedMotion()) {
-            // The visited moment: the marker pops (grows and settles back) as it turns to done.
+        const attribute = burst.points.geometry.getAttribute('position');
+        const p = attribute.array;
+        const v = burst.velocities;
+        const drag = Math.max(0, 1 - 2.5 * dt);
+        for (let i = 0; i < p.length; i += 3) {
+            p[i] += v[i] * dt;
+            p[i + 1] += v[i + 1] * dt;
+            p[i + 2] += v[i + 2] * dt;
+            v[i] *= drag;
+            v[i + 1] = v[i + 1] * drag - 1.5 * dt;
+            v[i + 2] *= drag;
+        }
+        attribute.needsUpdate = true;
+        const t = burst.time / BURST_TIME;
+        burst.points.material.opacity = 1 - t * t;
+    };
+
+    // Show a station's state on its marker: colour and icon of the badge, the ring, the dimming.
+    // Returns whether the station has just turned to done (after the first showing).
+    const showState = (record, state) => {
+        if (!record.badgecanvas || record.state === state) {
+            return false;
+        }
+        const justdone = statesshown && state === 'done';
+        if (justdone && !reducedMotion()) {
+            // The done moment: the marker pops (grows and settles back) and sparks fly as it turns green.
             record.pop = 0;
+            startBurst(record);
         }
         record.state = state;
-        drawBadge(record.badgecanvas, record.kindicon, state);
-        record.sphere.material.map.needsUpdate = true;
+        record.progress = null;
+        redrawBadge(record);
         if (record.ring) {
             record.ring.material.color.set(state === 'next' ? 0xffc107 : 0x6ec1ff);
         }
         refreshItem(record);
+        return justdone;
     };
 
     const buildImage = (record) => {
@@ -830,7 +1107,7 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
         if (record.sphere) {
             let opacity = STATE_OPACITY[record.state] || 1;
             if (lockfn && lockfn(record.item)) {
-                opacity = Math.min(opacity, DIMMED);
+                opacity = Math.min(opacity, STATE_OPACITY.locked);
             }
             record.baseopacity = opacity;
             record.sphere.material.opacity = opacity;
@@ -1111,11 +1388,24 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
          */
         update(dt, t) {
             const still = reducedMotion();
-            const pulse = still ? 1 : 1 + 0.12 * Math.sin(t * 3.5);
+            const wave = Math.sin(t * Math.PI * 2 / BOB_PERIOD);
+            // The next station pulses softly; while highlighted (the coached start) it pulses more and glows.
+            const pulse = still ? 1 : 1 + 0.06 * wave;
+            const strong = still ? 1.15 : 1.12 + 0.12 * Math.sin(t * Math.PI * 2 / 1.2);
+            // eslint-disable-next-line complexity
             items.forEach((record) => {
                 if (record.sphere) {
-                    // Only the next station pulses (gently; not at all under prefers-reduced-motion).
-                    let size = BADGE_SIZE * (record.state === 'next' ? pulse : 1);
+                    const isnext = record.state === 'next';
+                    const lit = isnext && highlight;
+                    let size = BADGE_SIZE;
+                    if (lit) {
+                        size *= strong;
+                    } else if (isnext) {
+                        size *= pulse;
+                    }
+                    if (hoverid === record.item.id) {
+                        size *= 1.12;
+                    }
                     if (typeof record.pop === 'number') {
                         record.pop += dt;
                         size *= 1 + 0.6 * Math.sin(Math.PI * Math.min(1, record.pop / POP_TIME));
@@ -1124,6 +1414,31 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
                         }
                     }
                     record.sphere.scale.set(size, size, 1);
+                    if (record.bob && !editor) {
+                        // A gentle bob: 2 cm in all, one every BOB_PERIOD seconds, none under reduced motion.
+                        record.bob.position.y = still ? 0 : BOB_HEIGHT * Math.sin(t * Math.PI * 2 / BOB_PERIOD +
+                            record.bobphase);
+                    }
+                    if (record.halo) {
+                        // The halo: soft for the next station, strong while highlighted or under the pointer.
+                        let glow = 0;
+                        if (lit) {
+                            glow = still ? 0.9 : 0.75 + 0.25 * Math.sin(t * Math.PI * 2 / 1.2);
+                        } else if (isnext) {
+                            glow = still ? 0.3 : 0.25 + 0.1 * wave;
+                        }
+                        if (hoverid === record.item.id && record.state !== 'locked') {
+                            glow = Math.max(glow, 0.55);
+                        }
+                        const base = record.baseopacity === undefined ? 1 : record.baseopacity;
+                        record.halo.material.opacity = glow * base;
+                        record.halo.visible = glow > 0 && record.group.visible;
+                        const halosize = BADGE_SIZE * (lit ? 3.2 : 2.4) * (size / BADGE_SIZE);
+                        record.halo.scale.set(halosize, halosize, 1);
+                    }
+                    if (record.burst) {
+                        updateBurst(record, Math.min(0.1, Math.max(0, dt)));
+                    }
                     if (record.ring && record.state === 'next' && !still) {
                         record.ring.scale.setScalar(1 + 0.15 * (0.5 + 0.5 * Math.sin(t * 3.5)));
                     } else if (record.ring) {
@@ -1160,18 +1475,96 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
 
         /**
          * Show each station's state from the task graph: fn(item) gives 'todo', 'next' (pulses),
-         * 'done' (a tick, dimmed) or 'locked' (a padlock, dimmed).
+         * 'done' (a green disc with a tick) or 'locked' (a padlock, dimmed). A station that turns
+         * done after the first showing pops and sends out a burst of sparks (not under reduced motion).
          *
          * @param {Function|null} fn fn(item) → state.
+         * @returns {Object[]} The shown stations (items) that have just turned done.
          */
         setStates(fn) {
+            const done = [];
             items.forEach((record) => {
                 if (record.badgecanvas) {
                     const state = typeof fn === 'function' ? fn(record.item) : 'todo';
-                    showState(record, BADGE_COLOURS[state] ? state : 'todo');
+                    if (showState(record, BADGE_COLOURS[state] ? state : 'todo') && record.group.visible) {
+                        done.push(record.item);
+                    }
                 }
             });
             statesshown = true;
+            return done;
+        },
+
+        /**
+         * Show how far a dwell on a station has come: an amber arc round its marker.
+         *
+         * @param {string} id The station's id.
+         * @param {number|null} fraction 0–1, or null for none.
+         */
+        setProgress(id, fraction) {
+            const record = items.get(id);
+            if (!record || !record.badgecanvas) {
+                return;
+            }
+            // Redrawn in steps of 1/40 only, so a dwell redraws its disc about forty times.
+            const value = typeof fraction === 'number' && fraction > 0 ? Math.min(1, Math.ceil(fraction * 40) / 40) : null;
+            if (value === record.progress) {
+                return;
+            }
+            record.progress = value;
+            redrawBadge(record);
+        },
+
+        /**
+         * Make the next station's marker glow strongly (a bigger pulse and an amber halo), or stop.
+         *
+         * @param {boolean} on Whether it glows.
+         */
+        setHighlight(on) {
+            highlight = !!on;
+        },
+
+        /**
+         * The station marker under the pointer or the gaze (it grows a little and glows), or none.
+         *
+         * @param {string|null} id The station's id.
+         */
+        setHover(id) {
+            hoverid = typeof id === 'string' ? id : null;
+        },
+
+        /**
+         * Set the role-play spots (stations on them show a speech bubble) and redraw the markers.
+         *
+         * @param {Object[]|null} list [{a: {position}, b: {position}}], or null for the room's own.
+         */
+        setRoleplay(list) {
+            roleplay = Array.isArray(list) ? list : null;
+            items.forEach((record) => {
+                if (record.badgecanvas) {
+                    const kind = kindOf(record.item);
+                    if (kind !== record.kindicon) {
+                        record.kindicon = kind;
+                        redrawBadge(record);
+                    }
+                }
+            });
+        },
+
+        /**
+         * The shown stations whose zone is the given one (their records).
+         *
+         * @param {string} zoneid Zone id.
+         * @returns {Object[]} records {item, group, sphere, …}
+         */
+        stationsInZone(zoneid) {
+            const list = [];
+            items.forEach((record) => {
+                if (record.badgecanvas && record.item.zone === zoneid && record.group.visible) {
+                    list.push(record);
+                }
+            });
+            return list;
         },
 
         /**

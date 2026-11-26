@@ -361,6 +361,7 @@ $string['livemodeheader'] = 'Live mode';
 $string['livemodeoff'] = 'Off';
 $string['livemodeon'] = 'On, fixed rooms';
 $string['livemodeunavailable'] = 'Live mode is turned off on this site.';
+$string['livepreflight'] = 'Live room check';
 $string['liverooms'] = 'Number of rooms';
 $string['liverooms_help'] = 'With fixed rooms, the number of live rooms students choose from. When students open rooms, the most rooms that can be open at the same time; "No limit" lets them open as many as they need. In group mode this is per group. The companion service always has one room.';
 $string['liveroomsnolimit'] = 'No limit';

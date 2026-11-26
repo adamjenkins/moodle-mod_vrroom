@@ -26,6 +26,8 @@ require_once(__DIR__ . '/../../config.php');
 require_once($CFG->dirroot . '/mod/vrroom/lib.php');
 
 use mod_vrroom\local\grading\grader;
+use mod_vrroom\local\live_settings;
+use mod_vrroom\local\runtime\preflight;
 use mod_vrroom\local\runtime\registry as runtime_registry;
 use mod_vrroom\local\scene\environment_registry;
 
@@ -285,6 +287,14 @@ echo $OUTPUT->header();
 if ($runtimeerror !== '') {
     // The message is a lang string whose only variable part went through s() above.
     echo $OUTPUT->notification($runtimeerror, \core\output\notification::NOTIFY_ERROR);
+}
+// Managers see whether this run mode's live rooms will work, above the room, when live mode is on.
+if ($runtime !== null && $canpreview && (int)($vrroom->livemode ?? live_settings::MODE_OFF) !== live_settings::MODE_OFF) {
+    $livecheck = preflight::check($runtime, $vrroom, $context);
+    if ($livecheck !== null) {
+        // Every part of the check is plain text escaped by preflight::render_body().
+        echo $OUTPUT->notification(preflight::render_body($livecheck), preflight::notification_type($livecheck), false);
+    }
 }
 if ($environments['missing'] && $canpreview) {
     echo $OUTPUT->notification(

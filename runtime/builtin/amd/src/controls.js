@@ -39,6 +39,17 @@
  * Leaving flight settles the walker onto the walkable surface below (the walk mesh, else y = 0) at
  * a spot a person fits, else onHome. The position is always the feet (eye height below the eye).
  *
+ * Click-to-walk follows a route: the navigation grid (nav.js) finds a path round the furniture, up
+ * and down the stairs a walk mesh covers, and the walker follows its turning points at a speed that
+ * grows gently with the path's length (ROUTE_SPEED to ROUTE_FAST over ROUTE_LONG metres; Shift doubles
+ * it, as it doubles walking by the keys). Without a grid yet, or without a way there, the walk is
+ * straight as before. Any key but a modifier, the stick or another click ends or replaces the walk;
+ * getRoute() tells the path view (guide3d.js) where the walker is going.
+ *
+ * Walking or flying into a wall or the room's edge gives a soft bump: the view gives back BUMP_DEPTH
+ * over BUMP_TIME (not under prefers-reduced-motion) and a quiet thud plays (sound.js, muted with the
+ * room's other sounds), at most once every BUMP_GAP ms and once per push.
+ *
  * @module     vrroomruntime_builtin/controls
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -47,6 +58,8 @@
 import * as THREE from 'vrroomruntime_builtin/three';
 import {findSpot, insideBounds} from 'vrroomruntime_builtin/spawn';
 import {WALK_STEP} from 'vrroomruntime_builtin/environment';
+import {createNav} from 'vrroomruntime_builtin/nav';
+import {playThud} from 'vrroomruntime_builtin/sound';
 
 /** Walking speed in metres per second. */
 const WALK = 2.5;
@@ -126,6 +139,47 @@ const CLICKSLACK = 0.5;
 /** @var {number} Spacing of the floor samples along a straight walk to a clicked point (m). */
 const PATHSTEP = 0.25;
 
+/** @var {number} Click-to-walk speed of a short route (m/s). */
+const ROUTE_SPEED = 1.4;
+/** @var {number} Click-to-walk speed of a long route (m/s). */
+const ROUTE_FAST = 3;
+/** @var {number} Length from which a route is walked at ROUTE_FAST (m). */
+const ROUTE_LONG = 15;
+/** @var {number} Seconds a route takes to come up to speed. */
+const ROUTE_RAMP = 0.4;
+/** @var {number} Distance over which the walker slows down before the end of a route (m). */
+const ROUTE_SLOW = 0.8;
+/** @var {number} How close the walker comes to a turning point before heading for the next one (m). */
+const ROUTE_CORNER = 0.2;
+/** @var {number} Seconds of the turn towards what the walker was taken to. */
+const FACE_TIME = 0.5;
+/** @var {number} How far the view gives back on a bump (m). */
+const BUMP_DEPTH = 0.03;
+/** @var {number} Seconds of the bump. */
+const BUMP_TIME = 0.12;
+/** @var {number} Least time between two bumps (ms). */
+const BUMP_GAP = 400;
+/** @var {number} A move that makes less than this part of its way is blocked. */
+const BUMP_SHARE = 0.35;
+/** @var {number} Seconds between two checks that the navigation grid is the current room's. */
+const NAV_CHECK = 1;
+/** @var {string[]} Keys that never end a walk. */
+const QUIET_KEYS = ['ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'MetaLeft',
+    'MetaRight', 'CapsLock', 'Tab'];
+
+/**
+ * Whether the person asked for less motion.
+ *
+ * @returns {boolean}
+ */
+const reducedMotion = () => {
+    try {
+        return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    } catch (e) {
+        return false;
+    }
+};
+
 /** Radius of the virtual stick's travel (px). */
 const STICK = 60;
 
@@ -183,7 +237,8 @@ export const motionLookAvailable = () => {
  * @param {Object} options Options.
  * @returns {Object} {update(dt), teleport(position, yaw), findStart(position, yaw, opts), canStand(position),
  *     getPosition(), getYaw(), setBounds(bounds), setInvert(x, y), setLockY(locked), setEnabled(enabled),
- *     setWalk(on), setPitchLimit(degrees), setMotionLook(on) → Promise<boolean>, isMotionLook(), detach()}
+ *     setWalk(on), setPitchLimit(degrees), setMotionLook(on) → Promise<boolean>, isMotionLook(),
+ *     walkToGoal(position, opts), findPath(position, opts), floorAt(x, z, nearY), getRoute(), stopWalk(), detach()}
  */
 export const attach = (camera, canvas, options = {}) => {
     const eye = Number.isFinite(options.eyeHeight) ? options.eyeHeight : 1.6;
@@ -196,7 +251,20 @@ export const attach = (camera, canvas, options = {}) => {
     let invertx = !!options.invertX;
     let inverty = !!options.invertY;
     let locky = !!options.lockY;
-    let target = null;
+    // The click-to-walk route: {points: THREE.Vector3[], after: number[] (length left after each point),
+    // index, length, speed, time, face: THREE.Vector3|null, id}, or null. A walk asked for while flying waits
+    // for the landing in queued.
+    let route = null;
+    let routeid = 0;
+    let queued = null;
+    // The turn towards a point at the end of a route: {from, to, time} (radians), or null.
+    let turning = null;
+    // The bump: {x, z, time} (unit direction the view gives back in), whether the walker is pushing
+    // against something, and when the last bump was.
+    let nudge = null;
+    let pushing = false;
+    let lastbump = -Infinity;
+    let navclock = NAV_CHECK;
     const keys = new Set();
     let shift = false;
     const stickinput = {x: 0, y: 0};
@@ -232,6 +300,14 @@ export const attach = (camera, canvas, options = {}) => {
     let allowed = MOVEMENTS.slice();
     let flyrise = 0;
     let settle = null;
+    // Paths round the furniture (made lazily, in idle time, per room).
+    const nav = createNav(THREE, {
+        obstacles: obstacles,
+        posts: posts,
+        walkmesh: walkmesh,
+        bounds: () => bounds,
+        step: WALK_STEP,
+    });
 
     camera.rotation.order = 'YXZ';
 
@@ -870,7 +946,11 @@ export const attach = (camera, canvas, options = {}) => {
         }
         const was = movement;
         movement = next;
-        target = null;
+        route = null;
+        turning = null;
+        if (next !== 'walk') {
+            queued = null;
+        }
         flyrise = 0;
         settle = null;
         keys.forEach((code) => {
@@ -1018,25 +1098,159 @@ export const attach = (camera, canvas, options = {}) => {
     };
 
     /**
-     * Walking towards the clicked floor point; a walk that an obstacle stops (no progress) ends there.
+     * A bump: the view gives back a little against the way the walker pushed, and a soft thud plays.
+     *
+     * @param {number} dirx Unit direction of the blocked move, x.
+     * @param {number} dirz Unit direction of the blocked move, z.
+     */
+    const bump = (dirx, dirz) => {
+        const time = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        if (time - lastbump < BUMP_GAP) {
+            return;
+        }
+        lastbump = time;
+        if (!reducedMotion()) {
+            nudge = {x: -dirx, z: -dirz, time: 0};
+        }
+        playThud();
+    };
+
+    /**
+     * After a move: bump when it made little of its way (a wall, the room's edge, the end of the walk
+     * mesh), once per push.
+     *
+     * @param {number} fromx Position x before the move.
+     * @param {number} fromz Position z before the move.
+     * @param {number} wantx Wanted move x.
+     * @param {number} wantz Wanted move z.
+     * @returns {boolean} whether the move was blocked
+     */
+    const checkBump = (fromx, fromz, wantx, wantz) => {
+        const want = Math.hypot(wantx, wantz);
+        if (want < 1e-5) {
+            return false;
+        }
+        const made = Math.hypot(position.x - fromx, position.z - fromz);
+        const blocked = made < want * BUMP_SHARE;
+        if (blocked && !pushing) {
+            bump(wantx / want, wantz / want);
+        }
+        pushing = blocked;
+        return blocked;
+    };
+
+    /**
+     * Follow a route of points: [x, y, z] arrays or THREE.Vector3s, the first one the walker's own spot.
+     *
+     * @param {Array} points The route (at least one point after the start, or one point: the goal).
+     * @param {Object|null} face THREE.Vector3 to turn towards at the end, or null.
+     */
+    const followRoute = (points, face) => {
+        const list = points.map((p) => (Array.isArray(p) ? new THREE.Vector3(p[0], p[1], p[2]) : p.clone()));
+        if (list.length > 1 && Math.hypot(list[0].x - position.x, list[0].z - position.z) < 0.05) {
+            list.shift();
+        }
+        if (!list.length) {
+            return;
+        }
+        // The length left after each point, and the whole route's length from where the walker stands.
+        const after = new Array(list.length).fill(0);
+        for (let i = list.length - 2; i >= 0; i--) {
+            after[i] = after[i + 1] + Math.hypot(list[i + 1].x - list[i].x, list[i + 1].z - list[i].z);
+        }
+        const length = after[0] + Math.hypot(list[0].x - position.x, list[0].z - position.z);
+        routeid++;
+        route = {
+            points: list,
+            after: after,
+            index: 0,
+            length: length,
+            speed: ROUTE_SPEED + (ROUTE_FAST - ROUTE_SPEED) * Math.min(1, length / ROUTE_LONG),
+            time: 0,
+            face: face || null,
+            id: routeid,
+            start: position.clone(),
+        };
+        turning = null;
+        pushing = false;
+    };
+
+    /**
+     * Start the turn towards a point (at once under prefers-reduced-motion).
+     *
+     * @param {Object} point THREE.Vector3.
+     */
+    const faceTowards = (point) => {
+        const dx = point.x - position.x;
+        const dz = point.z - position.z;
+        if (Math.hypot(dx, dz) < 0.05) {
+            return;
+        }
+        // Yaw θ looks toward (−sin θ, 0, −cos θ).
+        const want = Math.atan2(-dx, -dz);
+        let delta = want - yaw;
+        delta = Math.atan2(Math.sin(delta), Math.cos(delta));
+        if (reducedMotion()) {
+            yaw += delta;
+            return;
+        }
+        turning = {from: yaw, to: yaw + delta, time: 0};
+    };
+
+    /**
+     * The end of a route: face what the walker was taken to.
+     */
+    const endRoute = () => {
+        const face = route ? route.face : null;
+        route = null;
+        if (face) {
+            faceTowards(face);
+        }
+    };
+
+    /**
+     * Walking along the route; a walk that an obstacle stops (no progress) ends there with a bump.
      *
      * @param {number} step Seconds of this frame.
      */
-    const walkToTarget = (step) => {
-        const dx = target.x - position.x;
-        const dz = target.z - position.z;
-        const distance = Math.hypot(dx, dz);
-        const move = WALK * step;
-        const reach = Math.min(distance, move);
-        if (distance <= 0 || !moveBy(dx / distance * reach, dz / distance * reach) || distance <= Math.max(0.05, move)) {
-            target = null;
+    const walkRoute = (step) => {
+        route.time += step;
+        let last = route.index === route.points.length - 1;
+        let point = route.points[route.index];
+        let distance = Math.hypot(point.x - position.x, point.z - position.z);
+        while (!last && distance <= ROUTE_CORNER) {
+            route.index++;
+            last = route.index === route.points.length - 1;
+            point = route.points[route.index];
+            distance = Math.hypot(point.x - position.x, point.z - position.z);
         }
+        const remaining = distance + route.after[route.index];
+        const ease = Math.min(1, 0.35 + route.time / ROUTE_RAMP) * Math.min(1, 0.3 + remaining / ROUTE_SLOW);
+        const move = route.speed * (shift ? 2 : 1) * ease * step;
+        const reach = Math.min(distance, move);
+        if (distance <= 0) {
+            endRoute();
+            return;
+        }
+        const fromx = position.x;
+        const fromz = position.z;
+        const wantx = (point.x - position.x) / distance * reach;
+        const wantz = (point.z - position.z) / distance * reach;
+        const moved = moveBy(wantx, wantz);
         clamp(position);
+        if (!moved) {
+            checkBump(fromx, fromz, wantx, wantz);
+            endRoute();
+            return;
+        }
+        if (last && distance <= Math.max(0.05, move)) {
+            endRoute();
+        }
     };
 
     /**
      * Move the walker for one frame: settling, flying, walking by the keys or the stick, or
-     * walking to the clicked floor point.
+     * walking a route.
      *
      * @param {number} step Seconds of this frame.
      * @param {number} forward Forward input (keys and stick).
@@ -1045,10 +1259,28 @@ export const attach = (camera, canvas, options = {}) => {
     const moveWalker = (step, forward, right) => {
         if (settle) {
             settleStep(step);
+            if (!settle && queued) {
+                // Landed: now walk where the walker was asked to go.
+                const wanted = queued;
+                queued = null;
+                startWalk(wanted.goal, wanted.opts);
+            }
             return;
         }
         if (movement !== 'walk') {
+            const fromx = position.x;
+            const fromz = position.z;
             flyStep(step, forward, right);
+            if (movement === 'fly' && (forward !== 0 || right !== 0)) {
+                const speed = FLY * (shift ? FLYBOOST : 1) * step;
+                const sin = Math.sin(yaw);
+                const cos = Math.cos(yaw);
+                const length = Math.max(1, Math.hypot(forward, right));
+                checkBump(fromx, fromz, (-sin * Math.cos(pitch) * forward + cos * right) * speed / length,
+                    (-cos * Math.cos(pitch) * forward - sin * right) * speed / length);
+            } else {
+                pushing = false;
+            }
             return;
         }
         if (forward !== 0 || right !== 0) {
@@ -1058,60 +1290,132 @@ export const attach = (camera, canvas, options = {}) => {
             const length = Math.max(1, Math.hypot(forward, right));
             const f = forward / length;
             const r = right / length;
+            const fromx = position.x;
+            const fromz = position.z;
             // Yaw θ looks toward (−sin θ, 0, −cos θ); right is (cos θ, 0, −sin θ).
-            moveBy((-sin * f + cos * r) * speed * step, (-cos * f - sin * r) * speed * step);
+            const wantx = (-sin * f + cos * r) * speed * step;
+            const wantz = (-cos * f - sin * r) * speed * step;
+            moveBy(wantx, wantz);
             clamp(position);
-        } else if (target) {
-            walkToTarget(step);
+            checkBump(fromx, fromz, wantx, wantz);
+        } else if (route) {
+            walkRoute(step);
+        } else {
+            pushing = false;
         }
     };
 
     /**
-     * Walk to a floor point as a click on the floor there would (test aid; see walkTo()).
+     * The walkable floor under a point nearest to a height: the walk mesh's, else y = 0 (null: none there).
      *
      * @param {number} x X.
      * @param {number} z Z.
+     * @param {number} nearY Height to be nearest to.
+     * @returns {number|null}
+     */
+    const floorUnder = (x, z, nearY) => {
+        const wm = walkmesh();
+        if (!wm) {
+            return 0;
+        }
+        return wm.heightAt(x, z, Number.isFinite(nearY) ? nearY : position.y);
+    };
+
+    /**
+     * Walk to a floor point: along a path round the furniture when the navigation grid finds one,
+     * else straight (when the walk mesh joins the two along the straight line, or on the flat floor),
+     * else, as the last resort, jump there (onJump fades first).
+     *
+     * Options: face (THREE.Vector3 to turn towards on arrival), box ({minx, maxx, minz, maxz}: a zone to
+     * end inside when the goal itself is blocked), nojump (no jump: report false instead).
+     *
+     * @param {Object} goal THREE.Vector3 on the floor (on the walk mesh when there is one).
+     * @param {Object} [opts] Options.
      * @returns {boolean} whether a walk (or a jump) started
      */
-    const walkToPoint = (x, z) => {
-        if (!walk || !insideBounds(bounds, x, z, MARGIN)) {
-            return false;
-        }
-        if (movement !== 'walk') {
-            setMovement('walk', false);
+    const startWalk = (goal, opts = {}) => {
+        turning = null;
+        const path = nav.findPath([position.x, position.y, position.z], [goal.x, goal.y, goal.z], {box: opts.box || null});
+        if (path && path.points.length >= 2) {
+            followRoute(path.points, opts.face || null);
+            return true;
         }
         const wm = walkmesh();
         if (!wm) {
-            target = clamp(new THREE.Vector3(x, 0, z));
+            followRoute([clamp(goal.clone())], opts.face || null);
             return true;
         }
-        const y = wm.heightAt(x, z, position.y);
-        if (y === null) {
+        if (straightWalk(wm, goal)) {
+            followRoute([goal], opts.face || null);
+            return true;
+        }
+        if (opts.nojump) {
             return false;
         }
-        const goal = new THREE.Vector3(x, y, z);
-        if (straightWalk(wm, goal)) {
-            target = goal;
-        } else if (typeof options.onJump === 'function') {
+        route = null;
+        if (typeof options.onJump === 'function') {
             options.onJump([goal.x, goal.y, goal.z]);
         } else {
             position.copy(goal);
             showny = goal.y;
-            target = null;
             apply();
         }
         return true;
     };
 
+    /**
+     * Walk to a floor point as a click on the floor there would (also what a station approach and
+     * "take me there" use).
+     *
+     * @param {number} x X.
+     * @param {number} z Z.
+     * @param {Object} [opts] {y (the floor height to look for, default: the walker's), face, box, nojump}
+     * @returns {boolean} whether a walk (or a jump) started
+     */
+    const walkToPoint = (x, z, opts = {}) => {
+        if (!walk || !enabled || !insideBounds(bounds, x, z, MARGIN)) {
+            return false;
+        }
+        const wm = walkmesh();
+        const near = Number.isFinite(opts.y) ? opts.y : position.y;
+        const y = wm ? wm.heightAt(x, z, near) : 0;
+        if (y === null) {
+            return false;
+        }
+        const goal = new THREE.Vector3(x, y, z);
+        if (movement !== 'walk') {
+            if (opts.land) {
+                // Land first (a short settle), then walk.
+                queued = {goal: goal, opts: opts};
+                setMovement('walk', true);
+                if (settle) {
+                    return true;
+                }
+                queued = null;
+            } else {
+                setMovement('walk', false);
+            }
+        }
+        return startWalk(goal, opts);
+    };
+
     const apply = () => {
+        // The bump: a short give-back, out and in again.
+        let ox = 0;
+        let oz = 0;
+        if (nudge) {
+            const f = Math.sin(Math.PI * Math.min(1, nudge.time / BUMP_TIME)) * BUMP_DEPTH;
+            ox = nudge.x * f;
+            oz = nudge.z * f;
+        }
         if (rig) {
-            rig.position.set(position.x, showny, position.z);
+            rig.position.set(position.x + ox, showny, position.z + oz);
             rig.rotation.set(0, yaw, 0);
             camera.position.set(0, eye, 0);
             camera.rotation.set(pitch, 0, 0, 'YXZ');
             rig.updateMatrixWorld(true);
         } else {
-            camera.position.set(position.x, showny + eye, position.z);
+            camera.position.set(position.x + ox, showny + eye, position.z + oz);
             camera.rotation.set(pitch, yaw, 0, 'YXZ');
             camera.updateMatrixWorld(true);
         }
@@ -1154,8 +1458,9 @@ export const attach = (camera, canvas, options = {}) => {
     };
 
     /**
-     * A click or tap on the walk mesh: walk there (on any level) when the walk mesh joins the two
-     * along the straight line, else, as the last resort, jump there (onJump fades first).
+     * A click or tap on the walk mesh: walk there (on any level) along a path round the furniture, or
+     * straight when the walk mesh joins the two along the straight line, else, as the last resort, jump
+     * there (onJump fades first).
      *
      * @param {Object} wm Walk API.
      */
@@ -1181,18 +1486,7 @@ export const attach = (camera, canvas, options = {}) => {
         if (!insideBounds(bounds, goal.x, goal.z, MARGIN)) {
             return;
         }
-        if (straightWalk(wm, goal)) {
-            target = goal.clone();
-            return;
-        }
-        if (typeof options.onJump === 'function') {
-            options.onJump([goal.x, goal.y, goal.z]);
-        } else {
-            position.copy(goal);
-            showny = goal.y;
-            target = null;
-            apply();
-        }
+        startWalk(goal.clone());
     };
 
     const walkToFloor = (point) => {
@@ -1206,7 +1500,7 @@ export const attach = (camera, canvas, options = {}) => {
         const hit = new THREE.Vector3();
         if (raycaster.ray.intersectPlane(floor, hit)) {
             if (hit.distanceTo(camera.getWorldPosition(new THREE.Vector3())) < 60) {
-                target = clamp(hit);
+                startWalk(clamp(hit));
             }
         }
     };
@@ -1217,11 +1511,14 @@ export const attach = (camera, canvas, options = {}) => {
             return;
         }
         shift = e.shiftKey;
+        if (!QUIET_KEYS.includes(e.code) && !e.repeat) {
+            // Any key but a modifier ends a click-to-walk (and the turn at its end).
+            route = null;
+            queued = null;
+            turning = null;
+        }
         if (MOVES[e.code] || TURNS[e.code] || (RISES[e.code] && movement !== 'walk')) {
             keys.add(e.code);
-            if (MOVES[e.code]) {
-                target = null;
-            }
             e.preventDefault();
         } else if (e.code === 'KeyG' && walk) {
             e.preventDefault();
@@ -1304,6 +1601,7 @@ export const attach = (camera, canvas, options = {}) => {
         drag.lasty = e.clientY;
         drag.moved = Math.max(drag.moved, Math.hypot(e.clientX - drag.x, e.clientY - drag.y));
         if (drag.moved >= CLICK) {
+            turning = null;
             const turn = (invertx ? -dx : dx) * LOOK;
             if (motion.on && motion.offset !== null) {
                 // The device sets the view; dragging turns it on top of that.
@@ -1330,6 +1628,13 @@ export const attach = (camera, canvas, options = {}) => {
             return;
         }
         const point = ndc(e.clientX, e.clientY);
+        // A new click ends the walk on its way; a walk it asks for replaces it (Shift-click runs).
+        if (e.shiftKey) {
+            shift = true;
+        }
+        route = null;
+        queued = null;
+        turning = null;
         const handled = options.onClick ? options.onClick(point) : false;
         if (!handled && walk && movement === 'walk') {
             walkToFloor(point);
@@ -1401,7 +1706,8 @@ export const attach = (camera, canvas, options = {}) => {
                 options.onTouch();
             }
             stickpointer = e.pointerId;
-            target = null;
+            route = null;
+            queued = null;
             try {
                 stick.setPointerCapture(e.pointerId);
             } catch (err) {
@@ -1468,6 +1774,26 @@ export const attach = (camera, canvas, options = {}) => {
                 return;
             }
             const step = Math.min(0.1, Math.max(0, dt));
+            navclock += step;
+            if (navclock >= NAV_CHECK && walk) {
+                // Start (re)building the navigation grid in idle time when the room or its obstacles changed.
+                navclock = 0;
+                nav.ensure();
+            }
+            if (nudge) {
+                nudge.time += step;
+                if (nudge.time >= BUMP_TIME) {
+                    nudge = null;
+                }
+            }
+            if (turning) {
+                turning.time += step;
+                const f = Math.min(1, turning.time / FACE_TIME);
+                yaw = turning.from + (turning.to - turning.from) * f * f * (3 - 2 * f);
+                if (f >= 1) {
+                    turning = null;
+                }
+            }
             const input = readKeys();
             turnBy(input.turn, step);
             followDevice();
@@ -1516,7 +1842,8 @@ export const attach = (camera, canvas, options = {}) => {
                 // Looking by moving the device carries on from the new facing.
                 motion.offset = null;
             }
-            target = null;
+            route = null;
+            queued = null;
             apply();
         },
 
@@ -1590,12 +1917,86 @@ export const attach = (camera, canvas, options = {}) => {
         },
 
         /**
+         * Walk to a floor point along a path round the furniture (a station approach, "take me there").
+         *
+         * Options: y (the floor height to look for: picks the level, default the walker's), face
+         * ([x, y, z] to turn towards on arrival), box ({minx, maxx, minz, maxz}: end inside it when the goal
+         * itself is blocked, as a zone), land (when flying: land first, then walk), nojump (never jump).
+         *
+         * @param {number[]} pos [x, y, z] (y: as opts.y when opts.y is missing)
+         * @param {Object} [opts] Options.
+         * @returns {boolean} whether a walk (or a jump) started
+         */
+        walkToGoal(pos, opts = {}) {
+            if (!Array.isArray(pos) || pos.length < 3) {
+                return false;
+            }
+            const face = Array.isArray(opts.face) ? new THREE.Vector3(Number(opts.face[0]), Number(opts.face[1]),
+                Number(opts.face[2])) : null;
+            const y = Number.isFinite(Number(opts.y)) ? Number(opts.y) : Number(pos[1]);
+            return walkToPoint(Number(pos[0]), Number(pos[2]), {y: Number.isFinite(y) ? y : undefined, face: face,
+                box: opts.box || null, land: !!opts.land, nojump: !!opts.nojump});
+        },
+
+        /**
+         * A path round the furniture from the walker to a floor point, without walking it.
+         *
+         * @param {number[]} pos [x, y, z]: y is the goal's floor (or a height near it).
+         * @param {Object} [opts] {box}
+         * @returns {Object|null} {points: [[x, y, z]], length}, or null (no grid yet, or no way there)
+         */
+        findPath(pos, opts = {}) {
+            if (!Array.isArray(pos) || pos.length < 3 || movement !== 'walk' || !walk) {
+                return null;
+            }
+            const y = floorUnder(Number(pos[0]), Number(pos[2]), Number(pos[1]));
+            return nav.findPath([position.x, position.y, position.z], [Number(pos[0]), y === null ? Number(pos[1]) : y,
+                Number(pos[2])], {box: opts.box || null});
+        },
+
+        /**
+         * The walkable floor height under a point nearest to a height (0 on a flat floor; null: none).
+         *
+         * @param {number} x X.
+         * @param {number} z Z.
+         * @param {number} nearY Height to be nearest to.
+         * @returns {number|null}
+         */
+        floorAt(x, z, nearY) {
+            return floorUnder(Number(x), Number(z), Number(nearY));
+        },
+
+        /**
+         * The click-to-walk route on its way, for the path view.
+         *
+         * @returns {Object|null} {id (new for each route), points: [[x, y, z]] (from where it started),
+         *     goal [x, y, z], walked (m along it), length (m)}, or null
+         */
+        getRoute() {
+            if (!route) {
+                return null;
+            }
+            const points = [route.start].concat(route.points).map((p) => [p.x, p.y, p.z]);
+            const left = Math.hypot(route.points[route.index].x - position.x, route.points[route.index].z - position.z) +
+                route.after[route.index];
+            return {id: route.id, points: points, goal: points[points.length - 1], walked: Math.max(0, route.length - left),
+                length: route.length};
+        },
+
+        /** End a click-to-walk on its way. */
+        stopWalk() {
+            route = null;
+            queued = null;
+            turning = null;
+        },
+
+        /**
          * Prototype-only test aid: remove before release. Whether a click-to-walk is still on its way.
          *
          * @returns {boolean}
          */
         isWalking() {
-            return target !== null || settle !== null;
+            return route !== null || settle !== null || queued !== null;
         },
 
         /**
@@ -1628,7 +2029,8 @@ export const attach = (camera, canvas, options = {}) => {
                 return;
             }
             settle = null;
-            target = null;
+            route = null;
+            queued = null;
             position.set(Number(pos[0]) || 0, Number(pos[1]) || 0, Number(pos[2]) || 0);
             clampFly(position);
             showny = position.y;
@@ -1679,7 +2081,8 @@ export const attach = (camera, canvas, options = {}) => {
             if (!walkmesh()) {
                 showny = 0;
             }
-            target = null;
+            route = null;
+            queued = null;
             apply();
         },
 
@@ -1717,7 +2120,8 @@ export const attach = (camera, canvas, options = {}) => {
         setEnabled(on) {
             enabled = !!on;
             keys.clear();
-            target = null;
+            route = null;
+            queued = null;
             drag = null;
             stickinput.x = 0;
             stickinput.y = 0;
@@ -1738,7 +2142,8 @@ export const attach = (camera, canvas, options = {}) => {
             if (!walk) {
                 setMovement('walk', false);
             }
-            target = null;
+            route = null;
+            queued = null;
             stickinput.x = 0;
             stickinput.y = 0;
             stickpointer = null;
@@ -1871,6 +2276,7 @@ export const attach = (camera, canvas, options = {}) => {
 
         /** Remove every listener. */
         detach() {
+            nav.dispose();
             listeners.forEach((remove) => remove());
             listeners.length = 0;
             motion.listening = false;

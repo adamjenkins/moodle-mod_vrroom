@@ -30,7 +30,9 @@ namespace mod_vrroom\local\scene;
  *
  * A room may also give a walk mesh ('walk': a .glb file in its own folder, never drawn; the viewer stands the
  * visitor on it), named floors ('levels': name string key, floor height, optional start and station anchors)
- * and teleport pads ('links'). The station list is the top-level anchors followed by every level's anchors.
+ * and teleport pads ('links'), an opening view ('view'), a looping room sound ('ambient'), an environment
+ * map ('env') and role-play spots ('roleplay'); a bad value in any optional key drops only that key.
+ * The station list is the top-level anchors followed by every level's anchors.
  *
  * Definitions of both kinds have the same layout keys as a preset ('spawn', 'bounds', 'anchors',
  * 'exit', 'sky', 'lights'), so the templates' layout code accepts either unchanged, plus 'key',
@@ -88,6 +90,33 @@ final class environment_registry {
 
     /** @var string[] Optional floor keys a room keeps working without: an error in them leaves the room flat. */
     public const FLOOR_KEYS = ['walk', 'levels', 'links'];
+    /** @var string[] Every optional key a room keeps working without: a bad one is dropped, never the room. */
+    public const OPTIONAL_KEYS = ['walk', 'levels', 'links', 'view', 'ambient', 'env', 'roleplay'];
+    /** @var string Pattern of an ambient sound file name (a file in the room's own folder). */
+    public const AMBIENT_PATTERN = '/^[a-z0-9][a-z0-9_-]{0,39}\.(ogg|mp3|wav)$/';
+    /** @var string Pattern of an environment map image file name (a file in the room's own folder). */
+    public const ENV_PATTERN = '/^[a-z0-9][a-z0-9_-]{0,39}\.(jpg|jpeg|png)$/';
+    /** @var int Largest ambient sound or environment map in bytes (1 MiB). */
+    public const MAX_EXTRA_BYTES = 1048576;
+    /** @var float How far in metres an opening view's eye point may lie above bounds.max in y. */
+    public const VIEW_EYE_ALLOWANCE = 2.0;
+    /** @var float Default ambient sound gain. */
+    public const DEFAULT_AMBIENT_GAIN = 0.35;
+    /** @var int Most role-play spots of a room. */
+    public const MAX_ROLEPLAY = 16;
+    /** @var string Pattern of a role-play spot name. */
+    public const ROLEPLAY_NAME_PATTERN = '/^[a-z0-9][a-z0-9_]{0,59}$/';
+    /** @var int Longest role name or prompt in characters. */
+    public const MAX_ROLE_TEXT = 400;
+    /** @var string[] Mime types of the extra room files, by extension. */
+    private const EXTRA_TYPES = [
+        'ogg' => 'audio/ogg',
+        'mp3' => 'audio/mpeg',
+        'wav' => 'audio/wav',
+        'jpg' => 'image/jpeg',
+        'jpeg' => 'image/jpeg',
+        'png' => 'image/png',
+    ];
     /** @var string Pattern of a level's name string key. */
     public const LEVEL_NAME_PATTERN = '/^level_[a-z0-9_]{1,60}$/';
     /** @var int Most levels of a room. */
@@ -239,6 +268,10 @@ final class environment_registry {
             'levels' => [],
             'links' => [],
             'walkurl' => null,
+            'view' => null,
+            'ambient' => null,
+            'env' => null,
+            'roleplay' => [],
             'pack' => $pack,
             'room' => $room,
             'credit' => '',
@@ -356,8 +389,8 @@ final class environment_registry {
     /**
      * A file of an installed pack room, by the name the manifest gives it.
      *
-     * Only the model ('room.glb'), the walk mesh the manifest names and the manifest's preview image
-     * are served; no path is ever built from the request.
+     * Only the model ('room.glb'), the walk mesh, ambient sound and environment map the manifest names
+     * and the manifest's preview image are served; no path is ever built from the request.
      *
      * @param string $pack pack name
      * @param string $room room id
@@ -378,6 +411,18 @@ final class environment_registry {
         if (isset($raw['walk']) && $filename === $raw['walk']) {
             $path = self::inside($dir, dirname($raw['file']) . '/' . $raw['walk']);
             return $path === null ? null : ['path' => $path, 'mimetype' => 'model/gltf-binary'];
+        }
+        $extras = [];
+        if (isset($raw['ambient']['src'])) {
+            $extras[] = $raw['ambient']['src'];
+        }
+        if (isset($raw['env']) && is_string($raw['env'])) {
+            $extras[] = $raw['env'];
+        }
+        if (in_array($filename, $extras, true)) {
+            $path = self::inside($dir, dirname($raw['file']) . '/' . $filename);
+            $extension = pathinfo($filename, PATHINFO_EXTENSION);
+            return $path === null ? null : ['path' => $path, 'mimetype' => self::EXTRA_TYPES[$extension]];
         }
         if (in_array($filename, self::PREVIEW_NAMES, true) && $filename === basename($raw['preview'])) {
             $path = self::inside($dir, $raw['preview']);
@@ -470,14 +515,41 @@ final class environment_registry {
         $errors = [];
         foreach ($data['rooms'] as $id => $room) {
             $roomerrors = self::check_room((string)$id, $room, $dir);
-            if ($roomerrors && is_array($room) && array_intersect_key($room, array_flip(self::FLOOR_KEYS))) {
-                // Bad floor data never costs the room: without walk, levels and links it is a flat room as before.
-                $flat = array_diff_key($room, array_flip(self::FLOOR_KEYS));
-                if (!self::check_room((string)$id, $flat, $dir)) {
-                    foreach ($roomerrors as $error) {
-                        $errors[] = "{$pack}/{$id}: {$error} (walk, levels and links ignored)";
+            if ($roomerrors && is_array($room) && !array_is_list($room)) {
+                // A bad optional key never costs the room: drop each key whose removal clears errors, then re-check.
+                $kept = $room;
+                $dropped = [];
+                foreach (self::OPTIONAL_KEYS as $key) {
+                    if (!array_key_exists($key, $kept)) {
+                        continue;
                     }
-                    $rooms[(string)$id] = $flat;
+                    $without = $kept;
+                    unset($without[$key]);
+                    $left = self::check_room((string)$id, $without, $dir);
+                    if (count($left) < count($roomerrors)) {
+                        $kept = $without;
+                        $dropped[] = $key;
+                        $roomerrors = $left;
+                        if (!$roomerrors) {
+                            break;
+                        }
+                    }
+                }
+                if ($roomerrors && array_intersect_key($kept, array_flip(self::FLOOR_KEYS))) {
+                    // Floor keys depend on each other (level anchors join the station list): try the flat room.
+                    $flat = array_diff_key($kept, array_flip(self::FLOOR_KEYS));
+                    if (!self::check_room((string)$id, $flat, $dir)) {
+                        $dropped = array_merge($dropped, array_keys(array_intersect_key($kept, array_flip(self::FLOOR_KEYS))));
+                        $kept = $flat;
+                        $roomerrors = [];
+                    }
+                }
+                if (!$roomerrors) {
+                    $ignored = implode(', ', $dropped);
+                    foreach (self::check_room((string)$id, $room, $dir) as $error) {
+                        $errors[] = "{$pack}/{$id}: {$error} ({$ignored} ignored)";
+                    }
+                    $rooms[(string)$id] = $kept;
                     continue;
                 }
             }
@@ -632,6 +704,10 @@ final class environment_registry {
         self::check_layout($layout, $errors);
         self::check_levels($room, $errors);
         self::check_links($room, $errors);
+        self::check_view($room, $errors);
+        self::check_ambient($id, $room, $dir, $errors);
+        self::check_env($id, $room, $dir, $errors);
+        self::check_roleplay($room, $errors);
 
         if (array_key_exists('sky', $room) && !self::is_colour($room['sky'])) {
             $errors[] = 'sky must be a #rrggbb colour';
@@ -825,6 +901,293 @@ final class environment_registry {
     }
 
     /**
+     * Check a room's opening view: an eye position inside bounds and a different point to look at.
+     *
+     * @param array $room manifest room
+     * @param string[] $errors errors, appended to
+     */
+    private static function check_view(array $room, array &$errors): void {
+        if (!array_key_exists('view', $room)) {
+            return;
+        }
+        $view = $room['view'];
+        if (!is_array($view) || !self::is_vector($view['position'] ?? null) || !self::is_vector($view['look'] ?? null)) {
+            $errors[] = 'view must have a position and a look of 3 finite numbers';
+            return;
+        }
+        if ($view['position'] == $view['look']) {
+            $errors[] = 'view.look must differ from view.position';
+        }
+        $bounds = $room['bounds'] ?? null;
+        // The position is an eye point: up to eye height above bounds.max is still in bounds (rooms with flat bounds).
+        $eye = $view['position'];
+        if (self::is_box($bounds) && $eye[1] > $bounds['max'][1] && $eye[1] <= $bounds['max'][1] + self::VIEW_EYE_ALLOWANCE) {
+            $eye[1] = $bounds['max'][1];
+        }
+        if (self::is_box($bounds) && !self::in_bounds($eye, $bounds)) {
+            $errors[] = 'view.position is outside bounds';
+        }
+    }
+
+    /**
+     * Check a room's ambient sound: a sound file in the room's folder and an optional gain from 0 to 1.
+     *
+     * @param string $id room id
+     * @param array $room manifest room
+     * @param string $dir pack directory
+     * @param string[] $errors errors, appended to
+     */
+    private static function check_ambient(string $id, array $room, string $dir, array &$errors): void {
+        if (!array_key_exists('ambient', $room)) {
+            return;
+        }
+        $ambient = $room['ambient'];
+        if (!is_array($ambient) || ($ambient !== [] && array_is_list($ambient))) {
+            $errors[] = 'ambient must be an object with src and an optional gain';
+            return;
+        }
+        $src = $ambient['src'] ?? null;
+        self::check_extra_file($id, $src, self::AMBIENT_PATTERN, 'ambient.src', '.ogg, .mp3 or .wav', $dir, $errors);
+        $gain = $ambient['gain'] ?? null;
+        if (array_key_exists('gain', $ambient) && (!self::is_number($gain) || $gain < 0 || $gain > 1)) {
+            $errors[] = 'ambient.gain must be a number from 0 to 1';
+        }
+    }
+
+    /**
+     * Check a room's environment map: an image file in the room's folder, or sky and ground colours
+     * with an optional horizon colour and sun.
+     *
+     * @param string $id room id
+     * @param array $room manifest room
+     * @param string $dir pack directory
+     * @param string[] $errors errors, appended to
+     */
+    private static function check_env(string $id, array $room, string $dir, array &$errors): void {
+        if (!array_key_exists('env', $room)) {
+            return;
+        }
+        $env = $room['env'];
+        if (is_string($env)) {
+            self::check_extra_file($id, $env, self::ENV_PATTERN, 'env', '.jpg, .jpeg or .png', $dir, $errors);
+            return;
+        }
+        if (!is_array($env) || ($env !== [] && array_is_list($env))) {
+            $errors[] = 'env must be an image file name or an object of colours';
+            return;
+        }
+        if (!self::is_colour($env['sky'] ?? null) || !self::is_colour($env['ground'] ?? null)) {
+            $errors[] = 'env.sky and env.ground must be #rrggbb colours';
+        }
+        if (array_key_exists('horizon', $env) && !self::is_colour($env['horizon'])) {
+            $errors[] = 'env.horizon must be a #rrggbb colour';
+        }
+        if (array_key_exists('sun', $env)) {
+            $sun = $env['sun'];
+            $direction = is_array($sun) ? ($sun['direction'] ?? null) : null;
+            $okdirection = self::is_vector($direction) && ($direction[0] != 0 || $direction[1] != 0 || $direction[2] != 0);
+            if (!is_array($sun) || !self::is_colour($sun['color'] ?? null) || !$okdirection) {
+                $errors[] = 'env.sun must have a #rrggbb color and a direction of 3 finite numbers, not all zero';
+            }
+        }
+    }
+
+    /**
+     * Check a file name of an extra room file (ambient sound, environment map): it matches the pattern
+     * (a plain file name, so no folder and no '..'), exists in rooms/<id>/ and is at most MAX_EXTRA_BYTES.
+     *
+     * @param string $id room id
+     * @param mixed $name file name from the manifest
+     * @param string $pattern file name pattern
+     * @param string $field manifest field, for the messages
+     * @param string $types allowed extensions, for the messages
+     * @param string $dir pack directory
+     * @param string[] $errors errors, appended to
+     */
+    private static function check_extra_file(
+        string $id,
+        $name,
+        string $pattern,
+        string $field,
+        string $types,
+        string $dir,
+        array &$errors
+    ): void {
+        if (!is_string($name) || preg_match($pattern, $name) !== 1) {
+            $errors[] = "{$field} must be the file name of a {$types} file in rooms/{$id}/";
+            return;
+        }
+        $path = self::inside($dir, "rooms/{$id}/{$name}");
+        if ($path === null) {
+            $errors[] = "{$field} does not exist inside the pack";
+        } else if (filesize($path) > self::MAX_EXTRA_BYTES) {
+            $errors[] = "{$field} is larger than " . self::MAX_EXTRA_BYTES . ' bytes';
+        }
+    }
+
+    /**
+     * Check a room's role-play spots: at most MAX_ROLEPLAY, each a name, two placements a and b inside
+     * bounds and optional roles (exactly two, each a name and a prompt).
+     *
+     * @param array $room manifest room
+     * @param string[] $errors errors, appended to
+     */
+    private static function check_roleplay(array $room, array &$errors): void {
+        if (!array_key_exists('roleplay', $room)) {
+            return;
+        }
+        $spots = $room['roleplay'];
+        if (!is_array($spots) || !array_is_list($spots) || count($spots) > self::MAX_ROLEPLAY) {
+            $errors[] = 'roleplay must be a list of at most ' . self::MAX_ROLEPLAY . ' spots';
+            return;
+        }
+        $bounds = $room['bounds'] ?? null;
+        $okbounds = self::is_box($bounds);
+        $istext = fn($value): bool => is_string($value) && trim($value) !== ''
+            && \core_text::strlen($value) <= self::MAX_ROLE_TEXT;
+        foreach ($spots as $i => $spot) {
+            if (!is_array($spot) || ($spot !== [] && array_is_list($spot))) {
+                $errors[] = "roleplay[{$i}] must be an object";
+                continue;
+            }
+            if (!is_string($spot['name'] ?? null) || preg_match(self::ROLEPLAY_NAME_PATTERN, $spot['name']) !== 1) {
+                $errors[] = "roleplay[{$i}].name must match " . self::ROLEPLAY_NAME_PATTERN;
+            }
+            foreach (['a', 'b'] as $side) {
+                if (!self::is_placement($spot[$side] ?? null)) {
+                    $errors[] = "roleplay[{$i}].{$side} must have a position of 3 finite numbers and a yaw";
+                } else if ($okbounds && !self::in_bounds($spot[$side]['position'], $bounds)) {
+                    $errors[] = "roleplay[{$i}].{$side} is outside bounds";
+                }
+            }
+            if (!array_key_exists('roles', $spot)) {
+                continue;
+            }
+            $roles = $spot['roles'];
+            if (!is_array($roles) || !array_is_list($roles) || count($roles) !== 2) {
+                $errors[] = "roleplay[{$i}].roles must be a list of two roles";
+                continue;
+            }
+            foreach ($roles as $r => $role) {
+                if (!is_array($role) || !$istext($role['name'] ?? null) || !$istext($role['prompt'] ?? null)) {
+                    $errors[] = "roleplay[{$i}].roles[{$r}] must have a name and a prompt of 1 to " . self::MAX_ROLE_TEXT
+                        . ' characters';
+                }
+            }
+        }
+    }
+
+    /**
+     * The opening view a definition carries.
+     *
+     * @param array $raw manifest room (already checked)
+     * @return array|null ['position' => float[3], 'look' => float[3]], or null
+     */
+    private static function def_view(array $raw): ?array {
+        if (!isset($raw['view'])) {
+            return null;
+        }
+        return [
+            'position' => array_map('floatval', $raw['view']['position']),
+            'look' => array_map('floatval', $raw['view']['look']),
+        ];
+    }
+
+    /**
+     * The ambient sound a definition carries.
+     *
+     * @param string $pack pack name
+     * @param string $room room id
+     * @param array $raw manifest room (already checked)
+     * @return array|null ['url' => string, 'gain' => float], or null
+     */
+    private static function def_ambient(string $pack, string $room, array $raw): ?array {
+        if (!isset($raw['ambient'])) {
+            return null;
+        }
+        return [
+            'url' => self::file_url($pack, $room, $raw['ambient']['src'])->out(false),
+            'gain' => (float)($raw['ambient']['gain'] ?? self::DEFAULT_AMBIENT_GAIN),
+        ];
+    }
+
+    /**
+     * The environment map a definition carries: the image's URL, or the colours.
+     *
+     * @param string $pack pack name
+     * @param string $room room id
+     * @param array $raw manifest room (already checked)
+     * @return string|array|null URL, ['sky', 'ground', 'horizon'?, 'sun'? => ['color', 'direction']], or null
+     */
+    private static function def_env(string $pack, string $room, array $raw) {
+        if (!isset($raw['env'])) {
+            return null;
+        }
+        if (is_string($raw['env'])) {
+            return self::file_url($pack, $room, $raw['env'])->out(false);
+        }
+        $env = ['sky' => $raw['env']['sky'], 'ground' => $raw['env']['ground']];
+        if (isset($raw['env']['horizon'])) {
+            $env['horizon'] = $raw['env']['horizon'];
+        }
+        if (isset($raw['env']['sun'])) {
+            $env['sun'] = [
+                'color' => $raw['env']['sun']['color'],
+                'direction' => array_map('floatval', $raw['env']['sun']['direction']),
+            ];
+        }
+        return $env;
+    }
+
+    /**
+     * The role-play spots a definition carries, role names and prompts as display text.
+     *
+     * A role's name or prompt that is a string key of the pack (mod_vrroom for the bundled rooms, then
+     * mod_vrroom for any pack) is replaced by the string; anything else is shown as written.
+     *
+     * @param string $pack pack name
+     * @param array $raw manifest room (already checked)
+     * @return array list of ['name' => string, 'a' => placement, 'b' => placement, 'roles' => list of ['name', 'prompt']]
+     */
+    private static function def_roleplay(string $pack, array $raw): array {
+        $spots = [];
+        foreach ($raw['roleplay'] ?? [] as $spot) {
+            $entry = [
+                'name' => $spot['name'],
+                'a' => ['position' => array_map('floatval', $spot['a']['position']), 'yaw' => (float)$spot['a']['yaw']],
+                'b' => ['position' => array_map('floatval', $spot['b']['position']), 'yaw' => (float)$spot['b']['yaw']],
+                'roles' => [],
+            ];
+            foreach ($spot['roles'] ?? [] as $role) {
+                $entry['roles'][] = [
+                    'name' => self::display_text($pack, $role['name']),
+                    'prompt' => self::display_text($pack, $role['prompt']),
+                ];
+            }
+            $spots[] = $entry;
+        }
+        return $spots;
+    }
+
+    /**
+     * Display text of a manifest text: the string when it is a string key of the pack or of mod_vrroom, else the text.
+     *
+     * @param string $pack pack name
+     * @param string $text string key or plain text
+     * @return string plain text
+     */
+    private static function display_text(string $pack, string $text): string {
+        if (preg_match('/^[a-z0-9_]{1,100}$/', $text) === 1) {
+            foreach (array_unique([self::component($pack), 'mod_vrroom']) as $component) {
+                if (get_string_manager()->string_exists($text, $component)) {
+                    return get_string($text, $component);
+                }
+            }
+        }
+        return clean_param($text, PARAM_TEXT);
+    }
+
+    /**
      * The station list of a manifest room: its top-level anchors followed by every level's anchors.
      *
      * @param array $room manifest room (anchors a list)
@@ -989,6 +1352,10 @@ final class environment_registry {
             'levels' => self::def_levels($pack, $raw),
             'links' => self::def_links($raw),
             'walkurl' => isset($raw['walk']) ? self::file_url($pack, $room, $raw['walk'])->out(false) : null,
+            'view' => self::def_view($raw),
+            'ambient' => self::def_ambient($pack, $room, $raw),
+            'env' => self::def_env($pack, $room, $raw),
+            'roleplay' => self::def_roleplay($pack, $raw),
             'pack' => $pack,
             'room' => $room,
             'credit' => $raw['credit'],

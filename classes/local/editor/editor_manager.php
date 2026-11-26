@@ -1266,7 +1266,12 @@ final class editor_manager {
                 $scene['environment']['missing'],
                 $scene['environment']['walk'],
                 $scene['environment']['levels'],
-                $scene['environment']['links']
+                $scene['environment']['links'],
+                $scene['environment']['previewurl'],
+                $scene['environment']['view'],
+                $scene['environment']['ambient'],
+                $scene['environment']['env'],
+                $scene['environment']['roleplay']
             );
         }
         if (isset($scene['interactables']) && is_array($scene['interactables'])) {

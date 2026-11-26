@@ -38,6 +38,7 @@ import {createPanel} from 'vrroomruntime_builtin/live/panel';
 import {createHudLive} from 'vrroomruntime_builtin/live/hudlive';
 import {attemptEnded, roomRemoved, listCapacity, mutePeerOf} from 'vrroomruntime_builtin/live/roomstatus';
 import {cameraErrorReason, peerActionOf} from 'vrroomruntime_builtin/live/videostate';
+import {fallbackOf, showFallbackPill, hideFallbackPill, showSoloRoom, SOLO_REASONS} from 'vrroomruntime_builtin/live/fallback';
 import {region, announce, plainText, startScene, showStageNotice, closeStageNotice, MIC_OFF_PATH}
     from 'vrroomruntime_builtin/util';
 
@@ -938,6 +939,7 @@ class LiveController extends Emitter {
         this.joined = true;
         this.joining = false;
         this.root.dataset.vrroomLive = 'joined';
+        hideFallbackPill(this.root);
         const self = this.transport.getSelf();
         if (self) {
             this.names.set(self.peerid, String(self.name || ''));
@@ -1008,6 +1010,11 @@ class LiveController extends Emitter {
         this.teardown('');
         this.statuskey = '';
         this.roomsfailed = false;
+        const fallback = SOLO_REASONS.includes(reason) ? fallbackOf(this.liveconfig) : null;
+        if (fallback && fallback.brief) {
+            // The server or the network let us down: carry on alone, and say so in the 3D view.
+            showFallbackPill(this.root, fallback.brief);
+        }
         if (reason === 'disabled') {
             this.lockOut('liveoff', true);
             return;
@@ -1772,6 +1779,10 @@ class LiveController extends Emitter {
  */
 export const createLiveController = (root, config, session) => {
     if (!config || !config.live || !config.live.available) {
+        // Live mode is on but its rooms cannot work: the room opens for one person and says so.
+        if (config && config.live) {
+            showSoloRoom(root, config);
+        }
         return null;
     }
     return new LiveController(root, config, session);

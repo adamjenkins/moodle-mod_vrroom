@@ -32,11 +32,25 @@
  * In a 360° photo room on a device with orientation events the bar also offers "Look around by
  * moving your phone" (controls.setMotionLook); it is not remembered, as iOS asks again each time.
  *
- * The guide to the controls (the stage's vrroom-guide region) opens on the first entry into a room
- * and shows the list for the device: keys and mouse, the stick and taps on a touch screen, or
- * dragging and zooming in a 360° photo. "Got it" closes it for good (the user preference
- * mod_vrroom_controlsseen) and the "?" button among the room's buttons opens it again. It also
- * closes, without being remembered, when a station's panel opens, so it never covers that panel.
+ * The guide to the controls (the stage's vrroom-guide region) shows the list for the device: keys
+ * and mouse, the stick and taps on a touch screen, or dragging and zooming in a 360° photo. The "?"
+ * button among the room's buttons opens it. It opens by itself on the first entry into a room only
+ * where the shell has no coached start (vrroom-coach, coach.js): the coach's tips replace it.
+ * "Got it" closes it for good (the user preference mod_vrroom_controlsseen). It also closes, without
+ * being remembered, when a station's panel opens (so it never covers that panel) and on "Show me how
+ * to move again" (the coach takes over). Closing gives the focus back to the "?" button.
+ *
+ * On a phone the room's buttons are cut down to Walk/Fly, "?", fullscreen, More and Exit; the others
+ * (.vrroom-hud-extra) become labelled rows of the More menu (vrroom-moremenu, a glass popover inside
+ * the stage, so it shows in fullscreen too). A row presses the hidden button it stands for. Escape
+ * closes the menu, the arrow keys move between rows, and the focus goes back to More.
+ *
+ * Under the room, a "Scroll for more" hint shows once per visit when the page goes on below the
+ * room (not in fullscreen) and goes on the first scroll.
+ *
+ * Moodle's dialogs (core/modal, the finish confirmation) are added to the page's body, which the
+ * Fullscreen API does not show; while the viewport is fullscreen they are moved into it, so they
+ * stay visible over the room.
  *
  * enterStageFullscreen() is for launch.js: on a phone, entering the room goes fullscreen straight
  * from the user's click (browsers allow fullscreen only during one).
@@ -300,9 +314,13 @@ const createGuide = (root, save, seen) => {
     }
     const overlay = region(root, 'vrroom-overlay');
     const canvas = region(root, 'vrroom-canvas');
+    // The coached start replaces the guide opening by itself on the first entry.
+    const coached = !!region(root, 'vrroom-coach');
     let panorama = false;
     let shownonce = false;
     let open = false;
+    // Where the focus goes back to when the guide closes (the "?" button that opened it).
+    let returnto = null;
 
     // The list for this device and room: a photo room, a touch screen, or keys and mouse.
     const showList = () => {
@@ -328,6 +346,13 @@ const createGuide = (root, save, seen) => {
             }
         }
     };
+    const giveBackFocus = () => {
+        const target = returnto && root.contains(returnto) && returnto.offsetParent !== null ? returnto : canvas;
+        returnto = null;
+        if (target) {
+            target.focus({preventScroll: true});
+        }
+    };
     const dismiss = () => {
         setOpen(false);
         if (!seen && !guidedismissed) {
@@ -335,14 +360,19 @@ const createGuide = (root, save, seen) => {
         }
         seen = true;
         guidedismissed = true;
-        if (canvas) {
-            canvas.focus({preventScroll: true});
-        }
+        giveBackFocus();
     };
     const onGuideClick = (e) => {
         if (e.target.closest('[data-action="vrroom-guide-done"]')) {
             e.preventDefault();
             dismiss();
+        } else if (e.target.closest('[data-action="vrroom-coach-replay"]')) {
+            // The coach (listening on the root) shows its tips again; the guide makes way, not remembered.
+            setOpen(false);
+            returnto = null;
+            if (canvas) {
+                canvas.focus({preventScroll: true});
+            }
         }
     };
     const onGuideKey = (e) => {
@@ -354,7 +384,13 @@ const createGuide = (root, save, seen) => {
     const onToggle = (e) => {
         e.preventDefault();
         showList();
-        setOpen(!open, true);
+        if (open) {
+            setOpen(false);
+            giveBackFocus();
+            return;
+        }
+        returnto = toggle;
+        setOpen(true, true);
     };
     guide.addEventListener('click', onGuideClick);
     guide.addEventListener('keydown', onGuideKey);
@@ -383,7 +419,7 @@ const createGuide = (root, save, seen) => {
             showList();
             if (!shownonce) {
                 shownonce = true;
-                if (!seen && !guidedismissed) {
+                if (!seen && !guidedismissed && !coached) {
                     setOpen(true, false);
                 }
             }
@@ -443,7 +479,10 @@ const createSettings = (root) => {
                 first.focus({preventScroll: true});
             }
         } else if (refocus) {
-            toggle.focus({preventScroll: true});
+            // On a phone the gear is a row of the More menu: the focus goes back to More.
+            const more = root.querySelector('[data-action="vrroom-more-toggle"]');
+            const target = toggle.offsetParent === null && more && more.offsetParent !== null ? more : toggle;
+            target.focus({preventScroll: true});
         }
     };
     const isOpen = () => !popover.classList.contains('d-none');
@@ -482,6 +521,268 @@ const createSettings = (root) => {
             stage.removeEventListener('pointerdown', onStageDown);
         },
     };
+};
+
+/**
+ * The label of a room button: its visually hidden text, else its tooltip, else its text.
+ *
+ * @param {HTMLElement} button The button.
+ * @returns {string}
+ */
+const labelOf = (button) => {
+    const hidden = button.querySelector('.visually-hidden');
+    return ((hidden && hidden.textContent) || button.getAttribute('title') || button.textContent || '').trim();
+};
+
+/**
+ * Wire the More menu: on a phone the room's less used buttons (.vrroom-hud-extra, hidden there) are
+ * rows of a glass popover inside the stage. Each row has the button's icon and label and presses it.
+ *
+ * @param {HTMLElement} root The viewer root.
+ * @returns {Object} {dispose()}
+ */
+const createMoreMenu = (root) => {
+    const button = root.querySelector('[data-action="vrroom-more-toggle"]');
+    const menu = region(root, 'vrroom-moremenu');
+    const stage = region(root, 'vrroom-stage');
+    if (!button || !menu || !stage) {
+        return {dispose: () => null};
+    }
+    let open = false;
+    const rows = () => Array.from(menu.querySelectorAll('[data-more-for]'));
+    const build = () => {
+        menu.replaceChildren();
+        root.querySelectorAll('.vrroom-hud-buttons .vrroom-hud-extra').forEach((original) => {
+            if (original.classList.contains('d-none') || original.disabled || !original.dataset.action) {
+                return;
+            }
+            const row = document.createElement('button');
+            row.type = 'button';
+            row.className = 'vrroom-moremenu-row';
+            row.dataset.moreFor = original.dataset.action;
+            if (original.hasAttribute('aria-pressed')) {
+                row.setAttribute('aria-pressed', original.getAttribute('aria-pressed'));
+            }
+            const icon = Array.from(original.querySelectorAll('svg')).find((svg) => !svg.classList.contains('d-none'));
+            if (icon) {
+                const copy = icon.cloneNode(true);
+                copy.removeAttribute('data-region');
+                copy.removeAttribute('id');
+                row.appendChild(copy);
+            }
+            const text = document.createElement('span');
+            text.textContent = labelOf(original);
+            row.appendChild(text);
+            menu.appendChild(row);
+        });
+    };
+    const setOpen = (show, refocus) => {
+        open = !!show;
+        if (open) {
+            build();
+        }
+        menu.classList.toggle('d-none', !open);
+        button.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (open) {
+            const first = rows()[0];
+            if (first) {
+                first.focus({preventScroll: true});
+            }
+        } else if (refocus) {
+            button.focus({preventScroll: true});
+        }
+    };
+    const onToggle = (e) => {
+        e.preventDefault();
+        setOpen(!open, true);
+    };
+    const onMenuClick = (e) => {
+        const row = e.target.closest('[data-more-for]');
+        if (!row) {
+            return;
+        }
+        e.preventDefault();
+        const original = root.querySelector(`.vrroom-hud-buttons [data-action="${CSS.escape(row.dataset.moreFor)}"]`);
+        setOpen(false, false);
+        if (original) {
+            original.click();
+        }
+        // When the button did not move the focus somewhere visible (a popover), it goes back to More.
+        const active = document.activeElement;
+        if (!active || active === document.body || active.offsetParent === null) {
+            button.focus({preventScroll: true});
+        }
+    };
+    const onMenuKey = (e) => {
+        if (e.key === 'Escape') {
+            e.preventDefault();
+            setOpen(false, true);
+            return;
+        }
+        if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End') {
+            return;
+        }
+        const list = rows();
+        if (!list.length) {
+            return;
+        }
+        e.preventDefault();
+        const at = list.indexOf(document.activeElement);
+        let next = 0;
+        if (e.key === 'End') {
+            next = list.length - 1;
+        } else if (e.key === 'ArrowDown') {
+            next = at < 0 ? 0 : (at + 1) % list.length;
+        } else if (e.key === 'ArrowUp') {
+            next = at <= 0 ? list.length - 1 : at - 1;
+        }
+        list[next].focus({preventScroll: true});
+    };
+    const onFocusOut = (e) => {
+        // Tabbing out of the menu closes it.
+        if (open && e.relatedTarget && !menu.contains(e.relatedTarget) && e.relatedTarget !== button) {
+            setOpen(false, false);
+        }
+    };
+    const onStageDown = (e) => {
+        if (open && !menu.contains(e.target) && !button.contains(e.target)) {
+            setOpen(false, false);
+        }
+    };
+    button.addEventListener('click', onToggle);
+    menu.addEventListener('click', onMenuClick);
+    menu.addEventListener('keydown', onMenuKey);
+    menu.addEventListener('focusout', onFocusOut);
+    stage.addEventListener('pointerdown', onStageDown);
+    return {
+        /** Close the menu and remove the listeners. */
+        dispose() {
+            setOpen(false, false);
+            menu.replaceChildren();
+            button.removeEventListener('click', onToggle);
+            menu.removeEventListener('click', onMenuClick);
+            menu.removeEventListener('keydown', onMenuKey);
+            menu.removeEventListener('focusout', onFocusOut);
+            stage.removeEventListener('pointerdown', onStageDown);
+        },
+    };
+};
+
+/** @var {string} sessionStorage key: the "Scroll for more" hint went in this visit. */
+const SCROLLHINT_KEY = 'vrroom_scrollhint';
+/** @var {number} Scrolls in the first moments after the room opens are the page bringing it into view (ms). */
+const SCROLLHINT_GRACE = 1500;
+
+/**
+ * Wire the one-time "Scroll for more" hint under the room: shown when the page goes on below the
+ * room (not in fullscreen), gone for this visit on the first scroll by the student.
+ *
+ * @param {HTMLElement} root The viewer root.
+ * @param {HTMLElement} viewport The viewport.
+ * @returns {Object} {check(), dispose()}
+ */
+const createScrollHint = (root, viewport) => {
+    const hint = region(root, 'vrroom-scrollhint');
+    let seen = false;
+    try {
+        seen = window.sessionStorage.getItem(SCROLLHINT_KEY) === '1';
+    } catch (e) {
+        seen = false;
+    }
+    if (!hint || seen) {
+        return {check: () => null, dispose: () => null};
+    }
+    const stage = region(root, 'vrroom-stage');
+    const since = Date.now();
+    let done = false;
+    let timer = null;
+    const check = () => {
+        if (done) {
+            return;
+        }
+        const page = document.scrollingElement || document.documentElement;
+        const below = page.scrollHeight - ((window.scrollY || page.scrollTop || 0) + window.innerHeight);
+        const show = below > 48 && !isViewportFullscreen(viewport) && !!stage && !stage.classList.contains('d-none');
+        hint.classList.toggle('d-none', !show);
+    };
+    const onScroll = () => {
+        if (Date.now() - since < SCROLLHINT_GRACE || hint.classList.contains('d-none')) {
+            check();
+            return;
+        }
+        done = true;
+        hint.classList.add('d-none');
+        try {
+            window.sessionStorage.setItem(SCROLLHINT_KEY, '1');
+        } catch (e) {
+            // Only for this page then.
+        }
+        window.removeEventListener('scroll', onScroll);
+        window.removeEventListener('resize', check);
+    };
+    const remove = () => {
+        window.removeEventListener('scroll', onScroll);
+        window.removeEventListener('resize', check);
+        if (timer) {
+            window.clearTimeout(timer);
+            timer = null;
+        }
+    };
+    window.addEventListener('scroll', onScroll, {passive: true});
+    window.addEventListener('resize', check);
+    timer = window.setTimeout(() => {
+        timer = null;
+        check();
+    }, SCROLLHINT_GRACE);
+    check();
+    return {
+        check: check,
+        /** Hide the hint and remove the listeners. */
+        dispose() {
+            done = true;
+            hint.classList.add('d-none');
+            remove();
+        },
+    };
+};
+
+/**
+ * While the viewport is fullscreen (Fullscreen API), move Moodle's dialogs added to the page's body
+ * (core/modal and its backdrop, e.g. the finish confirmation) into it: the browser shows only the
+ * fullscreen element, so they would open unseen behind the room.
+ *
+ * @param {HTMLElement} viewport The viewport.
+ * @returns {Function} Stops watching.
+ */
+const keepDialogsInFullscreen = (viewport) => {
+    if (typeof MutationObserver === 'undefined' || !document.body) {
+        return () => null;
+    }
+    const observer = new MutationObserver((records) => {
+        if (fullscreenElement() !== viewport) {
+            return;
+        }
+        records.forEach((record) => {
+            record.addedNodes.forEach((node) => {
+                if (node.nodeType !== 1 || node.parentNode !== document.body) {
+                    return;
+                }
+                const dialog = node.matches('.modal, .modal-backdrop, [data-region="modal-container"]')
+                    || !!node.querySelector('.modal');
+                if (!dialog) {
+                    return;
+                }
+                // Moving an element drops the focus inside it: give it back.
+                const active = document.activeElement;
+                viewport.appendChild(node);
+                if (active && node.contains(active) && document.activeElement !== active) {
+                    active.focus({preventScroll: true});
+                }
+            });
+        });
+    });
+    observer.observe(document.body, {childList: true});
+    return () => observer.disconnect();
 };
 
 /**
@@ -599,7 +900,8 @@ const createLookSettings = (root, bar, controls, look, save) => {
 };
 
 /**
- * Wire the view controls of the room (fullscreen, the view settings, the guide).
+ * Wire the view controls of the room (fullscreen, the view settings, the guide, the More menu on a
+ * phone, the scroll hint under the room).
  *
  * @param {HTMLElement} root The viewer root.
  * @param {Object} controls The controls from vrroomruntime_builtin/controls (setInvert()).
@@ -630,6 +932,9 @@ export const createStagebar = (root, controls, look) => {
     };
     const lookcontrols = createLookSettings(root, bar, controls, look, save);
     const guide = createGuide(root, save, !!(look && look.controlsseen));
+    const more = createMoreMenu(root);
+    const scrollhint = createScrollHint(root, viewport);
+    const unwatchdialogs = keepDialogsInFullscreen(viewport);
     const unpin = pinScroll(viewport, region(root, 'vrroom-stage'));
 
     // The live room panel: inside the viewport while it is fullscreen, in its place otherwise.
@@ -681,6 +986,7 @@ export const createStagebar = (root, controls, look) => {
         const on = isViewportFullscreen(viewport);
         viewport.classList.toggle('vrroom-fullscreen', on);
         placeLive(on);
+        scrollhint.check();
         if (togglebar) {
             togglebar.classList.toggle('d-none', !on);
         }
@@ -745,6 +1051,9 @@ export const createStagebar = (root, controls, look) => {
         dispose() {
             guide.dispose();
             settings.dispose();
+            more.dispose();
+            scrollhint.dispose();
+            unwatchdialogs();
             lookcontrols.dispose();
             unpin();
             if (button) {

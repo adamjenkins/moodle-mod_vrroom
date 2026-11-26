@@ -187,7 +187,8 @@ final class environment_registry_levels_test extends \advanced_testcase {
         $dir = self::make_pack(['a' => $room]);
         file_put_contents("{$dir}/rooms/a/walk.glb", str_repeat('x', environment_registry::MAX_WALK_BYTES + 1));
         $result = self::parse($room, $dir);
-        $this->assertSame([], $result['rooms']);
+        // The room stays, without its walk mesh.
+        $this->assertArrayNotHasKey('walk', $result['rooms']['a']);
         $this->assertStringContainsString('walk is larger than ' . environment_registry::MAX_WALK_BYTES, $result['errors'][0]);
 
         file_put_contents("{$dir}/rooms/a/walk.glb", str_repeat('x', environment_registry::MAX_WALK_BYTES));
@@ -195,7 +196,8 @@ final class environment_registry_levels_test extends \advanced_testcase {
     }
 
     /**
-     * Each rule of the new keys rejects the room with a message naming the rule.
+     * Each rule of the new keys reports a message naming the rule; a bad optional key is dropped and the
+     * room kept without it, a bad core key (bounds) costs the room.
      *
      * @param string $expected part of the expected error
      * @param \Closure $change fn(array $room): array
@@ -203,8 +205,20 @@ final class environment_registry_levels_test extends \advanced_testcase {
     #[\PHPUnit\Framework\Attributes\DataProvider('rule_provider')]
     public function test_rules(string $expected, \Closure $change): void {
         $result = self::parse($change(self::two_level_room()));
-        $this->assertSame([], $result['rooms']);
         $this->assertStringContainsString($expected, implode("\n", $result['errors']));
+        $dropped = null;
+        foreach (['walk', 'levels', 'links'] as $key) {
+            if (str_starts_with($expected, $key) || ($key === 'levels' && str_starts_with($expected, 'anchors'))) {
+                $dropped = $key;
+            }
+        }
+        if ($dropped === null) {
+            $this->assertSame([], $result['rooms']);
+        } else {
+            $this->assertArrayHasKey('a', $result['rooms']);
+            $this->assertArrayNotHasKey($dropped, $result['rooms']['a']);
+            $this->assertStringContainsString("({$dropped} ignored)", implode("\n", $result['errors']));
+        }
     }
 
     /**

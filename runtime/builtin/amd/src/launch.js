@@ -590,6 +590,12 @@ class Controller {
                 onFinish: () => this.finish(),
                 hudtimer: region(this.root, 'vrroom-hud-timer'),
                 pill: region(this.root, 'vrroom-pill-text'),
+                // "Take me there" on a task line: walk to the task's place in the room (viewer.js takeMeThere).
+                onTakeMeThere: (objectiveid) => (this.view && typeof this.view.takeMeThere === 'function'
+                    ? this.view.takeMeThere(objectiveid) : false),
+                // Where a task can be walked to now, or null: no "Take me there" button for it.
+                placeOf: (objective) => (this.view && typeof this.view.placeOf === 'function'
+                    ? this.view.placeOf(objective) : null),
             });
         }).then((progress) => {
             this.progress = progress;

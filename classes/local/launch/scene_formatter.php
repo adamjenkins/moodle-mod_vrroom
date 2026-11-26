@@ -271,7 +271,8 @@ final class scene_formatter {
      *
      * The viewer falls back to a plain hall sized from the stored bounds when there is no URL. A room
      * with a walk mesh also gets 'walk' (its URL), 'levels' (key, display name, y, optional start) and
-     * 'links' (teleport pads: from, to, yaw) when it has any.
+     * 'links' (teleport pads: from, to, yaw) when it has any, and 'view' (position, look), 'ambient' (url,
+     * gain), 'env' (image URL or colours) and 'roleplay' (spots with display-text roles) when given.
      *
      * @param array $environment environment block of type 'pack'
      * @return array
@@ -279,6 +280,7 @@ final class scene_formatter {
     private static function prepare_pack_environment(array $environment): array {
         unset($environment['url'], $environment['roomname'], $environment['credit'], $environment['missing']);
         unset($environment['walk'], $environment['levels'], $environment['links'], $environment['previewurl']);
+        unset($environment['view'], $environment['ambient'], $environment['env'], $environment['roleplay']);
         $def = null;
         if (is_string($environment['pack'] ?? null) && is_string($environment['room'] ?? null)) {
             $def = environment_registry::get_pack_room($environment['pack'], $environment['room']);
@@ -300,6 +302,12 @@ final class scene_formatter {
         }
         if (!empty($def['links'])) {
             $environment['links'] = $def['links'];
+        }
+        // Optional polish keys: opening view, room sound, environment map (URL or colours), role-play spots.
+        foreach (['view', 'ambient', 'env', 'roleplay'] as $key) {
+            if (!empty($def[$key])) {
+                $environment[$key] = $def[$key];
+            }
         }
         return $environment;
     }

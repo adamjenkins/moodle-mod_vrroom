@@ -26,6 +26,10 @@
  * far too much for a phone with an 8192 × 4096 photo. The phone-sized copy (variants.mobile) is
  * used where the GPU or the device is small.
  *
+ * A room's life (createRoomLife) plays the model's animation clips named loop:<anything>, drives
+ * clock hands (nodes named clock:hour, clock:minute, clock:second, optionally :<n>) from the device's
+ * time, and createAmbient() plays the room's looping sound after the first user gesture.
+ *
  * @module     vrroomruntime_builtin/environment
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -759,6 +763,8 @@ const addWalk = (THREE, env, loader, result, options) => {
  * Options: textureloader (THREE.TextureLoader for the photo), maxTextureSize (the renderer's),
  * phone (bool, default: detected).
  *
+ * A model or pack room also has model (its scene) and animations (its clips), used by createRoomLife.
+ *
  * @param {Object} THREE three.js namespace.
  * @param {Object} environment The scene's environment.
  * @param {Object} loader A GLTFLoader (used for model environments).
@@ -806,6 +812,9 @@ export const buildEnvironment = (THREE, environment, loader, resolveUrl = null, 
                 bounds = {min: [-6, 0, -6], max: [6, 0, 6]};
             }
             const result = {group: group, bounds: bounds, background: background, ceiling: null, shell: shell};
+            // The model and its animation clips, for the room's life (createRoomLife).
+            result.model = model || null;
+            result.animations = Array.isArray(gltf.animations) ? gltf.animations : [];
             return env.type === 'pack' ? addWalk(THREE, env, loader, result, options || {}) : result;
         });
     }
@@ -829,4 +838,240 @@ export const buildEnvironment = (THREE, environment, loader, resolveUrl = null, 
         }
     }
     return Promise.resolve({group: group, bounds: bounds, background: background, ceiling: ceiling, shell: shell});
+};
+
+/**
+ * The URL of a file in a pack room's folder, beside its room.glb (env.url), such as the ambient
+ * sound or the environment picture. An absolute URL (or a site path) is used as it is.
+ *
+ * @param {Object} env The scene's environment (env.url: the room model's URL).
+ * @param {string} name File name, relative to the room's folder, or a URL.
+ * @returns {string|null}
+ */
+export const roomFileUrl = (env, name) => {
+    if (typeof name !== 'string' || name === '') {
+        return null;
+    }
+    if (/^[a-z][a-z0-9+.-]*:/i.test(name) || name.charAt(0) === '/') {
+        return name;
+    }
+    const base = env && typeof env.url === 'string' && env.url !== '' ? env.url : null;
+    if (!base) {
+        return null;
+    }
+    try {
+        const url = new URL(base, window.location.href);
+        // Without slash arguments the file path is the "file" parameter: replace its last part.
+        const file = url.searchParams.get('file');
+        if (file) {
+            url.searchParams.set('file', file.replace(/[^/]*$/, name));
+            return url.href;
+        }
+        return new URL(name, url).href;
+    } catch (e) {
+        return null;
+    }
+};
+
+/** Names of clock hand nodes (the glTF node name, kept in userData.name by GLTFLoader). */
+const CLOCK_HAND = /^clock:(hour|minute|second)(:.+)?$/;
+
+/**
+ * A room's life: its loop:* animation clips play, looping, and its clock hands show the time.
+ *
+ * A clock hand points up (+Y) at 12:00 with the dial facing +Z in its own frame; it keeps its
+ * loaded rotation q0 and turns to q0 · rotZ(−angle), updated once a second from the device's time.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object|null} environment The built environment (model, animations).
+ * @returns {Object} {update(dt), dispose()}
+ */
+export const createRoomLife = (THREE, environment) => {
+    const model = environment && environment.model ? environment.model : null;
+    const clips = environment && Array.isArray(environment.animations) ? environment.animations : [];
+    let mixer = null;
+    const loops = model ? clips.filter((clip) => clip && typeof clip.name === 'string' && clip.name.indexOf('loop:') === 0) : [];
+    if (loops.length) {
+        mixer = new THREE.AnimationMixer(model);
+        loops.forEach((clip) => {
+            const action = mixer.clipAction(clip);
+            action.setLoop(THREE.LoopRepeat, Infinity);
+            action.play();
+        });
+    }
+    const hands = [];
+    if (model) {
+        model.traverse((node) => {
+            const name = node.userData ? node.userData.name : null;
+            const match = typeof name === 'string' ? CLOCK_HAND.exec(name) : null;
+            if (match) {
+                hands.push({node: node, unit: match[1], q0: node.quaternion.clone()});
+            }
+        });
+    }
+    const axis = new THREE.Vector3(0, 0, 1);
+    const turn = new THREE.Quaternion();
+    let clock = 0;
+
+    /** Turn the hands to the time now. */
+    const showTime = () => {
+        const now = new Date();
+        const seconds = now.getSeconds();
+        const minutes = now.getMinutes() + seconds / 60;
+        const fraction = {
+            hour: ((now.getHours() % 12) + minutes / 60) / 12,
+            minute: minutes / 60,
+            second: seconds / 60,
+        };
+        hands.forEach((hand) => {
+            turn.setFromAxisAngle(axis, -fraction[hand.unit] * 2 * Math.PI);
+            hand.node.quaternion.copy(hand.q0).multiply(turn);
+        });
+    };
+    if (hands.length) {
+        showTime();
+    }
+
+    return {
+        /**
+         * Advance the animations; move the hands once a second.
+         *
+         * @param {number} dt Seconds since the last frame.
+         */
+        update(dt) {
+            const step = Math.min(0.1, Math.max(0, Number(dt) || 0));
+            if (mixer) {
+                mixer.update(step);
+            }
+            if (hands.length) {
+                clock += step;
+                if (clock >= 1) {
+                    clock = 0;
+                    showTime();
+                }
+            }
+        },
+
+        /** Stop the animations. */
+        dispose() {
+            if (mixer) {
+                mixer.stopAllAction();
+                mixer.uncacheRoot(model);
+                mixer = null;
+            }
+            hands.length = 0;
+        },
+    };
+};
+
+/** Seconds the ambient sound takes to fade in and out. */
+const AMBIENT_FADE = 0.8;
+
+/**
+ * Decode sound data. The callback form also works in older Safari, whose decodeAudioData returns no
+ * promise.
+ *
+ * @param {AudioContext} ctx Audio context.
+ * @param {ArrayBuffer} buffer Encoded sound.
+ * @returns {Promise} Resolves with the AudioBuffer.
+ */
+const decodeAudio = (ctx, buffer) => new Promise((resolve, reject) => {
+    const result = ctx.decodeAudioData(buffer, resolve, reject);
+    if (result && typeof result.catch === 'function') {
+        result.catch(reject);
+    }
+});
+
+/**
+ * A room's looping ambient sound. The file is fetched at once; it is decoded and starts only after
+ * the first click, tap or key in the room (browsers allow sound only then), through the sound
+ * module's master gain, so the HUD's sound button mutes it too. A file the browser cannot decode
+ * leaves the room silent, with no message.
+ *
+ * Options: target (the element whose first gesture starts it; default the document), sound (the
+ * sound module: {prime, isPrimed, audioOutput}).
+ *
+ * @param {string} url The sound file.
+ * @param {number} gain 0 to 1.
+ * @param {Object} options Options.
+ * @returns {Object} {dispose()}
+ */
+export const createAmbient = (url, gain, options = {}) => {
+    const sound = options.sound || null;
+    const target = options.target || document;
+    const events = ['pointerdown', 'keydown', 'touchend', 'click'];
+    let disposed = false;
+    let source = null;
+    let level = null;
+    let ongesture = null;
+    if (!sound || typeof window.fetch !== 'function') {
+        return {dispose: () => null};
+    }
+    const data = window.fetch(url, {credentials: 'same-origin'})
+        .then((response) => (response.ok ? response.arrayBuffer() : null))
+        .catch(() => null);
+    const gesture = new Promise((resolve) => {
+        if (sound.isPrimed()) {
+            resolve();
+            return;
+        }
+        ongesture = () => {
+            events.forEach((type) => target.removeEventListener(type, ongesture, true));
+            ongesture = null;
+            sound.prime();
+            resolve();
+        };
+        events.forEach((type) => target.addEventListener(type, ongesture, true));
+    });
+    let out = null;
+    Promise.all([data, gesture]).then(([buffer]) => {
+        out = disposed || !buffer ? null : sound.audioOutput();
+        if (!out) {
+            return null;
+        }
+        return decodeAudio(out.context, buffer);
+    }).then((decoded) => {
+        if (!decoded || !out || disposed) {
+            return undefined;
+        }
+        const ctx = out.context;
+        source = ctx.createBufferSource();
+        source.buffer = decoded;
+        source.loop = true;
+        level = ctx.createGain();
+        level.gain.setValueAtTime(0.0001, ctx.currentTime);
+        level.gain.setTargetAtTime(gain, ctx.currentTime, AMBIENT_FADE / 3);
+        source.connect(level);
+        level.connect(out.output);
+        source.start();
+        return undefined;
+    }).catch(() => {
+        // Not decodable here: the room stays silent.
+        source = null;
+    });
+
+    return {
+        /** Fade the sound out and stop it. */
+        dispose() {
+            disposed = true;
+            if (ongesture) {
+                events.forEach((type) => target.removeEventListener(type, ongesture, true));
+                ongesture = null;
+            }
+            if (source && level) {
+                const ctx = level.context;
+                const stopping = source;
+                const fading = level;
+                try {
+                    fading.gain.setTargetAtTime(0.0001, ctx.currentTime, AMBIENT_FADE / 4);
+                    stopping.stop(ctx.currentTime + AMBIENT_FADE);
+                    stopping.onended = () => fading.disconnect();
+                } catch (e) {
+                    fading.disconnect();
+                }
+            }
+            source = null;
+            level = null;
+        },
+    };
 };

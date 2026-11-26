@@ -1,0 +1,271 @@
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+/**
+ * Role-play spots: a subtle ring on the floor at each spot of the room's `roleplay` entries, and,
+ * while the student stands within 1.2 m of a spot that has a role, a badge at the top of the room
+ * ("You are the customer") with a glass card under it holding the role's prompt and a × to close it.
+ *
+ * The room contract (POLISH-ROUND-2026-11-26.md, "Settled by VRRoom"):
+ * roleplay: [{name, a: {position, yaw}, b: {position, yaw}, roles?: [{name, prompt}, {name, prompt}]}],
+ * roles[0] for a, roles[1] for b, name and prompt already display text. A missing or bad entry is
+ * left out; a room without roleplay has no rings and no badge.
+ *
+ * @module     vrroomruntime_builtin/rolecard
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+import * as THREE from 'vrroomruntime_builtin/three';
+import Log from 'core/log';
+import {getString} from 'core/str';
+import {region} from 'vrroomruntime_builtin/util';
+
+/** @var {number} Distance on the floor, in metres, within which a spot's role shows. */
+const NEAR = 1.2;
+/** @var {number} Most height difference, in metres, between the standing point and a spot (other floors are further). */
+const NEAR_HEIGHT = 2.0;
+
+/**
+ * A finite number or the fallback.
+ *
+ * @param {*} value Value.
+ * @param {number} fallback Fallback.
+ * @returns {number}
+ */
+const num = (value, fallback) => (Number.isFinite(Number(value)) ? Number(value) : fallback);
+
+/**
+ * Plain display text of a value (role names and prompts are already resolved to text).
+ *
+ * @param {*} value Value.
+ * @returns {string}
+ */
+const textOf = (value) => (typeof value === 'string' ? value.trim() : '');
+
+/**
+ * The spots of a room's role-play entries.
+ *
+ * @param {Array} entries The roleplay entries (anything else gives none).
+ * @returns {Object[]} [{x, y, z, role: {name, prompt}|null, key}]
+ */
+export const spotsOf = (entries) => {
+    const spots = [];
+    (Array.isArray(entries) ? entries : []).forEach((entry, index) => {
+        if (!entry || typeof entry !== 'object') {
+            return;
+        }
+        const roles = Array.isArray(entry.roles) ? entry.roles : [];
+        ['a', 'b'].forEach((side, i) => {
+            const spot = entry[side];
+            const p = spot && Array.isArray(spot.position) ? spot.position : null;
+            if (!p || p.length < 3) {
+                return;
+            }
+            const role = roles[i] && typeof roles[i] === 'object' ? roles[i] : null;
+            const name = role ? textOf(role.name) : '';
+            spots.push({
+                x: num(p[0], 0),
+                y: num(p[1], 0),
+                z: num(p[2], 0),
+                role: name ? {name: name, prompt: role ? textOf(role.prompt) : ''} : null,
+                key: `${index}-${side}`,
+            });
+        });
+    });
+    return spots;
+};
+
+/**
+ * Create the role-play layer of a 3D stage.
+ *
+ * @param {HTMLElement} root The viewer root (holding the vrroom-rolebadge and vrroom-rolecard regions).
+ * @returns {Object} {setRoom(parent, ...environments), update(position), hide(), dispose()}
+ */
+export const createRolePlay = (root) => {
+    const badge = region(root, 'vrroom-rolebadge');
+    const badgetext = badge ? badge.querySelector('[data-region="vrroom-rolebadge-text"]') : null;
+    const card = region(root, 'vrroom-rolecard');
+    const cardtext = card ? card.querySelector('[data-region="vrroom-rolecard-text"]') : null;
+    let parent = null;
+    let group = null;
+    let spots = [];
+    // The spot whose role is shown now, and the spot whose card was closed (until the student leaves it).
+    let shown = null;
+    let closedkey = null;
+    let sequence = 0;
+    const local = new THREE.Vector3();
+
+    const clearRings = () => {
+        if (group) {
+            if (group.parent) {
+                group.parent.remove(group);
+            }
+            group.traverse((child) => {
+                if (child.geometry) {
+                    child.geometry.dispose();
+                }
+                if (child.material) {
+                    child.material.dispose();
+                }
+            });
+        }
+        group = null;
+    };
+
+    const show = (spot) => {
+        if (shown === spot) {
+            return;
+        }
+        shown = spot;
+        sequence++;
+        const mine = sequence;
+        if (!spot) {
+            if (badge) {
+                badge.classList.add('d-none');
+            }
+            if (card) {
+                card.classList.add('d-none');
+            }
+            return;
+        }
+        getString('rolebadge', 'vrroomruntime_builtin', spot.role.name).then((label) => {
+            if (mine !== sequence) {
+                return undefined;
+            }
+            if (badge && badgetext) {
+                badgetext.textContent = label;
+                badge.classList.remove('d-none');
+            }
+            if (card && cardtext) {
+                cardtext.textContent = spot.role.prompt;
+                card.classList.toggle('d-none', !spot.role.prompt || closedkey === spot.key);
+            }
+            return undefined;
+        }).catch((error) => Log.debug(error));
+    };
+
+    const closeCard = () => {
+        closedkey = shown ? shown.key : null;
+        card.classList.add('d-none');
+        const canvas = region(root, 'vrroom-canvas');
+        if (canvas) {
+            canvas.focus({preventScroll: true});
+        }
+    };
+    const onCardClick = (e) => {
+        if (e.target.closest('[data-action="vrroom-rolecard-close"]')) {
+            e.preventDefault();
+            closeCard();
+        }
+    };
+    const onCardKey = (e) => {
+        if (e.key === 'Escape') {
+            e.preventDefault();
+            closeCard();
+        }
+    };
+    if (card) {
+        card.addEventListener('click', onCardClick);
+        card.addEventListener('keydown', onCardKey);
+    }
+
+    return {
+        /**
+         * Draw the rings of a room's role-play spots (the first environment object holding a
+         * roleplay list is used).
+         *
+         * @param {THREE.Object3D} room The room's root (the spots are in its frame).
+         * @param {...Object} environments The room's environment objects, in order of preference.
+         */
+        setRoom(room, ...environments) {
+            clearRings();
+            show(null);
+            closedkey = null;
+            parent = room || null;
+            const env = environments.find((e) => e && Array.isArray(e.roleplay));
+            spots = spotsOf(env ? env.roleplay : null);
+            if (!parent || !spots.length) {
+                return;
+            }
+            group = new THREE.Group();
+            group.name = 'vrroom-roleplay';
+            spots.forEach((spot) => {
+                const ring = new THREE.Mesh(
+                    new THREE.RingGeometry(0.42, 0.5, 48),
+                    new THREE.MeshBasicMaterial({
+                        color: spot.role ? 0xffc107 : 0xffffff, transparent: true, opacity: 0.55,
+                        side: THREE.DoubleSide, depthWrite: false,
+                    })
+                );
+                ring.rotation.x = -Math.PI / 2;
+                ring.position.set(spot.x, spot.y + 0.015, spot.z);
+                ring.renderOrder = 1;
+                ring.raycast = () => null;
+                group.add(ring);
+            });
+            parent.add(group);
+        },
+
+        /**
+         * Show or hide the role for where the student stands (call every frame outside a headset).
+         *
+         * @param {number[]} position The standing position [x, y, z] in world space.
+         */
+        update(position) {
+            if (!spots.length || !parent || !Array.isArray(position)) {
+                if (shown) {
+                    show(null);
+                }
+                return;
+            }
+            local.set(num(position[0], 0), num(position[1], 0), num(position[2], 0));
+            parent.worldToLocal(local);
+            let best = null;
+            let bestd = NEAR;
+            spots.forEach((spot) => {
+                if (!spot.role || Math.abs(local.y - spot.y) > NEAR_HEIGHT) {
+                    return;
+                }
+                const d = Math.hypot(local.x - spot.x, local.z - spot.z);
+                if (d <= bestd) {
+                    best = spot;
+                    bestd = d;
+                }
+            });
+            if (!best && closedkey) {
+                closedkey = null;
+            }
+            show(best);
+        },
+
+        /** Hide the badge and the card (entering a headset). */
+        hide() {
+            show(null);
+        },
+
+        /** Remove the rings, the badge and the listeners. */
+        dispose() {
+            clearRings();
+            show(null);
+            spots = [];
+            parent = null;
+            if (card) {
+                card.removeEventListener('click', onCardClick);
+                card.removeEventListener('keydown', onCardKey);
+            }
+        },
+    };
+};

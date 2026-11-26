@@ -225,9 +225,19 @@ export const createPanels = (stageroot, session, options = {}) => {
  * @param {Object} o Objective of the session view.
  * @param {Object} session The session.
  * @param {Object} labels Status labels.
+ * @param {Object} [options] The progress panel's options (placeOf(objective) → truthy when the viewer
+ *     can take the student to the task).
  * @returns {Promise<Object>}
  */
-const objectiveContext = (o, session, labels) => {
+const objectiveContext = (o, session, labels, options = {}) => {
+    let canplace = false;
+    if (typeof options.placeOf === 'function' && o.status !== 'completed') {
+        try {
+            canplace = !!options.placeOf(o);
+        } catch (e) {
+            canplace = false;
+        }
+    }
     const context = {
         id: o.id,
         status: o.status,
@@ -235,6 +245,7 @@ const objectiveContext = (o, session, labels) => {
         statuslabel: labels[o.status] || o.status,
         title: o.title,
         next: false,
+        canplace: canplace,
         hashints: false,
         canhint: false,
         hintsusedtext: '',
@@ -267,7 +278,10 @@ const objectiveContext = (o, session, labels) => {
  *
  * Options: root (the element holding the vrroom-live and vrroom-message regions; default the shell
  * around the host); onFinish() → Promise that finishes the attempt and leaves the page; hudtimer (an
- * element over the 3D room that shows the time left too, hidden without a time limit).
+ * element over the 3D room that shows the time left too, hidden without a time limit); placeOf(objective)
+ * → truthy when the 3D room can take the student to that task, and onTakeMeThere(objectiveId) called
+ * by the task's "Take me there" button (shown only for tasks not done yet whose placeOf is truthy; on
+ * a phone the button also closes the panel so the room is seen).
  *
  * The first objective still to do is marked as the next one, so the student sees where to go.
  *
@@ -277,7 +291,7 @@ const objectiveContext = (o, session, labels) => {
  * @param {HTMLElement} host Where the progress is rendered.
  * @param {Object} session The session.
  * @param {Object} options {onFinish(), hudtimer (the HUD's time left: the only timer then), pill (the
- *     task pill's text element), root}
+ *     task pill's text element), root, placeOf(objective), onTakeMeThere(objectiveId)}
  * @returns {Promise<Object>} {refresh(), destroy()}
  */
 export const createProgress = (host, session, options = {}) => getStrings([
@@ -365,7 +379,7 @@ const buildProgress = (host, session, options, strings) => {
             scoretext = text;
             return Promise.all(state.objectives
                 .filter((o) => !state.hidden.has(o.id))
-                .map((o) => objectiveContext(o, session, labels)));
+                .map((o) => objectiveContext(o, session, labels, options)));
         }).then((objectives) => {
             // The first objective still to do is the next one.
             const next = objectives.find((o) => o.status === 'available');
@@ -438,6 +452,34 @@ const buildProgress = (host, session, options, strings) => {
     };
 
     /**
+     * "Take me there": the viewer takes the student to the task; on a phone the panel closes, so
+     * the room shows.
+     *
+     * @param {string} objectiveid The task's objective id.
+     */
+    const takeMeThere = (objectiveid) => {
+        if (typeof options.onTakeMeThere !== 'function') {
+            return;
+        }
+        try {
+            options.onTakeMeThere(objectiveid);
+        } catch (error) {
+            session.reportError(error);
+            return;
+        }
+        let narrow = false;
+        try {
+            narrow = !!(window.matchMedia && window.matchMedia('(max-width: 575.98px)').matches);
+        } catch (e) {
+            narrow = false;
+        }
+        const toggle = root.querySelector('[data-action="vrroom-toggle-progress"]');
+        if (narrow && toggle && toggle.getAttribute('aria-expanded') === 'true') {
+            toggle.click();
+        }
+    };
+
+    /**
      * Finish the attempt from the Finish button (after the confirmation).
      *
      * @param {HTMLButtonElement} button The Finish button.
@@ -455,6 +497,12 @@ const buildProgress = (host, session, options, strings) => {
     };
 
     const onClick = (e) => {
+        const takeme = e.target.closest('[data-action="vrroom-take-me-there"]');
+        if (takeme) {
+            e.preventDefault();
+            takeMeThere(takeme.dataset.objective);
+            return;
+        }
         const hintbutton = e.target.closest('[data-action="vrroom-get-hint"]');
         if (hintbutton) {
             e.preventDefault();
@@ -529,7 +577,8 @@ const buildProgress = (host, session, options, strings) => {
 /**
  * Write the one-line task pill: "Next: <task> · 1 of 7", or "All done · 7 of 7"; for a few seconds
  * after a task is done "✓ Visited <task> · 1 of 7" (a zone) or "✓ Done: <task> · 1 of 7", with the
- * pill's button highlighted.
+ * pill's button highlighted. Beside it the short count ("2 of 5 done", the vrroom-pill-count
+ * region), which is what a phone shows instead.
  *
  * @param {HTMLElement|null} pill The pill's text element.
  * @param {Object[]} objectives Contexts of the visible objectives.
@@ -556,6 +605,13 @@ const showPill = (pill, objectives, next, justdone = null) => {
         pill.textContent = text;
         return undefined;
     }).catch(() => null);
+    const count = button ? button.querySelector('[data-region="vrroom-pill-count"]') : null;
+    if (count) {
+        getString('progresspillcount', 'vrroomruntime_builtin', {done: done, total: total}).then((text) => {
+            count.textContent = text;
+            return undefined;
+        }).catch(() => null);
+    }
 };
 
 /**

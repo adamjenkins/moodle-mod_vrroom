@@ -1,0 +1,873 @@
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+/**
+ * Walking paths that go round furniture: a navigation grid over the room's floor and A* on it.
+ *
+ * The grid has CELL-metre columns over the room's bounds (larger cells when there would be more than
+ * MAXCELLS). Each column holds one node per floor under its centre: the walk mesh's surfaces (up to
+ * MAXLEVELS, from the top down: upper levels, stairs and ramps included), or the flat floor at y = 0 in
+ * a room without a walk mesh. A node is blocked when an obstacle (a triangle of the room, a prop or a
+ * model, or a station post) comes within CLEAR metres of its centre between BAND_LOW and BAND_HIGH
+ * above its floor: the heights of the walker's own obstacle rays (controls.js WALKHEIGHTS), so a stair
+ * riser or a rug never blocks and a table, a wall or a counter does. Two nodes of neighbouring columns
+ * are joined when their floors are within a walking step; diagonals only when both sides are free.
+ *
+ * The obstacles' triangles are rasterised into the grid once per room (no raycasts), in slices of
+ * SLICE ms in idle time, so a large room never stalls a frame. The grid is rebuilt only when the walk
+ * mesh, the bounds or the set of obstacles really change; meanwhile the old grid of the same room is
+ * still used. Until a grid exists findPath() returns null and the walker walks straight, as before.
+ *
+ * @module     vrroomruntime_builtin/nav
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+/** @var {number} Edge of a grid column (m). */
+const CELL = 0.25;
+/** @var {number} Most columns in one grid. */
+const MAXCELLS = 200000;
+/** @var {number} Free space a node needs around its centre (m): the walker's radius. */
+const CLEAR = 0.3;
+/** @var {number} Lowest obstacle height above a node's floor that blocks it (m). */
+const BAND_LOW = 0.4;
+/** @var {number} Highest obstacle height above a node's floor that blocks it (m). */
+const BAND_HIGH = 1.2;
+/** @var {number} Least height between two floors of one column (m). */
+const LEVELGAP = 0.6;
+/** @var {number} Most floors in one column. */
+const MAXLEVELS = 4;
+/** @var {number} Milliseconds of building between two pauses. */
+const SLICE = 8;
+/** @var {number} How far from a wanted point a free node may be found (m). */
+const SNAP = 1.5;
+/** @var {number} A snapped node is on the wanted point's level when its floor is this close (m). */
+const SNAPLEVEL = 0.8;
+/** @var {number} Bounds are shrunk by this margin, as in controls.js (m). */
+const MARGIN = 0.3;
+/** @var {number} Most triangles rasterised per room; beyond it, obstacles are left to the walker's rays. */
+const MAXTRIANGLES = 2000000;
+
+/**
+ * Wait for idle time (or the next task where there is no idle callback).
+ *
+ * @returns {Promise}
+ */
+const pause = () => new Promise((resolve) => {
+    if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+        window.requestIdleCallback(() => resolve(), {timeout: 200});
+    } else {
+        window.setTimeout(resolve, 0);
+    }
+});
+
+/**
+ * The current time in milliseconds.
+ *
+ * @returns {number}
+ */
+const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
+/**
+ * A key of the bounds' values.
+ *
+ * @param {Object|null} b {min, max}
+ * @returns {string}
+ */
+const boundsKey = (b) => (b && b.min && b.max ? [b.min[0], b.min[1], b.min[2], b.max[0], b.max[1], b.max[2]].join(',') : '');
+
+/**
+ * A key of the posts' places.
+ *
+ * @param {Object[]} list [{x, z, r, y0, y1}]
+ * @returns {string}
+ */
+const postsKey = (list) => (list || [])
+    .map((p) => [p.x, p.z, p.r, p.y0, p.y1].map((v) => Number(v).toFixed(2)).join(':')).join('|');
+
+/**
+ * Whether two lists hold the same meshes in the same order.
+ *
+ * @param {Object[]} a List.
+ * @param {Object[]} b List.
+ * @returns {boolean}
+ */
+const sameList = (a, b) => a === b || (!!a && !!b && a.length === b.length && a.every((m, i) => m === b[i]));
+
+// Scratch for the closest point of a triangle: [x, z].
+const closestpoint = [0, 0];
+
+/**
+ * Squared distance from (px, pz) to the segment a-b on the floor plane; the closest point goes to closestpoint.
+ *
+ * @param {number} px Point x.
+ * @param {number} pz Point z.
+ * @param {number} ax A x.
+ * @param {number} az A z.
+ * @param {number} bx B x.
+ * @param {number} bz B z.
+ * @returns {number}
+ */
+const segmentDistance2 = (px, pz, ax, az, bx, bz) => {
+    const dx = bx - ax;
+    const dz = bz - az;
+    const l2 = dx * dx + dz * dz;
+    let t = l2 > 1e-12 ? ((px - ax) * dx + (pz - az) * dz) / l2 : 0;
+    t = Math.max(0, Math.min(1, t));
+    const qx = ax + dx * t;
+    const qz = az + dz * t;
+    closestpoint[0] = qx;
+    closestpoint[1] = qz;
+    return (px - qx) * (px - qx) + (pz - qz) * (pz - qz);
+};
+
+/**
+ * Squared distance from (px, pz) to a triangle seen from above (0 inside it); the closest point goes
+ * to closestpoint.
+ *
+ * @param {number} px Point x.
+ * @param {number} pz Point z.
+ * @param {Float64Array} t Triangle [ax, ay, az, bx, by, bz, cx, cy, cz].
+ * @returns {number}
+ */
+const triangleDistance2 = (px, pz, t) => {
+    const ax = t[0];
+    const az = t[2];
+    const bx = t[3];
+    const bz = t[5];
+    const cx = t[6];
+    const cz = t[8];
+    const area = (bx - ax) * (cz - az) - (bz - az) * (cx - ax);
+    if (Math.abs(area) > 1e-10) {
+        const d1 = (bx - ax) * (pz - az) - (bz - az) * (px - ax);
+        const d2 = (cx - bx) * (pz - bz) - (cz - bz) * (px - bx);
+        const d3 = (ax - cx) * (pz - cz) - (az - cz) * (px - cx);
+        const negative = d1 < 0 || d2 < 0 || d3 < 0;
+        const positive = d1 > 0 || d2 > 0 || d3 > 0;
+        if (!(negative && positive)) {
+            closestpoint[0] = px;
+            closestpoint[1] = pz;
+            return 0;
+        }
+    }
+    let best = segmentDistance2(px, pz, ax, az, bx, bz);
+    let qx = closestpoint[0];
+    let qz = closestpoint[1];
+    const second = segmentDistance2(px, pz, bx, bz, cx, cz);
+    if (second < best) {
+        best = second;
+        qx = closestpoint[0];
+        qz = closestpoint[1];
+    }
+    const third = segmentDistance2(px, pz, cx, cz, ax, az);
+    if (third < best) {
+        best = third;
+        qx = closestpoint[0];
+        qz = closestpoint[1];
+    }
+    closestpoint[0] = qx;
+    closestpoint[1] = qz;
+    return best;
+};
+
+/**
+ * Make the navigation of the current room.
+ *
+ * Options: obstacles() → THREE.Mesh[] (as controls.js), posts() → [{x, z, r, y0, y1}], walkmesh() → the walk
+ * API or null, bounds() → {min, max} or null, step (highest step between neighbouring nodes, m).
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} options Options.
+ * @returns {Object} {ensure(), isReady(), findPath(from, to, opts), dispose()}
+ */
+export const createNav = (THREE, options) => {
+    const obstacles = typeof options.obstacles === 'function' ? options.obstacles : () => [];
+    const posts = typeof options.posts === 'function' ? options.posts : () => [];
+    const walkmesh = typeof options.walkmesh === 'function' ? options.walkmesh : () => null;
+    const bounds = typeof options.bounds === 'function' ? options.bounds : () => null;
+    const step = Number.isFinite(options.step) ? options.step : 0.35;
+    let grid = null;
+    let building = null;
+    let disposed = false;
+
+    /**
+     * What the grid is made of now.
+     *
+     * @returns {Object} {wm, list, postkey, boundskey, b}
+     */
+    const wanted = () => {
+        const b = bounds();
+        return {wm: walkmesh() || null, list: (obstacles() || []).slice(), postlist: posts() || [],
+            postkey: postsKey(posts()), boundskey: boundsKey(b), b: b};
+    };
+
+    /**
+     * Whether a grid key is for the same room (walk mesh and bounds).
+     *
+     * @param {Object} k Key.
+     * @param {Object} w Wanted.
+     * @returns {boolean}
+     */
+    const sameRoom = (k, w) => !!k && k.wm === w.wm && k.boundskey === w.boundskey;
+
+    /**
+     * Whether a grid key is what is wanted.
+     *
+     * @param {Object} k Key.
+     * @param {Object} w Wanted.
+     * @returns {boolean}
+     */
+    const sameAll = (k, w) => sameRoom(k, w) && k.postkey === w.postkey && sameList(k.list, w.list);
+
+    /**
+     * The world-space vertex positions of a mesh (and of each instance of an instanced mesh).
+     *
+     * @param {Object} mesh THREE.Mesh.
+     * @returns {Object[]} [{positions: Float32Array, index: ArrayLike|null, count}]
+     */
+    const worldCopies = (mesh) => {
+        const geometry = mesh.geometry;
+        const attribute = geometry && geometry.attributes ? geometry.attributes.position : null;
+        if (!attribute) {
+            return [];
+        }
+        mesh.updateWorldMatrix(true, false);
+        const index = geometry.index ? geometry.index.array : null;
+        const count = index ? geometry.index.count : attribute.count;
+        const matrices = [];
+        if (mesh.isInstancedMesh && mesh.instanceMatrix) {
+            const local = new THREE.Matrix4();
+            for (let i = 0; i < mesh.count; i++) {
+                mesh.getMatrixAt(i, local);
+                matrices.push(new THREE.Matrix4().multiplyMatrices(mesh.matrixWorld, local));
+            }
+        } else {
+            matrices.push(mesh.matrixWorld);
+        }
+        const v = new THREE.Vector3();
+        return matrices.map((matrix) => {
+            const positions = new Float32Array(attribute.count * 3);
+            for (let i = 0; i < attribute.count; i++) {
+                v.fromBufferAttribute(attribute, i).applyMatrix4(matrix);
+                positions[i * 3] = v.x;
+                positions[i * 3 + 1] = v.y;
+                positions[i * 3 + 2] = v.z;
+            }
+            return {positions: positions, index: index, count: count};
+        });
+    };
+
+    /**
+     * Build a grid (in slices of idle time).
+     *
+     * @param {Object} k What it is made of (see wanted()).
+     * @param {Object} token {cancelled}
+     * @returns {Promise<Object|null>} the grid, or null (cancelled, or nothing to walk on)
+     */
+    // eslint-disable-next-line complexity
+    const build = async(k, token) => {
+        const b = k.b;
+        if (!b || !b.min || !b.max) {
+            return null;
+        }
+        const minx = b.min[0] + MARGIN;
+        const minz = b.min[2] + MARGIN;
+        const width = b.max[0] - MARGIN - minx;
+        const depth = b.max[2] - MARGIN - minz;
+        if (!(width > 0) || !(depth > 0)) {
+            return null;
+        }
+        let cell = CELL;
+        if (Math.ceil(width / cell) * Math.ceil(depth / cell) > MAXCELLS) {
+            cell = Math.sqrt(width * depth / MAXCELLS) * 1.02;
+        }
+        const nx = Math.max(1, Math.ceil(width / cell));
+        const nz = Math.max(1, Math.ceil(depth / cell));
+        const columns = nx * nz;
+        const start = new Int32Array(columns + 1);
+        const heights = [];
+        const top = Number(b.max[1]) + 2;
+        let clock = now();
+        // The floors of each column.
+        for (let iz = 0; iz < nz; iz++) {
+            for (let ix = 0; ix < nx; ix++) {
+                const column = iz * nx + ix;
+                start[column] = heights.length;
+                if (!k.wm) {
+                    heights.push(0);
+                    continue;
+                }
+                const x = minx + (ix + 0.5) * cell;
+                const z = minz + (iz + 0.5) * cell;
+                let y = Number.isFinite(top) ? top : 1000;
+                for (let level = 0; level < MAXLEVELS; level++) {
+                    const h = k.wm.heightBelow(x, z, y);
+                    if (h === null) {
+                        break;
+                    }
+                    heights.push(h);
+                    y = h - LEVELGAP;
+                }
+            }
+            if (now() - clock > SLICE) {
+                await pause();
+                clock = now();
+                if (token.cancelled) {
+                    return null;
+                }
+            }
+        }
+        start[columns] = heights.length;
+        const nodes = heights.length;
+        if (!nodes) {
+            return null;
+        }
+        const nodey = Float32Array.from(heights);
+        const nodecolumn = new Int32Array(nodes);
+        let floormin = Infinity;
+        let floormax = -Infinity;
+        for (let c = 0; c < columns; c++) {
+            for (let n = start[c]; n < start[c + 1]; n++) {
+                nodecolumn[n] = c;
+                floormin = Math.min(floormin, nodey[n]);
+                floormax = Math.max(floormax, nodey[n]);
+            }
+        }
+        const blocked = new Uint8Array(nodes);
+        const lowest = floormin + BAND_LOW;
+        const highest = floormax + BAND_HIGH;
+        const tri = new Float64Array(9);
+
+        /**
+         * Block the nodes a triangle (in tri) comes near.
+         */
+        const blockTriangle = () => {
+            const ymin = Math.min(tri[1], tri[4], tri[7]);
+            const ymax = Math.max(tri[1], tri[4], tri[7]);
+            if (ymax < lowest || ymin > highest) {
+                return;
+            }
+            const ux = tri[3] - tri[0];
+            const uy = tri[4] - tri[1];
+            const uz = tri[5] - tri[2];
+            const wx = tri[6] - tri[0];
+            const wy = tri[7] - tri[1];
+            const wz = tri[8] - tri[2];
+            const normalx = uy * wz - uz * wy;
+            const normaly = uz * wx - ux * wz;
+            const normalz = ux * wy - uy * wx;
+            const length = Math.hypot(normalx, normaly, normalz);
+            if (length < 1e-12) {
+                return;
+            }
+            // A steep face (a wall) counts over its whole height; a flatter one only near its height there.
+            const upright = Math.abs(normaly) / length < 0.2;
+            const slope = upright ? 0 : Math.hypot(normalx, normalz) / Math.abs(normaly);
+            const ix0 = Math.max(0, Math.floor((Math.min(tri[0], tri[3], tri[6]) - CLEAR - minx) / cell));
+            const ix1 = Math.min(nx - 1, Math.floor((Math.max(tri[0], tri[3], tri[6]) + CLEAR - minx) / cell));
+            const iz0 = Math.max(0, Math.floor((Math.min(tri[2], tri[5], tri[8]) - CLEAR - minz) / cell));
+            const iz1 = Math.min(nz - 1, Math.floor((Math.max(tri[2], tri[5], tri[8]) + CLEAR - minz) / cell));
+            for (let iz = iz0; iz <= iz1; iz++) {
+                const pz = minz + (iz + 0.5) * cell;
+                for (let ix = ix0; ix <= ix1; ix++) {
+                    const column = iz * nx + ix;
+                    const first = start[column];
+                    const last = start[column + 1];
+                    if (first === last) {
+                        continue;
+                    }
+                    const px = minx + (ix + 0.5) * cell;
+                    if (triangleDistance2(px, pz, tri) > CLEAR * CLEAR) {
+                        continue;
+                    }
+                    let lo = ymin;
+                    let hi = ymax;
+                    if (!upright) {
+                        const y = tri[1] - (normalx * (closestpoint[0] - tri[0]) + normalz * (closestpoint[1] - tri[2])) / normaly;
+                        const spread = 2 * CLEAR * slope;
+                        lo = Math.max(ymin, y - spread);
+                        hi = Math.min(ymax, y + spread);
+                    }
+                    for (let n = first; n < last; n++) {
+                        if (!blocked[n] && hi >= nodey[n] + BAND_LOW && lo <= nodey[n] + BAND_HIGH) {
+                            blocked[n] = 1;
+                        }
+                    }
+                }
+            }
+        };
+
+        let triangles = 0;
+        for (const mesh of k.list) {
+            if (!mesh || !mesh.isMesh) {
+                continue;
+            }
+            const copies = worldCopies(mesh);
+            for (const copy of copies) {
+                const {positions, index, count} = copy;
+                for (let i = 0; i + 2 < count; i += 3) {
+                    for (let corner = 0; corner < 3; corner++) {
+                        const vertex = index ? index[i + corner] : i + corner;
+                        tri[corner * 3] = positions[vertex * 3];
+                        tri[corner * 3 + 1] = positions[vertex * 3 + 1];
+                        tri[corner * 3 + 2] = positions[vertex * 3 + 2];
+                    }
+                    blockTriangle();
+                    triangles++;
+                    if (triangles % 512 === 0 && now() - clock > SLICE) {
+                        await pause();
+                        clock = now();
+                    }
+                    if (token.cancelled) {
+                        return null;
+                    }
+                    if (triangles > MAXTRIANGLES) {
+                        break;
+                    }
+                }
+            }
+            if (triangles > MAXTRIANGLES) {
+                break;
+            }
+        }
+        // Station posts: upright cylinders.
+        (k.postlist || []).forEach((post) => {
+            const reach = Number(post.r) + CLEAR;
+            if (!Number.isFinite(reach)) {
+                return;
+            }
+            const ix0 = Math.max(0, Math.floor((post.x - reach - minx) / cell));
+            const ix1 = Math.min(nx - 1, Math.floor((post.x + reach - minx) / cell));
+            const iz0 = Math.max(0, Math.floor((post.z - reach - minz) / cell));
+            const iz1 = Math.min(nz - 1, Math.floor((post.z + reach - minz) / cell));
+            for (let iz = iz0; iz <= iz1; iz++) {
+                for (let ix = ix0; ix <= ix1; ix++) {
+                    const px = minx + (ix + 0.5) * cell;
+                    const pz = minz + (iz + 0.5) * cell;
+                    if (Math.hypot(px - post.x, pz - post.z) > reach) {
+                        continue;
+                    }
+                    const column = iz * nx + ix;
+                    for (let n = start[column]; n < start[column + 1]; n++) {
+                        if (post.y1 >= nodey[n] + BAND_LOW && post.y0 <= nodey[n] + BAND_HIGH) {
+                            blocked[n] = 1;
+                        }
+                    }
+                }
+            }
+        });
+        return {
+            key: k, minx: minx, minz: minz, cell: cell, nx: nx, nz: nz, start: start, nodey: nodey,
+            nodecolumn: nodecolumn, blocked: blocked, nodes: nodes,
+            g: new Float32Array(nodes), parent: new Int32Array(nodes), seen: new Uint32Array(nodes),
+            closed: new Uint32Array(nodes), stamp: 0,
+        };
+    };
+
+    /**
+     * Start building the grid wanted now unless it exists or is on its way.
+     *
+     * @returns {Object|null} the grid to use now (possibly the old one of the same room), or null
+     */
+    const ensure = () => {
+        if (disposed) {
+            return null;
+        }
+        const w = wanted();
+        if (grid && sameAll(grid.key, w)) {
+            return grid;
+        }
+        if (!building || !sameAll(building.key, w)) {
+            if (building) {
+                building.token.cancelled = true;
+            }
+            const token = {cancelled: false};
+            const job = {key: w, token: token};
+            building = job;
+            build(w, token).then((made) => {
+                if (building === job) {
+                    building = null;
+                }
+                if (!token.cancelled && !disposed) {
+                    grid = made;
+                    if (!made) {
+                        // Nothing to walk on: remember that, so it is not built again and again.
+                        grid = {key: w, empty: true};
+                    }
+                }
+                return undefined;
+            }).catch(() => {
+                if (building === job) {
+                    building = null;
+                }
+            });
+        }
+        // Meanwhile the old grid of the same room still serves.
+        return grid && !grid.empty && sameRoom(grid.key, w) ? grid : null;
+    };
+
+    /**
+     * The node of a column on a floor within a step of y, free, or -1.
+     *
+     * @param {Object} gr Grid.
+     * @param {number} ix Column x.
+     * @param {number} iz Column z.
+     * @param {number} y Floor height.
+     * @param {number} within Largest height difference.
+     * @returns {number}
+     */
+    const nodeAt = (gr, ix, iz, y, within) => {
+        if (ix < 0 || iz < 0 || ix >= gr.nx || iz >= gr.nz) {
+            return -1;
+        }
+        const column = iz * gr.nx + ix;
+        let best = -1;
+        let bestdy = within;
+        for (let n = gr.start[column]; n < gr.start[column + 1]; n++) {
+            const dy = Math.abs(gr.nodey[n] - y);
+            if (!gr.blocked[n] && dy <= bestdy) {
+                best = n;
+                bestdy = dy;
+            }
+        }
+        return best;
+    };
+
+    /**
+     * The nearest free node to a point on its level (inside a box when one is given and any fits).
+     *
+     * @param {Object} gr Grid.
+     * @param {number} x X.
+     * @param {number} y Floor height.
+     * @param {number} z Z.
+     * @param {Object|null} box {minx, maxx, minz, maxz} or null.
+     * @returns {number} node, or -1
+     */
+    const snap = (gr, x, y, z, box) => {
+        const cx = Math.floor((x - gr.minx) / gr.cell);
+        const cz = Math.floor((z - gr.minz) / gr.cell);
+        const reach = Math.ceil(SNAP / gr.cell);
+        let best = -1;
+        let bestscore = Infinity;
+        let bestinbox = false;
+        for (let iz = cz - reach; iz <= cz + reach; iz++) {
+            for (let ix = cx - reach; ix <= cx + reach; ix++) {
+                if (ix < 0 || iz < 0 || ix >= gr.nx || iz >= gr.nz) {
+                    continue;
+                }
+                const px = gr.minx + (ix + 0.5) * gr.cell;
+                const pz = gr.minz + (iz + 0.5) * gr.cell;
+                const d2 = (px - x) * (px - x) + (pz - z) * (pz - z);
+                if (d2 > SNAP * SNAP) {
+                    continue;
+                }
+                const column = iz * gr.nx + ix;
+                for (let n = gr.start[column]; n < gr.start[column + 1]; n++) {
+                    const dy = Math.abs(gr.nodey[n] - y);
+                    if (gr.blocked[n] || dy > SNAPLEVEL) {
+                        continue;
+                    }
+                    const inbox = !!box && px >= box.minx && px <= box.maxx && pz >= box.minz && pz <= box.maxz;
+                    const score = d2 + 4 * dy * dy;
+                    if ((inbox && !bestinbox) || (inbox === bestinbox && score < bestscore)) {
+                        best = n;
+                        bestscore = score;
+                        bestinbox = inbox;
+                    }
+                }
+            }
+        }
+        return best;
+    };
+
+    /**
+     * The centre of a node.
+     *
+     * @param {Object} gr Grid.
+     * @param {number} n Node.
+     * @returns {number[]} [x, y, z]
+     */
+    const centre = (gr, n) => {
+        const column = gr.nodecolumn[n];
+        const ix = column % gr.nx;
+        const iz = (column - ix) / gr.nx;
+        return [gr.minx + (ix + 0.5) * gr.cell, gr.nodey[n], gr.minz + (iz + 0.5) * gr.cell];
+    };
+
+    /**
+     * Whether the walker can go straight from a to b over free nodes, a step at most at a time. The
+     * first and last CLEAR metres are not tested (the walker's own spot may be near a wall).
+     *
+     * @param {Object} gr Grid.
+     * @param {number[]} a [x, y, z]
+     * @param {number[]} b [x, y, z]
+     * @returns {boolean}
+     */
+    const lineClear = (gr, a, b) => {
+        const dx = b[0] - a[0];
+        const dz = b[2] - a[2];
+        const distance = Math.hypot(dx, dz);
+        if (distance < 1e-6) {
+            return true;
+        }
+        const samples = Math.ceil(distance / (gr.cell * 0.5));
+        let y = a[1];
+        for (let i = 1; i < samples; i++) {
+            const f = i / samples;
+            const along = f * distance;
+            const x = a[0] + dx * f;
+            const z = a[2] + dz * f;
+            const ix = Math.floor((x - gr.minx) / gr.cell);
+            const iz = Math.floor((z - gr.minz) / gr.cell);
+            const n = nodeAt(gr, ix, iz, y, step);
+            if (n < 0) {
+                if (along < CLEAR || distance - along < CLEAR) {
+                    continue;
+                }
+                return false;
+            }
+            y = gr.nodey[n];
+        }
+        return Math.abs(y - b[1]) <= step + 0.05;
+    };
+
+    /**
+     * A* from one node to another.
+     *
+     * @param {Object} gr Grid.
+     * @param {number} from Node.
+     * @param {number} to Node.
+     * @returns {number[]|null} nodes from start to goal
+     */
+    const search = (gr, from, to) => {
+        gr.stamp = (gr.stamp + 1) % 4294967295 || 1;
+        const stamp = gr.stamp;
+        const goal = centre(gr, to);
+        const heapnodes = [];
+        const heapf = [];
+        const push = (n, f) => {
+            let i = heapnodes.length;
+            heapnodes.push(n);
+            heapf.push(f);
+            while (i > 0) {
+                const up = Math.floor((i - 1) / 2);
+                if (heapf[up] <= f) {
+                    break;
+                }
+                heapnodes[i] = heapnodes[up];
+                heapf[i] = heapf[up];
+                i = up;
+            }
+            heapnodes[i] = n;
+            heapf[i] = f;
+        };
+        const pop = () => {
+            const top = heapnodes[0];
+            const lastn = heapnodes.pop();
+            const lastf = heapf.pop();
+            const size = heapnodes.length;
+            if (size) {
+                let i = 0;
+                for (;;) {
+                    const l = 2 * i + 1;
+                    const r = l + 1;
+                    let m = i;
+                    let mf = lastf;
+                    if (l < size && heapf[l] < mf) {
+                        m = l;
+                        mf = heapf[l];
+                    }
+                    if (r < size && heapf[r] < mf) {
+                        m = r;
+                        mf = heapf[r];
+                    }
+                    if (m === i) {
+                        break;
+                    }
+                    heapnodes[i] = heapnodes[m];
+                    heapf[i] = heapf[m];
+                    i = m;
+                }
+                heapnodes[i] = lastn;
+                heapf[i] = lastf;
+            }
+            return top;
+        };
+        const heuristic = (n) => {
+            const p = centre(gr, n);
+            const dx = Math.abs(p[0] - goal[0]);
+            const dz = Math.abs(p[2] - goal[2]);
+            return Math.max(dx, dz) + (Math.SQRT2 - 1) * Math.min(dx, dz) + Math.abs(p[1] - goal[1]);
+        };
+        gr.g[from] = 0;
+        gr.parent[from] = -1;
+        gr.seen[from] = stamp;
+        push(from, heuristic(from));
+        const neighbours = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+        const found = [-1, -1, -1, -1];
+        let expanded = 0;
+        while (heapnodes.length) {
+            const n = pop();
+            if (gr.closed[n] === stamp) {
+                continue;
+            }
+            gr.closed[n] = stamp;
+            if (n === to) {
+                const list = [];
+                for (let at = n; at >= 0; at = gr.parent[at]) {
+                    list.push(at);
+                }
+                return list.reverse();
+            }
+            if (++expanded > gr.nodes) {
+                break;
+            }
+            const column = gr.nodecolumn[n];
+            const ix = column % gr.nx;
+            const iz = (column - ix) / gr.nx;
+            const y = gr.nodey[n];
+            for (let k = 0; k < 8; k++) {
+                const dx = neighbours[k][0];
+                const dz = neighbours[k][1];
+                const m = nodeAt(gr, ix + dx, iz + dz, y, step);
+                if (k < 4) {
+                    found[k] = m;
+                }
+                if (m < 0 || gr.closed[m] === stamp) {
+                    continue;
+                }
+                if (k >= 4) {
+                    // No cutting corners: both sides of a diagonal must be free.
+                    const side1 = found[dx > 0 ? 0 : 1];
+                    const side2 = found[dz > 0 ? 2 : 3];
+                    if (side1 < 0 || side2 < 0) {
+                        continue;
+                    }
+                }
+                const flat = k >= 4 ? Math.SQRT2 * gr.cell : gr.cell;
+                const rise = gr.nodey[m] - y;
+                const cost = gr.g[n] + Math.sqrt(flat * flat + rise * rise);
+                if (gr.seen[m] !== stamp || cost < gr.g[m]) {
+                    gr.seen[m] = stamp;
+                    gr.g[m] = cost;
+                    gr.parent[m] = n;
+                    push(m, cost + heuristic(m));
+                }
+            }
+        }
+        return null;
+    };
+
+    /**
+     * Straighten a path: keep only the points where it must turn.
+     *
+     * @param {Object} gr Grid.
+     * @param {number[][]} points [[x, y, z]]
+     * @returns {number[][]}
+     */
+    const straighten = (gr, points) => {
+        if (points.length <= 2) {
+            return points;
+        }
+        const out = [points[0]];
+        let anchor = 0;
+        let i = 1;
+        while (i < points.length - 1) {
+            if (lineClear(gr, points[anchor], points[i + 1])) {
+                i++;
+                continue;
+            }
+            out.push(points[i]);
+            anchor = i;
+            i++;
+        }
+        out.push(points[points.length - 1]);
+        return out;
+    };
+
+    return {
+        /**
+         * Start building the grid of the room as it is now, unless it is built or on its way (cheap
+         * when nothing changed: call it now and then).
+         */
+        ensure() {
+            ensure();
+        },
+
+        /**
+         * Whether a grid of the current room is ready.
+         *
+         * @returns {boolean}
+         */
+        isReady() {
+            return !!ensure();
+        },
+
+        /**
+         * A walking path round the obstacles.
+         *
+         * Options: box {minx, maxx, minz, maxz} — prefer ending inside it (a zone) when the goal itself
+         * is blocked.
+         *
+         * @param {number[]} from Walker's feet [x, y, z].
+         * @param {number[]} to Goal [x, y, z] (y: the goal's floor).
+         * @param {Object} [opts] Options.
+         * @returns {Object|null} {points: [[x, y, z]] from the walker to the goal, length}, or null
+         *     (no grid yet, or no way there)
+         */
+        findPath(from, to, opts = {}) {
+            const gr = ensure();
+            if (!gr) {
+                return null;
+            }
+            const start = snap(gr, from[0], from[1], from[2], null);
+            const goal = snap(gr, to[0], to[1], to[2], opts.box || null);
+            if (start < 0 || goal < 0) {
+                return null;
+            }
+            const nodes = search(gr, start, goal);
+            if (!nodes) {
+                return null;
+            }
+            const points = nodes.map((n) => centre(gr, n));
+            const end = points[points.length - 1];
+            // End on the goal itself when it is (next to) a free node, else on the free node found.
+            const exact = Math.hypot(end[0] - to[0], end[2] - to[2]) <= gr.cell;
+            points[0] = [from[0], from[1], from[2]];
+            if (exact) {
+                points[points.length - 1] = [to[0], end[1], to[2]];
+            }
+            if (points.length === 1) {
+                points.push(exact ? [to[0], end[1], to[2]] : end);
+            }
+            const route = straighten(gr, points);
+            let length = 0;
+            for (let i = 1; i < route.length; i++) {
+                length += Math.hypot(route[i][0] - route[i - 1][0], route[i][2] - route[i - 1][2], route[i][1] - route[i - 1][1]);
+            }
+            return {points: route, length: length};
+        },
+
+        /** Stop building and forget the grid. */
+        dispose() {
+            disposed = true;
+            if (building) {
+                building.token.cancelled = true;
+            }
+            building = null;
+            grid = null;
+        },
+    };
+};

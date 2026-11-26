@@ -116,4 +116,20 @@ abstract class base {
     public function preview(\cm_info $cm, \stdClass $user): launch_descriptor {
         throw new \coding_exception('The run mode ' . $this->get_name() . ' does not support preview.');
     }
+
+    /**
+     * Plain-language check, for teachers, of whether this run mode's live rooms will work.
+     *
+     * Shown on the activity settings form under the live mode choice, and to managers above the room
+     * when live mode is on (see \mod_vrroom\local\runtime\preflight).
+     *
+     * @param \stdClass|null $vrroom activity row, null on the "add" form
+     * @param \context $context module context, or course context on "add"
+     * @return array|null null = nothing to say; else {status: 'ok'|'warning'|'fail', headline: string, detail: string,
+     *     fix: string[], link: ?{url: string, text: string}}. All text is plain, so escape it with s(). link->url is a
+     *     moodle_url->out(false) string.
+     */
+    public function live_preflight(?\stdClass $vrroom, \context $context): ?array {
+        return null;
+    }
 }

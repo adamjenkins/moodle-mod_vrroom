@@ -17,7 +17,9 @@
 {{!
     @template vrroomruntime_builtin/panel
 
-    The overlay panel that opens for a hotspot in the 3D room.
+    The overlay panel that opens for a hotspot in the 3D room. It keeps the theme's light card (the
+    teacher's text and Moodle's question forms are styled for it) with the shared chrome's radius,
+    shadow and focus ring.
 
     Context variables required for this template:
     * uid - unique id for the heading
@@ -42,7 +44,7 @@
         "slot": 1
     }
 }}
-<section class="vrroom-panel card shadow" role="dialog" aria-modal="false" aria-labelledby="vrroom-panel-title-{{uid}}" data-region="vrroom-panel" data-interactable="{{id}}">
+<section class="vrroom-panel card" role="dialog" aria-modal="false" aria-labelledby="vrroom-panel-title-{{uid}}" data-region="vrroom-panel" data-interactable="{{id}}">
     <div class="card-body">
         <div class="d-flex justify-content-between align-items-start">
             <h3 class="h5" id="vrroom-panel-title-{{uid}}" tabindex="-1">{{title}}</h3>

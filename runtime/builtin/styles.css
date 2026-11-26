@@ -16,6 +16,15 @@
     border-radius: 0.375rem;
 }
 
+/* Browsers without overflow: clip (Safari before 16) hide the overflow instead; pinScroll undoes any scroll. */
+@supports not (overflow: clip) {
+    .vrroom-stage,
+    .vrroom-viewport:fullscreen,
+    .vrroom-viewport.vrroom-pseudo-fullscreen {
+        overflow: hidden;
+    }
+}
+
 /* Under the room: holds the live room panel while the viewport is fullscreen; hidden with the stage. */
 .vrroom-stagebar {
     display: flex;
@@ -119,7 +128,11 @@ html.vrroom-noscroll body {
     display: none;
 }
 
+/* The canvas fills the stage on its own layer: no panel, popover or menu opening over the room can
+   push it or change its size (in fullscreen too). */
 .vrroom-canvas {
+    position: absolute;
+    inset: 0;
     display: block;
     width: 100%;
     height: 100%;
@@ -139,13 +152,20 @@ html.vrroom-noscroll body {
     pointer-events: none;
 }
 
-.vrroom-hud-buttons {
+/* The room's buttons: one glass pill bar at the top right. */
+.vrroom-stage .vrroom-hud-buttons {
     position: absolute;
-    top: 0.5rem;
-    right: 0.5rem;
-    gap: 0.5rem;
+    top: 0.75rem;
+    right: 0.75rem;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem;
     justify-content: flex-end;
-    max-width: calc(100% - 1rem);
+    max-width: calc(100% - 1.5rem);
+    padding: 0.25rem;
+    /* A pill on one row; a rounded bar should a narrow room wrap it. */
+    border-radius: 26px;
     pointer-events: auto;
 }
 
@@ -177,7 +197,9 @@ html.vrroom-noscroll body {
     height: 120px;
     border-radius: 50%;
     background-color: rgba(255, 255, 255, 0.18);
-    border: 2px solid rgba(255, 255, 255, 0.5);
+    border: 2px solid rgba(255, 255, 255, 0.8);
+    /* A dark outline outside the white ring, so the stick shows on bright floors too. */
+    box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.55);
     pointer-events: auto;
     touch-action: none;
 }
@@ -203,9 +225,10 @@ html.vrroom-noscroll body {
     touch-action: none;
 }
 
-.vrroom-fly-pad .btn {
-    min-width: 48px;
-    min-height: 48px;
+.vrroom-stage .vrroom-fly-pad .vrroom-gbtn {
+    width: 48px;
+    height: 48px;
+    border-radius: 999px;
 }
 
 /* Short notices in the room (the flying tip, voice off, a model that failed): bottom centre.
@@ -224,17 +247,27 @@ html.vrroom-noscroll body {
     pointer-events: none;
 }
 
+/* Notices are made by util.js (showStageNotice): the glass values written out here. */
 .vrroom-notice {
     display: flex;
     align-items: flex-start;
     gap: 0.5rem;
     padding: 0.5rem 0.75rem;
-    color: #fff;
-    background-color: rgba(20, 24, 30, 0.88);
-    border: 1px solid rgba(255, 255, 255, 0.25);
-    border-radius: 0.5rem;
-    box-shadow: 0 0.25rem 0.75rem rgba(0, 0, 0, 0.35);
+    font-size: 0.9375rem;
+    color: #f4f6f8;
+    background-color: rgba(18, 22, 28, 0.72);
+    -webkit-backdrop-filter: blur(12px) saturate(140%);
+    backdrop-filter: blur(12px) saturate(140%);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 14px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
     pointer-events: auto;
+}
+
+@supports not (backdrop-filter: blur(1px)) {
+    .vrroom-notice {
+        background-color: rgba(18, 22, 28, 0.9);
+    }
 }
 
 .vrroom-notice-warning {
@@ -271,18 +304,15 @@ html.vrroom-noscroll body {
     gap: 0.25rem;
     max-width: 14rem;
     margin: -22px 0 0 0;
-    padding: 0 0.625rem 0 0;
-    color: #fff;
-    background-color: rgba(20, 24, 30, 0.78);
-    border: 1px solid rgba(255, 255, 255, 0.35);
-    border-radius: 22px;
+    padding: 0 0.75rem 0 0;
+    border-radius: 999px;
     pointer-events: auto;
     white-space: nowrap;
 }
 
 .vrroom-stage .vrroom-nextarrow.vrroom-nextarrow-flip {
     flex-direction: row-reverse;
-    padding: 0 0 0 0.625rem;
+    padding: 0 0 0 0.75rem;
 }
 
 .vrroom-stage .vrroom-nextarrow:focus-visible {
@@ -295,8 +325,8 @@ html.vrroom-noscroll body {
     flex: 0 0 auto;
     align-items: center;
     justify-content: center;
-    width: 42px;
-    height: 42px;
+    width: 44px;
+    height: 44px;
     color: #ffc107;
 }
 
@@ -310,24 +340,86 @@ html.vrroom-noscroll body {
     display: none;
 }
 
-/* The task pill: one line over the room's top left corner; it opens the progress panel. */
-.vrroom-stage .vrroom-pill {
+/* Top left: the task pill (it opens the progress panel) and under it the status pills slot. */
+.vrroom-hud-topleft {
     position: absolute;
-    top: 0.5rem;
-    left: 0.5rem;
+    top: 0.75rem;
+    left: 0.75rem;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.375rem;
+    max-width: calc(100% - 1.5rem);
+}
+
+/* The task pill: one line over the room's top left corner. */
+.vrroom-stage .vrroom-pill {
     display: inline-flex;
     align-items: center;
     gap: 0.375rem;
-    max-width: calc(100% - 1rem);
+    max-width: 100%;
+    min-height: 40px;
+    padding: 0.375rem 0.875rem;
+    font-size: 0.9375rem;
+    line-height: 1.3;
+    border-radius: 999px;
     pointer-events: auto;
     text-align: left;
+    cursor: pointer;
+}
+
+.vrroom-stage .vrroom-pill:hover {
+    background-color: rgba(40, 46, 56, 0.8);
+}
+
+.vrroom-pill-count,
+.vrroom-pill-chevron {
+    display: none;
 }
 
 /* The visited moment: the pill turns green for a few seconds ("✓ Visited …"). */
 .vrroom-stage .vrroom-pill.vrroom-pill-flash {
     color: #fff;
-    background-color: #198754;
-    border-color: #198754;
+    background-color: #1e8a52;
+    border-color: #2fbf71;
+}
+
+/* Status pills (voice off, the time left, a live room's fall-back): small glass pills. */
+.vrroom-hud-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+}
+
+.vrroom-hud-pills:empty {
+    display: none;
+}
+
+.vrroom-hud-pills > * {
+    pointer-events: auto;
+}
+
+.vrroom-stage .vrroom-hud-pills .vrroom-glass {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.25rem 0.75rem;
+    font-size: 0.875rem;
+    line-height: 1.4;
+    border-radius: 999px;
+}
+
+.vrroom-stage .vrroom-hud-pills .d-none,
+.vrroom-stage .vrroom-hud-pills [hidden] {
+    display: none;
+}
+
+.vrroom-stage .vrroom-status-error {
+    border-color: #ff6b6b;
+}
+
+.vrroom-stage .vrroom-status-warning {
+    border-color: #ffc107;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -358,8 +450,6 @@ html.vrroom-noscroll body {
     display: inline-flex;
     align-items: center;
     gap: 0.25rem;
-    min-width: 2rem;
-    min-height: 2rem;
     justify-content: center;
 }
 
@@ -370,6 +460,47 @@ html.vrroom-noscroll body {
     font-size: 0.875rem;
 }
 
+.vrroom-stage .vrroom-voiceoff.d-none {
+    display: none;
+}
+
+/* Solo fall-back of a live room (live/fallback.js): a glass status pill, the run mode's own words. */
+.vrroom-livefallback {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    max-width: calc(100% - 1.5rem);
+    padding: 0.375rem 0.75rem;
+    font-size: 0.875rem;
+    line-height: 1.3;
+    color: #f4f6f8;
+    background-color: rgba(18, 22, 28, 0.72);
+    -webkit-backdrop-filter: blur(12px) saturate(140%);
+    backdrop-filter: blur(12px) saturate(140%);
+    border: 1px solid #ffc107;
+    border-radius: 999px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    pointer-events: auto;
+}
+
+@supports not (backdrop-filter: blur(1px)) {
+    .vrroom-livefallback {
+        background-color: rgba(18, 22, 28, 0.9);
+    }
+}
+
+/* Without the HUD's pill slot: on its own, centred under the top row of buttons. */
+.vrroom-livefallback.vrroom-livefallback-alone {
+    position: absolute;
+    top: 3.25rem;
+    left: 50%;
+    transform: translateX(-50%);
+}
+
+.vrroom-livefallback .vrroom-icon {
+    flex: none;
+}
+
 .vrroom-stick-knob {
     position: absolute;
     top: 50%;
@@ -378,17 +509,18 @@ html.vrroom-noscroll body {
     height: 48px;
     margin: -24px 0 0 -24px;
     border-radius: 50%;
-    background-color: rgba(255, 255, 255, 0.75);
+    background-color: rgba(255, 255, 255, 0.85);
+    box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.55);
 }
 
 .vrroom-overlay {
     position: absolute;
     z-index: 3;
-    top: 3rem;
-    right: 0.5rem;
-    width: calc(100% - 1rem);
+    top: calc(0.75rem + 60px);
+    right: 0.75rem;
+    width: calc(100% - 1.5rem);
     max-width: 420px;
-    max-height: calc(100% - 3.5rem);
+    max-height: calc(100% - 0.75rem - 60px - 0.75rem);
     overflow-y: auto;
 }
 
@@ -401,22 +533,24 @@ html.vrroom-noscroll body {
 }
 
 /* The progress panel: opens under the task pill, clear of the stick below. */
-.vrroom-progress {
+.vrroom-stage .vrroom-progress {
     position: absolute;
-    top: 3rem;
-    left: 0.5rem;
-    z-index: 2;
-    width: 18rem;
-    max-width: calc(100% - 1rem);
+    top: calc(0.75rem + 48px);
+    left: 0.75rem;
+    z-index: 4;
+    width: 19rem;
+    max-width: calc(100% - 1.5rem);
     max-height: calc(100% - 12rem);
     min-height: 0;
     overflow-y: auto;
-    padding: 0.5rem 0.75rem;
-    font-size: 0.875rem;
-    border: 1px solid var(--mds-border-translucent, var(--bs-border-color-translucent, rgba(0, 0, 0, 0.175)));
-    border-radius: 0.375rem;
-    opacity: 0.95;
+    padding: 0.75rem 1rem;
+    font-size: 0.9375rem;
     overscroll-behavior: contain;
+}
+
+.vrroom-stage .vrroom-progress h2 {
+    font-size: 1rem;
+    font-weight: 600;
 }
 
 .vrroom-progress .vrroom-objective-next {
@@ -425,9 +559,29 @@ html.vrroom-noscroll body {
     border-left: 3px solid var(--bs-warning);
 }
 
-/* The time left among the room's buttons. */
+.vrroom-stage .vrroom-progress .vrroom-objective-next {
+    border-left-color: #ffc107;
+}
+
+.vrroom-progress [data-region="vrroom-objectives"] > li {
+    margin-bottom: 0.375rem;
+}
+
+/* "Take me there" on a task line: a small glass button in the room. */
+.vrroom-stage .vrroom-progress .vrroom-takeme {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.125rem 0.5rem;
+    font-size: 0.8125rem;
+    font-weight: normal;
+    vertical-align: baseline;
+}
+
+/* The time left among the status pills. */
 .vrroom-hud-timer {
     font-size: 0.875rem;
+    font-variant-numeric: tabular-nums;
 }
 
 /* Panels over the room. The stage prefix outweighs Bootstrap's .card and .alert, which set
@@ -436,24 +590,24 @@ html.vrroom-noscroll body {
 /* The view settings: a small popover under the gear button. */
 .vrroom-stage .vrroom-settings {
     position: absolute;
-    top: 3rem;
-    right: 0.5rem;
+    top: calc(0.75rem + 60px);
+    right: 0.75rem;
     z-index: 5;
-    width: 17rem;
-    max-width: calc(100% - 1rem);
-    max-height: calc(100% - 3.5rem);
+    width: 18rem;
+    max-width: calc(100% - 1.5rem);
+    max-height: calc(100% - 0.75rem - 60px - 0.75rem);
     overflow-y: auto;
 }
 
 /* The people in the live room (fullscreen): a small popover under the HUD's people button. */
 .vrroom-stage .vrroom-peoplepop {
     position: absolute;
-    top: 3rem;
-    right: 0.5rem;
+    top: calc(0.75rem + 60px);
+    right: 0.75rem;
     z-index: 5;
     width: 18rem;
-    max-width: calc(100% - 1rem);
-    max-height: calc(100% - 3.5rem);
+    max-width: calc(100% - 1.5rem);
+    max-height: calc(100% - 0.75rem - 60px - 0.75rem);
     overflow-y: auto;
 }
 
@@ -471,7 +625,7 @@ html.vrroom-noscroll body {
 }
 
 .vrroom-finish-icon {
-    color: var(--bs-success);
+    color: #2fbf71;
 }
 
 /* The Exit choice: a small dialog in the middle of the room over a shade. */
@@ -527,7 +681,6 @@ html.vrroom-noscroll body {
 }
 
 .vrroom-guide-toggle {
-    min-width: 2rem;
     font-weight: bold;
 }
 
@@ -589,6 +742,11 @@ html.vrroom-noscroll body {
 .vrroom-xr-overlay .vrroom-nextarrow,
 .vrroom-xr-overlay .vrroom-peoplepop,
 .vrroom-xr-overlay .vrroom-finishcard,
+.vrroom-xr-overlay .vrroom-moremenu,
+.vrroom-xr-overlay .vrroom-coach,
+.vrroom-xr-overlay .vrroom-rolebadge,
+.vrroom-xr-overlay .vrroom-rolecard,
+.vrroom-xr-overlay [data-action="vrroom-more-toggle"],
 .vrroom-xr-overlay [data-action="vrroom-home"],
 .vrroom-xr-overlay [data-action="vrroom-exit"],
 .vrroom-xr-overlay [data-action="vrroom-guide-toggle"],
@@ -596,12 +754,22 @@ html.vrroom-noscroll body {
     display: none;
 }
 
-/* On a phone: the room's buttons are one compact row of icons at the top right (Walk/Fly keeps its
-   word), the task pill sits under them, and the open progress panel stays above the stick. */
-@media (max-width: 575.98px) {
+/* On a phone (and a phone on its side): the room's buttons are one compact row at the top right with
+   only the essentials (Walk/Fly keeps its word, "?", fullscreen, More, Exit); the rest are rows of the
+   More menu. The task pill is one short pill under them ("2 of 5 done") that opens the progress panel,
+   which stays above the stick. */
+@media (max-width: 575.98px), (pointer: coarse) and (max-height: 500px) {
     .vrroom-stage .vrroom-hud-buttons {
         flex-wrap: nowrap;
         gap: 0.25rem;
+    }
+
+    .vrroom-stage .vrroom-hud-buttons .vrroom-hud-extra {
+        display: none;
+    }
+
+    .vrroom-stage .vrroom-hud-buttons .vrroom-hud-more {
+        display: inline-flex;
     }
 
     .vrroom-hud-word {
@@ -616,26 +784,39 @@ html.vrroom-noscroll body {
         border: 0;
     }
 
-    .vrroom-stage .vrroom-pill {
-        top: 3rem;
-        max-width: calc(100% - 10rem);
+    .vrroom-hud-topleft {
+        top: calc(0.75rem + 60px);
     }
 
-    /* The time left goes under the row of buttons, so the row stays one line. */
-    .vrroom-hud-buttons .vrroom-hud-timer {
-        position: absolute;
-        top: calc(100% + 0.375rem);
-        right: 0;
+    .vrroom-stage .vrroom-pill .vrroom-pill-text {
+        display: none;
     }
 
-    .vrroom-progress {
-        top: 5.5rem;
-        max-height: calc(100% - 5.5rem - 10rem);
-        font-size: 0.8125rem;
+    .vrroom-stage .vrroom-pill .vrroom-pill-count,
+    .vrroom-stage .vrroom-pill .vrroom-pill-chevron {
+        display: inline;
+    }
+
+    .vrroom-stage .vrroom-pill .vrroom-pill-count:empty {
+        display: none;
+    }
+
+    .vrroom-stage .vrroom-pill .vrroom-pill-count:empty + .vrroom-pill-chevron {
+        display: none;
+    }
+
+    .vrroom-stage .vrroom-pill[aria-expanded="true"] .vrroom-pill-chevron {
+        transform: rotate(180deg);
+    }
+
+    .vrroom-stage .vrroom-progress {
+        top: calc(0.75rem + 60px + 48px);
+        max-height: calc(100% - 0.75rem - 108px - 9.5rem);
+        font-size: 0.875rem;
     }
 
     .vrroom-stage .vrroom-notices {
-        top: 5.5rem;
+        top: calc(0.75rem + 60px + 52px);
         bottom: auto;
     }
 }
@@ -673,23 +854,22 @@ html.vrroom-noscroll body {
 
 .vrroom-stage .vrroom-xr-status {
     position: absolute;
-    top: 3rem;
+    top: calc(0.75rem + 60px);
     left: 50%;
-    max-width: calc(100% - 1rem);
+    max-width: calc(100% - 1.5rem);
     margin: 0;
+    padding: 0.5rem 0.75rem;
     transform: translateX(-50%);
     pointer-events: none;
 }
 
-.vrroom-xr-note {
+.vrroom-stage .vrroom-xr-note {
     position: absolute;
-    right: 0.5rem;
-    bottom: 0.5rem;
+    right: 0.75rem;
+    bottom: 0.75rem;
     max-width: 360px;
     margin: 0;
-    padding: 0.25rem 0.5rem;
-    background-color: rgba(255, 255, 255, 0.85);
-    border-radius: 0.25rem;
+    padding: 0.375rem 0.75rem;
 }
 
 @media (max-width: 400px) {
@@ -803,7 +983,7 @@ html.vrroom-noscroll body {
     .vrroom-viewport.vrroom-pseudo-fullscreen .vrroom-overlay {
         position: absolute;
         bottom: 0;
-        max-height: calc(100% - 3.5rem);
+        max-height: calc(100% - 0.75rem - 60px);
     }
 
     /* The board texts and panels of the room never make the page wider than the screen. */
@@ -869,5 +1049,506 @@ html.vrroom-noscroll body {
 
     .vrroom-howto-touch {
         display: block;
+    }
+}
+
+/* The done card of a station (stations.js): a small glass card in the middle of the view. */
+.vrroom-donecard {
+    position: absolute;
+    top: 22%;
+    left: 50%;
+    z-index: 6;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.25rem;
+    max-width: calc(100% - 1.5rem);
+    padding: 0.75rem 1rem;
+    color: #f4f6f8;
+    text-align: center;
+    pointer-events: none;
+    visibility: hidden;
+    background-color: rgba(18, 22, 28, 0.72);
+    -webkit-backdrop-filter: blur(12px) saturate(140%);
+    backdrop-filter: blur(12px) saturate(140%);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 14px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    opacity: 0;
+    transform: translateX(-50%);
+}
+
+@supports not (backdrop-filter: blur(1px)) {
+    .vrroom-donecard {
+        background-color: rgba(18, 22, 28, 0.9);
+    }
+}
+
+.vrroom-donecard.vrroom-donecard-shown {
+    visibility: visible;
+    opacity: 1;
+}
+
+.vrroom-donecard-title {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 1rem;
+    font-weight: 600;
+}
+
+.vrroom-donecard-tick {
+    flex: none;
+    color: #2fbf71;
+}
+
+.vrroom-donecard-next {
+    font-size: 0.9375rem;
+    color: rgba(244, 246, 248, 0.72);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .vrroom-donecard {
+        transform: translate(-50%, 6px);
+        transition:
+            opacity 160ms cubic-bezier(0.2, 0.8, 0.2, 1),
+            transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1),
+            visibility 160ms;
+    }
+
+    .vrroom-donecard.vrroom-donecard-shown {
+        transform: translate(-50%, 0);
+    }
+}
+
+/* Chrome: the one glass look for everything floating over the room (HUD bar, pills, notices, the
+   progress panel, the guide, the Exit dialog, the finish card, the next-station arrow, popovers).
+   The values are the shared "Chrome" note in dev-docs/mavr/POLISH-ROUND-2026-11-26.md; Avatar,
+   Makerspace and Assign copy them. */
+.vrroom-glass {
+    color: #f4f6f8;
+    background-color: rgba(18, 22, 28, 0.72);
+    -webkit-backdrop-filter: blur(12px) saturate(140%);
+    backdrop-filter: blur(12px) saturate(140%);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 14px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+@supports not (backdrop-filter: blur(1px)) {
+    .vrroom-glass {
+        background-color: rgba(18, 22, 28, 0.9);
+    }
+}
+
+.vrroom-stage button.vrroom-glass {
+    font-family: inherit;
+    cursor: pointer;
+}
+
+.vrroom-glass-title {
+    font-size: 1rem;
+    font-weight: 600;
+}
+
+.vrroom-glass h2,
+.vrroom-glass h3,
+.vrroom-glass .form-label,
+.vrroom-glass .form-check-label {
+    color: inherit;
+}
+
+/* Secondary text: the theme's grey on the page (the list view), light grey on glass. */
+.vrroom-muted {
+    color: var(--bs-secondary-color);
+}
+
+.vrroom-glass .vrroom-muted {
+    color: rgba(244, 246, 248, 0.72);
+}
+
+.vrroom-glass a:not(.btn) {
+    color: #ffd666;
+}
+
+.vrroom-glass .btn-close {
+    filter: invert(1) grayscale(100%) brightness(200%);
+}
+
+/* Bootstrap buttons inside glass take the glass look through their own variables. */
+.vrroom-glass .btn {
+    border-radius: 10px;
+}
+
+.vrroom-glass .btn-primary {
+    --bs-btn-color: #1a1a1a;
+    --bs-btn-bg: #ffc107;
+    --bs-btn-border-color: #ffc107;
+    --bs-btn-hover-color: #1a1a1a;
+    --bs-btn-hover-bg: #ffcd39;
+    --bs-btn-hover-border-color: #ffcd39;
+    --bs-btn-active-color: #1a1a1a;
+    --bs-btn-active-bg: #ffd666;
+    --bs-btn-active-border-color: #ffd666;
+    --bs-btn-disabled-color: #1a1a1a;
+    --bs-btn-disabled-bg: #ffc107;
+    --bs-btn-disabled-border-color: #ffc107;
+}
+
+.vrroom-glass .btn-secondary,
+.vrroom-glass .btn-outline-secondary,
+.vrroom-glass .btn-light {
+    --bs-btn-color: #f4f6f8;
+    --bs-btn-bg: rgba(255, 255, 255, 0.1);
+    --bs-btn-border-color: rgba(255, 255, 255, 0.16);
+    --bs-btn-hover-color: #f4f6f8;
+    --bs-btn-hover-bg: rgba(255, 255, 255, 0.18);
+    --bs-btn-hover-border-color: rgba(255, 255, 255, 0.24);
+    --bs-btn-active-color: #1a1a1a;
+    --bs-btn-active-bg: #ffc107;
+    --bs-btn-active-border-color: #ffc107;
+    --bs-btn-disabled-color: rgba(244, 246, 248, 0.5);
+    --bs-btn-disabled-bg: rgba(255, 255, 255, 0.06);
+    --bs-btn-disabled-border-color: rgba(255, 255, 255, 0.1);
+}
+
+.vrroom-glass .btn-link {
+    --bs-btn-color: #ffd666;
+    --bs-btn-hover-color: #ffe08a;
+    --bs-btn-active-color: #ffe08a;
+    --bs-btn-disabled-color: rgba(244, 246, 248, 0.5);
+}
+
+/* Glass buttons: 40 × 40 icon buttons (44 × 44 on touch), white at 10 %, amber when on. */
+.vrroom-gbtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.375rem;
+    min-width: 40px;
+    height: 40px;
+    margin: 0;
+    padding: 0 0.5rem;
+    font-family: inherit;
+    font-size: 0.9375rem;
+    line-height: 1;
+    color: #f4f6f8;
+    white-space: nowrap;
+    background-color: rgba(255, 255, 255, 0.1);
+    border: 0;
+    border-radius: 10px;
+    cursor: pointer;
+}
+
+.vrroom-hud-buttons .vrroom-gbtn,
+.vrroom-gbtn.vrroom-gbtn-close {
+    border-radius: 999px;
+}
+
+.vrroom-gbtn:hover {
+    background-color: rgba(255, 255, 255, 0.18);
+}
+
+.vrroom-gbtn:active,
+.vrroom-gbtn[aria-pressed="true"],
+.vrroom-gbtn[aria-expanded="true"]:not([data-action="vrroom-togglebar"]) {
+    color: #1a1a1a;
+    background-color: #ffc107;
+}
+
+.vrroom-gbtn:disabled {
+    cursor: default;
+    opacity: 0.5;
+}
+
+.vrroom-gbtn-word {
+    padding: 0 0.875rem;
+}
+
+.vrroom-gbtn.vrroom-gbtn-primary {
+    color: #1a1a1a;
+    background-color: #ffc107;
+}
+
+.vrroom-gbtn.vrroom-gbtn-primary:hover {
+    background-color: #ffcd39;
+}
+
+.vrroom-gbtn.vrroom-gbtn-danger {
+    background-color: rgba(255, 107, 107, 0.22);
+    box-shadow: inset 0 0 0 1px #ff6b6b;
+}
+
+/* A glass button standing alone over the room (the fly pad): the panel's glass, not the bar's. */
+.vrroom-gbtn.vrroom-glass {
+    background-color: rgba(18, 22, 28, 0.72);
+}
+
+.vrroom-gbtn.vrroom-glass:hover {
+    background-color: rgba(40, 46, 56, 0.8);
+}
+
+.vrroom-gbtn.vrroom-gbtn-close {
+    flex: 0 0 auto;
+    min-width: 32px;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+}
+
+/* Icons: 18 px line icons (16 px in dense rows such as the task lines). */
+.vrroom-gbtn .vrroom-icon,
+.vrroom-pill .vrroom-icon,
+.vrroom-moremenu-row .vrroom-icon,
+.vrroom-hud-pills .vrroom-icon,
+.vrroom-rolebadge .vrroom-icon {
+    width: 18px;
+    height: 18px;
+}
+
+/* On desktop the room's bar has room for every button: no More. */
+.vrroom-hud-buttons .vrroom-hud-more {
+    display: none;
+}
+
+/* One focus ring for everything over the room: amber, never removed. */
+.vrroom-gbtn:focus-visible,
+.vrroom-stage .vrroom-pill:focus-visible,
+.vrroom-moremenu-row:focus-visible,
+.vrroom-glass .btn:focus-visible,
+.vrroom-glass .form-check-input:focus-visible,
+.vrroom-glass .form-select:focus-visible {
+    outline: 3px solid #ffc107;
+    outline-offset: 2px;
+}
+
+/* The More menu (a phone's less used buttons): a glass popover with labelled rows. */
+.vrroom-stage .vrroom-moremenu {
+    position: absolute;
+    top: calc(0.75rem + 60px);
+    right: 0.75rem;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+    min-width: 14rem;
+    max-width: calc(100% - 1.5rem);
+    max-height: calc(100% - 0.75rem - 60px - 0.75rem);
+    overflow-y: auto;
+    padding: 0.375rem;
+    overscroll-behavior: contain;
+}
+
+.vrroom-moremenu-row {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    width: 100%;
+    min-height: 44px;
+    padding: 0.5rem 0.75rem;
+    font-family: inherit;
+    font-size: 0.9375rem;
+    color: #f4f6f8;
+    text-align: left;
+    background-color: transparent;
+    border: 0;
+    border-radius: 10px;
+    cursor: pointer;
+}
+
+.vrroom-moremenu-row:hover {
+    background-color: rgba(255, 255, 255, 0.1);
+}
+
+.vrroom-moremenu-row[aria-pressed="true"] .vrroom-icon {
+    color: #ffc107;
+}
+
+/* The coached first start: one glass pill low in the middle of the room. */
+.vrroom-coach-live {
+    position: absolute;
+    left: 50%;
+    bottom: 1.25rem;
+    z-index: 5;
+    width: max-content;
+    max-width: calc(100% - 1.5rem);
+    transform: translateX(-50%);
+    pointer-events: none;
+}
+
+.vrroom-coach {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.375rem 0.375rem 0.375rem 1rem;
+    font-size: 0.9375rem;
+    border-radius: 999px;
+    pointer-events: auto;
+}
+
+.vrroom-coach-text {
+    min-width: 0;
+}
+
+.vrroom-coach[data-tip="station"],
+.vrroom-coach[data-tip="stationphoto"] {
+    border-color: #ffc107;
+}
+
+.vrroom-coach[data-tip="done"] {
+    border-color: #2fbf71;
+}
+
+/* While the coach shows, the notices sit above it. */
+.vrroom-stage.vrroom-coaching .vrroom-notices {
+    bottom: 4.75rem;
+}
+
+/* A station's panel comes first: the tip makes way while one is open. */
+.vrroom-stage:has(.vrroom-overlay:not(:empty)) .vrroom-coach-live {
+    display: none;
+}
+
+/* Role-play: the badge ("You are the customer") and the prompt card under it, top middle. */
+.vrroom-roleplay {
+    position: absolute;
+    top: calc(0.75rem + 60px);
+    left: 50%;
+    z-index: 4;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.375rem;
+    width: 24rem;
+    max-width: calc(100% - 1.5rem);
+    transform: translateX(-50%);
+    pointer-events: none;
+}
+
+.vrroom-rolebadge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.375rem 0.875rem;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    border-color: #ffc107;
+    border-radius: 999px;
+    pointer-events: auto;
+}
+
+.vrroom-rolecard {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    width: 100%;
+    padding: 0.75rem 0.5rem 0.75rem 1rem;
+    font-size: 0.9375rem;
+    pointer-events: auto;
+}
+
+.vrroom-rolecard-text {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+/* The station panel keeps the theme's light card, with the chrome's radius and shadow. */
+.vrroom-stage .vrroom-panel.card {
+    border-radius: 14px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+/* "Scroll for more" under the room, until the first scroll. */
+.vrroom-scrollhint {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.25rem;
+    margin-top: 0.375rem;
+    font-size: 0.875rem;
+    color: var(--bs-secondary-color);
+    pointer-events: none;
+}
+
+.vrroom-viewport.vrroom-fullscreen + .vrroom-scrollhint {
+    display: none;
+}
+
+/* Touch screens: 44 px targets. */
+@media (pointer: coarse) {
+    .vrroom-gbtn {
+        min-width: 44px;
+        height: 44px;
+    }
+
+    .vrroom-gbtn.vrroom-gbtn-close {
+        min-width: 44px;
+        width: 44px;
+        height: 44px;
+    }
+
+    .vrroom-stage .vrroom-pill {
+        min-height: 44px;
+    }
+}
+
+/* A phone: the tip sits above the stick; the role-play badge under the task pill. */
+@media (max-width: 575.98px), (pointer: coarse) and (max-height: 500px) {
+    .vrroom-coach-live {
+        bottom: calc(1rem + 136px);
+    }
+
+    .vrroom-stage .vrroom-roleplay {
+        top: calc(0.75rem + 60px + 52px);
+    }
+
+    .vrroom-stage .vrroom-moremenu {
+        min-width: 13rem;
+    }
+}
+
+/* Motion: 160 ms fade and 6 px rise as things open; none for people who ask for less motion. */
+@media (prefers-reduced-motion: no-preference) {
+    .vrroom-gbtn,
+    .vrroom-moremenu-row,
+    .vrroom-stage .vrroom-pill {
+        transition: background-color 160ms cubic-bezier(0.2, 0.8, 0.2, 1), color 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+
+    .vrroom-coach:not(.d-none),
+    .vrroom-rolebadge:not(.d-none),
+    .vrroom-rolecard:not(.d-none),
+    .vrroom-stage .vrroom-moremenu:not(.d-none),
+    .vrroom-stage .vrroom-progress:not(.d-none),
+    .vrroom-stage .vrroom-settings:not(.d-none),
+    .vrroom-stage .vrroom-peoplepop:not(.d-none),
+    .vrroom-stage .vrroom-guide:not(.d-none),
+    .vrroom-stage .vrroom-exitmenu:not(.d-none),
+    .vrroom-stage .vrroom-finishcard:not(.d-none),
+    .vrroom-stage .vrroom-intro:not(.d-none),
+    .vrroom-notice {
+        animation: vrroom-rise 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+
+    .vrroom-scrollhint .vrroom-icon {
+        animation: vrroom-nudge 1.6s ease-in-out infinite;
+    }
+
+    @keyframes vrroom-rise {
+        from {
+            opacity: 0;
+            translate: 0 6px;
+        }
+
+        to {
+            opacity: 1;
+            translate: 0 0;
+        }
+    }
+
+    @keyframes vrroom-nudge {
+        50% {
+            translate: 0 3px;
+        }
     }
 }

@@ -39,16 +39,23 @@ import Pending from 'core/pending';
 import {getString, getStrings} from 'core/str';
 import {buildScene, DEG} from 'vrroomruntime_builtin/scenebuilder';
 import {attach} from 'vrroomruntime_builtin/controls';
+import {createGuide, placeOf as placeOfObjective} from 'vrroomruntime_builtin/guide3d';
 import {createPanels} from 'vrroomruntime_builtin/panels';
 import {detect, createXr, createWristPanel} from 'vrroomruntime_builtin/xr';
 import {createXrInput} from 'vrroomruntime_builtin/xrinput';
 import {createXrPanels} from 'vrroomruntime_builtin/xrpanel';
 import {createAvatarLayer} from 'vrroomruntime_builtin/live/avatars';
+import {briefOf as liveFallbackBrief} from 'vrroomruntime_builtin/live/fallback';
 import {createStagebar} from 'vrroomruntime_builtin/stagebar';
+import {createCoach} from 'vrroomruntime_builtin/coach';
+import {createRolePlay} from 'vrroomruntime_builtin/rolecard';
+import {createStations} from 'vrroomruntime_builtin/stations';
 import {layoutKey, spreadOffset} from 'vrroomruntime_builtin/spawn';
 import {region, plainText, announce, showMessage, clearMessage, startScene, showStageNotice, closeStageNotice}
     from 'vrroomruntime_builtin/util';
 import {showLoading, previewUrlOf} from 'vrroomruntime_builtin/loading';
+import {configureRenderer, createRenderPipeline} from 'vrroomruntime_builtin/render';
+import {createDirector, startAtView} from 'vrroomruntime_builtin/arrival';
 import {prime as primeSound, setMuted, isMuted, followMedia, bindSoundButton, playChime, playDoor}
     from 'vrroomruntime_builtin/sound';
 
@@ -364,6 +371,8 @@ const prepareRoom = (base, values) => {
     const renderer = new THREE.WebGLRenderer({canvas: canvas, antialias: true});
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.xr.enabled = true;
+    // Neutral tone mapping, exposure 1, sRGB output (render.js).
+    configureRenderer(THREE, renderer);
     const scene3 = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(FOV, 16 / 9, 0.05, 300);
     const rig = new THREE.Group();
@@ -487,6 +496,10 @@ const run = (p) => {
     let switching = null;
     const inside = new Set();
     const enteredrecorded = new Set();
+    // Station zones the walker is in whose visit waits for a deliberate act (dwell, click, Enter; stations.js),
+    // and zones a test hook enters whose visit counts at once.
+    const awaiting = new Set();
+    const instantzones = new Set();
     const grabbed = new Set();
     let messagetimer = null;
 
@@ -513,6 +526,16 @@ const run = (p) => {
     const xrstatus = region(root, 'vrroom-xr-status');
     const exitbutton = stage.querySelector('[data-action="vrroom-exit-xr"]');
     const sceneid = () => current.doc.id;
+    /**
+     * Tell the page around the viewer that a room is showing (VR Assign's tour caption listens).
+     *
+     * @param {string} id Scene id.
+     */
+    const sceneChanged = (id) => {
+        root.dispatchEvent(new CustomEvent('vrroom:scenechange', {detail: {sceneid: id}}));
+    };
+    // The first room is showing as soon as the frame loop starts; let listeners attach first.
+    setTimeout(() => sceneChanged(current.doc.id), 0);
     const findItem = (id) => (Array.isArray(current.doc.interactables) ? current.doc.interactables : [])
         .find((i) => i.id === id) || null;
     const spawnsOf = (doc) => (Array.isArray(doc.spawn) ? doc.spawn : []);
@@ -524,6 +547,12 @@ const run = (p) => {
     let zoomfov = null;
 
     scene3.add(current.handle.root);
+
+    // How the room is drawn (environment map, glow, quality, loop animations, clocks, ambient sound),
+    // and the camera's arrival: fade in, eased moves, the opening view's sweep (render.js, arrival.js).
+    const look3d = createRenderPipeline(THREE, renderer, scene3, {root: root, stage: stage, isPanorama: () => isPanorama()});
+    look3d.setRoom(current.handle, current.doc);
+    const director = createDirector(THREE, {camera: camera, rig: rig, stage: stage, isXr: () => !!xrmode});
 
     // The other people in a live room, as avatars in the current room.
     const avatarOptions = (live) => ({
@@ -699,6 +728,21 @@ const run = (p) => {
         return null;
     };
 
+    // Stations: the deliberate visit (dwell), the done card, the outline on anything usable, the
+    // coached start's glow on the next station (stations.highlightNext).
+    const stations = createStations(THREE, {
+        stage: stage,
+        canvas: canvas,
+        scene3: scene3,
+        camera: camera,
+        getHandle: () => current.handle,
+        pick: (ndc, far) => pick(ndc, far),
+        reach: () => (isPanorama() ? PANORAMA_REACH : REACH),
+        isXr: () => !!xrmode,
+        onComplete: (zoneid) => confirmZone(zoneid),
+        announce: (text) => announce(root, text),
+    });
+
     // Zones the player is in, and leaving them all (room change, XR mode change).
     const leaveZones = () => {
         inside.forEach((zoneid) => {
@@ -708,6 +752,8 @@ const run = (p) => {
         });
         inside.clear();
         enteredrecorded.clear();
+        awaiting.clear();
+        instantzones.clear();
     };
 
     const enterZone = (zone) => {
@@ -717,6 +763,32 @@ const run = (p) => {
         }
         enteredrecorded.add(zone.id);
         session.record('entered', 'zone', zone.id, sceneid());
+    };
+
+    // Whether a zone's visit is a task still open (an unlocked visit objective not yet completed).
+    const zoneOpen = (zoneid) => {
+        const objectives = session.getState().objectives || [];
+        return objectives.some((o) => o.type === 'visit_zone' && o.zone === zoneid && o.status !== 'completed') &&
+            !session.isZoneLocked(zoneid);
+    };
+    // Walking into a zone: a station's open visit waits for a deliberate act; anything else counts at once.
+    const arriveInZone = (zone) => {
+        if (instantzones.delete(zone.id) || !zoneOpen(zone.id) || !stations.isStationZone(zone.id)) {
+            enterZone(zone);
+            return;
+        }
+        awaiting.add(zone.id);
+    };
+    // The deliberate act for a zone the walker is in: its visit counts now. False when none was waiting.
+    const confirmZone = (zoneid) => {
+        if (!awaiting.delete(zoneid)) {
+            return false;
+        }
+        const zone = zonesOf(current.doc).find((z) => z.id === zoneid);
+        if (zone) {
+            enterZone(zone);
+        }
+        return true;
     };
 
     // Placement of the room in AR (table top) and mixed reality (room scale).
@@ -930,7 +1002,8 @@ const run = (p) => {
         current.handle.setHidden(session.getState().hidden);
         current.handle.setLocked((item) => item.kind === 'hotspot' && !!item.zone && session.isZoneLocked(item.zone));
         if (typeof current.handle.setStates === 'function') {
-            current.handle.setStates(stationStateFn());
+            // Stations that have just turned done get their done moment (the card; sparks in scenebuilder).
+            stations.done(current.handle.setStates(stationStateFn()));
         }
     };
 
@@ -965,6 +1038,7 @@ const run = (p) => {
     const goTo = (targetscene, spawnid) => {
         if (!targetscene || targetscene === sceneid()) {
             placeAtSpawn(spawnid);
+            director.arrive();
             return Promise.resolve();
         }
         const doc = scenes.find((s) => s.id === targetscene);
@@ -996,7 +1070,10 @@ const run = (p) => {
             refreshObstaclesWhenLoaded(handle);
             grabbed.clear();
             scene3.add(handle.root);
+            look3d.setRoom(handle, doc);
+            director.arrive();
             session.setScene(doc.id);
+            sceneChanged(doc.id);
             if (avatars) {
                 p.live.setLocalMode(xrmode || '3d', doc.id);
             }
@@ -1033,6 +1110,7 @@ const run = (p) => {
     const goToSpawn = (spawnid) => {
         if (spawnsOf(current.doc).some((s) => s.id === spawnid)) {
             placeAtSpawn(spawnid);
+            director.arrive();
             return;
         }
         const target = scenes.find((s) => spawnsOf(s).some((sp) => sp.id === spawnid));
@@ -1042,6 +1120,7 @@ const run = (p) => {
     };
 
     // Activate an interactable: interacted statement, then its panel, room change or media.
+    // eslint-disable-next-line complexity
     const activate = (item) => {
         if (!item || switching) {
             return;
@@ -1076,6 +1155,10 @@ const run = (p) => {
         }
         if (hotspot) {
             openHotspot(hotspot);
+        }
+        if (hotspot && hotspot.zone && !confirmZone(hotspot.zone) && !inside.has(hotspot.zone) && zoneOpen(hotspot.zone)) {
+            // The click (tap, trigger) on a station counts as its visit, also from outside its zone.
+            session.record('interacted', 'zone', hotspot.zone, sceneid());
         }
     };
 
@@ -1199,6 +1282,11 @@ const run = (p) => {
      */
     const jumpTo = (position, yaw) => {
         if (switching || (xrmode && xrmode !== 'vr')) {
+            return;
+        }
+        if (!xrmode) {
+            // On the screen the camera glides there (arrival.js); in a headset it fades.
+            director.easeMove(() => controls.teleport(position, yaw));
             return;
         }
         fadeAround(() => {
@@ -1393,16 +1481,19 @@ const run = (p) => {
             activate(item);
             return;
         }
-        approaching = {item: item, handle: current.handle, until: Date.now() + APPROACH_TIMEOUT};
+        approaching = {item: item, handle: current.handle, until: Date.now() + APPROACH_TIMEOUT, stop: stop};
     };
     /** Each frame: open the station walked up to once the walk is over. */
     const checkApproach = () => {
         if (!approaching || (controls.isWalking() && Date.now() < approaching.until)) {
             return;
         }
-        const {item, handle} = approaching;
+        const {item, handle, stop} = approaching;
         approaching = null;
-        if (handle === current.handle && !switching) {
+        // A walk cut short by a key, the stick or another click is not an arrival: open nothing.
+        const here = controls.getPosition();
+        const short = Math.hypot(stop[0] - here[0], stop[1] - here[2]) > APPROACH_NEAR;
+        if (handle === current.handle && !switching && !short) {
             activate(item);
         }
     };
@@ -1519,6 +1610,11 @@ const run = (p) => {
                 activate(item);
                 return;
             }
+            // Enter inside a station's zone counts as its visit.
+            const waiting = Array.from(awaiting)[0];
+            if (waiting && confirmZone(waiting)) {
+                return;
+            }
             // Enter on a link pad, or looking at one, takes it.
             const pad = padUnderfoot() || pickPad({x: 0, y: 0});
             if (pad) {
@@ -1546,6 +1642,17 @@ const run = (p) => {
     if (touchscreen()) {
         stage.classList.add('vrroom-touch');
     }
+
+    // Guidance on the floor (guide3d.js): the path of a click-to-walk, the way to the next station after
+    // standing still a while, and "take me there" from the progress panel.
+    const guide = createGuide(THREE, {
+        parent: scene3,
+        controls: controls,
+        element: stage,
+        active: () => !xrmode && !isPanorama() && !panels.isOpen(),
+        nextTarget: (vector) => (typeof current.handle.stationPosition === 'function'
+            ? current.handle.stationPosition('next', vector) : null),
+    });
 
     // Movement: walk, fly, fly through walls (no-clip). The activity's graph may set the most it allows
     // ('movement': 'walk' | 'fly' | 'noclip'); without it escape rooms walk only and every other room allows all three.
@@ -1648,6 +1755,11 @@ const run = (p) => {
         if (controls.getMovement() !== 'walk') {
             controls.setMovement('walk', false);
         }
+        if (!xrmode) {
+            // On the screen the camera glides back to the start (arrival.js); in a headset it fades.
+            director.easeMove(() => placeAtSpawn(null));
+            return;
+        }
         fadeAround(() => placeAtSpawn(null));
     };
     /** VR: the B / Y button flies (the most the activity allows) or lands, settling on the floor below. */
@@ -1677,6 +1789,13 @@ const run = (p) => {
 
     // The bar under the room: fullscreen and reversed dragging (the user's preferences).
     const stagebar = createStagebar(root, controls, (p.config && p.config.look) || {});
+    // The coached first start (once per user, replayable from "?") and the role-play badges.
+    const coach = createCoach(root, session, {
+        touch: () => stage.classList.contains('vrroom-touch'),
+        panorama: () => isPanorama(),
+        highlightNext: (on) => stations.highlightNext(on),
+    });
+    const roleplay = createRolePlay(root);
     // Sound: the HUD's switch, and the audio context made on the first click or key in the room.
     const unbindsound = bindSoundButton(stage.querySelector('[data-action="vrroom-sound-toggle"]'));
     stage.addEventListener('pointerdown', primeSound);
@@ -1696,6 +1815,14 @@ const run = (p) => {
             rememberSpawn(null, place);
             return;
         }
+        // A room with an authored opening view starts there, after a short establishing sweep (arrival.js).
+        const view = current.doc.environment ? current.doc.environment.view : null;
+        if (view && startAtView(THREE, view, {controls: controls, director: director, eye: EYE, walk: currentWalk(),
+                bounds: current.handle.environment.bounds, avoid: avatars ? avatars.getPeerPositions() : [],
+                blockers: obstacleMeshes()})) {
+            rememberSpawn(null, null);
+            return;
+        }
         const spot = safeSpawn(null);
         controls.teleport(spot.position, spot.yaw);
         rememberSpawn(null, null);
@@ -1705,6 +1832,7 @@ const run = (p) => {
     applyLook();
     applyState();
     placeFirst(resume);
+    director.arrive();
 
     // Where zones are tested from: the walking position, or the head in VR and mixed reality (null: no zones now).
     // Flying too: the point is the flier's feet (the eye less 1.6 m; in VR the rig's floor under the head).
@@ -1739,9 +1867,10 @@ const run = (p) => {
             const isinside = zoneContains(zone, p);
             if (isinside && !inside.has(zone.id)) {
                 inside.add(zone.id);
-                enterZone(zone);
+                arriveInZone(zone);
             } else if (!isinside && inside.has(zone.id)) {
                 inside.delete(zone.id);
+                awaiting.delete(zone.id);
                 if (enteredrecorded.has(zone.id)) {
                     enteredrecorded.delete(zone.id);
                     session.record('exited', 'zone', zone.id, sceneid());
@@ -1873,7 +2002,9 @@ const run = (p) => {
         }
         Promise.all(requests).then((lines) => {
             if (wrist) {
-                wrist.setLines(lines);
+                // A live room that fell back to a solo room says so on the wrist too.
+                const solo = liveFallbackBrief(root);
+                wrist.setLines(solo ? lines.concat([solo]) : lines);
             }
             return undefined;
         }).catch((error) => Log.debug(error));
@@ -1922,6 +2053,7 @@ const run = (p) => {
             lasthit = null;
             controls.setEnabled(false);
             panels.close();
+            roleplay.hide();
             leaveZones();
             session.setChannel(`builtin-${mode}`);
             stage.classList.add('vrroom-xr');
@@ -2128,7 +2260,8 @@ const run = (p) => {
             }
             const zone = zonesOf(current.doc).find((z) => z.id === objective.zone);
             if (zone && zoneContains(zone, point)) {
-                enterZone(zone);
+                // A station's zone waits for the deliberate act, as on walking in.
+                arriveInZone(zone);
             }
         });
         message.effects.forEach((effect) => {
@@ -2156,6 +2289,9 @@ const run = (p) => {
         zoomfov = null;
         resize();
         stagebar.setPanorama(panorama);
+        // Role-play rings and badges of this room (none in a photo room); the coach's tip may change.
+        roleplay.setRoom(panorama ? null : current.handle.root, current.doc.environment, current.handle.environment);
+        coach.setRoom();
         updateXrButtons();
         updateFlyToggle();
         stage.classList.toggle('vrroom-panorama', panorama);
@@ -2260,6 +2396,8 @@ const run = (p) => {
         const here = camera.getWorldPosition(new THREE.Vector3());
         const yaw = Math.atan2(-(target.x - here.x), -(target.z - here.z)) / DEG;
         controls.setLook(yaw, 0);
+        // And show the way there on the floor.
+        guide.showNext();
         canvas.focus({preventScroll: true});
     };
 
@@ -2296,9 +2434,12 @@ const run = (p) => {
             }
         }
         updateFade(dt);
+        director.update(dt);
+        look3d.update(dt);
         updateCelebration(dt);
         followHead();
         testZones();
+        stations.update(dt, awaiting);
         checkApproach();
         spreadIfJoined(dt);
         current.handle.update(dt, timer.getElapsed());
@@ -2306,6 +2447,13 @@ const run = (p) => {
             current.handle.declutter(camera, dt, canvas.clientHeight);
         }
         updateNextArrow();
+        if (!xrmode) {
+            // The coach watches the view turn and move; the role-play badge follows where the student stands.
+            const standing = controls.getPosition();
+            coach.update(controls.getYaw(), standing);
+            roleplay.update(standing);
+        }
+        guide.update(dt);
         if (avatars) {
             avatars.update(dt, performance.now());
         }
@@ -2324,7 +2472,14 @@ const run = (p) => {
                 Log.debug(error);
             }
         }
-        renderer.render(scene3, camera);
+        // Drawn on the eased or sweeping camera pose, which is put back right after (arrival.js); with
+        // the glow at high quality, straight to the screen or the headset otherwise (render.js).
+        director.beforeRender();
+        try {
+            look3d.render(scene3, camera);
+        } finally {
+            director.afterRender();
+        }
     });
 
     session.start('builtin-3d', sceneid());
@@ -2347,7 +2502,11 @@ const run = (p) => {
             const c = vec3(zone.center, [0, 0, 0]);
             const size = vec3(zone.size, [0, 0, 0]);
             // The zone's floor: its centre less half its height (0 for a zone standing on the ground).
-            controls.teleport([c[0], c[1] - size[1] / 2, c[2]], null);
+            // A test hook's visit counts at once (no dwell): flagged, and confirmed if already inside.
+            instantzones.add(zone.id);
+            // The place changes at once; only the camera glides there (arrival.js).
+            director.easeMove(() => controls.teleport([c[0], c[1] - size[1] / 2, c[2]], null));
+            confirmZone(zone.id);
             return true;
         },
         clickObject: (name) => {
@@ -2404,6 +2563,57 @@ const run = (p) => {
          */
         celebrate: (objectives) => (stopped ? Promise.resolve() : celebrate(objectives)),
 
+        /**
+         * Where a task can be walked to in the room shown now (guide3d.placeOf), or null: no "Take me
+         * there" for it (another room, a hidden station, a photo room, a headset, nothing standing for it).
+         *
+         * @param {Object|string} objective The task (from session.getState().objectives) or its id.
+         * @returns {Object|null} {position, face, box}
+         */
+        placeOf: (objective) => {
+            const task = typeof objective === 'string'
+                ? (session.getState().objectives || []).find((o) => o.id === objective) : objective;
+            if (stopped || xrmode || isPanorama() || !task || session.getState().hidden.has(task.id)) {
+                return null;
+            }
+            return placeOfObjective(THREE, current.doc, current.handle, task, controls.getPosition());
+        },
+
+        /**
+         * "Take me there": walk along the path round the furniture to a task's place, turning to its
+         * station at the end. Nothing happens when the task has no place here.
+         *
+         * @param {Object|string} objective The task or its id.
+         * @returns {boolean} whether the walk started
+         */
+        takeMeThere: (objective) => {
+            const task = typeof objective === 'string'
+                ? (session.getState().objectives || []).find((o) => o.id === objective) : objective;
+            if (stopped || xrmode || isPanorama() || !task || session.getState().hidden.has(task.id)) {
+                return false;
+            }
+            const place = placeOfObjective(THREE, current.doc, current.handle, task, controls.getPosition());
+            approaching = null;
+            panels.close();
+            if (!guide.takeMeThere(place)) {
+                return false;
+            }
+            canvas.focus({preventScroll: true});
+            getString('walkingto', 'vrroomruntime_builtin', plainText(task.title || '')).then((text) => {
+                announce(root, text);
+                return undefined;
+            }).catch((error) => Log.debug(error));
+            return true;
+        },
+
+        /**
+         * Make the next station's marker glow strongly (bigger pulse, amber halo), or stop: the
+         * coached start's "Walk to the glowing station".
+         *
+         * @param {boolean} on Whether it glows.
+         */
+        highlightNext: (on) => stations.highlightNext(on),
+
         /** Stop the 3D view and release everything. */
         stop: () => {
             if (stopped) {
@@ -2420,13 +2630,17 @@ const run = (p) => {
             renderer.setAnimationLoop(null);
             timer.dispose();
             observer.disconnect();
+            guide.dispose();
             controls.detach();
             stagebar.dispose();
+            coach.dispose();
+            roleplay.dispose();
             unsubscribe();
             stage.removeEventListener('click', onHudClick);
             stage.removeEventListener('pointerdown', primeSound);
             stage.removeEventListener('keydown', primeSound);
             unbindsound();
+            stations.dispose();
             unfollow.forEach((fn) => fn());
             unfollow = [];
             if (celebration && !celebration.over) {
@@ -2456,6 +2670,8 @@ const run = (p) => {
             current.handle.dispose();
             reticle.geometry.dispose();
             reticle.material.dispose();
+            director.dispose();
+            look3d.dispose();
             renderer.dispose();
             [vrbutton, arbutton, exitbutton, xrnote, xrstatus].forEach((element) => {
                 if (element) {

@@ -17,7 +17,8 @@
  * The room's own sounds: a soft chime when a task is done and a door opening when an escape room is
  * left, made with WebAudio (no sound files), all through one master gain. The HUD's sound button
  * mutes them; the room's audio and video elements follow it (their volume goes to 0). Whether the
- * sounds are muted is remembered in this browser only (localStorage), as a convenience.
+ * sounds are muted is remembered in this browser only (a cookie, as Moodle clears localStorage at
+ * login), as a convenience. The room's ambient loop (environment.js) plays through the same master gain.
  *
  * Browsers start audio only after a user gesture: prime() (called on the first click or key in the
  * room) makes the audio context; sounds asked for before that are not played.
@@ -27,18 +28,29 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-/** @var {string} localStorage key of the mute switch. */
+/** @var {string} localStorage key of the mute switch (read when there is no cookie yet). */
 const STORE_KEY = 'vrroomruntime_builtin_muted';
+
+/** @var {string} Cookie of the mute switch: Moodle clears localStorage at every login. */
+const COOKIE_KEY = 'vrroom_muted';
 
 /** @var {number} Loudness of the room's sounds (master gain while not muted). */
 const LEVEL = 0.8;
 
 /**
- * Read the stored mute switch.
+ * Read the stored mute switch: the cookie, else the older localStorage copy.
  *
  * @returns {boolean}
  */
 const readMuted = () => {
+    try {
+        const found = document.cookie.split(';').map((part) => part.trim()).find((part) => part.indexOf(COOKIE_KEY + '=') === 0);
+        if (found) {
+            return found.substring(COOKIE_KEY.length + 1) === '1';
+        }
+    } catch (e) {
+        // No cookies: try the browser storage.
+    }
     try {
         return window.localStorage.getItem(STORE_KEY) === '1';
     } catch (e) {
@@ -88,6 +100,27 @@ export const prime = () => {
 };
 
 /**
+ * Whether the audio context has been made (a user gesture happened in the room).
+ *
+ * @returns {boolean}
+ */
+export const isPrimed = () => !!context;
+
+/**
+ * The audio context and the master gain a sound connects to, so it follows the mute switch (the
+ * room's ambient loop). Null before prime() or without WebAudio.
+ *
+ * @returns {Object|null} {context, output}
+ */
+export const audioOutput = () => {
+    if (!context) {
+        return null;
+    }
+    const ctx = audio();
+    return ctx && master ? {context: ctx, output: master} : null;
+};
+
+/**
  * Whether the room's sounds are muted.
  *
  * @returns {boolean}
@@ -114,6 +147,11 @@ const applyTo = (element) => {
  */
 export const setMuted = (on) => {
     muted = !!on;
+    try {
+        document.cookie = `${COOKIE_KEY}=${muted ? '1' : '0'}; path=/; max-age=31536000; SameSite=Lax`;
+    } catch (e) {
+        // Not remembered: cookies blocked.
+    }
     try {
         window.localStorage.setItem(STORE_KEY, muted ? '1' : '0');
     } catch (e) {
@@ -237,4 +275,34 @@ export const playDoor = () => {
     osc.start(t);
     osc.stop(t + 0.9);
     [523.25, 659.25, 783.99].forEach((frequency, i) => note(ctx, frequency, t + 0.7 + i * 0.06, 1.1, 0.07));
+};
+
+/**
+ * A short, very quiet, soft thud: the walker bumped into a wall or the edge of the room.
+ */
+export const playThud = () => {
+    if (muted || !context) {
+        return;
+    }
+    const ctx = audio();
+    if (!ctx || ctx.state !== 'running') {
+        return;
+    }
+    const t = ctx.currentTime + 0.005;
+    const osc = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(95, t);
+    osc.frequency.exponentialRampToValueAtTime(48, t + 0.12);
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(240, t);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(0.05, t + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(master);
+    osc.start(t);
+    osc.stop(t + 0.2);
 };

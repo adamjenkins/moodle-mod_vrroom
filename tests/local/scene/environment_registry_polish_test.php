@@ -1,0 +1,185 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace mod_vrroom\local\scene;
+
+/**
+ * Tests for the environment registry's optional room keys view, ambient, env and roleplay.
+ *
+ * @package    mod_vrroom
+ * @category   test
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+#[\PHPUnit\Framework\Attributes\CoversClass(environment_registry::class)]
+final class environment_registry_polish_test extends \advanced_testcase {
+    /**
+     * Directory of the fixture pack.
+     *
+     * @return string
+     */
+    private static function packdir(): string {
+        global $CFG;
+        return $CFG->dirroot . '/mod/vrroom/tests/fixtures/envpack';
+    }
+
+    /**
+     * Fixture room a with every polish key.
+     *
+     * @return array
+     */
+    private static function polished_room(): array {
+        $manifest = json_decode(file_get_contents(self::packdir() . '/environments.json'), true);
+        $room = $manifest['rooms']['a'];
+        $room['view'] = ['position' => [0, 1.6, 8], 'look' => [0, 1.2, 0]];
+        $room['ambient'] = ['src' => 'ambient.ogg', 'gain' => 0.5];
+        $room['env'] = 'env.jpg';
+        $room['roleplay'] = [[
+            'name' => 'counter',
+            'a' => ['position' => [2, 0, 2], 'yaw' => 0],
+            'b' => ['position' => [2, 0, 4], 'yaw' => 180],
+            'roles' => [
+                ['name' => 'customer', 'prompt' => 'Order a coffee.'],
+                ['name' => 'pluginname', 'prompt' => 'Take the order.'],
+            ],
+        ]];
+        return $room;
+    }
+
+    /**
+     * A pack directory holding fixture room a's files, an ambient sound and an environment map.
+     *
+     * @param array $room manifest room a
+     * @return string the directory
+     */
+    private static function make_pack(array $room): string {
+        $dir = make_request_directory();
+        make_writable_directory("{$dir}/rooms/a");
+        foreach (['room.glb', 'preview.jpg'] as $file) {
+            copy(self::packdir() . "/rooms/a/{$file}", "{$dir}/rooms/a/{$file}");
+        }
+        file_put_contents("{$dir}/rooms/a/ambient.ogg", 'OggS');
+        file_put_contents("{$dir}/rooms/a/env.jpg", 'jpg');
+        $manifest = ['schema' => environment_registry::SCHEMA, 'rooms' => ['a' => $room]];
+        file_put_contents("{$dir}/environments.json", json_encode($manifest));
+        return $dir;
+    }
+
+    protected function tearDown(): void {
+        environment_registry::phpunit_set_packs(null);
+        parent::tearDown();
+    }
+
+    /**
+     * The keys are accepted, passed to the definition with URLs and display text, and the files are served.
+     */
+    public function test_polished_room(): void {
+        $dir = self::make_pack(self::polished_room());
+        $parsed = environment_registry::parse_manifest(file_get_contents("{$dir}/environments.json"), 'testpack', $dir);
+        $this->assertSame([], $parsed['errors']);
+
+        environment_registry::phpunit_set_packs(['testpack' => $dir]);
+        $def = environment_registry::get('testpack/a');
+        $this->assertSame(['position' => [0.0, 1.6, 8.0], 'look' => [0.0, 1.2, 0.0]], $def['view']);
+        $this->assertStringEndsWith('/testpack/1/a/ambient.ogg', $def['ambient']['url']);
+        $this->assertSame(0.5, $def['ambient']['gain']);
+        $this->assertStringEndsWith('/testpack/1/a/env.jpg', $def['env']);
+        $this->assertSame('counter', $def['roleplay'][0]['name']);
+        $this->assertSame([2.0, 0.0, 4.0], $def['roleplay'][0]['b']['position']);
+        // Plain text stays as written; a mod_vrroom string key becomes the string.
+        $this->assertSame('customer', $def['roleplay'][0]['roles'][0]['name']);
+        $this->assertSame(get_string('pluginname', 'mod_vrroom'), $def['roleplay'][0]['roles'][1]['name']);
+
+        $this->assertSame('audio/ogg', environment_registry::get_file('testpack', 'a', 'ambient.ogg')['mimetype']);
+        $this->assertSame('image/jpeg', environment_registry::get_file('testpack', 'a', 'env.jpg')['mimetype']);
+        $this->assertNull(environment_registry::get_file('testpack', 'a', 'other.ogg'));
+    }
+
+    /**
+     * Environment colours are accepted as an object.
+     */
+    public function test_env_colours(): void {
+        $room = self::polished_room();
+        $room['env'] = ['sky' => '#a0c0e0', 'ground' => '#403020', 'sun' => ['color' => '#fff0d0', 'direction' => [1, -2, 1]]];
+        $dir = self::make_pack($room);
+        environment_registry::phpunit_set_packs(['testpack' => $dir]);
+        $def = environment_registry::get('testpack/a');
+        $this->assertSame('#a0c0e0', $def['env']['sky']);
+        $this->assertSame([1.0, -2.0, 1.0], $def['env']['sun']['direction']);
+    }
+
+    /**
+     * A bad value in one optional key drops that key only, with a message naming the rule; the room stays.
+     *
+     * @param string $key the key that is dropped
+     * @param mixed $value its bad value
+     * @param string $expected part of the expected error
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('bad_provider')]
+    public function test_bad_key_dropped(string $key, $value, string $expected): void {
+        $room = self::polished_room();
+        $room[$key] = $value;
+        $dir = self::make_pack($room);
+        if ($expected === 'ambient.src is larger than') {
+            file_put_contents("{$dir}/rooms/a/ambient.ogg", str_repeat('x', environment_registry::MAX_EXTRA_BYTES + 1));
+        }
+        $parsed = environment_registry::parse_manifest(file_get_contents("{$dir}/environments.json"), 'testpack', $dir);
+        $this->assertArrayHasKey('a', $parsed['rooms']);
+        $this->assertArrayNotHasKey($key, $parsed['rooms']['a']);
+        $this->assertStringContainsString($expected, implode("\n", $parsed['errors']));
+        $this->assertStringContainsString("({$key} ignored)", implode("\n", $parsed['errors']));
+        // The other optional keys survive.
+        foreach (array_diff(['view', 'ambient', 'env', 'roleplay'], [$key]) as $other) {
+            $this->assertArrayHasKey($other, $parsed['rooms']['a']);
+        }
+    }
+
+    /**
+     * Bad values of the optional keys.
+     *
+     * @return array
+     */
+    public static function bad_provider(): array {
+        $spot = [
+            'name' => 'counter',
+            'a' => ['position' => [2, 0, 2], 'yaw' => 0],
+            'b' => ['position' => [2, 0, 4], 'yaw' => 180],
+        ];
+        return [
+            'view not vectors' => ['view', ['position' => [0, 1.6], 'look' => [0, 1, 0]], 'view must have a position'],
+            'view outside bounds' => ['view', ['position' => [40, 1.6, 0], 'look' => [0, 1, 0]], 'view.position is outside'],
+            'view looks at itself' => ['view', ['position' => [0, 1.6, 0], 'look' => [0, 1.6, 0]], 'view.look must differ'],
+            'ambient climbs out' => ['ambient', ['src' => '../b/ambient.ogg'], 'ambient.src must be the file name'],
+            'ambient absolute' => ['ambient', ['src' => '/etc/passwd'], 'ambient.src must be the file name'],
+            'ambient wrong type' => ['ambient', ['src' => 'ambient.flac'], 'ambient.src must be the file name'],
+            'ambient missing' => ['ambient', ['src' => 'nowhere.ogg'], 'ambient.src does not exist'],
+            'ambient too big' => ['ambient', ['src' => 'ambient.ogg'], 'ambient.src is larger than'],
+            'ambient gain' => ['ambient', ['src' => 'ambient.ogg', 'gain' => 2], 'ambient.gain must be a number'],
+            'env hdr' => ['env', 'env.hdr', 'env must be the file name'],
+            'env colours' => ['env', ['sky' => 'blue', 'ground' => '#000000'], 'env.sky and env.ground'],
+            'env sun' => ['env', ['sky' => '#ffffff', 'ground' => '#000000', 'sun' => ['color' => '#ffffff',
+                'direction' => [0, 0, 0]]], 'env.sun must have'],
+            'roleplay not a list' => ['roleplay', ['a' => $spot], 'roleplay must be a list'],
+            'roleplay bad name' => ['roleplay', [['name' => 'Counter!'] + $spot], 'roleplay[0].name must match'],
+            'roleplay outside' => ['roleplay', [array_merge($spot, ['b' => ['position' => [2, 0, 40], 'yaw' => 0]])],
+                'roleplay[0].b is outside bounds'],
+            'roleplay one role' => ['roleplay', [$spot + ['roles' => [['name' => 'x', 'prompt' => 'y']]]],
+                'roleplay[0].roles must be a list of two'],
+            'roleplay empty prompt' => ['roleplay', [$spot + ['roles' => [['name' => 'x', 'prompt' => ''],
+                ['name' => 'y', 'prompt' => 'z']]]], 'roleplay[0].roles[0] must have'],
+        ];
+    }
+}

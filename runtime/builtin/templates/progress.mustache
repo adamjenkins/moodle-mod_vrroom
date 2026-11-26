@@ -23,8 +23,9 @@
 
     Context variables required for this template:
     * scoretext - plain-text points line
-    * objectives - list of {id, status, badgeclass, statuslabel, title, next, hashints, canhint,
-      hintsusedtext, hintcosttext, hints}; hints is a list of {text} (plain text)
+    * objectives - list of {id, status, badgeclass, statuslabel, title, next, canplace, hashints, canhint,
+      hintsusedtext, hintcosttext, hints}; hints is a list of {text} (plain text); canplace shows the
+      task's "Take me there" button (only in the 3D room, when the viewer knows where the task is)
     * canfinish - show the finish button (not in preview)
     * preview - show the preview notice
 
@@ -32,9 +33,9 @@
     {
         "scoretext": "Points: 1 of 4",
         "objectives": [
-            {"id": "v-1", "status": "completed", "badgeclass": "bg-success", "statuslabel": "Done", "title": "Visit The Vase", "next": false,
+            {"id": "v-1", "status": "completed", "badgeclass": "bg-success", "statuslabel": "Done", "title": "Visit The Vase", "next": false, "canplace": false,
              "hashints": false, "canhint": false, "hintsusedtext": "", "hintcosttext": "", "hints": []},
-            {"id": "q-1", "status": "available", "badgeclass": "text-bg-info", "statuslabel": "To do", "title": "Answer the question at The Vase", "next": true,
+            {"id": "q-1", "status": "available", "badgeclass": "text-bg-info", "statuslabel": "To do", "title": "Answer the question at The Vase", "next": true, "canplace": true,
              "hashints": true, "canhint": true, "hintsusedtext": "Hints used: 1 of 2", "hintcosttext": "Each hint takes 0.5 points off.",
              "hints": [{"text": "Look at the base."}]}
         ],
@@ -50,10 +51,11 @@
     <li data-objective="{{id}}" data-status="{{status}}"{{#next}} class="vrroom-objective-next" aria-current="step"{{/next}}>
         <span class="badge {{badgeclass}} me-2">{{statuslabel}}</span><span id="vrroom-objective-title-{{id}}">{{title}}</span>
         {{#next}}<span class="badge text-bg-warning ms-1">{{#str}}objectivenext, vrroomruntime_builtin{{/str}}</span>{{/next}}
+        {{#canplace}}<button type="button" class="btn btn-outline-secondary btn-sm vrroom-takeme ms-1" data-action="vrroom-take-me-there" data-objective="{{id}}" aria-describedby="vrroom-objective-title-{{id}}"><svg class="vrroom-icon" aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l19-9-9 19-2-8-8-2z"/></svg> {{#str}}takemethere, vrroomruntime_builtin{{/str}}</button>{{/canplace}}
         {{#hashints}}
         <div class="vrroom-objective-hints ms-2 mb-2">
             {{#canhint}}<button type="button" class="btn btn-link btn-sm px-0" data-action="vrroom-get-hint" data-objective="{{id}}" aria-describedby="vrroom-objective-title-{{id}}">{{#str}}gethint, vrroomruntime_builtin{{/str}}</button>{{/canhint}}
-            <p class="small text-muted mb-1">{{hintsusedtext}}{{#hintcosttext}} {{hintcosttext}}{{/hintcosttext}}</p>
+            <p class="small vrroom-muted mb-1">{{hintsusedtext}}{{#hintcosttext}} {{hintcosttext}}{{/hintcosttext}}</p>
             <ul class="vrroom-hints" data-region="vrroom-hints" data-objective="{{id}}">
                 {{#hints}}<li>{{text}}</li>{{/hints}}
             </ul>
@@ -62,5 +64,5 @@
     </li>
     {{/objectives}}
 </ul>
-{{#preview}}<p class="text-muted small">{{#str}}previewnotice, vrroomruntime_builtin{{/str}}</p>{{/preview}}
+{{#preview}}<p class="vrroom-muted small">{{#str}}previewnotice, vrroomruntime_builtin{{/str}}</p>{{/preview}}
 {{#canfinish}}<button type="button" class="btn btn-primary" data-action="vrroom-finish-attempt">{{#str}}finishattempt, vrroomruntime_builtin{{/str}}</button>{{/canfinish}}
