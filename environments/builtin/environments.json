@@ -10,33 +10,170 @@
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
-      "start": {"position": [-5.0, 0, 6.2], "yaw": -40},
-      "bounds": {"min": [-10.0, 0, -7.0], "max": [10.0, 3.6, 7.0]},
+      "start": {
+        "position": [
+          -5.0,
+          0,
+          6.2
+        ],
+        "yaw": -40
+      },
+      "bounds": {
+        "min": [
+          -10.0,
+          0,
+          -7.0
+        ],
+        "max": [
+          10.0,
+          3.6,
+          7.0
+        ]
+      },
       "anchors": [
-        {"position": [-3.6, 0, -1.0], "yaw": 0, "name": "partition_west"},
-        {"position": [3.6, 0, -1.0], "yaw": 0, "name": "partition_east"},
-        {"position": [-9.95, 0, -2.4], "yaw": 90, "name": "west_wall"},
-        {"position": [9.95, 0, -2.4], "yaw": -90, "name": "east_wall"},
-        {"position": [-5.3, 3.6, -6.95], "yaw": 0, "name": "mezzanine_north_1"},
-        {"position": [-1.8, 3.6, -6.95], "yaw": 0, "name": "mezzanine_north_2"},
-        {"position": [1.8, 3.6, -6.95], "yaw": 0, "name": "mezzanine_north_3"},
-        {"position": [5.3, 3.6, -6.95], "yaw": 0, "name": "mezzanine_north_4"},
-        {"position": [-9.95, 3.6, 1.0], "yaw": 90, "name": "mezzanine_west_1"},
-        {"position": [-9.95, 3.6, 5.0], "yaw": 90, "name": "mezzanine_west_2"},
-        {"position": [9.95, 3.6, 1.0], "yaw": -90, "name": "mezzanine_east"}
+        {
+          "position": [
+            -3.6,
+            0,
+            -1.0
+          ],
+          "yaw": 0,
+          "name": "partition_west"
+        },
+        {
+          "position": [
+            3.6,
+            0,
+            -1.0
+          ],
+          "yaw": 0,
+          "name": "partition_east"
+        },
+        {
+          "position": [
+            -9.95,
+            0,
+            -2.4
+          ],
+          "yaw": 90,
+          "name": "west_wall"
+        },
+        {
+          "position": [
+            9.95,
+            0,
+            -2.4
+          ],
+          "yaw": -90,
+          "name": "east_wall"
+        },
+        {
+          "position": [
+            -5.3,
+            3.6,
+            -6.95
+          ],
+          "yaw": 0,
+          "name": "mezzanine_north_1"
+        },
+        {
+          "position": [
+            -1.8,
+            3.6,
+            -6.95
+          ],
+          "yaw": 0,
+          "name": "mezzanine_north_2"
+        },
+        {
+          "position": [
+            1.8,
+            3.6,
+            -6.95
+          ],
+          "yaw": 0,
+          "name": "mezzanine_north_3"
+        },
+        {
+          "position": [
+            5.3,
+            3.6,
+            -6.95
+          ],
+          "yaw": 0,
+          "name": "mezzanine_north_4"
+        },
+        {
+          "position": [
+            -9.95,
+            3.6,
+            1.0
+          ],
+          "yaw": 90,
+          "name": "mezzanine_west_1"
+        },
+        {
+          "position": [
+            -9.95,
+            3.6,
+            5.0
+          ],
+          "yaw": 90,
+          "name": "mezzanine_west_2"
+        },
+        {
+          "position": [
+            9.95,
+            3.6,
+            1.0
+          ],
+          "yaw": -90,
+          "name": "mezzanine_east"
+        }
       ],
       "walk": "walk.glb",
       "levels": [
-        {"name": "level_twostorey_gallery_ground", "y": 0},
-        {"name": "level_twostorey_gallery_mezzanine", "y": 3.6, "start": {"position": [-8.5, 3.6, 2.5], "yaw": -90}}
+        {
+          "name": "level_twostorey_gallery_ground",
+          "y": 0
+        },
+        {
+          "name": "level_twostorey_gallery_mezzanine",
+          "y": 3.6,
+          "start": {
+            "position": [
+              -8.5,
+              3.6,
+              2.5
+            ],
+            "yaw": -90
+          }
+        }
       ],
       "sky": "#b7d3ea",
       "lights": [
-        {"type": "hemisphere", "intensity": 2.5, "skycolor": "#ffffff", "groundcolor": "#c8beae"},
-        {"type": "directional", "intensity": 1.61, "position": [-6, 14, 10]}
+        {
+          "type": "hemisphere",
+          "intensity": 2.5,
+          "skycolor": "#ffffff",
+          "groundcolor": "#c8beae"
+        },
+        {
+          "type": "directional",
+          "intensity": 1.61,
+          "position": [
+            -6,
+            14,
+            10
+          ]
+        }
       ],
       "lightmap": false,
-      "stats": {"triangles": 38516, "vertices": 42599, "textures": 13}
+      "stats": {
+        "triangles": 38516,
+        "vertices": 42599,
+        "textures": 13
+      }
     },
     "raked-lecture-hall": {
       "name": "room_raked_lecture_hall",
@@ -47,28 +184,164 @@
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
-      "start": {"position": [-5.3, 3.0, 6.0], "yaw": -14},
-      "bounds": {"min": [-9.0, 0, -11.0], "max": [9.0, 3.0, 9.0]},
+      "start": {
+        "position": [
+          -5.3,
+          3.0,
+          6.0
+        ],
+        "yaw": -14
+      },
+      "bounds": {
+        "min": [
+          -9.0,
+          0,
+          -11.0
+        ],
+        "max": [
+          9.0,
+          3.0,
+          9.0
+        ]
+      },
       "anchors": [
-        {"position": [-8.95, 0, -6.3], "yaw": 90},
-        {"position": [8.95, 0, -6.3], "yaw": -90}
+        {
+          "position": [
+            -8.95,
+            0,
+            -6.3
+          ],
+          "yaw": 90
+        },
+        {
+          "position": [
+            8.95,
+            0,
+            -6.3
+          ],
+          "yaw": -90
+        }
       ],
       "walk": "walk.glb",
       "roleplay": [
-        {"name": "lectern_question", "a": {"position": [5.15, 0.6, -8.4], "yaw": 0}, "b": {"position": [5.15, 0.6, -10.2], "yaw": 180}}
+        {
+          "name": "lectern_question",
+          "a": {
+            "position": [
+              5.15,
+              0.6,
+              -8.4
+            ],
+            "yaw": 0
+          },
+          "b": {
+            "position": [
+              5.15,
+              0.6,
+              -10.2
+            ],
+            "yaw": 180
+          }
+        }
       ],
       "levels": [
-        {"name": "level_raked_lecture_hall_floor", "y": 0},
-        {"name": "level_raked_lecture_hall_stage", "y": 0.6, "start": {"position": [0.0, 0.6, -8.8], "yaw": 180}, "anchors": [{"position": [-7.0, 0.6, -10.9], "yaw": 0}, {"position": [7.0, 0.6, -10.9], "yaw": 0}]},
-        {"name": "level_raked_lecture_hall_walkway", "y": 3.0, "start": {"position": [0.0, 3.0, 7.2], "yaw": 0}, "anchors": [{"position": [-3.6, 3.0, 8.95], "yaw": 180}, {"position": [0.0, 3.0, 8.95], "yaw": 180}, {"position": [3.6, 3.0, 8.95], "yaw": 180}]}
+        {
+          "name": "level_raked_lecture_hall_floor",
+          "y": 0
+        },
+        {
+          "name": "level_raked_lecture_hall_stage",
+          "y": 0.6,
+          "start": {
+            "position": [
+              0.0,
+              0.6,
+              -8.8
+            ],
+            "yaw": 180
+          },
+          "anchors": [
+            {
+              "position": [
+                -7.0,
+                0.6,
+                -10.9
+              ],
+              "yaw": 0
+            },
+            {
+              "position": [
+                7.0,
+                0.6,
+                -10.9
+              ],
+              "yaw": 0
+            }
+          ]
+        },
+        {
+          "name": "level_raked_lecture_hall_walkway",
+          "y": 3.0,
+          "start": {
+            "position": [
+              0.0,
+              3.0,
+              7.2
+            ],
+            "yaw": 0
+          },
+          "anchors": [
+            {
+              "position": [
+                -3.6,
+                3.0,
+                8.95
+              ],
+              "yaw": 180
+            },
+            {
+              "position": [
+                0.0,
+                3.0,
+                8.95
+              ],
+              "yaw": 180
+            },
+            {
+              "position": [
+                3.6,
+                3.0,
+                8.95
+              ],
+              "yaw": 180
+            }
+          ]
+        }
       ],
       "sky": "#b7d3ea",
       "lights": [
-        {"type": "hemisphere", "intensity": 2.5, "skycolor": "#ffffff", "groundcolor": "#b8b2aa"},
-        {"type": "directional", "intensity": 1.4, "position": [-8, 14, 6]}
+        {
+          "type": "hemisphere",
+          "intensity": 2.5,
+          "skycolor": "#ffffff",
+          "groundcolor": "#b8b2aa"
+        },
+        {
+          "type": "directional",
+          "intensity": 1.4,
+          "position": [
+            -8,
+            14,
+            6
+          ]
+        }
       ],
       "lightmap": false,
-      "stats": {"triangles": 36742, "vertices": 34318, "textures": 7}
+      "stats": {
+        "triangles": 36742,
+        "vertices": 34318,
+        "textures": 7
+      }
     },
     "terrace-garden": {
       "name": "room_terrace_garden",
@@ -79,329 +352,1996 @@
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
-      "start": {"position": [-3.0, 0.0, 15.0], "yaw": -8},
-      "bounds": {"min": [-16, 0, -16], "max": [16, 6.6, 16]},
+      "start": {
+        "position": [
+          -3.0,
+          0.0,
+          15.0
+        ],
+        "yaw": -8
+      },
+      "bounds": {
+        "min": [
+          -16,
+          0,
+          -16
+        ],
+        "max": [
+          16,
+          6.6,
+          16
+        ]
+      },
       "anchors": [
-        {"position": [-10.0, 0.0, 8.0], "yaw": 0, "name": "plaza_west"},
-        {"position": [9.5, 0.0, 8.0], "yaw": 0, "name": "plaza_east"},
-        {"position": [-9.5, 0.0, 15.95], "yaw": 180, "name": "plaza_gate"}
+        {
+          "position": [
+            -10.0,
+            0.0,
+            8.0
+          ],
+          "yaw": 0,
+          "name": "plaza_west"
+        },
+        {
+          "position": [
+            9.5,
+            0.0,
+            8.0
+          ],
+          "yaw": 0,
+          "name": "plaza_east"
+        },
+        {
+          "position": [
+            -9.5,
+            0.0,
+            15.95
+          ],
+          "yaw": 180,
+          "name": "plaza_gate"
+        }
       ],
       "walk": "walk.glb",
       "levels": [
-        {"name": "level_terrace_garden_plaza", "y": 0.0},
-        {"name": "level_terrace_garden_middle", "y": 1.5, "start": {"position": [0.0, 1.5, 0.0], "yaw": 0}, "anchors": [{"position": [-14.0, 1.5, -0.5], "yaw": 90, "name": "pergola"}, {"position": [7.5, 1.5, -4.6], "yaw": 0, "name": "middle_terrace"}]},
-        {"name": "level_terrace_garden_upper", "y": 3.0, "start": {"position": [0.0, 3.0, -6.5], "yaw": 0}, "anchors": [{"position": [-9.0, 3.0, -15.35], "yaw": 0, "name": "upper_west"}, {"position": [-3.0, 3.0, -15.35], "yaw": 0, "name": "upper_middle"}, {"position": [5.0, 3.0, -8.6], "yaw": 0, "name": "tower_foot"}]},
-        {"name": "level_terrace_garden_lookout", "y": 6.6, "start": {"position": [11.0, 6.6, -12.0], "yaw": 180}, "anchors": [{"position": [11.0, 6.6, -14.95], "yaw": 0, "name": "lookout"}]}
+        {
+          "name": "level_terrace_garden_plaza",
+          "y": 0.0
+        },
+        {
+          "name": "level_terrace_garden_middle",
+          "y": 1.5,
+          "start": {
+            "position": [
+              0.0,
+              1.5,
+              0.0
+            ],
+            "yaw": 0
+          },
+          "anchors": [
+            {
+              "position": [
+                -14.0,
+                1.5,
+                -0.5
+              ],
+              "yaw": 90,
+              "name": "pergola"
+            },
+            {
+              "position": [
+                7.5,
+                1.5,
+                -4.6
+              ],
+              "yaw": 0,
+              "name": "middle_terrace"
+            }
+          ]
+        },
+        {
+          "name": "level_terrace_garden_upper",
+          "y": 3.0,
+          "start": {
+            "position": [
+              0.0,
+              3.0,
+              -6.5
+            ],
+            "yaw": 0
+          },
+          "anchors": [
+            {
+              "position": [
+                -9.0,
+                3.0,
+                -15.35
+              ],
+              "yaw": 0,
+              "name": "upper_west"
+            },
+            {
+              "position": [
+                -3.0,
+                3.0,
+                -15.35
+              ],
+              "yaw": 0,
+              "name": "upper_middle"
+            },
+            {
+              "position": [
+                5.0,
+                3.0,
+                -8.6
+              ],
+              "yaw": 0,
+              "name": "tower_foot"
+            }
+          ]
+        },
+        {
+          "name": "level_terrace_garden_lookout",
+          "y": 6.6,
+          "start": {
+            "position": [
+              11.0,
+              6.6,
+              -12.0
+            ],
+            "yaw": 180
+          },
+          "anchors": [
+            {
+              "position": [
+                11.0,
+                6.6,
+                -14.95
+              ],
+              "yaw": 0,
+              "name": "lookout"
+            }
+          ]
+        }
       ],
       "sky": "#a9cde8",
       "lights": [
-        {"type": "hemisphere", "intensity": 1.9, "skycolor": "#eef5ff", "groundcolor": "#9aa580"},
-        {"type": "directional", "intensity": 1.54, "position": [30, 40, 20]}
+        {
+          "type": "hemisphere",
+          "intensity": 1.9,
+          "skycolor": "#eef5ff",
+          "groundcolor": "#9aa580"
+        },
+        {
+          "type": "directional",
+          "intensity": 1.54,
+          "position": [
+            30,
+            40,
+            20
+          ]
+        }
       ],
       "lightmap": false,
-      "stats": {"triangles": 21544, "vertices": 31894, "textures": 4}
+      "stats": {
+        "triangles": 21544,
+        "vertices": 31894,
+        "textures": 4
+      }
     },
     "escape-lab": {
       "name": "room_escape_lab",
       "category": "learning",
       "file": "rooms/escape-lab/room.glb",
       "preview": "rooms/escape-lab/preview.jpg",
-      "bytes": 1746868,
+      "bytes": 1741588,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
-      "start": {"position": [2.6, 0, 4.9], "yaw": 25},
-      "bounds": {"min": [-5.5, 0, -6.5], "max": [5.5, 3.05, 6.5]},
+      "start": {
+        "position": [
+          2.6,
+          0,
+          4.9
+        ],
+        "yaw": 25
+      },
+      "bounds": {
+        "min": [
+          -5.5,
+          0,
+          -6.5
+        ],
+        "max": [
+          5.5,
+          3.05,
+          6.5
+        ]
+      },
       "anchors": [
-        {"position": [4.0, 0, -6.45], "yaw": 0, "name": "north_wall_east"},
-        {"position": [-0.9, 0, -6.45], "yaw": 0, "name": "north_wall_west"},
-        {"position": [5.45, 0, 0.5], "yaw": -90, "name": "east_wall"},
-        {"position": [5.45, 0, 4.0], "yaw": -90, "name": "east_wall_south"},
-        {"position": [0.0, 0, 6.45], "yaw": 180, "name": "south_wall"},
-        {"position": [-5.45, 0, -4.6], "yaw": 90, "name": "under_loft_north"},
-        {"position": [-5.45, 0, -1.0], "yaw": 90, "name": "under_loft_south"}
+        {
+          "position": [
+            4.0,
+            0,
+            -6.45
+          ],
+          "yaw": 0,
+          "name": "north_wall_east"
+        },
+        {
+          "position": [
+            -0.9,
+            0,
+            -6.45
+          ],
+          "yaw": 0,
+          "name": "north_wall_west"
+        },
+        {
+          "position": [
+            5.45,
+            0,
+            0.5
+          ],
+          "yaw": -90,
+          "name": "east_wall"
+        },
+        {
+          "position": [
+            5.45,
+            0,
+            4.0
+          ],
+          "yaw": -90,
+          "name": "east_wall_south"
+        },
+        {
+          "position": [
+            0.0,
+            0,
+            6.45
+          ],
+          "yaw": 180,
+          "name": "south_wall"
+        },
+        {
+          "position": [
+            -5.45,
+            0,
+            -4.6
+          ],
+          "yaw": 90,
+          "name": "under_loft_north"
+        },
+        {
+          "position": [
+            -5.45,
+            0,
+            -1.0
+          ],
+          "yaw": 90,
+          "name": "under_loft_south"
+        }
       ],
-      "exit": {"position": [1.5, 0, -6.5], "yaw": 0},
+      "exit": {
+        "position": [
+          1.5,
+          0,
+          -6.5
+        ],
+        "yaw": 0
+      },
       "walk": "walk.glb",
       "levels": [
-        {"name": "level_escape_lab_ground", "y": 0},
-        {"name": "level_escape_lab_loft", "y": 3.05, "start": {"position": [-4.0, 3.05, 0.3], "yaw": 0}, "anchors": [{"position": [-5.45, 3.05, -4.8], "yaw": 90, "name": "loft_north"}, {"position": [-5.45, 3.05, -0.6], "yaw": 90, "name": "loft_south"}]}
+        {
+          "name": "level_escape_lab_ground",
+          "y": 0
+        },
+        {
+          "name": "level_escape_lab_loft",
+          "y": 3.05,
+          "start": {
+            "position": [
+              -4.0,
+              3.05,
+              0.3
+            ],
+            "yaw": 0
+          },
+          "anchors": [
+            {
+              "position": [
+                -5.45,
+                3.05,
+                -4.8
+              ],
+              "yaw": 90,
+              "name": "loft_north"
+            },
+            {
+              "position": [
+                -5.45,
+                3.05,
+                -0.6
+              ],
+              "yaw": 90,
+              "name": "loft_south"
+            }
+          ]
+        }
       ],
       "sky": "#b7d3ea",
       "lights": [
-        {"type": "hemisphere", "intensity": 2.2, "skycolor": "#fff6e8", "groundcolor": "#a89880"},
-        {"type": "directional", "intensity": 1.3, "position": [4, 10, 8]}
+        {
+          "type": "hemisphere",
+          "intensity": 2.2,
+          "skycolor": "#fff6e8",
+          "groundcolor": "#a89880"
+        },
+        {
+          "type": "directional",
+          "intensity": 1.3,
+          "position": [
+            4,
+            10,
+            8
+          ]
+        }
       ],
       "lightmap": false,
-      "stats": {"triangles": 29697, "vertices": 40914, "textures": 12}
+      "stats": {
+        "triangles": 29615,
+        "vertices": 40744,
+        "textures": 12
+      }
     },
     "cafe-bar": {
       "name": "room_cafe_bar",
       "category": "home",
       "file": "rooms/cafe-bar/room.glb",
       "preview": "rooms/cafe-bar/preview.jpg",
-      "bytes": 1934428,
+      "bytes": 1896116,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
-      "start": {"position": [-1.4, 0, 3.6], "yaw": -40},
-      "bounds": {"min": [-7.0, 0, -5.0], "max": [7.0, 3.0, 10.0]},
+      "start": {
+        "position": [
+          -1.4,
+          0,
+          3.6
+        ],
+        "yaw": -40
+      },
+      "bounds": {
+        "min": [
+          -7.0,
+          0,
+          -5.0
+        ],
+        "max": [
+          7.0,
+          3.0,
+          10.0
+        ]
+      },
       "anchors": [
-        {"position": [-0.6, 0, -4.95], "yaw": 0, "name": "north_wall"},
-        {"position": [-6.95, 0, 3.7], "yaw": 90, "name": "west_wall"},
-        {"position": [6.95, 0, 4.25], "yaw": -90, "name": "east_wall_by_door"},
-        {"position": [-4.2, 0, 9.95], "yaw": 180, "name": "terrace_west"},
-        {"position": [3.4, 0, 9.95], "yaw": 180, "name": "terrace_east"}
+        {
+          "position": [
+            -0.6,
+            0,
+            -4.95
+          ],
+          "yaw": 0,
+          "name": "north_wall"
+        },
+        {
+          "position": [
+            -6.95,
+            0,
+            3.7
+          ],
+          "yaw": 90,
+          "name": "west_wall"
+        },
+        {
+          "position": [
+            6.95,
+            0,
+            4.25
+          ],
+          "yaw": -90,
+          "name": "east_wall_by_door"
+        },
+        {
+          "position": [
+            -4.2,
+            0,
+            9.95
+          ],
+          "yaw": 180,
+          "name": "terrace_west"
+        },
+        {
+          "position": [
+            3.4,
+            0,
+            9.95
+          ],
+          "yaw": 180,
+          "name": "terrace_east"
+        }
       ],
       "walk": "walk.glb",
       "levels": [
-        {"name": "level_cafe_bar_ground", "y": 0},
-        {"name": "level_cafe_bar_gallery", "y": 3.0, "start": {"position": [-5.5, 3.0, -3.0], "yaw": -90}, "anchors": [{"position": [-4.6, 3.0, -4.95], "yaw": 0, "name": "gallery_west"}, {"position": [-1.1, 3.0, -4.95], "yaw": 0, "name": "gallery_middle"}, {"position": [4.6, 3.0, -4.95], "yaw": 0, "name": "gallery_east"}]}
+        {
+          "name": "level_cafe_bar_ground",
+          "y": 0
+        },
+        {
+          "name": "level_cafe_bar_gallery",
+          "y": 3.0,
+          "start": {
+            "position": [
+              -5.5,
+              3.0,
+              -3.0
+            ],
+            "yaw": -90
+          },
+          "anchors": [
+            {
+              "position": [
+                -4.6,
+                3.0,
+                -4.95
+              ],
+              "yaw": 0,
+              "name": "gallery_west"
+            },
+            {
+              "position": [
+                -1.1,
+                3.0,
+                -4.95
+              ],
+              "yaw": 0,
+              "name": "gallery_middle"
+            },
+            {
+              "position": [
+                4.6,
+                3.0,
+                -4.95
+              ],
+              "yaw": 0,
+              "name": "gallery_east"
+            }
+          ]
+        }
       ],
       "roleplay": [
-        {"name": "counter_order", "a": {"position": [3.0, 0, 0.3], "yaw": -90}, "b": {"position": [5.1, 0, 0.3], "yaw": 90}},
-        {"name": "table_conversation", "a": {"position": [0.8, 0, 1.35], "yaw": 0}, "b": {"position": [0.8, 0, -0.35], "yaw": 180}},
-        {"name": "terrace_waiter", "a": {"position": [2.0, 0, 8.4], "yaw": 180}, "b": {"position": [2.0, 0, 6.6], "yaw": 0}}
+        {
+          "name": "counter_order",
+          "a": {
+            "position": [
+              3.0,
+              0,
+              0.3
+            ],
+            "yaw": -90
+          },
+          "b": {
+            "position": [
+              5.1,
+              0,
+              0.3
+            ],
+            "yaw": 90
+          }
+        },
+        {
+          "name": "table_conversation",
+          "a": {
+            "position": [
+              0.8,
+              0,
+              1.35
+            ],
+            "yaw": 0
+          },
+          "b": {
+            "position": [
+              0.8,
+              0,
+              -0.35
+            ],
+            "yaw": 180
+          }
+        },
+        {
+          "name": "terrace_waiter",
+          "a": {
+            "position": [
+              2.6,
+              0,
+              7.6
+            ],
+            "yaw": 31
+          },
+          "b": {
+            "position": [
+              2.0,
+              0,
+              6.6
+            ],
+            "yaw": -149
+          }
+        }
       ],
       "sky": "#b7d3ea",
       "lights": [
-        {"type": "hemisphere", "intensity": 2.6, "skycolor": "#fff6e8", "groundcolor": "#c8b8a0"},
-        {"type": "directional", "intensity": 1.52, "position": [-6, 12, 14]}
+        {
+          "type": "hemisphere",
+          "intensity": 2.6,
+          "skycolor": "#fff6e8",
+          "groundcolor": "#c8b8a0"
+        },
+        {
+          "type": "directional",
+          "intensity": 1.52,
+          "position": [
+            -6,
+            12,
+            14
+          ]
+        }
       ],
       "lightmap": false,
-      "stats": {"triangles": 33940, "vertices": 49751, "textures": 7}
+      "stats": {
+        "triangles": 33344,
+        "vertices": 48515,
+        "textures": 7
+      }
     },
     "fire-station": {
       "name": "room_fire_station",
       "category": "work",
       "file": "rooms/fire-station/room.glb",
       "preview": "rooms/fire-station/preview.jpg",
-      "bytes": 1497636,
+      "bytes": 1482924,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
-      "start": {"position": [-4.3, 0, 12.0], "yaw": 0},
-      "bounds": {"min": [-12.0, 0, -6.0], "max": [10.0, 3.6, 13.5]},
+      "start": {
+        "position": [
+          -4.3,
+          0,
+          12.0
+        ],
+        "yaw": 0
+      },
+      "bounds": {
+        "min": [
+          -12.0,
+          0,
+          -6.0
+        ],
+        "max": [
+          10.0,
+          3.6,
+          13.5
+        ]
+      },
       "anchors": [
-        {"position": [-7.0, 0, -5.25], "yaw": 0, "name": "workshop"},
-        {"position": [-7.95, 0, 0.5], "yaw": 90, "name": "hose_racks"},
-        {"position": [-7.95, 0, 4.0], "yaw": 90, "name": "kit_pegs"},
-        {"position": [-2.5, 0, -5.95], "yaw": 0, "name": "safety_wall"},
-        {"position": [5.4, 0, -1.5], "yaw": -90, "name": "kit_lockers"},
-        {"position": [5.95, 0, 2.6], "yaw": -90, "name": "watch_room"},
-        {"position": [3.0, 0, 6.35], "yaw": 0, "name": "forecourt"}
+        {
+          "position": [
+            -7.0,
+            0,
+            -5.25
+          ],
+          "yaw": 0,
+          "name": "workshop"
+        },
+        {
+          "position": [
+            -7.95,
+            0,
+            0.5
+          ],
+          "yaw": 90,
+          "name": "hose_racks"
+        },
+        {
+          "position": [
+            -7.95,
+            0,
+            4.0
+          ],
+          "yaw": 90,
+          "name": "kit_pegs"
+        },
+        {
+          "position": [
+            -2.5,
+            0,
+            -5.95
+          ],
+          "yaw": 0,
+          "name": "safety_wall"
+        },
+        {
+          "position": [
+            5.4,
+            0,
+            -1.5
+          ],
+          "yaw": -90,
+          "name": "kit_lockers"
+        },
+        {
+          "position": [
+            5.95,
+            0,
+            2.6
+          ],
+          "yaw": -90,
+          "name": "watch_room"
+        },
+        {
+          "position": [
+            3.0,
+            0,
+            6.35
+          ],
+          "yaw": 0,
+          "name": "forecourt"
+        }
       ],
       "walk": "walk.glb",
       "levels": [
-        {"name": "level_fire_station_bay", "y": 0},
-        {"name": "level_fire_station_crew", "y": 3.6, "start": {"position": [0.0, 3.6, 0.8], "yaw": -90}, "anchors": [{"position": [5.95, 3.6, -3.2], "yaw": -90, "name": "kitchen"}, {"position": [-0.95, 3.6, -1.5], "yaw": 90, "name": "fire_pole"}, {"position": [-0.95, 3.6, 3.0], "yaw": 90, "name": "wall_map"}, {"position": [5.4, 3.6, 1.0], "yaw": -90, "name": "tv_corner"}, {"position": [5.65, 3.6, 4.6], "yaw": -90, "name": "trophy_shelf"}]}
+        {
+          "name": "level_fire_station_bay",
+          "y": 0
+        },
+        {
+          "name": "level_fire_station_crew",
+          "y": 3.6,
+          "start": {
+            "position": [
+              0.0,
+              3.6,
+              0.8
+            ],
+            "yaw": -90
+          },
+          "anchors": [
+            {
+              "position": [
+                5.95,
+                3.6,
+                -3.2
+              ],
+              "yaw": -90,
+              "name": "kitchen"
+            },
+            {
+              "position": [
+                -0.95,
+                3.6,
+                -1.5
+              ],
+              "yaw": 90,
+              "name": "fire_pole"
+            },
+            {
+              "position": [
+                -0.95,
+                3.6,
+                3.0
+              ],
+              "yaw": 90,
+              "name": "wall_map"
+            },
+            {
+              "position": [
+                5.4,
+                3.6,
+                1.0
+              ],
+              "yaw": -90,
+              "name": "tv_corner"
+            },
+            {
+              "position": [
+                5.65,
+                3.6,
+                4.6
+              ],
+              "yaw": -90,
+              "name": "trophy_shelf"
+            }
+          ]
+        }
       ],
       "roleplay": [
-        {"name": "watch_desk", "a": {"position": [4.1, 0, 3.0], "yaw": 180}, "b": {"position": [4.1, 0, 5.3], "yaw": -180}},
-        {"name": "kit_lockers", "a": {"position": [4.4, 0, -2.6], "yaw": 180}, "b": {"position": [4.4, 0, -0.8], "yaw": -180}},
-        {"name": "crew_table", "a": {"position": [1.9, 3.6, 1.85], "yaw": 180}, "b": {"position": [1.9, 3.6, 3.75], "yaw": -180}},
-        {"name": "station_door", "a": {"position": [-4.3, 0, 9.0], "yaw": -180}, "b": {"position": [-4.3, 0, 7.2], "yaw": 180}}
+        {
+          "name": "watch_desk",
+          "a": {
+            "position": [
+              4.1,
+              0,
+              3.0
+            ],
+            "yaw": 180
+          },
+          "b": {
+            "position": [
+              4.1,
+              0,
+              5.3
+            ],
+            "yaw": -180
+          }
+        },
+        {
+          "name": "kit_lockers",
+          "a": {
+            "position": [
+              4.4,
+              0,
+              -2.6
+            ],
+            "yaw": 180
+          },
+          "b": {
+            "position": [
+              4.4,
+              0,
+              -0.8
+            ],
+            "yaw": -180
+          }
+        },
+        {
+          "name": "crew_table",
+          "a": {
+            "position": [
+              1.9,
+              3.6,
+              1.85
+            ],
+            "yaw": 180
+          },
+          "b": {
+            "position": [
+              1.9,
+              3.6,
+              3.75
+            ],
+            "yaw": -180
+          }
+        },
+        {
+          "name": "station_door",
+          "a": {
+            "position": [
+              -4.3,
+              0,
+              9.0
+            ],
+            "yaw": -180
+          },
+          "b": {
+            "position": [
+              -4.3,
+              0,
+              7.2
+            ],
+            "yaw": 180
+          }
+        }
       ],
       "sky": "#b7d3ea",
       "lights": [
-        {"type": "hemisphere", "intensity": 2.6, "skycolor": "#fff6e8", "groundcolor": "#c8b8a0"},
-        {"type": "directional", "intensity": 1.47, "position": [4, 10, 8]}
+        {
+          "type": "hemisphere",
+          "intensity": 2.6,
+          "skycolor": "#fff6e8",
+          "groundcolor": "#c8b8a0"
+        },
+        {
+          "type": "directional",
+          "intensity": 1.47,
+          "position": [
+            4,
+            10,
+            8
+          ]
+        }
       ],
       "lightmap": false,
-      "stats": {"triangles": 24917, "vertices": 36825, "textures": 6}
+      "stats": {
+        "triangles": 24685,
+        "vertices": 36345,
+        "textures": 6
+      }
     },
     "airport": {
       "name": "room_airport",
       "category": "work",
       "file": "rooms/airport/room.glb",
       "preview": "rooms/airport/preview.jpg",
-      "bytes": 1653128,
+      "bytes": 1644512,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
-      "start": {"position": [-2.0, 0, 11.7], "yaw": 0},
-      "bounds": {"min": [-15.0, 0, -10.0], "max": [15.0, 3.8, 12.0]},
+      "start": {
+        "position": [
+          -2.0,
+          0,
+          11.7
+        ],
+        "yaw": 0
+      },
+      "bounds": {
+        "min": [
+          -15.0,
+          0,
+          -10.0
+        ],
+        "max": [
+          15.0,
+          3.8,
+          12.0
+        ]
+      },
       "anchors": [
-        {"position": [-8.0, 0, 11.95], "yaw": 180, "name": "entrance"},
-        {"position": [-14.95, 0, 9.5], "yaw": 90, "name": "hall_west"},
-        {"position": [14.95, 0, 9.0], "yaw": -90, "name": "hall_east"},
-        {"position": [12.0, 0, 4.3], "yaw": 0, "name": "information_board"},
-        {"position": [0.3, 0, 4.3], "yaw": 0, "name": "security"},
-        {"position": [-14.95, 0, -3.0], "yaw": 90, "name": "departure_board"},
-        {"position": [-4.0, 0, -9.95], "yaw": 0, "name": "gate"},
-        {"position": [2.5, 0, -9.95], "yaw": 0, "name": "apron_window"},
-        {"position": [14.95, 0, -6.0], "yaw": -90, "name": "lounge"}
+        {
+          "position": [
+            -8.0,
+            0,
+            11.95
+          ],
+          "yaw": 180,
+          "name": "entrance"
+        },
+        {
+          "position": [
+            -14.95,
+            0,
+            9.5
+          ],
+          "yaw": 90,
+          "name": "hall_west"
+        },
+        {
+          "position": [
+            14.95,
+            0,
+            9.0
+          ],
+          "yaw": -90,
+          "name": "hall_east"
+        },
+        {
+          "position": [
+            12.0,
+            0,
+            4.3
+          ],
+          "yaw": 0,
+          "name": "information_board"
+        },
+        {
+          "position": [
+            0.3,
+            0,
+            4.3
+          ],
+          "yaw": 0,
+          "name": "security"
+        },
+        {
+          "position": [
+            -14.95,
+            0,
+            -3.0
+          ],
+          "yaw": 90,
+          "name": "departure_board"
+        },
+        {
+          "position": [
+            -4.0,
+            0,
+            -9.95
+          ],
+          "yaw": 0,
+          "name": "gate"
+        },
+        {
+          "position": [
+            2.5,
+            0,
+            -9.95
+          ],
+          "yaw": 0,
+          "name": "apron_window"
+        },
+        {
+          "position": [
+            14.95,
+            0,
+            -6.0
+          ],
+          "yaw": -90,
+          "name": "lounge"
+        }
       ],
-      "exit": {"position": [0.0, 0, 11.7], "yaw": 180},
+      "exit": {
+        "position": [
+          0.0,
+          0,
+          11.7
+        ],
+        "yaw": 180
+      },
       "walk": "walk.glb",
       "levels": [
-        {"name": "level_airport_ground", "y": 0},
-        {"name": "level_airport_gallery", "y": 3.8, "start": {"position": [10.5, 3.8, -4.2], "yaw": 0}, "anchors": [{"position": [7.5, 3.8, -9.95], "yaw": 0, "name": "gallery_west"}, {"position": [11.0, 3.8, -9.95], "yaw": 0, "name": "gallery_east"}, {"position": [14.95, 3.8, -5.0], "yaw": -90, "name": "cafe"}]}
+        {
+          "name": "level_airport_ground",
+          "y": 0
+        },
+        {
+          "name": "level_airport_gallery",
+          "y": 3.8,
+          "start": {
+            "position": [
+              10.5,
+              3.8,
+              -4.2
+            ],
+            "yaw": 0
+          },
+          "anchors": [
+            {
+              "position": [
+                7.5,
+                3.8,
+                -9.95
+              ],
+              "yaw": 0,
+              "name": "gallery_west"
+            },
+            {
+              "position": [
+                11.0,
+                3.8,
+                -9.95
+              ],
+              "yaw": 0,
+              "name": "gallery_east"
+            },
+            {
+              "position": [
+                14.95,
+                3.8,
+                -5.0
+              ],
+              "yaw": -90,
+              "name": "cafe"
+            }
+          ]
+        }
       ],
       "roleplay": [
-        {"name": "checkin", "a": {"position": [-8.4, 0, 7.9], "yaw": 0}, "b": {"position": [-8.4, 0, 5.75], "yaw": -180}},
-        {"name": "security", "a": {"position": [3.8, 0, 5.4], "yaw": 0}, "b": {"position": [3.8, 0, 2.7], "yaw": -180}},
-        {"name": "gate", "a": {"position": [-8.0, 0, -7.1], "yaw": 0}, "b": {"position": [-8.0, 0, -9.5], "yaw": -180}},
-        {"name": "cafe", "a": {"position": [12.8, 3.8, -8.45], "yaw": -90}, "b": {"position": [14.3, 3.8, -8.45], "yaw": 90}}
+        {
+          "name": "checkin",
+          "a": {
+            "position": [
+              -8.4,
+              0,
+              7.9
+            ],
+            "yaw": 0
+          },
+          "b": {
+            "position": [
+              -8.4,
+              0,
+              5.75
+            ],
+            "yaw": -180
+          }
+        },
+        {
+          "name": "security",
+          "a": {
+            "position": [
+              3.8,
+              0,
+              5.4
+            ],
+            "yaw": 0
+          },
+          "b": {
+            "position": [
+              3.8,
+              0,
+              2.7
+            ],
+            "yaw": -180
+          }
+        },
+        {
+          "name": "gate",
+          "a": {
+            "position": [
+              -8.0,
+              0,
+              -7.1
+            ],
+            "yaw": 0
+          },
+          "b": {
+            "position": [
+              -8.0,
+              0,
+              -9.5
+            ],
+            "yaw": -180
+          }
+        },
+        {
+          "name": "cafe",
+          "a": {
+            "position": [
+              12.8,
+              3.8,
+              -8.45
+            ],
+            "yaw": -90
+          },
+          "b": {
+            "position": [
+              14.3,
+              3.8,
+              -8.45
+            ],
+            "yaw": 90
+          }
+        }
       ],
       "sky": "#b7d3ea",
       "lights": [
-        {"type": "hemisphere", "intensity": 2.8, "skycolor": "#ffffff", "groundcolor": "#d0ccc4"},
-        {"type": "directional", "intensity": 1.43, "position": [6, 12, -6]}
+        {
+          "type": "hemisphere",
+          "intensity": 2.8,
+          "skycolor": "#ffffff",
+          "groundcolor": "#d0ccc4"
+        },
+        {
+          "type": "directional",
+          "intensity": 1.43,
+          "position": [
+            6,
+            12,
+            -6
+          ]
+        }
       ],
       "lightmap": false,
-      "stats": {"triangles": 26428, "vertices": 36099, "textures": 11}
+      "stats": {
+        "triangles": 26294,
+        "vertices": 35821,
+        "textures": 11
+      }
     },
     "home-kitchen": {
       "name": "room_home_kitchen",
       "category": "home",
       "file": "rooms/home-kitchen/room.glb",
       "preview": "rooms/home-kitchen/preview.jpg",
-      "bytes": 1520192,
+      "bytes": 1509116,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
-      "start": {"position": [0.9, 0, 1.0], "yaw": 45},
-      "bounds": {"min": [-8.0, 0, -15.0], "max": [8.0, 2.8, 10.0]},
+      "start": {
+        "position": [
+          0.9,
+          0,
+          1.0
+        ],
+        "yaw": 45
+      },
+      "bounds": {
+        "min": [
+          -8.0,
+          0,
+          -15.0
+        ],
+        "max": [
+          8.0,
+          2.8,
+          10.0
+        ]
+      },
       "anchors": [
-        {"position": [0.25, 0, -4.45], "yaw": 0, "name": "back_door"},
-        {"position": [-4.95, 0, -0.2], "yaw": 90, "name": "fridge_side"},
-        {"position": [-3.8, 0, 4.45], "yaw": 180, "name": "dining_window"},
-        {"position": [0.0, 0, 4.45], "yaw": 180, "name": "dining_south"},
-        {"position": [3.1, 0, 4.45], "yaw": 180, "name": "front_door"}
+        {
+          "position": [
+            0.25,
+            0,
+            -4.45
+          ],
+          "yaw": 0,
+          "name": "back_door"
+        },
+        {
+          "position": [
+            -4.95,
+            0,
+            -0.2
+          ],
+          "yaw": 90,
+          "name": "fridge_side"
+        },
+        {
+          "position": [
+            -3.8,
+            0,
+            4.45
+          ],
+          "yaw": 180,
+          "name": "dining_window"
+        },
+        {
+          "position": [
+            0.0,
+            0,
+            4.45
+          ],
+          "yaw": 180,
+          "name": "dining_south"
+        },
+        {
+          "position": [
+            3.1,
+            0,
+            4.45
+          ],
+          "yaw": 180,
+          "name": "front_door"
+        }
       ],
       "walk": "walk.glb",
       "levels": [
-        {"name": "level_home_kitchen_ground", "y": 0},
-        {"name": "level_home_kitchen_landing", "y": 2.8, "start": {"position": [3.4, 2.8, -1.6], "yaw": 90}, "anchors": [{"position": [4.95, 2.8, -3.3], "yaw": -90, "name": "landing_bathroom"}, {"position": [2.25, 2.8, -0.1], "yaw": 90, "name": "landing_gallery"}]}
+        {
+          "name": "level_home_kitchen_ground",
+          "y": 0
+        },
+        {
+          "name": "level_home_kitchen_landing",
+          "y": 2.8,
+          "start": {
+            "position": [
+              3.4,
+              2.8,
+              -1.6
+            ],
+            "yaw": 90
+          },
+          "anchors": [
+            {
+              "position": [
+                4.95,
+                2.8,
+                -3.3
+              ],
+              "yaw": -90,
+              "name": "landing_bathroom"
+            },
+            {
+              "position": [
+                2.25,
+                2.8,
+                -0.1
+              ],
+              "yaw": 90,
+              "name": "landing_gallery"
+            }
+          ]
+        }
       ],
       "roleplay": [
-        {"name": "island", "a": {"position": [-1.9, 0, -3.3], "yaw": 180}, "b": {"position": [-1.9, 0, -1.2], "yaw": 0}},
-        {"name": "dining_table", "a": {"position": [-1.8, 0, 1.45], "yaw": 180}, "b": {"position": [-1.8, 0, 3.55], "yaw": 0}},
-        {"name": "front_door", "a": {"position": [3.1, 0, 3.9], "yaw": 180}, "b": {"position": [3.1, 0, 5.45], "yaw": 0}},
-        {"name": "garden_washing_line", "a": {"position": [0.5, -0.02, -9.3], "yaw": 180}, "b": {"position": [0.5, -0.02, -10.8], "yaw": 0}}
+        {
+          "name": "island",
+          "a": {
+            "position": [
+              -1.9,
+              0,
+              -3.3
+            ],
+            "yaw": 180
+          },
+          "b": {
+            "position": [
+              -1.9,
+              0,
+              -1.2
+            ],
+            "yaw": 0
+          }
+        },
+        {
+          "name": "dining_table",
+          "a": {
+            "position": [
+              -1.8,
+              0,
+              1.45
+            ],
+            "yaw": 180
+          },
+          "b": {
+            "position": [
+              -1.8,
+              0,
+              3.55
+            ],
+            "yaw": 0
+          }
+        },
+        {
+          "name": "front_door",
+          "a": {
+            "position": [
+              3.1,
+              0,
+              3.9
+            ],
+            "yaw": 180
+          },
+          "b": {
+            "position": [
+              3.1,
+              0,
+              5.45
+            ],
+            "yaw": 0
+          }
+        },
+        {
+          "name": "garden_washing_line",
+          "a": {
+            "position": [
+              0.5,
+              -0.02,
+              -9.3
+            ],
+            "yaw": 180
+          },
+          "b": {
+            "position": [
+              0.5,
+              -0.02,
+              -10.8
+            ],
+            "yaw": 0
+          }
+        }
       ],
       "sky": "#b7d3ea",
       "lights": [
-        {"type": "hemisphere", "intensity": 2.6, "skycolor": "#fff6e8", "groundcolor": "#c8b8a0"},
-        {"type": "directional", "intensity": 1.47, "position": [6, 10, 8]}
+        {
+          "type": "hemisphere",
+          "intensity": 2.6,
+          "skycolor": "#fff6e8",
+          "groundcolor": "#c8b8a0"
+        },
+        {
+          "type": "directional",
+          "intensity": 1.47,
+          "position": [
+            6,
+            10,
+            8
+          ]
+        }
       ],
       "lightmap": false,
-      "stats": {"triangles": 21324, "vertices": 31275, "textures": 13}
+      "stats": {
+        "triangles": 21152,
+        "vertices": 30919,
+        "textures": 13
+      }
     },
     "restaurant": {
       "name": "room_restaurant",
       "category": "home",
       "file": "rooms/restaurant/room.glb",
       "preview": "rooms/restaurant/preview.jpg",
-      "bytes": 1949448,
+      "bytes": 1730992,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
-      "start": {"position": [-5.3, 0, 5.0], "yaw": -44.3},
-      "bounds": {"min": [-10.0, 0, -6.0], "max": [10.0, 3.0, 10.0]},
+      "start": {
+        "position": [
+          -5.3,
+          0,
+          5.85
+        ],
+        "yaw": -38.2
+      },
+      "bounds": {
+        "min": [
+          -10.0,
+          0,
+          -6.0
+        ],
+        "max": [
+          10.0,
+          3.0,
+          10.0
+        ]
+      },
       "anchors": [
-        {"position": [7.95, 0, 3.4], "yaw": -90, "name": "east_wall_specials"},
-        {"position": [7.95, 0, -0.4], "yaw": -90, "name": "east_wall_board"},
-        {"position": [2.0, 0, 5.95], "yaw": 180, "name": "south_window"},
-        {"position": [-7.95, 0, 3.6], "yaw": 90, "name": "west_wall_picture"},
-        {"position": [-4.6, 0, -3.25], "yaw": 0, "name": "bar_front"},
-        {"position": [-6.6, 0, 9.95], "yaw": 180, "name": "terrace_west"},
-        {"position": [6.4, 0, 9.95], "yaw": 180, "name": "terrace_east"}
+        {
+          "position": [
+            7.95,
+            0,
+            3.4
+          ],
+          "yaw": -90,
+          "name": "east_wall_specials"
+        },
+        {
+          "position": [
+            7.95,
+            0,
+            -0.4
+          ],
+          "yaw": -90,
+          "name": "east_wall_board"
+        },
+        {
+          "position": [
+            2.0,
+            0,
+            5.95
+          ],
+          "yaw": 180,
+          "name": "south_window"
+        },
+        {
+          "position": [
+            -7.95,
+            0,
+            3.6
+          ],
+          "yaw": 90,
+          "name": "west_wall_picture"
+        },
+        {
+          "position": [
+            -4.6,
+            0,
+            -3.25
+          ],
+          "yaw": 0,
+          "name": "bar_front"
+        },
+        {
+          "position": [
+            -6.6,
+            0,
+            9.95
+          ],
+          "yaw": 180,
+          "name": "terrace_west"
+        },
+        {
+          "position": [
+            6.4,
+            0,
+            9.95
+          ],
+          "yaw": 180,
+          "name": "terrace_east"
+        }
       ],
       "walk": "walk.glb",
       "levels": [
-        {"name": "level_restaurant_ground", "y": 0},
-        {"name": "level_restaurant_gallery", "y": 3.0, "start": {"position": [-6.4, 3.0, -3.6], "yaw": -90}, "anchors": [{"position": [-7.95, 3.0, -4.8], "yaw": 90, "name": "gallery_west"}, {"position": [0.7, 3.0, -5.95], "yaw": 0, "name": "gallery_middle"}, {"position": [7.95, 3.0, -4.0], "yaw": -90, "name": "gallery_east"}]}
+        {
+          "name": "level_restaurant_ground",
+          "y": 0
+        },
+        {
+          "name": "level_restaurant_gallery",
+          "y": 3.0,
+          "start": {
+            "position": [
+              -6.4,
+              3.0,
+              -3.6
+            ],
+            "yaw": -90
+          },
+          "anchors": [
+            {
+              "position": [
+                -7.95,
+                3.0,
+                -4.8
+              ],
+              "yaw": 90,
+              "name": "gallery_west"
+            },
+            {
+              "position": [
+                0.7,
+                3.0,
+                -5.95
+              ],
+              "yaw": 0,
+              "name": "gallery_middle"
+            },
+            {
+              "position": [
+                7.95,
+                3.0,
+                -4.0
+              ],
+              "yaw": -90,
+              "name": "gallery_east"
+            }
+          ]
+        }
       ],
       "roleplay": [
-        {"name": "host_stand_booking", "a": {"position": [-4.3, 0, 4.8], "yaw": -0.0}, "b": {"position": [-4.3, 0, 3.3], "yaw": -180.0}},
-        {"name": "table_ordering", "a": {"position": [-1.0, 0, 1.22], "yaw": -111.2}, "b": {"position": [-0.15000000000000002, 0, 1.5499999999999998], "yaw": 68.8}},
-        {"name": "kitchen_pass", "a": {"position": [2.5, 0, -2.25], "yaw": -0.0}, "b": {"position": [2.5, 0, -4.15], "yaw": -180.0}},
-        {"name": "terrace_table", "a": {"position": [1.2, 0, 8.950000000000001], "yaw": -40.4}, "b": {"position": [2.05, 0, 7.95], "yaw": 139.6}}
+        {
+          "name": "host_stand_booking",
+          "a": {
+            "position": [
+              -6.0,
+              0,
+              4.9
+            ],
+            "yaw": 90.0
+          },
+          "b": {
+            "position": [
+              -7.3,
+              0,
+              4.9
+            ],
+            "yaw": -90.0
+          }
+        },
+        {
+          "name": "table_ordering",
+          "a": {
+            "position": [
+              -1.0,
+              0,
+              1.22
+            ],
+            "yaw": -27.8
+          },
+          "b": {
+            "position": [
+              -0.25,
+              0,
+              -0.2
+            ],
+            "yaw": 152.2
+          }
+        },
+        {
+          "name": "kitchen_pass",
+          "a": {
+            "position": [
+              2.5,
+              0,
+              -2.25
+            ],
+            "yaw": -0.0
+          },
+          "b": {
+            "position": [
+              2.5,
+              0,
+              -4.15
+            ],
+            "yaw": -180.0
+          }
+        },
+        {
+          "name": "terrace_table",
+          "a": {
+            "position": [
+              1.2,
+              0,
+              8.950000000000001
+            ],
+            "yaw": -40.4
+          },
+          "b": {
+            "position": [
+              2.05,
+              0,
+              7.95
+            ],
+            "yaw": 139.6
+          }
+        }
       ],
       "sky": "#b7d3ea",
       "lights": [
-        {"type": "hemisphere", "intensity": 2.6, "skycolor": "#fff6e8", "groundcolor": "#c8b8a0"},
-        {"type": "directional", "intensity": 1.5, "position": [-6, 12, 14]}
+        {
+          "type": "hemisphere",
+          "intensity": 2.6,
+          "skycolor": "#fff6e8",
+          "groundcolor": "#c8b8a0"
+        },
+        {
+          "type": "directional",
+          "intensity": 1.5,
+          "position": [
+            -6,
+            12,
+            14
+          ]
+        }
       ],
       "lightmap": false,
-      "stats": {"triangles": 29323, "vertices": 46300, "textures": 13}
+      "stats": {
+        "triangles": 25386,
+        "vertices": 39279,
+        "textures": 12
+      }
     },
     "hotel": {
       "name": "room_hotel",
       "category": "home",
       "file": "rooms/hotel/room.glb",
       "preview": "rooms/hotel/preview.jpg",
-      "bytes": 1916500,
+      "bytes": 1899400,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
-      "start": {"position": [0.0, 0, 3.4], "yaw": 10},
-      "bounds": {"min": [-8.0, -0.45, -10.0], "max": [8.0, 3.4, 10.0]},
+      "start": {
+        "position": [
+          0.0,
+          0,
+          3.4
+        ],
+        "yaw": 10
+      },
+      "bounds": {
+        "min": [
+          -8.0,
+          -0.45,
+          -10.0
+        ],
+        "max": [
+          8.0,
+          3.4,
+          10.0
+        ]
+      },
       "anchors": [
-        {"position": [-1.8, 0, -4.95], "yaw": 0, "name": "key_rack"},
-        {"position": [6.0, 0, -4.95], "yaw": 0, "name": "lift_lobby"},
-        {"position": [7.95, 0, 0.2], "yaw": -90, "name": "east_wall_lounge"},
-        {"position": [-4.5, 0, 4.95], "yaw": 180, "name": "front_window_west"},
-        {"position": [5.0, 0, 4.95], "yaw": 180, "name": "front_window_east"},
-        {"position": [-5.0, -0.45, 5.35], "yaw": 0, "name": "street_west"},
-        {"position": [5.5, -0.45, 5.35], "yaw": 0, "name": "street_east"}
+        {
+          "position": [
+            -1.8,
+            0,
+            -4.95
+          ],
+          "yaw": 0,
+          "name": "key_rack"
+        },
+        {
+          "position": [
+            6.0,
+            0,
+            -4.95
+          ],
+          "yaw": 0,
+          "name": "lift_lobby"
+        },
+        {
+          "position": [
+            7.95,
+            0,
+            0.2
+          ],
+          "yaw": -90,
+          "name": "east_wall_lounge"
+        },
+        {
+          "position": [
+            -4.5,
+            0,
+            4.95
+          ],
+          "yaw": 180,
+          "name": "front_window_west"
+        },
+        {
+          "position": [
+            5.0,
+            0,
+            4.95
+          ],
+          "yaw": 180,
+          "name": "front_window_east"
+        },
+        {
+          "position": [
+            -5.0,
+            -0.45,
+            5.35
+          ],
+          "yaw": 0,
+          "name": "street_west"
+        },
+        {
+          "position": [
+            5.5,
+            -0.45,
+            5.35
+          ],
+          "yaw": 0,
+          "name": "street_east"
+        }
       ],
       "walk": "walk.glb",
       "levels": [
-        {"name": "level_hotel_ground", "y": 0},
-        {"name": "level_hotel_upstairs", "y": 3.4, "start": {"position": [-7.0, 3.4, -3.9], "yaw": -90}, "anchors": [{"position": [-3.0, 3.4, -4.75], "yaw": 0, "name": "corridor_west"}, {"position": [6.0, 3.4, -4.75], "yaw": 0, "name": "corridor_lift"}, {"position": [2.0, 3.4, -9.95], "yaw": 0, "name": "guest_room_window"}]}
+        {
+          "name": "level_hotel_ground",
+          "y": 0
+        },
+        {
+          "name": "level_hotel_upstairs",
+          "y": 3.4,
+          "start": {
+            "position": [
+              -7.0,
+              3.4,
+              -3.9
+            ],
+            "yaw": -90
+          },
+          "anchors": [
+            {
+              "position": [
+                -3.0,
+                3.4,
+                -4.75
+              ],
+              "yaw": 0,
+              "name": "corridor_west"
+            },
+            {
+              "position": [
+                6.0,
+                3.4,
+                -4.75
+              ],
+              "yaw": 0,
+              "name": "corridor_lift"
+            },
+            {
+              "position": [
+                2.0,
+                3.4,
+                -9.95
+              ],
+              "yaw": 0,
+              "name": "guest_room_window"
+            }
+          ]
+        }
       ],
       "roleplay": [
-        {"name": "reception_check_in", "a": {"position": [-0.5, 0, -1.6], "yaw": 0}, "b": {"position": [-0.5, 0, -3.5], "yaw": 180}},
-        {"name": "concierge_corner", "a": {"position": [6.2, 0, -2.3], "yaw": -90}, "b": {"position": [7.65, 0, -2.3], "yaw": 90}},
-        {"name": "guest_room_door", "a": {"position": [1.05, 3.4, -5.5], "yaw": 180}, "b": {"position": [1.05, 3.4, -3.7], "yaw": 0}}
+        {
+          "name": "reception_check_in",
+          "a": {
+            "position": [
+              -0.5,
+              0,
+              -1.6
+            ],
+            "yaw": 0
+          },
+          "b": {
+            "position": [
+              -0.5,
+              0,
+              -3.5
+            ],
+            "yaw": 180
+          }
+        },
+        {
+          "name": "concierge_corner",
+          "a": {
+            "position": [
+              6.2,
+              0,
+              -2.3
+            ],
+            "yaw": -90
+          },
+          "b": {
+            "position": [
+              7.65,
+              0,
+              -2.3
+            ],
+            "yaw": 90
+          }
+        },
+        {
+          "name": "guest_room_door",
+          "a": {
+            "position": [
+              1.05,
+              3.4,
+              -5.5
+            ],
+            "yaw": 180
+          },
+          "b": {
+            "position": [
+              1.05,
+              3.4,
+              -3.7
+            ],
+            "yaw": 0
+          }
+        }
       ],
       "sky": "#b7d3ea",
       "lights": [
-        {"type": "hemisphere", "intensity": 2.6, "skycolor": "#fff6e8", "groundcolor": "#c8b8a0"},
-        {"type": "directional", "intensity": 1.5, "position": [-6, 12, 14]}
+        {
+          "type": "hemisphere",
+          "intensity": 2.6,
+          "skycolor": "#fff6e8",
+          "groundcolor": "#c8b8a0"
+        },
+        {
+          "type": "directional",
+          "intensity": 1.5,
+          "position": [
+            -6,
+            12,
+            14
+          ]
+        }
       ],
       "lightmap": false,
-      "stats": {"triangles": 27265, "vertices": 37738, "textures": 18}
+      "stats": {
+        "triangles": 26701,
+        "vertices": 36633,
+        "textures": 18
+      }
     },
     "post-office": {
       "name": "room_post_office",
       "category": "work",
       "file": "rooms/post-office/room.glb",
       "preview": "rooms/post-office/preview.jpg",
-      "bytes": 1896468,
+      "bytes": 1776176,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
-      "start": {"position": [0.0, 0, 4.7], "yaw": 8},
-      "bounds": {"min": [-8.0, -0.6, -6.0], "max": [8.0, 3.06, 12.0]},
+      "start": {
+        "position": [
+          0.0,
+          0,
+          4.7
+        ],
+        "yaw": 8
+      },
+      "bounds": {
+        "min": [
+          -8.0,
+          -0.6,
+          -6.0
+        ],
+        "max": [
+          8.0,
+          3.06,
+          12.0
+        ]
+      },
       "anchors": [
-        {"position": [-7.95, 0, 3.3], "yaw": 90, "name": "writing_shelf"},
-        {"position": [-6.8, 0, -1.45], "yaw": 0, "name": "cash_machine"},
-        {"position": [-3.7, 0, -1.45], "yaw": 0, "name": "counter_parcels"},
-        {"position": [1.8, 0, -1.45], "yaw": 0, "name": "counter_post"},
-        {"position": [4.9, 0, -1.45], "yaw": 0, "name": "queue_display"},
-        {"position": [2.9, 0, 5.6], "yaw": 180, "name": "postboxes"}
+        {
+          "position": [
+            -7.95,
+            0,
+            3.3
+          ],
+          "yaw": 90,
+          "name": "writing_shelf"
+        },
+        {
+          "position": [
+            -6.8,
+            0,
+            -1.45
+          ],
+          "yaw": 0,
+          "name": "cash_machine"
+        },
+        {
+          "position": [
+            -3.7,
+            0,
+            -1.45
+          ],
+          "yaw": 0,
+          "name": "counter_parcels"
+        },
+        {
+          "position": [
+            1.8,
+            0,
+            -1.45
+          ],
+          "yaw": 0,
+          "name": "counter_post"
+        },
+        {
+          "position": [
+            4.9,
+            0,
+            -1.45
+          ],
+          "yaw": 0,
+          "name": "queue_display"
+        },
+        {
+          "position": [
+            2.9,
+            0,
+            5.6
+          ],
+          "yaw": 180,
+          "name": "postboxes"
+        }
       ],
       "walk": "walk.glb",
       "levels": [
-        {"name": "level_post_office_ground", "y": 0},
-        {"name": "level_post_office_mezzanine", "y": 3.06, "start": {"position": [6.0, 3.06, -2.8], "yaw": 90}, "anchors": [{"position": [-7.35, 3.06, -4.3], "yaw": 90, "name": "filing_cabinets"}, {"position": [-0.5, 3.06, -5.9], "yaw": 0, "name": "meeting_table"}, {"position": [4.5, 3.06, -5.35], "yaw": 0, "name": "pigeonholes"}]}
+        {
+          "name": "level_post_office_ground",
+          "y": 0
+        },
+        {
+          "name": "level_post_office_mezzanine",
+          "y": 3.06,
+          "start": {
+            "position": [
+              6.0,
+              3.06,
+              -2.8
+            ],
+            "yaw": 90
+          },
+          "anchors": [
+            {
+              "position": [
+                -7.35,
+                3.06,
+                -4.3
+              ],
+              "yaw": 90,
+              "name": "filing_cabinets"
+            },
+            {
+              "position": [
+                -0.5,
+                3.06,
+                -5.9
+              ],
+              "yaw": 0,
+              "name": "meeting_table"
+            },
+            {
+              "position": [
+                4.5,
+                3.06,
+                -5.35
+              ],
+              "yaw": 0,
+              "name": "pigeonholes"
+            }
+          ]
+        }
       ],
       "roleplay": [
-        {"name": "counter_parcel", "a": {"position": [-4.2, 0, -1.1], "yaw": 0}, "b": {"position": [-4.2, 0, -2.9], "yaw": 180}},
-        {"name": "counter_bank", "a": {"position": [-1.2, 0, -1.1], "yaw": 0}, "b": {"position": [-1.2, 0, -2.9], "yaw": 180}},
-        {"name": "manager_desk", "a": {"position": [-3.6, 3.06, -3.25], "yaw": 0}, "b": {"position": [-3.6, 3.06, -5.05], "yaw": 180}}
+        {
+          "name": "counter_parcel",
+          "a": {
+            "position": [
+              -4.2,
+              0,
+              -1.1
+            ],
+            "yaw": 0
+          },
+          "b": {
+            "position": [
+              -4.2,
+              0,
+              -2.9
+            ],
+            "yaw": 180
+          }
+        },
+        {
+          "name": "counter_bank",
+          "a": {
+            "position": [
+              -1.2,
+              0,
+              -1.1
+            ],
+            "yaw": 0
+          },
+          "b": {
+            "position": [
+              -1.2,
+              0,
+              -2.9
+            ],
+            "yaw": 180
+          }
+        },
+        {
+          "name": "manager_desk",
+          "a": {
+            "position": [
+              -3.6,
+              3.06,
+              -3.25
+            ],
+            "yaw": 0
+          },
+          "b": {
+            "position": [
+              -3.6,
+              3.06,
+              -5.05
+            ],
+            "yaw": 180
+          }
+        }
       ],
       "sky": "#b7d3ea",
       "lights": [
-        {"type": "hemisphere", "intensity": 2.6, "skycolor": "#fff6e8", "groundcolor": "#c8b8a0"},
-        {"type": "directional", "intensity": 1.5, "position": [-6, 12, 14]}
+        {
+          "type": "hemisphere",
+          "intensity": 2.6,
+          "skycolor": "#fff6e8",
+          "groundcolor": "#c8b8a0"
+        },
+        {
+          "type": "directional",
+          "intensity": 1.5,
+          "position": [
+            -6,
+            12,
+            14
+          ]
+        }
       ],
       "lightmap": false,
-      "stats": {"triangles": 28442, "vertices": 43429, "textures": 9}
+      "stats": {
+        "triangles": 26554,
+        "vertices": 39699,
+        "textures": 9
+      }
     }
   }
 }
