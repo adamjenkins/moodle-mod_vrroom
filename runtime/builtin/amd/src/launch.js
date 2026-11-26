@@ -17,6 +17,22 @@
  * Entry point of the built-in viewer (booted by mod/vrroom/view.php): renders the shell, starts
  * an attempt or a preview, and switches between the 3D room and the list view.
  *
+ * "Enter in a VR headset" is offered when the browser reports immersive VR (on a secure page). It
+ * opens the 3D room and then enters VR: straight away when the browser still counts the click as a
+ * user gesture (navigator.userActivation.isActive) once the room has loaded, else by pointing at the
+ * room's own "Enter VR" button (browsers start VR only from a click). On a phone (a finger as the
+ * pointer and a narrow screen) "Enter the 3D room" also makes the room fullscreen from that click.
+ * In the room a one-line task pill over its top left corner ("Next: … · 0 of 7") opens the progress
+ * panel (closed at first; it opens by itself once everything required is done, so Finish is in
+ * reach), and "Exit" opens a small dialog in the middle of the room that offers to finish the
+ * attempt or to leave it open and go back to the activity page.
+ *
+ * Finishing in the 3D room (the progress panel's Finish, or the Exit dialog's) keeps the room on
+ * screen and shows a finish card over it: "You escaped in 9:42" in an escape room, else "Walk
+ * complete: 6 of 7 tasks", the grade when there is one, "Back to the course page" and "Look around"
+ * (closes the card; the room stays, the attempt is finished). In an escape room, using the exit door
+ * (the graph's finish rule) opens the door and brings the light up, then finishes by itself.
+ *
  * @module     vrroomruntime_builtin/launch
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -27,13 +43,14 @@ import Log from 'core/log';
 import Notification from 'core/notification';
 import Pending from 'core/pending';
 import Templates from 'core/templates';
-import {getStrings} from 'core/str';
+import {getString, getStrings} from 'core/str';
 import {createSession} from 'vrroomruntime_builtin/session';
 import * as Viewer from 'vrroomruntime_builtin/viewer';
 import * as ListView from 'vrroomruntime_builtin/listview';
 import {createProgress} from 'vrroomruntime_builtin/panels';
 import {createLiveController} from 'vrroomruntime_builtin/live/controller';
-import {region, announce, showMessage, showMessageWithLink, clearMessage} from 'vrroomruntime_builtin/util';
+import {enterStageFullscreen, leaveStageFullscreen} from 'vrroomruntime_builtin/stagebar';
+import {region, announce, showMessage, showMessageWithLink, clearMessage, formatPoints} from 'vrroomruntime_builtin/util';
 
 /**
  * Call one web service and return a native promise.
@@ -43,6 +60,50 @@ import {region, announce, showMessage, showMessageWithLink, clearMessage} from '
  * @returns {Promise}
  */
 const call = (methodname, args) => Promise.resolve(Ajax.call([{methodname: methodname, args: args}])[0]);
+
+/** @var {number} How long to wait for the room's "Enter VR" button to appear (ms). */
+const VR_BUTTON_WAIT = 10000;
+
+/**
+ * Whether this page can open an immersive VR session (a headset is there): a secure page and
+ * WebXR reporting immersive-vr.
+ *
+ * @returns {Promise<boolean>}
+ */
+const headsetAvailable = () => {
+    if (!window.isSecureContext || !navigator.xr || typeof navigator.xr.isSessionSupported !== 'function') {
+        return Promise.resolve(false);
+    }
+    return Promise.resolve(navigator.xr.isSessionSupported('immersive-vr')).then((yes) => !!yes).catch(() => false);
+};
+
+/**
+ * Whether this is a phone: a finger as the main pointer and a narrow screen.
+ *
+ * @returns {boolean}
+ */
+const isPhone = () => {
+    try {
+        const narrow = Math.min(window.innerWidth || 0, window.innerHeight || 0) < 576;
+        return narrow && !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    } catch (e) {
+        return false;
+    }
+};
+
+/**
+ * Seconds as m:ss, or h:mm:ss from an hour.
+ *
+ * @param {number} seconds Whole seconds.
+ * @returns {string}
+ */
+const clockText = (seconds) => {
+    const total = Math.max(0, Math.floor(Number(seconds) || 0));
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const sec = String(total % 60).padStart(2, '0');
+    return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
+};
 
 /**
  * Drives one VR room root element.
@@ -68,7 +129,79 @@ class Controller {
         this.busy = false;
         this.announcedrequired = false;
         this.webgl = Viewer.isWebGLAvailable();
+        // Entered with "Enter in a VR headset": go on into VR once the room is shown.
+        this.wantheadset = false;
+        // The progress panel over the room: closed (the task pill shows the next task), then as the
+        // student left it.
+        this.progressopen = false;
+        // The previously focused element while the Exit dialog is open.
+        this.exitreturn = null;
+        // The attempt was finished in the room (the finish card shows, the room stays), and the
+        // escape room's own finish is running.
+        this.finished = false;
+        this.finishing = false;
+        this.finishresult = null;
         root.addEventListener('click', (e) => this.onClick(e));
+        root.addEventListener('keydown', (e) => this.onKeydown(e));
+        this.offerHeadset();
+    }
+
+    /**
+     * Show "Enter in a VR headset" when the device has one.
+     */
+    offerHeadset() {
+        const button = this.root.querySelector('[data-action="vrroom-enter-headset"]');
+        if (!button || !this.webgl) {
+            return;
+        }
+        headsetAvailable().then((yes) => {
+            button.classList.toggle('d-none', !yes);
+            const page = this.root.closest('.mod-vrroom-view');
+            const howto = page ? page.querySelector('[data-region="vrroom-howto-headset"]') : null;
+            if (howto) {
+                howto.classList.toggle('d-none', !yes);
+            }
+            return undefined;
+        }).catch(() => null);
+    }
+
+    /**
+     * In the Exit dialog: Escape closes it, Tab stays inside it.
+     *
+     * @param {KeyboardEvent} e Key event.
+     */
+    onKeydown(e) {
+        const card = region(this.root, 'vrroom-finishcard');
+        if (e.key === 'Escape' && card && !card.classList.contains('d-none')) {
+            e.preventDefault();
+            this.lookAround();
+            return;
+        }
+        const menu = region(this.root, 'vrroom-exitmenu');
+        if (!menu || menu.classList.contains('d-none') || (e.key !== 'Escape' && e.key !== 'Tab')) {
+            return;
+        }
+        if (e.key === 'Escape') {
+            e.preventDefault();
+            this.showExitMenu(false, true);
+            return;
+        }
+        const buttons = Array.from(menu.querySelectorAll('button')).filter((b) => !b.classList.contains('d-none') && !b.disabled);
+        if (!buttons.length) {
+            return;
+        }
+        const first = buttons[0];
+        const last = buttons[buttons.length - 1];
+        if (!menu.contains(document.activeElement)) {
+            e.preventDefault();
+            first.focus({preventScroll: true});
+        } else if (e.shiftKey && document.activeElement === first) {
+            e.preventDefault();
+            last.focus({preventScroll: true});
+        } else if (!e.shiftKey && document.activeElement === last) {
+            e.preventDefault();
+            first.focus({preventScroll: true});
+        }
     }
 
     /**
@@ -77,6 +210,12 @@ class Controller {
      * @param {Event} e Click event.
      */
     onClick(e) {
+        if (e.target.closest('[data-region="vrroom-exitshade"]')) {
+            // A click on the shade around the Exit dialog cancels it.
+            e.preventDefault();
+            this.showExitMenu(false, true);
+            return;
+        }
         const button = e.target.closest('[data-action]');
         if (!button || !this.root.contains(button)) {
             return;
@@ -84,7 +223,41 @@ class Controller {
         switch (button.dataset.action) {
             case 'vrroom-enter-3d':
                 e.preventDefault();
+                if (isPhone() && this.webgl) {
+                    // Straight from the click: browsers allow fullscreen only during a user gesture.
+                    enterStageFullscreen(this.root);
+                }
                 this.launch('3d', false);
+                break;
+            case 'vrroom-enter-headset':
+                e.preventDefault();
+                this.wantheadset = true;
+                this.launch('3d', false);
+                break;
+            case 'vrroom-exit':
+                e.preventDefault();
+                if (this.finished) {
+                    // Finished: the finish card is the way out.
+                    this.showFinishCard(this.finishresult || {});
+                    break;
+                }
+                this.showExitMenu(region(this.root, 'vrroom-exitmenu').classList.contains('d-none'), true);
+                break;
+            case 'vrroom-finish-look':
+                e.preventDefault();
+                this.lookAround();
+                break;
+            case 'vrroom-exit-cancel':
+                e.preventDefault();
+                this.showExitMenu(false, true);
+                break;
+            case 'vrroom-exit-leave':
+                e.preventDefault();
+                this.leave();
+                break;
+            case 'vrroom-exit-finish':
+                e.preventDefault();
+                this.confirmFinish(button);
                 break;
             case 'vrroom-enter-list':
                 e.preventDefault();
@@ -150,6 +323,8 @@ class Controller {
             this.session.on((message) => this.onSessionMessage(message));
             this.live = createLiveController(this.root, this.config, this.session);
             region(this.root, 'vrroom-launchbar').classList.add('d-none');
+            this.hideExpectCard();
+            this.prepareExitMenu();
             if (this.config.preview) {
                 showMessage(this.root, this.strings.previewnotice, 'info');
             } else {
@@ -158,12 +333,180 @@ class Controller {
             return this.showLiveAndView(mode);
         }).catch((error) => {
             this.setLaunchDisabled(false);
+            this.wantheadset = false;
+            leaveStageFullscreen(this.root);
             Notification.exception(error);
         }).then(() => {
             this.busy = false;
             pending.resolve();
             return undefined;
         });
+    }
+
+    /**
+     * Hide the view page's "What to expect" card once the room is open, so the room moves up.
+     */
+    hideExpectCard() {
+        const page = this.root.closest('.mod-vrroom-view');
+        const card = page ? page.querySelector('[data-region="vrroom-expect"]') : null;
+        if (card) {
+            card.classList.add('d-none');
+        }
+    }
+
+    /**
+     * Set up the Exit choice for this launch: a preview has no attempt to finish or keep open.
+     */
+    prepareExitMenu() {
+        const menu = region(this.root, 'vrroom-exitmenu');
+        if (!menu || !this.config.preview) {
+            return;
+        }
+        const finish = menu.querySelector('[data-action="vrroom-exit-finish"]');
+        const note = region(this.root, 'vrroom-exit-note');
+        const leave = menu.querySelector('[data-action="vrroom-exit-leave"]');
+        [finish, note].forEach((element) => {
+            if (element) {
+                element.classList.add('d-none');
+            }
+        });
+        if (leave) {
+            leave.textContent = this.strings.exitpreview;
+        }
+    }
+
+    /**
+     * Open or close the Exit dialog in the middle of the room (over a shade; the room does not move).
+     *
+     * @param {boolean} show Open it.
+     * @param {boolean} focus Move the focus into it (open) or back to where it was (closed).
+     */
+    showExitMenu(show, focus) {
+        const menu = region(this.root, 'vrroom-exitmenu');
+        const shade = region(this.root, 'vrroom-exitshade');
+        const toggle = this.root.querySelector('[data-action="vrroom-exit"]');
+        if (!menu) {
+            return;
+        }
+        const wasopen = !menu.classList.contains('d-none');
+        if (show && !wasopen) {
+            this.exitreturn = document.activeElement;
+        }
+        menu.classList.toggle('d-none', !show);
+        if (shade) {
+            shade.classList.toggle('d-none', !show);
+        }
+        if (toggle) {
+            toggle.setAttribute('aria-expanded', show ? 'true' : 'false');
+        }
+        if (!focus) {
+            return;
+        }
+        let target = toggle;
+        if (show) {
+            target = menu.querySelector('button:not(.d-none)');
+        } else if (this.exitreturn && this.root.contains(this.exitreturn) && this.exitreturn.offsetParent !== null) {
+            target = this.exitreturn;
+        }
+        this.exitreturn = show ? this.exitreturn : null;
+        if (target) {
+            // No scrolling: the stage must never move under the room.
+            target.focus({preventScroll: true});
+        }
+    }
+
+    /**
+     * "Finish my attempt": the same confirmation as the progress panel's Finish button, then finish.
+     *
+     * @param {HTMLElement} button The button that asked.
+     * @returns {Promise}
+     */
+    confirmFinish(button) {
+        if (!this.session || this.config.preview) {
+            return Promise.resolve();
+        }
+        return Notification.saveCancelPromise(this.strings.finishconfirmtitle, this.strings.finishconfirm,
+            this.strings.finishattempt, {triggerElement: button})
+            .then(() => this.finishFromExit(), () => {
+                // Cancelled.
+                return undefined;
+            });
+    }
+
+    /**
+     * Finish confirmed from the Exit dialog: close it and finish, reporting a failure.
+     *
+     * @returns {Promise}
+     */
+    finishFromExit() {
+        this.showExitMenu(false, false);
+        const pending = new Pending('vrroomruntime_builtin/launch:exitfinish');
+        return this.finish()
+            .catch((error) => (this.session ? this.session.reportError(error) : Notification.exception(error)))
+            .then(() => pending.resolve());
+    }
+
+    /**
+     * "Leave for now": close the room and the live room and go back to the activity page; the
+     * attempt stays open (and its timer, if any, keeps running).
+     *
+     * @returns {Promise}
+     */
+    leave() {
+        const pending = new Pending('vrroomruntime_builtin/launch:leave');
+        this.showExitMenu(false, false);
+        this.stopView();
+        const leaving = this.live ? this.live.destroy() : Promise.resolve();
+        this.live = null;
+        return leaving.catch(() => undefined).then(() => {
+            pending.resolve();
+            window.location.href = this.config.finishurl;
+            return undefined;
+        });
+    }
+
+    /**
+     * Entered with "Enter in a VR headset": enter VR from the room's "Enter VR" button once it shows.
+     *
+     * Browsers start VR only during a user gesture. When the click on "Enter in a VR headset" still
+     * counts (navigator.userActivation.isActive) the button is pressed for the student; otherwise it
+     * is highlighted and focused with a message, and one more press enters VR.
+     */
+    continueToHeadset() {
+        this.wantheadset = false;
+        const button = this.root.querySelector('[data-action="vrroom-enter-vr"]');
+        if (!button) {
+            return;
+        }
+        const go = () => {
+            if (this.mode !== '3d') {
+                return;
+            }
+            const active = !!(navigator.userActivation && navigator.userActivation.isActive);
+            if (active) {
+                button.click();
+                return;
+            }
+            button.classList.add('vrroom-attention');
+            button.addEventListener('click', () => button.classList.remove('vrroom-attention'), {once: true});
+            button.focus({preventScroll: true});
+            showMessage(this.root, this.strings.headsetready, 'info');
+            announce(this.root, this.strings.headsetready);
+        };
+        if (!button.classList.contains('d-none')) {
+            go();
+            return;
+        }
+        // The viewer shows the button once it knows the device can enter VR.
+        const observer = new MutationObserver(() => {
+            if (!button.classList.contains('d-none')) {
+                observer.disconnect();
+                window.clearTimeout(timeout);
+                go();
+            }
+        });
+        const timeout = window.setTimeout(() => observer.disconnect(), VR_BUTTON_WAIT);
+        observer.observe(button, {attributes: true, attributeFilter: ['class']});
     }
 
     /**
@@ -184,7 +527,14 @@ class Controller {
             }
             return;
         }
-        if (message.type !== 'change' || this.announcedrequired) {
+        if (message.type !== 'change') {
+            return;
+        }
+        if (this.isEscapeOut(message)) {
+            this.escapeOut(message.completed);
+            return;
+        }
+        if (this.announcedrequired) {
             return;
         }
         const state = message.state;
@@ -193,6 +543,11 @@ class Controller {
             this.announcedrequired = true;
             announce(this.root, this.strings.allrequireddone);
             showMessage(this.root, this.strings.allrequireddone, 'success');
+            // Everything required is done: open the progress panel, so Finish is in reach.
+            if (this.mode === '3d' && this.progress) {
+                this.progressopen = true;
+                this.setProgressOpen(true);
+            }
         }
     }
 
@@ -228,12 +583,27 @@ class Controller {
         return Viewer.start(this.root, this.session, this.config, {live: this.live}).then((handle) => {
             this.view = handle;
             const aside = region(this.root, 'vrroom-progress');
-            return createProgress(aside, this.session, {onFinish: () => this.finish()});
+            return createProgress(aside, this.session, {
+                onFinish: () => this.finish(),
+                hudtimer: region(this.root, 'vrroom-hud-timer'),
+                pill: region(this.root, 'vrroom-pill-text'),
+            });
         }).then((progress) => {
             this.progress = progress;
+            this.setProgressOpen(this.progressopen);
+            if (this.config.testhooks === true && this.root.vrroomTest) {
+                // Prototype-only test aid: remove before release. The finish card without finishing.
+                this.root.vrroomTest.finishCard = (score) => this.showFinishCard({score: score === undefined ? 0.85 : score});
+            }
+            this.bringIntoView();
+            if (this.wantheadset) {
+                this.continueToHeadset();
+            }
             return undefined;
         }).catch((error) => {
             Log.debug(error);
+            this.wantheadset = false;
+            leaveStageFullscreen(this.root);
             this.stopView();
             showMessage(this.root, this.strings.loadfailed, 'warning');
             this.webgl = false;
@@ -277,6 +647,11 @@ class Controller {
         if (toggle) {
             toggle.setAttribute('aria-expanded', 'false');
         }
+        const pill = region(this.root, 'vrroom-pill-text');
+        if (pill) {
+            pill.textContent = '';
+        }
+        this.showExitMenu(false, false);
         if (this.view) {
             this.view.stop();
             this.view = null;
@@ -312,11 +687,51 @@ class Controller {
      */
     toggleProgress(button) {
         const aside = region(this.root, 'vrroom-progress');
-        const show = aside.classList.contains('d-none');
+        this.progressopen = aside.classList.contains('d-none');
+        this.setProgressOpen(this.progressopen);
+        button.setAttribute('aria-expanded', this.progressopen ? 'true' : 'false');
+        if (this.progressopen) {
+            const heading = aside.querySelector('h2');
+            if (heading) {
+                heading.setAttribute('tabindex', '-1');
+                heading.focus({preventScroll: true});
+            }
+        }
+    }
+
+    /**
+     * Open or close the progress panel over the 3D room.
+     *
+     * @param {boolean} show Open it.
+     */
+    setProgressOpen(show) {
+        const aside = region(this.root, 'vrroom-progress');
+        const toggle = this.root.querySelector('[data-action="vrroom-toggle-progress"]');
         aside.classList.toggle('d-none', !show);
-        button.setAttribute('aria-expanded', show ? 'true' : 'false');
+        if (toggle) {
+            toggle.setAttribute('aria-expanded', show ? 'true' : 'false');
+        }
         if (show && this.progress) {
             this.progress.refresh();
+        }
+    }
+
+    /**
+     * Scroll the page so the whole room is on screen (not when fullscreen). A notice shown just
+     * above the room (the message region) is scrolled into view with it, whole, never half under
+     * the page's fixed navigation bar.
+     */
+    bringIntoView() {
+        const viewport = region(this.root, 'vrroom-viewport');
+        if (!viewport || document.fullscreenElement || document.webkitFullscreenElement) {
+            return;
+        }
+        const message = region(this.root, 'vrroom-message');
+        const showing = message && !message.classList.contains('d-none') && message.offsetParent !== null;
+        const target = showing ? message : viewport;
+        const top = target.getBoundingClientRect().top;
+        if (top < 0 || top > window.innerHeight * 0.25) {
+            target.scrollIntoView({block: 'start'});
         }
     }
 
@@ -327,6 +742,9 @@ class Controller {
      */
     finish() {
         const mode = this.mode;
+        if (mode === '3d' && this.view) {
+            return this.finishInRoom();
+        }
         this.stopView();
         // Leave the live room first; a failure to leave does not stop the finish.
         const leaving = this.live ? this.live.destroy() : Promise.resolve();
@@ -348,6 +766,127 @@ class Controller {
             }
             return this.restoreAfterFailure(mode, error);
         });
+    }
+
+    /**
+     * Finish the attempt with the 3D room still on screen, then show the finish card over it.
+     * When finishing fails while the attempt is still open, the room is started again and the
+     * error goes to the caller.
+     *
+     * @returns {Promise}
+     */
+    finishInRoom() {
+        this.showExitMenu(false, false);
+        this.setProgressOpen(false);
+        const leaving = this.live ? this.live.destroy() : Promise.resolve();
+        return leaving.catch(() => undefined).then(() => {
+            this.live = null;
+            return this.session.finish();
+        }).then((result) => {
+            this.showFinishCard(result || {});
+            return undefined;
+        }).catch((error) => {
+            if (this.session.closed) {
+                window.location.href = this.config.finishurl;
+                return undefined;
+            }
+            this.stopView();
+            if (!this.live) {
+                this.live = createLiveController(this.root, this.config, this.session);
+            }
+            return this.restoreAfterFailure('3d', error);
+        });
+    }
+
+    /**
+     * Whether a session change is the escape room's way out: its finish rule fired in the 3D room.
+     *
+     * @param {Object} message A change message.
+     * @returns {boolean}
+     */
+    isEscapeOut(message) {
+        return this.config.template === 'escape' && this.mode === '3d' && !this.finished && !this.finishing &&
+            !!message.state.finished && !message.previous.finished;
+    }
+
+    /**
+     * The escape room's exit was used: the door opens and the light comes up, then the attempt
+     * finishes by itself and the finish card shows.
+     *
+     * @param {Object[]} completed The objectives just completed (the exit door's).
+     * @returns {Promise}
+     */
+    escapeOut(completed) {
+        this.finishing = true;
+        const pending = new Pending('vrroomruntime_builtin/launch:escape');
+        const view = this.view;
+        const opening = view && typeof view.celebrate === 'function' ? view.celebrate(completed) : Promise.resolve();
+        return Promise.resolve(opening).then(() => this.finish()).catch((error) => {
+            if (this.session) {
+                this.session.reportError(error);
+            }
+        }).then(() => {
+            this.finishing = false;
+            pending.resolve();
+            return undefined;
+        });
+    }
+
+    /**
+     * The finish card over the room: the time an escape took, or how many tasks were done; the grade
+     * when the activity has one; "Back to the course page" and "Look around".
+     *
+     * @param {Object} result What finishing returned ({score} for an attempt).
+     * @returns {Promise}
+     */
+    showFinishCard(result) {
+        this.finished = true;
+        this.finishresult = result;
+        const card = region(this.root, 'vrroom-finishcard');
+        if (!card || !this.session) {
+            window.location.href = result.redirecturl || this.config.finishurl;
+            return Promise.resolve();
+        }
+        region(this.root, 'vrroom-shell').classList.add('vrroom-finished');
+        const state = this.session.getState();
+        const visible = state.objectives.filter((o) => !state.hidden.has(o.id));
+        const done = visible.filter((o) => o.status === 'completed').length;
+        const title = this.config.template === 'escape'
+            ? getString('finishescaped', 'vrroomruntime_builtin', clockText(this.session.getElapsed()))
+            : getString('finishcomplete', 'vrroomruntime_builtin', {done: done, total: visible.length});
+        const max = Number(this.config.grademax) || 0;
+        const graded = !this.config.preview && max > 0 && typeof result.score === 'number';
+        const grade = graded
+            ? getString('finishgrade', 'vrroomruntime_builtin', {grade: formatPoints(result.score * max), max: formatPoints(max)})
+            : Promise.resolve('');
+        const pending = new Pending('vrroomruntime_builtin/launch:finishcard');
+        return Promise.all([title, grade]).then(([titletext, gradetext]) => {
+            region(this.root, 'vrroom-finish-title').textContent = titletext;
+            const gradeline = region(this.root, 'vrroom-finish-grade');
+            gradeline.textContent = gradetext;
+            gradeline.classList.toggle('d-none', gradetext === '');
+            const back = region(this.root, 'vrroom-finish-back');
+            back.setAttribute('href', this.config.courseurl || this.config.finishurl);
+            card.classList.remove('d-none');
+            const heading = region(this.root, 'vrroom-finish-title');
+            heading.focus({preventScroll: true});
+            announce(this.root, gradetext ? titletext + ' ' + gradetext : titletext);
+            return undefined;
+        }).catch(Notification.exception).then(() => pending.resolve());
+    }
+
+    /**
+     * "Look around": close the finish card; the room stays (the attempt is finished).
+     */
+    lookAround() {
+        const card = region(this.root, 'vrroom-finishcard');
+        if (card) {
+            card.classList.add('d-none');
+        }
+        const canvas = region(this.root, 'vrroom-canvas');
+        if (canvas) {
+            canvas.focus({preventScroll: true});
+        }
     }
 
     /**
@@ -393,16 +932,14 @@ export const init = (boot) => {
     const canstart = !!(boot.canattempt && boot.canstart);
     const canpreview = !!boot.canpreview;
     let strings = null;
-    return getStrings([
-        {key: 'previewnotice', component: 'vrroomruntime_builtin'},
-        {key: 'webglunavailable', component: 'vrroomruntime_builtin'},
-        {key: 'loadfailed', component: 'vrroomruntime_builtin'},
-        {key: 'allrequireddone', component: 'vrroomruntime_builtin'},
-        {key: 'statementsfailed', component: 'vrroomruntime_builtin'},
-        {key: 'attemptnotopen', component: 'vrroomruntime_builtin'},
-        {key: 'backtoactivity', component: 'vrroomruntime_builtin'},
-    ]).then(([previewnotice, webglunavailable, loadfailed, allrequireddone, statementsfailed, attemptnotopen, backtoactivity]) => {
-        strings = {previewnotice, webglunavailable, loadfailed, allrequireddone, statementsfailed, attemptnotopen, backtoactivity};
+    const keys = ['previewnotice', 'webglunavailable', 'loadfailed', 'allrequireddone', 'statementsfailed',
+        'attemptnotopen', 'backtoactivity', 'finishconfirmtitle', 'finishconfirm', 'finishattempt', 'exitpreview',
+        'headsetready'];
+    return getStrings(keys.map((key) => ({key: key, component: 'vrroomruntime_builtin'}))).then((values) => {
+        strings = {};
+        keys.forEach((key, i) => {
+            strings[key] = values[i];
+        });
         return Templates.renderForPromise('vrroomruntime_builtin/shell', {
             cmid: boot.cmid,
             canstart: canstart,

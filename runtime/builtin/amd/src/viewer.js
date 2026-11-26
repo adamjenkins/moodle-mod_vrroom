@@ -46,7 +46,11 @@ import {createXrPanels} from 'vrroomruntime_builtin/xrpanel';
 import {createAvatarLayer} from 'vrroomruntime_builtin/live/avatars';
 import {createStagebar} from 'vrroomruntime_builtin/stagebar';
 import {layoutKey, spreadOffset} from 'vrroomruntime_builtin/spawn';
-import {region, plainText, announce, showMessage, clearMessage, startScene} from 'vrroomruntime_builtin/util';
+import {region, plainText, announce, showMessage, clearMessage, startScene, showStageNotice, closeStageNotice}
+    from 'vrroomruntime_builtin/util';
+import {showLoading, previewUrlOf} from 'vrroomruntime_builtin/loading';
+import {prime as primeSound, setMuted, isMuted, followMedia, bindSoundButton, playChime, playDoor}
+    from 'vrroomruntime_builtin/sound';
 
 /** Distance within which Enter activates the object in the middle of the screen (m). */
 const REACH = 6;
@@ -81,6 +85,43 @@ const PANORAMA_REACH = 45;
 
 /** How far a controller ray selects elsewhere (m), as xrinput's default. */
 const XR_REACH = 30;
+
+/** Seconds of each half of the fade around a jump (a link pad, or a click on another level). */
+const FADE_TIME = 0.15;
+
+/** Radius of a link pad's ring (m); standing this close to its centre counts as standing on it. */
+const PAD_RADIUS = 0.45;
+
+/** How long the flying tip stays (ms). */
+const FLY_HINT_TIME = 8000;
+
+/** Id of the escape room's story board, shown as the intro card instead. */
+const STORY_ID = 't-story';
+
+/** Gap between the next-station arrow and the edge of the stage (px). */
+const ARROW_MARGIN = 34;
+
+/** Radius of the post a station marker is for the walker (m): walking stops RADIUS (0.3 m) beyond it. */
+const POST_RADIUS = 0.5;
+
+/** A click on a station this close (m) opens it at once; farther away the walker walks up to it first. */
+const APPROACH_NEAR = 1.6;
+
+/** Where the walker stops in front of a clicked station (m from its marker). */
+const APPROACH_STOP = 0.95;
+
+/** The longest walk up to a clicked station before it opens anyway (ms). */
+const APPROACH_TIMEOUT = 10000;
+
+/** How long the way out of an escape room takes: the door opening and the light coming up (s). */
+const CELEBRATE_TIME = 1.1;
+
+/**
+ * Sessions whose escape room intro card was closed with "Start" in this page.
+ *
+ * @type {WeakSet<Object>}
+ */
+const introdone = new WeakSet();
 
 /**
  * Where each session's walker last stood in the 3D room, so switching to the list view and back
@@ -143,6 +184,162 @@ const clockText = (seconds) => {
 };
 
 /**
+ * Say in the room that a file failed to load. The room's own model failing gets a clear notice in
+ * the stage (a plain room is shown instead), with the reason for teachers; another model, a
+ * picture or a 360° photo gets the short message.
+ *
+ * @param {HTMLElement} root The viewer root.
+ * @param {Object} strings The viewer's strings.
+ * @param {*} error The error.
+ * @param {Object|null} item What failed (the environment, or an item).
+ * @param {boolean} explain Add the reason (teachers).
+ */
+const reportLoadError = (root, strings, error, item, explain) => {
+    const environment = item && item.kind === 'environment';
+    if (environment && item.type === 'panorama') {
+        showMessage(root, strings.panoramafailed, 'warning');
+        return;
+    }
+    if (!environment) {
+        showMessage(root, strings.modelfailed, 'warning');
+        return;
+    }
+    const lines = [strings.roomfailed];
+    const reason = error && error.message ? String(error.message) : String(error || '');
+    if (explain && reason) {
+        lines.push(strings.roomfailedreason.replace('{reason}', reason));
+    }
+    showStageNotice(root, lines, {key: 'roomfailed', level: 'warning', closelabel: strings.closelabel});
+};
+
+/**
+ * An escape room's story as a card over the room with "Start", on entry (not when coming back to a
+ * saved place, and once per page). The story is not built as a board in the room.
+ *
+ * @param {HTMLElement} root The viewer root.
+ * @param {Object} session The session.
+ * @param {Object} doc The current scene.
+ * @param {Object} config The launch config.
+ * @param {boolean} resumed The walker came back to a saved place.
+ * @param {HTMLElement} canvas The canvas (the focus goes back to it).
+ */
+const showIntro = (root, session, doc, config, resumed, canvas) => {
+    const card = region(root, 'vrroom-intro');
+    const items = doc && Array.isArray(doc.interactables) ? doc.interactables : [];
+    const story = items.find((i) => i && i.id === STORY_ID && i.kind === 'text');
+    if (!card || !story || resumed || introdone.has(session)) {
+        return;
+    }
+    const title = region(root, 'vrroom-intro-title');
+    const text = region(root, 'vrroom-intro-text');
+    if (title) {
+        title.textContent = plainText(story.name || doc.name || '');
+    }
+    if (text) {
+        text.textContent = plainText(story.text || '');
+    }
+    const start = card.querySelector('[data-action="vrroom-intro-start"]');
+    const close = (e) => {
+        if (e) {
+            e.preventDefault();
+        }
+        introdone.add(session);
+        card.classList.add('d-none');
+        canvas.focus({preventScroll: true});
+    };
+    if (start) {
+        start.addEventListener('click', close, {once: true});
+    }
+    card.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && !card.classList.contains('d-none')) {
+            close(e);
+        }
+    });
+    card.classList.remove('d-none');
+    if (start) {
+        start.focus({preventScroll: true});
+    }
+};
+
+/**
+ * Teachers: say in the room when its pack room is not installed on this site (a plain room is shown).
+ *
+ * @param {HTMLElement} root The viewer root.
+ * @param {Object} doc The current scene.
+ * @param {Object} strings The viewer's strings.
+ */
+const showMissingRoom = (root, doc, strings) => {
+    const env = doc && doc.environment;
+    if (!env || env.type !== 'pack' || !env.missing) {
+        return;
+    }
+    const name = `${env.pack || ''}/${env.room || ''}`;
+    // This says more than "could not be loaded".
+    closeStageNotice(root, 'roomfailed');
+    showStageNotice(root, strings.roommissing.replace('{room}', name), {key: 'roommissing', level: 'warning',
+        closelabel: strings.closelabel});
+};
+
+/**
+ * Prototype-only test aid: remove before release. Add pose(), walkTo(), look(), placeAt(), showPeer()
+ * and hidePeer() to root.vrroomTest. Only called when the launch config's testhooks is true (the
+ * site is in developer debug mode and the user can manage the activity; config_builder sets it).
+ *
+ * @param {Object} hooks root.vrroomTest.
+ * @param {Object} env {controls, camera, scene3, rig, avatarOptions(live), getAvatars(), setAvatars(layer),
+ *     isStopped(), approach(name), celebrate()}
+ */
+const addTestAids = (hooks, env) => {
+    const {controls} = env;
+    hooks.pose = () => {
+        const position = controls.getPosition();
+        return {x: position[0], y: position[1], z: position[2], yaw: controls.getYaw(), pitch: controls.getPitch(),
+            movement: controls.getMovement()};
+    };
+    hooks.walkTo = (x, z) => {
+        if (!controls.walkTo(x, z)) {
+            return Promise.resolve(false);
+        }
+        const started = Date.now();
+        return new Promise((resolve) => {
+            const check = () => {
+                if (env.isStopped() || Date.now() - started > 60000) {
+                    resolve(false);
+                } else if (!controls.isWalking()) {
+                    const here = controls.getPosition();
+                    resolve(Math.hypot(here[0] - Number(x), here[2] - Number(z)) < 0.5);
+                } else {
+                    window.setTimeout(check, 100);
+                }
+            };
+            window.setTimeout(check, 100);
+        });
+    };
+    hooks.look = (yawdeg, pitchdeg) => controls.setLook(yawdeg, pitchdeg);
+    // A click on a station by its name: the walker walks up to it, stops in front and opens it.
+    hooks.clickStation = (name) => env.approach(name);
+    // The way out of an escape room (door, light, sound) without finishing anything.
+    hooks.celebrate = () => env.celebrate([]);
+    hooks.placeAt = (x, y, z, yawdeg) => controls.placeAt([Number(x), Number(y), Number(z)],
+        yawdeg === undefined ? null : yawdeg);
+    hooks.showPeer = (options) => {
+        let layer = env.getAvatars();
+        if (!layer) {
+            // Outside a live room the avatar layer is made for this aid alone (it sends nothing).
+            layer = createAvatarLayer(THREE, env.avatarOptions(null));
+            env.setAvatars(layer);
+        }
+        return layer.showTestPeer(options);
+    };
+    hooks.hidePeer = (name) => {
+        const layer = env.getAvatars();
+        if (layer) {
+            layer.hideTestPeer(name);
+        }
+    };
+};
+
+/**
  * Set up the renderer and the first room once the strings are loaded, then run the room.
  *
  * @param {Object} base {root, session, config, live, stage, canvas, scenes} from start().
@@ -152,14 +349,17 @@ const clockText = (seconds) => {
 const prepareRoom = (base, values) => {
     const {root, session, config, live, stage, canvas, scenes} = base;
     const [loading, modelfailed, locked, entervr, enterar, entermr, exitxr, xrinsecure, xrfailed, xrplace,
-        panoramafailed] = values;
+        panoramafailed, closelabel, roomfailed, roomfailedreason, roommissing] = values;
     const strings = {loading, modelfailed, locked, entervr, enterar, entermr, exitxr, xrinsecure, xrfailed, xrplace,
-        panoramafailed};
+        panoramafailed, closelabel, roomfailed, roomfailedreason, roommissing};
+    // Teachers (preview, or the prototype's test aids) see why a room's model failed.
+    const explain = !!(config.preview || config.testhooks);
     if (!startScene(config)) {
         throw new Error('No scene in the launch config');
     }
     stage.classList.remove('d-none');
-    showMessage(root, loading, 'info');
+    // The loading bar over the stage, fed by the model downloads, with the room's picture behind it.
+    const loadbar = showLoading(root, loading, previewUrlOf(startScene(config)));
 
     const renderer = new THREE.WebGLRenderer({canvas: canvas, antialias: true});
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -171,7 +371,7 @@ const prepareRoom = (base, values) => {
     rig.add(camera);
     scene3.add(rig);
     // Hubs rooms keep their baked lighting (MOZ_lightmap).
-    const loader = registerMozLightmap(new GLTFLoader());
+    const loader = loadbar.wrap(registerMozLightmap(new GLTFLoader()));
     const textureloader = new THREE.TextureLoader();
     let stopped = false;
 
@@ -184,10 +384,10 @@ const prepareRoom = (base, values) => {
         onLoadError: (error, item) => {
             Log.debug(error);
             if (!stopped) {
-                const photo = item && item.kind === 'environment' && item.type === 'panorama';
-                showMessage(root, photo ? strings.panoramafailed : strings.modelfailed, 'warning');
+                reportLoadError(root, strings, error, item, explain);
             }
         },
+        omit: [STORY_ID],
         roomName: (sceneid) => {
             const target = scenes.find((s) => s.id === sceneid);
             return target ? target.name : null;
@@ -208,14 +408,14 @@ const prepareRoom = (base, values) => {
         return buildScene(THREE, doc, roomOptions());
     }).then((handle) => run({
         root, session, config, scenes, stage, canvas, renderer, scene3, camera, rig, strings, roomOptions,
-        doc, handle, resume: resumestate, live: live, setStopped: () => {
+        doc, handle, resume: resumestate, live: live, loadbar: loadbar, setStopped: () => {
             stopped = true;
         },
     })).catch((error) => {
         stopped = true;
         renderer.setAnimationLoop(null);
         renderer.dispose();
-        clearMessage(root, loading);
+        loadbar.done();
         throw error;
     });
 };
@@ -248,6 +448,10 @@ export const start = (root, session, config, options = {}) => {
         {key: 'xrfailed', component: 'vrroomruntime_builtin'},
         {key: 'xrplace', component: 'vrroomruntime_builtin'},
         {key: 'panoramaloadfailed', component: 'vrroomruntime_builtin'},
+        {key: 'closebuttontitle', component: 'core'},
+        {key: 'roommodelfailed', component: 'vrroomruntime_builtin'},
+        {key: 'roommodelfailedreason', component: 'vrroomruntime_builtin', param: '{reason}'},
+        {key: 'roompackmissing', component: 'vrroomruntime_builtin', param: '{room}'},
     ]).then((values) => prepareRoom({root, session, config, live, stage, canvas, scenes}, values)).then((handle) => {
         pending.resolve();
         return handle;
@@ -322,15 +526,16 @@ const run = (p) => {
     scene3.add(current.handle.root);
 
     // The other people in a live room, as avatars in the current room.
-    const avatars = p.live ? createAvatarLayer(THREE, {
-        live: p.live,
+    const avatarOptions = (live) => ({
+        live: live,
         camera: camera,
         getRoomRoot: () => current.handle.root,
         getSceneId: () => current.doc.id,
         getGrip: (h) => (xrinput ? xrinput.getGrip(h) : null),
         getHand: (i) => renderer.xr.getHand(i),
         isPanorama: () => isPanorama(),
-    }) : null;
+    });
+    let avatars = p.live ? createAvatarLayer(THREE, avatarOptions(p.live)) : null;
     if (avatars) {
         avatars.setRoom(current.handle.root, current.doc.id);
         avatars.setMode('3d');
@@ -419,7 +624,20 @@ const run = (p) => {
         }
     };
 
-    // Media.
+    // Media. The room's audio and video elements follow the HUD's sound switch.
+    let unfollow = [];
+    const followRoomMedia = (handle) => {
+        unfollow.forEach((fn) => fn());
+        unfollow = [];
+        const follow = () => handle.items.forEach((record) => {
+            if (record.media && handle === current.handle) {
+                unfollow.push(followMedia(record.media));
+            }
+        });
+        follow();
+        Promise.resolve(handle.ready).then(follow).catch(() => null);
+    };
+    followRoomMedia(current.handle);
     const mediaOf = (id) => {
         const record = current.handle.items.get(id);
         return record && record.media ? record : null;
@@ -596,7 +814,7 @@ const run = (p) => {
         const others = avoid.length > 0 || (p.live && p.live.isJoined() && p.live.getPeers().length > 0);
         if (p.live && others) {
             const offset = spreadOffset(String((p.config && p.config.userid) || ''));
-            const spread = controls.findStart([base[0] + offset[0], 0, base[2] + offset[1]], yaw, {
+            const spread = controls.findStart([base[0] + offset[0], base[1], base[2] + offset[1]], yaw, {
                 avoid: avoid,
                 from: [base[0], base[2]],
                 maxradius: 1,
@@ -711,6 +929,36 @@ const run = (p) => {
         obstacleversion++;
         current.handle.setHidden(session.getState().hidden);
         current.handle.setLocked((item) => item.kind === 'hotspot' && !!item.zone && session.isZoneLocked(item.zone));
+        if (typeof current.handle.setStates === 'function') {
+            current.handle.setStates(stationStateFn());
+        }
+    };
+
+    /**
+     * How each station stands in the task graph: locked, the next one, done, or still to do.
+     *
+     * @returns {Function} fn(item) → 'locked'|'next'|'done'|'todo'
+     */
+    const stationStateFn = () => {
+        const state = session.getState();
+        const objectives = (state.objectives || []).filter((o) => !state.hidden.has(o.id));
+        const next = objectives.find((o) => o.status === 'available') || null;
+        return (item) => {
+            if (item.kind !== 'hotspot') {
+                return 'todo';
+            }
+            if (item.zone && session.isZoneLocked(item.zone)) {
+                return 'locked';
+            }
+            const content = item.content || {};
+            const slot = content.question === null || content.question === undefined ? null : Number(content.question);
+            const mine = objectives.filter((o) => (o.type === 'visit_zone' && item.zone && o.zone === item.zone) ||
+                (o.type === 'answer_question' && slot !== null && o.slot === slot) || o.target === item.id);
+            if (next && mine.indexOf(next) >= 0) {
+                return 'next';
+            }
+            return mine.length && mine.every((o) => o.status === 'completed') ? 'done' : 'todo';
+        };
     };
 
     // Change room (portal or teleport effect), then go to a start point.
@@ -743,6 +991,8 @@ const run = (p) => {
             }
             current.handle.dispose();
             current = {doc: doc, handle: handle};
+            approaching = null;
+            followRoomMedia(handle);
             refreshObstaclesWhenLoaded(handle);
             grabbed.clear();
             scene3.add(handle.root);
@@ -751,6 +1001,7 @@ const run = (p) => {
                 p.live.setLocalMode(xrmode || '3d', doc.id);
             }
             controls.setBounds(handle.environment.bounds);
+            buildPads();
             applyLook();
             applyState();
             applyRoomKind();
@@ -862,17 +1113,402 @@ const run = (p) => {
     };
     refreshObstaclesWhenLoaded(current.handle);
 
+    // Station markers are posts the walker stops in front of (not in a 360° photo, where nobody walks).
+    let postcache = null;
+    const stationPosts = () => {
+        const handle = current.handle;
+        if (postcache && postcache.handle === handle && postcache.version === obstacleversion) {
+            return postcache.list;
+        }
+        const list = [];
+        const where = new THREE.Vector3();
+        if (!isPanorama()) {
+            handle.root.updateMatrixWorld(true);
+            handle.items.forEach((record) => {
+                if (record.badgecanvas && record.sphere && isShown(record.group)) {
+                    record.sphere.getWorldPosition(where);
+                    list.push({x: where.x, z: where.z, r: POST_RADIUS, y0: where.y - 2.2, y1: where.y + 0.4});
+                }
+            });
+        }
+        postcache = {handle: handle, version: obstacleversion, list: list};
+        return list;
+    };
+
+    // The walk mesh of the current room, or null: the flat floor at y = 0.
+    const currentWalk = () => {
+        const env = current.handle.environment;
+        return env && !env.panorama && env.walk && !(xrmode === 'ar' || xrmode === 'mr') ? env.walk : null;
+    };
+
+    // A short fade to black and back around a jump. The veil hangs just in front of the camera.
+    const veil = new THREE.Mesh(
+        new THREE.PlaneGeometry(4, 4),
+        new THREE.MeshBasicMaterial({color: 0x000000, transparent: true, opacity: 0, depthTest: false, depthWrite: false})
+    );
+    veil.name = 'vrroom-fade';
+    veil.position.set(0, 0, -0.15);
+    veil.renderOrder = 1000;
+    veil.frustumCulled = false;
+    veil.visible = false;
+    camera.add(veil);
+    let fade = null;
+    /**
+     * Fade out, run move, fade in.
+     *
+     * @param {Function} move Called when the view is black.
+     */
+    const fadeAround = (move) => {
+        if (fade) {
+            return;
+        }
+        fade = {time: 0, move: move, moved: false};
+        veil.visible = true;
+    };
+    /**
+     * Advance the fade.
+     *
+     * @param {number} dt Seconds.
+     */
+    const updateFade = (dt) => {
+        if (!fade) {
+            return;
+        }
+        fade.time += Math.min(0.1, Math.max(0, dt));
+        if (!fade.moved && fade.time >= FADE_TIME) {
+            fade.moved = true;
+            try {
+                fade.move();
+            } catch (error) {
+                Log.debug(error);
+            }
+        }
+        const t = fade.time / FADE_TIME;
+        veil.material.opacity = t <= 1 ? t : Math.max(0, 2 - t);
+        if (t >= 2) {
+            fade = null;
+            veil.visible = false;
+            veil.material.opacity = 0;
+        }
+    };
+    /**
+     * Jump to a floor point of the current room (desktop: the controls; VR: the rig) with a short fade.
+     *
+     * @param {number[]} position [x, y, z]
+     * @param {number|null} yaw Degrees, or null to keep the facing.
+     */
+    const jumpTo = (position, yaw) => {
+        if (switching || (xrmode && xrmode !== 'vr')) {
+            return;
+        }
+        fadeAround(() => {
+            if (xrmode === 'vr' && xrinput) {
+                xrinput.moveHeadTo(position, yaw);
+            } else if (!xrmode) {
+                controls.teleport(position, yaw);
+            }
+        });
+    };
+
+    // Link pads: marked floor spots of a pack room that teleport to another part of its walk mesh
+    // (the environment's links: {from, to, yaw}). Rebuilt with each room.
+    const padgeometry = new THREE.RingGeometry(PAD_RADIUS * 0.75, PAD_RADIUS, 40).rotateX(-Math.PI / 2);
+    const paddiscgeometry = new THREE.CircleGeometry(PAD_RADIUS * 0.75, 40).rotateX(-Math.PI / 2);
+    let pads = [];
+    let padroom = null;
+    const clearPads = () => {
+        pads.forEach((pad) => {
+            if (pad.group.parent) {
+                pad.group.parent.remove(pad.group);
+            }
+            pad.ring.material.dispose();
+            pad.disc.material.dispose();
+            if (pad.label) {
+                pad.label.material.map.dispose();
+                pad.label.material.dispose();
+            }
+        });
+        pads = [];
+    };
+    /**
+     * A text label sprite for a pad.
+     *
+     * @param {string} text Plain text.
+     * @returns {Object} THREE.Sprite
+     */
+    const padLabel = (text) => {
+        const canvas2d = document.createElement('canvas');
+        canvas2d.width = 512;
+        canvas2d.height = 96;
+        const context = canvas2d.getContext('2d');
+        if (context) {
+            context.fillStyle = 'rgba(16, 24, 40, 0.75)';
+            context.fillRect(0, 0, canvas2d.width, canvas2d.height);
+            context.fillStyle = '#ffffff';
+            context.font = '44px sans-serif';
+            context.textAlign = 'center';
+            context.textBaseline = 'middle';
+            context.fillText(text, canvas2d.width / 2, canvas2d.height / 2, canvas2d.width - 24);
+        }
+        const texture = new THREE.CanvasTexture(canvas2d);
+        texture.colorSpace = THREE.SRGBColorSpace;
+        const sprite = new THREE.Sprite(new THREE.SpriteMaterial({map: texture, transparent: true, depthWrite: false}));
+        sprite.scale.set(1.2, 0.225, 1);
+        sprite.position.set(0, 1.1, 0);
+        return sprite;
+    };
+    const buildPads = () => {
+        clearPads();
+        const env = current.doc.environment || {};
+        const handle = current.handle;
+        padroom = handle;
+        const links = env.type === 'pack' && Array.isArray(env.links) && handle.environment && handle.environment.walk
+            ? env.links : [];
+        const levels = Array.isArray(env.levels) ? env.levels : [];
+        links.forEach((link) => {
+            if (!link || !Array.isArray(link.from) || !Array.isArray(link.to)) {
+                return;
+            }
+            const from = vec3(link.from, [0, 0, 0]);
+            const to = vec3(link.to, [0, 0, 0]);
+            const group = new THREE.Group();
+            group.name = 'vrroom-link';
+            group.position.set(from[0], from[1] + 0.02, from[2]);
+            const ring = new THREE.Mesh(padgeometry, new THREE.MeshBasicMaterial({
+                color: 0x6ea8fe, transparent: true, opacity: 0.9, side: THREE.DoubleSide,
+            }));
+            const disc = new THREE.Mesh(paddiscgeometry, new THREE.MeshBasicMaterial({
+                color: 0x6ea8fe, transparent: true, opacity: 0.25, side: THREE.DoubleSide, depthWrite: false,
+            }));
+            group.add(ring);
+            group.add(disc);
+            handle.root.add(group);
+            const pad = {group: group, ring: ring, disc: disc, label: null, from: from, to: to,
+                yaw: Number.isFinite(Number(link.yaw)) ? Number(link.yaw) : null};
+            ring.userData.vrroomPad = pad;
+            disc.userData.vrroomPad = pad;
+            pads.push(pad);
+            // The label names the level the pad leads to (the level whose floor is nearest the target).
+            let level = null;
+            levels.forEach((l) => {
+                if (l && Number.isFinite(Number(l.y)) &&
+                        (!level || Math.abs(Number(l.y) - to[1]) < Math.abs(Number(level.y) - to[1]))) {
+                    level = l;
+                }
+            });
+            const text = level && level.name
+                ? getString('linkto', 'vrroomruntime_builtin', plainText(String(level.name)))
+                : getString('linkpad', 'vrroomruntime_builtin');
+            text.then((label) => {
+                if (padroom === handle && pads.includes(pad)) {
+                    pad.label = padLabel(label);
+                    group.add(pad.label);
+                    ring.name = label;
+                }
+                return undefined;
+            }).catch((error) => Log.debug(error));
+        });
+    };
+    const padOf = (object) => {
+        let o = object;
+        while (o) {
+            if (o.userData && o.userData.vrroomPad) {
+                return o.userData.vrroomPad;
+            }
+            o = o.parent;
+        }
+        return null;
+    };
+    const pickPad = (ndc) => {
+        if (!pads.length) {
+            return null;
+        }
+        camera.updateMatrixWorld(true);
+        raycaster.setFromCamera(new THREE.Vector2(ndc.x, ndc.y), camera);
+        raycaster.far = REACH * 3;
+        const hit = raycaster.intersectObjects(pads.map((pad) => pad.disc), false)[0];
+        raycaster.far = Infinity;
+        return hit ? padOf(hit.object) : null;
+    };
+    const padUnderfoot = () => {
+        const position = controls.getPosition();
+        return pads.find((pad) => Math.hypot(position[0] - pad.from[0], position[2] - pad.from[2]) <= PAD_RADIUS &&
+            Math.abs(position[1] - pad.from[1]) < 1) || null;
+    };
+    const usePad = (pad) => {
+        jumpTo(pad.to.slice(), pad.yaw);
+    };
+    buildPads();
+
+    // A click on a station far away: walk up to it, stop in front of it (in its zone when it has one)
+    // and open it there. {item, until} while walking.
+    let approaching = null;
+    /**
+     * Where to stop in front of a station: towards its zone's centre when the zone is beside the
+     * marker, else on the line from the walker, APPROACH_STOP short of the marker.
+     *
+     * @param {Object} item The station.
+     * @param {Object} station World position of its marker (THREE.Vector3).
+     * @param {number} ux Unit direction from the walker to the station, x.
+     * @param {number} uz Unit direction from the walker to the station, z.
+     * @returns {number[]} [x, z]
+     */
+    const stopPoint = (item, station, ux, uz) => {
+        const zone = item.zone ? zonesOf(current.doc).find((z) => z.id === item.zone) : null;
+        if (zone) {
+            const c = vec3(zone.center, [0, 0, 0]);
+            const dx = c[0] - station.x;
+            const dz = c[2] - station.z;
+            const length = Math.hypot(dx, dz);
+            if (length > 0.3 && length < 3) {
+                return [station.x + dx / length * APPROACH_STOP, station.z + dz / length * APPROACH_STOP];
+            }
+        }
+        return [station.x - ux * APPROACH_STOP, station.z - uz * APPROACH_STOP];
+    };
+    /**
+     * Open a clicked interactable: a station far away is walked up to first (walking only, not in a
+     * photo or XR); everything else opens at once.
+     *
+     * @param {Object} item The interactable.
+     */
+    const approach = (item) => {
+        const record = current.handle.items.get(item.id);
+        if (item.kind !== 'hotspot' || !record || !record.sphere || isPanorama() || xrmode ||
+                controls.getMovement() !== 'walk') {
+            activate(item);
+            return;
+        }
+        const station = record.sphere.getWorldPosition(new THREE.Vector3());
+        const here = controls.getPosition();
+        const dx = station.x - here[0];
+        const dz = station.z - here[2];
+        const distance = Math.hypot(dx, dz);
+        if (distance <= APPROACH_NEAR) {
+            activate(item);
+            return;
+        }
+        const stop = stopPoint(item, station, dx / distance, dz / distance);
+        if (!controls.walkTo(stop[0], stop[1])) {
+            activate(item);
+            return;
+        }
+        approaching = {item: item, handle: current.handle, until: Date.now() + APPROACH_TIMEOUT};
+    };
+    /** Each frame: open the station walked up to once the walk is over. */
+    const checkApproach = () => {
+        if (!approaching || (controls.isWalking() && Date.now() < approaching.until)) {
+            return;
+        }
+        const {item, handle} = approaching;
+        approaching = null;
+        if (handle === current.handle && !switching) {
+            activate(item);
+        }
+    };
+
+    // The way out of an escape room: the door fades away, the light comes up and a door sound plays.
+    let celebration = null;
+    /**
+     * Start the way out: fade the exit door (the props and models named as the completed objectives'
+     * targets, and the template's exit door p-exit) and bring the lights up.
+     *
+     * @param {Object[]} objectives The objectives just completed.
+     * @returns {Promise} Resolved when it is over (about CELEBRATE_TIME).
+     */
+    const celebrate = (objectives) => {
+        if (celebration) {
+            return celebration.promise;
+        }
+        playDoor();
+        const ids = new Set(['p-exit']);
+        (objectives || []).forEach((o) => {
+            if (o && o.target) {
+                ids.add(o.target);
+            }
+        });
+        const materials = new Set();
+        const fading = [];
+        const collect = (object) => {
+            fading.push(object);
+            object.traverse((node) => (Array.isArray(node.material) ? node.material : [node.material]).forEach((m) => {
+                if (m && !materials.has(m)) {
+                    materials.add(m);
+                }
+            }));
+        };
+        current.handle.props.forEach((record, id) => (ids.has(id) && record.mesh ? collect(record.mesh) : null));
+        current.handle.items.forEach((record, id) => (ids.has(id) && record.kind !== 'hotspot' ? collect(record.group) : null));
+        const lights = [];
+        scene3.traverse((node) => {
+            if (node.isLight) {
+                lights.push({light: node, base: node.intensity, gain: node.isAmbientLight || node.isHemisphereLight ? 1.8 : 1.3});
+            }
+        });
+        const fades = Array.from(materials).map((m) => ({material: m, base: m.opacity, transparent: m.transparent}));
+        fades.forEach((f) => {
+            f.material.transparent = true;
+            f.material.needsUpdate = true;
+        });
+        const exposure = renderer.toneMappingExposure;
+        let finished = null;
+        const promise = new Promise((resolve) => {
+            finished = resolve;
+        });
+        celebration = {time: 0, fading: fading, fades: fades, lights: lights, exposure: exposure, resolve: finished,
+            promise: promise};
+        return promise;
+    };
+    /**
+     * Advance the way out.
+     *
+     * @param {number} dt Seconds.
+     */
+    const updateCelebration = (dt) => {
+        if (!celebration || celebration.over) {
+            return;
+        }
+        celebration.time += Math.min(0.1, Math.max(0, dt));
+        const t = Math.min(1, celebration.time / CELEBRATE_TIME);
+        // Ease out: quick at first, settling at the end.
+        const e = 1 - (1 - t) * (1 - t);
+        celebration.fades.forEach((f) => {
+            f.material.opacity = f.base * (1 - e);
+        });
+        celebration.lights.forEach((l) => {
+            l.light.intensity = l.base * (1 + (l.gain - 1) * e);
+        });
+        renderer.toneMappingExposure = celebration.exposure * (1 + 0.3 * e);
+        if (t >= 1) {
+            celebration.over = true;
+            celebration.fading.forEach((object) => {
+                object.visible = false;
+            });
+            obstacleversion++;
+            celebration.resolve();
+        }
+    };
+
     // Controls (desktop and touch) move the rig.
     const controls = attach(camera, canvas, {
         obstacles: obstacleMeshes,
+        posts: stationPosts,
         bounds: current.handle.environment.bounds,
         eyeHeight: EYE,
         rig: rig,
         stick: region(root, 'vrroom-stick'),
+        // The walk mesh of a pack room that has one (floors, stairs, upper levels); none elsewhere.
+        walkmesh: () => currentWalk(),
+        onJump: (position) => jumpTo(position, null),
         onClick: (ndc) => {
+            const pad = pickPad(ndc);
+            if (pad) {
+                usePad(pad);
+                return true;
+            }
             const item = pick(ndc, Infinity);
             if (item) {
-                activate(item);
+                approach(item);
                 return true;
             }
             return false;
@@ -881,13 +1517,170 @@ const run = (p) => {
             const item = pick({x: 0, y: 0}, isPanorama() ? PANORAMA_REACH : REACH);
             if (item) {
                 activate(item);
+                return;
+            }
+            // Enter on a link pad, or looking at one, takes it.
+            const pad = padUnderfoot() || pickPad({x: 0, y: 0});
+            if (pad) {
+                usePad(pad);
             }
         },
         onTouch: () => stage.classList.add('vrroom-touch'),
         onZoom: (factor) => zoomBy(factor),
+        onHome: () => goHome(),
+        onMovement: (state) => showMovement(state),
+        flyUp: stage.querySelector('[data-action="vrroom-fly-up"]'),
+        flyDown: stage.querySelector('[data-action="vrroom-fly-down"]'),
     });
+
+    // A touch screen (a phone or a tablet) shows the stick, and the fly buttons beside it while flying,
+    // from the start, not only after the first touch.
+    const touchscreen = () => {
+        try {
+            const coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+            return coarse || (navigator.maxTouchPoints > 0 && Math.min(window.innerWidth, window.innerHeight) < 768);
+        } catch (e) {
+            return false;
+        }
+    };
+    if (touchscreen()) {
+        stage.classList.add('vrroom-touch');
+    }
+
+    // Movement: walk, fly, fly through walls (no-clip). The activity's graph may set the most it allows
+    // ('movement': 'walk' | 'fly' | 'noclip'); without it escape rooms walk only and every other room allows all three.
+    const movementLimit = () => {
+        const graph = p.config && p.config.graph && typeof p.config.graph === 'object' ? p.config.graph : {};
+        const states = ['walk', 'fly', 'noclip'];
+        if (states.includes(graph.movement)) {
+            return graph.movement;
+        }
+        if (p.config && states.includes(p.config.movement)) {
+            return p.config.movement;
+        }
+        return p.config && p.config.template === 'escape' ? 'walk' : 'noclip';
+    };
+    controls.setAllowedMovement(movementLimit());
+    const flytoggle = stage.querySelector('[data-action="vrroom-fly-toggle"]');
+    const flystate = flytoggle ? flytoggle.querySelector('[data-region="vrroom-fly-state"]') : null;
+    const flyaction = flytoggle ? flytoggle.querySelector('[data-region="vrroom-fly-action"]') : null;
+    const flypad = region(root, 'vrroom-fly-pad');
+    let flyhintshown = false;
+    let flyhint = null;
+    const STATEWORDS = {walk: 'movewalk', fly: 'movefly', noclip: 'movenoclip'};
+    const ACTIONWORDS = {walk: 'movetowalk', fly: 'movetofly', noclip: 'movetonoclip'};
+    /**
+     * The first switch to flying in this page: a short tip in the stage (keys, or the touch buttons).
+     */
+    const showFlyHint = () => {
+        if (flyhintshown) {
+            return;
+        }
+        flyhintshown = true;
+        const touch = stage.classList.contains('vrroom-touch');
+        const lines = [touch ? 'flyhinttouch' : 'flyhintdesktop'];
+        if (controls.getAllowedMovement().includes('noclip')) {
+            lines.push(touch ? 'flyhintmoretouch' : 'flyhintmore');
+        }
+        lines.push('flyhintclose');
+        getStrings(lines.map((key) => ({key: key, component: 'vrroomruntime_builtin'}))).then((texts) => {
+            const closelabel = texts.pop();
+            // Two lines near the bottom of the room; it goes by itself after a few seconds.
+            flyhint = showStageNotice(root, texts, {key: 'flyhint', level: 'info', timeout: FLY_HINT_TIME,
+                closelabel: closelabel});
+            return undefined;
+        }).catch((error) => Log.debug(error));
+    };
+    /**
+     * Show the movement state: the HUD button (the state's word; its accessible name says what a
+     * press does), the touch up and down buttons, and root's data-vrroom-movement (for peers and tests).
+     *
+     * @param {string} state 'walk', 'fly' or 'noclip'.
+     */
+    const showMovement = (state) => {
+        root.dataset.vrroomMovement = state;
+        const flying = state !== 'walk';
+        if (flypad) {
+            flypad.classList.toggle('d-none', !flying || !stage.classList.contains('vrroom-touch'));
+        }
+        if (flytoggle) {
+            // The state's picture: a walking figure, wings, or wings with a dashed wall (through walls).
+            flytoggle.querySelectorAll('[data-movement-icon]').forEach((icon) => {
+                icon.classList.toggle('d-none', icon.dataset.movementIcon !== state);
+            });
+            flytoggle.setAttribute('aria-pressed', flying ? 'true' : 'false');
+            getString(STATEWORDS[state] || 'movewalk', 'vrroomruntime_builtin').then((word) => {
+                if (flystate) {
+                    flystate.textContent = word;
+                }
+                return getString(ACTIONWORDS[controls.nextMovement()] || 'movetowalk', 'vrroomruntime_builtin');
+            }).then((action) => {
+                if (flyaction) {
+                    flyaction.textContent = action;
+                }
+                return undefined;
+            }).catch((error) => Log.debug(error));
+        }
+        if (flying) {
+            showFlyHint();
+        } else if (flyhint) {
+            flyhint.close();
+            flyhint = null;
+        }
+    };
+    // The toggle shows in walkable rooms whose activity allows flying.
+    const updateFlyToggle = () => {
+        if (flytoggle) {
+            flytoggle.classList.toggle('d-none', isPanorama() || controls.getAllowedMovement().length < 2);
+        }
+    };
+    if (flytoggle) {
+        flytoggle.addEventListener('click', () => {
+            controls.cycleMovement();
+            canvas.focus({preventScroll: true});
+        });
+    }
+    /** Back to the start point of the room, walking (Home, the API, or nowhere to land after flight). */
+    const goHome = () => {
+        if (switching || (xrmode && xrmode !== 'vr')) {
+            return;
+        }
+        if (controls.getMovement() !== 'walk') {
+            controls.setMovement('walk', false);
+        }
+        fadeAround(() => placeAtSpawn(null));
+    };
+    /** VR: the B / Y button flies (the most the activity allows) or lands, settling on the floor below. */
+    const vrFlyToggle = () => {
+        if (controls.getMovement() === 'walk') {
+            const allowed = controls.getAllowedMovement();
+            controls.setMovement(allowed.includes('noclip') ? 'noclip' : 'fly', false);
+            return;
+        }
+        controls.setMovement('walk', false);
+        const head = camera.getWorldPosition(new THREE.Vector3());
+        const walkapi = currentWalk();
+        let level = 0;
+        if (walkapi) {
+            const below = walkapi.heightBelow(head.x, head.z, rig.position.y);
+            level = below === null ? rig.position.y : below;
+        }
+        const spot = controls.findStart([head.x, level, head.z], userYaw() / DEG, {maxradius: 3});
+        if (spot.free) {
+            jumpTo(spot.position, null);
+        } else {
+            goHome();
+        }
+    };
+    showMovement(controls.getMovement());
+    updateFlyToggle();
+
     // The bar under the room: fullscreen and reversed dragging (the user's preferences).
     const stagebar = createStagebar(root, controls, (p.config && p.config.look) || {});
+    // Sound: the HUD's switch, and the audio context made on the first click or key in the room.
+    const unbindsound = bindSoundButton(stage.querySelector('[data-action="vrroom-sound-toggle"]'));
+    stage.addEventListener('pointerdown', primeSound);
+    stage.addEventListener('keydown', primeSound);
     // The first place: the saved one when a person still fits there, else a free spot at the start point.
     const placeFirst = (place) => {
         current.handle.root.updateMatrixWorld(true);
@@ -914,6 +1707,9 @@ const run = (p) => {
     placeFirst(resume);
 
     // Where zones are tested from: the walking position, or the head in VR and mixed reality (null: no zones now).
+    // Flying too: the point is the flier's feet (the eye less 1.6 m; in VR the rig's floor under the head).
+    // A zone box stands about 3 m tall from its floor, so flying high over a station does not fire it,
+    // while landing on it or hovering low over it does.
     const zonePoint = () => {
         if (!xrmode) {
             return controls.getPosition();
@@ -921,7 +1717,8 @@ const run = (p) => {
         if (xrmode === 'vr' || (xrmode === 'mr' && placed)) {
             const head = camera.getWorldPosition(new THREE.Vector3());
             current.handle.root.worldToLocal(head);
-            return [head.x, 0, head.z];
+            // In VR the rig stands on the floor (a walk mesh's level, else 0); mixed reality stays on the room's floor.
+            return [head.x, xrmode === 'vr' ? rig.position.y : 0, head.z];
         }
         return null;
     };
@@ -980,6 +1777,13 @@ const run = (p) => {
             xr.exit();
             return true;
         }
+        const pad = padOf(object);
+        if (pad) {
+            if (xrmode === 'vr') {
+                usePad(pad);
+            }
+            return true;
+        }
         const found = current.handle.findPickable(object);
         if (!found) {
             return false;
@@ -1006,10 +1810,22 @@ const run = (p) => {
                 if (wrist) {
                     targets.push(...wrist.getTargets());
                 }
-                return targets.concat(current.handle.pickTargets());
+                targets.push(...pads.map((pad) => pad.ring));
+                // Not the room model: testing every triangle of it each frame drops frames in a headset
+                // (FLICKER-2026-11-23). It stops the ray on select only (getBlockers).
+                const envgroup = current.handle.environment ? current.handle.environment.group : null;
+                return targets.concat(current.handle.pickTargets().filter((target) => target !== envgroup));
             },
+            getBlockers: () => {
+                const env = current.handle.environment;
+                return env && !env.panorama && env.group ? [env.group] : [];
+            },
+            walk: () => currentWalk(),
+            movement: () => controls.getMovement(),
+            onFlyToggle: () => vrFlyToggle(),
             onSelect: (object) => onXrSelect(object),
-            onTeleport: (point) => xrinput.moveHeadTo([point.x, 0, point.z], null),
+            // The landing point of the teleport arc: on the walk mesh (any level) or the floor at y = 0.
+            onTeleport: (point) => xrinput.moveHeadTo([point.x, point.y, point.z], null),
             // A photo room allows snap turn but no teleport.
             teleportAllowed: () => xrmode === 'vr' && !switching && !isPanorama(),
             snapAllowed: () => xrmode === 'vr' && !switching,
@@ -1172,7 +1988,8 @@ const run = (p) => {
             }
             controls.setEnabled(true);
             if (mode === 'vr') {
-                controls.teleport([head.x, 0, head.z], headyaw);
+                // The floor the rig stood on (a walk mesh's level, else 0).
+                controls.teleport([head.x, rig.position.y, head.z], headyaw);
             }
             session.setChannel('builtin-3d');
             if (avatars) {
@@ -1215,6 +2032,18 @@ const run = (p) => {
         } else if (button.dataset.action === 'vrroom-exit-xr') {
             e.preventDefault();
             xr.exit();
+        } else if (button.dataset.action === 'vrroom-turn-next') {
+            e.preventDefault();
+            turnToNext();
+        } else if (button.dataset.action === 'vrroom-home') {
+            e.preventDefault();
+            approaching = null;
+            goHome();
+            canvas.focus({preventScroll: true});
+        } else if (button.dataset.action === 'vrroom-sound-toggle') {
+            e.preventDefault();
+            primeSound();
+            setMuted(!isMuted());
         }
     };
     stage.addEventListener('click', onHudClick);
@@ -1275,6 +2104,10 @@ const run = (p) => {
         applyState();
         panels.refresh();
         updateWrist();
+        if (message.completed.length) {
+            // The visited moment: a soft chime (the marker pops in scenebuilder, the pill says it).
+            playChime();
+        }
         if (message.unlocked.length) {
             // Whatever was locked may be open now: the "visit the previous station" message goes.
             clearMessage(root, strings.locked);
@@ -1324,6 +2157,7 @@ const run = (p) => {
         resize();
         stagebar.setPanorama(panorama);
         updateXrButtons();
+        updateFlyToggle();
         stage.classList.toggle('vrroom-panorama', panorama);
         const help = panorama ? helppanorama : helpwalk;
         if (help && help.id) {
@@ -1342,6 +2176,91 @@ const run = (p) => {
         camera.getWorldPosition(headpos);
         sphere.parent.worldToLocal(headpos);
         sphere.position.copy(headpos);
+    };
+
+    // The arrow at the edge of the stage pointing to the next station while it is off screen.
+    const nextarrow = region(root, 'vrroom-nextarrow');
+    const nextchevron = region(root, 'vrroom-nextarrow-chevron');
+    const nextlabel = region(root, 'vrroom-nextarrow-name');
+    let nextname = null;
+    const nextpos = new THREE.Vector3();
+    const camspace = new THREE.Vector3();
+    const updateNextArrow = () => {
+        if (!nextarrow) {
+            return;
+        }
+        const target = !xrmode && typeof current.handle.stationPosition === 'function'
+            ? current.handle.stationPosition('next', nextpos) : null;
+        const width = canvas.clientWidth;
+        const height = canvas.clientHeight;
+        if (!target || !width || !height || typeof current.handle.stationTitle !== 'function') {
+            nextarrow.classList.add('d-none');
+            return;
+        }
+        camspace.copy(target).applyMatrix4(camera.matrixWorldInverse);
+        const ndc = target.clone().project(camera);
+        const onscreen = camspace.z < 0 && Math.abs(ndc.x) <= 0.95 && Math.abs(ndc.y) <= 0.95;
+        nextarrow.classList.toggle('d-none', onscreen);
+        if (onscreen) {
+            return;
+        }
+        // The direction to the station on the screen plane (behind the viewer: mirrored).
+        let dx = camspace.x;
+        let dy = camspace.y;
+        if (camspace.z < 0) {
+            dx = ndc.x * width;
+            dy = ndc.y * height;
+        }
+        const angle = Math.atan2(-dy, dx);
+        const hw = width / 2 - ARROW_MARGIN;
+        const hh = height / 2 - ARROW_MARGIN;
+        const reach = Math.min(Math.abs(Math.cos(angle)) > 1e-6 ? hw / Math.abs(Math.cos(angle)) : Infinity,
+            Math.abs(Math.sin(angle)) > 1e-6 ? hh / Math.abs(Math.sin(angle)) : Infinity);
+        const x = width / 2 + Math.cos(angle) * reach;
+        const y = height / 2 + Math.sin(angle) * reach;
+        // The chevron points to the station; the name sits on the inner side of it (left of a
+        // chevron at the right edge), so the button never leaves the stage.
+        const flip = x > width / 2;
+        nextarrow.classList.toggle('vrroom-nextarrow-flip', flip);
+        // The chevron's centre (22 px into the button from its pointing end) sits on (x, y).
+        const shift = flip ? ' + 22px - 100%' : ' - 22px';
+        nextarrow.style.transform = `translate(calc(${x.toFixed(1)}px${shift}), ${y.toFixed(1)}px)`;
+        if (nextchevron) {
+            nextchevron.style.transform = `rotate(${angle.toFixed(3)}rad)`;
+        }
+        showNextName(current.handle.stationTitle('next'));
+    };
+    /**
+     * Name the next station on the arrow button ("Turn towards <station>" as its accessible name).
+     *
+     * @param {string} name Plain text.
+     */
+    const showNextName = (name) => {
+        if (name === nextname) {
+            return;
+        }
+        nextname = name;
+        if (nextlabel) {
+            nextlabel.textContent = name;
+        }
+        getString('turntowards', 'vrroomruntime_builtin', name).then((text) => {
+            if (nextname === name) {
+                nextarrow.setAttribute('aria-label', text);
+                nextarrow.setAttribute('title', text);
+            }
+            return undefined;
+        }).catch((error) => Log.debug(error));
+    };
+    /** The arrow button: turn the view towards the next station (level). */
+    const turnToNext = () => {
+        const target = !xrmode ? current.handle.stationPosition('next', nextpos) : null;
+        if (!target) {
+            return;
+        }
+        const here = camera.getWorldPosition(new THREE.Vector3());
+        const yaw = Math.atan2(-(target.x - here.x), -(target.z - here.z)) / DEG;
+        controls.setLook(yaw, 0);
+        canvas.focus({preventScroll: true});
     };
 
     // Frame loop. THREE.Timer (not the deprecated THREE.Clock) skips the time a hidden tab was away.
@@ -1376,10 +2295,17 @@ const run = (p) => {
                 updateWrist();
             }
         }
+        updateFade(dt);
+        updateCelebration(dt);
         followHead();
         testZones();
+        checkApproach();
         spreadIfJoined(dt);
         current.handle.update(dt, timer.getElapsed());
+        if (!xrmode && typeof current.handle.declutter === 'function') {
+            current.handle.declutter(camera, dt, canvas.clientHeight);
+        }
+        updateNextArrow();
         if (avatars) {
             avatars.update(dt, performance.now());
         }
@@ -1405,6 +2331,9 @@ const run = (p) => {
     // The layout key ties the saved position to the room's surroundings and start point (see prepareRoom).
     const here = () => ({scene: sceneid(), position: controls.getPosition(), yaw: controls.getYaw(), key: layoutKey(current.doc)});
     session.startResume(() => (xrmode ? null : here()));
+    if (p.loadbar) {
+        p.loadbar.done();
+    }
     clearMessage(root, strings.loading);
 
     // Behat hooks.
@@ -1416,7 +2345,9 @@ const run = (p) => {
                 return false;
             }
             const c = vec3(zone.center, [0, 0, 0]);
-            controls.teleport([c[0], 0, c[2]], null);
+            const size = vec3(zone.size, [0, 0, 0]);
+            // The zone's floor: its centre less half its height (0 for a zone standing on the ground).
+            controls.teleport([c[0], c[1] - size[1] / 2, c[2]], null);
             return true;
         },
         clickObject: (name) => {
@@ -1433,10 +2364,46 @@ const run = (p) => {
             return true;
         },
         currentScene: () => sceneid(),
+        movement: () => controls.getMovement(),
+        setMovement: (state) => controls.setMovement(state),
+        home: () => goHome(),
     };
+    if (p.config && p.config.testhooks === true) {
+        addTestAids(root.vrroomTest, {
+            controls, camera, scene3, rig, avatarOptions, isWalking: () => controls.isWalking(),
+            getAvatars: () => avatars,
+            setAvatars: (layer) => {
+                avatars = layer;
+            },
+            isStopped: () => stopped,
+            approach: (name) => {
+                const item = (Array.isArray(current.doc.interactables) ? current.doc.interactables : []).find((i) =>
+                    i.kind === 'hotspot' && (i.name === name || plainText(i.name) === name ||
+                    plainText((i.content && i.content.title) || '') === name));
+                if (!item) {
+                    return false;
+                }
+                approach(item);
+                return true;
+            },
+            celebrate: celebrate,
+        });
+    }
     canvas.focus({preventScroll: true});
+    showIntro(root, session, current.doc, p.config || {}, !!resume, canvas);
+    if (p.config && p.config.preview) {
+        showMissingRoom(root, current.doc, strings);
+    }
 
     return {
+        /**
+         * The way out of an escape room: the door opens (fades), the light comes up, a door sound.
+         *
+         * @param {Object[]} objectives The objectives just completed (their targets are the door).
+         * @returns {Promise} Resolved when it is over (about a second).
+         */
+        celebrate: (objectives) => (stopped ? Promise.resolve() : celebrate(objectives)),
+
         /** Stop the 3D view and release everything. */
         stop: () => {
             if (stopped) {
@@ -1457,6 +2424,14 @@ const run = (p) => {
             stagebar.dispose();
             unsubscribe();
             stage.removeEventListener('click', onHudClick);
+            stage.removeEventListener('pointerdown', primeSound);
+            stage.removeEventListener('keydown', primeSound);
+            unbindsound();
+            unfollow.forEach((fn) => fn());
+            unfollow = [];
+            if (celebration && !celebration.over) {
+                celebration.resolve();
+            }
             stage.removeEventListener('beforexrselect', onBeforeXrSelect);
             panels.close();
             if (messagetimer) {

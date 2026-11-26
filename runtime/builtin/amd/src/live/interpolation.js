@@ -22,6 +22,13 @@
  *
  * A pose is an array of 7 numbers: position x, y, z and quaternion x, y, z, w.
  *
+ * Hands: a hand missing from a sample is held at its last pose for HAND_HOLD ms, fading out
+ * (visibility lv/rv 1 → 0), and a gap of up to HAND_HOLD ms between two samples that have it is
+ * bridged; a hand that comes back after a longer gap fades in. Gestures g [lg, la, rg, ra]
+ * ("hands1"): the amounts are interpolated linearly, the codes switch at the middle of the interval.
+ * A head that would move faster than snapspeed (default 8 m/s: teleports, a move between floors)
+ * jumps to the newer sample instead of gliding there (snap true in the result).
+ *
  * This module is pure: it has no imports, so node's test runner can load it.
  *
  * @module     vrroomruntime_builtin/live/interpolation
@@ -104,6 +111,37 @@ export const slerp = (qa, qb, t) => {
 const isPose = (value) => Array.isArray(value) && value.length === 7
     && value.every((v) => typeof v === 'number' && Number.isFinite(v));
 
+/** How long a hand is held, fading out, through samples that lack it (ms). */
+export const HAND_HOLD = 300;
+
+/** Default head speed above which the avatar jumps instead of gliding (m/s). */
+const SNAP_SPEED = 8;
+
+/**
+ * The gestures of a sample: [lg, la, rg, ra] with codes 0..3 and amounts 0..1, zeros when absent.
+ *
+ * @param {*} value g of the sample.
+ * @returns {number[]}
+ */
+const cleanGestures = (value) => {
+    if (!Array.isArray(value) || value.length !== 4) {
+        return [0, 0, 0, 0];
+    }
+    const code = (v) => (Number.isInteger(v) && v >= 0 && v <= 3 ? v : 0);
+    const amount = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0);
+    return [code(value[0]), amount(value[1]), code(value[2]), amount(value[3])];
+};
+
+/**
+ * Interpolate one hand's gesture pair.
+ *
+ * @param {number[]} a [code, amount] from.
+ * @param {number[]} b [code, amount] to.
+ * @param {number} t 0..1.
+ * @returns {number[]} [code (a's before the middle, b's from it), amount (linear)]
+ */
+export const mixGesture = (a, b, t) => [t < 0.5 ? a[0] : b[0], a[1] + (b[1] - a[1]) * t];
+
 /**
  * Interpolate between two poses.
  *
@@ -120,14 +158,45 @@ const mixPose = (a, b, t) => lerp(a.slice(0, 3), b.slice(0, 3), t).concat(slerp(
  * @param {Object} s Stored sample.
  * @returns {Object} {h, l, r}
  */
-const copyOf = (s) => ({h: s.h.slice(), l: s.l ? s.l.slice() : null, r: s.r ? s.r.slice() : null});
+const copyOf = (s) => ({h: s.h.slice(), l: s.l ? s.l.slice() : null, r: s.r ? s.r.slice() : null,
+    g: s.g.slice(), lv: s.l ? 1 : 0, rv: s.r ? 1 : 0, snap: false});
+
+/**
+ * The gesture pair of one hand of a stored sample.
+ *
+ * @param {Object} s Stored sample.
+ * @param {string} key 'l' or 'r'.
+ * @returns {number[]} [code, amount]
+ */
+const pairOf = (s, key) => (key === 'l' ? [s.g[0], s.g[1]] : [s.g[2], s.g[3]]);
+
+/** Two samples closer together than this are never a jump: the speed would be noise (ms). */
+const SNAP_MIN_SPAN = 30;
+
+/**
+ * Head speed between the two bracketing samples, from the full 3D head displacement over their
+ * sender timestamps (m/s); 0 when they are less than SNAP_MIN_SPAN ms apart, so one sample sent
+ * close to another (or sorted in late) never makes a jump. Flying at 7 m/s stays smooth.
+ *
+ * @param {Object} a Stored sample.
+ * @param {Object} b Stored sample (newer).
+ * @returns {number}
+ */
+const headSpeed = (a, b) => {
+    const span = b.ts - a.ts;
+    if (!(span >= SNAP_MIN_SPAN)) {
+        return 0;
+    }
+    return Math.hypot(b.h[0] - a.h[0], b.h[1] - a.h[1], b.h[2] - a.h[2]) / (span / 1000);
+};
 
 /**
  * Create the jitter buffer of one remote peer.
  *
  * Options: delay (ms behind the newest sample time, default 120), maxsamples (buffer length,
  * default 20), holdafter (ms: samples older than this before the render time are dropped from
- * the buffer once a newer pair brackets the render time, default 1000).
+ * the buffer once a newer pair brackets the render time, default 1000), snapspeed (m/s: a faster
+ * head jumps instead of gliding, default 8; 0 never jumps).
  *
  * The sender's clock is not the receiver's. For each sample the receiver notes (now - ts); the
  * smallest of the last 20 is the clock offset (the sample that travelled fastest), so the render
@@ -140,6 +209,7 @@ export const createInterpolator = (options = {}) => {
     const delay = Number.isFinite(Number(options.delay)) ? Math.max(0, Number(options.delay)) : 120;
     const maxsamples = Number.isFinite(Number(options.maxsamples)) ? Math.max(2, Math.floor(Number(options.maxsamples))) : 20;
     const holdafter = Number.isFinite(Number(options.holdafter)) ? Math.max(0, Number(options.holdafter)) : 1000;
+    const snapspeed = Number.isFinite(Number(options.snapspeed)) ? Math.max(0, Number(options.snapspeed)) : SNAP_SPEED;
 
     let samples = [];
     let offsets = [];
@@ -155,11 +225,146 @@ export const createInterpolator = (options = {}) => {
         }
     };
 
+    /**
+     * The newest sample at or before index ia that has the hand, not older than HAND_HOLD.
+     *
+     * @param {string} key 'l' or 'r'.
+     * @param {number} ia Index of the newest sample at or before the render time.
+     * @param {number} rendertime Render time on the sender's clock.
+     * @returns {Object|null}
+     */
+    const handBefore = (key, ia, rendertime) => {
+        for (let i = ia; i >= 0; i--) {
+            if (samples[i][key]) {
+                return samples[i];
+            }
+            if (samples[i].ts < rendertime - HAND_HOLD) {
+                return null;
+            }
+        }
+        return null;
+    };
+
+    /**
+     * The first sample after index ia that has the hand.
+     *
+     * @param {string} key 'l' or 'r'.
+     * @param {number} ia Index of the newest sample at or before the render time.
+     * @returns {Object|null}
+     */
+    const handAfter = (key, ia) => {
+        for (let i = ia + 1; i < samples.length; i++) {
+            if (samples[i][key]) {
+                return samples[i];
+            }
+        }
+        return null;
+    };
+
+    /**
+     * In both samples around the render time, or a short gap: the hand bridged between them.
+     *
+     * @param {string} key 'l' or 'r'.
+     * @param {number} ia Index of the newest sample at or before the render time.
+     * @param {Object} prev Sample before.
+     * @param {Object} next Sample after.
+     * @param {number} rendertime Render time on the sender's clock.
+     * @param {boolean} snap The head jumped: a bridged hand jumps with it.
+     * @returns {Object|null} {pose, v, gesture}, or null when the gap is too long
+     */
+    const bridgeHand = (key, ia, prev, next, rendertime, snap) => {
+        const bracketing = prev === samples[ia] && next === samples[ia + 1];
+        if (!bracketing && next.ts - prev.ts > HAND_HOLD) {
+            return null;
+        }
+        const span = next.ts - prev.ts;
+        const t = span > 0 && !snap ? Math.min(1, Math.max(0, (rendertime - prev.ts) / span)) : 1;
+        return {pose: mixPose(prev[key], next[key], t), v: 1, gesture: mixGesture(pairOf(prev, key), pairOf(next, key), t)};
+    };
+
+    /**
+     * The hand held from an earlier sample: still (the newest sample has it), or fading out.
+     *
+     * @param {string} key 'l' or 'r'.
+     * @param {Object} prev Sample before.
+     * @param {number} rendertime Render time on the sender's clock.
+     * @returns {Object|null} {pose, v, gesture}, or null when held too long
+     */
+    const holdHand = (key, prev, rendertime) => {
+        if (prev === samples[samples.length - 1]) {
+            // The newest sample has it: held, as the head is.
+            return {pose: prev[key].slice(), v: 1, gesture: pairOf(prev, key)};
+        }
+        if (rendertime - prev.ts < HAND_HOLD) {
+            // A newer sample lacks it: held, fading out.
+            return {pose: prev[key].slice(), v: 1 - Math.max(0, rendertime - prev.ts) / HAND_HOLD, gesture: pairOf(prev, key)};
+        }
+        return null;
+    };
+
+    /**
+     * One hand at the render time: bridged, held and fading, fading in, or gone.
+     *
+     * @param {string} key 'l' or 'r'.
+     * @param {number} ia Index of the newest sample at or before the render time.
+     * @param {number} rendertime Render time on the sender's clock.
+     * @param {boolean} snap The head jumped: a bridged hand jumps with it.
+     * @returns {Object} {pose: number[7]|null, v: visibility 0..1, gesture: [code, amount]}
+     */
+    const handAt = (key, ia, rendertime, snap) => {
+        const prev = handBefore(key, ia, rendertime);
+        const next = handAfter(key, ia);
+        if (prev && next) {
+            const bridged = bridgeHand(key, ia, prev, next, rendertime, snap);
+            if (bridged) {
+                return bridged;
+            }
+        }
+        if (prev) {
+            const held = holdHand(key, prev, rendertime);
+            if (held) {
+                return held;
+            }
+        }
+        if (next && ia + 1 < samples.length && next === samples[ia + 1]) {
+            // Back after a longer gap: fade in over the interval before it.
+            const a = samples[ia];
+            const span = next.ts - a.ts;
+            const t = span > 0 ? Math.min(1, Math.max(0, (rendertime - a.ts) / span)) : 1;
+            return {pose: next[key].slice(), v: t, gesture: pairOf(next, key)};
+        }
+        return {pose: null, v: 0, gesture: [0, 0]};
+    };
+
+    /**
+     * The result for the render time from the hands and a head pose.
+     *
+     * @param {number[]} head Head pose.
+     * @param {number} ia Index of the newest sample at or before the render time.
+     * @param {number} rendertime Render time on the sender's clock.
+     * @param {boolean} snap Whether the head jumped.
+     * @returns {Object} {h, l, r, g, lv, rv, snap}
+     */
+    const resultAt = (head, ia, rendertime, snap) => {
+        const left = handAt('l', ia, rendertime, snap);
+        const right = handAt('r', ia, rendertime, snap);
+        return {
+            h: head,
+            l: left.pose,
+            r: right.pose,
+            g: [left.gesture[0], left.gesture[1], right.gesture[0], right.gesture[1]],
+            lv: left.v,
+            rv: right.v,
+            snap: snap,
+        };
+    };
+
     const api = {
         /**
          * Add a received sample.
          *
-         * @param {Object} sample {seq, ts, h: number[7], l: number[7]|null, r: number[7]|null}
+         * @param {Object} sample {seq, ts, h: number[7], l: number[7]|null, r: number[7]|null,
+         *     g: [lg, la, rg, ra] (optional)}
          * @param {number} now Local time (ms).
          * @returns {boolean} Whether the sample was kept (false: out of order or invalid).
          */
@@ -184,6 +389,7 @@ export const createInterpolator = (options = {}) => {
                 h: sample.h.slice(),
                 l: isPose(sample.l) ? sample.l.slice() : null,
                 r: isPose(sample.r) ? sample.r.slice() : null,
+                g: cleanGestures(sample.g),
             };
             // Usually appended; a sender clock that stepped back is sorted in.
             let index = samples.length;
@@ -206,10 +412,12 @@ export const createInterpolator = (options = {}) => {
          * The pose to show now.
          *
          * Before the first pair: the first sample. After the last sample: the last one, held.
-         * Hands are null unless present in both bracketing samples.
+         * A hand missing from a sample is held for HAND_HOLD ms, fading (lv, rv); a head that moves
+         * faster than snapspeed between the two samples jumps to the newer one (snap true).
          *
          * @param {number} now Local time (ms).
-         * @returns {Object|null} {h, l, r} or null before any sample.
+         * @returns {Object|null} {h, l, r, g: [lg, la, rg, ra], lv, rv (hand visibility 0..1), snap},
+         *     or null before any sample.
          */
         sample(now) {
             if (!samples.length) {
@@ -223,7 +431,8 @@ export const createInterpolator = (options = {}) => {
             }
             if (rendertime >= last.ts) {
                 prune(rendertime);
-                return copyOf(last);
+                const index = samples.length - 1;
+                return resultAt(samples[index].h.slice(), index, rendertime, false);
             }
             let i = 0;
             while (i < samples.length - 2 && samples[i + 1].ts <= rendertime) {
@@ -233,11 +442,8 @@ export const createInterpolator = (options = {}) => {
             const b = samples[i + 1];
             const span = b.ts - a.ts;
             const t = span > 0 ? Math.min(1, Math.max(0, (rendertime - a.ts) / span)) : 1;
-            const result = {
-                h: mixPose(a.h, b.h, t),
-                l: a.l && b.l ? mixPose(a.l, b.l, t) : null,
-                r: a.r && b.r ? mixPose(a.r, b.r, t) : null,
-            };
+            const snap = snapspeed > 0 && headSpeed(a, b) > snapspeed;
+            const result = resultAt(snap ? b.h.slice() : mixPose(a.h, b.h, t), i, rendertime, snap);
             prune(rendertime);
             return result;
         },

@@ -12,65 +12,6 @@
     margin-top: 0.5rem;
 }
 
-/* Room editor (mod_vrroom/editor_page). */
-
-.path-mod-vrroom .vrroom-editor-room {
-    align-items: flex-start;
-}
-
-.path-mod-vrroom .vrroom-editor-outline {
-    flex: 0 0 15rem;
-    max-width: 100%;
-    max-height: 70vh;
-    overflow-y: auto;
-}
-
-.path-mod-vrroom .vrroom-editor-stage {
-    position: relative;
-    min-width: 18rem;
-}
-
-.path-mod-vrroom .vrroom-editor-stage canvas {
-    display: block;
-    width: 100%;
-    height: 60vh;
-    min-height: 18rem;
-    background-color: #20242a;
-    border-radius: 0.25rem;
-    touch-action: none;
-}
-
-.path-mod-vrroom .vrroom-editor-stage canvas:focus-visible {
-    outline: 3px solid var(--bs-primary);
-    outline-offset: 2px;
-}
-
-.path-mod-vrroom .vrroom-editor-stage .alert {
-    margin-top: 0.5rem;
-}
-
-.path-mod-vrroom .vrroom-editor-inspector {
-    flex: 0 0 18rem;
-    max-width: 100%;
-    max-height: 70vh;
-    overflow-y: auto;
-}
-
-.path-mod-vrroom .vrroom-editor-outline .btn-link,
-.path-mod-vrroom .vrroom-editor-outline .btn-link:hover {
-    padding-left: 0;
-    padding-right: 0;
-    text-align: start;
-}
-
-@media (max-width: 991.98px) {
-    .path-mod-vrroom .vrroom-editor-outline,
-    .path-mod-vrroom .vrroom-editor-inspector {
-        flex: 1 1 100%;
-        max-height: none;
-    }
-}
-
 /* Room preview under the environment selector of the activity settings (mod_vrroom/environment_preview).
    Unscoped: the settings form (course/modedit.php) is not a .path-mod-vrroom page. */
 
@@ -83,8 +24,9 @@
     scroll-margin-top: 5rem;
 }
 
-/* The room editor on another plugin's page (a student's tour in an assignment): the same layout as
-   above, scoped to the editor's root instead of the activity's pages. */
+/* Room editor (mod_vrroom/editor_page), on the activity's pages and on other plugins' pages (a student's tour
+   in an assignment): scoped to the editor's root. The outline is a narrow column beside the 3D preview,
+   and the preview is as tall as the window below its top (--vrroom-editor-stage-height, set by editor_app). */
 
 .vrroom-editor .vrroom-editor-room {
     align-items: flex-start;
@@ -93,12 +35,12 @@
 .vrroom-editor .vrroom-editor-outline,
 .vrroom-editor .vrroom-editor-inspector {
     max-width: 100%;
-    max-height: 70vh;
+    max-height: var(--vrroom-editor-stage-height, 70vh);
     overflow-y: auto;
 }
 
 .vrroom-editor .vrroom-editor-outline {
-    flex: 0 0 15rem;
+    flex: 0 0 12.5rem;
 }
 
 .vrroom-editor .vrroom-editor-inspector {
@@ -107,14 +49,15 @@
 
 .vrroom-editor .vrroom-editor-stage {
     position: relative;
+    flex: 1 1 24rem;
     min-width: 18rem;
 }
 
 .vrroom-editor .vrroom-editor-stage canvas {
     display: block;
     width: 100%;
-    height: 60vh;
-    min-height: 18rem;
+    height: var(--vrroom-editor-stage-height, 60vh);
+    min-height: 420px;
     background-color: #20242a;
     border-radius: 0.25rem;
     touch-action: none;
@@ -123,6 +66,138 @@
 .vrroom-editor .vrroom-editor-stage canvas:focus-visible {
     outline: 3px solid var(--bs-primary);
     outline-offset: 2px;
+}
+
+.vrroom-editor .vrroom-editor-stage .alert {
+    margin-top: 0.5rem;
+}
+
+.vrroom-editor .vrroom-editor-outline .btn-link,
+.vrroom-editor .vrroom-editor-outline .btn-link:hover {
+    padding-left: 0;
+    padding-right: 0;
+    text-align: start;
+}
+
+/* The Add menu's items as toolbar buttons (photo-only editor). */
+
+.vrroom-editor .vrroom-editor-addbuttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.vrroom-editor .vrroom-editor-addbuttons .icon {
+    margin-right: 0.25rem;
+}
+
+/* A photo-only editor: the outline is a full-width strip under the preview (editor_app moves it after the
+   inspector), with the photos as tiles and the chosen photo's things beside each other. */
+
+.vrroom-editor.vrroom-editor-photoonly .vrroom-editor-outline {
+    flex: 1 1 100%;
+    max-height: none;
+    overflow: visible;
+}
+
+.vrroom-editor-photoonly .vrroom-editor-groups {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 2rem;
+}
+
+.vrroom-editor .vrroom-editor-tile {
+    position: relative;
+    width: 9rem;
+}
+
+.vrroom-editor .vrroom-editor-tilebutton {
+    display: block;
+    width: 100%;
+    padding: 0;
+    overflow: hidden;
+    color: var(--bs-body-color);
+    background-color: var(--bs-tertiary-bg);
+    border: 2px solid var(--bs-border-color);
+    border-radius: 0.375rem;
+    text-align: start;
+}
+
+.vrroom-editor .vrroom-editor-tilebutton:hover {
+    border-color: var(--bs-secondary-color);
+}
+
+.vrroom-editor .vrroom-editor-tilebutton:focus-visible {
+    outline: 3px solid var(--bs-primary);
+    outline-offset: 2px;
+}
+
+.vrroom-editor .vrroom-editor-tile.is-active .vrroom-editor-tilebutton {
+    border-color: var(--bs-primary);
+    box-shadow: 0 0 0 2px var(--bs-primary);
+}
+
+.vrroom-editor .vrroom-editor-tilebutton:disabled {
+    opacity: 0.6;
+}
+
+.vrroom-editor .vrroom-editor-tileimage {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 5rem;
+    object-fit: cover;
+    background-color: var(--bs-secondary-bg);
+}
+
+.vrroom-editor .vrroom-editor-tileadd {
+    border-style: dashed;
+}
+
+.vrroom-editor .vrroom-editor-tileadd .vrroom-editor-tileimage .icon {
+    width: 1.5rem;
+    height: 1.5rem;
+    margin: 0;
+    font-size: 1.5rem;
+}
+
+.vrroom-editor .vrroom-editor-tilename {
+    display: block;
+    padding: 0.25rem 0.5rem;
+    overflow: hidden;
+    font-size: 0.875rem;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.vrroom-editor .vrroom-editor-tile.is-active .vrroom-editor-tilename {
+    font-weight: bold;
+}
+
+.vrroom-editor .vrroom-editor-tilestart {
+    position: absolute;
+    top: 0.35rem;
+    left: 0.35rem;
+    pointer-events: none;
+}
+
+.vrroom-editor .vrroom-editor-tileactions {
+    position: absolute;
+    top: 0.35rem;
+    right: 0.35rem;
+    display: flex;
+    gap: 0.125rem;
+}
+
+.vrroom-editor .vrroom-editor-tileactions .btn {
+    padding: 0.125rem 0.3rem;
+    line-height: 1;
+    box-shadow: 0 0 0 1px var(--bs-border-color);
+}
+
+.vrroom-editor .vrroom-editor-tileactions .icon {
+    margin: 0;
 }
 
 @media (max-width: 991.98px) {

@@ -141,6 +141,16 @@ final class config_builder {
                 'retrypenalty' => $evaluatoroptions['retrypenalty'],
             ],
             'look' => scene_formatter::look($user),
+            // Prototype-only test aid: remove before release. The viewer's extra test hooks (pose,
+            // walkTo, look, placeAt, showPeer): developer debug mode and a user who manages the activity.
+            'testhooks' => !empty($CFG->debugdeveloper) && has_capability('mod/vrroom:manage', $context, $user),
+            // The activity's template: the viewer's default movement depends on it (escape rooms walk only).
+            'template' => (string)($vrroom->template ?? ''),
+            // The finish card in the room: the escape time counts from the attempt's start, the grade is
+            // the score times the activity's maximum grade, and "Back to the course page" goes here.
+            'timestart' => $preview ? 0 : (int)$attempt->timestart,
+            'grademax' => (int)($vrroom->grade ?? 0),
+            'courseurl' => (new \moodle_url('/course/view.php', ['id' => $cm->course]))->out(false),
         ];
     }
 

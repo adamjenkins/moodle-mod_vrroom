@@ -40,7 +40,6 @@ Feature: A student completes a gallery walk in the 3D room
     Then I should see "Correct" in the "[data-region='vrroom-overlay']" "css_element"
     And I enter the VR room zone "Portrait"
     And I should see "You have completed everything that is required."
-    And I click on "[data-action='vrroom-toggle-progress']" "css_element"
     And I click on "Finish attempt" "button" in the "[data-region='vrroom-progress']" "css_element"
     And I click on "[data-action='save']" "css_element" in the ".modal-dialog" "css_element"
     And I should see "Your attempts"

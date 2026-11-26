@@ -18,7 +18,10 @@
     @template mod_vrroom/editor_outline
 
     The room editor's outline: the rooms, then the objects of the chosen room grouped by kind.
-    Every entry is a button, so the whole room can be edited with the keyboard.
+    Every entry is a button, so the whole room can be edited with the keyboard. In a photo-only editor
+    (photoonly) the rooms are a strip of photo tiles: the chosen tile has its own move and delete
+    buttons, and a "+" tile adds a photo. The labels come from the editor (str), so that its backend
+    can give its own words for some of them (mod_vrroom/editor_labels).
 
     Data attributes required for JS:
     * data-action="vrroom-editor-scene" with data-scene
@@ -27,22 +30,31 @@
     * data-group on each section
 
     Context variables required for this template:
-    * scenes - list of rooms: id, name, active, start
+    * scenes - list of rooms: id, name, active, start, thumburl (photo-only: the tile's picture, or empty)
     * canaddscene - whether another room may be added
+    * photoonly - whether the rooms are photos shown as a strip of tiles
     * haspresets - whether built-in surroundings exist (the "Add room" button; photo rooms are always offered)
     * canmoveup, canmovedown, candelete - what the chosen room allows
+    * str - labels: editorscenes, editoraddscene, editoraddphotoscene, editormovesceneup, editormovescenedown,
+      editordeletescene, editorstartscene, editormovesceneleft, editormovesceneright
     * groups - list of groups: group, heading, items (kind, id, name, selected)
 
     Example context (json):
     {
         "scenes": [
-            {"id": "5d1c2c6e-6c2f-4d0e-9a51-7b1d0e9c2a11", "name": "Gallery", "active": true, "start": true}
+            {"id": "5d1c2c6e-6c2f-4d0e-9a51-7b1d0e9c2a11", "name": "Gallery", "active": true, "start": true, "thumburl": ""}
         ],
         "canaddscene": true,
+        "photoonly": false,
         "haspresets": true,
         "canmoveup": false,
         "canmovedown": false,
         "candelete": false,
+        "str": {
+            "editorscenes": "Rooms", "editoraddscene": "Add room", "editoraddphotoscene": "New photo room",
+            "editormovesceneup": "Move room up", "editormovescenedown": "Move room down", "editordeletescene": "Delete room",
+            "editorstartscene": "Start room", "editormovesceneleft": "Move left", "editormovesceneright": "Move right"
+        },
         "groups": [
             {"group": "environment", "heading": "Surroundings", "items": [
                 {"kind": "environment", "id": "5d1c2c6e-6c2f-4d0e-9a51-7b1d0e9c2a11", "name": "Surroundings", "selected": false}
@@ -53,27 +65,64 @@
         ]
     }
 }}
+{{#photoonly}}
+<section class="vrroom-editor-scenes vrroom-editor-strip mb-3" data-group="scenes">
+    <h3 class="h6">{{str.editorscenes}}</h3>
+    <ul class="vrroom-editor-tiles list-unstyled d-flex flex-wrap gap-2 mb-0">
+        {{#scenes}}
+        <li class="vrroom-editor-tile{{#active}} is-active{{/active}}">
+            <button type="button" class="vrroom-editor-tilebutton" data-action="vrroom-editor-scene" data-scene="{{id}}"
+                    aria-pressed="{{#active}}true{{/active}}{{^active}}false{{/active}}">
+                {{#thumburl}}<img class="vrroom-editor-tileimage" src="{{thumburl}}" alt="" loading="lazy">{{/thumburl}}
+                {{^thumburl}}<span class="vrroom-editor-tileimage" aria-hidden="true"></span>{{/thumburl}}
+                <span class="vrroom-editor-tilename">{{name}}</span>
+            </button>
+            {{#start}}<span class="vrroom-editor-tilestart badge text-bg-primary">{{str.editorstartscene}}</span>{{/start}}
+            {{#active}}
+            <div class="vrroom-editor-tileactions" role="group" aria-label="{{name}}">
+                <button type="button" class="btn btn-sm btn-light" data-action="vrroom-editor-scene-up"
+                        aria-label="{{str.editormovesceneleft}}" title="{{str.editormovesceneleft}}"{{^canmoveup}} disabled{{/canmoveup}}>{{#pix}}t/left, core{{/pix}}</button>
+                <button type="button" class="btn btn-sm btn-light" data-action="vrroom-editor-scene-down"
+                        aria-label="{{str.editormovesceneright}}" title="{{str.editormovesceneright}}"{{^canmovedown}} disabled{{/canmovedown}}>{{#pix}}t/right, core{{/pix}}</button>
+                <button type="button" class="btn btn-sm btn-light" data-action="vrroom-editor-scene-delete"
+                        aria-label="{{str.editordeletescene}}" title="{{str.editordeletescene}}"{{^candelete}} disabled{{/candelete}}>{{#pix}}t/delete, core{{/pix}}</button>
+            </div>
+            {{/active}}
+        </li>
+        {{/scenes}}
+        <li class="vrroom-editor-tile">
+            <button type="button" class="vrroom-editor-tilebutton vrroom-editor-tileadd" data-action="vrroom-editor-addphotoscene"{{^canaddscene}} disabled{{/canaddscene}}>
+                <span class="vrroom-editor-tileimage" aria-hidden="true">{{#pix}}t/add, core{{/pix}}</span>
+                <span class="vrroom-editor-tilename">{{str.editoraddphotoscene}}</span>
+            </button>
+        </li>
+    </ul>
+</section>
+{{/photoonly}}
+{{^photoonly}}
 <section class="vrroom-editor-scenes mb-3" data-group="scenes">
-    <h3 class="h6">{{#str}}editorscenes, mod_vrroom{{/str}}</h3>
+    <h3 class="h6">{{str.editorscenes}}</h3>
     <ul class="list-unstyled mb-2">
         {{#scenes}}
         <li>
             <button type="button" class="btn btn-link btn-sm text-start{{#active}} fw-bold{{/active}}" data-action="vrroom-editor-scene"
                     data-scene="{{id}}" aria-pressed="{{#active}}true{{/active}}{{^active}}false{{/active}}">{{name}}</button>
-            {{#start}}<span class="badge border border-secondary text-body">{{#str}}editorstartscene, mod_vrroom{{/str}}</span>{{/start}}
+            {{#start}}<span class="badge border border-secondary text-body">{{str.editorstartscene}}</span>{{/start}}
         </li>
         {{/scenes}}
     </ul>
     <div class="d-flex flex-wrap gap-1">
         {{#haspresets}}
-        <button type="button" class="btn btn-outline-secondary btn-sm" data-action="vrroom-editor-addscene"{{^canaddscene}} disabled{{/canaddscene}}>{{#str}}editoraddscene, mod_vrroom{{/str}}</button>
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-action="vrroom-editor-addscene"{{^canaddscene}} disabled{{/canaddscene}}>{{str.editoraddscene}}</button>
         {{/haspresets}}
-        <button type="button" class="btn btn-outline-secondary btn-sm" data-action="vrroom-editor-addphotoscene"{{^canaddscene}} disabled{{/canaddscene}}>{{#str}}editoraddphotoscene, mod_vrroom{{/str}}</button>
-        <button type="button" class="btn btn-outline-secondary btn-sm" data-action="vrroom-editor-scene-up"{{^canmoveup}} disabled{{/canmoveup}}>{{#str}}editormovesceneup, mod_vrroom{{/str}}</button>
-        <button type="button" class="btn btn-outline-secondary btn-sm" data-action="vrroom-editor-scene-down"{{^canmovedown}} disabled{{/canmovedown}}>{{#str}}editormovescenedown, mod_vrroom{{/str}}</button>
-        <button type="button" class="btn btn-outline-danger btn-sm" data-action="vrroom-editor-scene-delete"{{^candelete}} disabled{{/candelete}}>{{#str}}editordeletescene, mod_vrroom{{/str}}</button>
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-action="vrroom-editor-addphotoscene"{{^canaddscene}} disabled{{/canaddscene}}>{{str.editoraddphotoscene}}</button>
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-action="vrroom-editor-scene-up"{{^canmoveup}} disabled{{/canmoveup}}>{{str.editormovesceneup}}</button>
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-action="vrroom-editor-scene-down"{{^canmovedown}} disabled{{/canmovedown}}>{{str.editormovescenedown}}</button>
+        <button type="button" class="btn btn-outline-danger btn-sm" data-action="vrroom-editor-scene-delete"{{^candelete}} disabled{{/candelete}}>{{str.editordeletescene}}</button>
     </div>
 </section>
+{{/photoonly}}
+<div class="vrroom-editor-groups">
 {{#groups}}
 <section class="vrroom-editor-group mb-2" data-group="{{group}}">
     <h3 class="h6">{{heading}}</h3>
@@ -87,3 +136,4 @@
     </ul>
 </section>
 {{/groups}}
+</div>

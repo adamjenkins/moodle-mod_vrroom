@@ -14,19 +14,32 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * The bar under the 3D room: a fullscreen toggle, the reversed drag directions and the vertical lock.
+ * The room's view controls: the fullscreen icon button in the HUD, and the view settings popover
+ * (the gear button: reversed drag directions and the vertical lock), plus the strip under the room.
  *
- * Fullscreen covers the whole viewport (the room and this bar), so the HUD buttons, panels and
- * the bar stay usable. The live room panel sits above the viewport on the page; while the viewport
+ * Fullscreen covers the whole viewport (the room and the strip under it), so the HUD buttons and
+ * panels stay usable. The live room panel sits above the viewport on the page; while the viewport
  * is fullscreen it is moved in under the bar (a strip of at most a third of the screen that
- * scrolls), so leaving, the microphone, the camera and the people in the room stay in reach, and put back
- * when fullscreen ends. In fullscreen, "Hide controls" (among the room's buttons, so it stays in
- * reach) hides the bar and that panel until "Show controls" or the end of fullscreen. The drag
+ * scrolls), so joining stays in reach, and put back when fullscreen ends. Once joined, the panel is
+ * hidden there and the HUD's live buttons (live/hudlive) take over, so the room keeps the screen; the
+ * viewport carries vrroom-fullscreen while it is fullscreen. Nothing scrolls the stage or the viewport
+ * (pinScroll), so no panel opening in fullscreen can slide the room up. In fullscreen, "Hide
+ * controls" (among the room's buttons, so it stays in reach) hides the bar and that panel until
+ * "Show controls" or the end of fullscreen. The drag
  * settings are the user preferences mod_vrroom_invertx,
  * mod_vrroom_inverty and mod_vrroom_locky, so they apply in every VR room activity.
  *
  * In a 360° photo room on a device with orientation events the bar also offers "Look around by
  * moving your phone" (controls.setMotionLook); it is not remembered, as iOS asks again each time.
+ *
+ * The guide to the controls (the stage's vrroom-guide region) opens on the first entry into a room
+ * and shows the list for the device: keys and mouse, the stick and taps on a touch screen, or
+ * dragging and zooming in a 360° photo. "Got it" closes it for good (the user preference
+ * mod_vrroom_controlsseen) and the "?" button among the room's buttons opens it again. It also
+ * closes, without being remembered, when a station's panel opens, so it never covers that panel.
+ *
+ * enterStageFullscreen() is for launch.js: on a phone, entering the room goes fullscreen straight
+ * from the user's click (browsers allow fullscreen only during one).
  *
  * @module     vrroomruntime_builtin/stagebar
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -45,6 +58,10 @@ const PREFX = 'mod_vrroom_invertx';
 const PREFY = 'mod_vrroom_inverty';
 /** @var {string} Preference that stops up/down dragging. */
 const PREFLOCK = 'mod_vrroom_locky';
+/** @var {string} Preference set once the user has closed the guide to the controls with "Got it". */
+const PREFGUIDE = 'mod_vrroom_controlsseen';
+/** @var {boolean} The guide was closed with "Got it" in this page (the launch config is not reloaded). */
+let guidedismissed = false;
 /** @var {string[]} Bootstrap classes of the live room panel while it is inside the fullscreen viewport. */
 const LIVE_FULLSCREEN_CLASSES = ['bg-body', 'text-body', 'overflow-auto', 'flex-shrink-0', 'rounded-0', 'm-0'];
 /** @var {string} Most height of the live room panel inside the fullscreen viewport. */
@@ -86,34 +103,291 @@ const exitFullscreen = () => Promise.resolve(
 );
 
 /**
- * Wire the bar under the room.
+ * Go fullscreen on the room's viewport (the room and the bar under it), when the browser can.
+ *
+ * Call it straight from a click handler: browsers refuse fullscreen outside a user gesture.
  *
  * @param {HTMLElement} root The viewer root.
- * @param {Object} controls The controls from vrroomruntime_builtin/controls (setInvert()).
- * @param {Object} look {invertx, inverty, locky} from the launch config (the user's preferences).
+ * @returns {Promise<boolean>} Whether the viewport is fullscreen now.
+ */
+export const enterStageFullscreen = (root) => {
+    const viewport = region(root, 'vrroom-viewport');
+    if (!viewport || !canFullscreen(viewport)) {
+        return Promise.resolve(false);
+    }
+    if (fullscreenElement() === viewport) {
+        return Promise.resolve(true);
+    }
+    return enterFullscreen(viewport).then(() => true).catch((error) => {
+        Log.debug(error);
+        return false;
+    });
+};
+
+/**
+ * Leave fullscreen when the room's viewport is shown that way (the room failed to open, say).
+ *
+ * @param {HTMLElement} root The viewer root.
+ */
+export const leaveStageFullscreen = (root) => {
+    const viewport = region(root, 'vrroom-viewport');
+    if (viewport && fullscreenElement() === viewport) {
+        exitFullscreen().catch((error) => Log.debug(error));
+    }
+};
+
+/**
+ * Whether the device's main pointer is a finger (phones and tablets).
+ *
+ * @returns {boolean}
+ */
+const isTouchDevice = () => {
+    try {
+        return !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    } catch (e) {
+        return false;
+    }
+};
+
+/**
+ * Wire the guide to the controls over the stage.
+ *
+ * @param {HTMLElement} root The viewer root.
+ * @param {Function} save save(name, on) stores a preference.
+ * @param {boolean} seen The user closed the guide with "Got it" before (preference).
  * @returns {Object} {setPanorama(on), dispose()}
  */
-export const createStagebar = (root, controls, look) => {
-    const viewport = region(root, 'vrroom-viewport');
-    const bar = region(root, 'vrroom-stagebar');
-    if (!viewport || !bar) {
+const createGuide = (root, save, seen) => {
+    const guide = region(root, 'vrroom-guide');
+    const toggle = root.querySelector('[data-action="vrroom-guide-toggle"]');
+    if (!guide) {
         return {setPanorama: () => null, dispose: () => null};
     }
+    const overlay = region(root, 'vrroom-overlay');
+    const canvas = region(root, 'vrroom-canvas');
+    let panorama = false;
+    let shownonce = false;
+    let open = false;
+
+    // The list for this device and room: a photo room, a touch screen, or keys and mouse.
+    const showList = () => {
+        let kind = isTouchDevice() ? 'touch' : 'desktop';
+        if (panorama) {
+            kind = 'panorama';
+        }
+        guide.querySelectorAll('[data-guide]').forEach((list) => {
+            list.classList.toggle('d-none', list.dataset.guide !== kind);
+        });
+    };
+    const setOpen = (show, focus) => {
+        open = !!show;
+        guide.classList.toggle('d-none', !open);
+        if (toggle) {
+            toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        }
+        if (open && focus) {
+            const done = guide.querySelector('[data-action="vrroom-guide-done"]');
+            if (done) {
+                // No scrolling: the stage must never move under the room (in fullscreen too).
+                done.focus({preventScroll: true});
+            }
+        }
+    };
+    const dismiss = () => {
+        setOpen(false);
+        if (!seen && !guidedismissed) {
+            save(PREFGUIDE, true);
+        }
+        seen = true;
+        guidedismissed = true;
+        if (canvas) {
+            canvas.focus({preventScroll: true});
+        }
+    };
+    const onGuideClick = (e) => {
+        if (e.target.closest('[data-action="vrroom-guide-done"]')) {
+            e.preventDefault();
+            dismiss();
+        }
+    };
+    const onGuideKey = (e) => {
+        if (e.key === 'Escape') {
+            e.preventDefault();
+            dismiss();
+        }
+    };
+    const onToggle = (e) => {
+        e.preventDefault();
+        showList();
+        setOpen(!open, true);
+    };
+    guide.addEventListener('click', onGuideClick);
+    guide.addEventListener('keydown', onGuideKey);
+    if (toggle) {
+        toggle.addEventListener('click', onToggle);
+    }
+    // A station's panel opening closes the guide (not remembered): the panel comes first.
+    const observer = overlay && typeof MutationObserver !== 'undefined' ? new MutationObserver(() => {
+        if (open && overlay.childElementCount > 0) {
+            setOpen(false);
+        }
+    }) : null;
+    if (observer) {
+        observer.observe(overlay, {childList: true});
+    }
+
+    return {
+        /**
+         * Show the list for the current kind of room; the first call opens the guide unless the
+         * user closed it with "Got it" before.
+         *
+         * @param {boolean} on Whether the current room is a 360° photo.
+         */
+        setPanorama(on) {
+            panorama = !!on;
+            showList();
+            if (!shownonce) {
+                shownonce = true;
+                if (!seen && !guidedismissed) {
+                    setOpen(true, false);
+                }
+            }
+        },
+
+        /** Close the guide and remove the listeners. */
+        dispose() {
+            setOpen(false);
+            guide.removeEventListener('click', onGuideClick);
+            guide.removeEventListener('keydown', onGuideKey);
+            if (toggle) {
+                toggle.removeEventListener('click', onToggle);
+            }
+            if (observer) {
+                observer.disconnect();
+            }
+        },
+    };
+};
+
+/**
+ * Put a label on an icon button: its hidden text (or its whole text without one) and its tooltip.
+ *
+ * @param {HTMLElement} button The button.
+ * @param {HTMLElement|null} label Its visually hidden label, if it has one.
+ * @param {string} text The label.
+ */
+const setLabel = (button, label, text) => {
+    if (label) {
+        label.textContent = text;
+        button.setAttribute('title', text);
+    } else {
+        button.textContent = text;
+    }
+};
+
+/**
+ * Wire the view settings popover: the gear button opens and closes it; Escape, its Close button
+ * and a click elsewhere in the room close it, and the focus goes back to the gear button.
+ *
+ * @param {HTMLElement} root The viewer root.
+ * @returns {Object} {dispose()}
+ */
+const createSettings = (root) => {
+    const popover = region(root, 'vrroom-settings');
+    const toggle = root.querySelector('[data-action="vrroom-settings-toggle"]');
+    const stage = region(root, 'vrroom-stage');
+    if (!popover || !toggle || !stage) {
+        return {dispose: () => null};
+    }
+    const setOpen = (open, refocus) => {
+        popover.classList.toggle('d-none', !open);
+        toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (open) {
+            const first = popover.querySelector('input:not([disabled]), button');
+            if (first) {
+                first.focus({preventScroll: true});
+            }
+        } else if (refocus) {
+            toggle.focus({preventScroll: true});
+        }
+    };
+    const isOpen = () => !popover.classList.contains('d-none');
+    const onToggle = (e) => {
+        e.preventDefault();
+        setOpen(!isOpen(), true);
+    };
+    const onPopoverClick = (e) => {
+        if (e.target.closest('[data-action="vrroom-settings-close"]')) {
+            e.preventDefault();
+            setOpen(false, true);
+        }
+    };
+    const onKey = (e) => {
+        if (e.key === 'Escape' && isOpen()) {
+            e.preventDefault();
+            setOpen(false, true);
+        }
+    };
+    const onStageDown = (e) => {
+        if (isOpen() && !popover.contains(e.target) && !toggle.contains(e.target)) {
+            setOpen(false, false);
+        }
+    };
+    toggle.addEventListener('click', onToggle);
+    popover.addEventListener('click', onPopoverClick);
+    popover.addEventListener('keydown', onKey);
+    stage.addEventListener('pointerdown', onStageDown);
+    return {
+        /** Close the popover and remove the listeners. */
+        dispose() {
+            setOpen(false, false);
+            toggle.removeEventListener('click', onToggle);
+            popover.removeEventListener('click', onPopoverClick);
+            popover.removeEventListener('keydown', onKey);
+            stage.removeEventListener('pointerdown', onStageDown);
+        },
+    };
+};
+
+/**
+ * Keep the stage and the viewport from ever scrolling (focus moving into a panel, a scrollIntoView):
+ * the room must never slide up under its panels, in fullscreen or not. Both clip their overflow;
+ * this puts them back should a browser scroll them anyway.
+ *
+ * @param {HTMLElement} viewport The viewport.
+ * @param {HTMLElement|null} stage The stage.
+ * @returns {Function} Removes the listeners.
+ */
+const pinScroll = (viewport, stage) => {
+    const elements = [viewport, stage].filter((element) => !!element);
+    const onScroll = (e) => {
+        const element = e.currentTarget;
+        if (element.scrollTop || element.scrollLeft) {
+            element.scrollTop = 0;
+            element.scrollLeft = 0;
+        }
+    };
+    elements.forEach((element) => element.addEventListener('scroll', onScroll));
+    return () => elements.forEach((element) => element.removeEventListener('scroll', onScroll));
+};
+
+/**
+ * Wire the dragging settings in the view settings popover: reversed left/right and up/down
+ * dragging, the vertical lock (user preferences) and "look around by moving your phone".
+ *
+ * @param {HTMLElement} root The viewer root.
+ * @param {HTMLElement} bar The popover (or an older shell's bar) holding the checkboxes.
+ * @param {Object} controls The controls (setInvert(), setLockY(), setMotionLook()).
+ * @param {Object} look {invertx, inverty, locky} from the launch config.
+ * @param {Function} save save(name, on) stores a preference.
+ * @returns {Object} {setPanorama(on), dispose()}
+ */
+const createLookSettings = (root, bar, controls, look, save) => {
     const motionrow = region(root, 'vrroom-motionlook');
     const boxmotion = bar.querySelector('[data-action="vrroom-motionlook"]');
-    const button = bar.querySelector('[data-action="vrroom-fullscreen"]');
     const boxx = bar.querySelector('[data-action="vrroom-invertx"]');
     const boxy = bar.querySelector('[data-action="vrroom-inverty"]');
     const boxlock = bar.querySelector('[data-action="vrroom-locky"]');
-    const labels = {enter: button ? button.textContent : '', exit: '', hide: '', show: ''};
-    const togglebar = root.querySelector('[data-action="vrroom-togglebar"]');
-    if (togglebar) {
-        labels.hide = togglebar.textContent;
-    }
-    const liveroom = region(root, 'vrroom-liveroom');
-    // Where the live room panel goes back to after fullscreen.
-    let liveplace = null;
-
     // Reversed and locked dragging: start from the stored preferences.
     const invert = {x: !!(look && look.invertx), y: !!(look && look.inverty)};
     let locky = !!(look && look.locky);
@@ -125,30 +399,25 @@ export const createStagebar = (root, controls, look) => {
             boxy.disabled = locky;
         }
     };
-    if (boxx) {
-        boxx.checked = invert.x;
-    }
-    if (boxy) {
-        boxy.checked = invert.y;
-    }
-    if (boxlock) {
-        boxlock.checked = locky;
-    }
+    [[boxx, invert.x], [boxy, invert.y], [boxlock, locky]].forEach(([box, on]) => {
+        if (box) {
+            box.checked = on;
+        }
+    });
     showLock();
-    const save = (name, on) => {
-        Promise.resolve(setUserPreference(name, on ? 1 : 0)).catch((error) => Log.debug(error));
+    const onMotion = (wanted) => {
+        // Straight from the change event: iOS asks for permission only during a gesture.
+        controls.setMotionLook(wanted).then((on) => {
+            boxmotion.checked = on;
+            return undefined;
+        }).catch((error) => {
+            Log.debug(error);
+            boxmotion.checked = false;
+        });
     };
     const onChange = (e) => {
         if (boxmotion && e.target === boxmotion) {
-            const wanted = e.target.checked;
-            // Straight from the change event: iOS asks for permission only during a gesture.
-            controls.setMotionLook(wanted).then((on) => {
-                boxmotion.checked = on;
-                return undefined;
-            }).catch((error) => {
-                Log.debug(error);
-                boxmotion.checked = false;
-            });
+            onMotion(e.target.checked);
             return;
         }
         if (e.target === boxlock) {
@@ -167,6 +436,66 @@ export const createStagebar = (root, controls, look) => {
         save(axisx ? PREFX : PREFY, e.target.checked);
     };
     bar.addEventListener('change', onChange);
+    return {
+        /**
+         * Show the "look around by moving your phone" toggle (photo rooms on devices with
+         * orientation events), or hide it and stop following the device.
+         *
+         * @param {boolean} on Whether the current room is a 360° photo.
+         */
+        setPanorama(on) {
+            const show = !!on && !!motionrow && !!boxmotion && motionLookAvailable();
+            if (motionrow) {
+                motionrow.classList.toggle('d-none', !show);
+            }
+            if (!show) {
+                if (boxmotion) {
+                    boxmotion.checked = false;
+                }
+                controls.setMotionLook(false).catch(() => null);
+            }
+        },
+
+        /** Remove the listener. */
+        dispose() {
+            bar.removeEventListener('change', onChange);
+        },
+    };
+};
+
+/**
+ * Wire the view controls of the room (fullscreen, the view settings, the guide).
+ *
+ * @param {HTMLElement} root The viewer root.
+ * @param {Object} controls The controls from vrroomruntime_builtin/controls (setInvert()).
+ * @param {Object} look {invertx, inverty, locky} from the launch config (the user's preferences).
+ * @returns {Object} {setPanorama(on), dispose()}
+ */
+export const createStagebar = (root, controls, look) => {
+    const viewport = region(root, 'vrroom-viewport');
+    // The settings popover (an older shell kept the checkboxes in the bar under the room).
+    const bar = region(root, 'vrroom-settings') || region(root, 'vrroom-stagebar');
+    if (!viewport || !bar) {
+        return {setPanorama: () => null, dispose: () => null};
+    }
+    const button = root.querySelector('[data-action="vrroom-fullscreen"]');
+    const buttonlabel = button ? button.querySelector('[data-region="vrroom-fullscreen-label"]') : null;
+    const labels = {enter: (buttonlabel || button || {}).textContent || '', exit: '', hide: '', show: ''};
+    const togglebar = root.querySelector('[data-action="vrroom-togglebar"]');
+    const togglelabel = togglebar ? togglebar.querySelector('[data-region="vrroom-togglebar-label"]') : null;
+    if (togglebar) {
+        labels.hide = (togglelabel || togglebar).textContent;
+    }
+    const settings = createSettings(root);
+    const liveroom = region(root, 'vrroom-liveroom');
+    // Where the live room panel goes back to after fullscreen.
+    let liveplace = null;
+    const save = (name, on) => {
+        Promise.resolve(setUserPreference(name, on ? 1 : 0)).catch((error) => Log.debug(error));
+    };
+    const lookcontrols = createLookSettings(root, bar, controls, look, save);
+    const guide = createGuide(root, save, !!(look && look.controlsseen));
+    const unpin = pinScroll(viewport, region(root, 'vrroom-stage'));
 
     // The live room panel: inside the viewport while it is fullscreen, in its place otherwise.
     const placeLive = (inside) => {
@@ -192,7 +521,7 @@ export const createStagebar = (root, controls, look) => {
             liveroom.classList.remove(...LIVE_FULLSCREEN_CLASSES);
             liveroom.style.maxHeight = '';
             if (refocus && typeof refocus.focus === 'function') {
-                refocus.focus();
+                refocus.focus({preventScroll: true});
             }
         }
     };
@@ -204,7 +533,7 @@ export const createStagebar = (root, controls, look) => {
         viewport.classList.toggle('vrroom-controls-hidden', hidden);
         if (togglebar) {
             togglebar.setAttribute('aria-expanded', hidden ? 'false' : 'true');
-            togglebar.textContent = hidden && labels.show ? labels.show : labels.hide;
+            setLabel(togglebar, togglelabel, hidden && labels.show ? labels.show : labels.hide);
         }
     };
     const onToggle = (e) => {
@@ -215,6 +544,7 @@ export const createStagebar = (root, controls, look) => {
     // Fullscreen.
     const showLabel = () => {
         const on = fullscreenElement() === viewport;
+        viewport.classList.toggle('vrroom-fullscreen', on);
         placeLive(on);
         if (togglebar) {
             togglebar.classList.toggle('d-none', !on);
@@ -226,19 +556,16 @@ export const createStagebar = (root, controls, look) => {
             return;
         }
         button.setAttribute('aria-pressed', on ? 'true' : 'false');
-        button.textContent = on && labels.exit ? labels.exit : labels.enter;
+        setLabel(button, buttonlabel, on && labels.exit ? labels.exit : labels.enter);
     };
     const onClick = (e) => {
-        if (!button || e.target.closest('[data-action="vrroom-fullscreen"]') !== button) {
-            return;
-        }
         e.preventDefault();
         const action = fullscreenElement() === viewport ? exitFullscreen() : enterFullscreen(viewport);
         action.catch((error) => Log.debug(error));
     };
     if (button && canFullscreen(viewport)) {
         button.classList.remove('d-none');
-        bar.addEventListener('click', onClick);
+        button.addEventListener('click', onClick);
         if (togglebar) {
             togglebar.addEventListener('click', onToggle);
         }
@@ -267,22 +594,19 @@ export const createStagebar = (root, controls, look) => {
          * @param {boolean} on Whether the current room is a 360° photo.
          */
         setPanorama(on) {
-            const show = !!on && !!motionrow && !!boxmotion && motionLookAvailable();
-            if (motionrow) {
-                motionrow.classList.toggle('d-none', !show);
-            }
-            if (!show) {
-                if (boxmotion) {
-                    boxmotion.checked = false;
-                }
-                controls.setMotionLook(false).catch(() => null);
-            }
+            guide.setPanorama(on);
+            lookcontrols.setPanorama(on);
         },
 
         /** Remove the listeners and leave fullscreen if the room is shown that way. */
         dispose() {
-            bar.removeEventListener('change', onChange);
-            bar.removeEventListener('click', onClick);
+            guide.dispose();
+            settings.dispose();
+            lookcontrols.dispose();
+            unpin();
+            if (button) {
+                button.removeEventListener('click', onClick);
+            }
             if (togglebar) {
                 togglebar.removeEventListener('click', onToggle);
                 togglebar.classList.add('d-none');

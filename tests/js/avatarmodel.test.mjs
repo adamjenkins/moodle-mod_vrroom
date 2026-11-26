@@ -31,7 +31,8 @@ import {SCHEMA, COLOURS, HAIR_COLOURS, SKIN_TONES, CHOICES, FLAGS, DEFAULT_APPEA
     cleanAppearance, parseAppearance, cleanPictureUrl, coverCrop, fadeValue, hasLiveVideo, hueOf, videoHeadScale,
     hairCoversEars, createAvatar, cleanCostumeId, parseAssets, parseCostumeExtras, findCostumeExtras, costumeLayout,
     selectTintMaterials, fitScreen, devicePitch, lightPulse, shellScale, earCutBottom, loadCostume, clearCostumes,
-    STUBBLE_STOPS, stubbleBand, MODEL_HATS, ASSET_NAMES, COSTUME_SCHEMA} from '../../runtime/builtin/amd/src/live/avatarmodel.js';
+    STUBBLE_STOPS, stubbleBand, MODEL_HATS, ASSET_NAMES, COSTUME_SCHEMA, HAND_STYLES, HAND_TRIANGLES_MAX, HAND_SHAPES,
+    handTriangles, handGeometry, handHasCuff, gestureWeights, showsRay, restingHand} from '../../runtime/builtin/amd/src/live/avatarmodel.js';
 
 const DELTA = 1e-9;
 
@@ -54,6 +55,8 @@ const FULL = {
     ears: true,
     beard: 'goatee',
     outfit: 'none',
+    hands: 'glove',
+    handcolor: 'red',
 };
 
 /** A design saved before the hair and heads keys existed. */
@@ -123,6 +126,10 @@ test('the choices are the allowed values of the contract', () => {
     assert.deepEqual([...CHOICES.nose], ['none', 'small', 'round', 'pointed']);
     assert.deepEqual([...CHOICES.beard], ['none', 'stubble', 'moustache', 'goatee', 'full']);
     assert.deepEqual([...CHOICES.outfit], ['none'], 'the fixed outfit value; costume ids are checked by pattern');
+    assert.deepEqual([...CHOICES.hands], ['sphere', 'mitten', 'cartoon', 'glove', 'robot', 'paw']);
+    assert.deepEqual([...CHOICES.handcolor], ['skin', ...Object.keys(COLOURS)]);
+    assert.equal(DEFAULT_APPEARANCE.hands, 'sphere');
+    assert.equal(DEFAULT_APPEARANCE.handcolor, 'skin');
     assert.deepEqual([...FLAGS], ['glasses', 'picture', 'ears']);
     // Every key of the document is a choice or a flag, and every choice is frozen.
     Object.keys(DEFAULT_APPEARANCE).filter((key) => key !== 'schema').forEach((key) => {
@@ -1394,5 +1401,71 @@ test('changing or taking off a costume puts the face screen back on the head', a
     assert.equal(g.getObjectByName('costume'), undefined);
     assert.equal(g.getObjectByName('body').visible, true);
     assert.equal(g.getObjectByName('outfit').children.length, 0);
+    avatar.dispose();
+});
+
+test('every hand style but the sphere is a low-poly mesh with the three shapes', () => {
+    assert.deepEqual([...HAND_STYLES], [...CHOICES.hands]);
+    HAND_STYLES.filter((style) => style !== 'sphere').forEach((style) => {
+        const triangles = handTriangles(style);
+        assert.ok(triangles > 50 && triangles <= HAND_TRIANGLES_MAX, `${style}: ${triangles} triangles`);
+        [0, 1].forEach((side) => {
+            const geometry = handGeometry(THREE, style, side);
+            assert.equal(handGeometry(THREE, style, side), geometry, 'shared');
+            assert.equal(geometry.morphAttributes.position.length, Object.keys(HAND_SHAPES).length, style);
+            assert.equal(geometry.morphAttributes.normal.length, Object.keys(HAND_SHAPES).length, style);
+            assert.equal(geometry.groups.length, handHasCuff(style) ? 2 : 1, `${style}: draw calls`);
+            const count = geometry.getAttribute('position').count;
+            geometry.morphAttributes.position.forEach((target) => assert.equal(target.count, count));
+        });
+        // The left hand is the right one mirrored.
+        const left = handGeometry(THREE, style, 0).getAttribute('position');
+        const right = handGeometry(THREE, style, 1).getAttribute('position');
+        assert.ok(Math.abs(left.getX(5) + right.getX(5)) < 1e-6 && Math.abs(left.getY(5) - right.getY(5)) < 1e-6);
+    });
+    assert.equal(handGeometry(THREE, 'sphere', 0), handGeometry(THREE, 'nonsense', 1), 'unknown styles are spheres');
+    assert.equal(handGeometry(THREE, 'sphere', 0).morphAttributes.position, undefined);
+});
+
+test('gestures set the shape weights and the ray', () => {
+    assert.deepEqual(gestureWeights(0, 1), [0, 0, 0]);
+    assert.deepEqual(gestureWeights(1, 0), [1, 0, 0]);
+    assert.deepEqual(gestureWeights(2, 0.3), [0, 1, 0]);
+    assert.deepEqual(gestureWeights(3, 1), [0, 0, 1]);
+    assert.deepEqual(gestureWeights(9, 1), [0, 0, 0]);
+    assert.equal(showsRay(1, 0), true);
+    assert.equal(showsRay(0, 0.6), true);
+    assert.equal(showsRay(2, 0.4), false);
+});
+
+test('resting hands hang beside the body and turn with it', () => {
+    const body = {drop: 0.6, radius: 0.18, length: 0.5};
+    const left = restingHand([0, 1.6, 0], 0, body, 0, NaN);
+    const right = restingHand([0, 1.6, 0], 0, body, 1, NaN);
+    assert.ok(left.position[0] < -0.18 && right.position[0] > 0.18);
+    assert.ok(Math.abs(left.position[1] - (1.6 - 0.6 - 0.1)) < 1e-9);
+    const turned = restingHand([0, 1.6, 0], Math.PI / 2, body, 1, NaN);
+    assert.ok(Math.abs(turned.position[0]) < 1e-9 && turned.position[2] < -0.18, 'facing -X, the right hand is at -Z');
+    // A flier's hands stay at their sides, high in the air.
+    assert.ok(restingHand([3, 9.6, 2], 0, body, 0, 500).position[1] > 8.5);
+});
+
+test('hands: spheres by default, styled meshes that follow the gesture, resting hands in 3D', () => {
+    let avatar = createAvatar(THREE, null, {seed: 'abc'});
+    const hand = () => avatar.group.getObjectByName('righthand');
+    assert.equal(hand().geometry, handGeometry(THREE, 'sphere', 1), 'today\'s spheres');
+    avatar.setPose({h: [0, 1.6, 0, 0, 0, 0, 1], l: null, r: null}, '3d');
+    assert.equal(hand().parent.visible, true, 'resting beside the body in 3D');
+    avatar.dispose();
+    avatar = createAvatar(THREE, {...DEFAULT_APPEARANCE, hands: 'glove', handcolor: 'red'}, {seed: 'abc'});
+    assert.equal(hand().geometry, handGeometry(THREE, 'glove', 1));
+    assert.equal(hand().material[0].color.getHex(), new THREE.Color(COLOURS.red).getHex());
+    const grip = [0.2, 1.2, -0.3, 0, 0, 0, 1];
+    avatar.setPose({h: [0, 1.6, 0, 0, 0, 0, 1], l: null, r: grip, g: [0, 0, 1, 0.95]}, 'vr');
+    assert.equal(hand().parent.visible, true);
+    assert.equal(avatar.group.getObjectByName('lefthand').parent.visible, false, 'no left hand in VR without its pose');
+    assert.ok(hand().morphTargetInfluences[HAND_SHAPES.point] > 0.99, 'pointing at once on the first pose');
+    avatar.setPose({h: [0, 1.6, 0, 0, 0, 0, 1], l: null, r: grip, g: [0, 0, 1, 0.95], rv: 0}, 'vr');
+    assert.equal(hand().parent.visible, false, 'a faded hand is hidden');
     avatar.dispose();
 });

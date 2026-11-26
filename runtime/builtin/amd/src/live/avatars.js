@@ -47,8 +47,8 @@
 import Log from 'core/log';
 import {createInterpolator} from 'vrroomruntime_builtin/live/interpolation';
 import {createPoseSource} from 'vrroomruntime_builtin/live/posesource';
-import {createAvatar, parseAppearance, parseAssets, cleanPictureUrl, hasLiveVideo, FADE_MS, COLOURS, hueOf}
-    from 'vrroomruntime_builtin/live/avatarmodel';
+import {createAvatar, parseAppearance, parseAssets, cleanPictureUrl, hasLiveVideo, FADE_MS, COLOURS, hueOf,
+    STANDING_HEAD_HEIGHT} from 'vrroomruntime_builtin/live/avatarmodel';
 import {createSpawnFlash, prefersReducedMotion, timeline as flashTimeline} from 'vrroomruntime_builtin/live/spawnflash';
 import {ringPose} from 'vrroomruntime_builtin/live/ring';
 
@@ -75,6 +75,15 @@ const UNDRAWN = ['ar', 'list'];
 
 /** Local modes. */
 const MODES = ['3d', 'vr', 'mr', 'ar'];
+
+/** A gesture amount that changed by more than this is sent. */
+const AMOUNT_MIN = 0.05;
+
+/** A head below this is on the ground floor: its spawn light stands at y = 0 (m). */
+const FLASH_GROUND_HEAD = 2.2;
+
+/** A snapped head (live/interpolation.js) that jumped further than this beams in again (m). */
+const SNAP_FLASH = 1;
 
 /** How often the appearances of the peers are compared with the peer list (ms). */
 const LOOK_REFRESH = 2000;
@@ -111,6 +120,20 @@ const changed = (a, b) => {
 };
 
 /**
+ * Whether two gesture lists [lg, la, rg, ra] (or null) differ enough to be sent.
+ *
+ * @param {number[]|null} a
+ * @param {number[]|null} b
+ * @returns {boolean}
+ */
+const gesturesChanged = (a, b) => {
+    if (!a || !b) {
+        return !a !== !b;
+    }
+    return a[0] !== b[0] || a[2] !== b[2] || Math.abs(a[1] - b[1]) > AMOUNT_MIN || Math.abs(a[3] - b[3]) > AMOUNT_MIN;
+};
+
+/**
  * Create the avatar layer.
  *
  * Options: live (LiveController), camera, getRoomRoot() → Object3D, getSceneId() → string,
@@ -118,10 +141,14 @@ const changed = (a, b) => {
  * getOverlay() → HTMLElement|null for the self view (optional), isPanorama() → bool (the current
  * room is a 360° photo: the others stand on a ring around its centre; optional).
  *
+ * Hands ("hands1"): the own gestures g go with the pose in an immersive mode (the live controller
+ * leaves them out where the transport lacks the feature); the others' hands take the shape of their
+ * gestures, held and faded through short gaps, with a pointing ray while they point (avatarmodel.js).
+ *
  * @param {Object} THREE three.js namespace.
  * @param {Object} options Options.
  * @returns {Object} AvatarLayer {setRoom(roomroot, sceneid), setMode(mode), update(dt, nowms), getPeerPositions(),
- *     setVideo(peerid, stream), setLocalVideo(stream), dispose()}
+ *     getPeerPositions3D(), setVideo(peerid, stream), setLocalVideo(stream), dispose()}
  */
 export const createAvatarLayer = (THREE, options) => {
     const live = options.live;
@@ -148,9 +175,12 @@ export const createAvatarLayer = (THREE, options) => {
         isXr: () => mode !== '3d',
     });
 
-    // Peer id → {avatar|null, interpolator, scene, mode, mic, lastpos ([x, z] last drawn, or null),
+    // Peer id → {avatar|null, interpolator, scene, mode, mic, lastpos ([x, y, z] of the head last drawn, or null),
     // look {appearance, picture, assets} (texts from the peer list), video (see attachVideo) or null}.
     const peers = new Map();
+    // Prototype-only test aid: remove before release. Local-only avatars by name (never on the wire):
+    // name → {avatar, pose, mode}.
+    const testpeers = new Map();
     const unsubscribers = [];
     let lookclock = 0;
 
@@ -412,6 +442,12 @@ export const createAvatarLayer = (THREE, options) => {
         }
         return `hsl(${hueOf(entry.peerid || '')}, 70%, 65%)`;
     };
+    // Where the light stands: on the ground floor for a head at a standing or seated height, else
+    // a standing height below the head (someone upstairs or flying), never assuming a floor at 0.
+    const flashFloor = (h) => {
+        const y = Number(h[1]) || 0;
+        return y < FLASH_GROUND_HEAD ? 0 : y - STANDING_HEAD_HEIGHT;
+    };
     const startFlash = (entry, pose, now) => {
         stopFlash(entry);
         entry.flashstart = now;
@@ -419,7 +455,7 @@ export const createAvatarLayer = (THREE, options) => {
             return;
         }
         entry.flash = createSpawnFlash(THREE, {colour: flashColour(entry)});
-        entry.flash.object.position.set(Number(pose.h[0]) || 0, 0, Number(pose.h[2]) || 0);
+        entry.flash.object.position.set(Number(pose.h[0]) || 0, flashFloor(pose.h), Number(pose.h[2]) || 0);
         roomroot.add(entry.flash.object);
     };
     const stopFlash = (entry) => {
@@ -467,7 +503,8 @@ export const createAvatarLayer = (THREE, options) => {
         }
         const pose = detail.pose;
         const entry = entryOf(detail.peerid);
-        const kept = entry.interpolator.push({seq: pose.q, ts: pose.ts, h: pose.h, l: pose.l, r: pose.r}, clockNow());
+        const kept = entry.interpolator.push({seq: pose.q, ts: pose.ts, h: pose.h, l: pose.l, r: pose.r, g: pose.g || null},
+            clockNow());
         if (!kept) {
             return;
         }
@@ -556,12 +593,18 @@ export const createAvatarLayer = (THREE, options) => {
             return;
         }
         sendclock = Math.min(sendclock - SEND_INTERVAL, SEND_INTERVAL);
+        const gestures = mode !== '3d' && (own.l || own.r) && Array.isArray(own.g) ? own.g : null;
         const due = !lastsent || now - lastsenttime >= SEND_IDLE || changed(own.h, lastsent.h) ||
-            changed(own.l, lastsent.l) || changed(own.r, lastsent.r);
+            changed(own.l, lastsent.l) || changed(own.r, lastsent.r) || gesturesChanged(gestures, lastsent.g || null);
         if (!due || !sceneid) {
             return;
         }
-        live.broadcastPose({sc: sceneid, m: mode, h: own.h, l: own.l, r: own.r});
+        const message = {sc: sceneid, m: mode, h: own.h, l: own.l, r: own.r};
+        if (gestures) {
+            message.g = gestures;
+        }
+        live.broadcastPose(message);
+        own.g = gestures;
         lastsent = own;
         lastsenttime = now;
     };
@@ -595,6 +638,11 @@ export const createAvatarLayer = (THREE, options) => {
                 stopFlash(entry);
                 entry.shown = false;
             });
+            testpeers.forEach((test) => {
+                if (roomroot) {
+                    roomroot.add(test.avatar.object);
+                }
+            });
             // Tell the others at once.
             lastsent = null;
         },
@@ -626,6 +674,8 @@ export const createAvatarLayer = (THREE, options) => {
          * @param {number} nowms performance.now()
          */
         update(dt, nowms) {
+            // Prototype-only test aid: remove before release. Local test avatars keep their pose.
+            testpeers.forEach((test) => test.avatar.setPose(test.pose, test.mode));
             if (disposed || !live) {
                 return;
             }
@@ -673,8 +723,13 @@ export const createAvatarLayer = (THREE, options) => {
                     // They joined the room, came back from the list view or from another room.
                     entry.shown = true;
                     startFlash(entry, pose, now);
+                } else if (pose.snap && entry.lastpos && entry.lastpos.length === 3 && Math.hypot(
+                        (Number(pose.h[0]) || 0) - entry.lastpos[0], (Number(pose.h[1]) || 0) - entry.lastpos[1],
+                        (Number(pose.h[2]) || 0) - entry.lastpos[2]) > SNAP_FLASH && !ringed()) {
+                    // A teleport or a move to another floor: they beam in where they arrive.
+                    startFlash(entry, pose, now);
                 }
-                entry.lastpos = [Number(pose.h[0]) || 0, Number(pose.h[2]) || 0];
+                entry.lastpos = [Number(pose.h[0]) || 0, Number(pose.h[1]) || 0, Number(pose.h[2]) || 0];
                 entry.avatar.setPose(pose, entry.mode);
                 stepFlash(entry, now);
                 entry.avatar.setMicState(entry.mic);
@@ -693,6 +748,16 @@ export const createAvatarLayer = (THREE, options) => {
          * @returns {number[][]} [[x, z], ...] in room coordinates
          */
         getPeerPositions() {
+            return layer.getPeerPositions3D().map((p) => [p[0], p[2]]);
+        },
+
+        /**
+         * Where the heads of the others shown in the current room are (with the height, so a caller
+         * can tell people on different floors apart).
+         *
+         * @returns {number[][]} [[x, y, z], ...] in room coordinates, y the head height
+         */
+        getPeerPositions3D() {
             const list = [];
             if (disposed) {
                 return list;
@@ -768,11 +833,67 @@ export const createAvatarLayer = (THREE, options) => {
             play(element);
         },
 
+        /**
+         * Prototype-only test aid: remove before release. Show or update a local-only avatar (never
+         * sent to anyone), drawn by the same avatar code as the others in a live room.
+         *
+         * @param {Object} options {name, appearance (vrroom-avatar/1 object or JSON text), mode ('vr'|'3d'),
+         *     head: [x, y, z, qx, qy, qz, qw], l, r: hand poses or null, g: [lg, la, rg, ra] or null}
+         * @returns {boolean} whether it is shown
+         */
+        showTestPeer(options) {
+            const o = options || {};
+            const name = typeof o.name === 'string' && o.name !== '' ? o.name : 'test';
+            if (disposed || !Array.isArray(o.head) || o.head.length !== 7) {
+                return false;
+            }
+            let text = '';
+            if (typeof o.appearance === 'string') {
+                text = o.appearance;
+            } else if (o.appearance && typeof o.appearance === 'object') {
+                text = JSON.stringify(o.appearance);
+            }
+            let test = testpeers.get(name);
+            if (!test || test.appearance !== text) {
+                if (test) {
+                    test.avatar.dispose();
+                }
+                const avatar = createAvatar(THREE, parseAppearance(text), {seed: 'test-' + name, name: name,
+                    pictureurl: '', assets: null, onError: costumeFailed});
+                test = {avatar: avatar, appearance: text, pose: null, mode: '3d'};
+                testpeers.set(name, test);
+                if (roomroot) {
+                    roomroot.add(avatar.object);
+                }
+            }
+            const hand = (pose) => (Array.isArray(pose) && pose.length === 7 ? pose.map(Number) : null);
+            test.mode = MODES.indexOf(o.mode) >= 0 ? o.mode : '3d';
+            test.pose = {h: o.head.map(Number), l: hand(o.l), r: hand(o.r), g: Array.isArray(o.g) ? o.g : null};
+            test.avatar.object.visible = true;
+            test.avatar.setPose(test.pose, test.mode);
+            return true;
+        },
+
+        /**
+         * Prototype-only test aid: remove before release. Remove a local-only avatar.
+         *
+         * @param {string} name Its name.
+         */
+        hideTestPeer(name) {
+            const test = testpeers.get(String(name));
+            if (test) {
+                test.avatar.dispose();
+                testpeers.delete(String(name));
+            }
+        },
+
         /** Remove every avatar and stop listening. */
         dispose() {
             if (disposed) {
                 return;
             }
+            testpeers.forEach((test) => test.avatar.dispose());
+            testpeers.clear();
             dropElement(local.element);
             local.element = null;
             local.stream = null;

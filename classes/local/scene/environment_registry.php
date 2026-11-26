@@ -24,6 +24,14 @@ namespace mod_vrroom\local\scene;
  * (schema vrroom-envpack/1) naming its rooms, their GLB model and preview image, the layout the
  * templates use (start point, walkable bounds, station anchors, optional exit) and the credit line.
  *
+ * mod_vrroom bundles rooms of its own in environments/builtin (same manifest schema), loaded as the pseudo-pack
+ * BUILTIN_PACK ('vrroom', keys 'vrroom/<room>', names from mod_vrroom's lang file) whether or not any room
+ * pack is installed.
+ *
+ * A room may also give a walk mesh ('walk': a .glb file in its own folder, never drawn; the viewer stands the
+ * visitor on it), named floors ('levels': name string key, floor height, optional start and station anchors)
+ * and teleport pads ('links'). The station list is the top-level anchors followed by every level's anchors.
+ *
  * Definitions of both kinds have the same layout keys as a preset ('spawn', 'bounds', 'anchors',
  * 'exit', 'sky', 'lights'), so the templates' layout code accepts either unchanged, plus 'key',
  * 'kind', 'name', 'group', 'category', the 'environment' block a scene stores, and the small-room
@@ -69,6 +77,27 @@ final class environment_registry {
     public const MAX_CREDIT_LENGTH = 400;
     /** @var string Sky colour of a room without one (indoor). */
     public const DEFAULT_SKY = '#20242a';
+    /** @var string Pack name of the rooms bundled with mod_vrroom (keys 'vrroom/<room>'). */
+    public const BUILTIN_PACK = 'vrroom';
+    /** @var string Directory of the bundled rooms, relative to mod_vrroom's root. */
+    public const BUILTIN_DIR = 'environments/builtin';
+    /** @var string Pattern of a walk mesh file name (a file in the room's own folder). */
+    public const WALK_PATTERN = '/^[a-z0-9][a-z0-9_-]{0,39}\.glb$/';
+    /** @var int Largest walk mesh in bytes (1 MiB). */
+    public const MAX_WALK_BYTES = 1048576;
+
+    /** @var string[] Optional floor keys a room keeps working without: an error in them leaves the room flat. */
+    public const FLOOR_KEYS = ['walk', 'levels', 'links'];
+    /** @var string Pattern of a level's name string key. */
+    public const LEVEL_NAME_PATTERN = '/^level_[a-z0-9_]{1,60}$/';
+    /** @var int Most levels of a room. */
+    public const MAX_LEVELS = 8;
+    /** @var int Most teleport links of a room. */
+    public const MAX_LINKS = 16;
+    /** @var float How far in metres a start, station or link may lie below bounds.min or above bounds.max in y. */
+    public const HEIGHT_TOLERANCE = 0.5;
+    /** @var float Height of a gallery zone box in metres: zones whose anchors are this far apart in y never overlap. */
+    public const ZONE_HEIGHT = 3.0;
 
     /** @var array|null Parsed manifests: pack => ['dir' => string, 'rooms' => id => room, 'errors' => string[]]. */
     private static ?array $packs = null;
@@ -101,7 +130,7 @@ final class environment_registry {
             $errors = [];
             foreach (self::get_packs() as $pack => $info) {
                 foreach ($info['errors'] as $error) {
-                    $errors[] = "vrroomenv_{$pack}: {$error}";
+                    $errors[] = self::component((string)$pack) . ": {$error}";
                 }
             }
             if ($errors) {
@@ -207,6 +236,9 @@ final class environment_registry {
             'sky' => $sky,
             'lights' => $lights,
             'environment' => self::pack_environment($pack, $room, $sky, $lights, $snap['bounds']),
+            'levels' => [],
+            'links' => [],
+            'walkurl' => null,
             'pack' => $pack,
             'room' => $room,
             'credit' => '',
@@ -307,7 +339,9 @@ final class environment_registry {
                     continue;
                 }
                 \core_collator::asort($rooms);
-                $choices[get_string('envcategory_' . $category, 'mod_vrroom')] = $rooms;
+                // The plugin's own modelled rooms first in each group, then the room packs' rooms.
+                $own = array_filter($rooms, fn($key) => str_starts_with($key, self::BUILTIN_PACK . '/'), ARRAY_FILTER_USE_KEY);
+                $choices[get_string('envcategory_' . $category, 'mod_vrroom')] = $own + array_diff_key($rooms, $own);
             }
         }
 
@@ -322,12 +356,12 @@ final class environment_registry {
     /**
      * A file of an installed pack room, by the name the manifest gives it.
      *
-     * Only the model ('room.glb') and the manifest's preview image are served; no path is ever
-     * built from the request.
+     * Only the model ('room.glb'), the walk mesh the manifest names and the manifest's preview image
+     * are served; no path is ever built from the request.
      *
      * @param string $pack pack name
      * @param string $room room id
-     * @param string $filename 'room.glb' or the preview's file name
+     * @param string $filename 'room.glb', the walk mesh's or the preview's file name
      * @return array|null ['path' => absolute path, 'mimetype' => string], or null
      */
     public static function get_file(string $pack, string $room, string $filename): ?array {
@@ -339,6 +373,10 @@ final class environment_registry {
         $dir = $packs[$pack]['dir'];
         if ($filename === self::MODEL_NAME) {
             $path = self::inside($dir, $raw['file']);
+            return $path === null ? null : ['path' => $path, 'mimetype' => 'model/gltf-binary'];
+        }
+        if (isset($raw['walk']) && $filename === $raw['walk']) {
+            $path = self::inside($dir, dirname($raw['file']) . '/' . $raw['walk']);
             return $path === null ? null : ['path' => $path, 'mimetype' => 'model/gltf-binary'];
         }
         if (in_array($filename, self::PREVIEW_NAMES, true) && $filename === basename($raw['preview'])) {
@@ -355,7 +393,7 @@ final class environment_registry {
      *
      * @param string $pack pack name
      * @param string $room room id
-     * @param string $filename 'room.glb' or the preview's file name
+     * @param string $filename 'room.glb', the walk mesh's or the preview's file name
      * @return \moodle_url
      */
     public static function file_url(string $pack, string $room, string $filename): \moodle_url {
@@ -366,6 +404,8 @@ final class environment_registry {
     /**
      * Installed version of a pack, used as the URL revision.
      *
+     * The bundled rooms (BUILTIN_PACK) use mod_vrroom's installed version.
+     *
      * @param string $pack pack name
      * @return int the pack's version, 0 when not installed (1 for a PHPUnit test pack without one)
      */
@@ -374,7 +414,7 @@ final class environment_registry {
         if (!isset($packs[$pack])) {
             return 0;
         }
-        $version = (int)get_config(self::PLUGINTYPE . '_' . $pack, 'version');
+        $version = (int)get_config(self::component($pack), 'version');
         return $version > 0 ? $version : 1;
     }
 
@@ -430,6 +470,17 @@ final class environment_registry {
         $errors = [];
         foreach ($data['rooms'] as $id => $room) {
             $roomerrors = self::check_room((string)$id, $room, $dir);
+            if ($roomerrors && is_array($room) && array_intersect_key($room, array_flip(self::FLOOR_KEYS))) {
+                // Bad floor data never costs the room: without walk, levels and links it is a flat room as before.
+                $flat = array_diff_key($room, array_flip(self::FLOOR_KEYS));
+                if (!self::check_room((string)$id, $flat, $dir)) {
+                    foreach ($roomerrors as $error) {
+                        $errors[] = "{$pack}/{$id}: {$error} (walk, levels and links ignored)";
+                    }
+                    $rooms[(string)$id] = $flat;
+                    continue;
+                }
+            }
             if ($roomerrors) {
                 foreach ($roomerrors as $error) {
                     $errors[] = "{$pack}/{$id}: {$error}";
@@ -464,7 +515,7 @@ final class environment_registry {
     }
 
     /**
-     * Installed packs with their parsed manifests.
+     * Installed packs with their parsed manifests, the bundled rooms (BUILTIN_PACK) among them.
      *
      * @return array pack => ['dir' => string, 'rooms' => id => raw room, 'errors' => string[]]
      */
@@ -475,8 +526,13 @@ final class environment_registry {
         if (self::$testpacks !== null) {
             $dirs = self::$testpacks;
         } else {
-            $dirs = [];
+            // The bundled rooms first; a manifest-less (or absent) directory is skipped below.
+            $dirs = [self::BUILTIN_PACK => dirname(__DIR__, 3) . '/' . self::BUILTIN_DIR];
             foreach (\core_component::get_plugin_list(self::PLUGINTYPE) as $name => $dir) {
+                if ($name === self::BUILTIN_PACK) {
+                    // The name is taken by the bundled rooms.
+                    continue;
+                }
                 if (get_config(self::PLUGINTYPE . '_' . $name, 'version')) {
                     $dirs[$name] = $dir;
                 }
@@ -554,7 +610,28 @@ final class environment_registry {
             $errors[] = 'preview does not exist inside the pack';
         }
 
-        self::check_layout($room, $errors);
+        if (array_key_exists('walk', $room)) {
+            $walk = $room['walk'];
+            if (!is_string($walk) || preg_match(self::WALK_PATTERN, $walk) !== 1 || $walk === self::MODEL_NAME) {
+                $errors[] = 'walk must be the file name of a .glb file (not ' . self::MODEL_NAME . ') in rooms/' . $id . '/';
+            } else {
+                $path = self::inside($dir, "rooms/{$id}/{$walk}");
+                if ($path === null) {
+                    $errors[] = 'walk does not exist inside the pack';
+                } else if (filesize($path) > self::MAX_WALK_BYTES) {
+                    $errors[] = 'walk is larger than ' . self::MAX_WALK_BYTES . ' bytes';
+                }
+            }
+        }
+
+        // The station list is the top-level anchors followed by every level's anchors.
+        $layout = $room;
+        if (is_array($room['anchors'] ?? null) && array_is_list($room['anchors'])) {
+            $layout['anchors'] = self::merged_anchors($room);
+        }
+        self::check_layout($layout, $errors);
+        self::check_levels($room, $errors);
+        self::check_links($room, $errors);
 
         if (array_key_exists('sky', $room) && !self::is_colour($room['sky'])) {
             $errors[] = 'sky must be a #rrggbb colour';
@@ -574,6 +651,9 @@ final class environment_registry {
     /**
      * Check a room layout: start, bounds, anchors (count, inside bounds, zones apart) and exit.
      *
+     * Zones overlap only when their anchors are also less than ZONE_HEIGHT apart in y (stations on
+     * different levels may stand above each other).
+     *
      * @param array $room manifest room (or a snapshot mapped to 'start', 'bounds', 'anchors', 'exit')
      * @param string[] $errors errors, appended to
      */
@@ -582,15 +662,12 @@ final class environment_registry {
         $okbounds = is_array($bounds) && self::is_vector($bounds['min'] ?? null) && self::is_vector($bounds['max'] ?? null);
         if (!$okbounds) {
             $errors[] = 'bounds must have min and max of 3 finite numbers';
-        } else if ($bounds['min'][0] > $bounds['max'][0] || $bounds['min'][2] > $bounds['max'][2]) {
+        } else if (!self::is_box($bounds)) {
             $errors[] = 'bounds.min must not exceed bounds.max';
             $okbounds = false;
         }
 
-        $inbounds = function (array $position) use ($bounds): bool {
-            return $position[0] >= $bounds['min'][0] && $position[0] <= $bounds['max'][0]
-                && $position[2] >= $bounds['min'][2] && $position[2] <= $bounds['max'][2];
-        };
+        $inbounds = fn (array $position): bool => self::in_bounds($position, $bounds);
 
         if (!self::is_placement($room['start'] ?? null)) {
             $errors[] = 'start must have a position of 3 finite numbers and a yaw';
@@ -637,10 +714,14 @@ final class environment_registry {
             $zones[$i] = self::zone_centre($anchor, $zone);
         }
         $edge = $zone - 1e-6;
+        $height = self::ZONE_HEIGHT - 1e-6;
         $indexes = array_keys($zones);
         foreach ($indexes as $a => $i) {
             foreach (array_slice($indexes, $a + 1) as $j) {
-                if (abs($zones[$i][0] - $zones[$j][0]) < $edge && abs($zones[$i][1] - $zones[$j][1]) < $edge) {
+                if (
+                    abs($zones[$i][0] - $zones[$j][0]) < $edge && abs($zones[$i][2] - $zones[$j][2]) < $edge
+                        && abs($zones[$i][1] - $zones[$j][1]) < $height
+                ) {
                     $errors[] = "the zones of anchors[{$i}] and anchors[{$j}] overlap";
                 }
             }
@@ -648,19 +729,206 @@ final class environment_registry {
     }
 
     /**
-     * Centre (x, z) of the gallery zone of an anchor: half a zone edge along its front (sin θ, 0, cos θ).
+     * Foot of the gallery zone of an anchor: half a zone edge along its front (sin θ, 0, cos θ), at the anchor's y.
      *
      * @param array $anchor ['position' => [x, y, z], 'yaw' => degrees]
      * @param float $zone zone edge in metres
-     * @return float[] [x, z]
+     * @return float[] [x, y, z]
      */
     private static function zone_centre(array $anchor, float $zone): array {
         $rad = deg2rad((float)$anchor['yaw']);
         $offset = $zone / 2;
         return [
             (float)$anchor['position'][0] + $offset * sin($rad),
+            (float)$anchor['position'][1],
             (float)$anchor['position'][2] + $offset * cos($rad),
         ];
+    }
+
+    /**
+     * Check a room's levels: at most MAX_LEVELS, each a name string key (unique), a floor height, an
+     * optional start inside bounds and an optional list of anchors (checked with the station list).
+     *
+     * @param array $room manifest room
+     * @param string[] $errors errors, appended to
+     */
+    private static function check_levels(array $room, array &$errors): void {
+        if (!array_key_exists('levels', $room)) {
+            return;
+        }
+        $levels = $room['levels'];
+        if (!is_array($levels) || !array_is_list($levels) || count($levels) > self::MAX_LEVELS) {
+            $errors[] = 'levels must be a list of at most ' . self::MAX_LEVELS . ' levels';
+            return;
+        }
+        $bounds = $room['bounds'] ?? null;
+        $okbounds = self::is_box($bounds);
+        $names = [];
+        foreach ($levels as $i => $level) {
+            if (!is_array($level) || ($level !== [] && array_is_list($level))) {
+                $errors[] = "levels[{$i}] must be an object";
+                continue;
+            }
+            $name = $level['name'] ?? null;
+            if (!is_string($name) || preg_match(self::LEVEL_NAME_PATTERN, $name) !== 1) {
+                $errors[] = "levels[{$i}].name must be a lang string key matching " . self::LEVEL_NAME_PATTERN;
+            } else if (isset($names[$name])) {
+                $errors[] = "levels[{$i}].name repeats levels[{$names[$name]}].name";
+            } else {
+                $names[$name] = $i;
+            }
+            if (!self::is_number($level['y'] ?? null)) {
+                $errors[] = "levels[{$i}].y must be a finite number";
+            }
+            if (array_key_exists('start', $level)) {
+                if (!self::is_placement($level['start'])) {
+                    $errors[] = "levels[{$i}].start must have a position of 3 finite numbers and a yaw";
+                } else if ($okbounds && !self::in_bounds($level['start']['position'], $bounds)) {
+                    $errors[] = "levels[{$i}].start is outside bounds";
+                }
+            }
+            if (array_key_exists('anchors', $level) && (!is_array($level['anchors']) || !array_is_list($level['anchors']))) {
+                $errors[] = "levels[{$i}].anchors must be a list";
+            }
+        }
+    }
+
+    /**
+     * Check a room's teleport links: at most MAX_LINKS, each a from and a to point inside bounds and a yaw.
+     *
+     * @param array $room manifest room
+     * @param string[] $errors errors, appended to
+     */
+    private static function check_links(array $room, array &$errors): void {
+        if (!array_key_exists('links', $room)) {
+            return;
+        }
+        $links = $room['links'];
+        if (!is_array($links) || !array_is_list($links) || count($links) > self::MAX_LINKS) {
+            $errors[] = 'links must be a list of at most ' . self::MAX_LINKS . ' links';
+            return;
+        }
+        $bounds = $room['bounds'] ?? null;
+        $okbounds = self::is_box($bounds);
+        foreach ($links as $i => $link) {
+            if (!is_array($link) || !self::is_vector($link['from'] ?? null) || !self::is_vector($link['to'] ?? null)) {
+                $errors[] = "links[{$i}] must have from and to of 3 finite numbers";
+                continue;
+            }
+            if (!self::is_number($link['yaw'] ?? null)) {
+                $errors[] = "links[{$i}].yaw must be a finite number";
+            }
+            if ($okbounds && (!self::in_bounds($link['from'], $bounds) || !self::in_bounds($link['to'], $bounds))) {
+                $errors[] = "links[{$i}] is outside bounds";
+            }
+        }
+    }
+
+    /**
+     * The station list of a manifest room: its top-level anchors followed by every level's anchors.
+     *
+     * @param array $room manifest room (anchors a list)
+     * @return array list of anchors
+     */
+    private static function merged_anchors(array $room): array {
+        $anchors = array_values($room['anchors']);
+        $levels = $room['levels'] ?? null;
+        if (!is_array($levels) || !array_is_list($levels)) {
+            return $anchors;
+        }
+        foreach ($levels as $level) {
+            if (is_array($level) && is_array($level['anchors'] ?? null) && array_is_list($level['anchors'])) {
+                foreach ($level['anchors'] as $anchor) {
+                    $anchors[] = $anchor;
+                }
+            }
+        }
+        return $anchors;
+    }
+
+    /**
+     * The levels a definition carries: name key, display name (the key when the string is missing), floor y, start.
+     *
+     * @param string $pack pack name
+     * @param array $raw manifest room (already checked)
+     * @return array list of ['key' => string, 'name' => string, 'y' => float, 'start' => placement (only when given)]
+     */
+    private static function def_levels(string $pack, array $raw): array {
+        $component = self::component($pack);
+        $levels = [];
+        foreach ($raw['levels'] ?? [] as $level) {
+            $key = $level['name'];
+            $entry = [
+                'key' => $key,
+                'name' => get_string_manager()->string_exists($key, $component) ? get_string($key, $component) : $key,
+                'y' => (float)$level['y'],
+            ];
+            if (isset($level['start'])) {
+                $entry['start'] = $level['start'];
+            }
+            $levels[] = $entry;
+        }
+        return $levels;
+    }
+
+    /**
+     * The links a definition carries.
+     *
+     * @param array $raw manifest room (already checked)
+     * @return array list of ['from' => float[3], 'to' => float[3], 'yaw' => float]
+     */
+    private static function def_links(array $raw): array {
+        $links = [];
+        foreach ($raw['links'] ?? [] as $link) {
+            $links[] = [
+                'from' => array_map('floatval', $link['from']),
+                'to' => array_map('floatval', $link['to']),
+                'yaw' => (float)$link['yaw'],
+            ];
+        }
+        return $links;
+    }
+
+    /**
+     * Whether bounds are min and max of 3 finite numbers with min ≤ max on every axis.
+     *
+     * @param mixed $bounds
+     * @return bool
+     */
+    private static function is_box($bounds): bool {
+        if (!is_array($bounds) || !self::is_vector($bounds['min'] ?? null) || !self::is_vector($bounds['max'] ?? null)) {
+            return false;
+        }
+        foreach ([0, 1, 2] as $axis) {
+            if ($bounds['min'][$axis] > $bounds['max'][$axis]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Whether a position lies in bounds: x and z inside, y within HEIGHT_TOLERANCE of the y range.
+     *
+     * @param array $position [x, y, z]
+     * @param array $bounds checked bounds
+     * @return bool
+     */
+    private static function in_bounds(array $position, array $bounds): bool {
+        return $position[0] >= $bounds['min'][0] && $position[0] <= $bounds['max'][0]
+            && $position[2] >= $bounds['min'][2] && $position[2] <= $bounds['max'][2]
+            && $position[1] >= $bounds['min'][1] - self::HEIGHT_TOLERANCE
+            && $position[1] <= $bounds['max'][1] + self::HEIGHT_TOLERANCE;
+    }
+
+    /**
+     * Frankenstyle component of a pack: mod_vrroom for the bundled rooms, else vrroomenv_<pack>.
+     *
+     * @param string $pack pack name
+     * @return string
+     */
+    private static function component(string $pack): string {
+        return $pack === self::BUILTIN_PACK ? 'mod_vrroom' : self::PLUGINTYPE . '_' . $pack;
     }
 
     /**
@@ -712,12 +980,15 @@ final class environment_registry {
             'category' => $raw['category'],
             'spawn' => $raw['start'],
             'bounds' => $raw['bounds'],
-            'anchors' => $raw['anchors'],
+            'anchors' => self::merged_anchors($raw),
             'zonesize' => (float)($raw['zonesize'] ?? self::ZONE_SIZE),
             'small' => !empty($raw['small']),
             'sky' => $sky,
             'lights' => $lights,
             'environment' => self::pack_environment($pack, $room, $sky, $lights, $raw['bounds']),
+            'levels' => self::def_levels($pack, $raw),
+            'links' => self::def_links($raw),
+            'walkurl' => isset($raw['walk']) ? self::file_url($pack, $room, $raw['walk'])->out(false) : null,
             'pack' => $pack,
             'room' => $room,
             'credit' => $raw['credit'],
@@ -758,7 +1029,7 @@ final class environment_registry {
     }
 
     /**
-     * Display name of a pack room: its string in the pack's lang file, else the room id.
+     * Display name of a pack room: its string in the pack's lang file (mod_vrroom's for the bundled rooms), else the room id.
      *
      * @param string $pack pack name
      * @param string $room room id
@@ -766,7 +1037,7 @@ final class environment_registry {
      * @return string plain text
      */
     private static function room_name(string $pack, string $room, array $raw): string {
-        $component = self::PLUGINTYPE . '_' . $pack;
+        $component = self::component($pack);
         if (get_string_manager()->string_exists($raw['name'], $component)) {
             return get_string($raw['name'], $component);
         }
@@ -785,7 +1056,8 @@ final class environment_registry {
             return null;
         }
         [$pack, $room] = $parts;
-        if (!\core_component::is_valid_plugin_name(self::PLUGINTYPE, $pack) || preg_match(self::ROOM_PATTERN, $room) !== 1) {
+        $validpack = $pack === self::BUILTIN_PACK || \core_component::is_valid_plugin_name(self::PLUGINTYPE, $pack);
+        if (!$validpack || preg_match(self::ROOM_PATTERN, $room) !== 1) {
             return null;
         }
         return [$pack, $room];

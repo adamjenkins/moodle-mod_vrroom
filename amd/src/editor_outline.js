@@ -17,6 +17,10 @@
  * The room editor's outline: the rooms, then everything in the chosen room grouped by kind, as a
  * list of buttons (the keyboard and screen reader way to select things).
  *
+ * In a photo-only editor (backend features.photoonly) the rooms are a strip of photo tiles under the
+ * 3D preview, with a "+" tile to add a photo and the chosen photo's own move and delete buttons, and
+ * there are no Surroundings or Start point sections (the first photo is where visitors start).
+ *
  * @module     mod_vrroom/editor_outline
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -25,8 +29,10 @@
 import Templates from 'core/templates';
 import Notification from 'core/notification';
 import Pending from 'core/pending';
-import {getString, getStrings} from 'core/str';
+import {getString} from 'core/str';
 import {displayName} from 'mod_vrroom/editor_inspector';
+import {findAsset} from 'mod_vrroom/editor_assets';
+import {getLabels} from 'mod_vrroom/editor_labels';
 
 /** Outline groups in display order: [group, selection kind, heading string]. */
 const GROUPS = [
@@ -43,6 +49,57 @@ const GROUPS = [
     ['media', 'interactable', 'editoraddmedia'],
 ];
 
+/** Groups a photo-only editor leaves out: a photo is its own surroundings, and visitors start at its centre. */
+const PHOTOONLY_HIDDEN = ['environment', 'spawn'];
+
+/** Strings of the rooms section (the backend may give its own words for some: mod_vrroom/editor_labels). */
+const SCENEKEYS = ['editorscenes', 'editoraddscene', 'editoraddphotoscene', 'editormovesceneup', 'editormovescenedown',
+    'editordeletescene', 'editorstartscene', 'editormovesceneleft', 'editormovesceneright'];
+
+/**
+ * A URL that is safe for an image: http(s), or relative to this page.
+ *
+ * @param {*} url Candidate URL.
+ * @returns {string} The URL, or ''.
+ */
+const safeImageUrl = (url) => {
+    if (typeof url !== 'string' || url.trim() === '') {
+        return '';
+    }
+    try {
+        const parsed = new URL(url, window.location.href);
+        return ['http:', 'https:'].includes(parsed.protocol) ? parsed.href : '';
+    } catch (e) {
+        return '';
+    }
+};
+
+/**
+ * The small picture of a photo room for its tile: the asset's thumbnail or preview when the backend
+ * gives one, else its phone-sized copy, else the photo itself.
+ *
+ * @param {Object} scene Room.
+ * @param {Object[]} assets The editor's asset list.
+ * @returns {string} URL, or '' for a room without a photo.
+ */
+export const thumbnailOf = (scene, assets) => {
+    const env = scene && scene.environment && typeof scene.environment === 'object' ? scene.environment : null;
+    if (!env || env.type !== 'panorama' || !env.file || typeof env.file !== 'object') {
+        return '';
+    }
+    const asset = findAsset(Array.isArray(assets) ? assets : [], env.file) || {};
+    const variants = asset.variants && typeof asset.variants === 'object' ? asset.variants : {};
+    const candidates = [asset.thumburl, asset.thumbnailurl, asset.previewurl, variants.mobile, variants.desktop, asset.url,
+        env.file.url];
+    for (const candidate of candidates) {
+        const url = safeImageUrl(candidate);
+        if (url !== '') {
+            return url;
+        }
+    }
+    return '';
+};
+
 /**
  * Start the outline.
  *
@@ -51,8 +108,8 @@ const GROUPS = [
  * @param {Object} context Editor context ({info, presets, actions: {addScene(kind, trigger), deleteScene, moveScene}}).
  * @returns {Promise<Object>} {refresh(), destroy()}
  */
-export const init = (container, model, context) => getStrings(GROUPS.map(([, , key]) => ({key: key, component: 'mod_vrroom'})))
-    .then((headings) => start(container, model, context, headings));
+export const init = (container, model, context) => getLabels(GROUPS.map(([, , key]) => key).concat(SCENEKEYS))
+    .then((texts) => start(container, model, context, GROUPS.map(([, , key]) => texts[key]), texts));
 
 /**
  * Run the outline once its strings are loaded.
@@ -61,9 +118,11 @@ export const init = (container, model, context) => getStrings(GROUPS.map(([, , k
  * @param {Object} model The editor model.
  * @param {Object} context Editor context.
  * @param {string[]} headings Group headings in GROUPS order.
+ * @param {Object} texts Strings by key (SCENEKEYS among them), with the backend's own words.
  * @returns {Object} {refresh(), destroy()}
  */
-const start = (container, model, context, headings) => {
+const start = (container, model, context, headings, texts) => {
+    const photoonly = !!(context.info.features && context.info.features.photoonly);
     let destroyed = false;
     let renderid = 0;
 
@@ -133,6 +192,9 @@ const start = (container, model, context, headings) => {
         const groups = [];
         if (active) {
             GROUPS.forEach(([group, kind], i) => {
+                if (photoonly && PHOTOONLY_HIDDEN.includes(group)) {
+                    return;
+                }
                 let items = [];
                 if (group === 'environment') {
                     items = [{kind: 'environment', id: active.id, name: headings[i],
@@ -156,9 +218,13 @@ const start = (container, model, context, headings) => {
         }
 
         return {
-            scenes: scenes.map((scene, i) => ({id: scene.id, object: scene, number: i + 1, active: i === index, start: i === 0})),
+            scenes: scenes.map((scene, i) => ({id: scene.id, object: scene, number: i + 1, active: i === index, start: i === 0,
+                thumburl: photoonly ? thumbnailOf(scene, context.assets) : ''})),
             canaddscene: scenes.length < maxscenes,
-            haspresets: Object.keys(context.presets || {}).length > 0,
+            // A photo-only editor (backend features.photoonly) offers photo rooms only, as a strip of tiles.
+            photoonly: photoonly,
+            haspresets: !photoonly && Object.keys(context.presets || {}).length > 0,
+            str: texts,
             canmoveup: index > 0,
             canmovedown: index >= 0 && index < scenes.length - 1,
             candelete: index >= 0 && scenes.length > 1,

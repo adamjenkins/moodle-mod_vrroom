@@ -34,6 +34,9 @@ import {renderQuestion} from 'vrroomruntime_builtin/question';
 import {mediaItems} from 'vrroomruntime_builtin/media';
 import {BADGES, plainText, formatPoints, startScene, announce, showMessage} from 'vrroomruntime_builtin/util';
 
+/** How long the pill says which task was just done (ms). */
+const PILL_FLASH_TIME = 3500;
+
 /** Counter for unique heading ids. */
 let uidcounter = 0;
 
@@ -231,6 +234,7 @@ const objectiveContext = (o, session, labels) => {
         badgeclass: BADGES[o.status] || BADGES.locked,
         statuslabel: labels[o.status] || o.status,
         title: o.title,
+        next: false,
         hashints: false,
         canhint: false,
         hintsusedtext: '',
@@ -262,14 +266,18 @@ const objectiveContext = (o, session, labels) => {
  * element.
  *
  * Options: root (the element holding the vrroom-live and vrroom-message regions; default the shell
- * around the host); onFinish() → Promise that finishes the attempt and leaves the page.
+ * around the host); onFinish() → Promise that finishes the attempt and leaves the page; hudtimer (an
+ * element over the 3D room that shows the time left too, hidden without a time limit).
+ *
+ * The first objective still to do is marked as the next one, so the student sees where to go.
  *
  * When the attempt's time runs out the panel says so and finishes the attempt (once per session,
  * whichever panel is showing).
  *
  * @param {HTMLElement} host Where the progress is rendered.
  * @param {Object} session The session.
- * @param {Object} options Options.
+ * @param {Object} options {onFinish(), hudtimer (the HUD's time left: the only timer then), pill (the
+ *     task pill's text element), root}
  * @returns {Promise<Object>} {refresh(), destroy()}
  */
 export const createProgress = (host, session, options = {}) => getStrings([
@@ -297,28 +305,40 @@ const buildProgress = (host, session, options, strings) => {
     const labels = {locked: locked, available: available, completed: completed};
     const root = options.root || host.closest('[data-region="vrroom-shell"]') || host;
     const shared = timerFor(session);
+    // The time left shows in the HUD only (one timer), unless the caller has no HUD timer.
     let destroyed = false;
     let sequence = 0;
     let ticker = null;
+    // The task just done, shown on the pill for a few seconds: {objective, until, timer}, or null.
+    let flash = null;
 
     /**
      * Show the time left in the timer region and announce the warnings.
      */
     const tick = () => {
-        const timer = host.querySelector('[data-region="vrroom-timer"]');
+        const timer = options.hudtimer ? null : host.querySelector('[data-region="vrroom-timer"]');
+        const hudtimer = options.hudtimer || null;
         const left = session.getTimeLeft();
-        if (!timer) {
+        if (!timer && !hudtimer) {
             return;
         }
         if (left === null) {
-            timer.hidden = true;
+            [timer, hudtimer].forEach((element) => {
+                if (element) {
+                    element.hidden = true;
+                }
+            });
             return;
         }
         const formatted = formatTimeLeft(left);
         getString('timeleft', 'vrroomruntime_builtin', formatted).then((text) => {
             if (!destroyed) {
-                timer.textContent = text;
-                timer.hidden = false;
+                [timer, hudtimer].forEach((element) => {
+                    if (element) {
+                        element.textContent = text;
+                        element.hidden = false;
+                    }
+                });
             }
             return undefined;
         }).catch(() => null);
@@ -346,6 +366,14 @@ const buildProgress = (host, session, options, strings) => {
             return Promise.all(state.objectives
                 .filter((o) => !state.hidden.has(o.id))
                 .map((o) => objectiveContext(o, session, labels)));
+        }).then((objectives) => {
+            // The first objective still to do is the next one.
+            const next = objectives.find((o) => o.status === 'available');
+            if (next) {
+                next.next = true;
+            }
+            showPill(options.pill || null, objectives, next || null, flash && Date.now() < flash.until ? flash.objective : null);
+            return objectives;
         }).then((objectives) => Templates.renderForPromise('vrroomruntime_builtin/progress', {
             scoretext: scoretext,
             objectives: objectives,
@@ -453,6 +481,20 @@ const buildProgress = (host, session, options, strings) => {
             return;
         }
         if (message.type === 'change') {
+            const done = message.completed || [];
+            if (done.length && options.pill) {
+                // The visited moment: "✓ Visited <task> · 1 of 7" on the pill, then back to the next task.
+                if (flash && flash.timer) {
+                    window.clearTimeout(flash.timer);
+                }
+                flash = {objective: done[done.length - 1], until: Date.now() + PILL_FLASH_TIME};
+                flash.timer = window.setTimeout(() => {
+                    flash = null;
+                    if (!destroyed) {
+                        render();
+                    }
+                }, PILL_FLASH_TIME + 50);
+            }
             render();
         } else if (message.type === 'timeup') {
             onTimeUp();
@@ -468,14 +510,52 @@ const buildProgress = (host, session, options, strings) => {
         destroy: () => {
             destroyed = true;
             unsubscribe();
+            if (flash && flash.timer) {
+                window.clearTimeout(flash.timer);
+            }
             if (ticker) {
                 window.clearInterval(ticker);
                 ticker = null;
             }
             host.removeEventListener('click', onClick);
             host.replaceChildren();
+            if (options.hudtimer) {
+                options.hudtimer.hidden = true;
+            }
         },
     }));
+};
+
+/**
+ * Write the one-line task pill: "Next: <task> · 1 of 7", or "All done · 7 of 7"; for a few seconds
+ * after a task is done "✓ Visited <task> · 1 of 7" (a zone) or "✓ Done: <task> · 1 of 7", with the
+ * pill's button highlighted.
+ *
+ * @param {HTMLElement|null} pill The pill's text element.
+ * @param {Object[]} objectives Contexts of the visible objectives.
+ * @param {Object|null} next The next objective's context.
+ * @param {Object|null} justdone The objective just completed (session state), or null.
+ */
+const showPill = (pill, objectives, next, justdone = null) => {
+    if (!pill) {
+        return;
+    }
+    const total = objectives.length;
+    const done = objectives.filter((o) => o.status === 'completed').length;
+    let key = next ? 'progresspill' : 'progresspilldone';
+    let title = next ? next.title : '';
+    if (justdone) {
+        key = justdone.type === 'visit_zone' ? 'progresspillvisited' : 'progresspilljustdone';
+        title = justdone.title || '';
+    }
+    const button = pill.closest('.vrroom-pill');
+    if (button) {
+        button.classList.toggle('vrroom-pill-flash', !!justdone);
+    }
+    getString(key, 'vrroomruntime_builtin', {title: title, done: done, total: total}).then((text) => {
+        pill.textContent = text;
+        return undefined;
+    }).catch(() => null);
 };
 
 /**

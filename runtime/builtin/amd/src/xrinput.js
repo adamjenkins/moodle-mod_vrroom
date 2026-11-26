@@ -18,6 +18,13 @@
  * hands drawn as spheres, select (objects, panel buttons, teleport to the floor), snap turn with
  * the thumbstick, and squeeze to grab objects that can be picked up.
  *
+ * Teleporting aims along a parabolic arc with a ring where it lands: on the room's walk mesh when it
+ * has one (any level, with headroom above the landing), else on the floor plane y = 0 inside the
+ * bounds. Each frame the ray tests only the pick targets (items, panels) and the arc only the walk
+ * mesh or the plane, never the whole room model; the room model (getBlockers) is tested on select
+ * and by one upward ray when the landing point moves. On a walk mesh the rig also follows the floor
+ * under the head (room-scale walking up a ramp).
+ *
  * Controller models are drawn here, not loaded: XRControllerModelFactory would fetch models from
  * a CDN, and the built-in viewer makes no external calls. The controller ray select follows
  * mod_gear's viewer.
@@ -47,6 +54,46 @@ const MARGIN = 0.3;
 /** A hit at or below this height counts as the floor (m). */
 const FLOOR = 0.05;
 
+/** Segments of the teleport arc. */
+const ARC_SEGMENTS = 20;
+
+/** Launch speed of the teleport arc (m/s): about 10 m on the flat from hand height. */
+const ARC_SPEED = 7;
+
+/** Time step of one arc segment (s). */
+const ARC_STEP = 0.075;
+
+/** Gravity of the teleport arc (m/s²). */
+const GRAVITY = 9.8;
+
+/** Free height a landing point on a walk mesh needs above it (m). */
+const HEADROOM = 1.8;
+
+/** A landing point that moved less than this keeps its headroom answer (m). */
+const HEADROOM_CACHE = 0.1;
+
+/** Highest step the rig follows up or down under the head on a walk mesh (m), as controls' WALK_STEP. */
+const STEP = 0.35;
+
+/** Time constant of the rig following the walk-mesh floor (s). */
+const FLOORSMOOTH = 0.12;
+
+/** The xr-standard gamepad button that toggles flight: B on the right controller, Y on the left. */
+const FLY_BUTTON = 5;
+
+/** Flying speed in VR (m/s), as controls.js. */
+const FLY_SPEED = 4;
+
+/** Thumbstick deflection under which a stick does not fly. */
+const STICK_DEAD = 0.15;
+
+/** How far no-clip flight may leave the bounds on x and z (m), and its y range, as controls.js. */
+const NOCLIP_GROW = 50;
+const NOCLIP_Y = [-5, 100];
+
+/** How far plain flight may rise above the top of the bounds (m), as controls.js. */
+const FLY_TOP = 50;
+
 /**
  * Whether an object and all its ancestors are visible.
  *
@@ -72,7 +119,11 @@ const isShown = (object) => {
  * turn unless snapAllowed is given); snapAllowed() → bool (snap turn; a 360° photo room allows
  * turning but no teleport); reach() → metres a ray selects (default 30); onGrabStart(itemid,
  * controller) → bool; onGrabEnd(itemid); bounds ({min, max} or a function returning them); camera
- * (the camera inside the rig); onConnect(handedness, grip, inputsource); onDisconnect(handedness).
+ * (the camera inside the rig); onConnect(handedness, grip, inputsource); onDisconnect(handedness);
+ * walk() → the room's walk API or null (environment.createWalk); getBlockers() → Object3D[] that stop
+ * a select ray and give headroom (the room model), tested on select only; movement() → 'walk', 'fly'
+ * or 'noclip'; onFlyToggle() (the B or Y button was pressed). While flying, the left stick flies along
+ * the left controller's pointing direction, the right stick's y flies up and down, its x snap-turns.
  *
  * @param {Object} THREE three.js namespace (with XRHandModelFactory).
  * @param {Object} renderer THREE.WebGLRenderer.
@@ -83,10 +134,12 @@ const isShown = (object) => {
 export const createXrInput = (THREE, renderer, rig, options = {}) => {
     const raycaster = new THREE.Raycaster();
     const rotation = new THREE.Matrix4();
-    const floorplane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     const yaxis = new THREE.Vector3(0, 1, 0);
     const camera = options.camera || rig.children.find((c) => c.isCamera) || null;
     const handfactory = typeof THREE.XRHandModelFactory === 'function' ? new THREE.XRHandModelFactory() : null;
+    const upray = new THREE.Raycaster();
+    const up = new THREE.Vector3(0, 1, 0);
+    const arcringgeometry = new THREE.RingGeometry(0.22, 0.28, 32).rotateX(-Math.PI / 2);
     const linegeometry = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -1)]);
     const reticlegeometry = new THREE.RingGeometry(0.012, 0.022, 24);
     const gripgeometry = new THREE.BoxGeometry(0.035, 0.035, 0.12);
@@ -100,6 +153,8 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
     };
 
     const getBounds = () => (typeof options.bounds === 'function' ? options.bounds() : options.bounds) || null;
+    const getWalk = () => (typeof options.walk === 'function' ? options.walk() || null : null);
+    const getBlockers = () => (typeof options.getBlockers === 'function' ? options.getBlockers() || [] : []);
 
     const getHead = () => {
         const head = new THREE.Vector3();
@@ -124,10 +179,10 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
         raycaster.camera = camera || renderer.xr.getCamera();
     };
 
-    // The first visible thing a controller's ray hits (sprites are see-through).
-    const cast = (entry, far) => {
+    // The first visible thing a controller's ray hits (sprites are see-through); with blockers the room model too.
+    const cast = (entry, far, withblockers = false) => {
         aim(entry, far);
-        const targets = options.getTargets ? options.getTargets() : [];
+        const targets = (options.getTargets ? options.getTargets() : []).concat(withblockers ? getBlockers() : []);
         const hits = raycaster.intersectObjects(targets, true);
         for (const hit of hits) {
             if (!isShown(hit.object) || hit.object.isSprite || hit.object.isLine || hit.object.isLineSegments) {
@@ -148,17 +203,273 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
     };
 
     const teleportAllowed = () => !!(options.teleportAllowed && options.teleportAllowed());
+
+    /**
+     * Whether a walk-mesh landing point has HEADROOM free above it: one upward ray against the room
+     * model, asked again only when the point moved HEADROOM_CACHE or more.
+     *
+     * @param {Object} entry Controller entry.
+     * @param {Object} point THREE.Vector3.
+     * @returns {boolean}
+     */
+    const headroomFree = (entry, point) => {
+        const cache = entry.headroom;
+        if (cache && cache.point.distanceTo(point) < HEADROOM_CACHE) {
+            return cache.free;
+        }
+        const blockers = getBlockers();
+        let free = true;
+        if (blockers.length) {
+            upray.ray.origin.set(point.x, point.y + 0.1, point.z);
+            upray.ray.direction.copy(up);
+            upray.near = 0;
+            upray.far = HEADROOM - 0.1;
+            upray.camera = camera || renderer.xr.getCamera();
+            free = !upray.intersectObjects(blockers, true).some((hit) => isShown(hit.object) && !hit.object.isSprite);
+        }
+        entry.headroom = {point: point.clone(), free: free};
+        return free;
+    };
+
+    /**
+     * The teleport arc of a controller: ARC_SEGMENTS segments of a throw at ARC_SPEED along the ray,
+     * ending where it first lands on the walk mesh (or the y = 0 plane without one).
+     *
+     * @param {Object} entry Controller entry (its arc points are filled in).
+     * @returns {Object} {count (points used), landing (THREE.Vector3|null), valid}
+     */
+    const computeArc = (entry) => {
+        aim(entry, REACH);
+        const origin = raycaster.ray.origin;
+        const velocity = raycaster.ray.direction.clone().multiplyScalar(ARC_SPEED);
+        const points = entry.arcpoints;
+        const walk = getWalk();
+        let count = ARC_SEGMENTS + 1;
+        let landing = null;
+        for (let i = 0; i <= ARC_SEGMENTS; i++) {
+            const t = i * ARC_STEP;
+            points[i].set(origin.x + velocity.x * t, origin.y + velocity.y * t - GRAVITY * t * t / 2, origin.z + velocity.z * t);
+            if (i === 0) {
+                continue;
+            }
+            const a = points[i - 1];
+            const b = points[i];
+            if (walk) {
+                const hit = walk.intersectSegment(a, b);
+                if (hit) {
+                    landing = hit.point;
+                }
+            } else if (a.y >= 0 && b.y < 0) {
+                landing = a.clone().lerp(b, a.y / (a.y - b.y));
+            }
+            if (landing) {
+                b.copy(landing);
+                count = i + 1;
+                break;
+            }
+        }
+        const valid = !!landing && inBounds(landing) && (!walk || headroomFree(entry, landing));
+        return {count: count, landing: landing, valid: valid};
+    };
+
+    /**
+     * Draw a controller's teleport arc and landing ring (in the rig's space), or hide them.
+     *
+     * @param {Object} entry Controller entry.
+     * @param {Object|null} arc computeArc() result, or null to hide.
+     */
+    const drawArc = (entry, arc) => {
+        if (!arc) {
+            entry.arc.visible = false;
+            entry.arcring.visible = false;
+            return;
+        }
+        rig.updateMatrixWorld(true);
+        const attribute = entry.arc.geometry.attributes.position;
+        const local = new THREE.Vector3();
+        for (let i = 0; i < arc.count; i++) {
+            local.copy(entry.arcpoints[i]);
+            rig.worldToLocal(local);
+            attribute.setXYZ(i, local.x, local.y, local.z);
+        }
+        attribute.needsUpdate = true;
+        entry.arc.geometry.setDrawRange(0, arc.count);
+        entry.arc.material.color.set(arc.valid ? 0x7fd4ff : 0xff6b6b);
+        entry.arc.material.opacity = arc.valid ? 0.9 : 0.5;
+        entry.arc.visible = true;
+        if (arc.valid) {
+            local.copy(arc.landing);
+            local.y += 0.02;
+            rig.worldToLocal(local);
+            entry.arcring.position.copy(local);
+            entry.arcring.visible = true;
+        } else {
+            entry.arcring.visible = false;
+        }
+    };
+
+    // Flight: options.movement() → 'walk' | 'fly' | 'noclip'; the B or Y button calls onFlyToggle().
+    const isFlying = () => typeof options.movement === 'function' && options.movement() !== 'walk' && teleportAllowed();
+
+    /**
+     * The B / Y face button (xr-standard button 5) toggles flight, on the press.
+     *
+     * @param {Object} entry Controller entry.
+     * @param {Object} gamepad Its Gamepad.
+     */
+    const flyButton = (entry, gamepad) => {
+        const button = gamepad.buttons && gamepad.buttons.length > FLY_BUTTON ? gamepad.buttons[FLY_BUTTON] : null;
+        const pressed = !!(button && button.pressed);
+        if (pressed && !entry.flypressed && teleportAllowed() && typeof options.onFlyToggle === 'function') {
+            options.onFlyToggle();
+        }
+        entry.flypressed = pressed;
+    };
+
+    /**
+     * Fly with the sticks: the left one along the left controller's pointing direction (and sideways),
+     * the right one's y up and down. Kept inside the flight box (see controls.js); no collisions.
+     *
+     * @param {Object} entry Controller entry.
+     * @param {Object} gamepad Its Gamepad (xr-standard: thumbstick axes 2 and 3).
+     * @param {boolean} left Whether it is the left hand.
+     * @param {number} dt Seconds.
+     */
+    const flyStick = (entry, gamepad, left, dt) => {
+        const x = Math.abs(gamepad.axes[2]) > STICK_DEAD ? gamepad.axes[2] : 0;
+        const y = Math.abs(gamepad.axes[3]) > STICK_DEAD ? gamepad.axes[3] : 0;
+        const step = FLY_SPEED * Math.min(0.1, Math.max(0, dt));
+        if (left) {
+            if (!x && !y) {
+                return;
+            }
+            entry.controller.updateMatrixWorld(true);
+            rotation.identity().extractRotation(entry.controller.matrixWorld);
+            const forward = new THREE.Vector3(0, 0, -1).applyMatrix4(rotation);
+            const side = new THREE.Vector3(1, 0, 0).applyMatrix4(rotation);
+            side.y = 0;
+            rig.position.addScaledVector(forward, -y * step).addScaledVector(side.normalize(), x * step);
+        } else if (y) {
+            rig.position.y -= y * step;
+        } else {
+            return;
+        }
+        clampFlight();
+        rig.updateMatrixWorld(true);
+    };
+
+    /** Keep the rig inside the flight box of the current movement state. */
+    const clampFlight = () => {
+        const noclip = options.movement() === 'noclip';
+        const bounds = getBounds();
+        if (bounds) {
+            const grow = noclip ? NOCLIP_GROW : 0;
+            rig.position.x = Math.min(bounds.max[0] + grow, Math.max(bounds.min[0] - grow, rig.position.x));
+            rig.position.z = Math.min(bounds.max[2] + grow, Math.max(bounds.min[2] - grow, rig.position.z));
+        }
+        const low = noclip ? NOCLIP_Y[0] : (bounds ? bounds.min[1] : 0) - 2;
+        const high = noclip ? NOCLIP_Y[1] : (bounds ? bounds.max[1] : 0) + FLY_TOP;
+        rig.position.y = Math.min(high, Math.max(low, rig.position.y));
+    };
+
+    /**
+     * On a walk mesh, ease the rig's floor to the walk floor under the head (within a step).
+     *
+     * @param {number} dt Seconds.
+     */
+    const followFloor = (dt) => {
+        const walk = getWalk();
+        if (!walk || !teleportAllowed() || isFlying()) {
+            return;
+        }
+        const head = getHead();
+        const floor = walk.heightAt(head.x, head.z, rig.position.y, STEP);
+        if (floor === null || Math.abs(floor - rig.position.y) < 1e-3) {
+            return;
+        }
+        rig.position.y += (floor - rig.position.y) * (1 - Math.exp(-Math.min(0.1, dt) / FLOORSMOOTH));
+        rig.updateMatrixWorld(true);
+    };
+
     const snapAllowed = () => (typeof options.snapAllowed === 'function' ? !!options.snapAllowed() : teleportAllowed());
     const reach = () => {
         const value = typeof options.reach === 'function' ? Number(options.reach()) : NaN;
         return Number.isFinite(value) && value > 0 ? value : REACH;
     };
 
+    /**
+     * Draw one controller's ray and reticle on what it points at, or the teleport arc when it
+     * points at nothing and teleporting is allowed.
+     *
+     * @param {Object} entry The controller entry.
+     */
+    const aimEntry = (entry) => {
+        const hit = cast(entry, reach());
+        if (hit) {
+            entry.line.visible = true;
+            entry.line.scale.z = hit.distance;
+            entry.reticle.position.set(0, 0, -hit.distance + 0.005);
+            entry.reticle.visible = true;
+            drawArc(entry, null);
+        } else if (teleportAllowed()) {
+            // Nothing to point at: the teleport arc instead of the ray.
+            entry.line.visible = false;
+            entry.reticle.visible = false;
+            drawArc(entry, computeArc(entry));
+        } else {
+            entry.line.visible = true;
+            entry.line.scale.z = RAY;
+            entry.reticle.visible = false;
+            drawArc(entry, null);
+        }
+    };
+
+    /**
+     * Snap turn by a stick's x axis (a turn per push past TURN_ON, re-armed under TURN_OFF).
+     *
+     * @param {Object} entry The controller entry.
+     * @param {Object} gamepad Its gamepad.
+     */
+    const snapTurn = (entry, gamepad) => {
+        const x = gamepad.axes.length >= 4 ? gamepad.axes[2] : gamepad.axes[0];
+        if (entry.turnready && Math.abs(x) > TURN_ON) {
+            entry.turnready = false;
+            api.turn(x > 0 ? -TURN_STEP : TURN_STEP);
+        } else if (Math.abs(x) < TURN_OFF) {
+            entry.turnready = true;
+        }
+    };
+
+    /**
+     * One controller's buttons and sticks: the fly button, flying, and snap turn.
+     *
+     * @param {Object} entry The controller entry.
+     * @param {number} dt Seconds since the last frame.
+     */
+    const readSticks = (entry, dt) => {
+        const gamepad = entry.source.gamepad;
+        if (!gamepad) {
+            return;
+        }
+        const flying = isFlying();
+        const left = entry.source.handedness === 'left';
+        flyButton(entry, gamepad);
+        const axes = gamepad.axes || [];
+        if (flying && axes.length >= 4) {
+            flyStick(entry, gamepad, left, dt);
+        }
+        // While flying the left stick flies, so only the right one snap-turns.
+        if (axes.length && snapAllowed() && !(flying && left)) {
+            snapTurn(entry, gamepad);
+        }
+    };
+
     const api = {
         /**
-         * Move the rig so the head is above a floor point, optionally facing a yaw.
+         * Move the rig so the head is above a floor point, optionally facing a yaw; the rig's floor
+         * goes to the point's y (0 when it has none).
          *
-         * @param {number[]} position [x, y, z] (y is ignored).
+         * @param {number[]} position [x, y, z]
          * @param {number|null} yawdeg Yaw in degrees, or null to keep the facing.
          */
         moveHeadTo(position, yawdeg) {
@@ -170,6 +481,8 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
             const head = getHead();
             rig.position.x += Number(position[0]) - head.x;
             rig.position.z += Number(position[2]) - head.z;
+            const floor = Number(position[1]);
+            rig.position.y = Number.isFinite(floor) ? floor : 0;
             rig.updateMatrixWorld(true);
         },
 
@@ -216,30 +529,15 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
             if (disposed || !(dt >= 0)) {
                 return;
             }
+            followFloor(dt);
             entries.forEach((entry) => {
-                if (!entry.source || !entry.line.visible) {
+                if (!entry.source || !entry.pointer) {
                     entry.reticle.visible = false;
+                    drawArc(entry, null);
                     return;
                 }
-                const hit = cast(entry, reach());
-                if (hit) {
-                    entry.line.scale.z = hit.distance;
-                    entry.reticle.position.set(0, 0, -hit.distance + 0.005);
-                    entry.reticle.visible = true;
-                } else {
-                    entry.line.scale.z = RAY;
-                    entry.reticle.visible = false;
-                }
-                const gamepad = entry.source.gamepad;
-                if (gamepad && gamepad.axes && gamepad.axes.length && snapAllowed()) {
-                    const x = gamepad.axes.length >= 4 ? gamepad.axes[2] : gamepad.axes[0];
-                    if (entry.turnready && Math.abs(x) > TURN_ON) {
-                        entry.turnready = false;
-                        api.turn(x > 0 ? -TURN_STEP : TURN_STEP);
-                    } else if (Math.abs(x) < TURN_OFF) {
-                        entry.turnready = true;
-                    }
-                }
+                aimEntry(entry);
+                readSticks(entry, dt);
             });
         },
 
@@ -253,6 +551,11 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
             removers.forEach((remove) => remove());
             removers.length = 0;
             entries.forEach((entry) => {
+                rig.remove(entry.arc);
+                rig.remove(entry.arcring);
+                entry.arc.geometry.dispose();
+                entry.arc.material.dispose();
+                entry.arcring.material.dispose();
                 entry.controller.remove(entry.line);
                 entry.controller.remove(entry.reticle);
                 entry.grip.remove(entry.gripmesh);
@@ -271,6 +574,7 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
             linegeometry.dispose();
             reticlegeometry.dispose();
             gripgeometry.dispose();
+            arcringgeometry.dispose();
             entries.length = 0;
         },
     };
@@ -297,25 +601,15 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
         if (disposed || !entry.source) {
             return;
         }
-        const hit = cast(entry, reach());
+        // The room model stops the select ray here (an item behind a wall is not selected).
+        const hit = cast(entry, reach(), true);
         const handled = options.onSelect ? options.onSelect(hit ? hit.object : null, entry.controller) : false;
         if (handled || !teleportAllowed()) {
             return;
         }
-        let point = null;
-        if (hit) {
-            if (hit.point.y <= FLOOR) {
-                point = hit.point.clone();
-            }
-        } else {
-            aim(entry, REACH);
-            const onfloor = new THREE.Vector3();
-            if (raycaster.ray.intersectPlane(floorplane, onfloor) && onfloor.distanceTo(raycaster.ray.origin) <= REACH) {
-                point = onfloor;
-            }
-        }
-        if (point && inBounds(point) && options.onTeleport) {
-            options.onTeleport(point);
+        const arc = computeArc(entry);
+        if (arc.valid && options.onTeleport) {
+            options.onTeleport(arc.landing.clone());
         }
     };
 
@@ -384,13 +678,30 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
         rig.add(grip);
         rig.add(hand);
 
-        const entry = {controller, grip, hand, line, reticle, gripmesh, handmodel, source: null, grabbed: null, turnready: true};
+        const arcgeometry = new THREE.BufferGeometry();
+        arcgeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array((ARC_SEGMENTS + 1) * 3), 3));
+        const arc = new THREE.Line(arcgeometry, new THREE.LineBasicMaterial({color: 0x7fd4ff, transparent: true, opacity: 0.9}));
+        arc.name = 'vrroom-xr-arc';
+        arc.frustumCulled = false;
+        arc.visible = false;
+        rig.add(arc);
+        const arcring = new THREE.Mesh(arcringgeometry, new THREE.MeshBasicMaterial({
+            color: 0x7fd4ff, side: THREE.DoubleSide, transparent: true, opacity: 0.85,
+        }));
+        arcring.name = 'vrroom-xr-landing';
+        arcring.visible = false;
+        rig.add(arcring);
+        const arcpoints = Array.from({length: ARC_SEGMENTS + 1}, () => new THREE.Vector3());
+
+        const entry = {controller, grip, hand, line, reticle, gripmesh, handmodel, source: null, grabbed: null, turnready: true,
+            pointer: false, arc, arcring, arcpoints, headroom: null, flypressed: false};
         entries.push(entry);
 
         listen(controller, 'connected', (e) => {
             const source = e.data || null;
             entry.source = source;
             const pointer = !!source && source.targetRayMode === 'tracked-pointer';
+            entry.pointer = pointer;
             line.visible = pointer;
             gripmesh.visible = pointer && !source.hand;
             if (source && options.onConnect) {
@@ -401,8 +712,11 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
             const handedness = entry.source ? entry.source.handedness : null;
             release(entry);
             entry.source = null;
+            entry.pointer = false;
             line.visible = false;
             reticle.visible = false;
+            arc.visible = false;
+            arcring.visible = false;
             gripmesh.visible = false;
             if (options.onDisconnect) {
                 options.onDisconnect(handedness);

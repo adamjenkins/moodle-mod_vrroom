@@ -181,6 +181,16 @@ final class editor_manager {
             'panorama' => panorama::limits(),
             // What this editor offers; another plugin embedding the editor turns parts off.
             'features' => ['logic' => true, 'questions' => true],
+            // The way back, always on the toolbar (mod_vrroom/editor_app asks to save unsaved changes first).
+            'exit' => [
+                'label' => get_string('editorbacktoactivity', 'mod_vrroom'),
+                'url' => (new \moodle_url('/mod/vrroom/view.php', ['id' => $cm->id]))->out(false),
+            ],
+            // Shown in the 3D preview while the activity has no room.
+            'emptystate' => [
+                'title' => get_string('editoremptytitle', 'mod_vrroom'),
+                'text' => get_string('editoremptytext', 'mod_vrroom'),
+            ],
         ];
 
         return [
@@ -1234,7 +1244,7 @@ final class editor_manager {
 
     /**
      * Remove what only the launch config adds: file URLs, formatted hotspot HTML, a pack room's
-     * URL, name, credit and missing flag, a 360° photo's variants, and hotspot media kinds.
+     * URL, name, credit, missing flag, walk mesh URL, levels and links, a 360° photo's variants, and hotspot media kinds.
      *
      * Other plugins that store rooms (the virtual tour assignment submission) use it for their own saves.
      *
@@ -1253,7 +1263,10 @@ final class editor_manager {
                 $scene['environment']['url'],
                 $scene['environment']['roomname'],
                 $scene['environment']['credit'],
-                $scene['environment']['missing']
+                $scene['environment']['missing'],
+                $scene['environment']['walk'],
+                $scene['environment']['levels'],
+                $scene['environment']['links']
             );
         }
         if (isset($scene['interactables']) && is_array($scene['interactables'])) {

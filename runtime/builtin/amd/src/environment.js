@@ -175,20 +175,25 @@ const buildCourtyard = (THREE, shape, group, shell) => {
     addShell(wall, group, shell);
 };
 
+/** Built-in presets that look too dark in the browser, and how much more ambient light they get. */
+const AMBIENT_BOOST = {'escape-room': 1.8};
+
 /**
  * Add the lights of an environment.
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object[]} lights Light definitions.
  * @param {Object} group Target group.
+ * @param {Object} [env] The environment (a built-in preset may get more ambient light).
  */
-const addLights = (THREE, lights, group) => {
+const addLights = (THREE, lights, group, env = {}) => {
     const list = Array.isArray(lights) && lights.length ? lights : [
         {type: 'ambient', intensity: 0.7},
         {type: 'directional', intensity: 0.9, position: [4, 10, 6]},
     ];
+    const boost = env && env.type === 'preset' && AMBIENT_BOOST[env.preset] ? AMBIENT_BOOST[env.preset] : 1;
     list.forEach((def) => {
-        const intensity = num(def.intensity, 1);
+        const intensity = num(def.intensity, 1) * (def.type === 'ambient' ? boost : 1);
         let light = null;
         if (def.type === 'ambient') {
             light = new THREE.AmbientLight(0xffffff, intensity);
@@ -364,7 +369,7 @@ export const buildPanoramaPlaceholder = (THREE, environment) => {
     const env = environment || {};
     const group = new THREE.Group();
     group.name = 'vrroom-environment';
-    addLights(THREE, env.lights, group);
+    addLights(THREE, env.lights, group, env);
     const background = colour(THREE, env.sky, '#20242a');
     const sphere = makePanoramaSphere(THREE, env, background);
     group.add(sphere);
@@ -415,13 +420,341 @@ const buildPanorama = (THREE, env, resolveUrl, options) => {
     });
 };
 
+/** Highest step walked up or down on a walk mesh (m). */
+export const WALK_STEP = 0.35;
+
+/** Steepest walkable triangle of a walk mesh (degrees). */
+export const WALK_SLOPE = 40;
+
+/** Edge of the grid cells a walk mesh's triangles are sorted into (m). */
+const WALK_CELL = 1;
+
+/** Slack of the inside-a-triangle test, so shared edges belong to both triangles. */
+const WALK_EPSILON = 1e-6;
+
+/**
+ * The walk API of a walk mesh (a room's walk.glb): the surfaces a visitor may stand on.
+ *
+ * The mesh is never drawn, never an obstacle and never a pick target: its meshes are hidden and kept
+ * out of the environment group. Only triangles no steeper than WALK_SLOPE count. They are sorted into
+ * a grid of WALK_CELL cells, so a height query or a short segment tests a few triangles only.
+ *
+ * API: heightAt(x, z, nearY = 0, within = Infinity) → the y of the walkable surface under (x, z)
+ * nearest to nearY (another floor above or below is ignored), or null when there is none within
+ * `within` metres of nearY; heightBelow(x, z, y) → the highest walkable surface under (x, z) at or
+ * below y, or null; intersectSegment(a, b) → {point, distance} of the first walkable surface a
+ * downward segment (THREE.Vector3 a to b) crosses, or null; raycast(ray, far) → {point, distance} of the
+ * first walkable surface a THREE.Ray meets within far metres, or null; triangles (count); dispose().
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} root The walk mesh's scene (THREE.Object3D, not added to any scene).
+ * @returns {Object|null} the walk API, or null when the mesh has no walkable triangle
+ */
+export const createWalk = (THREE, root) => {
+    const minny = Math.cos(WALK_SLOPE * Math.PI / 180);
+    const tris = [];
+    const meshes = [];
+    const material = new THREE.MeshBasicMaterial({side: THREE.DoubleSide});
+    const v = new THREE.Vector3();
+    root.updateMatrixWorld(true);
+    root.traverse((node) => {
+        if (!node.isMesh || !node.geometry || !node.geometry.attributes || !node.geometry.attributes.position) {
+            return;
+        }
+        node.visible = false;
+        node.material = material;
+        meshes.push(node);
+        const pos = node.geometry.attributes.position;
+        const index = node.geometry.index;
+        const count = index ? index.count : pos.count;
+        const corner = (i) => {
+            v.fromBufferAttribute(pos, index ? index.getX(i) : i).applyMatrix4(node.matrixWorld);
+            return [v.x, v.y, v.z];
+        };
+        for (let i = 0; i + 2 < count; i += 3) {
+            const a = corner(i);
+            const b = corner(i + 1);
+            const c = corner(i + 2);
+            const ux = b[0] - a[0];
+            const uy = b[1] - a[1];
+            const uz = b[2] - a[2];
+            const wx = c[0] - a[0];
+            const wy = c[1] - a[1];
+            const wz = c[2] - a[2];
+            const nx = uy * wz - uz * wy;
+            const ny = uz * wx - ux * wz;
+            const nz = ux * wy - uy * wx;
+            const length = Math.hypot(nx, ny, nz);
+            // Either winding: a walk mesh is never drawn, so its faces have no outside.
+            if (length < 1e-12 || Math.abs(ny) / length < minny) {
+                continue;
+            }
+            tris.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+        }
+    });
+    const total = tris.length / 9;
+    if (!total) {
+        material.dispose();
+        return null;
+    }
+    const cellOf = (value) => Math.floor(value / WALK_CELL);
+    const grid = new Map();
+    for (let t = 0; t < total; t++) {
+        const o = t * 9;
+        const minx = cellOf(Math.min(tris[o], tris[o + 3], tris[o + 6]));
+        const maxx = cellOf(Math.max(tris[o], tris[o + 3], tris[o + 6]));
+        const minz = cellOf(Math.min(tris[o + 2], tris[o + 5], tris[o + 8]));
+        const maxz = cellOf(Math.max(tris[o + 2], tris[o + 5], tris[o + 8]));
+        for (let ix = minx; ix <= maxx; ix++) {
+            for (let iz = minz; iz <= maxz; iz++) {
+                const key = `${ix},${iz}`;
+                if (!grid.has(key)) {
+                    grid.set(key, []);
+                }
+                grid.get(key).push(t);
+            }
+        }
+    }
+    // Triangles already tested in this query (a triangle can sit in several cells).
+    const stamps = new Uint32Array(total);
+    let stamp = 0;
+    const raycaster = new THREE.Raycaster();
+
+    /**
+     * The y of triangle t at (x, z), or null when (x, z) is outside it.
+     *
+     * @param {number} t Triangle number.
+     * @param {number} x Point x.
+     * @param {number} z Point z.
+     * @returns {number|null}
+     */
+    const heightOn = (t, x, z) => {
+        const o = t * 9;
+        const ax = tris[o];
+        const az = tris[o + 2];
+        const bx = tris[o + 3];
+        const bz = tris[o + 5];
+        const cx = tris[o + 6];
+        const cz = tris[o + 8];
+        const d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+        if (Math.abs(d) < 1e-12) {
+            return null;
+        }
+        const l1 = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / d;
+        const l2 = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / d;
+        const l3 = 1 - l1 - l2;
+        if (l1 < -WALK_EPSILON || l2 < -WALK_EPSILON || l3 < -WALK_EPSILON) {
+            return null;
+        }
+        return l1 * tris[o + 1] + l2 * tris[o + 4] + l3 * tris[o + 7];
+    };
+
+    /**
+     * Where the segment from (ox, oy, oz) along (dx, dy, dz) (t from 0 to 1) crosses triangle t.
+     *
+     * @param {number} t Triangle number.
+     * @param {number[]} origin [x, y, z]
+     * @param {number[]} dir [dx, dy, dz] (the whole segment)
+     * @returns {number|null} the segment parameter, or null
+     */
+    const crossing = (t, origin, dir) => {
+        const o = t * 9;
+        const e1x = tris[o + 3] - tris[o];
+        const e1y = tris[o + 4] - tris[o + 1];
+        const e1z = tris[o + 5] - tris[o + 2];
+        const e2x = tris[o + 6] - tris[o];
+        const e2y = tris[o + 7] - tris[o + 1];
+        const e2z = tris[o + 8] - tris[o + 2];
+        const px = dir[1] * e2z - dir[2] * e2y;
+        const py = dir[2] * e2x - dir[0] * e2z;
+        const pz = dir[0] * e2y - dir[1] * e2x;
+        const det = e1x * px + e1y * py + e1z * pz;
+        if (Math.abs(det) < 1e-12) {
+            return null;
+        }
+        const inv = 1 / det;
+        const sx = origin[0] - tris[o];
+        const sy = origin[1] - tris[o + 1];
+        const sz = origin[2] - tris[o + 2];
+        const u = (sx * px + sy * py + sz * pz) * inv;
+        if (u < -WALK_EPSILON || u > 1 + WALK_EPSILON) {
+            return null;
+        }
+        const qx = sy * e1z - sz * e1y;
+        const qy = sz * e1x - sx * e1z;
+        const qz = sx * e1y - sy * e1x;
+        const w = (dir[0] * qx + dir[1] * qy + dir[2] * qz) * inv;
+        if (w < -WALK_EPSILON || u + w > 1 + WALK_EPSILON) {
+            return null;
+        }
+        const s = (e2x * qx + e2y * qy + e2z * qz) * inv;
+        return s >= 0 && s <= 1 ? s : null;
+    };
+
+    return {
+        triangles: total,
+
+        /**
+         * The walkable height under a point nearest to a height.
+         *
+         * @param {number} x Point x.
+         * @param {number} z Point z.
+         * @param {number} [nearY] Height to be nearest to (default 0: the ground).
+         * @param {number} [within] Largest allowed distance from nearY (m).
+         * @returns {number|null}
+         */
+        heightAt(x, z, nearY = 0, within = Infinity) {
+            const list = grid.get(`${cellOf(x)},${cellOf(z)}`);
+            if (!list || !Number.isFinite(x) || !Number.isFinite(z)) {
+                return null;
+            }
+            const near = Number.isFinite(Number(nearY)) ? Number(nearY) : 0;
+            let best = null;
+            list.forEach((t) => {
+                const y = heightOn(t, x, z);
+                if (y !== null && (best === null || Math.abs(y - near) < Math.abs(best - near))) {
+                    best = y;
+                }
+            });
+            return best !== null && Math.abs(best - near) <= within ? best : null;
+        },
+
+        /**
+         * The highest walkable surface under a point at or below a height (landing from flight).
+         *
+         * @param {number} x Point x.
+         * @param {number} z Point z.
+         * @param {number} y Height (a surface up to 0.05 m above it still counts).
+         * @returns {number|null}
+         */
+        heightBelow(x, z, y) {
+            const list = grid.get(`${cellOf(x)},${cellOf(z)}`);
+            if (!list || !Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(Number(y))) {
+                return null;
+            }
+            let best = null;
+            list.forEach((t) => {
+                const h = heightOn(t, x, z);
+                if (h !== null && h <= Number(y) + 0.05 && (best === null || h > best)) {
+                    best = h;
+                }
+            });
+            return best;
+        },
+
+        /**
+         * The first walkable surface a downward segment crosses.
+         *
+         * @param {Object} a Start (THREE.Vector3).
+         * @param {Object} b End (THREE.Vector3).
+         * @returns {Object|null} {point: THREE.Vector3, distance}
+         */
+        intersectSegment(a, b) {
+            const dir = [b.x - a.x, b.y - a.y, b.z - a.z];
+            if (dir[1] >= 0) {
+                // Only landing from above counts.
+                return null;
+            }
+            stamp = (stamp + 1) % 4294967295 || 1;
+            const origin = [a.x, a.y, a.z];
+            let best = null;
+            for (let ix = cellOf(Math.min(a.x, b.x)); ix <= cellOf(Math.max(a.x, b.x)); ix++) {
+                for (let iz = cellOf(Math.min(a.z, b.z)); iz <= cellOf(Math.max(a.z, b.z)); iz++) {
+                    for (const t of grid.get(`${ix},${iz}`) || []) {
+                        if (stamps[t] === stamp) {
+                            continue;
+                        }
+                        stamps[t] = stamp;
+                        const s = crossing(t, origin, dir);
+                        if (s !== null && (best === null || s < best)) {
+                            best = s;
+                        }
+                    }
+                }
+            }
+            if (best === null) {
+                return null;
+            }
+            const length = Math.hypot(dir[0], dir[1], dir[2]);
+            return {
+                point: new THREE.Vector3(a.x + dir[0] * best, a.y + dir[1] * best, a.z + dir[2] * best),
+                distance: best * length,
+            };
+        },
+
+        /**
+         * The first walkable surface a ray meets (a click or a tap on the floor).
+         *
+         * @param {Object} ray THREE.Ray.
+         * @param {number} [far] How far to look (m).
+         * @returns {Object|null} {point: THREE.Vector3, distance}
+         */
+        raycast(ray, far = Infinity) {
+            raycaster.ray.copy(ray);
+            raycaster.near = 0;
+            raycaster.far = far;
+            const hits = raycaster.intersectObjects(meshes, false);
+            for (const hit of hits) {
+                if (!hit.face) {
+                    continue;
+                }
+                const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
+                if (Math.abs(normal.y) >= minny) {
+                    return {point: hit.point.clone(), distance: hit.distance};
+                }
+            }
+            return null;
+        },
+
+        /** Release the mesh. */
+        dispose() {
+            meshes.forEach((mesh) => mesh.geometry.dispose());
+            material.dispose();
+            grid.clear();
+        },
+    };
+};
+
+/**
+ * Load the walk mesh of a pack room (env.walk: its URL) into result.walk.
+ *
+ * A room without one, or one that fails to load or has no walkable triangle, gets no walk API and
+ * keeps the flat floor at y = 0.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} env The pack environment.
+ * @param {Object} loader A GLTFLoader.
+ * @param {Object} result The environment built so far.
+ * @param {Object} options buildEnvironment's options (onWalkError(error) is told of a failed load).
+ * @returns {Promise<Object>|Object} the result
+ */
+const addWalk = (THREE, env, loader, result, options) => {
+    if (typeof env.walk !== 'string' || env.walk === '') {
+        return result;
+    }
+    return loader.loadAsync(env.walk).then((gltf) => {
+        const root = gltf.scene || (gltf.scenes && gltf.scenes[0]);
+        const walk = root ? createWalk(THREE, root) : null;
+        if (walk) {
+            result.walk = walk;
+        }
+        return result;
+    }).catch((error) => {
+        if (typeof options.onWalkError === 'function') {
+            options.onWalkError(error);
+        }
+        return result;
+    });
+};
+
 /**
  * Build the environment of a vrroom-scene/1 document.
  *
  * The result is {group, bounds, background, ceiling, shell}: the group holds the lights and the
  * shell; ceiling is the ceiling mesh or null; shell lists the floor, wall and ceiling meshes (or
  * the uploaded model) that augmented and mixed reality hide. A panorama also has panorama: the
- * photo sphere (never a pick target or an obstacle), zero bounds and an empty shell.
+ * photo sphere (never a pick target or an obstacle), zero bounds and an empty shell. A pack room
+ * whose environment names a walk mesh (env.walk, its URL) also has walk: the walk API (createWalk).
  *
  * Options: textureloader (THREE.TextureLoader for the photo), maxTextureSize (the renderer's),
  * phone (bool, default: detected).
@@ -431,7 +764,7 @@ const buildPanorama = (THREE, env, resolveUrl, options) => {
  * @param {Object} loader A GLTFLoader (used for model environments).
  * @param {Function|null} resolveUrl fileref → URL or null; default: the file reference's url.
  * @param {Object} [options] Options.
- * @returns {Promise<Object>} {group, bounds, background, ceiling, shell, panorama?}
+ * @returns {Promise<Object>} {group, bounds, background, ceiling, shell, panorama?, walk?}
  */
 export const buildEnvironment = (THREE, environment, loader, resolveUrl = null, options = {}) => {
     const env = environment || {};
@@ -440,7 +773,7 @@ export const buildEnvironment = (THREE, environment, loader, resolveUrl = null, 
     }
     const group = new THREE.Group();
     group.name = 'vrroom-environment';
-    addLights(THREE, env.lights, group);
+    addLights(THREE, env.lights, group, env);
     const background = colour(THREE, env.sky, '#20242a');
     const shell = [];
     let url = null;
@@ -472,7 +805,8 @@ export const buildEnvironment = (THREE, environment, loader, resolveUrl = null, 
             if (!bounds) {
                 bounds = {min: [-6, 0, -6], max: [6, 0, 6]};
             }
-            return {group: group, bounds: bounds, background: background, ceiling: null, shell: shell};
+            const result = {group: group, bounds: bounds, background: background, ceiling: null, shell: shell};
+            return env.type === 'pack' ? addWalk(THREE, env, loader, result, options || {}) : result;
         });
     }
 

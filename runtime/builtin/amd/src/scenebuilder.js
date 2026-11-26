@@ -48,6 +48,126 @@ export const DEG = Math.PI / 180;
 /** Opacity factor of hidden objects in the editor and of locked hotspots in the room. */
 const DIMMED = 0.4;
 
+/** Height of a label on screen, as a share of the view (constant at any distance). */
+const LABEL_SCREEN = 0.055;
+
+/** Opacity of a label hidden behind a nearer one on screen. */
+const LABEL_BEHIND = 0.12;
+
+/** Size of a station marker's badge (m) and of its ring of light on the floor (radius, m). */
+const BADGE_SIZE = 0.34;
+const RING_RADIUS = 0.45;
+
+/** Badge colours by station state: background and icon. */
+const BADGE_COLOURS = {
+    todo: ['#1d6fb8', '#ffffff'],
+    next: ['#f0ad4e', '#1d2125'],
+    done: ['#2e7d32', '#ffffff'],
+    locked: ['#6c757d', '#ffffff'],
+};
+
+/** Station labels show their text up to this distance (m); beyond it only the marker shows. */
+const LABEL_FAR = 15;
+
+/** Height of the HUD's row of buttons along the top of the stage (px): labels fade there. */
+const LABEL_HUD_PX = 56;
+
+/** How often each label checks whether its station is in sight (s). */
+const LABEL_SIGHT_TIME = 0.3;
+
+/** How long a station marker's pop takes when it turns to done (s). */
+const POP_TIME = 0.45;
+
+/** Opacity of a station marker by state: done and locked ones are dimmed. */
+const STATE_OPACITY = {todo: 1, next: 1, done: 0.55, locked: DIMMED};
+
+/** SVG path data (24 × 24) of the station icons: by kind of station, and the done and locked states. */
+const ICONS = {
+    read: 'M12 16v-5M12 8h.01M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20',
+    question: 'M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01',
+    object: 'M18 11V6a2 2 0 0 0-4 0v5M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8' +
+        'h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15',
+    media: 'M8 5v14l11-7z',
+    done: 'M20 6L9 17l-5-5',
+    locked: 'M5 11h14v10H5zM7 11V7a5 5 0 0 1 10 0v4',
+};
+
+/**
+ * Whether the user asked for less motion.
+ *
+ * @returns {boolean}
+ */
+const reducedMotion = () => {
+    try {
+        return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    } catch (e) {
+        return false;
+    }
+};
+
+/**
+ * The kind of a station (its icon): a question, media to play, an object to use, or something to read.
+ *
+ * @param {Object} item The hotspot.
+ * @returns {string} question, media, object or read
+ */
+export const stationKind = (item) => {
+    const content = item && item.content && typeof item.content === 'object' ? item.content : {};
+    if (content.question !== null && content.question !== undefined && content.question !== '') {
+        return 'question';
+    }
+    const media = Array.isArray(content.media) ? content.media : [];
+    if (media.some((m) => m && (m.kind === 'audio' || m.kind === 'video'))) {
+        return 'media';
+    }
+    return content.kind === 'object' ? 'object' : 'read';
+};
+
+/**
+ * Draw a station badge: a round disc in the state's colour with the station's icon (or a tick, or
+ * a padlock) in the middle.
+ *
+ * @param {HTMLCanvasElement} canvas The canvas (128 × 128).
+ * @param {string} kind Station kind.
+ * @param {string} state todo, next, done or locked.
+ */
+const drawBadge = (canvas, kind, state) => {
+    const ctx = canvas.getContext('2d');
+    const size = canvas.width;
+    const [bg, fg] = BADGE_COLOURS[state] || BADGE_COLOURS.todo;
+    ctx.clearRect(0, 0, size, size);
+    ctx.beginPath();
+    ctx.arc(size / 2, size / 2, size / 2 - 6, 0, Math.PI * 2);
+    ctx.fillStyle = bg;
+    ctx.fill();
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+    ctx.stroke();
+    let icon = ICONS[kind] || ICONS.read;
+    if (state === 'done' || state === 'locked') {
+        icon = ICONS[state];
+    }
+    if (typeof Path2D === 'undefined') {
+        return;
+    }
+    ctx.save();
+    const scale = size * 0.5 / 24;
+    ctx.translate(size * 0.25, size * 0.25);
+    ctx.scale(scale, scale);
+    ctx.strokeStyle = fg;
+    ctx.fillStyle = fg;
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const path = new Path2D(icon);
+    if (kind === 'media' && state !== 'done' && state !== 'locked') {
+        ctx.fill(path);
+    } else {
+        ctx.stroke(path);
+    }
+    ctx.restore();
+};
+
 /** Colours of the editor helpers and portals. */
 const COLOURS = {
     zone: 0x3d8bfd,
@@ -244,7 +364,7 @@ const allSettledToUndefined = (promises) => Promise.all(promises).then(() => und
  * string|null (default: fileref.url), editor (bool), hidden (Set of initially hidden ids),
  * onLoadError(error, item), roomName(sceneid) → string|null (portal labels), maxTextureSize
  * (renderer.capabilities.maxTextureSize: picks the phone copy of a 360° photo), phone (bool,
- * default detected).
+ * default detected), omit (ids of items not built: the viewer shows them another way).
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object} scenedoc vrroom-scene/1 document.
@@ -273,6 +393,8 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
         }
     };
     const roomName = (sceneid) => (options.roomName ? options.roomName(sceneid) : null);
+    // Items the viewer shows another way (options.omit: ids), not built in the room.
+    const omit = new Set(Array.isArray(options.omit) ? options.omit : []);
     const isPanoramaEnv = (environment) => !!(environment && typeof environment === 'object' && environment.type === 'panorama');
     // Whether the room is a 360° photo: portals are drawn as floating markers then.
     let panoramic = isPanoramaEnv(doc.environment);
@@ -285,6 +407,8 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
     const spawns = new Map();
     let hidden = new Set(options.hidden instanceof Set ? options.hidden : []);
     let lockfn = null;
+    // Whether the stations' states were shown once: only a later change to "done" pops the marker.
+    let statesshown = false;
     let zonesvisible = editor;
     let disposed = false;
     const loads = [];
@@ -307,25 +431,41 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
         return texture;
     };
 
+    // A label: one size on screen at any distance (the editor keeps labels sized in the room),
+    // always facing the viewer, a rounded dark tag with white text.
     const makeLabel = (text) => {
         const canvas = document.createElement('canvas');
         const ctx = canvas.getContext('2d');
-        const font = 'bold 44px sans-serif';
+        const font = 'bold 36px sans-serif';
+        const px = 64;
         ctx.font = font;
-        const width = Math.min(1024, Math.ceil(ctx.measureText(text).width) + 48);
+        const width = Math.min(1024, Math.ceil(ctx.measureText(text).width) + 40);
         canvas.width = width;
-        canvas.height = 80;
+        canvas.height = px;
         ctx.font = font;
-        ctx.fillStyle = 'rgba(20, 24, 30, 0.78)';
-        ctx.fillRect(0, 0, width, 80);
+        ctx.fillStyle = 'rgba(20, 24, 30, 0.82)';
+        const r = 16;
+        ctx.beginPath();
+        ctx.moveTo(r, 0);
+        ctx.arcTo(width, 0, width, px, r);
+        ctx.arcTo(width, px, 0, px, r);
+        ctx.arcTo(0, px, 0, 0, r);
+        ctx.arcTo(0, 0, width, 0, r);
+        ctx.closePath();
+        ctx.fill();
         ctx.fillStyle = '#ffffff';
         ctx.textBaseline = 'middle';
         ctx.textAlign = 'center';
-        ctx.fillText(text, width / 2, 42);
-        const material = new THREE.SpriteMaterial({map: canvasTexture(canvas), transparent: true, depthWrite: false});
+        ctx.fillText(text, width / 2, px / 2 + 2);
+        // In the room a label is drawn over everything (never half hidden by a wall its flat sprite
+        // reaches into); declutter() fades it whole when its station is out of sight instead.
+        const material = new THREE.SpriteMaterial({map: canvasTexture(canvas), transparent: true, depthWrite: false,
+            depthTest: editor, sizeAttenuation: editor});
         const sprite = new THREE.Sprite(material);
-        const height = 0.22;
-        sprite.scale.set(height * width / 80, height, 1);
+        const height = editor ? 0.18 : LABEL_SCREEN;
+        sprite.scale.set(height * width / px, height, 1);
+        sprite.renderOrder = 2;
+        sprite.userData.vrroomLabel = true;
         return sprite;
     };
 
@@ -346,10 +486,20 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
         ctx.textBaseline = 'top';
         lines.forEach((line, i) => ctx.fillText(line, 48, 36 + i * lineheight));
         const height = width * canvas.height / canvas.width;
-        return new THREE.Mesh(
-            new THREE.PlaneGeometry(width, height),
-            new THREE.MeshBasicMaterial({map: canvasTexture(canvas), side: THREE.DoubleSide})
-        );
+        return twoFaced(new THREE.PlaneGeometry(width, height), new THREE.MeshBasicMaterial({map: canvasTexture(canvas)}));
+    };
+
+    // A flat board readable from both sides: the picture on its front and a copy turned round on its
+    // back (one shared geometry and material, front faces only), so text never reads mirrored.
+    const twoFaced = (geometry, material) => {
+        material.side = THREE.FrontSide;
+        const group = new THREE.Group();
+        const front = new THREE.Mesh(geometry, material);
+        const back = new THREE.Mesh(geometry, material);
+        back.rotation.y = Math.PI;
+        group.add(front);
+        group.add(back);
+        return group;
     };
 
     // A wireframe box that stands in for a model in the editor while it loads or has no file.
@@ -429,19 +579,41 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
         return mesh;
     };
 
+    // A station marker: a round badge facing the viewer with an icon for the kind of station, and
+    // a soft ring of light on the floor under it (when the badge floats over a floor).
     const buildHotspot = (record) => {
         const item = record.item;
-        const sphere = new THREE.Mesh(
-            new THREE.SphereGeometry(0.15, 24, 16),
-            new THREE.MeshStandardMaterial({color: 0xffcc33, emissive: 0xffaa00, emissiveIntensity: 0.9, transparent: true})
-        );
-        record.group.add(sphere);
+        const canvas = document.createElement('canvas');
+        canvas.width = 128;
+        canvas.height = 128;
+        record.kindicon = stationKind(item);
+        record.state = 'todo';
+        drawBadge(canvas, record.kindicon, record.state);
+        record.badgecanvas = canvas;
+        const badge = new THREE.Sprite(new THREE.SpriteMaterial({map: canvasTexture(canvas), transparent: true,
+            depthWrite: false}));
+        badge.scale.set(BADGE_SIZE, BADGE_SIZE, 1);
+        badge.renderOrder = 1;
+        record.group.add(badge);
         const hit = new THREE.Mesh(new THREE.SphereGeometry(0.35, 12, 8), new THREE.MeshBasicMaterial({visible: false}));
         record.group.add(hit);
+        const height = vec3(item.position, [0, 0, 0])[1];
+        if (!panoramic && height > 0.3 && height < 3) {
+            const ring = new THREE.Mesh(
+                new THREE.RingGeometry(RING_RADIUS * 0.7, RING_RADIUS, 48),
+                new THREE.MeshBasicMaterial({color: 0x6ec1ff, transparent: true, opacity: 0.45, depthWrite: false,
+                    side: THREE.DoubleSide})
+            );
+            ring.rotation.x = -Math.PI / 2;
+            ring.position.y = 0.02 - height;
+            ring.renderOrder = 1;
+            record.group.add(ring);
+            record.ring = ring;
+        }
         const title = plainText((item.content && item.content.title) || item.name || '');
         if (title) {
             const label = makeLabel(title);
-            label.position.set(0, 0.38, 0);
+            label.position.set(0, BADGE_SIZE / 2 + 0.12, 0);
             record.group.add(label);
             record.label = label;
         }
@@ -449,7 +621,25 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
             // Markers and labels are upright whatever the hotspot's rotation.
             record.group.rotation.set(0, 0, 0);
         }
-        record.sphere = sphere;
+        record.sphere = badge;
+    };
+
+    // Show a station's state on its marker: colour and icon of the badge, the ring, the dimming.
+    const showState = (record, state) => {
+        if (!record.badgecanvas || record.state === state) {
+            return;
+        }
+        if (statesshown && state === 'done' && !reducedMotion()) {
+            // The visited moment: the marker pops (grows and settles back) as it turns to done.
+            record.pop = 0;
+        }
+        record.state = state;
+        drawBadge(record.badgecanvas, record.kindicon, state);
+        record.sphere.material.map.needsUpdate = true;
+        if (record.ring) {
+            record.ring.material.color.set(state === 'next' ? 0xffc107 : 0x6ec1ff);
+        }
+        refreshItem(record);
     };
 
     const buildImage = (record) => {
@@ -472,10 +662,8 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
             texture.colorSpace = THREE.SRGBColorSpace;
             const image = texture.image || {};
             const aspect = image.width > 0 && image.height > 0 ? image.height / image.width : 0.75;
-            const plane = new THREE.Mesh(
-                new THREE.PlaneGeometry(width, width * aspect),
-                new THREE.MeshBasicMaterial({map: texture, side: THREE.DoubleSide})
-            );
+            // Both sides show the picture the right way round (a sign with text on it, say).
+            const plane = twoFaced(new THREE.PlaneGeometry(width, width * aspect), new THREE.MeshBasicMaterial({map: texture}));
             record.group.remove(placeholder);
             disposeTree(placeholder);
             record.group.add(plane);
@@ -640,10 +828,17 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
         }
         record.group.visible = !ishidden;
         if (record.sphere) {
-            const opacity = lockfn && lockfn(record.item) ? DIMMED : 1;
+            let opacity = STATE_OPACITY[record.state] || 1;
+            if (lockfn && lockfn(record.item)) {
+                opacity = Math.min(opacity, DIMMED);
+            }
+            record.baseopacity = opacity;
             record.sphere.material.opacity = opacity;
+            if (record.ring) {
+                record.ring.material.opacity = 0.45 * opacity;
+            }
             if (record.label) {
-                record.label.material.opacity = opacity;
+                record.label.material.opacity = opacity * (record.labelshown === undefined ? 1 : record.labelshown);
             }
         }
     };
@@ -672,6 +867,10 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
     };
 
     const buildInteractable = (item) => {
+        if (omit.has(item.id)) {
+            // Shown another way by the viewer (the escape room's story as the intro card).
+            return Promise.resolve();
+        }
         const group = new THREE.Group();
         // Readers prefer the placement by direction (photo rooms) over the stored position.
         const placed = placementTransform(item);
@@ -859,6 +1058,42 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
         });
     };
 
+    // Whether a station's label is hidden: too far away (beyond LABEL_FAR the marker stays, the text
+    // goes; not on a 360° photo, whose markers sit far out on the sphere), or its station out of
+    // sight behind the room or a prop (checked a few times a second).
+    const sightray = new THREE.Raycaster();
+    const labelHidden = (record, where, campos, distance, dt) => {
+        if (distance > LABEL_FAR && !panoramic) {
+            return true;
+        }
+        record.sightclock = (record.sightclock || 0) - dt;
+        if (record.sightclock > 0) {
+            return !!record.outofsight;
+        }
+        record.sightclock = LABEL_SIGHT_TIME;
+        const blockers = [];
+        if (handle.environment && !handle.environment.panorama && handle.environment.group) {
+            blockers.push(handle.environment.group);
+        }
+        props.forEach((prop) => {
+            if (prop.mesh.visible) {
+                blockers.push(prop.mesh);
+            }
+        });
+        const anchor = record.sphere || record.label;
+        const target = anchor.getWorldPosition(new THREE.Vector3());
+        const direction = target.clone().sub(campos);
+        const length = direction.length();
+        if (length < 1e-3 || !blockers.length) {
+            record.outofsight = false;
+            return false;
+        }
+        sightray.set(campos, direction.divideScalar(length));
+        sightray.far = length - 0.3;
+        record.outofsight = sightray.intersectObjects(blockers, true).some((hit) => hit.object.isMesh && hit.object.visible);
+        return record.outofsight;
+    };
+
     const handle = {
         root: root,
         environment: null,
@@ -875,10 +1110,25 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
          * @param {number} t Seconds since the start.
          */
         update(dt, t) {
-            const pulse = 1 + 0.08 * Math.sin(t * 3);
+            const still = reducedMotion();
+            const pulse = still ? 1 : 1 + 0.12 * Math.sin(t * 3.5);
             items.forEach((record) => {
                 if (record.sphere) {
-                    record.sphere.scale.set(pulse, pulse, pulse);
+                    // Only the next station pulses (gently; not at all under prefers-reduced-motion).
+                    let size = BADGE_SIZE * (record.state === 'next' ? pulse : 1);
+                    if (typeof record.pop === 'number') {
+                        record.pop += dt;
+                        size *= 1 + 0.6 * Math.sin(Math.PI * Math.min(1, record.pop / POP_TIME));
+                        if (record.pop >= POP_TIME) {
+                            record.pop = null;
+                        }
+                    }
+                    record.sphere.scale.set(size, size, 1);
+                    if (record.ring && record.state === 'next' && !still) {
+                        record.ring.scale.setScalar(1 + 0.15 * (0.5 + 0.5 * Math.sin(t * 3.5)));
+                    } else if (record.ring) {
+                        record.ring.scale.setScalar(1);
+                    }
                 }
                 if (record.portal) {
                     record.portal.material.opacity = 0.4 + 0.1 * Math.sin(t * 2);
@@ -906,6 +1156,110 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
         setLocked(fn) {
             lockfn = typeof fn === 'function' ? fn : null;
             items.forEach(refreshItem);
+        },
+
+        /**
+         * Show each station's state from the task graph: fn(item) gives 'todo', 'next' (pulses),
+         * 'done' (a tick, dimmed) or 'locked' (a padlock, dimmed).
+         *
+         * @param {Function|null} fn fn(item) → state.
+         */
+        setStates(fn) {
+            items.forEach((record) => {
+                if (record.badgecanvas) {
+                    const state = typeof fn === 'function' ? fn(record.item) : 'todo';
+                    showState(record, BADGE_COLOURS[state] ? state : 'todo');
+                }
+            });
+            statesshown = true;
+        },
+
+        /**
+         * The title of the first shown station in the given state, as plain text ('' when none).
+         *
+         * @param {string} state The state ('next').
+         * @returns {string}
+         */
+        stationTitle(state) {
+            for (const record of items.values()) {
+                if (record.badgecanvas && record.state === state && record.group.visible) {
+                    return plainText((record.item.content && record.item.content.title) || record.item.name || '');
+                }
+            }
+            return '';
+        },
+
+        /**
+         * The world position of the badge of the first station in the given state, or null.
+         *
+         * @param {string} state The state ('next').
+         * @param {Object} target THREE.Vector3 to fill.
+         * @returns {Object|null} target, or null when there is none (or it is hidden)
+         */
+        stationPosition(state, target) {
+            for (const record of items.values()) {
+                if (record.badgecanvas && record.state === state && record.group.visible) {
+                    return record.sphere.getWorldPosition(target);
+                }
+            }
+            return null;
+        },
+
+        /**
+         * Keep labels from covering each other on screen: the nearer label of two that overlap stays,
+         * the farther one fades. A few labels per room, so a plain pairwise check per frame. A label
+         * fades out whole beyond LABEL_FAR, when its station is out of sight, and under the HUD's top row.
+         *
+         * @param {Object} camera THREE.PerspectiveCamera.
+         * @param {number} dt Seconds since the last frame.
+         * @param {number} [viewheight] Height of the view (px): labels fade under the HUD's top row.
+         */
+        declutter(camera, dt, viewheight = 0) {
+            if (editor) {
+                return;
+            }
+            const labels = [];
+            const projected = new THREE.Vector3();
+            const scale = new THREE.Vector3();
+            const campos = camera.getWorldPosition(new THREE.Vector3());
+            const step = Number(dt) || 0;
+            // The HUD's row of buttons along the top of the stage: no label is drawn there.
+            const hudtop = viewheight > 0 ? 1 - 2 * LABEL_HUD_PX / viewheight : 2;
+            items.forEach((record) => {
+                if (!record.label || !record.group.visible) {
+                    return;
+                }
+                record.label.getWorldPosition(projected);
+                const distance = projected.distanceTo(campos);
+                const hidden = labelHidden(record, projected, campos, distance, step);
+                projected.project(camera);
+                record.label.getWorldScale(scale);
+                const w = scale.x * camera.projectionMatrix.elements[0];
+                const h = scale.y * camera.projectionMatrix.elements[5];
+                labels.push({record: record, distance: distance, x: projected.x, y: projected.y, w: w, h: h,
+                    front: projected.z < 1, hidden: hidden || projected.y + h / 2 > hudtop});
+            });
+            labels.sort((a, b) => a.distance - b.distance);
+            const kept = [];
+            const rate = Math.min(1, step * 8);
+            labels.forEach((label) => {
+                const covered = !label.front || kept.some((k) => Math.abs(k.x - label.x) < (k.w + label.w) / 2 &&
+                    Math.abs(k.y - label.y) < (k.h + label.h) / 2);
+                if (!covered && !label.hidden) {
+                    kept.push(label);
+                }
+                const record = label.record;
+                let goal = covered ? LABEL_BEHIND : 1;
+                if (label.hidden) {
+                    goal = 0;
+                }
+                const shown = record.labelshown === undefined ? 1 : record.labelshown;
+                record.labelshown = shown + (goal - shown) * rate;
+                const base = record.baseopacity === undefined ? 1 : record.baseopacity;
+                // The whole label fades (one opacity), and an invisible one is not drawn at all.
+                record.label.material.opacity = base * record.labelshown;
+                record.label.visible = record.labelshown > 0.02;
+            });
         },
 
         /**

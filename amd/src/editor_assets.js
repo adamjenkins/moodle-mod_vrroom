@@ -28,6 +28,7 @@ import ModalEvents from 'core/modal_events';
 import ModalSaveCancel from 'core/modal_save_cancel';
 import Templates from 'core/templates';
 import {getString} from 'core/str';
+import {getLabelHTML} from 'mod_vrroom/editor_labels';
 
 /** Upload kind => the areas whose files of that kind fit. */
 const KIND_AREAS = Object.freeze({
@@ -135,7 +136,7 @@ export const upload = ({formClass, args}, kind, assets, returnfocus) => new Prom
     const form = new ModalForm({
         formClass: formClass || DEFAULT_FORM.formClass,
         args: Object.assign({}, args || {}, {kind: kind}),
-        modalConfig: {title: getString('editoruploadtitle', 'mod_vrroom')},
+        modalConfig: {title: getLabelHTML('editoruploadtitle')},
         returnFocus: returnfocus || null,
     });
     let done = false;

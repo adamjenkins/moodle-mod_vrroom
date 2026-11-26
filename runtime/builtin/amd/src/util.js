@@ -181,3 +181,115 @@ export const startScene = (config) => {
     const scenes = Array.isArray(config.scenes) ? config.scenes : [];
     return scenes.find((s) => s.id === config.startscene) || scenes[0] || null;
 };
+
+/** @var {string} SVG path of the crossed-out microphone (voice off). */
+export const MIC_OFF_PATH = 'M2 2l20 20M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V5a3 3 0 0 0-5.94-.6M17 16.95A7 7 0 0 1 5 12v-2' +
+    'm14 0v2a7 7 0 0 1-.11 1.23M12 19v3';
+
+/**
+ * A small line icon for a stage notice.
+ *
+ * @param {string} path The SVG path data (24 × 24 view box).
+ * @returns {SVGElement}
+ */
+const noticeIcon = (path) => {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('class', 'vrroom-icon');
+    svg.setAttribute('width', '18');
+    svg.setAttribute('height', '18');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '2');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    const p = document.createElementNS(ns, 'path');
+    p.setAttribute('d', path);
+    svg.appendChild(p);
+    return svg;
+};
+
+/**
+ * Show a short notice inside the 3D stage (bottom centre; under the buttons on a phone), so it is
+ * seen in fullscreen too. Each line is plain text, placed with textContent. A notice with the same
+ * key replaces the one shown. Without the stage's notice region the text goes to the message region.
+ *
+ * @param {HTMLElement} root The VR room root element.
+ * @param {string[]|string} lines The line or lines of text.
+ * @param {Object} [options] {key, level ('info'|'warning'), timeout (ms, 0 = stays), closelabel, icon (SVG path)}
+ * @returns {Object} {close()}
+ */
+export const showStageNotice = (root, lines, options = {}) => {
+    const list = (Array.isArray(lines) ? lines : [lines]).filter((line) => typeof line === 'string' && line !== '');
+    const host = region(root, 'vrroom-notices');
+    if (!host) {
+        showMessage(root, list.join(' '), options.level === 'info' ? 'info' : 'warning');
+        return {close: () => clearMessage(root, list.join(' '))};
+    }
+    const key = String(options.key || '');
+    if (key) {
+        host.querySelectorAll('[data-notice]').forEach((old) => {
+            if (old.dataset.notice === key) {
+                old.remove();
+            }
+        });
+    }
+    const notice = document.createElement('div');
+    notice.className = 'vrroom-notice' + (options.level === 'warning' ? ' vrroom-notice-warning' : '');
+    notice.dataset.notice = key;
+    if (options.icon) {
+        notice.appendChild(noticeIcon(options.icon));
+    }
+    const body = document.createElement('div');
+    body.className = 'vrroom-notice-body';
+    list.forEach((line) => {
+        const span = document.createElement('span');
+        span.textContent = line;
+        body.appendChild(span);
+    });
+    notice.appendChild(body);
+    let timer = null;
+    const close = () => {
+        if (timer) {
+            window.clearTimeout(timer);
+            timer = null;
+        }
+        notice.remove();
+    };
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn-close';
+    button.setAttribute('aria-label', String(options.closelabel || ''));
+    button.addEventListener('click', (e) => {
+        e.preventDefault();
+        close();
+    });
+    notice.appendChild(button);
+    host.appendChild(notice);
+    const timeout = Number(options.timeout) || 0;
+    if (timeout > 0) {
+        timer = window.setTimeout(close, timeout);
+    }
+    return {close: close};
+};
+
+/**
+ * Close the stage notice with this key, if one is shown.
+ *
+ * @param {HTMLElement} root The VR room root element.
+ * @param {string} key The notice's key.
+ */
+export const closeStageNotice = (root, key) => {
+    const host = region(root, 'vrroom-notices');
+    if (!host) {
+        return;
+    }
+    host.querySelectorAll('[data-notice]').forEach((notice) => {
+        if (notice.dataset.notice === key) {
+            notice.remove();
+        }
+    });
+};

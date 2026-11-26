@@ -47,6 +47,9 @@ class template extends \mod_vrroom\local\template\base {
     /** @var string Environment preset chosen by default. */
     public const DEFAULT_ENVIRONMENT = 'escape-room';
 
+    /** @var string Room offered first for a new activity when it is installed: mod_vrroom's own modelled lab. */
+    public const NEW_ENVIRONMENT = 'vrroom/escape-lab';
+
     /** @var int Hints per puzzle. */
     public const MAX_HINTS = 2;
 
@@ -135,13 +138,13 @@ class template extends \mod_vrroom\local\template\base {
         $storedenvironment = $config !== null && is_string($config->environment ?? null) ? $config->environment : null;
         $environments = environment_registry::get_choices($storedenvironment);
         $mform->addElement('selectgroups', 'escape_environment', get_string('environment', self::COMPONENT), $environments);
-        $mform->setDefault('escape_environment', self::DEFAULT_ENVIRONMENT);
+        $mform->setDefault('escape_environment', self::new_environment());
         $mform->addHelpButton('escape_environment', 'environment', self::COMPONENT);
         environment_preview::add(
             $mform,
             'escape_environment',
             $environments,
-            $storedenvironment ?? self::DEFAULT_ENVIRONMENT,
+            $storedenvironment ?? self::new_environment(),
             ['previewplaces', self::COMPONENT]
         );
 
@@ -269,6 +272,17 @@ class template extends \mod_vrroom\local\template\base {
     }
 
     /**
+     * The room a new activity starts with: the modelled escape lab, or the plain preset without it.
+     *
+     * Existing activities keep their stored room; only the default of a new one changes.
+     *
+     * @return string environment key
+     */
+    public static function new_environment(): string {
+        return environment_registry::get(self::NEW_ENVIRONMENT) !== null ? self::NEW_ENVIRONMENT : self::DEFAULT_ENVIRONMENT;
+    }
+
+    /**
      * Fill the form defaults from a stored config and prepare the draft file areas.
      *
      * @param array $defaultvalues form defaults (by reference)
@@ -281,7 +295,7 @@ class template extends \mod_vrroom\local\template\base {
 
         if ($config === null) {
             if (!isset($defaultvalues['escape_environment'])) {
-                $defaultvalues['escape_environment'] = self::DEFAULT_ENVIRONMENT;
+                $defaultvalues['escape_environment'] = self::new_environment();
             }
             return;
         }
@@ -688,7 +702,7 @@ class template extends \mod_vrroom\local\template\base {
                 'name' => $title,
                 'center' => [
                     layout::round3($a[0] + $zoneoffset * $front[0]),
-                    1.5,
+                    layout::round3($a[1] + 1.5),
                     layout::round3($a[2] + $zoneoffset * $front[2]),
                 ],
                 'size' => [$zone, 3.0, $zone],

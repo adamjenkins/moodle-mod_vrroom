@@ -17,17 +17,23 @@
 {{!
     @template vrroomruntime_builtin/shell
 
-    The frame of the built-in viewer: launch buttons, message region, live room panel (filled by
-    vrroomruntime_builtin/liveroom when live mode is on), 3D stage (with the VR, AR and mixed reality
-    buttons, which stay hidden until the device is known to support them) inside a viewport that
-    also holds the bar under the room (fullscreen, reversed or locked dragging), list view, progress
-    panel and the live region for screen readers. While the viewport is fullscreen, stagebar.js moves
-    the live room panel into it under the bar, so the live controls stay in reach, and puts it back after.
-    In fullscreen the "Hide controls" button among the room's buttons hides the bar and that panel
-    (and "Show controls" brings them back); leaving fullscreen shows them again.
-    The bar's "look around by moving your phone" toggle stays hidden until a 360° photo room is shown
-    on a device with orientation events. Shown by another plugin (standalone.js), the shell has no
-    launch buttons, no progress panel and no live room panel.
+    The frame of the built-in viewer: launch buttons (one big "Enter the 3D room", "Enter in a VR
+    headset" beside it once launch.js knows the device has a headset, and a quiet link to the list
+    view), message region, live room panel (filled by vrroomruntime_builtin/liveroom when live mode is
+    on), and the 3D stage inside a viewport. Over the room the stage holds: the HUD (a one-line task
+    pill top left that opens the progress panel; on the right the "Voice off" badge, the live room's
+    microphone, people and leave buttons (fullscreen, once joined), the time left, Walk/Fly, and icon
+    buttons for the list view, back to the start, the sound switch, the guide, the view settings,
+    fullscreen, "Hide controls" (fullscreen only) and Exit; the VR, AR and mixed reality buttons stay hidden until the
+    device is known to support them), the arrow at the edge pointing to the next station, the stage
+    notices (fly tip, voice, model failures), the progress panel, the view settings popover
+    (reversed and locked dragging, "look by moving your phone"), the Exit dialog, the intro card
+    (an escape room's story with "Start"), the people in the live room popover, the finish card
+    (shown when the attempt is finished in the room), the guide to the controls (shown on first entry, one
+    list per device), the loading bar and the station panel overlay. While the viewport is
+    fullscreen, stagebar.js moves the live room panel into it under the stage, so joining stays in
+    reach; once joined the panel hides there and the HUD's live buttons take over. Shown by another
+    plugin (standalone.js), the shell has no launch buttons, no progress panel, no Exit and no live room panel.
 
     Classes required for JS:
     * none
@@ -54,14 +60,19 @@
 }}
 <div class="vrroom-shell{{#standalone}} vrroom-standalone{{/standalone}}" data-region="vrroom-shell">
     {{^standalone}}
-    <div class="vrroom-launchbar d-flex flex-wrap gap-2 mb-3" data-region="vrroom-launchbar">
+    <div class="vrroom-launchbar mb-3" data-region="vrroom-launchbar">
         {{#canstart}}
-        <button type="button" class="btn btn-primary" data-action="vrroom-enter-3d">{{#str}}enter3d, vrroomruntime_builtin{{/str}}</button>
-        <button type="button" class="btn btn-secondary" data-action="vrroom-enter-list">{{#str}}enterlist, vrroomruntime_builtin{{/str}}</button>
+        <div class="d-flex flex-wrap gap-2 mb-2">
+            <button type="button" class="btn btn-primary btn-lg vrroom-enter-main" data-action="vrroom-enter-3d">{{#str}}enter3d, vrroomruntime_builtin{{/str}}</button>
+            <button type="button" class="btn btn-outline-primary btn-lg d-none" data-action="vrroom-enter-headset">{{#str}}enterheadset, vrroomruntime_builtin{{/str}}</button>
+        </div>
+        <p class="small mb-0 vrroom-listlink">{{#str}}cantuse3d, vrroomruntime_builtin{{/str}} <button type="button" class="btn btn-link btn-sm p-0 align-baseline" data-action="vrroom-enter-list">{{#str}}enterlist, vrroomruntime_builtin{{/str}}</button></p>
         {{/canstart}}
         {{#canpreview}}
-        <button type="button" class="btn btn-outline-secondary" data-action="vrroom-preview-3d">{{#str}}preview3d, vrroomruntime_builtin{{/str}}</button>
-        <button type="button" class="btn btn-outline-secondary" data-action="vrroom-preview-list">{{#str}}previewlist, vrroomruntime_builtin{{/str}}</button>
+        <div class="d-flex flex-wrap gap-2 mt-2">
+            <button type="button" class="btn btn-outline-secondary" data-action="vrroom-preview-3d">{{#str}}preview3d, vrroomruntime_builtin{{/str}}</button>
+            <button type="button" class="btn btn-outline-secondary" data-action="vrroom-preview-list">{{#str}}previewlist, vrroomruntime_builtin{{/str}}</button>
+        </div>
         {{/canpreview}}
     </div>
     {{/standalone}}
@@ -76,13 +87,36 @@
         <p class="visually-hidden" id="vrroom-controlshelp-panorama-{{cmid}}" data-region="vrroom-controlshelp-panorama">{{#str}}controlshelppanorama, vrroomruntime_builtin{{/str}}</p>
         <div class="vrroom-hud" data-region="vrroom-hud">
             <span class="vrroom-crosshair" aria-hidden="true"></span>
+            <button type="button" class="vrroom-nextarrow d-none" data-action="vrroom-turn-next" data-region="vrroom-nextarrow"><span class="vrroom-nextarrow-chevron" data-region="vrroom-nextarrow-chevron" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M9 5l7 7-7 7"/></svg></span><span class="vrroom-nextarrow-name" data-region="vrroom-nextarrow-name" aria-hidden="true"></span></button>
             <div class="vrroom-stick" data-region="vrroom-stick" aria-hidden="true"><span class="vrroom-stick-knob" data-region="vrroom-stick-knob"></span></div>
-            <div class="vrroom-hud-buttons d-flex flex-wrap gap-2">
+            <div class="vrroom-fly-pad d-none" data-region="vrroom-fly-pad">
+                <button type="button" class="btn btn-light btn-sm" data-action="vrroom-fly-up"><span aria-hidden="true">&#9650;</span><span class="visually-hidden">{{#str}}flyup, vrroomruntime_builtin{{/str}}</span></button>
+                <button type="button" class="btn btn-light btn-sm" data-action="vrroom-fly-down"><span aria-hidden="true">&#9660;</span><span class="visually-hidden">{{#str}}flydown, vrroomruntime_builtin{{/str}}</span></button>
+            </div>
+            {{^standalone}}
+            <button type="button" class="vrroom-pill btn btn-light btn-sm" data-action="vrroom-toggle-progress" aria-expanded="false" aria-controls="vrroom-progress-{{cmid}}"><svg class="vrroom-icon" aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg> <span class="vrroom-pill-text" data-region="vrroom-pill-text">{{#str}}progress, vrroomruntime_builtin{{/str}}</span></button>
+            {{/standalone}}
+            <div class="vrroom-hud-buttons d-flex flex-wrap align-items-center">
+                <span class="vrroom-voiceoff badge rounded-pill text-bg-danger d-none" data-region="vrroom-voiceoff"><svg class="vrroom-icon" aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 2l20 20M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V5a3 3 0 0 0-5.94-.6M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23M12 19v3"/></svg> <span class="vrroom-hud-word">{{#str}}livevoiceoff, vrroomruntime_builtin{{/str}}</span></span>
                 {{^standalone}}
-                <button type="button" class="btn btn-light btn-sm" data-action="vrroom-toggle-progress" aria-expanded="false" aria-controls="vrroom-progress-{{cmid}}">{{#str}}progress, vrroomruntime_builtin{{/str}}</button>
+                <span class="vrroom-hud-live" data-region="vrroom-hud-live">
+                    <button type="button" class="btn btn-light btn-sm vrroom-hud-icon" data-action="vrroom-hud-mic" aria-pressed="false" title="{{#str}}livemicon, vrroomruntime_builtin{{/str}}"><svg class="vrroom-icon" aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-region="vrroom-hud-micon"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/></svg><svg class="vrroom-icon" aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-region="vrroom-hud-micoff"><path d="M2 2l20 20M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V5a3 3 0 0 0-5.94-.6M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23M12 19v3"/></svg><span class="visually-hidden" data-region="vrroom-hud-miclabel">{{#str}}livemicon, vrroomruntime_builtin{{/str}}</span></button>
+                    <button type="button" class="btn btn-light btn-sm vrroom-hud-icon" data-action="vrroom-hud-people" aria-expanded="false" aria-controls="vrroom-peoplepop-{{cmid}}" title="{{#str}}livepeople, vrroomruntime_builtin{{/str}}"><svg class="vrroom-icon" aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/></svg><span aria-hidden="true" data-region="vrroom-hud-count">1</span><span class="visually-hidden" data-region="vrroom-hud-peoplelabel">{{#str}}livepeople, vrroomruntime_builtin{{/str}}</span></button>
+                    <button type="button" class="btn btn-light btn-sm vrroom-hud-icon" data-action="vrroom-hud-leave" title="{{#str}}liveleave, vrroomruntime_builtin{{/str}}"><svg class="vrroom-icon" aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M8 17l-5-5 5-5M3 12h12"/></svg><span class="visually-hidden">{{#str}}liveleave, vrroomruntime_builtin{{/str}}</span></button>
+                </span>
+                <span class="vrroom-hud-timer badge text-bg-dark" data-region="vrroom-hud-timer" hidden></span>
                 {{/standalone}}
-                <button type="button" class="btn btn-light btn-sm d-none" data-action="vrroom-togglebar" aria-expanded="true" aria-controls="vrroom-stagebar-{{cmid}}">{{#str}}hidecontrols, vrroomruntime_builtin{{/str}}</button>
-                <button type="button" class="btn btn-light btn-sm" data-action="vrroom-switch-list">{{#str}}switchtolist, vrroomruntime_builtin{{/str}}</button>
+                <button type="button" class="btn btn-light btn-sm d-none" data-action="vrroom-fly-toggle" aria-pressed="false"><svg class="vrroom-fly-icon" data-movement-icon="walk" aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13" cy="4" r="2"/><path d="M11 21l2-6-3-3 1-5 4 4 3 1M10 12l-3 2-1 3M13 15l3 6"/></svg><svg class="vrroom-fly-icon d-none" data-movement-icon="fly" aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 13c-2-4-6-6-10-6 1 4 4 7 8 7M12 13c2-4 6-6 10-6-1 4-4 7-8 7M12 13v6M10 19h4"/></svg><svg class="vrroom-fly-icon d-none" data-movement-icon="noclip" aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 13c-2-4-6-6-10-6 1 4 4 7 8 7M12 13c2-4 6-6 10-6-1 4-4 7-8 7M12 13v6" /><path stroke-dasharray="2 2" d="M2 21h20M2 3v18"/></svg> <span data-region="vrroom-fly-state" aria-hidden="true">{{#str}}movewalk, vrroomruntime_builtin{{/str}}</span><span class="visually-hidden" data-region="vrroom-fly-action">{{#str}}movetofly, vrroomruntime_builtin{{/str}}</span></button>
+                <button type="button" class="btn btn-light btn-sm vrroom-hud-icon" data-action="vrroom-switch-list" title="{{#str}}switchtolist, vrroomruntime_builtin{{/str}}"><svg class="vrroom-icon" aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg><span class="visually-hidden">{{#str}}switchtolist, vrroomruntime_builtin{{/str}}</span></button>
+                <button type="button" class="btn btn-light btn-sm vrroom-hud-icon" data-action="vrroom-home" title="{{#str}}backtostart, vrroomruntime_builtin{{/str}}"><svg class="vrroom-icon" aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></svg><span class="visually-hidden">{{#str}}backtostart, vrroomruntime_builtin{{/str}}</span></button>
+                <button type="button" class="btn btn-light btn-sm vrroom-hud-icon" data-action="vrroom-sound-toggle" aria-pressed="false" title="{{#str}}soundmute, vrroomruntime_builtin{{/str}}"><svg class="vrroom-icon" aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-region="vrroom-sound-on"><path d="M11 5L6 9H2v6h4l5 4V5zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg><svg class="vrroom-icon d-none" aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-region="vrroom-sound-off"><path d="M11 5L6 9H2v6h4l5 4V5zM22 9l-6 6M16 9l6 6"/></svg><span class="visually-hidden">{{#str}}soundmute, vrroomruntime_builtin{{/str}}</span></button>
+                <button type="button" class="btn btn-light btn-sm vrroom-hud-icon vrroom-guide-toggle" data-action="vrroom-guide-toggle" aria-expanded="false" aria-controls="vrroom-guide-{{cmid}}" title="{{#str}}guideshow, vrroomruntime_builtin{{/str}}"><svg class="vrroom-icon" aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/></svg><span class="visually-hidden">{{#str}}guideshow, vrroomruntime_builtin{{/str}}</span></button>
+                <button type="button" class="btn btn-light btn-sm vrroom-hud-icon" data-action="vrroom-settings-toggle" aria-expanded="false" aria-controls="vrroom-settings-{{cmid}}" title="{{#str}}viewsettings, vrroomruntime_builtin{{/str}}"><svg class="vrroom-icon" aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg><span class="visually-hidden">{{#str}}viewsettings, vrroomruntime_builtin{{/str}}</span></button>
+                <button type="button" class="btn btn-light btn-sm vrroom-hud-icon d-none" data-action="vrroom-fullscreen" aria-pressed="false" title="{{#str}}fullscreen, vrroomruntime_builtin{{/str}}"><svg class="vrroom-icon" aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg><span class="visually-hidden" data-region="vrroom-fullscreen-label">{{#str}}fullscreen, vrroomruntime_builtin{{/str}}</span></button>
+                <button type="button" class="btn btn-light btn-sm vrroom-hud-icon d-none" data-action="vrroom-togglebar" aria-expanded="true" aria-controls="vrroom-stagebar-{{cmid}}" title="{{#str}}hidecontrols, vrroomruntime_builtin{{/str}}"><svg class="vrroom-icon" aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9l8 8 8-8"/></svg><span class="visually-hidden" data-region="vrroom-togglebar-label">{{#str}}hidecontrols, vrroomruntime_builtin{{/str}}</span></button>
+                {{^standalone}}
+                <button type="button" class="btn btn-light btn-sm vrroom-hud-icon" data-action="vrroom-exit" aria-haspopup="dialog" aria-expanded="false" aria-controls="vrroom-exitmenu-{{cmid}}" title="{{#str}}exitroom, vrroomruntime_builtin{{/str}}"><svg class="vrroom-icon" aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg> <span class="vrroom-hud-word">{{#str}}exitroom, vrroomruntime_builtin{{/str}}</span></button>
+                {{/standalone}}
                 <button type="button" class="btn btn-primary btn-sm d-none" data-action="vrroom-enter-vr">{{#str}}entervr, vrroomruntime_builtin{{/str}}</button>
                 <button type="button" class="btn btn-primary btn-sm d-none" data-action="vrroom-enter-ar">{{#str}}enterar, vrroomruntime_builtin{{/str}}</button>
                 <button type="button" class="btn btn-danger btn-sm d-none" data-action="vrroom-exit-xr">{{#str}}exitxr, vrroomruntime_builtin{{/str}}</button>
@@ -90,31 +124,116 @@
             <div class="vrroom-xr-status alert alert-info d-none" data-region="vrroom-xr-status" role="status"></div>
             <p class="vrroom-xr-note small text-muted d-none" data-region="vrroom-xr-note"></p>
         </div>
+        <div class="vrroom-notices" data-region="vrroom-notices" role="status" aria-live="polite"></div>
+        {{^standalone}}
+        <aside class="vrroom-progress bg-body text-body shadow-sm d-none" id="vrroom-progress-{{cmid}}" data-region="vrroom-progress" aria-label="{{#str}}progress, vrroomruntime_builtin{{/str}}"></aside>
+        {{/standalone}}
+        <div class="vrroom-settings card shadow d-none" id="vrroom-settings-{{cmid}}" data-region="vrroom-settings" role="group" aria-labelledby="vrroom-settings-title-{{cmid}}">
+            <div class="card-body p-3">
+                <h2 class="h6 mb-2" id="vrroom-settings-title-{{cmid}}">{{#str}}viewsettings, vrroomruntime_builtin{{/str}}</h2>
+                <div class="form-check mb-1">
+                    <input class="form-check-input" type="checkbox" id="vrroom-invertx-{{cmid}}" data-action="vrroom-invertx">
+                    <label class="form-check-label" for="vrroom-invertx-{{cmid}}">{{#str}}invertlookx, vrroomruntime_builtin{{/str}}</label>
+                </div>
+                <div class="form-check mb-1">
+                    <input class="form-check-input" type="checkbox" id="vrroom-inverty-{{cmid}}" data-action="vrroom-inverty">
+                    <label class="form-check-label" for="vrroom-inverty-{{cmid}}">{{#str}}invertlooky, vrroomruntime_builtin{{/str}}</label>
+                </div>
+                <div class="form-check mb-1">
+                    <input class="form-check-input" type="checkbox" id="vrroom-locky-{{cmid}}" data-action="vrroom-locky">
+                    <label class="form-check-label" for="vrroom-locky-{{cmid}}">{{#str}}locklooky, vrroomruntime_builtin{{/str}}</label>
+                </div>
+                <div class="form-check mb-1 d-none" data-region="vrroom-motionlook">
+                    <input class="form-check-input" type="checkbox" id="vrroom-motionlook-{{cmid}}" data-action="vrroom-motionlook">
+                    <label class="form-check-label" for="vrroom-motionlook-{{cmid}}">{{#str}}motionlook, vrroomruntime_builtin{{/str}}</label>
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm mt-2" data-action="vrroom-settings-close">{{#str}}closebuttontitle, core{{/str}}</button>
+            </div>
+        </div>
+        {{^standalone}}
+        <div class="vrroom-dialogshade d-none" data-region="vrroom-exitshade"></div>
+        <div class="vrroom-exitmenu card shadow d-none" id="vrroom-exitmenu-{{cmid}}" data-region="vrroom-exitmenu" role="dialog" aria-modal="true" aria-labelledby="vrroom-exitmenu-title-{{cmid}}">
+            <div class="card-body p-3">
+                <h2 class="h6 fw-bold mb-1" id="vrroom-exitmenu-title-{{cmid}}">{{#str}}exitquestion, vrroomruntime_builtin{{/str}}</h2>
+                <p class="small text-body-secondary mb-2" data-region="vrroom-exit-note">{{#str}}exitleavenote, vrroomruntime_builtin{{/str}}</p>
+                <div class="d-flex flex-column gap-2">
+                    <button type="button" class="btn btn-primary btn-sm" data-action="vrroom-exit-finish">{{#str}}exitfinish, vrroomruntime_builtin{{/str}}</button>
+                    <button type="button" class="btn btn-secondary btn-sm" data-action="vrroom-exit-leave">{{#str}}exitleave, vrroomruntime_builtin{{/str}}</button>
+                    <button type="button" class="btn btn-link btn-sm" data-action="vrroom-exit-cancel">{{#str}}cancel, core{{/str}}</button>
+                </div>
+            </div>
+        </div>
+        {{/standalone}}
+        {{^standalone}}
+        <div class="vrroom-peoplepop card shadow d-none" id="vrroom-peoplepop-{{cmid}}" data-region="vrroom-peoplepop" role="group" aria-labelledby="vrroom-peoplepop-title-{{cmid}}">
+            <div class="card-body p-3">
+                <h2 class="h6 mb-2" id="vrroom-peoplepop-title-{{cmid}}" data-region="vrroom-peoplepop-title">{{#str}}livepeople, vrroomruntime_builtin{{/str}}</h2>
+                <ul class="list-unstyled small mb-2" data-region="vrroom-peoplepop-list"></ul>
+                <button type="button" class="btn btn-secondary btn-sm" data-action="vrroom-peoplepop-close">{{#str}}closebuttontitle, core{{/str}}</button>
+            </div>
+        </div>
+        <div class="vrroom-finishcard card shadow d-none" data-region="vrroom-finishcard" role="dialog" aria-labelledby="vrroom-finish-title-{{cmid}}">
+            <div class="card-body p-4 text-center">
+                <svg class="vrroom-finish-icon" aria-hidden="true" focusable="false" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M7.5 12.5l3 3 6-6.5"/></svg>
+                <h2 class="h4 mt-2 mb-2" id="vrroom-finish-title-{{cmid}}" data-region="vrroom-finish-title" tabindex="-1"></h2>
+                <p class="mb-3 d-none" data-region="vrroom-finish-grade"></p>
+                <div class="d-flex flex-column gap-2">
+                    <a class="btn btn-primary" data-region="vrroom-finish-back" href="#">{{#str}}finishback, vrroomruntime_builtin{{/str}}</a>
+                    <button type="button" class="btn btn-outline-secondary" data-action="vrroom-finish-look">{{#str}}finishlook, vrroomruntime_builtin{{/str}}</button>
+                </div>
+            </div>
+        </div>
+        {{/standalone}}
+        <div class="vrroom-intro card shadow d-none" data-region="vrroom-intro" role="dialog" aria-labelledby="vrroom-intro-title-{{cmid}}">
+            <div class="card-body p-3">
+                <h2 class="h5 mb-2" id="vrroom-intro-title-{{cmid}}" data-region="vrroom-intro-title"></h2>
+                <p class="vrroom-intro-text mb-3" data-region="vrroom-intro-text"></p>
+                <button type="button" class="btn btn-primary" data-action="vrroom-intro-start">{{#str}}introstart, vrroomruntime_builtin{{/str}}</button>
+            </div>
+        </div>
+        <div class="vrroom-guide card shadow d-none" id="vrroom-guide-{{cmid}}" data-region="vrroom-guide" role="region" aria-labelledby="vrroom-guide-title-{{cmid}}">
+            <div class="card-body p-3">
+                <h2 class="h6 mb-2" id="vrroom-guide-title-{{cmid}}">{{#str}}guidetitle, vrroomruntime_builtin{{/str}}</h2>
+                <ul class="list-unstyled small mb-3 vrroom-guide-list" data-guide="desktop">
+                    <li><span class="vrroom-guide-keys"><kbd>W</kbd> <kbd>S</kbd> <kbd>&uarr;</kbd> <kbd>&darr;</kbd></span> {{#str}}guidekeyswalk, vrroomruntime_builtin{{/str}}</li>
+                    <li><span class="vrroom-guide-keys"><kbd>A</kbd> <kbd>D</kbd> <kbd>&larr;</kbd> <kbd>&rarr;</kbd></span> {{#str}}guidekeysturn, vrroomruntime_builtin{{/str}}</li>
+                    <li><span class="vrroom-guide-keys"><kbd>Q</kbd> <kbd>E</kbd></span> {{#str}}guidekeysstep, vrroomruntime_builtin{{/str}}</li>
+                    <li data-guide-fly><span class="vrroom-guide-keys"><kbd>G</kbd></span> {{#str}}guidekeysfly, vrroomruntime_builtin{{/str}}</li>
+                    <li data-guide-fly><span class="vrroom-guide-keys"><kbd>Space</kbd> <kbd>C</kbd></span> {{#str}}guidekeysrise, vrroomruntime_builtin{{/str}}</li>
+                    <li><span class="vrroom-guide-keys"><kbd>Home</kbd></span> {{#str}}guidekeyshome, vrroomruntime_builtin{{/str}}</li>
+                    <li>{{#str}}guidedrag, vrroomruntime_builtin{{/str}}</li>
+                    <li>{{#str}}guideclickfloor, vrroomruntime_builtin{{/str}}</li>
+                    <li>{{#str}}guideclickopen, vrroomruntime_builtin{{/str}}</li>
+                </ul>
+                <ul class="list-unstyled small mb-3 vrroom-guide-list d-none" data-guide="touch">
+                    <li>{{#str}}guidestick, vrroomruntime_builtin{{/str}}</li>
+                    <li>{{#str}}guidepanoramadrag, vrroomruntime_builtin{{/str}}</li>
+                    <li>{{#str}}guidetapfloor, vrroomruntime_builtin{{/str}}</li>
+                    <li>{{#str}}guidetapopen, vrroomruntime_builtin{{/str}}</li>
+                </ul>
+                <ul class="list-unstyled small mb-3 vrroom-guide-list d-none" data-guide="panorama">
+                    <li>{{#str}}guidepanoramadrag, vrroomruntime_builtin{{/str}}</li>
+                    <li>{{#str}}guidepanoramazoom, vrroomruntime_builtin{{/str}}</li>
+                    <li>{{#str}}guidepanoramaopen, vrroomruntime_builtin{{/str}}</li>
+                </ul>
+                <button type="button" class="btn btn-primary btn-sm" data-action="vrroom-guide-done">{{#str}}guidedone, vrroomruntime_builtin{{/str}}</button>
+            </div>
+        </div>
+        <div class="vrroom-loading d-none" data-region="vrroom-loading">
+            <div class="vrroom-loading-preview" data-region="vrroom-loading-preview" aria-hidden="true"></div>
+            <div class="vrroom-loading-box card shadow">
+                <div class="card-body p-3">
+                    <p class="mb-2" id="vrroom-loading-text-{{cmid}}" data-region="vrroom-loading-text" role="status">{{#str}}loading, vrroomruntime_builtin{{/str}}</p>
+                    <div class="progress" data-region="vrroom-loading-bar" role="progressbar" aria-labelledby="vrroom-loading-text-{{cmid}}" aria-valuemin="0" aria-valuemax="100">
+                        <div class="progress-bar progress-bar-striped progress-bar-animated w-100" data-region="vrroom-loading-fill"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
         <div class="vrroom-overlay" data-region="vrroom-overlay"></div>
     </div>
-    <div class="vrroom-stagebar" id="vrroom-stagebar-{{cmid}}" data-region="vrroom-stagebar">
-        <button type="button" class="btn btn-secondary btn-sm d-none" data-action="vrroom-fullscreen" aria-pressed="false">{{#str}}fullscreen, vrroomruntime_builtin{{/str}}</button>
-        <div class="form-check mb-0">
-            <input class="form-check-input" type="checkbox" id="vrroom-invertx-{{cmid}}" data-action="vrroom-invertx">
-            <label class="form-check-label" for="vrroom-invertx-{{cmid}}">{{#str}}invertlookx, vrroomruntime_builtin{{/str}}</label>
-        </div>
-        <div class="form-check mb-0">
-            <input class="form-check-input" type="checkbox" id="vrroom-inverty-{{cmid}}" data-action="vrroom-inverty">
-            <label class="form-check-label" for="vrroom-inverty-{{cmid}}">{{#str}}invertlooky, vrroomruntime_builtin{{/str}}</label>
-        </div>
-        <div class="form-check mb-0">
-            <input class="form-check-input" type="checkbox" id="vrroom-locky-{{cmid}}" data-action="vrroom-locky">
-            <label class="form-check-label" for="vrroom-locky-{{cmid}}">{{#str}}locklooky, vrroomruntime_builtin{{/str}}</label>
-        </div>
-        <div class="form-check mb-0 d-none" data-region="vrroom-motionlook">
-            <input class="form-check-input" type="checkbox" id="vrroom-motionlook-{{cmid}}" data-action="vrroom-motionlook">
-            <label class="form-check-label" for="vrroom-motionlook-{{cmid}}">{{#str}}motionlook, vrroomruntime_builtin{{/str}}</label>
-        </div>
-    </div>
+    <div class="vrroom-stagebar" id="vrroom-stagebar-{{cmid}}" data-region="vrroom-stagebar"></div>
     </div>
     <div class="vrroom-list d-none" data-region="vrroom-list"></div>
-    {{^standalone}}
-    <aside class="vrroom-progress d-none" id="vrroom-progress-{{cmid}}" data-region="vrroom-progress"></aside>
-    {{/standalone}}
     <div class="visually-hidden" aria-live="polite" aria-atomic="true" data-region="vrroom-live"></div>
 </div>

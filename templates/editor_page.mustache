@@ -20,7 +20,9 @@
     The room editor's frame: toolbar, tabs, outline, 3D preview, inspector and the tasks panel.
     mod_vrroom/editor_app fills the regions once the document is loaded. Other plugins render it
     too (a student's tour in an assignment): without viewurl there is no Preview link, and the
-    "Done" link appears after a save when the editor's backend gives a doneurl.
+    "Done" link appears after a save when the editor's backend gives a doneurl. What the backend
+    opts into (editor info or init backend: exit, emptystate, requirements, features.photoonly)
+    fills the exit link, the empty-room panel and the requirements strip; see mod_vrroom/editor_app.
 
     Classes required for JS:
     * vrroom-editor
@@ -30,9 +32,14 @@
     * data-action="vrroom-editor-add" with data-kind (and data-media for audio and video)
     * data-action="vrroom-editor-mode" with data-mode
     * data-action="vrroom-editor-undo", "vrroom-editor-redo", "vrroom-editor-save", "vrroom-editor-tab" with data-tab
-    * data-action="vrroom-editor-note-close"
+    * data-action="vrroom-editor-note-close", "vrroom-editor-exit", "vrroom-editor-empty-add"
+    * data-region="vrroom-editor-addbuttons": the Add menu's items as buttons, shown instead of the menu in a
+      photo-only editor
+    * data-label="<string key>" on labels whose text the editor's backend may replace (mod_vrroom/editor_labels)
     * data-region="vrroom-editor-modes", "vrroom-editor-add-mediahead", "vrroom-editor-done", "vrroom-editor-tabs",
-      "vrroom-editor-photohelp"
+      "vrroom-editor-photohelp", "vrroom-editor-adddropdown", "vrroom-editor-exit", "vrroom-editor-keyhint",
+      "vrroom-editor-requirements", "vrroom-editor-empty", "vrroom-editor-emptytitle", "vrroom-editor-emptytext",
+      "vrroom-editor-emptyadd", "vrroom-editor-emptylink"
     * data-region="vrroom-editor-status", "vrroom-editor-attempts", "vrroom-editor-room", "vrroom-editor-outline",
       "vrroom-editor-stage", "vrroom-editor-canvas", "vrroom-editor-message", "vrroom-editor-inspector",
       "vrroom-editor-tasks", "vrroom-editor-logic", "vrroom-editor-live", "vrroom-editor-note", "vrroom-editor-notetext"
@@ -51,19 +58,19 @@
 }}
 <div class="vrroom-editor" id="{{rootid}}" data-region="vrroom-editor" data-cmid="{{cmid}}">
     <div class="vrroom-editor-toolbar d-flex flex-wrap align-items-center gap-2 mb-2" role="toolbar" aria-label="{{#str}}editor, mod_vrroom{{/str}}">
-        <div class="dropdown">
+        <div class="dropdown" data-region="vrroom-editor-adddropdown">
             <button type="button" class="btn btn-secondary dropdown-toggle" id="vrroom-editor-add-{{cmid}}"
                     data-bs-toggle="dropdown" aria-haspopup="true" aria-expanded="false" disabled>
                 {{#str}}editoradd, mod_vrroom{{/str}}
             </button>
             <ul class="dropdown-menu" aria-labelledby="vrroom-editor-add-{{cmid}}">
-                <li><button type="button" class="dropdown-item" data-action="vrroom-editor-add" data-kind="hotspot">{{#str}}editoraddhotspot, mod_vrroom{{/str}}</button></li>
+                <li><button type="button" class="dropdown-item" data-action="vrroom-editor-add" data-kind="hotspot" data-label="editoraddhotspot">{{#str}}editoraddhotspot, mod_vrroom{{/str}}</button></li>
                 <li><button type="button" class="dropdown-item" data-action="vrroom-editor-add" data-kind="model">{{#str}}editoraddmodel, mod_vrroom{{/str}}</button></li>
                 <li><button type="button" class="dropdown-item" data-action="vrroom-editor-add" data-kind="image">{{#str}}editoraddimage, mod_vrroom{{/str}}</button></li>
                 <li><button type="button" class="dropdown-item" data-action="vrroom-editor-add" data-kind="text">{{#str}}editoraddtext, mod_vrroom{{/str}}</button></li>
                 <li><button type="button" class="dropdown-item" data-action="vrroom-editor-add" data-kind="zone">{{#str}}editoraddzone, mod_vrroom{{/str}}</button></li>
                 <li><button type="button" class="dropdown-item" data-action="vrroom-editor-add" data-kind="spawn">{{#str}}editoraddspawn, mod_vrroom{{/str}}</button></li>
-                <li><button type="button" class="dropdown-item" data-action="vrroom-editor-add" data-kind="portal">{{#str}}editoraddportal, mod_vrroom{{/str}}</button></li>
+                <li><button type="button" class="dropdown-item" data-action="vrroom-editor-add" data-kind="portal" data-label="editoraddportal">{{#str}}editoraddportal, mod_vrroom{{/str}}</button></li>
                 <li><button type="button" class="dropdown-item" data-action="vrroom-editor-add" data-kind="grabbable">{{#str}}editoraddgrabbable, mod_vrroom{{/str}}</button></li>
                 <li><button type="button" class="dropdown-item" data-action="vrroom-editor-add" data-kind="prop">{{#str}}editoraddprop, mod_vrroom{{/str}}</button></li>
                 <li data-region="vrroom-editor-add-mediahead"><hr class="dropdown-divider"></li>
@@ -71,6 +78,29 @@
                 <li><button type="button" class="dropdown-item" data-action="vrroom-editor-add" data-kind="media" data-media="audio">{{#str}}editormedia_audio, mod_vrroom{{/str}}</button></li>
                 <li><button type="button" class="dropdown-item" data-action="vrroom-editor-add" data-kind="media" data-media="video">{{#str}}editormedia_video, mod_vrroom{{/str}}</button></li>
             </ul>
+        </div>
+        <div class="vrroom-editor-addbuttons d-none" role="group" data-region="vrroom-editor-addbuttons" aria-label="{{#str}}editoradd, mod_vrroom{{/str}}">
+            <button type="button" class="btn btn-secondary" data-action="vrroom-editor-add" data-kind="hotspot" disabled>
+                {{#pix}}t/add, core{{/pix}}<span data-label="editoraddhotspot">{{#str}}editoraddhotspot, mod_vrroom{{/str}}</span>
+            </button>
+            <button type="button" class="btn btn-secondary" data-action="vrroom-editor-add" data-kind="portal" disabled>
+                {{#pix}}t/add, core{{/pix}}<span data-label="editoraddportal">{{#str}}editoraddportal, mod_vrroom{{/str}}</span>
+            </button>
+            <button type="button" class="btn btn-secondary" data-action="vrroom-editor-add" data-kind="image" disabled>
+                {{#pix}}t/add, core{{/pix}}<span>{{#str}}editoraddimage, mod_vrroom{{/str}}</span>
+            </button>
+            <button type="button" class="btn btn-secondary" data-action="vrroom-editor-add" data-kind="text" disabled>
+                {{#pix}}t/add, core{{/pix}}<span>{{#str}}editoraddtext, mod_vrroom{{/str}}</span>
+            </button>
+            <button type="button" class="btn btn-secondary" data-action="vrroom-editor-add" data-kind="model" disabled>
+                {{#pix}}t/add, core{{/pix}}<span>{{#str}}editoraddmodel, mod_vrroom{{/str}}</span>
+            </button>
+            <button type="button" class="btn btn-secondary" data-action="vrroom-editor-add" data-kind="media" data-media="audio" disabled>
+                {{#pix}}t/add, core{{/pix}}<span>{{#str}}editormedia_audio, mod_vrroom{{/str}}</span>
+            </button>
+            <button type="button" class="btn btn-secondary" data-action="vrroom-editor-add" data-kind="media" data-media="video" disabled>
+                {{#pix}}t/add, core{{/pix}}<span>{{#str}}editormedia_video, mod_vrroom{{/str}}</span>
+            </button>
         </div>
         <div class="btn-group" role="group" data-region="vrroom-editor-modes" aria-label="{{#str}}editormodetranslate, mod_vrroom{{/str}}, {{#str}}editormoderotate, mod_vrroom{{/str}}, {{#str}}editormodescale, mod_vrroom{{/str}}">
             <button type="button" class="btn btn-outline-secondary active" data-action="vrroom-editor-mode" data-mode="translate" aria-pressed="true">{{#str}}editormodetranslate, mod_vrroom{{/str}}</button>
@@ -81,11 +111,17 @@
         <button type="button" class="btn btn-secondary" data-action="vrroom-editor-redo" disabled>{{#str}}editorredo, mod_vrroom{{/str}}</button>
         <button type="button" class="btn btn-primary" data-action="vrroom-editor-save" disabled>{{#str}}editorsave, mod_vrroom{{/str}}</button>
         {{#viewurl}}
-        <a class="btn btn-outline-secondary" href="{{viewurl}}">{{#str}}editorpreview, mod_vrroom{{/str}}</a>
+        <a class="btn btn-outline-secondary" href="{{viewurl}}" target="_blank" rel="noopener">
+            {{#str}}editorpreview, mod_vrroom{{/str}}<span class="visually-hidden"> {{#str}}opensinnewwindow, core{{/str}}</span>
+        </a>
         {{/viewurl}}
         <a class="btn btn-outline-primary d-none" href="#" data-region="vrroom-editor-done">{{#str}}editordone, mod_vrroom{{/str}}</a>
         <span class="ms-2" data-region="vrroom-editor-status" role="status">{{#str}}editorloading, mod_vrroom{{/str}}</span>
+        <a class="btn btn-outline-secondary ms-auto d-none" href="#" data-region="vrroom-editor-exit" data-action="vrroom-editor-exit"></a>
     </div>
+    <p class="small text-body-secondary mb-2 d-none" data-region="vrroom-editor-keyhint">{{#str}}editorkeyhint, mod_vrroom{{/str}}</p>
+    <ul class="list-inline small mb-2 d-none" data-region="vrroom-editor-requirements" aria-live="polite"
+        aria-label="{{#str}}editorrequirements, mod_vrroom{{/str}}"></ul>
     <div class="alert alert-info d-none" data-region="vrroom-editor-attempts">{{#str}}editorattemptsexist, mod_vrroom{{/str}}</div>
     <div class="alert alert-warning d-none" data-region="vrroom-editor-note">
         <div class="d-flex align-items-start gap-2">
@@ -106,11 +142,19 @@
     <div class="vrroom-editor-room d-flex flex-wrap gap-3" id="vrroom-editor-room-{{cmid}}" role="tabpanel"
          aria-labelledby="vrroom-editor-tab-room-{{cmid}}" data-region="vrroom-editor-room">
         <nav class="vrroom-editor-outline" data-region="vrroom-editor-outline" aria-label="{{#str}}editoroutline, mod_vrroom{{/str}}"></nav>
-        <div class="vrroom-editor-stage flex-grow-1" data-region="vrroom-editor-stage">
+        <div class="vrroom-editor-stage flex-grow-1 position-relative" data-region="vrroom-editor-stage">
             <canvas data-region="vrroom-editor-canvas" tabindex="0" aria-label="{{#str}}editorcanvaslabel, mod_vrroom{{/str}}" aria-describedby="vrroom-editor-help-{{cmid}}"></canvas>
             <p class="visually-hidden" id="vrroom-editor-help-{{cmid}}">{{#str}}editorkeyboardhelp, mod_vrroom{{/str}}</p>
             <p class="small text-body-secondary mt-1 mb-0 d-none" data-region="vrroom-editor-photohelp">{{#str}}editorphotohelp, mod_vrroom{{/str}}</p>
             <div class="alert alert-warning d-none" data-region="vrroom-editor-message" role="status"></div>
+            <div class="position-absolute top-50 start-50 translate-middle bg-body border rounded shadow p-4 text-center d-none"
+                 style="width: calc(100% - 2rem); max-width: 26rem;" data-region="vrroom-editor-empty">
+                <h3 class="h5" data-region="vrroom-editor-emptytitle"></h3>
+                <p class="d-none" data-region="vrroom-editor-emptytext"></p>
+                <button type="button" class="btn btn-primary" data-action="vrroom-editor-empty-add"
+                        data-region="vrroom-editor-emptyadd"></button>
+                <p class="mt-3 mb-0 d-none"><a href="#" data-region="vrroom-editor-emptylink"></a></p>
+            </div>
         </div>
         <aside class="vrroom-editor-inspector" data-region="vrroom-editor-inspector" aria-label="{{#str}}editorinspector, mod_vrroom{{/str}}"></aside>
     </div>

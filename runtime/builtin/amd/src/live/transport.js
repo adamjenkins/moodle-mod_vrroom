@@ -21,7 +21,7 @@
  * companion service implements the same interface, so nothing above it changes.
  *
  * Events (detail objects):
- * - state       {state, reason}       state one of STATES; reason '', 'full', 'closed', 'replaced',
+ * - state       {state, reason, message}  state one of STATES; reason '', 'full', 'closed', 'replaced',
  *                                      'gone', 'network', 'disabled', 'noroom', 'busy',
  *                                      'notallowed', 'roomgone' (a room students opened has
  *                                      closed), 'limit' (no more rooms can be opened) or 'error'
@@ -34,6 +34,14 @@
  * - video       {peerid, stream, flowing}   the peer's video: stream a MediaStream holding only the
  *                                      video track (null when it ended), flowing whether frames
  *                                      arrive (live and not muted). Sent again on every change.
+ * - voice       {available, reason, message}   the voice service became reachable (available true,
+ *                                      reason '') or not (false, 'unreachable'); message plain text
+ *                                      to show ('' for none). Sent only on a change.
+ *
+ * state details also carry message: the transport's own plain text for the user ('' for none),
+ * shown instead of the generic one. A sync transport adds the reasons 'sessionexpired', 'refused',
+ * 'servererror' and 'mismatch' (failed), 'network', 'sessionexpired' and 'mismatch' (left) and
+ * 'network' (reconnecting).
  *
  * A Peer is {peerid: string, name: string, kind: 'attempt'|'preview', connected: boolean}.
  *
@@ -46,7 +54,7 @@
 
 /** Event types a transport emits. */
 export const EVENTS = Object.freeze(['state', 'peerjoined', 'peerupdated', 'peerleft', 'message', 'track', 'trackended',
-    'video']);
+    'video', 'voice']);
 
 /** Transport states. */
 export const STATES = Object.freeze(['idle', 'joining', 'joined', 'reconnecting', 'left', 'failed']);
@@ -163,6 +171,27 @@ export class Transport extends Emitter {
      */
     get capabilities() {
         return notImplemented();
+    }
+
+    /**
+     * Whether the transport (and the server behind it) carries an optional feature, such as
+     * 'hands1' (the gestures g of a pose). The default carries none; the mesh carries 'hands1'.
+     *
+     * @param {string} name Feature name.
+     * @returns {boolean}
+     */
+    hasFeature(name) { // eslint-disable-line no-unused-vars
+        return false;
+    }
+
+    /**
+     * The voice service: whether it is configured, and whether it can be reached (null until known).
+     * The default is a transport whose voice needs no service.
+     *
+     * @returns {{configured: boolean, available: (boolean|null)}}
+     */
+    getVoiceState() {
+        return {configured: true, available: null};
     }
 
     /**

@@ -47,6 +47,9 @@ class template extends \mod_vrroom\local\template\base {
     /** @var string Environment preset chosen by default. */
     public const DEFAULT_ENVIRONMENT = 'gallery-hall';
 
+    /** @var string Room offered first for a new activity when it is installed: mod_vrroom's own modelled gallery. */
+    public const NEW_ENVIRONMENT = 'vrroom/twostorey-gallery';
+
     /** @var string Station exhibit: text only. */
     public const MEDIA_NONE = 'none';
 
@@ -107,6 +110,8 @@ class template extends \mod_vrroom\local\template\base {
         $stations = $config ? self::config_stations($config) : [];
 
         $mform->addElement('header', 'gallery_heading', get_string('galleryheading', self::COMPONENT));
+        // Open, so the room picker and its preview are seen without looking for them.
+        $mform->setExpanded('gallery_heading');
 
         // Presets and installed pack rooms grouped by category; a stored room this site lacks stays a
         // choice (selectgroups drops any submitted value that is not an option).
@@ -116,13 +121,13 @@ class template extends \mod_vrroom\local\template\base {
             self::ENVIRONMENT_UPLOAD => get_string('environmentupload', self::COMPONENT),
         ];
         $mform->addElement('selectgroups', 'gallery_environment', get_string('environment', self::COMPONENT), $environments);
-        $mform->setDefault('gallery_environment', self::DEFAULT_ENVIRONMENT);
+        $mform->setDefault('gallery_environment', self::new_environment());
         $mform->addHelpButton('gallery_environment', 'environment', self::COMPONENT);
         environment_preview::add(
             $mform,
             'gallery_environment',
             $environments,
-            $storedenvironment ?? self::DEFAULT_ENVIRONMENT,
+            $storedenvironment ?? self::new_environment(),
             ['previewplaces', self::COMPONENT],
             [
                 self::ENVIRONMENT_UPLOAD => [
@@ -232,6 +237,17 @@ class template extends \mod_vrroom\local\template\base {
     }
 
     /**
+     * The room a new activity starts with: the modelled two-storey gallery, or the plain hall without it.
+     *
+     * Existing activities keep their stored room; only the default of a new one changes.
+     *
+     * @return string environment key
+     */
+    public static function new_environment(): string {
+        return environment_registry::get(self::NEW_ENVIRONMENT) !== null ? self::NEW_ENVIRONMENT : self::DEFAULT_ENVIRONMENT;
+    }
+
+    /**
      * Fill the form defaults from a stored config and prepare the draft file areas.
      *
      * @param array $defaultvalues form defaults (by reference)
@@ -244,7 +260,7 @@ class template extends \mod_vrroom\local\template\base {
 
         if ($config === null) {
             if (!isset($defaultvalues['gallery_environment'])) {
-                $defaultvalues['gallery_environment'] = self::DEFAULT_ENVIRONMENT;
+                $defaultvalues['gallery_environment'] = self::new_environment();
             }
             return;
         }
@@ -667,7 +683,7 @@ class template extends \mod_vrroom\local\template\base {
             $zones[] = [
                 'id' => $zoneid,
                 'name' => $title,
-                'center' => self::vec($a[0] + $zoneoffset * $front[0], 1.5, $a[2] + $zoneoffset * $front[2]),
+                'center' => self::vec($a[0] + $zoneoffset * $front[0], $a[1] + 1.5, $a[2] + $zoneoffset * $front[2]),
                 'size' => [$zone, 3.0, $zone],
             ];
 

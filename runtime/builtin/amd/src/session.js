@@ -147,6 +147,8 @@ class Session {
         this.serverstate = null;
         this.serverfresh = false;
         this.clockoffset = 0;
+        // When this page started the session (the time of a preview, which has no attempt start).
+        this.createdat = Date.now();
         this.hints = hintMap(config.hints);
         this.timer = null;
         this.timeupsent = false;
@@ -632,6 +634,18 @@ class Session {
             return null;
         }
         return timedue * 1000 - this.clockoffset;
+    }
+
+    /**
+     * Whole seconds since the attempt started (config.timestart, server time), or since this page
+     * started the session when there is none (a preview).
+     *
+     * @returns {number}
+     */
+    getElapsed() {
+        const start = Number(this.config.timestart) || 0;
+        const seconds = start > 0 ? (Date.now() + this.clockoffset) / 1000 - start : (Date.now() - this.createdat) / 1000;
+        return Math.max(0, Math.floor(seconds));
     }
 
     /**

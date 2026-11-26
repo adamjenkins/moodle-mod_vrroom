@@ -68,9 +68,22 @@ class mod_vrroom_mod_form extends moodleform_mod {
         $mform->addElement('header', 'vrroomsettings', get_string('vrroomsettings', 'vrroom'));
         $mform->setExpanded('vrroomsettings');
 
-        $mform->addElement('select', 'runtime', get_string('runtime', 'vrroom'), runtime_registry::get_choices());
-        $mform->setDefault('runtime', 'builtin');
-        $mform->addHelpButton('runtime', 'runtime', 'vrroom');
+        // Only run modes that can launch now are offered, plus the activity's own one (marked when it
+        // is not ready), so a teacher cannot pick a run mode that would lock students out (view.php).
+        $runtimechoices = $this->get_runtime_choices();
+        if (count($runtimechoices) === 1) {
+            // Nothing to choose: say which run mode the room uses.
+            $mform->addElement('hidden', 'runtime', array_key_first($runtimechoices));
+            $mform->setType('runtime', PARAM_PLUGIN);
+            $mform->setConstant('runtime', array_key_first($runtimechoices));
+            $mform->addElement('static', 'runtimestatic', get_string('runtime', 'vrroom'), reset($runtimechoices));
+            $mform->addHelpButton('runtimestatic', 'runtime', 'vrroom');
+        } else {
+            $mform->addElement('select', 'runtime', get_string('runtime', 'vrroom'), $runtimechoices);
+            $mform->setType('runtime', PARAM_PLUGIN);
+            $mform->setDefault('runtime', isset($runtimechoices['builtin']) ? 'builtin' : array_key_first($runtimechoices));
+            $mform->addHelpButton('runtime', 'runtime', 'vrroom');
+        }
 
         // Registered on every request, so the reload that follows a press still counts as a
         // no-submit press although the select has become a hidden field by then.
@@ -248,7 +261,16 @@ class mod_vrroom_mod_form extends moodleform_mod {
             $errors['grade'] = get_string('errorscalenotsupported', 'vrroom');
         }
 
+        $runtimechoices = $this->get_runtime_choices();
+        if (isset($data['runtime']) && !isset($runtimechoices[(string)$data['runtime']])) {
+            $errors['runtime'] = get_string('errorruntimenotready', 'vrroom');
+        }
         $errors = array_merge($errors, $this->validate_live_mode($data));
+        if (isset($errors['runtime']) && count($runtimechoices) === 1) {
+            // The run mode is shown as text (a hidden field carries it): put the error where it is seen.
+            $errors['runtimestatic'] = $errors['runtime'];
+            unset($errors['runtime']);
+        }
 
         $name = $this->resolve_template();
         if ($name === null && $this->_instance) {
@@ -271,6 +293,44 @@ class mod_vrroom_mod_form extends moodleform_mod {
         }
         $template = template_registry::get($name);
         return array_merge($errors, $template->validation($data, $files, (int)$this->current->course));
+    }
+
+    /**
+     * The run modes the form offers: those ready to launch, plus the activity's current one.
+     *
+     * The current run mode is kept even when it is not ready (or no longer installed), marked as such,
+     * so that editing the activity never changes its run mode silently.
+     *
+     * @return array run mode name => escaped label, sorted as the registry sorts them
+     */
+    protected function get_runtime_choices(): array {
+        $current = $this->_instance ? (string)($this->current->runtime ?? '') : '';
+        $choices = [];
+        foreach (runtime_registry::get_all() as $runtimename => $runtime) {
+            try {
+                $ready = $runtime->readiness()->ready;
+            } catch (\Throwable $e) {
+                $ready = false;
+            }
+            $label = s($runtime->get_display_name());
+            if ($ready) {
+                $choices[$runtimename] = $label;
+            } else if ($runtimename === $current) {
+                $choices[$runtimename] = get_string('runtimenotreadychoice', 'vrroom', $label);
+            }
+        }
+        if ($current !== '' && !isset($choices[$current])) {
+            // The activity's run mode is no longer installed.
+            $choices[$current] = get_string('runtimenotreadychoice', 'vrroom', s($current));
+        }
+        if (!$choices) {
+            // No run mode is ready on this site (none should be missing the built-in viewer): offer all,
+            // so the form can still be saved; the activity page explains what is wrong.
+            foreach (runtime_registry::get_all() as $runtimename => $runtime) {
+                $choices[$runtimename] = get_string('runtimenotreadychoice', 'vrroom', s($runtime->get_display_name()));
+            }
+        }
+        return $choices;
     }
 
     /**

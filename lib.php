@@ -37,7 +37,8 @@ defined('MOODLE_INTERNAL') || die();
 require_once($CFG->libdir . '/questionlib.php');
 
 /**
- * The user preferences of VR room: reversed drag-to-look directions and the up/down lock in the 3D view.
+ * The user preferences of VR room: reversed drag-to-look directions and the up/down lock in the 3D view,
+ * and whether the user has dismissed the controls guide shown on first entry.
  *
  * Declaring them lets the viewer save them with core_user's preference web service; only the
  * user may change their own.
@@ -52,6 +53,7 @@ function vrroom_user_preferences(): array {
         'permissioncallback' => [core_user::class, 'is_current_user'],
     ];
     return [
+        'mod_vrroom_controlsseen' => $definition,
         'mod_vrroom_invertx' => $definition,
         'mod_vrroom_inverty' => $definition,
         'mod_vrroom_locky' => $definition,

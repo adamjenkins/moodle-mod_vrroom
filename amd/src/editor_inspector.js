@@ -33,6 +33,7 @@ import Templates from 'core/templates';
 import Notification from 'core/notification';
 import Pending from 'core/pending';
 import {getStrings, getString} from 'core/str';
+import {labelOf} from 'mod_vrroom/editor_labels';
 import {findRef, findScene} from 'mod_vrroom/editor_model';
 import {assetsOfKind, findAsset, parseKey, refKey, toRef} from 'mod_vrroom/editor_assets';
 import {boundsOf, fitToEnvironment, keepInside, moveStation} from 'mod_vrroom/editor_layout';
@@ -150,7 +151,8 @@ export const init = (container, model, context) => {
     return getStrings(keys).then((values) => {
         const str = {};
         keys.forEach((k, i) => {
-            str[k.key] = values[i];
+            // The backend may give its own words for some labels (mod_vrroom/editor_labels).
+            str[k.key] = k.component === 'mod_vrroom' ? labelOf(k.key, values[i]) : values[i];
         });
         return start(container, model, context, str);
     });

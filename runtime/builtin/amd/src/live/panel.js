@@ -111,6 +111,7 @@ class Panel {
             maxpeers: Number(live.maxpeers) || 0,
             count: 0,
             notice: String(live.notice || ''),
+            noticeshort: String(live.noticeshort || ''),
             roomlist: this.roomlist,
         };
         return Templates.renderForPromise('vrroomruntime_builtin/liveroom', context).then(({html, js}) => {
@@ -139,7 +140,10 @@ class Panel {
                 return;
             }
             const name = button.dataset.action;
-            if (name === 'vrroom-live-join') {
+            if (name === 'vrroom-live-noticemore') {
+                e.preventDefault();
+                this.toggleNotice(button);
+            } else if (name === 'vrroom-live-join') {
                 e.preventDefault();
                 this.call('join');
             } else if (name === 'vrroom-live-joinroom') {
@@ -373,6 +377,22 @@ class Panel {
     }
 
     /**
+     * Show or hide the full privacy notice under its short form ("More" / "Less").
+     *
+     * @param {HTMLElement} button The toggle.
+     */
+    toggleNotice(button) {
+        const full = part(this.container, 'vrroom-live-noticefull');
+        if (!full) {
+            return;
+        }
+        const open = full.classList.contains('d-none');
+        full.classList.toggle('d-none', !open);
+        button.setAttribute('aria-expanded', open ? 'true' : 'false');
+        button.textContent = this.str(open ? 'livenoticeless' : 'livenoticemore');
+    }
+
+    /**
      * Show or hide the voice controls (a transport without voice hides them).
      *
      * @param {boolean} available Voice can be used in this room.
@@ -383,6 +403,68 @@ class Panel {
             return;
         }
         part(this.container, 'vrroom-live-voice').classList.toggle('d-none', !available || !this.joined);
+    }
+
+    /**
+     * Show whether the voice service can be reached: while it cannot, the microphone and Mute
+     * buttons are disabled (greyed; the reason in their tooltip and description), and a warning
+     * says why (the others cannot hear you, nor you them).
+     *
+     * @param {boolean} reachable Voice works (or is not known not to).
+     * @param {string} message Plain text shown while it does not ('' for none).
+     */
+    setVoiceReachable(reachable, message) {
+        this.voicedown = reachable ? '' : String(message || '');
+        this.voiceunreachable = !reachable;
+        if (this.lastvoicestate) {
+            // The buttons go back to the voice state when voice comes back.
+            this.setVoiceState(this.lastvoicestate);
+        } else {
+            this.applyVoiceReach();
+        }
+    }
+
+    /**
+     * Draw the voice reachability of setVoiceReachable() on the mic button and its note.
+     */
+    applyVoiceReach() {
+        if (!this.rendered) {
+            return;
+        }
+        const voice = part(this.container, 'vrroom-live-voice');
+        const down = !!this.voiceunreachable;
+        let note = voice ? voice.querySelector('.vrroom-live-voicenote') : null;
+        if (down && voice && !note) {
+            note = document.createElement('p');
+            note.className = 'vrroom-live-voicenote alert alert-warning small py-2 mb-2';
+            note.id = 'vrroom-live-voicenote-' + Math.random().toString(36).slice(2, 10);
+            note.setAttribute('role', 'status');
+            voice.insertBefore(note, voice.firstChild);
+        }
+        if (note) {
+            note.textContent = down ? this.voicedown : '';
+            note.classList.toggle('d-none', !down);
+        }
+        const reason = down ? this.str('livevoicedisabled') : '';
+        ['vrroom-live-mic', 'vrroom-live-mute', 'vrroom-live-talk'].forEach((name) => {
+            const button = action(this.container, name);
+            if (!button) {
+                return;
+            }
+            if (down) {
+                button.disabled = true;
+                button.setAttribute('title', reason);
+                if (note) {
+                    button.setAttribute('aria-describedby', note.id);
+                }
+                return;
+            }
+            button.removeAttribute('title');
+            button.removeAttribute('aria-describedby');
+            if (name === 'vrroom-live-mic') {
+                button.disabled = false;
+            }
+        });
     }
 
     /**
@@ -498,6 +580,7 @@ class Panel {
         if (!this.rendered) {
             return;
         }
+        this.lastvoicestate = state;
         const mic = action(this.container, 'vrroom-live-mic');
         const mute = action(this.container, 'vrroom-live-mute');
         const ptt = part(this.container, 'vrroom-live-ptt');
@@ -529,6 +612,7 @@ class Panel {
             cam.classList.toggle('btn-primary', camon);
             cam.disabled = this.cambusy;
         }
+        this.applyVoiceReach();
     }
 
     /**

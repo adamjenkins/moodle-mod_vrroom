@@ -24,7 +24,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {lerp, slerp, createInterpolator} from '../../runtime/builtin/amd/src/live/interpolation.js';
+import {lerp, slerp, createInterpolator, mixGesture, HAND_HOLD} from '../../runtime/builtin/amd/src/live/interpolation.js';
 
 const DELTA = 1e-6;
 const S = Math.SQRT1_2;
@@ -124,7 +124,7 @@ test('first sample is shown until a pair brackets the render time', () => {
 });
 
 test('interpolated sample at a known time between two pushes', () => {
-    const interp = createInterpolator({delay: 100});
+    const interp = createInterpolator({delay: 100, snapspeed: 0});
     // Sender clock 5000 at local 1000: offset -4000.
     interp.push(sample(1, 5000, 0, ID), 1000);
     interp.push(sample(2, 5100, 10, Y90), 1100);
@@ -138,7 +138,7 @@ test('interpolated sample at a known time between two pushes', () => {
 });
 
 test('out-of-order sequence numbers are dropped', () => {
-    const interp = createInterpolator({delay: 0});
+    const interp = createInterpolator({delay: 0, snapspeed: 0});
     assert.equal(interp.push(sample(5, 1000, 0), 1000), true);
     assert.equal(interp.push(sample(4, 1050, 99), 1050), false);
     assert.equal(interp.push(sample(5, 1060, 99), 1060), false);
@@ -164,7 +164,7 @@ test('the last sample is held after the newest time', () => {
 });
 
 test('clock offset is the minimum of now - ts', () => {
-    const interp = createInterpolator({delay: 0});
+    const interp = createInterpolator({delay: 0, snapspeed: 0});
     // Offsets: 1000 (fastest), 1050 (late), 1000.
     interp.push(sample(1, 0, 0), 1000);
     interp.push(sample(2, 100, 10), 1150);
@@ -176,18 +176,74 @@ test('clock offset is the minimum of now - ts', () => {
     near(interp.sample(1250).h.slice(0, 3), [25, 1.6, 0]);
 });
 
-test('hands are present only when in both bracketing samples', () => {
+test('a hand missing from a sample is held, fading, and then gone', () => {
     const hand = (x) => [x, 1, 0, 0, 0, 0, 1];
     const interp = createInterpolator({delay: 0});
     interp.push(sample(1, 0, 0, ID, {l: hand(0), r: hand(2)}), 0);
-    interp.push(sample(2, 100, 10, ID, {l: hand(1), r: null}), 100);
-    interp.push(sample(3, 200, 20, ID, {l: null, r: null}), 200);
+    interp.push(sample(2, 100, 0.1, ID, {l: hand(1), r: null}), 100);
+    interp.push(sample(3, 200, 0.2, ID, {l: null, r: null}), 200);
+    interp.push(sample(4, 600, 0.6, ID, {l: null, r: null}), 600);
     const first = interp.sample(50);
     near(first.l.slice(0, 3), [0.5, 1, 0], 'left in both');
-    assert.equal(first.r, null, 'right only in the first');
-    const second = interp.sample(150);
-    assert.equal(second.l, null);
-    assert.equal(second.r, null);
+    assert.equal(first.lv, 1);
+    near(first.r.slice(0, 3), [2, 1, 0], 'right held at its last pose');
+    assert.ok(Math.abs(first.rv - (1 - 50 / HAND_HOLD)) < DELTA, 'right fading');
+    const second = interp.sample(320);
+    near(second.l.slice(0, 3), [1, 1, 0], 'left held');
+    assert.ok(Math.abs(second.lv - (1 - 220 / HAND_HOLD)) < DELTA, 'left fading');
+    assert.equal(second.r, null, 'right gone after the hold');
+    assert.equal(second.rv, 0);
+    assert.equal(interp.sample(450).l, null, 'left gone after the hold');
+});
+
+test('a short gap in a hand is bridged without fading', () => {
+    const hand = (x) => [x, 1, 0, 0, 0, 0, 1];
+    const interp = createInterpolator({delay: 0});
+    interp.push(sample(1, 0, 0, ID, {l: hand(0)}), 0);
+    interp.push(sample(2, 100, 0, ID, {l: null}), 100);
+    interp.push(sample(3, 200, 0, ID, {l: hand(2)}), 200);
+    const s = interp.sample(150);
+    near(s.l.slice(0, 3), [1.5, 1, 0]);
+    assert.equal(s.lv, 1);
+});
+
+test('the newest sample\'s hand is held at full visibility', () => {
+    const hand = (x) => [x, 1, 0, 0, 0, 0, 1];
+    const interp = createInterpolator({delay: 0});
+    interp.push(sample(1, 0, 0, ID, {r: hand(3)}), 0);
+    interp.push(sample(2, 100, 0, ID, {r: hand(3)}), 100);
+    const s = interp.sample(900);
+    near(s.r.slice(0, 3), [3, 1, 0]);
+    assert.equal(s.rv, 1);
+});
+
+test('a head faster than 8 m/s jumps to the newer sample', () => {
+    const interp = createInterpolator({delay: 0});
+    interp.push(sample(1, 0, 0), 0);
+    interp.push(sample(2, 100, 5), 100);
+    const s = interp.sample(10);
+    near(s.h.slice(0, 3), [5, 1.6, 0], 'snapped');
+    assert.equal(s.snap, true);
+    const slow = createInterpolator({delay: 0});
+    slow.push(sample(1, 0, 0), 0);
+    slow.push(sample(2, 100, 0.5), 100);
+    const w = slow.sample(50);
+    near(w.h.slice(0, 3), [0.25, 1.6, 0], 'walking is interpolated');
+    assert.equal(w.snap, false);
+});
+
+test('gesture amounts are interpolated and codes switch at the middle', () => {
+    near(mixGesture([0, 0], [1, 1], 0.25), [0, 0.25]);
+    near(mixGesture([0, 0], [1, 1], 0.5), [1, 0.5]);
+    const hand = [0, 1, 0, 0, 0, 0, 1];
+    const interp = createInterpolator({delay: 0});
+    interp.push(Object.assign(sample(1, 0, 0, ID, {l: hand, r: hand}), {g: [0, 0, 2, 1]}), 0);
+    interp.push(Object.assign(sample(2, 100, 0, ID, {l: hand, r: hand}), {g: [1, 1, 0, 0]}), 100);
+    near(interp.sample(40).g, [0, 0.4, 2, 0.6]);
+    near(interp.sample(60).g, [1, 0.6, 0, 0.4]);
+    const none = createInterpolator({delay: 0});
+    none.push(sample(1, 0, 0), 0);
+    near(none.sample(0).g, [0, 0, 0, 0], 'no g reads as open');
 });
 
 test('invalid samples are refused and reset forgets everything', () => {

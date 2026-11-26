@@ -44,6 +44,7 @@
     * maxpeers - most people in one room
     * count - people in the room shown in the heading (0 before joining)
     * notice - plain-text notice to show instead of the default (optional)
+    * noticeshort - plain-text short notice, shown with a "More" button that opens the full one (optional)
     * roomlist - show the list of rooms instead of the single Join button (several rooms per activity)
 
     Example context (json):
@@ -58,11 +59,18 @@
         "maxpeers": 6,
         "count": 0,
         "notice": "",
+        "noticeshort": "",
         "roomlist": true
     }
 }}
 <h3 class="h5" id="vrroom-liveroom-heading-{{cmid}}">{{#str}}liveroom, vrroomruntime_builtin{{/str}}</h3>
+{{#noticeshort}}
+<p class="small mb-1" data-region="vrroom-live-noticeshort">{{noticeshort}} <button type="button" class="btn btn-link btn-sm p-0 align-baseline" data-action="vrroom-live-noticemore" aria-expanded="false" aria-controls="vrroom-live-noticefull-{{cmid}}">{{#str}}livenoticemore, vrroomruntime_builtin{{/str}}</button></p>
+<p class="small d-none" id="vrroom-live-noticefull-{{cmid}}" data-region="vrroom-live-noticefull">{{#notice}}{{notice}}{{/notice}}{{^notice}}{{#video}}{{#str}}livenoticevideo, vrroomruntime_builtin{{/str}}{{/video}}{{^video}}{{#str}}livenotice, vrroomruntime_builtin{{/str}}{{/video}}{{/notice}}</p>
+{{/noticeshort}}
+{{^noticeshort}}
 <p class="small" data-region="vrroom-live-notice">{{#notice}}{{notice}}{{/notice}}{{^notice}}{{#video}}{{#str}}livenoticevideo, vrroomruntime_builtin{{/str}}{{/video}}{{^video}}{{#str}}livenotice, vrroomruntime_builtin{{/str}}{{/video}}{{/notice}}</p>
+{{/noticeshort}}
 {{#nogroup}}
 <p class="alert alert-info">{{#str}}livenogroup, vrroomruntime_builtin{{/str}}</p>
 {{/nogroup}}

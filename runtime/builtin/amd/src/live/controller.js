@@ -35,9 +35,11 @@ import {createMeshTransport} from 'vrroomruntime_builtin/live/mesh';
 import {createVoice} from 'vrroomruntime_builtin/live/voice';
 import {fetchRooms} from 'vrroomruntime_builtin/live/signalling';
 import {createPanel} from 'vrroomruntime_builtin/live/panel';
+import {createHudLive} from 'vrroomruntime_builtin/live/hudlive';
 import {attemptEnded, roomRemoved, listCapacity, mutePeerOf} from 'vrroomruntime_builtin/live/roomstatus';
 import {cameraErrorReason, peerActionOf} from 'vrroomruntime_builtin/live/videostate';
-import {region, announce, plainText, startScene} from 'vrroomruntime_builtin/util';
+import {region, announce, plainText, startScene, showStageNotice, closeStageNotice, MIC_OFF_PATH}
+    from 'vrroomruntime_builtin/util';
 
 /** Strings of the live room (all in vrroomruntime_builtin). */
 const STRINGS = [
@@ -52,7 +54,8 @@ const STRINGS = [
     'livewherelist', 'livewheremr', 'livewhereroom', 'livewherevr', 'liveyou',
     'liveoff', 'liveattemptended', 'liveroomremoved',
     'livecambusy', 'livecamdenied', 'livecamerror', 'livecaminsecure', 'livecamnone', 'livecamoff', 'livecamon',
-    'livecamstate_on', 'livehidevideopeer', 'liveshowvideopeer',
+    'livecamstate_on', 'livehidevideopeer', 'liveshowvideopeer', 'livevoiceunreachable',
+    'livevoiceoff', 'livevoicedisabled', 'noticeclose', 'livenoticemore', 'livenoticeless', 'livepeople',
 ];
 
 /** Camera failure reasons (live/videostate cameraErrorReason) → strings. */
@@ -227,6 +230,8 @@ class LiveController extends Emitter {
         // asked for now and then, and joining comes back when live mode is turned on again.
         this.lockout = '';
         this.lockoutretry = false;
+        // The live controls in the room's HUD (fullscreen).
+        this.hud = createHudLive(root, this);
 
         this.voice.on('micstate', () => {
             this.sendState();
@@ -590,6 +595,9 @@ class LiveController extends Emitter {
      * @returns {Promise}
      */
     leave() {
+        // Out of the live room there is no voice to be off.
+        this.voicedown = false;
+        this.showVoiceInStage(false, '');
         if (this.leaving) {
             return this.leaving;
         }
@@ -673,6 +681,11 @@ class LiveController extends Emitter {
         }
         this.seq = this.seq >= MAX_SEQ ? 1 : this.seq + 1;
         const message = Object.assign({}, pose, {t: 'p', q: this.seq, ts: Date.now()});
+        // Gestures ("hands1") go only where the transport carries them: the built-in mesh always
+        // does; a companion (sync) transport says so with hasFeature().
+        if (message.g && typeof this.transport.hasFeature === 'function' && !this.transport.hasFeature('hands1')) {
+            delete message.g;
+        }
         if (typeof pose.sc === 'string' && pose.sc && pose.sc !== this.sceneid && this.mode !== 'list') {
             this.sceneid = pose.sc;
             this.sendState();
@@ -782,6 +795,7 @@ class LiveController extends Emitter {
         window.removeEventListener('blur', this.onBlur);
         return leaving.catch(() => undefined).then(() => {
             this.teardown('');
+            this.hud.dispose();
             this.voice.dispose();
             this.videosinks.clear();
             if (this.panel) {
@@ -816,6 +830,58 @@ class LiveController extends Emitter {
         listen('peerupdated', (detail) => this.onPeerUpdated(detail.peer));
         listen('peerleft', (detail) => this.onPeerLeft(detail.peerid));
         listen('message', (detail) => this.onMessage(detail));
+        listen('voice', (detail) => this.onVoiceReach(detail));
+    }
+
+    /**
+     * The transport's voice service became reachable or unreachable: the mic control says so.
+     *
+     * @param {Object} detail {available: boolean, reason: ''|'unreachable', message}
+     */
+    onVoiceReach(detail) {
+        const message = typeof detail.message === 'string' ? detail.message.trim() : '';
+        const brief = typeof detail.brief === 'string' ? detail.brief.trim() : '';
+        const down = detail.available === false;
+        const changed = down !== !!this.voicedown;
+        this.voicedown = down;
+        this.hud.update();
+        this.showVoiceInStage(down, brief || message || this.str('livevoiceunreachable'));
+        if (changed) {
+            this.scheduleRefresh();
+        }
+        if (!this.panel || typeof this.panel.setVoiceReachable !== 'function') {
+            return;
+        }
+        this.panel.setVoiceReachable(!down, down ? message || this.str('livevoiceunreachable') : '');
+    }
+
+    /**
+     * Voice off, inside the 3D view (seen in fullscreen too): a red "Voice off" badge among the
+     * room's buttons while voice is down, and a short notice the first time it fails.
+     *
+     * @param {boolean} down Voice cannot be reached.
+     * @param {string} brief The short reason (plain text).
+     */
+    showVoiceInStage(down, brief) {
+        const badge = region(this.root, 'vrroom-voiceoff');
+        if (badge) {
+            badge.classList.toggle('d-none', !down);
+            if (down) {
+                badge.setAttribute('title', brief);
+            } else {
+                badge.removeAttribute('title');
+            }
+        }
+        if (!down) {
+            closeStageNotice(this.root, 'voiceoff');
+            return;
+        }
+        if (this.voicenoticed) {
+            return;
+        }
+        this.voicenoticed = true;
+        showStageNotice(this.root, brief, {key: 'voiceoff', level: 'warning', timeout: 10000, icon: MIC_OFF_PATH,
+            closelabel: this.str('noticeclose')});
     }
 
     /**
@@ -833,24 +899,29 @@ class LiveController extends Emitter {
     /**
      * A state change of the transport.
      *
-     * @param {Object} detail {state, reason}
+     * Reasons: reconnecting 'network'; left 'closed', 'replaced', 'network', 'sessionexpired',
+     * 'mismatch'; failed (see onFailed()). A transport's message (plain text, already in the user's
+     * language) is shown instead of the generic text when it is not empty.
+     *
+     * @param {Object} detail {state, reason, message}
      */
     onTransportState(detail) {
         const state = String(detail.state || '');
         const reason = String(detail.reason || '');
+        const message = typeof detail.message === 'string' ? detail.message.trim() : '';
         if (state === 'joined') {
             this.onJoined();
         } else if (state === 'reconnecting') {
-            this.setStatus('livereconnecting');
+            this.setStatus('livereconnecting', message);
         } else if (state === 'left') {
             const keys = {closed: 'liveclosed', replaced: 'livereplaced'};
             const room = this.room;
-            this.teardown(keys[reason] || 'liveleft');
+            this.teardown(keys[reason] || 'liveleft', message);
             if (reason === 'closed') {
                 this.explainClosed(room);
             }
         } else if (state === 'failed') {
-            this.onFailed(reason);
+            this.onFailed(reason, message);
         }
         this.emit('state', {state: state, reason: reason});
     }
@@ -886,6 +957,10 @@ class LiveController extends Emitter {
             if (this.transport && this.transport.capabilities && this.transport.capabilities.voice === false) {
                 this.panel.setVoiceAvailable(false);
             }
+            if (this.transport && typeof this.transport.getVoiceState === 'function') {
+                const voicestate = this.transport.getVoiceState() || {};
+                this.onVoiceReach({available: voicestate.available !== false, message: ''});
+            }
             this.panel.setVideoAvailable(this.isVideoAllowed());
             if (this.roomlist) {
                 this.panel.setCurrentRoom(this.roomname ? this.str('livecurrentroom', this.roomname) : '');
@@ -903,11 +978,18 @@ class LiveController extends Emitter {
     /**
      * Joining failed, or the transport gave up.
      *
+     * Reasons include 'full', 'limit', 'roomgone', 'disabled', 'noroom', 'busy', 'notallowed', 'error',
+     * and from a sync transport 'network', 'sessionexpired', 'refused', 'servererror' and 'mismatch'.
+     * Only 'notallowed' and 'error' ask whether the attempt is still open.
+     *
      * @param {string} reason Failure reason of the transport.
+     * @param {string} [message] The transport's own text, shown instead of ours when not empty.
      */
-    onFailed(reason) {
+    onFailed(reason, message = '') {
         let text;
-        if (reason === 'full') {
+        if (message) {
+            text = message;
+        } else if (reason === 'full') {
             // The size the teacher set now (from the last list of rooms), not the one of page load.
             const size = listCapacity(this.lastrooms, this.joinroom) || Number(this.liveconfig.maxpeers) || 0;
             text = this.str('livefull', size);
@@ -1054,8 +1136,9 @@ class LiveController extends Emitter {
      * Leave the joined state: stop the microphone, forget the people, release the transport.
      *
      * @param {string} statuskey Status string to show ('' keeps the line empty).
+     * @param {string} [text] Text to show instead of that string (a transport's message).
      */
-    teardown(statuskey) {
+    teardown(statuskey, text = '') {
         const transport = this.transport;
         const peers = Array.from(this.names.keys());
         this.transport = null;
@@ -1088,7 +1171,8 @@ class LiveController extends Emitter {
             this.panel.setJoined(false);
             this.updateVoiceControls();
         }
-        this.setStatus(statuskey);
+        this.setStatus(statuskey, text);
+        this.hud.update();
         // Back to the list of rooms, loaded again at once.
         this.refreshRooms();
     }
@@ -1229,13 +1313,14 @@ class LiveController extends Emitter {
      * Show a status string.
      *
      * @param {string} key String key, or '' to clear.
+     * @param {string} [text] Text to show instead of the key's string (the key is still remembered).
      */
-    setStatus(key) {
+    setStatus(key, text = '') {
         this.statuskey = key || '';
         this.failureshown = false;
         this.roomsfailed = false;
         if (this.panel) {
-            this.panel.setStatus(key ? this.str(key) : '');
+            this.panel.setStatus(text || (key ? this.str(key) : ''));
         }
     }
 
@@ -1392,6 +1477,7 @@ class LiveController extends Emitter {
      * Show the own voice state on the panel.
      */
     updateVoiceControls() {
+        this.hud.update();
         if (!this.panel) {
             return;
         }
@@ -1457,7 +1543,8 @@ class LiveController extends Emitter {
                 isself: true,
                 kindpreview: self.kind === 'preview',
                 where: this.whereText(this.mode, this.sceneid),
-                micstate: this.micText(this.voice.getMicState()),
+                micstate: this.voicedown ? '' : this.micText(this.voice.getMicState()),
+                voiceoff: !!this.voicedown,
                 camstate: this.voice.getCamState() === 'on' ? this.str('livecamstate_on') : '',
                 mutedforme: false,
                 mutelabel: '',
@@ -1466,41 +1553,60 @@ class LiveController extends Emitter {
                 videolabel: '',
             });
         }
-        this.transport.getPeers().forEach((peer) => {
-            const name = this.getPeerName(peer.peerid) || String(peer.name || '');
-            const state = this.peerstates.get(peer.peerid) || null;
-            let where;
-            if (!peer.connected) {
-                const since = this.firstseen.get(peer.peerid) || now;
-                // Without STUN or TURN servers only people on the same network can connect: say so.
-                const noservers = typeof this.transport.hasIceServers === 'function' && !this.transport.hasIceServers();
-                const failed = noservers ? 'liveconnectfailednoservers' : 'liveconnectfailed';
-                where = now - since > CONNECT_TIMEOUT ? this.str(failed, name) : this.str('liveconnecting');
-            } else if (state) {
-                where = this.whereText(state.m, state.sc);
-            } else {
-                where = this.str('liveconnecting');
-            }
-            const muted = this.voice.isPeerMuted(peer.peerid);
-            const camon = this.videoallowed && !!(state && peer.connected && state.cam === true);
-            const hidden = this.voice.isPeerVideoHidden(peer.peerid);
-            list.push({
-                peerid: peer.peerid,
-                name: name,
-                isself: false,
-                kindpreview: peer.kind === 'preview',
-                where: where,
-                micstate: state && peer.connected ? this.micText(state.mic) : '',
-                camstate: camon ? this.str('livecamstate_on') : '',
-                mutedforme: muted,
-                mutelabel: this.str(muted ? 'liveunmutepeer' : 'livemutepeer', name),
-                // "Hide video for me" while their camera is on, and while hidden (so it can be undone).
-                video: this.videoallowed && (camon || hidden),
-                videohiddenforme: hidden,
-                videolabel: this.str(hidden ? 'liveshowvideopeer' : 'livehidevideopeer', name),
-            });
-        });
+        this.transport.getPeers().forEach((peer) => list.push(this.peerContext(peer, now)));
         return list;
+    }
+
+    /**
+     * Where another person is, as text: connecting, failing to connect, or their mode and room.
+     *
+     * @param {Object} peer Transport peer.
+     * @param {string} name Their name.
+     * @param {Object|null} state Their last state message.
+     * @param {number} now Date.now().
+     * @returns {string}
+     */
+    peerWhere(peer, name, state, now) {
+        if (!peer.connected) {
+            const since = this.firstseen.get(peer.peerid) || now;
+            // Without STUN or TURN servers only people on the same network can connect: say so.
+            const noservers = typeof this.transport.hasIceServers === 'function' && !this.transport.hasIceServers();
+            const failed = noservers ? 'liveconnectfailednoservers' : 'liveconnectfailed';
+            return now - since > CONNECT_TIMEOUT ? this.str(failed, name) : this.str('liveconnecting');
+        }
+        return state ? this.whereText(state.m, state.sc) : this.str('liveconnecting');
+    }
+
+    /**
+     * The participant line context of another person.
+     *
+     * @param {Object} peer Transport peer.
+     * @param {number} now Date.now().
+     * @returns {Object}
+     */
+    peerContext(peer, now) {
+        const name = this.getPeerName(peer.peerid) || String(peer.name || '');
+        const state = this.peerstates.get(peer.peerid) || null;
+        const linked = !!(state && peer.connected);
+        const muted = this.voice.isPeerMuted(peer.peerid);
+        const camon = this.videoallowed && linked && state.cam === true;
+        const hidden = this.voice.isPeerVideoHidden(peer.peerid);
+        return {
+            peerid: peer.peerid,
+            name: name,
+            isself: false,
+            kindpreview: peer.kind === 'preview',
+            where: this.peerWhere(peer, name, state, now),
+            micstate: linked && !this.voicedown ? this.micText(state.mic) : '',
+            voiceoff: !!this.voicedown && peer.connected,
+            camstate: camon ? this.str('livecamstate_on') : '',
+            mutedforme: muted,
+            mutelabel: this.str(muted ? 'liveunmutepeer' : 'livemutepeer', name),
+            // "Hide video for me" while their camera is on, and while hidden (so it can be undone).
+            video: this.videoallowed && (camon || hidden),
+            videohiddenforme: hidden,
+            videolabel: this.str(hidden ? 'liveshowvideopeer' : 'livehidevideopeer', name),
+        };
     }
 
     /**
@@ -1525,6 +1631,7 @@ class LiveController extends Emitter {
                 return;
             }
             const focused = this.focusedPeerAction();
+            this.hud.update();
             this.panel.setParticipants(this.participants()).then(() => {
                 this.refocusPeerAction(focused);
                 return undefined;

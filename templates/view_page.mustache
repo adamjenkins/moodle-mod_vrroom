@@ -17,8 +17,12 @@
 {{!
     @template mod_vrroom/view_page
 
-    The activity page: the learner's attempts, the final grade, a message and the root element
-    the run mode's client renders into.
+    The activity page: the learner's attempts, the final grade, a message, the room's front door
+    (shown before an attempt starts or resumes: a large preview picture of the room, the facts as
+    icon tiles, a line on hint costs when hints cost points, a small "how to move" picture for this
+    device with its text beside it (stairs and flying when the room has them) and what entering the
+    room starts) and the root element the run mode's client renders into (its big
+    "Enter the room" button comes right under the front door).
 
     Classes required for JS:
     * vrroom-root
@@ -35,6 +39,15 @@
     * attempts - list of attempts: attempt, state, score, grade, timefinish
     * finalgrade - formatted final grade line, or empty
     * message - information message, or empty
+    * hasexpect - whether to show the "What to expect" card
+    * expect - plain-text lines of that card (no longer shown: the tiles say it; kept for other callers)
+    * expectenter - plain-text line saying what entering the room starts
+    * hintline - plain-text line on what hints cost, only when they cost points ('' otherwise)
+    * howtomoreline, howtomoretouch - plain-text sentence added to how to move (keys, touch): the stairs
+      of a room with more than one floor, or flying ('' when neither)
+    * hasfacts - whether there are fact tiles
+    * facts - list of {before, value, after, icontasks, icontime, iconattempts, icongrade}, plain text
+    * previewurl - URL of the room's preview picture, or empty
     * reporturl - URL of the reports page, or empty
     * editurl - URL of the room editor, or empty
     * hascredits - whether rooms from room packs need a credit line
@@ -52,6 +65,22 @@
         ],
         "finalgrade": "Your final grade: 75.00 / 100.00",
         "message": "No more attempts are allowed.",
+        "hasexpect": true,
+        "expect": ["Tasks: 6, of which 3 are needed to complete the activity", "Time limit: 15 mins",
+            "Hints are there if you get stuck. Each one takes up to 0.5 points off.", "Attempts left: 2 of 3",
+            "Graded automatically, out of 100. Which attempt counts: Highest attempt."],
+        "expectenter": "Entering the room starts your attempt and the timer.",
+        "hintline": "Hints are there if you get stuck. Each one takes up to 0.5 points off.",
+        "howtomoreline": "Walk up the stairs, or press Fly to fly.",
+        "howtomoretouch": "Walk up the stairs, or press Fly to fly.",
+        "hasfacts": true,
+        "facts": [
+            {"before": "", "value": "6", "after": "tasks", "icontasks": true},
+            {"before": "", "value": "15 mins", "after": "time limit", "icontime": true},
+            {"before": "", "value": "2", "after": "attempts left", "iconattempts": true},
+            {"before": "Graded out of", "value": "100", "after": "", "icongrade": true}
+        ],
+        "previewurl": "https://example.com/mod/vrroom/pix/environments/gallery-hall.jpg",
         "reporturl": "https://example.com/mod/vrroom/report.php?id=12",
         "editurl": "https://example.com/mod/vrroom/edit.php?id=12",
         "hascredits": true,
@@ -98,6 +127,42 @@
     {{#reporturl}}
     <p><a href="{{reporturl}}">{{#str}}reportlink, mod_vrroom{{/str}}</a></p>
     {{/reporturl}}
+    {{#hasexpect}}
+    <section class="card mb-3 vrroom-expect" data-region="vrroom-expect" aria-labelledby="vrroom-expect-{{cmid}}">
+        {{#previewurl}}
+        <img class="vrroom-frontdoor-preview card-img-top" src="{{previewurl}}" alt="" data-region="vrroom-frontdoor-preview">
+        {{/previewurl}}
+        <div class="card-body py-3 px-3">
+            <h3 class="h5 mb-2" id="vrroom-expect-{{cmid}}">{{#str}}whattoexpect, mod_vrroom{{/str}}</h3>
+            {{#hasfacts}}
+            <ul class="vrroom-facts mb-3">
+                {{#facts}}
+                <li class="vrroom-fact">
+                    <svg class="flex-shrink-0" aria-hidden="true" focusable="false" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">{{#icontasks}}<path d="M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>{{/icontasks}}{{#icontime}}<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>{{/icontime}}{{#iconattempts}}<path d="M1 4v6h6M23 20v-6h-6"/><path d="M20.5 9A9 9 0 0 0 5.6 5.6L1 10m22 4-4.6 4.4A9 9 0 0 1 3.5 15"/>{{/iconattempts}}{{#icongrade}}<circle cx="12" cy="8" r="6"/><path d="M8.2 13.9 7 23l5-3 5 3-1.2-9.1"/>{{/icongrade}}</svg>
+                    <span>{{#before}}{{before}} {{/before}}<span class="vrroom-fact-value">{{value}}</span>{{#after}} {{after}}{{/after}}</span>
+                </li>
+                {{/facts}}
+            </ul>
+            {{/hasfacts}}
+            {{#hintline}}
+            <p class="small mb-2" data-region="vrroom-expect-hints">{{hintline}}</p>
+            {{/hintline}}
+            <div class="d-flex flex-wrap align-items-center gap-3 mb-2">
+                <div class="vrroom-howto flex-shrink-0" aria-hidden="true">
+                    <svg class="vrroom-howto-desktop" width="220" height="96" viewBox="0 0 220 96" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false"><rect x="38" y="6" width="28" height="26" rx="4"/><rect x="6" y="38" width="28" height="26" rx="4"/><rect x="38" y="38" width="28" height="26" rx="4"/><rect x="70" y="38" width="28" height="26" rx="4"/><text x="52" y="24" font-size="13" text-anchor="middle" fill="currentColor" stroke="none">W</text><text x="20" y="56" font-size="13" text-anchor="middle" fill="currentColor" stroke="none">A</text><text x="52" y="56" font-size="13" text-anchor="middle" fill="currentColor" stroke="none">S</text><text x="84" y="56" font-size="13" text-anchor="middle" fill="currentColor" stroke="none">D</text><rect x="150" y="10" width="40" height="62" rx="20"/><path d="M170 10v22M150 32h40"/><path d="M120 86c10-8 20-8 30 0M126 80l-6 6 7 4"/></svg>
+                    <svg class="vrroom-howto-touch" width="180" height="110" viewBox="0 0 180 110" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false"><rect x="10" y="10" width="160" height="90" rx="12"/><circle cx="45" cy="70" r="18"/><circle cx="45" cy="70" r="7"/><path d="M110 40c12-8 28-8 40 0M144 34l6 6-7 4"/><circle cx="130" cy="70" r="4"/></svg>
+                    <svg class="vrroom-howto-headset d-none" data-region="vrroom-howto-headset" width="160" height="80" viewBox="0 0 160 80" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M20 20h120a10 10 0 0 1 10 10v20a10 10 0 0 1-10 10h-30l-10-12h-20l-10 12H20a10 10 0 0 1-10-10V30a10 10 0 0 1 10-10z"/></svg>
+                </div>
+                <div class="small vrroom-howto-text">
+                    <p class="fw-bold mb-1">{{#str}}howtomove, mod_vrroom{{/str}}</p>
+                    <p class="mb-0 vrroom-howto-desktop">{{#str}}howtomovedesktop, mod_vrroom{{/str}}{{#howtomoreline}} {{howtomoreline}}{{/howtomoreline}}</p>
+                    <p class="mb-0 vrroom-howto-touch">{{#str}}howtomovetouch, mod_vrroom{{/str}}{{#howtomoretouch}} {{howtomoretouch}}{{/howtomoretouch}}</p>
+                </div>
+            </div>
+            <p class="small fw-bold mb-0" data-region="vrroom-expect-enter">{{expectenter}}</p>
+        </div>
+    </section>
+    {{/hasexpect}}
     {{#hasroot}}
     <div id="{{rootid}}" class="vrroom-root" data-region="vrroom-root" data-cmid="{{cmid}}"></div>
     {{/hasroot}}

@@ -37,6 +37,7 @@
     * where - where the person is, plain text
     * micstate - microphone state, plain text (may be empty)
     * camstate - camera state, plain text (empty while the camera is off)
+    * voiceoff - voice cannot be reached: show "Voice off" instead of the microphone state
     * mutedforme - the person is muted for this user
     * mutelabel - label of the mute button, plain text
     * video - show the "Hide video for me" button
@@ -52,6 +53,7 @@
         "where": "In VR",
         "micstate": "Microphone on",
         "camstate": "Camera on",
+        "voiceoff": false,
         "mutedforme": false,
         "mutelabel": "Mute Alex Learner for me",
         "video": true,
@@ -65,6 +67,7 @@
     {{#kindpreview}}<span class="badge bg-secondary text-dark">{{#str}}livekindpreview, vrroomruntime_builtin{{/str}}</span>{{/kindpreview}}
     <span class="small text-muted">{{where}}</span>
     {{#micstate}}<span class="small">{{micstate}}</span>{{/micstate}}
+    {{#voiceoff}}<span class="small text-danger vrroom-live-voiceoff"><svg class="vrroom-icon" aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 2l20 20M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V5a3 3 0 0 0-5.94-.6M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23M12 19v3"/></svg> {{#str}}livevoiceoff, vrroomruntime_builtin{{/str}}</span>{{/voiceoff}}
     {{#camstate}}<span class="small vrroom-live-camstate">{{camstate}}</span>{{/camstate}}
     {{^isself}}
     <button type="button" class="btn btn-link btn-sm p-0" data-action="vrroom-live-mutepeer" aria-pressed="{{#mutedforme}}true{{/mutedforme}}{{^mutedforme}}false{{/mutedforme}}">{{mutelabel}}</button>

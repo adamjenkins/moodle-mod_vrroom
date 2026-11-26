@@ -22,6 +22,26 @@
  * assignment) passes its own, and its editor info turns off what it does not support
  * (info.features: logic, questions, kinds).
  *
+ * Options a backend may opt into (in its editor info, or for exit and emptystate also in the init
+ * backend; the info wins). Nothing changes when they are absent:
+ * - info.features.photoonly: true - every room is a photo room, also before there is one: no
+ *   Move/Rotate/Resize, no "Add room" (only "New photo room"), and Add is disabled until there is a photo.
+ * - info.exit: {label, url} - a link at the right of the toolbar, always shown; with unsaved changes it
+ *   asks to save first. Without url, backend.doneurl is used.
+ * - info.emptystate: {title, text?, link?: {label, url}} - a panel in the middle of the 3D preview while
+ *   the document has no rooms, with a button that adds one ("New photo room", or "Add room").
+ * - info.requirements: [{kind, label, min?, max?}] - a strip under the toolbar ("Photos 1 of max 10 ·
+ *   Points of interest 2 of 3 needed"), counted live from the document (see countOf()) and announced
+ *   politely. A static {label, count, min?, max?} (no kind) is shown as given. Every time the strip is
+ *   drawn, the editor's root dispatches a bubbling 'vrroom-editor:requirements' CustomEvent with
+ *   detail {items: [{kind, label, count, min, max, state}]} (state '', 'met' or 'over'), and each item
+ *   of the strip carries data-kind, data-count and data-state.
+ * - info.labels: {stringkey: text} - the backend's own words for some labels ("Photos" for "Rooms");
+ *   the keys that can be replaced are listed in mod_vrroom/editor_labels.
+ *
+ * In a photo-only editor the rooms are a strip of photo tiles under the 3D preview, and the Add menu's
+ * items are buttons on the toolbar. The 3D preview is as tall as the window allows below its top.
+ *
  * @module     mod_vrroom/editor_app
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -42,6 +62,7 @@ import {displayName, init as initInspector} from 'mod_vrroom/editor_inspector';
 import {init as initOutline} from 'mod_vrroom/editor_outline';
 import {init as initView, isWebGLAvailable} from 'mod_vrroom/editor_view';
 import {init as initLogic} from 'mod_vrroom/editor_logic';
+import {applyLabels, getLabelHTML, labelOf, setLabels} from 'mod_vrroom/editor_labels';
 
 /** Kind => lang string naming it. */
 const KINDLABELS = {
@@ -140,7 +161,119 @@ const makeBackend = (cmid, backend) => {
             args: given.uploadArgs && typeof given.uploadArgs === 'object' ? given.uploadArgs : {cmid: cmid},
         },
         doneurl: typeof given.doneurl === 'string' ? given.doneurl : '',
+        exit: given.exit && typeof given.exit === 'object' ? given.exit : null,
+        emptystate: given.emptystate && typeof given.emptystate === 'object' ? given.emptystate : null,
     };
+};
+
+/**
+ * A URL that is safe to put in a link: http(s), or relative to this page.
+ *
+ * @param {*} url Candidate URL.
+ * @returns {string} The URL, or '' when it is missing or of another scheme (javascript:, data:, ...).
+ */
+const safeUrl = (url) => {
+    if (typeof url !== 'string' || url.trim() === '') {
+        return '';
+    }
+    try {
+        const parsed = new URL(url, window.location.href);
+        return ['http:', 'https:'].includes(parsed.protocol) ? parsed.href : '';
+    } catch (e) {
+        return '';
+    }
+};
+
+/**
+ * A {label, url} link option, checked.
+ *
+ * @param {*} value Option value.
+ * @param {string} [fallbackurl] URL used when the option has none.
+ * @returns {Object|null} {label, url} or null when the label or a safe URL is missing.
+ */
+const linkOf = (value, fallbackurl = '') => {
+    if (!value || typeof value !== 'object') {
+        return null;
+    }
+    const label = typeof value.label === 'string' ? value.label.trim() : '';
+    const url = safeUrl(value.url) || safeUrl(fallbackurl);
+    return label !== '' && url !== '' ? {label: label, url: url} : null;
+};
+
+/**
+ * The empty-room panel's option, checked.
+ *
+ * @param {*} value info.emptystate or backend.emptystate.
+ * @returns {Object|null} {title, text, link} or null when there is no title.
+ */
+const emptyStateOf = (value) => {
+    if (!value || typeof value !== 'object' || typeof value.title !== 'string' || value.title.trim() === '') {
+        return null;
+    }
+    return {
+        title: value.title.trim(),
+        text: typeof value.text === 'string' ? value.text.trim() : '',
+        link: linkOf(value.link),
+    };
+};
+
+/**
+ * The requirements strip's items, checked.
+ *
+ * @param {*} value info.requirements.
+ * @returns {Object[]} [{kind, label, min, max, count}] (count only for an item without kind).
+ */
+const requirementsOf = (value) => {
+    if (!Array.isArray(value)) {
+        return [];
+    }
+    return value.filter((item) => item && typeof item === 'object' && typeof item.label === 'string' && item.label.trim() !== '')
+        .map((item) => ({
+            kind: typeof item.kind === 'string' ? item.kind : '',
+            label: item.label.trim(),
+            min: Math.max(0, Math.floor(Number(item.min) || 0)),
+            max: Math.max(0, Math.floor(Number(item.max) || 0)),
+            count: Math.max(0, Math.floor(Number(item.count) || 0)),
+        }));
+};
+
+/**
+ * How many things of a kind the document has, in all its rooms.
+ *
+ * Kinds: 'scenes' (rooms or photos); 'pointsofinterest' (every object placed in a room except portals,
+ * which lead to another room); 'interactables' (every object); 'zones', 'spawns', 'props'; or one
+ * object kind ('hotspot', 'model', 'image', 'text', 'portal', 'grabbable', 'media', 'audio', 'video').
+ *
+ * @param {Object} doc Document.
+ * @param {string} kind Kind key.
+ * @returns {number}
+ */
+export const countOf = (doc, kind) => {
+    const scenes = doc && Array.isArray(doc.scenes) ? doc.scenes : [];
+    if (kind === 'scenes') {
+        return scenes.length;
+    }
+    const lists = {zones: 'zones', spawns: 'spawn', props: 'props'};
+    let count = 0;
+    scenes.forEach((scene) => {
+        if (!scene) {
+            return;
+        }
+        if (lists[kind]) {
+            count += Array.isArray(scene[lists[kind]]) ? scene[lists[kind]].length : 0;
+            return;
+        }
+        (Array.isArray(scene.interactables) ? scene.interactables : []).forEach((item) => {
+            if (!item) {
+                return;
+            }
+            if (kind === 'interactables' || (kind === 'pointsofinterest' && item.kind !== 'portal') || item.kind === kind ||
+                    (item.kind === 'media' && item.media === kind)) {
+                count++;
+            }
+        });
+    });
+    return count;
 };
 
 /**
@@ -159,7 +292,8 @@ export const init = ({cmid, rootid, backend}) => {
     }
     const pending = new Pending('mod_vrroom/editor_app:init');
     const strings = {};
-    const stringkeys = ['editorsaving', 'editorsaved', 'editorunsaved', 'editornowebgl', 'editorundo', 'editorredo']
+    const stringkeys = ['editorsaving', 'editorsaved', 'editorunsaved', 'editornowebgl', 'editorundo', 'editorredo',
+        'editoraddscene', 'editoraddphotoscene', 'editoraddphotofirst', 'editoraddroomfirst']
         .concat(Object.values(KINDLABELS));
     const api = makeBackend(Number(cmid) || 0, backend);
 
@@ -185,7 +319,7 @@ export const init = ({cmid, rootid, backend}) => {
  * What the editor info allows (an older server sends no features: everything).
  *
  * @param {Object} info Editor info.
- * @returns {Object} {logic: boolean, questions: boolean, kinds: string[]|null}
+ * @returns {Object} {logic: boolean, questions: boolean, kinds: string[]|null, photoonly: boolean}
  */
 const featuresOf = (info) => {
     const features = info && info.features && typeof info.features === 'object' ? info.features : {};
@@ -193,6 +327,7 @@ const featuresOf = (info) => {
         logic: features.logic !== false,
         questions: features.questions !== false,
         kinds: Array.isArray(features.kinds) ? features.kinds.map(String) : null,
+        photoonly: features.photoonly === true,
     };
 };
 
@@ -214,6 +349,66 @@ const kindAllowed = (features, kind, media) => {
         return features.kinds.includes('media') || (!!media && features.kinds.includes(media));
     }
     return features.kinds.includes(kind);
+};
+
+/**
+ * A photo-only editor's layout: the photos as a strip under the 3D preview (the outline moves after the
+ * preview and the inspector), and the Add menu's items as buttons on the toolbar.
+ *
+ * @param {HTMLElement} root Editor root.
+ */
+const layoutPhotoOnly = (root) => {
+    root.classList.add('vrroom-editor-photoonly');
+    const room = region(root, 'vrroom-editor-room');
+    const outline = region(root, 'vrroom-editor-outline');
+    if (room && outline) {
+        room.appendChild(outline);
+    }
+    const dropdown = region(root, 'vrroom-editor-adddropdown');
+    if (dropdown) {
+        dropdown.classList.add('d-none');
+    }
+    const buttons = region(root, 'vrroom-editor-addbuttons');
+    if (buttons) {
+        buttons.classList.remove('d-none');
+    }
+};
+
+/** Smallest height (px) of the 3D preview. */
+const MIN_STAGE_HEIGHT = 420;
+
+/**
+ * Keep the 3D preview as tall as the window below its top (at least MIN_STAGE_HEIGHT), so that it fills
+ * the first screen: sets --vrroom-editor-stage-height on the root, which styles.css gives the canvas.
+ *
+ * @param {HTMLElement} root Editor root.
+ */
+const fitStage = (root) => {
+    const canvas = region(root, 'vrroom-editor-canvas');
+    if (!canvas) {
+        return;
+    }
+    let last = '';
+    const fit = () => {
+        if (!canvas.isConnected || canvas.offsetParent === null) {
+            return;
+        }
+        const top = canvas.getBoundingClientRect().top + window.scrollY;
+        // A little room below for the photo help line.
+        const height = Math.max(MIN_STAGE_HEIGHT, Math.round(window.innerHeight - top - 40));
+        const value = `${height}px`;
+        if (value !== last) {
+            last = value;
+            root.style.setProperty('--vrroom-editor-stage-height', value);
+        }
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    // What is above the preview (a note, the requirements strip) changes its top: the root's size changes too.
+    // The height depends only on the top, so setting it cannot loop.
+    if (typeof ResizeObserver !== 'undefined') {
+        new ResizeObserver(() => window.requestAnimationFrame(fit)).observe(root);
+    }
 };
 
 /**
@@ -240,6 +435,12 @@ const start = (root, api, response, strings) => {
     }
     const features = featuresOf(context.info);
     context.info.features = features;
+    // The backend's own words for some labels (info.labels), before anything is drawn.
+    setLabels(context.info.labels);
+    Object.keys(strings).forEach((key) => {
+        strings[key] = labelOf(key, strings[key]);
+    });
+    applyLabels(root);
     const model = createModel(document0);
     const status = region(root, 'vrroom-editor-status');
     const live = region(root, 'vrroom-editor-live');
@@ -252,10 +453,20 @@ const start = (root, api, response, strings) => {
     let view = null;
     let saving = false;
     let eversaved = false;
+    // The toolbar's Add menu stays disabled until everything has loaded.
+    let loaded = false;
+    // Backend options (see the module comment): all optional.
+    const exit = linkOf(context.info.exit || api.exit, api.doneurl);
+    const emptystate = emptyStateOf(context.info.emptystate || api.emptystate);
+    const requirements = requirementsOf(context.info.requirements);
 
     if (document0.hasattempts) {
         region(root, 'vrroom-editor-attempts').classList.remove('d-none');
     }
+    if (features.photoonly) {
+        layoutPhotoOnly(root);
+    }
+    fitStage(root);
 
     const announce = (text) => {
         live.textContent = '';
@@ -714,7 +925,7 @@ const start = (root, api, response, strings) => {
         if ((doc.scenes || []).length >= (Number(context.info.maxscenes) || 20)) {
             return;
         }
-        if (kind === 'photo' || !Object.keys(context.presets).length) {
+        if (kind === 'photo' || features.photoonly || !Object.keys(context.presets).length) {
             addPhotoScene(trigger || null);
             return;
         }
@@ -789,8 +1000,9 @@ const start = (root, api, response, strings) => {
         const question = portals.length
             ? getString('editordeletesceneportals', 'mod_vrroom', {name: safename, count: portals.length})
             : getString('editordeletesceneconfirm', 'mod_vrroom', safename);
-        const confirmation = Notification.deleteCancelPromise(getString('editordeletescene', 'mod_vrroom'), question,
-            getString('editordeletescene', 'mod_vrroom'), {triggerElement: trigger || null});
+        // The title and button may be the backend's words (editor_labels), escaped there.
+        const confirmation = Notification.deleteCancelPromise(getLabelHTML('editordeletescene'), question,
+            getLabelHTML('editordeletescene'), {triggerElement: trigger || null});
         confirmation.then(() => true, () => false).then((confirmed) => {
             return confirmed ? getString('editorchange_delete', 'mod_vrroom', name) : null;
         }).then((label) => {
@@ -979,10 +1191,14 @@ const start = (root, api, response, strings) => {
         return Promise.resolve(null);
     };
 
-    /** Validate and save everything. */
+    /**
+     * Validate and save everything.
+     *
+     * @returns {Promise<boolean>} Whether the document was saved.
+     */
     const save = () => {
         if (saving) {
-            return;
+            return Promise.resolve(false);
         }
         const doc = model.getDocument();
         const savepending = new Pending('mod_vrroom/editor_app:save');
@@ -990,7 +1206,8 @@ const start = (root, api, response, strings) => {
         savebutton.disabled = true;
         // The document being sent, once the checks have passed: a failure after that is a failed save.
         let savedoc = null;
-        checkLogic(doc).then((problem) => {
+        let saved = false;
+        return checkLogic(doc).then((problem) => {
             if (problem) {
                 showTab('tasks');
                 setStatus(problem);
@@ -1025,6 +1242,7 @@ const start = (root, api, response, strings) => {
             }
             hideNote('error');
             eversaved = true;
+            saved = true;
             showDone();
             return model.isDirty() ? strings.editorunsaved : strings.editorsaved;
         }).catch((error) => {
@@ -1048,13 +1266,14 @@ const start = (root, api, response, strings) => {
             savebutton.disabled = false;
             updateToolbar();
             savepending.resolve();
-        });
+        }).then(() => saved);
     };
 
     /** After a save, the backend's "Done" link (back to where the editor was opened from). */
     const showDone = () => {
         const done = region(root, 'vrroom-editor-done');
-        if (done && api.doneurl) {
+        // An always-visible exit link (backend exit) already leads back.
+        if (done && api.doneurl && !exit) {
             done.setAttribute('href', api.doneurl);
             done.classList.remove('d-none');
         }
@@ -1065,15 +1284,16 @@ const start = (root, api, response, strings) => {
      * zones, start points to add, blocks or things to pick up, and no move/rotate/resize gizmo.
      */
     const updateSceneTools = () => {
-        const photo = isPhotoScene(model.getActiveScene());
+        const active = model.getActiveScene();
+        const photo = features.photoonly || isPhotoScene(active);
         root.querySelectorAll('[data-action="vrroom-editor-add"]').forEach((button) => {
             const kind = button.dataset.kind;
             const shown = kindAllowed(features, kind, button.dataset.media) && !(photo && PHOTO_EXCLUDED.includes(kind));
-            const item = button.closest('li') || button;
+            const item = button.closest('.dropdown-menu > li') || button;
             item.classList.toggle('d-none', !shown);
         });
         // The media heading and its divider go when no media item is left.
-        const media = Array.from(root.querySelectorAll('[data-action="vrroom-editor-add"][data-kind="media"]'));
+        const media = Array.from(root.querySelectorAll('.dropdown-menu [data-action="vrroom-editor-add"][data-kind="media"]'));
         const anymedia = media.some((button) => !(button.closest('li') || button).classList.contains('d-none'));
         root.querySelectorAll('[data-region="vrroom-editor-add-mediahead"]').forEach((el) => {
             el.classList.toggle('d-none', !anymedia);
@@ -1087,9 +1307,205 @@ const start = (root, api, response, strings) => {
         }
         const photohelp = region(root, 'vrroom-editor-photohelp');
         if (photohelp) {
-            photohelp.classList.toggle('d-none', !photo);
+            photohelp.classList.toggle('d-none', !photo || !active);
+        }
+        // The keys of the 3D preview, for a room that has the move/rotate/resize tools.
+        const keyhint = region(root, 'vrroom-editor-keyhint');
+        if (keyhint) {
+            keyhint.classList.toggle('d-none', !view || photo || !active);
+        }
+        // Nothing can be added before there is a room to add it to.
+        const addtoggle = root.querySelector('.vrroom-editor-toolbar .dropdown-toggle');
+        const adddropdown = region(root, 'vrroom-editor-adddropdown');
+        if (addtoggle && loaded) {
+            addtoggle.disabled = !active;
+            updateAddButtons(active);
+            // A disabled button gets no mouse events, so the reason goes on its wrapper too.
+            const why = active ? '' : strings[features.photoonly ? 'editoraddphotofirst' : 'editoraddroomfirst'];
+            [addtoggle, adddropdown].forEach((el) => {
+                if (!el) {
+                    return;
+                }
+                if (why) {
+                    el.title = why;
+                } else {
+                    el.removeAttribute('title');
+                }
+            });
+        }
+        updateEmptyState();
+    };
+
+    /**
+     * The toolbar's Add buttons of a photo-only editor: like the Add menu, usable once there is a photo.
+     *
+     * @param {Object|null} active The active room.
+     */
+    const updateAddButtons = (active) => {
+        const buttons = region(root, 'vrroom-editor-addbuttons');
+        if (!buttons) {
+            return;
+        }
+        const why = active ? '' : strings.editoraddphotofirst;
+        buttons.querySelectorAll('[data-action="vrroom-editor-add"]').forEach((button) => {
+            button.disabled = !active;
+        });
+        if (why) {
+            buttons.title = why;
+        } else {
+            buttons.removeAttribute('title');
         }
     };
+
+    /** The empty-room panel in the 3D preview, while the document has no rooms (backend emptystate). */
+    const updateEmptyState = () => {
+        const panel = region(root, 'vrroom-editor-empty');
+        if (!panel || !emptystate) {
+            return;
+        }
+        const doc = model.getDocument();
+        const empty = loaded && !(doc.scenes || []).length;
+        if (empty && panel.classList.contains('d-none')) {
+            region(root, 'vrroom-editor-emptytitle').textContent = emptystate.title;
+            const text = region(root, 'vrroom-editor-emptytext');
+            text.textContent = emptystate.text;
+            text.classList.toggle('d-none', emptystate.text === '');
+            const photoroom = features.photoonly || !Object.keys(context.presets).length;
+            region(root, 'vrroom-editor-emptyadd').textContent = strings[photoroom ? 'editoraddphotoscene' : 'editoraddscene'];
+            const link = region(root, 'vrroom-editor-emptylink');
+            if (emptystate.link) {
+                link.textContent = emptystate.link.label;
+                link.setAttribute('href', emptystate.link.url);
+            }
+            link.parentElement.classList.toggle('d-none', !emptystate.link);
+        }
+        panel.classList.toggle('d-none', !empty);
+    };
+
+    // The requirements strip (backend requirements): what each item said last, so only changes are announced.
+    const requirementtexts = [];
+    let requirementsrender = 0;
+
+    /** Count the requirements again and show them (the strip is a polite live region). */
+    const updateRequirements = () => {
+        const strip = region(root, 'vrroom-editor-requirements');
+        if (!strip || !requirements.length) {
+            return;
+        }
+        const doc = model.getDocument();
+        const id = ++requirementsrender;
+        Promise.all(requirements.map((item) => {
+            const count = item.kind ? countOf(doc, item.kind) : item.count;
+            const a = {label: item.label, count: count, min: item.min, max: item.max};
+            let key = 'editorreqcount';
+            if (item.min && item.max) {
+                key = 'editorreqminmax';
+            } else if (item.min) {
+                key = 'editorreqmin';
+            } else if (item.max) {
+                key = 'editorreqmax';
+            }
+            let state = '';
+            if (item.max && count > item.max) {
+                state = 'over';
+            } else if (item.min && count >= item.min) {
+                state = 'met';
+            }
+            return getString(key, 'mod_vrroom', a).then((text) => {
+                if (state === 'met') {
+                    return getString('editorreqmet', 'mod_vrroom', text);
+                }
+                return state === 'over' ? getString('editorreqover', 'mod_vrroom', text) : text;
+            }).then((text) => ({text: text, state: state, kind: item.kind, label: item.label, count: count,
+                min: item.min, max: item.max}));
+        })).then((items) => {
+            if (id !== requirementsrender) {
+                return null;
+            }
+            drawRequirements(strip, items);
+            // The page around the editor (an assignment's tips) follows the counts.
+            root.dispatchEvent(new CustomEvent('vrroom-editor:requirements', {
+                bubbles: true,
+                detail: {items: items.map((item) => ({kind: item.kind, label: item.label, count: item.count, min: item.min,
+                    max: item.max, state: item.state}))},
+            }));
+            return null;
+        }).catch(Notification.exception);
+    };
+
+    /**
+     * Draw the requirements strip: one item per requirement, its text replaced only when it changed (the
+     * strip is a live region), with data-kind, data-count and data-state for the page around the editor.
+     *
+     * @param {HTMLElement} strip The strip.
+     * @param {Object[]} items [{text, state, kind, count}] in requirements order.
+     */
+    const drawRequirements = (strip, items) => {
+        if (!strip.children.length) {
+            items.forEach((unused, i) => {
+                const li = document.createElement('li');
+                li.className = 'list-inline-item';
+                if (i > 0) {
+                    const dot = document.createElement('span');
+                    dot.setAttribute('aria-hidden', 'true');
+                    dot.className = 'me-2';
+                    dot.textContent = '\u00b7';
+                    li.appendChild(dot);
+                }
+                li.appendChild(document.createElement('span'));
+                strip.appendChild(li);
+            });
+            strip.classList.remove('d-none');
+        }
+        items.forEach((item, i) => {
+            const li = strip.children[i];
+            li.dataset.kind = item.kind;
+            li.dataset.count = String(item.count);
+            li.dataset.state = item.state;
+            const span = li.lastElementChild;
+            if (requirementtexts[i] !== item.text) {
+                requirementtexts[i] = item.text;
+                span.textContent = item.text;
+            }
+            span.classList.toggle('text-success', item.state === 'met');
+            span.classList.toggle('text-danger', item.state === 'over');
+        });
+    };
+
+    /**
+     * Leave the editor by the exit link, asking to save first when there are unsaved changes.
+     *
+     * @param {HTMLElement} trigger The exit link.
+     */
+    const leave = (trigger) => {
+        if (!exit) {
+            return;
+        }
+        if (!model.isDirty() && !saving) {
+            window.location.href = exit.url;
+            return;
+        }
+        Notification.saveCancelPromise(
+            getString('editorleavetitle', 'mod_vrroom'),
+            getString('editorleaveunsaved', 'mod_vrroom'),
+            getString('editorsaveandleave', 'mod_vrroom'),
+            {triggerElement: trigger}
+        ).then(() => true, () => false).then((confirmed) => (confirmed ? save() : false)).then((done) => {
+            if (done && !model.isDirty()) {
+                window.location.href = exit.url;
+            }
+            return null;
+        }).catch(Notification.exception);
+    };
+
+    if (exit) {
+        const exitlink = region(root, 'vrroom-editor-exit');
+        if (exitlink) {
+            exitlink.textContent = exit.label;
+            exitlink.setAttribute('href', exit.url);
+            exitlink.classList.remove('d-none');
+        }
+    }
 
     if (!features.logic) {
         // No tasks in this editor: the Tasks tab goes, the Room tab is all there is.
@@ -1133,6 +1549,13 @@ const start = (root, api, response, strings) => {
             case 'vrroom-editor-note-close':
                 hideNote();
                 break;
+            case 'vrroom-editor-exit':
+                e.preventDefault();
+                leave(button);
+                break;
+            case 'vrroom-editor-empty-add':
+                addScene(features.photoonly ? 'photo' : 'preset', button);
+                break;
         }
     });
     window.addEventListener('beforeunload', (e) => {
@@ -1145,6 +1568,7 @@ const start = (root, api, response, strings) => {
         updateToolbar();
         updateStatus();
         updateSceneTools();
+        updateRequirements();
     });
     model.on('scene', updateSceneTools);
     model.on('saved', updateToolbar);
@@ -1183,11 +1607,12 @@ const start = (root, api, response, strings) => {
         if (first) {
             model.select({scene: first.id, kind: 'environment', id: first.id});
         }
-        root.querySelector('.vrroom-editor-toolbar .dropdown-toggle').disabled = false;
+        loaded = true;
         savebutton.disabled = false;
         setStatus('');
         updateToolbar();
         updateSceneTools();
+        updateRequirements();
         root.dataset.vrroomEditorReady = '1';
         return null;
     });

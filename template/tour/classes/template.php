@@ -128,6 +128,8 @@ class template extends \mod_vrroom\local\template\base {
         $stops = $config ? self::config_stops($config) : [];
 
         $mform->addElement('header', 'tour_heading', get_string('tourheading', self::COMPONENT));
+        // Open, so the template's own settings are seen without looking for them.
+        $mform->setExpanded('tour_heading');
 
         $mform->addElement('advcheckbox', 'tour_ordered', get_string('ordered', self::COMPONENT));
         $mform->setDefault('tour_ordered', 0);

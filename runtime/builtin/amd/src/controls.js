@@ -25,6 +25,20 @@
  * camera inside it, so an immersive WebXR session can take over the camera's pose while teleport
  * and snap turn keep moving the rig.
  *
+ * A room with a walk mesh (options.walkmesh() returns its walk API, see environment.createWalk) is
+ * walked on that mesh: the walker's y is the walk height under them (eased over FLOORSMOOTH), a move
+ * that would step more than WALK_STEP up or down or leave the mesh is refused (no walking off a
+ * balcony), the obstacle rays rise with the floor, and a click on the floor walks there on the same
+ * path along the walk mesh (up and down stairs too) or, only when there is none, jumps there
+ * (options.onJump, a short fade). Without one, the floor is y = 0 as it always was.
+ *
+ * Movement states (any 3D room, not a 360° photo): 'walk'; 'fly' (W/S along the view, pitch included,
+ * Q/E sideways, Space up, C down; walls, ceilings and floors stop the flier); 'noclip' (flying with no
+ * collisions, inside the room's bounds grown by NOCLIP_GROW on x and z and NOCLIP_Y in y). G cycles
+ * the states the activity allows (setAllowedMovement), Home asks for the start point (onHome).
+ * Leaving flight settles the walker onto the walkable surface below (the walk mesh, else y = 0) at
+ * a spot a person fits, else onHome. The position is always the feet (eye height below the eye).
+ *
  * @module     vrroomruntime_builtin/controls
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -32,6 +46,7 @@
 
 import * as THREE from 'vrroomruntime_builtin/three';
 import {findSpot, insideBounds} from 'vrroomruntime_builtin/spawn';
+import {WALK_STEP} from 'vrroomruntime_builtin/environment';
 
 /** Walking speed in metres per second. */
 const WALK = 2.5;
@@ -80,6 +95,37 @@ const PERSONAL = 0.7;
 /** @var {number} Most candidate spots tested in one search pass. */
 const BUDGET = 500;
 
+/** @var {number[]} Heights of the obstacle rays above a walk-mesh floor: above one stair riser, and the chest. */
+const WALKHEIGHTS = [0.5, 1.1];
+/** @var {number} Time constant (s) of the eye following the floor of a walk mesh, so stairs do not bob. */
+const FLOORSMOOTH = 0.12;
+/** @var {number} Most the eased eye floor may lag behind the walk-mesh floor, up or down (m). */
+const FLOORLAG = 0.1;
+/** @var {number} On a walk mesh, a start spot is on the start point's level when its floor is this close (m). */
+const SAMELEVEL = 1;
+/** @var {string[]} Movement states, in G's cycle order. */
+const MOVEMENTS = ['walk', 'fly', 'noclip'];
+/** @var {number} Flying speed (m/s); Shift multiplies it by FLYBOOST (stays under the live snap speed of 8 m/s). */
+const FLY = 4;
+/** @var {number} Shift's flying speed factor. */
+const FLYBOOST = 1.75;
+/** @var {number} How far no-clip flight may leave the room's bounds on x and z (m). */
+const NOCLIP_GROW = 50;
+/** @var {number[]} Lowest and highest feet height of no-clip flight (m). */
+const NOCLIP_Y = [-5, 100];
+/** @var {number} How far plain flight may rise above the top of the room's bounds (m). */
+const FLY_TOP = 50;
+/** @var {number} Height of the flier's body from the feet, kept clear of ceilings (m). */
+const BODY = 1.7;
+/** @var {number} Seconds of the settling move when flight ends. */
+const SETTLE_TIME = 0.4;
+/** Keys that fly up (+1) or down (−1) while flying. */
+const RISES = {Space: 1, KeyC: -1};
+/** @var {number} How much nearer than a clicked floor point a wall may be hit before it hides that point (m). */
+const CLICKSLACK = 0.5;
+/** @var {number} Spacing of the floor samples along a straight walk to a clicked point (m). */
+const PATHSTEP = 0.25;
+
 /** Radius of the virtual stick's travel (px). */
 const STICK = 60;
 
@@ -123,7 +169,14 @@ export const motionLookAvailable = () => {
  * hit something (no walking then); onActivate() (Enter); onTouch() (first touch input seen);
  * invertX, invertY (reverse the drag-to-look direction on that axis); lockY (dragging never tilts);
  * obstacles() → THREE.Mesh[] the walker may not pass through (walls, furniture), or none;
- * onZoom(factor) (wheel or pinch while walking is off: multiply the field of view by factor).
+ * posts() → [{x, z, r, y0, y1}] upright round posts the walker stops at (station markers: the walker
+ * stops RADIUS beyond r from the centre, so in front of the station), or none;
+ * onZoom(factor) (wheel or pinch while walking is off: multiply the field of view by factor);
+ * walkmesh() → the current room's walk API or null (flat floor at y = 0); onJump([x, y, z]) (a click on
+ * a walk-mesh floor that cannot be walked to straight: the caller fades and calls teleport; without it
+ * the walker is moved at once); onHome() (Home, or nowhere to land after flight: back to the start);
+ * onMovement(state) (the movement state changed); flyUp, flyDown (HTMLElements: touch buttons that fly
+ * up and down while flying).
  *
  * @param {Object} camera THREE.PerspectiveCamera.
  * @param {HTMLCanvasElement} canvas The canvas.
@@ -152,6 +205,7 @@ export const attach = (camera, canvas, options = {}) => {
     const raycaster = new THREE.Raycaster();
     const floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     const obstacles = typeof options.obstacles === 'function' ? options.obstacles : () => [];
+    const posts = typeof options.posts === 'function' ? options.posts : () => [];
     const ray = new THREE.Raycaster();
     const origin = new THREE.Vector3();
     const direction = new THREE.Vector3();
@@ -170,6 +224,14 @@ export const attach = (camera, canvas, options = {}) => {
     const backturn = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5));
     const deviceeuler = new THREE.Euler();
     const lookdir = new THREE.Vector3();
+    // The walk mesh of the current room (null: the flat floor at y = 0), and the eased eye floor height.
+    const walkmesh = () => (typeof options.walkmesh === 'function' ? options.walkmesh() || null : null);
+    let showny = 0;
+    // Movement state, the states allowed, the touch up/down input and a running settle after flight.
+    let movement = 'walk';
+    let allowed = MOVEMENTS.slice();
+    let flyrise = 0;
+    let settle = null;
 
     camera.rotation.order = 'YXZ';
 
@@ -178,7 +240,34 @@ export const attach = (camera, canvas, options = {}) => {
         listeners.push(() => element.removeEventListener(type, handler, opts));
     };
 
+    /**
+     * Keep a flier inside the flight box: no-clip, the bounds grown by NOCLIP_GROW and NOCLIP_Y in y;
+     * plain flight, the bounds less the margin on x and z, from 2 m under to FLY_TOP over them in y.
+     *
+     * @param {Object} p THREE.Vector3 (changed).
+     * @returns {Object} p
+     */
+    const clampFly = (p) => {
+        const noclip = movement === 'noclip';
+        if (bounds) {
+            const grow = noclip ? NOCLIP_GROW : -MARGIN;
+            [0, 2].forEach((axis) => {
+                const key = axis === 0 ? 'x' : 'z';
+                const min = bounds.min[axis] - grow;
+                const max = bounds.max[axis] + grow;
+                p[key] = min <= max ? Math.min(max, Math.max(min, p[key])) : (bounds.min[axis] + bounds.max[axis]) / 2;
+            });
+        }
+        const low = noclip ? NOCLIP_Y[0] : (bounds ? bounds.min[1] : 0) - 2;
+        const high = noclip ? NOCLIP_Y[1] : (bounds ? bounds.max[1] : 0) + FLY_TOP;
+        p.y = Math.min(high, Math.max(low, p.y));
+        return p;
+    };
+
     const clamp = (p) => {
+        if (movement !== 'walk') {
+            return clampFly(p);
+        }
         if (!bounds) {
             return p;
         }
@@ -188,7 +277,9 @@ export const attach = (camera, canvas, options = {}) => {
         const maxz = bounds.max[2] - MARGIN;
         p.x = minx <= maxx ? Math.min(maxx, Math.max(minx, p.x)) : (bounds.min[0] + bounds.max[0]) / 2;
         p.z = minz <= maxz ? Math.min(maxz, Math.max(minz, p.z)) : (bounds.min[2] + bounds.max[2]) / 2;
-        p.y = 0;
+        if (!walkmesh()) {
+            p.y = 0;
+        }
         return p;
     };
 
@@ -232,17 +323,21 @@ export const attach = (camera, canvas, options = {}) => {
      * @param {number} reach How far to look, in metres.
      * @returns {Object|null} {distance, normal (horizontal unit THREE.Vector3 facing the walker)}
      */
-    const nearestObstacle = (dirx, dirz, reach) => {
+    const nearestWall = (dirx, dirz, reach) => {
         const meshes = obstacles();
         if (!meshes || !meshes.length) {
             return null;
         }
         direction.set(dirx, 0, dirz);
         ray.far = reach;
+        // On a walk mesh the rays rise with the floor, the lower one above a stair riser.
+        const onwalk = !!walkmesh() || movement !== 'walk';
+        const heights = onwalk ? WALKHEIGHTS : STEPHEIGHTS;
+        const base = onwalk ? position.y : 0;
         const best = withDoubleSided(meshes, () => {
             let nearest = null;
-            STEPHEIGHTS.forEach((height) => {
-                origin.set(position.x, height, position.z);
+            heights.forEach((height) => {
+                origin.set(position.x, base + height, position.z);
                 ray.set(origin, direction);
                 const hit = ray.intersectObjects(meshes, false)[0];
                 if (hit && hit.face && (!nearest || hit.distance < nearest.distance)) {
@@ -267,6 +362,98 @@ export const attach = (camera, canvas, options = {}) => {
     };
 
     /**
+     * The nearest post (a station marker) along a horizontal direction, for a body from the feet to
+     * BODY above them. A post the walker stands in does not count, so nobody gets stuck in one.
+     *
+     * @param {number} dirx Unit direction x.
+     * @param {number} dirz Unit direction z.
+     * @param {number} reach How far to look, in metres.
+     * @returns {Object|null} {distance, normal (horizontal unit THREE.Vector3 facing the walker)}
+     */
+    const nearestPost = (dirx, dirz, reach) => {
+        const list = posts() || [];
+        let best = null;
+        list.forEach((post) => {
+            if (post.y1 < position.y || post.y0 > position.y + BODY) {
+                return;
+            }
+            const ox = position.x - post.x;
+            const oz = position.z - post.z;
+            const c = ox * ox + oz * oz - post.r * post.r;
+            const b = ox * dirx + oz * dirz;
+            // Inside the post, or moving away from it.
+            if (c <= 0 || b >= 0 || b * b - c < 0) {
+                return;
+            }
+            const t = -b - Math.sqrt(b * b - c);
+            if (t > reach || (best && t >= best.distance)) {
+                return;
+            }
+            best = {distance: t, normal: new THREE.Vector3((ox + dirx * t) / post.r, 0, (oz + dirz * t) / post.r)};
+        });
+        return best;
+    };
+
+    /**
+     * The nearest obstacle within reach along a horizontal direction: a wall or piece of furniture
+     * (at knee or chest height) or a post.
+     *
+     * @param {number} dirx Unit direction x.
+     * @param {number} dirz Unit direction z.
+     * @param {number} reach How far to look, in metres.
+     * @returns {Object|null} {distance, normal (horizontal unit THREE.Vector3 facing the walker)}
+     */
+    const nearestObstacle = (dirx, dirz, reach) => {
+        const wall = nearestWall(dirx, dirz, reach);
+        const post = nearestPost(dirx, dirz, reach);
+        if (!post || (wall && wall.distance <= post.distance)) {
+            return wall;
+        }
+        return post;
+    };
+
+    /**
+     * Stand on the walk mesh at (x, z) when its floor there is within WALK_STEP of the current one
+     * (any floor there when the walker is not on the walk mesh now).
+     *
+     * @param {Object} wm Walk API.
+     * @param {number} x Wanted x.
+     * @param {number} z Wanted z.
+     * @returns {boolean} Whether the walker moved there.
+     */
+    const standOn = (wm, x, z) => {
+        if (Math.abs(x - position.x) + Math.abs(z - position.z) < 1e-9 || !insideBounds(bounds, x, z, MARGIN)) {
+            return false;
+        }
+        // A walker who is not on the walk mesh (an authored point beside it) may step onto it from any height.
+        const onmesh = wm.heightAt(position.x, position.z, position.y, WALK_STEP) !== null;
+        const y = wm.heightAt(x, z, position.y, onmesh ? WALK_STEP : Infinity);
+        if (y === null) {
+            return false;
+        }
+        position.set(x, y, z);
+        return true;
+    };
+
+    /**
+     * Move to a floor point: at once on the flat floor; on a walk mesh only onto walk-mesh floor within a
+     * step of the current one, else along x or z alone (sliding along an edge), else not at all.
+     *
+     * @param {number} x Wanted x.
+     * @param {number} z Wanted z.
+     * @returns {boolean} Whether the walker may count the move as made.
+     */
+    const stepTo = (x, z) => {
+        const wm = walkmesh();
+        if (!wm || movement !== 'walk') {
+            position.x = x;
+            position.z = z;
+            return true;
+        }
+        return standOn(wm, x, z) || standOn(wm, x, position.z) || standOn(wm, position.x, z);
+    };
+
+    /**
      * Move by (dx, dz), stopping a body radius short of obstacles and sliding along them.
      *
      * @param {number} dx Wanted move in x.
@@ -282,13 +469,10 @@ export const attach = (camera, canvas, options = {}) => {
         const uz = dz / length;
         const hit = nearestObstacle(ux, uz, length + RADIUS);
         if (!hit) {
-            position.x += dx;
-            position.z += dz;
-            return true;
+            return stepTo(position.x + dx, position.z + dz);
         }
         const allowed = Math.max(0, Math.min(length, hit.distance - RADIUS));
-        position.x += ux * allowed;
-        position.z += uz * allowed;
+        const moved = stepTo(position.x + ux * allowed, position.z + uz * allowed) && allowed > 1e-4;
         // Slide: the rest of the move without its component into the obstacle.
         const restx = dx - ux * allowed;
         const restz = dz - uz * allowed;
@@ -299,11 +483,10 @@ export const attach = (camera, canvas, options = {}) => {
         if (slide > 1e-4) {
             const blocked = nearestObstacle(slidex / slide, slidez / slide, slide + RADIUS);
             const free = blocked ? Math.max(0, Math.min(slide, blocked.distance - RADIUS)) : slide;
-            position.x += slidex / slide * free;
-            position.z += slidez / slide * free;
-            return allowed > 1e-4 || free > 1e-4;
+            const slid = stepTo(position.x + slidex / slide * free, position.z + slidez / slide * free) && free > 1e-4;
+            return moved || slid;
         }
-        return allowed > 1e-4;
+        return moved;
     };
 
     // Start spots: probes of their own, so a search never disturbs the walking rays.
@@ -312,6 +495,8 @@ export const attach = (camera, canvas, options = {}) => {
     const probedir = new THREE.Vector3();
     const up = new THREE.Vector3(0, 1, 0);
     const down = new THREE.Vector3(0, -1, 0);
+    // Height of the floor the probes stand on (a walk-mesh floor; 0 on the flat floor).
+    let probebase = 0;
 
     /**
      * The nearest hit of one ray against the obstacles (made double-sided by the caller).
@@ -325,7 +510,7 @@ export const attach = (camera, canvas, options = {}) => {
      * @returns {Object|null} three.js intersection
      */
     const firstHit = (meshes, x, y, z, dir, far) => {
-        probeorigin.set(x, y, z);
+        probeorigin.set(x, y + probebase, z);
         probe.set(probeorigin, dir);
         probe.near = 0;
         probe.far = far;
@@ -450,9 +635,13 @@ export const attach = (camera, canvas, options = {}) => {
      * @param {number[]} pos Start [x, y, z].
      * @param {number} yawdeg Start yaw in degrees.
      * @param {Object} [opts] Options.
-     * @returns {Object} {position: [x, 0, z], yaw, free (false: nothing fits, the clamped start is returned)}
+     * @returns {Object} {position: [x, y, z], yaw, free (false: nothing fits, the clamped start is returned)}
      */
     const findStart = (pos, yawdeg, opts = {}) => {
+        const wm = walkmesh();
+        if (wm) {
+            return findStartOnWalk(wm, pos, yawdeg, opts);
+        }
         const start = clamp(new THREE.Vector3(Number(pos && pos[0]) || 0, 0, Number(pos && pos[2]) || 0));
         const yawin = Number.isFinite(Number(yawdeg)) ? Number(yawdeg) : 0;
         const avoid = Array.isArray(opts.avoid) ? opts.avoid.filter((a) => Array.isArray(a) && a.length >= 2) : [];
@@ -500,15 +689,429 @@ export const attach = (camera, canvas, options = {}) => {
         });
     };
 
+    /**
+     * The findStart() rule on a walk mesh: spots on the walk mesh within SAMELEVEL of the start point's height
+     * (pos[1]; 0 when missing), their floor heights the probes' base.
+     *
+     * @param {Object} wm Walk API.
+     * @param {number[]} pos Start [x, y, z].
+     * @param {number} yawdeg Start yaw in degrees.
+     * @param {Object} opts See findStart().
+     * @returns {Object} {position: [x, y, z], yaw, free}
+     */
+    const findStartOnWalk = (wm, pos, yawdeg, opts) => {
+        const wanted = Number(pos && pos[1]);
+        const level = Number.isFinite(wanted) ? wanted : 0;
+        const start = clamp(new THREE.Vector3(Number(pos && pos[0]) || 0, level, Number(pos && pos[2]) || 0));
+        const yawin = Number.isFinite(Number(yawdeg)) ? Number(yawdeg) : 0;
+        const avoid = Array.isArray(opts.avoid) ? opts.avoid.filter((a) => Array.isArray(a) && a.length >= 2) : [];
+        const from = Array.isArray(opts.from) && opts.from.length >= 2 ? opts.from : null;
+        const search = {maxradius: opts.maxradius, budget: BUDGET};
+        const clearOf = (x, z) => avoid.every((a) => Math.hypot(Number(a[0]) - x, Number(a[1]) - z) >= PERSONAL);
+        const floorAt = (x, z) => (insideBounds(bounds, x, z, MARGIN) ? wm.heightAt(x, z, level, SAMELEVEL) : null);
+        const under = wm.heightAt(start.x, start.z, level);
+        const fallback = {position: [start.x, under === null ? level : under, start.z], yaw: yawin, free: false};
+        const meshes = obstacles() || [];
+        if (!meshes.length) {
+            let found = null;
+            const spot = findSpot(start.x, start.z, (x, z) => {
+                found = clearOf(x, z) ? floorAt(x, z) : null;
+                return found !== null;
+            }, search);
+            return spot ? {position: [spot[0], found, spot[1]], yaw: yawin, free: true} : fallback;
+        }
+        return withDoubleSided(meshes, (originals) => {
+            const chest = STEPHEIGHTS[STEPHEIGHTS.length - 1];
+            const fromy = from ? wm.heightAt(Number(from[0]), Number(from[1]), level) : null;
+            const inSight = (x, z, y) => {
+                if (!from) {
+                    return true;
+                }
+                const dx = x - from[0];
+                const dz = z - from[1];
+                const distance = Math.hypot(dx, dz);
+                if (distance < 1e-6) {
+                    return true;
+                }
+                probedir.set(dx / distance, 0, dz / distance);
+                return !firstHit(meshes, from[0], (fromy === null ? y : fromy) + chest, from[1], probedir, distance + CLEARANCE);
+            };
+            // The floor height of a spot where a person fits, or null.
+            const accept = (x, z, others, checkback) => {
+                if (others && !clearOf(x, z)) {
+                    return null;
+                }
+                const y = floorAt(x, z);
+                if (y === null || !inSight(x, z, y)) {
+                    return null;
+                }
+                probebase = y;
+                try {
+                    // The walk mesh is the floor: no floor test against the room's model.
+                    return roomToStand(meshes, originals, x, z, false, CLEARANCE, checkback) ? y : null;
+                } finally {
+                    probebase = 0;
+                }
+            };
+            const facing = (x, z, y) => {
+                probebase = y;
+                try {
+                    return openYaw(meshes, x, z, yawin);
+                } finally {
+                    probebase = 0;
+                }
+            };
+            const here = accept(start.x, start.z, true, false);
+            if (here !== null) {
+                return {position: [start.x, here, start.z], yaw: facing(start.x, start.z, here), free: true};
+            }
+            const passes = avoid.length ? [true, false] : [true];
+            for (const others of passes) {
+                let found = null;
+                const spot = findSpot(start.x, start.z, (x, z) => {
+                    found = accept(x, z, others, true);
+                    return found !== null;
+                }, search);
+                if (spot) {
+                    return {position: [spot[0], found, spot[1]], yaw: facing(spot[0], spot[1], found), free: true};
+                }
+            }
+            return fallback;
+        });
+    };
+
+    /**
+     * How far a flier may move up (dy > 0) or down before a ceiling or a floor of the room stops them.
+     *
+     * @param {number} dy Wanted move (m).
+     * @returns {number} The allowed move, same sign.
+     */
+    const verticalFree = (dy) => {
+        const meshes = obstacles() || [];
+        if (!meshes.length || Math.abs(dy) < 1e-6) {
+            return dy;
+        }
+        return withDoubleSided(meshes, () => {
+            // Rays from inside the body: up from the waist to above the head, down from the knee to the feet.
+            const fromabove = 1.0;
+            const fromknee = 0.5;
+            const hit = dy > 0
+                ? firstHit(meshes, position.x, position.y + fromabove, position.z, up, BODY - fromabove + dy + 0.1)
+                : firstHit(meshes, position.x, position.y + fromknee, position.z, down, fromknee - dy);
+            if (!hit) {
+                return dy;
+            }
+            const room = dy > 0 ? hit.distance - (BODY - fromabove) - 0.1 : hit.distance - fromknee;
+            return Math.sign(dy) * Math.min(Math.abs(dy), Math.max(0, room));
+        });
+    };
+
+    /**
+     * One frame of flight: along the view (pitch included), sideways and up or down.
+     *
+     * @param {number} step Seconds.
+     * @param {number} forward Forward input (−1 to 1).
+     * @param {number} right Sideways input (−1 to 1).
+     * @param {number} rise Up input (−1 to 1).
+     */
+    const fly = (step, forward, right, rise) => {
+        const length = Math.max(1, Math.hypot(forward, right, rise));
+        const speed = FLY * (shift ? FLYBOOST : 1) * step / length;
+        const sin = Math.sin(yaw);
+        const cos = Math.cos(yaw);
+        const cp = Math.cos(pitch);
+        const sp = Math.sin(pitch);
+        // The view looks toward (−sin θ·cos φ, sin φ, −cos θ·cos φ); right is (cos θ, 0, −sin θ).
+        const dx = (-sin * cp * forward + cos * right) * speed;
+        const dy = (sp * forward + rise) * speed;
+        const dz = (-cos * cp * forward - sin * right) * speed;
+        if (movement === 'noclip') {
+            position.x += dx;
+            position.y += dy;
+            position.z += dz;
+        } else {
+            moveBy(dx, dz);
+            position.y += verticalFree(dy);
+        }
+        clamp(position);
+    };
+
+    /**
+     * End flight: settle onto the walkable surface below (the walk mesh, else y = 0 inside the bounds)
+     * at the nearest spot a person fits; when there is none, the start point (onHome).
+     */
+    const land = () => {
+        const wm = walkmesh();
+        let level = 0;
+        if (wm) {
+            const below = wm.heightBelow(position.x, position.z, position.y);
+            level = below === null ? position.y : below;
+        }
+        const yawdeg = yaw * 180 / Math.PI;
+        const spot = findStart([position.x, level, position.z], yawdeg, {maxradius: 3});
+        if (!spot.free && typeof options.onHome === 'function') {
+            options.onHome();
+            return;
+        }
+        settle = {from: position.clone(), to: new THREE.Vector3(spot.position[0], spot.position[1], spot.position[2]), time: 0};
+    };
+
+    /**
+     * Change the movement state (a state the activity does not allow becomes 'walk').
+     *
+     * @param {string} mode 'walk', 'fly' or 'noclip'.
+     * @param {boolean} [landing] Whether leaving flight settles onto the floor (false: the caller places the walker).
+     * @returns {string} the state now
+     */
+    const setMovement = (mode, landing = true) => {
+        const next = allowed.includes(mode) && walk ? mode : 'walk';
+        if (next === movement) {
+            return movement;
+        }
+        const was = movement;
+        movement = next;
+        target = null;
+        flyrise = 0;
+        settle = null;
+        keys.forEach((code) => {
+            if (RISES[code]) {
+                keys.delete(code);
+            }
+        });
+        if (next === 'walk' && was !== 'walk' && landing && enabled) {
+            land();
+        }
+        if (typeof options.onMovement === 'function') {
+            options.onMovement(movement);
+        }
+        return movement;
+    };
+
+    /**
+     * The next allowed state in G's cycle.
+     *
+     * @returns {string}
+     */
+    const nextMovement = () => {
+        const list = MOVEMENTS.filter((m) => allowed.includes(m));
+        const at = list.indexOf(movement);
+        return list[(at + 1) % list.length] || 'walk';
+    };
+
+    /**
+     * Ease the eye's floor height toward the walker's floor (the flat floor: always 0).
+     *
+     * @param {number} step Seconds.
+     */
+    const followFloor = (step) => {
+        if (movement !== 'walk' || settle) {
+            // A flier's eye follows at once.
+            showny = position.y;
+            return;
+        }
+        if (!walkmesh()) {
+            showny = 0;
+            return;
+        }
+        showny += (position.y - showny) * (1 - Math.exp(-step / FLOORSMOOTH));
+        // Smooth on stairs both ways, but never more than FLOORLAG behind the floor: the eye stays
+        // between floor + 1.5 and floor + 1.7 while climbing or going down.
+        showny = Math.min(position.y + FLOORLAG, Math.max(position.y - FLOORLAG, showny));
+        if (Math.abs(position.y - showny) < 1e-3) {
+            showny = position.y;
+        }
+    };
+
+    /**
+     * The turn, forward and sideways input of the keys held down.
+     *
+     * @returns {Object} {turn, forward, right}
+     */
+    const readKeys = () => {
+        const input = {turn: 0, forward: 0, right: 0};
+        keys.forEach((code) => {
+            if (TURNS[code]) {
+                input.turn += TURNS[code];
+            } else if (MOVES[code]) {
+                input.forward += MOVES[code][0];
+                input.right += MOVES[code][1];
+            }
+        });
+        return input;
+    };
+
+    /**
+     * Turn by the turn keys (while looking by moving the device, the keys shift its offset).
+     *
+     * @param {number} turn Turn input.
+     * @param {number} step Seconds of this frame.
+     */
+    const turnBy = (turn, step) => {
+        if (motion.on && motion.offset !== null) {
+            motion.offset += Math.sign(turn) * TURN * step;
+        } else {
+            yaw += Math.sign(turn) * TURN * step;
+        }
+    };
+
+    /**
+     * Look where the device points while "look by moving your phone" is on.
+     */
+    const followDevice = () => {
+        if (!motion.on || !motion.sample) {
+            return;
+        }
+        const look = deviceLook();
+        if (motion.offset === null) {
+            // Carry on from where the view is now.
+            motion.offset = yaw - look.yaw;
+        }
+        yaw = look.yaw + motion.offset;
+        pitch = locky ? 0 : Math.max(-pitchlimit, Math.min(pitchlimit, look.pitch));
+    };
+
+    /**
+     * No walking (a 360° photo): the forward and back keys tilt the view instead.
+     *
+     * @param {number} forward Forward input.
+     * @param {number} step Seconds of this frame.
+     */
+    const tiltByKeys = (forward, step) => {
+        if (!locky && !motion.on && forward !== 0) {
+            pitch = Math.max(-pitchlimit, Math.min(pitchlimit, pitch + Math.sign(forward) * TILT * step));
+        }
+    };
+
+    /**
+     * Settling after flight: no input until the walker stands.
+     *
+     * @param {number} step Seconds of this frame.
+     */
+    const settleStep = (step) => {
+        settle.time += step;
+        const f = Math.min(1, settle.time / SETTLE_TIME);
+        position.lerpVectors(settle.from, settle.to, f * f * (3 - 2 * f));
+        if (f >= 1) {
+            position.copy(settle.to);
+            settle = null;
+        }
+        showny = position.y;
+    };
+
+    /**
+     * Flying: move where the view looks, and up or down with the rise keys and buttons.
+     *
+     * @param {number} step Seconds of this frame.
+     * @param {number} forward Forward input.
+     * @param {number} right Sideways input.
+     */
+    const flyStep = (step, forward, right) => {
+        let rise = flyrise;
+        keys.forEach((code) => {
+            if (RISES[code]) {
+                rise += RISES[code];
+            }
+        });
+        if (forward !== 0 || right !== 0 || rise !== 0) {
+            fly(step, forward, right, Math.max(-1, Math.min(1, rise)));
+        }
+    };
+
+    /**
+     * Walking towards the clicked floor point; a walk that an obstacle stops (no progress) ends there.
+     *
+     * @param {number} step Seconds of this frame.
+     */
+    const walkToTarget = (step) => {
+        const dx = target.x - position.x;
+        const dz = target.z - position.z;
+        const distance = Math.hypot(dx, dz);
+        const move = WALK * step;
+        const reach = Math.min(distance, move);
+        if (distance <= 0 || !moveBy(dx / distance * reach, dz / distance * reach) || distance <= Math.max(0.05, move)) {
+            target = null;
+        }
+        clamp(position);
+    };
+
+    /**
+     * Move the walker for one frame: settling, flying, walking by the keys or the stick, or
+     * walking to the clicked floor point.
+     *
+     * @param {number} step Seconds of this frame.
+     * @param {number} forward Forward input (keys and stick).
+     * @param {number} right Sideways input (keys and stick).
+     */
+    const moveWalker = (step, forward, right) => {
+        if (settle) {
+            settleStep(step);
+            return;
+        }
+        if (movement !== 'walk') {
+            flyStep(step, forward, right);
+            return;
+        }
+        if (forward !== 0 || right !== 0) {
+            const speed = WALK * (shift ? 2 : 1);
+            const sin = Math.sin(yaw);
+            const cos = Math.cos(yaw);
+            const length = Math.max(1, Math.hypot(forward, right));
+            const f = forward / length;
+            const r = right / length;
+            // Yaw θ looks toward (−sin θ, 0, −cos θ); right is (cos θ, 0, −sin θ).
+            moveBy((-sin * f + cos * r) * speed * step, (-cos * f - sin * r) * speed * step);
+            clamp(position);
+        } else if (target) {
+            walkToTarget(step);
+        }
+    };
+
+    /**
+     * Walk to a floor point as a click on the floor there would (test aid; see walkTo()).
+     *
+     * @param {number} x X.
+     * @param {number} z Z.
+     * @returns {boolean} whether a walk (or a jump) started
+     */
+    const walkToPoint = (x, z) => {
+        if (!walk || !insideBounds(bounds, x, z, MARGIN)) {
+            return false;
+        }
+        if (movement !== 'walk') {
+            setMovement('walk', false);
+        }
+        const wm = walkmesh();
+        if (!wm) {
+            target = clamp(new THREE.Vector3(x, 0, z));
+            return true;
+        }
+        const y = wm.heightAt(x, z, position.y);
+        if (y === null) {
+            return false;
+        }
+        const goal = new THREE.Vector3(x, y, z);
+        if (straightWalk(wm, goal)) {
+            target = goal;
+        } else if (typeof options.onJump === 'function') {
+            options.onJump([goal.x, goal.y, goal.z]);
+        } else {
+            position.copy(goal);
+            showny = goal.y;
+            target = null;
+            apply();
+        }
+        return true;
+    };
+
     const apply = () => {
         if (rig) {
-            rig.position.set(position.x, 0, position.z);
+            rig.position.set(position.x, showny, position.z);
             rig.rotation.set(0, yaw, 0);
             camera.position.set(0, eye, 0);
             camera.rotation.set(pitch, 0, 0, 'YXZ');
             rig.updateMatrixWorld(true);
         } else {
-            camera.position.set(position.x, position.y + eye, position.z);
+            camera.position.set(position.x, showny + eye, position.z);
             camera.rotation.set(pitch, yaw, 0, 'YXZ');
             camera.updateMatrixWorld(true);
         }
@@ -522,9 +1125,84 @@ export const attach = (camera, canvas, options = {}) => {
         };
     };
 
+    /**
+     * Whether the walker can walk straight to a floor point along the walk mesh: no step on the way
+     * higher than WALK_STEP and no gap, up and down stairs and ramps included. Walls and furniture are
+     * left to the walk itself, which stops at them as on the flat floor.
+     *
+     * @param {Object} wm Walk API.
+     * @param {Object} goal THREE.Vector3 on the walk mesh.
+     * @returns {boolean}
+     */
+    const straightWalk = (wm, goal) => {
+        const dx = goal.x - position.x;
+        const dz = goal.z - position.z;
+        const distance = Math.hypot(dx, dz);
+        if (distance < 1e-3) {
+            return true;
+        }
+        let y = position.y;
+        const steps = Math.ceil(distance / PATHSTEP);
+        for (let i = 1; i <= steps; i++) {
+            const f = i / steps;
+            y = wm.heightAt(position.x + dx * f, position.z + dz * f, y, WALK_STEP);
+            if (y === null) {
+                return false;
+            }
+        }
+        return true;
+    };
+
+    /**
+     * A click or tap on the walk mesh: walk there (on any level) when the walk mesh joins the two
+     * along the straight line, else, as the last resort, jump there (onJump fades first).
+     *
+     * @param {Object} wm Walk API.
+     */
+    const walkToWalkMesh = (wm) => {
+        const hit = wm.raycast(raycaster.ray, 60);
+        if (!hit) {
+            return;
+        }
+        // A wall or a piece of furniture in front of the floor point hides it: nothing to walk to.
+        const meshes = obstacles() || [];
+        if (meshes.length) {
+            const blocker = withDoubleSided(meshes, () => {
+                probe.set(raycaster.ray.origin, raycaster.ray.direction);
+                probe.near = 0;
+                probe.far = hit.distance;
+                return probe.intersectObjects(meshes, false)[0] || null;
+            });
+            if (blocker && blocker.distance < hit.distance - CLICKSLACK) {
+                return;
+            }
+        }
+        const goal = hit.point;
+        if (!insideBounds(bounds, goal.x, goal.z, MARGIN)) {
+            return;
+        }
+        if (straightWalk(wm, goal)) {
+            target = goal.clone();
+            return;
+        }
+        if (typeof options.onJump === 'function') {
+            options.onJump([goal.x, goal.y, goal.z]);
+        } else {
+            position.copy(goal);
+            showny = goal.y;
+            target = null;
+            apply();
+        }
+    };
+
     const walkToFloor = (point) => {
         camera.updateMatrixWorld(true);
         raycaster.setFromCamera(new THREE.Vector2(point.x, point.y), camera);
+        const wm = walkmesh();
+        if (wm) {
+            walkToWalkMesh(wm);
+            return;
+        }
         const hit = new THREE.Vector3();
         if (raycaster.ray.intersectPlane(floor, hit)) {
             if (hit.distanceTo(camera.getWorldPosition(new THREE.Vector3())) < 60) {
@@ -539,12 +1217,20 @@ export const attach = (camera, canvas, options = {}) => {
             return;
         }
         shift = e.shiftKey;
-        if (MOVES[e.code] || TURNS[e.code]) {
+        if (MOVES[e.code] || TURNS[e.code] || (RISES[e.code] && movement !== 'walk')) {
             keys.add(e.code);
             if (MOVES[e.code]) {
                 target = null;
             }
             e.preventDefault();
+        } else if (e.code === 'KeyG' && walk) {
+            e.preventDefault();
+            setMovement(nextMovement());
+        } else if (e.code === 'Home') {
+            e.preventDefault();
+            if (typeof options.onHome === 'function') {
+                options.onHome();
+            }
         } else if (e.key === 'Enter') {
             e.preventDefault();
             if (options.onActivate) {
@@ -645,7 +1331,7 @@ export const attach = (camera, canvas, options = {}) => {
         }
         const point = ndc(e.clientX, e.clientY);
         const handled = options.onClick ? options.onClick(point) : false;
-        if (!handled && walk) {
+        if (!handled && walk && movement === 'walk') {
             walkToFloor(point);
         }
     };
@@ -742,6 +1428,33 @@ export const attach = (camera, canvas, options = {}) => {
         listen(stick, 'pointercancel', release);
     }
 
+    // Touch up and down buttons beside the stick while flying (options.flyUp, options.flyDown).
+    [[options.flyUp, 1], [options.flyDown, -1]].forEach(([button, dir]) => {
+        if (!button) {
+            return;
+        }
+        listen(button, 'pointerdown', (e) => {
+            if (!enabled || movement === 'walk') {
+                return;
+            }
+            flyrise = dir;
+            try {
+                button.setPointerCapture(e.pointerId);
+            } catch (err) {
+                // Capture is optional.
+            }
+            e.preventDefault();
+        });
+        const stop = () => {
+            if (flyrise === dir) {
+                flyrise = 0;
+            }
+        };
+        listen(button, 'pointerup', stop);
+        listen(button, 'pointercancel', stop);
+        listen(button, 'lostpointercapture', stop);
+    });
+
     apply();
 
     return {
@@ -755,76 +1468,47 @@ export const attach = (camera, canvas, options = {}) => {
                 return;
             }
             const step = Math.min(0.1, Math.max(0, dt));
-            let turn = 0;
-            let forward = 0;
-            let right = 0;
-            keys.forEach((code) => {
-                if (TURNS[code]) {
-                    turn += TURNS[code];
-                } else if (MOVES[code]) {
-                    forward += MOVES[code][0];
-                    right += MOVES[code][1];
-                }
-            });
-            if (motion.on && motion.offset !== null) {
-                motion.offset += Math.sign(turn) * TURN * step;
-            } else {
-                yaw += Math.sign(turn) * TURN * step;
-            }
-            if (motion.on && motion.sample) {
-                const look = deviceLook();
-                if (motion.offset === null) {
-                    // Carry on from where the view is now.
-                    motion.offset = yaw - look.yaw;
-                }
-                yaw = look.yaw + motion.offset;
-                pitch = locky ? 0 : Math.max(-pitchlimit, Math.min(pitchlimit, look.pitch));
-            }
+            const input = readKeys();
+            turnBy(input.turn, step);
+            followDevice();
             if (!walk) {
-                // No walking: the forward and back keys tilt the view instead.
-                if (!locky && !motion.on && forward !== 0) {
-                    pitch = Math.max(-pitchlimit, Math.min(pitchlimit, pitch + Math.sign(forward) * TILT * step));
-                }
-                apply();
-                return;
+                tiltByKeys(input.forward, step);
+            } else {
+                moveWalker(step, input.forward - stickinput.y, input.right + stickinput.x);
             }
-            forward -= stickinput.y;
-            right += stickinput.x;
-            const speed = WALK * (shift ? 2 : 1);
-            const sin = Math.sin(yaw);
-            const cos = Math.cos(yaw);
-            if (forward !== 0 || right !== 0) {
-                const length = Math.max(1, Math.hypot(forward, right));
-                forward /= length;
-                right /= length;
-                // Yaw θ looks toward (−sin θ, 0, −cos θ); right is (cos θ, 0, −sin θ).
-                moveBy((-sin * forward + cos * right) * speed * step, (-cos * forward - sin * right) * speed * step);
-                clamp(position);
-            } else if (target) {
-                const dx = target.x - position.x;
-                const dz = target.z - position.z;
-                const distance = Math.hypot(dx, dz);
-                const move = WALK * step;
-                const reach = Math.min(distance, move);
-                // A walk that an obstacle stops (no progress at all) ends there.
-                if (!moveBy(dx / distance * reach, dz / distance * reach) || distance <= Math.max(0.05, move)) {
-                    target = null;
-                }
-                clamp(position);
-            }
+            followFloor(step);
             apply();
         },
 
         /**
          * Move to a floor position and face a yaw.
          *
+         * On a walk mesh the walker stands on the walk floor under (x, z) nearest to y (a missing y
+         * counts as 0, the ground: an old saved position); on the flat floor y is 0.
+         *
          * @param {number[]} pos [x, y, z]
          * @param {number|null} yawdeg Yaw in degrees (null keeps the current one).
          */
         teleport(pos, yawdeg) {
+            // A start point, a saved place or a jump is a floor position: flight ends there.
+            settle = null;
+            if (movement !== 'walk') {
+                setMovement('walk', false);
+            }
             if (Array.isArray(pos) && pos.length === 3) {
-                position.set(Number(pos[0]) || 0, 0, Number(pos[2]) || 0);
-                clamp(position);
+                const wm = walkmesh();
+                if (wm) {
+                    const wanted = Number(pos[1]);
+                    const level = pos[1] !== null && Number.isFinite(wanted) ? wanted : 0;
+                    position.set(Number(pos[0]) || 0, level, Number(pos[2]) || 0);
+                    clamp(position);
+                    const y = wm.heightAt(position.x, position.z, level);
+                    position.y = y === null ? level : y;
+                } else {
+                    position.set(Number(pos[0]) || 0, 0, Number(pos[2]) || 0);
+                    clamp(position);
+                }
+                showny = position.y;
             }
             if (yawdeg !== null && yawdeg !== undefined && Number.isFinite(Number(yawdeg))) {
                 yaw = Number(yawdeg) * Math.PI / 180;
@@ -842,7 +1526,7 @@ export const attach = (camera, canvas, options = {}) => {
          * @param {number[]} pos Start [x, y, z].
          * @param {number} yawdeg Start yaw in degrees.
          * @param {Object} [opts] {avoid: [[x, z]], from: [x, z], maxradius}
-         * @returns {Object} {position: [x, 0, z], yaw, free}
+         * @returns {Object} {position: [x, y, z], yaw, free} (y is 0 without a walk mesh)
          */
         findStart(pos, yawdeg, opts) {
             return findStart(pos, yawdeg, opts || {});
@@ -864,6 +1548,27 @@ export const attach = (camera, canvas, options = {}) => {
             if (!Number.isFinite(x) || !Number.isFinite(z) || !insideBounds(bounds, x, z, 0)) {
                 return false;
             }
+            const wm = walkmesh();
+            if (wm) {
+                // On the walk mesh, on the level of y (0 when missing: an old saved position).
+                const wanted = Number(pos[1]);
+                const floory = wm.heightAt(x, z, pos[1] !== null && Number.isFinite(wanted) ? wanted : 0, SAMELEVEL);
+                if (floory === null) {
+                    return false;
+                }
+                const solids = obstacles() || [];
+                if (!solids.length) {
+                    return true;
+                }
+                return withDoubleSided(solids, (originals) => {
+                    probebase = floory;
+                    try {
+                        return roomToStand(solids, originals, x, z, false, STANDCLEARANCE, false);
+                    } finally {
+                        probebase = 0;
+                    }
+                });
+            }
             const meshes = obstacles() || [];
             if (!meshes.length) {
                 return true;
@@ -874,12 +1579,82 @@ export const attach = (camera, canvas, options = {}) => {
         },
 
         /**
+         * Prototype-only test aid: remove before release. Walk to a floor point along the click-to-walk path.
+         *
+         * @param {number} x X.
+         * @param {number} z Z.
+         * @returns {boolean} whether a walk (or a jump) started
+         */
+        walkTo(x, z) {
+            return walkToPoint(Number(x), Number(z));
+        },
+
+        /**
+         * Prototype-only test aid: remove before release. Whether a click-to-walk is still on its way.
+         *
+         * @returns {boolean}
+         */
+        isWalking() {
+            return target !== null || settle !== null;
+        },
+
+        /**
+         * Prototype-only test aid: remove before release. Look in a direction.
+         *
+         * @param {number} yawdeg Yaw in degrees.
+         * @param {number} pitchdeg Pitch in degrees (up is positive), kept within the tilt limit.
+         */
+        setLook(yawdeg, pitchdeg) {
+            if (Number.isFinite(Number(yawdeg))) {
+                yaw = Number(yawdeg) * Math.PI / 180;
+                motion.offset = null;
+            }
+            if (Number.isFinite(Number(pitchdeg))) {
+                pitch = locky ? 0 : Math.max(-pitchlimit, Math.min(pitchlimit, Number(pitchdeg) * Math.PI / 180));
+            }
+            apply();
+        },
+
+        /**
+         * Prototype-only test aid: remove before release. Put the walker at a point: on the floor
+         * (as teleport()) while walking; in the air, inside the bounds, while flying.
+         *
+         * @param {number[]} pos [x, y, z]
+         * @param {number|null} yawdeg Yaw in degrees (null keeps the current one).
+         */
+        placeAt(pos, yawdeg) {
+            if (movement === 'walk' || !Array.isArray(pos) || pos.length !== 3) {
+                this.teleport(pos, yawdeg);
+                return;
+            }
+            settle = null;
+            target = null;
+            position.set(Number(pos[0]) || 0, Number(pos[1]) || 0, Number(pos[2]) || 0);
+            clampFly(position);
+            showny = position.y;
+            if (yawdeg !== null && yawdeg !== undefined && Number.isFinite(Number(yawdeg))) {
+                yaw = Number(yawdeg) * Math.PI / 180;
+                motion.offset = null;
+            }
+            apply();
+        },
+
+        /**
+         * Current pitch in degrees (up is positive).
+         *
+         * @returns {number}
+         */
+        getPitch() {
+            return pitch * 180 / Math.PI;
+        },
+
+        /**
          * Current floor position.
          *
-         * @returns {number[]} [x, 0, z]
+         * @returns {number[]} [x, y, z]: y is the walk-mesh floor height (0 without a walk mesh)
          */
         getPosition() {
-            return [position.x, 0, position.z];
+            return [position.x, position.y, position.z];
         },
 
         /**
@@ -901,6 +1676,9 @@ export const attach = (camera, canvas, options = {}) => {
         setBounds(newbounds) {
             bounds = newbounds || null;
             clamp(position);
+            if (!walkmesh()) {
+                showny = 0;
+            }
             target = null;
             apply();
         },
@@ -957,6 +1735,9 @@ export const attach = (camera, canvas, options = {}) => {
          */
         setWalk(on) {
             walk = !!on;
+            if (!walk) {
+                setMovement('walk', false);
+            }
             target = null;
             stickinput.x = 0;
             stickinput.y = 0;
@@ -1026,6 +1807,66 @@ export const attach = (camera, canvas, options = {}) => {
          */
         isMotionLook() {
             return motion.on;
+        },
+
+        /**
+         * The movement state.
+         *
+         * @returns {string} 'walk', 'fly' or 'noclip'
+         */
+        getMovement() {
+            return movement;
+        },
+
+        /**
+         * Change the movement state (see setMovement); leaving flight settles onto the floor below.
+         *
+         * @param {string} mode 'walk', 'fly' or 'noclip'.
+         * @param {boolean} [landing] false: do not settle (the caller places the walker, as in VR).
+         * @returns {string} the state now
+         */
+        setMovement(mode, landing = true) {
+            return setMovement(mode, landing);
+        },
+
+        /**
+         * Go to the next allowed state (what G and the HUD button do).
+         *
+         * @returns {string} the state now
+         */
+        cycleMovement() {
+            return setMovement(nextMovement());
+        },
+
+        /**
+         * The state the next cycleMovement() goes to.
+         *
+         * @returns {string}
+         */
+        nextMovement() {
+            return nextMovement();
+        },
+
+        /**
+         * Which states the activity allows: 'walk' (walking only), 'fly' (walk and fly) or 'noclip' (all).
+         *
+         * @param {string} most The most allowed state; anything else counts as 'noclip'.
+         */
+        setAllowedMovement(most) {
+            const at = MOVEMENTS.indexOf(most);
+            allowed = MOVEMENTS.slice(0, at < 0 ? MOVEMENTS.length : at + 1);
+            if (!allowed.includes(movement)) {
+                setMovement('walk');
+            }
+        },
+
+        /**
+         * The states the activity allows.
+         *
+         * @returns {string[]}
+         */
+        getAllowedMovement() {
+            return allowed.slice();
         },
 
         /** Remove every listener. */

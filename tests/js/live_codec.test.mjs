@@ -295,8 +295,14 @@ test('Transport base methods throw', () => {
 
 test('event and state lists', () => {
     assert.deepEqual(Array.from(EVENTS), ['state', 'peerjoined', 'peerupdated', 'peerleft', 'message', 'track', 'trackended',
-        'video']);
+        'video', 'voice']);
     assert.deepEqual(Array.from(STATES), ['idle', 'joining', 'joined', 'reconnecting', 'left', 'failed']);
     assert.ok(Object.isFrozen(EVENTS));
     assert.ok(Object.isFrozen(STATES));
+});
+
+test('a transport carries no optional feature by default and its voice needs no service', () => {
+    const transport = new Transport();
+    assert.equal(transport.hasFeature('hands1'), false);
+    assert.deepEqual(transport.getVoiceState(), {configured: true, available: null});
 });

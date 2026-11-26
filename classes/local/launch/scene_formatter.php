@@ -166,18 +166,22 @@ final class scene_formatter {
             'finishurl' => (string)($extra['finishurl'] ?? ''),
             'questionmode' => ['mode' => 'once', 'retrypenalty' => 0],
             'look' => self::look($user),
+            // Prototype-only test aid: remove before release. Never on in another plugin's viewer.
+            'testhooks' => false,
             'live' => ['available' => false],
         ];
     }
 
     /**
-     * The user's look preferences (mouse inversion, vertical lock), as the launch config carries them.
+     * The user's look preferences (mouse inversion, vertical lock) and whether they dismissed the
+     * controls guide, as the launch config carries them.
      *
      * @param \stdClass $user
      * @return array
      */
     public static function look(\stdClass $user): array {
         return [
+            'controlsseen' => (bool)get_user_preferences('mod_vrroom_controlsseen', 0, $user),
             'invertx' => (bool)get_user_preferences('mod_vrroom_invertx', 0, $user),
             'inverty' => (bool)get_user_preferences('mod_vrroom_inverty', 0, $user),
             'locky' => (bool)get_user_preferences('mod_vrroom_locky', 0, $user),
@@ -265,13 +269,16 @@ final class scene_formatter {
     /**
      * Add the model URL, room name and credit of a room from a room pack, or mark it missing.
      *
-     * The viewer falls back to a plain hall sized from the stored bounds when there is no URL.
+     * The viewer falls back to a plain hall sized from the stored bounds when there is no URL. A room
+     * with a walk mesh also gets 'walk' (its URL), 'levels' (key, display name, y, optional start) and
+     * 'links' (teleport pads: from, to, yaw) when it has any.
      *
      * @param array $environment environment block of type 'pack'
      * @return array
      */
     private static function prepare_pack_environment(array $environment): array {
         unset($environment['url'], $environment['roomname'], $environment['credit'], $environment['missing']);
+        unset($environment['walk'], $environment['levels'], $environment['links'], $environment['previewurl']);
         $def = null;
         if (is_string($environment['pack'] ?? null) && is_string($environment['room'] ?? null)) {
             $def = environment_registry::get_pack_room($environment['pack'], $environment['room']);
@@ -283,6 +290,17 @@ final class scene_formatter {
         $environment['url'] = $def['url'];
         $environment['roomname'] = $def['name'];
         $environment['credit'] = $def['credit'];
+        // The picture shown blurred behind the loading bar while the room downloads.
+        $environment['previewurl'] = environment_registry::preview_url($def);
+        if (!empty($def['walkurl'])) {
+            $environment['walk'] = $def['walkurl'];
+        }
+        if (!empty($def['levels'])) {
+            $environment['levels'] = $def['levels'];
+        }
+        if (!empty($def['links'])) {
+            $environment['links'] = $def['links'];
+        }
         return $environment;
     }
 
