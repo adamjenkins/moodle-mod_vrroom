@@ -1365,8 +1365,14 @@ const HAND_SPECS = Object.freeze({
         ]},
 });
 
-/** Size of the styled hands relative to life size (about 1.4: they are seen across a room). */
-const HAND_SCALE = 1.4;
+/** Size of the styled hands relative to life size (a little over: they are seen across a room, but arms reach them). */
+const HAND_SCALE = 1.15;
+
+/** Head size of a designed avatar relative to HEAD_RADIUS (the first version's look stays 1). */
+const DESIGNED_HEAD = 1.1;
+
+/** The soft shadow under an avatar: radius (m) and darkness (0..1). */
+const BLOB = Object.freeze({radius: 0.42, opacity: 0.32});
 
 /** The wrist end and the knuckle end of the palm in the grip frame (m). */
 const PALM_WRIST = Object.freeze([0, 0.016, 0.06]);
@@ -1815,6 +1821,31 @@ export const createAvatar = (THREE, appearance, options) => {
     const body = new THREE.Group();
     body.name = 'body';
     group.add(body);
+
+    // A soft round shadow on the floor under the avatar, so it stands in the room rather than floats.
+    const blobcanvas = typeof document !== 'undefined' ? document.createElement('canvas') : null;
+    let blobtexture = null;
+    if (blobcanvas) {
+        blobcanvas.width = 64;
+        blobcanvas.height = 64;
+        const bctx = blobcanvas.getContext('2d');
+        if (bctx) {
+            const shade = bctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+            shade.addColorStop(0, 'rgba(0,0,0,1)');
+            shade.addColorStop(0.5, 'rgba(0,0,0,0.55)');
+            shade.addColorStop(1, 'rgba(0,0,0,0)');
+            bctx.fillStyle = shade;
+            bctx.fillRect(0, 0, 64, 64);
+            blobtexture = keep(textures, new THREE.CanvasTexture(blobcanvas));
+        }
+    }
+    const blob = new THREE.Mesh(keep(geometries, new THREE.PlaneGeometry(BLOB.radius * 2, BLOB.radius * 2).rotateX(-Math.PI / 2)),
+        keep(materials, new THREE.MeshBasicMaterial({color: 0x000000, map: blobtexture, transparent: true, opacity: BLOB.opacity,
+            depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2})));
+    blob.name = 'shadow';
+    blob.visible = !!blobtexture;
+    blob.renderOrder = 1;
+    group.add(blob);
 
     // Hands: per side a holder at the hand pose with the hand mesh (shared geometry and materials,
     // rebuilt with the appearance), the pointing ray and its click pulse.
@@ -3538,7 +3569,10 @@ export const createAvatar = (THREE, appearance, options) => {
         const grown = device ? {scale: 1, lift: 0} : videoHeadScale(headgrow);
         const headscale = outfit && outfit.layout === 'body' ? outfit.value.extras.headscale : 1;
         head.position.set(h[0], h[1] + grown.lift * headscale, h[2]);
-        head.scale.setScalar(grown.scale * headscale);
+        const designed = look && !outfit ? DESIGNED_HEAD : 1;
+        head.scale.setScalar(grown.scale * headscale * designed);
+        // The shadow lies on the floor a standing person's eye height below the head.
+        blob.position.set(h[0], h[1] - STANDING_HEAD_HEIGHT + 0.01, h[2]);
         quaternion.set(h[3], h[4], h[5], h[6]).normalize();
         head.quaternion.copy(quaternion);
         forward.set(0, 0, -1).applyQuaternion(quaternion);
@@ -3553,7 +3587,7 @@ export const createAvatar = (THREE, appearance, options) => {
             yaw, 0);
         // The name tag and the speaking ring stay just above the head (however big it is), a model
         // hat and the outfit.
-        let tag = LABEL_HEIGHT + grown.lift * headscale + (grown.scale * headscale - 1) * HEAD_RADIUS;
+        let tag = LABEL_HEIGHT + grown.lift * headscale + (grown.scale * headscale * designed - 1) * HEAD_RADIUS;
         if (modelhat && !device) {
             tag = Math.max(tag, grown.lift * headscale + modelhat.top * grown.scale * headscale + LABEL_CLEAR);
         }
@@ -3568,7 +3602,7 @@ export const createAvatar = (THREE, appearance, options) => {
         const dt = handclock === null ? 0 : Math.min(0.5, Math.max(0, (at - handclock) / 1000));
         handclock = at;
         hands.forEach((hand) => placeHand(hand, immersive, at, dt));
-        placeArms(h, grown.scale * headscale, immersive, at);
+        placeArms(h, grown.scale * headscale * designed, immersive, at);
     }
 
     /**
@@ -3592,8 +3626,10 @@ export const createAvatar = (THREE, appearance, options) => {
             if (!hand.holder.visible) {
                 return null;
             }
-            const offset = immersive ? new THREE.Vector3(0, 0, 0.07 * HAND_SCALE).applyQuaternion(hand.holder.quaternion) :
-                new THREE.Vector3(0, 0.05 * HAND_SCALE, 0);
+            // A round hand is met at the top of its ball, so the cuff touches it; the shaped hands at their wrist.
+            const reach = hand.style === 'sphere' ? HAND_RADIUS * 0.7 : (immersive ? 0.07 : 0.05) * HAND_SCALE;
+            const offset = immersive ? new THREE.Vector3(0, 0, reach).applyQuaternion(hand.holder.quaternion) :
+                new THREE.Vector3(0, reach, 0);
             const p = hand.holder.position;
             return [p.x + offset.x, p.y + offset.y, p.z + offset.z];
         });

@@ -2527,7 +2527,8 @@ const run = (p) => {
         setMovement: (state) => controls.setMovement(state),
         home: () => goHome(),
     };
-    if (p.config && p.config.testhooks === true) {
+    if (p.config && (p.config.testhooks === true || (p.config.testhooksallowed === true &&
+            new URLSearchParams(window.location.search).get('vrroomtest') === '1'))) {
         addTestAids(root.vrroomTest, {
             controls, camera, scene3, rig, avatarOptions, isWalking: () => controls.isWalking(),
             getAvatars: () => avatars,
