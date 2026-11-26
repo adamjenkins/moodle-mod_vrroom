@@ -51,7 +51,7 @@
     <li data-objective="{{id}}" data-status="{{status}}"{{#next}} class="vrroom-objective-next" aria-current="step"{{/next}}>
         <span class="badge {{badgeclass}} me-2">{{statuslabel}}</span><span id="vrroom-objective-title-{{id}}">{{title}}</span>
         {{#next}}<span class="badge text-bg-warning ms-1">{{#str}}objectivenext, vrroomruntime_builtin{{/str}}</span>{{/next}}
-        {{#canplace}}<button type="button" class="btn btn-outline-secondary btn-sm vrroom-takeme ms-1" data-action="vrroom-take-me-there" data-objective="{{id}}" aria-describedby="vrroom-objective-title-{{id}}"><svg class="vrroom-icon" aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l19-9-9 19-2-8-8-2z"/></svg> {{#str}}takemethere, vrroomruntime_builtin{{/str}}</button>{{/canplace}}
+        {{#canplace}}<button type="button" class="btn btn-outline-secondary btn-sm vrroom-takeme" data-action="vrroom-take-me-there" data-objective="{{id}}" aria-describedby="vrroom-objective-title-{{id}}"><svg class="vrroom-icon" aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l19-9-9 19-2-8-8-2z"/></svg> {{#str}}takemethere, vrroomruntime_builtin{{/str}}</button>{{/canplace}}
         {{#hashints}}
         <div class="vrroom-objective-hints ms-2 mb-2">
             {{#canhint}}<button type="button" class="btn btn-link btn-sm px-0" data-action="vrroom-get-hint" data-objective="{{id}}" aria-describedby="vrroom-objective-title-{{id}}">{{#str}}gethint, vrroomruntime_builtin{{/str}}</button>{{/canhint}}

@@ -700,7 +700,7 @@
       "category": "home",
       "file": "rooms/cafe-bar/room.glb",
       "preview": "rooms/cafe-bar/preview.jpg",
-      "bytes": 1896116,
+      "bytes": 2143636,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
@@ -837,7 +837,17 @@
               0.3
             ],
             "yaw": 90
-          }
+          },
+          "roles": [
+            {
+              "name": "roleplay_cafe_bar_counter_order_a_name",
+              "prompt": "roleplay_cafe_bar_counter_order_a_prompt"
+            },
+            {
+              "name": "roleplay_cafe_bar_counter_order_b_name",
+              "prompt": "roleplay_cafe_bar_counter_order_b_prompt"
+            }
+          ]
         },
         {
           "name": "table_conversation",
@@ -856,7 +866,17 @@
               -0.35
             ],
             "yaw": 180
-          }
+          },
+          "roles": [
+            {
+              "name": "roleplay_cafe_bar_table_conversation_a_name",
+              "prompt": "roleplay_cafe_bar_table_conversation_a_prompt"
+            },
+            {
+              "name": "roleplay_cafe_bar_table_conversation_b_name",
+              "prompt": "roleplay_cafe_bar_table_conversation_b_prompt"
+            }
+          ]
         },
         {
           "name": "terrace_waiter",
@@ -875,9 +895,35 @@
               6.6
             ],
             "yaw": -149
-          }
+          },
+          "roles": [
+            {
+              "name": "roleplay_cafe_bar_terrace_waiter_a_name",
+              "prompt": "roleplay_cafe_bar_terrace_waiter_a_prompt"
+            },
+            {
+              "name": "roleplay_cafe_bar_terrace_waiter_b_name",
+              "prompt": "roleplay_cafe_bar_terrace_waiter_b_prompt"
+            }
+          ]
         }
       ],
+      "view": {
+        "position": [
+          -1.9,
+          1.6,
+          4.4
+        ],
+        "look": [
+          4.0,
+          1.5,
+          -0.6
+        ]
+      },
+      "ambient": {
+        "src": "ambient.mp3",
+        "gain": 0.35
+      },
       "sky": "#b7d3ea",
       "lights": [
         {
@@ -897,10 +943,23 @@
         }
       ],
       "lightmap": false,
+      "env": {
+        "sky": "#b7d3ea",
+        "ground": "#c8b8a0",
+        "horizon": "#d6e4ef",
+        "sun": {
+          "color": "#fff1d6",
+          "direction": [
+            -0.309,
+            0.619,
+            0.722
+          ]
+        }
+      },
       "stats": {
-        "triangles": 33344,
-        "vertices": 48515,
-        "textures": 7
+        "triangles": 35406,
+        "vertices": 39274,
+        "textures": 13
       }
     },
     "fire-station": {
@@ -1171,17 +1230,17 @@
       "category": "work",
       "file": "rooms/airport/room.glb",
       "preview": "rooms/airport/preview.jpg",
-      "bytes": 1644512,
+      "bytes": 2468908,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
       "start": {
         "position": [
-          -2.0,
+          2.5,
           0,
-          11.7
+          10.8
         ],
-        "yaw": 0
+        "yaw": 48
       },
       "bounds": {
         "min": [
@@ -1352,7 +1411,17 @@
               5.75
             ],
             "yaw": -180
-          }
+          },
+          "roles": [
+            {
+              "name": "roleplay_airport_checkin_a_name",
+              "prompt": "roleplay_airport_checkin_a_prompt"
+            },
+            {
+              "name": "roleplay_airport_checkin_b_name",
+              "prompt": "roleplay_airport_checkin_b_prompt"
+            }
+          ]
         },
         {
           "name": "security",
@@ -1371,7 +1440,17 @@
               2.7
             ],
             "yaw": -180
-          }
+          },
+          "roles": [
+            {
+              "name": "roleplay_airport_security_a_name",
+              "prompt": "roleplay_airport_security_a_prompt"
+            },
+            {
+              "name": "roleplay_airport_security_b_name",
+              "prompt": "roleplay_airport_security_b_prompt"
+            }
+          ]
         },
         {
           "name": "gate",
@@ -1390,7 +1469,17 @@
               -9.5
             ],
             "yaw": -180
-          }
+          },
+          "roles": [
+            {
+              "name": "roleplay_airport_gate_a_name",
+              "prompt": "roleplay_airport_gate_a_prompt"
+            },
+            {
+              "name": "roleplay_airport_gate_b_name",
+              "prompt": "roleplay_airport_gate_b_prompt"
+            }
+          ]
         },
         {
           "name": "cafe",
@@ -1409,20 +1498,46 @@
               -8.45
             ],
             "yaw": 90
-          }
+          },
+          "roles": [
+            {
+              "name": "roleplay_airport_cafe_a_name",
+              "prompt": "roleplay_airport_cafe_a_prompt"
+            },
+            {
+              "name": "roleplay_airport_cafe_b_name",
+              "prompt": "roleplay_airport_cafe_b_prompt"
+            }
+          ]
         }
       ],
+      "view": {
+        "position": [
+          2.5,
+          1.6,
+          10.8
+        ],
+        "look": [
+          -4.0,
+          1.6,
+          5.0
+        ]
+      },
+      "ambient": {
+        "src": "ambient.mp3",
+        "gain": 0.35
+      },
       "sky": "#b7d3ea",
       "lights": [
         {
           "type": "hemisphere",
-          "intensity": 2.8,
+          "intensity": 1.7,
           "skycolor": "#ffffff",
           "groundcolor": "#d0ccc4"
         },
         {
           "type": "directional",
-          "intensity": 1.43,
+          "intensity": 1.1,
           "position": [
             6,
             12,
@@ -1431,10 +1546,23 @@
         }
       ],
       "lightmap": false,
+      "env": {
+        "sky": "#b7d3ea",
+        "ground": "#d0ccc4",
+        "horizon": "#d6e4ef",
+        "sun": {
+          "color": "#fff1d6",
+          "direction": [
+            0.408,
+            0.816,
+            -0.408
+          ]
+        }
+      },
       "stats": {
-        "triangles": 26294,
-        "vertices": 35821,
-        "textures": 11
+        "triangles": 31754,
+        "vertices": 42821,
+        "textures": 12
       }
     },
     "home-kitchen": {
@@ -1442,7 +1570,7 @@
       "category": "home",
       "file": "rooms/home-kitchen/room.glb",
       "preview": "rooms/home-kitchen/preview.jpg",
-      "bytes": 1509116,
+      "bytes": 2171404,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
@@ -1570,7 +1698,17 @@
               -1.2
             ],
             "yaw": 0
-          }
+          },
+          "roles": [
+            {
+              "name": "roleplay_home_kitchen_island_a_name",
+              "prompt": "roleplay_home_kitchen_island_a_prompt"
+            },
+            {
+              "name": "roleplay_home_kitchen_island_b_name",
+              "prompt": "roleplay_home_kitchen_island_b_prompt"
+            }
+          ]
         },
         {
           "name": "dining_table",
@@ -1589,7 +1727,17 @@
               3.55
             ],
             "yaw": 0
-          }
+          },
+          "roles": [
+            {
+              "name": "roleplay_home_kitchen_dining_table_a_name",
+              "prompt": "roleplay_home_kitchen_dining_table_a_prompt"
+            },
+            {
+              "name": "roleplay_home_kitchen_dining_table_b_name",
+              "prompt": "roleplay_home_kitchen_dining_table_b_prompt"
+            }
+          ]
         },
         {
           "name": "front_door",
@@ -1608,7 +1756,17 @@
               5.45
             ],
             "yaw": 0
-          }
+          },
+          "roles": [
+            {
+              "name": "roleplay_home_kitchen_front_door_a_name",
+              "prompt": "roleplay_home_kitchen_front_door_a_prompt"
+            },
+            {
+              "name": "roleplay_home_kitchen_front_door_b_name",
+              "prompt": "roleplay_home_kitchen_front_door_b_prompt"
+            }
+          ]
         },
         {
           "name": "garden_washing_line",
@@ -1627,14 +1785,40 @@
               -10.8
             ],
             "yaw": 0
-          }
+          },
+          "roles": [
+            {
+              "name": "roleplay_home_kitchen_garden_washing_line_a_name",
+              "prompt": "roleplay_home_kitchen_garden_washing_line_a_prompt"
+            },
+            {
+              "name": "roleplay_home_kitchen_garden_washing_line_b_name",
+              "prompt": "roleplay_home_kitchen_garden_washing_line_b_prompt"
+            }
+          ]
         }
       ],
+      "view": {
+        "position": [
+          0.4,
+          1.6,
+          0.1
+        ],
+        "look": [
+          -3.4,
+          0.9,
+          -3.6
+        ]
+      },
+      "ambient": {
+        "src": "ambient.mp3",
+        "gain": 0.35
+      },
       "sky": "#b7d3ea",
       "lights": [
         {
           "type": "hemisphere",
-          "intensity": 2.6,
+          "intensity": 1.8,
           "skycolor": "#fff6e8",
           "groundcolor": "#c8b8a0"
         },
@@ -1649,10 +1833,23 @@
         }
       ],
       "lightmap": false,
+      "env": {
+        "sky": "#b7d3ea",
+        "ground": "#c8b8a0",
+        "horizon": "#d6e4ef",
+        "sun": {
+          "color": "#fff1d6",
+          "direction": [
+            0.424,
+            0.707,
+            0.566
+          ]
+        }
+      },
       "stats": {
-        "triangles": 21152,
-        "vertices": 30919,
-        "textures": 13
+        "triangles": 25440,
+        "vertices": 33851,
+        "textures": 19
       }
     },
     "restaurant": {

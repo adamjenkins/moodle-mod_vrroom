@@ -781,7 +781,7 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
             drawHalo(halocanvas);
         }
         const halo = new THREE.Sprite(new THREE.SpriteMaterial({map: canvasTexture(halocanvas), transparent: true,
-            opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending}));
+            opacity: 0, depthWrite: false}));
         halo.scale.set(BADGE_SIZE * 2.4, BADGE_SIZE * 2.4, 1);
         halo.renderOrder = 1;
         halo.visible = false;
@@ -1423,12 +1423,13 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
                         // The halo: soft for the next station, strong while highlighted or under the pointer.
                         let glow = 0;
                         if (lit) {
-                            glow = still ? 0.9 : 0.75 + 0.25 * Math.sin(t * Math.PI * 2 / 1.2);
+                            // Not additive and not too strong: over a pale painting the glow must not wash it out.
+                            glow = still ? 0.55 : 0.4 + 0.15 * Math.sin(t * Math.PI * 2 / 1.2);
                         } else if (isnext) {
                             glow = still ? 0.3 : 0.25 + 0.1 * wave;
                         }
                         if (hoverid === record.item.id && record.state !== 'locked') {
-                            glow = Math.max(glow, 0.55);
+                            glow = Math.max(glow, 0.4);
                         }
                         const base = record.baseopacity === undefined ? 1 : record.baseopacity;
                         record.halo.material.opacity = glow * base;
