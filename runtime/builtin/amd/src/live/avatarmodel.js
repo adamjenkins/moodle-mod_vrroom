@@ -3670,6 +3670,9 @@ export const createAvatar = (THREE, appearance, options) => {
             return [p.x + offset.x, p.y + offset.y, p.z + offset.z];
         });
         const spec = BODIES[bodyshape] || BODIES.capsule;
+        if (torso) {
+            torso.update(reducedMotion() ? NaN : at);
+        }
         upperbody.update({
             head: [h[0], h[1], h[2]],
             headradius: HEAD_RADIUS * headgrowth,

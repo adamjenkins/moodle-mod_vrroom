@@ -36,8 +36,11 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-/** Version of this module's interface: 1 the arms and neck, 2 adds createTorso(). */
-export const AVATAR_BODY_API = 2;
+/**
+ * Version of this module's interface: 1 the arms and neck, 2 adds createTorso(), 3 adds the idle
+ * motion (bodyIdle(), torso.update(now)).
+ */
+export const AVATAR_BODY_API = 3;
 
 /** Arm sizes for the capsule body (m); other body shapes scale them by their height. */
 const ARM = Object.freeze({
@@ -83,8 +86,30 @@ const TORSO_DEPTH = 0.84;
 /** Accent rings on the torso: [height in half body heights, radius in body radii, tube (m)]. */
 const TORSO_RINGS = Object.freeze({hem: [-0.885, 1.0, 0.012], belt: [-0.2, 0.81, 0.016], collar: [0.95, 0.56, 0.014]});
 
-/** Breathing: how far the shoulders rise (m) and the period (s). */
-const BREATH = Object.freeze({rise: 0.004, period: 4.6});
+/** Breathing: how far the shoulders rise (m), how much the chest widens (share) and the period (s). */
+const BREATH = Object.freeze({rise: 0.012, chest: 0.015, period: 4.6});
+
+/** A slow weight shift: how far the body tilts to each side (radians) and the period (s). */
+const SHIFT = Object.freeze({tilt: 0.025, period: 6.5});
+
+/**
+ * The calm idle motion at a moment, shared by the torso and the arms so they move together.
+ *
+ * @param {number} now Time (ms); NaN (reduced motion) for none.
+ * @returns {Object} {rise (m, shoulders up), chest (share, chest wider), tilt (radians about the
+ *     body's front-to-back axis, as Object3D.rotation.z of the torso)}
+ */
+export const bodyIdle = (now) => {
+    if (!Number.isFinite(now)) {
+        return {rise: 0, chest: 0, tilt: 0};
+    }
+    const b = Math.sin((now / 1000) * (Math.PI * 2 / BREATH.period));
+    return {
+        rise: BREATH.rise * b,
+        chest: BREATH.chest * b,
+        tilt: SHIFT.tilt * Math.sin((now / 1000) * (Math.PI * 2 / SHIFT.period)),
+    };
+};
 
 // Small vector helpers on [x, y, z] arrays.
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -265,21 +290,26 @@ export const createUpperBody = (THREE, materials) => {
             const centre = [head[0], head[1] - body.drop, head[2]];
             const top = body.length / 2 + body.radius;
             const size = (body.length + 2 * body.radius) / CAPSULE_HEIGHT;
-            const breath = Number.isFinite(state.now) ?
-                BREATH.rise * Math.sin((state.now / 1000) * (Math.PI * 2 / BREATH.period)) : 0;
+            const idle = bodyIdle(state.now);
+            const breath = idle.rise;
+            // The weight shift tilts the body about its centre: a point (x, y) of the body's frame
+            // turns by the tilt in the body's side-to-side plane, like the torso (torso.update()).
+            const tilted = (x, y) => [x * Math.cos(idle.tilt) - y * Math.sin(idle.tilt),
+                x * Math.sin(idle.tilt) + y * Math.cos(idle.tilt)];
 
             // Neck: from inside the head down into the top of the body.
             const headradius = Number(state.headradius) || 0.15;
             const necktop = [head[0], head[1] - headradius + NECK.overlap, head[2]];
-            const neckbottom = [centre[0], centre[1] + top - NECK.overlap, centre[2]];
+            const [nx, ny] = tilted(0, top - NECK.overlap);
+            const neckbottom = bodyPoint(centre, yaw, [nx, ny, 0]);
             lay(neck, neckbottom, necktop, NECK.radius * Math.min(1.2, Math.max(0.85, size)));
 
             const upper = ARM.upper * size;
             const fore = ARM.fore * size;
             arms.forEach((arm) => {
                 const sign = arm.side === 0 ? -1 : 1;
-                const shoulder = bodyPoint(centre, yaw,
-                    [sign * body.radius * SHOULDER.out, top - body.radius * SHOULDER.down + breath, 0]);
+                const [sx, sy] = tilted(sign * body.radius * SHOULDER.out, top - body.radius * SHOULDER.down + breath);
+                const shoulder = bodyPoint(centre, yaw, [sx, sy, 0]);
                 const pole = sub(bodyPoint([0, 0, 0], yaw, [sign * -POLE[0], POLE[1], POLE[2]]), [0, 0, 0]);
                 let wrist = state.wrists ? state.wrists[arm.side] : null;
                 if (!Array.isArray(wrist) || wrist.length !== 3 || !wrist.every((v) => Number.isFinite(v))) {
@@ -374,6 +404,17 @@ export const createTorso = (THREE, shape, materials) => {
         });
     };
     api.setShape = (next) => build(next);
+    /**
+     * The calm idle motion: breathing in the chest and a slow weight shift (the arms do the same
+     * from bodyIdle(), given the same time). Call it each time the body is placed.
+     *
+     * @param {number} now Time (ms); NaN under reduced motion.
+     */
+    api.update = (now) => {
+        const idle = bodyIdle(now);
+        group.rotation.z = idle.tilt;
+        group.scale.set(1 + idle.chest, 1, 1 + idle.chest);
+    };
     api.dispose = () => {
         made.forEach((thing) => {
             thing.removeFromParent();
