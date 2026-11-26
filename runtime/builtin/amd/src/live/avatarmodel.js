@@ -2053,15 +2053,8 @@ export const createAvatar = (THREE, appearance, options) => {
         // Drawn in CANVAS_WIDTH × CANVAS_HEIGHT units on a canvas CANVAS_PIXELS times as sharp.
         ctx.setTransform(CANVAS_PIXELS, 0, 0, CANVAS_PIXELS, 0, 0);
         ctx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
-        ctx.fillStyle = 'rgba(20, 24, 28, 0.8)';
-        roundRect(ctx, 0, 4, CANVAS_WIDTH, CANVAS_HEIGHT - 8, 14);
-        ctx.fill();
-        // Microphone dot.
-        ctx.fillStyle = MIC_COLOURS[micstate] || MIC_COLOURS.off;
-        ctx.beginPath();
-        ctx.arc(24, CANVAS_HEIGHT / 2, 9, 0, Math.PI * 2);
-        ctx.fill();
-        // Name, shrunk to fit.
+        // Name, shrunk to fit; the plate is only as wide as the name, centred, so names side by side
+        // across a room do not run into each other.
         const text = shortName(name);
         const space = CANVAS_WIDTH - 48;
         let size = 30;
@@ -2070,10 +2063,20 @@ export const createAvatar = (THREE, appearance, options) => {
             size -= 2;
             ctx.font = `600 ${size}px sans-serif`;
         }
+        const plate = Math.min(CANVAS_WIDTH, 42 + Math.min(space, ctx.measureText(text).width) + 18);
+        const left = (CANVAS_WIDTH - plate) / 2;
+        ctx.fillStyle = 'rgba(20, 24, 28, 0.8)';
+        roundRect(ctx, left, 4, plate, CANVAS_HEIGHT - 8, 14);
+        ctx.fill();
+        // Microphone dot.
+        ctx.fillStyle = MIC_COLOURS[micstate] || MIC_COLOURS.off;
+        ctx.beginPath();
+        ctx.arc(left + 24, CANVAS_HEIGHT / 2, 9, 0, Math.PI * 2);
+        ctx.fill();
         ctx.fillStyle = '#ffffff';
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.fillText(text, 42, CANVAS_HEIGHT / 2 + 1, space);
+        ctx.fillText(text, left + 42, CANVAS_HEIGHT / 2 + 1, space);
         texture.needsUpdate = true;
     };
 
