@@ -14,6 +14,10 @@
   framed pictures get a mount. A picture whose slot a room no longer has stays where it was and is offered
   again. Gallery stations fill the room's slot of the same name. Dropping a file needs the plugin's update
   to be installed (it adds a web service function); the Fill button always works.
+- **Seats**: in rooms that declare them, click or tap a chair (or look at it and press Enter) to walk over
+  and sit down; look around as you like, and take a step (or move the stick) to stand up again, never on top of
+  someone else. In a live room the others see you sit, and a seat someone sits on is not offered (with a
+  vrroom-sync companion server, seats need the server's update: an older one leaves them out).
 - The pole slide is a little slower, and takes longer on a taller pole (about 2 s for the fire station).
 - The speaker button is now called "Mute sounds": it mutes the chimes and other sound effects (and a room's
   own sound, where a room has one).

@@ -61,6 +61,10 @@ final class environment_registry_polish_test extends \advanced_testcase {
                 'node' => 'frame-1-picture'],
             ['name' => 'front_screen', 'kind' => 'screen', 'position' => [0, 2.2, -9.9], 'yaw' => 0, 'size' => [4, 2.25]],
         ];
+        $room['seats'] = [
+            ['name' => 'row1_seat1', 'position' => [-1, 0.45, 2], 'yaw' => 180, 'approach' => [-1, 0, 2.6], 'trigger' => 'chair-1'],
+            ['name' => 'row1_seat2', 'position' => [1, 0.45, 2], 'yaw' => 180, 'approach' => [1, 0, 2.6]],
+        ];
         $room['roleplay'] = [[
             'name' => 'counter',
             'a' => ['position' => [2, 0, 2], 'yaw' => 0],
@@ -121,10 +125,39 @@ final class environment_registry_polish_test extends \advanced_testcase {
         $this->assertSame(['name' => 'north_wall_1', 'kind' => 'frame', 'position' => [0.0, 1.6, -9.9], 'yaw' => 0.0,
             'size' => [1.6, 1.2], 'node' => 'frame-1-picture'], $def['slots'][0]);
         $this->assertNull($def['slots'][1]['node']);
+        $this->assertSame(['name' => 'row1_seat1', 'position' => [-1.0, 0.45, 2.0], 'yaw' => 180.0,
+            'approach' => [-1.0, 0.0, 2.6], 'trigger' => 'chair-1'], $def['seats'][0]);
+        $this->assertNull($def['seats'][1]['trigger']);
 
         $this->assertSame('audio/ogg', environment_registry::get_file('testpack', 'a', 'ambient.ogg')['mimetype']);
         $this->assertSame('image/jpeg', environment_registry::get_file('testpack', 'a', 'env.jpg')['mimetype']);
         $this->assertNull(environment_registry::get_file('testpack', 'a', 'other.ogg'));
+    }
+
+    /**
+     * A seat's number is its place in the manifest's list plus 1 (live rooms send it); a lecture hall's 400
+     * seats are kept in order, and a 401st makes the room lose its seats, never the room.
+     */
+    public function test_seat_order_and_limit(): void {
+        $room = self::polished_room();
+        $room['seats'] = [];
+        for ($i = 0; $i < environment_registry::MAX_SEATS; $i++) {
+            $room['seats'][] = ['name' => 'seat_' . $i, 'position' => [-9 + ($i % 19), 0.45, -9 + intdiv($i, 19) * 0.8],
+                'yaw' => 0, 'approach' => [-9 + ($i % 19), 0, -8.7 + intdiv($i, 19) * 0.8]];
+        }
+        $dir = self::make_pack($room);
+        environment_registry::phpunit_set_packs(['testpack' => $dir]);
+        $def = environment_registry::get('testpack/a');
+        $this->assertCount(environment_registry::MAX_SEATS, $def['seats']);
+        foreach ($def['seats'] as $i => $seat) {
+            $this->assertSame('seat_' . $i, $seat['name']);
+        }
+
+        $room['seats'][] = ['name' => 'one_too_many', 'position' => [0, 0.45, 9], 'yaw' => 0, 'approach' => [0, 0, 8.5]];
+        $dir = self::make_pack($room);
+        $parsed = environment_registry::parse_manifest(file_get_contents("{$dir}/environments.json"), 'testpack', $dir);
+        $this->assertArrayHasKey('a', $parsed['rooms']);
+        $this->assertArrayNotHasKey('seats', $parsed['rooms']['a']);
     }
 
     /**
@@ -161,7 +194,7 @@ final class environment_registry_polish_test extends \advanced_testcase {
         $this->assertStringContainsString($expected, implode("\n", $parsed['errors']));
         $this->assertStringContainsString("({$key} ignored)", implode("\n", $parsed['errors']));
         // The other optional keys survive.
-        foreach (array_diff(['view', 'ambient', 'env', 'roleplay', 'slides', 'slots'], [$key]) as $other) {
+        foreach (array_diff(['view', 'ambient', 'env', 'roleplay', 'slides', 'slots', 'seats'], [$key]) as $other) {
             $this->assertArrayHasKey($other, $parsed['rooms']['a']);
         }
     }
@@ -177,6 +210,7 @@ final class environment_registry_polish_test extends \advanced_testcase {
             'a' => ['position' => [2, 0, 2], 'yaw' => 0],
             'b' => ['position' => [2, 0, 4], 'yaw' => 180],
         ];
+        $seat = ['name' => 'seat_1', 'position' => [0, 0.45, 2], 'yaw' => 0, 'approach' => [0, 0, 2.5]];
         $slot = ['name' => 'wall_1', 'kind' => 'frame', 'position' => [0, 1.6, -9.9], 'yaw' => 0, 'size' => [1.6, 1.2]];
         return [
             'view not vectors' => ['view', ['position' => [0, 1.6], 'look' => [0, 1, 0]], 'view must have a position'],
@@ -210,6 +244,13 @@ final class environment_registry_polish_test extends \advanced_testcase {
             'slot too small' => ['slots', [array_merge($slot, ['size' => [0.05, 1]])], 'slots[0].size must be [width, height]'],
             'slot three sizes' => ['slots', [array_merge($slot, ['size' => [1, 1, 1]])], 'slots[0].size must be [width, height]'],
             'slot bad node' => ['slots', [array_merge($slot, ['node' => 'a node'])], 'slots[0].node must match'],
+            'seats not a list' => ['seats', ['a' => 1], 'seats must be a list'],
+            'seat bad name' => ['seats', [['name' => 'Row 1'] + $seat], 'seats[0].name must match'],
+            'seat twice' => ['seats', [$seat, $seat], 'seats[1].name "seat_1" is not unique'],
+            'seat outside' => ['seats', [array_merge($seat, ['position' => [0, 0.45, 50]])], 'seats[0].position is outside'],
+            'seat far approach' => ['seats', [array_merge($seat, ['approach' => [0, 0, 4]])], 'seats[0].approach is more than'],
+            'seat no yaw' => ['seats', [array_diff_key($seat, ['yaw' => 1])], 'seats[0].yaw must be a finite number'],
+            'seat bad trigger' => ['seats', [array_merge($seat, ['trigger' => 'a chair'])], 'seats[0].trigger must match'],
             'roleplay not a list' => ['roleplay', ['a' => $spot], 'roleplay must be a list'],
             'roleplay bad name' => ['roleplay', [['name' => 'Counter!'] + $spot], 'roleplay[0].name must match'],
             'roleplay outside' => ['roleplay', [array_merge($spot, ['b' => ['position' => [2, 0, 40], 'yaw' => 0]])],

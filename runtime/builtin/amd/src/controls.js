@@ -112,6 +112,9 @@ const BUDGET = 500;
 
 /** @var {number[]} Heights of the obstacle rays above a walk-mesh floor: above one stair riser, and the chest. */
 const WALKHEIGHTS = [0.5, 1.1];
+/** @var {number} Seconds of the move into a seat or out of it. */
+const SIT_TIME = 0.6;
+
 /** @var {number} Time constant (s) of the eye following the floor of a walk mesh, so stairs do not bob. */
 const FLOORSMOOTH = 0.12;
 /** @var {number} Most the eased eye floor may lag behind the walk-mesh floor, up or down (m). */
@@ -277,6 +280,8 @@ export const attach = (camera, canvas, options = {}) => {
     let route = null;
     // A ride along a fixed path (a slide down a pole): {points, lengths, total, time, duration, done}.
     let ride = null;
+    // Sitting on a seat ({onLeave(reason)}): the walker stays put, looking about; a move asks to stand up.
+    let seated = null;
     let routeid = 0;
     let queued = null;
     // The turn towards a point at the end of a route: {from, to, time} (radians), or null.
@@ -1746,6 +1751,24 @@ export const attach = (camera, canvas, options = {}) => {
      *
      * @param {number} step Seconds.
      */
+    /**
+     * Stop sitting (if seated) and tell the seat's owner why.
+     *
+     * @param {string} reason 'move' (wants to walk), 'teleport' or 'ride'.
+     */
+    const leaveSeat = (reason) => {
+        if (!seated) {
+            return;
+        }
+        const leave = seated.onLeave;
+        if (reason !== 'move') {
+            seated = null;
+        }
+        if (typeof leave === 'function') {
+            leave(reason);
+        }
+    };
+
     const stepRide = (step) => {
         ride.time += step;
         const f = Math.min(1, ride.time / ride.duration);
@@ -1764,9 +1787,11 @@ export const attach = (camera, canvas, options = {}) => {
         if (f >= 1) {
             const done = ride.done;
             const last = ride.points[ride.points.length - 1];
+            const land = ride.land;
             ride = null;
-            // Stand on the floor there (the walk mesh under the end point), free to walk at once.
-            const wm = walkmesh();
+            // Stand on the floor there (the walk mesh under the end point), free to walk at once; a ride into
+            // a seat ends where it was asked to.
+            const wm = land ? walkmesh() : null;
             const y = wm ? wm.heightAt(last[0], last[2], last[1], WALK_STEP) : null;
             position.set(last[0], y === null ? last[1] : y, last[2]);
             showny = position.y;
@@ -2197,6 +2222,15 @@ export const attach = (camera, canvas, options = {}) => {
             const input = readKeys();
             turnBy(input.turn, step);
             followDevice();
+            if (seated) {
+                // Seated: looking about is free; a step, the stick or a walk asked for stands up first.
+                const wants = Math.abs(input.forward - stickinput.y) > 0.1 || Math.abs(input.right + stickinput.x) > 0.1;
+                if (wants || route) {
+                    leaveSeat('move');
+                }
+                apply();
+                return;
+            }
             if (!walk) {
                 tiltByKeys(input.forward, step);
             } else {
@@ -2219,6 +2253,7 @@ export const attach = (camera, canvas, options = {}) => {
             // A start point, a saved place or a jump is a floor position: flight ends there.
             settle = null;
             ride = null;
+            leaveSeat('teleport');
             if (movement !== 'walk') {
                 setMovement('walk', false);
             }
@@ -2427,9 +2462,11 @@ export const attach = (camera, canvas, options = {}) => {
          * @param {number[][]} points [[x, y, z], ...], at least two, feet heights.
          * @param {number} seconds How long the whole ride takes.
          * @param {Function} [done] Called at the end.
+         * @param {Object} [opts] {seat: true (a move into or out of a seat: a seated walker stays seated),
+         *     land: false (end exactly at the last point, not on the floor under it)}
          * @returns {boolean} whether the ride started
          */
-        rideAlong(points, seconds, done) {
+        rideAlong(points, seconds, done, opts = {}) {
             if (!Array.isArray(points) || points.length < 2 || ride) {
                 return false;
             }
@@ -2449,13 +2486,69 @@ export const attach = (camera, canvas, options = {}) => {
             if (movement !== 'walk') {
                 setMovement('walk', false);
             }
+            if (!opts.seat) {
+                // Any other ride (a slide) stands a seated walker up.
+                leaveSeat('ride');
+            }
             route = null;
             queued = null;
             settle = null;
             turning = null;
             ride = {points: clean, lengths: lengths, total: total, time: 0, duration: Math.max(0.2, Number(seconds) || 1.2),
-                done: done};
+                done: done, land: opts.land !== false};
             return true;
+        },
+
+        /**
+         * Sit on a seat: a short ride to the seated place (feet below the seat so the eye is at seated
+         * height), turning to face the seat's way. Looking about stays free; a step, the stick or a walk
+         * asked for calls onLeave('move'), and the caller stands the walker up (standUp()). A teleport or
+         * another ride ends the sitting at once (onLeave('teleport') or onLeave('ride')).
+         *
+         * @param {number[]} point Where the walker's position goes, [x, y, z] (seat surface y + 0.8 - eye height).
+         * @param {number} seatyaw The way the seated person faces, in degrees (as an item's rotation y).
+         * @param {Function} onLeave Called with the reason when the walker wants to or has to stop sitting.
+         * @returns {boolean} Whether the sitting began.
+         */
+        sit(point, seatyaw, onLeave) {
+            const from = [position.x, position.y, position.z];
+            const to = point.map(Number);
+            const begun = Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]) < 1e-3
+                ? true : this.rideAlong([from, to], SIT_TIME, null, {seat: true, land: false});
+            if (!begun) {
+                return false;
+            }
+            leaveSeat('ride');
+            seated = {onLeave: onLeave};
+            // Yaw θ looks toward (−sin θ, 0, −cos θ); a seat faces (sin ψ, 0, cos ψ): θ = ψ + π.
+            let delta = Number(seatyaw) * Math.PI / 180 + Math.PI - yaw;
+            delta = Math.atan2(Math.sin(delta), Math.cos(delta));
+            if (reducedMotion()) {
+                yaw += delta;
+            } else {
+                turning = {from: yaw, to: yaw + delta, time: 0};
+            }
+            return true;
+        },
+
+        /**
+         * Stand up from a seat to a floor point (found free by the caller), with a short ride.
+         *
+         * @param {number[]} point [x, y, z] on the floor.
+         * @returns {boolean}
+         */
+        standUp(point) {
+            seated = null;
+            return this.rideAlong([[position.x, position.y, position.z], point.map(Number)], SIT_TIME, null, {seat: true});
+        },
+
+        /**
+         * Whether the walker sits on a seat.
+         *
+         * @returns {boolean}
+         */
+        isSeated() {
+            return seated !== null;
         },
 
         /**

@@ -25,6 +25,17 @@ All notable changes to this plugin are documented here. The format follows
   view (`editor_view.js` `setSlots()`), a click on an empty one fills it, a picture file dropped on one is
   stored by the new web service function `mod_vrroom_editor_upload_picture` (registered on upgrade) and put
   there. The inspector has a Description field for pictures.
+- Room manifest key `seats` (`{name, position, yaw, approach, trigger?}`, at most 400, standing point
+  within 0.8 m), validated in `environment_registry::check_seats()` and passed to the viewer; a seat's number is
+  its index plus 1. `seats.js`: a click on a seat (its trigger node, or a room point within 0.45 m of a seat
+  without one; after items and pads) or Enter walks to the standing point and sits (`controls.sit()`: a 0.6 s
+  ride to seat + 0.8 m eye height, turning to the seat's yaw); a step, the stick or a walk stands up
+  (`controls.standUp()`) at the standing point or the nearest free walk-mesh point (rings of 0.25 m up to 3 m,
+  0.5 m from people); a teleport or a slide ends the sitting. Headsets: a fade jump to the standing point.
+  Help lines `guideseat`/`guideseattap`.
+- Live pose key `s` (seat number 1..400, `MAX_SEAT`, transport feature "seats1"; the mesh carries it; the
+  controller drops it for a companion without the feature). The avatar layer gets `getSeat()` and
+  `seatOf(number)`.
 - Node tests stub Moodle's `core/*` modules (`tests/js/support/amd-resolve.mjs`).
 
 ### Fixed

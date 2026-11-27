@@ -1,0 +1,330 @@
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+/**
+ * Seats in the built-in viewer: chairs, benches and stools a room declares, that a visitor can sit on.
+ *
+ * A room's manifest may declare seats ({name, position, yaw, approach, trigger?}; environment_registry
+ * check_seats()). A click or tap on a seat (its trigger node, or a point of the room within REACH of the
+ * seat), or Enter while looking at it, walks to its standing point ('approach') and sits: a short ride to
+ * seated eye height, turning to face the seat's way (controls.sit()). Looking about stays free; a step, the
+ * stick or a click on the floor stands up (controls.standUp()) at the standing point, or the nearest free
+ * floor point when someone stands there or it is off the floor, searched outward in rings. A slide, a jump
+ * ("Take me there", back to the start) or a room change ends the sitting at once.
+ *
+ * A seat's number is its place in the manifest's list plus 1 (0: standing); live rooms send it with the pose
+ * ('s', "seats1"), and a seat another person sits on is not offered (the avatar layer tells who sits where).
+ * In a headset a seat click is a fade jump to the standing point (no seated rig yet).
+ *
+ * @module     vrroomruntime_builtin/seats
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+import {get_string as getString} from 'core/str';
+import Log from 'core/log';
+import {findNode} from 'vrroomruntime_builtin/slides';
+
+/** @var {number} How near (m, in plan) a clicked point of the room must be to a seat with no trigger node. */
+const REACH = 0.45;
+
+/** @var {number} Height (m) of a seated person's eye above the seat surface. */
+export const SEATED_EYE = 0.8;
+
+/** @var {number} How near (m) the walker must be to the standing point to sit at once. */
+const NEAR = 0.8;
+
+/** @var {number} How far (m) a person must keep from a standing point for it to be free. */
+const CLEAR = 0.5;
+
+/** @var {number} Ring step and farthest ring (m) of the search for a free standing point. */
+const RING = [0.25, 3];
+
+/**
+ * A free floor point near a wanted one: the wanted point itself when it is on the floor and nobody stands
+ * within CLEAR of it, else the first such point on rings of RING[0] outwards, up to RING[1].
+ *
+ * @param {number[]} want [x, y, z].
+ * @param {Object|null} walk The walk mesh API ({heightAt(x, z, nearY, within)}), or null (flat floor at y).
+ * @param {number[][]} people [[x, z], ...] where others stand.
+ * @returns {number[]} [x, y, z].
+ */
+export const freeSpot = (want, walk, people) => {
+    const clear = (x, z) => people.every((p) => Math.hypot(p[0] - x, p[1] - z) >= CLEAR);
+    const floorAt = (x, z) => (walk ? walk.heightAt(x, z, want[1], 0.5) : want[1]);
+    for (let r = 0; r <= RING[1] + 1e-6; r += RING[0]) {
+        const steps = r === 0 ? 1 : Math.max(8, Math.round(2 * Math.PI * r / RING[0]));
+        for (let k = 0; k < steps; k++) {
+            const a = 2 * Math.PI * k / steps;
+            const x = want[0] + r * Math.sin(a);
+            const z = want[2] + r * Math.cos(a);
+            const y = floorAt(x, z);
+            if (y !== null && y !== undefined && clear(x, z)) {
+                return [x, y, z];
+            }
+        }
+    }
+    return want.slice();
+};
+
+/**
+ * The seat a clicked point of the room belongs to: within REACH in plan of a seat with no trigger, and not
+ * farther than a seat's height above or below it.
+ *
+ * @param {Object[]} seats The room's seats.
+ * @param {number[]} point [x, y, z].
+ * @returns {number} The seat's index, or -1.
+ */
+export const seatNear = (seats, point) => {
+    let best = -1;
+    let bestd = REACH;
+    seats.forEach((seat, i) => {
+        if (seat.trigger) {
+            return;
+        }
+        const d = Math.hypot(seat.position[0] - point[0], seat.position[2] - point[2]);
+        if (d <= bestd && Math.abs(seat.position[1] - point[1]) < 0.8) {
+            best = i;
+            bestd = d;
+        }
+    });
+    return best;
+};
+
+/**
+ * Create the seats of the current room.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} env {controls, camera, eye (eye height), isXr(), jump(position, yaw), announce(text),
+ *     walk() (the walk mesh API or null), people() ([[x, z], ...] of others), taken() (Set of seat numbers
+ *     others sit on), onChange(number) (the own seat number, 0 standing), helpLines (the help's seat lines)}
+ * @returns {Object} {setRoom(root, ...environments), click(ndc), select(object), current(), seatOf(number),
+ *     update(dt), dispose()}
+ */
+export const createSeats = (THREE, env) => {
+    const {controls, camera} = env;
+    const raycaster = new THREE.Raycaster();
+    let seats = [];
+    let nodes = [];
+    let roomroot = null;
+    let pending = -1;
+    let mine = 0;
+    const strings = {};
+    ['seatsitting', 'seatstanding', 'seattaken'].forEach((key) => {
+        getString(key, 'vrroomruntime_builtin').then((s) => {
+            strings[key] = s;
+            return s;
+        }).catch((e) => Log.debug(e));
+    });
+    const say = (key, a) => {
+        if (!env.announce) {
+            return;
+        }
+        if (a === undefined && strings[key]) {
+            env.announce(strings[key]);
+        } else {
+            getString(key, 'vrroomruntime_builtin', a).then(env.announce).catch((e) => Log.debug(e));
+        }
+    };
+    const setMine = (number) => {
+        if (number !== mine) {
+            mine = number;
+            if (env.onChange) {
+                env.onChange(number);
+            }
+        }
+    };
+    const label = (seat) => String(seat.name).replace(/_+/g, ' ');
+
+    /**
+     * The walker wants to, or has to, stop sitting.
+     *
+     * @param {string} reason 'move' (stand up here), 'teleport' or 'ride' (already standing elsewhere).
+     */
+    const onLeave = (reason) => {
+        const seat = seats[mine - 1];
+        setMine(0);
+        if (reason === 'move' && seat) {
+            controls.standUp(freeSpot(seat.approach, env.walk(), env.people()));
+        }
+        say('seatstanding');
+    };
+
+    const sitOn = (i) => {
+        const seat = seats[i];
+        const eye = Number(env.eye) || 1.6;
+        const point = [seat.position[0], seat.position[1] + SEATED_EYE - eye, seat.position[2]];
+        if (controls.sit(point, seat.yaw, onLeave)) {
+            setMine(i + 1);
+            say('seatsitting', label(seat));
+        }
+    };
+
+    /**
+     * Take a seat: sit at once when near its standing point, else walk there first.
+     *
+     * @param {number} i The seat's index.
+     */
+    const use = (i) => {
+        const seat = seats[i];
+        if (!seat || mine === i + 1) {
+            return;
+        }
+        if (env.taken().has(i + 1)) {
+            say('seattaken', label(seat));
+            return;
+        }
+        if (env.isXr()) {
+            env.jump(seat.approach, null);
+            return;
+        }
+        const p = controls.getPosition();
+        const level = Math.abs(p[1] - seat.approach[1]) < 1;
+        if (level && Math.hypot(p[0] - seat.approach[0], p[2] - seat.approach[2]) <= NEAR) {
+            sitOn(i);
+            return;
+        }
+        if (controls.getMovement() === 'walk' && controls.walkToGoal(seat.approach, {land: true, nojump: true})) {
+            pending = i;
+        }
+    };
+
+    /**
+     * The seat a hit object or point belongs to.
+     *
+     * @param {Object} hit A raycast hit.
+     * @returns {number} Index or -1.
+     */
+    const seatOfHit = (hit) => {
+        const ancestors = new Set();
+        for (let o = hit.object; o; o = o.parent) {
+            ancestors.add(o);
+        }
+        const byNode = nodes.findIndex((n) => n && ancestors.has(n));
+        if (byNode >= 0) {
+            return byNode;
+        }
+        return seatNear(seats, [hit.point.x, hit.point.y, hit.point.z]);
+    };
+
+    const pick = (ndc) => {
+        if (!roomroot || !seats.length || !ndc) {
+            return -1;
+        }
+        raycaster.setFromCamera(new THREE.Vector2(ndc.x, ndc.y), camera);
+        const hit = raycaster.intersectObject(roomroot, true)[0];
+        return hit ? seatOfHit(hit) : -1;
+    };
+
+    return {
+        /**
+         * Take this room's seats (none in a photo room).
+         *
+         * @param {Object|null} root The room's root group.
+         * @param {...Object} environments Environment objects to look in (doc.environment, handle.environment).
+         */
+        setRoom(root, ...environments) {
+            pending = -1;
+            setMine(0);
+            roomroot = root;
+            const source = environments.find((e) => e && Array.isArray(e.seats) && e.seats.length);
+            seats = root && source ? source.seats.filter((s) => s && Array.isArray(s.position) && Array.isArray(s.approach))
+                .map((s) => Object.assign({}, s, {yaw: Number(s.yaw) || 0})) : [];
+            nodes = seats.map((s) => (s.trigger ? findNode(root, String(s.trigger)) : null));
+            (env.helpLines || []).forEach((line) => line.classList.toggle('d-none', !seats.length));
+        },
+
+        /**
+         * A click or tap at a point of the view (or Enter, at the centre): take the seat there.
+         *
+         * @param {Object} ndc {x, y} in normalised device coordinates.
+         * @returns {boolean} Whether a seat took the click.
+         */
+        click(ndc) {
+            const i = pick(ndc);
+            if (i < 0) {
+                return false;
+            }
+            use(i);
+            return true;
+        },
+
+        /**
+         * A headset's select on an object of the room.
+         *
+         * @param {Object} object The object selected.
+         * @returns {boolean} Whether it was a seat.
+         */
+        select(object) {
+            const ancestors = new Set();
+            for (let o = object; o; o = o.parent) {
+                ancestors.add(o);
+            }
+            const i = nodes.findIndex((n) => n && ancestors.has(n));
+            if (i < 0) {
+                return false;
+            }
+            use(i);
+            return true;
+        },
+
+        /**
+         * The own seat number (0: standing).
+         *
+         * @returns {number}
+         */
+        current() {
+            return mine;
+        },
+
+        /**
+         * A seat by its number, for drawing a seated person: {position, yaw}, or null.
+         *
+         * @param {number} number 1..seats.
+         * @returns {Object|null}
+         */
+        seatOf(number) {
+            const seat = seats[number - 1];
+            return seat ? {position: seat.position.slice(), yaw: seat.yaw} : null;
+        },
+
+        /**
+         * Sit down on arrival after a walk to a seat.
+         */
+        update() {
+            if (pending >= 0 && !controls.isWalking()) {
+                const i = pending;
+                pending = -1;
+                const p = controls.getPosition();
+                const seat = seats[i];
+                if (seat && Math.hypot(p[0] - seat.approach[0], p[2] - seat.approach[2]) <= NEAR) {
+                    if (env.taken().has(i + 1)) {
+                        say('seattaken', label(seat));
+                    } else {
+                        sitOn(i);
+                    }
+                }
+            }
+        },
+
+        /** Forget the room. */
+        dispose() {
+            seats = [];
+            nodes = [];
+            roomroot = null;
+            pending = -1;
+        },
+    };
+};

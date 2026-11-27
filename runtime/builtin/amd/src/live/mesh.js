@@ -871,13 +871,14 @@ class MeshTransport extends Transport {
     }
 
     /**
-     * The mesh carries the gestures of a pose ("hands1"): browsers decode them with the same codec.
+     * The mesh carries the gestures ("hands1") and the seat ("seats1") of a pose: browsers decode them with
+     * the same codec.
      *
      * @param {string} name Feature name.
      * @returns {boolean}
      */
     hasFeature(name) {
-        return name === 'hands1';
+        return name === 'hands1' || name === 'seats1';
     }
 
     /**

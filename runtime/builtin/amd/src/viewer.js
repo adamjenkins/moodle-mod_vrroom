@@ -50,6 +50,7 @@ import {createCoach} from 'vrroomruntime_builtin/coach';
 import {createRolePlay} from 'vrroomruntime_builtin/rolecard';
 import {createSlides} from 'vrroomruntime_builtin/slides';
 import {applySlotPictures} from 'vrroomruntime_builtin/slotpictures';
+import {createSeats} from 'vrroomruntime_builtin/seats';
 import {createStations} from 'vrroomruntime_builtin/stations';
 import {layoutKey, spreadOffset} from 'vrroomruntime_builtin/spawn';
 import {region, plainText, announce, showMessage, clearMessage, startScene, showStageNotice, closeStageNotice}
@@ -505,6 +506,9 @@ const run = (p) => {
         getGrip: (h) => (xrinput ? xrinput.getGrip(h) : null),
         getHand: (i) => renderer.xr.getHand(i),
         isPanorama: () => isPanorama(),
+        // The own seat number (0: standing; sent with the pose as s) and a seat by its number (a peer's s).
+        getSeat: () => seats.current(),
+        seatOf: (number) => seats.seatOf(number),
         // The walk floor under a person (null: none there, or no walk mesh): avatars stand on it.
         floorAt: (x, z, nearY) => {
             const walk = currentWalk();
@@ -1570,7 +1574,8 @@ const run = (p) => {
                 approach(item);
                 return true;
             }
-            return false;
+            // A seat (after the room's things, so a station next to a chair stays the station).
+            return seats.click(ndc);
         },
         onActivate: () => {
             if (slides.click({x: 0, y: 0})) {
@@ -1579,6 +1584,9 @@ const run = (p) => {
             const item = pick({x: 0, y: 0}, isPanorama() ? PANORAMA_REACH : REACH);
             if (item) {
                 activate(item);
+                return;
+            }
+            if (seats.click({x: 0, y: 0})) {
                 return;
             }
             // Enter inside a station's zone counts as its visit.
@@ -1793,6 +1801,17 @@ const run = (p) => {
         announce: (text) => announce(root, text),
         helpLines: Array.from(root.querySelectorAll('[data-guide-slide]')),
     });
+    // Seats a visitor can sit on (seats.js); live rooms send the own seat with the pose (avatar layer).
+    const seats = createSeats(THREE, {
+        controls: controls, camera: camera, eye: EYE,
+        isXr: () => !!xrmode,
+        jump: (position, yaw) => jumpTo(position, yaw),
+        announce: (text) => announce(root, text),
+        walk: () => currentWalk(),
+        people: () => (avatars ? avatars.getPeerPositions() : []),
+        taken: () => (avatars && avatars.getPeerSeats ? avatars.getPeerSeats() : new Set()),
+        helpLines: Array.from(root.querySelectorAll('[data-guide-seat]')),
+    });
     // Sound: the HUD's switch, and the audio context made on the first click or key in the room.
     const unbindsound = bindSoundButton(stage.querySelector('[data-action="vrroom-sound-toggle"]'));
     stage.addEventListener('pointerdown', primeSound);
@@ -1903,7 +1922,7 @@ const run = (p) => {
             xr.exit();
             return true;
         }
-        if (xrmode === 'vr' && slides.select(object)) {
+        if (xrmode === 'vr' && (slides.select(object) || seats.select(object))) {
             return true;
         }
         const pad = padOf(object);
@@ -2300,6 +2319,7 @@ const run = (p) => {
         // Role-play rings and badges of this room (none in a photo room); the coach's tip may change.
         roleplay.setRoom(panorama ? null : current.handle.root, current.doc.environment, current.handle.environment);
         slides.setRoom(panorama ? null : current.handle.root, current.doc.environment, current.handle.environment);
+        seats.setRoom(panorama ? null : current.handle.root, current.doc.environment, current.handle.environment);
         applySlotPictures(panorama ? null : current.handle.root, current.doc);
         coach.setRoom();
         updateXrButtons();
@@ -2469,6 +2489,7 @@ const run = (p) => {
         }
         guide.update(dt);
         slides.update(dt);
+        seats.update(dt);
         showPathShown();
         if (avatars) {
             avatars.update(dt, performance.now());
@@ -2632,6 +2653,7 @@ const run = (p) => {
             coach.dispose();
             roleplay.dispose();
             slides.dispose();
+            seats.dispose();
             unsubscribe();
             stage.removeEventListener('click', onHudClick);
             stage.removeEventListener('pointerdown', primeSound);

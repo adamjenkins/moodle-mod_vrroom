@@ -31,9 +31,9 @@ namespace mod_vrroom\local\scene;
  * A room may also give a walk mesh ('walk': a .glb file in its own folder, never drawn; the viewer stands the
  * visitor on it), named floors ('levels': name string key, floor height, optional start and station anchors)
  * and teleport pads ('links'), an opening view ('view'), a looping room sound ('ambient'), an environment
- * map ('env'), role-play spots ('roleplay'), slides ('slides': a pole down to the floor below) and picture
- * slots ('slots': named places made to hold a picture the teacher puts there); a bad value in any optional
- * key drops only that key.
+ * map ('env'), role-play spots ('roleplay'), slides ('slides': a pole down to the floor below), picture
+ * slots ('slots': named places made to hold a picture the teacher puts there) and seats ('seats': chairs a
+ * visitor can sit on); a bad value in any optional key drops only that key.
  * The station list is the top-level anchors followed by every level's anchors.
  *
  * Definitions of both kinds have the same layout keys as a preset ('spawn', 'bounds', 'anchors',
@@ -93,7 +93,7 @@ final class environment_registry {
     /** @var string[] Optional floor keys a room keeps working without: an error in them leaves the room flat. */
     public const FLOOR_KEYS = ['walk', 'levels', 'links'];
     /** @var string[] Every optional key a room keeps working without: a bad one is dropped, never the room. */
-    public const OPTIONAL_KEYS = ['walk', 'levels', 'links', 'view', 'ambient', 'env', 'roleplay', 'slides', 'slots'];
+    public const OPTIONAL_KEYS = ['walk', 'levels', 'links', 'view', 'ambient', 'env', 'roleplay', 'slides', 'slots', 'seats'];
     /** @var string Pattern of an ambient sound file name (a file in the room's own folder). */
     public const AMBIENT_PATTERN = '/^[a-z0-9][a-z0-9_-]{0,39}\.(ogg|mp3|wav)$/';
     /** @var string Pattern of an environment map image file name (a file in the room's own folder). */
@@ -124,6 +124,12 @@ final class environment_registry {
 
     /** @var float[] Smallest and largest edge of a slot in metres. */
     public const SLOT_EDGE = [0.1, 20.0];
+
+    /** @var int Most seats a room may declare (a lecture hall); a seat's number on the wire is 1 to MAX_SEATS. */
+    public const MAX_SEATS = 400;
+
+    /** @var float Farthest a seat's standing point may be from the seat, in plan (m). */
+    public const SEAT_REACH = 0.8;
     /** @var string Pattern of a role-play spot name. */
     public const ROLEPLAY_NAME_PATTERN = '/^[a-z0-9][a-z0-9_]{0,59}$/';
     /** @var int Longest role name or prompt in characters. */
@@ -294,6 +300,7 @@ final class environment_registry {
             'roleplay' => [],
             'slides' => [],
             'slots' => [],
+            'seats' => [],
             'pack' => $pack,
             'room' => $room,
             'credit' => '',
@@ -732,6 +739,7 @@ final class environment_registry {
         self::check_roleplay($room, $errors);
         self::check_slides($room, $errors);
         self::check_slots($room, $errors);
+        self::check_seats($room, $errors);
 
         if (array_key_exists('sky', $room) && !self::is_colour($room['sky'])) {
             $errors[] = 'sky must be a #rrggbb colour';
@@ -1159,6 +1167,67 @@ final class environment_registry {
     }
 
     /**
+     * Check a room's seats: at most MAX_SEATS, each a unique name, the seat surface centre [x, y, z] inside
+     * bounds, a yaw in degrees (the way a seated person faces), a standing point [x, y, z] inside bounds
+     * within SEAT_REACH of the seat in plan, and optionally the node of room.glb that is clicked to sit.
+     *
+     * A seat's number is its place in this list plus 1; live rooms send it (0: standing).
+     *
+     * @param array $room manifest room
+     * @param string[] $errors errors, appended to
+     */
+    private static function check_seats(array $room, array &$errors): void {
+        if (!array_key_exists('seats', $room)) {
+            return;
+        }
+        $seats = $room['seats'];
+        if (!is_array($seats) || !array_is_list($seats) || count($seats) > self::MAX_SEATS) {
+            $errors[] = 'seats must be a list of at most ' . self::MAX_SEATS . ' seats';
+            return;
+        }
+        $bounds = $room['bounds'] ?? null;
+        $okbounds = self::is_box($bounds);
+        $names = [];
+        foreach ($seats as $i => $seat) {
+            if (!is_array($seat) || ($seat !== [] && array_is_list($seat))) {
+                $errors[] = "seats[{$i}] must be an object";
+                continue;
+            }
+            $name = $seat['name'] ?? null;
+            if (!is_string($name) || preg_match(self::SLOT_NAME_PATTERN, $name) !== 1) {
+                $errors[] = "seats[{$i}].name must match " . self::SLOT_NAME_PATTERN;
+            } else if (isset($names[$name])) {
+                $errors[] = "seats[{$i}].name \"{$name}\" is not unique";
+            } else {
+                $names[$name] = true;
+            }
+            foreach (['position', 'approach'] as $key) {
+                if (!self::is_vector($seat[$key] ?? null)) {
+                    $errors[] = "seats[{$i}].{$key} must be 3 finite numbers";
+                } else if ($okbounds && !self::in_bounds($seat[$key], $bounds)) {
+                    $errors[] = "seats[{$i}].{$key} is outside bounds";
+                }
+            }
+            if (!self::is_number($seat['yaw'] ?? null)) {
+                $errors[] = "seats[{$i}].yaw must be a finite number";
+            }
+            if (self::is_vector($seat['position'] ?? null) && self::is_vector($seat['approach'] ?? null)) {
+                $dx = (float)$seat['position'][0] - (float)$seat['approach'][0];
+                $dz = (float)$seat['position'][2] - (float)$seat['approach'][2];
+                $reach = hypot($dx, $dz);
+                if ($reach > self::SEAT_REACH) {
+                    $errors[] = "seats[{$i}].approach is more than " . self::SEAT_REACH . ' m from the seat';
+                }
+            }
+            if (array_key_exists('trigger', $seat)) {
+                if (!is_string($seat['trigger']) || preg_match(self::SLIDE_NAME_PATTERN, $seat['trigger']) !== 1) {
+                    $errors[] = "seats[{$i}].trigger must match " . self::SLIDE_NAME_PATTERN;
+                }
+            }
+        }
+    }
+
+    /**
      * Check a room's role-play spots: at most MAX_ROLEPLAY, each a name, two placements a and b inside
      * bounds and optional roles (exactly two, each a name and a prompt).
      *
@@ -1311,6 +1380,27 @@ final class environment_registry {
             ];
         }
         return $slots;
+    }
+
+    /**
+     * The seats a definition carries (already checked), as numbers, in manifest order (a seat's number is its
+     * index plus 1).
+     *
+     * @param array $raw manifest room
+     * @return array list of ['name', 'position' => [x, y, z], 'yaw', 'approach' => [x, y, z], 'trigger' => string|null]
+     */
+    private static function def_seats(array $raw): array {
+        $seats = [];
+        foreach ($raw['seats'] ?? [] as $seat) {
+            $seats[] = [
+                'name' => $seat['name'],
+                'position' => array_map('floatval', $seat['position']),
+                'yaw' => (float)$seat['yaw'],
+                'approach' => array_map('floatval', $seat['approach']),
+                'trigger' => $seat['trigger'] ?? null,
+            ];
+        }
+        return $seats;
     }
 
     /**
@@ -1532,6 +1622,7 @@ final class environment_registry {
             'roleplay' => self::def_roleplay($pack, $raw),
             'slides' => self::def_slides($raw),
             'slots' => self::def_slots($raw),
+            'seats' => self::def_seats($raw),
             'pack' => $pack,
             'room' => $room,
             'credit' => $raw['credit'],

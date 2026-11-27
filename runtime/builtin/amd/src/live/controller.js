@@ -688,6 +688,10 @@ class LiveController extends Emitter {
         if (message.g && typeof this.transport.hasFeature === 'function' && !this.transport.hasFeature('hands1')) {
             delete message.g;
         }
+        // The seat ("seats1") likewise: a companion that does not know it would drop the whole key.
+        if (message.s && typeof this.transport.hasFeature === 'function' && !this.transport.hasFeature('seats1')) {
+            delete message.s;
+        }
         if (typeof pose.sc === 'string' && pose.sc && pose.sc !== this.sceneid && this.mode !== 'list') {
             this.sceneid = pose.sc;
             this.sendState();
