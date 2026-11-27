@@ -49,6 +49,7 @@ import {briefOf as liveFallbackBrief} from 'vrroomruntime_builtin/live/fallback'
 import {createStagebar} from 'vrroomruntime_builtin/stagebar';
 import {createCoach} from 'vrroomruntime_builtin/coach';
 import {createRolePlay} from 'vrroomruntime_builtin/rolecard';
+import {createSlides} from 'vrroomruntime_builtin/slides';
 import {createStations} from 'vrroomruntime_builtin/stations';
 import {layoutKey, spreadOffset} from 'vrroomruntime_builtin/spawn';
 import {region, plainText, announce, showMessage, clearMessage, startScene, showStageNotice, closeStageNotice}
@@ -1544,6 +1545,9 @@ const run = (p) => {
         onJump: (position, yaw) => jumpTo(position, Number.isFinite(yaw) ? yaw : null),
         retarget: (point) => retargetClick(point),
         onClick: (ndc) => {
+            if (slides.click(ndc)) {
+                return true;
+            }
             const pad = pickPad(ndc);
             if (pad) {
                 usePad(pad);
@@ -1557,6 +1561,9 @@ const run = (p) => {
             return false;
         },
         onActivate: () => {
+            if (slides.click({x: 0, y: 0})) {
+                return;
+            }
             const item = pick({x: 0, y: 0}, isPanorama() ? PANORAMA_REACH : REACH);
             if (item) {
                 activate(item);
@@ -1765,6 +1772,15 @@ const run = (p) => {
         panelOpen: () => panels.isOpen(),
     });
     const roleplay = createRolePlay(root);
+    // Slides (the fire station's pole): a click on the pole from its floor carries the walker down.
+    const slides = createSlides(THREE, {
+        controls: controls, camera: camera, canvas: canvas, scene3: scene3,
+        isXr: () => !!xrmode,
+        jump: (position, yaw) => jumpTo(position, yaw),
+        isPaused: () => !!switching,
+        announce: (text) => announce(root, text),
+        helpLines: Array.from(root.querySelectorAll('[data-guide-slide]')),
+    });
     // Sound: the HUD's switch, and the audio context made on the first click or key in the room.
     const unbindsound = bindSoundButton(stage.querySelector('[data-action="vrroom-sound-toggle"]'));
     stage.addEventListener('pointerdown', primeSound);
@@ -1873,6 +1889,9 @@ const run = (p) => {
         }
         if (wrist && wrist.isExit(object)) {
             xr.exit();
+            return true;
+        }
+        if (xrmode === 'vr' && slides.select(object)) {
             return true;
         }
         const pad = padOf(object);
@@ -2268,6 +2287,7 @@ const run = (p) => {
         stagebar.setPanorama(panorama);
         // Role-play rings and badges of this room (none in a photo room); the coach's tip may change.
         roleplay.setRoom(panorama ? null : current.handle.root, current.doc.environment, current.handle.environment);
+        slides.setRoom(panorama ? null : current.handle.root, current.doc.environment, current.handle.environment);
         coach.setRoom();
         updateXrButtons();
         updateFlyToggle();
@@ -2435,6 +2455,7 @@ const run = (p) => {
             roleplay.update(standing);
         }
         guide.update(dt);
+        slides.update(dt);
         showPathShown();
         if (avatars) {
             avatars.update(dt, performance.now());
@@ -2597,6 +2618,7 @@ const run = (p) => {
             stagebar.dispose();
             coach.dispose();
             roleplay.dispose();
+            slides.dispose();
             unsubscribe();
             stage.removeEventListener('click', onHudClick);
             stage.removeEventListener('pointerdown', primeSound);

@@ -275,6 +275,8 @@ export const attach = (camera, canvas, options = {}) => {
     // index, length, speed, time, face: THREE.Vector3|null, id}, or null. A walk asked for while flying waits
     // for the landing in queued.
     let route = null;
+    // A ride along a fixed path (a slide down a pole): {points, lengths, total, time, duration, done}.
+    let ride = null;
     let routeid = 0;
     let queued = null;
     // The turn towards a point at the end of a route: {from, to, time} (radians), or null.
@@ -297,6 +299,9 @@ export const attach = (camera, canvas, options = {}) => {
     const ray = new THREE.Raycaster();
     const origin = new THREE.Vector3();
     const direction = new THREE.Vector3();
+    // The look back along a move, to tell a walker inside something from one outside it (exitAhead()).
+    const backray = new THREE.Raycaster();
+    const backdir = new THREE.Vector3();
     const listeners = [];
     // Walking (off in a 360° photo room), the pitch limit, touch pointers for a pinch.
     let walk = true;
@@ -410,6 +415,46 @@ export const attach = (camera, canvas, options = {}) => {
     };
 
     /**
+     * Whether a ray's first hit is the far side of a solid the walker is standing inside (a railing post
+     * or a bar it got into), so that going this way is the way out: the solid is hit from inside both
+     * ahead and behind, and the exit ahead is the nearer one. Such a hit never blocks the walker: a walker
+     * caught inside something always gets out by the nearer side, never through to the far one.
+     *
+     * @param {Object[]} hits The ray's intersections, nearest first (origin and direction set on `ray`).
+     * @param {Object[]} meshes Obstacles (double-sided meanwhile).
+     * @param {number} dirx Unit direction x.
+     * @param {number} dirz Unit direction z.
+     * @returns {number|null} the index of the exit hit to skip, or null
+     */
+    const exitAhead = (hits, meshes, dirx, dirz) => {
+        const first = hits[0];
+        if (!first || !first.face || first.distance >= RADIUS || !facesAlong(first, dirx, dirz)) {
+            return null;
+        }
+        backray.set(ray.ray.origin, backdir.set(-dirx, 0, -dirz));
+        backray.far = RADIUS;
+        const behind = backray.intersectObjects(meshes, false)[0];
+        if (!behind || behind.object !== first.object || !facesAlong(behind, -dirx, -dirz)
+                || behind.distance < first.distance) {
+            return null;
+        }
+        return 0;
+    };
+
+    /**
+     * Whether a hit face points along a horizontal direction (the ray met it from behind).
+     *
+     * @param {Object} hit three.js intersection.
+     * @param {number} dirx Direction x.
+     * @param {number} dirz Direction z.
+     * @returns {boolean}
+     */
+    const facesAlong = (hit, dirx, dirz) => {
+        const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
+        return normal.x * dirx + normal.z * dirz > 1e-6;
+    };
+
+    /**
      * The nearest obstacle within reach along a horizontal direction, at knee or chest height.
      *
      * Faces count from both sides, so single-sided walls stop the walker from either side.
@@ -435,7 +480,9 @@ export const attach = (camera, canvas, options = {}) => {
             heights.forEach((height) => {
                 origin.set(position.x, base + height, position.z);
                 ray.set(origin, direction);
-                const hit = ray.intersectObjects(meshes, false)[0];
+                const hits = ray.intersectObjects(meshes, false);
+                // A walker inside something (a post) is not stopped by the far side of it when that side is the way out.
+                const hit = exitAhead(hits, meshes, dirx, dirz) === null ? hits[0] : hits[1];
                 if (hit && hit.face && (!nearest || hit.distance < nearest.distance)) {
                     nearest = hit;
                 }
@@ -532,6 +579,33 @@ export const attach = (camera, canvas, options = {}) => {
     };
 
     /**
+     * Stand on the walk mesh at (x, z) after checking the straight way there for obstacles: stop a body
+     * radius short of the first one, as every other move does.
+     *
+     * @param {Object} wm Walk API.
+     * @param {number} x Wanted x.
+     * @param {number} z Wanted z.
+     * @returns {boolean} Whether the walker moved.
+     */
+    const guardedStand = (wm, x, z) => {
+        const dx = x - position.x;
+        const dz = z - position.z;
+        const length = Math.hypot(dx, dz);
+        if (length < 1e-9) {
+            return false;
+        }
+        const hit = nearestObstacle(dx / length, dz / length, length + RADIUS);
+        if (!hit) {
+            return standOn(wm, x, z);
+        }
+        const allowed = Math.min(length, hit.distance - RADIUS);
+        if (allowed < 1e-4) {
+            return false;
+        }
+        return standOn(wm, position.x + dx / length * allowed, position.z + dz / length * allowed);
+    };
+
+    /**
      * Move to a floor point: at once on the flat floor; on a walk mesh only onto walk-mesh floor within a
      * step of the current one, else along x or z alone (sliding along an edge), else not at all.
      *
@@ -546,7 +620,9 @@ export const attach = (camera, canvas, options = {}) => {
             position.z = z;
             return true;
         }
-        return standOn(wm, x, z) || standOn(wm, x, position.z) || standOn(wm, position.x, z);
+        // Along x or z alone (sliding along a walk-mesh edge): those moves are checked for obstacles too, so
+        // sliding along an edge never takes the walker into a railing post beside it.
+        return standOn(wm, x, z) || guardedStand(wm, x, position.z) || guardedStand(wm, position.x, z);
     };
 
     /**
@@ -1664,6 +1740,42 @@ export const attach = (camera, canvas, options = {}) => {
         return startWalk(goal, walkopts);
     };
 
+    /**
+     * Advance a ride: along the path by arc length, eased in and out (slow, fast, slow), the facing kept.
+     * At the end the walker stands on the floor at the last point.
+     *
+     * @param {number} step Seconds.
+     */
+    const stepRide = (step) => {
+        ride.time += step;
+        const f = Math.min(1, ride.time / ride.duration);
+        const eased = f * f * f * (f * (f * 6 - 15) + 10);
+        let along = eased * ride.total;
+        let i = 0;
+        while (i < ride.lengths.length - 1 && along > ride.lengths[i]) {
+            along -= ride.lengths[i];
+            i++;
+        }
+        const a = ride.points[i];
+        const b = ride.points[i + 1];
+        const t = ride.lengths[i] > 0 ? Math.min(1, along / ride.lengths[i]) : 1;
+        position.set(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t);
+        showny = position.y;
+        if (f >= 1) {
+            const done = ride.done;
+            const last = ride.points[ride.points.length - 1];
+            ride = null;
+            // Stand on the floor there (the walk mesh under the end point), free to walk at once.
+            const wm = walkmesh();
+            const y = wm ? wm.heightAt(last[0], last[2], last[1], WALK_STEP) : null;
+            position.set(last[0], y === null ? last[1] : y, last[2]);
+            showny = position.y;
+            if (typeof done === 'function') {
+                done();
+            }
+        }
+    };
+
     const apply = () => {
         // The bump: a short give-back, out and in again.
         let ox = 0;
@@ -1906,6 +2018,10 @@ export const attach = (camera, canvas, options = {}) => {
         if (!click) {
             return;
         }
+        if (ride) {
+            // Mid-slide: clicks wait until the walker is down.
+            return;
+        }
         const point = ndc(e.clientX, e.clientY);
         // A new click ends the walk on its way; a walk it asks for replaces it (Shift-click runs).
         if (e.shiftKey) {
@@ -2073,6 +2189,11 @@ export const attach = (camera, canvas, options = {}) => {
                     turning = null;
                 }
             }
+            if (ride) {
+                stepRide(step);
+                apply();
+                return;
+            }
             const input = readKeys();
             turnBy(input.turn, step);
             followDevice();
@@ -2097,6 +2218,7 @@ export const attach = (camera, canvas, options = {}) => {
         teleport(pos, yawdeg) {
             // A start point, a saved place or a jump is a floor position: flight ends there.
             settle = null;
+            ride = null;
             if (movement !== 'walk') {
                 setMovement('walk', false);
             }
@@ -2299,6 +2421,53 @@ export const attach = (camera, canvas, options = {}) => {
         },
 
         /** End a click-to-walk on its way. */
+        /**
+         * Ride along a path of floor points, ignoring obstacles (a slide down a pole), in walk mode. Keys,
+         * the stick and clicks do nothing meanwhile; at the end the walker stands at the last point.
+         *
+         * @param {number[][]} points [[x, y, z], ...], at least two, feet heights.
+         * @param {number} seconds How long the whole ride takes.
+         * @param {Function} [done] Called at the end.
+         * @returns {boolean} whether the ride started
+         */
+        rideAlong(points, seconds, done) {
+            if (!Array.isArray(points) || points.length < 2 || ride) {
+                return false;
+            }
+            const clean = points.map((p) => [Number(p[0]), Number(p[1]), Number(p[2])]);
+            if (clean.some((p) => p.some((v) => !Number.isFinite(v)))) {
+                return false;
+            }
+            const lengths = [];
+            for (let k = 1; k < clean.length; k++) {
+                const [a, b] = [clean[k - 1], clean[k]];
+                lengths.push(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]));
+            }
+            const total = lengths.reduce((sum, l) => sum + l, 0);
+            if (total < 1e-3) {
+                return false;
+            }
+            if (movement !== 'walk') {
+                setMovement('walk', false);
+            }
+            route = null;
+            queued = null;
+            settle = null;
+            turning = null;
+            ride = {points: clean, lengths: lengths, total: total, time: 0, duration: Math.max(0.2, Number(seconds) || 1.2),
+                done: done};
+            return true;
+        },
+
+        /**
+         * Whether a ride (rideAlong) is under way.
+         *
+         * @returns {boolean}
+         */
+        isRiding() {
+            return ride !== null;
+        },
+
         stopWalk() {
             route = null;
             queued = null;

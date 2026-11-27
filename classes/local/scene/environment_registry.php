@@ -31,7 +31,8 @@ namespace mod_vrroom\local\scene;
  * A room may also give a walk mesh ('walk': a .glb file in its own folder, never drawn; the viewer stands the
  * visitor on it), named floors ('levels': name string key, floor height, optional start and station anchors)
  * and teleport pads ('links'), an opening view ('view'), a looping room sound ('ambient'), an environment
- * map ('env') and role-play spots ('roleplay'); a bad value in any optional key drops only that key.
+ * map ('env'), role-play spots ('roleplay') and slides ('slides': a pole down to the floor below); a bad
+ * value in any optional key drops only that key.
  * The station list is the top-level anchors followed by every level's anchors.
  *
  * Definitions of both kinds have the same layout keys as a preset ('spawn', 'bounds', 'anchors',
@@ -91,7 +92,7 @@ final class environment_registry {
     /** @var string[] Optional floor keys a room keeps working without: an error in them leaves the room flat. */
     public const FLOOR_KEYS = ['walk', 'levels', 'links'];
     /** @var string[] Every optional key a room keeps working without: a bad one is dropped, never the room. */
-    public const OPTIONAL_KEYS = ['walk', 'levels', 'links', 'view', 'ambient', 'env', 'roleplay'];
+    public const OPTIONAL_KEYS = ['walk', 'levels', 'links', 'view', 'ambient', 'env', 'roleplay', 'slides'];
     /** @var string Pattern of an ambient sound file name (a file in the room's own folder). */
     public const AMBIENT_PATTERN = '/^[a-z0-9][a-z0-9_-]{0,39}\.(ogg|mp3|wav)$/';
     /** @var string Pattern of an environment map image file name (a file in the room's own folder). */
@@ -104,6 +105,12 @@ final class environment_registry {
     public const DEFAULT_AMBIENT_GAIN = 0.35;
     /** @var int Most role-play spots of a room. */
     public const MAX_ROLEPLAY = 16;
+
+    /** @var int Most slides (a fire station pole) a room may declare. */
+    public const MAX_SLIDES = 8;
+
+    /** @var string A slide's name and trigger node name (the node of room.glb that is clicked). */
+    public const SLIDE_NAME_PATTERN = '/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/';
     /** @var string Pattern of a role-play spot name. */
     public const ROLEPLAY_NAME_PATTERN = '/^[a-z0-9][a-z0-9_]{0,59}$/';
     /** @var int Longest role name or prompt in characters. */
@@ -272,6 +279,7 @@ final class environment_registry {
             'ambient' => null,
             'env' => null,
             'roleplay' => [],
+            'slides' => [],
             'pack' => $pack,
             'room' => $room,
             'credit' => '',
@@ -708,6 +716,7 @@ final class environment_registry {
         self::check_ambient($id, $room, $dir, $errors);
         self::check_env($id, $room, $dir, $errors);
         self::check_roleplay($room, $errors);
+        self::check_slides($room, $errors);
 
         if (array_key_exists('sky', $room) && !self::is_colour($room['sky'])) {
             $errors[] = 'sky must be a #rrggbb colour';
@@ -1026,6 +1035,54 @@ final class environment_registry {
     }
 
     /**
+     * Check a room's slides: at most MAX_SLIDES, each a name, the trigger node's name, the pole's axis
+     * [x, z] in plan, and a top and a bottom standing point [x, y, z] inside bounds, the bottom lower.
+     *
+     * @param array $room manifest room
+     * @param string[] $errors errors, appended to
+     */
+    private static function check_slides(array $room, array &$errors): void {
+        if (!array_key_exists('slides', $room)) {
+            return;
+        }
+        $slides = $room['slides'];
+        if (!is_array($slides) || !array_is_list($slides) || count($slides) > self::MAX_SLIDES) {
+            $errors[] = 'slides must be a list of at most ' . self::MAX_SLIDES . ' slides';
+            return;
+        }
+        $bounds = $room['bounds'] ?? null;
+        $okbounds = self::is_box($bounds);
+        foreach ($slides as $i => $slide) {
+            if (!is_array($slide) || ($slide !== [] && array_is_list($slide))) {
+                $errors[] = "slides[{$i}] must be an object";
+                continue;
+            }
+            foreach (['name', 'trigger'] as $field) {
+                if (!is_string($slide[$field] ?? null) || preg_match(self::SLIDE_NAME_PATTERN, $slide[$field]) !== 1) {
+                    $errors[] = "slides[{$i}].{$field} must match " . self::SLIDE_NAME_PATTERN;
+                }
+            }
+            $axis = $slide['axis'] ?? null;
+            $okaxis = is_array($axis) && array_is_list($axis) && count($axis) === 2
+                && self::is_number($axis[0]) && self::is_number($axis[1]);
+            if (!$okaxis) {
+                $errors[] = "slides[{$i}].axis must be [x, z]";
+            }
+            foreach (['top', 'bottom'] as $end) {
+                if (!self::is_vector($slide[$end] ?? null)) {
+                    $errors[] = "slides[{$i}].{$end} must be 3 finite numbers";
+                } else if ($okbounds && !self::in_bounds($slide[$end], $bounds)) {
+                    $errors[] = "slides[{$i}].{$end} is outside bounds";
+                }
+            }
+            $bothends = self::is_vector($slide['top'] ?? null) && self::is_vector($slide['bottom'] ?? null);
+            if ($bothends && (float)$slide['bottom'][1] >= (float)$slide['top'][1] - 0.5) {
+                $errors[] = "slides[{$i}].bottom must be at least 0.5 m below top";
+            }
+        }
+    }
+
+    /**
      * Check a room's role-play spots: at most MAX_ROLEPLAY, each a name, two placements a and b inside
      * bounds and optional roles (exactly two, each a name and a prompt).
      *
@@ -1137,6 +1194,26 @@ final class environment_registry {
             ];
         }
         return $env;
+    }
+
+    /**
+     * The slides a definition carries (already checked), as numbers.
+     *
+     * @param array $raw manifest room
+     * @return array list of ['name', 'trigger', 'axis' => [x, z], 'top' => [x, y, z], 'bottom' => [x, y, z]]
+     */
+    private static function def_slides(array $raw): array {
+        $slides = [];
+        foreach ($raw['slides'] ?? [] as $slide) {
+            $slides[] = [
+                'name' => $slide['name'],
+                'trigger' => $slide['trigger'],
+                'axis' => array_map('floatval', $slide['axis']),
+                'top' => array_map('floatval', $slide['top']),
+                'bottom' => array_map('floatval', $slide['bottom']),
+            ];
+        }
+        return $slides;
     }
 
     /**
@@ -1356,6 +1433,7 @@ final class environment_registry {
             'ambient' => self::def_ambient($pack, $room, $raw),
             'env' => self::def_env($pack, $room, $raw),
             'roleplay' => self::def_roleplay($pack, $raw),
+            'slides' => self::def_slides($raw),
             'pack' => $pack,
             'room' => $room,
             'credit' => $raw['credit'],

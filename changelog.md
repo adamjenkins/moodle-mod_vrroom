@@ -3,6 +3,26 @@
 All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased] - 0.2.1
+
+### Added
+
+- Room manifest key `slides` (`{name, trigger, axis: [x, z], top, bottom}`, at most 8), validated in
+  `environment_registry::check_slides()` and passed to the viewer; `slides.js` plays them: a click on the
+  trigger node within 1.5 m of the top point rides the walker down (`controls.rideAlong()`, about 1.2 s,
+  eased), a walk to the top point first from farther on that floor, a fade in VR, nothing but a notice from
+  below. Outline and pointer cursor on the pole, help lines `guideslide`/`guideslidetap`.
+
+### Fixed
+
+- The walker could be trapped inside a railing post: the walk-mesh edge fallback moved along x or z without
+  an obstacle check (`controls.js` `guardedStand()`), and a walker inside a solid was stopped by its far side
+  in every direction (`exitAhead()`: the nearer way out is now always open).
+
+### Changed
+
+- `soundmute` reads "Mute sounds"; a room without `ambient` requests no sound file.
+
 ## [0.2.0] - 2026-11-27
 
 ### Added

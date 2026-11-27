@@ -17,7 +17,7 @@
 namespace mod_vrroom\local\scene;
 
 /**
- * Tests for the environment registry's optional room keys view, ambient, env and roleplay.
+ * Tests for the environment registry's optional room keys view, ambient, env, roleplay and slides.
  *
  * @package    mod_vrroom
  * @category   test
@@ -47,6 +47,15 @@ final class environment_registry_polish_test extends \advanced_testcase {
         $room['view'] = ['position' => [0, 1.6, 8], 'look' => [0, 1.2, 0]];
         $room['ambient'] = ['src' => 'ambient.ogg', 'gain' => 0.5];
         $room['env'] = 'env.jpg';
+        // A room with an upper floor 3 m up, for the slide.
+        $room['bounds']['max'][1] = 4;
+        $room['slides'] = [[
+            'name' => 'fire_pole',
+            'trigger' => 'pole',
+            'axis' => [5, -5],
+            'top' => [4.2, 3, -5],
+            'bottom' => [5.8, 0, -5],
+        ]];
         $room['roleplay'] = [[
             'name' => 'counter',
             'a' => ['position' => [2, 0, 2], 'yaw' => 0],
@@ -102,6 +111,8 @@ final class environment_registry_polish_test extends \advanced_testcase {
         // Plain text stays as written; a mod_vrroom string key becomes the string.
         $this->assertSame('customer', $def['roleplay'][0]['roles'][0]['name']);
         $this->assertSame(get_string('pluginname', 'mod_vrroom'), $def['roleplay'][0]['roles'][1]['name']);
+        $this->assertSame(['name' => 'fire_pole', 'trigger' => 'pole', 'axis' => [5.0, -5.0], 'top' => [4.2, 3.0, -5.0],
+            'bottom' => [5.8, 0.0, -5.0]], $def['slides'][0]);
 
         $this->assertSame('audio/ogg', environment_registry::get_file('testpack', 'a', 'ambient.ogg')['mimetype']);
         $this->assertSame('image/jpeg', environment_registry::get_file('testpack', 'a', 'env.jpg')['mimetype']);
@@ -142,7 +153,7 @@ final class environment_registry_polish_test extends \advanced_testcase {
         $this->assertStringContainsString($expected, implode("\n", $parsed['errors']));
         $this->assertStringContainsString("({$key} ignored)", implode("\n", $parsed['errors']));
         // The other optional keys survive.
-        foreach (array_diff(['view', 'ambient', 'env', 'roleplay'], [$key]) as $other) {
+        foreach (array_diff(['view', 'ambient', 'env', 'roleplay', 'slides'], [$key]) as $other) {
             $this->assertArrayHasKey($other, $parsed['rooms']['a']);
         }
     }
@@ -172,6 +183,15 @@ final class environment_registry_polish_test extends \advanced_testcase {
             'env colours' => ['env', ['sky' => 'blue', 'ground' => '#000000'], 'env.sky and env.ground'],
             'env sun' => ['env', ['sky' => '#ffffff', 'ground' => '#000000', 'sun' => ['color' => '#ffffff',
                 'direction' => [0, 0, 0]]], 'env.sun must have'],
+            'slides not a list' => ['slides', ['a' => 1], 'slides must be a list'],
+            'slide bad trigger' => ['slides', [['name' => 'pole', 'trigger' => 'a pole', 'axis' => [5, -5], 'top' => [4.2, 3, -5],
+                'bottom' => [5.8, 0, -5]]], 'slides[0].trigger must match'],
+            'slide bad axis' => ['slides', [['name' => 'pole', 'trigger' => 'pole', 'axis' => [5, 0, -5], 'top' => [4.2, 3, -5],
+                'bottom' => [5.8, 0, -5]]], 'slides[0].axis must be [x, z]'],
+            'slide going up' => ['slides', [['name' => 'pole', 'trigger' => 'pole', 'axis' => [5, -5], 'top' => [4.2, 0, -5],
+                'bottom' => [5.8, 3, -5]]], 'slides[0].bottom must be at least 0.5 m below top'],
+            'slide outside' => ['slides', [['name' => 'pole', 'trigger' => 'pole', 'axis' => [5, -5], 'top' => [4.2, 3, -50],
+                'bottom' => [5.8, 0, -5]]], 'slides[0].top is outside bounds'],
             'roleplay not a list' => ['roleplay', ['a' => $spot], 'roleplay must be a list'],
             'roleplay bad name' => ['roleplay', [['name' => 'Counter!'] + $spot], 'roleplay[0].name must match'],
             'roleplay outside' => ['roleplay', [array_merge($spot, ['b' => ['position' => [2, 0, 40], 'yaw' => 0]])],

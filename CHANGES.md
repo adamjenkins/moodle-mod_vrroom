@@ -1,5 +1,15 @@
 # Changes
 
+## 0.2.1 (unreleased)
+
+- **Never stuck on a balcony**: walking along a railing, a balcony edge or the corner of a stair can no
+  longer trap you; the way you came is always open, without switching to fly mode.
+- **Slide down the fire station's pole**: upstairs, click (or tap) the pole to slide down to the ground floor
+  in one smooth move; in a headset it is a quick fade. From farther away on the upper floor you walk to the
+  pole first; from below the pole only says it goes down. Rooms can declare such slides.
+- The speaker button is now called "Mute sounds": it mutes the chimes and other sound effects (and a room's
+  own sound, where a room has one).
+
 ## 0.2.0 (2026-11-27) — ALPHA
 
 New for teachers and students:
