@@ -66,14 +66,14 @@ export const AVATAR_BODY_API = 4;
 
 /** Arm sizes (m): the same length on every body shape; their thickness follows the body's width. */
 const ARM = Object.freeze({
-    upper: 0.255,
-    fore: 0.235,
-    upperradius: 0.056,
-    foreradius: 0.048,
-    shoulderradius: 0.06,
-    elbowradius: 0.052,
-    cuffradius: 0.054,
-    cufflength: 0.04,
+    upper: 0.27,
+    fore: 0.245,
+    upperradius: 0.054,
+    foreradius: 0.045,
+    shoulderradius: 0.054,
+    elbowradius: 0.046,
+    cuffradius: 0.031,
+    cufflength: 0.045,
 });
 
 /**
@@ -81,19 +81,25 @@ const ARM = Object.freeze({
  * balls, and the ankle height (the ankle's centre above the sole).
  */
 export const LEG = Object.freeze({
-    thigh: 0.4,
-    shin: 0.39,
-    thighradius: 0.078,
-    thighend: 0.06,
-    shinradius: 0.056,
-    shinend: 0.042,
-    hipradius: 0.08,
-    kneeradius: 0.06,
-    ankle: 0.075,
+    thigh: 0.377,
+    shin: 0.36,
+    thighradius: 0.088,
+    thighend: 0.062,
+    shinradius: 0.06,
+    shinend: 0.04,
+    hipradius: 0.084,
+    kneeradius: 0.061,
+    ankle: 0.072,
 });
 
+/** The shin's outline (a calf): [height from the knee down in shin lengths, radius in shin radii]. */
+const CALF = Object.freeze([[0, 1.0], [0.12, 1.06], [0.3, 1.08], [0.55, 0.9], [0.8, 0.72], [1, 0.67]]);
+
+/** How far each foot turns outwards (radians). */
+const TOE_OUT = 0.13;
+
 /** Shoe sizes (m): half width, height of the upper, length, how far the toe is ahead of the ankle, sole thickness. */
-export const SHOE = Object.freeze({width: 0.054, height: 0.07, length: 0.26, toe: 0.17, sole: 0.02});
+export const SHOE = Object.freeze({width: 0.05, height: 0.068, length: 0.25, toe: 0.175, sole: 0.022});
 
 /** The width of the capsule body, the body the limb thicknesses are for (m). */
 const CAPSULE_RADIUS = 0.18;
@@ -102,13 +108,13 @@ const CAPSULE_RADIUS = 0.18;
 const STRETCH = 1.4;
 
 /** Where the shoulder joint sits: out from the axis in body radii, down from the top in half body heights. */
-const SHOULDER = Object.freeze({out: 0.8, down: 0.23});
+const SHOULDER = Object.freeze({out: 0.86, down: 0.2});
 
 /** Where the hip joints sit: out from the axis in body radii, up from the bottom in half heights. */
-const HIP = Object.freeze({out: 0.46, up: 0.26});
+const HIP = Object.freeze({out: 0.5, up: 0.24});
 
 /** Closest the hip joints come to the axis (m), so legs on the slim body still stand apart. */
-const HIP_MIN = 0.07;
+const HIP_MIN = 0.075;
 
 /** Which way the elbow bends, in the body's frame: mostly back, then down and a little out (left arm; x is mirrored). */
 const POLE = Object.freeze([-0.25, -0.7, 1]);
@@ -131,8 +137,8 @@ export const SEAT = Object.freeze({reach: 0.95, apart: 0.02, drop: 0.96});
  * shoulders wider than the waist and a rounded top round the neck.
  */
 export const TORSO = Object.freeze([
-    [0, -0.98], [0.38, -0.97], [0.66, -0.9], [0.82, -0.76], [0.88, -0.56], [0.88, -0.3], [0.85, -0.1],
-    [0.88, 0.12], [0.96, 0.34], [1.02, 0.52], [1.03, 0.64], [0.9, 0.8], [0.66, 0.92], [0.4, 0.985], [0, 1.0],
+    [0, -0.97], [0.5, -0.96], [0.76, -0.9], [0.9, -0.78], [0.94, -0.6], [0.9, -0.38], [0.84, -0.16],
+    [0.86, 0.06], [0.94, 0.3], [1.0, 0.5], [1.01, 0.64], [0.92, 0.78], [0.7, 0.9], [0.42, 0.975], [0, 1.0],
 ]);
 
 /** The torso is a little flatter front to back than side to side. */
@@ -145,7 +151,7 @@ const TORSO_SEGMENTS = 28;
 export const WAIST = -0.3;
 
 /** Accent rings on the torso: [height in half body heights, radius in body radii, tube (m)]. */
-const TORSO_RINGS = Object.freeze({belt: [-0.3, 0.905, 0.014], collar: [0.955, 0.5, 0.013]});
+const TORSO_RINGS = Object.freeze({collar: [0.962, 0.47, 0.01]});
 
 /** Breathing: how far the shoulders rise (m), how much the chest widens (share) and the period (s). */
 const BREATH = Object.freeze({rise: 0.01, chest: 0.015, period: 4.6});
@@ -168,13 +174,15 @@ export const GAIT = Object.freeze({
     teleport: 8,
     vertical: 1.3,
     stepmin: 0.28,
-    stepmax: 0.72,
-    stepgrow: 0.26,
+    stepmax: 0.74,
+    stepgrow: 0.25,
     cadencemax: 2.4,
-    lift: 0.075,
+    lift: 0.11,
+    bob: 0.02,
+    twist: 0.07,
     lean: 0.035,
     leanmax: 0.07,
-    armswing: 0.19,
+    armswing: 0.26,
 });
 
 /**
@@ -401,7 +409,9 @@ export const footStep = (gait, side) => {
     const swing = Math.max(0, -Math.sin(s));
     return {
         forward: (gait.step / 2) * Math.cos(s) * w,
-        lift: GAIT.lift * Math.min(1, 0.6 + gait.speed * 0.3) * swing * w,
+        // The swing lifts the foot; at the ends of the stride the heel (in front) or the toe (behind)
+        // stays down while the ankle rises, so the legs reach without crouching.
+        lift: (GAIT.lift * Math.min(1, 0.6 + gait.speed * 0.3) * swing + 0.045 * Math.abs(Math.cos(s))) * w,
         pitch: 0.28 * Math.cos(s) * w * (swing > 0 ? 1 : 0.4),
     };
 };
@@ -420,6 +430,25 @@ export const armSwing = (gait, side) => {
     const s = gait.phase + (side === 0 ? 0 : Math.PI);
     return -GAIT.armswing * Math.min(1, 0.5 + gait.speed * 0.4) * Math.cos(s) * gait.weight * -gait.dir[2];
 };
+
+/**
+ * How far the shoulders turn with the walk (radians about the vertical; the hips turn the other
+ * way): the shoulder of the arm that swings forwards goes forwards.
+ *
+ * @param {Object|null} gait From stepGait().
+ * @returns {number} Radians (positive: the right shoulder forwards).
+ */
+export const walkTwist = (gait) => (gait && gait.weight ? GAIT.twist * Math.cos(gait.phase) * gait.weight : 0);
+
+/**
+ * How far the body sinks with the walk (m, negative): lowest with the feet apart, highest as one
+ * leg passes the other, and a little lower all through, so the knees bend.
+ *
+ * @param {Object|null} gait From stepGait().
+ * @returns {number} Metres (zero or below).
+ */
+export const walkBob = (gait) => (gait && gait.weight ?
+    -(GAIT.bob * Math.abs(Math.cos(gait.phase)) + GAIT.bob) * gait.weight : 0);
 
 /**
  * How far the torso leans into the walk (radians, top forwards when walking forwards).
@@ -629,7 +658,8 @@ export const createUpperBody = (THREE, materials) => {
             arms.forEach((arm) => {
                 const sign = arm.side === 0 ? -1 : 1;
                 const sp = shoulderPoint(body, idle.rise);
-                const shoulder = frame([sign * -sp[0], sp[1], 0]);
+                const turn = walkTwist(state.gait || null) * (1 - lap);
+                const shoulder = frame([sign * -sp[0] * Math.cos(turn), sp[1], sign * sp[0] * Math.sin(turn)]);
                 const pole = sub(bodyPoint([0, 0, 0], yaw, [sign * -POLE[0], POLE[1], POLE[2]]), [0, 0, 0]);
                 let wrist = state.wrists ? state.wrists[arm.side] : null;
                 if (!Array.isArray(wrist) || wrist.length !== 3 || !wrist.every((v) => Number.isFinite(v))) {
@@ -637,7 +667,7 @@ export const createUpperBody = (THREE, materials) => {
                     // walk; seated, the hand lies on the lap.
                     const forward = state.swing ? Number(state.swing[arm.side]) || 0 : 0;
                     const lp = lapPoint(body);
-                    wrist = frame(mix([sign * (body.radius + 0.05), sp[1] - armDrop(), -0.03 - forward],
+                    wrist = frame(mix([sign * (Math.abs(sp[0]) + 0.075), sp[1] - armDrop(), -0.02 - forward],
                         [sign * -lp[0], lp[1] + 0.04, lp[2] + 0.06], lap));
                 }
                 const solved = solveArm(shoulder, wrist, ARM.upper, ARM.fore, pole);
@@ -714,8 +744,11 @@ export const createLowerBody = (THREE, materials) => {
     };
     // Tapered unit tubes (radius 1 at the top, the end's share at the bottom), sized per frame.
     const thightube = keep(new THREE.CylinderGeometry(1, LEG.thighend / LEG.thighradius, 1, 12, 1, true));
-    const shintube = keep(new THREE.CylinderGeometry(1, LEG.shinend / LEG.shinradius, 1, 12, 1, true));
+    // The shin with a calf: a lathe from the ankle (y -0.5) to the knee (y 0.5), radius 1 at the knee.
+    const shintube = keep(new THREE.LatheGeometry(CALF.slice().reverse().map(([h, r]) => new THREE.Vector2(r, 0.5 - h)), 12));
     const ball = keep(new THREE.SphereGeometry(1, 14, 10));
+    // A trouser hem: a short flared tube from above the ankle down over the top of the shoe.
+    const hemtube = keep(new THREE.CylinderGeometry(1, 1.35, 1, 14, 1, true));
     const defaultshoe = shoeGeometry(THREE);
     Object.values(defaultshoe).forEach(keep);
 
@@ -739,6 +772,7 @@ export const createLowerBody = (THREE, materials) => {
             knee: mesh(ball, n + 'knee'),
             shin: mesh(shintube, n + 'shin'),
             ankle: mesh(ball, n + 'ankle'),
+            hem: mesh(hemtube, n + 'hem'),
             foot: foot,
             shoe: {
                 upper: mesh(defaultshoe.upper, n + 'shoeupper', foot),
@@ -755,6 +789,8 @@ export const createLowerBody = (THREE, materials) => {
             leg.knee.material = mats.knee || mats.shin || mats.legs;
             leg.shin.material = mats.shin || mats.legs;
             leg.ankle.material = mats.ankle || mats.shin || mats.legs;
+            leg.hem.material = mats.hem || mats.shin || mats.legs;
+            leg.hem.visible = !!mats.hem;
             leg.shoe.upper.material = mats.shoe;
             leg.shoe.collar.material = mats.collar || mats.shoe;
             leg.shoe.sole.material = mats.sole || mats.shoe;
@@ -763,7 +799,7 @@ export const createLowerBody = (THREE, materials) => {
     const setMaterials = (next) => {
         const n = next || {};
         mats = {legs: n.legs || mats.legs, shoe: n.shoe || mats.shoe, sole: n.sole || mats.sole,
-            hip: n.hip, thigh: n.thigh, knee: n.knee, shin: n.shin, ankle: n.ankle, collar: n.collar};
+            hip: n.hip, thigh: n.thigh, knee: n.knee, shin: n.shin, ankle: n.ankle, collar: n.collar, hem: n.hem};
         apply();
     };
     setMaterials(materials);
@@ -840,7 +876,10 @@ export const createLowerBody = (THREE, materials) => {
             legs.forEach((leg) => {
                 const sign = leg.side === 0 ? -1 : 1;
                 // The hips follow the torso's tilt and lean.
-                const hip = bodyPoint(centre, yaw, torsoFrame([sign * -hp[0], hp[1], 0], idle.tilt, lean));
+                const turn = -walkTwist(gait) * (1 - seated);
+                const hx = sign * -hp[0] * Math.cos(turn);
+                const hz = sign * hp[0] * Math.sin(turn);
+                const hip = bodyPoint(centre, yaw, torsoFrame([hx, hp[1], hz], idle.tilt, lean));
                 const step = gait && !seated ? footStep(gait, leg.side) : {forward: 0, lift: 0, pitch: 0};
                 const dir = gait ? gait.dir : [0, 0, -1];
                 // Standing: the feet under the hips, a little apart, moved along the direction of travel.
@@ -861,11 +900,18 @@ export const createLowerBody = (THREE, materials) => {
                 lay(leg.thigh, hip, solved.elbow, LEG.thighradius * thick);
                 place(leg.knee, solved.elbow, LEG.kneeradius * thick);
                 lay(leg.shin, solved.elbow, solved.wrist, LEG.shinradius * thick);
+                leg.hem.visible = !!mats.hem;
                 place(leg.ankle, solved.wrist, LEG.shinend * thick * 1.02);
+                if (mats.hem) {
+                    // From a little above the ankle down along the shin to just over the shoe.
+                    const down = unit(sub(solved.wrist, solved.elbow));
+                    const top = sub(solved.wrist, scale(down, 0.06));
+                    lay(leg.hem, top, add(solved.wrist, scale(down, 0.025)), LEG.shinend * thick * 1.25);
+                }
                 // The shoe hangs from the ankle (a foot below the reach floats with it), turned with
                 // the body, the toe lifting at the heel strike and the heel at the push-off.
                 leg.foot.position.set(solved.wrist[0], solved.wrist[1], solved.wrist[2]);
-                leg.foot.rotation.set(step.pitch, yaw, 0, 'YXZ');
+                leg.foot.rotation.set(step.pitch, yaw + (leg.side === 0 ? TOE_OUT : -TOE_OUT) * (1 - seated * 0.5), 0, 'YXZ');
                 joints[leg.side] = {hip: hip, knee: solved.elbow, ankle: solved.wrist, yaw: yaw, pitch: step.pitch};
             });
         },

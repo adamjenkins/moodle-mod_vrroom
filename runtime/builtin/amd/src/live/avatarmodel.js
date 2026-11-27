@@ -113,7 +113,7 @@
  */
 
 import {createUpperBody, createLowerBody, createTorso, newGait, stepGait, armSwing, walkLean, shoulderPoint, hipPoint,
-    lapPoint, armDrop, seatLift, bodyPoint, torsoFrame, bodyIdle} from 'vrroomruntime_builtin/live/avatarbody';
+    lapPoint, armDrop, seatLift, bodyPoint, torsoFrame, bodyIdle, walkBob} from 'vrroomruntime_builtin/live/avatarbody';
 import * as HEAD from 'vrroomruntime_builtin/live/avatarhead';
 import * as FACE from 'vrroomruntime_builtin/live/avatarface';
 import * as HAIR from 'vrroomruntime_builtin/live/avatarhair';
@@ -327,9 +327,9 @@ export const videoHeadScale = (value) => {
 
 /** Body shapes: capsule radius and length of its straight part (m). */
 const BODIES = {
-    capsule: {radius: 0.18, length: 0.2},
-    slim: {radius: 0.14, length: 0.3},
-    broad: {radius: 0.225, length: 0.13},
+    capsule: {radius: 0.18, length: 0.34},
+    slim: {radius: 0.145, length: 0.42},
+    broad: {radius: 0.225, length: 0.26},
 };
 
 /** How fast a seat is taken and left (s for the whole blend). */
@@ -1764,9 +1764,9 @@ export const restingHand = (head, yaw, body, side, at, extra = {}) => {
     const forward = (Number(extra.swing) || 0) + Math.sin(swing) * 0.05;
     // The wrist: hanging beside the body, or on the lap; the hand hangs just below it.
     const wrist = [
-        sign * (body.radius + 0.05) * (1 - lap) + sign * -lp[0] * lap,
+        sign * (Math.abs(sp[0]) + 0.075) * (1 - lap) + sign * -lp[0] * lap,
         (sp[1] - armDrop()) * (1 - lap) + (lp[1] + 0.04) * lap,
-        (-0.03 - forward) * (1 - lap) + (lp[2] + 0.06) * lap,
+        (-0.02 - forward) * (1 - lap) + (lp[2] + 0.06) * lap,
     ];
     const local = torsoFrame([wrist[0], wrist[1] - 0.05 * (1 - lap * 0.6), wrist[2] - 0.03 * lap], idle.tilt,
         Number(extra.lean) || 0);
@@ -2746,7 +2746,7 @@ export const createAvatar = (THREE, appearance, options) => {
     const buildHair = (style, shape, material, tie, options = {}) => {
         if (style && style !== 'none') {
             const made = HAIR.buildHair(kit(), style, shape, {material: material, tie: tie, ears: !!options.ears,
-                hat: options.hat || 'none', cover: hatCover(options.hat)});
+                hat: options.hat || 'none', cover: hatCover(options.hat), look: look});
             if (made) {
                 made.name = 'hair';
                 headparts.add(made);
@@ -3162,7 +3162,7 @@ export const createAvatar = (THREE, appearance, options) => {
         if (accent) {
             // Designed bodies: the shaped torso brings its own collar, belt and hem.
             torso = createTorso(THREE, spec, {body: material, accent: accent},
-                {rings: !(look && WARDROBE.COSTUMES.indexOf(look.outfit) >= 0)});
+                {rings: !(look && (look.outfit === 'none' || WARDROBE.COSTUMES.indexOf(look.outfit) >= 0))});
             body.add(torso.group);
             return;
         }
@@ -3565,7 +3565,7 @@ export const createAvatar = (THREE, appearance, options) => {
         lowerbody.setShoe(null);
         // A costume made in parts on the skeleton (live/avatarwardrobe): it colours each bone and
         // adds its parts and hanging cloth.
-        garment = look ? WARDROBE.buildCostume(kit(), look.outfit, {colour: '#' + colour.getHexString(), accent: accentcss,
+        garment = look ? WARDROBE.buildCostume(kit(), look.outfit === 'none' ? 'plain' : look.outfit, {colour: '#' + colour.getHexString(), accent: accentcss,
             skin: skinhex, skinmaterial: skin, body: BODIES[bodyshape] || BODIES.capsule}) : null;
         if (garment) {
             if (torso) {
@@ -3912,6 +3912,7 @@ export const createAvatar = (THREE, appearance, options) => {
             yaw: bodyyaw,
             body: {drop: bodydrop, radius: spec.radius, length: spec.length},
             centre: bodycentre,
+            gait: gait,
             wrists: wrists,
             now: idle,
             lean: bodylean,
@@ -3932,7 +3933,7 @@ export const createAvatar = (THREE, appearance, options) => {
             });
             if (garment && garment.cloth) {
                 garment.cloth.update({centre: bodycentre, yaw: bodyyaw, thick: limbThickness(spec.radius),
-                    body: {radius: spec.radius, length: spec.length, depth: TORSO_DEPTH,
+                    body: {radius: spec.radius, length: spec.length, depth: TORSO_DEPTH, radiusAt: (y) => torsoRadiusAt(spec, y),
                         waistradius: torsoRadiusAt(spec, WAIST * (spec.length / 2 + spec.radius)) + 0.006},
                     legs: lowerbody.joints, seat: seatweight > 0 && lastseat ? {weight: seatweight, top: lastseat.position[1]} : null});
             }
@@ -4002,7 +4003,8 @@ export const createAvatar = (THREE, appearance, options) => {
                 standing[2] + (sat[2] - standing[2]) * w];
             bodylean = lean * w;
         } else {
-            bodycentre = standing;
+            // Walking, the body sinks and rises a little with each step (the neck takes it up).
+            bodycentre = [standing[0], standing[1] + walkBob(gait), standing[2]];
             bodyyaw = yaw;
         }
     }

@@ -46,15 +46,15 @@
  * a hat on top (cover 'crown') everything above the hat band is pressed in under the hat and what a
  * hat would squash (buns, puffs, spikes, knots) is left out.
  *
- * Facial hair is drawn from one grid over the lower face, in the beard colour, shaped by the
- * style: a coverage between 0 and 1 at each point (soft edges that follow the cheek and the jaw, a
- * gap for the mouth), a thickness that grows with the coverage (thin at the edge, full at the
- * chin), tufts at the lower edge and strand shading, and a colour that fades into the skin at the
- * edge. On the drawn face it lies on the skin under the face drawing; on the plate face the
+ * Facial hair is made of strips over the face in the beard colour, each between a top and a bottom
+ * line that follow the cheek, the lip and the jaw (a moustache, the gap at the lips, the chin), so
+ * the outline is a smooth curve; the thickness runs out to the skin at the edges (thick at the chin,
+ * thin on the cheeks), the columns are shaded as strands, the lower edge ends in pointed tufts and
+ * full beards turn their lower edge under; towards the cheeks the colour thins into the skin. On the drawn face it lies on the skin under the face drawing; on the plate face the
  * moustache and the patch under the lip sit on the dark screen with a pale rim, and the rest frames
  * the screen. The parts on the face (moustaches, the patch under the lip) are the "face" mesh, the
- * parts round the jaw the "lower" one. Stubble stays the first version's drawing on the face canvas
- * (buildBeard returns null for it); "heavystubble" is a 3D shadow of short hair.
+ * parts round the jaw the "lower" one. Stubble and heavy stubble are a thin layer on the skin,
+ * speckled in the beard colour (so they show below and round the plate's screen too).
  *
  * @module     vrroomruntime_builtin/live/avatarhair
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -63,42 +63,54 @@
 
 const PI = Math.PI;
 
-/** Hair styles in the designer's order (every first-version value is kept). */
-const HAIR_STYLES = Object.freeze([
-    // Short and cropped.
-    'none', 'buzz', 'crew', 'fade', 'short', 'sidepart', 'quiff', 'slicked', 'undercut', 'pixie', 'curltop', 'mohawk',
-    // Age.
-    'receding', 'thinning', 'balding',
-    // Medium.
-    'bob', 'curlybob', 'bangs', 'shoulder', 'mullet', 'curly',
-    // Long.
-    'long', 'longwavy', 'longcurly', 'halfup',
-    // Tied up.
-    'ponytail', 'pigtails', 'bun', 'lowbun', 'topknot', 'spacebuns',
-    // Coils, braids and locs.
-    'coily', 'afro', 'afropuff', 'highpuff', 'bantu', 'cornrows', 'braids', 'boxbraids', 'twists', 'locs',
-]);
+/**
+ * A key's values from groups in the designer's order: {values, default, groups (value → group)}.
+ *
+ * @param {Array[]} groups [[group, [value, ...]], ...]
+ * @param {string} fallback Default value.
+ * @returns {Object}
+ */
+const describe = (groups, fallback) => {
+    const values = [];
+    const byvalue = {};
+    groups.forEach(([group, list]) => list.forEach((value) => {
+        values.push(value);
+        byvalue[value] = group;
+    }));
+    return Object.freeze({values: Object.freeze(values), default: fallback, groups: Object.freeze(byvalue)});
+};
 
-/** Facial hair in the designer's order (every first-version value is kept). */
-const BEARD_STYLES = Object.freeze([
-    'none', 'stubble', 'heavystubble',
-    'moustache', 'pencil', 'chevron', 'handlebar', 'walrus', 'horseshoe',
-    'soulpatch', 'goatee', 'vandyke', 'circle',
-    'sideburns', 'chinstrap', 'muttonchops',
-    'boxed', 'full', 'long',
-]);
-
-/** Beard colours: the hair colour (default), grey mixed into it, or one of the hair colours. */
-const BEARD_COLOURS = Object.freeze(['hair', 'greying', 'black', 'brown', 'blonde', 'auburn', 'grey', 'white', 'red',
-    'pink', 'blue', 'purple']);
-
-/** Appearance keys drawn here: key → {values, default}. */
+/**
+ * Appearance keys drawn here: key → {values, default, groups}. Every first-version value of "hair"
+ * and "beard" is kept; the new keys default to today's look. No style is grouped by gender.
+ */
 export const APPEARANCE = Object.freeze({
-    hair: Object.freeze({values: HAIR_STYLES, default: 'none'}),
-    beard: Object.freeze({values: BEARD_STYLES, default: 'none'}),
-    beardcolor: Object.freeze({values: BEARD_COLOURS, default: 'hair'}),
+    hair: describe([
+        ['none', ['none']],
+        ['cropped', ['buzz', 'crew', 'fade', 'curltop', 'mohawk']],
+        ['short', ['short', 'sidepart', 'quiff', 'slicked', 'undercut', 'pixie']],
+        ['age', ['receding', 'thinning', 'balding']],
+        ['medium', ['bob', 'curlybob', 'bangs', 'shoulder', 'mullet', 'curly']],
+        ['long', ['long', 'longwavy', 'longcurly', 'halfup']],
+        ['tied', ['ponytail', 'pigtails', 'bun', 'lowbun', 'topknot', 'spacebuns']],
+        ['coils', ['coily', 'afro', 'afropuff', 'highpuff', 'bantu']],
+        ['braids', ['cornrows', 'braids', 'boxbraids', 'twists', 'locs']],
+    ], 'none'),
+    beard: describe([
+        ['none', ['none']],
+        ['stubble', ['stubble', 'heavystubble']],
+        ['moustache', ['moustache', 'pencil', 'chevron', 'handlebar', 'walrus', 'horseshoe']],
+        ['chin', ['soulpatch', 'goatee', 'vandyke', 'circle']],
+        ['sides', ['sideburns', 'chinstrap', 'muttonchops']],
+        ['beard', ['boxed', 'full', 'long']],
+    ], 'none'),
+    // The beard's colour: the hair colour (today's look), the hair colour greying, or a colour of its own.
+    beardcolor: describe([
+        ['hair', ['hair', 'greying']],
+        ['colour', ['black', 'brown', 'blonde', 'auburn', 'grey', 'white', 'red', 'pink', 'blue', 'purple']],
+    ], 'hair'),
     // Grey in the hair: none (today's look), at the temples, or salt and pepper all over.
-    hairgrey: Object.freeze({values: Object.freeze(['none', 'temples', 'salt']), default: 'none'}),
+    hairgrey: describe([['grey', ['none', 'temples', 'salt']]], 'none'),
 });
 
 /** How much bigger a hat is drawn over each hair style. */
@@ -228,15 +240,18 @@ const edge = (knots, right = null) => {
 /** Hairlines in units of pi: [|azimuth|, theta] (0 is the front, 1 the back). */
 const LINES = Object.freeze({
     // Close crops: a little higher at the front, tight round the ears, the nape low.
-    close: [[0, 0.25], [0.12, 0.26], [0.2, 0.28], [0.27, 0.36], [0.34, 0.5], [0.41, 0.56], [0.5, 0.59], [0.7, 0.62],
+    close: [[0, 0.285], [0.12, 0.29], [0.2, 0.305], [0.27, 0.37], [0.34, 0.5], [0.41, 0.56], [0.5, 0.59], [0.7, 0.62],
         [1, 0.63]],
     // Short hair: the forehead, the temple corners, sideburns in front of the ears, the nape.
-    short: [[0, 0.27], [0.12, 0.28], [0.2, 0.3], [0.27, 0.38], [0.34, 0.5], [0.41, 0.57], [0.5, 0.6], [0.65, 0.62],
+    short: [[0, 0.305], [0.12, 0.31], [0.2, 0.325], [0.27, 0.39], [0.34, 0.5], [0.41, 0.57], [0.5, 0.6], [0.65, 0.62],
         [0.85, 0.64], [1, 0.65]],
     // Hanging hair: the forehead, then down to where the hair leaves the head at the sides and back.
     hanging: [[0, 0.29], [0.14, 0.3], [0.2, 0.33], [0.26, 0.45], [0.32, 0.5], [0.6, 0.52], [1, 0.54]],
-    // A full fringe straight across, then down at the sides.
-    fringe: [[0, 0.335], [0.16, 0.335], [0.22, 0.38], [0.27, 0.46], [0.32, 0.5], [0.6, 0.52], [1, 0.54]],
+    // A full fringe straight across (the face guard cuts it level just above the face), then down at the sides.
+    fringe: [[0, 0.4], [0.16, 0.4], [0.22, 0.42], [0.27, 0.47], [0.32, 0.5], [0.6, 0.52], [1, 0.54]],
+    // A centre parting: the hairline highest at the parting, the hair falling away to frame the face.
+    parted: [[0, 0.27], [0.06, 0.29], [0.12, 0.33], [0.18, 0.38], [0.24, 0.44], [0.3, 0.49], [0.36, 0.51], [0.6, 0.52],
+        [1, 0.54]],
 });
 
 /** Vector helpers on [x, y, z] arrays. */
@@ -425,6 +440,8 @@ const hairContext = (kit, style, shape, options) => {
         hat: options.cover ? options.cover === 'crown' : !!options.hat && options.hat !== 'none',
         ears: !!options.ears,
         greying: look.hairgrey === 'temples' || look.hairgrey === 'salt' ? look.hairgrey : 'none',
+        // The skin colour (with the look only), so cropped hair can fade into it at its edges.
+        skin: skinHex(kit, look) ? new THREE.Color(skinHex(kit, look)) : null,
         parts: [],
         ties: [],
         gloss: false,
@@ -447,11 +464,15 @@ const hairContext = (kit, style, shape, options) => {
      *
      * @param {number} shade Brightness factor.
      * @param {number} greymix 0..1
+     * @param {number} skinmix 0..1 how much of the skin shows through (only when the skin is known).
      * @returns {number[]} [r, g, b] linear.
      */
-    ctx.colour = (shade, greymix = 0) => {
-        const c = base.clone().lerp(grey, sat(greymix));
-        return [c.r * shade, c.g * shade, c.b * shade];
+    ctx.colour = (shade, greymix = 0, skinmix = 0) => {
+        const c = base.clone().lerp(grey, sat(greymix)).multiplyScalar(shade);
+        if (ctx.skin && skinmix > 0) {
+            c.lerp(ctx.skin, sat(skinmix));
+        }
+        return [c.r, c.g, c.b];
     };
     /**
      * How much grey a point of the hair has for the look's "hairgrey".
@@ -514,11 +535,12 @@ const lineAt = (ctx, line, a, overears) => {
  * (azimuth → theta, the lower edge), top (azimuth → theta, an upper edge, for hair below a crown
  * drawn another way), start (angle from the pole where the hair starts: a bald spot), lift
  * (a, th, f, beta) → shell size (f is 0 at the pole and 1 at the edge), ridge (depth of the ridges,
- * head sizes), ridges (how many round), sweep (the columns turn by this much towards the edge),
+ * head sizes), ridges (how many round), sweep (the ridges turn by this much towards the edge),
  * hang (a → length, m), hangrows, flare (how far the hanging hair moves out per metre of drop),
  * wave ({amp, period}, m), jag (share the hanging ends differ by), curl (the ends turn in by this
  * much, m), overears (may cover the ears), shade ((p, f, strand) → brightness), close (false: no
- * turned-in edge), seed.
+ * turned-in edge), wisp ([depth (units of pi), count]: a hairline broken into points), skinfade (how much
+ * the skin shows through at the edge: cropped hair), seed.
  *
  * @param {Object} ctx Hair context.
  * @param {Object} spec The shell.
@@ -536,7 +558,10 @@ const shell = (ctx, spec) => {
     const w = V.cross(u, pole);
     const along = (beta, t) => V.add(V.mul(pole, Math.cos(t)),
         V.mul(V.add(V.mul(u, Math.cos(beta)), V.mul(w, Math.sin(beta))), Math.sin(t)));
-    const line = spec.line || edge(LINES.short);
+    const plain = spec.line || edge(LINES.short);
+    // Wisps: the hairline broken into small points (wisp: [depth in units of pi, points round the head]).
+    const line = spec.wisp ? (a) => plain(a) + PI * spec.wisp[0] * Math.pow(1 - Math.abs(Math.sin(a * spec.wisp[1] / 2)), 2) :
+        plain;
     const inside = (d) => {
         const [a, th] = anglesOf(d);
         if (th > lineAt(ctx, line, a, spec.overears)) {
@@ -556,12 +581,15 @@ const shell = (ctx, spec) => {
         const beta = 2 * PI * (c % cols) / cols;
         // Where the hair starts (the pole, or the upper edge), then march out to the hairline.
         let t0 = spec.start || 0;
+        // A column with no hair (under an upper edge) is tucked away inside the head.
+        let empty = false;
         if (spec.top) {
             while (t0 < PI && !inside(along(beta, t0))) {
                 t0 += 0.02;
             }
             if (t0 >= PI) {
                 t0 = spec.top(beta);
+                empty = true;
             }
         }
         let t = t0;
@@ -579,13 +607,14 @@ const shell = (ctx, spec) => {
         const info = [];
         for (let r = 0; r <= rows; r++) {
             const f = r / rows;
-            const d = along(beta + (spec.sweep || 0) * f, t0 + (t - t0) * f);
+            const d = along(beta, t0 + (t - t0) * f);
             const [a, th] = anglesOf(d);
             let s = spec.lift ? spec.lift(a, th, f, beta) : 1.05;
             if (spec.ridge) {
-                s += spec.ridge * Math.cos(beta * ridges) * smooth(0.02, 0.3, f);
+                // The sweep bends the ridges (the combed strands) round the pole towards the edge.
+                s += spec.ridge * Math.cos((beta + (spec.sweep || 0) * f) * ridges) * smooth(0.02, 0.3, f);
             }
-            column.push(ctx.sp(d, s));
+            column.push(ctx.sp(d, empty ? 0.9 : s));
             info.push({f: f, hang: 0, under: 0});
         }
         const end = column[rows];
@@ -611,7 +640,7 @@ const shell = (ctx, spec) => {
                 const curl = spec.curl || 0.012;
                 column.push([tip[0] - h[0] * curl, tip[1] + curl * 0.6, tip[2] - h[1] * curl]);
             } else {
-                column.push(ctx.sp(along(beta, t0 + (t - t0) * 0.985), 0.995));
+                column.push(ctx.sp(along(beta, t0 + (t - t0) * 0.985), empty ? 0.9 : 0.995));
             }
             info.push({f: 1, hang: 1, under: 1});
         }
@@ -634,7 +663,8 @@ const shell = (ctx, spec) => {
             if (spec.shade) {
                 shade *= spec.shade(p, m.f, strand);
             }
-            colours.push(...ctx.colour(shade, ctx.greyAt(p, strand + (ctx.greying === 'salt' ? r * 0.13 : 0))));
+            const skinmix = spec.skinfade && !m.hang ? spec.skinfade * smooth(0.7, 1, m.f) * (0.8 + 0.4 * hash(strand)) : 0;
+            colours.push(...ctx.colour(shade, ctx.greyAt(p, strand + (ctx.greying === 'salt' ? r * 0.13 : 0)), skinmix));
         }
     }
     for (let c = 0; c < cols; c++) {
@@ -652,7 +682,8 @@ const shell = (ctx, spec) => {
  * head, the shaved sides under an undercut), from azimuth from to to.
  *
  * @param {Object} ctx Hair context.
- * @param {Object} spec {from, to, cols, rows, top (a → theta), line (a → theta), lift (a, th, f) → size, shade}
+ * @param {Object} spec {from, to, cols, rows, top (a → theta), line (a → theta), lift (a, th, f) → size, shade,
+ *     fade (both edges fade into the skin)}
  */
 const band = (ctx, spec) => {
     const cols = spec.cols || 36;
@@ -672,7 +703,8 @@ const band = (ctx, spec) => {
             const p = ctx.sp(dirOf(a, th), spec.lift(a, th, f));
             positions.push(p[0], p[1], p[2]);
             const shade = tone * (spec.shade ? spec.shade(p, f, c) : 1);
-            colours.push(...ctx.colour(shade, ctx.greyAt(p, c + (ctx.greying === 'salt' ? r * 0.13 : 0))));
+            const skinmix = spec.fade ? 0.6 * smooth(0.45, 0, f) + 0.4 * smooth(0.75, 1, f) : 0;
+            colours.push(...ctx.colour(shade, ctx.greyAt(p, c + (ctx.greying === 'salt' ? r * 0.13 : 0)), skinmix));
         }
     }
     for (let c = 0; c < cols; c++) {
@@ -925,8 +957,8 @@ const STYLES = {
      * @param {Object} ctx Hair context.
      */
     buzz: (ctx) => {
-        shell(ctx, {cols: 42, rows: 7, line: edge(LINES.close), ridge: 0.0015, close: false,
-            lift: (a, th, f) => 1.008 - 0.004 * smooth(0.6, 1, f), shade: (p, f) => 0.74 * (1 - 0.25 * smooth(0.7, 1, f))});
+        shell(ctx, {cols: 42, rows: 15, line: edge(LINES.close), ridge: 0.0015, close: false, skinfade: 0.55,
+            lift: (a, th, f) => 1.012 - 0.004 * smooth(0.6, 1, f), shade: (p, f) => 0.74 * (1 - 0.25 * smooth(0.7, 1, f))});
     },
     /**
      * Crew cut: short on top and brushed up at the front, tapered close at the sides and back.
@@ -934,8 +966,8 @@ const STYLES = {
      * @param {Object} ctx Hair context.
      */
     crew: (ctx) => {
-        shell(ctx, {cols: 42, rows: 9, line: edge(LINES.close), ridge: 0.004,
-            lift: (a, th) => 1.006 + 0.03 * smooth(PI * 0.38, PI * 0.2, th) + 0.014 * smooth(PI * 0.3, PI * 0.14, th) *
+        shell(ctx, {cols: 42, rows: 15, line: edge(LINES.close), ridge: 0.004, skinfade: 0.35,
+            lift: (a, th) => 1.012 + 0.03 * smooth(PI * 0.38, PI * 0.2, th) + 0.014 * smooth(PI * 0.3, PI * 0.14, th) *
                 Math.max(0, Math.cos(a)),
             shade: (p, f) => 0.95 - 0.22 * smooth(0.6, 1, f)});
     },
@@ -945,8 +977,8 @@ const STYLES = {
      * @param {Object} ctx Hair context.
      */
     fade: (ctx) => {
-        shell(ctx, {cols: 48, rows: 10, line: edge(LINES.close), ridge: 0.007, sweep: 0.15,
-            lift: (a, th) => 1.005 + 0.05 * smooth(PI * 0.34, PI * 0.22, th),
+        shell(ctx, {cols: 48, rows: 14, line: edge(LINES.close), ridge: 0.007, sweep: 0.15, skinfade: 0.6,
+            lift: (a, th) => 1.012 + 0.05 * smooth(PI * 0.34, PI * 0.22, th),
             shade: (p) => 1 - 0.42 * smooth(0.07, -0.01, p[1])});
     },
     /**
@@ -955,7 +987,7 @@ const STYLES = {
      * @param {Object} ctx Hair context.
      */
     short: (ctx) => {
-        shell(ctx, {cols: 48, rows: 10, line: edge(LINES.short), ridge: 0.006, sweep: 0.25,
+        shell(ctx, {cols: 48, rows: 10, line: edge(LINES.short), ridge: 0.006, sweep: 0.25, wisp: [0.03, 16],
             lift: (a, th, f) => 1.065 - 0.03 * Math.pow(f, 2) - 0.025 * smooth(PI * 0.42, PI * 0.62, th) *
                 smooth(PI * 0.4, PI * 0.8, Math.abs(a))});
     },
@@ -968,12 +1000,12 @@ const STYLES = {
         const part = -PI * 0.16;
         const near = (a, th) => smooth(0.25, 0.02, Math.abs(azimuthGap(a, part))) * smooth(PI * 0.42, PI * 0.25, th) *
             smooth(PI * 0.03, PI * 0.12, th);
-        shell(ctx, {cols: 48, rows: 11, ridge: 0.006, sweep: 0.5,
+        shell(ctx, {cols: 48, rows: 13, ridge: 0.006, sweep: 0.5,
             line: edge([[0, 0.3], [0.1, 0.31], [0.2, 0.31], [0.27, 0.38], [0.34, 0.5], [0.41, 0.57], [0.5, 0.6],
                 [1, 0.64]], [[0, 0.29], [0.1, 0.32], [0.2, 0.34], [0.27, 0.4], [0.34, 0.5], [0.41, 0.57], [0.5, 0.6],
                 [1, 0.64]]),
-            lift: (a, th, f) => 1.055 + 0.025 * smooth(-PI * 0.1, PI * 0.3, a) * (1 - f * f) - 0.035 * f * f -
-                0.04 * near(a, th),
+            lift: (a, th, f) => 1.055 + 0.025 * smooth(-PI * 0.1, PI * 0.3, a) * (1 - f * f) - 0.03 * f * f -
+                0.022 * near(a, th),
             shade: (p) => {
                 const [a, th] = anglesOf(p);
                 return 1 - 0.5 * smooth(0.12, 0.02, Math.abs(azimuthGap(a, part))) * smooth(PI * 0.4, PI * 0.25, th) *
@@ -987,12 +1019,13 @@ const STYLES = {
      */
     quiff: (ctx) => {
         const high = ctx.hat ? 0 : 1;
-        shell(ctx, {cols: 48, rows: 12, ridge: 0.005, pole: [0, 0.6, 0.8],
+        shell(ctx, {cols: 48, rows: 14, ridge: 0.005, pole: [0, 0.6, 0.8],
             line: edge([[0, 0.27], [0.14, 0.28], [0.22, 0.31], [0.28, 0.4], [0.35, 0.52], [0.42, 0.57], [0.5, 0.6],
                 [1, 0.63]]),
             lift: (a, th) => {
-                const front = Math.max(0, Math.cos(a)) ** 2 * Math.exp(-(((th - PI * 0.22) / (PI * 0.08)) ** 2));
-                return 1.012 + 0.03 * smooth(PI * 0.42, PI * 0.25, th) + (0.03 + high * 0.08) * front;
+                // Highest over the forehead, still high at the hairline, so the front stands up as a wall.
+                const front = Math.max(0, Math.cos(a)) ** 3 * smooth(PI * 0.02, PI * 0.2, th);
+                return 1.014 + 0.03 * smooth(PI * 0.42, PI * 0.25, th) + (0.025 + high * 0.13) * front;
             },
             shade: (p) => 1 - 0.3 * smooth(0.05, -0.01, p[1])});
     },
@@ -1002,9 +1035,9 @@ const STYLES = {
      * @param {Object} ctx Hair context.
      */
     slicked: (ctx) => {
-        shell(ctx, {cols: 54, rows: 11, line: edge(LINES.short), ridge: 0.004, ridges: 18, pole: [0, 0.2, 1],
+        shell(ctx, {cols: 54, rows: 12, line: edge(LINES.short), ridge: 0.004, ridges: 18, pole: [0, -0.35, 0.94],
             lift: (a, th) => 1.04 - 0.015 * smooth(PI * 0.4, PI * 0.62, th),
-            shade: (p, f, strand) => 0.9 + 0.25 * (strand % 3 === 0 ? 1 : 0) * smooth(0.0, 0.08, p[1])});
+            shade: (p, f, strand) => 0.9 + 0.22 * (strand % 3 === 0 ? 1 : 0) * smooth(0.15, 0.5, f)});
         ctx.gloss = true;
     },
     /**
@@ -1016,7 +1049,7 @@ const STYLES = {
         const topline = edge([[0, 0.29], [0.15, 0.3], [0.25, 0.3], [0.4, 0.33], [0.6, 0.34], [1, 0.33]]);
         shell(ctx, {cols: 48, rows: 10, line: topline, ridge: 0.006, sweep: 0.9, pole: [-0.35, 0.94, 0.05],
             lift: (a, th, f) => 1.085 - 0.03 * f * f + 0.015 * smooth(-0.2, 1, Math.sin(a))});
-        band(ctx, {from: -PI, to: PI, cols: 40, rows: 4, top: (a) => topline(a) - 0.06, line: edge(LINES.close),
+        band(ctx, {from: -PI, to: PI, cols: 40, rows: 8, top: (a) => topline(a) - 0.06, line: edge(LINES.close),
             lift: () => 1.006, shade: () => 0.62});
     },
     /**
@@ -1038,15 +1071,15 @@ const STYLES = {
      * @param {Object} ctx Hair context.
      */
     curltop: (ctx) => {
-        shell(ctx, {cols: 42, rows: 8, line: edge(LINES.close), ridge: 0.002,
-            lift: (a, th) => 1.006 + 0.03 * smooth(PI * 0.36, PI * 0.25, th),
+        shell(ctx, {cols: 30, rows: 8, line: edge(LINES.close), ridge: 0.002,
+            lift: (a, th) => 1.012 + 0.03 * smooth(PI * 0.36, PI * 0.25, th),
             shade: (p) => 0.75 - 0.25 * smooth(0.06, -0.01, p[1])});
         if (ctx.hat) {
             return;
         }
-        spread(ctx, 360, (a, th) => th < PI * (0.27 + 0.05 * smooth(PI * 0.2, PI * 0.6, Math.abs(a))))
+        spread(ctx, 240, (a, th) => th < PI * (0.27 + 0.05 * smooth(PI * 0.2, PI * 0.6, Math.abs(a))))
             .forEach(([a, th], i) => {
-                ball(ctx, ctx.sp(dirOf(a, th), 1.05), [0.017, 0.015, 0.017], {w: 6, h: 4, coil: 2, axis: dirOf(a, th),
+                ball(ctx, ctx.sp(dirOf(a, th), 1.05), [0.019, 0.016, 0.019], {w: 6, h: 5, coil: 2, axis: dirOf(a, th),
                     seed: i, shade: 0.8 + 0.3 * hash(i)});
             });
     },
@@ -1056,8 +1089,8 @@ const STYLES = {
      * @param {Object} ctx Hair context.
      */
     mohawk: (ctx) => {
-        shell(ctx, {cols: 42, rows: 7, line: edge(LINES.close), ridge: 0.001, close: false,
-            lift: (a, th) => 1.006 + 0.012 * smooth(0.16, 0.08, Math.abs(Math.sin(a)) * Math.sin(th)),
+        shell(ctx, {cols: 42, rows: 15, line: edge(LINES.close), ridge: 0.001, close: false,
+            lift: (a, th) => 1.012 + 0.012 * smooth(0.16, 0.08, Math.abs(Math.sin(a)) * Math.sin(th)),
             shade: (p) => (Math.abs(p[0]) < 0.02 ? 0.95 : 0.6)});
         if (ctx.hat) {
             return;
@@ -1066,8 +1099,8 @@ const STYLES = {
             const angle = 0.62 - k * 2.3 / 12;
             const d = [0, Math.cos(angle), -Math.sin(angle)];
             const base = ctx.sp(d, 1.0);
-            const tall = 0.035 + 0.045 * Math.sin(PI * (k + 0.8) / 13.6);
-            const lean = V.norm(V.add(d, [0, 0.25, 0.35]));
+            const tall = 0.026 + 0.05 * Math.sin(PI * (k + 1.6) / 14.6);
+            const lean = V.norm(V.add(d, [0, 0.2, 0.75]));
             const tip = V.add(base, V.mul(lean, tall));
             tube(ctx, [V.add(base, V.mul(d, -0.004)), V.lerp(base, tip, 0.5), tip], (f) => 0.016 * (1 - f) + 0.001,
                 {sides: 4, seed: k, shade: (f, s) => (s % 2 ? 0.85 : 1.05) * (0.8 + 0.25 * f)});
@@ -1079,10 +1112,10 @@ const STYLES = {
      * @param {Object} ctx Hair context.
      */
     receding: (ctx) => {
-        shell(ctx, {cols: 48, rows: 9, ridge: 0.004, pole: [0, 0.95, 0.3],
-            line: edge([[0, 0.19], [0.05, 0.2], [0.11, 0.15], [0.17, 0.16], [0.25, 0.28], [0.34, 0.47], [0.41, 0.56],
-                [0.5, 0.6], [1, 0.64]]),
-            lift: (a, th, f) => 1.035 - 0.022 * f * f});
+        shell(ctx, {cols: 48, rows: 12, ridge: 0.004, pole: [0, 0.95, 0.3],
+            line: edge([[0, 0.27], [0.04, 0.265], [0.1, 0.21], [0.16, 0.18], [0.23, 0.24], [0.3, 0.4], [0.36, 0.5],
+                [0.42, 0.56], [0.5, 0.6], [1, 0.64]]), wisp: [0.012, 18],
+            lift: (a, th, f) => 1.035 - 0.022 * f * f, shade: (p, f) => 1 - 0.18 * smooth(0.6, 1, f)});
     },
     /**
      * Thinning crown: short sides, the crown worn thin to a bald spot.
@@ -1090,10 +1123,10 @@ const STYLES = {
      * @param {Object} ctx Hair context.
      */
     thinning: (ctx) => {
-        shell(ctx, {cols: 48, rows: 9, ridge: 0.003, pole: [0, 0.9, 0.44], start: 0.42,
+        shell(ctx, {cols: 48, rows: 12, ridge: 0.003, pole: [0, 0.9, 0.44], start: 0.42,
             line: edge([[0, 0.24], [0.1, 0.23], [0.18, 0.24], [0.26, 0.33], [0.34, 0.49], [0.41, 0.56], [0.5, 0.6],
                 [1, 0.64]]),
-            lift: (a, th, f) => 1.004 + 0.03 * smooth(0, 0.35, f) - 0.02 * f * f,
+            lift: (a, th, f) => 1.012 + 0.025 * smooth(0, 0.35, f) - 0.02 * f * f,
             shade: (p, f) => 0.7 + 0.3 * smooth(0, 0.4, f)});
     },
     /**
@@ -1102,9 +1135,11 @@ const STYLES = {
      * @param {Object} ctx Hair context.
      */
     balding: (ctx) => {
-        band(ctx, {from: PI * 0.42, to: PI * 1.58, cols: 44, rows: 6, line: edge(LINES.short),
-            top: (a) => PI * (0.45 - 0.09 * smooth(0.5, 1, Math.abs(a) / PI)),
-            lift: (a, th, f) => 1.004 + 0.03 * Math.sin(PI * Math.pow(f, 0.7)), shade: (p, f) => 0.75 + 0.25 * f});
+        band(ctx, {from: PI * 0.4, to: PI * 1.6, cols: 72, rows: 7, line: edge(LINES.short),
+            top: (a) => PI * (0.42 - 0.05 * smooth(0.55, 1, Math.abs(a) / PI) + 0.15 * smooth(0.5, 0.4, Math.abs(a) / PI) +
+                0.025 * Math.pow(1 - Math.abs(Math.sin(a * 13)), 2)),
+            lift: (a, th, f) => 1.006 + 0.016 * Math.sin(PI * Math.pow(f, 0.6)) * (1 + 0.2 * Math.cos(a * 31)),
+            shade: (p, f, c) => (0.8 + 0.25 * smooth(0, 0.45, f)) * (c % 2 ? 0.92 : 1.06), fade: true});
     },
     /**
      * Bob: chin length, straight, a blunt fringe, the ends turned under.
@@ -1121,20 +1156,20 @@ const STYLES = {
      * @param {Object} ctx Hair context.
      */
     curlybob: (ctx) => {
-        shell(ctx, {cols: 30, rows: 6, line: edge(LINES.hanging), overears: true, ridge: 0.006,
+        shell(ctx, {cols: 24, rows: 5, line: edge(LINES.hanging), overears: true, ridge: 0.006,
             lift: (a, th, f) => 1.11 - 0.02 * f, hang: hanging(0.085, 0), hangrows: 4, flare: 0.35, curl: 0.03,
             shade: () => 0.74});
-        spread(ctx, 100, (a, th) => th < PI * 0.47 && (!ctx.hat || th > PI * 0.36)).forEach(([a, th], i) => {
-            ball(ctx, ctx.sp(dirOf(a, th), 1.12), [0.021, 0.019, 0.021], {w: 5, h: 4, coil: 2, axis: dirOf(a, th),
+        spread(ctx, 80, (a, th) => th < PI * 0.47 && (!ctx.hat || th > PI * 0.36)).forEach(([a, th], i) => {
+            ball(ctx, ctx.sp(dirOf(a, th), 1.12), [0.025, 0.022, 0.025], {w: 6, h: 5, coil: 2, axis: dirOf(a, th),
                 seed: i, shade: 0.85 + 0.3 * hash(i)});
         });
-        for (let i = 0; i < 20; i++) {
-            const a = (i % 2 ? 1 : -1) * PI * (0.32 + 0.68 * Math.floor(i / 2) / 9.5);
+        for (let i = 0; i < 16; i++) {
+            const a = (i % 2 ? 1 : -1) * PI * (0.32 + 0.68 * Math.floor(i / 2) / 7.5);
             const p = ctx.sp(dirOf(a, PI * 0.5), 1.11);
             const across = Math.hypot(p[0], p[2]);
             const drop = 0.035 + 0.04 * hash(i * 3.1);
             const r = across + 0.35 * drop + 0.008;
-            ball(ctx, [p[0] / across * r, p[1] - drop, p[2] / across * r], [0.023, 0.021, 0.023], {w: 5, h: 4, coil: 2,
+            ball(ctx, [p[0] / across * r, p[1] - drop, p[2] / across * r], [0.026, 0.023, 0.026], {w: 6, h: 5, coil: 2,
                 seed: i + 50, shade: 0.85 + 0.3 * hash(i + 9)});
         }
     },
@@ -1144,8 +1179,9 @@ const STYLES = {
      * @param {Object} ctx Hair context.
      */
     bangs: (ctx) => {
-        shell(ctx, {cols: 54, rows: 10, line: edge(LINES.fringe), overears: true, ridge: 0.004, ridges: 18,
-            lift: () => 1.08, hang: hanging(0.2, 0), hangrows: 8, flare: 0.08, jag: 0.05});
+        shell(ctx, {cols: 60, rows: 10, line: edge(LINES.fringe), overears: true, ridge: 0.005, ridges: 30,
+            lift: (a, th) => 1.08 + 0.03 * Math.max(0, Math.cos(a)) ** 2 * smooth(PI * 0.15, PI * 0.35, th),
+            hang: hanging(0.2, 0), hangrows: 8, flare: 0.08, jag: 0.05});
     },
     /**
      * Shoulder-length waves: a centre parting, soft waves to the shoulders, longer at the back.
@@ -1153,7 +1189,7 @@ const STYLES = {
      * @param {Object} ctx Hair context.
      */
     shoulder: (ctx) => {
-        shell(ctx, {cols: 54, rows: 10, line: edge(LINES.hanging), overears: true, ridge: 0.006, ridges: 18,
+        shell(ctx, {cols: 54, rows: 10, line: edge(LINES.parted), overears: true, ridge: 0.006, ridges: 18,
             lift: (a, th) => 1.07 - 0.025 * smooth(0.18, 0, Math.abs(a)) * smooth(PI * 0.3, PI * 0.05, th),
             hang: hanging(0.15, 0.03), hangrows: 9, flare: 0.2, wave: {amp: 0.012, period: 0.07}, jag: 0.12, curl: 0.02,
             shade: centrePart});
@@ -1177,12 +1213,12 @@ const STYLES = {
      * @param {Object} ctx Hair context.
      */
     curly: (ctx) => {
-        shell(ctx, {cols: 40, rows: 7, overears: true, ridge: 0.004, lift: () => 1.07, shade: () => 0.72,
+        shell(ctx, {cols: 30, rows: 6, overears: true, ridge: 0.004, lift: () => 1.07, shade: () => 0.72,
             line: edge([[0, 0.3], [0.14, 0.31], [0.22, 0.36], [0.3, 0.5], [0.4, 0.6], [1, 0.64]])});
-        spread(ctx, 140, (a, th) => th < PI * (0.3 + 0.32 * smooth(PI * 0.2, PI * 0.45, Math.abs(a))) &&
+        spread(ctx, 100, (a, th) => th < PI * (0.3 + 0.32 * smooth(PI * 0.2, PI * 0.45, Math.abs(a))) &&
             (!ctx.hat || th > PI * 0.37)).forEach(([a, th], i) => {
-            const size = 0.021 + 0.007 * hash(i * 1.7);
-            ball(ctx, ctx.sp(dirOf(a, th), 1.085 + 0.01 * hash(i)), [size, size * 0.9, size], {w: 6, h: 4, coil: 2,
+            const size = 0.024 + 0.007 * hash(i * 1.7);
+            ball(ctx, ctx.sp(dirOf(a, th), 1.085 + 0.01 * hash(i)), [size, size * 0.9, size], {w: 6, h: 5, coil: 2,
                 axis: dirOf(a + 0.5, th), seed: i, shade: 0.82 + 0.32 * hash(i * 2.3)});
         });
     },
@@ -1192,9 +1228,9 @@ const STYLES = {
      * @param {Object} ctx Hair context.
      */
     long: (ctx) => {
-        shell(ctx, {cols: 54, rows: 10, line: edge(LINES.hanging), overears: true, ridge: 0.004, ridges: 18,
+        shell(ctx, {cols: 54, rows: 10, line: edge(LINES.parted), overears: true, ridge: 0.004, ridges: 18,
             lift: (a, th) => 1.07 - 0.02 * smooth(0.16, 0, Math.abs(a)) * smooth(PI * 0.3, PI * 0.05, th),
-            hang: hanging(0.27, 0.02), hangrows: 10, flare: 0.07, jag: 0.06, shade: centrePart});
+            hang: hanging(0.27, 0.02, 0.2), hangrows: 10, flare: 0.07, jag: 0.06, shade: centrePart});
     },
     /**
      * Long waves: long hair with a side parting and loose waves.
@@ -1215,24 +1251,25 @@ const STYLES = {
      * @param {Object} ctx Hair context.
      */
     longcurly: (ctx) => {
-        shell(ctx, {cols: 36, rows: 6, line: edge(LINES.hanging), overears: true, ridge: 0.006,
-            lift: () => 1.1, hang: hanging(0.22, 0, 0.25), hangrows: 5, flare: 0.3, wave: {amp: 0.012, period: 0.05},
-            curl: 0.025, shade: () => 0.74});
-        spread(ctx, 60, (a, th) => th < PI * 0.5 && (!ctx.hat || th > PI * 0.37)).forEach(([a, th], i) => {
-            ball(ctx, ctx.sp(dirOf(a, th), 1.11), [0.022, 0.02, 0.022], {w: 5, h: 4, coil: 2, axis: dirOf(a, th),
-                seed: i, shade: 0.85 + 0.3 * hash(i)});
-        });
-        for (let i = 0; i < 24; i++) {
-            const row = i % 3;
-            const k = Math.floor(i / 3);
-            const a = (k % 2 ? 1 : -1) * PI * (0.34 + 0.66 * Math.floor(k / 2) / 3.5 + 0.04 * row);
-            const p = ctx.sp(dirOf(a, PI * 0.5), 1.1);
-            const across = Math.hypot(p[0], p[2]);
-            const h = [p[0] / across, p[2] / across];
-            const drop = 0.04 + 0.06 * row + 0.012 * hash(i);
-            const r = Math.max(across + 0.3 * drop + 0.012, ctx.torsoAt(p[1] - drop, h) + 0.03);
-            ball(ctx, [h[0] * r, p[1] - drop, h[1] * r], [0.021, 0.03, 0.021], {w: 6, h: 5, coil: 3, seed: i + 40,
-                shade: 0.85 + 0.3 * hash(i + 7)});
+        shell(ctx, {cols: 30, rows: 6, line: edge(LINES.hanging), overears: true, ridge: 0,
+            lift: (a, th, f, beta) => 1.1 + 0.014 * Math.sin(beta * 13 + th * 21) * Math.sin(th * 27 + beta * 5),
+            hang: hanging(0.19, 0, 0.25), hangrows: 5, flare: 0.3, curl: 0.025,
+            shade: (p, f, strand) => 0.7 + 0.25 * hash(strand * 2.3 + Math.round(f * 7))});
+        // Ringlets: corkscrews of stacked curls over the hanging part, a little apart from it.
+        for (let i = 0; i < 14; i++) {
+            const a = (i % 2 ? 1 : -1) * PI * (0.34 + 0.66 * Math.floor(i / 2) / 6.5);
+            const top = ctx.sp(dirOf(a, PI * 0.42), 1.11);
+            const across = Math.hypot(top[0], top[2]);
+            const h = [top[0] / across, top[2] / across];
+            const length = 0.15 + 0.05 * hash(i * 1.7) + 0.03 * smooth(0.5, 1, Math.abs(a) / PI);
+            const path = [];
+            for (let k = 0; k <= 11; k++) {
+                const drop = length * k / 11;
+                const r = Math.max(across + 0.3 * drop + 0.012, ctx.torsoAt(top[1] - drop, h) + 0.028);
+                path.push([h[0] * r, top[1] - drop, h[1] * r]);
+            }
+            tube(ctx, path, (f, k) => (k % 2 ? 0.0145 : 0.0085) * (1 - 0.3 * f), {sides: 6, seed: i, twist: 2,
+                shade: (f, side) => (0.85 + 0.25 * hash(i * 3.1)) * (side % 3 ? 1.04 : 0.8)});
         }
     },
     /**
@@ -1242,11 +1279,11 @@ const STYLES = {
      */
     halfup: (ctx) => {
         const knot = V.norm([0, 0.55, 0.84]);
-        shell(ctx, {cols: 48, rows: 9, pole: knot, ridge: 0.005, ridges: 16, lift: () => 1.075,
+        shell(ctx, {cols: 48, rows: 9, pole: knot, ridge: 0.005, ridges: 16, lift: (a, th, f) => 1.08 - 0.012 * f,
             line: edge([[0, 0.29], [0.14, 0.3], [0.2, 0.33], [0.26, 0.42], [0.4, 0.43], [1, 0.4]])});
         shell(ctx, {cols: 54, rows: 6, line: edge(LINES.hanging), overears: true, ridge: 0.004, ridges: 18,
             top: (a) => PI * (0.32 + 0.06 * smooth(PI * 0.2, PI * 0.35, Math.abs(a))),
-            lift: () => 1.065, hang: hanging(0.25, 0, 0.3), hangrows: 9, flare: 0.08, jag: 0.06, shade: () => 0.92});
+            lift: () => 1.066, hang: hanging(0.25, 0, 0.3), hangrows: 9, flare: 0.08, jag: 0.06, shade: () => 0.92});
         if (!ctx.hat) {
             const at = ctx.sp(knot, 1.1);
             ball(ctx, V.add(at, V.mul(knot, 0.022)), [0.028, 0.026, 0.024], {w: 10, h: 8, coil: 3, axis: knot, seed: 3});
@@ -1266,10 +1303,10 @@ const STYLES = {
         const path = [V.sub(root, V.mul(at, 0.01))];
         for (let k = 1; k <= 9; k++) {
             const f = k / 9;
-            path.push([0.006 * Math.sin(f * 5), root[1] + 0.01 - 0.24 * f ** 1.25,
-                root[2] + 0.035 * Math.sin(f * 2.4) + 0.02 * f]);
+            path.push([0.006 * Math.sin(f * 5), root[1] + 0.012 - 0.26 * f ** 1.25,
+                root[2] + 0.05 * Math.sin(f * 2.4) + 0.02 * f]);
         }
-        tube(ctx, path, (f) => 0.028 * (1 - f * 0.75) * (f < 0.12 ? 0.7 + 2.5 * f : 1), {sides: 9,
+        tube(ctx, path, (f) => 0.036 * (1 - f * 0.72) * (f < 0.12 ? 0.7 + 2.5 * f : 1) * (1 + 0.12 * Math.sin(f * PI)), {sides: 10,
             shade: (f, s) => (0.82 + 0.22 * hash(s * 3.3)) * (1 - 0.1 * f)});
         tie(ctx, V.add(root, [0, -0.002, 0.008]), [0, 0.1, 1], 0.02);
     },
@@ -1290,7 +1327,7 @@ const STYLES = {
                 const f = k / 7;
                 path.push([root[0] + out[0] * 0.05 * Math.sin(f * 1.8), root[1] - 0.17 * f ** 1.2, root[2] + 0.02 * f]);
             }
-            tube(ctx, path, (f) => 0.022 * (1 - f * 0.7) * (f < 0.15 ? 0.7 + 2 * f : 1), {sides: 8, seed: side + 4,
+            tube(ctx, path, (f) => 0.028 * (1 - f * 0.68) * (f < 0.15 ? 0.7 + 2 * f : 1), {sides: 9, seed: side + 4,
                 shade: (f, s) => 0.82 + 0.22 * hash(s * 2.1 + side)});
             tie(ctx, V.add(root, V.mul(out, 0.006)), out, 0.017);
         });
@@ -1320,7 +1357,7 @@ const STYLES = {
             line: edge([[0, 0.28], [0.14, 0.29], [0.2, 0.32], [0.27, 0.4], [0.34, 0.5], [0.41, 0.57], [0.5, 0.6],
                 [0.8, 0.66], [1, 0.7]])});
         const root = ctx.sp(at, 1.05);
-        ball(ctx, V.add(root, V.mul(at, 0.024)), [0.05, 0.034, 0.03], {w: 14, h: 10, coil: 3, axis: [0.2, 0.3, 1], seed: 2});
+        ball(ctx, V.add(root, V.mul(at, 0.03)), [0.052, 0.04, 0.038], {w: 14, h: 10, coil: 3, axis: [0.2, 0.3, 1], seed: 2});
     },
     /**
      * Top knot: the hair gathered up to a wrapped knot on top of the head.
@@ -1384,10 +1421,12 @@ const STYLES = {
         const at = V.norm([0, 0.5, 0.87]);
         shell(ctx, {cols: 48, rows: 10, line: edge(LINES.short), pole: at, ridge: 0.004, ridges: 16, lift: () => 1.04,
             shade: (p, f, strand) => 0.82 + 0.2 * hash(strand + Math.round(f * 10))});
-        const root = ctx.sp(at, 1.04);
-        ball(ctx, V.add(root, V.mul(at, ctx.hat ? 0.05 : 0.065)), ctx.hat ? [0.06, 0.05, 0.05] : [0.08, 0.075, 0.075],
+        // Under a hat the puff sits low at the back, below the hat.
+        const puff = ctx.hat ? V.norm([0, 0.05, 1]) : at;
+        const root = ctx.sp(puff, 1.04);
+        ball(ctx, V.add(root, V.mul(puff, ctx.hat ? 0.05 : 0.065)), ctx.hat ? [0.065, 0.055, 0.055] : [0.08, 0.075, 0.075],
             {w: 20, h: 14, bump: 0.05, bumps: 13, seed: 3});
-        tie(ctx, V.add(root, V.mul(at, 0.006)), at, 0.03);
+        tie(ctx, V.add(root, V.mul(puff, 0.006)), puff, 0.03);
     },
     /**
      * High puff: the coils pulled up into a big round puff on top of the head.
@@ -1400,7 +1439,7 @@ const STYLES = {
             shade: (p, f, strand) => 0.82 + 0.2 * hash(strand + Math.round(f * 10))});
         if (!ctx.hat) {
             const root = ctx.sp(at, 1.04);
-            ball(ctx, [root[0], root[1] + 0.06, root[2]], [0.085, 0.07, 0.08], {w: 20, h: 14, bump: 0.05, bumps: 13,
+            ball(ctx, [root[0], root[1] + 0.05, root[2]], [0.075, 0.062, 0.072], {w: 20, h: 14, bump: 0.05, bumps: 13,
                 seed: 4});
             tie(ctx, [root[0], root[1] + 0.004, root[2]], at, 0.03);
         }
@@ -1436,7 +1475,7 @@ const STYLES = {
      */
     cornrows: (ctx) => {
         const line = edge(LINES.short);
-        shell(ctx, {cols: 42, rows: 8, line: line, ridge: 0, lift: () => 1.006, close: false, shade: () => 0.55});
+        shell(ctx, {cols: 36, rows: 14, line: line, ridge: 0, lift: () => 1.012, close: false, shade: () => 0.55});
         for (let k = -4; k <= 4; k++) {
             const s = k * 0.2;
             const c = Math.sqrt(1 - s * s);
@@ -1487,12 +1526,12 @@ const STYLES = {
                 return Math.abs(Math.sin(a * 8)) < 0.15 || Math.abs(Math.sin(th * 12)) < 0.12 ? 0.6 : 0.95;
             }});
         for (let i = 0; i < 28; i++) {
-            const a = (i % 2 ? 1 : -1) * PI * (0.27 + 0.72 * Math.floor(i / 2) / 13);
+            const a = (i % 2 ? 1 : -1) * PI * (0.27 + 0.73 * Math.floor(i / 2) / 13);
             const layer = i % 4 < 2 ? 0 : 1;
-            const path = hangPath(ctx, a, PI * (0.42 + 0.04 * layer), PI * 0.52, 1.06 + 0.012 * layer,
-                0.22 + 0.04 * hash(i * 1.9) + 0.03 * smooth(0.4, 1, Math.abs(a) / PI), {hangsteps: 7, flare: 0.1,
-                    sway: 0.004, seed: i});
-            tube(ctx, path, (f) => 0.0075 * (1 - 0.3 * f), {sides: 4, twist: 3, seed: i,
+            const path = hangPath(ctx, a, PI * (0.24 + 0.08 * layer) * (ctx.hat ? 1.55 : 1), PI * 0.52,
+                1.062 + 0.01 * layer, 0.22 + 0.04 * hash(i * 1.9) + 0.03 * smooth(0.4, 1, Math.abs(a) / PI),
+                {steps: 3, hangsteps: 6, flare: 0.1, seed: i});
+            tube(ctx, path, (f) => 0.0078 * (1 - 0.3 * f), {sides: 4, twist: 3, seed: i,
                 shade: (f, s) => (s % 2 ? 0.8 : 1.05) * (0.92 + 0.12 * hash(i))});
         }
     },
@@ -1504,23 +1543,13 @@ const STYLES = {
     twists: (ctx) => {
         shell(ctx, {cols: 36, rows: 8, line: edge(LINES.hanging), overears: true, ridge: 0.003, lift: () => 1.05,
             shade: () => 0.8});
-        spread(ctx, 70, (a, th) => th > PI * (ctx.hat ? 0.37 : 0.14) && th < PI * 0.48 && Math.abs(a) > PI * 0.18)
-            .slice(0, 26).forEach(([a, th], i) => {
+        spread(ctx, 80, (a, th) => th > PI * (ctx.hat ? 0.37 : 0.12) && th < PI * 0.48 && Math.abs(a) > PI * 0.18)
+            .slice(0, 28).forEach(([a, th], i) => {
                 const path = hangPath(ctx, a, th, Math.max(th, PI * 0.5), 1.07, 0.06 + 0.04 * hash(i * 2.2) +
-                    0.04 * smooth(0.3, 1, Math.abs(a) / PI), {hangsteps: 4, flare: 0.45, seed: i});
+                    0.04 * smooth(0.3, 1, Math.abs(a) / PI), {steps: 3, hangsteps: 4, flare: 0.18, seed: i});
                 tube(ctx, path, (f) => 0.0085 * (1 - 0.35 * f), {sides: 5, twist: 2.5, seed: i,
                     shade: (f, s) => (s % 2 ? 0.78 : 1.05) * (0.9 + 0.15 * hash(i * 1.3))});
             });
-        if (!ctx.hat) {
-            // Short twists standing on the crown.
-            spread(ctx, 120, (a, th) => th < PI * 0.16).forEach(([a, th], i) => {
-                const d = dirOf(a, th);
-                const root = ctx.sp(d, 1.04);
-                const lean = V.norm(V.add(d, [Math.sin(a) * 0.6, 0, -Math.cos(a) * 0.6]));
-                tube(ctx, [root, V.add(root, V.mul(lean, 0.025)), V.add(root, V.mul(V.norm(V.add(lean, [0, -0.4, 0])),
-                    0.045))], (f) => 0.0085 * (1 - 0.3 * f), {sides: 5, twist: 1.5, seed: i + 60});
-            });
-        }
     },
     /**
      * Locs: thick rope-like locs from a parted base to the shoulders.
@@ -1533,9 +1562,9 @@ const STYLES = {
         for (let i = 0; i < 22; i++) {
             const a = (i % 2 ? 1 : -1) * PI * (0.28 + 0.71 * Math.floor(i / 2) / 10);
             const layer = i % 4 < 2 ? 0 : 1;
-            const path = hangPath(ctx, a, PI * (0.38 + 0.05 * layer), PI * 0.52, 1.075 + 0.012 * layer,
-                0.17 + 0.04 * hash(i * 1.4) + 0.03 * smooth(0.4, 1, Math.abs(a) / PI), {hangsteps: 6, flare: 0.12,
-                    sway: 0.005, seed: i});
+            const path = hangPath(ctx, a, PI * (0.26 + 0.08 * layer) * (ctx.hat ? 1.45 : 1), PI * 0.52,
+                1.072 + 0.012 * layer, 0.17 + 0.04 * hash(i * 1.4) + 0.03 * smooth(0.4, 1, Math.abs(a) / PI),
+                {steps: 3, hangsteps: 6, flare: 0.12, seed: i});
             tube(ctx, path, (f, k) => 0.0125 * (1 - 0.2 * f) * (k % 2 ? 0.92 : 1), {sides: 5, seed: i,
                 shade: (f, s) => (0.82 + 0.2 * hash(i * 2.9)) * (0.9 + 0.1 * Math.cos(s * 2.1))});
         }
@@ -1580,106 +1609,79 @@ export const buildHair = (kit, style, shape, options) => {
     return group;
 };
 
-/* Facial hair. Grid coordinates: x across (azimuth in quarter turns, 0 the middle of the face, 1 at
-   the ears), v the height in head radii (sine of the elevation; the mouth is at -0.255). */
+/* Facial hair. Coordinates on the face: x across (azimuth in quarter turns, 0 the middle of the face,
+   1 at the ears), v the height in head radii (sine of the elevation; the moustache is at -0.15, the
+   lower lip at -0.3, the chin's lowest point at -0.86). Every part is a strip of columns across and
+   rows down between a top line and a bottom line, so its outline is a smooth curve; its thickness
+   runs out to the skin at the edges (soft edges), the columns are shaded as strands, the lower edge
+   may end in pointed tufts and, for full beards, turns under to the skin (a rounded, closed edge). */
 
 /** How far one unit of x is in units of v. */
 const X_TO_V = PI / 2;
 
-/**
- * A moustache: around a centre line vc(x) with half height hh(x), out to xm.
- *
- * @param {Function} vc x → centre height.
- * @param {Function} hh x → half height.
- * @param {number} xm Half width.
- * @param {Function} t (x, v) → thickness (m).
- * @param {Object} extra {gap (a parting in the middle, x), front (default true), soft}
- * @returns {Object} Part.
- */
-const moustachePart = (vc, hh, xm, t, extra = {}) => ({
-    front: extra.front !== false,
-    soft: extra.soft || 0.018,
-    box: [xm + 0.03, Math.min(vc(0), vc(xm)) - hh(0) - 0.04, Math.max(vc(0), vc(xm)) + hh(0) + 0.04],
-    d: (x, v) => {
-        let d = Math.min(hh(x) - Math.abs(v - vc(x)), (xm - x) * X_TO_V * 0.8);
-        if (extra.gap) {
-            d = Math.min(d, (x - extra.gap) * X_TO_V * 2 + 0.01);
-        }
-        return d;
-    },
-    t: t,
-});
-
-/**
- * A region of the lower face between a top line and a bottom line, out to a side limit.
- *
- * @param {Function} top x → top v.
- * @param {Function} bottom x → bottom v.
- * @param {Function} xmax v → half width (x).
- * @param {Function} t (x, v) → thickness (m).
- * @param {Object} extra {xmin (v → an inner limit, x), front, soft, mouth (default true: cut the
- *     mouth gap), box ([x, v0, v1] the grid needs)}
- * @returns {Object} Part.
- */
-const regionPart = (top, bottom, xmax, t, extra = {}) => ({
-    front: !!extra.front,
-    soft: extra.soft || 0.04,
-    mouth: extra.mouth !== false,
-    box: extra.box,
-    d: (x, v) => {
-        let d = Math.min(top(x) - v, v - bottom(x), (xmax(v) - x) * X_TO_V);
-        if (extra.xmin) {
-            d = Math.min(d, (x - extra.xmin(v)) * X_TO_V);
-        }
-        return d;
-    },
-    t: t,
-});
-
-/** The mouth gap: centre height and half sizes. */
-const MOUTH = Object.freeze({v: -0.255, hx: 0.135, hv: 0.068});
-
-/**
- * How far a point is inside the mouth gap (1 inside, 0 outside).
- *
- * @param {number} x Across.
- * @param {number} v Height.
- * @returns {number}
- */
-const mouthGap = (x, v) => 1 - smooth(0.85, 1.12, Math.hypot(x / MOUTH.hx, (v - MOUTH.v) / MOUTH.hv));
-
 /** The jaw's lower edge (the lowest line of a beard), x → v. */
 const JAW = curve([[0, -0.86], [0.3, -0.84], [0.6, -0.76], [0.85, -0.62], [1.05, -0.48]]);
 
-/** The cheek line of a full beard, x → v: up from the mouth corners to the sideburns. */
-const CHEEK = curve([[0, -0.2], [0.14, -0.2], [0.22, -0.16], [0.4, -0.1], [0.6, -0.02], [0.76, 0.06], [0.86, 0.2],
-    [1.1, 0.2]]);
+/** The cheek line of a full beard, x → v: under the lower lip, up past the mouth corners to the sideburns. */
+const CHEEK = curve([[0, -0.305], [0.1, -0.3], [0.17, -0.27], [0.23, -0.2], [0.32, -0.14], [0.46, -0.08],
+    [0.6, -0.02], [0.74, 0.06], [0.84, 0.2], [1, 0.25]]);
+
+/** The cheek line of a trimmed (boxed) beard: lower and straighter on the cheeks. */
+const CHEEK_LOW = curve([[0, -0.305], [0.1, -0.3], [0.17, -0.27], [0.23, -0.21], [0.34, -0.18], [0.5, -0.15],
+    [0.66, -0.1], [0.78, 0.0], [0.86, 0.2], [1, 0.25]]);
+
+/** Where beards that reach the ears end (x), in front of the ear. */
+const EAR_X = 0.96;
 
 /**
- * The back edge of beards that reach the ears, v → x: in front of the ear, further back under it.
+ * Pointed tufts along a lower edge: how far below the edge each point of the edge reaches (v).
  *
- * @param {number} v Height.
+ * @param {number} x Across (signed).
+ * @param {number} depth Longest tuft (v).
+ * @param {number} count Tufts across one unit of x.
  * @returns {number}
  */
-const BACK = (v) => 0.92 + 0.12 * smooth(-0.25, -0.42, v);
+const tuftAt = (x, depth, count) => {
+    if (!depth) {
+        return 0;
+    }
+    const k = x * count + 0.5;
+    const n = Math.floor(k);
+    // Sharp points, rounded between them, each tuft a little different.
+    return depth * (0.6 + 0.4 * hash(n * 4.7 + 1.3)) * Math.pow(1 - Math.abs(Math.sin(PI * (k - n - 0.5))), 1.6);
+};
 
 /**
- * Tufts along a lower edge: a scalloped line (v units).
+ * A moustache: two halves joined under the nose, round its centre line vc(x) with half height hh(x),
+ * the ends rounded, the top dipping a little under the nose (the philtrum).
  *
- * @param {number} x Across.
- * @param {number} depth Depth of the scallops.
- * @returns {number}
+ * @param {Function} vc x → centre height.
+ * @param {Function} hh x → half height.
+ * @param {number} x1 Half width.
+ * @param {Function} t (x, v) → thickness (m).
+ * @param {Object} extra {gap (no hair under the nose, x), tufts (depth, v), count, dip, cols, rows}
+ * @returns {Object} Part.
  */
-const tufts = (x, depth) => depth * Math.abs(Math.sin(x * 17));
+const moustache = (vc, hh, x1, t, extra = {}) => {
+    const round = (x) => Math.sqrt(Math.max(0, 1 - Math.pow(x / x1, 3)));
+    const dip = extra.dip === undefined ? 0.012 : extra.dip;
+    return {
+        front: true, x0: extra.gap || 0, x1: x1, cols: extra.cols || 14, rows: extra.rows || 4,
+        top: (x) => vc(x) + hh(x) * round(x) - dip * smooth(0.05, 0, x),
+        bottom: (x) => vc(x) - hh(x) * round(x),
+        tufts: extra.tufts || 0, count: extra.count || 14, soft: [0.016, 0.01, 0.02], fade: 0.012, t: t,
+    };
+};
 
 /**
- * The classic moustache, used by several styles.
+ * The usual moustache of several styles.
  *
  * @param {number} scale Size.
  * @returns {Object} Part.
  */
-const classicMoustache = (scale = 1) => moustachePart((x) => -0.152 - 0.035 * (x / 0.17) ** 2,
-    (x) => (0.046 - 0.02 * (x / 0.17) ** 2) * scale, 0.17 * Math.min(1.1, scale), (x) => 0.005 * scale * (1 - 0.4 * x / 0.17));
+const classicMoustache = (scale = 1) => moustache((x) => -0.152 - 0.035 * (x / 0.17) ** 2,
+    (x) => (0.046 - 0.018 * (x / 0.17) ** 2) * scale, 0.17 * Math.min(1.12, scale),
+    (x) => 0.0055 * scale * (1 - 0.45 * x / 0.17), {tufts: 0.012 * scale, count: 16});
 
 /**
  * Beard thickness: thin on the cheeks, thick at the chin.
@@ -1688,80 +1690,94 @@ const classicMoustache = (scale = 1) => moustachePart((x) => -0.152 - 0.035 * (x
  * @param {number} chin Thickness at the chin (m).
  * @returns {Function} (x, v) → m
  */
-const beardThickness = (cheek, chin) => (x, v) => cheek + (chin - cheek) * smooth(-0.3, -0.75, v) * (1 - 0.55 * Math.min(1, x));
+const beardThickness = (cheek, chin) => (x, v) => cheek + (chin - cheek) * smooth(-0.3, -0.78, v) * (1 - 0.55 * Math.min(1, x));
 
-/** The facial hair styles: id → {parts, tufts (share the thickness varies by), hang (m), stubble}. */
+/**
+ * A part round the jaw (or, with front, on the face): a strip from x0 to x1 on both sides (one strip
+ * across the middle when x0 is 0) between top(x) and bottom(x).
+ *
+ * @param {Object} spec {x0, x1, top, bottom, t (x, v) → m, soft: [top, bottom, sides] (v), fade
+ *     (how far in the colour fades into the skin, v), tufts (depth, v), count, close (turn the lower
+ *     edge under), front, cols, rows}
+ * @returns {Object} Part.
+ */
+const region = (spec) => Object.assign({front: false, x0: 0, cols: 20, rows: 10, tufts: 0, count: 9,
+    soft: [0.06, 0.02, 0.04], fade: 0.12}, spec);
+
+/** The facial hair styles: id → {parts, hang (m: a long beard falls this far), stubble (mix of the colour)}. */
 const BEARDS = {
-    heavystubble: {stubble: true, tufts: 0, parts: [
-        regionPart((x) => CHEEK(x) - 0.08 * smooth(0.5, 0.9, x), (x) => JAW(x) + 0.04, BACK, () => 0.0006,
-            {soft: 0.09}),
-        moustachePart(() => -0.155, () => 0.05, 0.2, () => 0.0006, {front: false, soft: 0.05})]},
+    stubble: {stubble: 0.3, parts: [region({x1: EAR_X, top: curve([[0, -0.11], [0.2, -0.11], [0.45, -0.06], [0.6, -0.02],
+        [0.74, 0.05], [0.84, 0.18], [1, 0.22]]), bottom: (x) => JAW(x) + 0.03, t: () => 0.0004, soft: [0.1, 0.12, 0.08],
+    cols: 26, rows: 12})]},
+    heavystubble: {stubble: 0.55, parts: [region({x1: EAR_X, top: curve([[0, -0.1], [0.2, -0.1], [0.45, -0.06],
+        [0.6, -0.02], [0.74, 0.06], [0.84, 0.2], [1, 0.24]]), bottom: (x) => JAW(x) - 0.01, t: () => 0.0009,
+    soft: [0.07, 0.06, 0.06], cols: 26, rows: 12})]},
     moustache: {parts: [classicMoustache(1.1)]},
-    pencil: {parts: [moustachePart(() => -0.19, () => 0.011, 0.15, () => 0.0018, {gap: 0.02, soft: 0.008})]},
-    chevron: {parts: [moustachePart((x) => -0.15 - 0.02 * x / 0.17, () => 0.056, 0.175, (x) => 0.0075 - 0.002 * x / 0.17,
-        {soft: 0.014})]},
-    handlebar: {parts: [moustachePart((x) => -0.162 + 0.16 * smooth(0.1, 0.3, x) ** 1.4,
-        (x) => 0.04 * (1 - 0.7 * smooth(0, 0.3, x)), 0.3, (x) => 0.006 * (1 - 0.6 * smooth(0.1, 0.3, x)), {soft: 0.012})]},
-    walrus: {parts: [moustachePart((x) => -0.175 - 0.04 * (x / 0.2) ** 2, (x) => 0.066 - 0.012 * (x / 0.2) ** 2, 0.21,
-        () => 0.009, {soft: 0.016})]},
-    horseshoe: {parts: [classicMoustache(1),
-        regionPart(() => -0.16, () => -0.66, () => 0.205, () => 0.005, {xmin: () => 0.13, soft: 0.02, mouth: false,
-            box: [0.24, -0.7, -0.12]})]},
-    soulpatch: {parts: [regionPart(() => -0.335, () => -0.47, (v) => 0.045 * sat((v + 0.49) / 0.14), () => 0.003,
-        {front: true, soft: 0.014, mouth: false, box: [0.08, -0.5, -0.3]})]},
-    goatee: {parts: [
-        regionPart(() => -0.335, () => -0.47, () => 0.11, () => 0.004, {front: true, soft: 0.02, mouth: false,
-            box: [0.14, -0.5, -0.3]}),
-        regionPart(() => -0.45, (x) => -0.8 + 0.12 * (x / 0.17) ** 2, (v) => 0.17 - 0.06 * smooth(-0.6, -0.8, v),
-            (x, v) => 0.01 + 0.006 * smooth(-0.5, -0.75, v), {soft: 0.03, mouth: false, box: [0.2, -0.86, -0.42]}),
-        classicMoustache(1)]},
+    pencil: {parts: [moustache(() => -0.19, () => 0.012, 0.15, () => 0.0018, {gap: 0.025, dip: 0, cols: 12, rows: 3})]},
+    chevron: {parts: [moustache((x) => -0.152 - 0.02 * x / 0.18, () => 0.058, 0.18, (x) => 0.0085 - 0.003 * x / 0.18,
+        {tufts: 0.018, count: 18})]},
+    handlebar: {parts: [moustache((x) => -0.165 + 0.17 * smooth(0.12, 0.31, x) ** 1.3,
+        (x) => 0.042 * (1 - 0.72 * smooth(0, 0.3, x)), 0.32, (x) => 0.0065 * (1 - 0.6 * smooth(0.1, 0.32, x)),
+        {cols: 20})]},
+    walrus: {parts: [moustache((x) => -0.185 - 0.04 * (x / 0.21) ** 2, (x) => 0.07 - 0.015 * (x / 0.21) ** 2, 0.22,
+        () => 0.009, {tufts: 0.03, count: 20, rows: 5})]},
+    horseshoe: {parts: [classicMoustache(1), region({x0: 0.13, x1: 0.215, top: () => -0.17,
+        bottom: (x) => -0.7 + 0.04 * Math.abs(x - 0.17) / 0.045, t: () => 0.005, soft: [0.02, 0.02, 0.02], fade: 0.05,
+        cols: 4, rows: 12})]},
+    soulpatch: {parts: [region({front: true, x1: 0.055, top: () => -0.32, bottom: (x) => -0.46 + 1.8 * x,
+        t: () => 0.003, soft: [0.012, 0.02, 0.02], fade: 0.01, cols: 8, rows: 4})]},
+    goatee: {parts: [classicMoustache(1), region({x1: 0.18, top: (x) => -0.315 + 0.03 * (x / 0.18) ** 2,
+        bottom: (x) => JAW(x) - 0.04 + 0.16 * (x / 0.18) ** 2.5, t: beardThickness(0.006, 0.015),
+        soft: [0.03, 0.02, 0.05], fade: 0.06, tufts: 0.03, count: 12, close: true, cols: 14, rows: 12})]},
     vandyke: {parts: [
-        moustachePart((x) => -0.155 + 0.05 * smooth(0.1, 0.22, x), (x) => 0.04 * (1 - 0.5 * x / 0.22), 0.22,
-            () => 0.005, {soft: 0.012}),
-        regionPart(() => -0.36, () => -0.86, (v) => 0.13 * sat((v + 0.88) / 0.4), (x, v) => 0.008 + 0.006 *
-            smooth(-0.5, -0.8, v), {soft: 0.025, mouth: false, box: [0.17, -0.9, -0.33]}),
-        regionPart(() => -0.335, () => -0.4, () => 0.05, () => 0.003, {front: true, soft: 0.012, mouth: false,
-            box: [0.08, -0.43, -0.31]})]},
-    circle: {parts: [classicMoustache(1),
-        regionPart(() => -0.17, (x) => -0.78 + 0.18 * (x / 0.2) ** 2, () => 0.2, beardThickness(0.005, 0.011),
-            {soft: 0.025, box: [0.24, -0.82, -0.12]})]},
-    sideburns: {parts: [regionPart(() => 0.2, (x) => -0.3 + 0.12 * smooth(0.8, 0.92, x), BACK, () => 0.004,
-        {xmin: () => 0.8, soft: 0.03, mouth: false, box: [1, -0.35, 0.25]})]},
-    chinstrap: {parts: [regionPart((x) => JAW(x) + 0.14 + 0.7 * smooth(0.78, 0.86, x), (x) => JAW(x) - 0.01, BACK,
-        () => 0.0045, {soft: 0.03, mouth: false})]},
-    muttonchops: {parts: [
-        regionPart((x) => CHEEK(x) + 0.02, (x) => JAW(x) + 0.06 * (1 - smooth(0.5, 0.8, x)) - tufts(x, 0.03), BACK,
-            beardThickness(0.006, 0.012), {xmin: () => 0.42, soft: 0.04, mouth: false}),
-        moustachePart((x) => -0.152 - 0.06 * smooth(0.15, 0.45, x), (x) => 0.045 + 0.03 * smooth(0.2, 0.45, x), 0.47,
-            () => 0.006, {soft: 0.02})]},
-    boxed: {parts: [
-        regionPart(curve([[0, -0.2], [0.16, -0.2], [0.24, -0.14], [0.6, -0.1], [0.78, 0.0], [0.86, 0.2], [1.1, 0.2]]),
-            (x) => JAW(x) - 0.01, BACK, beardThickness(0.005, 0.01), {soft: 0.025}),
-        classicMoustache(1)], tufts: 0.1},
-    full: {parts: [
-        regionPart(CHEEK, (x) => JAW(x) - 0.03 - tufts(x, 0.04), BACK, beardThickness(0.008, 0.02), {soft: 0.045}),
-        classicMoustache(1.15)], tufts: 0.35},
-    long: {parts: [
-        regionPart(CHEEK, (x) => JAW(x) - 0.03 - tufts(x, 0.05), BACK, beardThickness(0.009, 0.024), {soft: 0.045}),
-        classicMoustache(1.2)], tufts: 0.4, hang: 0.085},
+        moustache((x) => -0.155 + 0.06 * smooth(0.1, 0.24, x) ** 1.5, (x) => 0.04 * (1 - 0.55 * x / 0.24), 0.24,
+            () => 0.0055, {dip: 0.016, cols: 16}),
+        region({x1: 0.15, top: (x) => -0.32 + 0.02 * (x / 0.15) ** 2, bottom: (x) => JAW(0) - 0.08 + 1.2 * x * x / 0.15,
+            t: beardThickness(0.005, 0.013), soft: [0.025, 0.02, 0.04], fade: 0.05, close: true, cols: 12, rows: 12})]},
+    circle: {parts: [classicMoustache(1), region({x1: 0.25,
+        top: curve([[0, -0.315], [0.15, -0.31], [0.205, -0.26], [0.25, -0.19]]),
+        bottom: (x) => JAW(x) - 0.02 + 0.2 * (x / 0.25) ** 2.5, t: beardThickness(0.005, 0.012),
+        soft: [0.02, 0.02, 0.03], fade: 0.05, tufts: 0.02, count: 12, close: true, cols: 18, rows: 12})]},
+    sideburns: {parts: [region({x0: 0.79, x1: EAR_X, top: () => 0.24, bottom: (x) => -0.36 - 0.08 * (x - 0.79) / 0.17,
+        t: (x, v) => 0.004 + 0.002 * smooth(0, -0.3, v), soft: [0.12, 0.02, 0.03], fade: 0.12, cols: 6, rows: 10})]},
+    chinstrap: {parts: [region({x1: EAR_X, top: (x) => JAW(x) + 0.17 + 0.6 * smooth(0.74, 0.9, x),
+        bottom: (x) => JAW(x) - 0.02, t: () => 0.0045, soft: [0.03, 0.02, 0.03], fade: 0.04, close: true, cols: 24,
+        rows: 6})]},
+    muttonchops: {parts: [region({x0: 0.38, x1: EAR_X,
+        top: curve([[0.38, -0.16], [0.5, -0.1], [0.62, -0.04], [0.75, 0.05], [0.85, 0.22], [1, 0.26]]),
+        bottom: (x) => JAW(x) - 0.02 + 0.3 * smooth(0.56, 0.38, x), t: beardThickness(0.0035, 0.007),
+        soft: [0.08, 0.03, 0.08], fade: 0.1, tufts: 0.03, count: 9, close: true, cols: 12, rows: 12})]},
+    boxed: {parts: [classicMoustache(1), region({x1: EAR_X, top: CHEEK_LOW, bottom: (x) => JAW(x) - 0.025,
+        t: beardThickness(0.005, 0.011), soft: [0.035, 0.02, 0.05], fade: 0.05, tufts: 0.015, count: 8, close: true,
+        cols: 24, rows: 9})]},
+    full: {parts: [classicMoustache(1.15), region({x1: EAR_X, top: CHEEK, bottom: (x) => JAW(x) - 0.035,
+        t: beardThickness(0.008, 0.021), soft: [0.11, 0.02, 0.06], fade: 0.16, tufts: 0.055, count: 6, close: true,
+        cols: 26, rows: 9})]},
+    long: {hang: 0.075, parts: [classicMoustache(1.2), region({x1: EAR_X, top: CHEEK, bottom: (x) => JAW(x) - 0.035,
+        t: beardThickness(0.009, 0.024), soft: [0.11, 0.02, 0.06], fade: 0.16, tufts: 0.07, count: 5, close: true,
+        cols: 26, rows: 9})]},
 };
 
 /**
- * Build facial hair: the parts on the face (moustaches) and round the jaw.
+ * Build facial hair: the parts on the face (moustaches, the patch under the lip) and round the jaw.
+ *
+ * On the drawn face everything lies on the skin under the face drawing, its edges fading into the
+ * skin. On the plate face the parts on the face sit on the dark screen over a pale rim (so they show
+ * in every colour), and what lies under the screen is pressed in behind it, so the rest frames it.
  *
  * @param {Object} kit The avatarmodel kit.
  * @param {string} style Beard style.
  * @param {string} shape Head shape.
  * @param {Object} options {material, skin, look}
- * @returns {Object|null} {face, lower}, or null to draw it the first way (none and stubble).
+ * @returns {Object|null} {face, lower}, or null (no facial hair, or a style this module does not know).
  */
 export const buildBeard = (kit, style, shape, options) => {
     const spec = Object.prototype.hasOwnProperty.call(BEARDS, style) ? BEARDS[style] : null;
     if (!spec) {
         return null;
     }
-    const THREE = kit.THREE;
     const look = (options && options.look) || {};
+    const THREE = kit.THREE;
     const plate = look.face !== 'drawn';
     const screen = screenPlace(kit, shape);
     const hairs = kit.haircolours || {};
@@ -1773,98 +1789,38 @@ export const buildBeard = (kit, style, shape, options) => {
         new THREE.Color(skinHex(kit, look) || '#c99266');
     const pale = colour.clone().lerp(new THREE.Color('#ffffff'), 0.55);
     const dark = new THREE.Color(SCREEN_COLOUR);
-    const parts = spec.parts;
-    const tuftshare = spec.tufts === undefined ? 0.2 : spec.tufts;
-    // The grid covers the parts' box (x the same on both sides).
-    let xm = 0;
-    let v0 = 0.3;
-    let v1 = -1;
-    parts.forEach((part) => {
-        const box = part.box || [1.06, -0.92, 0.24];
-        xm = Math.max(xm, box[0]);
-        v0 = Math.min(v0, box[1]);
-        v1 = Math.max(v1, box[2]);
-    });
-    const cols = 2 * Math.max(10, Math.min(18, Math.round(xm * 30)));
-    const rows = Math.max(10, Math.min(30, Math.round((v1 - v0) * 26)));
-    const points = [];
-    for (let r = 0; r <= rows; r++) {
-        const v = v1 + (v0 - v1) * r / rows;
-        for (let c = 0; c <= cols; c++) {
-            const X = -xm + 2 * xm * c / cols;
-            const x = Math.abs(X);
-            let front = 0;
-            let jaw = 0;
-            let rim = 0;
-            let thick = 0;
-            parts.forEach((part) => {
-                const d = part.d(x, v);
-                let m = sat(d / part.soft);
-                if (part.mouth) {
-                    m *= 1 - mouthGap(x, v);
-                }
-                if (part.front) {
-                    rim = Math.max(rim, sat((d + 0.016) / 0.012));
-                }
-                if (m <= 0) {
-                    return;
-                }
-                thick = Math.max(thick, part.t(x, v) * Math.pow(m, 0.6));
-                if (part.front) {
-                    front = Math.max(front, m);
-                } else {
-                    jaw = Math.max(jaw, m);
-                }
-            });
-            const strand = hash(c * 3.1 + Math.floor(r / 3) * 0.37);
-            thick *= 1 + tuftshare * (strand - 0.5);
-            const e = Math.sqrt(Math.max(0, 1 - v * v));
-            const dir = [e * Math.sin(X * X_TO_V), v, -e * Math.cos(X * X_TO_V)];
-            points.push({x: x, v: v, c: c, front: front, jaw: jaw, rim: rim, thick: thick, strand: strand,
-                skin: kit.headPoint(shape, dir[0], dir[1], dir[2], 1)});
-        }
-    }
-    const width = cols + 1;
+    const hang = spec.hang || 0;
     /**
-     * The vertex colour of a point: strands, the edge fading into the skin, grey mixed in.
+     * The point of the skin at (X, v).
      *
-     * @param {Object} p Grid point.
-     * @param {number} m Coverage.
-     * @param {boolean} onscreen On the plate's dark screen (no fade into the skin).
+     * @param {number} X Across (signed).
+     * @param {number} v Height.
      * @returns {number[]}
      */
-    const tint = (p, m, onscreen) => {
-        let c = colour.clone();
-        if (choice === 'greying') {
-            c.lerp(grey, hash(p.c * 7.7 + p.v * 31) > 0.5 ? 0.75 : 0.25 + 0.3 * smooth(-0.3, -0.8, p.v));
-        }
-        c.multiplyScalar((0.8 + 0.34 * p.strand) * (0.86 + 0.14 * m));
-        if (spec.stubble) {
-            c = skin.clone().lerp(c, 0.5 * smooth(0, 0.5, m));
-        } else if (!onscreen) {
-            c = skin.clone().multiplyScalar(0.97).lerp(c, smooth(0, 0.55, m));
-        }
-        return [c.r, c.g, c.b];
+    const skinAt = (X, v) => {
+        const e = Math.sqrt(Math.max(0, 1 - v * v));
+        return kit.headPoint(shape, e * Math.sin(X * X_TO_V), v, -e * Math.cos(X * X_TO_V), 1);
     };
     /**
-     * Where a point goes: on the skin under the face drawing (and behind the screen), or (front
-     * parts on the plate) on the dark screen.
+     * Where a point of a part goes: lifted off the skin, a long beard falling, and pressed in behind
+     * the screen where it would come in front of it (or, on the screen, onto the screen).
      *
-     * @param {Object} p Grid point.
+     * @param {number[]} p Skin point.
+     * @param {number} v Height.
+     * @param {number} x Across (unsigned).
+     * @param {number} lift Height above the skin (m).
      * @param {boolean} onscreen On the plate's screen.
-     * @param {number} lift Height (m).
      * @returns {number[]}
      */
-    const place = (p, onscreen, lift) => {
+    const place = (p, v, x, lift, onscreen) => {
         if (onscreen) {
-            return [p.skin[0], p.skin[1], screen.z(p.skin[0]) - 0.0012 - lift];
+            return [p[0], p[1], screen.z(p[0]) - 0.0012 - lift];
         }
-        let q = V.add(p.skin, V.mul(V.norm(p.skin), 0.0012 + lift));
-        if (spec.hang) {
-            const k = smooth(-0.42, -0.86, p.v) * (1 - 0.6 * Math.min(1, p.x * p.x));
-            q = [q[0] * (1 - 0.3 * k), q[1] - spec.hang * k, q[2] - 0.4 * spec.hang * k];
+        let q = V.add(p, V.mul(V.norm(p), 0.0012 + lift));
+        if (hang) {
+            const k = smooth(-0.45, -0.88, v) * (1 - 0.6 * Math.min(1, x * x));
+            q = [q[0] * (1 - 0.3 * k), q[1] - hang * k, q[2] - 0.45 * hang * k];
         }
-        // In the screen's rectangle (and a little round it), stay behind the screen and the drawing.
         const out = Math.max(Math.abs(q[0]) - screen.halfx, q[1] - screen.top, screen.bottom - q[1]);
         const w = 1 - smooth(0, 0.012, out);
         const limit = screen.z(q[0]) + 0.0016;
@@ -1874,64 +1830,128 @@ export const buildBeard = (kit, style, shape, options) => {
         return q;
     };
     /**
-     * A geometry of the grid triangles a test keeps.
+     * The colour of the hair at a point: strands, grey mixed in for "greying", darker underneath.
      *
-     * @param {Function} keep (a, b, c grid points) → whether the triangle is drawn.
-     * @param {Function} vertex grid point → {position, colour}.
-     * @returns {Object|null} THREE.BufferGeometry, or null with no triangles.
+     * @param {number} strand 0..1 of the strand.
+     * @param {number} f 0 at the top edge, 1 at the bottom.
+     * @param {number} seed Number of the point.
+     * @returns {Object} THREE.Color
      */
-    const build = (keep, vertex) => {
-        const map = new Map();
-        const positions = [];
-        const colours = [];
-        const index = [];
-        const use = (i) => {
-            if (!map.has(i)) {
-                const made = vertex(points[i]);
-                map.set(i, positions.length / 3);
-                positions.push(...made.position);
-                colours.push(...made.colour);
-            }
-            return map.get(i);
-        };
-        for (let r = 0; r < rows; r++) {
-            for (let c = 0; c < cols; c++) {
-                const a = r * width + c;
-                [[a, a + width, a + 1], [a + 1, a + width, a + width + 1]].forEach((tri) => {
-                    if (keep(points[tri[0]], points[tri[1]], points[tri[2]])) {
-                        index.push(use(tri[0]), use(tri[1]), use(tri[2]));
-                    }
-                });
-            }
+    const hairAt = (strand, f, seed) => {
+        const c = colour.clone();
+        if (choice === 'greying') {
+            c.lerp(grey, hash(seed * 7.7) > 0.5 ? 0.78 : 0.3 + 0.3 * f);
         }
-        return index.length ? partGeometry(THREE, positions, colours, index) : null;
+        return c.multiplyScalar((0.74 + 0.4 * strand) * (1 - 0.18 * smooth(0.6, 1, f)));
     };
-    const isfront = (a, b, c) => a.front + b.front + c.front >= a.jaw + b.jaw + c.jaw &&
-        Math.max(a.front, b.front, c.front) > 0.01;
-    const isjaw = (a, b, c) => !isfront(a, b, c) && Math.max(a.jaw, b.jaw, c.jaw) > 0.01;
+    const lowerparts = [];
+    const faceparts = [];
+    spec.parts.forEach((part, n) => {
+        const across = part.x0 > 0 ? [-1, 1] : [0];
+        across.forEach((side) => {
+            /**
+             * One strip: the part itself, or (rim) a bigger copy behind it on the plate's screen.
+             *
+             * @param {boolean} onscreen On the plate's screen.
+             * @param {number} grow How much bigger (v): the rim.
+             * @returns {Object} THREE.BufferGeometry
+             */
+            const strip = (onscreen, grow) => {
+                const cols = side ? part.cols : 2 * part.cols;
+                const rows = part.rows;
+                const close = part.close && !onscreen && !grow;
+                const height = rows + 1 + (close ? 1 : 0);
+                const positions = [];
+                const colours = [];
+                const index = [];
+                for (let c = 0; c <= cols; c++) {
+                    const x0 = Math.max(0, part.x0 - grow / X_TO_V);
+                    const x1 = part.x1 + grow / X_TO_V;
+                    const X = side ? side * (x0 + (x1 - x0) * c / cols) : -x1 + 2 * x1 * c / cols;
+                    const x = Math.abs(X);
+                    const xs = Math.min(x, part.x1);
+                    const top = part.top(Math.max(xs, part.x0)) + grow;
+                    const bottom = Math.min(top, part.bottom(Math.max(xs, part.x0)) - tuftAt(X, part.tufts, part.count) - grow);
+                    const strand = hash(c * 1.37 + n * 11 + side * 3.1);
+                    const column = [];
+                    for (let r = 0; r <= rows; r++) {
+                        const f = r / rows;
+                        const v = top + (bottom - top) * f;
+                        const edge = smooth(0, part.soft[0] + grow, top - v) *
+                            (close ? 1 : smooth(0, part.soft[1] + grow, v - bottom)) *
+                            smooth(0, part.soft[2] + grow, (x1 - x) * X_TO_V) *
+                            (part.x0 > 0 ? smooth(0, part.soft[2] + grow, (x - x0) * X_TO_V) : 1);
+                        const seed = c * 31 + r * 7 + n * 101;
+                        let lift = 0;
+                        let tint;
+                        if (grow) {
+                            lift = 0.0004;
+                            tint = dark.clone().lerp(pale, smooth(0, 0.6, edge));
+                        } else if (spec.stubble) {
+                            lift = part.t(x, v) * edge;
+                            const speck = 0.75 + 0.5 * hash(seed * 1.91);
+                            tint = skin.clone().lerp(colour, spec.stubble * smooth(0, 0.8, edge) * speck);
+                            if (choice === 'greying' && hash(seed * 3.3) > 0.5) {
+                                tint.lerp(grey, 0.5 * edge);
+                            }
+                        } else {
+                            // Strand clumps stand out a little; the edge runs out to the skin.
+                            lift = part.t(x, v) * Math.pow(edge, 0.6) * (0.85 + 0.3 * strand);
+                            tint = hairAt(strand, f, seed);
+                            if (!onscreen) {
+                                // A soft boundary: towards the top edge the hair thins into the skin, strand by strand.
+                                const mix = smooth(0, part.fade, top - v) * (0.35 + 0.65 * smooth(0, 0.5, edge)) *
+                                    (0.75 + 0.5 * hash(seed * 0.73));
+                                tint = skin.clone().multiplyScalar(0.96).lerp(tint, sat(mix));
+                            }
+                        }
+                        const p = place(skinAt(X, v), v, x, lift, onscreen);
+                        column.push(p);
+                        colours.push(tint.r, tint.g, tint.b);
+                    }
+                    if (close) {
+                        // Turn the lower edge under, back to the skin a little higher up.
+                        const v = bottom + 0.035;
+                        column.push(place(skinAt(X, v), v, x, 0.0006, false));
+                        const tint = hairAt(strand, 1, c).multiplyScalar(0.6);
+                        colours.push(tint.r, tint.g, tint.b);
+                    }
+                    column.forEach((p) => positions.push(p[0], p[1], p[2]));
+                }
+                for (let c = 0; c < cols; c++) {
+                    for (let r = 0; r < height - 1; r++) {
+                        const a = c * height + r;
+                        const b = (c + 1) * height + r;
+                        index.push(a, a + 1, b, b, a + 1, b + 1);
+                    }
+                }
+                return partGeometry(THREE, positions, colours, index);
+            };
+            if (part.front && plate) {
+                faceparts.push(strip(true, 0), strip(true, 0.03));
+            } else if (part.front) {
+                faceparts.push(strip(false, 0));
+            } else {
+                lowerparts.push(strip(false, 0));
+            }
+        });
+    });
     const material = kit.bm(new THREE.MeshStandardMaterial({color: 0xffffff, vertexColors: true, roughness: 0.92,
         metalness: 0, side: THREE.DoubleSide}));
-    const mesh = (geometry, name) => {
-        if (!geometry) {
+    /**
+     * One mesh of the parts, or null.
+     *
+     * @param {Object[]} list Geometries.
+     * @param {string} name Mesh name.
+     * @returns {Object|null}
+     */
+    const mesh = (list, name) => {
+        if (!list.length) {
             return null;
         }
-        const made = new THREE.Mesh(kit.bg(geometry), material);
+        const made = new THREE.Mesh(kit.bg(mergeColoured(THREE, list)), material);
         made.name = name;
         return made;
     };
-    const lower = build(isjaw, (p) => ({position: place(p, false, p.thick), colour: tint(p, Math.max(p.jaw, p.front), false)}));
-    let face = null;
-    if (plate) {
-        // On the screen: the moustache over a pale rim, so it shows on the dark screen in every colour.
-        const main = build(isfront, (p) => ({position: place(p, true, 0.0012 + p.thick), colour: tint(p, 1, true)}));
-        const rim = build((a, b, c) => Math.max(a.rim, b.rim, c.rim) > 0.05, (p) => {
-            const c = dark.clone().lerp(pale, smooth(0, 0.6, p.rim));
-            return {position: place(p, true, 0.0004), colour: [c.r, c.g, c.b]};
-        });
-        const list = [main, rim].filter((g) => g);
-        face = list.length ? mergeColoured(THREE, list) : null;
-    } else {
-        face = build(isfront, (p) => ({position: place(p, false, p.thick), colour: tint(p, p.front, false)}));
-    }
-    return {face: mesh(face, 'beardface'), lower: mesh(lower, 'beardlower')};
+    return {face: mesh(faceparts, 'beardface'), lower: mesh(lowerparts, 'beardlower')};
 };

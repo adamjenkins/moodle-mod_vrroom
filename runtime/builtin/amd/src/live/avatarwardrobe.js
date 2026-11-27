@@ -338,8 +338,11 @@ const hangingCloth = (kit, material, spec) => {
                         radius = across ? reach : r0;
                         y = (across ? lap : top) - (d - across);
                     }
-                    // Its own flare and pleats.
+                    // Its own flare and pleats, and never inside the hips.
                     radius = Math.max(radius, (r0 + spec.flare * Math.pow(f, 0.85)) * pleat);
+                    if (state.body.radiusAt) {
+                        radius = Math.max(radius, state.body.radiusAt(y) * flat + 0.006);
+                    }
                     // Seated: behind and beside the legs the cloth rests on the seat.
                     if (seated > 0 && dz > -0.35 && y < seattop) {
                         y += (seattop - y) * seated;
@@ -513,8 +516,32 @@ export const buildCostume = (kit, id, options) => {
     return maker(kit, options);
 };
 
-/** The costume makers: id → function(kit, options) → dressing. */
+/** The costume makers: id → function(kit, options) → dressing ('plain' is what a designed avatar wears without a costume). */
 const MAKERS = {
+    // Everyday clothes in the person's colours: a top with a ribbed crew neck, long sleeves and a hem
+    // that falls over the waistband; trousers in a dark shade of the colour with a break over the shoe.
+    plain: (kit, o) => {
+        const body = o.body;
+        const top = mix(o.colour, '#ffffff', 0.06);
+        const map = paintTexture(kit, (p) => {
+            p.fill(top);
+            // Soft shading down the sides and a ribbed neckline.
+            p.band(0.93, 0.99, mix(top, '#000000', 0.18));
+            p.line([[0, 0.955], [1, 0.955]], mix(top, '#000000', 0.28), 1.5);
+            p.line([[0.25, 0.75], [0.25, -1]], mix(top, '#000000', 0.08), 6, true);
+        });
+        const shirt = cloth(kit, null, map);
+        const sleeve = cloth(kit, top);
+        const trousers = cloth(kit, mix(o.colour, '#1f2226', 0.7));
+        const hem = hangingCloth(kit, sleeve, {top: -0.28, length: 0.075, flare: 0.012, opening: 0, pleats: 0});
+        return {
+            torso: {body: shirt, hips: trousers}, rings: false, parts: [],
+            arms: {upper: sleeve, fore: sleeve, cuff: o.skinmaterial},
+            legs: {legs: trousers, hem: trousers},
+            shoe: null,
+            cloth: hem,
+        };
+    },
     // Pilot (airline captain or first officer: the same uniform for everyone): a navy jacket with
     // gold rings on the cuffs and gold epaulettes, a white shirt and dark tie, wings on the chest,
     // navy trousers and black shoes.
@@ -552,7 +579,7 @@ const MAKERS = {
         return {
             torso: {body: jacket, hips: trousers}, rings: false, parts: parts,
             arms: {upper: cloth(kit, navy), fore: cloth(kit, navy), cuff: goldm},
-            legs: {legs: trousers},
+            legs: {legs: trousers, hem: trousers},
             shoe: {shoe: black, sole: black, collar: black},
             cloth: null,
         };
@@ -581,7 +608,7 @@ const MAKERS = {
             parts: [lapels(kit, cloth(kit, '#d9dcd6'), body, -0.3), shirtCollar(kit, cloth(kit, mix(o.colour, '#ffffff', 0.4)),
                 body, 0.03)],
             arms: {upper: coatwhite, fore: coatwhite, cuff: coatwhite},
-            legs: {legs: trousers},
+            legs: {legs: trousers, hem: trousers},
             shoe: null,
             cloth: tails,
         };
