@@ -81,8 +81,8 @@ const ARM = Object.freeze({
  * balls, and the ankle height (the ankle's centre above the sole).
  */
 export const LEG = Object.freeze({
-    thigh: 0.377,
-    shin: 0.362,
+    thigh: 0.374,
+    shin: 0.357,
     thighradius: 0.088,
     thighend: 0.062,
     shinradius: 0.06,
@@ -94,6 +94,9 @@ export const LEG = Object.freeze({
 
 /** The shin's outline (a calf): [height from the knee down in shin lengths, radius in shin radii]. */
 const CALF = Object.freeze([[0, 1.0], [0.12, 1.06], [0.3, 1.08], [0.55, 0.9], [0.8, 0.72], [1, 0.67]]);
+
+/** How far behind the hip each standing ankle is (m). */
+const FOOT_BACK = 0.02;
 
 /** How far each foot turns outwards (radians). */
 const TOE_OUT = 0.13;
@@ -353,7 +356,13 @@ export const stepGait = (gait, head, yaw, at, still = false) => {
         return gait;
     }
     const dt = (at - gait.at) / 1000;
-    if (dt <= 0) {
+    if (dt < 0) {
+        // The clock went back (a caller's own clock restarted): measure from here.
+        gait.at = at;
+        [gait.x, gait.y, gait.z] = head;
+        return gait;
+    }
+    if (dt === 0) {
         return gait;
     }
     const raw = [(head[0] - gait.x) / dt, (head[1] - gait.y) / dt, (head[2] - gait.z) / dt];
@@ -885,7 +894,9 @@ export const createLowerBody = (THREE, materials) => {
                 const dir = gait ? gait.dir : [0, 0, -1];
                 // Standing: the feet under the hips, a little apart, moved along the direction of travel.
                 const fx = sign * (Math.abs(hp[0]) + 0.012) + dir[0] * step.forward;
-                const fz = -0.015 + dir[2] * step.forward;
+                // Standing, the ankle sits a little behind the hip (the line from the ear through the
+                // shoulder and the hip falls just in front of the ankle).
+                const fz = FOOT_BACK + dir[2] * step.forward;
                 const standfoot = bodyPoint([centre[0], ground, centre[2]], yaw, [fx, 0, fz]);
                 let ankle = [standfoot[0], ground + LEG.ankle + step.lift, standfoot[2]];
                 if (seated > 0) {
