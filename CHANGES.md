@@ -17,6 +17,14 @@
 - The pole slide is a little slower, and takes longer on a taller pole (about 2 s for the fire station).
 - The speaker button is now called "Mute sounds": it mutes the chimes and other sound effects (and a room's
   own sound, where a room has one).
+- **Removed: the rooms' ambient sound.** The ready-made rooms no longer play a computer-made background sound;
+  it did not sound like the places it was meant for.
+- **Rooms you can't get stuck in, with proper stairs**: in every ready-made room the floor you can walk on keeps
+  clear of walls, railings and furniture, railings have a rail at knee height, and every staircase has room to
+  step on and off at the top and the bottom. The escape lab's loft has full head height under the roof (its
+  bookcase no longer runs into a rafter) and a wider stair; the fire station's stair no longer starts against a
+  wall; the lecture hall's aisle is no longer blocked by a bin; furniture no longer passes through walls or other
+  furniture.
 
 ## 0.2.0 (2026-11-27) — ALPHA
 

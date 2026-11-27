@@ -216,8 +216,10 @@ JSON
         $this->assertSame(['interactables[2].slot must be a slot name'], scene_validator::validate($bad));
         $bad = $scene;
         $bad['interactables'][2]['alt'] = str_repeat('x', scene_validator::MAX_ALT + 1);
-        $this->assertSame(['interactables[2].alt must be text of at most ' . scene_validator::MAX_ALT . ' characters'],
-            scene_validator::validate($bad));
+        $this->assertSame(
+            ['interactables[2].alt must be text of at most ' . scene_validator::MAX_ALT . ' characters'],
+            scene_validator::validate($bad)
+        );
     }
 
     /**

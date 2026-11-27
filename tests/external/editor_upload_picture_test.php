@@ -66,14 +66,22 @@ final class editor_upload_picture_test extends \advanced_testcase {
         $fx = $this->setup_activity();
         $this->setUser($fx->editor);
         $itemid = editor_manager::next_asset_itemid($fx->context);
-        $result = external_api::clean_returnvalue(editor_upload_picture::execute_returns(),
-            editor_upload_picture::execute($fx->module->cmid, 'sunflowers.png', self::png()));
+        $result = external_api::clean_returnvalue(
+            editor_upload_picture::execute_returns(),
+            editor_upload_picture::execute($fx->module->cmid, 'sunflowers.png', self::png())
+        );
         $this->assertSame('assets', $result['area']);
         $this->assertSame($itemid, $result['itemid']);
         $this->assertSame('sunflowers.png', $result['filename']);
         $this->assertSame('image', $result['kind']);
-        $this->assertTrue(get_file_storage()->file_exists($fx->context->id, 'mod_vrroom', 'assets', $itemid, '/',
-            'sunflowers.png'));
+        $this->assertTrue(get_file_storage()->file_exists(
+            $fx->context->id,
+            'mod_vrroom',
+            'assets',
+            $itemid,
+            '/',
+            'sunflowers.png'
+        ));
     }
 
     /**
@@ -104,8 +112,14 @@ final class editor_upload_picture_test extends \advanced_testcase {
         } catch (\moodle_exception $e) {
             $this->assertSame($error, $e->errorcode);
         }
-        $this->assertSame([], get_file_storage()->get_area_files($fx->context->id, 'mod_vrroom', 'assets', false,
-            'id', false));
+        $this->assertSame([], get_file_storage()->get_area_files(
+            $fx->context->id,
+            'mod_vrroom',
+            'assets',
+            false,
+            'id',
+            false
+        ));
     }
 
     /**

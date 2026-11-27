@@ -375,13 +375,16 @@ final class backup_restore_test extends \advanced_testcase {
         [$new, $newcm] = $this->get_restored($newcourseid);
         $newcontext = \context_module::instance($newcm->id);
         $restored = json_decode($DB->get_field('vrroom_scenes', 'scenejson', ['vrroomid' => $new->id], MUST_EXIST), true);
-        $this->assertContains($picture, $restored['interactables']);
+        // JSON keeps 0.0 as 0: compare loosely.
+        $found = array_values(array_filter($restored['interactables'], fn($i) => $i['id'] === 'i-slot'));
+        $this->assertCount(1, $found);
+        $this->assertEquals($picture, $found[0]);
         $this->assertNotFalse(get_file_storage()->get_file($newcontext->id, 'mod_vrroom', 'assets', 7, '/', 'sunflowers.png'));
 
         // The fixture room has no slot of that name: the picture stays where it was stored, not fitted.
         $launch = config_builder::build($newcm, $newcontext, $new, null, $USER);
         $launched = array_values(array_filter($launch['scenes'][0]['interactables'], fn($i) => $i['id'] === 'i-slot'))[0];
-        $this->assertSame([0.0, 1.6, -9.9], $launched['position']);
+        $this->assertEquals([0.0, 1.6, -9.9], $launched['position']);
         $this->assertArrayNotHasKey('fitbox', $launched);
         $this->assertSame('Sunflowers in a vase.', $launched['alt']);
     }

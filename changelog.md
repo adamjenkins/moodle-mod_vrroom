@@ -37,6 +37,18 @@ All notable changes to this plugin are documented here. The format follows
 
 - `soundmute` reads "Mute sounds"; a room without `ambient` requests no sound file.
 - The slide's ride lasts 0.5 s per metre of drop plus the approach, 1.5 to 3 s (was 1.2 s).
+- Built-in rooms rebuilt with the room kit's safety checks (2026-11-27): walk meshes cut 0.3 m back from
+  everything between 0.3 m and 1.9 m above the floor; railings with a knee rail at 0.5 m and a top rail covering
+  1.1 m; every flight with a clear landing at least 1.2 m deep at its foot and head; no part crossing another.
+  Escape lab: walls 5.4 m (loft under the tie beams 2.1 m), stair 1.1 m wide, blackboard, fume cupboard,
+  noticeboard and skeleton re-placed, pendants hung from the roof. Fire station: stair 1.2 m wide with 1.2 m
+  landings, the pole its own node `fire-pole` (mat `pole-mat`), slide `fire_pole` declared. Lecture hall: the bin
+  at the foot of an aisle moved to the stage. Café, restaurant, hotel, home kitchen, post office: stairs widened
+  and given landings, doors left open where the walk mesh ran through them, props moved out of each other.
+
+### Removed
+
+- `ambient.mp3` and the manifest key `ambient` from all eleven built-in rooms (owner, 2026-11-27).
 
 ## [0.2.0] - 2026-11-27
 
