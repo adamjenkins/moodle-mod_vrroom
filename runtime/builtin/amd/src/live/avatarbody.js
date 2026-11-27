@@ -82,7 +82,7 @@ const ARM = Object.freeze({
  */
 export const LEG = Object.freeze({
     thigh: 0.377,
-    shin: 0.36,
+    shin: 0.362,
     thighradius: 0.088,
     thighend: 0.062,
     shinradius: 0.06,
@@ -111,7 +111,7 @@ const STRETCH = 1.4;
 const SHOULDER = Object.freeze({out: 0.86, down: 0.2});
 
 /** Where the hip joints sit: out from the axis in body radii, up from the bottom in half heights. */
-const HIP = Object.freeze({out: 0.5, up: 0.24});
+const HIP = Object.freeze({out: 0.47, up: 0.22});
 
 /** Closest the hip joints come to the axis (m), so legs on the slim body still stand apart. */
 const HIP_MIN = 0.075;
@@ -137,7 +137,7 @@ export const SEAT = Object.freeze({reach: 0.95, apart: 0.02, drop: 0.96});
  * shoulders wider than the waist and a rounded top round the neck.
  */
 export const TORSO = Object.freeze([
-    [0, -0.97], [0.5, -0.96], [0.76, -0.9], [0.9, -0.78], [0.94, -0.6], [0.9, -0.38], [0.84, -0.16],
+    [0, -0.99], [0.62, -0.985], [0.86, -0.95], [0.95, -0.84], [0.96, -0.62], [0.91, -0.38], [0.84, -0.16],
     [0.86, 0.06], [0.94, 0.3], [1.0, 0.5], [1.01, 0.64], [0.92, 0.78], [0.7, 0.9], [0.42, 0.975], [0, 1.0],
 ]);
 
@@ -178,7 +178,7 @@ export const GAIT = Object.freeze({
     stepgrow: 0.25,
     cadencemax: 2.4,
     lift: 0.11,
-    bob: 0.02,
+    bob: 0.025,
     twist: 0.07,
     lean: 0.035,
     leanmax: 0.07,
@@ -258,7 +258,7 @@ export const torsoFrame = (p, tilt, lean) => {
  * @param {number} radius The body's radius (m).
  * @returns {number} Factor on the limb radii.
  */
-export const limbThickness = (radius) => clamp(Math.sqrt((Number(radius) || CAPSULE_RADIUS) / CAPSULE_RADIUS), 0.85, 1.15);
+export const limbThickness = (radius) => clamp(Math.pow((Number(radius) || CAPSULE_RADIUS) / CAPSULE_RADIUS, 0.9), 0.8, 1.3);
 
 /**
  * The torso's radius at a height, from its outline (before TORSO_DEPTH flattens it front to back).
@@ -441,14 +441,15 @@ export const armSwing = (gait, side) => {
 export const walkTwist = (gait) => (gait && gait.weight ? GAIT.twist * Math.cos(gait.phase) * gait.weight : 0);
 
 /**
- * How far the body sinks with the walk (m, negative): lowest with the feet apart, highest as one
- * leg passes the other, and a little lower all through, so the knees bend.
+ * How far the body sinks with the walk (m, negative): lowest at contact, with the feet apart (the
+ * legs straight from the hips to the heel in front and the toe behind), at full height as one leg
+ * passes the other (the support leg straight under the hips).
  *
  * @param {Object|null} gait From stepGait().
  * @returns {number} Metres (zero or below).
  */
 export const walkBob = (gait) => (gait && gait.weight ?
-    -(GAIT.bob * Math.abs(Math.cos(gait.phase)) + GAIT.bob) * gait.weight : 0);
+    -GAIT.bob * Math.abs(Math.cos(gait.phase)) * gait.weight : 0);
 
 /**
  * How far the torso leans into the walk (radians, top forwards when walking forwards).

@@ -113,7 +113,7 @@
  */
 
 import {createUpperBody, createLowerBody, createTorso, newGait, stepGait, armSwing, walkLean, shoulderPoint,
-    lapPoint, armDrop, seatLift, bodyPoint, torsoFrame, bodyIdle, walkBob} from 'vrroomruntime_builtin/live/avatarbody';
+    lapPoint, armDrop, seatLift, bodyPoint, torsoFrame, bodyIdle, footStep, hipPoint, LEG} from 'vrroomruntime_builtin/live/avatarbody';
 import * as HEAD from 'vrroomruntime_builtin/live/avatarhead';
 import * as FACE from 'vrroomruntime_builtin/live/avatarface';
 import * as HAIR from 'vrroomruntime_builtin/live/avatarhair';
@@ -331,6 +331,9 @@ const BODIES = {
 
 /** How fast a seat is taken and left (s for the whole blend). */
 const SIT_BLEND = 0.3;
+
+/** How much further than standing the head may be from the body's centre (m): the neck's give. */
+const NECK_SLACK = 0.015;
 
 /** The most the seated spine leans towards the head, forwards or back (radians). */
 const SIT_LEAN = 0.35;
@@ -1452,7 +1455,7 @@ const HAND_SPECS = Object.freeze({
 });
 
 /** Size of the styled hands relative to life size (a little over: they are seen across a room, but arms reach them). */
-const HAND_SCALE = 1.15;
+const HAND_SCALE = 1.0;
 
 /** Head size of a designed avatar relative to HEAD_RADIUS (the first version's look stays 1). */
 const DESIGNED_HEAD = 1.1;
@@ -3955,6 +3958,36 @@ export const createAvatar = (THREE, appearance, options) => {
     }
 
     /**
+     * How far the body must sink so that each foot on the ground (not swinging) is reached by a
+     * nearly straight leg (negative: it may rise a little).
+     *
+     * @param {Object} spec Body shape {radius, length}.
+     * @param {number} height The body centre's height above the floor (m).
+     * @returns {number} Metres.
+     */
+    function stanceDrop(spec, height) {
+        if (!gait.weight) {
+            return 0;
+        }
+        const hp = hipPoint(spec);
+        const reach = (LEG.thigh + LEG.shin) * 0.997;
+        let drop = -Infinity;
+        [0, 1].forEach((side) => {
+            const step = footStep(gait, side);
+            const hipheight = height + hp[1];
+            const across = Math.abs(step.forward);
+            const up = LEG.ankle + step.lift;
+            // Only the foot that bears weight (lifted less than a swinging foot) pulls the body down.
+            if (step.lift < 0.05 && across < reach) {
+                const needed = Math.sqrt(reach * reach - across * across) + up;
+                drop = Math.max(drop, hipheight - needed);
+            }
+        });
+        // A little up too (the neck's give), so the leg passing under the hips is straight.
+        return Number.isFinite(drop) ? Math.min(0.09, Math.max(-0.012, drop)) * gait.weight : 0;
+    }
+
+    /**
      * Where the body is: hanging from the head while standing or walking, its seat on the chair
      * while seated (blended over SIT_BLEND); the steps and the floor follow the head's motion.
      *
@@ -4017,9 +4050,24 @@ export const createAvatar = (THREE, appearance, options) => {
                 standing[2] + (sat[2] - standing[2]) * w];
             bodylean = lean * w;
         } else {
-            // Walking, the body sinks and rises a little with each step (the neck takes it up).
-            bodycentre = [standing[0], standing[1] + walkBob(gait), standing[2]];
+            // Walking, the body sinks just as far as the leg on the ground needs to reach its foot
+            // nearly straight (most at contact, with the feet apart; none as the legs pass): the neck
+            // takes it up.
+            bodycentre = [standing[0], standing[1] - stanceDrop(spec, standing[1] - (ground === null ?
+                h[1] - STANDING_HEAD_HEIGHT : ground)), standing[2]];
             bodyyaw = yaw;
+        }
+        // The neck never stretches: when the head moves away from the body faster than the body
+        // follows (standing up from a seat, a lean beyond the spine's), the body is drawn after it.
+        // Measured from the neck's base (the top of the torso, after the lean) to the head's centre.
+        const half = spec.length / 2 + spec.radius;
+        const reach = bodydrop - half + NECK_SLACK;
+        const top = bodyPoint(bodycentre, bodyyaw, torsoFrame([0, half, 0], 0, bodylean));
+        const gap = [h[0] - top[0], h[1] - top[1], h[2] - top[2]];
+        const apart = Math.hypot(gap[0], gap[1], gap[2]);
+        if (apart > reach) {
+            const k = (apart - reach) / apart;
+            bodycentre = [bodycentre[0] + gap[0] * k, bodycentre[1] + gap[1] * k, bodycentre[2] + gap[2] * k];
         }
     }
 

@@ -15,7 +15,7 @@
 
 /**
  * A small four-legged creature made by script for the live rooms: for now a house cat, in the style
- * of the avatars (smooth low-poly shapes, soft colours) with crisp low-poly coat patches.
+ * of the avatars (smooth low-poly shapes, soft colours).
  *
  * Contract for the behaviour code (VRRoom owns paths, chasing, placement and sync):
  *
@@ -48,17 +48,21 @@
  *   It is cheap when the creature is not seen: the mesh is rewritten only when the renderer drew it
  *   since the last update (onBeforeRender), so a creature out of view costs a few scalar sums.
  *   update(now, true) rewrites it anyway (pictures); createCreature option cull: false always does.
- * - status() gives {state, busy (a one-shot is running), position (where it is shown), speed (m/s
- *   measured), gait}.
+ * - status() gives {state, coat, busy (a one-shot is running), position (where it is shown), speed
+ *   (m/s measured), gait, triangles}.
  *
- * Built as a general small-creature rig: a spine (a bending tube swept along a curve), four
- * three-segment legs solved as two-bone chains plus a foot (the hind leg's hock), a neck, a head
- * with its parts and a tail swept along a chain. A kind is a table of sizes, a base pose and coats
- * (SPECS); only the cat exists now.
+ * Built as a general small-creature rig, skinned as one continuous shape: the body is one tube swept
+ * along a spline from the rump over the back and the chest up the neck into the skull, with a deep
+ * chest, a waist and shoulders; each leg is one tapering tube swept through its joints (hip or
+ * shoulder, knee or elbow, hock or wrist, paw: two bones solved as a chain plus a foot), thick at
+ * the top so the haunches and the shoulders bulge over the legs, with no joints showing; the tail is
+ * a tube swept along a chain. The head is a round skull with cheek fluff, a short muzzle and large
+ * upright ears. A kind is a table of sizes, poses and coats (SPECS); only the cat exists now.
  *
  * Cost: one mesh with vertex colours (one draw call, one material) of about 2400 triangles,
- * written on the CPU from the pose (no skinning), and a soft shadow disc under it (one more draw
- * call, 60 triangles; option shadow: false leaves it out). Plain three.js passed in, no imports.
+ * written on the CPU from the pose (no skinning, no textures), and a soft shadow disc under it (one
+ * more draw call, 60 triangles; option shadow: false leaves it out). Plain three.js passed in, no
+ * imports.
  *
  * @module     vrroomruntime_builtin/live/creature
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -85,38 +89,126 @@ const ONESHOT = ['stop', 'stretch', 'jump'];
 const BLEND = Object.freeze({stand: 0.35, move: 0.25, walk: 0.25, trot: 0.25, run: 0.2, stop: 0.2, sit: 0.5, lie: 0.6,
     groom: 0.45, look: 0.35, stretch: 0.4, jump: 0.15});
 
-// Small helpers on numbers and [x, y, z] arrays.
+/** A full turn (radians). */
+const TAU = Math.PI * 2;
+
+/**
+ * A number kept between two others.
+ *
+ * @param {number} v The number.
+ * @param {number} lo Lowest.
+ * @param {number} hi Highest.
+ * @returns {number}
+ */
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+/**
+ * An eased 0..1 (smoothstep).
+ *
+ * @param {number} t Any number.
+ * @returns {number}
+ */
 const smooth = (t) => {
     const x = clamp(t, 0, 1);
     return x * x * (3 - 2 * x);
 };
+
+/**
+ * A number between two others.
+ *
+ * @param {number} a At 0.
+ * @param {number} b At 1.
+ * @param {number} t Share.
+ * @returns {number}
+ */
 const lerp = (a, b, t) => a + (b - a) * t;
+
+/**
+ * The sum of two vectors.
+ *
+ * @param {number[]} a [x, y, z].
+ * @param {number[]} b [x, y, z].
+ * @returns {number[]}
+ */
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+
+/**
+ * The difference of two vectors.
+ *
+ * @param {number[]} a [x, y, z].
+ * @param {number[]} b [x, y, z].
+ * @returns {number[]}
+ */
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+
+/**
+ * A vector times a number.
+ *
+ * @param {number[]} a [x, y, z].
+ * @param {number} s Factor.
+ * @returns {number[]}
+ */
 const scale = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
+
+/**
+ * The dot product.
+ *
+ * @param {number[]} a [x, y, z].
+ * @param {number[]} b [x, y, z].
+ * @returns {number}
+ */
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+/**
+ * The cross product.
+ *
+ * @param {number[]} a [x, y, z].
+ * @param {number[]} b [x, y, z].
+ * @returns {number[]}
+ */
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+
+/**
+ * A vector's length.
+ *
+ * @param {number[]} a [x, y, z].
+ * @returns {number}
+ */
 const length = (a) => Math.sqrt(dot(a, a));
+
+/**
+ * A vector made one long (up for a zero vector).
+ *
+ * @param {number[]} a [x, y, z].
+ * @returns {number[]}
+ */
 const unit = (a) => {
     const l = length(a);
     return l > 1e-9 ? scale(a, 1 / l) : [0, 1, 0];
 };
+
+/**
+ * A point turned about the X axis.
+ *
+ * @param {number[]} p [x, y, z].
+ * @param {number} a Radians (positive turns -Z towards +Y).
+ * @returns {number[]}
+ */
 const rotX = (p, a) => {
     const c = Math.cos(a);
     const s = Math.sin(a);
     return [p[0], p[1] * c - p[2] * s, p[1] * s + p[2] * c];
 };
-const TAU = Math.PI * 2;
 
 /**
- * A repeatable pseudo-random generator from a text seed.
+ * A repeatable pseudo-random generator from a text seed (FNV-1a hash, then mulberry32).
  *
  * @param {string} seed Any text.
  * @returns {Function} () => number in [0, 1)
  */
-/* eslint-disable no-bitwise */
 const random = (seed) => {
+    /* eslint-disable no-bitwise */
+    // A seeded generator needs 32-bit integer mixing; the bitwise operators are the point here.
     let h = 2166136261;
     for (let i = 0; i < seed.length; i++) {
         h ^= seed.charCodeAt(i);
@@ -129,8 +221,56 @@ const random = (seed) => {
         t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
         return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
+    /* eslint-enable no-bitwise */
 };
-/* eslint-enable no-bitwise */
+
+/**
+ * A point and the unit tangent on a Catmull-Rom spline through points (ends extended straight).
+ *
+ * @param {number[][]} pts Points [x, y, z], at least two.
+ * @param {number} u 0 at the first point, 1 at the last, the points evenly spaced in u.
+ * @returns {Object} {p, t}
+ */
+const spline = (pts, u) => {
+    const n = pts.length - 1;
+    const x = clamp(u, 0, 1) * n;
+    const i = Math.min(n - 1, Math.floor(x));
+    const f = x - i;
+    const p1 = pts[i];
+    const p2 = pts[i + 1];
+    const p0 = i > 0 ? pts[i - 1] : sub(scale(p1, 2), p2);
+    const p3 = i + 2 <= n ? pts[i + 2] : sub(scale(p2, 2), p1);
+    const p = [0, 0, 0];
+    const t = [0, 0, 0];
+    for (let k = 0; k < 3; k++) {
+        const a = p1[k];
+        const b = (p2[k] - p0[k]) / 2;
+        const c = p0[k] - 2.5 * p1[k] + 2 * p2[k] - 0.5 * p3[k];
+        const d = (p3[k] - p0[k]) / 2 + 1.5 * (p1[k] - p2[k]);
+        p[k] = a + b * f + c * f * f + d * f * f * f;
+        t[k] = b + 2 * c * f + 3 * d * f * f;
+    }
+    return {p: p, t: unit(t)};
+};
+
+/**
+ * A value read off a table [[u, v...], ...] at u, interpolated.
+ *
+ * @param {number[][]} table Rows sorted by their first number.
+ * @param {number} u Where.
+ * @returns {number[]} The other numbers of the row at u.
+ */
+const tableAt = (table, u) => {
+    for (let i = 1; i < table.length; i++) {
+        if (u <= table[i][0]) {
+            const a = table[i - 1];
+            const b = table[i];
+            const f = clamp((u - a[0]) / Math.max(1e-6, b[0] - a[0]), 0, 1);
+            return a.slice(1).map((v, k) => lerp(v, b[k + 1], f));
+        }
+    }
+    return table[table.length - 1].slice(1);
+};
 
 /** The four legs: left front, right front, left hind, right hind (the creature's left is -X). */
 const LEGS = Object.freeze([
@@ -140,8 +280,8 @@ const LEGS = Object.freeze([
 
 /**
  * The pose: every number the motion sets, blended key by key between states.
- * rearh/rearz, fronth/frontz: the spine over the hips and over the shoulders (m, body frame);
- * arch: the back's bulge up (m); neck: the neck's angle above forwards (radians); headyaw,
+ * rearh/rearz, fronth/frontz: the line of the back over the hips and over the shoulders (m, body
+ * frame); arch: the back's bulge up (m); neck: the neck's angle above forwards (radians); headyaw,
  * headpitch, headroll: the head's turn (radians, pitch nose up); per leg (lf, rf, lh, rh) x, y
  * (lift), z of the paw on the floor, a (the foot's angle from upright, top towards the back
  * positive) and c (the paw's curl, toes down positive); the tail's base angle up from backwards,
@@ -194,10 +334,10 @@ const keyframes = (t, keys) => {
 
 /** The cat standing: the base every other pose changes. */
 const CAT_STAND = Object.freeze({
-    rearh: 0.235, rearz: 0.1, fronth: 0.235, frontz: -0.1, arch: 0.012, neck: 0.8,
-    headyaw: 0, headpitch: -0.12, headroll: 0,
-    lfx: -0.03, lfy: 0, lfz: -0.105, lfa: 0, lfc: 0, rfx: 0.03, rfy: 0, rfz: -0.105, rfa: 0, rfc: 0,
-    lhx: -0.037, lhy: 0, lhz: 0.11, lha: 0.3, lhc: 0, rhx: 0.037, rhy: 0, rhz: 0.11, rha: 0.3, rhc: 0,
+    rearh: 0.232, rearz: 0.09, fronth: 0.226, frontz: -0.09, arch: 0.01, neck: 0.72,
+    headyaw: 0, headpitch: -0.1, headroll: 0,
+    lfx: -0.031, lfy: 0, lfz: -0.093, lfa: 0.05, lfc: 0, rfx: 0.031, rfy: 0, rfz: -0.093, rfa: 0.05, rfc: 0,
+    lhx: -0.038, lhy: 0, lhz: 0.102, lha: 0.3, lhc: 0, rhx: 0.038, rhy: 0, rhz: 0.102, rha: 0.3, rhc: 0,
     tailbase: -0.55, tailcurl: 0.11, tailside: 0, tailwave: 0.22, tailrate: 0.3, tailpuff: 0,
     ears: 0, blink: 0, squash: 0, pitch: 0, ground: 1,
 });
@@ -211,47 +351,47 @@ const CAT_STAND = Object.freeze({
 const catPose = (over) => Object.freeze(Object.assign({}, CAT_STAND, over));
 
 /** Sitting upright, the hind legs folded flat, the tail round the side. */
-const CAT_SIT = catPose({rearh: 0.085, rearz: 0.085, fronth: 0.205, frontz: -0.07, arch: 0.01, neck: 0.95,
-    headpitch: -0.05, lfx: -0.024, lfz: -0.1, rfx: 0.024, rfz: -0.1,
-    lhx: -0.048, lhz: -0.01, lha: 1.45, rhx: 0.048, rhz: -0.01, rha: 1.45,
+const CAT_SIT = catPose({rearh: 0.1, rearz: 0.078, fronth: 0.212, frontz: -0.055, arch: 0.012, neck: 0.95,
+    headpitch: -0.05, lfx: -0.026, lfz: -0.095, rfx: 0.026, rfz: -0.095,
+    lhx: -0.05, lhz: -0.005, lha: 1.45, rhx: 0.05, rhz: -0.005, rha: 1.45,
     tailbase: -1.3, tailcurl: 0, tailside: 0.2, tailwave: 0.05, tailrate: 0.35});
 
 /** Lying as a loaf: the body low and spread, the front paws out, the hind legs folded at the side. */
-const CAT_LIE = catPose({rearh: 0.1, rearz: 0.1, fronth: 0.104, frontz: -0.1, arch: 0.016, neck: 0.85,
-    headpitch: -0.05, squash: 1, lfx: -0.032, lfz: -0.2, lfa: 1.45, rfx: 0.032, rfz: -0.19, rfa: 1.45,
-    lhx: -0.064, lhz: 0.02, lha: 1.5, rhx: 0.064, rhz: 0.02, rha: 1.5,
+const CAT_LIE = catPose({rearh: 0.105, rearz: 0.09, fronth: 0.112, frontz: -0.09, arch: 0.016, neck: 0.85,
+    headpitch: -0.05, squash: 1, lfx: -0.032, lfz: -0.18, lfa: 1.45, rfx: 0.032, rfz: -0.17, rfa: 1.45,
+    lhx: -0.066, lhz: 0.03, lha: 1.5, rhx: 0.066, rhz: 0.03, rha: 1.5,
     tailbase: -0.9, tailcurl: 0, tailside: 0.2, tailwave: 0.05, tailrate: 0.3});
 
 /** Sitting with the left front paw up at the mouth (grooming). */
-const CAT_GROOM = Object.freeze(Object.assign({}, CAT_SIT, {lfx: -0.014, lfy: 0.15, lfz: -0.14, lfa: -2.1, lfc: -1.0,
+const CAT_GROOM = Object.freeze(Object.assign({}, CAT_SIT, {lfx: -0.012, lfy: 0.15, lfz: -0.13, lfa: -2.1, lfc: -1.0,
     neck: 0.55, headpitch: -0.75, headyaw: -0.25, headroll: 0.12, blink: 0.35}));
 
 /** Crouched before a jump. */
-const CAT_CROUCH = catPose({rearh: 0.17, rearz: 0.13, fronth: 0.16, frontz: -0.1, neck: 0.6, lhz: 0.1, rhz: 0.1,
+const CAT_CROUCH = catPose({rearh: 0.185, rearz: 0.11, fronth: 0.175, frontz: -0.09, neck: 0.6, lhz: 0.09, rhz: 0.09,
     lha: 0.75, rha: 0.75, tailbase: -0.25, tailcurl: 0.05, tailwave: 0.35, tailrate: 1.6});
 
 /** In the air, just after the push: the hind legs out behind, the front paws tucked. */
-const CAT_LAUNCH = catPose({rearh: 0.2, fronth: 0.23, arch: -0.015, neck: 0.55, ground: 0,
-    lfy: 0.08, lfz: -0.16, lfa: -1.3, lfc: 1.0, rfy: 0.075, rfz: -0.15, rfa: -1.3, rfc: 1.0,
-    lhy: 0.04, lhz: 0.28, lha: 1.25, lhc: -0.6, rhy: 0.045, rhz: 0.27, rha: 1.25, rhc: -0.6,
+const CAT_LAUNCH = catPose({rearh: 0.2, fronth: 0.225, arch: -0.012, neck: 0.55, ground: 0,
+    lfy: 0.08, lfz: -0.15, lfa: -1.3, lfc: 1.0, rfy: 0.075, rfz: -0.14, rfa: -1.3, rfc: 1.0,
+    lhy: 0.05, lhz: 0.24, lha: 1.25, lhc: -0.6, rhy: 0.055, rhz: 0.23, rha: 1.25, rhc: -0.6,
     tailbase: -0.1, tailcurl: 0.04, tailwave: 0.05});
 
 /** In the air before landing: the front legs reach down, the hind legs gather. */
-const CAT_REACH = catPose({rearh: 0.215, fronth: 0.225, arch: 0.025, neck: 0.6, ground: 0,
-    lfy: 0.0, lfz: -0.17, lfa: 0.2, rfy: 0.01, rfz: -0.165, rfa: 0.2,
-    lhy: 0.06, lhz: 0.07, lha: 0.9, rhy: 0.065, rhz: 0.075, rha: 0.9, tailbase: 0.2, tailcurl: 0.0});
+const CAT_REACH = catPose({rearh: 0.215, fronth: 0.22, arch: 0.022, neck: 0.6, ground: 0,
+    lfy: 0.0, lfz: -0.15, lfa: 0.2, rfy: 0.01, rfz: -0.145, rfa: 0.2,
+    lhy: 0.065, lhz: 0.07, lha: 0.9, rhy: 0.07, rhz: 0.075, rha: 0.9, tailbase: 0.2, tailcurl: 0.0});
 
 /** The stretch: a play-bow, then a hind leg pushed out behind. */
 const CAT_STRETCH = Object.freeze([
     [0, CAT_STAND],
-    [0.55, catPose({rearh: 0.24, rearz: 0.1, fronth: 0.13, frontz: -0.06, arch: -0.03, neck: 0.3, headpitch: 0.2,
-        lfz: -0.25, rfz: -0.245, lfa: 1.0, rfa: 1.0, tailbase: 1.2, tailcurl: -0.05, blink: 0.75, ears: 0.25})],
-    [1.7, catPose({rearh: 0.245, rearz: 0.1, fronth: 0.125, frontz: -0.06, arch: -0.035, neck: 0.32, headpitch: 0.25,
-        lfz: -0.255, rfz: -0.25, lfa: 1.05, rfa: 1.05, tailbase: 1.25, tailcurl: -0.06, blink: 0.85, ears: 0.3})],
-    [2.3, catPose({rearh: 0.215, rearz: 0.13, fronth: 0.25, frontz: -0.13, neck: 1.0, headpitch: 0.1,
-        lfz: -0.14, rfz: -0.14, lhz: 0.31, lhy: 0.012, lha: 1.35, lhc: -0.5, tailbase: 0.4, blink: 0.4})],
-    [2.9, catPose({rearh: 0.215, rearz: 0.13, fronth: 0.25, frontz: -0.13, neck: 1.0, headpitch: 0.1,
-        lfz: -0.14, rfz: -0.14, lhz: 0.32, lhy: 0.012, lha: 1.4, lhc: -0.55, tailbase: 0.45, blink: 0.3})],
+    [0.55, catPose({rearh: 0.24, rearz: 0.1, fronth: 0.14, frontz: -0.06, arch: -0.025, neck: 0.3, headpitch: 0.2,
+        lfz: -0.22, rfz: -0.215, lfa: 1.0, rfa: 1.0, tailbase: 1.2, tailcurl: -0.05, blink: 0.75, ears: 0.25})],
+    [1.7, catPose({rearh: 0.245, rearz: 0.1, fronth: 0.135, frontz: -0.06, arch: -0.03, neck: 0.32, headpitch: 0.25,
+        lfz: -0.225, rfz: -0.22, lfa: 1.05, rfa: 1.05, tailbase: 1.25, tailcurl: -0.06, blink: 0.85, ears: 0.3})],
+    [2.3, catPose({rearh: 0.215, rearz: 0.11, fronth: 0.24, frontz: -0.12, neck: 1.0, headpitch: 0.1,
+        lfz: -0.13, rfz: -0.13, lhz: 0.27, lhy: 0.012, lha: 1.35, lhc: -0.5, tailbase: 0.4, blink: 0.4})],
+    [2.9, catPose({rearh: 0.215, rearz: 0.11, fronth: 0.24, frontz: -0.12, neck: 1.0, headpitch: 0.1,
+        lfz: -0.13, rfz: -0.13, lhz: 0.28, lhy: 0.012, lha: 1.4, lhc: -0.55, tailbase: 0.45, blink: 0.3})],
     [3.5, CAT_STAND],
 ]);
 
@@ -261,12 +401,12 @@ const CAT_STRETCH = Object.freeze([
  * (lf, rf, lh, rh), the body's bob (m), the default speed (m/s) and what the gait changes in the pose.
  */
 const GAITS = Object.freeze({
-    walk: {duty: 0.62, stride: 0.15, grow: 0.06, lift: 0.032, offsets: [0.25, 0.75, 0, 0.5], bob: 0.004, speed: 0.5,
-        pose: {neck: 0.72, headpitch: -0.2, tailbase: 1.15, tailcurl: -0.08, tailwave: 0.1, tailrate: 0.8}},
-    trot: {duty: 0.45, stride: 0.2, grow: 0.05, lift: 0.042, offsets: [0, 0.5, 0.5, 0], bob: 0.006, speed: 1.25,
-        pose: {neck: 0.75, headpitch: -0.12, tailbase: 0.7, tailcurl: -0.05, tailwave: 0.1, tailrate: 1.2}},
-    run: {duty: 0.32, stride: 0.3, grow: 0.03, lift: 0.06, offsets: [0.55, 0.45, 0, 0.1], bob: 0.012, speed: 3,
-        pose: {rearh: 0.215, fronth: 0.212, neck: 0.5, headpitch: 0, ears: 0.35, tailbase: 0.12, tailcurl: 0.01,
+    walk: {duty: 0.62, stride: 0.13, grow: 0.05, lift: 0.03, offsets: [0.25, 0.75, 0, 0.5], bob: 0.004, speed: 0.5,
+        pose: {neck: 0.66, headpitch: -0.18, tailbase: 1.15, tailcurl: -0.08, tailwave: 0.1, tailrate: 0.8}},
+    trot: {duty: 0.45, stride: 0.17, grow: 0.045, lift: 0.04, offsets: [0, 0.5, 0.5, 0], bob: 0.006, speed: 1.25,
+        pose: {neck: 0.68, headpitch: -0.12, tailbase: 0.7, tailcurl: -0.05, tailwave: 0.1, tailrate: 1.2}},
+    run: {duty: 0.32, stride: 0.26, grow: 0.03, lift: 0.055, offsets: [0.55, 0.45, 0, 0.1], bob: 0.012, speed: 3,
+        pose: {rearh: 0.215, fronth: 0.208, neck: 0.45, headpitch: 0, ears: 0.35, tailbase: 0.12, tailcurl: 0.01,
             tailwave: 0.05, tailrate: 2.5}},
 });
 
@@ -274,29 +414,32 @@ const GAITS = Object.freeze({
 const SPEEDS = Object.freeze({start: 0.06, stop: 0.03, trot: 0.85, run: 1.8, hysteresis: 0.1});
 
 /**
- * The cat's sizes (m). spine: [hip and shoulder attachments]; profile: the body's cross-section
- * along the swept spine [u, half width, half height, drop below the spine line]; legs: bone lengths
- * and radii; head: the parts in the head's frame.
+ * The cat's sizes (m). body: the swept body's rings and faces round, its cross-section along it
+ * [u, half width, half height, drop below the line] where u runs over the points rump tip (0),
+ * hips (0.2), middle (0.4), shoulders (0.6), neck (0.8) and the back of the skull (1); hip and
+ * shoulder: where the legs hang below the back's line; front and hind: bone lengths and the swept
+ * leg's radii at its points (inside the body, the joint at the top, knee or elbow, hock or wrist,
+ * paw) [side, front to back]; head: the parts in the head's frame (drawn scale times).
  */
 const CAT = Object.freeze({
-    ext: [0.17, 0.13],
-    rings: 22,
-    around: 12,
-    profile: [[0, 0.014, 0.014, 0.03], [0.06, 0.04, 0.042, 0.036], [0.14, 0.052, 0.055, 0.043],
-        [0.25, 0.054, 0.056, 0.047], [0.4, 0.05, 0.053, 0.05], [0.55, 0.049, 0.056, 0.056],
-        [0.7, 0.052, 0.062, 0.056], [0.82, 0.052, 0.064, 0.052], [0.9, 0.048, 0.058, 0.046],
-        [0.96, 0.038, 0.046, 0.036], [1, 0.016, 0.02, 0.028]],
-    hip: {down: 0.035, out: 0.032},
-    shoulder: {down: 0.04, out: 0.026, fwd: 0.005},
-    front: {upper: 0.07, lower: 0.093, foot: 0.03, upperr: [0.025, 0.03], joint: 0.018, lowerr: [0.018, 0.014],
-        ankle: 0.014, footr: 0.013, paw: [0.016, 0.011, 0.02], pole: [0, -0.35, 1]},
-    hind: {upper: 0.09, lower: 0.1, foot: 0.064, upperr: [0.031, 0.041], joint: 0.02, lowerr: [0.019, 0.013],
-        ankle: 0.013, footr: 0.012, paw: [0.016, 0.011, 0.021], pole: [0, -0.2, -1]},
-    neck: {length: 0.064, radius: [0.033, 0.027]},
-    head: {radius: 0.046, shape: [1.12, 0.95, 1.0],
-        pad: [0.013, -0.017, -0.036, 0.0165], chin: [0, -0.031, -0.028, 0.0125], nose: [0, -0.004, -0.0495, 0.0068],
-        eye: [0.0192, 0.008, -0.0385, 0.011], ear: [0.027, 0.032, 0.006], earsize: [0.018, 0.035, 0.008]},
-    tail: {length: 0.27, joints: 12, around: 8, radius: [0.016, 0.0095]},
+    body: {rings: 26, around: 12, rumpout: 0.042, profile: [
+        [0, 0.016, 0.016, 0.03], [0.06, 0.043, 0.046, 0.034], [0.14, 0.054, 0.058, 0.038], [0.22, 0.056, 0.062, 0.04],
+        [0.32, 0.05, 0.059, 0.042], [0.42, 0.047, 0.058, 0.042], [0.52, 0.051, 0.066, 0.045], [0.6, 0.053, 0.07, 0.044],
+        [0.68, 0.046, 0.058, 0.034], [0.78, 0.037, 0.042, 0.014], [0.9, 0.034, 0.036, 0.004], [1, 0.028, 0.028, 0]]},
+    hip: {down: 0.058, out: 0.034},
+    shoulder: {down: 0.062, out: 0.028, fwd: 0.004},
+    front: {upper: 0.062, lower: 0.078, foot: 0.028, rings: 9, around: 8,
+        radii: [[0.031, 0.036], [0.028, 0.032], [0.019, 0.02], [0.0135, 0.015], [0.013, 0.014]],
+        paw: [0.0175, 0.012, 0.022], pole: [0, -0.35, 1]},
+    hind: {upper: 0.082, lower: 0.085, foot: 0.058, rings: 9, around: 8,
+        radii: [[0.036, 0.052], [0.034, 0.047], [0.021, 0.024], [0.0135, 0.016], [0.013, 0.014]],
+        paw: [0.0175, 0.012, 0.023], pole: [0, -0.2, -1]},
+    neck: {length: 0.068},
+    head: {radius: 0.045, shape: [1.08, 1.0, 1.0], scale: 1.12,
+        cheek: [0.025, -0.016, -0.013, 0.021], pad: [0.012, -0.019, -0.037, 0.0155],
+        chin: [0, -0.031, -0.03, 0.011], nose: [0, -0.006, -0.0502, 0.0065],
+        eye: [0.0185, 0.006, -0.0385, 0.0115], ear: [0.025, 0.033, 0.004], earsize: [0.021, 0.043, 0.009]},
+    tail: {length: 0.27, joints: 12, around: 8, radius: [0.021, 0.011]},
 });
 
 /**
@@ -304,17 +447,17 @@ const CAT = Object.freeze({
  * eyes' colour, and the pattern that places them.
  */
 const CAT_COATS = Object.freeze({
-    tabby: {pattern: 'stripes', base: '#8d7b64', dark: '#43372c', light: '#ddd0bb', nose: '#c4837a', ear: '#d6a29a',
+    tabby: {pattern: 'stripes', base: '#8d7b64', dark: '#4a3d31', light: '#ddd0bb', nose: '#c4837a', ear: '#d6a29a',
         iris: '#97b346'},
-    black: {pattern: 'solid', base: '#2b2a2f', dark: '#1e1d22', light: '#38363c', nose: '#3b3236', ear: '#55454b',
+    black: {pattern: 'solid', base: '#2d2c31', dark: '#1e1d22', light: '#38363c', nose: '#3b3236', ear: '#55454b',
         iris: '#e2bd2f'},
-    ginger: {pattern: 'stripes', base: '#dc8c46', dark: '#b05d26', light: '#f4dcb9', nose: '#d9897a', ear: '#e7a99b',
+    ginger: {pattern: 'stripes', base: '#dc8c46', dark: '#b2602a', light: '#f4dcb9', nose: '#d9897a', ear: '#e7a99b',
         iris: '#d49a35'},
-    tuxedo: {pattern: 'tuxedo', base: '#242328', dark: '#18171b', light: '#f2efe8', nose: '#d68e8c', ear: '#7a5c62',
+    tuxedo: {pattern: 'tuxedo', base: '#26252a', dark: '#18171b', light: '#f2efe8', nose: '#d68e8c', ear: '#7a5c62',
         iris: '#86b64f'},
     calico: {pattern: 'calico', base: '#f2ede3', dark: '#2c2a2c', light: '#d8873f', nose: '#d8948e', ear: '#e3aaa2',
         iris: '#cf7d2b'},
-    grey: {pattern: 'solid', base: '#7f8794', dark: '#6b7380', light: '#959cA7', nose: '#6f6870', ear: '#a08e96',
+    grey: {pattern: 'solid', base: '#7f8794', dark: '#6b7380', light: '#959ca7', nose: '#6f6870', ear: '#a08e96',
         iris: '#7fbf5a'},
     siamese: {pattern: 'points', base: '#ecdfc8', dark: '#4b3a31', light: '#f6eee0', nose: '#4b3a31', ear: '#6b5248',
         iris: '#5d9fd8'},
@@ -350,53 +493,27 @@ const solveLimb = (start, end, a, b, pole) => {
 };
 
 /**
- * Point on the spine curve (a quadratic Bezier) and its tangent.
- *
- * @param {Object} c {a, q, c} control points.
- * @param {number} u 0..1.
- * @returns {Object} {p, t}
- */
-const spineAt = (c, u) => {
-    const v = 1 - u;
-    const p = add(add(scale(c.a, v * v), scale(c.q, 2 * u * v)), scale(c.c, u * u));
-    const t = unit(add(scale(sub(c.q, c.a), 2 * v), scale(sub(c.c, c.q), 2 * u)));
-    return {p: p, t: t};
-};
-
-/**
- * The cross-section of the body at u along it, from the profile.
- *
- * @param {Array} profile [[u, w, h, drop], ...].
- * @param {number} u 0..1.
- * @returns {number[]} [w, h, drop]
- */
-const profileAt = (profile, u) => {
-    for (let i = 1; i < profile.length; i++) {
-        if (u <= profile[i][0]) {
-            const p0 = profile[i - 1];
-            const p1 = profile[i];
-            const f = (u - p0[0]) / Math.max(1e-6, p1[0] - p0[0]);
-            return [lerp(p0[1], p1[1], f), lerp(p0[2], p1[2], f), lerp(p0[3], p1[3], f)];
-        }
-    }
-    const last = profile[profile.length - 1];
-    return [last[1], last[2], last[3]];
-};
-
-/**
- * The colour of one face of the coat.
+ * The colour of one point of the coat.
  *
  * @param {Object} coat Colours (THREE.Color each) and pattern, with its random phases.
- * @param {string} region Which part: torso, tail, neck, head, pad, chin, nose, eye, ear, leg.
- * @param {number[]} at Where on the part: torso and tail [u along, side (x), up (e)]; the head's
- *     parts the unit-sphere point; a leg [t down the leg 0..1, side (-1 left, 1 right), front 1 or 0].
+ * @param {string} region Which part: body, tail, head, cheek, pad, chin, nose, eye, ear, leg, paw.
+ * @param {number[]} at Where on the part: body and tail [u along, side (x), up (e)]; a leg or paw
+ *     [v down the leg 0..1, side (-1 left, 1 right), front 1 or 0]; the head's parts the point on
+ *     the unit sphere (an ear adds its normal's z).
  * @returns {Object} THREE.Color
  */
-// eslint-disable-next-line complexity
 const coatColour = (coat, region, at) => {
     const c = coat.colours;
     const kind = coat.pattern;
     const ph = coat.phase;
+    /**
+     * Smooth patches: a sum of waves over two coordinates.
+     *
+     * @param {number} a First coordinate.
+     * @param {number} b Second coordinate.
+     * @param {number} k Phase.
+     * @returns {number} About -2.7..2.7.
+     */
     const blotch = (a, b, k) => Math.sin(a * 7.3 + ph[0] + k) + Math.sin(b * 5.1 + a * 2.3 + ph[1]) +
         0.7 * Math.sin(a * 13.7 - b * 4.4 + ph[2] + k);
     if (region === 'nose') {
@@ -417,80 +534,80 @@ const coatColour = (coat, region, at) => {
             return c.dark;
         }
         if (kind === 'calico') {
-            return at[0] < 0 === coat.flip ? c.light : c.dark;
+            return (at[0] < 0) === coat.flip ? c.light : c.dark;
         }
-        return kind === 'stripes' ? c.dark : c.base;
+        return kind === 'stripes' ? c.mid : c.base;
     }
     if (region === 'pad' || region === 'chin') {
         if (kind === 'points') {
             return c.dark;
         }
-        if (kind === 'stripes' || kind === 'tuxedo' || kind === 'calico') {
-            return kind === 'calico' ? c.base : c.light;
+        if (kind === 'calico') {
+            return c.base;
         }
-        return c.base;
+        return kind === 'solid' ? c.base : c.light;
     }
-    if (region === 'head') {
+    if (region === 'head' || region === 'cheek') {
         const [x, y, z] = at;
         if (kind === 'points') {
             // The mask: darkest at the front of the face.
-            // eslint-disable-next-line no-nested-ternary
-            return z < -0.55 ? c.dark : (z < -0.25 ? c.mid : c.base);
+            return z < -0.5 ? c.dark : (z < -0.15 ? c.mid : c.base);
         }
         if (kind === 'tuxedo') {
-            return (z < -0.5 && y < -0.1) || (Math.abs(x) < 0.17 && z < -0.55 && y < 0.35) ? c.light : c.base;
+            if (region === 'cheek') {
+                return y < 0.1 && z < 0.2 ? c.light : c.base;
+            }
+            return (z < -0.5 && y < -0.15) || (Math.abs(x) < 0.15 && z < -0.6 && y < 0.3) ? c.light : c.base;
         }
         if (kind === 'calico') {
-            if (z < -0.5 && y < 0) {
+            if (region === 'cheek' || (z < -0.6 && y < -0.1)) {
                 return c.base;
             }
-            if ((x < -0.15) === coat.flip && y > -0.3) {
+            if ((x < -0.12) === coat.flip && y > -0.4) {
                 return c.light;
             }
-            return (x > 0.25) === coat.flip ? c.base : c.dark;
+            return (x > 0.2) === coat.flip ? c.base : c.dark;
         }
         if (kind === 'stripes') {
-            if (y < -0.45 && z < 0) {
+            if (region === 'cheek') {
+                // A dark line back from the eye's corner across the cheek, light below it.
+                return y > 0.15 && y < 0.55 && z > -0.2 ? c.dark : (y < -0.1 ? c.light : c.base);
+            }
+            if (y < -0.5 && z < 0) {
                 return c.light;
             }
-            // Lines over the crown from the brow back, and one along each cheek.
-            if (y > 0.35 && z < 0.55 && Math.sin(x * 13 + 1.57) > 0.35) {
-                return c.dark;
-            }
-            if (Math.abs(x) > 0.72 && y > -0.35 && y < 0.05 && z < 0.2) {
-                return c.dark;
-            }
-            if (y > 0.2 && z > 0.3 && Math.sin(z * 9 + ph[0]) > 0.3) {
+            // Lines over the crown from the brow back (the "M").
+            if (y > 0.3 && Math.sin(x * 14 + 1.57 + z * 2) > 0.35) {
                 return c.dark;
             }
         }
         return c.base;
     }
-    if (region === 'torso' || region === 'neck') {
+    if (region === 'body') {
         const [u, x, e] = at;
         if (kind === 'tuxedo') {
-            return (e < -0.25 && u > 0.55) || e < -0.62 || (region === 'neck' && e < 0.1) ? c.light : c.base;
+            return (u > 0.42 && e < -0.25) || e < -0.62 || (u > 0.66 && e < 0.15) ? c.light : c.base;
         }
         if (kind === 'calico') {
-            if (e < -0.35 || (region === 'neck' && e < 0.2)) {
+            if (e < -0.4 || (u > 0.66 && e < 0.2)) {
                 return c.base;
             }
-            const n = blotch(u * 0.55, (x + e) * 0.25, 0);
-            // eslint-disable-next-line no-nested-ternary
+            const n = blotch(u * 0.6, (x + e) * 0.25, 0);
             return n > 0.55 ? c.light : (n < -0.75 ? c.dark : c.base);
         }
         if (kind === 'points') {
-            return e > 0.55 && region === 'torso' ? c.shade : c.base;
+            return u > 0.8 ? c.mid : (e > 0.55 && u < 0.66 ? c.shade : c.base);
         }
         if (kind === 'stripes') {
-            if (e < -0.5 || (region === 'neck' && e < -0.2) || (u > 0.86 && e < 0.05)) {
+            if (e < -0.45 || (u > 0.64 && e < 0.05)) {
                 return c.light;
             }
-            if (e > 0.93) {
+            if (e > 0.9 && u < 0.7) {
                 return c.dark;
             }
-            const band = Math.sin(TAU * (u * 6.5 + ph[0] * 0.1) + 1.2 * Math.abs(x) * (1 + 0.3 * Math.sin(u * 9 + ph[1])));
-            return band > 0.42 && e > -0.3 ? c.dark : c.base;
+            // Mackerel stripes: rings round the body, curving back as they go down the flanks.
+            const band = Math.sin(TAU * (u * 8 - 0.22 * (1 - e) * (1 - e)) + ph[0]);
+            return band > 0.38 && e > -0.35 ? c.dark : c.base;
         }
         return c.base;
     }
@@ -500,31 +617,29 @@ const coatColour = (coat, region, at) => {
             return u > 0.15 ? c.dark : c.mid;
         }
         if (kind === 'calico') {
-            // eslint-disable-next-line no-nested-ternary
             return blotch(u * 2.2, x * 0.3 + e * 0.3, 2) > 0.2 ? c.light : (u > 0.6 ? c.dark : c.base);
         }
         if (kind === 'stripes') {
-            return u > 0.88 || Math.sin(TAU * u * 6.2 + ph[2]) > 0.2 ? c.dark : c.base;
+            return u > 0.86 || Math.sin(TAU * u * 6.2 + ph[2]) > 0.3 ? c.dark : c.base;
         }
         return c.base;
     }
-    if (region === 'leg') {
-        const [t, side, front] = at;
+    if (region === 'leg' || region === 'paw') {
+        const [v, side, front] = at;
         if (kind === 'tuxedo') {
-            return t > 0.7 ? c.light : c.base;
+            return v > 0.72 || region === 'paw' ? c.light : c.base;
         }
         if (kind === 'calico') {
-            return !front && t < 0.35 && (side > 0) === coat.flip ? c.light : c.base;
+            return !front && v < 0.35 && (side > 0) === coat.flip ? c.light : c.base;
         }
         if (kind === 'points') {
-            // eslint-disable-next-line no-nested-ternary
-            return t > 0.4 ? c.dark : (t > 0.2 ? c.mid : c.base);
+            return v > 0.4 || region === 'paw' ? c.dark : (v > 0.25 ? c.mid : c.base);
         }
         if (kind === 'stripes') {
-            if (t > 0.86) {
+            if (region === 'paw' || v > 0.85) {
                 return c.base;
             }
-            return Math.sin(TAU * t * 3.6 + ph[1]) > 0.45 ? c.dark : c.base;
+            return v > 0.2 && Math.sin(TAU * v * 4.5 + ph[1]) > 0.4 ? c.dark : c.base;
         }
         return c.base;
     }
@@ -571,10 +686,11 @@ export const createCreature = (THREE, options = {}) => {
      *
      * @param {Object} geometry THREE.BufferGeometry in unit size (disposed here).
      * @param {string} region For the coat.
-     * @param {Function} where (unit point, unit normal) => coat coordinates for the face.
+     * @param {Function} where (unit point, unit normal) => coat coordinates.
+     * @param {boolean} soft Colour each corner (soft markings) rather than each face (crisp).
      * @returns {Object} The part ({matrix} to set each frame).
      */
-    const rigid = (geometry, region, where) => {
+    const rigid = (geometry, region, where, soft) => {
         const flat = geometry.index ? geometry.toNonIndexed() : geometry;
         const pos = Float32Array.from(flat.attributes.position.array);
         const nrm = Float32Array.from(flat.attributes.normal.array);
@@ -583,59 +699,63 @@ export const createCreature = (THREE, options = {}) => {
         }
         geometry.dispose();
         const part = {kind: 'rigid', start: vertexcount, count: pos.length / 3, pos: pos, nrm: nrm, region: region,
-            where: where, matrix: new THREE.Matrix4(), normal: new THREE.Matrix3()};
+            where: where, soft: soft, matrix: new THREE.Matrix4(), normal: new THREE.Matrix3()};
         vertexcount += part.count;
         parts.push(part);
         return part;
     };
 
     /**
-     * Add a swept tube: rings placed each frame, closed at both ends.
+     * Add a swept tube: rings placed each frame, closed at both ends, coloured at each corner.
      *
      * @param {number} rings How many rings.
      * @param {number} around Faces round each ring.
-     * @param {string} region For the coat ('torso' or 'tail').
+     * @param {string} region For the coat ('body', 'tail' or 'leg').
+     * @param {Function} where (u along 0..1, cos, sin of the angle round) => coat coordinates.
      * @returns {Object} The part ({rings: [{c, x, y, rx, ry}], caps: [{p, n}, {p, n}]} to set each frame).
      */
-    const sweep = (rings, around, region) => {
+    const sweep = (rings, around, region, where) => {
         const ring = [];
         const ang = [];
-        const coords = [];
+        /**
+         * Add one corner.
+         *
+         * @param {number} r Ring (-1 the start pole, -2 the end pole).
+         * @param {number} k Corner round the ring.
+         */
         const vertex = (r, k) => {
             ring.push(r);
             ang.push(k);
         };
-        const angle = (k) => (k / around) * TAU;
         for (let r = 0; r < rings - 1; r++) {
             for (let k = 0; k < around; k++) {
-                const k1 = k + 1;
-                // Two triangles, outward faces (counter-clockwise seen from outside).
                 vertex(r, k);
-                vertex(r + 1, k1);
-                vertex(r, k1);
+                vertex(r + 1, k + 1);
+                vertex(r, k + 1);
                 vertex(r, k);
                 vertex(r + 1, k);
-                vertex(r + 1, k1);
-                const u = (r + 0.5) / (rings - 1);
-                const a = angle(k + 0.5);
-                coords.push([u, Math.cos(a), Math.sin(a)], [u, Math.cos(a), Math.sin(a)]);
+                vertex(r + 1, k + 1);
             }
         }
         for (let k = 0; k < around; k++) {
-            // The caps: fans to the two poles (ring -1 at the start, -2 at the end).
-            const a = angle(k + 0.5);
             vertex(0, k);
             vertex(0, k + 1);
             vertex(-1, 0);
-            coords.push([0, Math.cos(a), Math.sin(a)]);
             vertex(rings - 1, k);
             vertex(-2, 0);
             vertex(rings - 1, k + 1);
-            coords.push([1, Math.cos(a), Math.sin(a)]);
         }
+        /**
+         * The angle of a corner round the ring.
+         *
+         * @param {number} k Corner.
+         * @returns {number} Radians.
+         */
+        const angle = (k) => (k / around) * TAU;
         const part = {kind: 'sweep', start: vertexcount, count: ring.length, ring: Int16Array.from(ring),
-            cos: Float32Array.from(ang.map((k) => Math.cos(angle(k)))), sin: Float32Array.from(ang.map((k) => Math.sin(angle(k)))),
-            region: region, coords: coords,
+            cos: Float32Array.from(ang.map((k) => Math.cos(angle(k)))),
+            sin: Float32Array.from(ang.map((k) => Math.sin(angle(k)))),
+            region: region, where: where, total: rings,
             rings: Array.from({length: rings}, () => ({c: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0], rx: 0.01, ry: 0.01})),
             caps: [{p: [0, 0, 0], n: [0, 0, 1]}, {p: [0, 0, 0], n: [0, 0, -1]}]};
         vertexcount += part.count;
@@ -643,35 +763,43 @@ export const createCreature = (THREE, options = {}) => {
         return part;
     };
 
+    /**
+     * A unit sphere geometry.
+     *
+     * @param {number} w Segments round.
+     * @param {number} h Segments up.
+     * @param {number} phistart Where the first segment starts (radians).
+     * @returns {Object} THREE.SphereGeometry
+     */
     const sphere = (w, h, phistart = 0) => new THREE.SphereGeometry(1, w, h, phistart);
-    const tube = (ratio, radial) => new THREE.CylinderGeometry(ratio, 1, 1, radial, 1, true);
+
+    /**
+     * Coat coordinates of a point of a head part: the point itself.
+     *
+     * @param {number[]} p Point on the unit shape.
+     * @returns {number[]}
+     */
     const onSphere = (p) => [p[0], p[1], p[2]];
 
-    const torso = sweep(S.rings, S.around, 'torso');
-    const tail = sweep(S.tail.joints + 1, S.tail.around, 'tail');
-    const neck = rigid(tube(S.neck.radius[1] / S.neck.radius[0], 12), 'neck',
-        (p) => [0.95, p[0], p[2]]);
-    const cranium = rigid(sphere(14, 10), 'head', onSphere);
-    const pads = [-1, 1].map(() => rigid(sphere(8, 6), 'pad', onSphere));
-    const chin = rigid(sphere(8, 5), 'chin', onSphere);
-    const nose = rigid(sphere(6, 4), 'nose', onSphere);
+    const body = sweep(S.body.rings, S.body.around, 'body', (u, c, s) => [u, c, s]);
+    const tail = sweep(S.tail.joints + 1, S.tail.around, 'tail', (u, c, s) => [u, c, s]);
+    const cranium = rigid(sphere(14, 10), 'head', onSphere, true);
+    const cheeks = [-1, 1].map((side) => rigid(sphere(6, 5), 'cheek', (p) => [p[0] * side, p[1], p[2]], true));
+    const pads = [-1, 1].map(() => rigid(sphere(8, 5), 'pad', onSphere, true));
+    const chin = rigid(sphere(8, 5), 'chin', onSphere, true);
+    const nose = rigid(sphere(6, 4), 'nose', onSphere, false);
     // The eye's front column is centred on -Z, so the pupil is one column of faces.
-    const eyes = [-1, 1].map(() => rigid(sphere(10, 6, Math.PI * 1.4), 'eye', onSphere));
+    const eyes = [-1, 1].map(() => rigid(sphere(10, 6, Math.PI * 1.4), 'eye', onSphere, false));
     const ears = [-1, 1].map((side) => rigid(new THREE.ConeGeometry(1, 1, 6, 1, false), 'ear',
-        (p, n) => [p[0] * side, p[1], p[2], n[2]]));
+        (p, n) => [p[0] * side, p[1], p[2], n[2]], false));
     const legs = LEGS.map((leg) => {
         const L = leg.front ? S.front : S.hind;
         const f = leg.front ? 1 : 0;
-        const t = (a, b) => () => [(a + b) / 2, leg.side, f];
         return {
             leg: leg,
             sizes: L,
-            upper: rigid(sphere(8, 6), 'leg', (p) => [lerp(0, 0.33, (1 + p[1]) / 2), leg.side, f]),
-            joint: rigid(sphere(6, 4), 'leg', () => [0.4, leg.side, f]),
-            lower: rigid(tube(L.lowerr[1] / L.lowerr[0], 8), 'leg', t(0.42, 0.62)),
-            ankle: rigid(sphere(6, 4), 'leg', () => [0.76, leg.side, f]),
-            foot: rigid(tube(1, 8), 'leg', t(0.8, 0.86)),
-            paw: rigid(sphere(8, 4), 'leg', () => [0.95, leg.side, f]),
+            tube: sweep(L.rings, L.around, 'leg', (u) => [u, leg.side, f]),
+            paw: rigid(sphere(8, 4), 'paw', () => [1, leg.side, f], false),
         };
     });
 
@@ -690,7 +818,7 @@ export const createCreature = (THREE, options = {}) => {
     // A fixed sphere round every pose (the body's own frame), for culling.
     geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.2, 0), 0.62);
     geometry.boundingBox = new THREE.Box3(new THREE.Vector3(-0.62, -0.42, -0.62), new THREE.Vector3(0.62, 0.82, 0.62));
-    const material = new THREE.MeshStandardMaterial({vertexColors: true, roughness: 0.88, metalness: 0});
+    const material = new THREE.MeshStandardMaterial({vertexColors: true, roughness: 0.9, metalness: 0});
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = 'creature-body';
     let seen = false;
@@ -730,18 +858,30 @@ export const createCreature = (THREE, options = {}) => {
 
     // ---- The coat. ----
     /**
-     * Colour every face for a coat.
+     * Colour every corner for a coat.
      *
      * @param {string} name One of COATS.
      */
     const paint = (name) => {
         const def = spec.coats[name];
+        /**
+         * A colour from its hex.
+         *
+         * @param {string} hex '#rrggbb'.
+         * @returns {Object} THREE.Color
+         */
         const col = (hex) => new THREE.Color(hex);
         const colours0 = {base: col(def.base), dark: col(def.dark), light: col(def.light), nose: col(def.nose),
             ear: col(def.ear), iris: col(def.iris), pupil: col('#141214'), lid: col(def.dark)};
         colours0.mid = colours0.base.clone().lerp(colours0.dark, 0.5);
         colours0.shade = colours0.base.clone().lerp(colours0.dark, 0.18);
         const coat = {pattern: def.pattern, colours: colours0, phase: phases, flip: flip};
+        /**
+         * Write one corner's colour.
+         *
+         * @param {number} index Corner.
+         * @param {Object} c THREE.Color
+         */
         const write = (index, c) => {
             colours[index * 3] = c.r;
             colours[index * 3 + 1] = c.g;
@@ -749,17 +889,13 @@ export const createCreature = (THREE, options = {}) => {
         };
         parts.forEach((part) => {
             if (part.kind === 'sweep') {
-                part.coords.forEach((at, f) => {
-                    let c;
-                    if (part.region === 'torso') {
-                        c = coatColour(coat, 'torso', [at[0], at[1], at[2]]);
-                    } else {
-                        c = coatColour(coat, 'tail', [at[0], at[1], at[2]]);
-                    }
-                    for (let v = 0; v < 3; v++) {
-                        write(part.start + f * 3 + v, c);
-                    }
-                });
+                for (let v = 0; v < part.count; v++) {
+                    const r = part.ring[v];
+                    const pole = r < 0;
+                    const u = pole ? (r === -1 ? 0 : 1) : r / (part.total - 1);
+                    const at = part.where(u, pole ? 0 : part.cos[v], pole ? 0 : part.sin[v]);
+                    write(part.start + v, coatColour(coat, part.region, at));
+                }
                 return;
             }
             for (let f = 0; f < part.count / 3; f++) {
@@ -771,9 +907,12 @@ export const createCreature = (THREE, options = {}) => {
                         n[k] += part.nrm[(f * 3 + v) * 3 + k] / 3;
                     }
                 }
-                const c = coatColour(coat, part.region, part.where(p, n));
+                const face = coatColour(coat, part.region, part.where(p, n));
                 for (let v = 0; v < 3; v++) {
-                    write(part.start + f * 3 + v, c);
+                    const i = (f * 3 + v) * 3;
+                    const corner = part.soft ? coatColour(coat, part.region,
+                        part.where([part.pos[i], part.pos[i + 1], part.pos[i + 2]], n)) : face;
+                    write(part.start + f * 3 + v, corner);
                 }
             }
         });
@@ -812,59 +951,6 @@ export const createCreature = (THREE, options = {}) => {
     };
 
     /**
-     * Axes for a bone from a to b: y along it, x as near the body's side as it can be.
-     *
-     * @param {number[]} a Start.
-     * @param {number[]} b End.
-     * @returns {Object} {x, y, z, l}
-     */
-    const boneAxes = (a, b) => {
-        const span = sub(b, a);
-        const l = length(span);
-        const y = l > 1e-6 ? scale(span, 1 / l) : [0, 1, 0];
-        let x = sub([1, 0, 0], scale(y, y[0]));
-        x = length(x) < 1e-4 ? [0, 0, 1] : unit(x);
-        return {x: x, y: y, z: cross(x, y), l: l};
-    };
-
-    /**
-     * A tube from a to b (radius r at a; the geometry's taper gives the end).
-     *
-     * @param {Object} part Rigid tube part.
-     * @param {number[]} a Start.
-     * @param {number[]} b End.
-     * @param {number} r Radius at a (m).
-     */
-    const layTube = (part, a, b, r) => {
-        const ax = boneAxes(a, b);
-        basis(part, scale(add(a, b), 0.5), ax.x, ax.y, ax.z, [r, Math.max(ax.l, 1e-4), r]);
-    };
-
-    /**
-     * An egg along a bone: from a to b, its middle at share k, radii across (side and front).
-     *
-     * @param {Object} part Rigid sphere part.
-     * @param {number[]} a Start.
-     * @param {number[]} b End.
-     * @param {number[]} r [side radius, front radius].
-     */
-    const layEgg = (part, a, b, r) => {
-        const ax = boneAxes(a, b);
-        basis(part, add(a, scale(ax.y, ax.l * 0.42)), ax.x, ax.y, ax.z, [r[0], Math.max(ax.l * 0.62, r[0]), r[1]]);
-    };
-
-    /**
-     * A ball at a point.
-     *
-     * @param {Object} part Rigid sphere part.
-     * @param {number[]} at Centre.
-     * @param {number} r Radius.
-     */
-    const ball = (part, at, r) => {
-        basis(part, at, [1, 0, 0], [0, 1, 0], [0, 0, 1], [r, r, r]);
-    };
-
-    /**
      * Set a head part from the head's frame and a local placement.
      *
      * @param {Object} part Rigid part.
@@ -877,6 +963,38 @@ export const createCreature = (THREE, options = {}) => {
         quat.setFromEuler(euler);
         local.compose(pvec.set(p[0], p[1], p[2]), quat, scl.set(s[0], s[1], s[2]));
         part.matrix.multiplyMatrices(headmatrix, local);
+    };
+
+    /**
+     * Lay a swept part's rings along a spline through points, with radii from a table.
+     *
+     * @param {Object} part Sweep part.
+     * @param {number[][]} pts Points the tube passes through.
+     * @param {Function} size (u) => [half width (side), half height, drop below the line].
+     */
+    const laySweep = (part, pts, size) => {
+        const n = part.total;
+        const X = [1, 0, 0];
+        for (let i = 0; i < n; i++) {
+            const u = i / (n - 1);
+            const at = spline(pts, u);
+            let x = sub(X, scale(at.t, at.t[0]));
+            x = length(x) < 1e-3 ? [0, 0, 1] : unit(x);
+            const y = cross(x, at.t);
+            const [w, h, drop] = size(u);
+            const ring = part.rings[i];
+            ring.c = sub(at.p, scale(y, drop));
+            ring.x = x;
+            ring.y = y;
+            ring.rx = w;
+            ring.ry = h;
+        }
+        const t0 = spline(pts, 0).t;
+        const t1 = spline(pts, 1).t;
+        const first = part.rings[0];
+        const last = part.rings[n - 1];
+        part.caps[0] = {p: sub(first.c, scale(t0, Math.min(first.rx, first.ry) * 0.9)), n: scale(t0, -1)};
+        part.caps[1] = {p: add(last.c, scale(t1, Math.min(last.rx, last.ry) * 0.9)), n: t1};
     };
 
     /** Write every part's vertices into the buffers. */
@@ -898,16 +1016,13 @@ export const createCreature = (THREE, options = {}) => {
                     const nx = part.nrm[i];
                     const ny = part.nrm[i + 1];
                     const nz = part.nrm[i + 2];
-                    let ax = n[0] * nx + n[3] * ny + n[6] * nz;
-                    let ay = n[1] * nx + n[4] * ny + n[7] * nz;
-                    let az = n[2] * nx + n[5] * ny + n[8] * nz;
+                    const ax = n[0] * nx + n[3] * ny + n[6] * nz;
+                    const ay = n[1] * nx + n[4] * ny + n[7] * nz;
+                    const az = n[2] * nx + n[5] * ny + n[8] * nz;
                     const l = Math.sqrt(ax * ax + ay * ay + az * az) || 1;
-                    ax /= l;
-                    ay /= l;
-                    az /= l;
-                    normals[o] = ax;
-                    normals[o + 1] = ay;
-                    normals[o + 2] = az;
+                    normals[o] = ax / l;
+                    normals[o + 1] = ay / l;
+                    normals[o + 2] = az / l;
                 }
                 return;
             }
@@ -930,16 +1045,13 @@ export const createCreature = (THREE, options = {}) => {
                 positions[o] = R.c[0] + R.x[0] * c * R.rx + R.y[0] * s * R.ry;
                 positions[o + 1] = R.c[1] + R.x[1] * c * R.rx + R.y[1] * s * R.ry;
                 positions[o + 2] = R.c[2] + R.x[2] * c * R.rx + R.y[2] * s * R.ry;
-                let nx = R.x[0] * c * R.ry + R.y[0] * s * R.rx;
-                let ny = R.x[1] * c * R.ry + R.y[1] * s * R.rx;
-                let nz = R.x[2] * c * R.ry + R.y[2] * s * R.rx;
+                const nx = R.x[0] * c * R.ry + R.y[0] * s * R.rx;
+                const ny = R.x[1] * c * R.ry + R.y[1] * s * R.rx;
+                const nz = R.x[2] * c * R.ry + R.y[2] * s * R.rx;
                 const l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
-                nx /= l;
-                ny /= l;
-                nz /= l;
-                normals[o] = nx;
-                normals[o + 1] = ny;
-                normals[o + 2] = nz;
+                normals[o] = nx / l;
+                normals[o + 1] = ny / l;
+                normals[o + 2] = nz / l;
             }
         });
         posattr.needsUpdate = true;
@@ -957,66 +1069,80 @@ export const createCreature = (THREE, options = {}) => {
      */
     const build = (pose, T, tilt, slope) => {
         const X = [1, 0, 0];
-        // The spine: over the hips (R) and the shoulders (F), extended at both ends, bulging by arch.
+        // The body's frame: its own pitch about PIVOT, then the floor's slope about the origin.
+        const own = tilt - slope;
+        /**
+         * A point of the group's frame in the body's frame.
+         *
+         * @param {number[]} p [x, y, z].
+         * @returns {number[]}
+         */
+        const toBody = (p) => add(rotX(sub(rotX(p, -slope), PIVOT), -own), PIVOT);
+        /**
+         * A point of the body's frame in the group's frame.
+         *
+         * @param {number[]} p [x, y, z].
+         * @returns {number[]}
+         */
+        const toRoot = (p) => rotX(add(rotX(sub(p, PIVOT), own), PIVOT), slope);
+
+        // The back's line over the hips (R) and the shoulders (F), bulging by arch.
         const R = [0, pose.rearh, pose.rearz];
         const F = [0, pose.fronth, pose.frontz];
         const dir = unit(sub(F, R));
-        const span = length(sub(F, R));
         const U = cross(X, dir);
-        const A = sub(R, scale(dir, span * S.ext[0]));
-        const C = add(F, scale(dir, span * S.ext[1]));
-        const curve = {a: A, c: C, q: add(scale(add(A, C), 0.5), scale(U, 2 * pose.arch))};
-        const total = 1 + S.ext[0] + S.ext[1];
-        const uR = S.ext[0] / total;
-        const uF = (1 + S.ext[0]) / total;
+        const middle = add(scale(add(R, F), 0.5), scale(U, pose.arch));
+        const rump = add(sub(R, scale(dir, S.body.rumpout)), scale(U, -0.012));
+
+        // The neck and the head.
+        const H = S.head;
+        const yaw = pose.headyaw;
+        // The neck keeps most of its angle to the room when the body pitches (stairs, a leap).
+        const neckangle = pose.neck - tilt * 0.75;
+        const nd = [-Math.sin(yaw * 0.5) * Math.cos(neckangle), Math.sin(neckangle),
+            -Math.cos(yaw * 0.5) * Math.cos(neckangle)];
+        const base = add(F, scale(dir, 0.03));
+        const head = add(base, scale(nd, S.neck.length));
+        euler.set(pose.headpitch - tilt * 0.6, yaw, pose.headroll, 'YXZ');
+        quat.setFromEuler(euler);
+        headmatrix.compose(pvec.set(head[0], head[1], head[2]), quat, scl.setScalar(H.scale));
+        const hm = headmatrix.elements;
+        /**
+         * A point of the head's frame in the body's frame.
+         *
+         * @param {number[]} p [x, y, z].
+         * @returns {number[]}
+         */
+        const inHead = (p) => [hm[0] * p[0] + hm[4] * p[1] + hm[8] * p[2] + hm[12],
+            hm[1] * p[0] + hm[5] * p[1] + hm[9] * p[2] + hm[13], hm[2] * p[0] + hm[6] * p[1] + hm[10] * p[2] + hm[14]];
+
+        // One body: rump, hips, middle, shoulders, neck, the back of the skull.
+        const neckmid = add(add(base, scale(nd, S.neck.length * 0.45)), scale(dir, -0.004));
+        const skull = inHead([0, -0.012, 0.012]);
         const sq = pose.squash;
         const breath = 1 + 0.018 * Math.sin(T * TAU * 0.45);
-        for (let i = 0; i < S.rings; i++) {
-            const u = i / (S.rings - 1);
-            const at = spineAt(curve, u);
-            const up = cross(X, at.t);
-            const [w, h, drop] = profileAt(S.profile, u);
-            const chest = u > 0.5 && u < 0.9 ? breath : 1;
-            const ring = torso.rings[i];
-            ring.c = sub(at.p, scale(up, drop * (1 - 0.1 * sq)));
-            ring.x = X;
-            ring.y = up;
-            ring.rx = w * (1 + 0.16 * sq) * chest;
-            ring.ry = h * (1 - 0.16 * sq) * chest;
-        }
-        const first = torso.rings[0];
-        const last = torso.rings[S.rings - 1];
-        const t0 = spineAt(curve, 0).t;
-        const t1 = spineAt(curve, 1).t;
-        torso.caps[0] = {p: sub(first.c, scale(t0, first.ry * 0.9)), n: scale(t0, -1)};
-        torso.caps[1] = {p: add(last.c, scale(t1, last.ry * 0.9)), n: t1};
-
-        // Where the legs hang from, on the drawn spine.
-        const atR = spineAt(curve, uR);
-        const atF = spineAt(curve, uF);
-        const upR = cross(X, atR.t);
-        const upF = cross(X, atF.t);
-
-        // The body's frame: its own pitch about PIVOT, then the floor's slope about the origin.
-        const own = tilt - slope;
-        const toBody = (p) => add(rotX(sub(rotX(p, -slope), PIVOT), -own), PIVOT);
-        const toRoot = (p) => rotX(add(rotX(sub(p, PIVOT), own), PIVOT), slope);
+        laySweep(body, [rump, R, middle, F, neckmid, skull], (u) => {
+            const [w, h, drop] = tableAt(S.body.profile, u);
+            const chest = u > 0.45 && u < 0.66 ? breath : 1;
+            return [w * (1 + 0.16 * sq) * chest, h * (1 - 0.16 * sq) * chest, drop * (1 - 0.1 * sq)];
+        });
 
         legs.forEach((L) => {
             const leg = L.leg;
             const k = leg.id;
             const sz = L.sizes;
             const top = leg.front ?
-                add(add(atF.p, scale(upF, -S.shoulder.down)),
-                    add([leg.side * S.shoulder.out, 0, 0], scale(atF.t, S.shoulder.fwd))) :
-                add(add(atR.p, scale(upR, -S.hip.down)), [leg.side * S.hip.out, 0, 0]);
+                add(add(F, scale(U, -S.shoulder.down)),
+                    add([leg.side * S.shoulder.out, 0, 0], scale(dir, S.shoulder.fwd))) :
+                add(add(R, scale(U, -S.hip.down)), [leg.side * S.hip.out, 0, 0]);
             const g = clamp(pose.ground, 0, 1);
             // The paw's floor point: on the floor (in the root frame) or carried by the body.
             const bodypaw = [pose[k + 'x'], pose[k + 'y'], pose[k + 'z']];
             const rootz = toRoot([bodypaw[0], 0, bodypaw[2]])[2];
             const floorpaw = toBody([bodypaw[0], -rootz * Math.tan(slope) + pose[k + 'y'], rootz]);
-            const contact = [lerp(bodypaw[0], floorpaw[0], g), lerp(bodypaw[1], floorpaw[1], g), lerp(bodypaw[2], floorpaw[2], g)];
-            const level = -tilt * g;
+            const contact = [lerp(bodypaw[0], floorpaw[0], g), lerp(bodypaw[1], floorpaw[1], g),
+                lerp(bodypaw[2], floorpaw[2], g)];
+            const level = -own * g;
             const pawc = add(contact, rotX([0, sz.paw[1], -0.004], level));
             const footdir = rotX([0, Math.cos(pose[k + 'a']), Math.sin(pose[k + 'a'])], level);
             const ankle = add(pawc, scale(footdir, sz.foot));
@@ -1024,38 +1150,27 @@ export const createCreature = (THREE, options = {}) => {
             let mid = solved.mid;
             // Keep the elbow or knee above the floor.
             const rootmid = toRoot(mid);
-            const floor = -rootmid[2] * Math.tan(slope) + sz.joint * 0.8;
+            const floor = -rootmid[2] * Math.tan(slope) + sz.radii[2][0];
             if (g > 0.5 && rootmid[1] < floor) {
                 mid = toBody([rootmid[0], floor, rootmid[2]]);
             }
-            const end = solved.end;
-            layEgg(L.upper, top, mid, sz.upperr);
-            ball(L.joint, mid, sz.joint);
-            layTube(L.lower, mid, end, sz.lowerr[0]);
-            ball(L.ankle, end, sz.ankle);
-            layTube(L.foot, end, pawc, sz.footr);
+            const inside = add(top, scale(U, 0.04));
+            const radii = sz.radii;
+            laySweep(L.tube, [inside, top, mid, solved.end, pawc], (u) => {
+                const x = u * (radii.length - 1);
+                const i = Math.min(radii.length - 2, Math.floor(x));
+                const f = x - i;
+                return [lerp(radii[i][0], radii[i + 1][0], f), lerp(radii[i][1], radii[i + 1][1], f), 0];
+            });
             const curl = level - pose[k + 'c'];
             basis(L.paw, pawc, X, rotX([0, 1, 0], curl), rotX([0, 0, 1], curl), sz.paw);
         });
 
-        // The neck and the head.
-        const H = S.head;
-        const yaw = pose.headyaw;
-        // The neck keeps most of its angle to the room when the body pitches (stairs, a leap).
-        const neckangle = pose.neck - tilt * 0.75;
-        const base = add(add(atF.p, scale(atF.t, 0.04)), scale(upF, 0.008));
-        const nd = [-Math.sin(yaw * 0.5) * Math.cos(neckangle), Math.sin(neckangle), -Math.cos(yaw * 0.5) * Math.cos(neckangle)];
-        const head = add(base, scale(nd, S.neck.length));
-        euler.set(pose.headpitch - tilt * 0.6, yaw, pose.headroll, 'YXZ');
-        quat.setFromEuler(euler);
-        headmatrix.compose(pvec.set(head[0], head[1], head[2]), quat, scl.set(1, 1, 1));
-        const hm = headmatrix.elements;
-        const inHead = (p) => [hm[0] * p[0] + hm[4] * p[1] + hm[8] * p[2] + hm[12],
-            hm[1] * p[0] + hm[5] * p[1] + hm[9] * p[2] + hm[13], hm[2] * p[0] + hm[6] * p[1] + hm[10] * p[2] + hm[14]];
-        layTube(neck, sub(base, scale(atF.t, 0.03)), inHead([0, -0.016, 0.016]), S.neck.radius[0]);
         cranium.matrix.multiplyMatrices(headmatrix,
             local.makeScale(H.radius * H.shape[0], H.radius * H.shape[1], H.radius * H.shape[2]));
         [-1, 1].forEach((side, i) => {
+            const ck = H.cheek;
+            headPart(cheeks[i], [side * ck[0], ck[1], ck[2]], [0, side * 0.3, 0], [ck[3], ck[3] * 0.8, ck[3] * 0.95]);
             const pad = H.pad;
             headPart(pads[i], [side * pad[0], pad[1], pad[2]], [0, 0, 0], [pad[3], pad[3] * 0.85, pad[3]]);
             const e = H.eye;
@@ -1068,9 +1183,9 @@ export const createCreature = (THREE, options = {}) => {
             const back = pose.ears;
             const er = H.ear;
             const es = H.earsize;
-            const rot = [-0.12 - back * 0.9, -side * (0.35 + back * 0.7 + twitch * 0.5), -side * (0.32 + back * 0.35)];
+            const rot = [-0.1 - back * 0.9, -side * (0.3 + back * 0.7 + twitch * 0.5), -side * (0.22 + back * 0.4)];
             euler.set(rot[0], rot[1], rot[2], 'XYZ');
-            const lift = new THREE.Vector3(0, es[1] * 0.45, 0).applyEuler(euler);
+            const lift = new THREE.Vector3(0, es[1] * 0.42, 0).applyEuler(euler);
             headPart(ears[i], [side * er[0] + lift.x, er[1] + lift.y, er[2] + lift.z], rot, es);
         });
         headPart(chin, [H.chin[0], H.chin[1], H.chin[2]], [0, 0, 0], [H.chin[3] * 1.1, H.chin[3] * 0.8, H.chin[3]]);
@@ -1079,8 +1194,7 @@ export const createCreature = (THREE, options = {}) => {
         // The tail: a chain from the top of the rump, swept as a tube, kept above the floor.
         const TL = S.tail;
         const seg = TL.length / TL.joints;
-        const tb = spineAt(curve, 0.06);
-        let joint = add(add(tb.p, scale(cross(X, tb.t), 0.008)), scale(tb.t, 0.01));
+        let joint = add(add(R, scale(dir, -0.035)), scale(U, -0.012));
         const points = [joint];
         for (let i = 0; i < TL.joints; i++) {
             const f = i / TL.joints;
@@ -1088,8 +1202,8 @@ export const createCreature = (THREE, options = {}) => {
             const flick = 0.5 * Math.max(0, Math.sin(TAU * (T * 0.21 + phases[2]))) ** 12 * f * f;
             const pitch = pose.tailbase + pose.tailcurl * i + flick;
             const side = pose.tailside * i * wrap + sway;
-            let d = [Math.sin(side) * Math.cos(pitch), Math.sin(pitch), Math.cos(side) * Math.cos(pitch)];
-            let next = add(joint, scale(d, seg));
+            const d = [Math.sin(side) * Math.cos(pitch), Math.sin(pitch), Math.cos(side) * Math.cos(pitch)];
+            let next = add(joint, scale(d, i === 0 ? seg * 1.4 : seg));
             const r = lerp(TL.radius[0], TL.radius[1], f + 1 / TL.joints);
             const rootnext = toRoot(next);
             const floor = -rootnext[2] * Math.tan(slope) + r + 0.002;
@@ -1100,8 +1214,8 @@ export const createCreature = (THREE, options = {}) => {
                 const hl = Math.hypot(flat[0], flat[2]) || 1e-6;
                 const rise = clamp(floor - rootjoint[1], -seg * 0.9, seg * 0.9);
                 const across = Math.sqrt(Math.max(0, seg * seg - rise * rise));
-                next = toBody([rootjoint[0] + flat[0] / hl * across, rootjoint[1] + rise, rootjoint[2] + flat[2] / hl * across]);
-                d = unit(sub(next, joint));
+                next = toBody([rootjoint[0] + flat[0] / hl * across, rootjoint[1] + rise,
+                    rootjoint[2] + flat[2] / hl * across]);
             }
             points.push(next);
             joint = next;
@@ -1115,7 +1229,8 @@ export const createCreature = (THREE, options = {}) => {
             side = length(side) < 0.2 ? prevside : unit(side);
             prevside = side;
             const f = i / TL.joints;
-            const r = lerp(TL.radius[0], TL.radius[1], f) * (1 + pose.tailpuff * (0.6 + 0.6 * f)) * (i === TL.joints ? 0.85 : 1);
+            const r = lerp(TL.radius[0], TL.radius[1], Math.sqrt(f)) * (1 + pose.tailpuff * (0.6 + 0.6 * f)) *
+                (i === TL.joints ? 0.85 : 1);
             const ring = tail.rings[i];
             ring.c = p;
             ring.x = side;
@@ -1125,7 +1240,7 @@ export const createCreature = (THREE, options = {}) => {
         });
         const tfirst = unit(sub(points[1], points[0]));
         const tlast = unit(sub(points[TL.joints], points[TL.joints - 1]));
-        tail.caps[0] = {p: sub(points[0], scale(tfirst, 0.008)), n: scale(tfirst, -1)};
+        tail.caps[0] = {p: sub(points[0], scale(tfirst, 0.01)), n: scale(tfirst, -1)};
         tail.caps[1] = {p: add(points[TL.joints], scale(tlast, tail.rings[TL.joints].rx * 1.1)), n: tlast};
 
         writeParts();
@@ -1135,7 +1250,7 @@ export const createCreature = (THREE, options = {}) => {
             shadow.position.set(mid[0], -mid[2] * Math.tan(slope) + 0.003 - air.height / sizefactor, mid[2]);
             shadow.rotation.x = slope;
             const fade = clamp(1 - air.height * 2, 0.15, 1);
-            shadow.scale.set(0.095 * (1 + 0.3 * sq) * fade + 0.02, 1, 0.21 * fade + 0.02);
+            shadow.scale.set(0.1 * (1 + 0.3 * sq) * fade + 0.02, 1, 0.21 * fade + 0.02);
         }
     };
 

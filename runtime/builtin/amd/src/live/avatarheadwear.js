@@ -32,7 +32,7 @@
  * into one mesh with vertex colours, so a hat is at most two draw calls; natural colours, the accent
  * colour or the body colour are baked into the vertex colours. A hat worn on top ('crown') stays outside
  * 1.07 head sizes above its band, where the hair module presses the hair in; the band is at the height
- * where that pressing starts. 'full' hats (hijab, turban, head wrap, scrub cap) show no hair.
+ * where that pressing starts. 'full' hats (hijab, turban, pagri, head wrap, scrub cap) show no hair.
  *
  * Eyewear sits in front of the face screen (z = -screenFrame(shape).c) with a frame that wraps a
  * little round the face and never comes closer to the screen than a few millimetres; its arms run
@@ -172,7 +172,7 @@ export const APPEARANCE = Object.freeze({
         ['none', ['none']],
         ['everyday', ['cap', 'beanie', 'sunhat', 'bucket', 'flatcap', 'beret', 'bandana', 'headphones']],
         ['smart', ['fedora', 'bowler', 'tophat', 'cowboy']],
-        ['tradition', ['hijab', 'turban', 'kufi', 'kippah', 'headwrap']],
+        ['tradition', ['hijab', 'turban', 'pagri', 'kufi', 'kippah', 'headwrap']],
         ['work', ['hardhat', 'firehelmet', 'pilotcap', 'policecap', 'security', 'chef', 'scrubcap', 'porter']],
         ['celebration', ['graduation', 'party', 'crown', 'flowercrown']],
         ['costume', ['wizard', 'tricorne', 'pirate']],
@@ -196,7 +196,7 @@ export const APPEARANCE = Object.freeze({
 export const COVER = Object.freeze({
     cap: 'crown', beanie: 'crown', sunhat: 'crown', bucket: 'crown', flatcap: 'crown', beret: 'crown',
     bandana: 'crown', headphones: 'crown', fedora: 'crown', bowler: 'crown', tophat: 'crown', cowboy: 'crown',
-    hijab: 'full', turban: 'full', kufi: 'crown', kippah: 'crown', headwrap: 'full', hardhat: 'crown',
+    hijab: 'full', turban: 'full', pagri: 'full', kufi: 'crown', kippah: 'crown', headwrap: 'full', hardhat: 'crown',
     firehelmet: 'crown', pilotcap: 'crown', policecap: 'crown', security: 'crown', chef: 'crown', scrubcap: 'full',
     porter: 'crown', graduation: 'crown', party: 'crown', crown: 'crown', flowercrown: 'crown', wizard: 'crown',
     tricorne: 'crown',
@@ -866,6 +866,41 @@ const peakedCap = (C, o) => {
 };
 
 /**
+ * A wrapped turban: a base shell (the under layer) and bands of cloth on it, each a tilted loop round the
+ * head (theta = c + k sin(azimuth), lower at the back), alternating their tilt so the layers cross at the
+ * front; later bands lie on top. Every band is rounded across (raised in the middle) and shaded darker at
+ * its edges, so the layers read as folds. Nothing comes lower than the edge: just above the face screen at
+ * the front, over the top of the ears at the sides, the nape at the back.
+ *
+ * @param {Object} C Context.
+ * @param {number[]} c Colour.
+ * @param {Object} o {s (shell), lift (height above the crown), front (share of the lift away from the front),
+ *     wide, deep (stretch across and front to back), back (how much lower the wraps run at the back), w (band
+ *     width, radians), raise (band thickness, head sizes), n (columns), bands ([c, k] from the bottom up)}
+ */
+const wrapped = (C, c, o) => {
+    const Y = C.Y;
+    const edge = (a) => Y - 0.002 + 0.012 * Math.min(1, Math.abs(a) / 0.6) - 0.022 * (1 - Math.cos(a)) * 0.5 -
+        0.115 * Math.max(0, -Math.cos(a)) ** 1.2;
+    const point = (a, th, s) => {
+        const p = C.sp(a, th, s);
+        const lift = o.lift * smooth(1.35, 0.15, th) * (o.front + (1 - o.front) * Math.max(0, Math.cos(a)));
+        return [p[0] * o.wide, p[1] * 0.95 + lift, p[2] * o.deep];
+    };
+    dome(C, {n: 32, m: 7, edge: edge, s: o.s, mod: (p, a, th) => point(a, th, o.s), colour: () => shade(c, 0.66)});
+    const as = steps(o.n, -PI, PI, true);
+    const lowest = as.map((a) => C.thetaAt(a, edge(a), o.s));
+    o.bands.forEach(([centre, k], i) => {
+        surface(C, as.map((_, n) => n), [-1, -0.45, 0.45, 1], (n, u) => {
+            const a = as[n];
+            const th = Math.max(0.06, Math.min(lowest[n], centre + k * Math.sin(a) + o.back * (1 - Math.cos(a)) / 2 +
+                u * o.w / 2));
+            return point(a, th, o.s + 0.006 + 0.004 * i + o.raise * Math.sqrt(Math.max(0, 1 - u * u)));
+        }, {wrap: true, colour: (n, u) => shade(c, 0.74 + 0.3 * (1 - u * u))});
+    });
+};
+
+/**
  * The hats: id → builder (C, colours) that adds its parts to the context, and may return material tweaks.
  */
 const HATS = {
@@ -1159,33 +1194,25 @@ const HATS = {
     },
 
     /**
-     * Turban: a tall wrapped turban with layered diagonal folds meeting in a point above the forehead;
-     * covers all the hair; accent colour.
+     * Turban (dastar): neat, tall layers of cloth wrapped in tilted loops that cross at the front, rising
+     * to a peak above the forehead; covers all the hair; accent colour.
      *
      * @param {Object} C Context.
      * @param {Object} col Colours.
      */
-    turban: (C, col) => {
-        const c = col.accent;
-        const Y = C.Y;
-        // Layers of cloth: lines that come down to a point at the middle of the forehead and run
-        // level round the back; each layer bulges, with a crease between.
-        const fold = (a, th) => {
-            const f = th + 0.42 * Math.min(Math.abs(a), 1.7);
-            const u = ((f * 4.6) % 1 + 1) % 1;
-            return Math.pow(Math.sin(PI * u), 0.5);
-        };
-        const edge = (a) => Y - 0.002 + 0.012 * Math.min(1, Math.abs(a) / 0.6) - 0.022 * (1 - Math.cos(a)) * 0.5 -
-            0.075 * Math.max(0, -Math.cos(a)) ** 1.3;
-        dome(C, {n: 44, m: 16, edge: edge,
-            s: (a, th) => 1.18 + 0.02 * fold(a, th) + 0.04 * Math.max(0, Math.cos(a)) ** 4 * smooth(0.25, 0.8, th) *
-                smooth(1.35, 0.95, th),
-            mod: (p, a, th) => [p[0] * 1.05, p[1] * 0.94 + 0.045 * smooth(1.2, 0.3, th) * (0.85 + 0.15 * Math.cos(a)), p[2] * 1.07],
-            colour: (a, t, p, i, j) => {
-                const th = C.thetaAt(a, (p[1] - 0.045 * smooth(1.2, 0.3, 0.6)) / 0.94, 1.18);
-                return shade(c, 0.62 + 0.42 * fold(a, th) + 0 * i * j);
-            }});
-    },
+    turban: (C, col) => wrapped(C, col.accent, {s: 1.17, lift: 0.055, front: 0.55, wide: 1.03, deep: 1.07, back: 0.9,
+        w: 0.24, raise: 0.02, n: 28, bands: [[1.1, 0.3], [0.92, -0.3], [0.74, 0.3], [0.56, -0.3], [0.4, 0.26]]}),
+
+    /**
+     * Pagri: a fuller, softer turban of broad, gently tilted wraps, wider than it is tall; covers all the
+     * hair; accent colour.
+     *
+     * @param {Object} C Context.
+     * @param {Object} col Colours.
+     */
+    pagri: (C, col) => wrapped(C, col.accent, {s: 1.21, lift: 0.03, front: 0.85, wide: 1.1, deep: 1.08, back: 0.75,
+        w: 0.3, raise: 0.03, n: 26, bands: [[1.1, 0.14], [0.94, -0.14], [0.78, 0.14], [0.62, -0.14], [0.46, 0.12],
+            [0.3, -0.1]]}),
 
     /**
      * Kufi: a short rounded cap with an embroidered band and a crochet pattern on the top.

@@ -286,14 +286,15 @@ const NOSE_BOTTOM = -0.0135;
  * fuller lobe) and tip (a pointed top).
  */
 const EAR_SPECS = Object.freeze({
-    round: {h: 0.026, d: 0.022, t: 0.0085, out: 0.5, cup: 0.85},
-    small: {h: 0.02, d: 0.016, t: 0.0075, out: 0.45, cup: 0.8},
-    large: {h: 0.036, d: 0.028, t: 0.0105, out: 0.55, cup: 0.9},
-    flat: {h: 0.027, d: 0.021, t: 0.0065, out: 0.12, cup: 0.6},
-    out: {h: 0.029, d: 0.023, t: 0.0085, out: 1.0, cup: 0.9},
-    tall: {h: 0.036, d: 0.019, t: 0.0085, out: 0.45, cup: 0.85},
-    lobe: {h: 0.029, d: 0.022, t: 0.009, out: 0.45, cup: 0.85, lobe: 0.45},
-    pointed: {h: 0.031, d: 0.021, t: 0.0085, out: 0.6, cup: 0.85, tip: 0.85},
+    round: {h: 0.022, d: 0.018, t: 0.007, out: 0.2, cup: 0.8},
+    small: {h: 0.017, d: 0.014, t: 0.0065, out: 0.15, cup: 0.75},
+    large: {h: 0.029, d: 0.023, t: 0.0085, out: 0.25, cup: 0.85},
+    flat: {h: 0.023, d: 0.018, t: 0.0055, out: 0.02, cup: 0.6},
+    // The one shape that stands away from the head.
+    out: {h: 0.026, d: 0.021, t: 0.008, out: 0.95, cup: 0.9},
+    tall: {h: 0.03, d: 0.016, t: 0.007, out: 0.18, cup: 0.8},
+    lobe: {h: 0.025, d: 0.019, t: 0.0075, out: 0.18, cup: 0.8, lobe: 0.45},
+    pointed: {h: 0.027, d: 0.018, t: 0.007, out: 0.25, cup: 0.8, tip: 0.85},
 });
 
 /** Hair styles of avatarmodel that cover the ears (when the kit does not say). */
@@ -2125,9 +2126,8 @@ const noseGeometry = (THREE, n) => {
 const earGeometry = (THREE, e) => {
     const geometry = new THREE.SphereGeometry(1, 12, 10);
     const position = geometry.attributes.position;
-    // Every ear stands a little further out than its own angle, so it reads from the front.
-    const cos = Math.cos(e.out + 0.22);
-    const sin = Math.sin(e.out + 0.22);
+    const cos = Math.cos(e.out);
+    const sin = Math.sin(e.out);
     // The ear turns round its back edge, where it meets the head.
     const pivot = e.d * 0.7;
     for (let i = 0; i < position.count; i++) {
@@ -2211,15 +2211,17 @@ export const buildFeatures3D = (kit, look, shape, options) => {
         ears = new THREE.Group();
         ears.name = 'ears';
         if (earshape === 'classic' || !EAR_SPECS[earshape]) {
-            // The first versions' ears.
-            const ext = kit.headExtent(shape);
-            const geometry = kit.bg(new THREE.SphereGeometry(0.028, 8, 6));
-            [-1, 1].forEach((side) => {
-                const ear = new THREE.Mesh(geometry, skin);
-                ear.scale.set(0.4, 1, 0.7);
-                ear.position.set(side * (ext.side + 0.004), -0.008, 0.008);
-                ears.add(ear);
+            // The default ears: a small flattened oval lying against the side of the head (80 triangles
+            // each, 160 for the pair, one draw call when merged).
+            const parts = [-1, 1].map((side) => {
+                const geometry = new THREE.SphereGeometry(1, 8, 6);
+                geometry.scale(0.0065, 0.022, 0.016);
+                const at = kit.headPoint(shape, side, -0.07, 0.075);
+                geometry.translate(at[0] + side * 0.0025, at[1] - 0.001, at[2] + 0.002);
+                return geometry;
             });
+            const merged = typeof kit.mergeGeometries === 'function' ? kit.mergeGeometries(parts) : null;
+            (merged ? [merged] : parts).forEach((geometry) => ears.add(new THREE.Mesh(kit.bg(geometry), skin)));
         } else {
             const spec = EAR_SPECS[earshape];
             const parts = [-1, 1].map((side) => {
@@ -2231,7 +2233,8 @@ export const buildFeatures3D = (kit, look, shape, options) => {
                     flipWinding(geometry);
                     geometry.computeVertexNormals();
                 }
-                geometry.translate(at[0] + side * spec.t * 1.2, at[1] - 0.001, at[2] + 0.002);
+                // Half its thickness sunk into the head, so it lies against it.
+                geometry.translate(at[0] + side * spec.t * 0.5, at[1] - 0.001, at[2] + 0.002);
                 return geometry;
             });
             const geometry = typeof kit.mergeGeometries === 'function' ? kit.mergeGeometries(parts) : parts[0];

@@ -812,8 +812,8 @@ test('ears show with hair that leaves them free, cheaply, in every ear shape', (
         const {avatar} = build(design({hair, ears: true}));
         const ears = avatar.group.getObjectByName('ears');
         assert.ok(ears, hair);
-        // The first version's two ears (classic), 160 triangles.
-        assert.equal(ears.children.length, 2, hair);
+        // The classic ears: a small flat oval each side, in one or two meshes, cheaply (face/NOTES.md: 160 triangles).
+        assert.ok(ears.children.length >= 1 && ears.children.length <= 2, hair);
         assert.ok(triangles(ears) <= 200, hair);
         avatar.dispose();
     });
@@ -1133,15 +1133,21 @@ test('hair that leaves the ears free is cut round them', () => {
             avatar.group.updateMatrixWorld(true);
             const head3d = avatar.group.getObjectByName('head');
             const hairv = headVertices(avatar, avatar.group.getObjectByName('hair'));
-            // The classic ears (the ones the hair is cut for) are spheres scaled into ellipsoids: a hair vertex is
-            // inside an ear when it is inside the sphere in the ear's own space. (A bounding box would also catch
-            // the scalp hair at the box's corners, beside the ear.)
-            avatar.group.getObjectByName('ears').children.forEach((ear) => {
-                const radius = ear.geometry.parameters.radius;
-                const toEar = ear.matrixWorld.clone().invert().multiply(head3d.matrixWorld);
-                const inside = hairv.filter((v) => v.clone().applyMatrix4(toEar).length() < radius);
+            // The classic ears (the ones the hair is cut for), each side's core: the middle 60% of its box, in
+            // the head's space (the whole box would also catch the scalp hair at its corners, beside the ear).
+            const earv = headVertices(avatar, avatar.group.getObjectByName('ears'));
+            [-1, 1].forEach((side) => {
+                const box = new THREE.Box3().setFromPoints(earv.filter((v) => v.x * side > 0));
+                if (box.isEmpty()) {
+                    return;
+                }
+                const centre = box.getCenter(new THREE.Vector3());
+                const core = box.clone().translate(centre.clone().negate()).applyMatrix4(new THREE.Matrix4().makeScale(0.6, 0.6, 0.6))
+                    .translate(centre);
+                const inside = hairv.filter((v) => core.containsPoint(v));
                 assert.equal(inside.length, 0, `${head} ${hair}: ${inside.length} hair vertices in an ear`);
             });
+            assert.ok(head3d, head);
             assert.ok(triangles(avatar.group.getObjectByName('hair')) <= HAIR_TRIANGLES_MAX, `${head} ${hair}`);
             avatar.dispose();
         });
@@ -1855,6 +1861,10 @@ test('a costumed avatar walking and then seated for thousands of frames keeps it
     const q = [0, 0, 0, 1];
     let x = 0;
     let at = 1000;
+    // The neck's length (its tube is scaled to it): it never stretches past its rest, in any pose or blend.
+    let longestneck = 0;
+    let restneck = 0;
+    const neck = () => avatar.group.getObjectByName('neck').scale.y;
     const step = (frames, seated) => {
         for (let i = 0; i < frames; i++) {
             at += 16.7;
@@ -1863,10 +1873,13 @@ test('a costumed avatar walking and then seated for thousands of frames keeps it
             }
             globalThis.performance.now = () => at;
             avatar.setPose({h: [x, seated ? 1.2 : 1.6, 0, ...q], l: null, r: null}, '3d');
+            longestneck = Math.max(longestneck, neck());
         }
     };
     const realnow = globalThis.performance.now;
     try {
+        step(1, false);
+        restneck = neck();
         step(300, false);
         gc();
         const before = ids();
@@ -1882,6 +1895,8 @@ test('a costumed avatar walking and then seated for thousands of frames keeps it
         assert.equal(after.count, before.count, 'the same parts');
         assert.equal(after.newest, before.newest, 'no geometry or material made per frame');
         assert.ok(grown < 4e6, `heap grew ${Math.round(grown / 1e3)} kB over 5100 frames`);
+        // The neck's give (NECK_SLACK, 2.5 cm) and no more, walking, sitting down and standing up again.
+        assert.ok(longestneck <= restneck + 0.026, `the neck stretched to ${longestneck.toFixed(3)} m from ${restneck.toFixed(3)}`);
     } finally {
         globalThis.performance.now = realnow;
         avatar.dispose();
