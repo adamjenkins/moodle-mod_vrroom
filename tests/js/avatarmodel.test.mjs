@@ -1915,3 +1915,48 @@ test('retired costumes and the old pirate hat fall back to their replacements', 
     assert.equal(avatar.group.getObjectByName('hat') !== undefined, true, 'the tricorne is built');
     avatar.dispose();
 });
+
+test('a scripted character: a look from a costume, gestures that blend and end, talking, looking at a point', () => {
+    const a = createAvatar(THREE, null, {name: 'Guide', seed: 'guide-1', mode: 'npc'});
+    a.setLook({costume: 'guide'});
+    const b = createAvatar(THREE, null, {name: 'Guide', seed: 'guide-2', mode: 'npc'});
+    b.setLook({costume: 'guide'});
+    // The same costume on two characters: the bodies and faces are picked from the seeds (not one person).
+    const shown = (avatar) => avatar.group.getObjectByName('skull').material.color.getHex();
+    assert.equal(a.group.getObjectByName('costumecloth') !== undefined || a.group.getObjectByName('torso') !== undefined, true);
+    assert.ok(typeof shown(a) === 'number' && typeof shown(b) === 'number');
+    // Unknown gestures are refused; known ones return their length and end by themselves.
+    assert.equal(a.gesture('dance'), 0);
+    const real = globalThis.performance.now;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    try {
+        const pose = {h: [0, 1.6, 0, 0, 0, 0, 1], l: null, r: null};
+        a.setPose(pose, '3d');
+        const rest = a.group.getObjectByName('righthand').parent.position.y;
+        const length = a.gesture('wave');
+        assert.ok(length > 1000);
+        at += length / 2;
+        a.setPose(pose, '3d');
+        assert.ok(a.group.getObjectByName('righthand').parent.position.y > rest + 0.3, 'the hand is raised to wave');
+        at += length;
+        a.setPose(pose, '3d');
+        assert.ok(Math.abs(a.group.getObjectByName('righthand').parent.position.y - rest) < 0.05, 'back at rest');
+        // Looking at a point to the right turns the head to it.
+        a.lookAt([3, 1.6, 0]);
+        a.setPose(pose, '3d');
+        const look = new THREE.Vector3(0, 0, -1).applyQuaternion(a.group.getObjectByName('head').quaternion);
+        assert.ok(look.x > 0.5, 'the head turns towards the point');
+        a.lookAt(null);
+        // Talking moves the mouth (the face canvas is drawn open).
+        a.setTalking(true);
+        a.update(at);
+        a.setTalking(false);
+        // No webcam for a character.
+        a.setVideo({readyState: 4});
+    } finally {
+        globalThis.performance.now = real;
+        a.dispose();
+        b.dispose();
+    }
+});

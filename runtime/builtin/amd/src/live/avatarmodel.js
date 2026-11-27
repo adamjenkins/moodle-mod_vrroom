@@ -120,6 +120,7 @@ import * as FACE from 'vrroomruntime_builtin/live/avatarface';
 import * as HAIR from 'vrroomruntime_builtin/live/avatarhair';
 import * as WEAR from 'vrroomruntime_builtin/live/avatarheadwear';
 import * as WARDROBE from 'vrroomruntime_builtin/live/avatarwardrobe';
+import * as MOTION from 'vrroomruntime_builtin/live/avatarmotion';
 import {torsoRadiusAt, limbThickness, TORSO_DEPTH, WAIST} from 'vrroomruntime_builtin/live/avatarbody';
 
 /** Schema name of the appearance document. */
@@ -218,6 +219,24 @@ export const CHOICES = Object.freeze((() => {
     all.head = Object.freeze([...BASE_CHOICES.head, ...HEAD.HEAD_SHAPES.filter((v) => BASE_CHOICES.head.indexOf(v) < 0)]);
     return all;
 })());
+
+/**
+ * A character's whole look from a costume and a seed: the body, skin, hair and face picked from the
+ * seed (so a room's characters differ, and no costume implies a gender: any body, any face).
+ *
+ * @param {string} costume Costume id.
+ * @param {number} seed 0..1.
+ * @returns {Object} Appearance document.
+ */
+export const npcLook = (costume, seed) => {
+    const pick = (list, k) => list[Math.floor(((seed * 9973 * (k + 1)) % 1) * list.length) % list.length];
+    return {schema: SCHEMA, outfit: costume, face: 'drawn', hands: 'cartoon', handcolor: 'skin',
+        body: pick(['capsule', 'slim', 'broad'], 1), skin: pick(Object.keys(SKIN_TONES), 2),
+        hair: pick(['short', 'long', 'bun', 'curly', 'afro', 'ponytail', 'braids', 'buzz', 'bob', 'sidepart'], 3),
+        haircolor: pick(['black', 'brown', 'blonde', 'auburn', 'grey'], 4), eyes: pick(['round', 'almond', 'dots'], 5),
+        brows: pick(['thin', 'thick', 'arched'], 6), nose: pick(['small', 'round', 'none'], 7),
+        color: pick(['blue', 'teal', 'green', 'indigo', 'red', 'orange'], 8), accent: 'white'};
+};
 
 /** Retired costumes → the costume that replaces them (blocky-* become the plain clothes). */
 export const RETIRED_OUTFITS = Object.freeze({'pirate-captain': 'captain', 'pirate-woman': 'deckhand'});
@@ -2133,6 +2152,14 @@ export const createAvatar = (THREE, appearance, options) => {
     let bodyyaw = 0;
     let bodylean = 0;
     let limbclock = null;
+    // A scripted character (mode 'npc'): no webcam, no picture; its gesture {name, start, options},
+    // talking, idle motion and the point it looks at.
+    const npc = opts.mode === 'npc';
+    const motionseed = MOTION.seedOf(seed);
+    let gesture = null;
+    let talking = false;
+    let idling = npc;
+    let lookpoint = null;
     // A designed avatar's torso (live/avatarbody): shoulders, waist and a flared hem instead of the capsule.
     let torso = null;
     // The worn model hat: {url, top (m above the head centre, before fit), fit} or null.
@@ -3778,8 +3805,106 @@ export const createAvatar = (THREE, appearance, options) => {
             handturn.copy(yawturn).multiply(swingturn).multiply(restturn[hand.side]);
             hand.holder.quaternion.copy(handturn);
             result.shown = true;
+            gestureHand(hand, at, result);
         }
         return result;
+    }
+
+    /**
+     * A character's head: its idle look round, a gesture's nod or shake, and turning to look at a
+     * point (the shoulders turn a little with it). Changes yaw (the body's) and the head's turn.
+     *
+     * @param {number[]} h Head pose.
+     */
+    function moveHead(h) {
+        const at = now();
+        const still = reducedMotion();
+        const turn = {yaw: 0, pitch: 0, roll: 0};
+        if (idling && !still) {
+            const idle = MOTION.idleHead(at, motionseed);
+            turn.yaw += idle.yaw;
+            turn.pitch += idle.pitch;
+        }
+        if (gesture) {
+            const frame = MOTION.gestureFrame(gesture.name, at - gesture.start, gesture.options);
+            if (!frame.weight && at - gesture.start > 0) {
+                gesture = null;
+            } else {
+                turn.yaw += frame.head.yaw * frame.weight;
+                turn.pitch += frame.head.pitch * frame.weight;
+                turn.roll += frame.head.roll * frame.weight;
+            }
+        }
+        if (lookpoint) {
+            const look = MOTION.lookAngles([h[0], h[1], h[2]], yaw, lookpoint);
+            yaw += look.shoulders;
+            turn.yaw += look.yaw;
+            turn.pitch += look.pitch;
+        }
+        if (turn.yaw || turn.pitch || turn.roll) {
+            // About the head's own up, side and front axes, after the pose's turn.
+            head.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(yaxis, turn.yaw))
+                .multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(turn.pitch, 0, turn.roll, 'XYZ')));
+        }
+    }
+
+    /**
+     * Blend a resting hand towards a gesture's or the talking loop's pose for this frame.
+     *
+     * @param {Object} hand Hand entry (its holder placed at rest).
+     * @param {number} at Now (ms).
+     * @param {Object} result {code, amount} the hand's shape (changed).
+     */
+    function gestureHand(hand, at, result) {
+        let target = null;
+        let weight = 0;
+        if (gesture) {
+            const spec = BODIES[bodyshape] || BODIES.capsule;
+            const shoulder = shoulderPoint(spec, 0);
+            const frame = MOTION.gestureFrame(gesture.name, at - gesture.start, Object.assign({
+                shoulder: [-shoulder[0], shoulder[1], 0]}, gesture.options, {target: gesture.options && gesture.options.target ?
+                toBody(gesture.options.target) : undefined}));
+            if (frame.hands[hand.side]) {
+                target = frame.hands[hand.side];
+                weight = frame.weight;
+            }
+        }
+        if (!target && talking && hand.side === 1 && !reducedMotion()) {
+            target = MOTION.talkFrame(at, motionseed).hand;
+            weight = 0.8;
+        }
+        if (!target || weight <= 0) {
+            return;
+        }
+        // The wrist where the frame says, the hand just beyond it, turned so its fingers point up or forwards.
+        const wrist = bodyPoint(bodycentre, bodyyaw, target.wrist);
+        const p = hand.holder.position;
+        p.set(p.x + (wrist[0] - p.x) * weight, p.y + (wrist[1] - 0.05 - p.y) * weight, p.z + (wrist[2] - p.z) * weight);
+        yawturn.setFromAxisAngle(yaxis, bodyyaw);
+        swingturn.setFromAxisAngle(xaxis, Math.PI / 2 * (target.up || 0));
+        handturn.copy(yawturn).multiply(swingturn);
+        hand.holder.quaternion.slerp(handturn, weight);
+        if (target.point) {
+            result.code = GESTURE_CODES.point;
+            result.amount = target.point * weight;
+        } else if (target.grip) {
+            result.code = GESTURE_CODES.grip;
+            result.amount = target.grip * weight;
+        }
+    }
+
+    /**
+     * A room point in the body's frame (for a gesture's target).
+     *
+     * @param {number[]} point [x, y, z] (room).
+     * @returns {number[]} [x, y, z] in the body's frame.
+     */
+    function toBody(point) {
+        const dx = point[0] - bodycentre[0];
+        const dz = point[2] - bodycentre[2];
+        const c = Math.cos(bodyyaw);
+        const s = Math.sin(bodyyaw);
+        return [dx * c - dz * s, point[1] - bodycentre[1], dx * s + dz * c];
     }
 
     /**
@@ -3866,6 +3991,7 @@ export const createAvatar = (THREE, appearance, options) => {
         if (Math.hypot(forward.x, forward.z) > MIN_YAW_LENGTH) {
             yaw = Math.atan2(-forward.x, -forward.z);
         }
+        moveHead(h);
         placeBody(h);
         body.position.set(bodycentre[0], bodycentre[1], bodycentre[2]);
         body.rotation.set(0, bodyyaw, 0);
@@ -4261,6 +4387,65 @@ export const createAvatar = (THREE, appearance, options) => {
         },
 
         /**
+         * A character's look: a whole design document, as a person's, or the shorthand {costume} (the
+         * rest picked from the character's seed: body, skin, hair and face).
+         *
+         * @param {Object|string} value Appearance, or {costume: id}.
+         */
+        setLook(value) {
+            const look = value && typeof value === 'object' && value.costume && !value.schema ?
+                npcLook(value.costume, motionseed) : value;
+            this.setAppearance(look, '', {});
+        },
+
+        /**
+         * Play a named gesture (MOTION.GESTURES: wave, point, nod, shake, shrug, beckon, handover), blending
+         * in and out; it overlays talking.
+         *
+         * @param {string} name Gesture.
+         * @param {Object} options {target: [x, y, z] (room) for point}
+         * @returns {number} How long it lasts (ms); 0 for an unknown name.
+         */
+        gesture(name, options = {}) {
+            if (!Object.prototype.hasOwnProperty.call(MOTION.GESTURES, name)) {
+                return 0;
+            }
+            gesture = {name: name, start: now(), options: options || {}};
+            return MOTION.GESTURES[name];
+        },
+
+        /**
+         * Talk (small hand movement and the mouth moving) while a speech bubble is open.
+         *
+         * @param {boolean} value
+         */
+        setTalking(value) {
+            talking = !!value;
+            if (!talking) {
+                mouthlevel = 0;
+            }
+        },
+
+        /**
+         * The idle motion of the head (on by default for a character; breathing and blinking are always on).
+         *
+         * @param {boolean} value
+         */
+        setIdle(value) {
+            idling = !!value;
+        },
+
+        /**
+         * Look at a point (the head, then the shoulders, within natural limits), or ahead (null).
+         *
+         * @param {number[]|null} point [x, y, z] (room).
+         */
+        lookAt(point) {
+            lookpoint = Array.isArray(point) && point.length === 3 && point.every((v) => Number.isFinite(Number(v))) ?
+                point.map(Number) : null;
+        },
+
+        /**
          * Walk in place at a speed (m/s), to show the walk (the designer's preview); 0 to stand.
          *
          * @param {number} speed m/s
@@ -4367,7 +4552,7 @@ export const createAvatar = (THREE, appearance, options) => {
          * @param {HTMLVideoElement|null} element A playing video element, or null.
          */
         setVideo(element) {
-            if (disposed) {
+            if (disposed || npc) {
                 return;
             }
             const at = now();
@@ -4401,6 +4586,9 @@ export const createAvatar = (THREE, appearance, options) => {
         update(nowms) {
             if (!disposed) {
                 const at = Number.isFinite(Number(nowms)) ? Number(nowms) : now();
+                if (talking) {
+                    mouthlevel = reducedMotion() ? 0.3 : MOTION.talkFrame(at, motionseed).level;
+                }
                 applyVideoState(at);
                 pulseLights(at);
                 animateFace(at);
@@ -4452,7 +4640,7 @@ export const createAvatar = (THREE, appearance, options) => {
     name = String(opts.name || '');
     drawLabel();
     look = cleanAppearance(appearance);
-    pictureurl = cleanPictureUrl(opts.pictureurl);
+    pictureurl = npc ? '' : cleanPictureUrl(opts.pictureurl);
     build();
     loadPicture();
     return avatar;
