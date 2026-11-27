@@ -1566,12 +1566,13 @@ const scoop = (width, top, depth) => (phi) => (Math.abs(phi - Math.PI) < width ?
  * @param {number} low Where they meet (t).
  * @param {number} spread How far out they reach (body radii).
  * @param {number} notch Size of the notch at the collar (m, 0 for a shawl collar).
+ * @param {number} off Out from the surface (m; a second pair further out shows the first as piping).
  * @returns {Object[]} THREE.BufferGeometry each
  */
-const lapelPair = (kit, f, low, spread = 0.5, notch = 0.012) => [-1, 1].map((s) => pressed(kit, [
+const lapelPair = (kit, f, low, spread = 0.5, notch = 0.012, off = 0.003) => [-1, 1].map((s) => pressed(kit, [
     [s * 0.03, f.half * 0.9], [s * f.radius * spread * 0.82, f.half * 0.72], [s * f.radius * spread * 0.82 - s * notch,
         f.half * 0.68], [s * f.radius * spread, f.half * 0.62], [s * f.radius * (spread - 0.14), f.half * 0.5],
-    [s * 0.006, f.half * low], [s * 0.022, f.half * 0.86]], 0.006, 0.003));
+    [s * 0.006, f.half * low], [s * 0.022, f.half * 0.86]], 0.006, off));
 
 /**
  * A collar round the neck: a band, and two points lying on the chest (spread 0: a stand collar).
@@ -1633,9 +1634,11 @@ const bowTie = (kit, f, size = 0.042) => {
  * @param {Object} f sizes() of the body.
  * @param {number} low Where the card hangs (t, its top).
  * @param {number} off Out from the surface (m: over a waistcoat, further).
+ * @param {number} width Width of a strand (m).
+ * @param {number} size Size of the card (1 the usual 48 x 68 mm).
  * @returns {Object} {strands: geometries, card: geometry}
  */
-const lanyard = (kit, f, low, off = 0.008) => {
+const lanyard = (kit, f, low, off = 0.008, width = 0.011, size = 1) => {
     const strands = [-1, 1].map((s) => {
         const points = [];
         for (let k = 0; k <= 10; k++) {
@@ -1643,9 +1646,10 @@ const lanyard = (kit, f, low, off = 0.008) => {
             points.push(castOut(kit, [s * (0.052 * (1 - g) + 0.008 * g), f.half * (0.95 + (low - 0.95) * g), 0], [0, 0, -1],
                 off + 0.002 * (1 - g)));
         }
-        return ribbon(kit, points, 0.011);
+        return ribbon(kit, points, width);
     });
-    const card = stick(kit, new kit.THREE.BoxGeometry(0.048, 0.068, 0.004), 0, f.half * low - 0.036, off + 0.003);
+    const card = stick(kit, new kit.THREE.BoxGeometry(0.048 * size, 0.068 * size, 0.004), 0, f.half * low - 0.036 * size,
+        off + 0.003);
     return {strands: strands, card: card};
 };
 
@@ -1656,19 +1660,27 @@ const lanyard = (kit, f, low, off = 0.008) => {
  * @param {Object} kit The avatar's kit.
  * @param {Object} f sizes() of the body.
  * @param {number} side Where the knot sits: -1 the avatar's left, 1 its right, 0 the middle.
+ * @param {number} size Scale of the knot and the ends (1 a small neckerchief).
  * @returns {Object[]} THREE.BufferGeometry each
  */
-const neckerchief = (kit, f, side = -1) => {
+const neckerchief = (kit, f, side = -1, size = 1) => {
     const THREE = kit.THREE;
-    const roll = new THREE.TorusGeometry(0.058 * f.thick + 0.012, 0.014, 6, 24);
+    const roll = new THREE.TorusGeometry(0.058 * f.thick + 0.012, 0.014 * size, 6, 24);
     roll.rotateX(Math.PI / 2);
     roll.scale(1, 1, 0.9);
     roll.translate(0, f.half * 0.95, 0);
     const x = side * 0.04;
-    const knot = stick(kit, new THREE.SphereGeometry(0.019, 8, 6), x, f.half * 0.9, 0.012);
-    const ends = [pressed(kit, [[x - 0.008, f.half * 0.9], [x - 0.02 + side * 0.012, f.half * 0.72],
-        [x + side * 0.016, f.half * 0.73]], 0.004, 0.008), pressed(kit, [[x + 0.006, f.half * 0.9],
-        [x + side * 0.042, f.half * 0.76], [x + side * 0.052, f.half * 0.8]], 0.004, 0.009)];
+    const knot = stick(kit, new THREE.SphereGeometry(0.019 * size, 8, 6), x, f.half * 0.9, 0.012 * size);
+    /**
+     * A height on the chest, the drop below the knot scaled with the size.
+     *
+     * @param {number} t Height at size 1 (t).
+     * @returns {number} Metres from the body's centre.
+     */
+    const y = (t) => f.half * (0.9 - (0.9 - t) * size);
+    const ends = [pressed(kit, [[x - 0.008 * size, y(0.9)], [x + (-0.02 + side * 0.012) * size, y(0.72)],
+        [x + side * 0.016 * size, y(0.73)]], 0.004, 0.008 + 0.006 * (size - 1)), pressed(kit, [[x + 0.006 * size, y(0.9)],
+        [x + side * 0.042 * size, y(0.76)], [x + side * 0.052 * size, y(0.8)]], 0.004, 0.009 + 0.006 * (size - 1))];
     return [roll, knot, ...ends];
 };
 
@@ -2343,16 +2355,43 @@ const MAKERS = {
             shoegeometry: footwear(kit, {width: 1.28, height: 1.35, sole: 1.9, length: 1.1, collar: 0.085}),
         });
     },
-    // Knight: mail with a sleeveless surcoat in the person's colour bearing a cross in the accent
-    // colour, a leather belt, a steel gorget and pauldrons, elbow and knee plates, greaves and
-    // steel shoes.
+    // Knight: mail with a sleeveless surcoat in the person's colour bearing a heraldic device in the
+    // accent colour (no religious sign), a leather belt, a steel gorget and pauldrons, elbow and knee
+    // plates, greaves and steel shoes.
     knight: (kit, o) => {
         const w = workshop(kit, o);
         const f = w.f;
         const mail = '#8e939a';
         const coat = o.colour;
-        const cross = o.accent;
+        const charge = o.accent;
         const steel = w.metal('#c3c8cf', 0.85, 0.3);
+        // The device on the tabard: heraldry with no religious meaning, chosen by the colour so the
+        // colourways differ (red, orange, cyan, indigo: a chevron; blue, pink, grey, black: three
+        // roundels; green, brown, white: a tower; yellow, teal, purple: a six-pointed star).
+        const device = ['star', 'chevron', 'tower', 'roundels'][[1, 3, 5].reduce((sum, at) =>
+            sum + parseInt(coat.slice(at, at + 2), 16), 0) % 4];
+        /**
+         * Paint the device on the tabard, centred round the body at u.
+         *
+         * @param {Object} p Painter.
+         * @param {number} u Middle of the tabard.
+         */
+        const emblem = (p, u) => {
+            if (device === 'chevron') {
+                p.poly([[u - 0.11, 0.12], [u, 0.52], [u + 0.11, 0.12], [u + 0.11, 0.0], [u, 0.38], [u - 0.11, 0.0]], charge);
+            } else if (device === 'tower') {
+                p.rect(u - 0.045, 0.5, 0.09, 0.42, charge);
+                [-0.055, -0.012, 0.031].forEach((d) => p.rect(u + d, 0.6, 0.024, 0.1, charge));
+                p.rect(u - 0.016, 0.24, 0.032, 0.16, coat);
+                p.oval(u, 0.24, 0.013, coat);
+                p.rect(u - 0.008, 0.44, 0.016, 0.06, coat);
+            } else if (device === 'roundels') {
+                [[-0.05, 0.5], [0.05, 0.5], [0, 0.26]].forEach(([d, t]) => p.oval(u + d, t, 0.034, charge,
+                    mix(charge, '#000000', 0.3)));
+            } else {
+                p.star(u, 0.38, 0.075, charge, 6, 0.5);
+            }
+        };
         w.paint((p) => {
             p.fill(mail);
             for (let y = 0; y < TEX.height; y += 5) {
@@ -2366,12 +2405,10 @@ const MAKERS = {
             }
             p.back((d) => {
                 p.rect(d - 0.12, 0.84, 0.24, 1.84, coat);
-                p.rect(d - 0.014, 0.72, 0.028, 0.84, cross);
-                p.rect(d - 0.075, 0.42, 0.15, 0.08, cross);
+                emblem(p, d);
             });
             p.rect(0.38, 0.84, 0.24, 1.84, coat);
-            p.rect(0.486, 0.72, 0.028, 0.84, cross);
-            p.rect(0.425, 0.42, 0.15, 0.08, cross);
+            emblem(p, 0.5);
             p.shade(0.1);
         });
         w.raised(layer(kit, f.half, {from: Math.PI - 0.74, to: Math.PI + 0.74, t0: -0.32, t1: 0.84, off: 0.012, cols: 12,
@@ -2887,36 +2924,42 @@ const MAKERS = {
             shoegeometry: footwear(kit, {width: 1.08, height: 1.1, sole: 1.3, collar: 0.06}),
         });
     },
-    // Museum guide: a knitted jumper in the person's colour over a collared shirt, a lanyard with a
-    // card in the accent colour and an information badge; chinos and brown shoes.
+    // Museum guide: a blazer in a dark shade of the person's colour with an information badge, a wide
+    // lanyard in the accent colour with a large card, a tablet in a holder on the belt; grey trousers.
     guide: (kit, o) => {
         const w = workshop(kit, o);
         const f = w.f;
-        const jumper = o.colour;
-        const chino = '#3f4652';
+        const blazer = mix(o.colour, '#1d1f24', 0.55);
+        const grey = '#3f4652';
         w.paint((p) => {
-            p.fill(jumper);
-            p.ribs(-0.3, 0.9, mix(jumper, '#000000', 0.4), 6);
-            p.poly([[0.5, 0.97], [0.458, 0.92], [0.5, 0.74], [0.542, 0.92]], '#f3f3f0');
-            p.band(-0.33, -0.25, mix(jumper, '#000000', 0.15));
-            p.oval(0.415, 0.42, 0.032, '#ffffff', '#1f5fa8');
-            p.text(0.415, 0.42, 'i', 30, '#1f5fa8');
-            p.band(-1, -0.33, chino);
-            p.shade(0.12);
+            p.fill(blazer);
+            p.poly([[0.5, 0.97], [0.452, 0.9], [0.49, 0.12], [0.51, 0.12], [0.548, 0.9]], '#f3f3f0');
+            p.line([[0.5, 0.12], [0.5, -0.32]], mix(blazer, '#000000', 0.45), 2);
+            p.line([[0.4, -0.15], [0.46, -0.15]], mix(blazer, '#000000', 0.45), 3, true);
+            // The information badge on the left of the chest: a blue disc with a white "i".
+            p.oval(0.6, 0.3, 0.036, '#1f5fa8', '#ffffff');
+            p.text(0.6, 0.3, 'i', 34, '#ffffff');
+            p.band(-1, -0.31, grey);
+            p.shade(0.1);
         });
-        w.part('#f3f3f0', collarParts(kit, f, 0.04, 0.2));
-        const tag = lanyard(kit, f, 0.3, 0.01);
-        w.part(o.accent, tag.strands);
+        w.part(mix(blazer, '#ffffff', 0.08), lapelPair(kit, f, 0.12, 0.52));
+        w.part('#f3f3f0', collarParts(kit, f, 0.034));
+        // A wide lanyard in the accent colour with a large card, its top band in the accent colour.
+        const tag = lanyard(kit, f, 0.24, 0.012, 0.02, 1.4);
+        w.part(o.accent, [...tag.strands, stick(kit, new kit.THREE.BoxGeometry(0.068, 0.022, 0.004), 0,
+            f.half * 0.24 - 0.016, 0.019)]);
         w.part('#ffffff', tag.card);
-        w.part(mix(o.accent, '#000000', 0.1), stick(kit, new kit.THREE.BoxGeometry(0.048, 0.012, 0.004), 0, f.half * 0.3 - 0.012,
-            0.016));
-        const sleeve = w.cloth(jumper);
+        w.part('#2a1a10', waistBand(kit, f, -0.36, 0.03, 0.008));
+        // A tablet in a holder on the belt, in the jacket's opening.
+        w.add(w.metal('#2a2c31', 0.3, 0.4), stick(kit, new kit.THREE.BoxGeometry(0.1, 0.13, 0.014), f.radius * 0.3,
+            -f.half * 0.42, 0.016));
+        w.part('#6f9fe0', stick(kit, new kit.THREE.BoxGeometry(0.084, 0.11, 0.002), f.radius * 0.3, -f.half * 0.42, 0.024));
+        const sleeve = w.cloth(blazer);
         return w.done({
-            arms: w.sleeves('long', sleeve, w.cloth(mix(jumper, '#000000', 0.15))),
-            legs: w.legwear('trousers', w.cloth(chino)),
+            arms: w.sleeves('long', sleeve),
+            legs: w.legwear('trousers', w.cloth(grey)),
             shoe: w.shoes('#5a3620', '', 0.35),
-            cloth: hangingCloth(kit, w.cloth(mix(jumper, '#000000', 0.15)), {top: -0.27, length: 0.06, flare: 0.01, opening: 0,
-                pleats: 30}),
+            cloth: hangingCloth(kit, sleeve, {top: -0.32, length: 0.15, flare: 0.02, opening: 0.36, pleats: 0}),
         });
     },
     // Doctor: a white coat to the knee with lapels, pockets and an ID badge, a stethoscope round the
@@ -2971,37 +3014,51 @@ const MAKERS = {
             cloth: hangingCloth(kit, coat, {top: -0.32, length: 0.44, flare: 0.05, opening: 0.28, pleats: 0}),
         });
     },
-    // Nurse: a royal blue tunic with white piping at the collar, the sleeves and the pocket, a fob
-    // watch and an ID card; navy trousers and white shoes.
+    // Nurse: a royal blue tunic fastened at the side with white buttons, piped white at the
+    // stand collar, the side edge, the pocket and the sleeve ends, a fob watch; navy trousers.
     nurse: (kit, o) => {
         const w = workshop(kit, o);
         const f = w.f;
         const blue = '#2a56a6';
         const navy = '#1d2b4a';
+        const edge = 0.44;
         w.paint((p) => {
             p.fill(blue);
-            p.poly([[0.5, 0.74], [0.452, 0.97], [0.548, 0.97]], o.skin);
-            p.line([[0.452, 0.97], [0.5, 0.74], [0.548, 0.97]], '#ffffff', 5);
-            p.line([[0.5, 0.74], [0.5, -0.32]], mix(blue, '#000000', 0.3), 2);
-            p.rect(0.39, 0.45, 0.06, 0.12, mix(blue, '#000000', 0.05));
-            p.line([[0.39, 0.45], [0.45, 0.45]], '#ffffff', 3);
-            p.line([[0.4, 0.47], [0.4, 0.36]], '#1a1a1a', 3);
+            // Fastened at the side: the edge runs from the collar to the wearer's right and down, piped white.
+            p.line([[0.5, 0.95], [edge, 0.84], [edge, -0.32]], '#ffffff', 4);
+            p.rect(0.54, 0.5, 0.065, 0.13, mix(blue, '#000000', 0.06));
+            p.line([[0.54, 0.5], [0.605, 0.5]], '#ffffff', 4);
+            p.line([[0.555, 0.53], [0.555, 0.42]], '#1a1a1a', 3);
+            p.line([[0.57, 0.53], [0.57, 0.43]], '#c0392b', 3);
+            // The hips in the tunic's blue: the hem's facets would show a darker colour through.
             p.band(-1, -0.32, blue);
             p.shade(0.1);
         });
-        w.part('#ffffff', [stick(kit, new kit.THREE.BoxGeometry(0.046, 0.062, 0.004), f.radius * 0.48, f.half * 0.3, 0.006)]);
-        const face = new kit.THREE.CylinderGeometry(0.014, 0.014, 0.006, 14);
+        w.part(blue, neckBand(kit, f, {top: 1.06, bottom: 0.94, rtop: 0.058 * f.thick + 0.01, off: 0.006, gap: 0.12, rows: 2,
+            cols: 22}));
+        const pipe = new kit.THREE.TorusGeometry(0.058 * f.thick + 0.011, 0.0035, 4, 28);
+        pipe.rotateX(Math.PI / 2);
+        pipe.scale(1, 1, 0.9);
+        pipe.translate(0, f.half * 1.06, 0);
+        w.part('#ffffff', [pipe, ...[0.72, 0.5, 0.28, 0.06, -0.16].map((t) => {
+            const y = f.half * t;
+            return stick(kit, new kit.THREE.SphereGeometry(0.007, 8, 4).scale(1, 1, 0.5),
+                kit.torsoRadius(y) * Math.sin(edge * TAU), y, 0.003);
+        })]);
+        // The fob watch on the left of the chest, hanging from a pin.
+        const face = new kit.THREE.CylinderGeometry(0.021, 0.021, 0.008, 16);
         face.rotateX(Math.PI / 2);
-        w.add(w.metal('#cfd3d8', 0.85, 0.2), [stick(kit, face, -f.radius * 0.48, f.half * 0.36, 0.006),
-            stick(kit, new kit.THREE.BoxGeometry(0.004, 0.03, 0.004), -f.radius * 0.48, f.half * 0.36 + 0.026, 0.004)]);
-        w.part('#f2f6ff', stick(kit, new kit.THREE.CylinderGeometry(0.011, 0.011, 0.007, 14).rotateX(Math.PI / 2),
-            -f.radius * 0.48, f.half * 0.36, 0.009));
-        const tunic = w.cloth(blue);
+        w.add(w.metal('#cfd3d8', 0.85, 0.2), [stick(kit, face, -f.radius * 0.5, f.half * 0.3, 0.008),
+            stick(kit, new kit.THREE.BoxGeometry(0.004, 0.036, 0.004), -f.radius * 0.5, f.half * 0.3 + 0.032, 0.006),
+            stick(kit, new kit.THREE.BoxGeometry(0.026, 0.006, 0.006), -f.radius * 0.5, f.half * 0.3 + 0.05, 0.004)]);
+        w.part('#f2f6ff', stick(kit, new kit.THREE.CylinderGeometry(0.016, 0.016, 0.009, 16).rotateX(Math.PI / 2),
+            -f.radius * 0.5, f.half * 0.3, 0.01));
+        const trousers = w.cloth(navy);
         return w.done({
-            arms: Object.assign(w.sleeves('short', tunic), {elbow: o.skinmaterial}),
-            legs: w.legwear('trousers', w.cloth(navy)),
+            arms: Object.assign(w.sleeves('short', w.cloth(blue)), {elbow: w.cloth('#ffffff')}),
+            legs: w.legwear('trousers', trousers),
             shoe: w.shoes('#f4f4f2', '#d9d9d6', 0.5),
-            cloth: hangingCloth(kit, tunic, {top: -0.32, length: 0.15, flare: 0.025, opening: 0, pleats: 0}),
+            cloth: hangingCloth(kit, w.cloth(blue), {top: -0.32, length: 0.15, flare: 0.025, opening: 0, pleats: 0}),
         });
     },
     // Scrubs: a surgical green top with a V neck, short sleeves and a chest pocket over drawstring
@@ -3174,33 +3231,40 @@ const MAKERS = {
             shoegeometry: footwear(kit, {width: 1.12, height: 1.15, sole: 1.4}),
         });
     },
-    // Cabin crew: a fitted burgundy jacket with a short skirt to the hip, a blouse at the neck, a
-    // scarf in the accent colour knotted at the side, wings and a name badge in gold; trousers.
+    // Cabin crew: a fitted burgundy jacket with a waist seam and a short skirt to the hip, cream piping
+    // and cuffs, a scarf in the accent colour knotted at the side, wings and a name badge in gold.
     cabincrew: (kit, o) => {
         const w = workshop(kit, o);
         const f = w.f;
         const jacket = '#6b1d34';
+        const cream = '#efe6d6';
         const dark = mix(jacket, '#000000', 0.38);
         const trousers = mix(jacket, '#15151a', 0.6);
         const gold = w.metal('#d4a73a');
         w.paint((p) => {
             p.fill(jacket);
             p.poly([[0.5, 0.97], [0.452, 0.9], [0.49, 0.36], [0.51, 0.36], [0.548, 0.9]], '#f3f1ec');
-            p.line([[0.5, 0.36], [0.5, -0.32]], dark, 2);
-            p.line([[0.42, 0.72], [0.435, 0.2], [0.425, -0.32]], mix(jacket, '#000000', 0.22), 2, true);
-            p.line([[0.405, -0.17], [0.46, -0.17]], dark, 3, true);
+            // Cream piping down the front, round the welt pockets and the seams to the waist.
+            p.line([[0.5, 0.36], [0.5, -0.32]], cream, 3);
+            p.line([[0.42, 0.72], [0.435, 0.2], [0.43, 0.0]], mix(jacket, '#000000', 0.22), 2, true);
+            p.line([[0.405, -0.17], [0.46, -0.17]], cream, 3, true);
             p.band(-1, -0.31, trousers);
             p.shade();
         });
-        w.part(mix(jacket, '#ffffff', 0.06), lapelPair(kit, f, 0.36, 0.48));
-        w.part(o.accent, neckerchief(kit, f, -1));
-        w.add(gold, [pressed(kit, [[-0.035, 0], [-0.012, 0.007], [0, 0.004], [0.012, 0.007], [0.035, 0], [0.012, -0.003],
-            [0, -0.007], [-0.012, -0.003]].map(([x, y]) => [x - f.radius * 0.45, y + f.half * 0.42]), 0.003, 0.004),
-        stick(kit, new kit.THREE.BoxGeometry(0.052, 0.013, 0.003), f.radius * 0.45, f.half * 0.42, 0.004),
-        ...buttons(kit, [[0.004, f.half * 0.24], [0.004, f.half * 0.02], [0.004, f.half * -0.2]], 0.0075)]);
+        // Lapels piped in cream: a cream pair under a jacket-coloured pair a little smaller.
+        w.part(cream, lapelPair(kit, f, 0.34, 0.53, 0.012, 0.002));
+        w.part(mix(jacket, '#ffffff', 0.06), lapelPair(kit, f, 0.37, 0.48, 0.012, 0.005));
+        w.part(o.accent, neckerchief(kit, f, -1, 1.45));
+        // The waist seam: a belt of the jacket's cloth with a gold buckle.
+        w.part(dark, waistBand(kit, f, 0.0, 0.03, 0.007));
+        w.add(gold, [stick(kit, new kit.THREE.BoxGeometry(0.03, 0.026, 0.005), 0, 0, 0.01),
+            pressed(kit, [[-0.05, 0], [-0.017, 0.011], [0, 0.006], [0.017, 0.011], [0.05, 0], [0.017, -0.004],
+                [0, -0.01], [-0.017, -0.004]].map(([x, y]) => [x - f.radius * 0.45, y + f.half * 0.42]), 0.003, 0.004),
+            stick(kit, new kit.THREE.BoxGeometry(0.052, 0.013, 0.003), f.radius * 0.45, f.half * 0.42, 0.004),
+            ...buttons(kit, [[0.004, f.half * 0.24], [0.004, f.half * -0.18]], 0.0075)]);
         const sleeve = w.cloth(jacket);
         return w.done({
-            arms: w.sleeves('long', sleeve),
+            arms: w.sleeves('long', sleeve, w.cloth(cream)),
             legs: w.legwear('trousers', w.cloth(trousers)),
             shoe: w.shoes('#151518'),
             cloth: hangingCloth(kit, sleeve, {top: -0.32, length: 0.13, flare: 0.02, opening: 0.1, pleats: 0}),
