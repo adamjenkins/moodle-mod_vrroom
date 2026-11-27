@@ -3091,7 +3091,7 @@
       "category": "outdoors",
       "file": "rooms/terrace-garden/room.glb",
       "preview": "rooms/terrace-garden/preview.jpg",
-      "bytes": 1991232,
+      "bytes": 1992120,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
@@ -3112,7 +3112,7 @@
         "max": [
           16,
           6.6,
-          16
+          16.2
         ]
       },
       "anchors": [
@@ -3296,7 +3296,342 @@
         "triangles": 24859,
         "vertices": 32589,
         "textures": 11
-      }
+      },
+      "walkclear": 0.3,
+      "seats": [
+        {
+          "name": "bench_1",
+          "position": [
+            -9.667,
+            1.96,
+            -3.3
+          ],
+          "yaw": 0.0,
+          "approach": [
+            -9.498,
+            1.5,
+            -3.928
+          ]
+        },
+        {
+          "name": "bench_2",
+          "position": [
+            -9.0,
+            1.96,
+            -3.3
+          ],
+          "yaw": 0.0,
+          "approach": [
+            -9.35,
+            1.5,
+            -2.694
+          ]
+        },
+        {
+          "name": "bench_3",
+          "position": [
+            -8.333,
+            1.96,
+            -3.3
+          ],
+          "yaw": 0.0,
+          "approach": [
+            -8.165,
+            1.5,
+            -3.928
+          ]
+        },
+        {
+          "name": "bench_4",
+          "position": [
+            -4.0,
+            0.46,
+            11.833
+          ],
+          "yaw": 90.0,
+          "approach": [
+            -4.65,
+            0.0,
+            11.833
+          ]
+        },
+        {
+          "name": "bench_5",
+          "position": [
+            -4.0,
+            0.46,
+            12.5
+          ],
+          "yaw": 90.0,
+          "approach": [
+            -4.65,
+            0.0,
+            12.5
+          ]
+        },
+        {
+          "name": "bench_6",
+          "position": [
+            -4.0,
+            0.46,
+            13.167
+          ],
+          "yaw": 90.0,
+          "approach": [
+            -4.65,
+            0.0,
+            13.167
+          ]
+        },
+        {
+          "name": "bench_7",
+          "position": [
+            4.0,
+            0.46,
+            11.833
+          ],
+          "yaw": -90.0,
+          "approach": [
+            4.628,
+            0.0,
+            12.002
+          ]
+        },
+        {
+          "name": "bench_8",
+          "position": [
+            4.0,
+            0.46,
+            12.5
+          ],
+          "yaw": -90.0,
+          "approach": [
+            4.628,
+            0.0,
+            12.668
+          ]
+        },
+        {
+          "name": "bench_9",
+          "position": [
+            4.0,
+            0.46,
+            13.167
+          ],
+          "yaw": -90.0,
+          "approach": [
+            4.628,
+            0.0,
+            13.335
+          ]
+        },
+        {
+          "name": "bench_10",
+          "position": [
+            2.333,
+            3.46,
+            -14.6
+          ],
+          "yaw": 0.0,
+          "approach": [
+            2.333,
+            3.0,
+            -14.0
+          ]
+        },
+        {
+          "name": "bench_11",
+          "position": [
+            3.0,
+            3.46,
+            -14.6
+          ],
+          "yaw": 0.0,
+          "approach": [
+            3.0,
+            3.0,
+            -14.0
+          ]
+        },
+        {
+          "name": "bench_12",
+          "position": [
+            3.667,
+            3.46,
+            -14.6
+          ],
+          "yaw": 0.0,
+          "approach": [
+            3.667,
+            3.0,
+            -14.0
+          ]
+        },
+        {
+          "name": "bench_13",
+          "position": [
+            -6.667,
+            3.46,
+            -14.6
+          ],
+          "yaw": 0.0,
+          "approach": [
+            -7.367,
+            3.0,
+            -14.6
+          ]
+        },
+        {
+          "name": "bench_14",
+          "position": [
+            -6.0,
+            3.46,
+            -14.6
+          ],
+          "yaw": 0.0,
+          "approach": [
+            -6.0,
+            3.0,
+            -14.0
+          ]
+        },
+        {
+          "name": "bench_15",
+          "position": [
+            -5.333,
+            3.46,
+            -14.6
+          ],
+          "yaw": 0.0,
+          "approach": [
+            -4.583,
+            3.0,
+            -14.6
+          ]
+        }
+      ],
+      "slots": [
+        {
+          "name": "plaza_west",
+          "kind": "board",
+          "position": [
+            -10.0,
+            1.55,
+            7.869
+          ],
+          "yaw": 0.0,
+          "size": [
+            1.7,
+            1.2
+          ],
+          "node": "board-plaza_west-face"
+        },
+        {
+          "name": "plaza_east",
+          "kind": "board",
+          "position": [
+            9.5,
+            1.55,
+            7.869
+          ],
+          "yaw": 0.0,
+          "size": [
+            1.7,
+            1.2
+          ],
+          "node": "board-plaza_east-face"
+        },
+        {
+          "name": "plaza_gate",
+          "kind": "board",
+          "position": [
+            -9.5,
+            1.55,
+            16.081
+          ],
+          "yaw": -180.0,
+          "size": [
+            1.7,
+            1.2
+          ],
+          "node": "board-plaza_gate-face"
+        },
+        {
+          "name": "pergola",
+          "kind": "board",
+          "position": [
+            -14.131,
+            3.05,
+            -0.5
+          ],
+          "yaw": 90.0,
+          "size": [
+            1.7,
+            1.2
+          ],
+          "node": "board-pergola-face"
+        },
+        {
+          "name": "middle_terrace",
+          "kind": "board",
+          "position": [
+            7.5,
+            3.05,
+            -4.731
+          ],
+          "yaw": 0.0,
+          "size": [
+            1.7,
+            1.2
+          ],
+          "node": "board-middle_terrace-face"
+        },
+        {
+          "name": "upper_west",
+          "kind": "board",
+          "position": [
+            -9.0,
+            4.55,
+            -15.131
+          ],
+          "yaw": 0.0,
+          "size": [
+            1.7,
+            1.2
+          ],
+          "node": "board-upper_west-face"
+        },
+        {
+          "name": "upper_middle",
+          "kind": "board",
+          "position": [
+            -3.0,
+            4.55,
+            -15.131
+          ],
+          "yaw": 0.0,
+          "size": [
+            1.7,
+            1.2
+          ],
+          "node": "board-upper_middle-face"
+        },
+        {
+          "name": "tower_foot",
+          "kind": "board",
+          "position": [
+            5.0,
+            4.55,
+            -8.731
+          ],
+          "yaw": 0.0,
+          "size": [
+            1.7,
+            1.2
+          ],
+          "node": "board-tower_foot-face"
+        }
+      ]
     },
     "escape-lab": {
       "name": "room_escape_lab",
