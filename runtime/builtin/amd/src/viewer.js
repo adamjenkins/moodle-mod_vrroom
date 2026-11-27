@@ -51,6 +51,7 @@ import {createRolePlay} from 'vrroomruntime_builtin/rolecard';
 import {createSlides} from 'vrroomruntime_builtin/slides';
 import {applySlotPictures} from 'vrroomruntime_builtin/slotpictures';
 import {createSeats} from 'vrroomruntime_builtin/seats';
+import {createScreens} from 'vrroomruntime_builtin/screens';
 import {createStations} from 'vrroomruntime_builtin/stations';
 import {layoutKey, spreadOffset} from 'vrroomruntime_builtin/spawn';
 import {region, plainText, announce, showMessage, clearMessage, startScene, showStageNotice, closeStageNotice}
@@ -1561,7 +1562,7 @@ const run = (p) => {
         onJump: (position, yaw) => jumpTo(position, Number.isFinite(yaw) ? yaw : null),
         retarget: (point) => retargetClick(point),
         onClick: (ndc) => {
-            if (slides.click(ndc)) {
+            if (slides.click(ndc) || screens.click(ndc)) {
                 return true;
             }
             const pad = pickPad(ndc);
@@ -1578,7 +1579,7 @@ const run = (p) => {
             return seats.click(ndc);
         },
         onActivate: () => {
-            if (slides.click({x: 0, y: 0})) {
+            if (slides.click({x: 0, y: 0}) || screens.click({x: 0, y: 0})) {
                 return;
             }
             const item = pick({x: 0, y: 0}, isPanorama() ? PANORAMA_REACH : REACH);
@@ -1811,6 +1812,18 @@ const run = (p) => {
         people: () => (avatars ? avatars.getPeerPositions() : []),
         taken: () => (avatars && avatars.getPeerSeats ? avatars.getPeerSeats() : new Set()),
         helpLines: Array.from(root.querySelectorAll('[data-guide-seat]')),
+        standButton: root.querySelector('[data-action="vrroom-stand-up"]'),
+    });
+    // Slide decks on the rooms' screens, paged at their lecterns (screens.js). Alone, anyone pages; in a live room
+    // those who may present (mod/vrroom:present, or anyone at the lectern when the activity says so).
+    const config = p.config || {};
+    const screens = createScreens(THREE, {
+        camera: camera, canvas: canvas, decks: config.decks || {},
+        position: () => controls.getPosition(),
+        announce: (text) => announce(root, text),
+        isXr: () => !!xrmode,
+        mayPresent: (atlectern) => !p.live || !!config.canpresent || (Number(config.presenters) === 1 && atlectern),
+        helpLines: Array.from(root.querySelectorAll('[data-guide-lectern]')),
     });
     // Sound: the HUD's switch, and the audio context made on the first click or key in the room.
     const unbindsound = bindSoundButton(stage.querySelector('[data-action="vrroom-sound-toggle"]'));
@@ -1922,7 +1935,7 @@ const run = (p) => {
             xr.exit();
             return true;
         }
-        if (xrmode === 'vr' && (slides.select(object) || seats.select(object))) {
+        if (xrmode === 'vr' && (slides.select(object) || seats.select(object) || screens.select(object))) {
             return true;
         }
         const pad = padOf(object);
@@ -2321,6 +2334,8 @@ const run = (p) => {
         slides.setRoom(panorama ? null : current.handle.root, current.doc.environment, current.handle.environment);
         seats.setRoom(panorama ? null : current.handle.root, current.doc.environment, current.handle.environment);
         applySlotPictures(panorama ? null : current.handle.root, current.doc);
+        // After the slot pictures: a screen with a deck hides the room's own picture there.
+        screens.setRoom(panorama ? null : current.handle.root, current.doc.environment, current.handle.environment);
         coach.setRoom();
         updateXrButtons();
         updateFlyToggle();
@@ -2570,6 +2585,7 @@ const run = (p) => {
             return v.z > 1 ? null : [rect.left + (v.x + 1) / 2 * rect.width, rect.top + (1 - v.y) / 2 * rect.height];
         },
         seat: () => seats.current(),
+        slide: (screen) => screens.current(screen),
         peers: () => (avatars ? avatars.getPeerPositions3D() : []),
         movement: () => controls.getMovement(),
         setMovement: (state) => controls.setMovement(state),
@@ -2664,6 +2680,7 @@ const run = (p) => {
             roleplay.dispose();
             slides.dispose();
             seats.dispose();
+            screens.dispose();
             unsubscribe();
             stage.removeEventListener('click', onHudClick);
             stage.removeEventListener('pointerdown', primeSound);

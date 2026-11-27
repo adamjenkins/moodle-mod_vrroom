@@ -32,8 +32,9 @@ namespace mod_vrroom\local\scene;
  * visitor on it), named floors ('levels': name string key, floor height, optional start and station anchors)
  * and teleport pads ('links'), an opening view ('view'), a looping room sound ('ambient'), an environment
  * map ('env'), role-play spots ('roleplay'), slides ('slides': a pole down to the floor below), picture
- * slots ('slots': named places made to hold a picture the teacher puts there) and seats ('seats': chairs a
- * visitor can sit on); a bad value in any optional key drops only that key.
+ * slots ('slots': named places made to hold a picture the teacher puts there), seats ('seats': chairs a
+ * visitor can sit on) and lecterns ('lecterns': the controls of a screen slot's slide deck); a bad value in
+ * any optional key drops only that key.
  * The station list is the top-level anchors followed by every level's anchors.
  *
  * Definitions of both kinds have the same layout keys as a preset ('spawn', 'bounds', 'anchors',
@@ -93,7 +94,7 @@ final class environment_registry {
     /** @var string[] Optional floor keys a room keeps working without: an error in them leaves the room flat. */
     public const FLOOR_KEYS = ['walk', 'levels', 'links'];
     /** @var string[] Every optional key a room keeps working without: a bad one is dropped, never the room. */
-    public const OPTIONAL_KEYS = ['walk', 'levels', 'links', 'view', 'ambient', 'env', 'roleplay', 'slides', 'slots', 'seats'];
+    public const OPTIONAL_KEYS = ['walk', 'levels', 'links', 'view', 'ambient', 'env', 'roleplay', 'slides', 'slots', 'seats', 'lecterns'];
     /** @var string Pattern of an ambient sound file name (a file in the room's own folder). */
     public const AMBIENT_PATTERN = '/^[a-z0-9][a-z0-9_-]{0,39}\.(ogg|mp3|wav)$/';
     /** @var string Pattern of an environment map image file name (a file in the room's own folder). */
@@ -130,6 +131,9 @@ final class environment_registry {
 
     /** @var float Farthest a seat's standing point may be from the seat, in plan (m). */
     public const SEAT_REACH = 0.8;
+
+    /** @var int Most lecterns a room may declare. */
+    public const MAX_LECTERNS = 8;
     /** @var string Pattern of a role-play spot name. */
     public const ROLEPLAY_NAME_PATTERN = '/^[a-z0-9][a-z0-9_]{0,59}$/';
     /** @var int Longest role name or prompt in characters. */
@@ -301,6 +305,7 @@ final class environment_registry {
             'slides' => [],
             'slots' => [],
             'seats' => [],
+            'lecterns' => [],
             'pack' => $pack,
             'room' => $room,
             'credit' => '',
@@ -740,6 +745,7 @@ final class environment_registry {
         self::check_slides($room, $errors);
         self::check_slots($room, $errors);
         self::check_seats($room, $errors);
+        self::check_lecterns($room, $errors);
 
         if (array_key_exists('sky', $room) && !self::is_colour($room['sky'])) {
             $errors[] = 'sky must be a #rrggbb colour';
@@ -1228,6 +1234,65 @@ final class environment_registry {
     }
 
     /**
+     * Check a room's lecterns: at most MAX_LECTERNS, each a unique name, the name of one of the room's screen slots
+     * (kind 'screen'), its position [x, y, z] inside bounds, a yaw in degrees (from the lectern to where its
+     * presenter stands) and optionally the room.glb nodes of its next and previous buttons and its monitor.
+     *
+     * @param array $room manifest room
+     * @param string[] $errors errors, appended to
+     */
+    private static function check_lecterns(array $room, array &$errors): void {
+        if (!array_key_exists('lecterns', $room)) {
+            return;
+        }
+        $lecterns = $room['lecterns'];
+        if (!is_array($lecterns) || !array_is_list($lecterns) || count($lecterns) > self::MAX_LECTERNS) {
+            $errors[] = 'lecterns must be a list of at most ' . self::MAX_LECTERNS . ' lecterns';
+            return;
+        }
+        $screens = [];
+        foreach (is_array($room['slots'] ?? null) ? $room['slots'] : [] as $slot) {
+            if (is_array($slot) && ($slot['kind'] ?? null) === 'screen' && is_string($slot['name'] ?? null)) {
+                $screens[$slot['name']] = true;
+            }
+        }
+        $bounds = $room['bounds'] ?? null;
+        $okbounds = self::is_box($bounds);
+        $names = [];
+        foreach ($lecterns as $i => $lectern) {
+            if (!is_array($lectern) || ($lectern !== [] && array_is_list($lectern))) {
+                $errors[] = "lecterns[{$i}] must be an object";
+                continue;
+            }
+            $name = $lectern['name'] ?? null;
+            if (!is_string($name) || preg_match(self::SLOT_NAME_PATTERN, $name) !== 1) {
+                $errors[] = "lecterns[{$i}].name must match " . self::SLOT_NAME_PATTERN;
+            } else if (isset($names[$name])) {
+                $errors[] = "lecterns[{$i}].name \"{$name}\" is not unique";
+            } else {
+                $names[$name] = true;
+            }
+            if (!is_string($lectern['screen'] ?? null) || !isset($screens[$lectern['screen']])) {
+                $errors[] = "lecterns[{$i}].screen must name a screen slot of the room";
+            }
+            if (!self::is_vector($lectern['position'] ?? null)) {
+                $errors[] = "lecterns[{$i}].position must be 3 finite numbers";
+            } else if ($okbounds && !self::in_bounds($lectern['position'], $bounds)) {
+                $errors[] = "lecterns[{$i}].position is outside bounds";
+            }
+            if (!self::is_number($lectern['yaw'] ?? null)) {
+                $errors[] = "lecterns[{$i}].yaw must be a finite number";
+            }
+            foreach (['next', 'prev', 'monitor'] as $node) {
+                if (array_key_exists($node, $lectern)
+                        && (!is_string($lectern[$node]) || preg_match(self::SLIDE_NAME_PATTERN, $lectern[$node]) !== 1)) {
+                    $errors[] = "lecterns[{$i}].{$node} must match " . self::SLIDE_NAME_PATTERN;
+                }
+            }
+        }
+    }
+
+    /**
      * Check a room's role-play spots: at most MAX_ROLEPLAY, each a name, two placements a and b inside
      * bounds and optional roles (exactly two, each a name and a prompt).
      *
@@ -1401,6 +1466,29 @@ final class environment_registry {
             ];
         }
         return $seats;
+    }
+
+    /**
+     * The lecterns a definition carries (already checked), as numbers.
+     *
+     * @param array $raw manifest room
+     * @return array list of ['name', 'screen', 'position' => [x, y, z], 'yaw', 'next', 'prev', 'monitor' (null when
+     *     not given)]
+     */
+    private static function def_lecterns(array $raw): array {
+        $lecterns = [];
+        foreach ($raw['lecterns'] ?? [] as $lectern) {
+            $lecterns[] = [
+                'name' => $lectern['name'],
+                'screen' => $lectern['screen'],
+                'position' => array_map('floatval', $lectern['position']),
+                'yaw' => (float)$lectern['yaw'],
+                'next' => $lectern['next'] ?? null,
+                'prev' => $lectern['prev'] ?? null,
+                'monitor' => $lectern['monitor'] ?? null,
+            ];
+        }
+        return $lecterns;
     }
 
     /**
@@ -1623,6 +1711,7 @@ final class environment_registry {
             'slides' => self::def_slides($raw),
             'slots' => self::def_slots($raw),
             'seats' => self::def_seats($raw),
+            'lecterns' => self::def_lecterns($raw),
             'pack' => $pack,
             'room' => $room,
             'credit' => $raw['credit'],

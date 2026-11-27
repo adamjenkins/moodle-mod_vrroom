@@ -47,6 +47,22 @@ if ($ADMIN->fulltree) {
     ));
 
     $settings->add(new admin_setting_configtext(
+        'mod_vrroom/slidesmaxsize',
+        new lang_string('slidesmaxsize', 'mod_vrroom'),
+        new lang_string('slidesmaxsize_desc', 'mod_vrroom'),
+        \mod_vrroom\local\decks\deck_manager::DEFAULT_MAX_MB,
+        PARAM_INT
+    ));
+
+    $settings->add(new admin_setting_configtext(
+        'mod_vrroom/slidesmaxpages',
+        new lang_string('slidesmaxpages', 'mod_vrroom'),
+        new lang_string('slidesmaxpages_desc', 'mod_vrroom'),
+        \mod_vrroom\local\decks\deck_manager::DEFAULT_MAX_PAGES,
+        PARAM_INT
+    ));
+
+    $settings->add(new admin_setting_configtext(
         'mod_vrroom/maxbatch',
         new lang_string('maxbatch', 'mod_vrroom'),
         new lang_string('maxbatch_desc', 'mod_vrroom'),

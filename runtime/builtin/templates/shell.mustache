@@ -99,6 +99,8 @@
             <span class="vrroom-crosshair" aria-hidden="true"></span>
             <button type="button" class="vrroom-nextarrow vrroom-glass d-none" data-action="vrroom-turn-next" data-region="vrroom-nextarrow"><span class="vrroom-nextarrow-chevron" data-region="vrroom-nextarrow-chevron" aria-hidden="true"><svg class="vrroom-icon" aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span><span class="vrroom-nextarrow-name" data-region="vrroom-nextarrow-name" aria-hidden="true"></span></button>
             <div class="vrroom-stick" data-region="vrroom-stick" aria-hidden="true"><span class="vrroom-stick-knob" data-region="vrroom-stick-knob"></span></div>
+            <button type="button" class="btn btn-light shadow d-none position-absolute bottom-0 start-50 translate-middle-x mb-3 vrroom-standup"
+                    data-action="vrroom-stand-up">{{#str}}seatstandup, vrroomruntime_builtin{{/str}}</button>
             <div class="vrroom-fly-pad d-none" data-region="vrroom-fly-pad">
                 <button type="button" class="vrroom-gbtn vrroom-glass" data-action="vrroom-fly-up"><svg class="vrroom-icon" aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg><span class="visually-hidden">{{#str}}flyup, vrroomruntime_builtin{{/str}}</span></button>
                 <button type="button" class="vrroom-gbtn vrroom-glass" data-action="vrroom-fly-down"><svg class="vrroom-icon" aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg><span class="visually-hidden">{{#str}}flydown, vrroomruntime_builtin{{/str}}</span></button>
@@ -247,6 +249,7 @@
                     <li>{{#str}}guideclickopen, vrroomruntime_builtin{{/str}}</li>
                     <li class="d-none" data-guide-slide>{{#str}}guideslide, vrroomruntime_builtin{{/str}}</li>
                     <li class="d-none" data-guide-seat>{{#str}}guideseat, vrroomruntime_builtin{{/str}}</li>
+                    <li class="d-none" data-guide-lectern>{{#str}}guidelectern, vrroomruntime_builtin{{/str}}</li>
                 </ul>
                 <ul class="list-unstyled small mb-3 vrroom-guide-list d-none" data-guide="touch">
                     <li>{{#str}}guidestick, vrroomruntime_builtin{{/str}}</li>

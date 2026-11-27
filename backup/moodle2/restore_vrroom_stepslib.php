@@ -63,6 +63,7 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
         $paths[] = new restore_path_element('vrroom', '/activity/vrroom');
         $paths[] = new restore_path_element('vrroom_scene', '/activity/vrroom/scenes/scene');
         $paths[] = new restore_path_element('vrroom_graph', '/activity/vrroom/graphs/graph');
+        $paths[] = new restore_path_element('vrroom_deck', '/activity/vrroom/decks/deck');
 
         $slot = new restore_path_element('vrroom_slot', '/activity/vrroom/slots/slot');
         $paths[] = $slot;
@@ -138,6 +139,9 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
             $data->livevideo ?? \mod_vrroom\local\live_settings::DEFAULT_VIDEO
         );
 
+        // Who may present: backups made before the setting existed get teachers only.
+        $data->presenters = \mod_vrroom\local\instance_manager::clean_presenters($data->presenters ?? 0);
+
         $newitemid = $DB->insert_record('vrroom', $data);
         $this->apply_activity_instance($newitemid);
     }
@@ -206,6 +210,35 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
 
         $newitemid = $DB->insert_record('vrroom_graphs', $data);
         $this->set_mapping('vrroom_graph', $oldid, $newitemid);
+    }
+
+    /**
+     * Restore a slide deck of a screen (its files follow in after_execute(), by the deck's new id).
+     *
+     * @param array|stdClass $data element data
+     * @return void
+     */
+    protected function process_vrroom_deck($data) {
+        global $DB;
+        $data = (object)$data;
+        $oldid = $data->id;
+        unset($data->id);
+        $data->vrroomid = $this->get_new_parentid('vrroom');
+        $data->screen = (string)($data->screen ?? '');
+        if (!\mod_vrroom\local\decks\deck_manager::is_screen_name($data->screen)
+                || $DB->record_exists('vrroom_decks', ['vrroomid' => $data->vrroomid, 'screen' => $data->screen])) {
+            $this->log('VR room slide deck for screen "' . s($data->screen) . '" is not valid or repeated. Skipping it',
+                backup::LOG_WARNING);
+            return;
+        }
+        $data->title = \core_text::substr(clean_param((string)($data->title ?? ''), PARAM_TEXT), 0, 255);
+        $data->pages = max(0, (int)($data->pages ?? 0));
+        $data->state = in_array($data->state ?? '', \mod_vrroom\local\decks\deck_manager::STATES, true)
+            ? $data->state : 'preparing';
+        $data->error = clean_param((string)($data->error ?? ''), PARAM_ALPHANUMEXT);
+        $data->userid = (int)$this->get_mappingid('user', (int)($data->userid ?? 0));
+        $newitemid = $DB->insert_record('vrroom_decks', $data);
+        $this->set_mapping('vrroom_deck', $oldid, $newitemid, true);
     }
 
     /**
@@ -494,10 +527,18 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
         $this->add_related_files('mod_vrroom', 'media', null);
         $this->add_related_files('mod_vrroom', 'environment', null);
         $this->add_related_files('mod_vrroom', 'assets', null);
+        $this->add_related_files('mod_vrroom', 'decksource', 'vrroom_deck');
+        $this->add_related_files('mod_vrroom', 'deckpages', 'vrroom_deck');
 
         $vrroomid = $this->get_new_parentid('vrroom');
         if (!$vrroomid) {
             return;
+        }
+        // A deck that was still being prepared is prepared again.
+        foreach ($DB->get_records('vrroom_decks', ['vrroomid' => $vrroomid, 'state' => 'preparing'], '', 'id') as $deck) {
+            $task = new \mod_vrroom\task\render_deck();
+            $task->set_custom_data(['deckid' => (int)$deck->id]);
+            \core\task\manager::queue_adhoc_task($task, true);
         }
         $vrroom = $DB->get_record('vrroom', ['id' => $vrroomid], '*', MUST_EXIST);
         $this->remap_template_config($vrroom);

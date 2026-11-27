@@ -32,7 +32,8 @@ use mod_vrroom\local\questions\usage;
  *
  * Personal data: the user's attempts (vrroom_attempts), the statements recorded during them
  * (vrroom_events), the answers stored by the question engine (one usage per attempt) and the
- * user's last position in a room (core xAPI state store, item id = module context id).
+ * user's last position in a room (core xAPI state store, item id = module context id); for a teacher, who
+ * uploaded a room screen's slide deck (vrroom_decks.userid; deleting it keeps the deck, without the uploader).
  *
  * @package    mod_vrroom
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -83,6 +84,12 @@ class provider implements
             'timecreated' => 'privacy:metadata:vrroom_events:timecreated',
         ], 'privacy:metadata:vrroom_events');
 
+        $collection->add_database_table('vrroom_decks', [
+            'userid' => 'privacy:metadata:vrroom_decks:userid',
+            'title' => 'privacy:metadata:vrroom_decks:title',
+            'timemodified' => 'privacy:metadata:vrroom_decks:timemodified',
+        ], 'privacy:metadata:vrroom_decks');
+
         $collection->add_subsystem_link('core_question', [], 'privacy:metadata:core_question');
         $collection->add_subsystem_link('core_xapi', [], 'privacy:metadata:core_xapi');
 
@@ -103,6 +110,18 @@ class provider implements
                   JOIN {modules} m ON m.id = cm.module AND m.name = :modname
                   JOIN {vrroom_attempts} a ON a.vrroomid = cm.instance
                  WHERE a.userid = :userid";
+        $contextlist->add_from_sql($sql, [
+            'contextlevel' => CONTEXT_MODULE,
+            'modname' => 'vrroom',
+            'userid' => $userid,
+        ]);
+        // Slide decks the user uploaded.
+        $sql = "SELECT ctx.id
+                  FROM {context} ctx
+                  JOIN {course_modules} cm ON cm.id = ctx.instanceid AND ctx.contextlevel = :contextlevel
+                  JOIN {modules} m ON m.id = cm.module AND m.name = :modname
+                  JOIN {vrroom_decks} d ON d.vrroomid = cm.instance
+                 WHERE d.userid = :userid";
         $contextlist->add_from_sql($sql, [
             'contextlevel' => CONTEXT_MODULE,
             'modname' => 'vrroom',
@@ -129,6 +148,12 @@ class provider implements
                   FROM {course_modules} cm
                   JOIN {modules} m ON m.id = cm.module AND m.name = :modname
                   JOIN {vrroom_attempts} a ON a.vrroomid = cm.instance
+                 WHERE cm.id = :cmid";
+        $userlist->add_from_sql('userid', $sql, ['modname' => 'vrroom', 'cmid' => $context->instanceid]);
+        $sql = "SELECT d.userid
+                  FROM {course_modules} cm
+                  JOIN {modules} m ON m.id = cm.module AND m.name = :modname
+                  JOIN {vrroom_decks} d ON d.vrroomid = cm.instance
                  WHERE cm.id = :cmid";
         $userlist->add_from_sql('userid', $sql, ['modname' => 'vrroom', 'cmid' => $context->instanceid]);
 
@@ -189,6 +214,17 @@ class provider implements
             $attempts = $DB->get_records('vrroom_attempts', ['vrroomid' => $vrroomid, 'userid' => $userid], 'attempt ASC');
             foreach ($attempts as $attempt) {
                 self::export_attempt($context, $userid, $attempt);
+            }
+
+            $decks = $DB->get_records('vrroom_decks', ['vrroomid' => $vrroomid, 'userid' => $userid], 'screen ASC');
+            if ($decks) {
+                writer::with_context($context)->export_data([get_string('privacy:decks', self::COMPONENT)], (object)[
+                    'decks' => array_values(array_map(fn($d) => (object)[
+                        'screen' => $d->screen,
+                        'title' => $d->title,
+                        'timemodified' => transform::datetime($d->timemodified),
+                    ], $decks)),
+                ]);
             }
         }
     }
@@ -265,6 +301,7 @@ class provider implements
         }
         self::delete_attempts($vrroomid, null);
         \core_xapi\privacy\provider::delete_states_for_all_users($context, self::COMPONENT);
+        self::forget_deck_uploaders($vrroomid, null);
     }
 
     /**
@@ -281,6 +318,7 @@ class provider implements
                 continue;
             }
             self::delete_attempts($vrroomid, [$userid]);
+            self::forget_deck_uploaders($vrroomid, [$userid]);
             // Scoped to this context: the state item id is the module context id.
             \core_xapi\privacy\provider::delete_states_for_user($contextlist, self::COMPONENT, (int)$context->id);
         }
@@ -303,6 +341,7 @@ class provider implements
             return;
         }
         self::delete_attempts($vrroomid, $userids);
+        self::forget_deck_uploaders($vrroomid, $userids);
         \core_xapi\privacy\provider::delete_states_for_userlist($userlist, (int)$context->id);
     }
 
@@ -356,5 +395,24 @@ class provider implements
         usage::delete($qubaids);
         event_store::delete_for_attempts(array_keys($attempts));
         $DB->delete_records_select('vrroom_attempts', $select, $params);
+    }
+
+    /**
+     * Forget who uploaded slide decks: the decks are the activity's content and stay; the uploader becomes 0.
+     *
+     * @param int $vrroomid the activity
+     * @param int[]|null $userids the users, or null for all
+     * @return void
+     */
+    private static function forget_deck_uploaders(int $vrroomid, ?array $userids): void {
+        global $DB;
+        $select = 'vrroomid = :vrroomid';
+        $params = ['vrroomid' => $vrroomid];
+        if ($userids !== null) {
+            [$insql, $inparams] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED);
+            $select .= " AND userid {$insql}";
+            $params += $inparams;
+        }
+        $DB->set_field_select('vrroom_decks', 'userid', 0, $select, $params);
     }
 }

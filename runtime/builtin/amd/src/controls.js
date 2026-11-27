@@ -2223,10 +2223,14 @@ export const attach = (camera, canvas, options = {}) => {
             turnBy(input.turn, step);
             followDevice();
             if (seated) {
-                // Seated: looking about is free; a step, the stick or a walk asked for stands up first.
-                const wants = Math.abs(input.forward - stickinput.y) > 0.1 || Math.abs(input.right + stickinput.x) > 0.1;
-                if (wants || route) {
+                // Seated: looking about is free (A/D and the arrow keys turn and tilt, as the mouse does); a step
+                // (W, S, Q, E), the stick or a walk asked for stands up first.
+                const stepping = ['KeyW', 'KeyS', 'KeyQ', 'KeyE'].some((code) => keys.has(code));
+                const stick = Math.abs(stickinput.y) > 0.1 || Math.abs(stickinput.x) > 0.1;
+                if (stepping || stick || route) {
                     leaveSeat('move');
+                } else {
+                    tiltByKeys((keys.has('ArrowUp') ? 1 : 0) - (keys.has('ArrowDown') ? 1 : 0), step);
                 }
                 apply();
                 return;

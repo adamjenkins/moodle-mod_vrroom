@@ -42,7 +42,7 @@ class backup_vrroom_activity_structure_step extends backup_questions_activity_st
         $vrroom = new backup_nested_element('vrroom', ['id'], [
             'name', 'intro', 'introformat', 'runtime', 'template', 'templateconfig', 'graphjson',
             'graphversion', 'grade', 'grademethod', 'maxattempts', 'questionmode', 'retrypenalty', 'completionobjectives',
-            'customised', 'livemode', 'livemaxusers', 'liverooms', 'livevideo', 'timecreated', 'timemodified',
+            'customised', 'livemode', 'livemaxusers', 'liverooms', 'livevideo', 'presenters', 'timecreated', 'timemodified',
         ]);
 
         $scenes = new backup_nested_element('scenes');
@@ -61,6 +61,12 @@ class backup_vrroom_activity_structure_step extends backup_questions_activity_st
         ]);
         // The reference's itemid is the slot id, read from the parent element (as quiz_slots).
         $this->add_question_references($slot, 'mod_vrroom', 'slot');
+
+        // Slide decks of the rooms' screens (teacher content: kept without user data too; the uploader as a user id).
+        $decks = new backup_nested_element('decks');
+        $deck = new backup_nested_element('deck', ['id'], [
+            'screen', 'title', 'pages', 'state', 'error', 'userid', 'timecreated', 'timemodified',
+        ]);
 
         $attempts = new backup_nested_element('attempts');
         $attempt = new backup_nested_element('attempt', ['id'], [
@@ -84,6 +90,8 @@ class backup_vrroom_activity_structure_step extends backup_questions_activity_st
         $graphs->add_child($graph);
         $vrroom->add_child($slots);
         $slots->add_child($slot);
+        $vrroom->add_child($decks);
+        $decks->add_child($deck);
         $vrroom->add_child($attempts);
         $attempts->add_child($attempt);
         $attempt->add_child($events);
@@ -95,6 +103,7 @@ class backup_vrroom_activity_structure_step extends backup_questions_activity_st
         $graph->set_source_table('vrroom_graphs', ['vrroomid' => backup::VAR_PARENTID], 'version ASC');
         $slot->set_source_table('vrroom_slots', ['vrroomid' => backup::VAR_PARENTID], 'slot ASC');
         $slot->set_source_alias('slot', 'slotnumber');
+        $deck->set_source_table('vrroom_decks', ['vrroomid' => backup::VAR_PARENTID], 'id ASC');
 
         if ($userinfo) {
             $attempt->set_source_table('vrroom_attempts', ['vrroomid' => backup::VAR_PARENTID], 'id ASC');
@@ -104,6 +113,7 @@ class backup_vrroom_activity_structure_step extends backup_questions_activity_st
 
         // Id annotations.
         $attempt->annotate_ids('user', 'userid');
+        $deck->annotate_ids('user', 'userid');
 
         // File annotations (none of these areas is keyed by an element id).
         $vrroom->annotate_files('mod_vrroom', 'intro', null);
@@ -111,6 +121,9 @@ class backup_vrroom_activity_structure_step extends backup_questions_activity_st
         $vrroom->annotate_files('mod_vrroom', 'media', null);
         $vrroom->annotate_files('mod_vrroom', 'environment', null);
         $vrroom->annotate_files('mod_vrroom', 'assets', null);
+        // A deck's files are keyed by the deck's id.
+        $deck->annotate_files('mod_vrroom', 'decksource', 'id');
+        $deck->annotate_files('mod_vrroom', 'deckpages', 'id');
 
         return $this->prepare_activity_structure($vrroom);
     }

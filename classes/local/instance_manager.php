@@ -79,6 +79,7 @@ final class instance_manager {
         );
         $vrroom->livemaxusers = self::clean_livemaxusers($data->livemaxusers ?? 6);
         $vrroom->livevideo = live_settings::clean_video($data->livevideo ?? live_settings::DEFAULT_VIDEO);
+        $vrroom->presenters = self::clean_presenters($data->presenters ?? 0);
         $vrroom->customised = 0;
         $vrroom->timecreated = $now;
         $vrroom->timemodified = $now;
@@ -218,6 +219,7 @@ final class instance_manager {
             $vrroom->livevideo = live_settings::clean_video(
                 $data->livevideo ?? ($vrroom->livevideo ?? live_settings::DEFAULT_VIDEO)
             );
+            $vrroom->presenters = self::clean_presenters($data->presenters ?? ($vrroom->presenters ?? 0));
         } else {
             // The stored values may meet another run mode: one that runs a single room never gets mode 2.
             $vrroom->livemode = live_settings::clean_mode($vrroom->livemode ?? live_settings::MODE_OFF, $multi);
@@ -253,6 +255,7 @@ final class instance_manager {
                     'livemaxusers' => $vrroom->livemaxusers,
                     'liverooms' => $vrroom->liverooms,
                     'livevideo' => $vrroom->livevideo,
+                    'presenters' => self::clean_presenters($vrroom->presenters ?? 0),
                     'timemodified' => $vrroom->timemodified,
                 ]);
             } else {
@@ -328,6 +331,8 @@ final class instance_manager {
         }
 
         $DB->delete_records('vrroom_scenes', ['vrroomid' => $vrroom->id]);
+        // Slide decks (their files go with the module context).
+        $DB->delete_records('vrroom_decks', ['vrroomid' => $vrroom->id]);
         $DB->delete_records('vrroom_graphs', ['vrroomid' => $vrroom->id]);
         $DB->delete_records('vrroom', ['id' => $vrroom->id]);
 
@@ -622,5 +627,15 @@ final class instance_manager {
         $method = (int)$method;
         $allowed = [grader::GRADE_HIGHEST, grader::GRADE_AVERAGE, grader::GRADE_LAST];
         return in_array($method, $allowed, true) ? $method : grader::GRADE_HIGHEST;
+    }
+
+    /**
+     * Who may change a screen's slides in a live room: 0 those with mod/vrroom:present, 1 also anyone at the lectern.
+     *
+     * @param mixed $value
+     * @return int
+     */
+    public static function clean_presenters($value): int {
+        return (int)$value === 1 ? 1 : 0;
     }
 }

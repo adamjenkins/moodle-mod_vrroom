@@ -17,7 +17,9 @@
 - **Seats**: in rooms that declare them, click or tap a chair (or look at it and press Enter) to walk over
   and sit down; look around as you like, and take a step (or move the stick) to stand up again, never on top of
   someone else. In a live room the others see you sit, and a seat someone sits on is not offered (with a
-  vrroom-sync companion server, seats need the server's update: an older one leaves them out).
+  vrroom-sync companion server, seats need the server's update: an older one leaves them out). Look around while
+  seated with the mouse, A, D or the arrow keys; W or the Stand up button stands you up. Known limit: in a
+  headset, choosing a seat takes you to it but does not sit you down yet.
 - The pole slide is a little slower, and takes longer on a taller pole (about 2 s for the fire station).
 - The speaker button is now called "Mute sounds": it mutes the chimes and other sound effects (and a room's
   own sound, where a room has one).

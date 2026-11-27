@@ -80,6 +80,16 @@ $capabilities = [
         ],
     ],
 
+    'mod/vrroom:present' => [
+        'captype' => 'write',
+        'contextlevel' => CONTEXT_MODULE,
+        'archetypes' => [
+            'editingteacher' => CAP_ALLOW,
+            'teacher' => CAP_ALLOW,
+            'manager' => CAP_ALLOW,
+        ],
+    ],
+
     'mod/vrroom:manage' => [
         'riskbitmask' => RISK_XSS,
         'captype' => 'write',

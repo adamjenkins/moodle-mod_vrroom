@@ -109,9 +109,10 @@ export const seatNear = (seats, point) => {
  * @param {Object} THREE three.js namespace.
  * @param {Object} env {controls, camera, eye (eye height), isXr(), jump(position, yaw), announce(text),
  *     walk() (the walk mesh API or null), people() ([[x, z], ...] of others), taken() (Set of seat numbers
- *     others sit on), onChange(number) (the own seat number, 0 standing), helpLines (the help's seat lines)}
+ *     others sit on), onChange(number) (the own seat number, 0 standing), helpLines (the help's seat lines),
+ *     standButton (the Stand up button, shown while seated)}
  * @returns {Object} {setRoom(root, ...environments), click(ndc), select(object), current(), seatOf(number),
- *     update(dt), dispose()}
+ *     update(dt), standUp(), dispose()}
  */
 export const createSeats = (THREE, env) => {
     const {controls, camera} = env;
@@ -139,6 +140,9 @@ export const createSeats = (THREE, env) => {
         }
     };
     const setMine = (number) => {
+        if (env.standButton) {
+            env.standButton.classList.toggle('d-none', number === 0);
+        }
         if (number !== mine) {
             mine = number;
             if (env.onChange) {
@@ -161,6 +165,21 @@ export const createSeats = (THREE, env) => {
         }
         say('seatstanding');
     };
+
+    /** Stand up now (the Stand up button). */
+    const standUp = () => {
+        const seat = seats[mine - 1];
+        if (!seat) {
+            return;
+        }
+        setMine(0);
+        controls.standUp(freeSpot(seat.approach, env.walk(), env.people()));
+        say('seatstanding');
+    };
+    const onStandButton = () => standUp();
+    if (env.standButton) {
+        env.standButton.addEventListener('click', onStandButton);
+    }
 
     const sitOn = (i) => {
         const seat = seats[i];
@@ -319,8 +338,15 @@ export const createSeats = (THREE, env) => {
             }
         },
 
+        /** Stand up now (as the Stand up button does). */
+        standUp: standUp,
+
         /** Forget the room. */
         dispose() {
+            if (env.standButton) {
+                env.standButton.removeEventListener('click', onStandButton);
+                env.standButton.classList.add('d-none');
+            }
             seats = [];
             nodes = [];
             roomroot = null;

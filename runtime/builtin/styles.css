@@ -1728,3 +1728,8 @@ html.vrroom-noscroll body {
     background-color: transparent;
     border-color: rgba(255, 255, 255, 0.16);
 }
+
+/* The Stand up button while seated (seats.js): above the canvas. */
+.vrroom-standup {
+    z-index: 5;
+}

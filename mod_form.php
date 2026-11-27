@@ -405,6 +405,15 @@ class mod_vrroom_mod_form extends moodleform_mod {
         $mform->addHelpButton('livevideo', 'livevideo', 'vrroom');
         $mform->hideIf('livevideo', 'livemode', 'eq', live_settings::MODE_OFF);
         $mform->hideIf('livevideo', 'runtime', 'neq', live_settings::VIDEO_RUNTIME);
+
+        // Who may change the slides on a room's screen in a live room.
+        $mform->addElement('select', 'presenters', get_string('presenters', 'vrroom'), [
+            0 => get_string('presenters_teachers', 'vrroom'),
+            1 => get_string('presenters_lectern', 'vrroom'),
+        ]);
+        $mform->setDefault('presenters', 0);
+        $mform->addHelpButton('presenters', 'presenters', 'vrroom');
+        $mform->hideIf('presenters', 'livemode', 'eq', live_settings::MODE_OFF);
         foreach (array_diff(array_keys(runtime_registry::get_all()), $livecapable) as $other) {
             $mform->hideIf('livemode', 'runtime', 'eq', $other);
             $mform->hideIf('liverooms', 'runtime', 'eq', $other);

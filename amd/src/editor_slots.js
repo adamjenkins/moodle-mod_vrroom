@@ -28,6 +28,7 @@
  */
 
 import Ajax from 'core/ajax';
+import ModalForm from 'core_form/modalform';
 import Notification from 'core/notification';
 import Templates from 'core/templates';
 import {getString, getStrings} from 'core/str';
@@ -37,7 +38,11 @@ import {toRef} from 'mod_vrroom/editor_assets';
 /** @var {string[]} Lang strings (mod_vrroom) without a parameter. */
 const STRINGS = ['editorslots', 'editorslots_help', 'editorslotempty', 'editorslotfill', 'editorslotswap',
     'editorslotdescribe', 'editorslotremove', 'editorslotgone', 'editorslotgone_help', 'editorslotkeep', 'editorslotmove',
-    'editorslotkind_frame', 'editorslotkind_board', 'editorslotkind_screen', 'editorslotnoempty', 'editorslotdropnone'];
+    'editorslotkind_frame', 'editorslotkind_board', 'editorslotkind_screen', 'editorslotnoempty', 'editorslotdropnone',
+    'editordeckupload', 'editordeckremove', 'editordeckpreparing'];
+
+/** @var {number} Milliseconds between two looks at a deck being prepared. */
+const DECK_POLL = 5000;
 
 /** @var {string[]} Image file name endings a dropped picture may have. */
 const PICTURE_TYPES = ['png', 'jpg', 'jpeg', 'gif', 'webp'];
@@ -286,6 +291,41 @@ export const init = (region, model, context, deps) => {
             .catch(Notification.exception);
     };
 
+    // The activity's slide decks by screen name; looked at again every DECK_POLL while one is being prepared.
+    let decks = {};
+    let polltimer = null;
+    const loadDecks = (remove) => {
+        if (destroyed || !deps.cmid) {
+            return;
+        }
+        window.clearTimeout(polltimer);
+        Ajax.call([{methodname: 'mod_vrroom_editor_decks', args: {cmid: deps.cmid, remove: remove || ''}}])[0]
+            .then((result) => {
+                decks = {};
+                (result.decks || []).forEach((deck) => {
+                    decks[deck.screen] = deck;
+                });
+                if (Object.values(decks).some((deck) => deck.state === 'preparing')) {
+                    polltimer = window.setTimeout(() => loadDecks(''), DECK_POLL);
+                }
+                return refresh();
+            })
+            .catch(Notification.exception);
+    };
+    const uploadDeck = (screen, trigger) => {
+        const form = new ModalForm({
+            formClass: 'mod_vrroom\\form\\deck_upload',
+            args: {cmid: deps.cmid, screen: screen},
+            modalConfig: {title: str.editordeckupload},
+            returnFocus: trigger || null,
+        });
+        form.addEventListener(form.events.FORM_SUBMITTED, () => {
+            getString('editordeckpreparing', 'mod_vrroom').then(deps.announce).catch(Notification.exception);
+            loadDecks('');
+        });
+        form.show().catch(Notification.exception);
+    };
+
     const refresh = () => {
         if (destroyed) {
             return Promise.resolve();
@@ -304,7 +344,11 @@ export const init = (region, model, context, deps) => {
         slots.forEach((s) => {
             const label = slotLabel(s.name);
             requests.push(labelled('editorslotfillfor', label), labelled('editorslotswapfor', label),
-                labelled('editorslotdescribefor', label), labelled('editorslotremovefor', label));
+                labelled('editorslotdescribefor', label), labelled('editorslotremovefor', label),
+                labelled('editordeckuploadfor', label), labelled('editordeckremovefor', label));
+            const deck = decks[s.name];
+            requests.push(deck && deck.state === 'failed' ? labelled('editordeckfailed', deck.error)
+                : labelled('editordeckpages', deck ? deck.pages : 0));
         });
         gone.forEach((item) => {
             requests.push(labelled('editorslotkeepfor', item.name || item.id), labelled('editorslotmovefor', item.name || item.id));
@@ -328,7 +372,24 @@ export const init = (region, model, context, deps) => {
                     describelabel: labels[n + 2],
                     removelabel: labels[n + 3],
                 };
-                n += 4;
+                // A screen takes a slide deck (VR room's own editor only: decks are its files).
+                const deck = decks[s.name] || null;
+                if (s.kind === 'screen' && deps.cmid) {
+                    let deckstate = deck ? labels[n + 6] : '';
+                    if (deck && deck.state === 'preparing') {
+                        deckstate = str.editordeckpreparing;
+                    }
+                    Object.assign(row, {
+                        isscreen: true,
+                        hasdeck: !!deck,
+                        decktitle: deck ? deck.title : '',
+                        deckstate: deckstate,
+                        deckfailed: !!deck && deck.state === 'failed',
+                        uploadlabel: labels[n + 4],
+                        deckremovelabel: labels[n + 5],
+                    });
+                }
+                n += 7;
                 return row;
             });
             const lost = gone.map((item) => {
@@ -367,6 +428,12 @@ export const init = (region, model, context, deps) => {
             case 'vrroom-slot-describe':
                 describe(id);
                 break;
+            case 'vrroom-deck-upload':
+                uploadDeck(button.dataset.slot, button);
+                break;
+            case 'vrroom-deck-remove':
+                loadDecks(button.dataset.slot);
+                break;
             case 'vrroom-slot-remove':
                 remove(id);
                 break;
@@ -401,6 +468,9 @@ export const init = (region, model, context, deps) => {
     }
 
     const unsubscribers = [model.on('change', refresh), model.on('scene', refresh)];
+    if (deps.cmid) {
+        loadDecks('');
+    }
     getStrings(STRINGS.map((key) => ({key: key, component: 'mod_vrroom'}))).then((values) => {
         STRINGS.forEach((key, i) => {
             str[key] = values[i];
@@ -414,6 +484,7 @@ export const init = (region, model, context, deps) => {
             destroyed = true;
             unsubscribers.forEach((u) => u());
             region.removeEventListener('click', onClick);
+            window.clearTimeout(polltimer);
             delete context.actions.slotClicked;
             delete context.actions.slotDropped;
             if (deps.view && deps.view.setSlots) {

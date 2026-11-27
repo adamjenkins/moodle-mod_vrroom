@@ -33,7 +33,9 @@
     * labels - texts: editorslots, editorslots_help, editorslotempty, editorslotfill, editorslotswap, editorslotdescribe,
       editorslotremove, editorslotgone, editorslotgone_help, editorslotkeep, editorslotmove, editorslotnoempty
     * hasrows, rows - slots: name, label, kindlabel, filled, id, picture, hasalt, filllabel, swaplabel,
-      describelabel, removelabel
+      describelabel, removelabel; a screen also isscreen, hasdeck, decktitle, deckstate (text), deckfailed,
+      uploadlabel, deckremovelabel
+    * data-action="vrroom-deck-upload", "vrroom-deck-remove" with data-slot (a screen's slide deck)
     * hasgone, gone - pictures whose slot is gone: id, label, slot, keeplabel, movelabel, hasempty, empty (name, label)
 
     Example context (json):
@@ -44,7 +46,8 @@
                 "editorslotdescribe": "Description", "editorslotremove": "Remove",
                 "editorslotgone": "Pictures whose slot is gone", "editorslotgone_help": "The picture stays where it was.",
                 "editorslotkeep": "Keep where it is", "editorslotmove": "Put in a slot",
-                "editorslotnoempty": "This room has no empty picture slot."},
+                "editorslotnoempty": "This room has no empty picture slot.", "editordeckupload": "Upload slides",
+                "editordeckremove": "Remove slides", "editordeckpreparing": "Preparing your slides…"},
         "hasrows": true,
         "rows": [
             {"name": "north_wall_1", "label": "North wall 1", "kindlabel": "Frame", "filled": true, "id": "i-1",
@@ -53,7 +56,10 @@
              "removelabel": "Remove the picture from North wall 1"},
             {"name": "north_wall_2", "label": "North wall 2", "kindlabel": "Frame", "filled": false, "id": "",
              "picture": "", "hasalt": false, "filllabel": "Put a picture in North wall 2",
-             "swaplabel": "", "describelabel": "", "removelabel": ""}
+             "swaplabel": "", "describelabel": "", "removelabel": ""},
+            {"name": "screen", "label": "Screen", "kindlabel": "Screen", "filled": false, "id": "", "picture": "",
+             "hasalt": false, "isscreen": true, "hasdeck": true, "decktitle": "lecture-1.pdf", "deckstate": "12 slides",
+             "deckfailed": false, "uploadlabel": "Upload slides for Screen", "deckremovelabel": "Remove the slides from Screen"}
         ],
         "hasgone": true,
         "gone": [{"id": "i-9", "label": "Map", "slot": "Old wall", "keeplabel": "Keep Map where it is, outside any slot",
@@ -69,8 +75,23 @@
     <li class="d-flex flex-wrap align-items-center gap-1 py-1 border-bottom">
         <span class="flex-grow-1">
             <strong>{{label}}</strong> <span class="text-body-secondary">({{kindlabel}})</span>:
+            {{#isscreen}}
+            {{#hasdeck}}{{decktitle}} <span class="{{#deckfailed}}text-danger{{/deckfailed}}{{^deckfailed}}text-body-secondary{{/deckfailed}}">({{deckstate}})</span>{{/hasdeck}}
+            {{^hasdeck}}<em>{{labels.editorslotempty}}</em>{{/hasdeck}}
+            {{/isscreen}}
+            {{^isscreen}}
             {{#filled}}{{picture}}{{/filled}}{{^filled}}<em>{{labels.editorslotempty}}</em>{{/filled}}
+            {{/isscreen}}
         </span>
+        {{#isscreen}}
+        <button type="button" class="btn btn-sm btn-primary" data-action="vrroom-deck-upload" data-slot="{{name}}"
+                aria-label="{{uploadlabel}}">{{labels.editordeckupload}}</button>
+        {{#hasdeck}}
+        <button type="button" class="btn btn-sm btn-outline-danger" data-action="vrroom-deck-remove" data-slot="{{name}}"
+                aria-label="{{deckremovelabel}}">{{labels.editordeckremove}}</button>
+        {{/hasdeck}}
+        {{/isscreen}}
+        {{^isscreen}}
         {{^filled}}
         <button type="button" class="btn btn-sm btn-primary" data-action="vrroom-slot-fill" data-slot="{{name}}"
                 aria-label="{{filllabel}}">{{labels.editorslotfill}}</button>
@@ -83,6 +104,7 @@
         <button type="button" class="btn btn-sm btn-outline-danger" data-action="vrroom-slot-remove" data-id="{{id}}"
                 aria-label="{{removelabel}}">{{labels.editorslotremove}}</button>
         {{/filled}}
+        {{/isscreen}}
     </li>
     {{/rows}}
 </ul>

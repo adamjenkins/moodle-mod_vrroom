@@ -142,6 +142,11 @@ final class config_builder {
                 'retrypenalty' => $evaluatoroptions['retrypenalty'],
             ],
             'look' => scene_formatter::look($user),
+            // Slide decks on the rooms' screens, by screen slot name (deck_manager::describe()), and who may page
+            // them in a live room.
+            'decks' => self::decks($vrroom, $context),
+            'presenters' => (int)($vrroom->presenters ?? 0),
+            'canpresent' => has_capability('mod/vrroom:present', $context, $user),
             // The activity's template: the viewer's default movement depends on it (escape rooms walk only).
             'template' => (string)($vrroom->template ?? ''),
             // The finish card in the room: the escape time counts from the attempt's start, the grade is
@@ -210,5 +215,22 @@ final class config_builder {
     public static function get_maxbatch(): int {
         $max = (int)get_config('mod_vrroom', 'maxbatch');
         return $max > 0 ? $max : 50;
+    }
+
+    /**
+     * The activity's slide decks for the viewer, by screen name (an empty object when there are none).
+     *
+     * @param \stdClass $vrroom the activity
+     * @param \context $context its context
+     * @return object
+     */
+    private static function decks(\stdClass $vrroom, \context $context): object {
+        $decks = [];
+        if (!empty($vrroom->id)) {
+            foreach (\mod_vrroom\local\decks\deck_manager::get_decks((int)$vrroom->id) as $screen => $deck) {
+                $decks[$screen] = \mod_vrroom\local\decks\deck_manager::describe($deck, $context);
+            }
+        }
+        return (object)$decks;
     }
 }

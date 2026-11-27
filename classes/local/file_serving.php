@@ -28,7 +28,7 @@ namespace mod_vrroom\local;
  */
 final class file_serving {
     /** @var string[] The activity file areas vrroom_pluginfile() serves. */
-    public const FILEAREAS = ['models', 'media', 'environment', 'assets'];
+    public const FILEAREAS = ['models', 'media', 'environment', 'assets', 'deckpages'];
 
     /** @var string[] The MIME types that may be shown inline; all others are forced to download. */
     public const INLINE_MIMETYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];

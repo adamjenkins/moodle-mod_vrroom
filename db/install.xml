@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<XMLDB PATH="mod/vrroom/db" VERSION="2026101000" COMMENT="XMLDB file for Moodle mod/vrroom"
+<XMLDB PATH="mod/vrroom/db" VERSION="2026112702" COMMENT="XMLDB file for Moodle mod/vrroom"
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
     xsi:noNamespaceSchemaLocation="../../../lib/xmldb/xmldb.xsd"
 >
@@ -27,6 +27,7 @@
         <FIELD NAME="livemaxusers" TYPE="int" LENGTH="4" NOTNULL="true" DEFAULT="6" SEQUENCE="false" COMMENT="Maximum people in one live room, 2 upwards; the run mode caps it at what it supports."/>
         <FIELD NAME="liverooms" TYPE="int" LENGTH="4" NOTNULL="true" DEFAULT="1" SEQUENCE="false" COMMENT="Live rooms: in fixed mode the number of rooms (1-20); in dynamic mode the most rooms open at once (0 = no limit). In group mode per group."/>
         <FIELD NAME="livevideo" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="1" SEQUENCE="false" COMMENT="1 when people may turn on their webcam in live rooms (built-in run mode, also needs the site setting), 0 when not."/>
+        <FIELD NAME="presenters" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Who may change the slides on a room's screen in a live room: 0 those with mod/vrroom:present, 1 also anyone standing at the lectern."/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
       </FIELDS>
@@ -134,6 +135,28 @@
       <INDEXES>
         <INDEX NAME="statementid" UNIQUE="true" FIELDS="statementid"/>
         <INDEX NAME="attemptid-verb" UNIQUE="false" FIELDS="attemptid, verb"/>
+      </INDEXES>
+    </TABLE>
+    <TABLE NAME="vrroom_decks" COMMENT="Slide decks shown on the screens of an activity's rooms (one per screen slot name). Files: decksource and deckpages, item id = this id.">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="vrroomid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="The activity."/>
+        <FIELD NAME="screen" TYPE="char" LENGTH="60" NOTNULL="true" SEQUENCE="false" COMMENT="Name of the room's screen slot the deck is shown on."/>
+        <FIELD NAME="title" TYPE="char" LENGTH="255" NOTNULL="true" DEFAULT="" SEQUENCE="false" COMMENT="The uploaded file's name."/>
+        <FIELD NAME="pages" TYPE="int" LENGTH="6" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Number of rendered pages (0 until ready)."/>
+        <FIELD NAME="state" TYPE="char" LENGTH="10" NOTNULL="true" DEFAULT="preparing" SEQUENCE="false" COMMENT="preparing, ready or failed."/>
+        <FIELD NAME="error" TYPE="char" LENGTH="40" NOTNULL="true" DEFAULT="" SEQUENCE="false" COMMENT="Why rendering failed: a mod_vrroom string key."/>
+        <FIELD NAME="userid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Who uploaded the deck."/>
+        <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+        <KEY NAME="vrroomid" TYPE="foreign" FIELDS="vrroomid" REFTABLE="vrroom" REFFIELDS="id"/>
+        <KEY NAME="userid" TYPE="foreign" FIELDS="userid" REFTABLE="user" REFFIELDS="id"/>
+      </KEYS>
+      <INDEXES>
+        <INDEX NAME="vrroomid-screen" UNIQUE="true" FIELDS="vrroomid, screen"/>
       </INDEXES>
     </TABLE>
   </TABLES>
