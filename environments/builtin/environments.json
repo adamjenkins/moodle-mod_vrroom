@@ -7664,7 +7664,7 @@
       "category": "home",
       "file": "rooms/home-kitchen/room.glb",
       "preview": "rooms/home-kitchen/preview.jpg",
-      "bytes": 2240864,
+      "bytes": 2245024,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
@@ -7892,6 +7892,46 @@
           ]
         }
       ],
+      "creatures": [
+        {
+          "name": "cat",
+          "kind": "cat",
+          "coat": "ginger",
+          "home": [
+            -4.6,
+            0.0,
+            0.5
+          ],
+          "perches": [
+            [
+              -2.05,
+              1.05,
+              -4.52
+            ],
+            [
+              3.25,
+              3.3,
+              -4.2
+            ]
+          ],
+          "body": {
+            "radius": 0.15,
+            "height": 0.3
+          },
+          "behaviour": {
+            "walk": 0.5,
+            "trot": 1.2,
+            "run": 3.5,
+            "flee": 2.5,
+            "chase": 1.0,
+            "rest": [
+              8,
+              40
+            ],
+            "floors": true
+          }
+        }
+      ],
       "view": {
         "position": [
           0.6,
@@ -7924,6 +7964,7 @@
         }
       ],
       "lightmap": false,
+      "floor": "floor.glb",
       "env": {
         "sky": "#b7d3ea",
         "ground": "#c8b08c",
@@ -7938,8 +7979,8 @@
         }
       },
       "stats": {
-        "triangles": 28102,
-        "vertices": 37400,
+        "triangles": 28136,
+        "vertices": 37480,
         "textures": 21
       },
       "walkclear": 0.3,
