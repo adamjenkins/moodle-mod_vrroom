@@ -146,7 +146,7 @@ const describe = (groups, fallback) => {
         values.push(value);
         byvalue[value] = group;
     }));
-    return Object.freeze({values: Object.freeze(values), default: fallback, groups: Object.freeze(byvalue)});
+    return Object.freeze({values: Object.freeze(values), 'default': fallback, groups: Object.freeze(byvalue)});
 };
 
 /** Frame colours of the eyewear: name → [hex, finish]. 'dark' is the first version's frame. */
@@ -820,6 +820,7 @@ const baseballCap = (C, colour, extra = {}) => {
     dome(C, {n: 36, m: 8, s: (a, th) => 1.1 + 0.018 * Math.max(0, Math.cos(a)) * Math.sin(th * 1.6),
         colour: (a, t) => {
             const seam = seams.some((s) => angleGap(a, s) < 0.05) && t > 0.15;
+            // eslint-disable-next-line no-nested-ternary
             return seam ? shade(colour, 0.72) : (t > 0.96 ? shade(colour, 0.85) : colour);
         }});
     const top = C.sp(0, 0, 1.1);
@@ -848,6 +849,7 @@ const peakedCap = (C, o) => {
         {k: f - 0.02, y: Y + 0.072, r: 0.9}, {k: f, y: Y + 0.082, r: 1}, {k: f - 0.04, y: Y + 0.09, r: 1},
         {k: f * 0.75, y: Y + 0.094, r: 1}, {k: f * 0.35, y: Y + 0.096, r: 1}, {k: 0, y: Y + 0.096, r: 1},
     ], {n: 40, yf: (a, j) => (j >= 2 ? (o.lift || 0.02) * Math.max(0, Math.cos(a)) ** 2 * Math.min(1, (j - 1) / 3) : 0),
+        // eslint-disable-next-line no-nested-ternary
         colour: (a, j) => (j <= 1 ? o.band : (j === 4 || j === 5 ? shade(o.crown, 1.12) : o.crown))});
     peak(C, {w: 0.062, colour: o.peak, under: shade(o.peak, 0.8), drop: 0.42, span: 1.25, kind: 'shiny', y: Y - 0.002,
         s: 1.11, th: 0.005});
@@ -993,6 +995,7 @@ const HATS = {
         const light = mix(c, [0.95, 0.95, 0.92], 0.85);
         dome(C, {n: 40, m: 9, s: (a, th) => 1.095 + 0.008 * Math.sin(a * 5 + th * 3),
             edge: (a) => C.Y - 0.004 * (1 - Math.cos(a)),
+            // eslint-disable-next-line no-nested-ternary
             colour: (a, t, p, i, j) => (j === 9 ? light : ((i + 2 * (j % 2)) % 4 === 0 && j > 1 && j < 8 ? light : c))});
         const back = C.ringAt(PI, C.Y - 0.004, 1.13);
         add(C, placed(C, new C.THREE.IcosahedronGeometry(0.016, 1), [back[0], back[1], back[2] + 0.006], null,
@@ -1213,6 +1216,7 @@ const HATS = {
     kippah: (C, col) => {
         const top = C.ext.top;
         dome(C, {n: 28, m: 6, s: 1.09, edge: top * 1.09 * Math.cos(0.74),
+            // eslint-disable-next-line no-nested-ternary
             colour: (a, t, p, i) => (t > 0.8 ? (i % 2 ? [0.9, 0.9, 0.88] : col.accent) : shade(col.accent, 0.72 + 0.1 * t))});
     },
 
@@ -1867,6 +1871,7 @@ export const buildEyewear = (kit, style, shape, options = {}) => {
     if (!kit || !kit.THREE || !style || style === 'none') {
         return null;
     }
+    // eslint-disable-next-line no-nested-ternary
     const builder = Object.prototype.hasOwnProperty.call(EYEWEAR, style) ? EYEWEAR[style] :
         (Object.prototype.hasOwnProperty.call(LENSES, style) ? EYEWEAR.framed : null);
     if (!builder) {
@@ -1874,6 +1879,7 @@ export const buildEyewear = (kit, style, shape, options = {}) => {
     }
     const C = context(kit, shape);
     const value = (options && options.colour) || '';
+    // eslint-disable-next-line no-nested-ternary
     const named = Object.prototype.hasOwnProperty.call(FRAME_COLOURS, value) ? FRAME_COLOURS[value] :
         (/^#[0-9a-f]{6}$/i.test(value) ? [value, 'plastic'] : FRAME_COLOURS.dark);
     const base = rgb(C, named[0]);

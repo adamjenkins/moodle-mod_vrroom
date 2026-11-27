@@ -50,7 +50,8 @@
  * line that follow the cheek, the lip and the jaw (a moustache, the gap at the lips, the chin), so
  * the outline is a smooth curve; the thickness runs out to the skin at the edges (thick at the chin,
  * thin on the cheeks), the columns are shaded as strands, the lower edge ends in pointed tufts and
- * full beards turn their lower edge under; towards the cheeks the colour thins into the skin. On the drawn face it lies on the skin under the face drawing; on the plate face the
+ * full beards turn their lower edge under; towards the cheeks the colour thins into the skin. On the drawn face it lies on the
+ * skin under the face drawing; on the plate face the
  * moustache and the patch under the lip sit on the dark screen with a pale rim, and the rest frames
  * the screen. The parts on the face (moustaches, the patch under the lip) are the "face" mesh, the
  * parts round the jaw the "lower" one. Stubble and heavy stubble are a thin layer on the skin,
@@ -77,7 +78,7 @@ const describe = (groups, fallback) => {
         values.push(value);
         byvalue[value] = group;
     }));
-    return Object.freeze({values: Object.freeze(values), default: fallback, groups: Object.freeze(byvalue)});
+    return Object.freeze({values: Object.freeze(values), 'default': fallback, groups: Object.freeze(byvalue)});
 };
 
 /**
@@ -116,7 +117,7 @@ export const APPEARANCE = Object.freeze({
 /** How much bigger a hat is drawn over each hair style. */
 export const HAT_FIT = Object.freeze({
     afro: 1.25, bob: 1.04, sidepart: 1.04, curly: 1.06, curlybob: 1.1, longcurly: 1.08, coily: 1.04, locs: 1.04,
-    twists: 1.05, boxbraids: 1.03, long: 1.02, longwavy: 1.03, shoulder: 1.03, bangs: 1.03, halfup: 1.02,
+    twists: 1.05, boxbraids: 1.03, 'long': 1.02, longwavy: 1.03, shoulder: 1.03, bangs: 1.03, halfup: 1.02,
     pixie: 1.02, afropuff: 1.02, highpuff: 1.02, bantu: 1.02, quiff: 1.02,
 });
 
@@ -199,7 +200,7 @@ const curve = (knots) => {
 };
 
 /** The torso outline from its top: depth below the top (half body heights) → radius (body radii). */
-const TORSO_TOP = curve([[0, 0], [0.015, 0.4], [0.08, 0.66], [0.2, 0.9], [0.36, 1.03], [0.5, 1.02], [1, 1]]);
+const torsoTopCurve = curve([[0, 0], [0.015, 0.4], [0.08, 0.66], [0.2, 0.9], [0.36, 1.03], [0.5, 1.02], [1, 1]]);
 
 /**
  * The signed difference between two azimuths, -pi..pi.
@@ -243,7 +244,7 @@ const LINES = Object.freeze({
     close: [[0, 0.285], [0.12, 0.29], [0.2, 0.305], [0.27, 0.37], [0.34, 0.5], [0.41, 0.56], [0.5, 0.59], [0.7, 0.62],
         [1, 0.63]],
     // Short hair: the forehead, the temple corners, sideburns in front of the ears, the nape.
-    short: [[0, 0.305], [0.12, 0.31], [0.2, 0.325], [0.27, 0.39], [0.34, 0.5], [0.41, 0.57], [0.5, 0.6], [0.65, 0.62],
+    'short': [[0, 0.305], [0.12, 0.31], [0.2, 0.325], [0.27, 0.39], [0.34, 0.5], [0.41, 0.57], [0.5, 0.6], [0.65, 0.62],
         [0.85, 0.64], [1, 0.65]],
     // Hanging hair: the forehead, then down to where the hair leaves the head at the sides and back.
     hanging: [[0, 0.29], [0.14, 0.3], [0.2, 0.33], [0.26, 0.45], [0.32, 0.5], [0.6, 0.52], [1, 0.54]],
@@ -503,7 +504,7 @@ const hairContext = (kit, style, shape, options) => {
         if (d <= 0) {
             return 0;
         }
-        return TORSO_TOP(d) * ctx.torso.radius / Math.sqrt(h[0] * h[0] + (h[1] / 0.82) ** 2);
+        return torsoTopCurve(d) * ctx.torso.radius / Math.sqrt(h[0] * h[0] + (h[1] / 0.82) ** 2);
     };
     return ctx;
 };
@@ -545,6 +546,7 @@ const lineAt = (ctx, line, a, overears) => {
  * @param {Object} ctx Hair context.
  * @param {Object} spec The shell.
  */
+// eslint-disable-next-line complexity
 const shell = (ctx, spec) => {
     const cols = spec.cols || 48;
     const rows = spec.rows || 10;
@@ -986,7 +988,7 @@ const STYLES = {
      *
      * @param {Object} ctx Hair context.
      */
-    short: (ctx) => {
+    'short': (ctx) => {
         shell(ctx, {cols: 48, rows: 10, line: edge(LINES.short), ridge: 0.006, sweep: 0.25, wisp: [0.03, 16],
             lift: (a, th, f) => 1.065 - 0.03 * Math.pow(f, 2) - 0.025 * smooth(PI * 0.42, PI * 0.62, th) *
                 smooth(PI * 0.4, PI * 0.8, Math.abs(a))});
@@ -1227,7 +1229,7 @@ const STYLES = {
      *
      * @param {Object} ctx Hair context.
      */
-    long: (ctx) => {
+    'long': (ctx) => {
         shell(ctx, {cols: 54, rows: 10, line: edge(LINES.parted), overears: true, ridge: 0.004, ridges: 18,
             lift: (a, th) => 1.07 - 0.02 * smooth(0.16, 0, Math.abs(a)) * smooth(PI * 0.3, PI * 0.05, th),
             hang: hanging(0.27, 0.02, 0.2), hangrows: 10, flare: 0.07, jag: 0.06, shade: centrePart});
@@ -1620,14 +1622,14 @@ export const buildHair = (kit, style, shape, options) => {
 const X_TO_V = PI / 2;
 
 /** The jaw's lower edge (the lowest line of a beard), x → v. */
-const JAW = curve([[0, -0.86], [0.3, -0.84], [0.6, -0.76], [0.85, -0.62], [1.05, -0.48]]);
+const jawCurve = curve([[0, -0.86], [0.3, -0.84], [0.6, -0.76], [0.85, -0.62], [1.05, -0.48]]);
 
 /** The cheek line of a full beard, x → v: under the lower lip, up past the mouth corners to the sideburns. */
-const CHEEK = curve([[0, -0.305], [0.1, -0.3], [0.17, -0.27], [0.23, -0.2], [0.32, -0.14], [0.46, -0.08],
+const cheekCurve = curve([[0, -0.305], [0.1, -0.3], [0.17, -0.27], [0.23, -0.2], [0.32, -0.14], [0.46, -0.08],
     [0.6, -0.02], [0.74, 0.06], [0.84, 0.2], [1, 0.25]]);
 
 /** The cheek line of a trimmed (boxed) beard: lower and straighter on the cheeks. */
-const CHEEK_LOW = curve([[0, -0.305], [0.1, -0.3], [0.17, -0.27], [0.23, -0.21], [0.34, -0.18], [0.5, -0.15],
+const cheekLowCurve = curve([[0, -0.305], [0.1, -0.3], [0.17, -0.27], [0.23, -0.21], [0.34, -0.18], [0.5, -0.15],
     [0.66, -0.1], [0.78, 0.0], [0.86, 0.2], [1, 0.25]]);
 
 /** Where beards that reach the ears end (x), in front of the ear. */
@@ -1707,10 +1709,10 @@ const region = (spec) => Object.assign({front: false, x0: 0, cols: 20, rows: 10,
 /** The facial hair styles: id → {parts, hang (m: a long beard falls this far), stubble (mix of the colour)}. */
 const BEARDS = {
     stubble: {stubble: 0.3, parts: [region({x1: EAR_X, top: curve([[0, -0.11], [0.2, -0.11], [0.45, -0.06], [0.6, -0.02],
-        [0.74, 0.05], [0.84, 0.18], [1, 0.22]]), bottom: (x) => JAW(x) + 0.03, t: () => 0.0004, soft: [0.1, 0.12, 0.08],
+        [0.74, 0.05], [0.84, 0.18], [1, 0.22]]), bottom: (x) => jawCurve(x) + 0.03, t: () => 0.0004, soft: [0.1, 0.12, 0.08],
     cols: 26, rows: 12})]},
     heavystubble: {stubble: 0.55, parts: [region({x1: EAR_X, top: curve([[0, -0.1], [0.2, -0.1], [0.45, -0.06],
-        [0.6, -0.02], [0.74, 0.06], [0.84, 0.2], [1, 0.24]]), bottom: (x) => JAW(x) - 0.01, t: () => 0.0009,
+        [0.6, -0.02], [0.74, 0.06], [0.84, 0.2], [1, 0.24]]), bottom: (x) => jawCurve(x) - 0.01, t: () => 0.0009,
     soft: [0.07, 0.06, 0.06], cols: 26, rows: 12})]},
     moustache: {parts: [classicMoustache(1.1)]},
     pencil: {parts: [moustache(() => -0.19, () => 0.012, 0.15, () => 0.0018, {gap: 0.025, dip: 0, cols: 12, rows: 3})]},
@@ -1727,33 +1729,33 @@ const BEARDS = {
     soulpatch: {parts: [region({front: true, x1: 0.055, top: () => -0.32, bottom: (x) => -0.46 + 1.8 * x,
         t: () => 0.003, soft: [0.012, 0.02, 0.02], fade: 0.01, cols: 8, rows: 4})]},
     goatee: {parts: [classicMoustache(1), region({x1: 0.18, top: (x) => -0.315 + 0.03 * (x / 0.18) ** 2,
-        bottom: (x) => JAW(x) - 0.04 + 0.16 * (x / 0.18) ** 2.5, t: beardThickness(0.006, 0.015),
+        bottom: (x) => jawCurve(x) - 0.04 + 0.16 * (x / 0.18) ** 2.5, t: beardThickness(0.006, 0.015),
         soft: [0.03, 0.02, 0.05], fade: 0.06, tufts: 0.03, count: 12, close: true, cols: 14, rows: 12})]},
     vandyke: {parts: [
         moustache((x) => -0.155 + 0.06 * smooth(0.1, 0.24, x) ** 1.5, (x) => 0.04 * (1 - 0.55 * x / 0.24), 0.24,
             () => 0.0055, {dip: 0.016, cols: 16}),
-        region({x1: 0.15, top: (x) => -0.32 + 0.02 * (x / 0.15) ** 2, bottom: (x) => JAW(0) - 0.08 + 1.2 * x * x / 0.15,
+        region({x1: 0.15, top: (x) => -0.32 + 0.02 * (x / 0.15) ** 2, bottom: (x) => jawCurve(0) - 0.08 + 1.2 * x * x / 0.15,
             t: beardThickness(0.005, 0.013), soft: [0.025, 0.02, 0.04], fade: 0.05, close: true, cols: 12, rows: 12})]},
     circle: {parts: [classicMoustache(1), region({x1: 0.25,
         top: curve([[0, -0.315], [0.15, -0.31], [0.205, -0.26], [0.25, -0.19]]),
-        bottom: (x) => JAW(x) - 0.02 + 0.2 * (x / 0.25) ** 2.5, t: beardThickness(0.005, 0.012),
+        bottom: (x) => jawCurve(x) - 0.02 + 0.2 * (x / 0.25) ** 2.5, t: beardThickness(0.005, 0.012),
         soft: [0.02, 0.02, 0.03], fade: 0.05, tufts: 0.02, count: 12, close: true, cols: 18, rows: 12})]},
     sideburns: {parts: [region({x0: 0.79, x1: EAR_X, top: () => 0.24, bottom: (x) => -0.36 - 0.08 * (x - 0.79) / 0.17,
         t: (x, v) => 0.004 + 0.002 * smooth(0, -0.3, v), soft: [0.12, 0.02, 0.03], fade: 0.12, cols: 6, rows: 10})]},
-    chinstrap: {parts: [region({x1: EAR_X, top: (x) => JAW(x) + 0.17 + 0.6 * smooth(0.74, 0.9, x),
-        bottom: (x) => JAW(x) - 0.02, t: () => 0.0045, soft: [0.03, 0.02, 0.03], fade: 0.04, close: true, cols: 24,
+    chinstrap: {parts: [region({x1: EAR_X, top: (x) => jawCurve(x) + 0.17 + 0.6 * smooth(0.74, 0.9, x),
+        bottom: (x) => jawCurve(x) - 0.02, t: () => 0.0045, soft: [0.03, 0.02, 0.03], fade: 0.04, close: true, cols: 24,
         rows: 6})]},
     muttonchops: {parts: [region({x0: 0.38, x1: EAR_X,
         top: curve([[0.38, -0.16], [0.5, -0.1], [0.62, -0.04], [0.75, 0.05], [0.85, 0.22], [1, 0.26]]),
-        bottom: (x) => JAW(x) - 0.02 + 0.3 * smooth(0.56, 0.38, x), t: beardThickness(0.0035, 0.007),
+        bottom: (x) => jawCurve(x) - 0.02 + 0.3 * smooth(0.56, 0.38, x), t: beardThickness(0.0035, 0.007),
         soft: [0.08, 0.03, 0.08], fade: 0.1, tufts: 0.03, count: 9, close: true, cols: 12, rows: 12})]},
-    boxed: {parts: [classicMoustache(1), region({x1: EAR_X, top: CHEEK_LOW, bottom: (x) => JAW(x) - 0.025,
+    boxed: {parts: [classicMoustache(1), region({x1: EAR_X, top: cheekLowCurve, bottom: (x) => jawCurve(x) - 0.025,
         t: beardThickness(0.005, 0.011), soft: [0.035, 0.02, 0.05], fade: 0.05, tufts: 0.015, count: 8, close: true,
         cols: 24, rows: 9})]},
-    full: {parts: [classicMoustache(1.15), region({x1: EAR_X, top: CHEEK, bottom: (x) => JAW(x) - 0.035,
+    full: {parts: [classicMoustache(1.15), region({x1: EAR_X, top: cheekCurve, bottom: (x) => jawCurve(x) - 0.035,
         t: beardThickness(0.008, 0.021), soft: [0.11, 0.02, 0.06], fade: 0.16, tufts: 0.055, count: 6, close: true,
         cols: 26, rows: 9})]},
-    long: {hang: 0.075, parts: [classicMoustache(1.2), region({x1: EAR_X, top: CHEEK, bottom: (x) => JAW(x) - 0.035,
+    'long': {hang: 0.075, parts: [classicMoustache(1.2), region({x1: EAR_X, top: cheekCurve, bottom: (x) => jawCurve(x) - 0.035,
         t: beardThickness(0.009, 0.024), soft: [0.11, 0.02, 0.06], fade: 0.16, tufts: 0.07, count: 5, close: true,
         cols: 26, rows: 9})]},
 };

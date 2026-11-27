@@ -81,9 +81,6 @@ export const STATES = Object.freeze(['stand', 'move', 'walk', 'trot', 'run', 'st
 /** States that end by themselves. */
 const ONESHOT = ['stop', 'stretch', 'jump'];
 
-/** States that walk. */
-const MOVING = ['move', 'walk', 'trot', 'run'];
-
 /** Blend time into each state (s). */
 const BLEND = Object.freeze({stand: 0.35, move: 0.25, walk: 0.25, trot: 0.25, run: 0.2, stop: 0.2, sit: 0.5, lie: 0.6,
     groom: 0.45, look: 0.35, stretch: 0.4, jump: 0.15});
@@ -118,6 +115,7 @@ const TAU = Math.PI * 2;
  * @param {string} seed Any text.
  * @returns {Function} () => number in [0, 1)
  */
+/* eslint-disable no-bitwise */
 const random = (seed) => {
     let h = 2166136261;
     for (let i = 0; i < seed.length; i++) {
@@ -132,6 +130,7 @@ const random = (seed) => {
         return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
 };
+/* eslint-enable no-bitwise */
 
 /** The four legs: left front, right front, left hind, right hind (the creature's left is -X). */
 const LEGS = Object.freeze([
@@ -393,6 +392,7 @@ const profileAt = (profile, u) => {
  *     parts the unit-sphere point; a leg [t down the leg 0..1, side (-1 left, 1 right), front 1 or 0].
  * @returns {Object} THREE.Color
  */
+// eslint-disable-next-line complexity
 const coatColour = (coat, region, at) => {
     const c = coat.colours;
     const kind = coat.pattern;
@@ -434,6 +434,7 @@ const coatColour = (coat, region, at) => {
         const [x, y, z] = at;
         if (kind === 'points') {
             // The mask: darkest at the front of the face.
+            // eslint-disable-next-line no-nested-ternary
             return z < -0.55 ? c.dark : (z < -0.25 ? c.mid : c.base);
         }
         if (kind === 'tuxedo') {
@@ -475,6 +476,7 @@ const coatColour = (coat, region, at) => {
                 return c.base;
             }
             const n = blotch(u * 0.55, (x + e) * 0.25, 0);
+            // eslint-disable-next-line no-nested-ternary
             return n > 0.55 ? c.light : (n < -0.75 ? c.dark : c.base);
         }
         if (kind === 'points') {
@@ -498,6 +500,7 @@ const coatColour = (coat, region, at) => {
             return u > 0.15 ? c.dark : c.mid;
         }
         if (kind === 'calico') {
+            // eslint-disable-next-line no-nested-ternary
             return blotch(u * 2.2, x * 0.3 + e * 0.3, 2) > 0.2 ? c.light : (u > 0.6 ? c.dark : c.base);
         }
         if (kind === 'stripes') {
@@ -514,6 +517,7 @@ const coatColour = (coat, region, at) => {
             return !front && t < 0.35 && (side > 0) === coat.flip ? c.light : c.base;
         }
         if (kind === 'points') {
+            // eslint-disable-next-line no-nested-ternary
             return t > 0.4 ? c.dark : (t > 0.2 ? c.mid : c.base);
         }
         if (kind === 'stripes') {
@@ -1266,6 +1270,7 @@ export const createCreature = (THREE, options = {}) => {
      * @param {Object} st {name, opts, t0}.
      * @returns {Object} Pose.
      */
+    // eslint-disable-next-line complexity
     const statePose = (st) => {
         const t = Math.max(0, T - st.t0);
         const opts = st.opts || {};
@@ -1488,6 +1493,7 @@ export const createCreature = (THREE, options = {}) => {
      * @param {number} now Time (ms).
      * @param {boolean} force Rewrite the mesh even if it was not seen since the last update.
      */
+    // eslint-disable-next-line complexity
     const update = (now, force = false) => {
         if (!Number.isFinite(now)) {
             return;

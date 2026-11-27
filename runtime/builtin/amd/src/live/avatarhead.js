@@ -53,7 +53,7 @@
  */
 const SPECS = Object.freeze({
     // Long: narrow and tall, gently flat sides.
-    long: Object.freeze({a: 0.099, up: 0.14, down: 0.15, front: 0.112, back: 0.12, mu: 2.3, md: 2.4, nb: 2.2, brow: -0.02,
+    'long': Object.freeze({a: 0.099, up: 0.14, down: 0.15, front: 0.112, back: 0.12, mu: 2.3, md: 2.4, nb: 2.2, brow: -0.02,
         cheek: 0, jaw: -0.06}),
     // Wide: broad and a little short, full all round.
     wide: Object.freeze({a: 0.136, up: 0.112, down: 0.11, front: 0.113, back: 0.12, mu: 2.2, md: 2.3, nb: 2.2, brow: 0,
@@ -84,7 +84,7 @@ export const HEAD_SHAPES = Object.freeze(['long', 'wide', 'soft', 'angular', 're
 /** The designer's group of each head shape (the first four included). */
 export const HEAD_GROUPS = Object.freeze({
     round: 'classic', square: 'classic', oval: 'classic', heart: 'classic',
-    long: 'proportion', wide: 'proportion', soft: 'proportion',
+    'long': 'proportion', wide: 'proportion', soft: 'proportion',
     angular: 'jaw', rectangle: 'jaw', diamond: 'jaw', pear: 'jaw', chiselled: 'jaw',
 });
 

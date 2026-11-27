@@ -613,6 +613,7 @@ export const createAvatarLayer = (THREE, options) => {
     listen('state', onState);
 
     // The own pose: sent at 12 Hz when it changed, and at least once a second.
+    // eslint-disable-next-line complexity
     const sendOwn = (own, dt, now) => {
         sendclock += dt;
         if (sendclock < SEND_INTERVAL) {

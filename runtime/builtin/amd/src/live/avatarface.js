@@ -143,8 +143,8 @@ const BROW_SPECS = Object.freeze({
     tapered: {inner: [-13, -20], peak: [3, -23], outer: [16, -20], t: [7, 4, 0.8]},
     slantup: {inner: [-12, -16], peak: [2, -21], outer: [15, -26], t: [4.6, 4, 2.4]},
     slantdown: {inner: [-13, -25], peak: [1, -23], outer: [15, -16], t: [4.6, 4, 3]},
-    short: {inner: [-8, -21], peak: [-1, -23], outer: [6, -21], t: [5, 4.6, 3.6]},
-    long: {inner: [-17, -19], peak: [2, -23], outer: [21, -17], t: [4, 3.6, 2]},
+    'short': {inner: [-8, -21], peak: [-1, -23], outer: [6, -21], t: [5, 4.6, 3.6]},
+    'long': {inner: [-17, -19], peak: [2, -23], outer: [21, -17], t: [4, 3.6, 2]},
     bushy: {inner: [-14, -20], peak: [1, -22], outer: [16, -20], t: [8, 8, 5.5], hairs: true},
     bold: {inner: [-14, -20], peak: [0, -21], outer: [15, -21], t: [8.5, 8, 7], square: true},
     feathered: {inner: [-13, -19], peak: [1, -23], outer: [15, -19], t: [5, 4.5, 2.6], hairs: true},
@@ -267,7 +267,7 @@ const NOSE_SPECS = Object.freeze({
     snub: {len: 0.02, w: 0.0092, bw: 0.0044, proj: 0.0082, bridge: 0.0014, tip: 0.3, scoop: 2, up: 0.55},
     upturned: {len: 0.026, w: 0.0086, bw: 0.0042, proj: 0.011, bridge: 0.0024, tip: 0.26, scoop: 1.5, up: 0.45},
     straight: {len: 0.031, w: 0.0086, bw: 0.0046, proj: 0.012, bridge: 0.005, tip: 0.2, scoop: 1},
-    long: {len: 0.039, w: 0.0082, bw: 0.0045, proj: 0.0128, bridge: 0.0055, tip: 0.17, scoop: 1, up: -0.25},
+    'long': {len: 0.039, w: 0.0082, bw: 0.0045, proj: 0.0128, bridge: 0.0055, tip: 0.17, scoop: 1, up: -0.25},
     narrow: {len: 0.032, w: 0.0062, bw: 0.0034, proj: 0.0118, bridge: 0.005, tip: 0.2, scoop: 1},
     wide: {len: 0.027, w: 0.0128, bw: 0.0052, proj: 0.0106, bridge: 0.0028, tip: 0.24, scoop: 1.3},
     broad: {len: 0.025, w: 0.0158, bw: 0.0062, proj: 0.0086, bridge: 0.0018, tip: 0.28, scoop: 1.5, bulb: 0.2},
@@ -313,7 +313,7 @@ const describe = (groups, fallback) => {
         values.push(value);
         byvalue[value] = group;
     }));
-    return Object.freeze({values: Object.freeze(values), default: fallback, groups: Object.freeze(byvalue)});
+    return Object.freeze({values: Object.freeze(values), 'default': fallback, groups: Object.freeze(byvalue)});
 };
 
 /**
@@ -438,6 +438,7 @@ const pick = (env, key) => {
  */
 const unit = (env) => (Number(env.width) || BASE_WIDTH) / BASE_WIDTH;
 
+/* eslint-disable no-bitwise */
 /**
  * A fixed pseudo-random sequence (the same freckles on every redraw and every machine).
  *
@@ -451,6 +452,7 @@ const sequence = (seed) => {
         return state / 4294967296;
     };
 };
+/* eslint-enable no-bitwise */
 
 /**
  * Colours of the features of this face style.
@@ -821,6 +823,7 @@ const drawOldEye = (ctx, env, style, centre, c) => {
         ctx.lineTo(14, 2);
         ctx.stroke();
     } else if (style === 'beads') {
+        // eslint-disable-next-line no-nested-ternary
         ctx.fillStyle = colour ? (env.drawn ? mix(colour, '#000000', 0.35) : colour) : c.ink;
         ctx.beginPath();
         ctx.arc(0, 0, 7.5, 0, Math.PI * 2);
@@ -831,6 +834,7 @@ const drawOldEye = (ctx, env, style, centre, c) => {
         ctx.fill();
     } else {
         // Dots: today's look; an eye colour tints them.
+        // eslint-disable-next-line no-nested-ternary
         ctx.fillStyle = colour ? (env.drawn ? mix(colour, '#000000', 0.3) : colour) : c.ink;
         ctx.beginPath();
         ctx.ellipse(0, 0, 10, 13, 0, 0, Math.PI * 2);
@@ -868,6 +872,7 @@ const drawShapedEye = (ctx, env, e, side, c) => {
     }
     ctx.fillRect(-e.w - 2, -40, e.w * 2 + 4, 80);
     // The iris sits a little high under the lid, as eyes do.
+    // eslint-disable-next-line no-nested-ternary
     const irisY = e.low < 0 ? -e.up * 0.35 : (e.cut ? -e.up * 0.05 + 1 : -e.up * 0.12 + 0.5);
     drawIris(ctx, 0, irisY, e.iris, colour, c, side, {shine: e.shine, sparkle: e.sparkle, pupil: e.iris * 0.98});
     ctx.restore();
@@ -1484,6 +1489,7 @@ const drawTeeth = (ctx, spec, top, bottom, w, c) => {
  * @param {number} open 0 (closed) to 1.
  * @returns {boolean} true.
  */
+// eslint-disable-next-line complexity
 export const drawMouth = (ctx, env, open) => {
     const style = pick(env, 'mouth');
     const spec = MOUTH_SPECS[style];
@@ -1872,6 +1878,7 @@ const drawLines = (ctx, env, c) => {
  * @param {Object} env FaceEnv.
  * @param {Object} c palette().
  */
+// eslint-disable-next-line complexity
 const drawMarks = (ctx, env, c) => {
     const style = pick(env, 'marks');
     if (style === 'none' || MARKS.indexOf(style) < 0) {
