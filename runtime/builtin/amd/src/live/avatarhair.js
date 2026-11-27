@@ -1161,7 +1161,9 @@ const STYLES = {
         shell(ctx, {cols: 24, rows: 5, line: edge(LINES.hanging), overears: true, ridge: 0.006,
             lift: (a, th, f) => 1.11 - 0.02 * f, hang: hanging(0.085, 0), hangrows: 4, flare: 0.35, curl: 0.03,
             shade: () => 0.74});
-        spread(ctx, 80, (a, th) => th < PI * 0.47 && (!ctx.hat || th > PI * 0.36)).forEach(([a, th], i) => {
+        // A curl is a ball 2.5 cm across: kept clear of the face by its own size.
+        spread(ctx, 80, (a, th) => th < PI * 0.47 && (!ctx.hat || th > PI * 0.36) &&
+                !ctx.inFace(ctx.sp(dirOf(a, th), 1.12), 0.03)).forEach(([a, th], i) => {
             ball(ctx, ctx.sp(dirOf(a, th), 1.12), [0.025, 0.022, 0.025], {w: 6, h: 5, coil: 2, axis: dirOf(a, th),
                 seed: i, shade: 0.85 + 0.3 * hash(i)});
         });
@@ -1545,7 +1547,7 @@ const STYLES = {
     twists: (ctx) => {
         shell(ctx, {cols: 36, rows: 8, line: edge(LINES.hanging), overears: true, ridge: 0.003, lift: () => 1.05,
             shade: () => 0.8});
-        spread(ctx, 80, (a, th) => th > PI * (ctx.hat ? 0.37 : 0.12) && th < PI * 0.48 && Math.abs(a) > PI * 0.18)
+        spread(ctx, 80, (a, th) => th > PI * (ctx.hat ? 0.37 : 0.12) && th < PI * 0.48 && Math.abs(a) > PI * 0.27)
             .slice(0, 28).forEach(([a, th], i) => {
                 const path = hangPath(ctx, a, th, Math.max(th, PI * 0.5), 1.07, 0.06 + 0.04 * hash(i * 2.2) +
                     0.04 * smooth(0.3, 1, Math.abs(a) / PI), {steps: 3, hangsteps: 4, flare: 0.18, seed: i});
@@ -1604,7 +1606,12 @@ export const buildHair = (kit, style, shape, options) => {
         group.add(mesh);
     }
     if (ctx.ties.length && settings.tie) {
-        const ties = new THREE.Mesh(kit.mergeGeometries(ctx.ties), settings.tie);
+        const tiegeometry = kit.mergeGeometries(ctx.ties);
+        if (ctx.hat) {
+            // A hair tie is pressed in under the hat like the hair it holds.
+            underHat(ctx, tiegeometry);
+        }
+        const ties = new THREE.Mesh(tiegeometry, settings.tie);
         ties.name = 'ties';
         group.add(ties);
     }

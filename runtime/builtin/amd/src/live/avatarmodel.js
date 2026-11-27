@@ -2238,7 +2238,9 @@ export const createAvatar = (THREE, appearance, options) => {
                 drawn: drawn, inks: inks, skin: faceskin, hair: HAIR_COLOURS[style.haircolor] || HAIR_COLOURS.brown,
                 look: style, width: FACE_WIDTH, height: FACE_HEIGHT};
             FACE.drawSkin(ctx, env);
-            if (!FACE.drawStubble(ctx, env) && style.beard === 'stubble') {
+            // Stubble is 3D when the hair module draws beards; the first version's shadow otherwise.
+            if (!FACE.drawStubble(ctx, env) && style.beard === 'stubble' && !(HAIR.APPEARANCE.beard &&
+                    HAIR.APPEARANCE.beard.values.indexOf('stubble') >= 0)) {
                 drawStubble(ctx, drawn ? HAIR_COLOURS[style.haircolor] : mixHex(HAIR_COLOURS[style.haircolor], '#ffffff', 0.3));
             }
             if (eyesclosed) {
@@ -2715,6 +2717,7 @@ export const createAvatar = (THREE, appearance, options) => {
         screenFrame: screenFrame, placeGeometry: placeGeometry, turnTo: turnTo, mergeGeometries: mergeGeometries,
         gridGeometry: gridGeometry, hairFall: hairFall, shellScale: shellScale, earCutBottom: earCutBottom,
         bt: (texture) => keep(built.textures, texture),
+        hairCoversEars: hairCoversEars,
         torsoRadius: (y) => torsoRadiusAt(BODIES[bodyshape] || BODIES.capsule, y),
         mixHex: mixHex, rgba: rgba, colours: COLOURS, haircolours: HAIR_COLOURS, skintones: SKIN_TONES,
         consts: {HEAD_RADIUS: HEAD_RADIUS, HEAD_HALF: HEAD_HALF, EYE_X: EYE_X, EYE_Y: EYE_Y, NOSE_Y: NOSE_Y,
@@ -3163,7 +3166,7 @@ export const createAvatar = (THREE, appearance, options) => {
         if (accent) {
             // Designed bodies: the shaped torso brings its own collar, belt and hem.
             torso = createTorso(THREE, spec, {body: material, accent: accent},
-                {rings: !(look && (look.outfit === 'none' || WARDROBE.COSTUMES.indexOf(look.outfit) >= 0))});
+                {rings: !look});
             body.add(torso.group);
             return;
         }
@@ -3568,7 +3571,9 @@ export const createAvatar = (THREE, appearance, options) => {
         lowerbody.setShoe(null);
         // A costume made in parts on the skeleton (live/avatarwardrobe): it colours each bone and
         // adds its parts and hanging cloth.
-        garment = look ? WARDROBE.buildCostume(kit(), look.outfit === 'none' ? 'plain' : look.outfit, {
+        // A costume made here, or the plain clothes (also under a model costume, which hides them, and
+        // when its model is missing or fails to load).
+        garment = look ? WARDROBE.buildCostume(kit(), WARDROBE.COSTUMES.indexOf(look.outfit) >= 0 ? look.outfit : 'plain', {
             colour: '#' + colour.getHexString(), accent: accentcss,
             skin: skinhex, skinmaterial: skin, body: BODIES[bodyshape] || BODIES.capsule}) : null;
         if (garment) {
@@ -3890,6 +3895,10 @@ export const createAvatar = (THREE, appearance, options) => {
         upperbody.setVisible(!outfit);
         if (lowerbody) {
             lowerbody.setVisible(!outfit);
+        }
+        if (garment && garment.cloth) {
+            // A model costume brings its own body: the plain clothes' hem hides with the body.
+            garment.cloth.mesh.visible = !outfit;
         }
         if (outfit) {
             return;

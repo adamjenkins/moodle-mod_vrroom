@@ -32,9 +32,18 @@ import {SCHEMA, COLOURS, HAIR_COLOURS, SKIN_TONES, CHOICES, FLAGS, DEFAULT_APPEA
     hairCoversEars, createAvatar, cleanCostumeId, parseAssets, parseCostumeExtras, findCostumeExtras, costumeLayout,
     selectTintMaterials, fitScreen, devicePitch, lightPulse, shellScale, earCutBottom, loadCostume, clearCostumes,
     STUBBLE_STOPS, stubbleBand, MODEL_HATS, ASSET_NAMES, COSTUME_SCHEMA, HAND_STYLES, HAND_TRIANGLES_MAX, HAND_SHAPES,
-    handTriangles, handGeometry, handHasCuff, gestureWeights, showsRay, restingHand} from '../../runtime/builtin/amd/src/live/avatarmodel.js';
+    handTriangles, handGeometry, handHasCuff, gestureWeights, showsRay, restingHand, hatCover,
+} from '../../runtime/builtin/amd/src/live/avatarmodel.js';
+import {shoulderPoint, armDrop} from '../../runtime/builtin/amd/src/live/avatarbody.js';
+import * as FACE from '../../runtime/builtin/amd/src/live/avatarface.js';
+import * as HAIR from '../../runtime/builtin/amd/src/live/avatarhair.js';
+import * as WEAR from '../../runtime/builtin/amd/src/live/avatarheadwear.js';
+import * as HEAD from '../../runtime/builtin/amd/src/live/avatarhead.js';
 
 const DELTA = 1e-9;
+
+/** The appearance keys the face, hair and headwear modules add or extend: key → {values, default}. */
+const MODULE_KEYS = {...FACE.APPEARANCE, ...HAIR.APPEARANCE, ...WEAR.APPEARANCE};
 
 /** A full, valid appearance that differs from the default everywhere. */
 const FULL = {
@@ -58,6 +67,22 @@ const FULL = {
     hands: 'glove',
     handcolor: 'red',
     face: 'drawn',
+    // The face, hair and headwear modules' keys.
+    eyecolor: 'hazel',
+    eyespace: 'wide',
+    browcolor: 'black',
+    mouth: 'grin',
+    lips: 'coral',
+    earshape: 'pointed',
+    freckles: 'few',
+    cheeks: 'pink',
+    marks: 'mole',
+    lines: 'crow',
+    makeup: 'liner',
+    beardcolor: 'greying',
+    hairgrey: 'temples',
+    eyewear: 'round',
+    eyewearcolor: 'gold',
 };
 
 /** A design saved before the hair and heads keys existed. */
@@ -114,18 +139,35 @@ test('the skin tones run from light to deep', () => {
 test('the choices are the allowed values of the contract', () => {
     assert.equal(SCHEMA, 'vrroom-avatar/1');
     assert.deepEqual([...CHOICES.body], ['capsule', 'slim', 'broad']);
-    assert.deepEqual([...CHOICES.head], ['round', 'square', 'oval', 'heart']);
-    assert.deepEqual([...CHOICES.hair], ['none', 'short', 'long', 'bun', 'curly', 'afro', 'ponytail', 'braids', 'buzz', 'bob',
-        'mohawk', 'sidepart', 'pigtails', 'topknot']);
-    assert.deepEqual([...CHOICES.hat], ['none', 'cap', 'beanie', 'sunhat', 'pirate']);
+    // The first versions' head shapes first, then the head module's (avatarhead.js), each once.
+    assert.deepEqual([...CHOICES.head].slice(0, 4), ['round', 'square', 'oval', 'heart']);
+    assert.deepEqual(new Set(CHOICES.head), new Set(['round', 'square', 'oval', 'heart', ...HEAD.HEAD_SHAPES]));
+    assert.equal(new Set(CHOICES.head).size, CHOICES.head.length, 'no head shape twice');
+    // The modules extend these keys: every value of the first versions is still allowed (a saved design
+    // keeps its look), and so is every value of the module.
+    const FIRST = {
+        hair: ['none', 'short', 'long', 'bun', 'curly', 'afro', 'ponytail', 'braids', 'buzz', 'bob', 'mohawk', 'sidepart',
+            'pigtails', 'topknot'],
+        hat: ['none', 'cap', 'beanie', 'sunhat', 'pirate'],
+        eyes: ['dots', 'round', 'almond', 'sleepy'],
+        brows: ['none', 'thin', 'thick', 'arched'],
+        nose: ['none', 'small', 'round', 'pointed'],
+        beard: ['none', 'stubble', 'moustache', 'goatee', 'full'],
+    };
+    Object.keys(FIRST).forEach((key) => {
+        FIRST[key].forEach((value) => assert.ok(CHOICES[key].includes(value), `${key} ${value}: still allowed`));
+    });
+    // Every module key is a choice with all the module's values (in the module's order) and its default.
+    Object.keys(MODULE_KEYS).forEach((key) => {
+        assert.ok(CHOICES[key], key);
+        assert.deepEqual([...CHOICES[key]].slice(0, MODULE_KEYS[key].values.length), [...MODULE_KEYS[key].values], key);
+        assert.ok(CHOICES[key].includes(MODULE_KEYS[key].default), `${key}: the module's default is allowed`);
+        assert.equal(new Set(CHOICES[key]).size, CHOICES[key].length, `${key}: no value twice`);
+    });
     assert.deepEqual([...CHOICES.color], Object.keys(COLOURS));
     assert.deepEqual([...CHOICES.accent], Object.keys(COLOURS));
     assert.deepEqual([...CHOICES.haircolor], Object.keys(HAIR_COLOURS));
     assert.deepEqual([...CHOICES.skin], ['match', 'porcelain', 'fair', 'light', 'medium', 'tan', 'brown', 'dark', 'deep']);
-    assert.deepEqual([...CHOICES.eyes], ['dots', 'round', 'almond', 'sleepy']);
-    assert.deepEqual([...CHOICES.brows], ['none', 'thin', 'thick', 'arched']);
-    assert.deepEqual([...CHOICES.nose], ['none', 'small', 'round', 'pointed']);
-    assert.deepEqual([...CHOICES.beard], ['none', 'stubble', 'moustache', 'goatee', 'full']);
     assert.deepEqual([...CHOICES.outfit], ['none'], 'the fixed outfit value; costume ids are checked by pattern');
     assert.deepEqual([...CHOICES.hands], ['sphere', 'mitten', 'cartoon', 'glove', 'robot', 'paw']);
     assert.deepEqual([...CHOICES.handcolor], ['skin', ...Object.keys(COLOURS)]);
@@ -143,10 +185,21 @@ test('the choices are the allowed values of the contract', () => {
 });
 
 test('the defaults are those of the contract and are frozen', () => {
-    assert.deepEqual({...DEFAULT_APPEARANCE}, {
+    // The first versions' keys keep their defaults (the look of the first version); every key a module adds
+    // has the module's default.
+    const first = {
         schema: SCHEMA, body: 'capsule', head: 'round', color: 'blue', accent: 'grey', hair: 'none',
         haircolor: 'brown', glasses: false, hat: 'none', picture: true, skin: 'match', eyes: 'dots', brows: 'none',
         nose: 'none', ears: false, beard: 'none', outfit: 'none', hands: 'sphere', handcolor: 'skin', face: 'plate',
+    };
+    const added = {};
+    Object.keys(MODULE_KEYS).filter((key) => !(key in first)).forEach((key) => {
+        added[key] = MODULE_KEYS[key].default;
+    });
+    assert.deepEqual({...DEFAULT_APPEARANCE}, {...first, ...added});
+    // The modules agree with the first versions' defaults of the keys they extend.
+    Object.keys(MODULE_KEYS).filter((key) => key in first).forEach((key) => {
+        assert.equal(MODULE_KEYS[key].default, first[key], key);
     });
     assert.ok(Object.isFrozen(DEFAULT_APPEARANCE));
     assert.ok(Object.isFrozen(COLOURS));
@@ -170,7 +223,11 @@ test('unknown keys are dropped and unknown values become the defaults', () => {
         hair: ['short'],
         haircolor: 'green',
         glasses: 'yes',
-        hat: 'crown',
+        // Not a hat ('crown' is one now, from the headwear module).
+        hat: 'halo',
+        eyewear: 'goggles',
+        beardcolor: 'green',
+        mouth: 42,
         picture: 1,
         skin: '#ffe0bd',
         eyes: 'laser',
@@ -288,9 +345,12 @@ test('the head doubles while the webcam shows, growing upwards from the neck', (
 
 test('a design saved before the hair and heads keys existed keeps its look', () => {
     const clean = cleanAppearance(OLD);
-    assert.deepEqual(clean, {...OLD, skin: 'match', eyes: 'dots', brows: 'none', nose: 'none', ears: false, beard: 'none',
-        outfit: 'none', hands: 'sphere', handcolor: 'skin', face: 'plate'});
+    // Every later key at its default (the first look), except that glasses saved before there were eyewear
+    // styles are the first version's glasses ('classic').
+    assert.deepEqual(clean, {...DEFAULT_APPEARANCE, ...OLD, eyewear: 'classic'});
     assert.deepEqual(parseAppearance(JSON.stringify(OLD)), clean);
+    assert.equal(cleanAppearance({...OLD, glasses: false}).eyewear, 'none', 'no glasses, no eyewear');
+    assert.equal(cleanAppearance({...OLD, eyewear: 'none'}).eyewear, 'none', 'a saved eyewear choice wins');
 });
 
 test('every value of every choice is kept; values of another key are not', () => {
@@ -334,8 +394,12 @@ test('a full document with every key fits well inside the size cap', () => {
     FLAGS.forEach((key) => {
         longest[key] = false;
     });
+    // The longest outfit is a costume id of 40 characters, not 'none'.
+    longest.outfit = 'x'.repeat(40);
     const text = JSON.stringify(longest);
-    assert.ok(text.length < APPEARANCE_MAX / 4, String(text.length));
+    // With the modules' 15 new keys the longest document is about 720 characters (it was under a quarter of the
+    // cap before them): it still has to leave half the cap free.
+    assert.ok(text.length < APPEARANCE_MAX / 2, String(text.length));
     assert.deepEqual(cleanAppearance(text), longest);
 });
 
@@ -343,6 +407,8 @@ test('long hair styles cover the ears', () => {
     ['long', 'bob', 'afro', 'curly'].forEach((style) => assert.equal(hairCoversEars(style), true, style));
     ['none', 'short', 'bun', 'buzz', 'mohawk', 'ponytail', 'pigtails', 'braids', 'sidepart', 'topknot', 'x', undefined]
         .forEach((style) => assert.equal(hairCoversEars(style), false, String(style)));
+    // And the hair module's long styles (avatarhair.js COVERS_EARS).
+    HAIR.COVERS_EARS.forEach((style) => assert.equal(hairCoversEars(style), true, style));
 });
 
 // Built avatars: the bundled three.js and a stand-in canvas that logs what is drawn on it.
@@ -447,6 +513,41 @@ const triangles = (object) => {
 };
 
 /**
+ * Draw calls of every mesh in an object (one per material group of a multi-material mesh).
+ *
+ * @param {Object} object THREE.Object3D
+ * @returns {number}
+ */
+const drawCalls = (object) => {
+    let count = 0;
+    object.traverse((child) => {
+        if (child.isMesh) {
+            count += Array.isArray(child.material) ? child.geometry.groups.length : 1;
+        }
+    });
+    return count;
+};
+
+/**
+ * The vertex colours of every mesh in an object, as [r, g, b] lists (linear, as three.js keeps them).
+ *
+ * @param {Object} object THREE.Object3D
+ * @returns {number[][]}
+ */
+const vertexColours = (object) => {
+    const out = [];
+    object.traverse((child) => {
+        const colour = child.isMesh && child.geometry.attributes.color;
+        if (colour) {
+            for (let i = 0; i < colour.count; i++) {
+                out.push([colour.getX(i), colour.getY(i), colour.getZ(i)]);
+            }
+        }
+    });
+    return out;
+};
+
+/**
  * The vertices of an object's meshes in the head's own space (before the head is posed and grown).
  *
  * @param {Object} avatar Avatar.
@@ -472,6 +573,34 @@ const headVertices = (avatar, object) => {
 };
 
 /**
+ * Where a ray (head space) crosses the meshes of an object: the distances along the ray.
+ *
+ * @param {Object} avatar Avatar.
+ * @param {Object} object THREE.Object3D inside the head.
+ * @param {Object} ray THREE.Ray in head space.
+ * @returns {number[]}
+ */
+const crossings = (avatar, object, ray) => {
+    const out = [];
+    const hit = new THREE.Vector3();
+    object.traverse((child) => {
+        if (!child.isMesh) {
+            return;
+        }
+        const vertices = headVertices(avatar, child);
+        const index = child.geometry.index;
+        const count = index ? index.count : vertices.length;
+        for (let i = 0; i < count; i += 3) {
+            const [a, b, c] = index ? [index.getX(i), index.getX(i + 1), index.getX(i + 2)] : [i, i + 1, i + 2];
+            if (ray.intersectTriangle(vertices[a], vertices[b], vertices[c], false, hit)) {
+                out.push(ray.origin.distanceTo(hit));
+            }
+        }
+    });
+    return out;
+};
+
+/**
  * Whether a vertex (head space) is in front of the face screen's middle: where the eyes, the
  * mouth, the picture badge and the webcam are.
  *
@@ -487,7 +616,11 @@ const playingVideo = () => ({readyState: 4, videoWidth: 320, videoHeight: 240, a
     // Nothing was listened to.
 }});
 
-test('every hair style builds on every head shape, cheaply, and never covers the face', () => {
+/** Most triangles and draw calls of one hair style (dev-docs .../wardrobe-2026-11-27/hair/NOTES.md, "Budget"). */
+const HAIR_TRIANGLES_MAX = 3000;
+const HAIR_DRAWS_MAX = 2;
+
+test('every hair style builds on every head shape, within its budget', () => {
     CHOICES.head.forEach((head) => {
         CHOICES.hair.forEach((hair) => {
             const {avatar} = build(design({head, hair}));
@@ -497,13 +630,35 @@ test('every hair style builds on every head shape, cheaply, and never covers the
             if (hair === 'none') {
                 assert.equal(count, 0, `${head}: no hair`);
             } else {
-                assert.ok(count >= 50 && count <= 900, `${head} ${hair}: ${count} triangles`);
+                // The hair module's styles are strands of up to 3000 triangles (the first version's were under 900).
+                assert.ok(count >= 50 && count <= HAIR_TRIANGLES_MAX, `${head} ${hair}: ${count} triangles`);
+                assert.ok(drawCalls(group) <= HAIR_DRAWS_MAX, `${head} ${hair}: ${drawCalls(group)} draw calls`);
             }
-            const covering = headVertices(avatar, group).filter(onFace);
-            assert.equal(covering.length, 0, `${head} ${hair}: ${covering.length} hair vertices on the face`);
             avatar.dispose();
         });
     });
+});
+
+test('no hair style covers the face on any head shape', () => {
+    const bad = [];
+    CHOICES.head.forEach((head) => {
+        CHOICES.hair.forEach((hair) => {
+            const {avatar} = build(design({head, hair}));
+            const skull = avatar.group.getObjectByName('skull');
+            // Hair in the face's middle covers it only if it is in front of the skin there: what lies behind
+            // the skin is inside the head (the hairline's inner layer) and cannot be seen.
+            const covering = headVertices(avatar, avatar.group.getObjectByName('hair')).filter(onFace).filter((v) => {
+                const ray = new THREE.Ray(new THREE.Vector3(v.x, v.y, -1), new THREE.Vector3(0, 0, 1));
+                const skin = Math.min(...crossings(avatar, skull, ray)) - 1;
+                return v.z < skin;
+            });
+            if (covering.length) {
+                bad.push(`${head} ${hair}: ${covering.length}`);
+            }
+            avatar.dispose();
+        });
+    });
+    assert.equal(bad.length, 0, `hair vertices in front of the face: ${bad.join(', ')}`);
 });
 
 test('the hair styles differ from each other', () => {
@@ -553,17 +708,20 @@ test('the face screen sits in front of every head shape and keeps its size', () 
 
 test('skin tones colour the head and hands; match uses the body colour', () => {
     const colour = (hex) => new THREE.Color(hex).getHex();
+    // The body has its own materials per part now (avatarbody API 4): the skin parts (head, hands, neck) in
+    // the skin tone, the clothes of the plain outfit (avatarwardrobe.js) in a shade of the body colour.
+    const hue = (hex) => new THREE.Color(hex).getHSL({}).h;
     let {avatar} = build(design({color: 'teal', skin: 'deep'}));
-    assert.equal(avatar.group.getObjectByName('skull').material.color.getHex(), colour(SKIN_TONES.deep));
-    assert.equal(avatar.group.getObjectByName('lefthand').material.color.getHex(), colour(SKIN_TONES.deep));
-    assert.equal(avatar.group.getObjectByName('body').getObjectByProperty('isMesh', true).material.color.getHex(),
-        colour(COLOURS.teal));
+    ['skull', 'lefthand', 'righthand', 'neck'].forEach((name) => {
+        assert.equal(avatar.group.getObjectByName(name).material.color.getHex(), colour(SKIN_TONES.deep), name);
+    });
+    const sleeve = avatar.group.getObjectByName('leftupperarm').material.color;
+    assert.ok(Math.abs(sleeve.getHSL({}).h - hue(COLOURS.teal)) < 0.02, 'the sleeves are in the body colour');
     avatar.dispose();
     ({avatar} = build(design({color: 'teal'})));
-    const skull = avatar.group.getObjectByName('skull');
-    assert.equal(skull.material.color.getHex(), colour(COLOURS.teal));
-    assert.equal(avatar.group.getObjectByName('body').getObjectByProperty('isMesh', true).material === skull.material, true,
-        'one material, as before');
+    ['skull', 'lefthand', 'righthand', 'neck'].forEach((name) => {
+        assert.equal(avatar.group.getObjectByName(name).material.color.getHex(), colour(COLOURS.teal), `match: ${name}`);
+    });
     avatar.dispose();
 });
 
@@ -581,24 +739,29 @@ test('the default design draws the first version: round head, no features, the s
     const ellipses = ops.filter((op) => op[0] === 'ellipse');
     assert.equal(ellipses.length, 2, 'two eyes');
     ellipses.forEach((op) => assert.deepEqual(op.slice(3, 5), [10, 13], 'dot eyes'));
-    assert.equal(names.filter((name) => name === 'arc').length, 1, 'only the smile');
-    assert.equal(names.filter((name) => name === 'stroke').length, 1, 'no brows');
+    // The smile is one stroked curve (the face module draws it as a polyline; it was an arc).
+    assert.equal(names.filter((name) => name === 'stroke').length, 1, 'only the smile: no brows');
     assert.equal(names.filter((name) => name === 'quadraticCurveTo').length, 4, 'only the screen corners');
     avatar.dispose();
-    // A design saved before the new keys builds the same parts.
-    const old = build(OLD).avatar;
-    const same = build({...OLD, skin: 'match', eyes: 'dots', brows: 'none', nose: 'none', ears: false, beard: 'none'}).avatar;
-    assert.equal(triangles(old.group), triangles(same.group));
-    assert.equal(old.group.getObjectByName('hair').children.length, 3, 'long hair: crown, sides and fall');
-    old.dispose();
-    same.dispose();
+    // A design saved before the new keys builds the same parts and draws the same face as the same design
+    // with every new key at its default.
+    const old = build(OLD);
+    const same = build({...DEFAULT_APPEARANCE, ...OLD, eyewear: 'classic'});
+    assert.equal(triangles(old.avatar.group), triangles(same.avatar.group));
+    assert.equal(JSON.stringify(old.ops), JSON.stringify(same.ops), 'the same face');
+    assert.ok(triangles(old.avatar.group.getObjectByName('hair')) > 0, 'its long hair');
+    assert.ok(old.avatar.group.getObjectByName('hat'), 'its cap');
+    assert.ok(old.avatar.group.getObjectByName('glasses'), 'its glasses');
+    old.avatar.dispose();
+    same.avatar.dispose();
 });
 
 test('eyes, brows and stubble are drawn on the designed face', () => {
     const count = (ops, name) => ops.filter((op) => op[0] === name).length;
     const base = build(design({})).ops;
     const round = build(design({eyes: 'round'})).ops;
-    assert.equal(count(round, 'arc'), 1 + 6, 'eye, pupil and highlight twice, and the smile');
+    // The smile is a stroked polyline now (avatarface.js drawMouth), no longer an arc.
+    assert.equal(count(round, 'arc'), 6, 'eye, pupil and highlight twice');
     const almond = build(design({eyes: 'almond'})).ops.filter((op) => op[0] === 'ellipse');
     assert.equal(almond.length, 2);
     assert.ok(almond[0][5] !== 0 && almond[0][5] === -almond[1][5], 'almond eyes slant, mirrored');
@@ -612,57 +775,69 @@ test('eyes, brows and stubble are drawn on the designed face', () => {
     assert.ok(thick.some((op) => op[0] === 'set' && op[1] === 'lineWidth' && op[2] === 7));
     const arched = build(design({brows: 'arched'})).ops;
     assert.equal(count(arched, 'quadraticCurveTo'), 4 + 2, 'arched brows are curves');
+    // Stubble is 3D on the jaw now (the hair module's beards; its own test): the face canvas draws no
+    // shadow for it, so it is not drawn twice. The first version's shadow stays exported for a builder
+    // without the hair module (STUBBLE_STOPS, stubbleBand()).
     const stubble = build(design({beard: 'stubble', haircolor: 'black'})).ops;
-    // One smooth gradient, no stacked see-through layers (rings) and no speckle of dots.
-    assert.equal(count(stubble, 'createRadialGradient'), 1, 'one gradient');
-    assert.equal(count(stubble, 'ellipse'), count(base, 'ellipse'), 'no stacked ellipses');
-    assert.equal(count(stubble, 'arc'), count(base, 'arc'), 'no stubble dots');
-    assert.equal(count(stubble, 'fillRect'), 1, 'one fill');
-    assert.ok(count(stubble, 'clip') >= 1, 'kept on the screen, below the nose');
-    // The shadow is the hair colour, lightened so it shows on the dark screen, faint at most.
-    const stops = stubble.filter((op) => op[0] === 'addColorStop');
-    assert.equal(stops.length, STUBBLE_STOPS.length);
-    stops.forEach((op, i) => {
-        assert.equal(op[1], STUBBLE_STOPS[i][0]);
-        assert.equal(op[2], `rgba(96, 96, 96, ${STUBBLE_STOPS[i][1]})`);
-        assert.ok(STUBBLE_STOPS[i][1] <= 0.45, 'faint');
-    });
-    // The mouth (the smile, its corners and its lowest point) is in the clear middle of the band.
-    const at = stubble.find((op) => op[0] === 'translate');
-    const squash = stubble.find((op) => op[0] === 'scale');
-    const rx = stubble.find((op) => op[0] === 'createRadialGradient')[6];
-    const ry = rx * squash[2];
-    const smile = stubble.filter((op) => op[0] === 'arc').pop();
-    const where = (x, y) => Math.hypot((x - at[1]) / rx, (y - at[2]) / ry);
-    const clear = Math.min(...STUBBLE_STOPS.filter((stop) => stop[1] > 0).map((stop) => stop[0]));
-    [smile[4], (smile[4] + smile[5]) / 2, smile[5]].forEach((angle) => {
-        const x = smile[1] + (smile[3] + 3) * Math.cos(angle);
-        const y = smile[2] + (smile[3] + 3) * Math.sin(angle);
-        assert.ok(where(x, y) < clear - 0.05, `the mouth is clear (${where(x, y)})`);
-    });
-    // The band reaches the jaw: its coloured part lies below the mouth, inside the canvas.
-    const band = stubbleBand(smile[1], smile[2] + 14);
-    assert.ok(band.cy + band.ry * clear > smile[2] + smile[3] + 6);
-    assert.ok(band.cy + band.ry * clear < FACE_CANVAS_HEIGHT);
-    // The same shadow every time.
+    assert.equal(count(stubble, 'createRadialGradient'), count(base, 'createRadialGradient'), 'no canvas stubble');
+    assert.ok(STUBBLE_STOPS.length >= 3 && stubbleBand(0, 0).rx > 0);
     assert.deepEqual(build(design({beard: 'stubble'})).ops, build(design({beard: 'stubble'})).ops);
 });
 
-test('ears show unless the hair covers them', () => {
-    CHOICES.hair.forEach((hair) => {
+test('every value of every face key draws its own face, on the plate and on the skin', () => {
+    // With eyes and brows that show the eye and brow colours.
+    ['plate', 'drawn'].forEach((face) => {
+        const base = {face, eyes: 'round', brows: 'thin'};
+        Object.keys(FACE.APPEARANCE).filter((key) => key !== 'nose' && key !== 'earshape').forEach((key) => {
+            const seen = new Map();
+            CHOICES[key].forEach((value) => {
+                const {avatar, ops} = build(design({...base, [key]: value}));
+                const drawing = JSON.stringify(ops);
+                // The same drawing twice is allowed only where the face module means it: brows in "brown" are the
+                // hair colour (brown by default), and a gloss (the natural lip shade) is drawn on the skin only
+                // (avatarface.js drawMouth: `env.drawn`).
+                const same = seen.get(drawing);
+                const allowed = (key === 'browcolor' && [same, value].sort().join() === 'brown,hair') ||
+                    (key === 'lips' && face === 'plate' && [same, value].sort().join() === 'gloss,none');
+                assert.ok(same === undefined || allowed, `${face} ${key}: ${value} is drawn like ${same}`);
+                seen.set(drawing, value);
+                avatar.dispose();
+            });
+        });
+    });
+});
+
+test('ears show with hair that leaves them free, cheaply, in every ear shape', () => {
+    CHOICES.hair.filter((hair) => !hairCoversEars(hair)).forEach((hair) => {
         const {avatar} = build(design({hair, ears: true}));
         const ears = avatar.group.getObjectByName('ears');
-        if (hairCoversEars(hair)) {
-            assert.equal(ears === undefined, true, hair);
-        } else {
-            assert.equal(ears.children.length, 2, hair);
-            assert.ok(triangles(ears) <= 200, hair);
-        }
+        assert.ok(ears, hair);
+        // The first version's two ears (classic), 160 triangles.
+        assert.equal(ears.children.length, 2, hair);
+        assert.ok(triangles(ears) <= 200, hair);
+        avatar.dispose();
+    });
+    CHOICES.earshape.forEach((earshape) => {
+        const {avatar} = build(design({hair: 'short', ears: true, earshape}));
+        const ears = avatar.group.getObjectByName('ears');
+        // The face module's ear shapes are both ears in one merged mesh of 432 triangles (face/NOTES.md).
+        assert.ok(ears && triangles(ears) > 0 && triangles(ears) <= 450, `${earshape}: ${ears && triangles(ears)} triangles`);
+        assert.ok(drawCalls(ears) <= 2, earshape);
         avatar.dispose();
     });
     const {avatar} = build(design({hair: 'short'}));
     assert.equal(avatar.group.getObjectByName('ears') === undefined, true, 'no ears by default');
     avatar.dispose();
+});
+
+test('no ears are built under hair that covers them', () => {
+    const shown = CHOICES.hair.filter((hair) => hairCoversEars(hair)).filter((hair) => {
+        const {avatar} = build(design({hair, ears: true}));
+        const ears = avatar.group.getObjectByName('ears');
+        avatar.dispose();
+        return ears !== undefined;
+    });
+    assert.equal(shown.length, 0, `ears under ${shown.join(', ')}`);
 });
 
 test('every nose stands in front of the face screen; beards are small and in the hair colour', () => {
@@ -673,31 +848,68 @@ test('every nose stands in front of the face screen; beards are small and in the
             const part = avatar.group.getObjectByName('nose');
             const box = new THREE.Box3().setFromPoints(headVertices(avatar, part));
             assert.ok(box.min.z < screen.min.z, `${head} ${nose}: in front of the screen`);
-            assert.ok(triangles(part) <= 200, `${head} ${nose}`);
+            // The face module's noses are one reshaped sphere of 308 triangles (face/NOTES.md).
+            assert.ok(triangles(part) <= 320, `${head} ${nose}: ${triangles(part)} triangles`);
+            assert.equal(drawCalls(part), 1, `${head} ${nose}`);
             avatar.dispose();
         });
     });
-    const parts = {moustache: ['beardface'], goatee: ['beardlower'], full: ['beardface', 'beardlower'], stubble: []};
+    // The first versions' beards keep their parts: in front of the face (beardface), round the jaw
+    // (beardlower). The hair module's goatee has a moustache too, and stubble is a thin 3D layer on the jaw.
+    const parts = {moustache: ['beardface'], goatee: ['beardface', 'beardlower'], full: ['beardface', 'beardlower'],
+        stubble: ['beardlower']};
     Object.keys(parts).forEach((beard) => {
-        const {avatar} = build(design({beard, haircolor: 'red'}));
+        const {avatar} = build(design({beard}));
         ['beardface', 'beardlower'].forEach((name) => {
-            const part = avatar.group.getObjectByName(name);
-            assert.equal(!!part, parts[beard].includes(name), `${beard} ${name}`);
-            if (part) {
-                assert.ok(triangles(part) <= 300, `${beard} ${name}`);
-                part.traverse((child) => {
-                    if (child.isMesh && child.name !== 'moustacherim') {
-                        assert.equal(child.material.color.getHex(), new THREE.Color(HAIR_COLOURS.red).getHex());
-                    }
-                });
-            }
+            assert.equal(!!avatar.group.getObjectByName(name), parts[beard].includes(name), `${beard} ${name}`);
         });
         avatar.dispose();
+    });
+    // Every beard is cheap (hair/NOTES.md: face and jaw parts together at most 1500 triangles in 2 draw
+    // calls), on both faces.
+    const difference = (a, b) => {
+        assert.equal(a.length, b.length, 'the same strands');
+        return a.reduce((s, c, i) => s + Math.abs(c[0] - b[i][0]) + Math.abs(c[1] - b[i][1]) + Math.abs(c[2] - b[i][2]), 0);
+    };
+    CHOICES.beard.filter((beard) => beard !== 'none').forEach((beard) => {
+        ['plate', 'drawn'].forEach((face) => {
+            const {avatar} = build(design({beard, face, skin: 'light'}));
+            const found = ['beardface', 'beardlower'].map((name) => avatar.group.getObjectByName(name)).filter(Boolean);
+            assert.ok(found.length > 0, `${beard}: built`);
+            const count = found.reduce((n, part) => n + triangles(part), 0);
+            const draws = found.reduce((n, part) => n + drawCalls(part), 0);
+            assert.ok(count <= 1500 && draws <= 2, `${beard} ${face}: ${count} triangles, ${draws} draw calls`);
+            avatar.dispose();
+        });
+        // In the hair colour by default (beardcolor 'hair'): another hair colour, another beard. With a colour
+        // of its own, the hair colour does not matter.
+        const colours = (changes) => {
+            const {avatar} = build(design({beard, skin: 'light', ...changes}));
+            const list = ['beardface', 'beardlower'].map((name) => avatar.group.getObjectByName(name)).filter(Boolean)
+                .flatMap(vertexColours);
+            avatar.dispose();
+            return list;
+        };
+        const red = colours({haircolor: 'red'});
+        const black = colours({haircolor: 'black'});
+        assert.ok(difference(red, black) > 0.01, `${beard}: follows the hair`);
+        const own = colours({haircolor: 'red', beardcolor: 'blue'});
+        assert.ok(difference(own, colours({haircolor: 'black', beardcolor: 'blue'})) < 1e-9, `${beard}: its own colour`);
+        // Strands shaded in the beard colour: a share of the vertices is exactly that colour, lighter or darker
+        // (stubble is mixed into the skin and is left out).
+        if (beard !== 'stubble' && beard !== 'heavystubble') {
+            const blue = new THREE.Color(HAIR_COLOURS.blue);
+            const unit = (c) => c.map((x) => x / (Math.hypot(...c) || 1));
+            const target = unit([blue.r, blue.g, blue.b]);
+            const share = own.filter((c) => unit(c).reduce((s, x, i) => s + x * target[i], 0) > 0.995).length / own.length;
+            assert.ok(share > 0.1, `${beard}: ${share} of it in the beard colour`);
+        }
     });
 });
 
 test('the nose, beard and glasses hide while the webcam shows and come back after', () => {
-    const {avatar} = build(design({nose: 'round', beard: 'full', glasses: true, ears: true}));
+    // The eyewear key decides the glasses now (glasses: true only stands for 'classic' in a document without it).
+    const {avatar} = build(design({nose: 'round', beard: 'full', eyewear: 'classic', ears: true}));
     const visible = () => ['nose', 'beardface', 'beardlower', 'glasses', 'ears']
         .map((name) => avatar.group.getObjectByName(name).visible);
     assert.deepEqual(visible(), [true, true, true, true, true]);
@@ -708,6 +920,23 @@ test('the nose, beard and glasses hide while the webcam shows and come back afte
     avatar.update(performance.now() + 10 * FADE_MS);
     assert.deepEqual(visible(), [true, true, true, true, true]);
     avatar.dispose();
+    // The modules' parts too: a 3D nose of the face module, the hair module's stubble (round the jaw) and
+    // its moustache and patch (in front of the face), the headwear module's eyewear.
+    [{nose: 'aquiline', beard: 'stubble', eyewear: 'aviator'}, {nose: 'bulb', beard: 'vandyke', eyewear: 'monocle'}]
+        .forEach((changes) => {
+            const worn = build(design(changes)).avatar;
+            const names = ['nose', 'beardface', 'beardlower', 'glasses'].filter((name) => worn.group.getObjectByName(name));
+            const shown = () => names.map((name) => worn.group.getObjectByName(name).visible);
+            assert.ok(names.length >= 3, names.join());
+            assert.deepEqual(shown(), names.map(() => true));
+            worn.setVideo(playingVideo());
+            worn.update(performance.now() + 10 * FADE_MS);
+            assert.deepEqual(shown(), names.map(() => false), `${JSON.stringify(changes)}: hidden for the webcam`);
+            worn.setVideo(null);
+            worn.update(performance.now() + 10 * FADE_MS);
+            assert.deepEqual(shown(), names.map(() => true));
+            worn.dispose();
+        });
 });
 
 test('every value of every key builds, also on the look without a design', () => {
@@ -732,7 +961,7 @@ test('every value of every key builds, also on the look without a design', () =>
  */
 const reach = (vertices) => Math.max(...vertices.map((v) => v.length()));
 
-test('buzz is cropped: thinner and tighter than short, with a higher hairline and a duller colour', () => {
+test('buzz is cropped: thinner and tighter than short, with a higher hairline, darker, fading into the skin', () => {
     const short = build(design({hair: 'short'})).avatar;
     const buzz = build(design({hair: 'buzz'})).avatar;
     const shortv = headVertices(short, short.group.getObjectByName('hair'));
@@ -742,27 +971,44 @@ test('buzz is cropped: thinner and tighter than short, with a higher hairline an
     // The hairline: the lowest hair in front of the forehead.
     const hairline = (vertices) => Math.min(...vertices.filter((v) => v.z < -0.06 && Math.abs(v.x) < 0.03).map((v) => v.y));
     assert.ok(hairline(buzzv) > hairline(shortv) + 0.005, 'higher hairline');
-    const colour = (avatar) => avatar.group.getObjectByName('hair').children[0].material.color.getHSL({});
-    assert.ok(colour(buzz).l < colour(short).l, 'darker');
-    assert.ok(colour(buzz).s < colour(short).s, 'less saturated');
     short.dispose();
     buzz.dispose();
+    // The hair module colours the strands per vertex (on a white material). The first version made the buzz a
+    // duller tint; the hair module keeps the hair's tint, darkens the cropped strands, and fades their edges
+    // into the skin (hair/NOTES.md). So: the middle strand is darker than short hair's, in every hair colour,
+    // and the buzz's mean colour follows the skin tone while short hair's does not.
+    const lightness = (changes) => {
+        const {avatar} = build(design(changes));
+        const list = vertexColours(avatar.group.getObjectByName('hair'))
+            .map((c) => new THREE.Color(...c).getHSL({}).l).sort((a, b) => a - b);
+        avatar.dispose();
+        return {middle: list[list.length >> 1], mean: list.reduce((a, b) => a + b, 0) / list.length};
+    };
+    Object.keys(HAIR_COLOURS).forEach((haircolor) => {
+        assert.ok(lightness({hair: 'buzz', haircolor}).middle < lightness({hair: 'short', haircolor}).middle,
+            `${haircolor}: darker`);
+    });
+    assert.ok(lightness({hair: 'buzz', skin: 'light'}).mean > lightness({hair: 'buzz', skin: 'deep'}).mean + 0.005,
+        'the buzz fades into the skin');
+    assert.equal(lightness({hair: 'short', skin: 'light'}).mean, lightness({hair: 'short', skin: 'deep'}).mean,
+        'short hair does not');
 });
 
 test('the back of long hair is a curved, thick shell hanging to the shoulders, not a board', () => {
     CHOICES.head.forEach((head) => {
         const {avatar} = build(design({head, hair: 'long'}));
-        const fall = avatar.group.getObjectByName('fall');
-        assert.ok(fall, head);
-        const vertices = headVertices(avatar, fall);
+        // The hanging hair: the hair module builds one mesh of strands (no separate "fall"), so the part
+        // below the head.
+        const vertices = headVertices(avatar, avatar.group.getObjectByName('hair')).filter((v) => v.y < -0.06);
         const box = new THREE.Box3().setFromPoints(vertices);
         // Curved round the head: from beside the head to well behind it.
         assert.ok(box.max.z - box.min.z > 0.12, `${head}: depth ${box.max.z - box.min.z}`);
         assert.ok(box.max.x - box.min.x > 0.2, `${head}: width ${box.max.x - box.min.x}`);
-        // To the shoulders, longest in the middle (a rounded lower edge).
+        // To the shoulders, longest in the middle (a rounded lower edge). The hair module's long hair falls
+        // over the shoulders, so the sides are nearly as long as the middle (about 1.2 cm shorter, it was 2 cm).
         assert.ok(box.min.y < -0.19, `${head}: length`);
         const lowest = (filter) => Math.min(...vertices.filter(filter).map((v) => v.y));
-        assert.ok(lowest((v) => Math.abs(v.x) < 0.03) < lowest((v) => Math.abs(v.x) > 0.1) - 0.02, `${head}: rounded edge`);
+        assert.ok(lowest((v) => Math.abs(v.x) < 0.03) < lowest((v) => Math.abs(v.x) > 0.1) - 0.008, `${head}: rounded edge`);
         // Thick: behind the middle, hair at two depths.
         const middle = vertices.filter((v) => Math.abs(v.x) < 0.01 && v.y < -0.1 && v.z > 0).map((v) => v.z);
         assert.ok(Math.max(...middle) - Math.min(...middle) > 0.012, `${head}: thickness`);
@@ -770,14 +1016,15 @@ test('the back of long hair is a curved, thick shell hanging to the shoulders, n
     });
 });
 
-test('the afro is a big round volume of clumps that stays clear of the name label', () => {
+test('the afro is a big round volume that stays clear of the name label', () => {
     CHOICES.head.forEach((head) => {
         const {avatar} = build(design({head, hair: 'afro'}));
         const hair = avatar.group.getObjectByName('hair');
-        assert.ok(avatar.group.getObjectByName('clumps'), head);
         const box = new THREE.Box3().setFromPoints(headVertices(avatar, hair));
         const skull = new THREE.Box3().setFromPoints(headVertices(avatar, avatar.group.getObjectByName('skull')));
-        assert.ok(box.max.x > skull.max.x * 1.35, `${head}: wide`);
+        // The hair module's afro is 1.2-1.33 head widths on the twelve shapes (the first version's clumps
+        // reached 1.4): still clearly wider than the head.
+        assert.ok(box.max.x > skull.max.x * 1.15, `${head}: wide (${box.max.x / skull.max.x})`);
         assert.ok(box.max.y > skull.max.y + 0.03, `${head}: tall`);
         // The label's lower edge is 0.3 - 0.0625 m above the head centre.
         assert.ok(box.max.y < 0.3 - 0.0625 - 0.02, `${head}: under the label (${box.max.y})`);
@@ -796,56 +1043,119 @@ test('hats sit on top of the hair and leave out what they would squash', () => {
                 avatar.dispose();
             });
         });
-        const mohawk = build(design({hair: 'mohawk', hat})).avatar;
-        assert.equal(mohawk.group.getObjectByName('spikes') === undefined, true, `${hat}: no spikes`);
-        mohawk.dispose();
-        const topknot = build(design({hair: 'topknot', hat})).avatar;
-        assert.equal(topknot.group.getObjectByName('knot') === undefined, true, `${hat}: no knot`);
-        topknot.dispose();
     });
-    // Without a hat the spikes and the knot are there, and the afro is taller.
-    const mohawk = build(design({hair: 'mohawk'})).avatar;
-    assert.ok(mohawk.group.getObjectByName('spikes'));
-    mohawk.dispose();
-    const topknot = build(design({hair: 'topknot'})).avatar;
-    assert.ok(topknot.group.getObjectByName('knot'));
-    topknot.dispose();
+    // Every hat worn on top (headwear module COVER 'crown') on every style: the hat is on top, and what it would
+    // squash is left out. The hair module presses everything above the hat band in to 1.07 head sizes (times
+    // HAT_FIT, the room a bulky style gets), and the hat stays outside that (avatarheadwear.js header). On the
+    // round head (a sphere of 0.12 m) that is: no hair above the band (within 0.36 pi of the top, avatarhair.js
+    // underHat) further than 0.12 * 1.07 * HAT_FIT from the head centre.
+    const crowns = CHOICES.hat.filter((hat) => hatCover(hat) === 'crown' && !MODEL_HATS.includes(hat));
+    assert.ok(crowns.length > 3, 'the headwear module\'s hats');
+    const band = Math.PI * 0.36;
+    crowns.forEach((hat) => {
+        CHOICES.hair.filter((hair) => hair !== 'none').forEach((hair) => {
+            const {avatar} = build(design({hair, hat}));
+            const hatbox = new THREE.Box3().setFromPoints(headVertices(avatar, avatar.group.getObjectByName('hat')));
+            const strands = avatar.group.getObjectByName('hair').getObjectByName('strands');
+            const vertices = headVertices(avatar, strands);
+            // A flower crown is a wreath round the head, not over it: the hair shows above it.
+            if (hat !== 'flowercrown') {
+                const top = Math.max(...vertices.map((v) => v.y));
+                assert.ok(hatbox.max.y > top + 0.002, `${hat} ${hair}: the hat is on top`);
+            }
+            const room = 0.12 * 1.07 * (HAIR.HAT_FIT[hair] || 1) + 1e-4;
+            const out = vertices.filter((v) => Math.acos(v.y / v.length()) < band && v.length() > room);
+            assert.equal(out.length, 0, `${hat} ${hair}: ${out.length} hair vertices squashed through the hat`);
+            avatar.dispose();
+        });
+    });
+    // Without a hat the parts a hat squashes are there (crests, knots, buns, puffs, curls on top): the hair
+    // reaches further from the head centre.
     const top = (changes) => {
         const {avatar} = build(design(changes));
         const y = new THREE.Box3().setFromPoints(headVertices(avatar, avatar.group.getObjectByName('hair'))).max.y;
         avatar.dispose();
         return y;
     };
-    assert.ok(top({hair: 'afro', hat: 'cap'}) < top({hair: 'afro'}) - 0.02, 'the afro is flatter under a hat');
-    // A hat over hair that does not stand out keeps its own size.
-    const {avatar} = build(design({hair: 'short', hat: 'cap'}));
+    const far = (changes) => {
+        const {avatar} = build(design(changes));
+        const most = reach(headVertices(avatar, avatar.group.getObjectByName('hair')));
+        avatar.dispose();
+        return most;
+    };
+    ['mohawk', 'topknot', 'bun', 'highpuff', 'spacebuns', 'curltop', 'bantu'].forEach((hair) => {
+        assert.ok(far({hair, hat: 'cap'}) < far({hair}) - 0.01, `${hair}: its top is left out under a hat`);
+    });
+    // The hair module's afro is smaller than the first version's (its top 0.167 m above the head centre on the
+    // round head, under a cap 0.151 m), so it loses 1.5 cm under a hat rather than the 2 cm asked of the first.
+    assert.ok(top({hair: 'afro', hat: 'cap'}) < top({hair: 'afro'}) - 0.01, 'the afro is flatter under a hat');
+    // A hat over hair that does not stand out keeps its own size; over bulky hair it is drawn bigger.
+    let {avatar} = build(design({hair: 'short', hat: 'cap'}));
     assert.equal(avatar.group.getObjectByName('hat').scale.x, 1);
     avatar.dispose();
+    ({avatar} = build(design({hair: 'afro', hat: 'cap'})));
+    assert.ok(avatar.group.getObjectByName('hat').scale.x > 1, 'bigger over an afro');
+    avatar.dispose();
+});
+
+test('the hair ties are pressed in under a hat too', () => {
+    const band = Math.PI * 0.36;
+    const bad = [];
+    // The styles with ties (in the accent colour).
+    const tied = CHOICES.hair.filter((hair) => {
+        const {avatar} = build(design({hair}));
+        const found = !!avatar.group.getObjectByName('hair').getObjectByName('ties');
+        avatar.dispose();
+        return found;
+    });
+    assert.ok(tied.includes('ponytail'), tied.join());
+    CHOICES.hat.filter((hat) => hatCover(hat) === 'crown' && !MODEL_HATS.includes(hat)).forEach((hat) => {
+        tied.forEach((hair) => {
+            const {avatar} = build(design({hair, hat}));
+            const ties = avatar.group.getObjectByName('hair').getObjectByName('ties');
+            if (ties) {
+                const room = 0.12 * 1.07 * (HAIR.HAT_FIT[hair] || 1) + 1e-4;
+                const out = headVertices(avatar, ties).filter((v) => Math.acos(v.y / v.length()) < band && v.length() > room);
+                if (out.length) {
+                    bad.push(`${hat} ${hair}: ${out.length}`);
+                }
+            }
+            avatar.dispose();
+        });
+    });
+    assert.equal(bad.length, 0, `tie vertices outside the room under the hat: ${bad.join(', ')}`);
 });
 
 test('hair that leaves the ears free is cut round them', () => {
     CHOICES.head.forEach((head) => {
         CHOICES.hair.filter((hair) => !hairCoversEars(hair)).forEach((hair) => {
             const {avatar} = build(design({head, hair, ears: true}));
+            avatar.group.updateMatrixWorld(true);
+            const head3d = avatar.group.getObjectByName('head');
             const hairv = headVertices(avatar, avatar.group.getObjectByName('hair'));
+            // The classic ears (the ones the hair is cut for) are spheres scaled into ellipsoids: a hair vertex is
+            // inside an ear when it is inside the sphere in the ear's own space. (A bounding box would also catch
+            // the scalp hair at the box's corners, beside the ear.)
             avatar.group.getObjectByName('ears').children.forEach((ear) => {
-                const box = new THREE.Box3().setFromPoints(headVertices(avatar, ear));
-                const inside = hairv.filter((v) => box.containsPoint(v));
-                assert.equal(inside.length, 0, `${head} ${hair}: ${inside.length} hair vertices over an ear`);
+                const radius = ear.geometry.parameters.radius;
+                const toEar = ear.matrixWorld.clone().invert().multiply(head3d.matrixWorld);
+                const inside = hairv.filter((v) => v.clone().applyMatrix4(toEar).length() < radius);
+                assert.equal(inside.length, 0, `${head} ${hair}: ${inside.length} hair vertices in an ear`);
             });
-            assert.ok(triangles(avatar.group.getObjectByName('hair')) <= 900, `${head} ${hair}`);
+            assert.ok(triangles(avatar.group.getObjectByName('hair')) <= HAIR_TRIANGLES_MAX, `${head} ${hair}`);
             avatar.dispose();
         });
     });
-    // Without ears the sides are whole, as before; with them, one shell cut round the ears.
-    const plain = build(design({hair: 'short'})).avatar;
-    const cut = build(design({hair: 'short', ears: true})).avatar;
-    assert.equal(plain.group.getObjectByName('hair').children.length, 2);
-    assert.equal(plain.group.getObjectByName('earcut') === undefined, true);
-    assert.equal(cut.group.getObjectByName('hair').children.length, 2);
-    assert.ok(cut.group.getObjectByName('earcut'));
-    plain.dispose();
-    cut.dispose();
+    // Without ears the sides are whole, as before; with them, the hair is cut round the ears: fewer vertices
+    // beside the head at ear height.
+    const beside = (ears) => {
+        const {avatar} = build(design({hair: 'short', ears}));
+        const count = headVertices(avatar, avatar.group.getObjectByName('hair'))
+            .filter((v) => Math.abs(v.x) > 0.1 && Math.abs(v.y) < 0.02 && Math.abs(v.z) < 0.02).length;
+        avatar.dispose();
+        return count;
+    };
+    assert.ok(beside(true) < beside(false), 'cut round the ears');
 });
 
 test('light skin stays warm, the nose is small and in the skin tone, the moustache has a light rim', () => {
@@ -861,21 +1171,21 @@ test('light skin stays warm, the nose is small and in the skin tone, the moustac
         const {avatar} = build(design({nose, skin: 'medium'}));
         const part = avatar.group.getObjectByName('nose');
         const size = new THREE.Box3().setFromPoints(headVertices(avatar, part)).getSize(new THREE.Vector3());
-        assert.ok(Math.max(size.x, size.y, size.z) <= 0.02, `${nose}: small`);
+        // The first versions' three noses stay small (2 cm); the face module's shapes are life-size noses, the
+        // biggest (bulb, broad) under 4 cm, still well inside the eyes (0.08 m apart).
+        const most = ['small', 'round', 'pointed'].includes(nose) ? 0.02 : 0.04;
+        assert.ok(Math.max(size.x, size.y, size.z) <= most, `${nose}: small`);
         assert.equal(part.material.color.getHex(), new THREE.Color(SKIN_TONES.medium).getHex(), `${nose}: skin tone`);
         assert.ok(part.material.emissiveIntensity > 0, `${nose}: soft shading`);
         avatar.dispose();
     });
+    // On the plate the moustache sits on the dark screen over a pale rim of the hair colour, so it shows in every
+    // hair colour, black too: the hair module draws it in the vertex colours of the beard mesh.
     Object.keys(HAIR_COLOURS).forEach((haircolor) => {
         const {avatar} = build(design({beard: 'moustache', haircolor}));
-        const rims = [];
-        avatar.group.getObjectByName('beardface').traverse((child) => {
-            if (child.name === 'moustacherim') {
-                rims.push(child);
-            }
-        });
-        assert.equal(rims.length, 2, haircolor);
-        assert.ok(rims[0].material.color.getHSL({}, THREE.SRGBColorSpace).l > 0.5, `${haircolor}: a light rim`);
+        const light = vertexColours(avatar.group.getObjectByName('beardface'))
+            .filter((c) => new THREE.Color(...c).getHSL({}, THREE.SRGBColorSpace).l > 0.5);
+        assert.ok(light.length > 0, `${haircolor}: a light rim`);
         avatar.dispose();
     });
 });
@@ -887,15 +1197,17 @@ test('buzz has its own outline: tight, low, and its lower edge sinks into the he
     const buzz = build(design({hair: 'buzz'})).avatar;
     const shortv = headVertices(short, short.group.getObjectByName('hair'));
     const buzzv = headVertices(buzz, buzz.group.getObjectByName('hair'));
-    // At ear height, short hair stands out round the head; the buzz cut is inside the head's outline.
+    // At ear height, short hair stands out round the head; the buzz cut keeps to the head's outline. (The hair
+    // module's buzz is a shell 1-2 mm off the head, 0.1206 m at ear height; the first version's sank into it.)
     const width = (vertices) => Math.max(...vertices.filter((v) => Math.abs(v.y) < 0.015).map((v) => Math.abs(v.x)));
-    assert.ok(width(buzzv) < width(shortv) - 0.006, `buzz ${width(buzzv)}, short ${width(shortv)}`);
-    assert.ok(width(buzzv) <= 0.1205, 'about the head itself');
-    // The lowest buzz hair is under the skin (radius below the head's), so its edge has no rim; short
-    // hair ends standing off the head.
+    assert.ok(width(buzzv) < width(shortv) - 0.003, `buzz ${width(buzzv)}, short ${width(shortv)}`);
+    assert.ok(width(buzzv) <= 0.12 * 1.01, 'about the head itself');
+    // Thin everywhere: no buzz hair stands more than 2 mm off the 0.12 m head.
+    assert.ok(buzzv.every((v) => v.length() < 0.122), `buzz reaches ${reach(buzzv)}`);
+    // Its lowest edge lies on the skin (within 1%), so it has no rim; in the hair module every edge ends on the
+    // skin (short hair's too), so this no longer tells buzz from short.
     const lowest = (vertices) => vertices.filter((v) => v.y < Math.min(...vertices.map((p) => p.y)) + 0.002);
-    lowest(buzzv).forEach((v) => assert.ok(v.length() < 0.12 * 0.99, `buzz edge at ${v.length()}`));
-    assert.ok(lowest(shortv).every((v) => v.length() > 0.125), 'short hair has its edge');
+    lowest(buzzv).forEach((v) => assert.ok(v.length() < 0.12 * 1.01, `buzz edge at ${v.length()}`));
     // The taper is smooth: the shell size never jumps.
     for (let t = 0; t < Math.PI; t += 0.01) {
         assert.ok(Math.abs(shellScale(1.008, t + 0.01, {from: 1.3, to: 1.9, floor: 0.98}) -
@@ -935,9 +1247,10 @@ test('the cut round the ears is a rounded arch, not a rectangle', () => {
     assert.ok(between.length >= 4, `${between.length} points on the rounded part`);
     // Hair that ends above the cut is not cut.
     assert.equal(earCutBottom(0, Math.PI * 0.3), Math.PI * 0.3);
-    // On the head: the shell's lower edge over an ear is curved (many heights), not two steps.
+    // On the head: the hair's lower edge over an ear is curved (many heights), not two steps. (The hair module
+    // builds one mesh of strands, so all the hair round the left ear.)
     const {avatar} = build(design({hair: 'short', ears: true}));
-    const cut = headVertices(avatar, avatar.group.getObjectByName('earcut'));
+    const cut = headVertices(avatar, avatar.group.getObjectByName('hair'));
     const heights = new Set(cut.filter((v) => v.x < -0.08 && v.y < 0.03 && v.y > -0.05)
         .map((v) => Math.round(v.y * 1000)));
     // Several heights (a curve), not the two of a rectangular cut; the mesh's own resolution sets how many.
@@ -945,37 +1258,30 @@ test('the cut round the ears is a rounded arch, not a rectangle', () => {
     avatar.dispose();
 });
 
-test('the side part has a darker crown under its step, so no skin shows through the parting', () => {
-    CHOICES.head.forEach((head) => {
-        const {avatar} = build(design({head, hair: 'sidepart', haircolor: 'blonde'}));
-        const parting = avatar.group.getObjectByName('parting');
-        assert.ok(parting, head);
-        const skull = avatar.group.getObjectByName('skull');
-        // Outside the skull (beyond where a ray from the head centre to each vertex leaves the
-        // skull), all round the crown.
-        const vertices = headVertices(avatar, parting);
-        const skullv = headVertices(avatar, skull);
-        const index = skull.geometry.index;
-        vertices.forEach((v) => {
-            const ray = new THREE.Ray(new THREE.Vector3(), v.clone().normalize());
-            const hit = new THREE.Vector3();
-            let surface = 0;
-            for (let i = 0; i < index.count; i += 3) {
-                if (ray.intersectTriangle(skullv[index.getX(i)], skullv[index.getX(i + 1)], skullv[index.getX(i + 2)],
-                    false, hit)) {
-                    surface = Math.max(surface, hit.length());
+test('the side part covers the whole crown, so no skin shows through the parting', () => {
+    // The first version built a darker crown under the parting's step ("parting"); the hair module builds one
+    // mesh of strands. What counts is the same: looking down at the crown from any direction, the outermost
+    // hair lies above the skin. Short hair and the buzz cut cover the crown too (balding and receding do not).
+    ['sidepart', 'short', 'buzz'].forEach((hair) => {
+        CHOICES.head.forEach((head) => {
+            const {avatar} = build(design({head, hair, haircolor: 'blonde'}));
+            const skull = avatar.group.getObjectByName('skull');
+            const strands = avatar.group.getObjectByName('hair');
+            const bare = [];
+            for (let theta = 0.02; theta < Math.PI * 0.25; theta += Math.PI * 0.04) {
+                for (let phi = 0; phi < Math.PI * 2; phi += Math.PI / 8) {
+                    const ray = new THREE.Ray(new THREE.Vector3(),
+                        new THREE.Vector3(Math.sin(theta) * Math.cos(phi), Math.cos(theta), Math.sin(theta) * Math.sin(phi)));
+                    const skin = Math.max(0, ...crossings(avatar, skull, ray));
+                    const top = Math.max(0, ...crossings(avatar, strands, ray));
+                    if (!(top > skin * 1.002)) {
+                        bare.push(`${theta.toFixed(2)}/${phi.toFixed(2)}`);
+                    }
                 }
             }
-            // A ray straight through one of the skull's own vertices can miss every triangle: nothing to compare.
-            if (surface > 0) {
-                assert.ok(v.length() > surface * 1.02, `${head}: above the skin (${v.length()}, ${surface})`);
-            }
+            assert.equal(bare.length, 0, `${hair} ${head}: skin shows at ${bare.join(' ')}`);
+            avatar.dispose();
         });
-        const xs = vertices.map((v) => v.x);
-        assert.ok(Math.min(...xs) < -0.06 && Math.max(...xs) > 0.06, `${head}: a whole crown`);
-        const hair = avatar.group.getObjectByName('hair').children.find((child) => child !== parting);
-        assert.ok(parting.material.color.getHSL({}).l < hair.material.color.getHSL({}).l, `${head}: darker`);
-        avatar.dispose();
     });
 });
 
@@ -1321,14 +1627,29 @@ test('a standing device is worn like a body, with the face on its screen and no 
     avatar.dispose();
 });
 
+/**
+ * The top of an avatar's hair above the head centre (m), and its triangles: the mohawk's crest is left out
+ * under a hat (the hair module names no parts, so the hair's height tells).
+ *
+ * @param {Object} avatar Avatar.
+ * @returns {{top: number, count: number}}
+ */
+const hairShape = (avatar) => {
+    const hair = avatar.group.getObjectByName('hair');
+    return {top: Math.max(...headVertices(avatar, hair).map((v) => v.y)), count: triangles(hair)};
+};
+
 test('the pirate hat sits on the head, leaves out what a hat would squash, and the tag clears it', async() => {
     clearCostumes();
+    const bare = build(design({hair: 'mohawk'})).avatar;
+    const crest = hairShape(bare);
+    bare.dispose();
     const avatar = await dressed({hat: 'pirate', hair: 'mohawk'}, {hat: URLS.hat});
     const g = avatar.group;
     const hat = g.getObjectByName('hat');
     assert.ok(hat && hat.userData.vrroomCostume, 'the model hat');
     assert.equal(hat.parent.name, 'headparts', 'on the head (grows with it)');
-    assert.equal(g.getObjectByName('spikes') === undefined, true, 'no spikes under it');
+    assert.ok(hairShape(avatar).top < crest.top - 0.01, 'no crest under it');
     const box = new THREE.Box3().setFromPoints(headVertices(avatar, hat));
     assert.ok(Math.abs(box.min.y - 0.045) < 1e-6, 'at its offset above the head centre');
     avatar.setPose(turned(0), '3d');
@@ -1343,7 +1664,8 @@ test('the pirate hat sits on the head, leaves out what a hat would squash, and t
         {onError: (error) => errors.push(error)});
     assert.equal(wrong.group.getObjectByName('costume') === undefined, true);
     assert.equal(wrong.group.getObjectByName('body').visible, true);
-    assert.ok(wrong.group.getObjectByName('spikes'), 'no hat: the spikes are back');
+    const back = hairShape(wrong);
+    assert.ok(Math.abs(back.top - crest.top) < 1e-9 && back.count === crest.count, 'no hat: the crest is back');
     assert.equal(errors.length, 2);
     avatar.dispose();
     wrong.dispose();
@@ -1353,22 +1675,34 @@ test('without a model, or when it fails to load, the avatar looks as it does wit
     clearCostumes();
     const plain = build(design({hair: 'mohawk'})).avatar;
     const count = triangles(plain.group);
-    // No assets: an outfit id and the pirate hat alone change nothing.
-    const bare = await dressed({hair: 'mohawk', outfit: 'suit-tie', hat: 'pirate'}, {});
+    const crest = hairShape(plain);
+    // No assets: the pirate hat alone changes nothing. (An outfit id alone: the todo test below.)
+    const bare = await dressed({hair: 'mohawk', hat: 'pirate'}, {});
     assert.equal(triangles(bare.group), count);
     assert.equal(bare.group.getObjectByName('body').visible, true);
-    assert.ok(bare.group.getObjectByName('spikes'));
+    assert.equal(hairShape(bare).top, crest.top, 'the crest');
     // A model that does not load: told once, the look without it.
     const errors = [];
     const loader = standInLoader();
-    const failed = await dressed({hair: 'mohawk', outfit: 'missing', hat: 'pirate'}, {outfit: URLS.missing, hat: URLS.missing},
+    const failed = await dressed({hair: 'mohawk', hat: 'pirate'}, {hat: URLS.missing},
         {loader, onError: (error) => errors.push(error)});
     assert.equal(triangles(failed.group), count);
     assert.equal(failed.group.getObjectByName('body').visible, true);
     assert.equal(failed.group.getObjectByName('head').visible, true);
-    assert.ok(failed.group.getObjectByName('spikes'));
+    assert.equal(hairShape(failed).top, crest.top, 'the crest');
     assert.equal(errors.length, 1, 'told once');
-    assert.equal(loader.loads.length, 1, 'not loaded again');
+    assert.equal(loader.loads.length, 1);
+    // The same model for the outfit and the hat: loaded once, told once.
+    clearCostumes();
+    const told = [];
+    const again = standInLoader();
+    const both = await dressed({hair: 'mohawk', outfit: 'missing', hat: 'pirate'}, {outfit: URLS.missing, hat: URLS.missing},
+        {loader: again, onError: (error) => told.push(error)});
+    assert.equal(both.group.getObjectByName('body').visible, true);
+    assert.equal(both.group.getObjectByName('head').visible, true);
+    assert.equal(told.length, 1, 'told once');
+    assert.equal(again.loads.length, 1, 'not loaded again');
+    both.dispose();
     // An outfit of "none" ignores the assets.
     const none = await dressed({hair: 'mohawk'}, {outfit: URLS.suit});
     assert.equal(triangles(none.group), count);
@@ -1381,6 +1715,19 @@ test('without a model, or when it fails to load, the avatar looks as it does wit
     bare.dispose();
     failed.dispose();
     none.dispose();
+});
+
+test('an outfit whose model is missing or fails to load leaves the look without a costume', async() => {
+    clearCostumes();
+    const plain = build(design({hair: 'mohawk'})).avatar;
+    const count = triangles(plain.group);
+    plain.dispose();
+    const bare = await dressed({hair: 'mohawk', outfit: 'suit-tie'}, {});
+    const failed = await dressed({hair: 'mohawk', outfit: 'missing'}, {outfit: URLS.missing}, {onError: () => null});
+    const counts = [triangles(bare.group), triangles(failed.group)];
+    bare.dispose();
+    failed.dispose();
+    assert.deepEqual(counts, [count, count], 'no assets; a model that fails');
 });
 
 test('changing or taking off a costume puts the face screen back on the head', async() => {
@@ -1445,10 +1792,21 @@ test('resting hands hang beside the body and turn with it', () => {
     const body = {drop: 0.6, radius: 0.18, length: 0.5};
     const left = restingHand([0, 1.6, 0], 0, body, 0, NaN);
     const right = restingHand([0, 1.6, 0], 0, body, 1, NaN);
+    // Beside the body, mirrored.
     assert.ok(left.position[0] < -0.18 && right.position[0] > 0.18);
-    assert.ok(Math.abs(left.position[1] - (1.6 - 0.6 - 0.1)) < 1e-9);
+    assert.ok(Math.abs(left.position[0] + right.position[0]) < 1e-9 && Math.abs(left.position[1] - right.position[1]) < 1e-9);
+    // The hand hangs from the shoulder (avatarbody shoulderPoint), an arm's length down (armDrop) and a hand
+    // below the wrist, close to the body: a few cm out from the shoulder joint. (The first version hung it
+    // 0.1 m below the body's centre.)
+    const shoulder = shoulderPoint(body);
+    const y = 1.6 - body.drop + shoulder[1] - armDrop();
+    assert.ok(left.position[1] < y && left.position[1] > y - 0.1, `${left.position[1]} below the wrist at ${y}`);
+    const out = Math.abs(left.position[0]) - Math.abs(shoulder[0]);
+    assert.ok(out > 0 && out < 0.12, `${out} m out from the shoulder`);
+    // Turned a quarter: the same offset from the body's centre, turned (facing -X, the right hand is at -Z).
     const turned = restingHand([0, 1.6, 0], Math.PI / 2, body, 1, NaN);
-    assert.ok(Math.abs(turned.position[0]) < 1e-9 && turned.position[2] < -0.18, 'facing -X, the right hand is at -Z');
+    assert.ok(Math.abs(turned.position[0] - right.position[2]) < 1e-9 && Math.abs(turned.position[2] + right.position[0]) < 1e-9);
+    assert.ok(turned.position[2] < -0.18, 'facing -X, the right hand is at -Z');
     // A flier's hands stay at their sides, high in the air.
     assert.ok(restingHand([3, 9.6, 2], 0, body, 0, 500).position[1] > 8.5);
 });
