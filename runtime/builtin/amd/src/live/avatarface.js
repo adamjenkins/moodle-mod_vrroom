@@ -614,14 +614,16 @@ const drawLashes = (ctx, at, count, length, up) => {
  * @param {CanvasRenderingContext2D} ctx Context.
  * @param {Object} e Eye spec.
  * @param {Object} m MAKEUP entry.
+ * @param {boolean} drawn On the skin (false: on the dark screen, where a dark shadow is lifted so it shows).
  */
-const drawShadow = (ctx, e, m) => {
+const drawShadow = (ctx, e, m, drawn = true) => {
     if (!m.shadow) {
         return;
     }
+    const shadow = drawn ? m.shadow : mix(m.shadow, '#ffffff', lightness(m.shadow) < 0.4 ? 0.45 : 0.12);
     const p = (e.peak || 0) * e.w;
     const top = Math.max(e.up, 7) * 1.33 + 9;
-    ctx.fillStyle = m.shadow;
+    ctx.fillStyle = shadow;
     ctx.beginPath();
     ctx.moveTo(-e.w * 1.02, 1);
     ctx.bezierCurveTo(-e.w * 0.6 + p, -top, e.w * 0.6 + p, -top - 1, e.w * 1.25, -2);
@@ -630,7 +632,7 @@ const drawShadow = (ctx, e, m) => {
     ctx.closePath();
     ctx.fill();
     // A second, deeper step of the colour close to the lid, so the shadow fades upwards.
-    ctx.fillStyle = mix(m.shadow, '#000000', 0.18);
+    ctx.fillStyle = mix(shadow, '#000000', 0.18);
     ctx.beginPath();
     ctx.moveTo(-e.w * 0.8, -e.up * 0.6);
     ctx.bezierCurveTo(-e.w * 0.4 + p, -e.up * 1.33 - 4.5, e.w * 0.6 + p, -e.up * 1.33 - 4.5, e.w * 1.12, -1);
@@ -639,7 +641,7 @@ const drawShadow = (ctx, e, m) => {
     ctx.closePath();
     ctx.fill();
     if (m.smudge) {
-        ctx.strokeStyle = m.shadow;
+        ctx.strokeStyle = shadow;
         ctx.lineWidth = 3.2;
         ctx.beginPath();
         ctx.moveTo(-e.w * 0.6, lowerPoint(e, 0.2)[1] + 1.5);
@@ -919,8 +921,8 @@ const drawShapedEye = (ctx, env, e, side, c) => {
     }
     if (e.deep) {
         // A shadow under the brow bone.
-        ctx.strokeStyle = env.drawn ? mix(c.shade, c.skin, 0.45) : c.shade;
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = env.drawn ? mix(c.shade, c.skin, 0.2) : c.shade;
+        ctx.lineWidth = 3.4;
         ctx.beginPath();
         ctx.moveTo(-e.w * 0.95, -e.up * 1.0);
         ctx.bezierCurveTo(-e.w * 0.45, -e.up * 2.05, e.w * 0.55, -e.up * 2.05, e.w * 1.12, -e.up * 0.75);
@@ -950,7 +952,7 @@ export const drawEyes = (ctx, env) => {
     const e = eyeSpec(style);
     eyeCentres(env).forEach((centre) => {
         if (m) {
-            inEye(ctx, env, centre, e.tilt, () => drawShadow(ctx, e, m));
+            inEye(ctx, env, centre, e.tilt, () => drawShadow(ctx, e, m, env.drawn));
         }
         if (OLD_EYES[style]) {
             drawOldEye(ctx, env, style, centre, c);
@@ -980,7 +982,7 @@ export const drawClosedEyes = (ctx, env) => {
     eyeCentres(env).forEach((centre) => {
         inEye(ctx, env, centre, old ? 0 : e.tilt, () => {
             if (m) {
-                drawShadow(ctx, e, m);
+                drawShadow(ctx, e, m, env.drawn);
             }
             ctx.strokeStyle = c.ink;
             ctx.lineCap = 'round';
@@ -1152,8 +1154,8 @@ export const drawBrows = (ctx, env) => {
             ctx.lineWidth = style === 'bushy' ? 1.9 : 1.5;
             ctx.beginPath();
             points.forEach((p, i) => {
-                const lean = style === 'feathered' ? -0.9 + p[3] * 1.6 : 1.4 + p[3];
-                const length = p[2] * (style === 'bushy' ? 0.8 : 1.1);
+                const lean = style === 'feathered' ? 1.6 + p[3] * 1.4 : 1.4 + p[3];
+                const length = p[2] * (style === 'bushy' ? 0.8 : 0.75);
                 [-0.3, 0.25].forEach((off, k) => {
                     if ((i + k) % 2 === 0) {
                         const x = p[0] + off * 2.2;
@@ -1823,8 +1825,9 @@ const drawLines = (ctx, env, c) => {
     const [, ny] = env.px(0, env.noseY);
     const [, my] = env.px(0, env.mouthY);
     const eye = env.feature.eye * k;
-    ctx.strokeStyle = c.shade;
-    ctx.lineWidth = spec.width * k;
+    // Deeper than the other skin lines, so the lines still read at a few metres.
+    ctx.strokeStyle = env.drawn ? mix(c.skin, '#1e100a', lightness(c.skin) > 0.45 ? 0.45 : 0.55) : c.shade;
+    ctx.lineWidth = (spec.width + 1.1) * k;
     ctx.lineCap = 'round';
     ctx.beginPath();
     spec.parts.forEach((part) => {
@@ -1917,18 +1920,18 @@ const drawMarks = (ctx, env, c) => {
             dot(lx - 6 * k, ly + 43 * k, 2.1);
             break;
         case 'birthmark': {
-            const colour = env.drawn ? mix(c.skin, '#7a3a2a', 0.3) : mix(c.skin, c.dark, 0.35);
+            const colour = env.drawn ? mix(c.skin, '#7a3a2a', 0.42) : mix(c.skin, c.dark, 0.35);
             ctx.fillStyle = colour;
             ctx.beginPath();
-            ctx.ellipse(rx + 6 * k, ny + 10 * k, 14 * k, 10 * k, 0.5, 0, Math.PI * 2);
-            ctx.moveTo(rx + 25 * k, ny + 2 * k);
-            ctx.ellipse(rx + 17 * k, ny + 2 * k, 8 * k, 6 * k, 0.2, 0, Math.PI * 2);
+            ctx.ellipse(rx - 4 * k, ny + 12 * k, 13 * k, 9 * k, 0.5, 0, Math.PI * 2);
+            ctx.moveTo(rx + 15 * k, ny + 4 * k);
+            ctx.ellipse(rx + 8 * k, ny + 4 * k, 7 * k, 5.5 * k, 0.2, 0, Math.PI * 2);
             ctx.fill();
             break;
         }
         case 'patches': {
             // Lighter patches of skin (vitiligo), round an eye and a corner of the mouth.
-            ctx.fillStyle = env.drawn ? mix(c.skin, '#fbe9dc', 0.62) : mix(c.skin, '#ffffff', 0.5);
+            ctx.fillStyle = env.drawn ? mix(c.skin, '#f3dccb', 0.42) : mix(c.skin, c.dark, 0.25);
             ctx.beginPath();
             ctx.ellipse(rx + 12 * k, ly + 4 * k, 34 * k, 26 * k, 0.4, 0, Math.PI * 2);
             ctx.moveTo(rx + 30 * k, ly + 36 * k);
@@ -2115,8 +2118,9 @@ const noseGeometry = (THREE, n) => {
 const earGeometry = (THREE, e) => {
     const geometry = new THREE.SphereGeometry(1, 12, 10);
     const position = geometry.attributes.position;
-    const cos = Math.cos(e.out);
-    const sin = Math.sin(e.out);
+    // Every ear stands a little further out than its own angle, so it reads from the front.
+    const cos = Math.cos(e.out + 0.22);
+    const sin = Math.sin(e.out + 0.22);
     // The ear turns round its back edge, where it meets the head.
     const pivot = e.d * 0.7;
     for (let i = 0; i < position.count; i++) {
@@ -2220,7 +2224,7 @@ export const buildFeatures3D = (kit, look, shape, options) => {
                     flipWinding(geometry);
                     geometry.computeVertexNormals();
                 }
-                geometry.translate(at[0] + side * spec.t * 0.9, at[1] - 0.001, at[2] + 0.002);
+                geometry.translate(at[0] + side * spec.t * 1.2, at[1] - 0.001, at[2] + 0.002);
                 return geometry;
             });
             const geometry = typeof kit.mergeGeometries === 'function' ? kit.mergeGeometries(parts) : parts[0];
