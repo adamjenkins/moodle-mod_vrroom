@@ -112,7 +112,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-import {createUpperBody, createLowerBody, createTorso, newGait, stepGait, armSwing, walkLean, shoulderPoint, hipPoint,
+import {createUpperBody, createLowerBody, createTorso, newGait, stepGait, armSwing, walkLean, shoulderPoint,
     lapPoint, armDrop, seatLift, bodyPoint, torsoFrame, bodyIdle, walkBob} from 'vrroomruntime_builtin/live/avatarbody';
 import * as HEAD from 'vrroomruntime_builtin/live/avatarhead';
 import * as FACE from 'vrroomruntime_builtin/live/avatarface';
@@ -281,9 +281,6 @@ const HAIR_OVER_EARS = Object.freeze(['long', 'bob', 'afro', 'curly']);
  * @returns {boolean}
  */
 export const hairCoversEars = (style) => HAIR_OVER_EARS.indexOf(style) >= 0 || HAIR.COVERS_EARS.indexOf(style) >= 0;
-
-/** The first versions' hat styles (avatarmodel draws them unless the headwear module does). */
-const BASE_HATS = Object.freeze(['none', 'cap', 'beanie', 'sunhat', 'pirate']);
 
 /**
  * How a hat covers the hair: 'none', 'crown' (a hat on top), 'full' (no hair shows) or 'band'.
@@ -2192,6 +2189,8 @@ export const createAvatar = (THREE, appearance, options) => {
         (0.5 - (y - SCREEN_Y) / SCREEN_HEIGHT) * FACE_HEIGHT,
     ];
 
+    // One branch per part of the face, each short.
+    // eslint-disable-next-line complexity
     const drawFace = () => {
         const ctx = facecanvas.getContext('2d');
         if (!ctx) {
@@ -2965,6 +2964,7 @@ export const createAvatar = (THREE, appearance, options) => {
      * @param {Object} material Hat material (the accent colour).
      * @param {number} fit How much bigger than the head's own hat it is drawn (HAT_FIT), so it sits
      *     on hair that stands out further than the hat.
+     * @param {Object|null} body The body's material (a hat in the body colour), or null.
      */
     const buildHat = (style, shape, material, fit = 1, body = null) => {
         if (style && style !== 'none') {
@@ -3051,6 +3051,7 @@ export const createAvatar = (THREE, appearance, options) => {
      * @param {Object} skin Skin material.
      * @param {Object} hairmaterial Hair material (beards are in the hair colour).
      */
+    // eslint-disable-next-line complexity
     const buildFeatures = (style, shape, skin, hairmaterial) => {
         const depth = screenFrame(shape).c;
         const ext = headExtent(shape);
@@ -3493,7 +3494,8 @@ export const createAvatar = (THREE, appearance, options) => {
         if (look.eyewear ? look.eyewear !== 'none' : look.glasses) {
             glasses = buildGlasses(shape);
         }
-        buildFeatures(look, shape, skin, hair);
+        // A scarf or hood covers the ears too.
+        buildFeatures(cover === 'full' ? Object.assign({}, look, {ears: false}) : look, shape, skin, hair);
         buildBody(look.body, bodymaterial, accent);
         facescreen.visible = true;
     };
@@ -3514,6 +3516,7 @@ export const createAvatar = (THREE, appearance, options) => {
         facescreen.visible = false;
     };
 
+    // eslint-disable-next-line complexity
     const build = () => {
         undress();
         clearParts();
@@ -3565,7 +3568,8 @@ export const createAvatar = (THREE, appearance, options) => {
         lowerbody.setShoe(null);
         // A costume made in parts on the skeleton (live/avatarwardrobe): it colours each bone and
         // adds its parts and hanging cloth.
-        garment = look ? WARDROBE.buildCostume(kit(), look.outfit === 'none' ? 'plain' : look.outfit, {colour: '#' + colour.getHexString(), accent: accentcss,
+        garment = look ? WARDROBE.buildCostume(kit(), look.outfit === 'none' ? 'plain' : look.outfit, {
+            colour: '#' + colour.getHexString(), accent: accentcss,
             skin: skinhex, skinmaterial: skin, body: BODIES[bodyshape] || BODIES.capsule}) : null;
         if (garment) {
             if (torso) {
@@ -3935,7 +3939,8 @@ export const createAvatar = (THREE, appearance, options) => {
                 garment.cloth.update({centre: bodycentre, yaw: bodyyaw, thick: limbThickness(spec.radius),
                     body: {radius: spec.radius, length: spec.length, depth: TORSO_DEPTH, radiusAt: (y) => torsoRadiusAt(spec, y),
                         waistradius: torsoRadiusAt(spec, WAIST * (spec.length / 2 + spec.radius)) + 0.006},
-                    legs: lowerbody.joints, seat: seatweight > 0 && lastseat ? {weight: seatweight, top: lastseat.position[1]} : null});
+                    legs: lowerbody.joints,
+                    seat: seatweight > 0 && lastseat ? {weight: seatweight, top: lastseat.position[1]} : null});
             }
         }
     }

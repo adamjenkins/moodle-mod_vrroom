@@ -697,6 +697,7 @@ export const createAvatarLayer = (THREE, options) => {
             } catch (error) {
                 Log.debug(error);
             }
+            // eslint-disable-next-line complexity
             peers.forEach((entry, peerid) => {
                 if (!entry.avatar) {
                     return;

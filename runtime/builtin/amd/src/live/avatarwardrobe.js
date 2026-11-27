@@ -83,29 +83,48 @@ const mix = (from, to, t) => {
  * @returns {Object} Painter.
  */
 const painter = (ctx) => {
-    const X = (u) => u * TEX.width;
-    const Y = (t) => (1 - (t + 1) / 2) * TEX.height;
+    const px = (u) => u * TEX.width;
+    const py = (t) => (1 - (t + 1) / 2) * TEX.height;
     const p = {
         ctx: ctx,
-        X: X,
-        Y: Y,
-        /** Fill everything. */
+        X: px,
+        Y: py,
+        /**
+         * Fill everything.
+         *
+         * @param {string} colour CSS colour.
+         * @returns {Object} The painter.
+         */
         fill(colour) {
             ctx.fillStyle = colour;
             ctx.fillRect(0, 0, TEX.width, TEX.height);
             return p;
         },
-        /** A band all round between two heights. */
+        /**
+         * A band all round between two heights.
+         *
+         * @param {number} t0 One height.
+         * @param {number} t1 The other height.
+         * @param {string} colour CSS colour.
+         * @returns {Object} The painter.
+         */
         band(t0, t1, colour) {
             ctx.fillStyle = colour;
-            ctx.fillRect(0, Y(Math.max(t0, t1)), TEX.width, Math.abs(Y(t0) - Y(t1)));
+            ctx.fillRect(0, py(Math.max(t0, t1)), TEX.width, Math.abs(py(t0) - py(t1)));
             return p;
         },
-        /** A polygon of [u, t] points, mirrored about the front middle when mirror. */
+        /**
+         * A polygon of [u, t] points, mirrored about the front middle when mirror.
+         *
+         * @param {number[][]} points [u, t] points.
+         * @param {string} colour CSS colour.
+         * @param {boolean} mirror Also its mirror image.
+         * @returns {Object} The painter.
+         */
         poly(points, colour, mirror = false) {
             const draw = (list) => {
                 ctx.beginPath();
-                list.forEach(([u, t], i) => (i ? ctx.lineTo(X(u), Y(t)) : ctx.moveTo(X(u), Y(t))));
+                list.forEach(([u, t], i) => (i ? ctx.lineTo(px(u), py(t)) : ctx.moveTo(px(u), py(t))));
                 ctx.closePath();
                 ctx.fillStyle = colour;
                 ctx.fill();
@@ -116,11 +135,19 @@ const painter = (ctx) => {
             }
             return p;
         },
-        /** A line of [u, t] points. */
+        /**
+         * A line of [u, t] points.
+         *
+         * @param {number[][]} points [u, t] points.
+         * @param {string} colour CSS colour.
+         * @param {number} width Line width (px).
+         * @param {boolean} mirror Also its mirror image.
+         * @returns {Object} The painter.
+         */
         line(points, colour, width = 2, mirror = false) {
             const draw = (list) => {
                 ctx.beginPath();
-                list.forEach(([u, t], i) => (i ? ctx.lineTo(X(u), Y(t)) : ctx.moveTo(X(u), Y(t))));
+                list.forEach(([u, t], i) => (i ? ctx.lineTo(px(u), py(t)) : ctx.moveTo(px(u), py(t))));
                 ctx.strokeStyle = colour;
                 ctx.lineWidth = width;
                 ctx.lineCap = 'round';
@@ -133,10 +160,19 @@ const painter = (ctx) => {
             }
             return p;
         },
-        /** A dot (a button, a stud) of radius r px. */
+        /**
+         * A dot (a button, a stud).
+         *
+         * @param {number} u Round the body.
+         * @param {number} t Height.
+         * @param {number} r Radius (px).
+         * @param {string} colour CSS colour.
+         * @param {string} rim CSS colour of a rim, or ''.
+         * @returns {Object} The painter.
+         */
         dot(u, t, r, colour, rim = '') {
             ctx.beginPath();
-            ctx.arc(X(u), Y(t), r, 0, Math.PI * 2);
+            ctx.arc(px(u), py(t), r, 0, Math.PI * 2);
             ctx.fillStyle = colour;
             ctx.fill();
             if (rim) {
@@ -146,13 +182,23 @@ const painter = (ctx) => {
             }
             return p;
         },
-        /** A rectangle from (u, t) of w (u) by h (t), with a seam line round it. */
+        /**
+         * A rectangle from (u, t) of w (u) by h (t), with a seam line round it.
+         *
+         * @param {number} u Left, round the body.
+         * @param {number} t Top height.
+         * @param {number} w Width (in u).
+         * @param {number} h Height (in t).
+         * @param {string} colour CSS colour.
+         * @param {string} seam CSS colour of the seam, or ''.
+         * @returns {Object} The painter.
+         */
         rect(u, t, w, h, colour, seam = '') {
             ctx.fillStyle = colour;
-            const x = X(u);
-            const y = Y(t);
-            const width = X(w);
-            const height = Math.abs(Y(t - h) - Y(t));
+            const x = px(u);
+            const y = py(t);
+            const width = px(w);
+            const height = Math.abs(py(t - h) - py(t));
             ctx.fillRect(x, y, width, height);
             if (seam) {
                 ctx.strokeStyle = seam;
@@ -163,7 +209,13 @@ const painter = (ctx) => {
             }
             return p;
         },
-        /** Tartan: crossing bands of colours over a base. */
+        /**
+         * Tartan: crossing bands of colours over a base.
+         *
+         * @param {string} base CSS colour.
+         * @param {Array[]} stripes [colour, at (0..1), width (px)] each.
+         * @returns {Object} The painter.
+         */
         tartan(base, stripes) {
             p.fill(base);
             ctx.globalAlpha = 0.55;
@@ -521,7 +573,6 @@ const MAKERS = {
     // Everyday clothes in the person's colours: a top with a ribbed crew neck, long sleeves and a hem
     // that falls over the waistband; trousers in a dark shade of the colour with a break over the shoe.
     plain: (kit, o) => {
-        const body = o.body;
         const top = mix(o.colour, '#ffffff', 0.06);
         const map = paintTexture(kit, (p) => {
             p.fill(top);

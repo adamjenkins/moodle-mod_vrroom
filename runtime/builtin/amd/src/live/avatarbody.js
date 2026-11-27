@@ -993,7 +993,7 @@ export const createTorso = (THREE, shape, materials, options = {}) => {
             }
             const points = part.map(([r, y]) => new THREE.Vector2(r * radius, y * half));
             const geometry = new THREE.LatheGeometry(points, TORSO_SEGMENTS);
-            // v by height over the whole torso, so a painted texture is not stretched where the outline turns.
+            // The texture's v by height over the whole torso, so a painted texture is not stretched where the outline turns.
             const position = geometry.attributes.position;
             const uv = geometry.attributes.uv;
             for (let i = 0; i < uv.count; i++) {
