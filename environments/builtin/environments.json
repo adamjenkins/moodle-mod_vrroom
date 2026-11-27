@@ -4467,7 +4467,7 @@
       "category": "work",
       "file": "rooms/fire-station/room.glb",
       "preview": "rooms/fire-station/preview.jpg",
-      "bytes": 2217096,
+      "bytes": 2219000,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
@@ -4487,7 +4487,7 @@
         ],
         "max": [
           10.0,
-          3.6,
+          6.4,
           13.5
         ]
       },
@@ -4806,10 +4806,248 @@
         }
       },
       "stats": {
-        "triangles": 30999,
-        "vertices": 40420,
+        "triangles": 31023,
+        "vertices": 40468,
         "textures": 14
-      }
+      },
+      "walkclear": 0.3,
+      "seats": [
+        {
+          "name": "desk_chair_1",
+          "position": [
+            4.853,
+            0.47,
+            5.109
+          ],
+          "yaw": -160.0,
+          "trigger": "desk-chair",
+          "approach": [
+            5.453,
+            0.0,
+            5.109
+          ]
+        },
+        {
+          "name": "chairs_1",
+          "position": [
+            1.5,
+            4.07,
+            2.11
+          ],
+          "yaw": 0.0,
+          "approach": [
+            1.825,
+            3.6,
+            1.547
+          ]
+        },
+        {
+          "name": "chairs_2",
+          "position": [
+            2.3,
+            4.07,
+            2.11
+          ],
+          "yaw": 0.0,
+          "approach": [
+            2.928,
+            3.6,
+            2.278
+          ]
+        },
+        {
+          "name": "chairs_3",
+          "position": [
+            1.5,
+            4.07,
+            3.49
+          ],
+          "yaw": -180.0,
+          "approach": [
+            1.5,
+            3.6,
+            4.14
+          ]
+        },
+        {
+          "name": "chairs_4",
+          "position": [
+            2.3,
+            4.07,
+            3.49
+          ],
+          "yaw": -180.0,
+          "approach": [
+            2.3,
+            3.6,
+            4.14
+          ]
+        },
+        {
+          "name": "sofa_1",
+          "position": [
+            3.5,
+            4.12,
+            0.47
+          ],
+          "yaw": 90.0,
+          "trigger": "sofa",
+          "approach": [
+            4.25,
+            3.6,
+            0.47
+          ]
+        },
+        {
+          "name": "sofa_2",
+          "position": [
+            3.5,
+            4.12,
+            1.33
+          ],
+          "yaw": 90.0,
+          "trigger": "sofa",
+          "approach": [
+            4.25,
+            3.6,
+            1.33
+          ]
+        },
+        {
+          "name": "bench_1",
+          "position": [
+            5.6,
+            0.46,
+            6.9
+          ],
+          "yaw": 0.0,
+          "approach": [
+            4.95,
+            0.0,
+            6.9
+          ]
+        },
+        {
+          "name": "bench_2",
+          "position": [
+            6.2,
+            0.46,
+            6.9
+          ],
+          "yaw": 0.0,
+          "approach": [
+            6.2,
+            0.0,
+            7.55
+          ]
+        },
+        {
+          "name": "bench_3",
+          "position": [
+            6.8,
+            0.46,
+            6.9
+          ],
+          "yaw": 0.0,
+          "approach": [
+            7.5,
+            0.0,
+            6.9
+          ]
+        }
+      ],
+      "slots": [
+        {
+          "name": "screen",
+          "kind": "board",
+          "position": [
+            4.76,
+            1.125,
+            4.1
+          ],
+          "yaw": -90.0,
+          "size": [
+            0.54,
+            0.31
+          ],
+          "node": "screen-face"
+        },
+        {
+          "name": "noticeboard",
+          "kind": "board",
+          "position": [
+            1.5,
+            1.5,
+            5.973
+          ],
+          "yaw": -180.0,
+          "size": [
+            1.0,
+            0.7
+          ],
+          "node": "noticeboard-face"
+        },
+        {
+          "name": "tv_corner",
+          "kind": "board",
+          "position": [
+            5.901,
+            5.125,
+            0.95
+          ],
+          "yaw": -90.0,
+          "size": [
+            1.22,
+            0.67
+          ],
+          "node": "tv-screen"
+        },
+        {
+          "name": "wall_map",
+          "kind": "frame",
+          "position": [
+            -0.963,
+            5.15,
+            3.0
+          ],
+          "yaw": 90.0,
+          "size": [
+            1.6,
+            1.1
+          ],
+          "node": "wall-map-face"
+        },
+        {
+          "name": "picture_1",
+          "kind": "frame",
+          "position": [
+            1.0,
+            5.35,
+            -5.923
+          ],
+          "yaw": 0.0,
+          "size": [
+            1.2,
+            0.8
+          ],
+          "node": "picture-1"
+        },
+        {
+          "name": "picture_2",
+          "kind": "frame",
+          "position": [
+            -0.923,
+            5.2,
+            -3.9
+          ],
+          "yaw": 90.0,
+          "size": [
+            0.9,
+            0.65
+          ],
+          "node": "picture-2"
+        }
+      ]
     },
     "airport": {
       "name": "room_airport",
