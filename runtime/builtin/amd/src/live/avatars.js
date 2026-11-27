@@ -67,6 +67,9 @@ const TURN_MIN_DOT = Math.cos((Math.PI / 180) / 2);
 /** An avatar without a pose for this long is hidden (ms). */
 const HIDE_AFTER = 3000;
 
+/** How often the floor under a peer is looked up (ms). */
+const FLOOR_MS = 200;
+
 /** Interpolation delay (ms). */
 const DELAY = 120;
 
@@ -152,6 +155,8 @@ const gesturesChanged = (a, b) => {
  */
 export const createAvatarLayer = (THREE, options) => {
     const live = options.live;
+    // The floor height at a point (the room's walk mesh) or null: options.floorAt(x, z, nearY).
+    const floorAt = typeof options.floorAt === 'function' ? options.floorAt : null;
     let mode = '3d';
     let roomroot = options.getRoomRoot ? options.getRoomRoot() : null;
     let sceneid = options.getSceneId ? options.getSceneId() : '';
@@ -720,6 +725,13 @@ export const createAvatarLayer = (THREE, options) => {
                     startFlash(entry, pose, now);
                 }
                 entry.lastpos = [Number(pose.h[0]) || 0, Number(pose.h[1]) || 0, Number(pose.h[2]) || 0];
+                // The floor under them (the room's walk mesh), looked up at most every FLOOR_MS, so their
+                // feet stand on it whatever their height; without it the avatar estimates it from the head.
+                if (floorAt && typeof entry.avatar.setGround === 'function' && !(now - (entry.floorat || -Infinity) < FLOOR_MS)) {
+                    entry.floorat = now;
+                    const floor = floorAt(entry.lastpos[0], entry.lastpos[2], entry.lastpos[1] - STANDING_HEAD_HEIGHT);
+                    entry.avatar.setGround(Number.isFinite(floor) ? floor : null);
+                }
                 entry.avatar.setPose(pose, entry.mode);
                 stepFlash(entry, now);
                 entry.avatar.setMicState(entry.mic);
