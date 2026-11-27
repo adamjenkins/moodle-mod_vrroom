@@ -562,7 +562,7 @@ test('skin tones colour the head and hands; match uses the body colour', () => {
     ({avatar} = build(design({color: 'teal'})));
     const skull = avatar.group.getObjectByName('skull');
     assert.equal(skull.material.color.getHex(), colour(COLOURS.teal));
-    assert.equal(avatar.group.getObjectByName('body').getObjectByProperty('isMesh', true).material, skull.material,
+    assert.equal(avatar.group.getObjectByName('body').getObjectByProperty('isMesh', true).material === skull.material, true,
         'one material, as before');
     avatar.dispose();
 });
@@ -574,7 +574,7 @@ test('the default design draws the first version: round head, no features, the s
     assert.equal(skull.geometry.parameters.radius, 0.12);
     assert.equal(skull.geometry.parameters.widthSegments, 20);
     ['nose', 'ears', 'beardface', 'beardlower', 'glasses'].forEach((name) => {
-        assert.equal(avatar.group.getObjectByName(name), undefined, name);
+        assert.equal(avatar.group.getObjectByName(name) === undefined, true, name);
     });
     assert.equal(avatar.group.getObjectByName('hair').children.length, 0);
     const names = ops.map((op) => op[0]);
@@ -653,7 +653,7 @@ test('ears show unless the hair covers them', () => {
         const {avatar} = build(design({hair, ears: true}));
         const ears = avatar.group.getObjectByName('ears');
         if (hairCoversEars(hair)) {
-            assert.equal(ears, undefined, hair);
+            assert.equal(ears === undefined, true, hair);
         } else {
             assert.equal(ears.children.length, 2, hair);
             assert.ok(triangles(ears) <= 200, hair);
@@ -661,7 +661,7 @@ test('ears show unless the hair covers them', () => {
         avatar.dispose();
     });
     const {avatar} = build(design({hair: 'short'}));
-    assert.equal(avatar.group.getObjectByName('ears'), undefined, 'no ears by default');
+    assert.equal(avatar.group.getObjectByName('ears') === undefined, true, 'no ears by default');
     avatar.dispose();
 });
 
@@ -719,8 +719,8 @@ test('every value of every key builds, also on the look without a design', () =>
         });
     });
     const {avatar} = build(null);
-    assert.equal(avatar.group.getObjectByName('skull'), undefined, 'the first look has its own head');
-    assert.equal(avatar.group.getObjectByName('hair'), undefined);
+    assert.equal(avatar.group.getObjectByName('skull') === undefined, true, 'the first look has its own head');
+    assert.equal(avatar.group.getObjectByName('hair') === undefined, true);
     avatar.dispose();
 });
 
@@ -797,10 +797,10 @@ test('hats sit on top of the hair and leave out what they would squash', () => {
             });
         });
         const mohawk = build(design({hair: 'mohawk', hat})).avatar;
-        assert.equal(mohawk.group.getObjectByName('spikes'), undefined, `${hat}: no spikes`);
+        assert.equal(mohawk.group.getObjectByName('spikes') === undefined, true, `${hat}: no spikes`);
         mohawk.dispose();
         const topknot = build(design({hair: 'topknot', hat})).avatar;
-        assert.equal(topknot.group.getObjectByName('knot'), undefined, `${hat}: no knot`);
+        assert.equal(topknot.group.getObjectByName('knot') === undefined, true, `${hat}: no knot`);
         topknot.dispose();
     });
     // Without a hat the spikes and the knot are there, and the afro is taller.
@@ -841,7 +841,7 @@ test('hair that leaves the ears free is cut round them', () => {
     const plain = build(design({hair: 'short'})).avatar;
     const cut = build(design({hair: 'short', ears: true})).avatar;
     assert.equal(plain.group.getObjectByName('hair').children.length, 2);
-    assert.equal(plain.group.getObjectByName('earcut'), undefined);
+    assert.equal(plain.group.getObjectByName('earcut') === undefined, true);
     assert.equal(cut.group.getObjectByName('hair').children.length, 2);
     assert.ok(cut.group.getObjectByName('earcut'));
     plain.dispose();
@@ -1206,10 +1206,10 @@ test('a body costume replaces the body, carries the head at its neck and takes t
     const meshes = costume.children.filter((child) => child.isMesh && child.name !== 'costumelight');
     const suit = meshes.find((mesh) => mesh.material.name === 'suit');
     const skin = meshes.find((mesh) => mesh.material.name === 'skin');
-    assert.notEqual(suit.material, MATERIALS.suit);
+    assert.equal(suit.material !== MATERIALS.suit, true);
     assert.equal(suit.material.color.getHex(), new THREE.Color(COLOURS.pink).getHex());
     assert.equal(MATERIALS.suit.color.getHex(), 0x222222, 'the shared model keeps its colour');
-    assert.equal(skin.material, MATERIALS.skin);
+    assert.equal(skin.material === MATERIALS.skin, true);
     // The head (scaled by headscale) sits at the neck point, and the costume turns with the head's yaw.
     avatar.setPose(turned(Math.PI / 2), '3d');
     g.updateMatrixWorld(true);
@@ -1328,7 +1328,7 @@ test('the pirate hat sits on the head, leaves out what a hat would squash, and t
     const hat = g.getObjectByName('hat');
     assert.ok(hat && hat.userData.vrroomCostume, 'the model hat');
     assert.equal(hat.parent.name, 'headparts', 'on the head (grows with it)');
-    assert.equal(g.getObjectByName('spikes'), undefined, 'no spikes under it');
+    assert.equal(g.getObjectByName('spikes') === undefined, true, 'no spikes under it');
     const box = new THREE.Box3().setFromPoints(headVertices(avatar, hat));
     assert.ok(Math.abs(box.min.y - 0.045) < 1e-6, 'at its offset above the head centre');
     avatar.setPose(turned(0), '3d');
@@ -1341,7 +1341,7 @@ test('the pirate hat sits on the head, leaves out what a hat would squash, and t
     const errors = [];
     const wrong = await dressed({outfit: 'hat-test', hat: 'pirate', hair: 'mohawk'}, {outfit: URLS.hat, hat: URLS.suit},
         {onError: (error) => errors.push(error)});
-    assert.equal(wrong.group.getObjectByName('costume'), undefined);
+    assert.equal(wrong.group.getObjectByName('costume') === undefined, true);
     assert.equal(wrong.group.getObjectByName('body').visible, true);
     assert.ok(wrong.group.getObjectByName('spikes'), 'no hat: the spikes are back');
     assert.equal(errors.length, 2);
@@ -1372,7 +1372,7 @@ test('without a model, or when it fails to load, the avatar looks as it does wit
     // An outfit of "none" ignores the assets.
     const none = await dressed({hair: 'mohawk'}, {outfit: URLS.suit});
     assert.equal(triangles(none.group), count);
-    assert.equal(none.group.getObjectByName('costume'), undefined);
+    assert.equal(none.group.getObjectByName('costume') === undefined, true);
     // A loader that is missing altogether fails the same way.
     const entry = loadCostume({Box3: THREE.Box3}, 'https://example.org/costumes/none.glb');
     assert.equal(await entry.promise, null);
@@ -1401,7 +1401,7 @@ test('changing or taking off a costume puts the face screen back on the head', a
     assert.ok(g.getObjectByName('costume'));
     // Off again.
     avatar.setAppearance(design({}), '', {});
-    assert.equal(g.getObjectByName('costume'), undefined);
+    assert.equal(g.getObjectByName('costume') === undefined, true);
     assert.equal(g.getObjectByName('body').visible, true);
     assert.equal(g.getObjectByName('outfit').children.length, 0);
     avatar.dispose();
@@ -1471,4 +1471,61 @@ test('hands: spheres by default, styled meshes that follow the gesture, resting 
     avatar.setPose({h: [0, 1.6, 0, 0, 0, 0, 1], l: null, r: grip, g: [0, 0, 1, 0.95], rv: 0}, 'vr');
     assert.equal(hand().parent.visible, false, 'a faded hand is hidden');
     avatar.dispose();
+});
+
+test('a costumed avatar walking and then seated for thousands of frames keeps its parts and memory flat', async() => {
+    // The hanging cloth is reshaped every frame, the legs are placed every frame: nothing may be made per frame.
+    const v8 = await import('node:v8');
+    const vm = await import('node:vm');
+    v8.setFlagsFromString('--expose-gc');
+    const gc = vm.runInNewContext('gc');
+    const avatar = createAvatar(THREE, design({outfit: 'labcoat', hair: 'long', body: 'broad'}), {name: 'Soak', seed: 's'});
+    const ids = () => {
+        let count = 0;
+        let newest = 0;
+        avatar.group.traverse((child) => {
+            count++;
+            if (child.geometry) {
+                newest = Math.max(newest, child.geometry.id);
+            }
+            if (child.material) {
+                newest = Math.max(newest, child.material.id || 0);
+            }
+        });
+        return {count, newest};
+    };
+    const q = [0, 0, 0, 1];
+    let x = 0;
+    let at = 1000;
+    const step = (frames, seated) => {
+        for (let i = 0; i < frames; i++) {
+            at += 16.7;
+            if (!seated) {
+                x += 1.3 * 0.0167;
+            }
+            globalThis.performance.now = () => at;
+            avatar.setPose({h: [x, seated ? 1.2 : 1.6, 0, ...q], l: null, r: null}, '3d');
+        }
+    };
+    const realnow = globalThis.performance.now;
+    try {
+        step(300, false);
+        gc();
+        const before = ids();
+        const heap = process.memoryUsage().heapUsed;
+        step(3000, false);
+        avatar.sit({position: [x, 0.46, 0], yaw: 0});
+        step(1500, true);
+        avatar.stand();
+        step(600, false);
+        gc();
+        const after = ids();
+        const grown = process.memoryUsage().heapUsed - heap;
+        assert.equal(after.count, before.count, 'the same parts');
+        assert.equal(after.newest, before.newest, 'no geometry or material made per frame');
+        assert.ok(grown < 4e6, `heap grew ${Math.round(grown / 1e3)} kB over 5100 frames`);
+    } finally {
+        globalThis.performance.now = realnow;
+        avatar.dispose();
+    }
 });
