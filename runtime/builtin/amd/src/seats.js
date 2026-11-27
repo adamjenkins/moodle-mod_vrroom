@@ -43,8 +43,8 @@ const REACH = 0.45;
 /** @var {number} Height (m) of a seated person's eye above the seat surface. */
 export const SEATED_EYE = 0.8;
 
-/** @var {number} How near (m) the walker must be to the standing point to sit at once. */
-const NEAR = 0.8;
+/** @var {number} How near (m) the walker must be to the standing point to sit (the ride passes through it). */
+const NEAR = 1.2;
 
 /** @var {number} How far (m) a person must keep from a standing point for it to be free. */
 const CLEAR = 0.5;
@@ -166,7 +166,7 @@ export const createSeats = (THREE, env) => {
         const seat = seats[i];
         const eye = Number(env.eye) || 1.6;
         const point = [seat.position[0], seat.position[1] + SEATED_EYE - eye, seat.position[2]];
-        if (controls.sit(point, seat.yaw, onLeave)) {
+        if (controls.sit(point, seat.yaw, onLeave, seat.approach)) {
             setMine(i + 1);
             say('seatsitting', label(seat));
         }

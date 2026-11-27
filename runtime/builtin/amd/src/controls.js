@@ -2508,13 +2508,19 @@ export const attach = (camera, canvas, options = {}) => {
          * @param {number[]} point Where the walker's position goes, [x, y, z] (seat surface y + 0.8 - eye height).
          * @param {number} seatyaw The way the seated person faces, in degrees (as an item's rotation y).
          * @param {Function} onLeave Called with the reason when the walker wants to or has to stop sitting.
+         * @param {number[]} [via] A floor point the ride passes first (the seat's standing point).
          * @returns {boolean} Whether the sitting began.
          */
-        sit(point, seatyaw, onLeave) {
+        sit(point, seatyaw, onLeave, via) {
             const from = [position.x, position.y, position.z];
             const to = point.map(Number);
+            const path = [from];
+            if (Array.isArray(via) && Math.hypot(via[0] - from[0], via[2] - from[2]) > 0.05) {
+                path.push(via.map(Number));
+            }
+            path.push(to);
             const begun = Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]) < 1e-3
-                ? true : this.rideAlong([from, to], SIT_TIME, null, {seat: true, land: false});
+                ? true : this.rideAlong(path, SIT_TIME + (path.length > 2 ? 0.4 : 0), null, {seat: true, land: false});
             if (!begun) {
                 return false;
             }

@@ -2561,6 +2561,16 @@ const run = (p) => {
             return true;
         },
         currentScene: () => sceneid(),
+        // Stand somewhere, read where, and find a room point on the page: a test then clicks there for real.
+        place: (position, yawdeg) => controls.teleport(position, yawdeg),
+        position: () => controls.getPosition(),
+        screenOf: (point) => {
+            const v = new THREE.Vector3(Number(point[0]), Number(point[1]), Number(point[2])).project(camera);
+            const rect = canvas.getBoundingClientRect();
+            return v.z > 1 ? null : [rect.left + (v.x + 1) / 2 * rect.width, rect.top + (1 - v.y) / 2 * rect.height];
+        },
+        seat: () => seats.current(),
+        peers: () => (avatars ? avatars.getPeerPositions3D() : []),
         movement: () => controls.getMovement(),
         setMovement: (state) => controls.setMovement(state),
         home: () => goHome(),
