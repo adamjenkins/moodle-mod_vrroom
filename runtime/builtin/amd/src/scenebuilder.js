@@ -828,6 +828,59 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
         record.sphere.material.map.needsUpdate = true;
     };
 
+    // A station attached to a picture or an object: its marker and label sit just under the thing's
+    // lower edge, a little in front, never over its middle (the student came to look at it). The done
+    // moment plays there too (the sparks are on the marker). Checked again now and then while models load.
+    const tuckbox = new THREE.Box3();
+    const tuckpoint = new THREE.Vector3();
+    const tuckfront = new THREE.Vector3();
+    const tuckMarker = (record, dt) => {
+        record.tuckclock = (record.tuckclock || 0) - dt;
+        if (record.tuckclock > 0 || record.tuckdone) {
+            return;
+        }
+        record.tuckclock = 0.5;
+        const openers = [];
+        items.forEach((other) => {
+            if (other.item.opens === record.item.id && (other.item.kind === 'image' || other.item.kind === 'model' ||
+                    other.item.kind === 'media')) {
+                openers.push(other);
+            }
+        });
+        if (!openers.length) {
+            record.tuckdone = true;
+            return;
+        }
+        tuckbox.makeEmpty();
+        openers.forEach((other) => tuckbox.expandByObject(other.group));
+        if (tuckbox.isEmpty()) {
+            return;
+        }
+        tuckbox.getCenter(tuckpoint);
+        // In front: along the first opener's facing (+z of its group).
+        tuckfront.set(0, 0, 1).applyQuaternion(openers[0].group.getWorldQuaternion(new THREE.Quaternion()));
+        tuckpoint.y = tuckbox.min.y - BADGE_SIZE / 2 - 0.06;
+        tuckpoint.addScaledVector(tuckfront, 0.08);
+        const parent = record.group.parent;
+        if (!parent) {
+            return;
+        }
+        parent.worldToLocal(tuckpoint);
+        const dy = record.group.position.y - tuckpoint.y;
+        record.group.position.copy(tuckpoint);
+        if (record.ring) {
+            record.ring.position.y += dy;
+        }
+        if (record.label) {
+            // The name under the marker, clear of the picture.
+            record.label.position.y = -(BADGE_SIZE / 2 + 0.12);
+        }
+        record.group.updateMatrixWorld(true);
+        // Models may still be loading: look again for a few seconds, then stop.
+        record.tucks = (record.tucks || 0) + 1;
+        record.tuckdone = record.tucks >= 10;
+    };
+
     const buildHotspot = (record) => {
         const item = record.item;
         const canvas = document.createElement('canvas');
@@ -1011,7 +1064,11 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
             const image = texture.image || {};
             const aspect = image.width > 0 && image.height > 0 ? image.height / image.width : 0.75;
             // Both sides show the picture the right way round (a sign with text on it, say).
-            const plane = twoFaced(new THREE.PlaneGeometry(width, width * aspect), new THREE.MeshBasicMaterial({map: texture}));
+            // A little in front of the wall or panel it hangs on, and drawn over it, so its edges are clean.
+            texture.anisotropy = 4;
+            const plane = twoFaced(new THREE.PlaneGeometry(width, width * aspect), new THREE.MeshBasicMaterial({map: texture,
+                polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2}));
+            plane.position.z = 0.012;
             record.group.remove(placeholder);
             disposeTree(placeholder);
             record.group.add(plane);
@@ -1486,6 +1543,9 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
                         }
                     }
                     record.sphere.scale.set(size, size, 1);
+                    if (!editor && !panoramic && record.bob) {
+                        tuckMarker(record, dt);
+                    }
                     if (record.bob && !editor) {
                         // A gentle bob: 2 cm in all, one every BOB_PERIOD seconds, none under reduced motion.
                         record.bob.position.y = still ? 0 : BOB_HEIGHT * Math.sin(t * Math.PI * 2 / BOB_PERIOD +
@@ -1768,7 +1828,8 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
                 where.divideScalar(distance);
                 return faces.some((f) => f.distance < distance - 0.1 && f.direction.dot(where) >= f.cos);
             };
-            const step = Math.min(1, Math.max(0, Number(dt) || 0) / YIELD_TIME) * (1 - YIELD_OPACITY);
+            // Over a face a label goes right away (to 0, not a ghost); a role card only dims them.
+            const step = Math.min(1, Math.max(0, Number(dt) || 0) / YIELD_TIME);
             const toward = (value, goal) => {
                 const now = value === undefined ? 1 : value;
                 return goal < now ? Math.max(goal, now - step) : Math.min(goal, now + step);
@@ -1781,11 +1842,15 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
                 const face = covered(record.badgecanvas ? record.sphere : null) || covered(record.label);
                 const base = record.baseopacity === undefined ? 1 : record.baseopacity;
                 if (record.badgecanvas && record.sphere) {
-                    record.markeryield = toward(record.markeryield, face ? YIELD_OPACITY : 1);
+                    record.markeryield = toward(record.markeryield, face ? 0 : 1);
                     record.sphere.material.opacity = base * record.markeryield;
                 }
                 if (record.label) {
-                    record.labelyield = toward(record.labelyield, face || dimlabels ? YIELD_OPACITY : 1);
+                    let goal = dimlabels ? YIELD_OPACITY : 1;
+                    if (face) {
+                        goal = 0;
+                    }
+                    record.labelyield = toward(record.labelyield, goal);
                     const shown = record.labelshown === undefined ? 1 : record.labelshown;
                     record.label.material.opacity = base * shown * record.labelyield;
                 }

@@ -47,6 +47,9 @@ const DWELL_ANGLE = 35;
 /** How near a station's content (on the floor plane) the walker's eyes must be for the dwell to count (m). */
 const DWELL_RANGE = 2.5;
 
+/** Faster than this on the floor (m/s) is walking: the look only counts while the student stands (nearly) still. */
+const DWELL_STILL_SPEED = 0.35;
+
 /** How far above or below the eyes the content may be for the dwell (m): no dwell from another floor. */
 const DWELL_HEIGHT = 2.2;
 
@@ -328,6 +331,8 @@ export const createStations = (THREE, env) => {
     // zone box is: from the viewing spot a walk to it ends at, not at the marker. Otherwise (AR, MR) only
     // the zones the walker stands in dwell, as before.
     const eye = new THREE.Vector3();
+    // Where the eyes were the frame before, for the walking speed.
+    let lasteye = null;
     const forward = new THREE.Vector3();
     const target = new THREE.Vector3();
     // Looked-at points by station record: {look: THREE.Vector3, time}, kept LOOK_REFRESH seconds.
@@ -401,6 +406,10 @@ export const createStations = (THREE, env) => {
         }
         camera.getWorldPosition(eye);
         camera.getWorldDirection(forward);
+        // Walking past a station (or to another one with "Take me there") never completes it.
+        const moving = !!lasteye && dt > 0 && Math.hypot(eye.x - lasteye.x, eye.z - lasteye.z) / dt > DWELL_STILL_SPEED;
+        lasteye = lasteye || new THREE.Vector3();
+        lasteye.copy(eye);
         Array.from(zones).forEach((zoneid) => {
             const records = handle.stationsInZone(zoneid);
             if (!records.length) {
@@ -440,7 +449,7 @@ export const createStations = (THREE, env) => {
                 return;
             }
             dwell = dwell || {time: 0, id: null, handle: handle};
-            if (bestcos >= mincos) {
+            if (bestcos >= mincos && !moving) {
                 dwell.time += dt;
             } else {
                 // Looking away lets the arc run back down (twice as fast as it fills).
