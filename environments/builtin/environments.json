@@ -3303,7 +3303,7 @@
       "category": "learning",
       "file": "rooms/escape-lab/room.glb",
       "preview": "rooms/escape-lab/preview.jpg",
-      "bytes": 2131744,
+      "bytes": 2132124,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
@@ -3323,7 +3323,7 @@
         ],
         "max": [
           5.5,
-          3.05,
+          5.4,
           6.5
         ]
       },
@@ -3488,7 +3488,214 @@
         "triangles": 34386,
         "vertices": 36800,
         "textures": 19
-      }
+      },
+      "walkclear": 0.3,
+      "seats": [
+        {
+          "name": "stools_1",
+          "position": [
+            -2.08,
+            0.68,
+            -2.6
+          ],
+          "yaw": 90.0,
+          "approach": [
+            -2.611,
+            0.0,
+            -2.458
+          ]
+        },
+        {
+          "name": "stools_2",
+          "position": [
+            -2.08,
+            0.68,
+            -1.4
+          ],
+          "yaw": 90.0,
+          "approach": [
+            -2.469,
+            0.0,
+            -1.789
+          ]
+        },
+        {
+          "name": "stools_3",
+          "position": [
+            -2.08,
+            0.68,
+            -0.2
+          ],
+          "yaw": 90.0,
+          "approach": [
+            -2.08,
+            0.0,
+            0.35
+          ]
+        },
+        {
+          "name": "stools_4",
+          "position": [
+            -2.08,
+            0.68,
+            1.0
+          ],
+          "yaw": 90.0,
+          "approach": [
+            -2.08,
+            0.0,
+            1.55
+          ]
+        },
+        {
+          "name": "stools_5",
+          "position": [
+            2.42,
+            0.68,
+            -2.6
+          ],
+          "yaw": -90.0,
+          "approach": [
+            2.853,
+            0.0,
+            -2.35
+          ]
+        },
+        {
+          "name": "stools_6",
+          "position": [
+            2.42,
+            0.68,
+            -1.4
+          ],
+          "yaw": -90.0,
+          "approach": [
+            2.853,
+            0.0,
+            -1.15
+          ]
+        },
+        {
+          "name": "stools_7",
+          "position": [
+            2.42,
+            0.68,
+            -0.2
+          ],
+          "yaw": -90.0,
+          "approach": [
+            2.853,
+            0.0,
+            0.05
+          ]
+        },
+        {
+          "name": "stools_8",
+          "position": [
+            2.42,
+            0.68,
+            1.0
+          ],
+          "yaw": -90.0,
+          "approach": [
+            2.853,
+            0.0,
+            1.25
+          ]
+        },
+        {
+          "name": "desk_chair_1",
+          "position": [
+            3.3,
+            0.47,
+            5.29
+          ],
+          "yaw": 0.0,
+          "trigger": "desk-chair",
+          "approach": [
+            3.9,
+            0.0,
+            5.29
+          ]
+        }
+      ],
+      "slots": [
+        {
+          "name": "chart_body",
+          "kind": "frame",
+          "position": [
+            5.463,
+            1.85,
+            2.25
+          ],
+          "yaw": -90.0,
+          "size": [
+            0.42,
+            0.6
+          ],
+          "node": "chart-body-face"
+        },
+        {
+          "name": "north_wall_west",
+          "kind": "frame",
+          "position": [
+            -0.9,
+            1.8,
+            -6.453
+          ],
+          "yaw": 0.0,
+          "size": [
+            0.9,
+            0.65
+          ],
+          "node": "chart-solar-face"
+        },
+        {
+          "name": "noticeboard",
+          "kind": "board",
+          "position": [
+            -3.5,
+            2.33,
+            -6.443
+          ],
+          "yaw": 0.0,
+          "size": [
+            1.1,
+            0.8
+          ],
+          "node": "noticeboard-face"
+        },
+        {
+          "name": "chart_plant",
+          "kind": "frame",
+          "position": [
+            -5.463,
+            1.8,
+            -2.8
+          ],
+          "yaw": 90.0,
+          "size": [
+            0.5,
+            0.7
+          ],
+          "node": "chart-plant-face"
+        },
+        {
+          "name": "loft_south",
+          "kind": "frame",
+          "position": [
+            -5.423,
+            4.5,
+            -0.15
+          ],
+          "yaw": 90.0,
+          "size": [
+            0.8,
+            0.6
+          ],
+          "node": "picture-1"
+        }
+      ]
     },
     "cafe-bar": {
       "name": "room_cafe_bar",
