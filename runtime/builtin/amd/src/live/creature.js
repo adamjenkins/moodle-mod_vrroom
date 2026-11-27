@@ -334,10 +334,10 @@ const keyframes = (t, keys) => {
 
 /** The cat standing: the base every other pose changes. */
 const CAT_STAND = Object.freeze({
-    rearh: 0.232, rearz: 0.09, fronth: 0.226, frontz: -0.09, arch: 0.01, neck: 0.72,
+    rearh: 0.236, rearz: 0.09, fronth: 0.226, frontz: -0.09, arch: 0.01, neck: 0.72,
     headyaw: 0, headpitch: -0.1, headroll: 0,
     lfx: -0.031, lfy: 0, lfz: -0.093, lfa: 0.05, lfc: 0, rfx: 0.031, rfy: 0, rfz: -0.093, rfa: 0.05, rfc: 0,
-    lhx: -0.038, lhy: 0, lhz: 0.102, lha: 0.3, lhc: 0, rhx: 0.038, rhy: 0, rhz: 0.102, rha: 0.3, rhc: 0,
+    lhx: -0.038, lhy: 0, lhz: 0.096, lha: 0.2, lhc: 0, rhx: 0.038, rhy: 0, rhz: 0.096, rha: 0.2, rhc: 0,
     tailbase: -0.55, tailcurl: 0.11, tailside: 0, tailwave: 0.22, tailrate: 0.3, tailpuff: 0,
     ears: 0, blink: 0, squash: 0, pitch: 0, ground: 1,
 });
@@ -422,16 +422,16 @@ const SPEEDS = Object.freeze({start: 0.06, stop: 0.03, trot: 0.85, run: 1.8, hys
  * paw) [side, front to back]; head: the parts in the head's frame (drawn scale times).
  */
 const CAT = Object.freeze({
-    body: {rings: 26, around: 12, rumpout: 0.042, profile: [
+    body: {rings: 24, around: 14, rumpout: 0.042, profile: [
         [0, 0.016, 0.016, 0.03], [0.06, 0.043, 0.046, 0.034], [0.14, 0.054, 0.058, 0.038], [0.22, 0.056, 0.062, 0.04],
         [0.32, 0.05, 0.059, 0.042], [0.42, 0.047, 0.058, 0.042], [0.52, 0.051, 0.066, 0.045], [0.6, 0.053, 0.07, 0.044],
         [0.68, 0.046, 0.058, 0.034], [0.78, 0.037, 0.042, 0.014], [0.9, 0.034, 0.036, 0.004], [1, 0.028, 0.028, 0]]},
-    hip: {down: 0.058, out: 0.034},
+    hip: {down: 0.046, out: 0.034},
     shoulder: {down: 0.062, out: 0.028, fwd: 0.004},
-    front: {upper: 0.062, lower: 0.078, foot: 0.028, rings: 9, around: 8,
+    front: {upper: 0.062, lower: 0.078, foot: 0.028, rings: 8, around: 10,
         radii: [[0.031, 0.036], [0.028, 0.032], [0.019, 0.02], [0.0135, 0.015], [0.013, 0.014]],
         paw: [0.0175, 0.012, 0.022], pole: [0, -0.35, 1]},
-    hind: {upper: 0.082, lower: 0.085, foot: 0.058, rings: 9, around: 8,
+    hind: {upper: 0.08, lower: 0.08, foot: 0.066, rings: 8, around: 10,
         radii: [[0.036, 0.052], [0.034, 0.047], [0.021, 0.024], [0.0135, 0.016], [0.013, 0.014]],
         paw: [0.0175, 0.012, 0.023], pole: [0, -0.2, -1]},
     neck: {length: 0.068},
@@ -595,9 +595,15 @@ const coatColour = (coat, region, at) => {
             if (e < -0.4 || (u > 0.66 && e < 0.2)) {
                 return c.base;
             }
-            const n = blotch(u * 0.6, (x + e) * 0.25, 0);
-            // eslint-disable-next-line no-nested-ternary
-            return n > 0.55 ? c.light : (n < -0.75 ? c.dark : c.base);
+            // Round patches: discs measured in metres over the body's surface (u along about 0.45 m,
+            // the angle round about 0.05 m per radian), the first that holds the point wins.
+            const a = Math.atan2(e, x);
+            const hit = coat.patches.find((p) => {
+                let da = a - p.a;
+                da = Math.atan2(Math.sin(da), Math.cos(da));
+                return Math.hypot((u - p.u) * 0.45, da * 0.05) < p.r;
+            });
+            return hit ? c[hit.colour] : c.base;
         }
         if (kind === 'points') {
             // eslint-disable-next-line no-nested-ternary
@@ -882,7 +888,11 @@ export const createCreature = (THREE, options = {}) => {
             ear: col(def.ear), iris: col(def.iris), pupil: col('#141214'), lid: col(def.dark)};
         colours0.mid = colours0.base.clone().lerp(colours0.dark, 0.5);
         colours0.shade = colours0.base.clone().lerp(colours0.dark, 0.18);
-        const coat = {pattern: def.pattern, colours: colours0, phase: phases, flip: flip};
+        // The calico's patches on the back and flanks, from the seed.
+        const prnd = random(seed + ':patches');
+        const patches = [0, 1, 2, 3, 4, 5].map((i) => ({u: 0.08 + prnd() * 0.56, a: 0.2 + prnd() * 2.75,
+            r: 0.036 + prnd() * 0.03, colour: i % 2 ? 'dark' : 'light'}));
+        const coat = {pattern: def.pattern, colours: colours0, phase: phases, flip: flip, patches: patches};
         /**
          * Write one corner's colour.
          *
