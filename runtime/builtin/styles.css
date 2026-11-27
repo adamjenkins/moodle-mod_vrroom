@@ -1693,3 +1693,39 @@ html.vrroom-noscroll body {
         }
     }
 }
+
+/* Fullscreen before joining: the live room panel under the room is a compact dark bar (what joining
+   shares, then the rooms with Join), so the room keeps most of the screen. */
+.vrroom-viewport.vrroom-fullscreen > .vrroom-liveroom {
+    flex: 0 0 auto;
+    max-height: 9rem;
+    margin: 0;
+    padding: 0.5rem 0.75rem;
+    overflow-y: auto;
+    font-size: 0.8125rem;
+    color: #f4f6f8;
+    background-color: #20242a;
+    border-top: 1px solid rgba(255, 255, 255, 0.16);
+    --bs-secondary-color: rgba(244, 246, 248, 0.72);
+    --bs-list-group-color: #f4f6f8;
+    --bs-list-group-bg: transparent;
+    --bs-link-color-rgb: 255, 193, 7;
+}
+
+.vrroom-viewport.vrroom-fullscreen > .vrroom-liveroom h3,
+.vrroom-viewport.vrroom-fullscreen > .vrroom-liveroom [data-region="vrroom-live-roomsheading"] {
+    display: none;
+}
+
+.vrroom-viewport.vrroom-fullscreen > .vrroom-liveroom p {
+    margin-bottom: 0.25rem;
+}
+
+.vrroom-viewport.vrroom-fullscreen > .vrroom-liveroom .list-group-item,
+.vrroom-viewport.vrroom-fullscreen > .vrroom-liveroom .card {
+    padding-top: 0.25rem;
+    padding-bottom: 0.25rem;
+    color: inherit;
+    background-color: transparent;
+    border-color: rgba(255, 255, 255, 0.16);
+}
