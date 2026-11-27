@@ -30,7 +30,7 @@
 
     Context variables required for this template:
     * headingid - id of the heading
-    * str - texts: editorslots, editorslots_help, editorslotempty, editorslotfill, editorslotswap, editorslotdescribe,
+    * labels - texts: editorslots, editorslots_help, editorslotempty, editorslotfill, editorslotswap, editorslotdescribe,
       editorslotremove, editorslotgone, editorslotgone_help, editorslotkeep, editorslotmove, editorslotnoempty
     * hasrows, rows - slots: name, label, kindlabel, filled, id, picture, hasalt, filllabel, swaplabel,
       describelabel, removelabel
@@ -39,7 +39,7 @@
     Example context (json):
     {
         "headingid": "vrroom-editor-slots-1-heading",
-        "str": {"editorslots": "Picture slots", "editorslots_help": "Places this room has made for pictures.",
+        "labels": {"editorslots": "Picture slots", "editorslots_help": "Places this room has made for pictures.",
                 "editorslotempty": "Empty", "editorslotfill": "Fill", "editorslotswap": "Swap",
                 "editorslotdescribe": "Description", "editorslotremove": "Remove",
                 "editorslotgone": "Pictures whose slot is gone", "editorslotgone_help": "The picture stays where it was.",
@@ -61,35 +61,35 @@
                   "empty": [{"name": "north_wall_2", "label": "North wall 2"}]}]
     }
 }}
-<h3 class="h6 mt-2 mb-1" id="{{headingid}}">{{str.editorslots}}</h3>
-<p class="small text-body-secondary mb-1">{{str.editorslots_help}}</p>
+<h3 class="h6 mt-2 mb-1" id="{{headingid}}">{{labels.editorslots}}</h3>
+<p class="small text-body-secondary mb-1">{{labels.editorslots_help}}</p>
 {{#hasrows}}
 <ul class="list-unstyled mb-2" aria-labelledby="{{headingid}}">
     {{#rows}}
     <li class="d-flex flex-wrap align-items-center gap-1 py-1 border-bottom">
         <span class="flex-grow-1">
             <strong>{{label}}</strong> <span class="text-body-secondary">({{kindlabel}})</span>:
-            {{#filled}}{{picture}}{{/filled}}{{^filled}}<em>{{str.editorslotempty}}</em>{{/filled}}
+            {{#filled}}{{picture}}{{/filled}}{{^filled}}<em>{{labels.editorslotempty}}</em>{{/filled}}
         </span>
         {{^filled}}
         <button type="button" class="btn btn-sm btn-primary" data-action="vrroom-slot-fill" data-slot="{{name}}"
-                aria-label="{{filllabel}}">{{str.editorslotfill}}</button>
+                aria-label="{{filllabel}}">{{labels.editorslotfill}}</button>
         {{/filled}}
         {{#filled}}
         <button type="button" class="btn btn-sm btn-secondary" data-action="vrroom-slot-swap" data-slot="{{name}}"
-                aria-label="{{swaplabel}}">{{str.editorslotswap}}</button>
+                aria-label="{{swaplabel}}">{{labels.editorslotswap}}</button>
         <button type="button" class="btn btn-sm btn-secondary" data-action="vrroom-slot-describe" data-id="{{id}}"
-                aria-label="{{describelabel}}">{{str.editorslotdescribe}}{{^hasalt}} *{{/hasalt}}</button>
+                aria-label="{{describelabel}}">{{labels.editorslotdescribe}}{{^hasalt}} *{{/hasalt}}</button>
         <button type="button" class="btn btn-sm btn-outline-danger" data-action="vrroom-slot-remove" data-id="{{id}}"
-                aria-label="{{removelabel}}">{{str.editorslotremove}}</button>
+                aria-label="{{removelabel}}">{{labels.editorslotremove}}</button>
         {{/filled}}
     </li>
     {{/rows}}
 </ul>
 {{/hasrows}}
 {{#hasgone}}
-<h4 class="h6 mb-1">{{str.editorslotgone}}</h4>
-<p class="small text-body-secondary mb-1">{{str.editorslotgone_help}}</p>
+<h4 class="h6 mb-1">{{labels.editorslotgone}}</h4>
+<p class="small text-body-secondary mb-1">{{labels.editorslotgone_help}}</p>
 <ul class="list-unstyled mb-2">
     {{#gone}}
     <li class="d-flex flex-wrap align-items-center gap-1 py-1 border-bottom">
@@ -100,11 +100,11 @@
             {{#empty}}<option value="{{name}}">{{label}}</option>{{/empty}}
         </select>
         <button type="button" class="btn btn-sm btn-secondary" data-action="vrroom-slot-move" data-id="{{id}}"
-                aria-label="{{movelabel}}">{{str.editorslotmove}}</button>
+                aria-label="{{movelabel}}">{{labels.editorslotmove}}</button>
         {{/hasempty}}
-        {{^hasempty}}<span class="small text-body-secondary">{{str.editorslotnoempty}}</span>{{/hasempty}}
+        {{^hasempty}}<span class="small text-body-secondary">{{labels.editorslotnoempty}}</span>{{/hasempty}}
         <button type="button" class="btn btn-sm btn-outline-secondary" data-action="vrroom-slot-keep" data-id="{{id}}"
-                aria-label="{{keeplabel}}">{{str.editorslotkeep}}</button>
+                aria-label="{{keeplabel}}">{{labels.editorslotkeep}}</button>
     </li>
     {{/gone}}
 </ul>

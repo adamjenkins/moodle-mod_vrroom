@@ -339,7 +339,7 @@ export const init = (region, model, context, deps) => {
             });
             return Templates.renderForPromise('mod_vrroom/editor_slots', {
                 headingid: region.id ? region.id + '-heading' : 'vrroom-editor-slots-heading',
-                str: str,
+                labels: str,
                 rows: rows,
                 hasrows: rows.length > 0,
                 gone: lost,
