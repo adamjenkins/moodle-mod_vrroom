@@ -258,11 +258,11 @@
           "name": "lectern_question",
           "a": {
             "position": [
-              5.15,
-              0.6,
-              -8.15
+              3.6,
+              0.0,
+              -6.9
             ],
-            "yaw": 0
+            "yaw": -25
           },
           "b": {
             "position": [
@@ -270,7 +270,7 @@
               0.6,
               -10.2
             ],
-            "yaw": 180
+            "yaw": 155
           },
           "roles": [
             {
@@ -2059,7 +2059,7 @@
       "category": "home",
       "file": "rooms/restaurant/room.glb",
       "preview": "rooms/restaurant/preview.jpg",
-      "bytes": 2475900,
+      "bytes": 2475836,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
@@ -2201,19 +2201,19 @@
           "name": "host_stand_booking",
           "a": {
             "position": [
-              -6.0,
+              -6.75,
               0,
-              4.9
+              5.65
             ],
-            "yaw": 90.0
+            "yaw": -0.0
           },
           "b": {
             "position": [
-              -7.3,
+              -6.75,
               0,
-              4.9
+              4.300000000000001
             ],
-            "yaw": -90.0
+            "yaw": -180.0
           },
           "roles": [
             {
