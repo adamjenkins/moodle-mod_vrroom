@@ -2163,6 +2163,7 @@ const earGeometry = (THREE, e) => {
  * @param {Object} options {skin: the skin material}.
  * @returns {Object|null} {nose: Object3D|null, ears: Object3D|null}
  */
+// eslint-disable-next-line complexity
 export const buildFeatures3D = (kit, look, shape, options) => {
     if (!kit || !kit.THREE || !look || !options || !options.skin) {
         return null;

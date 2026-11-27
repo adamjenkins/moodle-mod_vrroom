@@ -113,7 +113,8 @@
  */
 
 import {createUpperBody, createLowerBody, createTorso, newGait, stepGait, armSwing, walkLean, shoulderPoint,
-    lapPoint, armDrop, seatLift, bodyPoint, torsoFrame, bodyIdle, footStep, hipPoint, LEG} from 'vrroomruntime_builtin/live/avatarbody';
+    lapPoint, armDrop, seatLift, bodyPoint, torsoFrame, bodyIdle, footStep, hipPoint, LEG}
+    from 'vrroomruntime_builtin/live/avatarbody';
 import * as HEAD from 'vrroomruntime_builtin/live/avatarhead';
 import * as FACE from 'vrroomruntime_builtin/live/avatarface';
 import * as HAIR from 'vrroomruntime_builtin/live/avatarhair';
@@ -3993,6 +3994,7 @@ export const createAvatar = (THREE, appearance, options) => {
      *
      * @param {number[]} h Head pose.
      */
+    // eslint-disable-next-line complexity
     function placeBody(h) {
         const at = now();
         const dt = limbclock === null ? 0 : Math.min(0.5, Math.max(0, (at - limbclock) / 1000));

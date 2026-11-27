@@ -502,6 +502,7 @@ const solveLimb = (start, end, a, b, pole) => {
  *     the unit sphere (an ear adds its normal's z).
  * @returns {Object} THREE.Color
  */
+// eslint-disable-next-line complexity
 const coatColour = (coat, region, at) => {
     const c = coat.colours;
     const kind = coat.pattern;
@@ -551,6 +552,7 @@ const coatColour = (coat, region, at) => {
         const [x, y, z] = at;
         if (kind === 'points') {
             // The mask: darkest at the front of the face.
+            // eslint-disable-next-line no-nested-ternary
             return z < -0.5 ? c.dark : (z < -0.15 ? c.mid : c.base);
         }
         if (kind === 'tuxedo') {
@@ -571,6 +573,7 @@ const coatColour = (coat, region, at) => {
         if (kind === 'stripes') {
             if (region === 'cheek') {
                 // A dark line back from the eye's corner across the cheek, light below it.
+                // eslint-disable-next-line no-nested-ternary
                 return y > 0.15 && y < 0.55 && z > -0.2 ? c.dark : (y < -0.1 ? c.light : c.base);
             }
             if (y < -0.5 && z < 0) {
@@ -593,9 +596,11 @@ const coatColour = (coat, region, at) => {
                 return c.base;
             }
             const n = blotch(u * 0.6, (x + e) * 0.25, 0);
+            // eslint-disable-next-line no-nested-ternary
             return n > 0.55 ? c.light : (n < -0.75 ? c.dark : c.base);
         }
         if (kind === 'points') {
+            // eslint-disable-next-line no-nested-ternary
             return u > 0.8 ? c.mid : (e > 0.55 && u < 0.66 ? c.shade : c.base);
         }
         if (kind === 'stripes') {
@@ -617,6 +622,7 @@ const coatColour = (coat, region, at) => {
             return u > 0.15 ? c.dark : c.mid;
         }
         if (kind === 'calico') {
+            // eslint-disable-next-line no-nested-ternary
             return blotch(u * 2.2, x * 0.3 + e * 0.3, 2) > 0.2 ? c.light : (u > 0.6 ? c.dark : c.base);
         }
         if (kind === 'stripes') {
@@ -633,6 +639,7 @@ const coatColour = (coat, region, at) => {
             return !front && v < 0.35 && (side > 0) === coat.flip ? c.light : c.base;
         }
         if (kind === 'points') {
+            // eslint-disable-next-line no-nested-ternary
             return v > 0.4 || region === 'paw' ? c.dark : (v > 0.25 ? c.mid : c.base);
         }
         if (kind === 'stripes') {
@@ -892,6 +899,7 @@ export const createCreature = (THREE, options = {}) => {
                 for (let v = 0; v < part.count; v++) {
                     const r = part.ring[v];
                     const pole = r < 0;
+                    // eslint-disable-next-line no-nested-ternary
                     const u = pole ? (r === -1 ? 0 : 1) : r / (part.total - 1);
                     const at = part.where(u, pole ? 0 : part.cos[v], pole ? 0 : part.sin[v]);
                     write(part.start + v, coatColour(coat, part.region, at));
