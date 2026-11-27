@@ -6,7 +6,7 @@
       "category": "culture",
       "file": "rooms/twostorey-gallery/room.glb",
       "preview": "rooms/twostorey-gallery/preview.jpg",
-      "bytes": 1866748,
+      "bytes": 2314264,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
@@ -17,6 +17,22 @@
           6.2
         ],
         "yaw": -40
+      },
+      "view": {
+        "position": [
+          -5.6,
+          1.6,
+          6.0
+        ],
+        "look": [
+          2.0,
+          1.1,
+          -2.5
+        ]
+      },
+      "ambient": {
+        "src": "ambient.mp3",
+        "gain": 0.25
       },
       "bounds": {
         "min": [
@@ -154,13 +170,14 @@
       "lights": [
         {
           "type": "hemisphere",
-          "intensity": 2.5,
-          "skycolor": "#ffffff",
-          "groundcolor": "#c8beae"
+          "intensity": 3.0,
+          "skycolor": "#eef2fb",
+          "groundcolor": "#c8b08c"
         },
         {
           "type": "directional",
           "intensity": 1.61,
+          "color": "#ffe2b4",
           "position": [
             -6,
             14,
@@ -169,10 +186,23 @@
         }
       ],
       "lightmap": false,
+      "env": {
+        "sky": "#b7d3ea",
+        "ground": "#c8b08c",
+        "horizon": "#d6e4ef",
+        "sun": {
+          "color": "#fff1d6",
+          "direction": [
+            -0.329,
+            0.768,
+            0.549
+          ]
+        }
+      },
       "stats": {
-        "triangles": 38516,
-        "vertices": 42599,
-        "textures": 13
+        "triangles": 42033,
+        "vertices": 38468,
+        "textures": 21
       }
     },
     "raked-lecture-hall": {
@@ -180,7 +210,7 @@
       "category": "learning",
       "file": "rooms/raked-lecture-hall/room.glb",
       "preview": "rooms/raked-lecture-hall/preview.jpg",
-      "bytes": 1505404,
+      "bytes": 2302052,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
@@ -230,7 +260,7 @@
             "position": [
               5.15,
               0.6,
-              -8.4
+              -8.15
             ],
             "yaw": 0
           },
@@ -241,7 +271,17 @@
               -10.2
             ],
             "yaw": 180
-          }
+          },
+          "roles": [
+            {
+              "name": "roleplay_raked_lecture_hall_lectern_question_a_name",
+              "prompt": "roleplay_raked_lecture_hall_lectern_question_a_prompt"
+            },
+            {
+              "name": "roleplay_raked_lecture_hall_lectern_question_b_name",
+              "prompt": "roleplay_raked_lecture_hall_lectern_question_b_prompt"
+            }
+          ]
         }
       ],
       "levels": [
@@ -319,16 +359,33 @@
         }
       ],
       "sky": "#b7d3ea",
+      "view": {
+        "position": [
+          -5.3,
+          4.6,
+          7.0
+        ],
+        "look": [
+          2.0,
+          1.2,
+          -10.0
+        ]
+      },
+      "ambient": {
+        "src": "ambient.mp3",
+        "gain": 0.25
+      },
       "lights": [
         {
           "type": "hemisphere",
-          "intensity": 2.5,
-          "skycolor": "#ffffff",
-          "groundcolor": "#b8b2aa"
+          "intensity": 4.4,
+          "skycolor": "#eef2fb",
+          "groundcolor": "#c8b08c"
         },
         {
           "type": "directional",
           "intensity": 1.4,
+          "color": "#ffe2b4",
           "position": [
             -8,
             14,
@@ -337,10 +394,23 @@
         }
       ],
       "lightmap": false,
+      "env": {
+        "sky": "#b7d3ea",
+        "ground": "#c8b08c",
+        "horizon": "#d6e4ef",
+        "sun": {
+          "color": "#fff1d6",
+          "direction": [
+            -0.465,
+            0.814,
+            0.349
+          ]
+        }
+      },
       "stats": {
-        "triangles": 36742,
-        "vertices": 34318,
-        "textures": 7
+        "triangles": 41225,
+        "vertices": 37991,
+        "textures": 13
       }
     },
     "terrace-garden": {
@@ -348,7 +418,7 @@
       "category": "outdoors",
       "file": "rooms/terrace-garden/room.glb",
       "preview": "rooms/terrace-garden/preview.jpg",
-      "bytes": 1221344,
+      "bytes": 1981736,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
@@ -358,7 +428,7 @@
           0.0,
           15.0
         ],
-        "yaw": -8
+        "yaw": -22
       },
       "bounds": {
         "min": [
@@ -504,17 +574,34 @@
           ]
         }
       ],
+      "view": {
+        "position": [
+          -3.0,
+          1.6,
+          15.0
+        ],
+        "look": [
+          1.0,
+          1.1,
+          5.0
+        ]
+      },
+      "ambient": {
+        "src": "ambient.mp3",
+        "gain": 0.25
+      },
       "sky": "#a9cde8",
       "lights": [
         {
           "type": "hemisphere",
-          "intensity": 1.9,
-          "skycolor": "#eef5ff",
-          "groundcolor": "#9aa580"
+          "intensity": 1.6,
+          "skycolor": "#eef2fb",
+          "groundcolor": "#c8b08c"
         },
         {
           "type": "directional",
-          "intensity": 1.54,
+          "intensity": 1.6,
+          "color": "#ffe2b4",
           "position": [
             30,
             40,
@@ -523,10 +610,23 @@
         }
       ],
       "lightmap": false,
+      "env": {
+        "sky": "#a9cde8",
+        "ground": "#c8b08c",
+        "horizon": "#cfe1ee",
+        "sun": {
+          "color": "#fff1d6",
+          "direction": [
+            0.557,
+            0.743,
+            0.371
+          ]
+        }
+      },
       "stats": {
-        "triangles": 21544,
-        "vertices": 31894,
-        "textures": 4
+        "triangles": 24737,
+        "vertices": 32345,
+        "textures": 11
       }
     },
     "escape-lab": {
@@ -534,7 +634,7 @@
       "category": "learning",
       "file": "rooms/escape-lab/room.glb",
       "preview": "rooms/escape-lab/preview.jpg",
-      "bytes": 1741588,
+      "bytes": 2123916,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
@@ -670,17 +770,34 @@
           ]
         }
       ],
+      "view": {
+        "position": [
+          2.6,
+          1.6,
+          4.9
+        ],
+        "look": [
+          -1.0,
+          1.0,
+          -3.0
+        ]
+      },
+      "ambient": {
+        "src": "ambient.mp3",
+        "gain": 0.25
+      },
       "sky": "#b7d3ea",
       "lights": [
         {
           "type": "hemisphere",
-          "intensity": 2.2,
-          "skycolor": "#fff6e8",
-          "groundcolor": "#a89880"
+          "intensity": 3.0,
+          "skycolor": "#eef2fb",
+          "groundcolor": "#c8b08c"
         },
         {
           "type": "directional",
-          "intensity": 1.3,
+          "intensity": 1.4,
+          "color": "#ffe2b4",
           "position": [
             4,
             10,
@@ -689,10 +806,23 @@
         }
       ],
       "lightmap": false,
+      "env": {
+        "sky": "#b7d3ea",
+        "ground": "#c8b08c",
+        "horizon": "#d6e4ef",
+        "sun": {
+          "color": "#fff1d6",
+          "direction": [
+            0.298,
+            0.745,
+            0.596
+          ]
+        }
+      },
       "stats": {
-        "triangles": 29615,
-        "vertices": 40744,
-        "textures": 12
+        "triangles": 34180,
+        "vertices": 36640,
+        "textures": 19
       }
     },
     "cafe-bar": {
@@ -922,7 +1052,7 @@
       },
       "ambient": {
         "src": "ambient.mp3",
-        "gain": 0.35
+        "gain": 0.25
       },
       "sky": "#b7d3ea",
       "lights": [
@@ -968,7 +1098,7 @@
       "category": "work",
       "file": "rooms/fire-station/room.glb",
       "preview": "rooms/fire-station/preview.jpg",
-      "bytes": 1482924,
+      "bytes": 2212504,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
@@ -1130,7 +1260,7 @@
             "position": [
               4.1,
               0,
-              3.0
+              2.7
             ],
             "yaw": 180
           },
@@ -1141,7 +1271,17 @@
               5.3
             ],
             "yaw": -180
-          }
+          },
+          "roles": [
+            {
+              "name": "roleplay_fire_station_watch_desk_a_name",
+              "prompt": "roleplay_fire_station_watch_desk_a_prompt"
+            },
+            {
+              "name": "roleplay_fire_station_watch_desk_b_name",
+              "prompt": "roleplay_fire_station_watch_desk_b_prompt"
+            }
+          ]
         },
         {
           "name": "kit_lockers",
@@ -1160,7 +1300,17 @@
               -0.8
             ],
             "yaw": -180
-          }
+          },
+          "roles": [
+            {
+              "name": "roleplay_fire_station_kit_lockers_a_name",
+              "prompt": "roleplay_fire_station_kit_lockers_a_prompt"
+            },
+            {
+              "name": "roleplay_fire_station_kit_lockers_b_name",
+              "prompt": "roleplay_fire_station_kit_lockers_b_prompt"
+            }
+          ]
         },
         {
           "name": "crew_table",
@@ -1179,7 +1329,17 @@
               3.75
             ],
             "yaw": -180
-          }
+          },
+          "roles": [
+            {
+              "name": "roleplay_fire_station_crew_table_a_name",
+              "prompt": "roleplay_fire_station_crew_table_a_prompt"
+            },
+            {
+              "name": "roleplay_fire_station_crew_table_b_name",
+              "prompt": "roleplay_fire_station_crew_table_b_prompt"
+            }
+          ]
         },
         {
           "name": "station_door",
@@ -1198,20 +1358,47 @@
               7.2
             ],
             "yaw": 180
-          }
+          },
+          "roles": [
+            {
+              "name": "roleplay_fire_station_station_door_a_name",
+              "prompt": "roleplay_fire_station_station_door_a_prompt"
+            },
+            {
+              "name": "roleplay_fire_station_station_door_b_name",
+              "prompt": "roleplay_fire_station_station_door_b_prompt"
+            }
+          ]
         }
       ],
       "sky": "#b7d3ea",
+      "view": {
+        "position": [
+          -1.9,
+          1.6,
+          12.4
+        ],
+        "look": [
+          -4.9,
+          1.4,
+          2.5
+        ]
+      },
+      "ambient": {
+        "src": "ambient.mp3",
+        "gain": 0.25
+      },
       "lights": [
         {
           "type": "hemisphere",
-          "intensity": 2.6,
-          "skycolor": "#fff6e8",
-          "groundcolor": "#c8b8a0"
+          "intensity": 3.1,
+          "skycolor": "#eef2fb",
+          "groundcolor": "#c8b08c"
         },
         {
           "type": "directional",
-          "intensity": 1.47,
+          "intensity": 1.5,
+          "color": "#ffe2b4",
           "position": [
             4,
             10,
@@ -1220,10 +1407,23 @@
         }
       ],
       "lightmap": false,
+      "env": {
+        "sky": "#b7d3ea",
+        "ground": "#c8b08c",
+        "horizon": "#d6e4ef",
+        "sun": {
+          "color": "#fff1d6",
+          "direction": [
+            0.298,
+            0.745,
+            0.596
+          ]
+        }
+      },
       "stats": {
-        "triangles": 24685,
-        "vertices": 36345,
-        "textures": 6
+        "triangles": 30927,
+        "vertices": 40310,
+        "textures": 14
       }
     },
     "airport": {
@@ -1526,7 +1726,7 @@
       },
       "ambient": {
         "src": "ambient.mp3",
-        "gain": 0.35
+        "gain": 0.25
       },
       "sky": "#b7d3ea",
       "lights": [
@@ -1813,7 +2013,7 @@
       },
       "ambient": {
         "src": "ambient.mp3",
-        "gain": 0.35
+        "gain": 0.25
       },
       "sky": "#b7d3ea",
       "lights": [
@@ -1859,17 +2059,17 @@
       "category": "home",
       "file": "rooms/restaurant/room.glb",
       "preview": "rooms/restaurant/preview.jpg",
-      "bytes": 1730992,
+      "bytes": 2475900,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
       "start": {
         "position": [
-          -5.3,
+          -4.6,
           0,
-          5.85
+          4.6
         ],
-        "yaw": -38.2
+        "yaw": -46.8
       },
       "bounds": {
         "min": [
@@ -2014,7 +2214,17 @@
               4.9
             ],
             "yaw": -90.0
-          }
+          },
+          "roles": [
+            {
+              "name": "roleplay_restaurant_host_stand_booking_a_name",
+              "prompt": "roleplay_restaurant_host_stand_booking_a_prompt"
+            },
+            {
+              "name": "roleplay_restaurant_host_stand_booking_b_name",
+              "prompt": "roleplay_restaurant_host_stand_booking_b_prompt"
+            }
+          ]
         },
         {
           "name": "table_ordering",
@@ -2033,7 +2243,17 @@
               -0.2
             ],
             "yaw": 152.2
-          }
+          },
+          "roles": [
+            {
+              "name": "roleplay_restaurant_table_ordering_a_name",
+              "prompt": "roleplay_restaurant_table_ordering_a_prompt"
+            },
+            {
+              "name": "roleplay_restaurant_table_ordering_b_name",
+              "prompt": "roleplay_restaurant_table_ordering_b_prompt"
+            }
+          ]
         },
         {
           "name": "kitchen_pass",
@@ -2052,7 +2272,17 @@
               -4.15
             ],
             "yaw": -180.0
-          }
+          },
+          "roles": [
+            {
+              "name": "roleplay_restaurant_kitchen_pass_a_name",
+              "prompt": "roleplay_restaurant_kitchen_pass_a_prompt"
+            },
+            {
+              "name": "roleplay_restaurant_kitchen_pass_b_name",
+              "prompt": "roleplay_restaurant_kitchen_pass_b_prompt"
+            }
+          ]
         },
         {
           "name": "terrace_table",
@@ -2071,20 +2301,47 @@
               7.95
             ],
             "yaw": 139.6
-          }
+          },
+          "roles": [
+            {
+              "name": "roleplay_restaurant_terrace_table_a_name",
+              "prompt": "roleplay_restaurant_terrace_table_a_prompt"
+            },
+            {
+              "name": "roleplay_restaurant_terrace_table_b_name",
+              "prompt": "roleplay_restaurant_terrace_table_b_prompt"
+            }
+          ]
         }
       ],
+      "view": {
+        "position": [
+          -4.6,
+          1.6,
+          4.6
+        ],
+        "look": [
+          2.0,
+          1.15,
+          -1.6
+        ]
+      },
+      "ambient": {
+        "src": "ambient.mp3",
+        "gain": 0.25
+      },
       "sky": "#b7d3ea",
       "lights": [
         {
           "type": "hemisphere",
-          "intensity": 2.6,
-          "skycolor": "#fff6e8",
-          "groundcolor": "#c8b8a0"
+          "intensity": 3.2,
+          "skycolor": "#eef2fb",
+          "groundcolor": "#c8b08c"
         },
         {
           "type": "directional",
           "intensity": 1.5,
+          "color": "#ffe2b4",
           "position": [
             -6,
             12,
@@ -2093,10 +2350,23 @@
         }
       ],
       "lightmap": false,
+      "env": {
+        "sky": "#b7d3ea",
+        "ground": "#c8b08c",
+        "horizon": "#d6e4ef",
+        "sun": {
+          "color": "#fff1d6",
+          "direction": [
+            -0.309,
+            0.619,
+            0.722
+          ]
+        }
+      },
       "stats": {
-        "triangles": 25386,
-        "vertices": 39279,
-        "textures": 12
+        "triangles": 31026,
+        "vertices": 43213,
+        "textures": 18
       }
     },
     "hotel": {
@@ -2104,17 +2374,17 @@
       "category": "home",
       "file": "rooms/hotel/room.glb",
       "preview": "rooms/hotel/preview.jpg",
-      "bytes": 1899400,
+      "bytes": 2480260,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
       "start": {
         "position": [
-          0.0,
+          0.3,
           0,
-          3.4
+          3.2
         ],
-        "yaw": 10
+        "yaw": 7.5
       },
       "bounds": {
         "min": [
@@ -2259,7 +2529,17 @@
               -3.5
             ],
             "yaw": 180
-          }
+          },
+          "roles": [
+            {
+              "name": "roleplay_hotel_reception_check_in_a_name",
+              "prompt": "roleplay_hotel_reception_check_in_a_prompt"
+            },
+            {
+              "name": "roleplay_hotel_reception_check_in_b_name",
+              "prompt": "roleplay_hotel_reception_check_in_b_prompt"
+            }
+          ]
         },
         {
           "name": "concierge_corner",
@@ -2273,12 +2553,22 @@
           },
           "b": {
             "position": [
-              7.65,
+              7.55,
               0,
               -2.3
             ],
             "yaw": 90
-          }
+          },
+          "roles": [
+            {
+              "name": "roleplay_hotel_concierge_corner_a_name",
+              "prompt": "roleplay_hotel_concierge_corner_a_prompt"
+            },
+            {
+              "name": "roleplay_hotel_concierge_corner_b_name",
+              "prompt": "roleplay_hotel_concierge_corner_b_prompt"
+            }
+          ]
         },
         {
           "name": "guest_room_door",
@@ -2286,31 +2576,58 @@
             "position": [
               1.05,
               3.4,
-              -5.5
+              -4.45
             ],
-            "yaw": 180
+            "yaw": -100.1
           },
           "b": {
             "position": [
-              1.05,
+              3.3,
               3.4,
-              -3.7
+              -4.05
             ],
-            "yaw": 0
-          }
+            "yaw": 79.9
+          },
+          "roles": [
+            {
+              "name": "roleplay_hotel_guest_room_door_a_name",
+              "prompt": "roleplay_hotel_guest_room_door_a_prompt"
+            },
+            {
+              "name": "roleplay_hotel_guest_room_door_b_name",
+              "prompt": "roleplay_hotel_guest_room_door_b_prompt"
+            }
+          ]
         }
       ],
+      "view": {
+        "position": [
+          0.3,
+          1.6,
+          3.2
+        ],
+        "look": [
+          -0.6,
+          1.25,
+          -3.6
+        ]
+      },
+      "ambient": {
+        "src": "ambient.mp3",
+        "gain": 0.25
+      },
       "sky": "#b7d3ea",
       "lights": [
         {
           "type": "hemisphere",
-          "intensity": 2.6,
-          "skycolor": "#fff6e8",
-          "groundcolor": "#c8b8a0"
+          "intensity": 3.0,
+          "skycolor": "#eef2fb",
+          "groundcolor": "#c8b08c"
         },
         {
           "type": "directional",
           "intensity": 1.5,
+          "color": "#ffe2b4",
           "position": [
             -6,
             12,
@@ -2319,10 +2636,23 @@
         }
       ],
       "lightmap": false,
+      "env": {
+        "sky": "#b7d3ea",
+        "ground": "#c8b08c",
+        "horizon": "#d6e4ef",
+        "sun": {
+          "color": "#fff1d6",
+          "direction": [
+            -0.309,
+            0.619,
+            0.722
+          ]
+        }
+      },
       "stats": {
-        "triangles": 26701,
-        "vertices": 36633,
-        "textures": 18
+        "triangles": 32009,
+        "vertices": 40570,
+        "textures": 24
       }
     },
     "post-office": {
@@ -2330,7 +2660,7 @@
       "category": "work",
       "file": "rooms/post-office/room.glb",
       "preview": "rooms/post-office/preview.jpg",
-      "bytes": 1776176,
+      "bytes": 2632388,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
@@ -2476,7 +2806,17 @@
               -2.9
             ],
             "yaw": 180
-          }
+          },
+          "roles": [
+            {
+              "name": "roleplay_post_office_counter_parcel_a_name",
+              "prompt": "roleplay_post_office_counter_parcel_a_prompt"
+            },
+            {
+              "name": "roleplay_post_office_counter_parcel_b_name",
+              "prompt": "roleplay_post_office_counter_parcel_b_prompt"
+            }
+          ]
         },
         {
           "name": "counter_bank",
@@ -2495,7 +2835,17 @@
               -2.9
             ],
             "yaw": 180
-          }
+          },
+          "roles": [
+            {
+              "name": "roleplay_post_office_counter_bank_a_name",
+              "prompt": "roleplay_post_office_counter_bank_a_prompt"
+            },
+            {
+              "name": "roleplay_post_office_counter_bank_b_name",
+              "prompt": "roleplay_post_office_counter_bank_b_prompt"
+            }
+          ]
         },
         {
           "name": "manager_desk",
@@ -2514,20 +2864,47 @@
               -5.05
             ],
             "yaw": 180
-          }
+          },
+          "roles": [
+            {
+              "name": "roleplay_post_office_manager_desk_a_name",
+              "prompt": "roleplay_post_office_manager_desk_a_prompt"
+            },
+            {
+              "name": "roleplay_post_office_manager_desk_b_name",
+              "prompt": "roleplay_post_office_manager_desk_b_prompt"
+            }
+          ]
         }
       ],
       "sky": "#b7d3ea",
+      "view": {
+        "position": [
+          2.2,
+          1.6,
+          4.5
+        ],
+        "look": [
+          -2.2,
+          1.35,
+          -2.2
+        ]
+      },
+      "ambient": {
+        "src": "ambient.mp3",
+        "gain": 0.25
+      },
       "lights": [
         {
           "type": "hemisphere",
-          "intensity": 2.6,
-          "skycolor": "#fff6e8",
-          "groundcolor": "#c8b8a0"
+          "intensity": 3.1,
+          "skycolor": "#eef2fb",
+          "groundcolor": "#c8b08c"
         },
         {
           "type": "directional",
           "intensity": 1.5,
+          "color": "#ffe2b4",
           "position": [
             -6,
             12,
@@ -2536,10 +2913,23 @@
         }
       ],
       "lightmap": false,
+      "env": {
+        "sky": "#b7d3ea",
+        "ground": "#c8b08c",
+        "horizon": "#d6e4ef",
+        "sun": {
+          "color": "#fff1d6",
+          "direction": [
+            -0.309,
+            0.619,
+            0.722
+          ]
+        }
+      },
       "stats": {
-        "triangles": 26554,
-        "vertices": 39699,
-        "textures": 9
+        "triangles": 33007,
+        "vertices": 46886,
+        "textures": 16
       }
     }
   }
