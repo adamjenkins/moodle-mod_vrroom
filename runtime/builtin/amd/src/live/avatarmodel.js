@@ -219,6 +219,9 @@ export const CHOICES = Object.freeze((() => {
     return all;
 })());
 
+/** Retired costumes → the costume that replaces them (blocky-* become the plain clothes). */
+export const RETIRED_OUTFITS = Object.freeze({'pirate-captain': 'captain', 'pirate-woman': 'deckhand'});
+
 /** A costume id: lower-case letters and digits in words joined by hyphens, at most 40 characters. */
 export const COSTUME_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -596,6 +599,16 @@ export const cleanAppearance = (input) => {
             clean[key] = typeof value[key] === 'string' && allowed.indexOf(value[key]) >= 0 ? value[key] : DEFAULT_APPEARANCE[key];
         }
     });
+    // Items retired for our own (2026-11-27): the third-party pirates and pirate hat become ours, the
+    // blocky characters the plain clothes in the person's own colours.
+    if (Object.prototype.hasOwnProperty.call(RETIRED_OUTFITS, clean.outfit)) {
+        clean.outfit = RETIRED_OUTFITS[clean.outfit];
+    } else if (/^blocky-[a-z]$/.test(clean.outfit)) {
+        clean.outfit = 'none';
+    }
+    if (clean.hat === 'pirate' && CHOICES.hat.indexOf('tricorne') >= 0) {
+        clean.hat = 'tricorne';
+    }
     // Glasses before there were eyewear styles: the first version's glasses.
     if (CHOICES.eyewear && (typeof value.eyewear !== 'string' || CHOICES.eyewear.indexOf(value.eyewear) < 0)) {
         clean.eyewear = clean.glasses && CHOICES.eyewear.indexOf('classic') >= 0 ? 'classic' : DEFAULT_APPEARANCE.eyewear;

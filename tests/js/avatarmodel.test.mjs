@@ -355,7 +355,8 @@ test('a design saved before the hair and heads keys existed keeps its look', () 
 
 test('every value of every choice is kept; values of another key are not', () => {
     Object.keys(CHOICES).forEach((key) => {
-        CHOICES[key].forEach((value) => {
+        // Except the retired pirate hat, which becomes our tricorne (its own test).
+        CHOICES[key].filter((value) => !(key === 'hat' && value === 'pirate')).forEach((value) => {
             assert.equal(cleanAppearance({schema: SCHEMA, [key]: value})[key], value, key + ' ' + value);
         });
     });
@@ -368,10 +369,12 @@ test('every value of every choice is kept; values of another key are not', () =>
 });
 
 test('outfit is none or a costume id; anything else is none', () => {
-    ['pirate-captain', 'suit-tie', 'blocky-a', 'mini-female-f', 'device-tv', 'lalobot', 'none'].forEach((value) => {
+    ['suit-tie', 'mini-female-f', 'device-tv', 'lalobot', 'captain', 'none'].forEach((value) => {
         assert.equal(cleanAppearance({schema: SCHEMA, outfit: value}).outfit, value, value);
         assert.equal(cleanCostumeId(value), value);
     });
+    // Retired ids are still well formed (their fallbacks have their own test).
+    ['pirate-captain', 'blocky-a'].forEach((value) => assert.equal(cleanCostumeId(value), value));
     ['', 'None', 'Pirate', 'pirate_captain', '-pirate', 'pirate-', 'a--b', 'a b', '../x', 'x'.repeat(41), null, 1,
         ['none'], {}].forEach((value) => {
         assert.equal(cleanAppearance({schema: SCHEMA, outfit: value}).outfit, 'none', JSON.stringify(value));
@@ -382,7 +385,8 @@ test('outfit is none or a costume id; anything else is none', () => {
 test('the pirate hat is a model hat, and the assets are the outfit and the hat', () => {
     assert.deepEqual([...MODEL_HATS], ['pirate']);
     assert.deepEqual([...ASSET_NAMES], ['outfit', 'hat']);
-    assert.equal(cleanAppearance({schema: SCHEMA, hat: 'pirate'}).hat, 'pirate');
+    // The pirate model hat is retired: a design that names it wears our tricorne, made here.
+    assert.equal(cleanAppearance({schema: SCHEMA, hat: 'pirate'}).hat, 'tricorne');
     assert.equal(COSTUME_SCHEMA, 'vrroom-costume/1');
 });
 
@@ -437,7 +441,7 @@ const context = (log) => new Proxy({}, {
         if (key === 'measureText') {
             return () => ({width: 10});
         }
-        if (key === 'createRadialGradient') {
+        if (key === 'createRadialGradient' || key === 'createLinearGradient') {
             return (...args) => {
                 log.push([key, ...args]);
                 const gradient = Object.create(GRADIENT);
@@ -1645,36 +1649,28 @@ const hairShape = (avatar) => {
     return {top: Math.max(...headVertices(avatar, hair).map((v) => v.y)), count: triangles(hair)};
 };
 
-test('the pirate hat sits on the head, leaves out what a hat would squash, and the tag clears it', async() => {
+test('the old pirate hat is our tricorne: no model is loaded, it sits on the hair and the tag clears it', async() => {
     clearCostumes();
     const bare = build(design({hair: 'mohawk'})).avatar;
     const crest = hairShape(bare);
     bare.dispose();
-    const avatar = await dressed({hat: 'pirate', hair: 'mohawk'}, {hat: URLS.hat});
+    // A design saved with the retired model hat, even with the model's URL still given.
+    const loader = standInLoader();
+    const avatar = await dressed({hat: 'pirate', hair: 'mohawk'}, {hat: URLS.hat}, {loader});
     const g = avatar.group;
     const hat = g.getObjectByName('hat');
-    assert.ok(hat && hat.userData.vrroomCostume, 'the model hat');
+    assert.ok(hat && !hat.userData.vrroomCostume, 'our tricorne, made here');
+    assert.equal(loader.loads.length, 0, 'no model loaded');
     assert.equal(hat.parent.name, 'headparts', 'on the head (grows with it)');
     assert.ok(hairShape(avatar).top < crest.top - 0.01, 'no crest under it');
     const box = new THREE.Box3().setFromPoints(headVertices(avatar, hat));
-    assert.ok(Math.abs(box.min.y - 0.045) < 1e-6, 'at its offset above the head centre');
     avatar.setPose(turned(0), '3d');
     assert.ok(g.getObjectByName('label').position.y - 1.5 > box.max.y + 0.05, 'the tag is above the hat');
     // Over an afro it is drawn bigger, like the other hats.
     const afro = await dressed({hat: 'pirate', hair: 'afro'}, {hat: URLS.hat});
     assert.ok(afro.group.getObjectByName('hat').scale.x > 1);
     afro.dispose();
-    // A hat model is not an outfit, and an outfit model is not a hat.
-    const errors = [];
-    const wrong = await dressed({outfit: 'hat-test', hat: 'pirate', hair: 'mohawk'}, {outfit: URLS.hat, hat: URLS.suit},
-        {onError: (error) => errors.push(error)});
-    assert.equal(wrong.group.getObjectByName('costume') === undefined, true);
-    assert.equal(wrong.group.getObjectByName('body').visible, true);
-    const back = hairShape(wrong);
-    assert.ok(Math.abs(back.top - crest.top) < 1e-9 && back.count === crest.count, 'no hat: the crest is back');
-    assert.equal(errors.length, 2);
     avatar.dispose();
-    wrong.dispose();
 });
 
 test('without a model, or when it fails to load, the avatar looks as it does without a costume', async() => {
@@ -1682,15 +1678,15 @@ test('without a model, or when it fails to load, the avatar looks as it does wit
     const plain = build(design({hair: 'mohawk'})).avatar;
     const count = triangles(plain.group);
     const crest = hairShape(plain);
-    // No assets: the pirate hat alone changes nothing. (An outfit id alone: the todo test below.)
-    const bare = await dressed({hair: 'mohawk', hat: 'pirate'}, {});
+    // No assets: a model costume's id alone changes nothing (the plain clothes are worn).
+    const bare = await dressed({hair: 'mohawk', outfit: 'missing'}, {});
     assert.equal(triangles(bare.group), count);
     assert.equal(bare.group.getObjectByName('body').visible, true);
     assert.equal(hairShape(bare).top, crest.top, 'the crest');
     // A model that does not load: told once, the look without it.
     const errors = [];
     const loader = standInLoader();
-    const failed = await dressed({hair: 'mohawk', hat: 'pirate'}, {hat: URLS.missing},
+    const failed = await dressed({hair: 'mohawk', outfit: 'missing'}, {outfit: URLS.missing},
         {loader, onError: (error) => errors.push(error)});
     assert.equal(triangles(failed.group), count);
     assert.equal(failed.group.getObjectByName('body').visible, true);
@@ -1702,7 +1698,7 @@ test('without a model, or when it fails to load, the avatar looks as it does wit
     clearCostumes();
     const told = [];
     const again = standInLoader();
-    const both = await dressed({hair: 'mohawk', outfit: 'missing', hat: 'pirate'}, {outfit: URLS.missing, hat: URLS.missing},
+    const both = await dressed({hair: 'mohawk', outfit: 'missing'}, {outfit: URLS.missing, hat: URLS.missing},
         {loader: again, onError: (error) => told.push(error)});
     assert.equal(both.group.getObjectByName('body').visible, true);
     assert.equal(both.group.getObjectByName('head').visible, true);
@@ -1901,4 +1897,21 @@ test('a costumed avatar walking and then seated for thousands of frames keeps it
         globalThis.performance.now = realnow;
         avatar.dispose();
     }
+});
+
+test('retired costumes and the old pirate hat fall back to their replacements', () => {
+    // A design saved before 2026-11-27 with the third-party pirates, the CC-BY pirate hat and a blocky character.
+    const old = (changes) => cleanAppearance({schema: SCHEMA, body: 'slim', color: 'green', accent: 'orange', ...changes});
+    assert.equal(old({outfit: 'pirate-captain'}).outfit, 'captain');
+    assert.equal(old({outfit: 'pirate-woman'}).outfit, 'deckhand');
+    assert.equal(old({outfit: 'blocky-c'}).outfit, 'none', 'the plain clothes');
+    assert.equal(old({outfit: 'blocky-c'}).color, 'green', 'in the person\'s own colours');
+    assert.equal(old({hat: 'pirate'}).hat, 'tricorne');
+    // Other costume ids are kept as they were.
+    assert.equal(old({outfit: 'device-laptop'}).outfit, 'device-laptop');
+    assert.equal(old({outfit: 'chef'}).outfit, 'chef');
+    // The replacements are real: they build without a model.
+    const avatar = createAvatar(THREE, old({outfit: 'pirate-captain', hat: 'pirate'}), {name: 'Old', seed: 'o'});
+    assert.equal(avatar.group.getObjectByName('hat') !== undefined, true, 'the tricorne is built');
+    avatar.dispose();
 });
