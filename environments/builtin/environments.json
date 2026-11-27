@@ -6,7 +6,7 @@
       "category": "culture",
       "file": "rooms/twostorey-gallery/room.glb",
       "preview": "rooms/twostorey-gallery/preview.jpg",
-      "bytes": 2314264,
+      "bytes": 2317712,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
@@ -196,8 +196,8 @@
         }
       },
       "stats": {
-        "triangles": 42033,
-        "vertices": 38468,
+        "triangles": 42057,
+        "vertices": 38516,
         "textures": 21
       }
     },
@@ -410,7 +410,7 @@
       "category": "outdoors",
       "file": "rooms/terrace-garden/room.glb",
       "preview": "rooms/terrace-garden/preview.jpg",
-      "bytes": 1981736,
+      "bytes": 1991232,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
@@ -517,7 +517,7 @@
               "position": [
                 -9.0,
                 3.0,
-                -15.35
+                -15.0
               ],
               "yaw": 0,
               "name": "upper_west"
@@ -526,7 +526,7 @@
               "position": [
                 -3.0,
                 3.0,
-                -15.35
+                -15.0
               ],
               "yaw": 0,
               "name": "upper_middle"
@@ -612,8 +612,8 @@
         }
       },
       "stats": {
-        "triangles": 24737,
-        "vertices": 32345,
+        "triangles": 24859,
+        "vertices": 32589,
         "textures": 11
       }
     },
@@ -1427,7 +1427,7 @@
       "category": "work",
       "file": "rooms/airport/room.glb",
       "preview": "rooms/airport/preview.jpg",
-      "bytes": 2651068,
+      "bytes": 2651776,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
@@ -1553,9 +1553,9 @@
           "y": 3.8,
           "start": {
             "position": [
-              10.5,
+              12.0,
               3.8,
-              -4.2
+              -4.4
             ],
             "yaw": 0
           },
@@ -1597,7 +1597,7 @@
             "position": [
               -8.4,
               0,
-              8.2
+              8.1
             ],
             "yaw": 0
           },
@@ -1605,7 +1605,7 @@
             "position": [
               -8.4,
               0,
-              5.75
+              5.85
             ],
             "yaw": -180
           },
@@ -1682,7 +1682,7 @@
           "name": "cafe",
           "a": {
             "position": [
-              12.8,
+              12.6,
               3.8,
               -8.45
             ],
@@ -1690,7 +1690,7 @@
           },
           "b": {
             "position": [
-              14.3,
+              14.07,
               3.8,
               -8.45
             ],
@@ -1753,8 +1753,8 @@
         }
       },
       "stats": {
-        "triangles": 32146,
-        "vertices": 43613,
+        "triangles": 32158,
+        "vertices": 43637,
         "textures": 11
       }
     },
@@ -2640,7 +2640,7 @@
       "category": "work",
       "file": "rooms/post-office/room.glb",
       "preview": "rooms/post-office/preview.jpg",
-      "bytes": 2634744,
+      "bytes": 2631752,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
@@ -2903,8 +2903,8 @@
         }
       },
       "stats": {
-        "triangles": 33015,
-        "vertices": 46902,
+        "triangles": 32971,
+        "vertices": 46806,
         "textures": 16
       }
     }
