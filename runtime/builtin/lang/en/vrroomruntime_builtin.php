@@ -122,6 +122,7 @@ $string['invertlooky'] = 'Reverse up/down drag';
 $string['leadsto'] = 'Leads to {$a}';
 $string['linkpad'] = 'Teleport pad';
 $string['linkto'] = 'To {$a}';
+$string['listslides'] = 'Slides: {$a}';
 $string['listviewheading'] = 'Stations';
 $string['liveallfull'] = 'All rooms are full. Try again in a moment.';
 $string['livealone'] = 'Only you are here so far.';

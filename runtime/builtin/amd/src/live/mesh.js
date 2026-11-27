@@ -169,7 +169,7 @@ const isGen = (gen) => Number.isInteger(gen) && gen >= 0 && gen <= MAX_GEN;
 const LOOK_FIELDS = ['appearance', 'picture', 'assets'];
 
 const copyPeer = (peer) => {
-    const copy = {peerid: peer.peerid, name: peer.name, kind: peer.kind, connected: peer.connected};
+    const copy = {peerid: peer.peerid, name: peer.name, kind: peer.kind, connected: peer.connected, present: !!peer.present};
     LOOK_FIELDS.forEach((field) => {
         copy[field] = peer[field] || '';
     });
@@ -871,14 +871,14 @@ class MeshTransport extends Transport {
     }
 
     /**
-     * The mesh carries the gestures ("hands1") and the seat ("seats1") of a pose: browsers decode them with
-     * the same codec.
+     * The mesh carries the gestures ("hands1") and the seat ("seats1") of a pose and the slide ("slides1") of a
+     * state: browsers decode them with the same codec.
      *
      * @param {string} name Feature name.
      * @returns {boolean}
      */
     hasFeature(name) {
-        return name === 'hands1' || name === 'seats1';
+        return name === 'hands1' || name === 'seats1' || name === 'slides1';
     }
 
     /**
@@ -1041,10 +1041,12 @@ class MeshTransport extends Transport {
             });
             const peer = this.peers.get(entry.peerid);
             if (!peer) {
-                const added = {peerid: entry.peerid, name, kind, connected: false, ...look};
+                const added = {peerid: entry.peerid, name, kind, connected: false, present: entry.present === true, ...look};
                 this.peers.set(entry.peerid, added);
                 this.emit('peerjoined', {peer: copyPeer(added)});
-            } else if (peer.name !== name || peer.kind !== kind || LOOK_FIELDS.some((field) => peer[field] !== look[field])) {
+            } else if (peer.name !== name || peer.kind !== kind || peer.present !== (entry.present === true)
+                    || LOOK_FIELDS.some((field) => peer[field] !== look[field])) {
+                peer.present = entry.present === true;
                 peer.name = name;
                 peer.kind = kind;
                 Object.assign(peer, look);

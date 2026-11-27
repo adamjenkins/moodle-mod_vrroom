@@ -416,6 +416,44 @@ export const start = (root, session, config, options = {}) => {
 };
 
 /**
+ * Follow the slides others show in a live room: a page is taken when the server says the sender may present
+ * (mod/vrroom:present), or, when the activity lets anyone at the lectern present, when the sender's last pose
+ * stood at that screen's lectern.
+ *
+ * @param {Object|null} live The live controller (null: not live).
+ * @param {Object} screens The screens (screens.js).
+ * @param {Object} config The launch config (presenters).
+ * @returns {Function[]} Call each to stop following.
+ */
+const followSlides = (live, screens, config) => {
+    if (!live || typeof live.on !== 'function') {
+        return [];
+    }
+    const heads = new Map();
+    return [
+        live.on('pose', ({peerid, pose}) => {
+            if (pose && Array.isArray(pose.h)) {
+                heads.set(peerid, pose.h);
+            }
+        }),
+        live.on('peerleft', ({peerid}) => heads.delete(peerid)),
+        live.on('peerstate', ({peerid, state}) => {
+            const sl = state && state.sl;
+            if (!sl) {
+                return;
+            }
+            const head = heads.get(peerid);
+            const feet = head ? [head[0], head[1] - EYE, head[2]] : null;
+            const allowed = (typeof live.canPresent === 'function' && live.canPresent(peerid))
+                || (Number(config.presenters) === 1 && !!feet && screens.atLectern(sl.s, feet));
+            if (allowed) {
+                screens.page(sl.s, sl.p, true);
+            }
+        }),
+    ];
+};
+
+/**
  * Run the room: picking, zones, rooms, effects, XR and the frame loop.
  *
  * @param {Object} p Everything prepared by start().
@@ -1844,8 +1882,15 @@ const run = (p) => {
         announce: (text) => announce(root, text),
         isXr: () => !!xrmode,
         mayPresent: (atlectern) => !p.live || !!config.canpresent || (Number(config.presenters) === 1 && atlectern),
+        share: (screen, page) => {
+            if (p.live && typeof p.live.setSlide === 'function') {
+                p.live.setSlide(screen, page);
+            }
+        },
         helpLines: Array.from(root.querySelectorAll('[data-guide-lectern]')),
     });
+    // A slide shown by someone else in the live room (followSlides()).
+    const unslides = followSlides(p.live, screens, config);
     // Sound: the HUD's switch, and the audio context made on the first click or key in the room.
     const unbindsound = bindSoundButton(stage.querySelector('[data-action="vrroom-sound-toggle"]'));
     stage.addEventListener('pointerdown', primeSound);
@@ -2702,6 +2747,7 @@ const run = (p) => {
             slides.dispose();
             seats.dispose();
             screens.dispose();
+            unslides.forEach((u) => (typeof u === 'function' ? u() : null));
             unsubscribe();
             stage.removeEventListener('click', onHudClick);
             stage.removeEventListener('pointerdown', primeSound);

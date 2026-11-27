@@ -289,11 +289,32 @@ export const start = (root, session, config) => {
             });
         });
 
+        // The slides on the rooms' screens, page by page (lazy-loaded pictures).
+        const decks = config.decks || {};
+        const screens = [];
+        scenes.forEach((scene) => {
+            const slots = scene.environment && Array.isArray(scene.environment.slots) ? scene.environment.slots : [];
+            slots.forEach((slot) => {
+                const deck = decks[slot.name];
+                if (slot.kind !== 'screen' || !deck || !(deck.pages > 0) || !deck.pageurl
+                        || screens.some((s) => s.screen === slot.name)) {
+                    return;
+                }
+                const pages = [];
+                for (let n = 1; n <= deck.pages; n++) {
+                    pages.push({n: n, count: deck.pages, url: String(deck.pageurl).replace('{n}', String(n))});
+                }
+                screens.push({screen: slot.name, title: plainText(deck.title || ''), pages: pages});
+            });
+        });
+
         const context = {
             canswitch: !!config.canswitch3d,
             stations: stations,
             hasothers: others.length > 0,
             others: others,
+            hasscreens: screens.length > 0,
+            screens: screens,
         };
 
         listcontext = context;

@@ -531,6 +531,8 @@ final class room_manager {
                 'appearance' => $looks[$peerid]['appearance'] ?? '',
                 'picture' => $looks[$peerid]['picture'] ?? '',
                 'assets' => $looks[$peerid]['assets'] ?? '',
+                // Whether they may change the slides on a room's screen (decided here, so no browser can claim it).
+                'present' => has_capability('mod/vrroom:present', $context, (int)$row->userid),
             ];
         }
         return $roster;

@@ -594,6 +594,29 @@ export const createNav = (THREE, options) => {
     };
 
     /**
+     * Whether a diagonal step cuts a corner. Both sides must be free; on a walk mesh already cut back from the room
+     * ('walkclear') a side off the mesh is no corner (the cut keeps the room away): only a side blocked by
+     * something is.
+     *
+     * @param {Object} gr Grid.
+     * @param {number[]} found The free nodes of the four straight neighbours (+x, -x, +z, -z), or -1.
+     * @param {number} ix Column x.
+     * @param {number} iz Column z.
+     * @param {number} dx Step in x (±1).
+     * @param {number} dz Step in z (±1).
+     * @param {number} y Floor height.
+     * @returns {boolean}
+     */
+    const cutsCorner = (gr, found, ix, iz, dx, dz, y) => {
+        const side1 = found[dx > 0 ? 0 : 1];
+        const side2 = found[dz > 0 ? 2 : 3];
+        const cut = gr.key && gr.key.cut > 0;
+        const corner1 = side1 < 0 && (!cut || blockedAt(gr, ix + dx, iz, y, step));
+        const corner2 = side2 < 0 && (!cut || blockedAt(gr, ix, iz + dz, y, step));
+        return corner1 || corner2;
+    };
+
+    /**
      * The node of a column on a floor within a step of y, free, or -1.
      *
      * @param {Object} gr Grid.
@@ -823,18 +846,8 @@ export const createNav = (THREE, options) => {
                 if (m < 0 || gr.closed[m] === stamp) {
                     continue;
                 }
-                if (k >= 4) {
-                    // No cutting corners: both sides of a diagonal must be free. On a walk mesh already cut back
-                    // from the room ('walkclear'), a side off the mesh is no corner (the cut keeps the room away);
-                    // only a side blocked by something is.
-                    const side1 = found[dx > 0 ? 0 : 1];
-                    const side2 = found[dz > 0 ? 2 : 3];
-                    const cut = gr.key && gr.key.cut > 0;
-                    const corner1 = side1 < 0 && (!cut || blockedAt(gr, ix + dx, iz, y, step));
-                    const corner2 = side2 < 0 && (!cut || blockedAt(gr, ix, iz + dz, y, step));
-                    if (corner1 || corner2) {
-                        continue;
-                    }
+                if (k >= 4 && cutsCorner(gr, found, ix, iz, dx, dz, y)) {
+                    continue;
                 }
                 const flat = k >= 4 ? Math.SQRT2 * gr.cell : gr.cell;
                 const rise = gr.nodey[m] - y;

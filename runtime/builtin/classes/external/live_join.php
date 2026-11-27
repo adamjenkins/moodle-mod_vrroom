@@ -152,6 +152,12 @@ class live_join extends external_api {
                 VALUE_DEFAULT,
                 ''
             ),
+            'present' => new external_value(
+                PARAM_BOOL,
+                'Whether the person may change the slides on a room\'s screen (mod/vrroom:present)',
+                VALUE_DEFAULT,
+                false
+            ),
         ]);
     }
 

@@ -1289,7 +1289,29 @@ class LiveController extends Emitter {
     }
 
     /**
-     * Send the own state (mode, room, microphone, camera) to everyone.
+     * Show a page on a screen to everyone (sent with the own state).
+     *
+     * @param {string} screen The screen slot's name.
+     * @param {number} page The page.
+     */
+    setSlide(screen, page) {
+        this.slide = {s: String(screen), p: Math.round(Number(page))};
+        this.sendState();
+    }
+
+    /**
+     * Whether a person may change the slides (the server's roster says so: mod/vrroom:present).
+     *
+     * @param {string} peerid The person.
+     * @returns {boolean}
+     */
+    canPresent(peerid) {
+        const peer = this.transport && this.joined ? this.transport.getPeers().find((p) => p.peerid === peerid) : null;
+        return !!(peer && peer.present);
+    }
+
+    /**
+     * Send the own state (mode, room, microphone, camera, slide) to everyone.
      */
     sendState() {
         if (!this.joined || !this.transport) {
@@ -1303,6 +1325,11 @@ class LiveController extends Emitter {
         };
         if (this.voice.getCamState() === 'on') {
             state.cam = true;
+        }
+        // The slide last shown on a screen ("slides1"), where the transport carries it.
+        const carries = typeof this.transport.hasFeature !== 'function' || this.transport.hasFeature('slides1');
+        if (this.slide && carries) {
+            state.sl = {s: this.slide.s, p: this.slide.p};
         }
         this.transport.broadcast('state', state);
     }

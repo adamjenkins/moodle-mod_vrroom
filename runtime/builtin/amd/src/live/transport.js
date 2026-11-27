@@ -175,8 +175,8 @@ export class Transport extends Emitter {
 
     /**
      * Whether the transport (and the server behind it) carries an optional feature, such as
-     * 'hands1' (the gestures g of a pose) or 'seats1' (the seat s of a pose). The default carries none; the
-     * mesh carries both.
+     * 'hands1' (the gestures g of a pose), 'seats1' (the seat s of a pose) or 'slides1' (the slide sl of a
+     * state). The default carries none; the mesh carries all three.
      *
      * @param {string} name Feature name.
      * @returns {boolean}
