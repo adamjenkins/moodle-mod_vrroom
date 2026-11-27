@@ -23,7 +23,8 @@
  * model, or a station post) comes within CLEAR metres of its centre between BAND_LOW and BAND_HIGH
  * above its floor: the heights of the walker's own obstacle rays (controls.js WALKHEIGHTS), so a stair
  * riser or a rug never blocks and a table, a wall or a counter does. Two nodes of neighbouring columns
- * are joined when their floors are within a walking step; diagonals only when both sides are free.
+ * are joined when their floors are within a walking step; diagonals only when both sides are free (on a walk
+ * mesh cut back from the room, 'walkclear', a side off the mesh counts as free: only a blocked side is a corner).
  *
  * The obstacles' triangles are rasterised into the grid once per room (no raycasts), in slices of
  * SLICE ms in idle time, so a large room never stalls a frame. The grid is rebuilt only when the walk
@@ -53,6 +54,12 @@ const CLEAR = 0.3;
 const BAND_LOW = 0.4;
 /** @var {number} Highest obstacle height above a node's floor that blocks it (m). */
 const BAND_HIGH = 1.2;
+/** @var {number} Least clearance (m) kept from a room's own geometry when its walk mesh is already cut back. */
+const MIN_CLEAR = 0.05;
+/** @var {number} How far (m) above and below a ray's height an obstacle still counts as in its way. */
+const RAY_SLACK = 0.05;
+/** @var {Object} Heights (m) of the walker's obstacle rays (controls.js WALKHEIGHTS and STEPHEIGHTS). */
+const DEFAULT_RAYS = {walk: [0.5, 1.1], flat: [0.4, 1.1]};
 /** @var {number} Least height between two floors of one column (m). */
 const LEVELGAP = 0.6;
 /** @var {number} Most floors in one column. */
@@ -206,6 +213,14 @@ export const createNav = (THREE, options) => {
     const walkmesh = typeof options.walkmesh === 'function' ? options.walkmesh : () => null;
     const bounds = typeof options.bounds === 'function' ? options.bounds : () => null;
     const step = Number.isFinite(options.step) ? options.step : 0.35;
+    // The heights the walker's own rays look at (controls.js), and how far the room's walk mesh is already cut
+    // back from its own geometry ('walkclear': then only what is nearer than CLEAR less that blocks a node).
+    // By default the heights of controls.js: knee 0.5 and chest 1.1 on a walk mesh, 0.4 and 1.1 on a flat floor.
+    const rays = typeof options.rays === 'function' ? options.rays
+        : () => (walkmesh() ? DEFAULT_RAYS.walk : DEFAULT_RAYS.flat);
+    const walkclear = typeof options.walkclear === 'function' ? options.walkclear : () => 0;
+    // Without isRoom every obstacle counts as the room's own (a caller that adds props tells them apart).
+    const isRoom = typeof options.isRoom === 'function' ? options.isRoom : () => true;
     let grid = null;
     let building = null;
     let disposed = false;
@@ -217,8 +232,11 @@ export const createNav = (THREE, options) => {
      */
     const wanted = () => {
         const b = bounds();
+        const cut = Number(walkclear()) || 0;
+        const heights = rays();
         return {wm: walkmesh() || null, list: (obstacles() || []).slice(), postlist: posts() || [],
-            postkey: postsKey(posts()), boundskey: boundsKey(b), b: b};
+            postkey: postsKey(posts()), boundskey: boundsKey(b) + '|' + cut + '|' + (heights || []).join(','), b: b,
+            cut: cut, rays: Array.isArray(heights) && heights.length ? heights.slice() : null};
     };
 
     /**
@@ -265,10 +283,22 @@ export const createNav = (THREE, options) => {
             matrices.push(mesh.matrixWorld);
         }
         const v = new THREE.Vector3();
+        // A skinned or morphed mesh is drawn (and hit by rays) where its bones and morphs put each vertex, not at
+        // its stored position: read it as three.js's raycast does.
+        const deformed = !!(mesh.isSkinnedMesh || (geometry.morphAttributes && geometry.morphAttributes.position))
+            && typeof mesh.getVertexPosition === 'function';
+        if (deformed && mesh.isSkinnedMesh && mesh.skeleton) {
+            mesh.skeleton.bones.forEach((bone) => bone.updateWorldMatrix(true, false));
+            mesh.skeleton.update();
+        }
         return matrices.map((matrix) => {
             const positions = new Float32Array(attribute.count * 3);
             for (let i = 0; i < attribute.count; i++) {
-                v.fromBufferAttribute(attribute, i).applyMatrix4(matrix);
+                if (deformed) {
+                    mesh.getVertexPosition(i, v).applyMatrix4(matrix);
+                } else {
+                    v.fromBufferAttribute(attribute, i).applyMatrix4(matrix);
+                }
                 positions[i * 3] = v.x;
                 positions[i * 3 + 1] = v.y;
                 positions[i * 3 + 2] = v.z;
@@ -354,9 +384,17 @@ export const createNav = (THREE, options) => {
             }
         }
         const blocked = new Uint8Array(nodes);
-        const lowest = floormin + BAND_LOW;
-        const highest = floormax + BAND_HIGH;
+        const lowest = floormin + Math.min(BAND_LOW, ...(k.rays || [BAND_LOW])) - RAY_SLACK;
+        const highest = floormax + Math.max(BAND_HIGH, ...(k.rays || [BAND_HIGH])) + RAY_SLACK;
         const tri = new Float64Array(9);
+        // Whether an obstacle from lo to hi (absolute heights) is in the way of a node at floor y: across one of the
+        // walker's rays when they are known (what the walker itself meets), else across the band.
+        const inWay = k.rays
+            ? (lo, hi, y) => k.rays.some((h) => hi >= y + h - RAY_SLACK && lo <= y + h + RAY_SLACK)
+            : (lo, hi, y) => hi >= y + BAND_LOW && lo <= y + BAND_HIGH;
+        // The clearance kept from the triangle being blocked: less for the room's own geometry when its walk mesh
+        // is cut back already.
+        let clear = CLEAR;
 
         /**
          * Block the nodes a triangle (in tri) comes near.
@@ -380,13 +418,18 @@ export const createNav = (THREE, options) => {
             if (length < 1e-12) {
                 return;
             }
-            // A steep face (a wall) counts over its whole height; a flatter one only near its height there.
+            // A steep face (a wall) counts over its whole height; a flatter one only near its height there. Against
+            // the walker's rays a face within about 18° of level never counts: a level ray runs along it, as over
+            // a rug, a low platform or a table top.
+            if (k.rays && Math.abs(normaly) / length > 0.95) {
+                return;
+            }
             const upright = Math.abs(normaly) / length < 0.2;
             const slope = upright ? 0 : Math.hypot(normalx, normalz) / Math.abs(normaly);
-            const ix0 = Math.max(0, Math.floor((Math.min(tri[0], tri[3], tri[6]) - CLEAR - minx) / cell));
-            const ix1 = Math.min(nx - 1, Math.floor((Math.max(tri[0], tri[3], tri[6]) + CLEAR - minx) / cell));
-            const iz0 = Math.max(0, Math.floor((Math.min(tri[2], tri[5], tri[8]) - CLEAR - minz) / cell));
-            const iz1 = Math.min(nz - 1, Math.floor((Math.max(tri[2], tri[5], tri[8]) + CLEAR - minz) / cell));
+            const ix0 = Math.max(0, Math.floor((Math.min(tri[0], tri[3], tri[6]) - clear - minx) / cell));
+            const ix1 = Math.min(nx - 1, Math.floor((Math.max(tri[0], tri[3], tri[6]) + clear - minx) / cell));
+            const iz0 = Math.max(0, Math.floor((Math.min(tri[2], tri[5], tri[8]) - clear - minz) / cell));
+            const iz1 = Math.min(nz - 1, Math.floor((Math.max(tri[2], tri[5], tri[8]) + clear - minz) / cell));
             for (let iz = iz0; iz <= iz1; iz++) {
                 const pz = minz + (iz + 0.5) * cell;
                 for (let ix = ix0; ix <= ix1; ix++) {
@@ -397,19 +440,19 @@ export const createNav = (THREE, options) => {
                         continue;
                     }
                     const px = minx + (ix + 0.5) * cell;
-                    if (triangleDistance2(px, pz, tri) > CLEAR * CLEAR) {
+                    if (triangleDistance2(px, pz, tri) > clear * clear) {
                         continue;
                     }
                     let lo = ymin;
                     let hi = ymax;
                     if (!upright) {
                         const y = tri[1] - (normalx * (closestpoint[0] - tri[0]) + normalz * (closestpoint[1] - tri[2])) / normaly;
-                        const spread = 2 * CLEAR * slope;
+                        const spread = 2 * clear * slope;
                         lo = Math.max(ymin, y - spread);
                         hi = Math.min(ymax, y + spread);
                     }
                     for (let n = first; n < last; n++) {
-                        if (!blocked[n] && hi >= nodey[n] + BAND_LOW && lo <= nodey[n] + BAND_HIGH) {
+                        if (!blocked[n] && inWay(lo, hi, nodey[n])) {
                             blocked[n] = 1;
                         }
                     }
@@ -422,6 +465,7 @@ export const createNav = (THREE, options) => {
             if (!mesh || !mesh.isMesh) {
                 continue;
             }
+            clear = k.cut > 0 && isRoom(mesh) ? Math.max(MIN_CLEAR, CLEAR - k.cut) : CLEAR;
             const copies = worldCopies(mesh);
             for (const copy of copies) {
                 const {positions, index, count} = copy;
@@ -469,7 +513,7 @@ export const createNav = (THREE, options) => {
                     }
                     const column = iz * nx + ix;
                     for (let n = start[column]; n < start[column + 1]; n++) {
-                        if (post.y1 >= nodey[n] + BAND_LOW && post.y0 <= nodey[n] + BAND_HIGH) {
+                        if (inWay(post.y0, post.y1, nodey[n])) {
                             blocked[n] = 1;
                         }
                     }
@@ -524,6 +568,29 @@ export const createNav = (THREE, options) => {
         }
         // Meanwhile the old grid of the same room still serves.
         return grid && !grid.empty && sameRoom(grid.key, w) ? grid : null;
+    };
+
+    /**
+     * Whether a column has a blocked node on a floor within a step of y.
+     *
+     * @param {Object} gr Grid.
+     * @param {number} ix Column x.
+     * @param {number} iz Column z.
+     * @param {number} y Floor height.
+     * @param {number} within Largest height difference.
+     * @returns {boolean}
+     */
+    const blockedAt = (gr, ix, iz, y, within) => {
+        if (ix < 0 || iz < 0 || ix >= gr.nx || iz >= gr.nz) {
+            return false;
+        }
+        const column = iz * gr.nx + ix;
+        for (let n = gr.start[column]; n < gr.start[column + 1]; n++) {
+            if (gr.blocked[n] && Math.abs(gr.nodey[n] - y) <= within) {
+                return true;
+            }
+        }
+        return false;
     };
 
     /**
@@ -757,10 +824,15 @@ export const createNav = (THREE, options) => {
                     continue;
                 }
                 if (k >= 4) {
-                    // No cutting corners: both sides of a diagonal must be free.
+                    // No cutting corners: both sides of a diagonal must be free. On a walk mesh already cut back
+                    // from the room ('walkclear'), a side off the mesh is no corner (the cut keeps the room away);
+                    // only a side blocked by something is.
                     const side1 = found[dx > 0 ? 0 : 1];
                     const side2 = found[dz > 0 ? 2 : 3];
-                    if (side1 < 0 || side2 < 0) {
+                    const cut = gr.key && gr.key.cut > 0;
+                    const corner1 = side1 < 0 && (!cut || blockedAt(gr, ix + dx, iz, y, step));
+                    const corner2 = side2 < 0 && (!cut || blockedAt(gr, ix, iz + dz, y, step));
+                    if (corner1 || corner2) {
                         continue;
                     }
                 }

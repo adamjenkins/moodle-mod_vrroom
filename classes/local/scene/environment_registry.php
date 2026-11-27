@@ -94,7 +94,7 @@ final class environment_registry {
     /** @var string[] Optional floor keys a room keeps working without: an error in them leaves the room flat. */
     public const FLOOR_KEYS = ['walk', 'levels', 'links'];
     /** @var string[] Every optional key a room keeps working without: a bad one is dropped, never the room. */
-    public const OPTIONAL_KEYS = ['walk', 'levels', 'links', 'view', 'ambient', 'env', 'roleplay', 'slides', 'slots', 'seats', 'lecterns'];
+    public const OPTIONAL_KEYS = ['walk', 'levels', 'links', 'view', 'ambient', 'env', 'roleplay', 'slides', 'slots', 'seats', 'lecterns', 'walkclear'];
     /** @var string Pattern of an ambient sound file name (a file in the room's own folder). */
     public const AMBIENT_PATTERN = '/^[a-z0-9][a-z0-9_-]{0,39}\.(ogg|mp3|wav)$/';
     /** @var string Pattern of an environment map image file name (a file in the room's own folder). */
@@ -134,6 +134,9 @@ final class environment_registry {
 
     /** @var int Most lecterns a room may declare. */
     public const MAX_LECTERNS = 8;
+
+    /** @var float Most a walk mesh may be declared cut back from the room's geometry ('walkclear', m). */
+    public const MAX_WALKCLEAR = 0.5;
     /** @var string Pattern of a role-play spot name. */
     public const ROLEPLAY_NAME_PATTERN = '/^[a-z0-9][a-z0-9_]{0,59}$/';
     /** @var int Longest role name or prompt in characters. */
@@ -306,6 +309,7 @@ final class environment_registry {
             'slots' => [],
             'seats' => [],
             'lecterns' => [],
+            'walkclear' => 0.0,
             'pack' => $pack,
             'room' => $room,
             'credit' => '',
@@ -746,6 +750,14 @@ final class environment_registry {
         self::check_slots($room, $errors);
         self::check_seats($room, $errors);
         self::check_lecterns($room, $errors);
+        if (array_key_exists('walkclear', $room)) {
+            // How far the room's walk mesh is cut back from its own geometry: paths keep only the rest of their
+            // clearance from it (nav.js). Only with a walk mesh.
+            $cut = $room['walkclear'];
+            if (!self::is_number($cut) || $cut < 0 || $cut > self::MAX_WALKCLEAR || !array_key_exists('walk', $room)) {
+                $errors[] = 'walkclear must be 0 to ' . self::MAX_WALKCLEAR . ' m, in a room with a walk mesh';
+            }
+        }
 
         if (array_key_exists('sky', $room) && !self::is_colour($room['sky'])) {
             $errors[] = 'sky must be a #rrggbb colour';
@@ -1712,6 +1724,7 @@ final class environment_registry {
             'slots' => self::def_slots($raw),
             'seats' => self::def_seats($raw),
             'lecterns' => self::def_lecterns($raw),
+            'walkclear' => (float)($raw['walkclear'] ?? 0),
             'pack' => $pack,
             'room' => $room,
             'credit' => $raw['credit'],

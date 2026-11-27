@@ -252,7 +252,9 @@ export const motionLookAvailable = () => {
  * yaw degrees when given; without it the walker is moved at once); onHome() (Home, or nowhere to land
  * after flight: back to the start); onMovement(state) (the movement state changed); flyUp, flyDown
  * (HTMLElements: touch buttons that fly up and down while flying); retarget([x, y, z]) → a view (see
- * walkToView) when a clicked floor point is at a station, so the walk ends at its viewing spot, or null.
+ * walkToView) when a clicked floor point is at a station, so the walk ends at its viewing spot, or null;
+ * walkclear() → metres the room's walk mesh is already cut back from its own geometry (paths then keep only the
+ * rest of their clearance from it) and isRoom(mesh) → whether an obstacle mesh is the room's own.
  *
  * @param {Object} camera THREE.PerspectiveCamera.
  * @param {HTMLCanvasElement} canvas The canvas.
@@ -337,6 +339,10 @@ export const attach = (camera, canvas, options = {}) => {
         walkmesh: walkmesh,
         bounds: () => bounds,
         step: WALK_STEP,
+        // Paths go where the walker itself can: blocked only by what its rays meet.
+        rays: () => (walkmesh() ? WALKHEIGHTS : STEPHEIGHTS),
+        walkclear: () => (typeof options.walkclear === 'function' ? Number(options.walkclear()) || 0 : 0),
+        isRoom: (mesh) => (typeof options.isRoom === 'function' ? !!options.isRoom(mesh) : false),
     });
 
     camera.rotation.order = 'YXZ';

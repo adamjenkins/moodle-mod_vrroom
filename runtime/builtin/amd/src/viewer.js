@@ -1167,6 +1167,24 @@ const run = (p) => {
         return list;
     };
     refreshObstaclesWhenLoaded(current.handle);
+    // The room's own meshes (its environment), apart from what a teacher added.
+    let roomcache = null;
+    const roomMeshes = () => {
+        const handle = current.handle;
+        if (roomcache && roomcache.handle === handle && roomcache.version === obstacleversion) {
+            return roomcache.set;
+        }
+        const set = new Set();
+        if (handle.environment && handle.environment.group) {
+            handle.environment.group.traverse((node) => {
+                if (node.isMesh) {
+                    set.add(node);
+                }
+            });
+        }
+        roomcache = {handle: handle, version: obstacleversion, set: set};
+        return set;
+    };
 
     // Station markers are posts the walker stops in front of (not in a 360° photo, where nobody walks).
     let postcache = null;
@@ -1553,6 +1571,9 @@ const run = (p) => {
     const controls = attach(camera, canvas, {
         obstacles: obstacleMeshes,
         posts: stationPosts,
+        // A pack room's walk mesh already cut back from the room's own geometry ('walkclear').
+        walkclear: () => Number((current.doc.environment || {}).walkclear) || 0,
+        isRoom: (mesh) => roomMeshes().has(mesh),
         bounds: current.handle.environment.bounds,
         eyeHeight: EYE,
         rig: rig,
