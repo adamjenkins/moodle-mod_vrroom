@@ -848,10 +848,12 @@ export const init = (stage, model, context) => {
             group.userData.vrroomSlot = slot.name;
             slotgroup.add(group);
         });
+        // How many slots are drawn (for tests and assistive checks).
+        canvas.dataset.slots = String(slotgroup.children.length);
     };
 
     /**
-     * The slot under the ray last set (raycaster), unless something of the room is in front of it.
+     * The slot under the ray last set (raycaster), unless the room itself (a wall) is in front of it.
      *
      * @returns {string|null} The slot's name.
      */
@@ -860,7 +862,8 @@ export const init = (stage, model, context) => {
         if (!hits.length) {
             return null;
         }
-        const room = handle ? raycaster.intersectObject(handle.root, true)[0] : null;
+        // Only the room itself hides a slot: objects, zones and start points in front of it do not.
+        const room = handle ? raycaster.intersectObject(handle.root, true).find((h) => !handle.findPickable(h.object)) : null;
         if (room && room.distance < hits[0].distance - 0.1) {
             return null;
         }
