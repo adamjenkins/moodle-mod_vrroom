@@ -85,9 +85,9 @@ const PREFGUIDE = 'mod_vrroom_controlsseen';
 /** @var {boolean} The guide was closed with "Got it" in this page (the launch config is not reloaded). */
 let guidedismissed = false;
 /** @var {string[]} Bootstrap classes of the live room panel while it is inside the fullscreen viewport. */
-const LIVE_FULLSCREEN_CLASSES = ['bg-body', 'text-body', 'overflow-auto', 'flex-shrink-0', 'rounded-0', 'm-0'];
+const LIVE_FULLSCREEN_CLASSES = ['overflow-auto', 'flex-shrink-0', 'rounded-0', 'm-0'];
 /** @var {string} Most height of the live room panel inside the fullscreen viewport. */
-const LIVE_FULLSCREEN_HEIGHT = '33vh';
+const LIVE_FULLSCREEN_HEIGHT = '12rem';
 
 /**
  * The element shown fullscreen right now, with the WebKit fallback.

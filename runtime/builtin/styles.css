@@ -1698,7 +1698,6 @@ html.vrroom-noscroll body {
    shares, then the rooms with Join), so the room keeps most of the screen. */
 .vrroom-viewport.vrroom-fullscreen > .vrroom-liveroom {
     flex: 0 0 auto;
-    max-height: 9rem;
     margin: 0;
     padding: 0.5rem 0.75rem;
     overflow-y: auto;
