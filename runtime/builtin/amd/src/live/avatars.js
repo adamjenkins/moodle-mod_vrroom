@@ -511,8 +511,9 @@ export const createAvatarLayer = (THREE, options) => {
         }
         const place = seat > 0 && typeof options.seatOf === 'function' ? options.seatOf(seat) : null;
         if (place && Array.isArray(place.position) && place.position.length === 3) {
-            // The seat's yaw is in degrees, as an item's rotation; the avatar's is in radians.
-            entry.avatar.sit({position: place.position, yaw: (Number(place.yaw) || 0) * Math.PI / 180});
+            // The seat's yaw is in degrees, as an item's rotation (0 faces +Z); the avatar's is in
+            // radians and 0 looks along -Z: half a turn more.
+            entry.avatar.sit({position: place.position, yaw: (Number(place.yaw) || 0) * Math.PI / 180 + Math.PI});
             entry.seated = seat;
         } else {
             entry.avatar.stand();
