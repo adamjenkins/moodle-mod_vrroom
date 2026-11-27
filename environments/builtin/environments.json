@@ -6,7 +6,7 @@
       "category": "culture",
       "file": "rooms/twostorey-gallery/room.glb",
       "preview": "rooms/twostorey-gallery/preview.jpg",
-      "bytes": 2317712,
+      "bytes": 2358668,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
@@ -38,7 +38,7 @@
         ],
         "max": [
           10.0,
-          3.6,
+          8.0,
           7.0
         ]
       },
@@ -196,10 +196,472 @@
         }
       },
       "stats": {
-        "triangles": 42057,
-        "vertices": 38516,
+        "triangles": 42339,
+        "vertices": 39080,
         "textures": 21
-      }
+      },
+      "walkclear": 0.3,
+      "seats": [
+        {
+          "name": "armchair_1",
+          "position": [
+            -8.93,
+            4.02,
+            -4.9
+          ],
+          "yaw": 90.0,
+          "trigger": "armchair-1",
+          "approach": [
+            -8.177,
+            3.6,
+            -4.698
+          ]
+        },
+        {
+          "name": "armchair_2",
+          "position": [
+            -7.9,
+            4.02,
+            -6.02
+          ],
+          "yaw": 0.0,
+          "trigger": "armchair-2",
+          "approach": [
+            -7.706,
+            3.6,
+            -5.296
+          ]
+        },
+        {
+          "name": "bench_1",
+          "position": [
+            -0.9,
+            0.46,
+            4.4
+          ],
+          "yaw": -180.0,
+          "approach": [
+            -0.9,
+            0.0,
+            5.0
+          ]
+        },
+        {
+          "name": "bench_2",
+          "position": [
+            -0.3,
+            0.46,
+            4.4
+          ],
+          "yaw": -180.0,
+          "approach": [
+            -0.3,
+            0.0,
+            5.0
+          ]
+        },
+        {
+          "name": "bench_3",
+          "position": [
+            0.3,
+            0.46,
+            4.4
+          ],
+          "yaw": -180.0,
+          "approach": [
+            0.3,
+            0.0,
+            5.0
+          ]
+        },
+        {
+          "name": "bench_4",
+          "position": [
+            0.9,
+            0.46,
+            4.4
+          ],
+          "yaw": -180.0,
+          "approach": [
+            0.9,
+            0.0,
+            5.0
+          ]
+        },
+        {
+          "name": "bench_5",
+          "position": [
+            -0.9,
+            4.06,
+            -5.6
+          ],
+          "yaw": 0.0,
+          "approach": [
+            -0.732,
+            3.6,
+            -6.228
+          ]
+        },
+        {
+          "name": "bench_6",
+          "position": [
+            -0.3,
+            4.06,
+            -5.6
+          ],
+          "yaw": 0.0,
+          "approach": [
+            -0.132,
+            3.6,
+            -6.228
+          ]
+        },
+        {
+          "name": "bench_7",
+          "position": [
+            0.3,
+            4.06,
+            -5.6
+          ],
+          "yaw": 0.0,
+          "approach": [
+            0.468,
+            3.6,
+            -6.228
+          ]
+        },
+        {
+          "name": "bench_8",
+          "position": [
+            0.9,
+            4.06,
+            -5.6
+          ],
+          "yaw": 0.0,
+          "approach": [
+            1.068,
+            3.6,
+            -6.228
+          ]
+        },
+        {
+          "name": "attendants_chair_1",
+          "position": [
+            6.8,
+            0.47,
+            -6.51
+          ],
+          "yaw": 0.0,
+          "trigger": "attendants-chair",
+          "approach": [
+            7.363,
+            -0.0,
+            -6.185
+          ]
+        }
+      ],
+      "slots": [
+        {
+          "name": "picture_1",
+          "kind": "frame",
+          "position": [
+            -3.6,
+            1.6,
+            -1.297
+          ],
+          "yaw": -180.0,
+          "size": [
+            1.4,
+            1.05
+          ],
+          "node": "picture-1"
+        },
+        {
+          "name": "picture_2",
+          "kind": "frame",
+          "position": [
+            3.6,
+            1.6,
+            -1.297
+          ],
+          "yaw": -180.0,
+          "size": [
+            1.4,
+            1.05
+          ],
+          "node": "picture-2"
+        },
+        {
+          "name": "picture_3",
+          "kind": "frame",
+          "position": [
+            -6.5,
+            1.7,
+            6.943
+          ],
+          "yaw": -180.0,
+          "size": [
+            1.6,
+            1.2
+          ],
+          "node": "picture-3"
+        },
+        {
+          "name": "picture_4",
+          "kind": "frame",
+          "position": [
+            -3.4,
+            1.7,
+            6.943
+          ],
+          "yaw": -180.0,
+          "size": [
+            1.6,
+            1.2
+          ],
+          "node": "picture-4"
+        },
+        {
+          "name": "picture_5",
+          "kind": "frame",
+          "position": [
+            -9.943,
+            1.7,
+            3.6
+          ],
+          "yaw": 90.0,
+          "size": [
+            1.8,
+            1.35
+          ],
+          "node": "picture-5"
+        },
+        {
+          "name": "picture_6",
+          "kind": "frame",
+          "position": [
+            9.943,
+            1.7,
+            3.6
+          ],
+          "yaw": -90.0,
+          "size": [
+            1.8,
+            1.35
+          ],
+          "node": "picture-6"
+        },
+        {
+          "name": "picture_7",
+          "kind": "frame",
+          "position": [
+            -8.6,
+            5.3,
+            -6.943
+          ],
+          "yaw": 0.0,
+          "size": [
+            1.2,
+            0.9
+          ],
+          "node": "picture-7"
+        },
+        {
+          "name": "picture_8",
+          "kind": "frame",
+          "position": [
+            8.6,
+            5.3,
+            -6.943
+          ],
+          "yaw": 0.0,
+          "size": [
+            1.2,
+            0.9
+          ],
+          "node": "picture-8"
+        },
+        {
+          "name": "picture_9",
+          "kind": "frame",
+          "position": [
+            9.943,
+            5.5,
+            5.3
+          ],
+          "yaw": -90.0,
+          "size": [
+            2.2,
+            1.65
+          ],
+          "node": "picture-9"
+        },
+        {
+          "name": "partition_west",
+          "kind": "frame",
+          "position": [
+            -3.6,
+            1.6,
+            -0.963
+          ],
+          "yaw": 0.0,
+          "size": [
+            1.6,
+            1.2
+          ],
+          "node": "display-panel-1-picture"
+        },
+        {
+          "name": "partition_east",
+          "kind": "frame",
+          "position": [
+            3.6,
+            1.6,
+            -0.963
+          ],
+          "yaw": 0.0,
+          "size": [
+            1.6,
+            1.2
+          ],
+          "node": "display-panel-2-picture"
+        },
+        {
+          "name": "west_wall",
+          "kind": "frame",
+          "position": [
+            -9.943,
+            1.6,
+            -2.4
+          ],
+          "yaw": 90.0,
+          "size": [
+            1.6,
+            1.2
+          ],
+          "node": "station-frame-west-wall-picture"
+        },
+        {
+          "name": "east_wall",
+          "kind": "frame",
+          "position": [
+            9.943,
+            1.6,
+            -2.4
+          ],
+          "yaw": -90.0,
+          "size": [
+            1.6,
+            1.2
+          ],
+          "node": "station-frame-east-wall-picture"
+        },
+        {
+          "name": "mezzanine_north_1",
+          "kind": "frame",
+          "position": [
+            -6.0,
+            5.2,
+            -6.943
+          ],
+          "yaw": 0.0,
+          "size": [
+            1.6,
+            1.2
+          ],
+          "node": "station-frame-mezzanine-north-1-picture"
+        },
+        {
+          "name": "mezzanine_north_2",
+          "kind": "frame",
+          "position": [
+            -2.7,
+            5.2,
+            -6.943
+          ],
+          "yaw": 0.0,
+          "size": [
+            1.6,
+            1.2
+          ],
+          "node": "station-frame-mezzanine-north-2-picture"
+        },
+        {
+          "name": "mezzanine_north_3",
+          "kind": "frame",
+          "position": [
+            2.7,
+            5.2,
+            -6.943
+          ],
+          "yaw": 0.0,
+          "size": [
+            1.6,
+            1.2
+          ],
+          "node": "station-frame-mezzanine-north-3-picture"
+        },
+        {
+          "name": "mezzanine_north_4",
+          "kind": "frame",
+          "position": [
+            6.0,
+            5.2,
+            -6.943
+          ],
+          "yaw": 0.0,
+          "size": [
+            1.6,
+            1.2
+          ],
+          "node": "station-frame-mezzanine-north-4-picture"
+        },
+        {
+          "name": "mezzanine_west_1",
+          "kind": "frame",
+          "position": [
+            -9.943,
+            5.2,
+            1.0
+          ],
+          "yaw": 90.0,
+          "size": [
+            1.4,
+            1.05
+          ],
+          "node": "station-frame-mezzanine-west-1-picture"
+        },
+        {
+          "name": "mezzanine_west_2",
+          "kind": "frame",
+          "position": [
+            -9.943,
+            5.2,
+            5.0
+          ],
+          "yaw": 90.0,
+          "size": [
+            1.6,
+            1.2
+          ],
+          "node": "station-frame-mezzanine-west-2-picture"
+        },
+        {
+          "name": "mezzanine_east",
+          "kind": "frame",
+          "position": [
+            9.943,
+            5.2,
+            1.0
+          ],
+          "yaw": -90.0,
+          "size": [
+            1.4,
+            1.05
+          ],
+          "node": "station-frame-mezzanine-east-picture"
+        }
+      ]
     },
     "raked-lecture-hall": {
       "name": "room_raked_lecture_hall",
