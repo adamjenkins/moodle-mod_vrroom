@@ -173,8 +173,10 @@ const drawTile = async(key, value, size, appearance) => {
         camera.position.set(0, head + 0.03, -0.75);
         camera.lookAt(0, head + 0.01, 0);
     } else {
-        camera.position.set(0, head - 0.65, -3.4);
-        camera.lookAt(0, head - 0.7, 0);
+        // The whole avatar, head to feet, standing as a desktop person (the arms hang, the legs stand).
+        avatar.setPose({h: [0, head, 0, 0, 0, 0, 1], l: null, r: null}, '3d');
+        camera.position.set(0, head * 0.56, -3.75);
+        camera.lookAt(0, head * 0.55, 0);
     }
     try {
         renderer.render(scene, camera);

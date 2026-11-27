@@ -14,22 +14,43 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * The avatar's upper body: a neck, shoulders and two arms that reach the hands.
+ * The avatar's body below the head: a neck, a torso with shoulders and hips, two arms that reach
+ * the hands, and two legs that stand on the ground, take steps while the person moves and sit.
  *
- * Arms for everyone: every body shape gets them, in the body colour (sleeves), with a joint at the
- * shoulder and the elbow and a cuff in the accent colour at the wrist. Each arm is a two-bone chain
- * (upper arm, forearm) solved by the law of cosines from the shoulder to the wrist, with the elbow
- * bending down, out and a little back, as an arm hangs. A tracked hand (headset) may be further
- * than the arm reaches: the arm then stretches up to STRETCH times its length, and further than
- * that it points straight at the hand. A hand that is not there (null) lets the arm hang.
+ * The skeleton, in the body's frame (the avatar looks along -Z; its left is -X, side 0 is the left):
+ * - torso: a lathe from the seat between the legs to the neck. Standing, it hangs from the head
+ *   (the head is where the person is); seated, its seat is on the chair's seat and the neck reaches
+ *   up to the head;
+ * - arms: shoulder → elbow → wrist, a two-bone chain solved by the law of cosines, the elbow
+ *   bending down, out and a little back. A tracked hand (headset) further than the arm reaches
+ *   stretches it up to STRETCH times its length, and further than that it points at the hand. A
+ *   hand that is not there (null) lets the arm hang;
+ * - legs: hip → knee → ankle, the same solver with the knee bending forwards. A leg never
+ *   stretches: a foot below its reach floats. When the head is lower than standing (crouching, a
+ *   short person in a headset) the knees bend;
+ * - feet: a shoe under each ankle, turned with the body.
+ *
+ * Steps (stepGait()): the receiving side has only the head's synced position over time, so the gait
+ * is worked out from it. The horizontal speed, smoothed, starts the walk above GAIT.start and stops
+ * it below GAIT.stop (hysteresis: a drift, a turn of the head or a lean does not step), and the walk
+ * blends in and out over GAIT.blend seconds. The stride and the cadence follow the speed; the feet
+ * step along the direction of travel in the body's frame (forwards, backwards or sideways), and the
+ * hanging arms swing against the legs (armSwing()). Mostly vertical motion (a pole slide, flying,
+ * a lift) does not step: the legs hang still under the body. A jump of the position (a teleport)
+ * resets the gait.
+ *
+ * Seated (lower body state seat): the thighs go forwards from the hips, the knees bend and the
+ * feet stand on the floor in front of the seat, or hang under the knees from a high stool. The
+ * caller blends the seat in and out (seat.weight) and stops the walk while seated.
  *
  * The module draws nothing on its own: the avatar builder (live/avatarmodel) owns the head, the
- * body, the hands and their poses, adds this group to the avatar's group (both in room
- * coordinates) and calls update() each time it places the body and the hands. The avatar looks
- * along -Z; its left is -X, side 0 is the left arm.
+ * hands, the poses and the materials, adds these groups to the avatar's group (all in room
+ * coordinates) and calls update() each time it places the body.
  *
- * Plain three.js passed in, no imports. Materials are the caller's (shared, counted by the caller):
- * this module never disposes them, only its own geometries.
+ * Every part has its own material slot (setMaterials()), so clothing can colour each bone: sleeves
+ * on the upper arm and the forearm (skin on the forearm for short sleeves), trousers or bare legs on
+ * the thigh and the shin, and shoes. Plain three.js passed in, no imports. Materials are the
+ * caller's (shared, counted by the caller): this module never disposes them, only its own geometries.
  *
  * @module     vrroomruntime_builtin/live/avatarbody
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -38,62 +59,126 @@
 
 /**
  * Version of this module's interface: 1 the arms and neck, 2 adds createTorso(), 3 adds the idle
- * motion (bodyIdle(), torso.update(now)).
+ * motion (bodyIdle(), torso.update(now)), 4 adds the legs (createLowerBody(), stepGait(), armSwing()),
+ * sitting, the torso with hips (options profile and rings, torsoRadiusAt()) and per-part materials.
  */
-export const AVATAR_BODY_API = 3;
+export const AVATAR_BODY_API = 4;
 
-/** Arm sizes for the capsule body (m); other body shapes scale them by their height. */
+/** Arm sizes (m): the same length on every body shape; their thickness follows the body's width. */
 const ARM = Object.freeze({
-    upper: 0.245,
-    fore: 0.225,
-    upperradius: 0.062,
-    foreradius: 0.054,
-    shoulderradius: 0.078,
-    elbowradius: 0.058,
-    cuffradius: 0.06,
+    upper: 0.255,
+    fore: 0.235,
+    upperradius: 0.056,
+    foreradius: 0.048,
+    shoulderradius: 0.06,
+    elbowradius: 0.052,
+    cuffradius: 0.054,
     cufflength: 0.04,
 });
 
-/** Height of the capsule body (2 radius + length), the size the arm sizes are for (m). */
-const CAPSULE_HEIGHT = 0.86;
+/**
+ * Leg sizes (m): thigh and shin lengths, their radii at the top and the bottom, the hip and knee
+ * balls, and the ankle height (the ankle's centre above the sole).
+ */
+export const LEG = Object.freeze({
+    thigh: 0.4,
+    shin: 0.39,
+    thighradius: 0.078,
+    thighend: 0.06,
+    shinradius: 0.056,
+    shinend: 0.042,
+    hipradius: 0.08,
+    kneeradius: 0.06,
+    ankle: 0.075,
+});
+
+/** Shoe sizes (m): half width, height of the upper, length, how far the toe is ahead of the ankle, sole thickness. */
+export const SHOE = Object.freeze({width: 0.054, height: 0.07, length: 0.26, toe: 0.17, sole: 0.02});
+
+/** The width of the capsule body, the body the limb thicknesses are for (m). */
+const CAPSULE_RADIUS = 0.18;
 
 /** How far an arm may stretch to reach a tracked hand (times its own length). */
 const STRETCH = 1.4;
 
-/** Where the shoulder joint sits, in body radii: out from the axis, and down from the body top. */
-const SHOULDER = Object.freeze({out: 0.9, down: 0.65});
+/** Where the shoulder joint sits: out from the axis in body radii, down from the top in half body heights. */
+const SHOULDER = Object.freeze({out: 0.8, down: 0.23});
+
+/** Where the hip joints sit: out from the axis in body radii, up from the bottom in half heights. */
+const HIP = Object.freeze({out: 0.46, up: 0.26});
+
+/** Closest the hip joints come to the axis (m), so legs on the slim body still stand apart. */
+const HIP_MIN = 0.07;
 
 /** Which way the elbow bends, in the body's frame: mostly back, then down and a little out (left arm; x is mirrored). */
 const POLE = Object.freeze([-0.25, -0.7, 1]);
 
+/** Which way the knee bends, in the body's frame: forwards and a little out (left leg; x is mirrored). */
+const KNEE_POLE = Object.freeze([-0.12, 0, -1]);
+
 /** Neck: radius and how far it reaches into the head and the body (m). */
-const NECK = Object.freeze({radius: 0.058, overlap: 0.03});
+const NECK = Object.freeze({radius: 0.056, overlap: 0.03});
+
+/**
+ * Seated: how far forwards the feet stand from the hips (in thigh lengths), how far apart (m, added
+ * each side), and the longest drop below the knee before the feet hang (in shin lengths).
+ */
+export const SEAT = Object.freeze({reach: 0.95, apart: 0.02, drop: 0.96});
 
 /**
  * The torso's outline, bottom to top, for the lathe: [radius in body radii, height in half body
- * heights from the body's centre]. A hem that flares a little at the bottom (the body's intended
- * end, a short hover skirt), hips, a narrower waist, a chest, shoulders wider than the waist, and a
- * rounded top round the neck.
+ * heights from the body's centre]. A rounded seat between the legs, hips, a narrower waist, a chest,
+ * shoulders wider than the waist and a rounded top round the neck.
  */
-const TORSO = Object.freeze([
-    [0, -0.93], [0.55, -0.93], [0.97, -0.91], [1.02, -0.86], [0.9, -0.62], [0.84, -0.4], [0.8, -0.12],
-    [0.86, 0.12], [0.98, 0.36], [1.05, 0.58], [1.0, 0.72], [0.82, 0.86], [0.5, 0.97], [0, 1.0],
+export const TORSO = Object.freeze([
+    [0, -0.98], [0.38, -0.97], [0.66, -0.9], [0.82, -0.76], [0.88, -0.56], [0.88, -0.3], [0.85, -0.1],
+    [0.88, 0.12], [0.96, 0.34], [1.02, 0.52], [1.03, 0.64], [0.9, 0.8], [0.66, 0.92], [0.4, 0.985], [0, 1.0],
 ]);
 
 /** The torso is a little flatter front to back than side to side. */
-const TORSO_DEPTH = 0.84;
+export const TORSO_DEPTH = 0.82;
+
+/** Lathe segments round the torso. */
+const TORSO_SEGMENTS = 28;
+
+/** Where the top (the body colour) meets the hips (the legwear), in half body heights: the belt. */
+export const WAIST = -0.3;
 
 /** Accent rings on the torso: [height in half body heights, radius in body radii, tube (m)]. */
-const TORSO_RINGS = Object.freeze({hem: [-0.885, 1.0, 0.012], belt: [-0.2, 0.81, 0.016], collar: [0.95, 0.56, 0.014]});
+const TORSO_RINGS = Object.freeze({belt: [-0.3, 0.905, 0.014], collar: [0.955, 0.5, 0.013]});
 
 /** Breathing: how far the shoulders rise (m), how much the chest widens (share) and the period (s). */
-const BREATH = Object.freeze({rise: 0.012, chest: 0.015, period: 4.6});
+const BREATH = Object.freeze({rise: 0.01, chest: 0.015, period: 4.6});
 
 /** A slow weight shift: how far the body tilts to each side (radians) and the period (s). */
-const SHIFT = Object.freeze({tilt: 0.025, period: 6.5});
+const SHIFT = Object.freeze({tilt: 0.022, period: 6.5});
 
 /**
- * The calm idle motion at a moment, shared by the torso and the arms so they move together.
+ * The gait: start and stop speeds (m/s, hysteresis), the blend time (s), the smoothing of the
+ * measured velocity (s), the speed above which a jump is a teleport (m/s), the share of vertical
+ * motion above which the legs hang (flying, sliding, a lift), the step length range (m) and how it
+ * grows with speed, the most steps a second, how high a foot lifts (m), the lean into the walk
+ * (radians per m/s, and at most) and how far the hanging arms swing (m).
+ */
+export const GAIT = Object.freeze({
+    start: 0.32,
+    stop: 0.14,
+    blend: 0.2,
+    smooth: 0.14,
+    teleport: 8,
+    vertical: 1.3,
+    stepmin: 0.28,
+    stepmax: 0.72,
+    stepgrow: 0.26,
+    cadencemax: 2.4,
+    lift: 0.075,
+    lean: 0.035,
+    leanmax: 0.07,
+    armswing: 0.19,
+});
+
+/**
+ * The calm idle motion at a moment, shared by the torso and the limbs so they move together.
  *
  * @param {number} now Time (ms); NaN (reduced motion) for none.
  * @returns {Object} {rise (m, shoulders up), chest (share, chest wider), tilt (radians about the
@@ -117,10 +202,12 @@ const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const scale = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const length = (a) => Math.sqrt(dot(a, a));
+const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const unit = (a) => {
     const l = length(a);
     return l > 1e-9 ? scale(a, 1 / l) : [0, -1, 0];
 };
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
 /**
  * A point given in the body's frame (x right of the avatar's left, z behind it), in room
@@ -138,26 +225,78 @@ export const bodyPoint = (centre, yaw, local) => {
 };
 
 /**
- * Solve one two-bone arm: where the elbow goes.
+ * A point of the torso's frame after the idle tilt (about z) and the lean into the walk (about x),
+ * both about the body's centre, in the body's frame. Matches the torso group's rotation.set(lean, 0,
+ * tilt) (three.js Euler XYZ: the point turns about z first, then about x).
  *
- * @param {number[]} shoulder [x, y, z].
- * @param {number[]} wrist [x, y, z] wanted.
- * @param {number} upper Upper arm length (m).
- * @param {number} fore Forearm length (m).
- * @param {number[]} pole Direction the elbow bends towards (any length).
- * @returns {Object} {elbow, wrist (where the forearm ends), stretch (1 when not stretched)}
+ * @param {number[]} p [x, y, z] in the torso's frame.
+ * @param {number} tilt Radians (as rotation.z).
+ * @param {number} lean Radians (as rotation.x; positive leans the top forwards, to -Z).
+ * @returns {number[]} [x, y, z] in the body's frame.
  */
-export const solveArm = (shoulder, wrist, upper, fore, pole) => {
-    const toward = sub(wrist, shoulder);
+export const torsoFrame = (p, tilt, lean) => {
+    const ct = Math.cos(tilt);
+    const st = Math.sin(tilt);
+    const x = p[0] * ct - p[1] * st;
+    const y = p[0] * st + p[1] * ct;
+    const cl = Math.cos(-lean);
+    const sl = Math.sin(-lean);
+    return [x, y * cl - p[2] * sl, y * sl + p[2] * cl];
+};
+
+/**
+ * How thick the limbs are on a body shape: thinner on a slim body, thicker on a broad one.
+ *
+ * @param {number} radius The body's radius (m).
+ * @returns {number} Factor on the limb radii.
+ */
+export const limbThickness = (radius) => clamp(Math.sqrt((Number(radius) || CAPSULE_RADIUS) / CAPSULE_RADIUS), 0.85, 1.15);
+
+/**
+ * The torso's radius at a height, from its outline (before TORSO_DEPTH flattens it front to back).
+ *
+ * @param {Object} shape {radius, length} of the body shape (m).
+ * @param {number} y Height from the body's centre (m).
+ * @param {number[][]|null} profile Outline as TORSO (default TORSO).
+ * @returns {number} Radius (m), 0 above or below the torso.
+ */
+export const torsoRadiusAt = (shape, y, profile = null) => {
+    const points = profile || TORSO;
+    const half = shape.length / 2 + shape.radius;
+    const t = y / half;
+    for (let i = 1; i < points.length; i++) {
+        const [r0, y0] = points[i - 1];
+        const [r1, y1] = points[i];
+        if (t >= y0 && t <= y1) {
+            const f = y1 > y0 ? (t - y0) / (y1 - y0) : 0;
+            return (r0 + (r1 - r0) * f) * shape.radius;
+        }
+    }
+    return 0;
+};
+
+/**
+ * Solve one two-bone limb: where the middle joint (elbow or knee) goes.
+ *
+ * @param {number[]} start [x, y, z] (shoulder or hip).
+ * @param {number[]} end [x, y, z] wanted (wrist or ankle).
+ * @param {number} upper First bone's length (m).
+ * @param {number} fore Second bone's length (m).
+ * @param {number[]} pole Direction the middle joint bends towards (any length).
+ * @param {number} maxstretch How far the limb may stretch (1: not at all; then it points at the end).
+ * @returns {Object} {elbow (the middle joint), wrist (where the second bone ends), stretch (1 when not stretched)}
+ */
+export const solveArm = (start, end, upper, fore, pole, maxstretch = STRETCH) => {
+    const toward = sub(end, start);
     const distance = length(toward);
     const dir = unit(toward);
     const reach = upper + fore;
-    // Out of reach: stretch evenly up to STRETCH, then straight towards the hand.
+    // Out of reach: stretch evenly up to maxstretch, then straight towards the end.
     let stretch = 1;
     let a = upper;
     let b = fore;
     if (distance > reach * 0.999) {
-        stretch = Math.min(STRETCH, distance / (reach * 0.999));
+        stretch = Math.max(1, Math.min(maxstretch, distance / (reach * 0.999)));
         a *= stretch;
         b *= stretch;
     }
@@ -166,25 +305,192 @@ export const solveArm = (shoulder, wrist, upper, fore, pole) => {
     const dd = Math.max(d, Math.abs(a - b) + 1e-3);
     const along = (a * a - b * b + dd * dd) / (2 * dd);
     const across = Math.sqrt(Math.max(0, a * a - along * along));
-    // The pole without its part along the arm: the direction the elbow goes out.
+    // The pole without its part along the limb: the direction the middle joint goes out.
     let side = sub(pole, scale(dir, dot(pole, dir)));
     if (length(side) < 1e-6) {
         side = Math.abs(dir[1]) < 0.9 ? [0, -1, 0] : [1, 0, 0];
         side = sub(side, scale(dir, dot(side, dir)));
     }
     side = unit(side);
-    const elbow = add(shoulder, add(scale(dir, along), scale(side, across)));
-    const end = add(elbow, scale(unit(sub(add(shoulder, scale(dir, dd)), elbow)), b));
-    return {elbow: elbow, wrist: end, stretch: stretch};
+    const elbow = add(start, add(scale(dir, along), scale(side, across)));
+    const tip = add(elbow, scale(unit(sub(add(start, scale(dir, dd)), elbow)), b));
+    return {elbow: elbow, wrist: tip, stretch: stretch};
 };
 
 /**
- * Create the upper body of one avatar.
+ * A fresh gait state (standing still, nothing measured yet).
+ *
+ * @returns {Object}
+ */
+export const newGait = () => ({
+    at: null, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, speed: 0, walking: false, weight: 0, phase: 0,
+    dir: [0, 0, -1], step: GAIT.stepmin,
+});
+
+/**
+ * Move the gait on to a new head position.
+ *
+ * @param {Object} gait State from newGait() (changed in place and returned).
+ * @param {number[]} head [x, y, z] head position (m).
+ * @param {number} yaw Body yaw (radians).
+ * @param {number} at Time (ms).
+ * @param {boolean} still No steps (reduced motion, or seated): the gait is measured, the legs stand.
+ * @returns {Object} The gait: {speed (m/s, smoothed), walking, weight (0..1, the walk's blend),
+ *     phase (radians), dir ([x, 0, z] unit direction of travel in the body's frame), step (m)}
+ */
+export const stepGait = (gait, head, yaw, at, still = false) => {
+    if (gait.at === null || !Number.isFinite(at)) {
+        gait.at = at;
+        [gait.x, gait.y, gait.z] = head;
+        return gait;
+    }
+    const dt = (at - gait.at) / 1000;
+    if (dt <= 0) {
+        return gait;
+    }
+    const raw = [(head[0] - gait.x) / dt, (head[1] - gait.y) / dt, (head[2] - gait.z) / dt];
+    gait.at = at;
+    [gait.x, gait.y, gait.z] = head;
+    if (Math.hypot(raw[0], raw[1], raw[2]) > GAIT.teleport || dt > 1) {
+        // A teleport, or a long gap: start again standing.
+        Object.assign(gait, newGait(), {at: at, x: head[0], y: head[1], z: head[2]});
+        return gait;
+    }
+    const k = 1 - Math.exp(-dt / GAIT.smooth);
+    gait.vx += (raw[0] - gait.vx) * k;
+    gait.vy += (raw[1] - gait.vy) * k;
+    gait.vz += (raw[2] - gait.vz) * k;
+    const flat = Math.hypot(gait.vx, gait.vz);
+    gait.speed = flat;
+    // Mostly vertical: a slide, a lift or flying; the legs hang still.
+    const hanging = Math.abs(gait.vy) > GAIT.vertical * Math.max(flat, 0.2);
+    gait.walking = flat > (gait.walking ? GAIT.stop : GAIT.start) && !hanging && !still;
+    const target = gait.walking ? 1 : 0;
+    const rate = dt / GAIT.blend;
+    gait.weight = target > gait.weight ? Math.min(target, gait.weight + rate) : Math.max(target, gait.weight - rate);
+    if (flat > 0.05) {
+        // The direction of travel in the body's frame (the body looks along -Z).
+        const c = Math.cos(yaw);
+        const s = Math.sin(yaw);
+        gait.dir = [(gait.vx * c - gait.vz * s) / flat, 0, (gait.vx * s + gait.vz * c) / flat];
+    }
+    if (gait.walking || gait.weight > 0) {
+        const speed = Math.max(flat, GAIT.start);
+        gait.step = clamp(GAIT.stepmin + GAIT.stepgrow * speed, GAIT.stepmin, GAIT.stepmax);
+        // One cycle is two steps.
+        const cadence = Math.min(GAIT.cadencemax / 2, speed / (2 * gait.step));
+        gait.phase = (gait.phase + dt * cadence * Math.PI * 2) % (Math.PI * 2);
+    } else {
+        // Standing: the next walk starts with a step from the left foot.
+        gait.phase = 0;
+    }
+    return gait;
+};
+
+/**
+ * Where a foot is in its step: forward offset along the direction of travel, lift (m) and pitch.
+ *
+ * @param {Object} gait From stepGait().
+ * @param {number} side 0 left, 1 right.
+ * @returns {Object} {forward, lift, pitch (radians, toe up positive)}
+ */
+export const footStep = (gait, side) => {
+    const s = gait.phase + (side === 0 ? 0 : Math.PI);
+    const w = gait.weight;
+    // Forwards through the swing (sin < 0), back along the ground through the stance.
+    const swing = Math.max(0, -Math.sin(s));
+    return {
+        forward: (gait.step / 2) * Math.cos(s) * w,
+        lift: GAIT.lift * Math.min(1, 0.6 + gait.speed * 0.3) * swing * w,
+        pitch: 0.28 * Math.cos(s) * w * (swing > 0 ? 1 : 0.4),
+    };
+};
+
+/**
+ * How far a hanging arm swings forwards (m) with the walk: against the leg on its side.
+ *
+ * @param {Object|null} gait From stepGait().
+ * @param {number} side 0 left, 1 right.
+ * @returns {number} Forward offset (m, along the direction the body looks).
+ */
+export const armSwing = (gait, side) => {
+    if (!gait || !gait.weight) {
+        return 0;
+    }
+    const s = gait.phase + (side === 0 ? 0 : Math.PI);
+    return -GAIT.armswing * Math.min(1, 0.5 + gait.speed * 0.4) * Math.cos(s) * gait.weight * -gait.dir[2];
+};
+
+/**
+ * How far the torso leans into the walk (radians, top forwards when walking forwards).
+ *
+ * @param {Object|null} gait From stepGait().
+ * @returns {number} Lean (positive: the top forwards, -Z).
+ */
+export const walkLean = (gait) => {
+    if (!gait || !gait.weight) {
+        return 0;
+    }
+    return Math.min(GAIT.leanmax, GAIT.lean * gait.speed) * gait.weight * -gait.dir[2];
+};
+
+/**
+ * Where the left shoulder joint is for a body shape, in the torso's frame (x is mirrored for the right).
+ *
+ * @param {Object} body {radius, length} (m).
+ * @param {number} rise Breathing rise (m).
+ * @returns {number[]} [x, y, z]
+ */
+export const shoulderPoint = (body, rise = 0) => {
+    const half = body.length / 2 + body.radius;
+    return [-body.radius * SHOULDER.out, half * (1 - SHOULDER.down) + rise, 0];
+};
+
+/**
+ * Where the left hip joint is for a body shape, in the torso's frame (x is mirrored for the right).
+ *
+ * @param {Object} body {radius, length} (m).
+ * @returns {number[]} [x, y, z]
+ */
+export const hipPoint = (body) => {
+    const half = body.length / 2 + body.radius;
+    return [-Math.max(HIP_MIN, body.radius * HIP.out), -half * (1 - HIP.up), 0];
+};
+
+/**
+ * How far the body's centre is above the seat when seated (m): the torso's seat rests on it.
+ *
+ * @param {Object} body {radius, length} (m).
+ * @returns {number}
+ */
+export const seatLift = (body) => (body.length / 2 + body.radius) * 0.97;
+
+/**
+ * How low a hanging arm's wrist is below the shoulder (m), for resting hands.
+ *
+ * @returns {number}
+ */
+export const armDrop = () => (ARM.upper + ARM.fore) * 0.93;
+
+/**
+ * Where a resting hand lies on the lap when seated, in the torso's frame (left; x is mirrored).
+ *
+ * @param {Object} body {radius, length} (m).
+ * @returns {number[]} [x, y, z]
+ */
+export const lapPoint = (body) => {
+    const hip = hipPoint(body);
+    return [hip[0] * 0.8, hip[1] + LEG.thighradius + 0.03, -LEG.thigh * 0.5];
+};
+
+/**
+ * Create the upper body of one avatar: the neck and two arms.
  *
  * @param {Object} THREE three.js namespace.
- * @param {Object} materials {sleeve, skin, accent}: MeshStandardMaterial (roughness >= 0.45,
- *     metalness <= 0.2), the caller's.
- * @returns {Object} {group, setMaterials(materials), update(state), setVisible(bool), dispose()}
+ * @param {Object} materials {sleeve, skin, accent} MeshStandardMaterial, the caller's; optional per-part
+ *     slots override them: neck (default skin), shoulder, upper, elbow, fore (each default sleeve)
+ *     and cuff (default accent).
+ * @returns {Object} {group, joints, setMaterials(materials), update(state), setVisible(bool), dispose()}
  */
 export const createUpperBody = (THREE, materials) => {
     const group = new THREE.Group();
@@ -199,24 +505,46 @@ export const createUpperBody = (THREE, materials) => {
     const ball = keep(new THREE.SphereGeometry(1, 14, 10));
     const cufftube = keep(new THREE.CylinderGeometry(1, 1, 1, 12, 1, false));
 
-    let mats = Object.assign({}, materials);
-    const mesh = (geometry, material, name) => {
-        const m = new THREE.Mesh(geometry, material);
+    let mats = {};
+    const mesh = (geometry, name) => {
+        const m = new THREE.Mesh(geometry);
         m.name = name;
         m.castShadow = false;
         group.add(m);
         return m;
     };
 
-    const neck = mesh(tube, mats.skin, 'neck');
-    const arms = [0, 1].map((side) => ({
-        side: side,
-        shoulder: mesh(ball, mats.sleeve, side === 0 ? 'leftshoulder' : 'rightshoulder'),
-        upper: mesh(tube, mats.sleeve, side === 0 ? 'leftupperarm' : 'rightupperarm'),
-        elbow: mesh(ball, mats.sleeve, side === 0 ? 'leftelbow' : 'rightelbow'),
-        fore: mesh(tube, mats.sleeve, side === 0 ? 'leftforearm' : 'rightforearm'),
-        cuff: mesh(cufftube, mats.accent, side === 0 ? 'leftcuff' : 'rightcuff'),
-    }));
+    const neck = mesh(tube, 'neck');
+    const arms = [0, 1].map((side) => {
+        const n = side === 0 ? 'left' : 'right';
+        return {
+            side: side,
+            shoulder: mesh(ball, n + 'shoulder'),
+            upper: mesh(tube, n + 'upperarm'),
+            elbow: mesh(ball, n + 'elbow'),
+            fore: mesh(tube, n + 'forearm'),
+            cuff: mesh(cufftube, n + 'cuff'),
+        };
+    });
+
+    const apply = () => {
+        neck.material = mats.neck || mats.skin;
+        arms.forEach((arm) => {
+            arm.shoulder.material = mats.shoulder || mats.upper || mats.sleeve;
+            arm.upper.material = mats.upper || mats.sleeve;
+            arm.elbow.material = mats.elbow || mats.fore || mats.sleeve;
+            arm.fore.material = mats.fore || mats.sleeve;
+            arm.cuff.material = mats.cuff || mats.accent;
+        });
+    };
+    const setMaterials = (next) => {
+        // The base slots are kept; the per-part ones are replaced each time (a costume taken off).
+        const n = next || {};
+        mats = {sleeve: n.sleeve || mats.sleeve, skin: n.skin || mats.skin, accent: n.accent || mats.accent,
+            neck: n.neck, shoulder: n.shoulder, upper: n.upper, elbow: n.elbow, fore: n.fore, cuff: n.cuff};
+        apply();
+    };
+    setMaterials(materials);
 
     const up = new THREE.Vector3(0, 1, 0);
     const vec = new THREE.Vector3();
@@ -255,83 +583,295 @@ export const createUpperBody = (THREE, materials) => {
         piece.visible = true;
     };
 
+    // The last solved joints, for clothing that follows the arms.
+    const joints = [{}, {}];
+
     return {
         /** @type {Object} THREE.Group, to add to the avatar's group (room coordinates). */
         group: group,
 
+        /** @type {Object[]} Per arm {shoulder, elbow, wrist} of the last update ([x, y, z] each). */
+        joints: joints,
+
         /**
          * Use other materials (after an appearance change).
          *
-         * @param {Object} next {sleeve, skin, accent}; a missing one is kept.
+         * @param {Object} next {sleeve, skin, accent, neck?, shoulder?, upper?, elbow?, fore?, cuff?}
          */
-        setMaterials(next) {
-            mats = Object.assign({}, mats, next || {});
-            neck.material = mats.skin;
-            arms.forEach((arm) => {
-                arm.shoulder.material = mats.sleeve;
-                arm.upper.material = mats.sleeve;
-                arm.elbow.material = mats.sleeve;
-                arm.fore.material = mats.sleeve;
-                arm.cuff.material = mats.accent;
-            });
-        },
+        setMaterials: setMaterials,
 
         /**
          * Place the neck and the arms.
          *
          * @param {Object} state {head: [x, y, z] head centre, headradius (m), yaw (radians),
-         *     body: {drop (head centre to body centre), radius, length} (m), wrists: [left, right]
-         *     each [x, y, z] or null, now (ms, NaN for no breathing)}
+         *     body: {radius, length} (m), centre: [x, y, z] the body's centre, wrists: [left, right]
+         *     each [x, y, z] or null, now (ms, NaN for no idle motion), lean (radians, into the walk),
+         *     swing: [left, right] forward offsets of hanging arms (m), lap (0..1: hanging hands go
+         *     to the lap, seated)}
          */
         update(state) {
             const head = state.head;
             const body = state.body;
             const yaw = Number(state.yaw) || 0;
-            const centre = [head[0], head[1] - body.drop, head[2]];
-            const top = body.length / 2 + body.radius;
-            const size = (body.length + 2 * body.radius) / CAPSULE_HEIGHT;
+            const lean = Number(state.lean) || 0;
+            const centre = state.centre || [head[0], head[1] - body.drop, head[2]];
+            const half = body.length / 2 + body.radius;
+            const thick = limbThickness(body.radius);
             const idle = bodyIdle(state.now);
-            const breath = idle.rise;
-            // The weight shift tilts the body about its centre: a point (x, y) of the body's frame
-            // turns by the tilt in the body's side-to-side plane, like the torso (torso.update()).
-            const tilted = (x, y) => [x * Math.cos(idle.tilt) - y * Math.sin(idle.tilt),
-                x * Math.sin(idle.tilt) + y * Math.cos(idle.tilt)];
+            const frame = (p) => bodyPoint(centre, yaw, torsoFrame(p, idle.tilt, lean));
+            const lap = clamp(Number(state.lap) || 0, 0, 1);
 
             // Neck: from inside the head down into the top of the body.
             const headradius = Number(state.headradius) || 0.15;
             const necktop = [head[0], head[1] - headradius + NECK.overlap, head[2]];
-            const [nx, ny] = tilted(0, top - NECK.overlap);
-            const neckbottom = bodyPoint(centre, yaw, [nx, ny, 0]);
-            lay(neck, neckbottom, necktop, NECK.radius * Math.min(1.2, Math.max(0.85, size)));
+            lay(neck, frame([0, half - NECK.overlap, 0]), necktop, NECK.radius * thick);
 
-            const upper = ARM.upper * size;
-            const fore = ARM.fore * size;
             arms.forEach((arm) => {
                 const sign = arm.side === 0 ? -1 : 1;
-                const [sx, sy] = tilted(sign * body.radius * SHOULDER.out, top - body.radius * SHOULDER.down + breath);
-                const shoulder = bodyPoint(centre, yaw, [sx, sy, 0]);
+                const sp = shoulderPoint(body, idle.rise);
+                const shoulder = frame([sign * -sp[0], sp[1], 0]);
                 const pole = sub(bodyPoint([0, 0, 0], yaw, [sign * -POLE[0], POLE[1], POLE[2]]), [0, 0, 0]);
                 let wrist = state.wrists ? state.wrists[arm.side] : null;
                 if (!Array.isArray(wrist) || wrist.length !== 3 || !wrist.every((v) => Number.isFinite(v))) {
-                    // No hand: the arm hangs beside the body, the elbow a little bent.
-                    wrist = bodyPoint(centre, yaw, [sign * (body.radius + 0.06), top - body.radius * SHOULDER.down -
-                        (upper + fore) * 0.92 + breath, -0.04]);
+                    // No hand: the arm hangs beside the body, the elbow a little bent, swinging with the
+                    // walk; seated, the hand lies on the lap.
+                    const forward = state.swing ? Number(state.swing[arm.side]) || 0 : 0;
+                    const lp = lapPoint(body);
+                    wrist = frame(mix([sign * (body.radius + 0.05), sp[1] - armDrop(), -0.03 - forward],
+                        [sign * -lp[0], lp[1] + 0.04, lp[2] + 0.06], lap));
                 }
-                const solved = solveArm(shoulder, wrist, upper, fore, pole);
+                const solved = solveArm(shoulder, wrist, ARM.upper, ARM.fore, pole);
                 const stretch = solved.stretch;
-                place(arm.shoulder, shoulder, ARM.shoulderradius * size);
-                lay(arm.upper, shoulder, solved.elbow, ARM.upperradius * size);
-                place(arm.elbow, solved.elbow, ARM.elbowradius * size);
+                place(arm.shoulder, shoulder, ARM.shoulderradius * thick);
+                lay(arm.upper, shoulder, solved.elbow, ARM.upperradius * thick);
+                place(arm.elbow, solved.elbow, ARM.elbowradius * thick);
                 // The forearm stops a cuff short of the wrist; the cuff covers the join with the hand.
                 const forearmdir = unit(sub(solved.wrist, solved.elbow));
-                const cuffstart = sub(solved.wrist, scale(forearmdir, ARM.cufflength * size));
-                lay(arm.fore, solved.elbow, cuffstart, ARM.foreradius * size / Math.sqrt(stretch));
-                lay(arm.cuff, cuffstart, solved.wrist, ARM.cuffradius * size);
+                const cuffstart = sub(solved.wrist, scale(forearmdir, ARM.cufflength));
+                lay(arm.fore, solved.elbow, cuffstart, ARM.foreradius * thick / Math.sqrt(stretch));
+                lay(arm.cuff, cuffstart, solved.wrist, ARM.cuffradius * thick);
+                joints[arm.side] = {shoulder: shoulder, elbow: solved.elbow, wrist: solved.wrist};
             });
         },
 
         /**
-         * Show or hide the whole upper body (a costume brings its own).
+         * Show or hide the whole upper body (a model costume brings its own).
+         *
+         * @param {boolean} visible
+         */
+        setVisible(visible) {
+            group.visible = !!visible;
+        },
+
+        /** Free the geometries (the materials are the caller's). */
+        dispose() {
+            group.removeFromParent();
+            geometries.forEach((geometry) => geometry.dispose());
+            geometries.length = 0;
+        },
+    };
+};
+
+/**
+ * A shoe as geometries, in the foot's frame: the ankle at the origin, the sole at y = -LEG.ankle,
+ * the toe towards -Z. A rounded upper and a heel collar over a sole a little wider and longer.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} size {width, height, length, toe, sole} (m), as SHOE.
+ * @returns {Object} {upper, collar, sole}: BufferGeometry each
+ */
+export const shoeGeometry = (THREE, size = SHOE) => {
+    const groundy = -LEG.ankle;
+    const back = size.length - size.toe;
+    const middle = -(size.toe - back) / 2;
+    const upper = new THREE.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.5);
+    upper.scale(size.width, size.height, size.length / 2);
+    upper.translate(0, groundy + size.sole, middle);
+    const collar = new THREE.CylinderGeometry(size.width * 0.8, size.width * 0.9, size.height * 0.8, 12, 1, true);
+    collar.translate(0, groundy + size.sole + size.height * 0.5, back * 0.1);
+    const sole = new THREE.CylinderGeometry(1, 1, size.sole, 16, 1, false);
+    sole.scale(size.width * 1.1, 1, size.length / 2 * 1.04);
+    sole.translate(0, groundy + size.sole / 2, middle);
+    return {upper: upper, collar: collar, sole: sole};
+};
+
+/**
+ * Create the lower body of one avatar: hips, two legs with knees and two shoes.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} materials {legs, shoe, sole} MeshStandardMaterial, the caller's; optional per-part
+ *     slots: hip, thigh, knee, shin, ankle (each default legs) and collar (default shoe).
+ * @returns {Object} {group, joints, setMaterials(materials), setShoe(geometries|null), update(state),
+ *     setVisible(bool), dispose()}
+ */
+export const createLowerBody = (THREE, materials) => {
+    const group = new THREE.Group();
+    group.name = 'lowerbody';
+    const geometries = [];
+    const keep = (geometry) => {
+        geometries.push(geometry);
+        return geometry;
+    };
+    // Tapered unit tubes (radius 1 at the top, the end's share at the bottom), sized per frame.
+    const thightube = keep(new THREE.CylinderGeometry(1, LEG.thighend / LEG.thighradius, 1, 12, 1, true));
+    const shintube = keep(new THREE.CylinderGeometry(1, LEG.shinend / LEG.shinradius, 1, 12, 1, true));
+    const ball = keep(new THREE.SphereGeometry(1, 14, 10));
+    const defaultshoe = shoeGeometry(THREE);
+    Object.values(defaultshoe).forEach(keep);
+
+    let mats = {};
+    const mesh = (geometry, name, parent = group) => {
+        const m = new THREE.Mesh(geometry);
+        m.name = name;
+        m.castShadow = false;
+        parent.add(m);
+        return m;
+    };
+    const legs = [0, 1].map((side) => {
+        const n = side === 0 ? 'left' : 'right';
+        const foot = new THREE.Group();
+        foot.name = n + 'foot';
+        group.add(foot);
+        return {
+            side: side,
+            hip: mesh(ball, n + 'hip'),
+            thigh: mesh(thightube, n + 'thigh'),
+            knee: mesh(ball, n + 'knee'),
+            shin: mesh(shintube, n + 'shin'),
+            ankle: mesh(ball, n + 'ankle'),
+            foot: foot,
+            shoe: {
+                upper: mesh(defaultshoe.upper, n + 'shoeupper', foot),
+                collar: mesh(defaultshoe.collar, n + 'shoecollar', foot),
+                sole: mesh(defaultshoe.sole, n + 'shoesole', foot),
+            },
+        };
+    });
+
+    const apply = () => {
+        legs.forEach((leg) => {
+            leg.hip.material = mats.hip || mats.thigh || mats.legs;
+            leg.thigh.material = mats.thigh || mats.legs;
+            leg.knee.material = mats.knee || mats.shin || mats.legs;
+            leg.shin.material = mats.shin || mats.legs;
+            leg.ankle.material = mats.ankle || mats.shin || mats.legs;
+            leg.shoe.upper.material = mats.shoe;
+            leg.shoe.collar.material = mats.collar || mats.shoe;
+            leg.shoe.sole.material = mats.sole || mats.shoe;
+        });
+    };
+    const setMaterials = (next) => {
+        const n = next || {};
+        mats = {legs: n.legs || mats.legs, shoe: n.shoe || mats.shoe, sole: n.sole || mats.sole,
+            hip: n.hip, thigh: n.thigh, knee: n.knee, shin: n.shin, ankle: n.ankle, collar: n.collar};
+        apply();
+    };
+    setMaterials(materials);
+
+    const up = new THREE.Vector3(0, 1, 0);
+    const vec = new THREE.Vector3();
+    // A tapered tube from a (its wide end) to b.
+    const lay = (piece, a, b, radius) => {
+        const span = sub(a, b);
+        const l = length(span);
+        piece.visible = l > 1e-4;
+        if (!piece.visible) {
+            return;
+        }
+        piece.position.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
+        vec.set(span[0] / l, span[1] / l, span[2] / l);
+        piece.quaternion.setFromUnitVectors(up, vec);
+        piece.scale.set(radius, l, radius);
+    };
+    const place = (piece, at, radius) => {
+        piece.position.set(at[0], at[1], at[2]);
+        piece.scale.setScalar(radius);
+    };
+    const joints = [{}, {}];
+
+    return {
+        /** @type {Object} THREE.Group, to add to the avatar's group (room coordinates). */
+        group: group,
+
+        /** @type {Object[]} Per leg {hip, knee, ankle, yaw, pitch} of the last update. */
+        joints: joints,
+
+        /**
+         * Use other materials (after an appearance change).
+         *
+         * @param {Object} next {legs, shoe, sole, hip?, thigh?, knee?, shin?, ankle?, collar?}
+         */
+        setMaterials: setMaterials,
+
+        /**
+         * Wear other shoe geometries (a costume's shoes), or the plain shoes again (null). The
+         * geometries are the caller's (not disposed here); a shoe without a collar shows none.
+         *
+         * @param {Object|null} shoe {upper, collar?, sole} as shoeGeometry() gives
+         */
+        setShoe(shoe) {
+            const g = shoe || defaultshoe;
+            legs.forEach((leg) => {
+                leg.shoe.upper.geometry = g.upper;
+                leg.shoe.collar.geometry = g.collar || defaultshoe.collar;
+                leg.shoe.collar.visible = !!g.collar;
+                leg.shoe.sole.geometry = g.sole;
+            });
+        },
+
+        /**
+         * Place the legs and the feet.
+         *
+         * @param {Object} state {centre: [x, y, z] the body's centre, yaw, body: {radius, length},
+         *     ground (y of the floor, m), gait (stepGait()) or null, now (ms, NaN for no idle
+         *     motion), lean (radians), seat: {weight (0..1), ground (floor under the feet, m)} or null}
+         */
+        update(state) {
+            const centre = state.centre;
+            const body = state.body;
+            const yaw = Number(state.yaw) || 0;
+            const lean = Number(state.lean) || 0;
+            const idle = bodyIdle(state.now);
+            const thick = limbThickness(body.radius);
+            const gait = state.gait || null;
+            const ground = Number(state.ground) || 0;
+            const seated = state.seat ? clamp(Number(state.seat.weight) || 0, 0, 1) : 0;
+            const hp = hipPoint(body);
+            legs.forEach((leg) => {
+                const sign = leg.side === 0 ? -1 : 1;
+                // The hips follow the torso's tilt and lean.
+                const hip = bodyPoint(centre, yaw, torsoFrame([sign * -hp[0], hp[1], 0], idle.tilt, lean));
+                const step = gait && !seated ? footStep(gait, leg.side) : {forward: 0, lift: 0, pitch: 0};
+                const dir = gait ? gait.dir : [0, 0, -1];
+                // Standing: the feet under the hips, a little apart, moved along the direction of travel.
+                const fx = sign * (Math.abs(hp[0]) + 0.012) + dir[0] * step.forward;
+                const fz = -0.015 + dir[2] * step.forward;
+                const standfoot = bodyPoint([centre[0], ground, centre[2]], yaw, [fx, 0, fz]);
+                let ankle = [standfoot[0], ground + LEG.ankle + step.lift, standfoot[2]];
+                if (seated > 0) {
+                    // Seated: the feet on the floor in front of the seat, or hanging under the knees.
+                    const knee = bodyPoint(hip, yaw, [sign * SEAT.apart, 0, -LEG.thigh * SEAT.reach]);
+                    const floor = (state.seat && Number.isFinite(state.seat.ground) ? state.seat.ground : ground) + LEG.ankle;
+                    const low = Math.max(floor, knee[1] - LEG.shin * SEAT.drop);
+                    ankle = mix(ankle, [knee[0], low, knee[2]], seated);
+                }
+                const kpole = bodyPoint([0, 0, 0], yaw, [sign * -KNEE_POLE[0], seated * 0.6, KNEE_POLE[2]]);
+                const solved = solveArm(hip, ankle, LEG.thigh, LEG.shin, kpole, 1);
+                place(leg.hip, hip, LEG.hipradius * thick);
+                lay(leg.thigh, hip, solved.elbow, LEG.thighradius * thick);
+                place(leg.knee, solved.elbow, LEG.kneeradius * thick);
+                lay(leg.shin, solved.elbow, solved.wrist, LEG.shinradius * thick);
+                place(leg.ankle, solved.wrist, LEG.shinend * thick * 1.02);
+                // The shoe hangs from the ankle (a foot below the reach floats with it), turned with
+                // the body, the toe lifting at the heel strike and the heel at the push-off.
+                leg.foot.position.set(solved.wrist[0], solved.wrist[1], solved.wrist[2]);
+                leg.foot.rotation.set(step.pitch, yaw, 0, 'YXZ');
+                joints[leg.side] = {hip: hip, knee: solved.elbow, ankle: solved.wrist, yaw: yaw, pitch: step.pitch};
+            });
+        },
+
+        /**
+         * Show or hide the legs (a model costume brings its own).
          *
          * @param {boolean} visible
          */
@@ -350,24 +890,31 @@ export const createUpperBody = (THREE, materials) => {
 
 /**
  * Create the torso that replaces the capsule body: same height and centre as the capsule of that
- * body shape (so the head, the arms and the name tag stay where they were), but shaped: shoulders
- * wider than the waist, a hint of chest and hips, and a flared hem as its bottom. The accent colour
- * makes a hem, a belt and a collar that sit on the surface (the capsule's own collar and belt are
- * not needed with it).
+ * body shape, but shaped: shoulders wider than the waist, a chest, hips and a rounded seat between
+ * the legs. The accent colour makes a belt and a collar that sit on the surface.
  *
- * Place its group like the body: at the body's centre, turned by the body's yaw.
+ * The lathe's texture coordinates run round the body (u: 0 at the back, 0.25 the right side, 0.5
+ * the front, 0.75 the left side, seen from the avatar) and up it by height (v: 0 at the bottom, 1 at
+ * the top), so a costume can paint its front, buttons and pockets on a canvas.
+ *
+ * Place its group like the body: at the body's centre, turned by the body's yaw. Parts added to
+ * the group follow the breathing, the weight shift and the lean.
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object} shape {radius, length} of the body shape (m), as BODIES.
- * @param {Object} materials {body, accent}: the caller's MeshStandardMaterial.
- * @returns {Object} {group, bottom (m below the centre), setMaterials(materials), setShape(shape), dispose()}
+ * @param {Object} materials {body, accent, hips (default body)}: the caller's MeshStandardMaterial.
+ * @param {Object} options {profile (outline as TORSO), rings (false: no belt and collar), waist (where
+ *     the top meets the hips, half body heights; default WAIST)}
+ * @returns {Object} {group, bottom (m below the centre), setMaterials(materials), setShape(shape),
+ *     update(now, lean), dispose()}
  */
-export const createTorso = (THREE, shape, materials) => {
+export const createTorso = (THREE, shape, materials, options = {}) => {
     const group = new THREE.Group();
     group.name = 'torso';
     let mats = Object.assign({}, materials);
     let made = [];
     const api = {group: group, bottom: 0};
+    const profile = options.profile || TORSO;
 
     const build = (spec) => {
         made.forEach((thing) => {
@@ -377,42 +924,82 @@ export const createTorso = (THREE, shape, materials) => {
         made = [];
         const radius = spec.radius;
         const half = spec.length / 2 + spec.radius;
-        const points = TORSO.map(([r, y]) => new THREE.Vector2(r * radius, y * half));
-        const body = new THREE.Mesh(new THREE.LatheGeometry(points, 28), mats.body);
-        body.name = 'torsobody';
-        body.scale.z = TORSO_DEPTH;
-        group.add(body);
-        made.push(body);
-        Object.keys(TORSO_RINGS).forEach((name) => {
-            const [y, r, tube] = TORSO_RINGS[name];
-            const ring = new THREE.Mesh(new THREE.TorusGeometry(r * radius, tube, 8, 28), mats.accent);
-            ring.name = 'torso' + name;
-            ring.rotation.x = Math.PI / 2;
-            ring.position.y = y * half;
-            ring.scale.y = TORSO_DEPTH;
-            group.add(ring);
-            made.push(ring);
+        // Two lathes that meet at the waist: the top in the body's material, the hips in the legwear's.
+        const waist = options.waist === undefined ? WAIST : options.waist;
+        const split = (below) => {
+            const list = [];
+            for (let i = 0; i < profile.length; i++) {
+                const [r, y] = profile[i];
+                if (below ? y <= waist : y >= waist) {
+                    list.push([r, y]);
+                }
+                const next = profile[i + 1];
+                if (next && (y - waist) * (next[1] - waist) < 0) {
+                    const f = (waist - y) / (next[1] - y);
+                    list.push([r + (next[0] - r) * f, waist]);
+                }
+            }
+            return list;
+        };
+        [['torsobody', split(false)], ['torsohips', split(true)]].forEach(([name, part]) => {
+            if (part.length < 2) {
+                return;
+            }
+            const points = part.map(([r, y]) => new THREE.Vector2(r * radius, y * half));
+            const geometry = new THREE.LatheGeometry(points, TORSO_SEGMENTS);
+            // v by height over the whole torso, so a painted texture is not stretched where the outline turns.
+            const position = geometry.attributes.position;
+            const uv = geometry.attributes.uv;
+            for (let i = 0; i < uv.count; i++) {
+                uv.setY(i, (position.getY(i) / half + 1) / 2);
+            }
+            uv.needsUpdate = true;
+            const mesh = new THREE.Mesh(geometry, name === 'torsobody' ? mats.body : mats.hips || mats.body);
+            mesh.name = name;
+            mesh.scale.z = TORSO_DEPTH;
+            group.add(mesh);
+            made.push(mesh);
         });
-        api.bottom = -TORSO[0][1] * half;
+        if (options.rings !== false) {
+            Object.keys(TORSO_RINGS).forEach((name) => {
+                const [y, r, tube] = TORSO_RINGS[name];
+                const ring = new THREE.Mesh(new THREE.TorusGeometry(r * radius, tube, 8, 28), mats.accent);
+                ring.name = 'torso' + name;
+                ring.rotation.x = Math.PI / 2;
+                ring.position.y = y * half;
+                ring.scale.y = TORSO_DEPTH;
+                group.add(ring);
+                made.push(ring);
+            });
+        }
+        api.bottom = -profile[0][1] * half;
     };
     build(shape);
 
     api.setMaterials = (next) => {
         mats = Object.assign({}, mats, next || {});
         made.forEach((mesh) => {
-            mesh.material = mesh.name === 'torsobody' ? mats.body : mats.accent;
+            if (mesh.name === 'torsobody') {
+                mesh.material = mats.body;
+            } else if (mesh.name === 'torsohips') {
+                mesh.material = mats.hips || mats.body;
+            } else {
+                mesh.material = mats.accent;
+            }
         });
     };
     api.setShape = (next) => build(next);
     /**
-     * The calm idle motion: breathing in the chest and a slow weight shift (the arms do the same
-     * from bodyIdle(), given the same time). Call it each time the body is placed.
+     * The calm idle motion: breathing in the chest and a slow weight shift (the limbs do the same
+     * from bodyIdle(), given the same time), and the lean into the walk. Call it each time the body
+     * is placed.
      *
      * @param {number} now Time (ms); NaN under reduced motion.
+     * @param {number} lean Radians (positive: the top forwards).
      */
-    api.update = (now) => {
+    api.update = (now, lean = 0) => {
         const idle = bodyIdle(now);
-        group.rotation.z = idle.tilt;
+        group.rotation.set(-lean, 0, idle.tilt);
         group.scale.set(1 + idle.chest, 1, 1 + idle.chest);
     };
     api.dispose = () => {
