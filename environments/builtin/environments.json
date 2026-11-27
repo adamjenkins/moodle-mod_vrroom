@@ -5851,7 +5851,7 @@
       "category": "work",
       "file": "rooms/airport/room.glb",
       "preview": "rooms/airport/preview.jpg",
-      "bytes": 2651632,
+      "bytes": 2651688,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
@@ -6031,7 +6031,8 @@
               0,
               5.85
             ],
-            "yaw": -180
+            "yaw": -180,
+            "staff": true
           },
           "roles": [
             {
@@ -6114,11 +6115,12 @@
           },
           "b": {
             "position": [
-              14,
+              13.95,
               3.8,
               -8.45
             ],
-            "yaw": 90
+            "yaw": 90,
+            "staff": true
           },
           "roles": [
             {
@@ -6192,10 +6194,11 @@
           ],
           "yaw": 0,
           "trigger": "agent-chair-1",
+          "staff": true,
           "approach": [
-            -11.575,
+            -10.572,
             0,
-            5.425
+            5.832
           ]
         },
         {
@@ -6207,6 +6210,7 @@
           ],
           "yaw": 0,
           "trigger": "agent-chair-2",
+          "staff": true,
           "approach": [
             -6.24,
             0,
@@ -6222,6 +6226,7 @@
           ],
           "yaw": 0,
           "trigger": "agent-chair-3",
+          "staff": true,
           "approach": [
             -4.972,
             0,
@@ -6237,6 +6242,7 @@
           ],
           "yaw": 0,
           "trigger": "agent-chair-4",
+          "staff": true,
           "approach": [
             -2.172,
             0,
