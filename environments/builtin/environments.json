@@ -6867,7 +6867,7 @@
       "category": "home",
       "file": "rooms/home-kitchen/room.glb",
       "preview": "rooms/home-kitchen/preview.jpg",
-      "bytes": 2239952,
+      "bytes": 2240864,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
@@ -6887,7 +6887,7 @@
         ],
         "max": [
           8.0,
-          2.8,
+          5.2,
           10.0
         ]
       },
@@ -7144,7 +7144,240 @@
         "triangles": 28102,
         "vertices": 37400,
         "textures": 21
-      }
+      },
+      "walkclear": 0.3,
+      "seats": [
+        {
+          "name": "stools_1",
+          "position": [
+            -3.0,
+            0.65,
+            -1.25
+          ],
+          "yaw": -180.0,
+          "approach": [
+            -3.354,
+            0.0,
+            -0.896
+          ]
+        },
+        {
+          "name": "stools_2",
+          "position": [
+            -2.45,
+            0.65,
+            -1.25
+          ],
+          "yaw": -180.0,
+          "approach": [
+            -2.096,
+            0.0,
+            -0.896
+          ]
+        },
+        {
+          "name": "stools_3",
+          "position": [
+            -1.35,
+            0.65,
+            -1.25
+          ],
+          "yaw": -180.0,
+          "approach": [
+            -0.996,
+            0.0,
+            -0.896
+          ]
+        },
+        {
+          "name": "chairs_1",
+          "position": [
+            -2.25,
+            0.47,
+            1.84
+          ],
+          "yaw": 0.0,
+          "approach": [
+            -2.25,
+            0.0,
+            1.24
+          ]
+        },
+        {
+          "name": "chairs_2",
+          "position": [
+            -1.35,
+            0.47,
+            1.84
+          ],
+          "yaw": 0.0,
+          "approach": [
+            -1.35,
+            0.0,
+            1.19
+          ]
+        },
+        {
+          "name": "chairs_3",
+          "position": [
+            -2.25,
+            0.47,
+            3.16
+          ],
+          "yaw": -180.0,
+          "approach": [
+            -2.25,
+            0.0,
+            3.76
+          ]
+        },
+        {
+          "name": "chairs_4",
+          "position": [
+            -1.35,
+            0.47,
+            3.16
+          ],
+          "yaw": -180.0,
+          "approach": [
+            -1.35,
+            0.0,
+            3.76
+          ]
+        },
+        {
+          "name": "chairs_5",
+          "position": [
+            -3.06,
+            0.47,
+            2.5
+          ],
+          "yaw": 90.0,
+          "approach": [
+            -3.06,
+            0.0,
+            3.1
+          ]
+        },
+        {
+          "name": "chairs_6",
+          "position": [
+            -0.54,
+            0.47,
+            2.5
+          ],
+          "yaw": -90.0,
+          "approach": [
+            -0.54,
+            0.0,
+            3.1
+          ]
+        },
+        {
+          "name": "window_seat_1",
+          "position": [
+            2.95,
+            3.3,
+            -4.2
+          ],
+          "yaw": 0.0,
+          "trigger": "window-seat",
+          "approach": [
+            2.95,
+            2.8,
+            -3.65
+          ]
+        },
+        {
+          "name": "window_seat_2",
+          "position": [
+            3.55,
+            3.3,
+            -4.2
+          ],
+          "yaw": 0.0,
+          "trigger": "window-seat",
+          "approach": [
+            3.55,
+            2.8,
+            -3.65
+          ]
+        },
+        {
+          "name": "bench_1",
+          "position": [
+            -2.9,
+            0.46,
+            -14.3
+          ],
+          "yaw": 0.0,
+          "approach": [
+            -3.65,
+            -0.02,
+            -14.3
+          ]
+        },
+        {
+          "name": "bench_2",
+          "position": [
+            -2.1,
+            0.46,
+            -14.3
+          ],
+          "yaw": 0.0,
+          "approach": [
+            -2.1,
+            -0.02,
+            -13.7
+          ]
+        }
+      ],
+      "slots": [
+        {
+          "name": "picture_1",
+          "kind": "frame",
+          "position": [
+            -4.923,
+            1.55,
+            1.05
+          ],
+          "yaw": 90.0,
+          "size": [
+            0.55,
+            0.7
+          ],
+          "node": "picture-1"
+        },
+        {
+          "name": "picture_2",
+          "kind": "frame",
+          "position": [
+            2.257,
+            4.35,
+            2.52
+          ],
+          "yaw": 90.0,
+          "size": [
+            0.7,
+            0.5
+          ],
+          "node": "picture-2"
+        },
+        {
+          "name": "cork_board",
+          "kind": "board",
+          "position": [
+            1.425,
+            1.525,
+            -4.46
+          ],
+          "yaw": 0.0,
+          "size": [
+            1.1,
+            0.8
+          ]
+        }
+      ]
     },
     "restaurant": {
       "name": "room_restaurant",
