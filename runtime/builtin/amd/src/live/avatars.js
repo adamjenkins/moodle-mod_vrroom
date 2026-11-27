@@ -499,6 +499,27 @@ export const createAvatarLayer = (THREE, options) => {
         Array.from(peers.keys()).forEach((peerid) => removePeer(peerid));
     };
 
+    /**
+     * Seat a peer's avatar on the seat their pose names, or stand it up (only when that changes).
+     *
+     * @param {Object} entry Peer entry.
+     */
+    const sitOrStand = (entry) => {
+        const seat = entry.seat || 0;
+        if (seat === (entry.seated || 0) || typeof entry.avatar.sit !== 'function') {
+            return;
+        }
+        const place = seat > 0 && typeof options.seatOf === 'function' ? options.seatOf(seat) : null;
+        if (place && Array.isArray(place.position) && place.position.length === 3) {
+            // The seat's yaw is in degrees, as an item's rotation; the avatar's is in radians.
+            entry.avatar.sit({position: place.position, yaw: (Number(place.yaw) || 0) * Math.PI / 180});
+            entry.seated = seat;
+        } else {
+            entry.avatar.stand();
+            entry.seated = 0;
+        }
+    };
+
     const onPose = (detail) => {
         if (disposed || !detail || typeof detail.peerid !== 'string' || !detail.pose) {
             return;
@@ -510,6 +531,8 @@ export const createAvatarLayer = (THREE, options) => {
         if (!kept) {
             return;
         }
+        // The seat they sit on (index in the room's seats + 1), not interpolated: the latest.
+        entry.seat = Number.isInteger(pose.s) && pose.s > 0 ? pose.s : 0;
         entry.scene = typeof pose.sc === 'string' ? pose.sc : '';
         entry.mode = typeof pose.m === 'string' ? pose.m : '';
         if (!entry.avatar) {
@@ -596,7 +619,9 @@ export const createAvatarLayer = (THREE, options) => {
         }
         sendclock = Math.min(sendclock - SEND_INTERVAL, SEND_INTERVAL);
         const gestures = mode !== '3d' && (own.l || own.r) && Array.isArray(own.g) ? own.g : null;
-        const due = !lastsent || now - lastsenttime >= SEND_IDLE || changed(own.h, lastsent.h) ||
+        const seat = typeof options.getSeat === 'function' ? Number(options.getSeat()) || 0 : 0;
+        own.s = seat > 0 ? seat : 0;
+        const due = !lastsent || now - lastsenttime >= SEND_IDLE || own.s !== (lastsent.s || 0) || changed(own.h, lastsent.h) ||
             changed(own.l, lastsent.l) || changed(own.r, lastsent.r) || gesturesChanged(gestures, lastsent.g || null);
         if (!due || !sceneid) {
             return;
@@ -604,6 +629,9 @@ export const createAvatarLayer = (THREE, options) => {
         const message = {sc: sceneid, m: mode, h: own.h, l: own.l, r: own.r};
         if (gestures) {
             message.g = gestures;
+        }
+        if (own.s > 0) {
+            message.s = own.s;
         }
         live.broadcastPose(message);
         own.g = gestures;
@@ -733,6 +761,7 @@ export const createAvatarLayer = (THREE, options) => {
                     const floor = floorAt(entry.lastpos[0], entry.lastpos[2], entry.lastpos[1] - STANDING_HEAD_HEIGHT);
                     entry.avatar.setGround(Number.isFinite(floor) ? floor : null);
                 }
+                sitOrStand(entry);
                 entry.avatar.setPose(pose, entry.mode);
                 stepFlash(entry, now);
                 entry.avatar.setMicState(entry.mic);
@@ -752,6 +781,26 @@ export const createAvatarLayer = (THREE, options) => {
          */
         getPeerPositions() {
             return layer.getPeerPositions3D().map((p) => [p[0], p[2]]);
+        },
+
+        /**
+         * The seats the others shown in the current room sit on (seat numbers: index in the room's
+         * seats + 1), so a taken seat can be refused.
+         *
+         * @returns {Set<number>}
+         */
+        getPeerSeats() {
+            const taken = new Set();
+            if (disposed) {
+                return taken;
+            }
+            const now = clockNow();
+            peers.forEach((entry) => {
+                if (entry.seat > 0 && isDrawn(entry, now)) {
+                    taken.add(entry.seat);
+                }
+            });
+            return taken;
         },
 
         /**
