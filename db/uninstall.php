@@ -18,8 +18,8 @@
  * Uninstall steps for mod_vrroom.
  *
  * Core drops the plugin's tables and its file areas go with the module contexts. What core does
- * not remove is data VR room keeps in core tables: question usages, question references and xAPI
- * states, plus the glb file type the plugin registered at install.
+ * not remove is data VR room keeps in core tables: question usages, question references, xAPI
+ * states and its user preferences, plus the glb file type the plugin registered at install.
  *
  * @package    mod_vrroom
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -51,6 +51,12 @@ function xmldb_vrroom_uninstall(): bool {
     } catch (\Throwable $e) {
         $DB->delete_records('xapi_states', ['component' => 'mod_vrroom']);
     }
+
+    // The plugin's user preferences (core's uninstall leaves them); the names privacy declares.
+    [$insql, $params] = $DB->get_in_or_equal(
+        ['mod_vrroom_controlsseen', 'mod_vrroom_invertx', 'mod_vrroom_inverty', 'mod_vrroom_locky']
+    );
+    $DB->delete_records_select('user_preferences', "name $insql", $params);
 
     // The glb file type, only when this plugin added it.
     if (get_config('mod_vrroom', 'addedglbtype')) {

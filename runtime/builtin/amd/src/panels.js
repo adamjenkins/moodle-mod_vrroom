@@ -368,6 +368,10 @@ const buildProgress = (host, session, options, strings) => {
         }
     };
 
+    // The list last drawn, so the end of the pill's flash changes the pill only (not the list under a click).
+    let lastobjectives = null;
+    let lastnext = null;
+
     const render = () => {
         sequence++;
         const mine = sequence;
@@ -390,6 +394,8 @@ const buildProgress = (host, session, options, strings) => {
                 next.next = true;
             }
             showPill(options.pill || null, objectives, next || null, flash && Date.now() < flash.until ? flash.objective : null);
+            lastobjectives = objectives;
+            lastnext = next || null;
             return objectives;
         }).then((objectives) => Templates.renderForPromise('vrroomruntime_builtin/progress', {
             scoretext: scoretext,
@@ -544,8 +550,8 @@ const buildProgress = (host, session, options, strings) => {
                 flash = {objective: done[done.length - 1], until: Date.now() + PILL_FLASH_TIME};
                 flash.timer = window.setTimeout(() => {
                     flash = null;
-                    if (!destroyed) {
-                        render();
+                    if (!destroyed && lastobjectives) {
+                        showPill(options.pill || null, lastobjectives, lastnext, null);
                     }
                 }, PILL_FLASH_TIME + 50);
             }

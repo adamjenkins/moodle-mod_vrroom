@@ -29,7 +29,7 @@ Feature: A student sees the live room of a VR room activity
     And I should see "Room 1" in the "[data-region='vrroom-live-rooms']" "css_element"
     And I click on "[data-region='vrroom-live-room'][data-room='1'] [data-action='vrroom-live-joinroom']" "css_element"
     And I should see "Only you are here so far." in the "[data-region='vrroom-live-status']" "css_element"
-    And I should see "You are in Room 1." in the "[data-region='vrroom-live-current']" "css_element"
+    And I should see "You are in Room 1" in the "[data-region='vrroom-live-summarytext']" "css_element"
     And "Leave the live room" "button" should be visible
     And "[data-region='vrroom-live-rooms']" "css_element" should not be visible
     And I press "Leave the live room"

@@ -57,6 +57,7 @@ const FULL = {
     outfit: 'none',
     hands: 'glove',
     handcolor: 'red',
+    face: 'drawn',
 };
 
 /** A design saved before the hair and heads keys existed. */
@@ -145,7 +146,7 @@ test('the defaults are those of the contract and are frozen', () => {
     assert.deepEqual({...DEFAULT_APPEARANCE}, {
         schema: SCHEMA, body: 'capsule', head: 'round', color: 'blue', accent: 'grey', hair: 'none',
         haircolor: 'brown', glasses: false, hat: 'none', picture: true, skin: 'match', eyes: 'dots', brows: 'none',
-        nose: 'none', ears: false, beard: 'none', outfit: 'none',
+        nose: 'none', ears: false, beard: 'none', outfit: 'none', hands: 'sphere', handcolor: 'skin', face: 'plate',
     });
     assert.ok(Object.isFrozen(DEFAULT_APPEARANCE));
     assert.ok(Object.isFrozen(COLOURS));
@@ -288,7 +289,7 @@ test('the head doubles while the webcam shows, growing upwards from the neck', (
 test('a design saved before the hair and heads keys existed keeps its look', () => {
     const clean = cleanAppearance(OLD);
     assert.deepEqual(clean, {...OLD, skin: 'match', eyes: 'dots', brows: 'none', nose: 'none', ears: false, beard: 'none',
-        outfit: 'none'});
+        outfit: 'none', hands: 'sphere', handcolor: 'skin', face: 'plate'});
     assert.deepEqual(parseAppearance(JSON.stringify(OLD)), clean);
 });
 
@@ -555,12 +556,14 @@ test('skin tones colour the head and hands; match uses the body colour', () => {
     let {avatar} = build(design({color: 'teal', skin: 'deep'}));
     assert.equal(avatar.group.getObjectByName('skull').material.color.getHex(), colour(SKIN_TONES.deep));
     assert.equal(avatar.group.getObjectByName('lefthand').material.color.getHex(), colour(SKIN_TONES.deep));
-    assert.equal(avatar.group.getObjectByName('body').children[0].material.color.getHex(), colour(COLOURS.teal));
+    assert.equal(avatar.group.getObjectByName('body').getObjectByProperty('isMesh', true).material.color.getHex(),
+        colour(COLOURS.teal));
     avatar.dispose();
     ({avatar} = build(design({color: 'teal'})));
     const skull = avatar.group.getObjectByName('skull');
     assert.equal(skull.material.color.getHex(), colour(COLOURS.teal));
-    assert.equal(avatar.group.getObjectByName('body').children[0].material, skull.material, 'one material, as before');
+    assert.equal(avatar.group.getObjectByName('body').getObjectByProperty('isMesh', true).material, skull.material,
+        'one material, as before');
     avatar.dispose();
 });
 

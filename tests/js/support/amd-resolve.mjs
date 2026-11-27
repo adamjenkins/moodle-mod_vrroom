@@ -1,0 +1,45 @@
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+/**
+ * Module resolve hook for the node tests (registered by amd-names.mjs): Moodle module names of this
+ * plugin and its built-in viewer become their source files.
+ *
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+const ROOT = new URL('../../../', import.meta.url);
+const PREFIXES = [
+    ['vrroomruntime_builtin/', 'runtime/builtin/amd/src/'],
+    ['mod_vrroom/', 'amd/src/'],
+];
+
+/**
+ * Map a Moodle module name of this plugin to its source file.
+ *
+ * @param {string} specifier What the module imports.
+ * @param {Object} context Node's resolve context.
+ * @param {Function} next Node's next resolver.
+ * @returns {Promise<Object>}
+ */
+export const resolve = async(specifier, context, next) => {
+    for (const [prefix, dir] of PREFIXES) {
+        if (specifier.startsWith(prefix)) {
+            return {url: new URL(dir + specifier.slice(prefix.length) + '.js', ROOT).href, shortCircuit: true};
+        }
+    }
+    return next(specifier, context);
+};

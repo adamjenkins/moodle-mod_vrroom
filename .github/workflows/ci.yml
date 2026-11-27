@@ -178,7 +178,8 @@ jobs:
       # browser); both are tested against the same golden fixtures in tests/fixtures/graph.
       - name: JavaScript tests
         if: ${{ !cancelled() }}
-        run: node --test plugin/tests/js/*.mjs
+        # The resolve hook lets the sources import each other by their Moodle module names.
+        run: node --import ./plugin/tests/js/support/amd-names.mjs --test plugin/tests/js/*.mjs
 
       - name: PHPUnit tests
         if: ${{ !cancelled() }}
