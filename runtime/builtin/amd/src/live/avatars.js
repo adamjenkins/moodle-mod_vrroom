@@ -178,9 +178,6 @@ export const createAvatarLayer = (THREE, options) => {
     // Peer id → {avatar|null, interpolator, scene, mode, mic, lastpos ([x, y, z] of the head last drawn, or null),
     // look {appearance, picture, assets} (texts from the peer list), video (see attachVideo) or null}.
     const peers = new Map();
-    // Prototype-only test aid: remove before release. Local-only avatars by name (never on the wire):
-    // name → {avatar, pose, mode}.
-    const testpeers = new Map();
     const unsubscribers = [];
     let lookclock = 0;
 
@@ -638,11 +635,6 @@ export const createAvatarLayer = (THREE, options) => {
                 stopFlash(entry);
                 entry.shown = false;
             });
-            testpeers.forEach((test) => {
-                if (roomroot) {
-                    roomroot.add(test.avatar.object);
-                }
-            });
             // Tell the others at once.
             lastsent = null;
         },
@@ -674,8 +666,6 @@ export const createAvatarLayer = (THREE, options) => {
          * @param {number} nowms performance.now()
          */
         update(dt, nowms) {
-            // Prototype-only test aid: remove before release. Local test avatars keep their pose.
-            testpeers.forEach((test) => test.avatar.setPose(test.pose, test.mode));
             if (disposed || !live) {
                 return;
             }
@@ -773,7 +763,7 @@ export const createAvatarLayer = (THREE, options) => {
 
         /**
          * Where the heads of the avatars drawn now are, in world coordinates: the others in the current
-         * room and the test peers. Station labels and markers make way for these faces.
+         * room. Station labels and markers make way for these faces.
          *
          * @returns {Object[]} THREE.Vector3 list (new vectors)
          */
@@ -796,7 +786,6 @@ export const createAvatarLayer = (THREE, options) => {
                     add(entry.avatar);
                 }
             });
-            testpeers.forEach((test) => add(test.avatar));
             return list;
         },
 
@@ -862,67 +851,11 @@ export const createAvatarLayer = (THREE, options) => {
             play(element);
         },
 
-        /**
-         * Prototype-only test aid: remove before release. Show or update a local-only avatar (never
-         * sent to anyone), drawn by the same avatar code as the others in a live room.
-         *
-         * @param {Object} options {name, appearance (vrroom-avatar/1 object or JSON text), mode ('vr'|'3d'),
-         *     head: [x, y, z, qx, qy, qz, qw], l, r: hand poses or null, g: [lg, la, rg, ra] or null}
-         * @returns {boolean} whether it is shown
-         */
-        showTestPeer(options) {
-            const o = options || {};
-            const name = typeof o.name === 'string' && o.name !== '' ? o.name : 'test';
-            if (disposed || !Array.isArray(o.head) || o.head.length !== 7) {
-                return false;
-            }
-            let text = '';
-            if (typeof o.appearance === 'string') {
-                text = o.appearance;
-            } else if (o.appearance && typeof o.appearance === 'object') {
-                text = JSON.stringify(o.appearance);
-            }
-            let test = testpeers.get(name);
-            if (!test || test.appearance !== text) {
-                if (test) {
-                    test.avatar.dispose();
-                }
-                const avatar = createAvatar(THREE, parseAppearance(text), {seed: 'test-' + name, name: name,
-                    pictureurl: '', assets: null, onError: costumeFailed});
-                test = {avatar: avatar, appearance: text, pose: null, mode: '3d'};
-                testpeers.set(name, test);
-                if (roomroot) {
-                    roomroot.add(avatar.object);
-                }
-            }
-            const hand = (pose) => (Array.isArray(pose) && pose.length === 7 ? pose.map(Number) : null);
-            test.mode = MODES.indexOf(o.mode) >= 0 ? o.mode : '3d';
-            test.pose = {h: o.head.map(Number), l: hand(o.l), r: hand(o.r), g: Array.isArray(o.g) ? o.g : null};
-            test.avatar.object.visible = true;
-            test.avatar.setPose(test.pose, test.mode);
-            return true;
-        },
-
-        /**
-         * Prototype-only test aid: remove before release. Remove a local-only avatar.
-         *
-         * @param {string} name Its name.
-         */
-        hideTestPeer(name) {
-            const test = testpeers.get(String(name));
-            if (test) {
-                test.avatar.dispose();
-                testpeers.delete(String(name));
-            }
-        },
-
         /** Remove every avatar and stop listening. */
         dispose() {
             if (disposed) {
                 return;
             }
-            testpeers.forEach((test) => test.avatar.dispose());
-            testpeers.clear();
             dropElement(local.element);
             local.element = null;
             local.stream = null;

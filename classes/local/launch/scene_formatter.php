@@ -166,8 +166,6 @@ final class scene_formatter {
             'finishurl' => (string)($extra['finishurl'] ?? ''),
             'questionmode' => ['mode' => 'once', 'retrypenalty' => 0],
             'look' => self::look($user),
-            // Prototype-only test aid: remove before release. Never on in another plugin's viewer.
-            'testhooks' => false,
             'live' => ['available' => false],
         ];
     }

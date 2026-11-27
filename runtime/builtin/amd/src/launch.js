@@ -600,10 +600,6 @@ class Controller {
         }).then((progress) => {
             this.progress = progress;
             this.setProgressOpen(this.progressopen);
-            if (this.config.testhooks === true && this.root.vrroomTest) {
-                // Prototype-only test aid: remove before release. The finish card without finishing.
-                this.root.vrroomTest.finishCard = (score) => this.showFinishCard({score: score === undefined ? 0.85 : score});
-            }
             this.bringIntoView();
             if (this.wantheadset) {
                 this.continueToHeadset();

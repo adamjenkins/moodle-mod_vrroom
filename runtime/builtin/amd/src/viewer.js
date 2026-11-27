@@ -288,65 +288,6 @@ const showMissingRoom = (root, doc, strings) => {
 };
 
 /**
- * Prototype-only test aid: remove before release. Add pose(), walkTo(), look(), placeAt(), showPeer()
- * and hidePeer() to root.vrroomTest. Only called when the launch config's testhooks is true (the
- * site is in developer debug mode and the user can manage the activity; config_builder sets it).
- *
- * @param {Object} hooks root.vrroomTest.
- * @param {Object} env {controls, camera, scene3, rig, avatarOptions(live), getAvatars(), setAvatars(layer),
- *     isStopped(), approach(name), celebrate()}
- */
-const addTestAids = (hooks, env) => {
-    const {controls} = env;
-    hooks.pose = () => {
-        const position = controls.getPosition();
-        return {x: position[0], y: position[1], z: position[2], yaw: controls.getYaw(), pitch: controls.getPitch(),
-            movement: controls.getMovement()};
-    };
-    hooks.walkTo = (x, z) => {
-        if (!controls.walkTo(x, z)) {
-            return Promise.resolve(false);
-        }
-        const started = Date.now();
-        return new Promise((resolve) => {
-            const check = () => {
-                if (env.isStopped() || Date.now() - started > 60000) {
-                    resolve(false);
-                } else if (!controls.isWalking()) {
-                    const here = controls.getPosition();
-                    resolve(Math.hypot(here[0] - Number(x), here[2] - Number(z)) < 0.5);
-                } else {
-                    window.setTimeout(check, 100);
-                }
-            };
-            window.setTimeout(check, 100);
-        });
-    };
-    hooks.look = (yawdeg, pitchdeg) => controls.setLook(yawdeg, pitchdeg);
-    // A click on a station by its name: the walker walks up to it, stops in front and opens it.
-    hooks.clickStation = (name) => env.approach(name);
-    // The way out of an escape room (door, light, sound) without finishing anything.
-    hooks.celebrate = () => env.celebrate([]);
-    hooks.placeAt = (x, y, z, yawdeg) => controls.placeAt([Number(x), Number(y), Number(z)],
-        yawdeg === undefined ? null : yawdeg);
-    hooks.showPeer = (options) => {
-        let layer = env.getAvatars();
-        if (!layer) {
-            // Outside a live room the avatar layer is made for this aid alone (it sends nothing).
-            layer = createAvatarLayer(THREE, env.avatarOptions(null));
-            env.setAvatars(layer);
-        }
-        return layer.showTestPeer(options);
-    };
-    hooks.hidePeer = (name) => {
-        const layer = env.getAvatars();
-        if (layer) {
-            layer.hideTestPeer(name);
-        }
-    };
-};
-
-/**
  * Set up the renderer and the first room once the strings are loaded, then run the room.
  *
  * @param {Object} base {root, session, config, live, stage, canvas, scenes} from start().
@@ -360,7 +301,7 @@ const prepareRoom = (base, values) => {
     const strings = {loading, modelfailed, locked, entervr, enterar, entermr, exitxr, xrinsecure, xrfailed, xrplace,
         panoramafailed, closelabel, roomfailed, roomfailedreason, roommissing};
     // Teachers (preview, or the prototype's test aids) see why a room's model failed.
-    const explain = !!(config.preview || config.testhooks);
+    const explain = !!config.preview;
     if (!startScene(config)) {
         throw new Error('No scene in the launch config');
     }
@@ -477,7 +418,6 @@ export const start = (root, session, config, options = {}) => {
  * @param {Object} p Everything prepared by start().
  * @returns {Object} {stop()}
  */
-// eslint-disable-next-line complexity
 const run = (p) => {
     const {root, session, scenes, stage, canvas, renderer, scene3, camera, rig, strings, roomOptions, resume} = p;
     let current = {doc: p.doc, handle: p.handle};
@@ -2570,28 +2510,6 @@ const run = (p) => {
         setMovement: (state) => controls.setMovement(state),
         home: () => goHome(),
     };
-    if (p.config && (p.config.testhooks === true || (p.config.testhooksallowed === true &&
-            new URLSearchParams(window.location.search).get('vrroomtest') === '1'))) {
-        addTestAids(root.vrroomTest, {
-            controls, camera, scene3, rig, avatarOptions, isWalking: () => controls.isWalking(),
-            getAvatars: () => avatars,
-            setAvatars: (layer) => {
-                avatars = layer;
-            },
-            isStopped: () => stopped,
-            approach: (name) => {
-                const item = (Array.isArray(current.doc.interactables) ? current.doc.interactables : []).find((i) =>
-                    i.kind === 'hotspot' && (i.name === name || plainText(i.name) === name ||
-                    plainText((i.content && i.content.title) || '') === name));
-                if (!item) {
-                    return false;
-                }
-                approach(item);
-                return true;
-            },
-            celebrate: celebrate,
-        });
-    }
     canvas.focus({preventScroll: true});
     showIntro(root, session, current.doc, p.config || {}, !!resume, canvas);
     if (p.config && p.config.preview) {

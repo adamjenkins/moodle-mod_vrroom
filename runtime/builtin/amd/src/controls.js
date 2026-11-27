@@ -2185,17 +2185,6 @@ export const attach = (camera, canvas, options = {}) => {
         },
 
         /**
-         * Prototype-only test aid: remove before release. Walk to a floor point along the click-to-walk path.
-         *
-         * @param {number} x X.
-         * @param {number} z Z.
-         * @returns {boolean} whether a walk (or a jump) started
-         */
-        walkTo(x, z) {
-            return walkToPoint(Number(x), Number(z));
-        },
-
-        /**
          * Walk to a floor point along a path round the furniture (a station approach, "take me there").
          *
          * Options: y (the floor height to look for: picks the level, default the walker's), face
@@ -2317,7 +2306,7 @@ export const attach = (camera, canvas, options = {}) => {
         },
 
         /**
-         * Prototype-only test aid: remove before release. Whether a click-to-walk is still on its way.
+         * Whether a click-to-walk is still on its way.
          *
          * @returns {boolean}
          */
@@ -2326,8 +2315,7 @@ export const attach = (camera, canvas, options = {}) => {
         },
 
         /**
-         * Look in a direction. Also the coach's shown look round (coach.js), so it stays when the
-         * prototype-only test aids go.
+         * Look in a direction (the coach's shown look round, coach.js).
          *
          * @param {number} yawdeg Yaw in degrees.
          * @param {number} pitchdeg Pitch in degrees (up is positive), kept within the tilt limit.
@@ -2339,31 +2327,6 @@ export const attach = (camera, canvas, options = {}) => {
             }
             if (Number.isFinite(Number(pitchdeg))) {
                 pitch = locky ? 0 : Math.max(-pitchlimit, Math.min(pitchlimit, Number(pitchdeg) * Math.PI / 180));
-            }
-            apply();
-        },
-
-        /**
-         * Prototype-only test aid: remove before release. Put the walker at a point: on the floor
-         * (as teleport()) while walking; in the air, inside the bounds, while flying.
-         *
-         * @param {number[]} pos [x, y, z]
-         * @param {number|null} yawdeg Yaw in degrees (null keeps the current one).
-         */
-        placeAt(pos, yawdeg) {
-            if (movement === 'walk' || !Array.isArray(pos) || pos.length !== 3) {
-                this.teleport(pos, yawdeg);
-                return;
-            }
-            settle = null;
-            route = null;
-            queued = null;
-            position.set(Number(pos[0]) || 0, Number(pos[1]) || 0, Number(pos[2]) || 0);
-            clampFly(position);
-            showny = position.y;
-            if (yawdeg !== null && yawdeg !== undefined && Number.isFinite(Number(yawdeg))) {
-                yaw = Number(yawdeg) * Math.PI / 180;
-                motion.offset = null;
             }
             apply();
         },

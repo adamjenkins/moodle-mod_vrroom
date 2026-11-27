@@ -142,12 +142,6 @@ final class config_builder {
                 'retrypenalty' => $evaluatoroptions['retrypenalty'],
             ],
             'look' => scene_formatter::look($user),
-            // Prototype-only test aid: remove before release. The viewer's extra test hooks (pose,
-            // walkTo, look, placeAt, showPeer): developer debug mode and a user who manages the activity.
-            'testhooks' => !empty($CFG->debugdeveloper) && has_capability('mod/vrroom:manage', $context, $user),
-            // Prototype-only test aid: remove before release. A user who manages the activity may also turn
-            // the hooks on with ?vrroomtest=1 on the page; they only change what that user's browser draws.
-            'testhooksallowed' => has_capability('mod/vrroom:manage', $context, $user),
             // The activity's template: the viewer's default movement depends on it (escape rooms walk only).
             'template' => (string)($vrroom->template ?? ''),
             // The finish card in the room: the escape time counts from the attempt's start, the grade is
