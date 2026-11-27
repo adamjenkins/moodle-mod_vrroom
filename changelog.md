@@ -3,6 +3,39 @@
 All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.2.0] - 2026-11-27
+
+### Added
+
+- Eleven built-in rooms in `environments/builtin` (pack `vrroom`): two-storey gallery, raked lecture hall,
+  terrace garden, escape lab, café bar, fire station, airport, home kitchen, restaurant, hotel, post office.
+  The gallery and escape templates offer theirs first for a new activity.
+- Room manifest keys `walk`, `levels`, `links`, `view`, `ambient`, `env` and `roleplay` (with `roles`), validated in
+  `environment_registry`; a bad optional key is dropped without losing the room. `loop:*` animation clips and
+  `clock:*` nodes play in the viewer.
+- Viewer: floor following on stairs and ramps, fly and no-clip modes, click-to-walk along a navigation-grid path
+  (`nav.js`), "Take me there" on each task, a floor guide to the next station (`guide3d.js`), stopping at a viewing
+  distance in front of a station.
+- Stations complete by a short look (real time, standing still) or a click; a done card, sparks and markers by
+  kind (talk, inspect, puzzle, info).
+- Coached first start (`coach.js`), role-play badge and prompt card (`rolecard.js`), one glass style for the HUD,
+  a phone layout with a More menu, scroll cues on long lists.
+- Rendering: tone mapping, environment light, a small glow pass and a picture-quality setting (`render.js`);
+  an establishing sweep to the room's opening view and eased moves (`arrival.js`); room sound.
+- Live rooms: avatars with arms and a shaped torso (`live/avatarbody.js`), blinking, mouths that follow the voice,
+  larger faces, a floor shadow, name plates that fade with distance; a solo fall-back notice (`live/fallback.js`).
+- Run modes can report whether live rooms will work (`base::live_preflight()`, shown by
+  `local/runtime/preflight.php` on the settings form and to teachers on the activity page).
+
+### Changed
+
+- The HTTPS notice for headsets is a line in the room's help and one line for teachers, not a notice in the room.
+
+### Fixed
+
+- `db/uninstall.php` deletes the plugin's user preferences.
+- The progress list no longer redraws when the "done" pill flash ends (a click on Finish attempt was lost).
+
 ## [0.1.4] - 2026-11-23
 
 ### Fixed
