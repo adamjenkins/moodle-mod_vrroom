@@ -9,9 +9,23 @@ All notable changes to this plugin are documented here. The format follows
 
 - Room manifest key `slides` (`{name, trigger, axis: [x, z], top, bottom}`, at most 8), validated in
   `environment_registry::check_slides()` and passed to the viewer; `slides.js` plays them: a click on the
-  trigger node within 1.5 m of the top point rides the walker down (`controls.rideAlong()`, about 1.2 s,
-  eased), a walk to the top point first from farther on that floor, a fade in VR, nothing but a notice from
-  below. Outline and pointer cursor on the pole, help lines `guideslide`/`guideslidetap`.
+  trigger node within 1.5 m of the top point rides the walker down (`controls.rideAlong()`, 0.5 s per metre of
+  drop plus the approach, 1.5 to 3 s, eased), a walk to the top point first from farther on that floor, a
+  fade in VR, nothing but a notice from below. Outline and pointer cursor on the pole, help lines
+  `guideslide`/`guideslidetap`.
+- Room manifest key `slots` (`{name, kind: frame|board|screen, position, yaw, size: [w, h], node?}`, at most
+  64), validated in `environment_registry::check_slots()`, passed to the viewer and to the room editor.
+  An image object may name a slot (`slot`) and carry a description (`alt`, at most 1000 characters);
+  `scene_formatter::place_in_slot()` puts it where the room has that slot at launch (`fitbox`, `slotkind`),
+  and leaves it where it was stored when the room has no such slot. The viewer fits it inside the box keeping
+  its shape (a mount in a frame, dark bars on a screen) and hides the slot's `node` (`slotpictures.js`).
+  The list view uses `alt` as the picture's alt text. Gallery stations name the slot of their anchor's name.
+- Room editor: a picture slot list (`editor_slots.js`, template `editor_slots`) with Fill, Swap, Description,
+  Remove, and for pictures whose slot is gone "Put in a slot" and "Keep where it is"; slot outlines in the 3D
+  view (`editor_view.js` `setSlots()`), a click on an empty one fills it, a picture file dropped on one is
+  stored by the new web service function `mod_vrroom_editor_upload_picture` (registered on upgrade) and put
+  there. The inspector has a Description field for pictures.
+- Node tests stub Moodle's `core/*` modules (`tests/js/support/amd-resolve.mjs`).
 
 ### Fixed
 
@@ -22,6 +36,7 @@ All notable changes to this plugin are documented here. The format follows
 ### Changed
 
 - `soundmute` reads "Mute sounds"; a room without `ambient` requests no sound file.
+- The slide's ride lasts 0.5 s per metre of drop plus the approach, 1.5 to 3 s (was 1.2 s).
 
 ## [0.2.0] - 2026-11-27
 

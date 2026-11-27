@@ -62,6 +62,7 @@ import {displayName, init as initInspector} from 'mod_vrroom/editor_inspector';
 import {init as initOutline} from 'mod_vrroom/editor_outline';
 import {init as initView, isWebGLAvailable} from 'mod_vrroom/editor_view';
 import {init as initLogic} from 'mod_vrroom/editor_logic';
+import {init as initSlots} from 'mod_vrroom/editor_slots';
 import {applyLabels, getLabelHTML, labelOf, setLabels} from 'mod_vrroom/editor_labels';
 
 /** Kind => lang string naming it. */
@@ -127,6 +128,14 @@ const showText = async(element, text) => {
 };
 
 /**
+ * Whether the editor runs with VR room's own backend (no other plugin's): then its files are VR room's own.
+ *
+ * @param {Object} given The backend options given (an empty object for none).
+ * @returns {boolean}
+ */
+const isOwnBackend = (given) => !given.load && !given.save && !given.uploadForm;
+
+/**
  * The backend the editor talks to, with today's activity services for anything not given.
  *
  * load and save are functions returning promises. As js_call_amd can only pass data, they may
@@ -135,7 +144,7 @@ const showText = async(element, text) => {
  *
  * @param {number} cmid Course module id.
  * @param {Object|null|undefined} backend {load, save, args, uploadForm, uploadArgs, doneurl}.
- * @returns {Object} {load(), save(payload), form: {formClass, args}, doneurl}
+ * @returns {Object} {load(), save(payload), form: {formClass, args}, doneurl, cmid, own}
  */
 const makeBackend = (cmid, backend) => {
     const given = backend && typeof backend === 'object' ? backend : {};
@@ -161,6 +170,8 @@ const makeBackend = (cmid, backend) => {
             args: given.uploadArgs && typeof given.uploadArgs === 'object' ? given.uploadArgs : {cmid: cmid},
         },
         doneurl: typeof given.doneurl === 'string' ? given.doneurl : '',
+        cmid: cmid,
+        own: isOwnBackend(given),
         exit: given.exit && typeof given.exit === 'object' ? given.exit : null,
         emptystate: given.emptystate && typeof given.emptystate === 'object' ? given.emptystate : null,
     };
@@ -1602,6 +1613,10 @@ const start = (root, api, response, strings) => {
 
     const outline = initOutline(region(root, 'vrroom-editor-outline'), model, context);
     const inspector = initInspector(region(root, 'vrroom-editor-inspector'), model, context);
+    // The room's picture slots below the 3D view. A dropped picture file is stored as one of VR room's own
+    // assets, so only VR room's own editor takes them (not an editor another plugin runs with its backend).
+    initSlots(region(root, 'vrroom-editor-slots'), model, context, {view: view, chooseAsset: chooseAsset,
+        announce: announce, showMessage: showMessage, cmid: api.own ? api.cmid : 0});
     let logic = Promise.resolve(null);
     if (features.logic) {
         const logicapi = initLogic(region(root, 'vrroom-editor-logic'), model, {

@@ -382,7 +382,12 @@ const COLOURS = {
     prop: '#d9d4cc',
     speaker: 0x2b2f36,
     placeholder: 0xcccccc,
+    mount: 0xf2efe8,
+    screen: 0x111111,
 };
+
+/** @var {number} Share of a frame slot's width and height the picture may fill (the rest is the mount). */
+const SLOT_MOUNT = 0.86;
 
 /**
  * Read a 3-vector or return a default.
@@ -1045,11 +1050,26 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
 
     const buildImage = (record) => {
         const item = record.item;
-        const width = positive(item.width, 1.6);
+        let width = positive(item.width, 1.6);
+        // A picture in a room's slot fits inside the slot's box, keeping its shape (never stretched): a framed
+        // one on a pale mount that fills the frame, a screen's with dark bars, a board's pinned up on its own.
+        const box = Array.isArray(item.fitbox) && item.fitbox.length === 2 && item.fitbox[0] > 0 && item.fitbox[1] > 0
+            ? item.fitbox.map(Number) : null;
+        const mount = box && item.slotkind === 'frame' ? SLOT_MOUNT : 1;
+        if (box && item.slotkind !== 'board') {
+            const back = new THREE.Mesh(new THREE.PlaneGeometry(box[0], box[1]),
+                new THREE.MeshBasicMaterial({color: mount < 1 ? COLOURS.mount : COLOURS.screen, side: THREE.DoubleSide,
+                    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1}));
+            back.position.z = 0.006;
+            record.group.add(back);
+        }
         const placeholder = new THREE.Mesh(
             new THREE.PlaneGeometry(width, width * 0.75),
             new THREE.MeshBasicMaterial({color: COLOURS.placeholder, side: THREE.DoubleSide})
         );
+        if (box) {
+            placeholder.visible = false;
+        }
         record.group.add(placeholder);
         const url = resolveUrl(item.file);
         if (!url) {
@@ -1063,6 +1083,9 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
             texture.colorSpace = THREE.SRGBColorSpace;
             const image = texture.image || {};
             const aspect = image.width > 0 && image.height > 0 ? image.height / image.width : 0.75;
+            if (box) {
+                width = Math.min(box[0] * mount, box[1] * mount / aspect);
+            }
             // Both sides show the picture the right way round (a sign with text on it, say).
             // A little in front of the wall or panel it hangs on, and drawn over it, so its edges are clean.
             texture.anisotropy = 4;

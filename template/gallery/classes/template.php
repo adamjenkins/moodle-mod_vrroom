@@ -721,6 +721,10 @@ class template extends \mod_vrroom\local\template\base {
                     'file' => $file,
                     'opens' => $hotspotid,
                 ];
+                if (isset($anchor['name']) && self::room_has_slot($preset, $anchor['name'])) {
+                    // The room made a place for this picture: the launch puts it there, fitted (scene_formatter).
+                    $interactables[count($interactables) - 1]['slot'] = $anchor['name'];
+                }
             }
 
             $qbeid = (int)($station->questionbankentryid ?? 0);
@@ -1139,6 +1143,22 @@ class template extends \mod_vrroom\local\template\base {
             return get_string('questionmissing', 'mod_vrroom');
         }
         return format_string($record->name, true, ['context' => \context_system::instance()]);
+    }
+
+    /**
+     * Whether a room definition has a picture slot of this name.
+     *
+     * @param array|null $def environment definition (null: an uploaded environment, no slots)
+     * @param string $name slot name
+     * @return bool
+     */
+    private static function room_has_slot(?array $def, string $name): bool {
+        foreach ($def['slots'] ?? [] as $slot) {
+            if (($slot['name'] ?? null) === $name) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

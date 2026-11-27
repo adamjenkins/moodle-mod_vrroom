@@ -56,6 +56,11 @@ final class environment_registry_polish_test extends \advanced_testcase {
             'top' => [4.2, 3, -5],
             'bottom' => [5.8, 0, -5],
         ]];
+        $room['slots'] = [
+            ['name' => 'north_wall_1', 'kind' => 'frame', 'position' => [0, 1.6, -9.9], 'yaw' => 0, 'size' => [1.6, 1.2],
+                'node' => 'frame-1-picture'],
+            ['name' => 'front_screen', 'kind' => 'screen', 'position' => [0, 2.2, -9.9], 'yaw' => 0, 'size' => [4, 2.25]],
+        ];
         $room['roleplay'] = [[
             'name' => 'counter',
             'a' => ['position' => [2, 0, 2], 'yaw' => 0],
@@ -113,6 +118,9 @@ final class environment_registry_polish_test extends \advanced_testcase {
         $this->assertSame(get_string('pluginname', 'mod_vrroom'), $def['roleplay'][0]['roles'][1]['name']);
         $this->assertSame(['name' => 'fire_pole', 'trigger' => 'pole', 'axis' => [5.0, -5.0], 'top' => [4.2, 3.0, -5.0],
             'bottom' => [5.8, 0.0, -5.0]], $def['slides'][0]);
+        $this->assertSame(['name' => 'north_wall_1', 'kind' => 'frame', 'position' => [0.0, 1.6, -9.9], 'yaw' => 0.0,
+            'size' => [1.6, 1.2], 'node' => 'frame-1-picture'], $def['slots'][0]);
+        $this->assertNull($def['slots'][1]['node']);
 
         $this->assertSame('audio/ogg', environment_registry::get_file('testpack', 'a', 'ambient.ogg')['mimetype']);
         $this->assertSame('image/jpeg', environment_registry::get_file('testpack', 'a', 'env.jpg')['mimetype']);
@@ -153,7 +161,7 @@ final class environment_registry_polish_test extends \advanced_testcase {
         $this->assertStringContainsString($expected, implode("\n", $parsed['errors']));
         $this->assertStringContainsString("({$key} ignored)", implode("\n", $parsed['errors']));
         // The other optional keys survive.
-        foreach (array_diff(['view', 'ambient', 'env', 'roleplay', 'slides'], [$key]) as $other) {
+        foreach (array_diff(['view', 'ambient', 'env', 'roleplay', 'slides', 'slots'], [$key]) as $other) {
             $this->assertArrayHasKey($other, $parsed['rooms']['a']);
         }
     }
@@ -169,6 +177,7 @@ final class environment_registry_polish_test extends \advanced_testcase {
             'a' => ['position' => [2, 0, 2], 'yaw' => 0],
             'b' => ['position' => [2, 0, 4], 'yaw' => 180],
         ];
+        $slot = ['name' => 'wall_1', 'kind' => 'frame', 'position' => [0, 1.6, -9.9], 'yaw' => 0, 'size' => [1.6, 1.2]];
         return [
             'view not vectors' => ['view', ['position' => [0, 1.6], 'look' => [0, 1, 0]], 'view must have a position'],
             'view outside bounds' => ['view', ['position' => [40, 1.6, 0], 'look' => [0, 1, 0]], 'view.position is outside'],
@@ -192,6 +201,15 @@ final class environment_registry_polish_test extends \advanced_testcase {
                 'bottom' => [5.8, 3, -5]]], 'slides[0].bottom must be at least 0.5 m below top'],
             'slide outside' => ['slides', [['name' => 'pole', 'trigger' => 'pole', 'axis' => [5, -5], 'top' => [4.2, 3, -50],
                 'bottom' => [5.8, 0, -5]]], 'slides[0].top is outside bounds'],
+            'slots not a list' => ['slots', ['a' => 1], 'slots must be a list'],
+            'slot bad name' => ['slots', [['name' => 'North wall'] + $slot], 'slots[0].name must match'],
+            'slot twice' => ['slots', [$slot, $slot], 'slots[1].name "wall_1" is not unique'],
+            'slot bad kind' => ['slots', [array_merge($slot, ['kind' => 'poster'])], 'slots[0].kind must be one of'],
+            'slot outside' => ['slots', [array_merge($slot, ['position' => [0, 1.6, -50]])], 'slots[0].position is outside'],
+            'slot no yaw' => ['slots', [array_diff_key($slot, ['yaw' => 1])], 'slots[0].yaw must be a finite number'],
+            'slot too small' => ['slots', [array_merge($slot, ['size' => [0.05, 1]])], 'slots[0].size must be [width, height]'],
+            'slot three sizes' => ['slots', [array_merge($slot, ['size' => [1, 1, 1]])], 'slots[0].size must be [width, height]'],
+            'slot bad node' => ['slots', [array_merge($slot, ['node' => 'a node'])], 'slots[0].node must match'],
             'roleplay not a list' => ['roleplay', ['a' => $spot], 'roleplay must be a list'],
             'roleplay bad name' => ['roleplay', [['name' => 'Counter!'] + $spot], 'roleplay[0].name must match'],
             'roleplay outside' => ['roleplay', [array_merge($spot, ['b' => ['position' => [2, 0, 40], 'yaw' => 0]])],

@@ -60,6 +60,9 @@ const CLICKSLOP = 5;
 /** Selection outline colour. */
 const SELECTIONCOLOUR = 0x2f80ed;
 
+/** Colours of a picture slot's outline: empty, filled, under a dragged file. */
+const SLOTCOLOURS = {empty: 0xf0a020, filled: 0x2fb37a, target: 0x2f80ed};
+
 /** Metres around a start point that should be free of walls and furniture. */
 const CLEARANCE = 0.5;
 
@@ -245,6 +248,11 @@ export const init = (stage, model, context) => {
     let built = {sceneid: null, environment: '', objects: new Map(), hidden: ''};
     let mode = 'translate';
     let selectionbox = null;
+    // The room's picture slots, drawn as outlines over the room (setSlots()).
+    const slotgroup = new THREE.Group();
+    slotgroup.name = 'vrroom-editor-slots';
+    scene3.add(slotgroup);
+    let droptarget = null;
     let queue = Promise.resolve();
     // Whether the drawn room is a photo room (camera at the centre, no gizmo).
     let photomode = false;
@@ -784,6 +792,12 @@ export const init = (stage, model, context) => {
                 return;
             }
         }
+        // An empty picture slot: the teacher chooses a picture for it.
+        const slot = slotHit();
+        if (slot && context.actions.slotClicked) {
+            context.actions.slotClicked(slot);
+            return;
+        }
         if (photomode) {
             // A click on the photo itself places the selected thing there.
             moveSelectionTo(raycaster.ray.direction.clone());
@@ -793,6 +807,127 @@ export const init = (stage, model, context) => {
     };
     canvas.addEventListener('pointerdown', onPointerDown);
     canvas.addEventListener('pointerup', onPointerUp);
+
+    /**
+     * Draw the room's picture slots as outlines (filled ones green, empty ones amber, with a faint face that
+     * a click or a dropped file finds).
+     *
+     * @param {Object[]} slots Each {name, position, yaw, size, filled}.
+     */
+    const setSlots = (slots) => {
+        slotgroup.children.slice().forEach((child) => {
+            slotgroup.remove(child);
+            child.traverse((o) => {
+                if (o.geometry) {
+                    o.geometry.dispose();
+                }
+                if (o.material) {
+                    o.material.dispose();
+                }
+            });
+        });
+        droptarget = null;
+        (slots || []).forEach((slot) => {
+            const w = Number(slot.size[0]);
+            const h = Number(slot.size[1]);
+            const colour = slot.filled ? SLOTCOLOURS.filled : SLOTCOLOURS.empty;
+            const group = new THREE.Group();
+            group.position.set(Number(slot.position[0]), Number(slot.position[1]), Number(slot.position[2]));
+            group.rotation.y = Number(slot.yaw) * Math.PI / 180;
+            const face = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({color: colour,
+                transparent: true, opacity: slot.filled ? 0 : 0.18, depthWrite: false, side: THREE.DoubleSide}));
+            face.position.z = 0.02;
+            face.userData.vrroomSlot = slot.name;
+            face.userData.opacity = face.material.opacity;
+            const line = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints([
+                new THREE.Vector3(-w / 2, -h / 2, 0.025), new THREE.Vector3(w / 2, -h / 2, 0.025),
+                new THREE.Vector3(w / 2, h / 2, 0.025), new THREE.Vector3(-w / 2, h / 2, 0.025),
+            ]), new THREE.LineBasicMaterial({color: colour}));
+            line.userData.colour = colour;
+            group.add(face, line);
+            group.userData.vrroomSlot = slot.name;
+            slotgroup.add(group);
+        });
+    };
+
+    /**
+     * The slot under the ray last set (raycaster), unless something of the room is in front of it.
+     *
+     * @returns {string|null} The slot's name.
+     */
+    const slotHit = () => {
+        const hits = raycaster.intersectObject(slotgroup, true).filter((h) => h.object.userData.vrroomSlot);
+        if (!hits.length) {
+            return null;
+        }
+        const room = handle ? raycaster.intersectObject(handle.root, true)[0] : null;
+        if (room && room.distance < hits[0].distance - 0.1) {
+            return null;
+        }
+        return hits[0].object.userData.vrroomSlot;
+    };
+
+    /**
+     * The slot under a point of the page.
+     *
+     * @param {number} x clientX
+     * @param {number} y clientY
+     * @returns {string|null}
+     */
+    const slotAt = (x, y) => {
+        const rect = canvas.getBoundingClientRect();
+        raycaster.setFromCamera(new THREE.Vector2(((x - rect.left) / rect.width) * 2 - 1,
+            -((y - rect.top) / rect.height) * 2 + 1), camera);
+        return slotHit();
+    };
+
+    /**
+     * Show which slot a dragged file would go to.
+     *
+     * @param {string|null} name Slot name.
+     */
+    const markTarget = (name) => {
+        if (name === droptarget) {
+            return;
+        }
+        droptarget = name;
+        slotgroup.children.forEach((group) => {
+            const target = group.userData.vrroomSlot === name;
+            group.children.forEach((o) => {
+                if (o.isLineLoop) {
+                    o.material.color.setHex(target ? SLOTCOLOURS.target : o.userData.colour);
+                }
+                if (o.isMesh) {
+                    o.material.opacity = target ? 0.35 : o.userData.opacity;
+                }
+            });
+        });
+    };
+
+    // Picture files dragged from the desktop onto the room: dropped on a slot, they fill it.
+    const carriesFiles = (e) => !!e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
+    const onDragOver = (e) => {
+        if (!carriesFiles(e) || !context.actions.slotDropped || !slotgroup.children.length) {
+            return;
+        }
+        e.preventDefault();
+        const name = slotAt(e.clientX, e.clientY);
+        e.dataTransfer.dropEffect = name ? 'copy' : 'none';
+        markTarget(name);
+    };
+    const onDragLeave = () => markTarget(null);
+    const onDrop = (e) => {
+        if (!carriesFiles(e) || !context.actions.slotDropped) {
+            return;
+        }
+        e.preventDefault();
+        const name = slotAt(e.clientX, e.clientY);
+        const file = e.dataTransfer.files && e.dataTransfer.files.length ? e.dataTransfer.files[0] : null;
+        context.actions.slotDropped(name, file);
+    };
+    canvas.addEventListener('dragover', onDragOver);
+    canvas.addEventListener('dragleave', onDragLeave);
+    canvas.addEventListener('drop', onDrop);
 
     // In a photo room the wheel zooms by field of view (the camera stays at the centre).
     const onWheel = (e) => {
@@ -968,6 +1103,7 @@ export const init = (stage, model, context) => {
         getLookDirection: getLookDirection,
         isPhotoMode: () => photomode,
         frame: frame,
+        setSlots: setSlots,
         /** Release the renderer and everything else. */
         destroy: () => {
             destroyed = true;
@@ -977,6 +1113,11 @@ export const init = (stage, model, context) => {
             observer.disconnect();
             canvas.removeEventListener('pointerdown', onPointerDown);
             canvas.removeEventListener('pointerup', onPointerUp);
+            canvas.removeEventListener('dragover', onDragOver);
+            canvas.removeEventListener('dragleave', onDragLeave);
+            canvas.removeEventListener('drop', onDrop);
+            setSlots([]);
+            scene3.remove(slotgroup);
             canvas.removeEventListener('keydown', onKeyDown);
             canvas.removeEventListener('wheel', onWheel);
             disposeRoom();

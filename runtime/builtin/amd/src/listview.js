@@ -119,6 +119,8 @@ const itemContext = (item, scene, hidden, usable) => {
         contentmedia: item.kind === 'hotspot' ? mediaItems(content, title) : [],
         text: item.kind === 'text' ? plainText(item.text || '') : '',
         imageurl: fileUrl(item, 'image'),
+        // A picture's own description when the teacher wrote one, else its title.
+        alt: plainText(item.kind === 'image' && item.alt ? item.alt : title),
         ismodel: item.kind === 'model',
         isaudio: !!mediaurl && item.media === 'audio',
         isvideo: !!mediaurl && item.media === 'video',

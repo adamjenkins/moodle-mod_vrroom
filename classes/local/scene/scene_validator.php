@@ -35,6 +35,8 @@ final class scene_validator {
     public const MAX_INTERACTABLES = 500;
     /** @var int Most zones in one scene. */
     public const MAX_ZONES = 200;
+    /** @var int Longest description (alt text) of a picture, in characters. */
+    public const MAX_ALT = 1000;
     /** @var string[] Interactable kinds. */
     public const KINDS = ['hotspot', 'model', 'image', 'text', 'portal', 'grabbable', 'media'];
     /** @var string[] Prop shapes. */
@@ -261,6 +263,15 @@ final class scene_validator {
                     break;
                 case 'image':
                     self::check_file($item['file'] ?? null, ['media', 'assets'], "{$where}.file", $errors);
+                    $slotname = $item['slot'] ?? null;
+                    $okslot = is_string($slotname) && preg_match(environment_registry::SLOT_NAME_PATTERN, $slotname);
+                    if ($slotname !== null && !$okslot) {
+                        $errors[] = "{$where}.slot must be a slot name";
+                    }
+                    $alt = $item['alt'] ?? null;
+                    if ($alt !== null && (!is_string($alt) || \core_text::strlen($alt) > self::MAX_ALT)) {
+                        $errors[] = "{$where}.alt must be text of at most " . self::MAX_ALT . ' characters';
+                    }
                     break;
                 case 'portal':
                     $target = $item['target'] ?? null;

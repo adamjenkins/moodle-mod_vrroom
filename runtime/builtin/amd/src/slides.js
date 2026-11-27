@@ -20,7 +20,8 @@
  * A room's manifest may declare slides ({name, trigger, axis: [x, z], top: [x, y, z], bottom: [x, y, z]},
  * environment_registry). Clicking (tapping, selecting) the trigger node of the room model from the upper
  * floor carries the walker down: from where they stand to the pole's axis, down it, and out to the bottom
- * point, in one eased movement of about 1.2 s (controls.rideAlong). The real position moves, so the others
+ * point, in one eased movement of about half a second per metre of drop (2 s for a 3.6 m pole, 1.5 to 3 s;
+ * controls.rideAlong). The real position moves, so the others
  * in a live room see the avatar travel down. In a headset the move is a short fade instead (a fast vertical
  * drop is uncomfortable there). One way only: from below, a click on the pole just says so.
  *
@@ -45,8 +46,11 @@ const REACH = 1.5;
 /** @var {number} How far above or below the top point (metres) still counts as the top floor. */
 const LEVEL = 0.8;
 
-/** @var {number} Seconds for the slide itself; a longer walk to the pole adds a little. */
-const RIDE_TIME = 1.2;
+/** @var {number} Seconds of slide per metre of drop: a taller pole takes longer, so it never feels faster. */
+const RIDE_PER_METRE = 0.5;
+
+/** @var {number[]} Shortest and longest ride, in seconds. */
+const RIDE_LIMITS = [1.5, 3];
 
 /** @var {number} Seconds between checks of what the pointer is on. */
 const HOVER_INTERVAL = 0.15;
@@ -61,6 +65,26 @@ const OUTLINE_SCALE = 1.03;
  * @returns {string}
  */
 const sanitise = (name) => String(name).replace(/\s/g, '_').replace(/[[\].:/]/g, '');
+
+/**
+ * The first node of a room named as the manifest names it (as authored, or as three.js keeps it).
+ *
+ * @param {Object} root The room's root group.
+ * @param {string} want A node name from the manifest.
+ * @returns {Object|null}
+ */
+export const findNode = (root, want) => {
+    let node = null;
+    if (root && want) {
+        const clean = sanitise(want);
+        root.traverse((o) => {
+            if (!node && (o.userData.name === want || o.name === want || o.name === clean)) {
+                node = o;
+            }
+        });
+    }
+    return node;
+};
 
 /**
  * Create the slides of the current room.
@@ -238,7 +262,11 @@ export const createSlides = (THREE, env) => {
         const hug = [slide.axis[0] + ox * HUG, slide.axis[1] + oz * HUG];
         const path = [p, [hug[0], p[1], hug[1]], [hug[0], slide.bottom[1], hug[1]], slide.bottom];
         const approach = Math.hypot(p[0] - hug[0], p[2] - hug[1]);
-        if (controls.rideAlong(path, RIDE_TIME + Math.min(0.4, approach * 0.2)) && strings.sliding && env.announce) {
+        // About 0.5 s per metre of drop plus a little for the way to the pole: 2 s for the fire station's 3.6 m.
+        const drop = Math.max(0, p[1] - slide.bottom[1]);
+        const wanted = drop * RIDE_PER_METRE + Math.min(0.4, approach * 0.2);
+        const seconds = Math.min(RIDE_LIMITS[1], Math.max(RIDE_LIMITS[0], wanted));
+        if (controls.rideAlong(path, seconds) && strings.sliding && env.announce) {
             env.announce(strings.sliding);
         }
     };
@@ -286,12 +314,7 @@ export const createSlides = (THREE, env) => {
             if (root && source) {
                 source.slides.forEach((slide) => {
                     const want = String(slide.trigger || '');
-                    let node = null;
-                    root.traverse((o) => {
-                        if (!node && want && (o.userData.name === want || o.name === want || o.name === sanitise(want))) {
-                            node = o;
-                        }
-                    });
+                    const node = findNode(root, want);
                     if (node && Array.isArray(slide.axis) && Array.isArray(slide.top) && Array.isArray(slide.bottom)) {
                         slides.push({slide: slide, node: node});
                     } else {

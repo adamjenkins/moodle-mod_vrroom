@@ -84,6 +84,13 @@ $functions = [
         'ajax' => true,
         'capabilities' => 'mod/vrroom:manage',
     ],
+    'mod_vrroom_editor_upload_picture' => [
+        'classname' => \mod_vrroom\external\editor_upload_picture::class,
+        'description' => 'Store a picture dropped on one of the room\'s picture slots in the room editor.',
+        'type' => 'write',
+        'ajax' => true,
+        'capabilities' => 'mod/vrroom:manage',
+    ],
     'mod_vrroom_request_hint' => [
         'classname' => \mod_vrroom\external\request_hint::class,
         'description' => 'Reveal the next hint of an objective in the current user\'s open attempt.',

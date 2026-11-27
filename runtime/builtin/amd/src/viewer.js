@@ -44,12 +44,12 @@ import {createPanels} from 'vrroomruntime_builtin/panels';
 import {detect, createXr, createWristPanel} from 'vrroomruntime_builtin/xr';
 import {createXrInput} from 'vrroomruntime_builtin/xrinput';
 import {createXrPanels} from 'vrroomruntime_builtin/xrpanel';
-import {createAvatarLayer} from 'vrroomruntime_builtin/live/avatars';
 import {briefOf as liveFallbackBrief} from 'vrroomruntime_builtin/live/fallback';
 import {createStagebar} from 'vrroomruntime_builtin/stagebar';
 import {createCoach} from 'vrroomruntime_builtin/coach';
 import {createRolePlay} from 'vrroomruntime_builtin/rolecard';
 import {createSlides} from 'vrroomruntime_builtin/slides';
+import {applySlotPictures} from 'vrroomruntime_builtin/slotpictures';
 import {createStations} from 'vrroomruntime_builtin/stations';
 import {layoutKey, spreadOffset} from 'vrroomruntime_builtin/spawn';
 import {region, plainText, announce, showMessage, clearMessage, startScene, showStageNotice, closeStageNotice}
@@ -505,11 +505,23 @@ const run = (p) => {
         getGrip: (h) => (xrinput ? xrinput.getGrip(h) : null),
         getHand: (i) => renderer.xr.getHand(i),
         isPanorama: () => isPanorama(),
+        // The walk floor under a person (null: none there, or no walk mesh): avatars stand on it.
+        floorAt: (x, z, nearY) => {
+            const walk = currentWalk();
+            return walk ? walk.heightAt(x, z, nearY, 1.0) : null;
+        },
     });
-    let avatars = p.live ? createAvatarLayer(THREE, avatarOptions(p.live)) : null;
-    if (avatars) {
-        avatars.setRoom(current.handle.root, current.doc.id);
-        avatars.setMode('3d');
+    // The avatar modules load only in a live room: a room on one's own never fetches them.
+    let avatars = null;
+    if (p.live && typeof window.require === 'function') {
+        window.require(['vrroomruntime_builtin/live/avatars'], (module) => {
+            if (stopped || avatars) {
+                return;
+            }
+            avatars = module.createAvatarLayer(THREE, avatarOptions(p.live));
+            avatars.setRoom(current.handle.root, current.doc.id);
+            avatars.setMode(xrmode || '3d');
+        });
     }
     // Webcams: the avatar layer registers itself with the live controller (avatars.js), which hands
     // each person's video to their avatar's face screen.
@@ -2288,6 +2300,7 @@ const run = (p) => {
         // Role-play rings and badges of this room (none in a photo room); the coach's tip may change.
         roleplay.setRoom(panorama ? null : current.handle.root, current.doc.environment, current.handle.environment);
         slides.setRoom(panorama ? null : current.handle.root, current.doc.environment, current.handle.environment);
+        applySlotPictures(panorama ? null : current.handle.root, current.doc);
         coach.setRoom();
         updateXrButtons();
         updateFlyToggle();

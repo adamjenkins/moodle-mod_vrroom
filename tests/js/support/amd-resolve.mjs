@@ -15,7 +15,7 @@
 
 /**
  * Module resolve hook for the node tests (registered by amd-names.mjs): Moodle module names of this
- * plugin and its built-in viewer become their source files.
+ * plugin and its built-in viewer become their source files; Moodle's core modules become a stand-in.
  *
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -27,6 +27,15 @@ const PREFIXES = [
     ['mod_vrroom/', 'amd/src/'],
 ];
 
+/** A stand-in for a Moodle core module: a default export and the string functions, all doing nothing. */
+const CORE_STUB = `const none = () => undefined;
+const strings = () => Promise.resolve('');
+export default new Proxy({}, {get: () => none});
+export const getString = strings;
+export const get_string = strings;
+export const getStrings = (list) => Promise.resolve(list.map(() => ''));
+export const get_strings = (list) => Promise.resolve(list.map(() => ''));`;
+
 /**
  * Map a Moodle module name of this plugin to its source file.
  *
@@ -36,6 +45,10 @@ const PREFIXES = [
  * @returns {Promise<Object>}
  */
 export const resolve = async(specifier, context, next) => {
+    if (specifier.startsWith('core/') || specifier.startsWith('core_form/')) {
+        // Moodle's own modules are not here: a stand-in that loads, for code that only uses them when called.
+        return {url: 'data:text/javascript,' + encodeURIComponent(CORE_STUB), shortCircuit: true};
+    }
     for (const [prefix, dir] of PREFIXES) {
         if (specifier.startsWith(prefix)) {
             return {url: new URL(dir + specifier.slice(prefix.length) + '.js', ROOT).href, shortCircuit: true};

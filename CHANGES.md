@@ -7,6 +7,14 @@
 - **Slide down the fire station's pole**: upstairs, click (or tap) the pole to slide down to the ground floor
   in one smooth move; in a headset it is a quick fade. From farther away on the upper floor you walk to the
   pole first; from below the pole only says it goes down. Rooms can declare such slides.
+- **Picture slots (drop zones)**: rooms can now have places made for pictures (frames on a wall, a
+  noticeboard, a screen). In the room editor, the room's slots are listed below the 3D view and outlined in
+  it: fill a slot with one of your pictures (or drop a picture file on its outline), change it, take it out,
+  or give it a description for people who cannot see it. The picture is fitted inside, keeping its shape;
+  framed pictures get a mount. A picture whose slot a room no longer has stays where it was and is offered
+  again. Gallery stations fill the room's slot of the same name. Dropping a file needs the plugin's update
+  to be installed (it adds a web service function); the Fill button always works.
+- The pole slide is a little slower, and takes longer on a taller pole (about 2 s for the fire station).
 - The speaker button is now called "Mute sounds": it mutes the chimes and other sound effects (and a room's
   own sound, where a room has one).
 

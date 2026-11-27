@@ -113,6 +113,32 @@ final class scene_formatter_test extends \advanced_testcase {
     }
 
     /**
+     * A picture naming a slot of its room goes where the room has the slot now, fitted; one whose slot is
+     * gone stays where it was stored; other items and pictures without a slot are untouched.
+     */
+    public function test_place_in_slot(): void {
+        $slots = [['name' => 'wall_1', 'kind' => 'frame', 'position' => [1.0, 1.6, -4.9], 'yaw' => 180.0,
+            'size' => [1.2, 0.9], 'node' => null]];
+        $picture = ['id' => 'i-1', 'kind' => 'image', 'slot' => 'wall_1', 'position' => [0, 1.5, 0],
+            'rotation' => [0, 0, 0], 'width' => 1.6];
+        $placed = scene_formatter::place_in_slot($picture, $slots);
+        $this->assertSame([1.0, 1.6, -4.9], $placed['position']);
+        $this->assertSame([0.0, 180.0, 0.0], $placed['rotation']);
+        $this->assertSame(1.2, $placed['width']);
+        $this->assertSame([1.2, 0.9], $placed['fitbox']);
+        $this->assertSame('frame', $placed['slotkind']);
+
+        $gone = ['slot' => 'wall_2'] + $picture;
+        $this->assertSame($gone, scene_formatter::place_in_slot($gone, $slots));
+        $text = ['kind' => 'text', 'slot' => 'wall_1'] + $picture;
+        $this->assertSame($text, scene_formatter::place_in_slot($text, $slots));
+        $free = $picture;
+        unset($free['slot']);
+        $this->assertSame($free, scene_formatter::place_in_slot($free, $slots));
+        $this->assertSame($picture, scene_formatter::place_in_slot($picture, []));
+    }
+
+    /**
      * VR room's own launch config is what the formatter makes of the stored rooms (no behaviour change).
      */
     public function test_config_builder_uses_formatter(): void {

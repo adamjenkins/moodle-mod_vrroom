@@ -29,7 +29,8 @@
     * canswitch - show the button that switches to the 3D room
 
     Item fields: id, sceneid, title (plain text), html (server-formatted), text (plain text),
-    imageurl, ismodel, isaudio, isvideo, mediaurl, portaltext (plain text), uselabel (plain text,
+    imageurl, alt (a picture's description, else its title), ismodel, isaudio, isvideo, mediaurl,
+    portaltext (plain text), uselabel (plain text,
     empty when the item has no use button), hidden, slot, contentmedia (a hotspot's pictures, audio
     and video: list of {url, alt, isimage, isaudio, isvideo}); others also roomlabel.
 
@@ -90,7 +91,7 @@
                             {{{html}}}
                             {{#contentmedia}}{{> vrroomruntime_builtin/listmedia}}{{/contentmedia}}
                             {{#text}}<p>{{text}}</p>{{/text}}
-                            {{#imageurl}}<img class="img-fluid" src="{{imageurl}}" alt="{{title}}">{{/imageurl}}
+                            {{#imageurl}}<img class="img-fluid" src="{{imageurl}}" alt="{{alt}}">{{/imageurl}}
                             {{#ismodel}}<p class="text-muted">{{#str}}modelinlist, vrroomruntime_builtin{{/str}}</p>{{/ismodel}}
                             {{#isaudio}}<audio controls preload="none" src="{{mediaurl}}" aria-label="{{title}}" data-region="vrroom-media" data-item="{{id}}" data-scene="{{sceneid}}"></audio>{{/isaudio}}
                             {{#isvideo}}<video controls preload="none" class="w-100" src="{{mediaurl}}" aria-label="{{title}}" data-region="vrroom-media" data-item="{{id}}" data-scene="{{sceneid}}"></video>{{/isvideo}}
@@ -124,7 +125,7 @@
                     {{{html}}}
                     {{#contentmedia}}{{> vrroomruntime_builtin/listmedia}}{{/contentmedia}}
                     {{#text}}<p>{{text}}</p>{{/text}}
-                    {{#imageurl}}<img class="img-fluid" src="{{imageurl}}" alt="{{title}}">{{/imageurl}}
+                    {{#imageurl}}<img class="img-fluid" src="{{imageurl}}" alt="{{alt}}">{{/imageurl}}
                     {{#ismodel}}<p class="text-muted">{{#str}}modelinlist, vrroomruntime_builtin{{/str}}</p>{{/ismodel}}
                     {{#isaudio}}<audio controls preload="none" src="{{mediaurl}}" aria-label="{{title}}" data-region="vrroom-media" data-item="{{id}}" data-scene="{{sceneid}}"></audio>{{/isaudio}}
                     {{#isvideo}}<video controls preload="none" class="w-100" src="{{mediaurl}}" aria-label="{{title}}" data-region="vrroom-media" data-item="{{id}}" data-scene="{{sceneid}}"></video>{{/isvideo}}

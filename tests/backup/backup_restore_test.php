@@ -345,6 +345,48 @@ final class backup_restore_test extends \advanced_testcase {
     }
 
     /**
+     * A picture in a room's slot (an image object naming the slot, its file in the assets area) comes across
+     * with its slot, description and file; where the room has no such slot it launches where it was stored.
+     */
+    public function test_backup_restore_slot_picture(): void {
+        global $CFG, $DB, $USER;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        environment_registry::phpunit_set_packs(['testpack' => $CFG->dirroot . '/mod/vrroom/tests/fixtures/envpack']);
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $module = $this->getDataGenerator()->create_module('vrroom', [
+            'course' => $course->id,
+            'stationtitles' => 'Vase|Portrait',
+            'gallery_environment' => 'testpack/a',
+        ]);
+        $cm = get_coursemodule_from_instance('vrroom', $module->id, 0, false, MUST_EXIST);
+        $context = \context_module::instance($cm->id);
+        get_file_storage()->create_file_from_string(['contextid' => $context->id, 'component' => 'mod_vrroom',
+            'filearea' => 'assets', 'itemid' => 7, 'filepath' => '/', 'filename' => 'sunflowers.png'], 'not really a picture');
+        $row = $DB->get_record('vrroom_scenes', ['vrroomid' => $module->id], '*', MUST_EXIST);
+        $scene = json_decode($row->scenejson, true);
+        $picture = ['id' => 'i-slot', 'kind' => 'image', 'name' => 'Sunflowers', 'position' => [0.0, 1.6, -9.9],
+            'rotation' => [0.0, 0.0, 0.0], 'width' => 1.6, 'slot' => 'north_wall_1', 'alt' => 'Sunflowers in a vase.',
+            'file' => ['area' => 'assets', 'itemid' => 7, 'filepath' => '/', 'filename' => 'sunflowers.png']];
+        $scene['interactables'][] = $picture;
+        $DB->set_field('vrroom_scenes', 'scenejson', json_encode($scene), ['id' => $row->id]);
+
+        $newcourseid = $this->backup_and_restore($course, $cm, false);
+        [$new, $newcm] = $this->get_restored($newcourseid);
+        $newcontext = \context_module::instance($newcm->id);
+        $restored = json_decode($DB->get_field('vrroom_scenes', 'scenejson', ['vrroomid' => $new->id], MUST_EXIST), true);
+        $this->assertContains($picture, $restored['interactables']);
+        $this->assertNotFalse(get_file_storage()->get_file($newcontext->id, 'mod_vrroom', 'assets', 7, '/', 'sunflowers.png'));
+
+        // The fixture room has no slot of that name: the picture stays where it was stored, not fitted.
+        $launch = config_builder::build($newcm, $newcontext, $new, null, $USER);
+        $launched = array_values(array_filter($launch['scenes'][0]['interactables'], fn($i) => $i['id'] === 'i-slot'))[0];
+        $this->assertSame([0.0, 1.6, -9.9], $launched['position']);
+        $this->assertArrayNotHasKey('fitbox', $launched);
+        $this->assertSame('Sunflowers in a vase.', $launched['alt']);
+    }
+
+    /**
      * The live mode settings come across; the live room presences and messages of the original
      * activity are never backed up.
      */

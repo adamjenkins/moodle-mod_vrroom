@@ -2420,7 +2420,6 @@ export const attach = (camera, canvas, options = {}) => {
                 length: route.length};
         },
 
-        /** End a click-to-walk on its way. */
         /**
          * Ride along a path of floor points, ignoring obstacles (a slide down a pole), in walk mode. Keys,
          * the stick and clicks do nothing meanwhile; at the end the walker stands at the last point.
@@ -2468,6 +2467,7 @@ export const attach = (camera, canvas, options = {}) => {
             return ride !== null;
         },
 
+        /** End a click-to-walk on its way. */
         stopWalk() {
             route = null;
             queued = null;

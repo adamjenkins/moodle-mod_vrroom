@@ -1239,12 +1239,14 @@ final class editor_manager {
             'previewurl' => $def['previewurl'],
             'credit' => $def['credit'],
             'creditlabel' => get_string('editorenvironmentcredit', 'mod_vrroom', $def['credit']),
+            'slots' => $def['slots'] ?? [],
         ];
     }
 
     /**
      * Remove what only the launch config adds: file URLs, formatted hotspot HTML, a pack room's
-     * URL, name, credit, missing flag, walk mesh URL, levels and links, a 360° photo's variants, and hotspot media kinds.
+     * URL, name, credit, missing flag, walk mesh URL, levels and links, a 360° photo's variants, hotspot media kinds,
+     * and a slot picture's fitted box and slot kind.
      *
      * Other plugins that store rooms (the virtual tour assignment submission) use it for their own saves.
      *
@@ -1272,7 +1274,8 @@ final class editor_manager {
                 $scene['environment']['ambient'],
                 $scene['environment']['env'],
                 $scene['environment']['roleplay'],
-                $scene['environment']['slides']
+                $scene['environment']['slides'],
+                $scene['environment']['slots']
             );
         }
         if (isset($scene['interactables']) && is_array($scene['interactables'])) {
@@ -1283,6 +1286,7 @@ final class editor_manager {
                 if (isset($item['file']) && is_array($item['file'])) {
                     unset($item['file']['url']);
                 }
+                unset($item['fitbox'], $item['slotkind']);
                 if (isset($item['content']) && is_array($item['content'])) {
                     unset($item['content']['html']);
                     if (isset($item['content']['media']) && is_array($item['content']['media'])) {

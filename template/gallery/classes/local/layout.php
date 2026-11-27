@@ -67,6 +67,10 @@ final class layout {
                     ],
                     'yaw' => self::normalise_yaw((float)$anchor['yaw']),
                 ];
+                if (is_string($anchor['name'] ?? null) && $anchor['name'] !== '') {
+                    // A room's picture slot of the same name holds this station's picture.
+                    $anchors[count($anchors) - 1]['name'] = $anchor['name'];
+                }
             }
             return $anchors;
         }

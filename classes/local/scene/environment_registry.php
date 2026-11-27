@@ -31,8 +31,9 @@ namespace mod_vrroom\local\scene;
  * A room may also give a walk mesh ('walk': a .glb file in its own folder, never drawn; the viewer stands the
  * visitor on it), named floors ('levels': name string key, floor height, optional start and station anchors)
  * and teleport pads ('links'), an opening view ('view'), a looping room sound ('ambient'), an environment
- * map ('env'), role-play spots ('roleplay') and slides ('slides': a pole down to the floor below); a bad
- * value in any optional key drops only that key.
+ * map ('env'), role-play spots ('roleplay'), slides ('slides': a pole down to the floor below) and picture
+ * slots ('slots': named places made to hold a picture the teacher puts there); a bad value in any optional
+ * key drops only that key.
  * The station list is the top-level anchors followed by every level's anchors.
  *
  * Definitions of both kinds have the same layout keys as a preset ('spawn', 'bounds', 'anchors',
@@ -92,7 +93,7 @@ final class environment_registry {
     /** @var string[] Optional floor keys a room keeps working without: an error in them leaves the room flat. */
     public const FLOOR_KEYS = ['walk', 'levels', 'links'];
     /** @var string[] Every optional key a room keeps working without: a bad one is dropped, never the room. */
-    public const OPTIONAL_KEYS = ['walk', 'levels', 'links', 'view', 'ambient', 'env', 'roleplay', 'slides'];
+    public const OPTIONAL_KEYS = ['walk', 'levels', 'links', 'view', 'ambient', 'env', 'roleplay', 'slides', 'slots'];
     /** @var string Pattern of an ambient sound file name (a file in the room's own folder). */
     public const AMBIENT_PATTERN = '/^[a-z0-9][a-z0-9_-]{0,39}\.(ogg|mp3|wav)$/';
     /** @var string Pattern of an environment map image file name (a file in the room's own folder). */
@@ -111,6 +112,18 @@ final class environment_registry {
 
     /** @var string A slide's name and trigger node name (the node of room.glb that is clicked). */
     public const SLIDE_NAME_PATTERN = '/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/';
+
+    /** @var int Most picture slots a room may declare. */
+    public const MAX_SLOTS = 64;
+
+    /** @var string Pattern of a slot's name (what a picture placed in it stores). */
+    public const SLOT_NAME_PATTERN = '/^[a-z0-9][a-z0-9_]{0,59}$/';
+
+    /** @var string[] Kinds of slot: a picture in a frame, one pinned to a board, a projection screen. */
+    public const SLOT_KINDS = ['frame', 'board', 'screen'];
+
+    /** @var float[] Smallest and largest edge of a slot in metres. */
+    public const SLOT_EDGE = [0.1, 20.0];
     /** @var string Pattern of a role-play spot name. */
     public const ROLEPLAY_NAME_PATTERN = '/^[a-z0-9][a-z0-9_]{0,59}$/';
     /** @var int Longest role name or prompt in characters. */
@@ -280,6 +293,7 @@ final class environment_registry {
             'env' => null,
             'roleplay' => [],
             'slides' => [],
+            'slots' => [],
             'pack' => $pack,
             'room' => $room,
             'credit' => '',
@@ -717,6 +731,7 @@ final class environment_registry {
         self::check_env($id, $room, $dir, $errors);
         self::check_roleplay($room, $errors);
         self::check_slides($room, $errors);
+        self::check_slots($room, $errors);
 
         if (array_key_exists('sky', $room) && !self::is_colour($room['sky'])) {
             $errors[] = 'sky must be a #rrggbb colour';
@@ -1083,6 +1098,67 @@ final class environment_registry {
     }
 
     /**
+     * Check a room's picture slots: at most MAX_SLOTS, each a unique name, a kind (SLOT_KINDS), the centre of
+     * the picture's face [x, y, z] inside bounds, a yaw in degrees (the way the picture faces, as an item's
+     * rotation y), a size [width, height] in metres within SLOT_EDGE, and optionally the node of room.glb
+     * that holds the room's own picture there (hidden while the slot holds one).
+     *
+     * @param array $room manifest room
+     * @param string[] $errors errors, appended to
+     */
+    private static function check_slots(array $room, array &$errors): void {
+        if (!array_key_exists('slots', $room)) {
+            return;
+        }
+        $slots = $room['slots'];
+        if (!is_array($slots) || !array_is_list($slots) || count($slots) > self::MAX_SLOTS) {
+            $errors[] = 'slots must be a list of at most ' . self::MAX_SLOTS . ' slots';
+            return;
+        }
+        $bounds = $room['bounds'] ?? null;
+        $okbounds = self::is_box($bounds);
+        $names = [];
+        foreach ($slots as $i => $slot) {
+            if (!is_array($slot) || ($slot !== [] && array_is_list($slot))) {
+                $errors[] = "slots[{$i}] must be an object";
+                continue;
+            }
+            $name = $slot['name'] ?? null;
+            if (!is_string($name) || preg_match(self::SLOT_NAME_PATTERN, $name) !== 1) {
+                $errors[] = "slots[{$i}].name must match " . self::SLOT_NAME_PATTERN;
+            } else if (isset($names[$name])) {
+                $errors[] = "slots[{$i}].name \"{$name}\" is not unique";
+            } else {
+                $names[$name] = true;
+            }
+            if (!in_array($slot['kind'] ?? null, self::SLOT_KINDS, true)) {
+                $errors[] = "slots[{$i}].kind must be one of " . implode(', ', self::SLOT_KINDS);
+            }
+            if (!self::is_vector($slot['position'] ?? null)) {
+                $errors[] = "slots[{$i}].position must be 3 finite numbers";
+            } else if ($okbounds && !self::in_bounds($slot['position'], $bounds)) {
+                $errors[] = "slots[{$i}].position is outside bounds";
+            }
+            if (!self::is_number($slot['yaw'] ?? null)) {
+                $errors[] = "slots[{$i}].yaw must be a finite number";
+            }
+            $size = $slot['size'] ?? null;
+            $oksize = is_array($size) && array_is_list($size) && count($size) === 2
+                && self::is_number($size[0]) && self::is_number($size[1])
+                && min($size) >= self::SLOT_EDGE[0] && max($size) <= self::SLOT_EDGE[1];
+            if (!$oksize) {
+                $errors[] = "slots[{$i}].size must be [width, height], each " . self::SLOT_EDGE[0] . ' to '
+                    . self::SLOT_EDGE[1] . ' m';
+            }
+            if (array_key_exists('node', $slot)) {
+                if (!is_string($slot['node']) || preg_match(self::SLIDE_NAME_PATTERN, $slot['node']) !== 1) {
+                    $errors[] = "slots[{$i}].node must match " . self::SLIDE_NAME_PATTERN;
+                }
+            }
+        }
+    }
+
+    /**
      * Check a room's role-play spots: at most MAX_ROLEPLAY, each a name, two placements a and b inside
      * bounds and optional roles (exactly two, each a name and a prompt).
      *
@@ -1214,6 +1290,27 @@ final class environment_registry {
             ];
         }
         return $slides;
+    }
+
+    /**
+     * The picture slots a definition carries (already checked), as numbers.
+     *
+     * @param array $raw manifest room
+     * @return array list of ['name', 'kind', 'position' => [x, y, z], 'yaw', 'size' => [w, h], 'node' => string|null]
+     */
+    private static function def_slots(array $raw): array {
+        $slots = [];
+        foreach ($raw['slots'] ?? [] as $slot) {
+            $slots[] = [
+                'name' => $slot['name'],
+                'kind' => $slot['kind'],
+                'position' => array_map('floatval', $slot['position']),
+                'yaw' => (float)$slot['yaw'],
+                'size' => array_map('floatval', $slot['size']),
+                'node' => $slot['node'] ?? null,
+            ];
+        }
+        return $slots;
     }
 
     /**
@@ -1434,6 +1531,7 @@ final class environment_registry {
             'env' => self::def_env($pack, $room, $raw),
             'roleplay' => self::def_roleplay($pack, $raw),
             'slides' => self::def_slides($raw),
+            'slots' => self::def_slots($raw),
             'pack' => $pack,
             'room' => $room,
             'credit' => $raw['credit'],

@@ -98,10 +98,45 @@ final class scene_formatter {
                 if (isset($item['content']) && is_array($item['content'])) {
                     $item['content'] = self::prepare_content($item['content'], $context, $fileurl);
                 }
+                if (isset($item['alt']) && is_string($item['alt'])) {
+                    $item['alt'] = self::plain($item['alt'], $context);
+                }
+                if ($list === 'interactables') {
+                    $item = self::place_in_slot($item, $scene['environment']['slots'] ?? []);
+                }
                 $scene[$list][$i] = $item;
             }
         }
         return $scene;
+    }
+
+    /**
+     * Put a picture that names a slot of its room where the room has that slot now.
+     *
+     * The stored position, rotation and width are where the editor placed the picture last; the room's slot
+     * wins, so a room update that moves a slot moves the picture too. A picture whose slot the room no
+     * longer has stays where it was stored. A placed picture gets 'fitbox' ([width, height]: the viewer fits
+     * it inside, keeping its shape) and 'slotkind'.
+     *
+     * @param array $item an interactable
+     * @param mixed $slots the room's slots (environment 'slots')
+     * @return array
+     */
+    public static function place_in_slot(array $item, $slots): array {
+        if (($item['kind'] ?? '') !== 'image' || !is_string($item['slot'] ?? null) || !is_array($slots)) {
+            return $item;
+        }
+        foreach ($slots as $slot) {
+            if (is_array($slot) && ($slot['name'] ?? null) === $item['slot']) {
+                $item['position'] = array_values($slot['position']);
+                $item['rotation'] = [0.0, (float)$slot['yaw'], 0.0];
+                $item['width'] = (float)$slot['size'][0];
+                $item['fitbox'] = array_values($slot['size']);
+                $item['slotkind'] = $slot['kind'];
+                return $item;
+            }
+        }
+        return $item;
     }
 
     /**
@@ -280,7 +315,7 @@ final class scene_formatter {
         unset($environment['url'], $environment['roomname'], $environment['credit'], $environment['missing']);
         unset($environment['walk'], $environment['levels'], $environment['links'], $environment['previewurl']);
         unset($environment['view'], $environment['ambient'], $environment['env'], $environment['roleplay']);
-        unset($environment['slides']);
+        unset($environment['slides'], $environment['slots']);
         $def = null;
         if (is_string($environment['pack'] ?? null) && is_string($environment['room'] ?? null)) {
             $def = environment_registry::get_pack_room($environment['pack'], $environment['room']);
@@ -303,8 +338,9 @@ final class scene_formatter {
         if (!empty($def['links'])) {
             $environment['links'] = $def['links'];
         }
-        // Optional keys: opening view, room sound, environment map (URL or colours), role-play spots, slides.
-        foreach (['view', 'ambient', 'env', 'roleplay', 'slides'] as $key) {
+        // Optional keys: opening view, room sound, environment map (URL or colours), role-play spots, slides,
+        // picture slots.
+        foreach (['view', 'ambient', 'env', 'roleplay', 'slides', 'slots'] as $key) {
             if (!empty($def[$key])) {
                 $environment[$key] = $def[$key];
             }

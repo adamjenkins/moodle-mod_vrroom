@@ -53,7 +53,7 @@ const STRINGKEYS = [
     'editoraddportal', 'editoraddgrabbable', 'editoraddmedia', 'editoraddprop', 'editorquestionunavailable',
     'editorenvironmentmissing', 'envpreviewmissing', 'envpreviewmodel', 'envpreviewnone',
     'editorenvironmentpanorama', 'editorpanoramaupload', 'editorpanoramapreview', 'editornorthoffset',
-    'editorplacementyaw', 'editorplacementpitch', 'editorplacementdistance',
+    'editorplacementyaw', 'editorplacementpitch', 'editorplacementdistance', 'editorpicturealt',
 ];
 
 /** Core text format strings. */
@@ -428,7 +428,11 @@ const start = (container, model, context, str) => {
             fields.push(opensField());
         } else if (kind === 'image') {
             fields.push(fileField(str.editorfile, 'file', object.file || null, 'image', ['media', 'assets'], 'fileref', null));
-            fields.push(numberField(str.editorwidth, 'width', num(object.width, 1.6), '0.1', {min: '0.01'}));
+            if (typeof object.slot !== 'string') {
+                // A picture in a room's slot takes the slot's size.
+                fields.push(numberField(str.editorwidth, 'width', num(object.width, 1.6), '0.1', {min: '0.01'}));
+            }
+            fields.push(field('alt', str.editorpicturealt, 'alt', 'textarea', {value: object.alt || '', maxlength: 1000}));
             fields.push(opensField());
         } else if (kind === 'text') {
             fields.push(field('text', str.editortext, 'text', 'textarea', {value: object.text || ''}));

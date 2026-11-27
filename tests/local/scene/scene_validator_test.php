@@ -203,6 +203,24 @@ JSON
     }
 
     /**
+     * A picture may name a room's slot and carry a description; both are checked.
+     */
+    public function test_image_slot_and_alt(): void {
+        $scene = self::valid_scene();
+        $scene['interactables'][2]['slot'] = 'north_wall_1';
+        $scene['interactables'][2]['alt'] = 'A portrait of a woman in a blue dress.';
+        $this->assertSame([], scene_validator::validate($scene));
+
+        $bad = $scene;
+        $bad['interactables'][2]['slot'] = 'North wall';
+        $this->assertSame(['interactables[2].slot must be a slot name'], scene_validator::validate($bad));
+        $bad = $scene;
+        $bad['interactables'][2]['alt'] = str_repeat('x', scene_validator::MAX_ALT + 1);
+        $this->assertSame(['interactables[2].alt must be text of at most ' . scene_validator::MAX_ALT . ' characters'],
+            scene_validator::validate($bad));
+    }
+
+    /**
      * An unknown kind is reported as reserved or unknown.
      */
     public function test_unknown_kind_message(): void {

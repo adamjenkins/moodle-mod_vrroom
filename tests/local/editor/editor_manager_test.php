@@ -973,5 +973,15 @@ final class editor_manager_test extends \advanced_testcase {
             'environment' => ['type' => 'panorama', 'file' => ['area' => 'assets']],
             'interactables' => [['kind' => 'hotspot', 'content' => ['media' => [['area' => 'media']]]]],
         ], editor_manager::strip_runtime_keys($scene));
+
+        // A pack room's slots and a slot picture's fitted box are the launch's, never stored.
+        $scene = [
+            'environment' => ['type' => 'pack', 'pack' => 'p', 'room' => 'r', 'slots' => [['name' => 'a']]],
+            'interactables' => [['kind' => 'image', 'slot' => 'a', 'alt' => 'x', 'fitbox' => [1, 1], 'slotkind' => 'frame']],
+        ];
+        $this->assertSame([
+            'environment' => ['type' => 'pack', 'pack' => 'p', 'room' => 'r'],
+            'interactables' => [['kind' => 'image', 'slot' => 'a', 'alt' => 'x']],
+        ], editor_manager::strip_runtime_keys($scene));
     }
 }
