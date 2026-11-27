@@ -814,7 +814,7 @@
       "category": "home",
       "file": "rooms/cafe-bar/room.glb",
       "preview": "rooms/cafe-bar/preview.jpg",
-      "bytes": 2401180,
+      "bytes": 2401208,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
@@ -938,7 +938,7 @@
           "name": "counter_order",
           "a": {
             "position": [
-              2.8,
+              2.75,
               0,
               0.3
             ],
@@ -1071,7 +1071,445 @@
         "triangles": 37276,
         "vertices": 42238,
         "textures": 18
-      }
+      },
+      "seats": [
+        {
+          "name": "bar_stools_1",
+          "position": [
+            3.15,
+            0.78,
+            -2.65
+          ],
+          "yaw": 90.0,
+          "approach": [
+            3.15,
+            0.0,
+            -3.15
+          ]
+        },
+        {
+          "name": "bar_stools_2",
+          "position": [
+            3.15,
+            0.78,
+            -1.2
+          ],
+          "yaw": 90.0,
+          "approach": [
+            2.65,
+            0.0,
+            -1.2
+          ]
+        },
+        {
+          "name": "bar_stools_3",
+          "position": [
+            3.15,
+            0.78,
+            -0.2
+          ],
+          "yaw": 90.0,
+          "approach": [
+            2.65,
+            0.0,
+            -0.2
+          ]
+        },
+        {
+          "name": "bar_stools_4",
+          "position": [
+            3.15,
+            0.78,
+            0.8
+          ],
+          "yaw": 90.0,
+          "approach": [
+            2.65,
+            0.0,
+            0.8
+          ]
+        },
+        {
+          "name": "bar_stools_5",
+          "position": [
+            3.15,
+            0.78,
+            1.8
+          ],
+          "yaw": 90.0,
+          "approach": [
+            2.65,
+            0.0,
+            1.8
+          ]
+        },
+        {
+          "name": "cafe_chairs_1",
+          "position": [
+            -4.8,
+            0.47,
+            1.13
+          ],
+          "yaw": -180.0,
+          "approach": [
+            -5.35,
+            0.0,
+            1.13
+          ]
+        },
+        {
+          "name": "cafe_chairs_2",
+          "position": [
+            -4.8,
+            0.47,
+            -0.13
+          ],
+          "yaw": 0.0,
+          "approach": [
+            -4.25,
+            0.0,
+            -0.13
+          ]
+        },
+        {
+          "name": "cafe_chairs_3",
+          "position": [
+            -2.0,
+            0.47,
+            1.13
+          ],
+          "yaw": -180.0,
+          "approach": [
+            -1.45,
+            0.0,
+            1.13
+          ]
+        },
+        {
+          "name": "cafe_chairs_4",
+          "position": [
+            -2.0,
+            0.47,
+            -0.13
+          ],
+          "yaw": 0.0,
+          "approach": [
+            -1.45,
+            0.0,
+            -0.13
+          ]
+        },
+        {
+          "name": "cafe_chairs_5",
+          "position": [
+            0.8,
+            0.47,
+            1.13
+          ],
+          "yaw": -180.0,
+          "approach": [
+            1.35,
+            0.0,
+            1.13
+          ]
+        },
+        {
+          "name": "cafe_chairs_6",
+          "position": [
+            0.8,
+            0.47,
+            -0.13
+          ],
+          "yaw": 0.0,
+          "approach": [
+            1.35,
+            0.0,
+            -0.13
+          ]
+        },
+        {
+          "name": "cafe_chairs_7",
+          "position": [
+            -4.8,
+            0.47,
+            -1.77
+          ],
+          "yaw": -180.0,
+          "approach": [
+            -4.25,
+            0.0,
+            -1.77
+          ]
+        },
+        {
+          "name": "cafe_chairs_8",
+          "position": [
+            -4.8,
+            0.47,
+            -3.03
+          ],
+          "yaw": 0.0,
+          "approach": [
+            -4.25,
+            0.0,
+            -3.03
+          ]
+        },
+        {
+          "name": "cafe_chairs_9",
+          "position": [
+            -2.0,
+            0.47,
+            -1.77
+          ],
+          "yaw": -180.0,
+          "approach": [
+            -1.45,
+            0.0,
+            -1.77
+          ]
+        },
+        {
+          "name": "cafe_chairs_10",
+          "position": [
+            -2.0,
+            0.47,
+            -3.03
+          ],
+          "yaw": 0.0,
+          "approach": [
+            -1.45,
+            0.0,
+            -3.03
+          ]
+        },
+        {
+          "name": "sofa_1",
+          "position": [
+            -6.3,
+            0.42,
+            -4.38
+          ],
+          "yaw": 0.0,
+          "trigger": "sofa",
+          "approach": [
+            -6.3,
+            0.0,
+            -3.73
+          ]
+        },
+        {
+          "name": "sofa_2",
+          "position": [
+            -5.5,
+            0.42,
+            -4.38
+          ],
+          "yaw": 0.0,
+          "trigger": "sofa",
+          "approach": [
+            -5.681,
+            0.0,
+            -3.704
+          ]
+        },
+        {
+          "name": "gallery_chairs_1",
+          "position": [
+            -4.5,
+            3.47,
+            -3.14
+          ],
+          "yaw": -180.0,
+          "approach": [
+            -4.5,
+            3.0,
+            -2.59
+          ]
+        },
+        {
+          "name": "gallery_chairs_2",
+          "position": [
+            -3.9,
+            3.47,
+            -3.14
+          ],
+          "yaw": -180.0,
+          "approach": [
+            -3.9,
+            3.0,
+            -2.59
+          ]
+        },
+        {
+          "name": "gallery_chairs_3",
+          "position": [
+            -0.8,
+            3.47,
+            -3.14
+          ],
+          "yaw": -180.0,
+          "approach": [
+            -0.8,
+            3.0,
+            -2.59
+          ]
+        },
+        {
+          "name": "gallery_chairs_4",
+          "position": [
+            -0.2,
+            3.47,
+            -3.14
+          ],
+          "yaw": -180.0,
+          "approach": [
+            -0.2,
+            3.0,
+            -2.59
+          ]
+        },
+        {
+          "name": "gallery_chairs_5",
+          "position": [
+            2.3,
+            3.47,
+            -3.14
+          ],
+          "yaw": -180.0,
+          "approach": [
+            2.3,
+            3.0,
+            -2.59
+          ]
+        },
+        {
+          "name": "gallery_chairs_6",
+          "position": [
+            2.9,
+            3.47,
+            -3.14
+          ],
+          "yaw": -180.0,
+          "approach": [
+            2.9,
+            3.0,
+            -2.59
+          ]
+        },
+        {
+          "name": "terrace_chairs_1",
+          "position": [
+            -5.61,
+            0.47,
+            8.0
+          ],
+          "yaw": 90.0,
+          "approach": [
+            -5.61,
+            0.0,
+            8.55
+          ]
+        },
+        {
+          "name": "terrace_chairs_2",
+          "position": [
+            -4.39,
+            0.47,
+            8.0
+          ],
+          "yaw": -90.0,
+          "approach": [
+            -4.39,
+            0.0,
+            8.55
+          ]
+        },
+        {
+          "name": "terrace_chairs_3",
+          "position": [
+            -3.21,
+            0.47,
+            8.6
+          ],
+          "yaw": 90.0,
+          "approach": [
+            -3.21,
+            0.0,
+            8.05
+          ]
+        },
+        {
+          "name": "terrace_chairs_4",
+          "position": [
+            -1.99,
+            0.47,
+            8.6
+          ],
+          "yaw": -90.0,
+          "approach": [
+            -1.99,
+            0.0,
+            9.15
+          ]
+        },
+        {
+          "name": "terrace_chairs_5",
+          "position": [
+            1.39,
+            0.47,
+            8.0
+          ],
+          "yaw": 90.0,
+          "approach": [
+            1.39,
+            0.0,
+            8.55
+          ]
+        },
+        {
+          "name": "terrace_chairs_6",
+          "position": [
+            2.61,
+            0.47,
+            8.0
+          ],
+          "yaw": -90.0,
+          "approach": [
+            2.61,
+            0.0,
+            8.55
+          ]
+        },
+        {
+          "name": "terrace_chairs_7",
+          "position": [
+            3.99,
+            0.47,
+            8.6
+          ],
+          "yaw": 90.0,
+          "approach": [
+            3.99,
+            0.0,
+            9.15
+          ]
+        },
+        {
+          "name": "terrace_chairs_8",
+          "position": [
+            5.21,
+            0.47,
+            8.6
+          ],
+          "yaw": -90.0,
+          "approach": [
+            5.21,
+            0.0,
+            9.15
+          ]
+        }
+      ]
     },
     "fire-station": {
       "name": "room_fire_station",
