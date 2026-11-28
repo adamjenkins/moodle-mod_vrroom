@@ -2165,9 +2165,15 @@ test('the wave: the forearm up and rocking side to side about the elbow, not pum
 });
 
 test('dances: the recognisable ones are there, every hand within the arm\'s reach, the moonwalk back on the spot', () => {
-    ['floss', 'dab', 'horseride', 'moonwalk', 'twist', 'runningman', 'robot', 'disco'].forEach((name) => {
+    ['dab', 'horseride', 'macarena', 'letters', 'chicken', 'zombie', 'moonwalk', 'twist', 'runningman', 'charleston',
+        'cancan', 'sprinkler', 'robot', 'disco'].forEach((name) => {
         assert.equal(Object.prototype.hasOwnProperty.call(MOTION.MOVES, name), true, name);
     });
+    // The floss was taken out (owner, 2026-11-28): asking for it does nothing, quietly.
+    assert.equal(Object.prototype.hasOwnProperty.call(MOTION.MOVES, 'floss'), false);
+    const nofloss = MOTION.moveFrame('floss', 500, {});
+    assert.equal(nofloss.weight, 0);
+    assert.deepEqual(nofloss.hands, [null, null]);
     // The greetings first in the menu order.
     assert.equal(Object.keys(MOTION.MOVES)[0], 'wave');
     // No hand target farther from its shoulder than the arm's length (upper arm 0.27 + forearm 0.245),
@@ -2358,7 +2364,7 @@ test('a raised hand: held up until lowered, eased, over a gesture, no moves mean
         assert.ok(holder().distanceTo(rest) < 0.05, 'back at rest');
         assert.ok(a.moves().length > 0, 'moves again');
         // A move in progress stops when the hand goes up; an arm gesture too.
-        a.move('floss');
+        a.move('dab');
         run(500);
         a.raiseHand(true);
         assert.equal(a.isMoving(), false);
@@ -2390,7 +2396,7 @@ test('a raised hand: held up until lowered, eased, over a gesture, no moves mean
     }
 });
 
-test('a raised hand rides the end of the forearm and clears the neighbours, seated and standing, for every costume and hand', () => {
+test('a raised hand rides the forearm and clears the neighbours, seated and standing, every costume and hand', () => {
     // As the hand-in-forearm check (the owner's captain with gloves), for the held raised hand: every costume and
     // hand style, both hands, standing and seated. Seated in a lecture row (seats 0.55 m apart, a row 0.9 m in front),
     // the arm must stay over its own seat: the hand and elbow within 0.3 m sideways and 0.3 m forwards of the body.
@@ -2451,6 +2457,140 @@ test('a raised hand rides the end of the forearm and clears the neighbours, seat
     }
     assert.ok(cases > 800, cases + ' cases');
     assert.equal(wrong.length, 0, wrong.length + ' of ' + cases + ': ' + wrong.slice(0, 10).join(', '));
+});
+
+test('the party dances: hands on sleeves, outside the head, the hat and the body, every costume, hand and hat', () => {
+    // The Macarena (shoulders, behind the head, hips, back pockets), the arm letters (over the head and the hat), the
+    // chicken dance (armpits, claps) and the sprinkler (behind the head), held poses sampled on every costume, hand style
+    // and five hats, on the three bodies in turn. A hand's middle (5 cm past its wrist along the hand) must be outside
+    // the head (its radius), outside the hat's box (less 1.5 cm) and, at the torso's height, not inside the torso.
+    const real = globalThis.performance.now;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    const RADIUS = {capsule: 0.18, slim: 0.145, broad: 0.225};
+    const gap = (a, name) => {
+        const cuff = a.group.getObjectByName(name + 'cuff');
+        const holder = a.group.getObjectByName(name + 'hand').parent;
+        const dir = new THREE.Vector3(0, 1, 0).applyQuaternion(cuff.quaternion);
+        const ends = [1, -1].map((k) => cuff.position.clone().addScaledVector(dir, k * cuff.scale.y / 2));
+        const wrist = ends[0].distanceTo(holder.position) < ends[1].distanceTo(holder.position) ? ends[0] : ends[1];
+        return wrist.distanceTo(holder.position.clone().addScaledVector(new THREE.Vector3(0, 0, 1)
+            .applyQuaternion(holder.quaternion), 0.05));
+    };
+    // Held moments (ms) of each dance: every Macarena pose, each letter, the chicken's parts, the sprinkler's clicks.
+    const beats = (from, beat, list) => list.map((k) => Math.round((from + (k + 0.9) * beat) * 1000));
+    const MOMENTS = {
+        macarena: beats(0.3, 0.34, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13]),
+        letters: [600, 1300, 2000, 2700],
+        chicken: beats(0.3, 0.3, [1, 5, 9, 12]),
+        sprinkler: [900, 1300, 2300],
+    };
+    const wrong = [];
+    let cases = 0;
+    try {
+        const bodies = ['capsule', 'slim', 'broad'];
+        ['none', ...WARDROBE.COSTUMES].forEach((outfit, o) => {
+            CHOICES.hands.filter((hands) => hands !== 'sphere' && hands !== 'mitten').forEach((hands) => {
+                ['none', 'tophat', 'piratehat', 'fez', 'cowboy'].forEach((hat, h) => {
+                    const body = bodies[(o + h) % 3];
+                    at = 1000;
+                    const a = createAvatar(THREE, {...DEFAULT_APPEARANCE, outfit: outfit, hands: hands, hat: hat, body: body},
+                        {seed: 'p'});
+                    const pose = {h: [0, 1.6, 0, 0, 0, 0, 1], l: null, r: null};
+                    Object.keys(MOMENTS).forEach((name) => {
+                        // The clock only goes forwards: a second of standing between the dances.
+                        at += 1000;
+                        a.setPose(pose, '3d');
+                        a.move(name);
+                        const start = at;
+                        MOMENTS[name].forEach((ms) => {
+                            // Through the frames up to the moment (the hands follow frame by frame).
+                            for (let k = at - start; k < ms; k += 50) {
+                                at = start + k;
+                                a.setPose(pose, '3d');
+                            }
+                            at = start + ms;
+                            a.setPose(pose, '3d');
+                            a.group.updateMatrixWorld(true);
+                            const skull = a.group.getObjectByName('skull');
+                            const centre = skull ? skull.getWorldPosition(new THREE.Vector3()) : null;
+                            const hatobj = a.group.getObjectByName('hat');
+                            const box = hatobj ? new THREE.Box3().setFromObject(hatobj).expandByScalar(-0.015) : null;
+                            const torso = a.group.getObjectByName('torso').getWorldPosition(new THREE.Vector3());
+                            ['left', 'right'].forEach((side) => {
+                                const tag = name + '@' + ms + ' ' + outfit + '/' + hands + '/' + hat + '/' + body + ' ' + side;
+                                const holder = a.group.getObjectByName(side + 'hand').parent;
+                                const mid = holder.position.clone();
+                                const g = gap(a, side);
+                                if (!(g < 0.01)) {
+                                    wrong.push(tag + ' wrist ' + g.toFixed(3));
+                                }
+                                if (centre && mid.distanceTo(centre) < 0.115) {
+                                    wrong.push(tag + ' in the head ' + mid.distanceTo(centre).toFixed(3));
+                                }
+                                if (box && box.containsPoint(mid)) {
+                                    wrong.push(tag + ' in the hat');
+                                }
+                                const flat = Math.hypot(mid.x - torso.x, mid.z - torso.z);
+                                if (Math.abs(mid.y - torso.y) < 0.12 && flat < RADIUS[body] - 0.03) {
+                                    wrong.push(tag + ' in the body ' + flat.toFixed(3));
+                                }
+                                cases++;
+                            });
+                        });
+                    });
+                    a.dispose();
+                });
+            });
+        });
+    } finally {
+        globalThis.performance.now = real;
+    }
+    assert.ok(cases > 20000, cases + ' cases');
+    const tally = {};
+    wrong.forEach((w) => {
+        const key = w.split(' ')[0] + ' ' + w.split(' ').slice(3).join(' ').replace(/[0-9.]+$/, '');
+        tally[key] = (tally[key] || 0) + 1;
+    });
+    assert.equal(wrong.length, 0, wrong.length + ' of ' + cases + ': ' + JSON.stringify(tally) + ' e.g. ' +
+        wrong.slice(0, 6).join(', '));
+});
+
+test('the party dances: the Macarena ends facing the front where it began; each new dance moves arms and legs', () => {
+    const body = {shoulder: [0.155, 0.28, 0], hipx: 0.085, head: [0, 0.52, 0], radius: 0.18, hat: null};
+    const last = MOTION.moveFrame('macarena', MOTION.MOVES.macarena.duration - 300, body);
+    assert.ok(Math.abs(Math.atan2(Math.sin(last.root.yaw), Math.cos(last.root.yaw))) < 1e-6, 'facing the front');
+    assert.ok(Math.hypot(last.root.x, last.root.z) < 0.01, 'on the spot');
+    // Four quarter turns: facing right, back, left on the way.
+    const turns = [0.3 + 15.5 * 0.34, 0.3 + 16.5 * 0.34, 0.3 + 17.5 * 0.34]
+        .map((s) => MOTION.moveFrame('macarena', s * 1000, body).root.yaw);
+    assert.ok(turns[0] < -0.5 && turns[1] < turns[0] && turns[2] < turns[1], turns.join(' '));
+    ['macarena', 'letters', 'chicken', 'zombie', 'sprinkler', 'charleston', 'cancan'].forEach((name) => {
+        const d = MOTION.MOVES[name].duration;
+        let hands = 0;
+        let feet = 0;
+        let prev = null;
+        for (let ms = 0; ms <= d; ms += 40) {
+            const f = MOTION.moveFrame(name, ms, body);
+            if (prev) {
+                f.hands.forEach((h, s) => {
+                    if (h && prev.hands[s]) {
+                        hands += Math.hypot(...h.wrist.map((v, i) => v - prev.hands[s].wrist[i]));
+                    }
+                });
+                (f.feet || []).forEach((ft, s) => {
+                    const pf = (prev.feet || [])[s];
+                    if (ft && pf) {
+                        feet += Math.hypot(ft.x - pf.x, ft.z - pf.z, ft.lift - pf.lift)
+                            + Math.abs((ft.pitch || 0) - (pf.pitch || 0)) * 0.1;
+                    }
+                });
+            }
+            prev = f;
+        }
+        assert.ok(hands > 0.8, name + ' hands travel ' + hands.toFixed(2));
+        assert.ok(feet > 0.15, name + ' feet travel ' + feet.toFixed(2));
+    });
 });
 
 /**

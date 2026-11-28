@@ -223,12 +223,18 @@ const FORE = 0.245;
 export const MOVES = Object.freeze({
     wave: Object.freeze({duration: 2200}),
     hattip: Object.freeze({duration: 1800, hat: true}),
-    floss: Object.freeze({duration: 3800}),
     dab: Object.freeze({duration: 3000}),
     horseride: Object.freeze({duration: 4900}),
+    macarena: Object.freeze({duration: 7200}),
+    letters: Object.freeze({duration: 3600}),
+    chicken: Object.freeze({duration: 5400}),
+    zombie: Object.freeze({duration: 3000}),
     moonwalk: Object.freeze({duration: 5000}),
     twist: Object.freeze({duration: 3900}),
     runningman: Object.freeze({duration: 3900}),
+    charleston: Object.freeze({duration: 3300}),
+    cancan: Object.freeze({duration: 3500}),
+    sprinkler: Object.freeze({duration: 3700}),
     robot: Object.freeze({duration: 3300}),
     disco: Object.freeze({duration: 2800}),
     shuffle: Object.freeze({duration: 2700}),
@@ -283,7 +289,7 @@ const inOut = (t, end, a = 0.35) => ramp(t, a - 0.25, a) * (1 - ramp(t, end - 0.
  *
  * @param {number} t Time (s).
  * @param {number} beat One swing (s).
- * @param {boolean} sharp Snap between the ends (the floss) instead of easing.
+ * @param {boolean} sharp Snap between the ends instead of easing.
  * @returns {number}
  */
 const swing = (t, beat, sharp = false) => {
@@ -531,66 +537,6 @@ const hattip = (frame, t, end, b) => {
     const toe = heelUp(0.55 * back);
     frame.feet = [foot(b.home[0].x, b.home[0].z), foot(b.home[1].x + 0.01 * back, b.home[1].z + 0.11 * back,
         toe.lift + 0.03 * bump(back, 0, 0.5), toe.pitch)];
-};
-
-/**
- * The floss: both arms dead straight with fists, swung together well out to one side (about 38 degrees
- * from the body), the arm on that side out behind, the other across in front of the hips; the hips
- * thrown hard the other way; then the arms whip to the other side, so the arm that was behind comes
- * across the front. Fast and even (three swings a second), shoulders level, head still, knees soft.
- *
- * @param {Object} frame The frame (changed).
- * @param {number} t Seconds in.
- * @param {number} end Its length (s).
- * @param {Object} b The body.
- */
-const floss = (frame, t, end, b) => {
-    const into = inOut(t, end, 0.4);
-    const beat = 0.33;
-    // p: 1 the arms out to the avatar's right (+X), -1 to its left.
-    const p = swing(Math.max(0, t - 0.4) + beat, beat, true) * into;
-    const sx = Math.abs(b.sh[0]);
-    const angle = 38 * Math.PI / 180;
-    /**
-     * Where a straight arm's wrist is with the arms out to one side: the arm of that side out and a
-     * little behind, the other across the front of the hips.
-     *
-     * @param {number} side 0 left, 1 right.
-     * @param {number} to 1 the arms to the right, -1 to the left.
-     * @returns {number[]} [x, y, z] of the wrist.
-     */
-    const at = (side, to) => {
-        const own = side === 1 ? 1 : -1;
-        if (own === to) {
-            const d = unit3([to * Math.sin(angle), -Math.cos(angle), 0.3]);
-            return [own * sx + d[0] * 0.5, b.sh[1] + d[1] * 0.5, d[2] * 0.5];
-        }
-        return [to * 0.13, b.sh[1] - 0.37, -0.24];
-    };
-    const u = (1 + p) / 2;
-    const fist = {grip: 1, forward: 0};
-    [0, 1].forEach((side) => {
-        const w = mix3(at(side, -1), at(side, 1), u);
-        // The arm passing the body goes round it, never through it (or a skirt or coat): kept outside a
-        // circle about the body's axis at hip height.
-        const r = Math.hypot(w[0], w[2]);
-        if (r < 0.31) {
-            const k = r > 1e-6 ? 0.31 / r : 0;
-            w[0] = r > 1e-6 ? w[0] * k : 0.31;
-            w[2] = r > 1e-6 ? w[2] * k : 0;
-        }
-        const own = side === 1 ? 1 : -1;
-        frame.hands[side] = reachTo(side, [own * w[0], w[1], w[2]], [1, 0.3, 0.2], fist);
-    });
-    // The hips thrown hard against the arms, the shoulders kept level over them, the head still.
-    frame.root.x = -0.075 * p;
-    frame.tilt = 0.1 * p;
-    frame.root.y = (-0.035 - 0.015 * Math.abs(p)) * into;
-    // The free heel lifts with each throw of the hips (the knee giving).
-    const lh = heelUp(0.42 * Math.max(0, -p));
-    const rh = heelUp(0.42 * Math.max(0, p));
-    frame.feet = [foot(b.home[0].x - 0.03 * into, b.home[0].z, lh.lift, lh.pitch),
-        foot(b.home[1].x + 0.03 * into, b.home[1].z, rh.lift, rh.pitch)];
 };
 
 /**
@@ -1093,6 +1039,421 @@ const jump = (frame, t, end, b) => {
     frame.lean = 0.12 * crouch / 0.1;
 };
 
+// ---------- The party dances (2026-11-28): the Macarena, arm letters, chicken dance, zombie walk, sprinkler,
+// Charleston and can-can kick. Each moves the arms and the legs; hands that go to the head or the body are
+// placed from the body's own measures (b.r its radius, b.hat the hat's box) so they meet it, not pass into it.
+
+/**
+ * A hand of a frame at a wrist point with an elbow pole, given for the right arm (x outwards) and
+ * mirrored for the left, its roll and twist mirrored too.
+ *
+ * @param {number} side 0 left, 1 right.
+ * @param {number[]} wrist [x, y, z] (right arm).
+ * @param {number[]} pole [x, y, z] (right arm).
+ * @param {Object} hand {up, forward, grip, point, roll, twist}
+ * @returns {Object} A hand of a frame.
+ */
+const handAt = (side, wrist, pole, hand = {}) => {
+    const m = side === 1 ? 1 : -1;
+    return Object.assign({up: 0, forward: 0, grip: 0, point: 0}, hand, {wrist: [m * wrist[0], wrist[1], wrist[2]],
+        pole: [m * pole[0], pole[1], pole[2]], roll: m * (hand.roll || 0), twist: m * (hand.twist || 0)});
+};
+
+/**
+ * The top of whatever is on the head (the hat's top, or the head's own), in the body's frame (m).
+ *
+ * @param {Object} b The body.
+ * @returns {number}
+ */
+const headTop = (b) => Math.max(b.head[1] + 0.13, b.hat ? b.hat.max[1] : -Infinity);
+
+/**
+ * How high hands behind the head go: at the nape, below the lowest edge of a hat's brim at the back.
+ *
+ * @param {Object} b The body.
+ * @returns {number} y of the wrists (m, the body's frame).
+ */
+const napeY = (b) => Math.min(b.head[1] - 0.045, b.hat ? b.hat.min[1] - 0.075 : Infinity);
+
+/**
+ * Which pose an arm holds in a sequence of beats: each beat moves one arm into its next pose, the
+ * other holds; the move into a pose takes part of a beat.
+ *
+ * @param {Array[]} seq [[side, pose (a hand)], ...] one per beat.
+ * @param {number} x Beats in (fractional).
+ * @param {Object[]} start [left, right] hands before the first beat.
+ * @param {number} share How much of a beat a move takes.
+ * @returns {Object[]} [left, right] hands.
+ */
+const beatHands = (seq, x, start, share = 0.55) => {
+    const now = start.slice();
+    const before = start.slice();
+    for (let k = 0; k < seq.length && k <= x; k++) {
+        const [side, pose] = seq[k];
+        before[side] = now[side];
+        now[side] = pose;
+        if (k + 1 > x) {
+            return now.map((hand, s) => (s === side ? blendHand(before[s], hand, smooth((x - k) / share)) : hand));
+        }
+    }
+    return now;
+};
+
+/**
+ * The Macarena: one arm after the other forwards palm down, palm up, to the opposite shoulder, behind
+ * the head, to the opposite hip, to its own back pocket; the hips sway; then a hop a quarter turn to
+ * the right four times, round to the front again. The knees bounce on every beat.
+ *
+ * @param {Object} frame The frame (changed).
+ * @param {number} t Seconds in.
+ * @param {number} end Its length (s).
+ * @param {Object} b The body.
+ */
+const macarena = (frame, t, end, b) => {
+    const beat = 0.34;
+    const t0 = 0.3;
+    const x = Math.max(0, t - t0) / beat;
+    const sx = Math.abs(b.sh[0]);
+    const sy = b.sh[1];
+    const r = b.r;
+    const out = (side) => aimArm(b.sh, side, [0.06, -0.06, -1], [0.03, 0, -1], {forward: 1});
+    const up = (side) => Object.assign(out(side), {roll: side === 1 ? Math.PI : -Math.PI});
+    // The hand on the far shoulder, from the front: the wrist just in front of the chest, the fingers over it.
+    const shoulder = (side) => handAt(side, [-(sx - 0.07), sy - 0.035, -(r + 0.075)], [1, -0.7, -0.4], {up: 0.75});
+    const nape = (side) => handAt(side, [0.105, napeY(b), 0.135], [1, 0.35, 0.25], {up: 0.35, twist: Math.PI / 2});
+    const hip = (side) => handAt(side, [-0.05, -0.16, -(r + 0.06)], [1, -0.4, -0.3], {up: -0.7, twist: Math.PI / 2});
+    const back = (side) => handAt(side, [r * 0.6, -0.19, r + 0.05], [0.7, -0.1, 1], {up: -0.75});
+    const seq = [];
+    [out, up, shoulder, nape, hip, back].forEach((pose) => {
+        seq.push([1, pose(1)]);
+        seq.push([0, pose(0)]);
+    });
+    const into = inOut(t, end, 0.3);
+    frame.hands = beatHands(seq, x, [hang(b.sh, 0), hang(b.sh, 1)]).map((hand, s) =>
+        blendHand(hang(b.sh, s), hand, into));
+    // The knees on every beat while the arms go; the hips sway round for three beats; then four hops.
+    const k = Math.floor(x);
+    const f = x - k;
+    const sway = x >= 12 && x < 15 ? Math.sin((x - 12) / 3 * Math.PI * 3) : 0;
+    const hops = Math.max(0, Math.min(4, x - 15));
+    const hop = x >= 15 && x < 19 ? Math.sin((hops % 1) * Math.PI) : 0;
+    const yaw = -Math.PI / 2 * (Math.floor(hops) + smooth(Math.min(1, (hops % 1) / 0.8)));
+    frame.root.yaw = x >= 19 ? -Math.PI * 2 : yaw;
+    frame.root.y = (x < 15 ? -0.02 - 0.022 * Math.abs(Math.sin(f * Math.PI)) : 0.09 * hop - 0.03 * (1 - hop)) * into;
+    frame.root.x = 0.045 * sway * into;
+    frame.tilt = -0.1 * sway * into;
+    frame.head.yaw = x < 12 ? 0.12 * Math.sin(x * Math.PI) * into : 0;
+    // Weight from foot to foot on the beat (the free heel up), the feet turning with each hop.
+    const shift = x < 12 ? (k % 2 === 0 ? 1 : -1) * Math.sin(f * Math.PI) * into : 0;
+    const turned = frame.root.yaw;
+    frame.feet = b.home.map((home, i) => {
+        const p = turnXZ(home.x, home.z, turned);
+        const free = (i === 1 ? 1 : -1) * shift > 0 ? 0 : Math.abs(shift);
+        const h = heelUp(0.3 * free + 0.25 * Math.abs(sway) * (i === (sway > 0 ? 0 : 1) ? 1 : 0));
+        return foot(p[0], p[1], h.lift + 0.11 * hop, h.pitch - 0.3 * hop);
+    });
+};
+
+/**
+ * The arm letters Y, M, C and A, each hit with a little hop and held, the weight stepping side to side
+ * between them; the M and the A meet over the head (over a hat, never through it).
+ *
+ * @param {Object} frame The frame (changed).
+ * @param {number} t Seconds in.
+ * @param {number} end Its length (s).
+ * @param {Object} b The body.
+ */
+const letters = (frame, t, end, b) => {
+    const top = headTop(b);
+    const sy = b.sh[1];
+    const into = inOut(t, end, 0.3);
+    const Y = [0, 1].map((s) => aimArm(b.sh, s, [0.62, 1, -0.12], [0.6, 1, -0.12], {up: 1, twist: Math.PI}));
+    const M = [0, 1].map((s) => handAt(s, [0.115, top + 0.07, -0.03], [1, 0.45, -0.1], {up: 0, twist: Math.PI / 2}));
+    // The C, as the audience reads it: both arms curved out to the avatar's left, one over the head, one at the waist.
+    const C = [handAt(0, [0.44, sy + 0.32, -0.12], [0.2, 1, -0.3], {up: 0.4, twist: -Math.PI / 2}),
+        handAt(1, [-0.12, sy - 0.25, -0.3], [0.6, -0.8, -0.4], {up: 0.2, twist: Math.PI / 2})];
+    const A = [0, 1].map((s) => handAt(s, [0.045, top + 0.12, -0.05], [1, 0.25, -0.15], {up: 1, twist: Math.PI / 2}));
+    const hits = [[0.35, Y], [1.05, M], [1.75, C], [2.45, A]];
+    let hands = [hang(b.sh, 0), hang(b.sh, 1)];
+    let which = -1;
+    hits.forEach(([at, pose], i) => {
+        if (t >= at - 0.2) {
+            const u = smooth((t - (at - 0.2)) / 0.2);
+            hands = hands.map((h, s) => blendHand(h, pose[s], u));
+            which = i;
+        }
+    });
+    const down = ramp(t, end - 0.55, end - 0.25);
+    frame.hands = hands.map((h, s) => blendHand(h, hang(b.sh, s), down));
+    // A hop on each letter; the C leans the body into the curve.
+    const hop = hits.reduce((sum, [at]) => sum + bump(t, at - 0.22, at + 0.06), 0);
+    frame.root.y = (0.035 * hop - 0.03) * into;
+    frame.tilt = which === 2 ? 0.12 * ramp(t, 1.55, 1.75) * (1 - ramp(t, 2.25, 2.45)) : 0;
+    frame.head.pitch = which === 0 || which === 3 ? -0.12 * into : 0;
+    // The feet: wide for the Y and the A, a step to the side and back for the M and the C.
+    frame.feet = stepping((at) => {
+        const wide = 0.06 * (ramp(at, 0.15, 0.35) * (1 - ramp(at, 0.85, 1.05)) + ramp(at, 2.25, 2.45) *
+            (1 - ramp(at, end - 0.5, end - 0.25)));
+        const m = 0.1 * ramp(at, 0.85, 1.05) * (1 - ramp(at, 1.55, 1.75));
+        const c = 0.1 * ramp(at, 1.55, 1.75) * (1 - ramp(at, 2.25, 2.45));
+        return [foot(b.home[0].x - wide - m, b.home[0].z), foot(b.home[1].x + wide + c, b.home[1].z)];
+    }, t);
+};
+
+/**
+ * The chicken dance: beaks (hands pinching at the shoulders, four times), wings (fists in the armpits,
+ * elbows flapping, four times), tail feathers (wiggling down low and back up), and four claps.
+ *
+ * @param {Object} frame The frame (changed).
+ * @param {number} t Seconds in.
+ * @param {number} end Its length (s).
+ * @param {Object} b The body.
+ */
+const chicken = (frame, t, end, b) => {
+    const beat = 0.3;
+    const x = Math.max(0, t - 0.3) / beat;
+    const f = x % 1;
+    const sy = b.sh[1];
+    const r = b.r;
+    const into = inOut(t, end, 0.3);
+    const part = Math.min(3, Math.floor(x / 4));
+    const pulse = Math.sin(f * Math.PI);
+    const pose = (p) => [0, 1].map((s) => {
+        if (p === 0) {
+            // The beak: hands up at the shoulders, fingers forwards, opening and closing.
+            return handAt(s, [Math.abs(b.sh[0]) + 0.03, sy + 0.03, -(r + 0.2)], [1, -0.6, 0.1],
+                {forward: 1, grip: x < 4 ? pulse : 0});
+        }
+        if (p === 1) {
+            // The wings: fists tucked at the front of the armpits, the elbows going out and up and back in.
+            const flap = x >= 4 && x < 8 ? pulse : 0;
+            return handAt(s, [Math.abs(b.sh[0]) - 0.01, sy - 0.1, -(r * 0.55 + 0.07)], [1, -0.7 + 1.1 * flap, 0.3 - 0.2 * flap],
+                {grip: 1, up: 0.6});
+        }
+        if (p === 2) {
+            // The tail: the arms back and out a little, hands open.
+            return handAt(s, [r + 0.12, -0.2, r * 0.5], [0.8, -0.2, 0.8], {up: -0.6});
+        }
+        // The claps: the hands meet in front of the chest on each beat.
+        const apart = x >= 12 ? 0.04 + 0.13 * (1 - pulse) : 0.17;
+        return handAt(s, [apart, sy - 0.12, -(r + 0.22)], [1, -0.6, 0], {up: 1, twist: Math.PI / 2});
+    });
+    const now = pose(part);
+    const prev = part > 0 ? pose(part - 1) : [hang(b.sh, 0), hang(b.sh, 1)];
+    const u = smooth(Math.min(1, (x - part * 4) / 0.4));
+    frame.hands = now.map((h, s) => blendHand(hang(b.sh, s), blendHand(prev[s], h, u), into));
+    // The legs: a bounce on each beat; low down for the tail with the hips wiggling; up again for the claps.
+    const low = x >= 8 && x < 12 ? Math.sin((x - 8) / 4 * Math.PI) : 0;
+    const wiggle = x >= 8 && x < 12 ? Math.sin((x - 8) * Math.PI * 2) : 0;
+    frame.root.y = (-0.025 * pulse - 0.27 * low) * into;
+    frame.root.x = 0.04 * wiggle * into;
+    frame.root.z = 0.06 * low * into;
+    frame.tilt = -0.12 * wiggle * into;
+    frame.lean = (0.25 * low + (part === 0 ? 0.06 : 0)) * into;
+    frame.head.pitch = (part === 0 ? -0.08 * pulse : 0) + (part === 1 ? 0.1 * pulse : 0);
+    // On the wings the heels lift in turn; low down the knees go out.
+    const side = Math.floor(x) % 2 === 0 ? 0 : 1;
+    frame.feet = b.home.map((home, i) => {
+        const h = heelUp(part === 1 && i === side ? 0.35 * pulse : 0);
+        return foot(home.x + (i === 1 ? 1 : -1) * 0.07 * low, home.z - 0.02 * low, h.lift, h.pitch);
+    });
+};
+
+/**
+ * The zombie walk: hunched, both clawed hands up to one side, dragging step by step sideways with the head
+ * jerking, two steps one way and two back the other way with the hands thrown to that side.
+ *
+ * @param {Object} frame The frame (changed).
+ * @param {number} t Seconds in.
+ * @param {number} end Its length (s).
+ * @param {Object} b The body.
+ */
+const zombie = (frame, t, end, b) => {
+    const beat = 0.55;
+    const x = Math.max(0, t - 0.35) / beat;
+    const k = Math.min(3, Math.floor(x));
+    const f = Math.min(1, x - k);
+    const into = inOut(t, end, 0.35);
+    // Steps: right, right, left, left (ends where it began).
+    const dirs = [1, 1, -1, -1];
+    const dir = dirs[k];
+    const claw = {grip: 0.6, up: 0.65, forward: 0.4};
+    const sideways = (d) => [handAt(0, [d > 0 ? -0.06 : 0.42, b.sh[1] + 0.1, -0.24], [0.7, -0.5, 0.2], claw),
+        handAt(1, [d > 0 ? 0.42 : -0.06, b.sh[1] + 0.1, -0.24], [0.7, -0.5, 0.2], claw)];
+    const snap = smooth(Math.min(1, f / 0.25));
+    const prev = k === 0 ? [hang(b.sh, 0), hang(b.sh, 1)] : sideways(dirs[k - 1]);
+    const hands = sideways(dir).map((h, s) => blendHand(prev[s], h, k === 0 || dirs[k - 1] !== dir ? snap : 1));
+    frame.hands = hands.map((h, s) => blendHand(hang(b.sh, s), h, into));
+    // Hunched, the head lolling towards the hands and jerking on each step.
+    frame.lean = 0.2 * into;
+    frame.root.y = (-0.05 - 0.03 * bump(f, 0, 0.5)) * into;
+    frame.head.roll = (-0.22 * dir + 0.08 * Math.sin(t * 9)) * into;
+    frame.head.pitch = (0.12 + 0.1 * bump(f, 0, 0.3)) * into;
+    frame.tilt = -0.08 * dir * into;
+    // The leading foot steps out, the other is dragged after it, its toe on the floor.
+    const travel = (at) => {
+        const xx = Math.max(0, at - 0.35) / beat;
+        let px = 0;
+        dirs.forEach((d, i) => {
+            px += d * 0.16 * ramp(xx, i, i + 0.4);
+        });
+        let trail = 0;
+        dirs.forEach((d, i) => {
+            trail += d * 0.16 * ramp(xx, i + 0.4, i + 0.95);
+        });
+        return [px, trail];
+    };
+    const [lead, trail] = travel(t);
+    const leadleft = dir < 0;
+    const lx = (leadleft ? lead : trail) * into;
+    const rx = (leadleft ? trail : lead) * into;
+    frame.root.x = (lead + trail) / 2 * into;
+    const dragged = bump(f, 0.4, 0.95);
+    const h = heelUp(0.5 * dragged);
+    const lifted = 0.05 * bump(f, 0, 0.4);
+    frame.feet = [foot(b.home[0].x + lx, b.home[0].z, leadleft ? lifted : h.lift, leadleft ? 0 : h.pitch),
+        foot(b.home[1].x + rx, b.home[1].z, leadleft ? h.lift : lifted, leadleft ? h.pitch : 0)];
+};
+
+/**
+ * The sprinkler: one hand behind the head (at the nape, under a hat's brim), the other arm straight out in
+ * front, turning in jerky clicks across to one side and sweeping back smoothly, twice; the knees dip on
+ * each click.
+ *
+ * @param {Object} frame The frame (changed).
+ * @param {number} t Seconds in.
+ * @param {number} end Its length (s).
+ * @param {Object} b The body.
+ */
+const sprinkler = (frame, t, end, b) => {
+    const into = inOut(t, end, 0.35);
+    const round = 1.45;
+    const x = Math.max(0, t - 0.4);
+    const n = Math.min(1, Math.floor(x / round));
+    const u = Math.min(round, x - n * round);
+    // Four clicks to the right over 0.9 s, then a smooth sweep back to the left in 0.45 s.
+    const clicks = 4;
+    const from = 0.55;
+    const to = -0.55;
+    let yaw;
+    let click = 0;
+    if (u < 0.9) {
+        const c = u / 0.9 * clicks;
+        const i = Math.floor(c);
+        click = bump(c - i, 0, 0.35);
+        yaw = from + (to - from) * (i + smooth(Math.min(1, (c - i) / 0.25))) / clicks;
+    } else {
+        yaw = to + (from - to) * smooth((u - 0.9) / 0.45);
+    }
+    const start = ramp(t, 0.1, 0.4);
+    const finish = 1 - ramp(t, end - 0.55, end - 0.3);
+    frame.root.yaw = yaw * start * finish;
+    frame.hands[0] = blendHand(hang(b.sh, 0), handAt(0, [0.105, napeY(b), 0.135], [1, 0.35, 0.25],
+        {up: 0.35, twist: Math.PI / 2}), into);
+    frame.hands[1] = blendHand(hang(b.sh, 1), aimArm(b.sh, 1, [0.12, 0.02, -1], [0.1, 0.04, -1], {forward: 1, grip: 0.2}), into);
+    frame.root.y = (-0.04 - 0.03 * click) * into;
+    frame.head.yaw = 0.1 * frame.root.yaw;
+    // The feet pivot with the body, the right a step forwards; the left heel up on each click.
+    const lh = heelUp(0.3 * click);
+    frame.feet = b.home.map((home, i) => {
+        const p = turnXZ(home.x, home.z - (i === 1 ? 0.1 * into : 0), frame.root.yaw);
+        return foot(p[0], p[1], i === 0 ? lh.lift : 0, i === 0 ? lh.pitch : 0);
+    });
+};
+
+/**
+ * The Charleston: step forwards with the right foot and kick the left forwards, step back with the left
+ * and tap the right toe behind, the knees bouncing and the heels swivelling, the arms swinging the other
+ * way to the legs, hands flat; twice.
+ *
+ * @param {Object} frame The frame (changed).
+ * @param {number} t Seconds in.
+ * @param {number} end Its length (s).
+ * @param {Object} b The body.
+ */
+const charleston = (frame, t, end, b) => {
+    const beat = 0.32;
+    const into = inOut(t, end, 0.35);
+    const x = Math.max(0, t - 0.35) / beat;
+    const k = Math.floor(x);
+    const f = x - k;
+    const count = Math.min(8, k) % 4;
+    const live = x < 8 ? 1 : 0;
+    // Positions of each count: [right z, left z, left lift (the kick), right on its toe].
+    const at = (c) => [[-0.22, 0, 0, 0], [-0.22, -0.32, 0.2, 0], [-0.22, 0.02, 0, 0], [0.24, 0.02, 0, 1]][c];
+    const a = at(count);
+    const p = at((count + 3) % 4);
+    const u = live ? smooth(Math.min(1, f / 0.45)) : 1;
+    const rz = mixn(k === 0 ? 0 : p[0], a[0], u) * into * live;
+    const lz = mixn(k === 0 ? 0 : p[1], a[1], u) * into * live;
+    const kick = (count === 1 ? a[2] * bump(f, 0, 1) : 0) * live * into;
+    const toe = (count === 3 ? smooth(Math.min(1, f / 0.4)) : 0) * live * into;
+    const swivel = Math.sin(x * Math.PI) * 0.25 * live * into;
+    const rt = heelUp(0.6 * toe + Math.max(0, swivel));
+    const lt = heelUp(Math.max(0, -swivel));
+    frame.feet = [foot(b.home[0].x, b.home[0].z + lz, kick + lt.lift, 0.5 * kick / 0.2 + lt.pitch),
+        foot(b.home[1].x, b.home[1].z + rz, rt.lift, rt.pitch)];
+    // The body goes over the front foot, leans back on the kick, the knees bounce on every count.
+    frame.root.z = (rz + lz) / 2;
+    frame.root.y = (-0.04 - 0.035 * Math.abs(Math.sin(f * Math.PI)) * live) * into;
+    frame.lean = (-0.12 * kick / 0.2 + 0.08 * toe) * into;
+    // The arms swing against the legs: forward with the back foot, back with the front; hands flat.
+    const swing2 = (count === 1 ? -1 : count === 3 ? 1 : 0);
+    const sw = mixn(0, swing2, smooth(Math.min(1, f / 0.4))) * live;
+    [0, 1].forEach((s) => {
+        const m = s === 1 ? -1 : 1;
+        const fwd = aimArm(b.sh, s, [0.35, -0.6, -0.7], [0.5, 0.35, -0.8], {forward: 1});
+        const bk = aimArm(b.sh, s, [0.3, -0.85, 0.42], [0.6, -0.2, 0.75], {up: -0.5});
+        const v = m * sw;
+        const w = v >= 0 ? blendHand(hang(b.sh, s), fwd, v) : blendHand(hang(b.sh, s), bk, -v);
+        frame.hands[s] = blendHand(hang(b.sh, s), w, into);
+    });
+    frame.head.yaw = 0.1 * sw;
+};
+
+/**
+ * The can-can kick: hands on the hips, a hop on one foot while the other knee comes up and the leg kicks
+ * high to the front, twice on each side, leaning back; at the end one arm goes up with a flourish.
+ *
+ * @param {Object} frame The frame (changed).
+ * @param {number} t Seconds in.
+ * @param {number} end Its length (s).
+ * @param {Object} b The body.
+ */
+const cancan = (frame, t, end, b) => {
+    const beat = 0.3;
+    const into = inOut(t, end, 0.35);
+    const x = Math.max(0, t - 0.35) / beat;
+    const k = Math.floor(x);
+    const f = x - k;
+    // Beats: right knee, right kick, right knee, right kick, left knee, left kick, left knee, left kick.
+    const live = x < 8;
+    const side = k < 4 ? 1 : 0;
+    const kicking = live && k % 2 === 1;
+    const kneeing = live && k % 2 === 0;
+    const amount = live ? Math.sin(f * Math.PI) * into : 0;
+    const lift = kicking ? 0.58 * amount : kneeing ? 0.4 * amount : 0;
+    const z = kicking ? -0.46 * amount : kneeing ? -0.12 * amount : 0;
+    const hop = live ? 0.04 * Math.abs(Math.sin(f * Math.PI)) * into : 0;
+    frame.feet = b.home.map((home, i) => {
+        if (i === side && live) {
+            return foot(home.x, home.z + z, lift + hop, kicking ? 0.6 * amount : -0.3 * amount);
+        }
+        const h = heelUp(0.3 * amount);
+        return foot(home.x, home.z, h.lift + hop, h.pitch);
+    });
+    frame.root.y = (-0.03 + hop) * into;
+    frame.lean = -0.14 * (kicking ? amount : 0.4 * amount);
+    frame.tilt = 0.06 * (side === 1 ? 1 : -1) * amount;
+    const flourish = ramp(t, 0.35 + 8 * beat, 0.35 + 8 * beat + 0.25) * into;
+    [0, 1].forEach((s) => {
+        const hipped = blendHand(hang(b.sh, s), onHip(b.sh, s, b.hipx), into);
+        frame.hands[s] = s === 1 ? blendHand(hipped, aimArm(b.sh, 1, [0.5, 1, -0.2], [0.4, 1, -0.2], {up: 1, twist: Math.PI}),
+            flourish) : hipped;
+    });
+    frame.head.pitch = -0.08 * (kicking ? amount : 0) - 0.1 * flourish;
+};
+
 /**
  * A hand kept within the arm's reach of its shoulder (pulled in along the line to it).
  *
@@ -1116,7 +1477,8 @@ const withinReach = (hand, side, shoulder) => {
     return Object.assign({}, hand, {wrist: [sh[0] + d[0] * most / l, sh[1] + d[1] * most / l, sh[2] + d[2] * most / l]});
 };
 
-const DANCES = {wave, hattip, floss, dab, horseride, moonwalk, twist, runningman, robot, disco, shuffle, spin, jump};
+const DANCES = {wave, hattip, dab, horseride, macarena, letters, chicken, zombie, moonwalk, twist, runningman, charleston,
+    cancan, sprinkler, robot, disco, shuffle, spin, jump};
 
 /**
  * A frame of a move.
@@ -1127,7 +1489,8 @@ const DANCES = {wave, hattip, floss, dab, horseride, moonwalk, twist, runningman
  * @param {string} name Move name (MOVES).
  * @param {number} elapsed ms since it started.
  * @param {Object} body {shoulder: [x, y, z] of the right shoulder, hipx (m), head: [x, y, z] of the
- *     head's centre, all from the body's centre}
+ *     head's centre, all from the body's centre; radius (m, the torso's), hat: {min, max} the hat's box
+ *     in the same frame, or null}
  * @returns {Object} {weight, root: {x, y, z, yaw} (the whole avatar's offset and turn), tilt (radians,
  *     the torso sideways, + to its left), lean (forwards), head: {yaw, pitch, roll}, hands: [left,
  *     right] each null or {wrist, pole, up, forward, grip, point, roll}, feet: [left, right] each null
@@ -1144,7 +1507,7 @@ export const moveFrame = (name, elapsed, body = {}) => {
     const hipx = Math.abs(body.hipx || 0.085);
     const sh = body.shoulder || [0.15, 0.28, 0];
     DANCES[name](frame, elapsed / 1000, duration / 1000, {sh: sh, hipx: hipx, head: body.head || [0, 0.52, 0],
-        home: homeFeet(hipx)});
+        home: homeFeet(hipx), r: Number(body.radius) || 0.18, hat: body.hat || null});
     frame.hands = frame.hands.map((hand, side) => withinReach(hand, side, sh));
     return frame;
 };

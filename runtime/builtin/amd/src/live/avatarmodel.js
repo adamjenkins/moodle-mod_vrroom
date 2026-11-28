@@ -2833,8 +2833,12 @@ export const createAvatar = (THREE, appearance, options) => {
             if (made && made.group) {
                 made.group.name = 'hat';
                 made.group.scale.multiplyScalar(fit);
+                // Its box on the head (the head's centre the origin), for moves whose hands go near it.
+                made.group.updateMatrixWorld(true);
+                const box = new THREE.Box3().setFromObject(made.group);
                 headparts.add(made.group);
-                builthat = {top: (Number(made.top) || 0) * fit};
+                builthat = {top: (Number(made.top) || 0) * fit, box: box.isEmpty() ? null :
+                    {min: box.min.toArray(), max: box.max.toArray()}};
                 return;
             }
         }
@@ -3884,8 +3888,13 @@ export const createAvatar = (THREE, appearance, options) => {
         const elapsed = now() - dance.start;
         const spec = BODIES[bodyshape] || BODIES.capsule;
         const sp = shoulderPoint(spec, 0);
+        const grown = videoHeadScale(headgrow);
+        const hatbox = builthat && builthat.box ? {
+            min: builthat.box.min.map((v, i) => v * grown.scale + (i === 1 ? bodydrop + grown.lift : 0)),
+            max: builthat.box.max.map((v, i) => v * grown.scale + (i === 1 ? bodydrop + grown.lift : 0)),
+        } : null;
         const frame = MOTION.moveFrame(dance.name, elapsed, {shoulder: [-sp[0], sp[1], 0], hipx: hipPoint(spec)[0],
-            head: [0, bodydrop, 0]});
+            head: [0, bodydrop + grown.lift, 0], radius: spec.radius, hat: hatbox});
         if (!frame.weight) {
             if (elapsed > 0) {
                 dance = null;
