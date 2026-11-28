@@ -223,6 +223,52 @@ JSON
     }
 
     /**
+     * A character with a dialogue: replies lead to another line or end; what breaks the rules is reported.
+     */
+    public function test_characters(): void {
+        $scene = self::valid_scene();
+        $character = [
+            'id' => 'c-agent', 'name' => 'Check-in agent', 'look' => ['costume' => 'groundstaff'],
+            'place' => ['position' => [0, 0, 5], 'yaw' => 180], 'routine' => ['kind' => 'stand'],
+            'dialogue' => ['start' => 'hello', 'lines' => [
+                'hello' => ['text' => 'Where are you flying today?', 'gesture' => 'wave', 'replies' => [
+                    ['text' => 'To Paris.', 'next' => 'passport'],
+                    ['text' => 'Nowhere, sorry.', 'end' => 'left'],
+                ]],
+                'passport' => ['text' => 'May I see your passport?', 'replies' => [['text' => 'Here it is.', 'end' => 'done']]],
+            ]],
+            'persona' => '', 'goal' => '',
+        ];
+        $scene['characters'] = [$character];
+        $this->assertSame([], scene_validator::validate($scene));
+
+        $broken = [
+            'reply leading nowhere' => ['dialogue', 'lines', 'hello', 'replies', 0, 'next', 'nowhere'],
+            'unknown gesture' => ['dialogue', 'lines', 'hello', 'gesture', 'dance'],
+            'bad costume' => ['look', 'costume', 'Not A Costume'],
+            'bad routine' => ['routine', 'kind', 'fly'],
+            'missing start' => ['dialogue', 'start', 'nope'],
+        ];
+        foreach ($broken as $case => $path) {
+            $copy = $character;
+            $value = array_pop($path);
+            $ref = &$copy;
+            foreach ($path as $key) {
+                $ref = &$ref[$key];
+            }
+            $ref = $value;
+            unset($ref);
+            $scene['characters'] = [$copy];
+            $this->assertNotEmpty(scene_validator::validate($scene), $case);
+        }
+        // A reply that both leads on and ends is not allowed either.
+        $copy = $character;
+        $copy['dialogue']['lines']['hello']['replies'][0]['end'] = 'both';
+        $scene['characters'] = [$copy];
+        $this->assertNotEmpty(scene_validator::validate($scene));
+    }
+
+    /**
      * An unknown kind is reported as reserved or unknown.
      */
     public function test_unknown_kind_message(): void {

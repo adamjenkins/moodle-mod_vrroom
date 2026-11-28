@@ -419,7 +419,7 @@ final class scene_validator {
                 foreach ($replies as $r => $reply) {
                     $next = $reply['next'] ?? null;
                     $end = $reply['end'] ?? null;
-                    $leads = (is_string($next) && isset($lines[$next])) xor (is_string($end) && self::is_id($end));
+                    $leads = ((is_string($next) && isset($lines[$next])) xor (is_string($end) && self::is_id($end)));
                     if (!is_array($reply) || !$text($reply['text'] ?? null) || !$leads) {
                         $errors[] = "{$at}.replies[{$r}] must have text and lead to a line or an ending";
                     }

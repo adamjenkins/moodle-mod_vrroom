@@ -344,13 +344,30 @@ export const createCharacters = (THREE, env) => {
          * @returns {boolean} Whether a character took the click.
          */
         click(ndc) {
-            const groups = people.filter((p) => p.avatar).map((p) => p.avatar.group);
-            if (!groups.length || !ndc) {
+            const shown = people.filter((p) => p.avatar);
+            if (!shown.length || !ndc) {
                 return false;
             }
             raycaster.setFromCamera(new THREE.Vector2(ndc.x, ndc.y), env.camera);
-            const hit = raycaster.intersectObjects(groups, true)[0];
-            const person = hit ? personOf(hit.object) : null;
+            // The avatar's own meshes may not take rays (a skinned body): a click counts when its ray passes within
+            // BODY of the character's upright axis, the nearest along the ray first.
+            const hit = raycaster.intersectObjects(shown.map((p) => p.avatar.group), true)[0];
+            let person = hit ? personOf(hit.object) : null;
+            if (!person) {
+                let best = Infinity;
+                const point = new THREE.Vector3();
+                shown.forEach((p) => {
+                    const top = p.seated ? 1.3 : 1.8;
+                    for (let y = 0.2; y <= top + 1e-6; y += 0.2) {
+                        point.set(p.at[0], p.at[1] + y, p.at[2]);
+                        const along = point.clone().sub(raycaster.ray.origin).dot(raycaster.ray.direction);
+                        if (along > 0 && along < best && raycaster.ray.distanceToPoint(point) <= BODY + 0.05) {
+                            best = along;
+                            person = p;
+                        }
+                    }
+                });
+            }
             if (!person) {
                 return false;
             }
