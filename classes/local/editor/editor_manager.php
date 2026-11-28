@@ -811,8 +811,10 @@ final class editor_manager {
      */
     private static function floor_heights($environment): array {
         $floors = [0.0];
-        if (is_array($environment) && ($environment['type'] ?? '') === 'pack' && is_string($environment['pack'] ?? null)
-                && is_string($environment['room'] ?? null)) {
+        if (
+            is_array($environment) && ($environment['type'] ?? '') === 'pack' && is_string($environment['pack'] ?? null)
+                && is_string($environment['room'] ?? null)
+        ) {
             $def = environment_registry::get_pack_room($environment['pack'], $environment['room']);
             foreach ($def['levels'] ?? [] as $level) {
                 $floors[] = (float)$level['y'];

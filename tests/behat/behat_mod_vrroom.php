@@ -40,7 +40,6 @@ use Moodle\BehatExtension\Exception\SkippedException;
  * carries data-vrroom-editor-ready once its document has loaded.
  */
 class behat_mod_vrroom extends behat_base {
-
     /**
      * Skip the scenario unless the built-in run mode is the only installed one that can host live rooms (what CI
      * installs). Another live-capable run mode (the companion) keeps live mode available whatever the built-in
