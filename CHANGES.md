@@ -14,6 +14,14 @@
   live room reads the same value at the same moment, and the room's list view gives each value at the marked moments.
   Reading a gauge counts as a task event, so a question at a station ("What is the pressure at delivery?") can be
   answered from it and marked by Moodle. A teacher can hide the readouts.
+- **Exhibits: go inside**: an exhibit can have an inside shown at walking scale (a vessel 60 times bigger, say). "Go
+  inside" grows the exhibit round you while the view darkens; inside, a bar offers its rides, a still view to watch
+  from and the way out. A ride moves slowly at one speed with the horizon level and the head free, and "Leave the
+  ride" or Escape stops it at any moment. In a live room the people outside see how many are inside, and those
+  inside see each other. Going inside and riding to the end count as task events. A teacher can turn it off. In a
+  headset the same choices are a board of buttons where you come in (not yet tried in a headset).
+- **Exhibits, fixes**: a readout board faces the viewing spot and stands on the side clear of the room's furniture
+  (the editor says when neither side is clear); the exhibit controls show when there is more to scroll.
 - **Exhibits, fixes**: clicking an exhibit from across the room now ends looking at all of it (further back for anyone
   whose view stays level); the part card is always whole, with only the controls scrolling in a short view; a cut stays
   on a part that moves apart.

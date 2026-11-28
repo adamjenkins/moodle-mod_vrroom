@@ -59,7 +59,7 @@ const STRINGKEYS = [
     'editorexhibittool_time', 'editorexhibitopenat', 'editorexhibitopenspeed', 'editorexhibitopenpaused',
     'editorexhibitopenlayer', 'editorexhibitfollow', 'editorexhibittool_cut', 'editorexhibittool_xray',
     'editorexhibittool_readouts', 'editorexhibittool_explode', 'editorexhibitopencut', 'editorexhibitopenexplode',
-    'editorexhibitopenxray', 'editorexhibitplinth', 'editorexhibitopenparts',
+    'editorexhibitopenxray', 'editorexhibitplinth', 'editorexhibitopenparts', 'editorexhibittool_inside',
 ];
 
 /** Core text format strings. */
@@ -208,8 +208,8 @@ const start = (container, model, context, str) => {
         const tools = object.tools || {};
         const has = {parts: !ex || ex.parts.length > 0, layers: !ex || ex.layers.length > 0, time: !ex || !!ex.time,
             cut: !ex || !!ex.cut, xray: !ex || ex.layers.some((l) => l.xray), explode: !ex || !!ex.explode,
-            readouts: !ex || (ex.readouts || []).length > 0};
-        ['parts', 'layers', 'time', 'cut', 'xray', 'explode', 'readouts'].forEach((tool) => {
+            readouts: !ex || (ex.readouts || []).length > 0, inside: !ex || !!ex.inside};
+        ['parts', 'layers', 'time', 'cut', 'xray', 'explode', 'readouts', 'inside'].forEach((tool) => {
             if (!has[tool]) {
                 return;
             }

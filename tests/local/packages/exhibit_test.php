@@ -20,7 +20,8 @@ use mod_vrroom\local\scene\scene_validator;
 
 /**
  * Exhibit packages (slices 2 and 3): reading and refusing them, keeping them, describing them, their event ids, an
- * exhibit placed in a room, the cutaway and explode keys, the open-part warning, readouts, and removing unused packages.
+ * exhibit placed in a room, the cutaway and explode keys, the open-part warning, readouts, an inside (the test vessel),
+ * and removing unused packages.
  *
  * The valid package is the plain test exhibit (tests/fixtures/test-pump-0.3.0.vrpack, made by the room kit:
  * dev-docs/mavr/moodle-mod_vrroom/exhibits/test-pump/make.py); each broken one is it changed in one way.
@@ -39,11 +40,12 @@ final class exhibit_test extends \advanced_testcase {
      * A copy of the test pump, changed by a callback.
      *
      * @param callable|null $change Gets the open \ZipArchive and package.json as an array (to change).
+     * @param string $fixture The test package (the pump; test-vessel-0.1.1 for an inside).
      * @return string The .vrpack file.
      */
-    private function pump(?callable $change = null): string {
+    private function pump(?callable $change = null, string $fixture = 'test-pump-0.3.0'): string {
         $copy = make_request_directory() . '/pump.vrpack';
-        copy(__DIR__ . '/../../fixtures/test-pump-0.3.0.vrpack', $copy);
+        copy(__DIR__ . "/../../fixtures/{$fixture}.vrpack", $copy);
         if ($change) {
             $zip = new \ZipArchive();
             $this->assertTrue($zip->open($copy));
@@ -106,7 +108,7 @@ final class exhibit_test extends \advanced_testcase {
                 $package['parts'][1]['layer'] = 'nolayer';
             },
             'is not shown by this version of VR room yet' => function ($zip, &$package) {
-                $package['inside'] = ['model' => 'models/pump.glb'];
+                $package['sim'] = ['module' => 'particles'];
             },
             'a free plane is not shown by this version' => function ($zip, &$package) {
                 $package['cut']['planes'] = 'free';
@@ -145,6 +147,48 @@ final class exhibit_test extends \advanced_testcase {
         foreach ($cases as $expected => $change) {
             $this->assertStringContainsString($expected, $this->refusal($this->pump($change)), $expected);
         }
+    }
+
+    public function test_vessel_inside_reads_and_refusals(): void {
+        $read = package_reader::read($this->pump(null, 'test-vessel-0.1.1'), make_request_directory());
+        $this->assertTrue($read['ok'], json_encode($read['errors']));
+        $inside = $read['exhibit']['inside'];
+        $this->assertSame('models/inside.glb', $inside['model']);
+        $this->assertSame('models/inside-walk.glb', $inside['walk']);
+        $this->assertSame(60.0, $inside['scale']);
+        $this->assertSame(['position' => [0.0, 0.0, 13.0], 'yaw' => 0.0], $inside['entry']);
+        $this->assertSame(['along'], array_column($inside['rides'], 'id'));
+        $this->assertCount(5, $inside['rides'][0]['path']);
+        $this->assertSame(180.0, $inside['still']['yaw']);
+
+        $cases = [
+            'not the exhibit\'s' => function ($zip, &$package) {
+                $package['inside']['model'] = 'models/vessel.glb';
+            },
+            'walk mesh in the package' => function ($zip, &$package) {
+                $package['inside']['walk'] = 'models/nowhere.glb';
+            },
+            'slow is kinder' => function ($zip, &$package) {
+                $package['inside']['rides'][0]['speed'] = 9;
+            },
+            'must be 2 to 200 points' => function ($zip, &$package) {
+                $package['inside']['rides'][0]['path'] = [[0, 0, 0], [0, 0, 9999]];
+            },
+            'inside.entry' => function ($zip, &$package) {
+                unset($package['inside']['entry']);
+            },
+            'how many times bigger' => function ($zip, &$package) {
+                $package['inside']['scale'] = 0.5;
+            },
+        ];
+        foreach ($cases as $expected => $change) {
+            $this->assertStringContainsString($expected, $this->refusal($this->pump($change, 'test-vessel-0.1.1')), $expected);
+        }
+
+        // Its event ids: going inside, each ride ridden.
+        $ids = exhibit_view::event_ids('x-1', ['exhibit' => $read['exhibit']]);
+        $this->assertSame(['x-1-inside', 'x-1-ride-along'], array_slice($ids, -2));
+        $this->assertLessThanOrEqual(64, strlen(exhibit_view::inside_id(str_repeat('a', 70))));
     }
 
     public function test_open_part_warned_not_refused(): void {
@@ -244,10 +288,10 @@ final class exhibit_test extends \advanced_testcase {
             fn($e) => str_contains($e, 'interactables')
         )));
         $bad = $scene;
-        $bad['interactables'][0] = array_merge($item, ['package' => 'room1', 'tools' => ['inside' => true],
+        $bad['interactables'][0] = array_merge($item, ['package' => 'room1', 'tools' => ['sim' => true],
             'opens_with' => ['speed' => 99, 'explode' => 2, 'cut' => 'x'], 'follow' => 'yes', 'plinth' => 3]);
         $errors = implode("\n", scene_validator::validate($bad));
-        $expected = ['package must name an exhibit package', 'tools: inside', 'opens_with.speed', 'opens_with.explode',
+        $expected = ['package must name an exhibit package', 'tools: sim', 'opens_with.speed', 'opens_with.explode',
             'opens_with.cut', 'follow must be', 'plinth must be'];
         foreach ($expected as $message) {
             $this->assertStringContainsString($message, $errors);

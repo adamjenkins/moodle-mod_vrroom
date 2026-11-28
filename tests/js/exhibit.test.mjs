@@ -25,8 +25,8 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {clockAt, eventId, newer} from '../../runtime/builtin/amd/src/exhibit.js';
-import {LIMITS, MAX_EXHIBITS, encode, decode} from '../../runtime/builtin/amd/src/live/codec.js';
+import {clockAt, eventId, newer, insideSceneId, insideEventId} from '../../runtime/builtin/amd/src/exhibit.js';
+import {LIMITS, MAX_EXHIBITS, encode, decode, isSceneId} from '../../runtime/builtin/amd/src/live/codec.js';
 import {valueAt, shown, rangeOf} from '../../runtime/builtin/amd/src/exhibitreadouts.js';
 
 const ID = 'x-5b0e8f3c-1c2d-4e5f-8a9b-0c1d2e3f4a5b';
@@ -128,4 +128,13 @@ test('a readout is shown with at most three figures, and its dial spans round nu
     assert.equal(shown(null), '-');
     assert.deepEqual(rangeOf(PRESSURE), [0, 300]);
     assert.deepEqual(rangeOf([[0, 5], [1, 5]]), [5, 6]);
+});
+
+test('an inside\'s room id fits a live pose and its event id is the server\'s (slice 5)', () => {
+    const scene = insideSceneId(ID);
+    assert.ok(isSceneId(scene), scene);
+    assert.ok(scene.startsWith('in-'));
+    assert.notEqual(insideSceneId(ID), insideSceneId('x-5b0e8f3c-1c2d-4e5f-8a9b-0c1d2e3f4a5c'));
+    assert.equal(insideEventId('x-1'), 'x-1-inside');
+    assert.ok(insideEventId('x'.repeat(80)).length <= 64);
 });

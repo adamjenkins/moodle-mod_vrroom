@@ -92,12 +92,24 @@ final class exhibit_view {
             'readouts' => array_map(fn($r) => ['id' => $r['id'], 'title' => $text($r['title']), 'unit' => (string)$r['unit'],
                 'table' => array_map(fn($row) => [(float)$row[0], (float)$row[1]], $r['table']),
                 'show' => array_values($r['show'])], $exhibit['readouts'] ?? []),
+            // Slice 5: the inside, its own small room at walking scale (model and walk mesh addresses, where one
+            // arrives, the rides and the still view).
+            'inside' => !empty($exhibit['inside']) ? [
+                'url' => $url($exhibit['inside']['model']),
+                'walk' => $exhibit['inside']['walk'] ? $url($exhibit['inside']['walk']) : null,
+                'scale' => (float)$exhibit['inside']['scale'],
+                'entry' => $exhibit['inside']['entry'],
+                'rides' => array_map(fn($r) => ['id' => $r['id'], 'title' => $text($r['title']), 'path' => $r['path'],
+                    'speed' => (float)$r['speed']], $exhibit['inside']['rides']),
+                'still' => $exhibit['inside']['still'],
+            ] : null,
         ];
     }
 
     /**
      * The event ids a placed exhibit sends (as 'interacted' with an object): the exhibit itself, each part, each
-     * marker reached, each readout read (its gauge or line opened).
+     * marker reached, each readout read (its gauge or line opened), going inside (<exhibit>-inside) and each ride
+     * ridden to its end.
      *
      * @param string $itemid The placed exhibit's id.
      * @param array $data The package's decoded manifest.
@@ -114,7 +126,24 @@ final class exhibit_view {
         foreach ($data['exhibit']['readouts'] ?? [] as $readout) {
             $ids[] = self::event_id($itemid, 'readout', $readout['id']);
         }
+        if (!empty($data['exhibit']['inside'])) {
+            $ids[] = self::inside_id($itemid);
+            foreach ($data['exhibit']['inside']['rides'] as $ride) {
+                $ids[] = self::event_id($itemid, 'ride', $ride['id']);
+            }
+        }
         return $ids;
+    }
+
+    /**
+     * The id of going inside an exhibit: <exhibit>-inside (an exhibit id is at most 64 - 7 characters long: the scene
+     * validator's item ids are x- and a UUID).
+     *
+     * @param string $itemid The placed exhibit's id.
+     * @return string
+     */
+    public static function inside_id(string $itemid): string {
+        return substr($itemid, 0, self::ID_LENGTH - 7) . '-inside';
     }
 
     /**
@@ -123,8 +152,8 @@ final class exhibit_view {
      * limit). mod_vrroom's viewer (vrroomruntime_builtin/exhibit) makes the same ids.
      *
      * @param string $itemid The placed exhibit's id.
-     * @param string $what part, marker or readout.
-     * @param string $name The part's node, the marker's or the readout's id.
+     * @param string $what part, marker, readout or ride.
+     * @param string $name The part's node, the marker's, the readout's or the ride's id.
      * @return string
      */
     public static function event_id(string $itemid, string $what, string $name): string {

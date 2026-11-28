@@ -1960,3 +1960,63 @@ html.vrroom-noscroll body {
     outline: 2px solid #ffc107;
     outline-offset: 2px;
 }
+
+/* Inside an exhibit (exhibitinside.js): the bar of choices, and the vignette while moving or going in and out. */
+.vrroom-inside-bar {
+    position: absolute;
+    top: 4rem;
+    left: 50%;
+    z-index: 6;
+    max-width: calc(100% - 1.5rem);
+    padding: 0.5rem 0.75rem;
+    color: #f4f6f8;
+    text-align: center;
+    pointer-events: auto;
+    background: rgba(18, 22, 28, 0.88);
+    border-radius: 0.5rem;
+    transform: translateX(-50%);
+}
+
+.vrroom-inside-title {
+    margin: 0;
+    font-size: 1rem;
+}
+
+.vrroom-inside-scale {
+    margin: 0 0 0.25rem;
+    font-size: 0.875rem;
+    opacity: 0.85;
+}
+
+.vrroom-inside-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+    justify-content: center;
+}
+
+.vrroom-inside-vignette {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    pointer-events: none;
+    background: radial-gradient(ellipse at center, transparent 45%, rgba(0, 0, 0, 0.85) 100%);
+    opacity: 0;
+    transition: opacity 0.4s;
+}
+
+.vrroom-inside-vignette.vrroom-inside-moving {
+    opacity: 0.6;
+}
+
+.vrroom-inside-vignette.vrroom-inside-closing {
+    background: radial-gradient(ellipse at center, transparent 0%, #000 60%);
+    opacity: 1;
+    transition: opacity 1.2s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .vrroom-inside-vignette {
+        transition: none;
+    }
+}

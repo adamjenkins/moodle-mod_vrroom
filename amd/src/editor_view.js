@@ -36,6 +36,7 @@
 import * as THREE from 'vrroomruntime_builtin/three';
 import {GLTFLoader, OrbitControls, TransformControls} from 'vrroomruntime_builtin/three';
 import {buildScene, readTransform} from 'vrroomruntime_builtin/scenebuilder';
+import {boardPlaces, boardsBlocked} from 'vrroomruntime_builtin/exhibitreadouts';
 import {register as registerMozLightmap} from 'vrroomruntime_builtin/mozlightmap';
 import Log from 'core/log';
 import Notification from 'core/notification';
@@ -571,6 +572,28 @@ export const init = (stage, model, context) => {
     };
 
     /**
+     * Whether an exhibit's readout boards stand in the surroundings' furniture on both of its sides (the viewer puts
+     * them on whichever side is clear: exhibitreadouts.js boardsBlocked()).
+     *
+     * @param {Object} object Interactable document.
+     * @returns {boolean}
+     */
+    const boardsInFurniture = (object) => {
+        const record = object.kind === 'exhibit' && handle && handle.items ? handle.items.get(object.id) : null;
+        const ex = record ? record.exhibit : null;
+        const offered = !object.tools || object.tools.readouts !== false;
+        const count = ex && offered ? (ex.readouts || []).filter((r) => (r.show || []).includes('gauge')).length : 0;
+        if (!count || !record.group || !handle.environment || !handle.environment.group) {
+            return false;
+        }
+        const size = ex.size || [1, 1, 1];
+        const mounted = record.mount ? record.mount.position.y : 0;
+        const floor = record.group.getWorldPosition(new THREE.Vector3()).y;
+        return [1, -1].every((side) => boardsBlocked(THREE, record.group,
+            boardPlaces(size, mounted, record.viewDistance || 1.7, count, side), handle.environment.group, floor));
+    };
+
+    /**
      * The collections whose things are checked against the furniture (start points have their own test). A zone
      * is a tall volume, not a thing; pictures, text boards and video screens hang on walls and over furniture.
      */
@@ -615,7 +638,7 @@ export const init = (stage, model, context) => {
         FURNITURECHECKED.forEach((kind) => {
             const list = Array.isArray(scene[COLLECTIONS[kind]]) ? scene[COLLECTIONS[kind]] : [];
             list.forEach((object) => {
-                if (object && object.id && !HANGING.includes(object.kind) && inFurniture(object)) {
+                if (object && object.id && !HANGING.includes(object.kind) && (inFurniture(object) || boardsInFurniture(object))) {
                     buried.push({kind: kind, id: object.id, name: displayName(object)});
                 }
             });

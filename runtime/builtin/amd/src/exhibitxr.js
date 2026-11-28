@@ -106,6 +106,9 @@ export const createStrip = (THREE, x, record, labels) => {
     if (x.ex.explode && offered('explode')) {
         actions.push('apartless', 'apartmore');
     }
+    if (x.ex.inside && offered('inside')) {
+        actions.push('inside');
+    }
     const size = x.ex.size || [1, 1, 1];
     const group = new THREE.Group();
     group.name = 'vrroom-exhibit-strip';

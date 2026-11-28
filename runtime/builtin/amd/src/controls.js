@@ -1894,7 +1894,8 @@ export const attach = (camera, canvas, options = {}) => {
     const stepRide = (step) => {
         ride.time += step;
         const f = Math.min(1, ride.time / ride.duration);
-        const eased = f * f * f * (f * (f * 6 - 15) + 10);
+        // A ride through an exhibit's inside goes at one speed (linear); a slide eases in and out.
+        const eased = ride.linear ? f : f * f * f * (f * (f * 6 - 15) + 10);
         let along = eased * ride.total;
         let i = 0;
         while (i < ride.lengths.length - 1 && along > ride.lengths[i]) {
@@ -2771,7 +2772,8 @@ export const attach = (camera, canvas, options = {}) => {
          * @param {number} seconds How long the whole ride takes.
          * @param {Function} [done] Called at the end.
          * @param {Object} [opts] {seat: true (a move into or out of a seat: a seated walker stays seated),
-         *     land: false (end exactly at the last point, not on the floor under it)}
+         *     land: false (end exactly at the last point, not on the floor under it), linear: true (one speed all
+         *     the way, not eased in and out: an exhibit's ride)}
          * @returns {boolean} whether the ride started
          */
         rideAlong(points, seconds, done, opts = {}) {
@@ -2803,7 +2805,29 @@ export const attach = (camera, canvas, options = {}) => {
             settle = null;
             turning = null;
             ride = {points: clean, lengths: lengths, total: total, time: 0, duration: Math.max(0.2, Number(seconds) || 1.2),
-                done: done, land: opts.land !== false};
+                done: done, land: opts.land !== false, linear: !!opts.linear};
+            return true;
+        },
+
+        /**
+         * Stop a ride where it is (the rider's way out at any moment): on the floor below, when the walk mesh has one
+         * there; its done() is not called.
+         *
+         * @returns {boolean} whether the rider now stands on a floor (false: no ride, or nothing below)
+         */
+        stopRide() {
+            if (!ride) {
+                return false;
+            }
+            ride = null;
+            const wm = walkmesh();
+            const y = wm ? wm.heightAt(position.x, position.z, position.y, WALK_STEP * 20) : null;
+            if (y === null) {
+                return false;
+            }
+            position.y = y;
+            showny = y;
+            apply();
             return true;
         },
 

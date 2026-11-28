@@ -161,6 +161,7 @@ $string['editorexhibitpackage'] = 'Exhibit';
 $string['editorexhibitplinth'] = 'Stands on a plinth (height in metres; 0 for the floor)';
 $string['editorexhibittool_cut'] = 'Students can cut it open';
 $string['editorexhibittool_explode'] = 'Students can move its parts apart';
+$string['editorexhibittool_inside'] = 'Students can go inside it';
 $string['editorexhibittool_layers'] = 'Students can show and hide its layers';
 $string['editorexhibittool_parts'] = 'Students can point at the parts and read about them';
 $string['editorexhibittool_readouts'] = 'Students see its readouts (gauges and values)';

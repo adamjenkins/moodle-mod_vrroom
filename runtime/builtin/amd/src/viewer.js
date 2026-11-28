@@ -52,7 +52,8 @@ import {createSlides} from 'vrroomruntime_builtin/slides';
 import {applySlotPictures} from 'vrroomruntime_builtin/slotpictures';
 import {createSeats} from 'vrroomruntime_builtin/seats';
 import {createScreens} from 'vrroomruntime_builtin/screens';
-import {createExhibits} from 'vrroomruntime_builtin/exhibit';
+import {createExhibits, insideSceneId, insideEventId} from 'vrroomruntime_builtin/exhibit';
+import {createInside} from 'vrroomruntime_builtin/exhibitinside';
 import {createCharacters} from 'vrroomruntime_builtin/characters';
 import {createCreatures} from 'vrroomruntime_builtin/creatures';
 import {stairAt, stairTarget} from 'vrroomruntime_builtin/stairs';
@@ -63,7 +64,7 @@ import {region, plainText, announce, showMessage, clearMessage, startScene, show
     from 'vrroomruntime_builtin/util';
 import {showLoading, previewUrlOf} from 'vrroomruntime_builtin/loading';
 import {configureRenderer, createRenderPipeline} from 'vrroomruntime_builtin/render';
-import {createDirector, startAtView} from 'vrroomruntime_builtin/arrival';
+import {createDirector, startAtView, reducedMotion} from 'vrroomruntime_builtin/arrival';
 import {prime as primeSound, setMuted, isMuted, followMedia, bindSoundButton, playChime, playDoor}
     from 'vrroomruntime_builtin/sound';
 
@@ -1138,14 +1139,15 @@ const run = (p) => {
         };
     };
 
-    // Change room (portal or teleport effect), then go to a start point.
-    const goTo = (targetscene, spawnid) => {
+    // Change room (portal or teleport effect), then go to a start point; after(handle), when given, runs once the room
+    // shows (an exhibit's inside, or the way back out of it, places the visitor itself).
+    const goTo = (targetscene, spawnid, after = null) => {
         if (!targetscene || targetscene === sceneid()) {
             placeAtSpawn(spawnid);
             director.arrive();
             return Promise.resolve();
         }
-        const doc = scenes.find((s) => s.id === targetscene);
+        const doc = scenes.find((s) => s.id === targetscene) || insideDocs.get(targetscene);
         if (!doc || switching) {
             return switching || Promise.resolve();
         }
@@ -1176,8 +1178,11 @@ const run = (p) => {
             scene3.add(handle.root);
             look3d.setRoom(handle, doc);
             director.arrive();
-            session.setScene(doc.id);
-            sceneChanged(doc.id);
+            if (!doc.inside) {
+                // An exhibit's inside is not one of the activity's rooms: the attempt stays in the room it is in.
+                session.setScene(doc.id);
+                sceneChanged(doc.id);
+            }
             if (avatars) {
                 p.live.setLocalMode(xrmode || '3d', doc.id);
             }
@@ -1187,6 +1192,9 @@ const run = (p) => {
             applyState();
             applyRoomKind();
             placeAtSpawn(spawnid);
+            if (typeof after === 'function') {
+                after(handle);
+            }
             if (isPanorama() && (xrmode === 'ar' || xrmode === 'mr') && xr) {
                 // A photo is seen from its centre: augmented and mixed reality do not show it.
                 xr.exit();
@@ -2024,11 +2032,89 @@ const run = (p) => {
         approach: (view) => controls.walkToView(view, {}),
         position: () => controls.getPosition(),
         announce: (text) => announce(root, text),
-        record: (objectid) => session.record('interacted', 'object', objectid, sceneid()),
+        record: (objectid) => session.record('interacted', 'object', objectid, roomScene()),
         live: p.live,
+        // The room's own model: a readout board goes on a side clear of its furniture.
+        room: () => (current.handle && current.handle.environment ? current.handle.environment.group || null : null),
+        goInside: (x) => goInside(x),
         mayPresent: (atexhibit) => !p.live || !!config.canpresent || (Number(config.presenters) === 1 && atexhibit),
         presentersAtExhibit: () => Number(config.presenters) === 1,
     });
+    // Inside an exhibit (slice 5, exhibitinside.js): its inside is its own small room, shown as a portal shows a room.
+    // insideDocs: the inside rooms made so far, by room id; insideFrom: where one went in from ({scene, position, yaw,
+    // exhibit}) while inside.
+    const insideDocs = new Map();
+    let insideFrom = null;
+    const roomScene = () => (insideFrom ? insideFrom.scene : sceneid());
+    const insideview = createInside(THREE, {
+        root: root, controls: controls, isXr: () => xrmode === 'vr',
+        announce: (text) => announce(root, text),
+        record: (objectid) => session.record('interacted', 'object', objectid, roomScene()),
+        leave: () => leaveInside(),
+    });
+    /**
+     * The inside room of an exhibit: its model and walk mesh as a pack room's, one start point where one comes in.
+     *
+     * @param {Object} x The exhibit.
+     * @returns {Object} vrroom-scene/1 document (with inside: {exhibit, from})
+     */
+    const insideDoc = (x) => {
+        const id = insideSceneId(x.id);
+        const ins = x.ex.inside;
+        const doc = {id: id, name: x.ex.title || x.item.name || '',
+            environment: {type: 'pack', pack: 'exhibit-inside', room: id, url: ins.url, walk: ins.walk || '', sky: '#0b1820',
+                lights: [], bounds: null},
+            spawn: [{id: 'entry', position: ins.entry.position, yaw: ins.entry.yaw}], zones: [], interactables: [],
+            inside: {exhibit: x.id, from: sceneid()}};
+        insideDocs.set(id, doc);
+        return doc;
+    };
+    /**
+     * Go inside an exhibit: on a screen the exhibit grows round its base while a vignette closes (a cut under reduced
+     * motion or in a headset), then its inside shows where one comes in.
+     *
+     * @param {Object} x The exhibit.
+     */
+    const goInside = (x) => {
+        if (switching || insideFrom || !x.ex.inside || (xrmode && xrmode !== 'vr')) {
+            return;
+        }
+        const doc = insideDoc(x);
+        insideFrom = {scene: sceneid(), position: controls.getPosition(), yaw: controls.getYaw(), exhibit: x.id};
+        const smooth = !xrmode && !reducedMotion();
+        if (smooth) {
+            insideview.veil(true);
+        }
+        (smooth ? exhibits.grow(x, 1200) : Promise.resolve()).then(() => goTo(doc.id, 'entry', (handle) => {
+            insideview.enter({id: x.id, title: doc.name, inside: x.ex.inside}, handle);
+            session.record('interacted', 'object', insideEventId(x.id), insideFrom.scene);
+            return null;
+        })).catch((e) => Log.debug(e)).then(() => {
+            insideview.veil(false);
+            if (sceneid() !== doc.id) {
+                // The inside did not show (its model failed): still outside.
+                insideFrom = null;
+            }
+            return null;
+        }).catch((e) => Log.debug(e));
+    };
+    /** Leave an exhibit's inside: back in its room where one stood, facing as one did. */
+    const leaveInside = () => {
+        if (!insideFrom || switching) {
+            return;
+        }
+        const from = insideFrom;
+        insideview.exit();
+        goTo(from.scene, null, () => {
+            insideFrom = null;
+            if (xrmode === 'vr' && xrinput) {
+                xrinput.moveHeadTo(from.position, from.yaw);
+            } else if (!xrmode) {
+                controls.teleport(from.position, from.yaw);
+            }
+            return null;
+        }).catch((e) => Log.debug(e));
+    };
     // Scripted characters (characters.js): the avatar code loads only for a room that has some.
     const characters = createCharacters(THREE, {
         camera: camera, canvas: canvas, stage: stage,
@@ -2175,6 +2261,10 @@ const run = (p) => {
             placeRoom();
             return true;
         }
+        // Inside an exhibit: its board's buttons; during a ride, any select stops it.
+        if (insideview.select(object)) {
+            return true;
+        }
         if (!object) {
             return false;
         }
@@ -2223,6 +2313,7 @@ const run = (p) => {
                     targets.push(...wrist.getTargets());
                 }
                 targets.push(...pads.map((pad) => pad.ring));
+                targets.push(...insideview.targets());
                 // Not the room model: testing every triangle of it each frame drops frames in a headset
                 // (FLICKER-2026-11-23). It stops the ray on select only (getBlockers).
                 const envgroup = current.handle.environment ? current.handle.environment.group : null;
@@ -2887,6 +2978,9 @@ const run = (p) => {
         },
         slide: (screen) => screens.current(screen),
         exhibit: (id) => exhibits.state(id),
+        inside: () => Object.assign(insideview.state(), {scene: sceneid()}),
+        insideAct: (action, index) => insideview.act(action, index),
+        goInside: (id) => (exhibits.get(id) ? goInside(exhibits.get(id)) : null),
         peers: () => (avatars ? avatars.getPeerPositions3D() : []),
         movement: () => controls.getMovement(),
         setMovement: (state) => controls.setMovement(state),
@@ -2981,6 +3075,7 @@ const run = (p) => {
             roleplay.dispose();
             slides.dispose();
             exhibits.dispose();
+            insideview.dispose();
             seats.dispose();
             screens.dispose();
             characters.dispose();

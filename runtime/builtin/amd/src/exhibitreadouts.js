@@ -179,21 +179,83 @@ const draw = (canvas, readout, range, value, t, loop) => {
     ctx.stroke();
 };
 
+/** @var {number} Height above the floor below which the room counts as the floor, not furniture (m). */
+const FLOOR_TOLERANCE = 0.08;
+
+/**
+ * Where an exhibit's gauge boards stand, in its own frame: beside it on one side (+1 right, -1 left), at about eye level
+ * for a small exhibit and its middle for a tall one, each turned to face the viewing ring in front of it.
+ *
+ * @param {number[]} size The exhibit's size [w, h, d].
+ * @param {number} mounted Its plinth's height (m).
+ * @param {number} front The viewing ring's distance in front of its middle (m).
+ * @param {number} count How many boards.
+ * @param {number} side +1 (right) or -1 (left).
+ * @returns {Object[]} [{x, y, z, yaw, width}] one per board
+ */
+export const boardPlaces = (size, mounted, front, count, side) => Array.from({length: count}, (v, i) => {
+    const x = side * (size[0] / 2 + 0.12 + GAUGE[0] / 2 + i * (GAUGE[0] + 0.05));
+    const z = size[2] / 2;
+    return {x: x, y: Math.max(1.25, Math.min(mounted + size[1] * 0.6, 1.6)), z: z, yaw: Math.atan2(-x, front - z),
+        width: GAUGE[0]};
+});
+
+/**
+ * Whether boards at these places would stand in the room's furniture: rays straight down from each board's top at its
+ * two ends and middle meet the room above the floor. A board is free-standing: anything through it or under it is
+ * in the way.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} group The exhibit's group (placed in the room, its world matrix current).
+ * @param {Object[]} places boardPlaces()
+ * @param {Object|null} room The room's own model (the environment group), or null (then nothing is in the way).
+ * @param {number} floor The floor's height under the exhibit (world y).
+ * @returns {boolean}
+ */
+export const boardsBlocked = (THREE, group, places, room, floor) => {
+    if (!room) {
+        return false;
+    }
+    const ray = new THREE.Raycaster();
+    const down = new THREE.Vector3(0, -1, 0);
+    return places.some((p) => [-0.5, 0, 0.5].some((k) => {
+        const top = new THREE.Vector3(p.x + Math.cos(p.yaw) * p.width * k, p.y + GAUGE[2] / 2,
+            p.z - Math.sin(p.yaw) * p.width * k);
+        group.localToWorld(top);
+        ray.set(top, down);
+        ray.far = Math.max(0, top.y - floor - FLOOR_TOLERANCE);
+        return ray.intersectObject(room, true).length > 0;
+    }));
+};
+
 /**
  * Make an exhibit's gauges: one panel per readout shown as a gauge, beside the exhibit on its right, facing out the
  * way it faces.
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object} x The exhibit (ex).
- * @param {Object} record The scene builder's record (group, mount).
- * @returns {Object} {meshes, update(t, on), values(t), dispose()}
+ * @param {Object} record The scene builder's record (group, mount, viewDistance).
+ * @param {Object|null} [room] The room's own model: the boards go on the right unless the room's furniture is there and
+ *     not on the left.
+ * @returns {Object} {meshes, side, update(t, on), values(t), dispose()}
  */
-export const createGauges = (THREE, x, record) => {
+export const createGauges = (THREE, x, record, room = null) => {
     const loop = x.ex.time ? x.ex.time.loop : 1;
     const size = x.ex.size || [1, 1, 1];
     const mounted = record.mount ? record.mount.position.y : 0;
     const readouts = (x.ex.readouts || []).map((readout) => Object.assign({}, readout, {range: rangeOf(readout.table)}));
-    const gauges = readouts.filter((r) => (r.show || []).includes('gauge')).map((readout, i) => {
+    const shownas = readouts.filter((r) => (r.show || []).includes('gauge'));
+    const front = record.viewDistance || 1.7;
+    let side = 1;
+    if (shownas.length && room) {
+        record.group.updateMatrixWorld(true);
+        const floor = record.group.getWorldPosition(new THREE.Vector3()).y;
+        const blocked = (k) => boardsBlocked(THREE, record.group, boardPlaces(size, mounted, front, shownas.length, k),
+            room, floor);
+        side = blocked(1) && !blocked(-1) ? -1 : 1;
+    }
+    const places = boardPlaces(size, mounted, front, shownas.length, side);
+    const gauges = shownas.map((readout, i) => {
         const graph = (readout.show || []).includes('graph');
         const canvas = document.createElement('canvas');
         canvas.width = 512;
@@ -203,10 +265,9 @@ export const createGauges = (THREE, x, record) => {
         const height = graph ? GAUGE[2] : GAUGE[1];
         const mesh = new THREE.Mesh(new THREE.PlaneGeometry(GAUGE[0], height),
             new THREE.MeshBasicMaterial({map: texture, transparent: true}));
-        // At the exhibit's right, about eye level for a small one, its middle for a tall one; turned a little in.
-        mesh.position.set(size[0] / 2 + 0.12 + GAUGE[0] / 2 + i * (GAUGE[0] + 0.05),
-            Math.max(1.25, Math.min(mounted + size[1] * 0.6, 1.6)), size[2] / 2);
-        mesh.rotation.y = -0.3;
+        // Beside it (boardPlaces), facing the viewing ring.
+        mesh.position.set(places[i].x, places[i].y, places[i].z);
+        mesh.rotation.y = places[i].yaw;
         mesh.name = `vrroom-exhibit-gauge-${readout.id}`;
         mesh.userData.exhibitReadout = readout.id;
         record.group.add(mesh);
@@ -215,6 +276,7 @@ export const createGauges = (THREE, x, record) => {
 
     return {
         meshes: gauges.map((g) => g.mesh),
+        side: side,
 
         /**
          * Redraw the gauges for the moment t (at most every REDRAW_EVERY ms, only what changed).

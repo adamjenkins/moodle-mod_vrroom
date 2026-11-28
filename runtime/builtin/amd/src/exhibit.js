@@ -39,6 +39,7 @@ import {getString, getStrings} from 'core/str';
 import {createTools} from 'vrroomruntime_builtin/exhibittools';
 import {createStrip} from 'vrroomruntime_builtin/exhibitxr';
 import {createGauges} from 'vrroomruntime_builtin/exhibitreadouts';
+import {attachScrollCue} from 'vrroomruntime_builtin/scrollcue';
 
 /** @var {number} Longest event id (scene_validator ID_PATTERN). */
 const ID_LENGTH = 64;
@@ -105,6 +106,23 @@ export const clockAt = (record, loop, now) => {
 };
 
 /**
+ * The room id of an exhibit's inside: in- and the exhibit id's letters and digits, at most 36 characters (a live room's
+ * poses carry it: live/codec.js isSceneId()).
+ *
+ * @param {string} itemid The placed exhibit's id.
+ * @returns {string}
+ */
+export const insideSceneId = (itemid) => `in-${String(itemid).replace(/[^A-Za-z0-9]/g, '').slice(-33)}`;
+
+/**
+ * The event id of going inside an exhibit (exhibit_view::inside_id()).
+ *
+ * @param {string} itemid The placed exhibit's id.
+ * @returns {string}
+ */
+export const insideEventId = (itemid) => `${String(itemid).slice(0, ID_LENGTH - 7)}-inside`;
+
+/**
  * Whether a received record is newer than the one shown: by its counter, then by the sender's id.
  *
  * @param {Object} a {n, from}
@@ -144,7 +162,7 @@ export const createExhibits = (THREE, env) => {
     // The headset strip's labels (exhibitxr.js draws them when a headset is in use).
     const xrlabels = {};
     const XRKEYS = ['play', 'pause', 'slower', 'faster', 'prev', 'next', 'cut', 'cutless', 'cutmore', 'xray', 'apartless',
-        'apartmore', 'layers'];
+        'apartmore', 'layers', 'inside'];
     getStrings(XRKEYS.map((key) => ({key: `exhibitxr${key}`, component: 'vrroomruntime_builtin'})))
         .then((list) => XRKEYS.forEach((key, i) => {
             xrlabels[key] = list[i];
@@ -242,7 +260,10 @@ export const createExhibits = (THREE, env) => {
         // In a headset: the controls as a strip of buttons in front of it, and a card over it (exhibitxr.js).
         x.strip = createStrip(THREE, x, record, xrlabels);
         // Its readouts (slice 4): gauges beside it, read off its shared time.
-        x.gauges = createGauges(THREE, x, record);
+        x.gauges = createGauges(THREE, x, record, typeof env.room === 'function' ? env.room() : null);
+        // Who is inside it (slice 5): a label over it, counted from the live room's peers.
+        x.insideLabel = null;
+        x.insideCount = 0;
         exhibits.set(x.id, x);
         apply(x);
     };
@@ -438,6 +459,8 @@ export const createExhibits = (THREE, env) => {
         }
         q('title').textContent = x.ex.title || x.item.name || '';
         showReadouts(x, Date.now());
+        q('insidebox').classList.toggle('d-none', !x.ex.inside || !offers(x, 'inside'));
+        showInsideCount(x);
         showTime(x);
         showLayers(x);
         showParts(x);
@@ -445,6 +468,96 @@ export const createExhibits = (THREE, env) => {
         q('followbox').classList.toggle('d-none', !env.live || x.item.follow === false);
         q('follow').checked = x.following;
         showFollowing(x);
+    };
+
+    /**
+     * How many people are inside an exhibit now (live room peers whose room is its inside), shown in the panel and
+     * as a label over it.
+     *
+     * @param {Object} x The exhibit.
+     */
+    const countInside = (x) => {
+        const live = env.live;
+        let count = 0;
+        if (x.ex.inside && live && typeof live.getPeers === 'function' && typeof live.getPeerState === 'function') {
+            const scene = insideSceneId(x.id);
+            live.getPeers().forEach((peer) => {
+                const state = peer.connected !== false ? live.getPeerState(peer.peerid) : null;
+                count += state && state.sc === scene ? 1 : 0;
+            });
+        }
+        if (count !== x.insideCount) {
+            x.insideCount = count;
+            showInsideLabel(x);
+            if (open === x) {
+                showInsideCount(x);
+            }
+        }
+    };
+
+    /**
+     * The panel's count of people inside.
+     *
+     * @param {Object} x The exhibit.
+     */
+    const showInsideCount = (x) => {
+        const line = q('insidecount');
+        if (!line) {
+            return;
+        }
+        if (!x.insideCount) {
+            line.textContent = '';
+            return;
+        }
+        getString('exhibitinsidecount', 'vrroomruntime_builtin', x.insideCount).then((text) => {
+            line.textContent = text;
+            return null;
+        }).catch((e) => Log.debug(e));
+    };
+
+    /**
+     * The label over an exhibit while people are inside it ("2 inside").
+     *
+     * @param {Object} x The exhibit.
+     */
+    const showInsideLabel = (x) => {
+        if (!x.insideCount) {
+            if (x.insideLabel) {
+                x.insideLabel.visible = false;
+            }
+            return;
+        }
+        getString('exhibitinsidecount', 'vrroomruntime_builtin', x.insideCount).then((text) => {
+            if (!x.insideLabel) {
+                const canvas = document.createElement('canvas');
+                canvas.width = 256;
+                canvas.height = 64;
+                const texture = new THREE.CanvasTexture(canvas);
+                texture.colorSpace = THREE.SRGBColorSpace;
+                x.insideLabel = new THREE.Sprite(new THREE.SpriteMaterial({map: texture, transparent: true, depthTest: false}));
+                x.insideLabel.scale.set(0.5, 0.125, 1);
+                const size = x.ex.size || [1, 1, 1];
+                x.insideLabel.position.set(0, (x.model.parent ? x.model.parent.position.y : 0) + size[1] + 0.2, 0);
+                x.insideLabel.name = 'vrroom-exhibit-insidelabel';
+                x.insideLabel.raycast = () => null;
+                x.group.add(x.insideLabel);
+            }
+            const canvas = x.insideLabel.material.map.image;
+            const ctx = canvas.getContext('2d');
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = 'rgba(18, 22, 28, 0.85)';
+            ctx.beginPath();
+            ctx.roundRect(4, 4, canvas.width - 8, canvas.height - 8, 26);
+            ctx.fill();
+            ctx.fillStyle = '#ffc107';
+            ctx.font = 'bold 30px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(text, canvas.width / 2, canvas.height / 2);
+            x.insideLabel.material.map.needsUpdate = true;
+            x.insideLabel.visible = x.insideCount > 0;
+            return null;
+        }).catch((e) => Log.debug(e));
     };
 
     /**
@@ -718,6 +831,12 @@ export const createExhibits = (THREE, env) => {
                 }
                 break;
             }
+            case 'vrroom-exhibit-inside':
+                if (x.ex.inside && offers(x, 'inside') && typeof env.goInside === 'function') {
+                    closePanel();
+                    env.goInside(x);
+                }
+                break;
             case 'vrroom-exhibit-cardclose':
                 q('card').classList.add('d-none');
                 change(x, {highlight: -1});
@@ -798,6 +917,10 @@ export const createExhibits = (THREE, env) => {
         panel.addEventListener('click', onPanelClick);
         panel.addEventListener('change', onPanelChange);
         root.addEventListener('keydown', onKey);
+        // The controls that scroll in a short view say there is more (a fade and a chevron at the cut edge).
+        if (q('body')) {
+            attachScrollCue(q('body'));
+        }
     }
 
     /**
@@ -895,6 +1018,12 @@ export const createExhibits = (THREE, env) => {
      * @param {string} action play, slower, faster, prev, next, layers, xray, cut, cutless, cutmore, apartless, apartmore.
      */
     const act = (x, action) => {
+        if (action === 'inside') {
+            if (x.ex.inside && offers(x, 'inside') && typeof env.goInside === 'function') {
+                env.goInside(x);
+            }
+            return;
+        }
         if (!(TIMEACTIONS.includes(action) ? actTime(x, action) : actLook(x, action))) {
             Log.debug(`Unknown exhibit action ${action}`);
         }
@@ -1069,6 +1198,10 @@ export const createExhibits = (THREE, env) => {
                     x.strip.setVisible(xr, x.record.rate !== 0);
                 }
                 x.gauges.update(timeOf(x, now), offers(x, 'readouts') && x.group.visible, now);
+                if (now - (x.countedAt || 0) > 1000) {
+                    x.countedAt = now;
+                    countInside(x);
+                }
             });
             if (open) {
                 showReadouts(open, now);
@@ -1142,6 +1275,39 @@ export const createExhibits = (THREE, env) => {
         isOpen: () => !!open,
 
         /**
+         * The start of going inside (on a screen, without reduced motion): the exhibit grows round its base, eased,
+         * while the viewer's vignette closes. The world moves, the visitor does not.
+         *
+         * @param {Object} x The exhibit.
+         * @param {number} ms How long.
+         * @returns {Promise} resolved when grown
+         */
+        grow(x, ms) {
+            const mount = x.model.parent || x.model;
+            return new Promise((resolve) => {
+                const start = performance.now();
+                const step = (now) => {
+                    const f = Math.min(1, (now - start) / ms);
+                    mount.scale.setScalar(1 + 5 * f * f * (3 - 2 * f));
+                    if (f < 1) {
+                        requestAnimationFrame(step);
+                    } else {
+                        resolve();
+                    }
+                };
+                requestAnimationFrame(step);
+            });
+        },
+
+        /**
+         * An exhibit by its id (the viewer's way back out of its inside).
+         *
+         * @param {string} id The item id.
+         * @returns {Object|null}
+         */
+        get: (id) => exhibits.get(id) || null,
+
+        /**
          * An exhibit's record (for tests).
          *
          * @param {string} id The item id.
@@ -1150,7 +1316,8 @@ export const createExhibits = (THREE, env) => {
         state(id) {
             const x = exhibits.get(id);
             return x ? Object.assign({t: x.ex.time ? clockAt(x.record, x.ex.time.loop, Date.now()) : null,
-                following: x.following, parts: x.parts.map((p) => p.node),
+                following: x.following, parts: x.parts.map((p) => p.node), inside: x.insideCount,
+                board: x.gauges.side,
                 readouts: x.gauges.values(timeOf(x, Date.now())).map((v) => ({id: v.id, value: v.value, text: v.text}))},
                 x.record) : null;
         },

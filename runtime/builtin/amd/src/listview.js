@@ -109,6 +109,7 @@ const exhibitContext = (item) => {
     const markers = (item.exhibit.time && item.exhibit.time.markers) || [];
     const offered = !item.tools || item.tools.readouts !== false;
     const readouts = offered ? item.exhibit.readouts || [] : [];
+    const inside = (!item.tools || item.tools.inside !== false) ? item.exhibit.inside || null : null;
     return {
         summary: plainText(item.exhibit.summary || ''),
         parts: (item.exhibit.parts || []).map((p) => ({title: plainText(p.title || p.node), text: plainText(p.text || '')})),
@@ -118,6 +119,10 @@ const exhibitContext = (item) => {
         readoutheads: readouts.map((r) => ({title: plainText(r.unit ? `${r.title || r.id} (${r.unit})` : r.title || r.id)})),
         readoutrows: markers.map((m) => ({moment: plainText(m.title || m.id),
             cells: readouts.map((r) => ({value: shown(valueAt(r.table, m.t))}))})),
+        // Its inside (slice 5): how much bigger, and the rides (the list view cannot go in: it says what is there).
+        hasinside: !!inside,
+        insidescale: inside ? Math.round(inside.scale || 1) : 0,
+        insiderides: inside ? (inside.rides || []).map((r) => ({title: plainText(r.title || r.id)})) : [],
     };
 };
 

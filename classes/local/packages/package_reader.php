@@ -43,7 +43,16 @@ final class package_reader {
     public const SCHEMA = 'vrroom-package/1';
 
     /** @var string[] Exhibit keys of later slices (cutaway, explode, scale travel, readouts, simulations). */
-    public const LATER_KEYS = ['inside', 'sim'];
+    public const LATER_KEYS = ['sim'];
+
+    /** @var int Most rides an inside has. */
+    public const MAX_RIDES = 8;
+
+    /** @var int Most points of a ride's path. */
+    public const MAX_PATH = 200;
+
+    /** @var float Farthest an inside's point may be from its origin (m). */
+    public const INSIDE_REACH = 500.0;
 
     /** @var int Most readouts an exhibit has (the design's limit: the list view stays readable). */
     public const MAX_READOUTS = 12;
@@ -538,7 +547,7 @@ final class package_reader {
      */
     private function exhibit(array $package, array $files, array $stats, array $texts): array {
         $known = ['schema', 'kind', 'id', 'version', 'title', 'summary', 'licence', 'credits', 'source', 'ages', 'subjects',
-            'review', 'requires', 'model', 'size', 'layers', 'parts', 'time', 'cut', 'explode', 'readouts'];
+            'review', 'requires', 'model', 'size', 'layers', 'parts', 'time', 'cut', 'explode', 'readouts', 'inside'];
         foreach (array_keys($package) as $key) {
             if (!in_array($key, $known, true)) {
                 $this->fail('package.json', (string)$key, in_array($key, self::LATER_KEYS, true)
@@ -639,7 +648,117 @@ final class package_reader {
         if (array_key_exists('readouts', $package)) {
             $exhibit['readouts'] = $this->exhibit_readouts($package['readouts'], $exhibit['time'] ?? null, $text);
         }
+        if (array_key_exists('inside', $package)) {
+            $exhibit['inside'] = $this->exhibit_inside($package['inside'], $files, $exhibit['model'], $text);
+        }
         return $exhibit;
+    }
+
+    /**
+     * An exhibit's inside (slice 5, scale travel): its own small room at walking scale, entered from the exhibit. Its
+     * model (and walk mesh) are other models of the package; where one arrives, the rides along fixed paths (each left
+     * at any moment in the viewer) and the still view (a seat with no motion).
+     *
+     * @param mixed $inside package.json's inside.
+     * @param array $files The package's files.
+     * @param string $outside The exhibit's own model.
+     * @param callable $text (key, value) → the lang key, or '' (failed).
+     * @return array|null {model, walk, scale, entry: {position, yaw}, rides: [{id, title, path, speed}], still}
+     */
+    private function exhibit_inside($inside, array $files, string $outside, callable $text): ?array {
+        if (!is_array($inside) || array_is_list($inside)) {
+            $this->fail('package.json', 'inside', 'must be an object {model, walk, scale, entry, rides, still}');
+            return null;
+        }
+        $glb = fn($path) => is_string($path) && str_starts_with($path, 'models/') && self::type_of($path) === 'glb'
+            && isset($files[$path]) && $path !== $outside;
+        if (!$glb($inside['model'] ?? null)) {
+            $this->fail('package.json', 'inside.model', 'must name the inside\'s own model in the package: models/<name>.glb, '
+                . 'not the exhibit\'s');
+            return null;
+        }
+        $walk = $inside['walk'] ?? null;
+        if ($walk !== null && (!$glb($walk) || $walk === $inside['model'])) {
+            $this->fail('package.json', 'inside.walk', 'must name the inside\'s walk mesh in the package: models/<name>.glb');
+            return null;
+        }
+        $scale = $inside['scale'] ?? 1;
+        if ((!is_int($scale) && !is_float($scale)) || $scale < 1 || $scale > 1e9) {
+            $this->fail('package.json', 'inside.scale', 'must be how many times bigger the inside is shown, 1 or more');
+            return null;
+        }
+        $entry = $this->inside_place($inside['entry'] ?? null, 'inside.entry');
+        $still = array_key_exists('still', $inside) ? $this->inside_place($inside['still'], 'inside.still') : null;
+        $rides = $inside['rides'] ?? [];
+        if (!is_array($rides) || !array_is_list($rides) || count($rides) > self::MAX_RIDES) {
+            $this->fail('package.json', 'inside.rides', 'must be a list of at most ' . self::MAX_RIDES . ' rides');
+            $rides = [];
+        }
+        $kept = [];
+        foreach ($rides as $i => $ride) {
+            $where = "inside.rides[{$i}]";
+            $id = is_array($ride) ? ($ride['id'] ?? null) : null;
+            if (!is_string($id) || preg_match(self::NAME_PATTERN, $id) !== 1 || isset($kept[$id])) {
+                $this->fail('package.json', "{$where}.id", 'must be a new name of lower-case letters, digits and dashes');
+                continue;
+            }
+            $path = $ride['path'] ?? null;
+            $points = is_array($path) && array_is_list($path) && count($path) >= 2 && count($path) <= self::MAX_PATH
+                ? array_map(fn($p) => $this->inside_point($p), $path) : [null];
+            if (in_array(null, $points, true)) {
+                $this->fail('package.json', "{$where}.path", 'must be 2 to ' . self::MAX_PATH . ' points [x, y, z] (feet '
+                    . 'heights, metres, within ' . (int)self::INSIDE_REACH . ' of the inside\'s origin)');
+                continue;
+            }
+            $speed = $ride['speed'] ?? 1.0;
+            if ((!is_int($speed) && !is_float($speed)) || $speed < 0.1 || $speed > 5) {
+                $this->fail('package.json', "{$where}.speed", 'must be a speed in metres a second, 0.1 to 5 (slow is kinder)');
+                continue;
+            }
+            $kept[$id] = ['id' => $id, 'title' => $text("{$where}.title", $ride['title'] ?? null), 'path' => $points,
+                'speed' => (float)$speed];
+        }
+        if (!$entry) {
+            return null;
+        }
+        return ['model' => $inside['model'], 'walk' => $walk, 'scale' => (float)$scale, 'entry' => $entry,
+            'rides' => array_values($kept), 'still' => $still];
+    }
+
+    /**
+     * A place inside: {position: [x, y, z], yaw: degrees}.
+     *
+     * @param mixed $place The place.
+     * @param string $where Its key in package.json.
+     * @return array|null {position, yaw}
+     */
+    private function inside_place($place, string $where): ?array {
+        $point = is_array($place) ? $this->inside_point($place['position'] ?? null) : null;
+        $yaw = is_array($place) ? ($place['yaw'] ?? 0) : null;
+        if (!$point || (!is_int($yaw) && !is_float($yaw)) || abs($yaw) > 360) {
+            $this->fail('package.json', $where, 'must be {position: [x, y, z], yaw: degrees}, within '
+                . (int)self::INSIDE_REACH . ' m of the inside\'s origin');
+            return null;
+        }
+        return ['position' => $point, 'yaw' => (float)$yaw];
+    }
+
+    /**
+     * A point inside: [x, y, z], each a number within INSIDE_REACH.
+     *
+     * @param mixed $point The point.
+     * @return float[]|null
+     */
+    private function inside_point($point): ?array {
+        if (!is_array($point) || !array_is_list($point) || count($point) !== 3) {
+            return null;
+        }
+        foreach ($point as $v) {
+            if ((!is_int($v) && !is_float($v)) || abs($v) > self::INSIDE_REACH) {
+                return null;
+            }
+        }
+        return array_map('floatval', $point);
     }
 
     /**
