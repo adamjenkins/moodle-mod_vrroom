@@ -14,6 +14,9 @@
   live room reads the same value at the same moment, and the room's list view gives each value at the marked moments.
   Reading a gauge counts as a task event, so a question at a station ("What is the pressure at delivery?") can be
   answered from it and marked by Moodle. A teacher can hide the readouts.
+- **Download a room file**: a room or exhibit file (.vrpack) can be downloaded again exactly as it was uploaded:
+  from the site's room library (for those who manage it), and, for those who may edit the activity's room, from
+  the activity's settings ("Room files of this activity") and from the chosen exhibit in the room editor.
 - **Dance**: a Dance button (beside Stand up) opens the avatar's moves; choosing one plays it, and in a live room
   everyone sees it at the same moment, also people who arrive part way. One move at a time, with a short pause
   before the next; walking, sitting down, standing up or raising a hand ends it. Seated, only the wave. Others' moves

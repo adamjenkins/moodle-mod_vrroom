@@ -57,7 +57,8 @@ const STRINGKEYS = [
     'packagegroup', 'packageupload',
     'editorenvironmentpanorama', 'editorpanoramaupload', 'editorpanoramapreview', 'editornorthoffset',
     'editorplacementyaw', 'editorplacementpitch', 'editorplacementdistance', 'editorpicturealt',
-    'editoraddexhibit', 'editorexhibitpackage', 'editorexhibitmissing', 'editorexhibittool_parts', 'editorexhibittool_layers',
+    'editoraddexhibit', 'editorexhibitpackage',
+    'packagedownload', 'editorexhibitmissing', 'editorexhibittool_parts', 'editorexhibittool_layers',
     'editorexhibittool_time', 'editorexhibitopenat', 'editorexhibitopenspeed', 'editorexhibitopenpaused',
     'editorexhibitopenlayer', 'editorexhibitfollow', 'editorexhibittool_cut', 'editorexhibittool_xray',
     'editorexhibittool_readouts', 'editorexhibittool_explode', 'editorexhibitopencut', 'editorexhibitopenexplode',
@@ -211,7 +212,9 @@ const start = (container, model, context, str) => {
         if (!ex) {
             options.unshift(option(object.package || '', str.editorexhibitmissing, true));
         }
-        list.push(selectField(str.editorexhibitpackage, 'package', 'select', options));
+        // The chosen exhibit's file, to download as it was uploaded (packagedownload.php).
+        list.push(selectField(str.editorexhibitpackage, 'package', 'select', options,
+            ex && ex.downloadurl ? {download: {url: ex.downloadurl, label: `${str.packagedownload}: ${ex.title}`}} : {}));
         const tools = object.tools || {};
         const has = {parts: !ex || ex.parts.length > 0, layers: !ex || ex.layers.length > 0, time: !ex || !!ex.time,
             cut: !ex || !!ex.cut, xray: !ex || ex.layers.some((l) => l.xray), explode: !ex || !!ex.explode,

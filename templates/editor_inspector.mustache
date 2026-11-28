@@ -98,6 +98,9 @@
             {{/optgroups}}
         </select>
         {{/isselect}}
+        {{#download}}
+        <a class="btn btn-sm btn-outline-secondary mt-1" href="{{url}}" download>{{label}}</a>
+        {{/download}}
         {{#preview}}
         <figure class="vrroom-envpreview mt-2 mb-0">
             {{#url}}

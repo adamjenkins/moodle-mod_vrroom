@@ -1336,7 +1336,9 @@ final class editor_manager {
      * @return array
      */
     public static function client_exhibit(\stdClass $row): array {
-        return \mod_vrroom\local\packages\exhibit_view::describe($row);
+        // The room editor (mod/vrroom:manage) also gets the address that downloads the package as it was uploaded.
+        return \mod_vrroom\local\packages\exhibit_view::describe($row)
+            + ['downloadurl' => \mod_vrroom\local\packages\package_store::download_url($row)->out(false)];
     }
 
     /**

@@ -74,6 +74,30 @@ final class package_test extends \advanced_testcase {
     }
 
     /**
+     * The package kept as uploaded: the library's and an activity's copy give back the same bytes (the hash kept with
+     * the package), under its id and version; the download address names the row.
+     */
+    public function test_original_and_download_url(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $vrroom = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id]);
+        $zip = $this->cafe();
+        $libraryid = package_store::upload($zip, 0, 2)['id'];
+        $copyid = package_store::copy_to_activity($libraryid, (int)$vrroom->id);
+        foreach ([$libraryid, $copyid] as $id) {
+            $row = package_store::get($id);
+            $file = package_store::original($row);
+            $this->assertNotNull($file);
+            $this->assertSame(hash_file('sha256', $zip), hash('sha256', $file->get_content()));
+            $this->assertSame($row->sha256, hash('sha256', $file->get_content()));
+            $this->assertSame("{$row->packageid}-{$row->version}.vrpack", $file->get_filename());
+            $url = package_store::download_url($row)->out_as_local_url(false);
+            $this->assertSame('/mod/vrroom/packagedownload.php?id=' . $id, $url);
+        }
+    }
+
+    /**
      * A small GLB whose JSON is the given array.
      *
      * @param array $gltf The JSON.

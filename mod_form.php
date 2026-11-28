@@ -29,6 +29,7 @@ require_once($CFG->dirroot . '/course/moodleform_mod.php');
 use mod_vrroom\local\grading\grader;
 use mod_vrroom\local\instance_manager;
 use mod_vrroom\local\live_settings;
+use mod_vrroom\local\packages\package_store;
 use mod_vrroom\local\questions\mode;
 use mod_vrroom\local\runtime\preflight;
 use mod_vrroom\local\runtime\registry as runtime_registry;
@@ -160,6 +161,9 @@ class mod_vrroom_mod_form extends moodleform_mod {
                 get_string('notemplates', 'vrroom')
             );
         }
+
+        // This activity's own room and exhibit files, to download as they were uploaded.
+        $this->add_package_downloads($mform);
 
         // Live mode.
         $this->define_live_mode($mform);
@@ -611,5 +615,39 @@ class mod_vrroom_mod_form extends moodleform_mod {
                 $data->{$key} = $value;
             }
         }
+    }
+
+    /**
+     * This activity's own room packages (rooms and exhibits uploaded to it), each with a link that downloads it as it
+     * was uploaded: for those who may edit the activity's room (mod/vrroom:manage).
+     *
+     * @param \MoodleQuickForm $mform The form.
+     */
+    private function add_package_downloads(\MoodleQuickForm $mform): void {
+        if (empty($this->_instance) || empty($this->_cm)) {
+            return;
+        }
+        if (!has_capability('mod/vrroom:manage', context_module::instance($this->_cm->id))) {
+            return;
+        }
+        $rows = package_store::list((int)$this->_instance);
+        if (!$rows) {
+            return;
+        }
+        $items = array_map(function ($row) {
+            $title = format_string($row->title) . ' (' . s($row->version) . ')';
+            return html_writer::tag('li', $title . ' ' . html_writer::link(
+                package_store::download_url($row),
+                get_string('packagedownload', 'vrroom'),
+                ['aria-label' => get_string('packagedownload', 'vrroom') . ': ' . $title]
+            ));
+        }, array_values($rows));
+        $mform->addElement(
+            'static',
+            'packagedownloads',
+            get_string('packagedownloads', 'vrroom'),
+            html_writer::tag('ul', implode('', $items), ['class' => 'list-unstyled mb-0'])
+        );
+        $mform->addHelpButton('packagedownloads', 'packagedownloads', 'vrroom');
     }
 }

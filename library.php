@@ -110,8 +110,15 @@ if (!$rows) {
             ['class' => 'btn btn-sm btn-outline-danger', 'aria-label' => get_string('libraryremove', 'mod_vrroom') . ': '
             . format_string($row->title)]
         );
+        // The package as it was added, unchanged (packagedownload.php).
+        $download = html_writer::link(
+            package_store::download_url($row),
+            get_string('packagedownload', 'mod_vrroom'),
+            ['class' => 'btn btn-sm btn-outline-secondary me-2', 'aria-label' => get_string('packagedownload', 'mod_vrroom')
+            . ': ' . format_string($row->title)]
+        );
         $table->data[] = [format_string($row->title), s($row->packageid), s($row->version),
-            userdate($row->timecreated, get_string('strftimedatetimeshort', 'langconfig')), $button];
+            userdate($row->timecreated, get_string('strftimedatetimeshort', 'langconfig')), $download . $button];
     }
     echo html_writer::table($table);
 }

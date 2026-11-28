@@ -292,6 +292,36 @@ final class package_store {
     }
 
     /**
+     * The package file as it was uploaded (.vrpack, kept under /_package/).
+     *
+     * @param \stdClass $row The package.
+     * @return \stored_file|null
+     */
+    public static function original(\stdClass $row): ?\stored_file {
+        [$context, $area] = self::place((int)$row->vrroomid);
+        $files = get_file_storage()->get_directory_files(
+            $context->id,
+            'mod_vrroom',
+            $area,
+            (int)$row->id,
+            '/_package/',
+            false,
+            false
+        );
+        return $files ? reset($files) : null;
+    }
+
+    /**
+     * The address that downloads a package as it was uploaded (packagedownload.php).
+     *
+     * @param \stdClass $row The package.
+     * @return \moodle_url
+     */
+    public static function download_url(\stdClass $row): \moodle_url {
+        return new \moodle_url('/mod/vrroom/packagedownload.php', ['id' => (int)$row->id]);
+    }
+
+    /**
      * One file of a package.
      *
      * @param \stdClass $row The package.
