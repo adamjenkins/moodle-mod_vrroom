@@ -61,6 +61,7 @@ final class environment_registry_polish_test extends \advanced_testcase {
                 'node' => 'frame-1-picture'],
             ['name' => 'front_screen', 'kind' => 'screen', 'position' => [0, 2.2, -9.9], 'yaw' => 0, 'size' => [4, 2.25]],
         ];
+        $room['stages'] = [['name' => 'stage', 'min' => [-2, 0, -9], 'max' => [2, 2, -7]]];
         $room['seats'] = [
             ['name' => 'row1_seat1', 'position' => [-1, 0.45, 2], 'yaw' => 180, 'approach' => [-1, 0, 2.6], 'trigger' => 'chair-1'],
             ['name' => 'row1_seat2', 'position' => [1, 0.45, 2], 'yaw' => 180, 'approach' => [1, 0, 2.6]],
@@ -130,6 +131,7 @@ final class environment_registry_polish_test extends \advanced_testcase {
         $this->assertNull($def['seats'][1]['trigger']);
         // No walk mesh, no cut-back.
         $this->assertSame(0.0, $def['walkclear']);
+        $this->assertSame([['name' => 'stage', 'min' => [-2.0, 0.0, -9.0], 'max' => [2.0, 2.0, -7.0]]], $def['stages']);
 
         $this->assertSame('audio/ogg', environment_registry::get_file('testpack', 'a', 'ambient.ogg')['mimetype']);
         $this->assertSame('image/jpeg', environment_registry::get_file('testpack', 'a', 'env.jpg')['mimetype']);
@@ -196,7 +198,7 @@ final class environment_registry_polish_test extends \advanced_testcase {
         $this->assertStringContainsString($expected, implode("\n", $parsed['errors']));
         $this->assertStringContainsString("({$key} ignored)", implode("\n", $parsed['errors']));
         // The other optional keys survive.
-        foreach (array_diff(['view', 'ambient', 'env', 'roleplay', 'slides', 'slots', 'seats'], [$key]) as $other) {
+        foreach (array_diff(['view', 'ambient', 'env', 'roleplay', 'slides', 'slots', 'seats', 'stages'], [$key]) as $other) {
             $this->assertArrayHasKey($other, $parsed['rooms']['a']);
         }
     }
@@ -248,6 +250,10 @@ final class environment_registry_polish_test extends \advanced_testcase {
             'slot bad node' => ['slots', [array_merge($slot, ['node' => 'a node'])], 'slots[0].node must match'],
             'walkclear negative' => ['walkclear', -0.1, 'walkclear must be 0 to'],
             'walkclear too big' => ['walkclear', 0.8, 'walkclear must be 0 to'],
+            'stage upside down' => ['stages', [['name' => 'stage', 'min' => [0, 1, 0], 'max' => [1, 0, 1]]],
+                'stages[0] must have min and max'],
+            'stage outside' => ['stages', [['name' => 'stage', 'min' => [0, 0, 0], 'max' => [1, 2, 50]]],
+                'stages[0] is outside bounds'],
             'seats not a list' => ['seats', ['a' => 1], 'seats must be a list'],
             'seat bad name' => ['seats', [['name' => 'Row 1'] + $seat], 'seats[0].name must match'],
             'seat twice' => ['seats', [$seat, $seat], 'seats[1].name "seat_1" is not unique'],

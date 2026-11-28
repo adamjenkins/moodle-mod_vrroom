@@ -95,7 +95,7 @@ final class environment_registry {
     public const FLOOR_KEYS = ['walk', 'levels', 'links'];
     /** @var string[] Every optional key a room keeps working without: a bad one is dropped, never the room. */
     public const OPTIONAL_KEYS = ['walk', 'levels', 'links', 'view', 'ambient', 'env', 'roleplay', 'slides', 'slots', 'seats',
-        'lecterns', 'walkclear'];
+        'lecterns', 'walkclear', 'stages', 'creatures', 'floor'];
     /** @var string Pattern of an ambient sound file name (a file in the room's own folder). */
     public const AMBIENT_PATTERN = '/^[a-z0-9][a-z0-9_-]{0,39}\.(ogg|mp3|wav)$/';
     /** @var string Pattern of an environment map image file name (a file in the room's own folder). */
@@ -135,6 +135,9 @@ final class environment_registry {
 
     /** @var int Most lecterns a room may declare. */
     public const MAX_LECTERNS = 8;
+
+    /** @var int Most stages (boxes where a speaker is heard by the whole room) a room may declare. */
+    public const MAX_STAGES = 8;
 
     /** @var float Most a walk mesh may be declared cut back from the room's geometry ('walkclear', m). */
     public const MAX_WALKCLEAR = 0.5;
@@ -311,6 +314,7 @@ final class environment_registry {
             'seats' => [],
             'lecterns' => [],
             'walkclear' => 0.0,
+            'stages' => [],
             'pack' => $pack,
             'room' => $room,
             'credit' => '',
@@ -751,6 +755,7 @@ final class environment_registry {
         self::check_slots($room, $errors);
         self::check_seats($room, $errors);
         self::check_lecterns($room, $errors);
+        self::check_stages($room, $errors);
         if (array_key_exists('walkclear', $room)) {
             // How far the room's walk mesh is cut back from its own geometry: paths keep only the rest of their
             // clearance from it (nav.js). Only with a walk mesh.
@@ -1311,6 +1316,40 @@ final class environment_registry {
     }
 
     /**
+     * Check a room's stages: at most MAX_STAGES, each a unique name and a box [min, max] (min below max on every axis)
+     * inside the room's bounds. Someone standing in a stage is heard by everyone in a live room (as a PA).
+     *
+     * @param array $room manifest room
+     * @param string[] $errors errors, appended to
+     */
+    private static function check_stages(array $room, array &$errors): void {
+        if (!array_key_exists('stages', $room)) {
+            return;
+        }
+        $stages = $room['stages'];
+        if (!is_array($stages) || !array_is_list($stages) || count($stages) > self::MAX_STAGES) {
+            $errors[] = 'stages must be a list of at most ' . self::MAX_STAGES . ' stages';
+            return;
+        }
+        $bounds = $room['bounds'] ?? null;
+        $okbounds = self::is_box($bounds);
+        $names = [];
+        foreach ($stages as $i => $stage) {
+            $name = is_array($stage) ? ($stage['name'] ?? null) : null;
+            if (!is_string($name) || preg_match(self::SLOT_NAME_PATTERN, $name) !== 1 || isset($names[$name])) {
+                $errors[] = "stages[{$i}].name must be a unique name matching " . self::SLOT_NAME_PATTERN;
+            } else {
+                $names[$name] = true;
+            }
+            if (!self::is_box($stage)) {
+                $errors[] = "stages[{$i}] must have min and max, min below max";
+            } else if ($okbounds && (!self::in_bounds($stage['min'], $bounds) || !self::in_bounds($stage['max'], $bounds))) {
+                $errors[] = "stages[{$i}] is outside bounds";
+            }
+        }
+    }
+
+    /**
      * Check a room's role-play spots: at most MAX_ROLEPLAY, each a name, two placements a and b inside
      * bounds and optional roles (exactly two, each a name and a prompt).
      *
@@ -1738,6 +1777,8 @@ final class environment_registry {
             'seats' => self::def_seats($raw),
             'lecterns' => self::def_lecterns($raw),
             'walkclear' => (float)($raw['walkclear'] ?? 0),
+            'stages' => array_map(fn($st) => ['name' => $st['name'], 'min' => array_map('floatval', $st['min']),
+                'max' => array_map('floatval', $st['max'])], $raw['stages'] ?? []),
             'pack' => $pack,
             'room' => $room,
             'credit' => $raw['credit'],
