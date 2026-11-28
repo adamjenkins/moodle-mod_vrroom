@@ -735,6 +735,33 @@ final class editor_manager_test extends \advanced_testcase {
     }
 
     /**
+     * In a room with levels a zone may stand on any of its floors (the 3D room tests the walker's feet on the floor
+     * they are on), and one that reaches none of them is refused.
+     */
+    public function test_bounds_levels(): void {
+        $fx = $this->setup_activity();
+        $document = $this->load_document($fx);
+        $def = environment_registry::get('vrroom/airport');
+        $this->assertNotNull($def, 'The built-in airport room is there.');
+        $this->assertSame(3.8, $def['levels'][1]['y']);
+        $document['scenes'][0]['environment'] = $def['environment'];
+        $document['scenes'][0]['spawn'][0]['position'] = $def['spawn']['position'];
+        $zone = $document['scenes'][0]['zones'][0];
+        $room = $document['scenes'][0]['name'];
+
+        // On the gallery (3.8 m), at a station's height above it: saved.
+        $document['scenes'][0]['zones'][0]['center'] = [13.45, 5.3, -5];
+        $document['scenes'][0]['zones'][0]['size'] = [3, 3, 3];
+        $this->save_document($fx, $document);
+
+        // Between the floors, reaching neither: refused by name.
+        $document = $this->load_document($fx);
+        $document['scenes'][0]['zones'][0]['center'] = [13.45, 9, -5];
+        $expected = get_string('erroreditorzoneoutside', 'mod_vrroom', (object)['name' => $zone['name'], 'room' => $room]);
+        $this->assert_save_fails($fx, $document, 'erroreditorinvalid', s($expected));
+    }
+
+    /**
      * A room model uploaded without bounds is not checked for bounds, but must be a real GLB file.
      */
     public function test_model_environment(): void {

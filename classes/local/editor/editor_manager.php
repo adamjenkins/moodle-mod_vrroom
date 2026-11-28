@@ -804,6 +804,24 @@ final class editor_manager {
     }
 
     /**
+     * The heights of a room's floors where walkers' feet are: 0, and each level of a room pack room with levels.
+     *
+     * @param mixed $environment The scene's environment.
+     * @return float[]
+     */
+    private static function floor_heights($environment): array {
+        $floors = [0.0];
+        if (is_array($environment) && ($environment['type'] ?? '') === 'pack' && is_string($environment['pack'] ?? null)
+                && is_string($environment['room'] ?? null)) {
+            $def = environment_registry::get_pack_room($environment['pack'], $environment['room']);
+            foreach ($def['levels'] ?? [] as $level) {
+                $floors[] = (float)$level['y'];
+            }
+        }
+        return array_values(array_unique($floors, SORT_REGULAR));
+    }
+
+    /**
      * Refuse start points and zone centres outside the walkable area of their room.
      *
      * The walkable area is what the viewer clamps the student to (scene_validator::walkable_bounds()).
@@ -845,11 +863,16 @@ final class editor_manager {
             $old = $before[$scene['id']] ?? null;
             $samearea = $old !== null && $old['bounds'] == $bounds;
             $room = self::label($scene['name'], $context);
+            $floors = self::floor_heights($scene['environment']);
             foreach (['spawn' => 'position', 'zones' => 'center'] as $list => $key) {
                 foreach ($scene[$list] ?? [] as $j => $item) {
-                    // The 3D room tests the walker's feet (y = 0) against a zone, so a zone must reach the floor.
-                    $reachesfloor = $list !== 'zones' || abs((float)($item[$key][1] ?? 0))
-                        <= abs((float)($item['size'][1] ?? 0)) / 2 + 1e-6;
+                    // The 3D room tests the walker's feet (on one of the room's floors) against a zone, so a zone must
+                    // reach a floor.
+                    $reachesfloor = $list !== 'zones';
+                    foreach ($floors as $floor) {
+                        $reachesfloor = $reachesfloor || abs((float)($item[$key][1] ?? 0) - $floor)
+                            <= abs((float)($item['size'][1] ?? 0)) / 2 + 1e-6;
+                    }
                     if ($reachesfloor && scene_validator::inside_bounds($item[$key], $bounds)) {
                         continue;
                     }

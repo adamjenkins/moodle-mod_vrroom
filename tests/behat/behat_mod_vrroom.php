@@ -29,6 +29,7 @@ require_once(__DIR__ . '/../../../../lib/behat/behat_base.php');
 
 use Behat\Gherkin\Node\TableNode;
 use Behat\Mink\Exception\ExpectationException;
+use Moodle\BehatExtension\Exception\SkippedException;
 
 /**
  * Steps that drive the VR room room through the test hooks the built-in viewer exposes, open the
@@ -39,6 +40,25 @@ use Behat\Mink\Exception\ExpectationException;
  * carries data-vrroom-editor-ready once its document has loaded.
  */
 class behat_mod_vrroom extends behat_base {
+
+    /**
+     * Skip the scenario unless the built-in run mode is the only installed one that can host live rooms (what CI
+     * installs). Another live-capable run mode (the companion) keeps live mode available whatever the built-in
+     * run mode's own setting says.
+     *
+     * @Given /^the built-in run mode is the only one that can host live rooms$/
+     */
+    public function the_builtin_run_mode_is_the_only_live_one(): void {
+        $others = [];
+        foreach (\mod_vrroom\local\runtime\registry::get_all() as $name => $runtime) {
+            if ($name !== 'builtin' && $runtime->capabilities()->maxusers >= 2) {
+                $others[] = $name;
+            }
+        }
+        if ($others) {
+            throw new SkippedException('Another run mode can host live rooms here: ' . implode(', ', $others) . '.');
+        }
+    }
     /** @var string CSS selector of a started room. */
     private const READY_SELECTOR = '[data-region="vrroom-root"][data-vrroom-ready]';
 

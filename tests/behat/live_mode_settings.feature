@@ -4,6 +4,10 @@ Feature: A teacher turns on live mode for a VR room activity
   As a teacher
   I need to turn on live mode and choose how many rooms there are and how many people a room holds
 
+  The scenario tagged @vrroom_builtin_live_only turns off the built-in run mode's live rooms and expects no live mode
+  at all, so it runs only where the built-in run mode is the only one that can host live rooms (as in CI). On a site
+  with another live-capable run mode installed (the companion) it is skipped: live mode stays available there.
+
   Background:
     Given the following "users" exist:
       | username | firstname | lastname | email                |
@@ -80,8 +84,10 @@ Feature: A teacher turns on live mode for a VR room activity
     And I press "Save and display"
     Then I should see "With fixed rooms, choose from 1 to 20 rooms."
 
+  @vrroom_builtin_live_only
   Scenario: Live mode cannot be chosen when it is turned off on the site
-    Given the following config values are set as admin:
+    Given the built-in run mode is the only one that can host live rooms
+    And the following config values are set as admin:
       | liveenabled | 0 | vrroomruntime_builtin |
     When I am on the "Museum walk" "vrroom activity editing" page logged in as "teacher1"
     And I expand all fieldsets
