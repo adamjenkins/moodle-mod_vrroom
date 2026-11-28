@@ -51,6 +51,7 @@ import {createRolePlay} from 'vrroomruntime_builtin/rolecard';
 import {createSlides} from 'vrroomruntime_builtin/slides';
 import {applySlotPictures} from 'vrroomruntime_builtin/slotpictures';
 import {createSeats} from 'vrroomruntime_builtin/seats';
+import {MAX_ACTORS} from 'vrroomruntime_builtin/live/codec';
 import {createHands} from 'vrroomruntime_builtin/raisehand';
 import {createDance} from 'vrroomruntime_builtin/dance';
 import {createScreens} from 'vrroomruntime_builtin/screens';
@@ -2172,6 +2173,16 @@ const run = (p) => {
             return null;
         }).catch((e) => Log.debug(e));
     };
+    // The shared actors this browser drives in a live room: the creatures' and the patrolling characters', sent together
+    // with its poses ("actors1"; codec MAX_ACTORS).
+    const actorlists = {creatures: null, characters: null};
+    const publishActors = (who, list) => {
+        actorlists[who] = Array.isArray(list) && list.length ? list : null;
+        const all = [].concat(actorlists.creatures || [], actorlists.characters || []);
+        if (p.live && typeof p.live.setActors === 'function') {
+            p.live.setActors(all.length ? all.slice(0, MAX_ACTORS) : null);
+        }
+    };
     // Scripted characters (characters.js): the avatar code loads only for a room that has some.
     const characters = createCharacters(THREE, {
         camera: camera, canvas: canvas, stage: stage,
@@ -2185,6 +2196,12 @@ const run = (p) => {
         loadModel: () => new Promise((resolve, reject) => {
             window.require(['vrroomruntime_builtin/live/avatarmodel'], resolve, reject);
         }),
+        // Patrols: the walker's paths, run by one browser in a live room (as the cat), sent with its poses.
+        findPath: (from, to) => controls.findPathBetween(from, to),
+        drives: () => !p.live || !p.live.isJoined() || p.live.drivesActors(sceneid()),
+        publish: (actors) => publishActors('characters', actors),
+        people: () => [controls.getPosition()].concat(avatars
+            ? avatars.getPeerPositions3D().map((pos) => [pos[0], pos[1] - EYE, pos[2]]) : []),
     });
     characterPosts = () => characters.posts();
     // Creatures (creatures.js): the cat's body code loads only for a room that has one.
@@ -2197,18 +2214,14 @@ const run = (p) => {
         // In a live room one browser drives the creatures (the lowest peer id in the room) and the others show
         // what it sends with its poses ("actors1").
         drives: () => !p.live || !p.live.isJoined() || p.live.drivesActors(sceneid()),
-        publish: (actors) => {
-            if (p.live && typeof p.live.setActors === 'function') {
-                p.live.setActors(actors);
-            }
-        },
+        publish: (actors) => publishActors('creatures', actors),
         // Who is in the room: the visitor's feet and the others' (live), for the creatures to keep away from.
         people: () => [{id: 'me', pos: controls.getPosition()}].concat(avatars
             ? avatars.getPeerPositions3D().map((pos, i) => ({id: 'peer' + i, pos: [pos[0], pos[1] - EYE, pos[2]]})) : []),
     });
     // A slide shown by someone else in the live room (followSlides()).
     const unslides = followSlides(p.live, screens, config);
-    const unactors = followActors(p.live, creatures, sceneid);
+    const unactors = followActors(p.live, creatures, sceneid).concat(followActors(p.live, characters, sceneid));
     // Stages: a speaker on one is heard by the whole live room (live/voice, live/stage).
     const unstages = followStages(p.live, root);
     const setStages = () => {
@@ -3054,6 +3067,8 @@ const run = (p) => {
         hands: () => (hands ? hands.state() : null),
         handAct: (action, peerid) => (hands ? hands.act(action, peerid) : null),
         dance: () => (dance ? dance.state() : null),
+        // The characters: where each is and what its patrol is doing (G3).
+        characters: () => characters.state(),
         danceAct: (what) => (dance ? dance.act(what) : null),
         // Send a dance record as it is, a name no browser knows included (tests: what receivers ignore).
         danceSend: (record) => (p.live && p.live.setDance ? p.live.setDance(record) : null),

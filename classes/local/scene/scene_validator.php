@@ -54,6 +54,10 @@ final class scene_validator {
     public const MAX_CREATURES = 6;
     /** @var string[] Routines of a character. */
     public const ROUTINES = ['stand', 'sit', 'patrol'];
+    /** @var int Most points a patrolling character walks between. */
+    public const MAX_PATROL_POINTS = 6;
+    /** @var int Most patrolling characters in a room (they travel with the live room's actors, codec MAX_ACTORS). */
+    public const MAX_PATROLS = 6;
     /** @var string[] Interactable kinds. */
     public const KINDS = ['hotspot', 'model', 'image', 'text', 'portal', 'grabbable', 'media', 'exhibit'];
 
@@ -562,6 +566,7 @@ final class scene_validator {
             return;
         }
         $text = fn($v) => is_string($v) && \core_text::strlen($v) <= self::MAX_LINE_TEXT;
+        $patrols = 0;
         foreach ($characters as $i => $c) {
             $where = "characters[{$i}]";
             if (!is_array($c)) {
@@ -592,6 +597,27 @@ final class scene_validator {
             $routine = $c['routine']['kind'] ?? 'stand';
             if (!in_array($routine, self::ROUTINES, true)) {
                 $errors[] = "{$where}.routine.kind must be one of " . implode(', ', self::ROUTINES);
+            }
+            if ($routine === 'patrol') {
+                // Walking between 2-6 points of the room, pausing at each (characters.js); at most MAX_PATROLS a room.
+                $patrols++;
+                $points = $c['routine']['points'] ?? null;
+                $ok = is_array($points) && array_is_list($points) && count($points) >= 2
+                    && count($points) <= self::MAX_PATROL_POINTS;
+                foreach ($ok ? $points : [] as $point) {
+                    $ok = $ok && is_array($point) && array_is_list($point) && count($point) === 3
+                        && !array_filter($point, fn($v) => !self::is_number($v) || abs($v) > 1000);
+                }
+                if (!$ok) {
+                    $errors[] = "{$where}.routine.points must be 2 to " . self::MAX_PATROL_POINTS . ' points [x, y, z]';
+                }
+                $pause = $c['routine']['pause'] ?? 6;
+                if (!self::is_number($pause) || $pause < 0 || $pause > 120) {
+                    $errors[] = "{$where}.routine.pause must be 0 to 120 seconds";
+                }
+                if ($patrols === self::MAX_PATROLS + 1) {
+                    $errors[] = 'at most ' . self::MAX_PATROLS . ' characters of a room may walk between points';
+                }
             }
             foreach (['persona', 'goal'] as $key) {
                 if (array_key_exists($key, $c) && !$text($c[$key])) {

@@ -50,7 +50,9 @@ const STRINGS = ['editorcharacters', 'editorcharacters_help', 'editorcharacterad
     'editorlinegesture', 'editorgesturenone', 'editorlineremove', 'editorlineadd', 'editorreplytext', 'editorreplygoesto',
     'editorreplyends', 'editorendingname', 'editorreplyadd', 'editorreplyremove', 'editorlineunreached', 'editorproblem_text',
     'editorproblem_long', 'editorproblem_ending', 'editorproblem_next', 'editorbubblepreview', 'editorpreviewrestart',
-    'editorpreviewended', 'editorreplydefault', 'editorendingdefault', 'editorcharacterexamples', 'editorcharacterroleplay']
+    'editorpreviewended', 'editorreplydefault', 'editorendingdefault', 'editorcharacterexamples', 'editorcharacterroleplay',
+    'editorroutine', 'editorroutine_stand', 'editorroutine_patrol', 'editorpatrolpoint', 'editorpatroladd', 'editorpatrolremove',
+    'editorpatrolpause', 'editorpatroltwo']
     .concat(GESTURES.map((g) => `editorgesture_${g}`));
 
 /** @var {string[]} Cat coats (VR Avatar's live/creature.js). */
@@ -186,6 +188,29 @@ export const init = (region, model, context, deps) => {
         }).catch(Notification.exception);
     };
 
+    /**
+     * Change a person's routine: what they do, and a walker's points and pause.
+     *
+     * @param {Object} c The person (in the draft).
+     * @param {string} field routine, addpoint, removepoint or pause.
+     * @param {*} value The new value.
+     */
+    const editRoutine = (c, field, value) => {
+        if (field === 'routine') {
+            c.routine = value === 'patrol'
+                ? {kind: 'patrol', points: (c.routine && c.routine.points) || [], pause: (c.routine && c.routine.pause) || 6}
+                : {kind: 'stand'};
+        } else if (field === 'addpoint') {
+            const p = deps.view && deps.view.getPlacement ? deps.view.getPlacement() : [0, 0, 0];
+            const point = [0, 1, 2].map((k) => Math.round((Number(p[k]) || 0) * 100) / 100);
+            c.routine.points = (c.routine.points || []).concat([point]).slice(0, 6);
+        } else if (field === 'removepoint') {
+            c.routine.points.splice(value, 1);
+        } else if (field === 'pause') {
+            c.routine.pause = Math.max(0, Math.min(120, Number(value) || 0));
+        }
+    };
+
     const edit = (id, field, value) => {
         change(str.editorcharacters, (characters) => {
             const c = characters.find((x) => x.id === id);
@@ -199,6 +224,8 @@ export const init = (region, model, context, deps) => {
             } else if (field === 'line') {
                 c.dialogue = c.dialogue && c.dialogue.lines ? c.dialogue : {start: 'a', lines: {a: {text: ''}}};
                 c.dialogue.lines[c.dialogue.start].text = value;
+            } else if (['routine', 'addpoint', 'removepoint', 'pause'].includes(field)) {
+                editRoutine(c, field, value);
             } else if (field === 'place') {
                 const spot = spotsOf(sceneNow()).find((s) => s.spot === value);
                 if (spot) {
@@ -474,6 +501,67 @@ export const init = (region, model, context, deps) => {
         return wrap;
     };
 
+    /**
+     * A person's routine: standing at their place, or walking between points (placed where the view is looking), with
+     * a pause at each.
+     *
+     * @param {Object} c The person.
+     * @returns {HTMLElement}
+     */
+    const routineOf = (c) => {
+        const wrap = document.createElement('div');
+        wrap.className = 'd-flex flex-wrap align-items-end w-100';
+        const kind = document.createElement('select');
+        kind.className = 'form-select form-select-sm w-auto';
+        kind.dataset.key = `${c.id}|routine`;
+        const patrol = (c.routine || {}).kind === 'patrol';
+        kind.add(new Option(str.editorroutine_stand, 'stand', false, !patrol));
+        kind.add(new Option(str.editorroutine_patrol, 'patrol', false, patrol));
+        kind.addEventListener('change', () => edit(c.id, 'routine', kind.value));
+        wrap.append(field(str.editorroutine, kind));
+        if (!patrol) {
+            return wrap;
+        }
+        const points = c.routine.points || [];
+        const list = document.createElement('ol');
+        list.className = 'small mb-1 ps-3 w-100';
+        points.forEach((q, i) => {
+            const li = document.createElement('li');
+            li.textContent = `${str.editorpatrolpoint} (${q[0]}, ${q[2]}) `;
+            const del = document.createElement('button');
+            del.type = 'button';
+            del.className = 'btn btn-link btn-sm p-0';
+            del.textContent = str.editorpatrolremove;
+            del.dataset.key = `${c.id}|point|${i}`;
+            del.addEventListener('click', () => edit(c.id, 'removepoint', i));
+            li.append(del);
+            list.append(li);
+        });
+        const add = document.createElement('button');
+        add.type = 'button';
+        add.className = 'btn btn-sm btn-outline-primary mb-1 me-2';
+        add.textContent = str.editorpatroladd;
+        add.dataset.key = `${c.id}|addpoint`;
+        add.disabled = points.length >= 6;
+        add.addEventListener('click', () => edit(c.id, 'addpoint', ''));
+        const pause = document.createElement('input');
+        pause.type = 'number';
+        pause.min = '0';
+        pause.max = '120';
+        pause.className = 'form-control form-control-sm';
+        pause.value = String(c.routine.pause === undefined ? 6 : c.routine.pause);
+        pause.dataset.key = `${c.id}|pause`;
+        pause.addEventListener('change', () => edit(c.id, 'pause', pause.value));
+        wrap.append(add, field(str.editorpatrolpause, pause), list);
+        if (points.length < 2) {
+            const note = document.createElement('p');
+            note.className = 'small text-danger mb-1 w-100';
+            note.textContent = str.editorpatroltwo;
+            wrap.append(note);
+        }
+        return wrap;
+    };
+
     const field = (labeltext, input) => {
         const wrap = document.createElement('label');
         wrap.className = 'd-flex flex-column small me-2 mb-1';
@@ -545,6 +633,7 @@ export const init = (region, model, context, deps) => {
             line.dataset.key = `${c.id}|line`;
             li.append(field(str.editorcharactername, name), field(str.editorcharactercostume, costume),
                 field(str.editorcharacterplace, place), field(str.editorcharacterline, line), del);
+            li.append(routineOf(c));
             // On a role-play place: students taking that place stand there too (said, not refused).
             const spot = c.place && typeof c.place.spot === 'string' && c.place.spot.startsWith('roleplay:')
                 ? spots.find((s) => s.spot === c.place.spot) : null;

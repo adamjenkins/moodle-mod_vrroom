@@ -14,6 +14,10 @@
   live room reads the same value at the same moment, and the room's list view gives each value at the marked moments.
   Reading a gauge counts as a task event, so a question at a station ("What is the pressure at delivery?") can be
   answered from it and marked by Moodle. A teacher can hide the readouts.
+- **People who walk around**: in the room editor a person can "Walk between points" (two to six, placed where the
+  view is looking) with a pause at each. They walk round the furniture, stop when someone talks to them, and wait
+  for or step round a person in their way. In a live room everyone sees them in the same place, also people who come
+  in later, and they keep walking when the person whose browser was moving them leaves.
 - **Conversations with the people in a room**: in the room editor, "Conversation" under a person gives them more
   lines and the replies a visitor can choose, each going to another line or ending the conversation with an ending
   the teacher names. A preview shows the bubble as a student sees it. A task can ask for an ending ("Check-in agent:

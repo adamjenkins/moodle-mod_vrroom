@@ -33,6 +33,15 @@
  * The dialogue comes from a source with start() / choose(index) (DialogueSource): the scripted one here; a later
  * AI conversation can be another source without changing the bubble.
  *
+ * Routines: stand (at its place), sit (on its seat), or patrol: walk between two to six points of the room on the
+ * walker's paths (round the furniture), at walking pace, pausing `pause` seconds at each. A patrolling character
+ * stops while someone talks to it or stands just in front of it, waits for a person in its way and steps aside after
+ * YIELD_AFTER seconds. In a live room one browser drives the patrols (the lowest peer id in the room, as for the cat)
+ * and sends where each patroller is with its poses ("actors1", key 'np<index>'); the others glide to it. When the
+ * driver leaves, the next one carries on from where each patroller is shown. A late joiner sees patrollers at their
+ * places until the driver's next pose (at most a second), then where they are. Standing and sitting characters are
+ * the same in every browser without sending anything.
+ *
  * @module     vrroomruntime_builtin/characters
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -53,6 +62,51 @@ const TURN_AFTER = 1;
 const HEAD = 1.6;
 /** @var {number} Radius (m) of a character as an obstacle (a post the walker stops at). */
 export const BODY = 0.3;
+/** @var {number} Walking pace (m/s) of a patrolling character. */
+export const WALK = 1.1;
+/** @var {number} How near (m) a person ahead must be for a patrolling character to wait. */
+const YIELD = 0.8;
+/** @var {number} Seconds a patrolling character waits for a person in its way before stepping aside. */
+const YIELD_AFTER = 3;
+/** @var {number} How far (m) it steps aside. */
+const ASIDE = 0.6;
+/** @var {number} How near (m) someone must stand in front of a patrolling character to stop it (to talk). */
+const STOP_FOR = 1.5;
+/** @var {number[]} Actor states sent to followers: standing still, walking, pausing at a point. */
+export const STATES = {still: 0, walking: 1, pausing: 2};
+
+/**
+ * Walk along a path: where one is after going `step` metres from `at` along the remaining points.
+ *
+ * @param {number[][]} points The path's remaining points [[x, y, z]], the next first.
+ * @param {number[]} at Where one is.
+ * @param {number} step How far to go (m).
+ * @returns {Object} {at: [x, y, z], points (still to go), heading (radians, as an item's rotation y), arrived}
+ */
+export const walkAlong = (points, at, step) => {
+    let here = at.slice();
+    let left = step;
+    const rest = points.slice();
+    let heading = null;
+    while (rest.length && left > 0) {
+        const next = rest[0];
+        const dx = next[0] - here[0];
+        const dz = next[2] - here[2];
+        const d = Math.hypot(dx, dz);
+        if (d > 1e-6) {
+            heading = Math.atan2(dx, dz);
+        }
+        if (d <= left) {
+            here = next.slice();
+            left -= d;
+            rest.shift();
+        } else {
+            here = [here[0] + dx / d * left, here[1] + (next[1] - here[1]) * left / d, here[2] + dz / d * left];
+            left = 0;
+        }
+    }
+    return {at: here, points: rest, heading: heading, arrived: rest.length === 0};
+};
 
 /**
  * The scripted dialogue source: lines by id, replies leading to lines or endings.
@@ -122,8 +176,11 @@ export const placeOf = (character, environment) => {
  * @param {Object} THREE three.js namespace.
  * @param {Object} env {camera, canvas, stage (the element the bubble goes in), position() (the visitor's feet),
  *     announce(text), record(objectid) (an 'interacted' statement), isXr(), onPosts() (the posts changed),
- *     loadModel() → Promise of live/avatarmodel}
- * @returns {Object} {setRoom(root, doc), click(ndc), activate(), posts(), close(), update(dt, nowms), dispose()}
+ *     loadModel() → Promise of live/avatarmodel, findPath(from, to) → {points} or null (the walker's paths),
+ *     drives() (this browser runs the patrols), publish(actors or null), people() → [[x, y, z]] (everyone's feet,
+ *     the visitor's first)}
+ * @returns {Object} {setRoom(root, doc), click(ndc), activate(), posts(), close(), update(dt, nowms), applyRemote(list),
+ *     state(), dispose()}
  */
 export const createCharacters = (THREE, env) => {
     const raycaster = new THREE.Raycaster();
@@ -159,6 +216,107 @@ export const createCharacters = (THREE, env) => {
     }
 
     const feet = () => (env.position ? env.position() : [0, 0, 0]);
+    let postsat = 0;
+
+    /**
+     * Everyone's feet in the room (the visitor's first).
+     *
+     * @returns {number[][]}
+     */
+    const everyone = () => (typeof env.people === 'function' ? env.people() : [feet()]);
+
+    /**
+     * Run a patrol for one frame (the driving browser): pause at a point, stop for a talker, wait for or step round a
+     * person in the way, else walk on along the path to the next point.
+     *
+     * @param {Object} person The character.
+     * @param {number} dt Seconds.
+     * @param {number} nowms Milliseconds.
+     */
+    const drive = (person, dt, nowms) => {
+        const t = person.patrol;
+        const ahead = (q, within) => {
+            const dx = q[0] - person.at[0];
+            const dz = q[2] - person.at[2];
+            const d = Math.hypot(dx, dz);
+            const yaw = person.facing * Math.PI / 180;
+            return d > 0.05 && d <= within && (dx * Math.sin(yaw) + dz * Math.cos(yaw)) / d > 0.5;
+        };
+        const talkedto = open && open.person === person;
+        if (talkedto || everyone().some((q) => ahead(q, STOP_FOR) && Math.abs(q[1] - person.at[1]) < 1.5
+            && Math.hypot(q[0] - person.at[0], q[2] - person.at[2]) <= STOP_FOR && t.state !== STATES.walking)) {
+            // Someone talking to it, or standing just in front of it while it is still: it stays and faces them.
+            t.state = STATES.still;
+            return;
+        }
+        if (nowms < t.until) {
+            t.state = STATES.pausing;
+            return;
+        }
+        if (!t.path) {
+            const target = t.points[t.index];
+            const found = typeof env.findPath === 'function' ? env.findPath(person.at, target) : null;
+            t.path = found && Array.isArray(found.points) && found.points.length > 1 ? found.points.slice(1) : [target.slice()];
+        }
+        if (everyone().some((q) => ahead(q, YIELD))) {
+            t.blocked += dt;
+            t.state = STATES.still;
+            if (t.blocked >= YIELD_AFTER) {
+                // Step aside, to its right, then find the way on again.
+                const yaw = person.facing * Math.PI / 180;
+                t.path = [[person.at[0] + Math.cos(yaw) * ASIDE, person.at[1], person.at[2] - Math.sin(yaw) * ASIDE]];
+                t.blocked = 0;
+                t.aside = true;
+            } else {
+                return;
+            }
+        }
+        t.blocked = 0;
+        const moved = walkAlong(t.path, person.at, WALK * dt);
+        person.at = moved.at;
+        if (moved.heading !== null) {
+            person.facing = moved.heading * 180 / Math.PI;
+        }
+        t.path = moved.points;
+        t.state = STATES.walking;
+        if (moved.arrived) {
+            t.path = null;
+            if (t.aside) {
+                t.aside = false;
+            } else {
+                t.index = (t.index + 1) % t.points.length;
+                t.until = nowms + t.pause * 1000;
+                t.state = STATES.pausing;
+            }
+        }
+        pose(person);
+    };
+
+    /**
+     * Show a patrol as the driving browser sends it: glide to where it says, turn the way it says.
+     *
+     * @param {Object} person The character.
+     * @param {number} dt Seconds.
+     */
+    const follow = (person, dt) => {
+        const r = person.remote;
+        if (!r) {
+            return;
+        }
+        // Where it is now: the last position sent, carried on at the speed between the last two (at most 0.3 s ahead,
+        // only while walking), so a follower is not a pose interval behind.
+        const ahead = r.st === STATES.walking && r.velocity ? Math.min(0.3, (Date.now() - r.at) / 1000) : 0;
+        const target = [0, 1, 2].map((i) => r.position[i] + (r.velocity ? r.velocity[i] * ahead : 0));
+        const k = Math.min(1, dt * 8);
+        const jump = Math.hypot(target[0] - person.at[0], target[2] - person.at[2]) > 3;
+        person.at = jump ? target : person.at.map((v, i) => v + (target[i] - v) * k);
+        const delta = ((((r.yaw - person.facing) % 360) + 540) % 360) - 180;
+        person.facing = ((((person.facing + (jump ? delta : delta * k)) % 360) + 540) % 360) - 180;
+        person.patrol.state = r.st;
+        // A new driver carries on from here: the next point is the nearest one ahead.
+        person.patrol.path = null;
+        pose(person);
+    };
     const distance = (person) => {
         const p = feet();
         return Math.hypot(p[0] - person.at[0], p[2] - person.at[2]);
@@ -278,6 +436,9 @@ export const createCharacters = (THREE, env) => {
             }
         });
         people = [];
+        if (typeof env.publish === 'function') {
+            env.publish(null);
+        }
     };
 
     const personOf = (object) => {
@@ -304,10 +465,15 @@ export const createCharacters = (THREE, env) => {
                 return;
             }
             const mine = token;
-            people = list.map((data) => {
+            people = list.map((data, index) => {
                 const place = placeOf(data, doc.environment);
+                const routine = data.routine || {};
+                const points = routine.kind === 'patrol' && Array.isArray(routine.points)
+                    ? routine.points.filter((q) => Array.isArray(q) && q.length === 3).map((q) => q.map(Number)) : [];
                 return {data: data, name: String(data.name || ''), at: place.position, yaw: place.yaw, facing: place.yaw,
-                    seated: place.seated, avatar: null, near: 0};
+                    seated: place.seated, avatar: null, near: 0, key: 'np' + index,
+                    patrol: !place.seated && points.length >= 2 ? {points: points, pause: Math.max(0, Number(routine.pause) || 6),
+                        index: 0, path: null, until: 0, blocked: 0, state: STATES.still} : null, remote: null};
             });
             if (env.onPosts) {
                 env.onPosts();
@@ -409,8 +575,26 @@ export const createCharacters = (THREE, env) => {
          */
         update(dt, nowms) {
             const p = feet();
+            const driving = typeof env.drives !== 'function' || env.drives();
+            const walkers = people.filter((person) => person.patrol);
+            walkers.forEach((person) => (driving ? drive(person, dt, nowms) : follow(person, dt)));
+            if (walkers.length) {
+                if (driving && typeof env.publish === 'function') {
+                    env.publish(walkers.map((w) => [w.key, w.at[0], w.at[1], w.at[2], Math.round(((w.facing + 540) % 360) - 180),
+                        w.patrol.state]));
+                }
+                // The walker's posts move with them (at most twice a second).
+                if (nowms - postsat > 500 && env.onPosts) {
+                    postsat = nowms;
+                    env.onPosts();
+                }
+            }
             people.forEach((person) => {
                 if (!person.avatar) {
+                    return;
+                }
+                if (person.patrol && person.patrol.state === STATES.walking) {
+                    person.avatar.update(nowms);
                     return;
                 }
                 const d = distance(person);
@@ -455,6 +639,35 @@ export const createCharacters = (THREE, env) => {
                 bubble.style.top = Math.max(8, Math.min(stage.height - 8, behind ? stage.height / 3 : y)) + 'px';
             }
         },
+
+        /**
+         * Where the driving browser says the patrollers are (live "actors1"; keys 'np<index>', others ignored).
+         *
+         * @param {Array} list [[key, x, y, z, yaw, state]]
+         */
+        applyRemote(list) {
+            (Array.isArray(list) ? list : []).forEach(([key, x, y, z, yaw, st]) => {
+                const person = people.find((q) => q.key === key && q.patrol);
+                if (person) {
+                    const now = Date.now();
+                    const last = person.remote;
+                    const span = last ? (now - last.at) / 1000 : 0;
+                    const moved = last && span > 0.05 && span < 1 && (last.position[0] !== x || last.position[2] !== z);
+                    const velocity = moved ? [(x - last.position[0]) / span, (y - last.position[1]) / span,
+                        (z - last.position[2]) / span] : (last && st === STATES.walking ? last.velocity : null);
+                    person.remote = {position: [x, y, z], yaw: yaw, st: st, at: now, velocity: velocity};
+                }
+            });
+        },
+
+        /**
+         * The characters now (tests): where each is and what its patrol is doing.
+         *
+         * @returns {Object[]} [{id, name, at, facing, patrol (state, next point) or null, t (ms, when read)}]
+         */
+        state: () => people.map((q) => ({id: q.data.id, name: q.name, at: q.at.map((v) => Math.round(v * 100) / 100),
+            facing: Math.round(q.facing), patrol: q.patrol ? {state: q.patrol.state, next: q.patrol.index} : null,
+            t: Date.now()})),
 
         /** Release everything. */
         dispose() {

@@ -284,6 +284,31 @@ JSON
             $scene['characters'] = [$copy];
             $this->assertNotEmpty(scene_validator::validate($scene), $case);
         }
+        // Walking between points (G3): 2-6 points, a pause of 0-120 s, at most MAX_PATROLS such people in a room.
+        $walker = $character;
+        $walker['routine'] = ['kind' => 'patrol', 'points' => [[0, 0, 5], [3, 0, 8]], 'pause' => 4];
+        $scene['characters'] = [$walker];
+        $this->assertSame([], scene_validator::validate($scene));
+        foreach (
+            [
+                'one point' => ['kind' => 'patrol', 'points' => [[0, 0, 5]]],
+                'a point that is not one' => ['kind' => 'patrol', 'points' => [[0, 0, 5], [1, 'x', 2]]],
+                'too long a pause' => ['kind' => 'patrol', 'points' => [[0, 0, 5], [3, 0, 8]], 'pause' => 500],
+            ] as $case => $routine
+        ) {
+            $copy = $walker;
+            $copy['routine'] = $routine;
+            $scene['characters'] = [$copy];
+            $this->assertNotEmpty(scene_validator::validate($scene), $case);
+        }
+        $many = [];
+        for ($n = 0; $n <= scene_validator::MAX_PATROLS; $n++) {
+            $many[] = array_merge($walker, ['id' => 'c-walker' . $n]);
+        }
+        $scene['characters'] = $many;
+        $expected = 'at most ' . scene_validator::MAX_PATROLS . ' characters of a room may walk between points';
+        $this->assertContains($expected, scene_validator::validate($scene));
+
         // A reply that both leads on and ends is not allowed either.
         $copy = $character;
         $copy['dialogue']['lines']['hello']['replies'][0]['end'] = 'both';

@@ -2740,6 +2740,21 @@ export const attach = (camera, canvas, options = {}) => {
         },
 
         /**
+         * A path round the furniture between two floor points (a patrolling character's way; the walker's own grid).
+         *
+         * @param {number[]} from [x, y, z]
+         * @param {number[]} to [x, y, z]
+         * @returns {Object|null} {points: [[x, y, z]], length}, or null (no grid yet, or no way there)
+         */
+        findPathBetween(from, to) {
+            if (!walk || !Array.isArray(from) || !Array.isArray(to)) {
+                return null;
+            }
+            const y = floorUnder(Number(to[0]), Number(to[2]), Number(to[1]));
+            return nav.findPath(from.map(Number), [Number(to[0]), y === null ? Number(to[1]) : y, Number(to[2])], {});
+        },
+
+        /**
          * The walkable floor height under a point nearest to a height (0 on a flat floor; null: none).
          *
          * @param {number} x X.
