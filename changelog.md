@@ -49,6 +49,16 @@ All notable changes to this plugin are documented here. The format follows
   near-level faces ignored; skinned and morphed meshes read as drawn; room key `walkclear` (0-0.5 m, with a walk
   mesh): the room's own geometry keeps CLEAR - walkclear, and a diagonal past an off-mesh side is allowed.
 - Room flag `staff` on a seat or a role-play side: a place for a character, not offered to visitors.
+- `controls.js`: on a route walk the yaw eases (time constant 0.15 s, 1.2 m look-ahead) toward the path and
+  the pitch to level, until the visitor drags or turns (`route.userlook`); reduced motion turns at once.
+  `getLook()`.
+- `selfview.js`: "See yourself" while seated: a second camera round the seated head (2 m, 1.2-3 m by the wheel,
+  pulled in before walls), the own avatar (live/avatarmodel in the launch config's `selflook`, from the
+  avatar_appearance hook) seated; the real camera (and so the live pose) stays at the seated eyes.
+- Seats: picked by a seat-sized box (0.5 × 0.55 m, 0.45 below to 0.5 above the surface) the click's ray enters,
+  through see-through glass and up to 1.2 m behind the first thing it meets; sitting levels the view.
+- Characters (work in progress): scene `characters` validated and formatted; `characters.js` in the viewer.
+- Behat: `picture_slots_and_slides.feature` (slots, slides, who may present).
 - Node tests stub Moodle's `core/*` modules (`tests/js/support/amd-resolve.mjs`).
 
 ### Fixed

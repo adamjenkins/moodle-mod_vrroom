@@ -29,6 +29,12 @@
   vrroom-sync companion server need the server's update. New site settings: largest slide deck and most slides.
 - **Walking paths** ("Take me there", click to walk, walking to a seat) now go everywhere the walker itself can:
   upper floors, stairs, row passages and behind counters that paths used to give up on.
+- **Walking where you clicked faces the way you go**: on a click-to-walk, "Take me there" or a walk to a seat or
+  a station, the view turns smoothly to look along the path, round corners and up stairs. Look round yourself
+  during the walk and your look wins. Headsets are not turned.
+- **See yourself**: while seated, the "See yourself" button shows you sitting there, from about 2 m away; drag,
+  swipe or use the arrow keys to go round, the wheel to come nearer or go farther; Escape or the button again
+  returns to your own eyes. Only you see this view.
 - The pole slide is a little slower, and takes longer on a taller pole (about 2 s for the fire station).
 - The speaker button is now called "Mute sounds": it mutes the chimes and other sound effects (and a room's
   own sound, where a room has one).
