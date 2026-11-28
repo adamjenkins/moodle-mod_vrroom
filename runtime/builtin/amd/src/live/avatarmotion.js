@@ -432,6 +432,29 @@ const waveArm = (shoulder, t) => {
         twist: WAVE_TWIST});
 };
 
+/** How long a raised hand takes to go up or come down (ms). */
+export const RAISE_MS = 320;
+
+/**
+ * A raised hand (asking to speak): one arm up above the head, almost straight, the elbow a little out,
+ * the open hand upright with its palm to the front. Held as long as it is asked for; while held the arm
+ * sways a few degrees and the hand rocks a little now and then, so it looks alive but never like a wave.
+ *
+ * @param {number[]} shoulder Right shoulder [x, y, z] in the body's frame.
+ * @param {number} side 0 left, 1 right.
+ * @param {number} t Seconds since it went up.
+ * @param {boolean} still No living motion (reduced motion).
+ * @returns {Object} A hand of a frame: {wrist, pole, up, forward, grip, point, roll, twist}.
+ */
+export const raisedArm = (shoulder, side, t, still = false) => {
+    const live = still ? 0 : ramp(t, 0.4, 1.4);
+    // A slow sway of the whole arm (about 2.5 degrees), and every few seconds a small eager stretch.
+    const sway = live * 0.045 * Math.sin(t * Math.PI * 2 * 0.23);
+    const stretch = live * 0.05 * bump(((t % 5.5) + 5.5) % 5.5, 3.6, 4.6);
+    return aimArm(shoulder, side, [0.2 + sway, 1, -0.12 + stretch * 0.3], [0.06 + sway * 1.3, 1, -0.05 - stretch],
+        {up: 1, twist: WAVE_TWIST, roll: -0.06 + sway * 0.8});
+};
+
 /**
  * The feet where they stand (body's frame), for moves that step: [left, right] {x, z, lift}.
  *

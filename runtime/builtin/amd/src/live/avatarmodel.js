@@ -244,6 +244,9 @@ export const npcLook = (costume, seed) => {
         hat: WARDROBE.COSTUME_HATS[costume] || 'none'};
 };
 
+/** The gestures made with the head alone (they play while a hand is raised; the others do not). */
+const HEAD_GESTURES = Object.freeze(['nod', 'shake']);
+
 /** The hat a costume brings when nothing else is on the head (avatarwardrobe), for the designer. */
 export const COSTUME_HATS = WARDROBE.COSTUME_HATS;
 
@@ -1953,6 +1956,8 @@ export const createAvatar = (THREE, appearance, options) => {
     let danceframe = null;
     let dancehome = null;
     let armpoles = [null, null];
+    // A raised hand (raiseHand()): held up or not, which hand, when that last changed and how far up it was then.
+    let raise = {on: false, side: 1, changed: -Infinity, from: 0};
     let talking = false;
     let idling = npc;
     let lookpoint = null;
@@ -3682,6 +3687,7 @@ export const createAvatar = (THREE, appearance, options) => {
         let target = null;
         let weight = 0;
         armpoles[hand.side] = null;
+        const raised = raiseAmount(at);
         if (danceframe && danceframe.hands[hand.side]) {
             target = danceframe.hands[hand.side];
             weight = danceframe.weight;
@@ -3700,9 +3706,48 @@ export const createAvatar = (THREE, appearance, options) => {
             target = MOTION.talkFrame(at, motionseed).hand;
             weight = 0.8;
         }
-        if (!target || weight <= 0) {
-            return;
+        if (target && weight > 0) {
+            reachHand(hand, target, weight, result);
         }
+        if (raised > 0 && hand.side === raise.side) {
+            // A raised hand goes over whatever else that arm was doing (a gesture, talking), held until lowered.
+            const sp = shoulderPoint(BODIES[bodyshape] || BODIES.capsule, 0);
+            const up = MOTION.raisedArm([-sp[0], sp[1], 0], hand.side, raise.on ? (at - raise.changed) / 1000 : 0,
+                reducedMotion());
+            if (raised < 1) {
+                // On the way up or down the hand swings out to the side, clear of the face (not straight
+                // from the lap through the head).
+                const out = 4 * raised * (1 - raised);
+                up.wrist = [up.wrist[0] + (hand.side === 1 ? 1 : -1) * 0.12 * out / Math.max(raised, 0.05), up.wrist[1],
+                    up.wrist[2] - 0.04 * out / Math.max(raised, 0.05)];
+            }
+            reachHand(hand, up, raised, result);
+            result.code = 0;
+            result.amount = 0;
+        }
+    }
+
+    /**
+     * How far up the raised hand is now (0 down, 1 up), easing between the two over RAISE_MS.
+     *
+     * @param {number} at Now (ms).
+     * @returns {number} 0..1
+     */
+    function raiseAmount(at) {
+        const k = Math.min(1, Math.max(0, (at - raise.changed) / MOTION.RAISE_MS));
+        const eased = k * k * (3 - 2 * k);
+        return raise.on ? raise.from + (1 - raise.from) * eased : raise.from * (1 - eased);
+    }
+
+    /**
+     * Blend a hand (placed at rest or by an earlier target) towards a frame's hand.
+     *
+     * @param {Object} hand Hand entry.
+     * @param {Object} target {wrist, up, roll, twist, point, grip, pole} in the body's frame.
+     * @param {number} weight 0..1
+     * @param {Object} result {code, amount} the hand's shape (changed).
+     */
+    function reachHand(hand, target, weight, result) {
         // The wrist where the frame says, the hand turned so its fingers point up or forwards, and the hand
         // beyond the wrist along its own wrist axis (not straight below it: a raised hand is above its wrist).
         const wrist = bodyPoint(bodycentre, bodyyaw, target.wrist);
@@ -3869,7 +3914,7 @@ export const createAvatar = (THREE, appearance, options) => {
      * @returns {string[]}
      */
     function availableMoves() {
-        if (seat || seatweight > 0) {
+        if (seat || seatweight > 0 || raise.on) {
             return [];
         }
         const hat = !!(builthat || modelhat);
@@ -4356,14 +4401,70 @@ export const createAvatar = (THREE, appearance, options) => {
          *
          * @param {string} name Gesture.
          * @param {Object} options {target: [x, y, z] (room) for point}
-         * @returns {number} How long it lasts (ms); 0 for an unknown name.
+         * @returns {number} How long it lasts (ms); 0 for an unknown name, or an arm gesture while a hand is raised.
          */
         gesture(name, options = {}) {
             if (!Object.prototype.hasOwnProperty.call(MOTION.GESTURES, name)) {
                 return 0;
             }
+            if (raise.on && HEAD_GESTURES.indexOf(name) < 0) {
+                // The arms are busy holding a hand up: only a nod or a head shake.
+                return 0;
+            }
             gesture = {name: name, start: now(), options: options || {}};
             return MOTION.GESTURES[name];
+        },
+
+        /**
+         * Raise a hand and hold it up (asking to speak), or lower it again; it eases up or down over
+         * RAISE_MS and composes with sitting, looking round and talking. It stops a move or an arm gesture
+         * being played, and no move plays while it is up. On a person in VR, MR or AR the tracked hands place the arms,
+         * so it changes nothing there but isHandRaised() (show the request some other way). An avatar
+         * without arms of ours (a screen device, a costume with its own hands) only keeps the state.
+         *
+         * @param {boolean} on Up (true) or down.
+         * @param {Object} options {side: 'right' (default) or 'left'}
+         * @returns {boolean} Whether the hand is now up.
+         */
+        raiseHand(on, options = {}) {
+            const up = !!on;
+            const at = now();
+            const side = options && options.side === 'left' ? 0 : 1;
+            if (up === raise.on && (!up || side === raise.side)) {
+                return raise.on;
+            }
+            if (up && raise.on && side !== raise.side) {
+                // The other hand: straight across, no blend between the arms.
+                raise = {on: true, side: side, changed: at, from: 0};
+                return true;
+            }
+            raise = {on: up, side: up ? side : raise.side, changed: at, from: raiseAmount(at)};
+            if (up) {
+                // A move, or a gesture that uses the arms, stops; a nod or a head shake carries on.
+                dance = null;
+                if (gesture && HEAD_GESTURES.indexOf(gesture.name) < 0) {
+                    gesture = null;
+                }
+            }
+            return raise.on;
+        },
+
+        /**
+         * Whether the hand is raised (asked for, even while it is still going up).
+         *
+         * @returns {boolean}
+         */
+        isHandRaised() {
+            return raise.on;
+        },
+
+        /**
+         * Which hand is raised: 'left', 'right', or '' when none.
+         *
+         * @returns {string}
+         */
+        raisedHand() {
+            return raise.on ? (raise.side === 0 ? 'left' : 'right') : '';
         },
 
         /**

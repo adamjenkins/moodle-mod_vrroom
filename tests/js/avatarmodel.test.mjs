@@ -2303,6 +2303,156 @@ test('the hand rides the end of the forearm in a raised arm, for every costume a
     assert.equal(wrong.length, 0, wrong.slice(0, 10).join(', '));
 });
 
+test('a raised hand: held up until lowered, eased, over a gesture, no moves meanwhile; only the state in VR', () => {
+    const real = globalThis.performance.now;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    const a = createAvatar(THREE, {...DEFAULT_APPEARANCE, hands: 'natural'}, {seed: 'r'});
+    const pose = {h: [0, 1.6, 0, 0, 0, 0, 1], l: null, r: null};
+    const holder = () => a.group.getObjectByName('righthand').parent.position.clone();
+    const run = (ms) => {
+        for (let t = 0; t < ms; t += 33) {
+            at += 33;
+            a.setPose(pose, '3d');
+        }
+    };
+    try {
+        a.setPose(pose, '3d');
+        run(300);
+        const rest = holder();
+        assert.equal(a.isHandRaised(), false);
+        assert.equal(a.raisedHand(), '');
+        assert.equal(a.raiseHand(true), true);
+        assert.equal(a.raiseHand(true), true, 'idempotent');
+        assert.equal(a.isHandRaised(), true);
+        assert.equal(a.raisedHand(), 'right');
+        run(100);
+        const part = holder();
+        assert.ok(part.y > rest.y + 0.05 && part.y < 2.0, 'part way up after 100 ms: ' + part.y.toFixed(2));
+        run(400);
+        const up = holder();
+        assert.ok(up.y > 1.8, 'up above the head: ' + up.y.toFixed(2));
+        // Held: still up 20 s later, and the living sway stays small.
+        let lowest = Infinity;
+        let widest = 0;
+        for (let i = 0; i < 600; i++) {
+            at += 33;
+            a.setPose(pose, '3d');
+            const h = holder();
+            lowest = Math.min(lowest, h.y);
+            widest = Math.max(widest, Math.abs(h.x - up.x), Math.abs(h.z - up.z));
+        }
+        assert.ok(lowest > 1.78, 'held up: lowest ' + lowest.toFixed(2));
+        assert.ok(widest < 0.06, 'not a wave: it moves ' + widest.toFixed(3) + ' m at most');
+        // No moves and no arm gestures while it is up; a nod plays.
+        assert.equal(a.moves().length, 0);
+        assert.equal(a.move('spin'), 0);
+        assert.equal(a.gesture('wave'), 0);
+        assert.ok(a.gesture('nod') > 0);
+        run(600);
+        assert.ok(holder().y > 1.78, 'still up during a nod');
+        // Lowered: back at rest after the blend.
+        assert.equal(a.raiseHand(false), false);
+        assert.equal(a.raisedHand(), '');
+        run(600);
+        assert.ok(holder().distanceTo(rest) < 0.05, 'back at rest');
+        assert.ok(a.moves().length > 0, 'moves again');
+        // A move in progress stops when the hand goes up; an arm gesture too.
+        a.move('floss');
+        run(500);
+        a.raiseHand(true);
+        assert.equal(a.isMoving(), false);
+        a.raiseHand(false);
+        run(600);
+        assert.ok(a.gesture('point') > 0, 'arm gestures again once lowered');
+        run(300);
+        a.raiseHand(true);
+        assert.equal(a.gesture('wave'), 0);
+        run(600);
+        assert.ok(holder().y > 1.8);
+        // The left hand instead: the right comes down, the left goes up.
+        a.raiseHand(true, {side: 'left'});
+        assert.equal(a.raisedHand(), 'left');
+        run(600);
+        assert.ok(a.group.getObjectByName('lefthand').parent.position.y > 1.8, 'left up');
+        assert.ok(holder().y < 1.2, 'right down');
+        a.raiseHand(false);
+        // In VR the tracked hand places the arm: the state is kept, the hand stays where it is held.
+        const grip = [0.2, 1.2, -0.3, 0, 0, 0, 1];
+        a.raiseHand(true);
+        run(600);
+        a.setPose({h: [0, 1.6, 0, 0, 0, 0, 1], l: null, r: grip, g: [0, 0, 0, 0]}, 'vr');
+        assert.equal(a.isHandRaised(), true);
+        assert.ok(holder().distanceTo(new THREE.Vector3(0.2, 1.2, -0.3)) < 0.001, 'the tracked hand wins');
+    } finally {
+        globalThis.performance.now = real;
+        a.dispose();
+    }
+});
+
+test('a raised hand rides the end of the forearm and clears the neighbours, seated and standing, for every costume and hand', () => {
+    // As the hand-in-forearm check (the owner's captain with gloves), for the held raised hand: every costume and
+    // hand style, both hands, standing and seated. Seated in a lecture row (seats 0.55 m apart, a row 0.9 m in front),
+    // the arm must stay over its own seat: the hand and elbow within 0.3 m sideways and 0.3 m forwards of the body.
+    const real = globalThis.performance.now;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    const gap = (a, name) => {
+        const cuff = a.group.getObjectByName(name + 'cuff');
+        const holder = a.group.getObjectByName(name + 'hand').parent;
+        const dir = new THREE.Vector3(0, 1, 0).applyQuaternion(cuff.quaternion);
+        const ends = [1, -1].map((k) => cuff.position.clone().addScaledVector(dir, k * cuff.scale.y / 2));
+        const wrist = ends[0].distanceTo(holder.position) < ends[1].distanceTo(holder.position) ? ends[0] : ends[1];
+        return wrist.distanceTo(holder.position.clone().addScaledVector(new THREE.Vector3(0, 0, 1)
+            .applyQuaternion(holder.quaternion), 0.05));
+    };
+    const wrong = [];
+    let cases = 0;
+    try {
+        ['none', ...WARDROBE.COSTUMES].forEach((outfit) => {
+            CHOICES.hands.filter((hands) => hands !== 'sphere').forEach((hands) => {
+                [false, true].forEach((sat) => {
+                    ['right', 'left'].forEach((side) => {
+                        at = 1000;
+                        const a = createAvatar(THREE, {...DEFAULT_APPEARANCE, outfit: outfit, hands: hands, hat: 'fez',
+                            body: ['capsule', 'slim', 'broad'][cases % 3]}, {seed: 'w'});
+                        const pose = {h: [0, sat ? 1.28 : 1.6, 0, 0, 0, 0, 1], l: null, r: null};
+                        if (sat) {
+                            a.sit({position: [0, 0.46, 0], yaw: 0});
+                        }
+                        a.setPose(pose, '3d');
+                        a.raiseHand(true, {side: side});
+                        for (let t = 0; t <= 1500; t += 33) {
+                            at = 1000 + t;
+                            a.setPose(pose, '3d');
+                        }
+                        const tag = outfit + '/' + hands + '/' + (sat ? 'seated' : 'standing') + '/' + side;
+                        const g = gap(a, side);
+                        const hand = a.group.getObjectByName(side + 'hand').parent.position;
+                        const elbow = a.group.getObjectByName(side + 'elbow').position;
+                        const top = sat ? 1.28 : 1.6;
+                        if (!(g < 0.01)) {
+                            wrong.push(tag + ' gap ' + g.toFixed(3));
+                        }
+                        if (!(hand.y > top + 0.25)) {
+                            wrong.push(tag + ' low ' + hand.y.toFixed(2));
+                        }
+                        if (sat && [hand, elbow].some((p) => Math.abs(p.x) > 0.3 || p.z < -0.3 || p.z > 0.3)) {
+                            wrong.push(tag + ' out of its seat ' + [hand.x, hand.z, elbow.x, elbow.z].map((v) => v.toFixed(2)));
+                        }
+                        cases++;
+                        a.dispose();
+                    });
+                });
+            });
+        });
+    } finally {
+        globalThis.performance.now = real;
+    }
+    assert.ok(cases > 800, cases + ' cases');
+    assert.equal(wrong.length, 0, wrong.length + ' of ' + cases + ': ' + wrong.slice(0, 10).join(', '));
+});
+
 /**
  * A design wearing tattoos: [[design, placement, size?, ink?], ...] in slots 1.. (live/avatartattoo).
  *
