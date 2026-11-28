@@ -52,6 +52,7 @@ import {createSlides} from 'vrroomruntime_builtin/slides';
 import {applySlotPictures} from 'vrroomruntime_builtin/slotpictures';
 import {createSeats} from 'vrroomruntime_builtin/seats';
 import {createHands} from 'vrroomruntime_builtin/raisehand';
+import {createDance} from 'vrroomruntime_builtin/dance';
 import {createScreens} from 'vrroomruntime_builtin/screens';
 import {createExhibits, insideSceneId, insideEventId} from 'vrroomruntime_builtin/exhibit';
 import {createInside} from 'vrroomruntime_builtin/exhibitinside';
@@ -1984,6 +1985,8 @@ const run = (p) => {
         helpLines: Array.from(root.querySelectorAll('[data-guide-slide]')),
     });
     // Seats a visitor can sit on (seats.js); live rooms send the own seat with the pose (avatar layer).
+    // Dancing (dance.js), made once the self view is there; seats tell it when one sits or stands.
+    let dance = null;
     const seats = createSeats(THREE, {
         controls: controls, camera: camera, eye: EYE,
         isXr: () => !!xrmode,
@@ -1998,6 +2001,9 @@ const run = (p) => {
             selfview.setSeated(number > 0);
             if (hands) {
                 hands.setSeated(number > 0);
+            }
+            if (dance) {
+                dance.setSeated(number > 0);
             }
         },
     });
@@ -2015,6 +2021,7 @@ const run = (p) => {
         isXr: () => !!xrmode,
         announce: (text) => announce(root, text),
         strings: selfstrings,
+        standing: () => ({position: controls.getPosition(), yaw: controls.getLook().yaw}),
         loadModel: () => new Promise((resolve, reject) => {
             window.require(['vrroomruntime_builtin/live/avatarmodel'], resolve, reject);
         }),
@@ -2033,6 +2040,23 @@ const run = (p) => {
         announce: (text) => announce(root, text),
         scene: () => scene3,
     }) : null;
+    // Dancing (dance.js): the avatar's moves, seen by everyone in a live room unless the activity turned it off.
+    dance = createDance({
+        live: p.live || null, root: root,
+        isXr: () => !!xrmode,
+        allowed: !p.live || Number((p.config || {}).livedance ?? 1) !== 0,
+        reduced: () => reducedMotion(),
+        announce: (text) => announce(root, text),
+        avatars: () => avatars || null,
+        selfview: selfview,
+        seated: () => seats.current() > 0,
+        position: () => controls.getPosition(),
+        walking: () => controls.getRoute() !== null,
+        handUp: () => !!(hands && hands.state().mine),
+        loadMotion: () => new Promise((resolve, reject) => {
+            window.require(['vrroomruntime_builtin/live/avatarmotion'], resolve, reject);
+        }),
+    });
     // Slide decks on the rooms' screens, paged at their lecterns (screens.js). Alone, anyone pages; in a live room
     // those who may present (mod/vrroom:present, or anyone at the lectern when the activity says so).
     const config = p.config || {};
@@ -2891,6 +2915,9 @@ const run = (p) => {
         if (hands) {
             hands.update();
         }
+        if (dance) {
+            dance.update();
+        }
         guide.update(dt);
         slides.update(dt);
         exhibits.update();
@@ -3024,6 +3051,10 @@ const run = (p) => {
         lecternButtons: () => screens.buttonsInfo(),
         hands: () => (hands ? hands.state() : null),
         handAct: (action, peerid) => (hands ? hands.act(action, peerid) : null),
+        dance: () => (dance ? dance.state() : null),
+        danceAct: (what) => (dance ? dance.act(what) : null),
+        // Send a dance record as it is, a name no browser knows included (tests: what receivers ignore).
+        danceSend: (record) => (p.live && p.live.setDance ? p.live.setDance(record) : null),
         // Every other person's whole live state, as this browser has it (tests: what a presenter's actions send).
         peerStates: () => (p.live ? p.live.getPeers().map((peer) => p.live.getPeerState(peer.peerid)) : []),
         exhibit: (id) => exhibits.state(id),
@@ -3127,6 +3158,9 @@ const run = (p) => {
             insideview.dispose();
             if (hands) {
                 hands.dispose();
+            }
+            if (dance) {
+                dance.dispose();
             }
             seats.dispose();
             screens.dispose();

@@ -1733,6 +1733,8 @@ html.vrroom-noscroll body {
 .vrroom-standup {
     z-index: 5;
     pointer-events: auto;
+    flex-wrap: wrap;
+    justify-content: center;
 }
 
 /* A character's speech bubble (characters.js): above the head, readable at a glance, wrapping long lines. */
@@ -2112,4 +2114,21 @@ html.vrroom-noscroll body {
 .vrroom-standup .btn.disabled {
     pointer-events: auto;
     opacity: 0.55;
+}
+
+/* Dancing: the moves open above the Dance button, in the bottom bar. */
+.vrroom-dancemenu {
+    position: absolute;
+    bottom: calc(100% + 0.5rem);
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    width: min(34rem, 90vw);
+    max-height: 40vh;
+    overflow-y: auto;
+    padding: 0.5rem;
+    border-radius: 0.75rem;
+    justify-content: center;
 }

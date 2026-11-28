@@ -425,6 +425,12 @@ class mod_vrroom_mod_form extends moodleform_mod {
         $mform->setDefault('stagevoice', 1);
         $mform->addHelpButton('stagevoice', 'stagevoice', 'vrroom');
         $mform->hideIf('stagevoice', 'livemode', 'eq', live_settings::MODE_OFF);
+
+        // Dancing (the avatar's moves) for the others to see in a live room.
+        $mform->addElement('advcheckbox', 'livedance', get_string('livedance', 'vrroom'), get_string('livedance_label', 'vrroom'));
+        $mform->setDefault('livedance', 1);
+        $mform->addHelpButton('livedance', 'livedance', 'vrroom');
+        $mform->hideIf('livedance', 'livemode', 'eq', live_settings::MODE_OFF);
         foreach (array_diff(array_keys(runtime_registry::get_all()), $livecapable) as $other) {
             $mform->hideIf('livemode', 'runtime', 'eq', $other);
             $mform->hideIf('liverooms', 'runtime', 'eq', $other);

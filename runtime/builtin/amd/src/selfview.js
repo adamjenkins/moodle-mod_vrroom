@@ -27,6 +27,10 @@
  * avatar is VR Avatar's model (live/avatarmodel, loaded only when the view is first used) in the visitor's own
  * look (the launch config's selflook), seated in the chair. Not offered in a headset.
  *
+ * Dancing (dance.js) uses it too: standing, a dance turns it on for the move's length, the own avatar standing where
+ * the visitor stands and dancing, the camera in front of it (turning the look swings it round); seated, the move plays
+ * on the avatar in the chair while the view is on. The view started by a dance ends with it.
+ *
  * @module     vrroomruntime_builtin/selfview
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -44,6 +48,12 @@ const TILT = [-0.15, 0.6];
 const MARGIN = 0.2;
 /** @var {number} Seated eye height above the seat surface (m), as seats.js. */
 const SEATED_EYE = 0.8;
+/** @var {number} Standing eye height above the floor (m), as the viewer's EYE. */
+const STANDING_EYE = 1.6;
+/** @var {number} Where the camera looks at a standing dancer: this high above the floor (m). */
+const DANCER_LOOK = 1.0;
+/** @var {number} Default distance (m) from a standing dancer. */
+const DANCER_DISTANCE = 3;
 
 /**
  * Create the outside view.
@@ -52,8 +62,9 @@ const SEATED_EYE = 0.8;
  * @param {Object} env {camera (the visitor's own), canvas, stage, scene (where the avatar goes), button, seatOf() (the
  *     seat sat on: {position, yaw} or null), look() → {yaw, pitch} (the visitor's own look), obstacles() (meshes),
  *     selflook {appearance, picture, assets}, name, isXr(), loadModel() → Promise of live/avatarmodel, announce(text),
- *     strings {on, off}}
- * @returns {Object} {active(), camera(), setSeated(seated), toggle(), update(nowms), dispose()}
+ *     strings {on, off}, standing() → {position [x, y, z] of the feet, yaw (radians, the look's)} or null}
+ * @returns {Object} {active(), camera(), setSeated(seated), toggle(), dance(name), stopDance(), moves(), dancing(),
+ *     update(nowms), dispose()}
  */
 export const createSelfView = (THREE, env) => {
     const view = new THREE.PerspectiveCamera(env.camera.fov, env.camera.aspect, env.camera.near, env.camera.far);
@@ -63,6 +74,12 @@ export const createSelfView = (THREE, env) => {
     let distance = DISTANCE;
     let avatar = null;
     let loading = null;
+    // A dance: {name, yaw (the avatar's, fixed at its start), at [x, y, z] feet, ends (ms), opened (the view was
+    // turned on for it)} or null.
+    let dance = null;
+    // Whether the avatar was put in a chair: it blends out of it over a moment, and a move started meanwhile counts as
+    // seated (the wave only), so a standing dance starts from a fresh one.
+    let satdown = false;
 
     const setButton = () => {
         // The outside view hides the reticle (it would sit on the back of one's own head).
@@ -118,12 +135,49 @@ export const createSelfView = (THREE, env) => {
         }
         if (avatar.sit) {
             avatar.sit({position: seat.position.slice(), yaw: yaw});
+            satdown = true;
         }
         avatar.setPose({h: [head[0], head[1], head[2], q.x, q.y, q.z, q.w], l: null, r: null}, '3d');
     };
 
-    const stop = () => {
+    /** End the dance shown: the avatar stops; a view turned on for it goes. */
+    const endDance = () => {
+        if (!dance) {
+            return;
+        }
+        const opened = dance.opened;
+        dance = null;
+        if (avatar && avatar.stopMove) {
+            avatar.stopMove();
+        }
+        if (opened) {
+            stop(true);
+        }
+    };
+
+    /** Place the own avatar standing where the dance began, facing the way the visitor looked. */
+    const placeStanding = () => {
+        if (!avatar || !dance) {
+            return;
+        }
+        if (avatar.stand) {
+            avatar.stand();
+        }
+        if (avatar.setGround) {
+            avatar.setGround(dance.at[1]);
+        }
+        // The head turned as the look (the avatar faces its head's -Z, as a camera does).
+        const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, dance.yaw, 0, 'YXZ'));
+        avatar.setPose({h: [dance.at[0], dance.at[1] + STANDING_EYE, dance.at[2], q.x, q.y, q.z, q.w], l: null, r: null},
+            '3d');
+    };
+
+    const stop = (quiet) => {
         if (!on) {
+            return;
+        }
+        if (dance && !quiet) {
+            endDance();
             return;
         }
         on = false;
@@ -131,7 +185,7 @@ export const createSelfView = (THREE, env) => {
             avatar.group.visible = false;
         }
         setButton();
-        if (env.announce && env.strings && env.strings.off) {
+        if (!quiet && env.announce && env.strings && env.strings.off) {
             env.announce(env.strings.off);
         }
     };
@@ -200,6 +254,9 @@ export const createSelfView = (THREE, env) => {
             if (!seated) {
                 stop();
             }
+            if (dance) {
+                endDance();
+            }
             setButton();
         },
 
@@ -207,27 +264,105 @@ export const createSelfView = (THREE, env) => {
         toggle: onButton,
 
         /**
+         * Show the own avatar dancing a move (live/avatarmodel move()): standing, the view turns on for its length;
+         * seated, it plays in the chair (seen while the view is on).
+         *
+         * @param {string} name Move name.
+         * @returns {Promise<number>} Its length (ms); 0 when it cannot play here.
+         */
+        dance(name) {
+            if (env.isXr()) {
+                return Promise.resolve(0);
+            }
+            endDance();
+            if (!seated && satdown && avatar && !on) {
+                if (avatar.group.parent) {
+                    avatar.group.parent.remove(avatar.group);
+                }
+                avatar.dispose();
+                avatar = null;
+                satdown = false;
+            }
+            return ensureAvatar().then(() => {
+                const stand = seated ? null : env.standing();
+                if (!seated && !stand) {
+                    return 0;
+                }
+                if (seated) {
+                    placeAvatar();
+                } else {
+                    dance = {name: name, yaw: stand.yaw, at: stand.position.slice(), ends: Infinity, opened: !on};
+                    placeStanding();
+                }
+                const length = avatar.move ? avatar.move(name, 0) : 0;
+                if (!length) {
+                    dance = null;
+                    return 0;
+                }
+                if (seated) {
+                    dance = {name: name, yaw: 0, at: [0, 0, 0], ends: Date.now() + length, opened: false};
+                    return length;
+                }
+                dance.ends = Date.now() + length;
+                if (!on) {
+                    on = true;
+                    distance = DANCER_DISTANCE;
+                    setButton();
+                }
+                avatar.group.visible = true;
+                return length;
+            });
+        },
+
+        /** End the dance shown now (and the view it turned on). */
+        stopDance: () => endDance(),
+
+        /**
+         * Whether the own avatar is dancing.
+         *
+         * @returns {boolean}
+         */
+        dancing: () => !!dance,
+
+        /**
+         * The moves the own avatar can play standing (live/avatarmodel moves(): the hat tip only with a hat on).
+         *
+         * @returns {Promise<string[]>}
+         */
+        moves: () => ensureAvatar().then(() => (avatar && avatar.moves ? avatar.moves() : [])),
+
+        /**
          * Place the outside camera: round the seated head at the visitor's look, kept out of walls.
          *
          * @param {number} nowms Milliseconds.
          */
         update(nowms) {
+            if (dance && Date.now() >= dance.ends) {
+                endDance();
+            }
             if (!on) {
                 return;
             }
             const seat = env.seatOf();
-            if (!seat) {
+            const standing = dance && dance.opened && !seat;
+            if (!seat && !standing) {
                 stop();
                 return;
             }
             if (avatar) {
+                if (standing) {
+                    placeStanding();
+                }
                 avatar.update(nowms);
             }
             const look = env.look();
-            const head = new THREE.Vector3(seat.position[0], seat.position[1] + SEATED_EYE, seat.position[2]);
-            const tilt = Math.max(TILT[0], Math.min(TILT[1], 0.25 - Number(look.pitch || 0)));
-            // Yaw θ looks toward (−sin θ, −cos θ): the camera stands behind that, looking at the head.
-            const dir = new THREE.Vector3(Math.sin(look.yaw) * Math.cos(tilt), Math.sin(tilt), Math.cos(look.yaw) * Math.cos(tilt));
+            const head = standing ? new THREE.Vector3(dance.at[0], dance.at[1] + DANCER_LOOK, dance.at[2])
+                : new THREE.Vector3(seat.position[0], seat.position[1] + SEATED_EYE, seat.position[2]);
+            const tilt = Math.max(TILT[0], Math.min(TILT[1], (standing ? 0.15 : 0.25) - Number(look.pitch || 0)));
+            // Yaw θ looks toward (−sin θ, −cos θ): seated, the camera stands behind that, looking at the head; a
+            // standing dancer is seen from the front (turning the look swings the camera round them).
+            const yaw = standing ? look.yaw + Math.PI : look.yaw;
+            const dir = new THREE.Vector3(Math.sin(yaw) * Math.cos(tilt), Math.sin(tilt), Math.cos(yaw) * Math.cos(tilt));
             let reach = distance;
             raycaster.set(head, dir);
             raycaster.far = distance + MARGIN;

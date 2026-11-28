@@ -59,6 +59,12 @@ const MARKER_LIFT = 0.1;
  */
 const MARKER_SIDE = 0.35;
 
+/** @var {number} A marker's size close up (m). */
+const MARKER_SIZE = 0.32;
+
+/** @var {number} Least size (px across on the screen) of a marker for a presenter. */
+const MARKER_MIN_PX = 30;
+
 /** @var {number} How often (ms) the floor is worked out again without an event. */
 const RECHECK = 1000;
 
@@ -431,11 +437,29 @@ export const createHands = (THREE, env) => {
         return texture;
     };
     const textures = {};
+    /**
+     * A marker's size (m): MARKER_SIZE close up; for a presenter, never under MARKER_MIN_PX across on the screen, so a
+     * hand half-way up a large hall can be found and clicked.
+     *
+     * @param {Object} at THREE.Vector3 where it is.
+     * @returns {number}
+     */
+    const markerSize = (at) => {
+        if (!presenting()) {
+            return MARKER_SIZE;
+        }
+        const height = env.canvas.clientHeight || 1;
+        const up = new THREE.Vector3().setFromMatrixColumn(env.camera.matrixWorld, 1);
+        const a = at.clone().project(env.camera);
+        const b = at.clone().add(up).project(env.camera);
+        const perMetre = Math.abs(b.y - a.y) * height / 2;
+        return perMetre > 0 ? Math.min(MARKER_SIZE * 6, Math.max(MARKER_SIZE, MARKER_MIN_PX / perMetre)) : MARKER_SIZE;
+    };
     const markerFor = (peerid, glyph) => {
         let marker = markers.get(peerid);
         if (!marker) {
             marker = new THREE.Sprite(new THREE.SpriteMaterial({transparent: true, depthTest: false}));
-            marker.scale.set(0.32, 0.32, 1);
+            marker.scale.set(MARKER_SIZE, MARKER_SIZE, 1);
             marker.renderOrder = 3;
             marker.name = `vrroom-hand-${peerid}`;
             markers.set(peerid, marker);
@@ -474,6 +498,7 @@ export const createHands = (THREE, env) => {
                 if (head) {
                     const marker = markerFor(peerid, floor === peerid ? '🎤' : '✋');
                     marker.position.set(head[0], head[1] + MARKER_LIFT, head[2]).addScaledVector(right, MARKER_SIDE);
+                    marker.scale.setScalar(markerSize(marker.position));
                     marker.visible = true;
                     shown.add(peerid);
                 }

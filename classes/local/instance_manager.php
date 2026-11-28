@@ -81,6 +81,7 @@ final class instance_manager {
         $vrroom->livevideo = live_settings::clean_video($data->livevideo ?? live_settings::DEFAULT_VIDEO);
         $vrroom->presenters = self::clean_presenters($data->presenters ?? 0);
         $vrroom->stagevoice = empty($data->stagevoice) && isset($data->stagevoice) ? 0 : 1;
+        $vrroom->livedance = empty($data->livedance) && isset($data->livedance) ? 0 : 1;
         $vrroom->customised = 0;
         $vrroom->timecreated = $now;
         $vrroom->timemodified = $now;
@@ -224,6 +225,7 @@ final class instance_manager {
             );
             $vrroom->presenters = self::clean_presenters($data->presenters ?? ($vrroom->presenters ?? 0));
             $vrroom->stagevoice = (int)!empty($data->stagevoice ?? ($vrroom->stagevoice ?? 1));
+            $vrroom->livedance = (int)!empty($data->livedance ?? ($vrroom->livedance ?? 1));
         } else {
             // The stored values may meet another run mode: one that runs a single room never gets mode 2.
             $vrroom->livemode = live_settings::clean_mode($vrroom->livemode ?? live_settings::MODE_OFF, $multi);
@@ -261,6 +263,7 @@ final class instance_manager {
                     'livevideo' => $vrroom->livevideo,
                     'presenters' => self::clean_presenters($vrroom->presenters ?? 0),
                     'stagevoice' => (int)!empty($vrroom->stagevoice ?? 1),
+                    'livedance' => (int)!empty($vrroom->livedance ?? 1),
                     'timemodified' => $vrroom->timemodified,
                 ]);
             } else {

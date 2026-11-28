@@ -148,6 +148,8 @@ final class config_builder {
             'presenters' => (int)($vrroom->presenters ?? 0),
             // Whether a speaker on a stage is heard by the whole room (live/stage).
             'stagevoice' => (int)!empty($vrroom->stagevoice ?? 1),
+            // Whether people may dance for the others to see (live rooms; alone one always may).
+            'livedance' => (int)!empty($vrroom->livedance ?? 1),
             'canpresent' => has_capability('mod/vrroom:present', $context, $user),
             // The activity's template: the viewer's default movement depends on it (escape rooms walk only).
             'template' => (string)($vrroom->template ?? ''),

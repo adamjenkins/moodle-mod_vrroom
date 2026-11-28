@@ -872,15 +872,15 @@ class MeshTransport extends Transport {
 
     /**
      * The mesh carries the gestures ("hands1"), the seat ("seats1") and the shared actors ("actors1") of a pose and the
-     * slide ("slides1"), the exhibits ("exhibit1") and the raised hands and the floor ("floor1") of a state: browsers
-     * decode them with the same codec.
+     * slide ("slides1"), the exhibits ("exhibit1"), the raised hands and the floor ("floor1") and the dance ("dance1")
+     * of a state: browsers decode them with the same codec.
      *
      * @param {string} name Feature name.
      * @returns {boolean}
      */
     hasFeature(name) {
         return name === 'hands1' || name === 'seats1' || name === 'slides1' || name === 'actors1' || name === 'exhibit1'
-            || name === 'floor1';
+            || name === 'floor1' || name === 'dance1';
     }
 
     /**

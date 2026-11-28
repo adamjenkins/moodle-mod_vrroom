@@ -156,5 +156,15 @@ function xmldb_vrroom_upgrade(int $oldversion): bool {
         upgrade_mod_savepoint(true, 2026112802, 'vrroom');
     }
 
+    if ($oldversion < 2026112900) {
+        // Dancing in live rooms: whether people may dance for the others to see (on by default).
+        $table = new xmldb_table('vrroom');
+        $field = new xmldb_field('livedance', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '1', 'stagevoice');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        upgrade_mod_savepoint(true, 2026112900, 'vrroom');
+    }
+
     return true;
 }

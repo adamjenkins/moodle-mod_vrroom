@@ -225,6 +225,8 @@ class LiveController extends Emitter {
         // The own raised hand and, for a presenter, the floor and questions record ("floor1").
         this.hand = false;
         this.floor = null;
+        // The own dance ("dance1"): {m, s, n} while a move plays, null otherwise.
+        this.dance = null;
         this.clockoffsets = new Map();
         this.peerstates = new Map();
         this.firstseen = new Map();
@@ -1447,6 +1449,10 @@ class LiveController extends Emitter {
         if (floor && this.floor) {
             state.qa = Object.assign({}, this.floor);
         }
+        // The move being danced ("dance1"), where the transport carries it.
+        if (this.dance && this.carriesDance()) {
+            state.dn = Object.assign({}, this.dance);
+        }
         this.transport.broadcast('state', state);
     }
 
@@ -1475,6 +1481,26 @@ class LiveController extends Emitter {
             this.floor.lo = String(record.lo);
         }
         this.sendState();
+    }
+
+    /**
+     * The own dance (sent with the own state): {m: move name, s: start on this browser's clock (ms), n: counter}, or
+     * null when none plays.
+     *
+     * @param {Object|null} record The record.
+     */
+    setDance(record) {
+        this.dance = record ? {m: String(record.m), s: Math.round(record.s), n: Math.max(0, Math.round(record.n))} : null;
+        this.sendState();
+    }
+
+    /**
+     * Whether the transport carries dances ("dance1").
+     *
+     * @returns {boolean}
+     */
+    carriesDance() {
+        return !!this.transport && (typeof this.transport.hasFeature !== 'function' || this.transport.hasFeature('dance1'));
     }
 
     /**
