@@ -389,6 +389,12 @@ const buildState = (message) => {
             && dn.s < 1e14 && intWithin(dn.n, 0, 2147483647)) {
         built.dn = {m: dn.m, s: Math.round(dn.s), n: dn.n};
     }
+    // A walk goal ("goal1"): the floor point [x, z] (m) this person is walking to, so others do not choose the same
+    // standing place.
+    const wg = message.wg;
+    if (isObject(wg) && Number.isFinite(wg.x) && Number.isFinite(wg.z) && Math.abs(wg.x) <= 10000 && Math.abs(wg.z) <= 10000) {
+        built.wg = {x: Math.round(wg.x * 100) / 100, z: Math.round(wg.z * 100) / 100};
+    }
     return built;
 };
 

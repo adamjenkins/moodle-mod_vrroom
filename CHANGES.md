@@ -14,6 +14,9 @@
   live room reads the same value at the same moment, and the room's list view gives each value at the marked moments.
   Reading a gauge counts as a task event, so a question at a station ("What is the pressure at delivery?") can be
   answered from it and marked by Moodle. A teacher can hide the readouts.
+- **Two people stepping up to an exhibit at once go to different places**: in a live room, where each person is
+  walking to is shared, so a standing place someone is on the way to counts as taken; when two choose the same place
+  in the same moment, one of them is sent on to the next free place.
 - **Download a room file**: a room or exhibit file (.vrpack) can be downloaded again exactly as it was uploaded:
   from the site's room library (for those who manage it), and, for those who may edit the activity's room, from
   the activity's settings ("Room files of this activity") and from the chosen exhibit in the room editor.

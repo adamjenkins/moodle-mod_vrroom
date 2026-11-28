@@ -227,6 +227,8 @@ class LiveController extends Emitter {
         this.floor = null;
         // The own dance ("dance1"): {m, s, n} while a move plays, null otherwise.
         this.dance = null;
+        // The own walk goal ("goal1"): {x, z} while walking to a standing place, null otherwise.
+        this.goal = null;
         this.clockoffsets = new Map();
         this.peerstates = new Map();
         this.firstseen = new Map();
@@ -1453,6 +1455,10 @@ class LiveController extends Emitter {
         if (this.dance && this.carriesDance()) {
             state.dn = Object.assign({}, this.dance);
         }
+        // Where this person is walking to ("goal1"), where the transport carries it.
+        if (this.goal && this.carriesGoal()) {
+            state.wg = Object.assign({}, this.goal);
+        }
         this.transport.broadcast('state', state);
     }
 
@@ -1492,6 +1498,29 @@ class LiveController extends Emitter {
     setDance(record) {
         this.dance = record ? {m: String(record.m), s: Math.round(record.s), n: Math.max(0, Math.round(record.n))} : null;
         this.sendState();
+    }
+
+    /**
+     * The own walk goal (sent with the own state): {x, z} of the standing place one walks to, or null on arriving.
+     *
+     * @param {Object|null} goal The goal.
+     */
+    setWalkGoal(goal) {
+        const next = goal ? {x: Math.round(goal.x * 100) / 100, z: Math.round(goal.z * 100) / 100} : null;
+        if (JSON.stringify(next) === JSON.stringify(this.goal)) {
+            return;
+        }
+        this.goal = next;
+        this.sendState();
+    }
+
+    /**
+     * Whether the transport carries walk goals ("goal1").
+     *
+     * @returns {boolean}
+     */
+    carriesGoal() {
+        return !!this.transport && (typeof this.transport.hasFeature !== 'function' || this.transport.hasFeature('goal1'));
     }
 
     /**

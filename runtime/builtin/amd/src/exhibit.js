@@ -60,6 +60,9 @@ const PANEL_SHIFT = 0.18;
 /** @var {number} How near (m) the walker's feet must be to a standing place to stand on it. */
 const ON_PLACE = 0.4;
 
+/** @var {number} How long (ms) a walk goal counts as a place taken, the walker's own and others'. */
+const GOAL_MS = 15000;
+
 /** @var {number} Milliseconds between two looks at what is under the pointer. */
 const HOVER_EVERY = 80;
 
@@ -976,6 +979,9 @@ export const createExhibits = (THREE, env) => {
 
     // Records from the live room.
     const heads = new Map();
+    // Others' walk goals: peerid → {x, z, at (ms, when it came)}; the own: {x, z, at, exhibit} or null.
+    const goals = new Map();
+    let mygoal = null;
     const unsubscribe = [];
     if (env.live && typeof env.live.on === 'function') {
         unsubscribe.push(env.live.on('pose', ({peerid, pose}) => {
@@ -983,9 +989,22 @@ export const createExhibits = (THREE, env) => {
                 heads.set(peerid, pose.h);
             }
         }));
-        unsubscribe.push(env.live.on('peerleft', ({peerid}) => heads.delete(peerid)));
+        unsubscribe.push(env.live.on('peerleft', ({peerid}) => {
+            heads.delete(peerid);
+            goals.delete(peerid);
+        }));
         unsubscribe.push(env.live.on('peerstate', ({peerid, state}) => {
             (state && Array.isArray(state.ex) ? state.ex : []).forEach((r) => receive(peerid, r));
+            const wg = state && state.wg;
+            const before = goals.get(peerid);
+            if (wg) {
+                if (!before || before.x !== wg.x || before.z !== wg.z) {
+                    goals.set(peerid, {x: wg.x, z: wg.z, at: Date.now()});
+                    clash(peerid, wg);
+                }
+            } else {
+                goals.delete(peerid);
+            }
         }));
     }
 
@@ -1160,7 +1179,38 @@ export const createExhibits = (THREE, env) => {
      * @returns {boolean}
      */
     const taken = (p) => (typeof env.people === 'function' ? env.people() : [])
-        .some((q) => Math.hypot(q[0] - p.x, q[1] - p.z) < PLACE_TAKEN);
+        .some((q) => Math.hypot(q[0] - p.x, q[1] - p.z) < PLACE_TAKEN)
+        || Array.from(goals.values()).some((g) => Date.now() - g.at < GOAL_MS && Math.hypot(g.x - p.x, g.z - p.z) < PLACE_TAKEN);
+
+    /**
+     * Set or clear the own walk goal, and tell the others (live "goal1"): a place someone walks to counts as taken.
+     *
+     * @param {Object|null} goal {x, z, exhibit} or null.
+     */
+    const setGoal = (goal) => {
+        mygoal = goal ? Object.assign({at: Date.now()}, goal) : null;
+        if (env.live && typeof env.live.setWalkGoal === 'function') {
+            env.live.setWalkGoal(goal ? {x: goal.x, z: goal.z} : null);
+        }
+    };
+
+    /**
+     * Another person's walk goal arrived: when it is the place one is walking to, the one with the lower peer id keeps
+     * it (every browser applies the same rule) and the other chooses again at once.
+     *
+     * @param {string} peerid The other person.
+     * @param {Object} goal {x, z}
+     */
+    const clash = (peerid, goal) => {
+        const self = env.live && typeof env.live.selfId === 'function' ? env.live.selfId() : '';
+        if (!mygoal || !self || Date.now() - mygoal.at >= GOAL_MS || Math.hypot(goal.x - mygoal.x, goal.z - mygoal.z)
+                >= PLACE_TAKEN || !(peerid < self)) {
+            return;
+        }
+        const exhibit = mygoal.exhibit;
+        setGoal(null);
+        stepUp(exhibit);
+    };
 
     /**
      * Step up to an exhibit: walk to a place of its own, unless standing on one already (or near it with none free).
@@ -1211,6 +1261,7 @@ export const createExhibits = (THREE, env) => {
             const d = Math.hypot(fx, fz) || 1;
             view.look = [view.look[0] - (-fz / d) * PANEL_SHIFT * d, view.look[1], view.look[2] - (fx / d) * PANEL_SHIFT * d];
         }
+        setGoal({x: place.x, z: place.z, exhibit: x});
         if (place.row === 'presenter') {
             // Half turned to the group, at eye level.
             env.walkTo([place.x, place.y, place.z], [place.x - Math.sin(place.yaw) * 2, place.y + 1.6,
@@ -1317,6 +1368,13 @@ export const createExhibits = (THREE, env) => {
                 });
             }
             const now = Date.now();
+            // The own walk goal ends on arriving there, or after GOAL_MS.
+            if (mygoal) {
+                const feet = typeof env.position === 'function' ? env.position() : null;
+                if (now - mygoal.at >= GOAL_MS || (feet && Math.hypot(feet[0] - mygoal.x, feet[2] - mygoal.z) < ON_PLACE)) {
+                    setGoal(null);
+                }
+            }
             const xr = typeof env.isXr === 'function' && env.isXr();
             exhibits.forEach((x) => {
                 tick(x, now);
