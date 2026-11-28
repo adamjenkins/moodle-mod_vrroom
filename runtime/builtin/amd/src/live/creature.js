@@ -1218,8 +1218,11 @@ export const createCreature = (THREE, options = {}) => {
             const f = i / TL.joints;
             const sway = pose.tailwave * Math.sin(TAU * pose.tailrate * T - 0.5 * i) * (0.35 + f);
             const flick = 0.5 * Math.max(0, Math.sin(TAU * (T * 0.21 + phases[2]))) ** 12 * f * f;
-            const pitch = pose.tailbase + pose.tailcurl * i + flick;
-            const side = pose.tailside * i * wrap + sway;
+            // A tail flick (move 'tailflick'): three quick lashes from side to side, the tip most.
+            const lash = T - flickat < 1.4 ? 0.55 * Math.sin(TAU * (T - flickat) / 0.45) * Math.sin(Math.PI * (T - flickat) / 1.4) *
+                (0.2 + f) : 0;
+            const pitch = pose.tailbase + pose.tailcurl * i + flick + Math.abs(lash) * 0.4;
+            const side = pose.tailside * i * wrap + sway + lash;
             const d = [Math.sin(side) * Math.cos(pitch), Math.sin(pitch), Math.cos(side) * Math.cos(pitch)];
             let next = add(joint, scale(d, i === 0 ? seg * 1.4 : seg));
             const r = lerp(TL.radius[0], TL.radius[1], f + 1 / TL.joints);
@@ -1281,6 +1284,8 @@ export const createCreature = (THREE, options = {}) => {
     // ---- State and motion. ----
     let clock = null;
     let T = 0;
+    // When the last tail flick started (s, the creature's clock).
+    let flickat = -Infinity;
     const where = {pos: [0, 0, 0], yaw: 0, pitch: null, shown: [0, 0, 0], last: null, vx: 0, vy: 0, vz: 0, speed: 0,
         slope: 0, placed: false};
     let current = {name: 'stand', opts: {}, t0: 0};
@@ -1780,6 +1785,30 @@ export const createCreature = (THREE, options = {}) => {
         },
 
         setState: setState,
+
+        /**
+         * Play one of the cat's moves (avatarmotion CAT_MOVES): 'stretch' (the stretch, then stand),
+         * 'tailflick' (lashes the tail, whatever it is doing) or 'pounce' (a short leap forwards that
+         * lands sitting).
+         *
+         * @param {string} name Move name.
+         * @returns {boolean} False for an unknown move.
+         */
+        move(name) {
+            if (name === 'stretch') {
+                return setState('stretch', {});
+            }
+            if (name === 'tailflick') {
+                flickat = T;
+                return true;
+            }
+            if (name === 'pounce') {
+                const p = where.shown;
+                return setState('jump', {target: [p[0] - Math.sin(where.yaw) * 0.55, p[1], p[2] - Math.cos(where.yaw) * 0.55],
+                    then: 'sit'});
+            }
+            return false;
+        },
 
         update: update,
 

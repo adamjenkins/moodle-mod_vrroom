@@ -440,10 +440,10 @@ const MIC_COLOURS = {off: '#9e9e9e', on: '#43a047', muted: '#e53935'};
 /** Smallest horizontal look direction for which the body turns with the head. */
 const MIN_YAW_LENGTH = 0.05;
 
-/** Face screen: width, height and centre height in the head (m). */
+/** Face screen: width, height and centre height in the head (m); low enough for a mouth near the chin (face layouts). */
 const SCREEN_WIDTH = 0.15;
-const SCREEN_HEIGHT = 0.11;
-const SCREEN_Y = -0.005;
+const SCREEN_HEIGHT = 0.136;
+const SCREEN_Y = -0.028;
 
 /** Face screen: distance of its centre from the head centre, round and square head (m). */
 const SCREEN_ROUND = HEAD_RADIUS + 0.007;
@@ -495,6 +495,9 @@ const FACE_INKS = Object.freeze({
 
 /** Colour of the glasses frame. */
 const GLASSES_COLOUR = '#202326';
+
+/** How much shorter the lower half of the round, square, oval and heart heads is than the upper. */
+const CHIN_SHORTER = 0.9;
 
 /** Oval head: half width, half height and half depth (m). */
 const OVAL = Object.freeze({x: 0.104, y: 0.136, z: 0.116});
@@ -625,8 +628,9 @@ export const cleanAppearance = (input) => {
     } else if (/^blocky-[a-z]$/.test(clean.outfit)) {
         clean.outfit = 'none';
     }
-    if (clean.hat === 'pirate' && CHOICES.hat.indexOf('tricorne') >= 0) {
-        clean.hat = 'tricorne';
+    if (clean.hat === 'pirate') {
+        // The pirate hat model becomes the pirate tricorne (skull and crossbones, feather), else the plain one.
+        clean.hat = CHOICES.hat.indexOf('piratehat') >= 0 ? 'piratehat' : 'tricorne';
     }
     // Glasses before there were eyewear styles: the first version's glasses.
     if (CHOICES.eyewear && (typeof value.eyewear !== 'string' || CHOICES.eyewear.indexOf(value.eyewear) < 0)) {
@@ -1133,15 +1137,18 @@ const headPoint = (shape, x, y, z, scale = 1) => {
     const uy = y / length;
     const uz = z / length;
     let r = HEAD_RADIUS * scale;
+    // The lower head is a little shorter than the upper (CHIN_SHORTER), so the chin under the mouth
+    // stays short (face layouts).
+    const lower = uy < 0 ? CHIN_SHORTER : 1;
     if (shape === 'square') {
         r = HEAD_HALF * squareRadius(ux, uy, uz) * scale;
     } else if (shape === 'oval') {
         r = scale / Math.hypot(ux / OVAL.x, uy / OVAL.y, uz / OVAL.z);
     } else if (shape === 'heart') {
         const width = heartWidth(uy);
-        return [ux * r * width, uy * r, uz * r * (1 + (width - 1) * 0.4)];
+        return [ux * r * width, uy * r * lower, uz * r * (1 + (width - 1) * 0.4)];
     }
-    return [ux * r, uy * r, uz * r];
+    return [ux * r, uy * r * lower, uz * r];
 };
 
 /**
@@ -1173,6 +1180,48 @@ const screenFrame = (shape) => {
         return {flat: false, a: extent.side + SCREEN_GAP, c: extent.front + SCREEN_GAP};
     }
     return {flat: false, a: SCREEN_ROUND, c: SCREEN_ROUND};
+};
+
+/**
+ * The heights of the eyes, nose, moustache and mouth (m) of a look's face layout on its head shape
+ * (live/avatarface faceLayout()), as the kit's consts name them.
+ *
+ * @param {Object|null} style Clean appearance (null: the default).
+ * @returns {{EYE_Y: number, NOSE_Y: number, MOUSTACHE_Y: number, MOUTH_Y: number}}
+ */
+const faceHeights = (style) => {
+    const layout = FACE.faceLayout(style, -headPoint((style && style.head) || 'round', 0, -1, 0)[1]);
+    return {EYE_Y: layout.eyeY, NOSE_Y: layout.noseY, MOUSTACHE_Y: layout.moustacheY, MOUTH_Y: layout.mouthY};
+};
+
+/**
+ * How far the face screen is bent back at a height, so it keeps its gap to a face that slopes back
+ * towards the chin and the brow: the share (0.25 to 1) of screenFrame()'s size there (both a and c,
+ * or only the depth of a flat screen).
+ *
+ * @param {string} shape Head shape.
+ * @param {number} y Height in the head (m).
+ * @returns {number}
+ */
+const screenBend = (shape, y) => {
+    const front = (height) => {
+        // The front of the head's middle line at a height: halve the elevation till it is there.
+        let low = -Math.PI / 2;
+        let high = Math.PI / 2;
+        for (let i = 0; i < 24; i++) {
+            const mid = (low + high) / 2;
+            if (headPoint(shape, 0, Math.sin(mid), -Math.cos(mid))[1] < height) {
+                low = mid;
+            } else {
+                high = mid;
+            }
+        }
+        const point = headPoint(shape, 0, Math.sin(low), -Math.cos(low));
+        return Math.abs(point[1] - height) < 0.002 ? -point[2] : 0;
+    };
+    const frame = screenFrame(shape);
+    const middle = front(0);
+    return Math.max(0.25, Math.min(1, (front(y) + frame.c - middle) / frame.c));
 };
 
 /**
@@ -2157,6 +2206,12 @@ export const createAvatar = (THREE, appearance, options) => {
     const npc = opts.mode === 'npc';
     const motionseed = MOTION.seedOf(seed);
     let gesture = null;
+    // A move being played (avatarmotion MOVES) {name, start}, this frame of it, where it started
+    // {x, z, yaw} and the elbow poles its (or a gesture's) hands ask for.
+    let dance = null;
+    let danceframe = null;
+    let dancehome = null;
+    let armpoles = [null, null];
     let talking = false;
     let idling = npc;
     let lookpoint = null;
@@ -2278,9 +2333,10 @@ export const createAvatar = (THREE, appearance, options) => {
         } else {
             // Designed face: skin details, stubble, eyes, brows (a nose when drawn on the skin) and a
             // mouth; the face module draws what it knows, this builder the first version's styles.
-            const env = {px: facePixel, eye: {x: EYE_X, y: EYE_Y}, noseY: NOSE_Y, mouthY: MOUTH_Y, feature: FEATURE,
-                drawn: drawn, inks: inks, skin: faceskin, hair: HAIR_COLOURS[style.haircolor] || HAIR_COLOURS.brown,
-                look: style, width: FACE_WIDTH, height: FACE_HEIGHT};
+            const placed = faceHeights(style);
+            const env = {px: facePixel, eye: {x: EYE_X, y: placed.EYE_Y}, noseY: placed.NOSE_Y, mouthY: placed.MOUTH_Y,
+                feature: FEATURE, drawn: drawn, inks: inks, skin: faceskin,
+                hair: HAIR_COLOURS[style.haircolor] || HAIR_COLOURS.brown, look: style, width: FACE_WIDTH, height: FACE_HEIGHT};
             FACE.drawSkin(ctx, env);
             // Stubble is 3D when the hair module draws beards; the first version's shadow otherwise.
             if (!FACE.drawStubble(ctx, env) && style.beard === 'stubble' && !(HAIR.APPEARANCE.beard &&
@@ -2555,24 +2611,27 @@ export const createAvatar = (THREE, appearance, options) => {
      *
      * @param {string} shape Head shape.
      * @param {number} lift How far in front of the head the screen sits (m).
+     * @param {boolean} bend Bent back towards the chin and the brow with the head (screenBend()); not
+     *     for today's look, whose sphere head is not the designed round head.
      * @returns {Object} THREE.BufferGeometry
      */
-    const screenGeometry = (shape, lift) => {
+    const screenGeometry = (shape, lift, bend = true) => {
         const frame = screenFrame(shape);
-        const geometry = new THREE.PlaneGeometry(SCREEN_WIDTH, SCREEN_HEIGHT, frame.flat ? 1 : 8, 1);
+        const geometry = new THREE.PlaneGeometry(SCREEN_WIDTH, SCREEN_HEIGHT, frame.flat ? 1 : 8, 12);
         const position = geometry.attributes.position;
         const radius = frame.c + lift;
         for (let i = 0; i < position.count; i++) {
             const x = position.getX(i);
             const y = position.getY(i) + SCREEN_Y;
+            const k = bend ? screenBend(shape, y) : 1;
             if (frame.flat) {
-                position.setXYZ(i, -x, y, -radius);
+                position.setXYZ(i, -x, y, -radius * k);
             } else if (frame.a === frame.c) {
                 const angle = x / radius;
-                position.setXYZ(i, -radius * Math.sin(angle), y, -radius * Math.cos(angle));
+                position.setXYZ(i, -radius * k * Math.sin(angle), y, -radius * k * Math.cos(angle));
             } else {
                 const [ex, ez] = ellipseArc(frame.a + lift, radius, x);
-                position.setXYZ(i, -ex, y, ez);
+                position.setXYZ(i, -ex * k, y, ez * k);
             }
         }
         position.needsUpdate = true;
@@ -2764,10 +2823,11 @@ export const createAvatar = (THREE, appearance, options) => {
         hairCoversEars: hairCoversEars,
         torsoRadius: (y) => torsoRadiusAt(BODIES[bodyshape] || BODIES.capsule, y),
         mixHex: mixHex, rgba: rgba, colours: COLOURS, haircolours: HAIR_COLOURS, skintones: SKIN_TONES,
-        consts: {HEAD_RADIUS: HEAD_RADIUS, HEAD_HALF: HEAD_HALF, EYE_X: EYE_X, EYE_Y: EYE_Y, NOSE_Y: NOSE_Y,
+        consts: Object.assign({HEAD_RADIUS: HEAD_RADIUS, HEAD_HALF: HEAD_HALF, EYE_X: EYE_X, EYE_Y: EYE_Y, NOSE_Y: NOSE_Y,
             MOUSTACHE_Y: MOUSTACHE_Y, MOUTH_Y: MOUTH_Y, SCREEN_WIDTH: SCREEN_WIDTH, SCREEN_HEIGHT: SCREEN_HEIGHT,
             SCREEN_Y: SCREEN_Y, EAR_CUT: EAR_CUT, EAR_PHIS: EAR_PHIS, EAR_COLUMNS: EAR_COLUMNS, BUZZ_TAPER: BUZZ_TAPER,
-            GLASSES_COLOUR: GLASSES_COLOUR, DESIGNED_HEAD: DESIGNED_HEAD},
+            GLASSES_COLOUR: GLASSES_COLOUR, DESIGNED_HEAD: DESIGNED_HEAD}, faceHeights(look)),
+        screenBend: screenBend,
     });
 
     /**
@@ -3514,8 +3574,7 @@ export const createAvatar = (THREE, appearance, options) => {
      */
     const buildDressed = (shape, skin, bodymaterial) => {
         const doubleside = THREE.DoubleSide;
-        const headgeometry = shape === 'round' ? new THREE.SphereGeometry(HEAD_RADIUS, 20, 14) :
-            shapeToHead(new THREE.SphereGeometry(1, 20, 14), 1, shape);
+        const headgeometry = shapeToHead(new THREE.SphereGeometry(1, 20, 14), 1, shape);
         const skull = new THREE.Mesh(bg(headgeometry), skin);
         skull.name = 'skull';
         headparts.add(skull);
@@ -3634,8 +3693,8 @@ export const createAvatar = (THREE, appearance, options) => {
                 group.add(garment.cloth.mesh);
             }
         }
-        facescreen.geometry = bg(screenGeometry(shape, 0));
-        videoscreen.geometry = bg(screenGeometry(shape, 0.002));
+        facescreen.geometry = bg(screenGeometry(shape, 0, !!look));
+        videoscreen.geometry = bg(screenGeometry(shape, 0.002, !!look));
         dress();
         inert(group);
         drawFace();
@@ -3734,6 +3793,7 @@ export const createAvatar = (THREE, appearance, options) => {
     const swingturn = new THREE.Quaternion();
     const yawturn = new THREE.Quaternion();
     const xaxis = new THREE.Vector3(1, 0, 0);
+    const zaxis = new THREE.Vector3(0, 0, 1);
     const yaxis = new THREE.Vector3(0, 1, 0);
 
     /**
@@ -3835,6 +3895,11 @@ export const createAvatar = (THREE, appearance, options) => {
                 turn.roll += frame.head.roll * frame.weight;
             }
         }
+        if (danceframe) {
+            turn.yaw += danceframe.head.yaw * danceframe.weight;
+            turn.pitch += danceframe.head.pitch * danceframe.weight;
+            turn.roll += danceframe.head.roll * danceframe.weight;
+        }
         if (lookpoint) {
             const look = MOTION.lookAngles([h[0], h[1], h[2]], yaw, lookpoint);
             yaw += look.shoulders;
@@ -3858,7 +3923,11 @@ export const createAvatar = (THREE, appearance, options) => {
     function gestureHand(hand, at, result) {
         let target = null;
         let weight = 0;
-        if (gesture) {
+        armpoles[hand.side] = null;
+        if (danceframe && danceframe.hands[hand.side]) {
+            target = danceframe.hands[hand.side];
+            weight = danceframe.weight;
+        } else if (gesture) {
             const spec = BODIES[bodyshape] || BODIES.capsule;
             const shoulder = shoulderPoint(spec, 0);
             const frame = MOTION.gestureFrame(gesture.name, at - gesture.start, Object.assign({
@@ -3882,8 +3951,20 @@ export const createAvatar = (THREE, appearance, options) => {
         p.set(p.x + (wrist[0] - p.x) * weight, p.y + (wrist[1] - 0.05 - p.y) * weight, p.z + (wrist[2] - p.z) * weight);
         yawturn.setFromAxisAngle(yaxis, bodyyaw);
         swingturn.setFromAxisAngle(xaxis, Math.PI / 2 * (target.up || 0));
-        handturn.copy(yawturn).multiply(swingturn);
+        handturn.copy(yawturn);
+        if (target.roll) {
+            // Turned about the body's front-to-back axis with the forearm (a wave's rock).
+            handturn.multiply(new THREE.Quaternion().setFromAxisAngle(zaxis, target.roll));
+        }
+        if (target.twist) {
+            // Turned about the upright forearm (the palm to the front).
+            handturn.multiply(new THREE.Quaternion().setFromAxisAngle(yaxis, target.twist));
+        }
+        handturn.multiply(swingturn);
         hand.holder.quaternion.slerp(handturn, weight);
+        if (Array.isArray(target.pole) && weight > 0.05) {
+            armpoles[hand.side] = target.pole;
+        }
         if (target.point) {
             result.code = GESTURE_CODES.point;
             result.amount = target.point * weight;
@@ -3972,10 +4053,80 @@ export const createAvatar = (THREE, appearance, options) => {
     }
 
     /**
+     * The head pose with the move being played: the whole avatar moved and turned by the move's root,
+     * in the frame where the move started. Updates danceframe (null when no move plays).
+     *
+     * @param {number[]} raw Head pose.
+     * @returns {number[]} Head pose to draw.
+     */
+    function dancedHead(raw) {
+        danceframe = null;
+        if (!dance) {
+            return raw;
+        }
+        const elapsed = now() - dance.start;
+        const spec = BODIES[bodyshape] || BODIES.capsule;
+        const sp = shoulderPoint(spec, 0);
+        const frame = MOTION.moveFrame(dance.name, elapsed, {shoulder: [-sp[0], sp[1], 0], hipx: hipPoint(spec)[0],
+            head: [0, bodydrop, 0]});
+        if (!frame.weight) {
+            if (elapsed > 0) {
+                dance = null;
+            }
+            return raw;
+        }
+        if (!dancehome) {
+            quaternion.set(raw[3], raw[4], raw[5], raw[6]).normalize();
+            forward.set(0, 0, -1).applyQuaternion(quaternion);
+            dancehome = {x: raw[0], z: raw[2], yaw: Math.atan2(-forward.x, -forward.z)};
+        }
+        danceframe = frame;
+        const w = frame.weight;
+        const c = Math.cos(dancehome.yaw);
+        const s = Math.sin(dancehome.yaw);
+        const r = frame.root;
+        const turned = new THREE.Quaternion(raw[3], raw[4], raw[5], raw[6]).normalize()
+            .premultiply(new THREE.Quaternion().setFromAxisAngle(yaxis, Math.atan2(Math.sin(r.yaw), Math.cos(r.yaw)) * w));
+        return [raw[0] + (r.x * c + r.z * s) * w, raw[1] + r.y * w, raw[2] + (-r.x * s + r.z * c) * w,
+            turned.x, turned.y, turned.z, turned.w];
+    }
+
+    /**
+     * The moves this avatar can play now: none seated; the hat tip only with a hat on.
+     *
+     * @returns {string[]}
+     */
+    function availableMoves() {
+        if (seat || seatweight > 0) {
+            return [];
+        }
+        const hat = !!(builthat || modelhat);
+        return Object.keys(MOTION.MOVES).filter((n) => !MOTION.MOVES[n].hat || hat);
+    }
+
+    /**
+     * Where the move being played plants the feet (room [x, z]), or null.
+     *
+     * @returns {Object[]|null} [left, right] {at, lift, weight} or null each.
+     */
+    function danceFeet() {
+        if (!danceframe || !danceframe.feet || !dancehome || seatweight > 0) {
+            return null;
+        }
+        return danceframe.feet.map((f) => (f ? {
+            at: [dancehome.x + f.x * Math.cos(dancehome.yaw) + f.z * Math.sin(dancehome.yaw),
+                dancehome.z - f.x * Math.sin(dancehome.yaw) + f.z * Math.cos(dancehome.yaw)],
+            lift: f.lift || 0,
+            weight: danceframe.weight,
+        } : null));
+    }
+
+    /**
      * Put the head, body and hands where the last pose says.
      */
     function applyPose() {
-        const h = lastpose.h;
+        const raw = lastpose.h;
+        const h = dancedHead(raw);
         // A device has no head to grow (its screen is big already); a body costume scales the head.
         const device = !!outfit && outfit.layout !== 'body';
         const grown = device ? {scale: 1, lift: 0} : videoHeadScale(headgrow);
@@ -3992,7 +4143,7 @@ export const createAvatar = (THREE, appearance, options) => {
             yaw = Math.atan2(-forward.x, -forward.z);
         }
         moveHead(h);
-        placeBody(h);
+        placeBody(h, raw);
         body.position.set(bodycentre[0], bodycentre[1], bodycentre[2]);
         body.rotation.set(0, bodyyaw, 0);
         // The outfit hangs from the head like the body; a floating device also tilts a little.
@@ -4059,8 +4210,9 @@ export const createAvatar = (THREE, appearance, options) => {
         });
         const spec = BODIES[bodyshape] || BODIES.capsule;
         const idle = reducedMotion() ? NaN : at;
+        const tilt = danceframe ? danceframe.tilt * danceframe.weight : 0;
         if (torso) {
-            torso.update(idle, bodylean);
+            torso.update(idle, bodylean, tilt);
         }
         upperbody.update({
             head: [h[0], h[1], h[2]],
@@ -4074,6 +4226,8 @@ export const createAvatar = (THREE, appearance, options) => {
             lean: bodylean,
             swing: [armSwing(gait, 0), armSwing(gait, 1)],
             lap: seatweight,
+            tilt: tilt,
+            poles: armpoles,
         });
         if (lowerbody) {
             lowerbody.update({
@@ -4086,6 +4240,8 @@ export const createAvatar = (THREE, appearance, options) => {
                 lean: bodylean,
                 seat: seatweight > 0 ? {weight: seatweight, ground: lastseat && Number.isFinite(lastseat.ground) ?
                     lastseat.ground : ground} : null,
+                tilt: tilt,
+                feet: danceFeet(),
             });
             if (garment && garment.cloth) {
                 garment.cloth.update({centre: bodycentre, yaw: bodyyaw, thick: limbThickness(spec.radius),
@@ -4131,15 +4287,15 @@ export const createAvatar = (THREE, appearance, options) => {
      * Where the body is: hanging from the head while standing or walking, its seat on the chair
      * while seated (blended over SIT_BLEND); the steps and the floor follow the head's motion.
      *
-     * @param {number[]} h Head pose.
+     * @param {number[]} h Head pose (with a move's offset).
+     * @param {number[]} raw The head pose given (the steps and the floor are measured from it).
      */
     // eslint-disable-next-line complexity
-    function placeBody(h) {
+    function placeBody(h, raw = h) {
         const at = now();
         const dt = limbclock === null ? 0 : Math.min(0.5, Math.max(0, (at - limbclock) / 1000));
         limbclock = at;
         const spec = BODIES[bodyshape] || BODIES.capsule;
-        const head = [h[0], h[1], h[2]];
         // The seat blends in and out.
         const target = seat ? 1 : 0;
         seatweight = target > seatweight ? Math.min(1, seatweight + dt / SIT_BLEND) : Math.max(0, seatweight - dt / SIT_BLEND);
@@ -4151,9 +4307,10 @@ export const createAvatar = (THREE, appearance, options) => {
             const c = Math.cos(yaw);
             const s = Math.sin(yaw);
             const travelled = (at / 1000) * walkdemo;
-            stepGait(gait, [head[0] - s * travelled, head[1], head[2] - c * travelled], yaw, at, false);
+            stepGait(gait, [raw[0] - s * travelled, raw[1], raw[2] - c * travelled], yaw, at, false);
         } else {
-            stepGait(gait, head, yaw, at, reducedMotion() || seatweight > 0);
+            // Measured from the real head: a move's sway or jump is not a walk.
+            stepGait(gait, [raw[0], raw[1], raw[2]], yaw, at, reducedMotion() || seatweight > 0);
         }
         // The floor: the room's, or a standing head's height below the head. A head that moves
         // carries the estimate with it (stairs, ramps); a head that stays and goes down (crouching)
@@ -4161,10 +4318,10 @@ export const createAvatar = (THREE, appearance, options) => {
         if (givenground !== null) {
             ground = givenground;
         } else if (ground === null || gait.speed > 0.2 || dt === 0) {
-            const want = h[1] - STANDING_HEAD_HEIGHT;
+            const want = raw[1] - STANDING_HEAD_HEIGHT;
             ground = ground === null || dt === 0 ? want : ground + (want - ground) * (1 - Math.exp(-dt / GROUND_FOLLOW));
-        } else if (h[1] - ground > STANDING_HEAD_HEIGHT) {
-            ground = h[1] - STANDING_HEAD_HEIGHT;
+        } else if (raw[1] - ground > STANDING_HEAD_HEIGHT) {
+            ground = raw[1] - STANDING_HEAD_HEIGHT;
         }
         // Standing, the body hangs from the head; seated, its seat is on the seat.
         const standing = [h[0], h[1] - bodydrop, h[2]];
@@ -4197,6 +4354,9 @@ export const createAvatar = (THREE, appearance, options) => {
             bodycentre = [standing[0], standing[1] - stanceDrop(spec, standing[1] - (ground === null ?
                 h[1] - STANDING_HEAD_HEIGHT : ground)), standing[2]];
             bodyyaw = yaw;
+            if (danceframe) {
+                bodylean += danceframe.lean * danceframe.weight;
+            }
         }
         // The neck never stretches: when the head moves away from the body faster than the body
         // follows (standing up from a seat, a lean beyond the spine's), the body is drawn after it.
@@ -4412,6 +4572,40 @@ export const createAvatar = (THREE, appearance, options) => {
             }
             gesture = {name: name, start: now(), options: options || {}};
             return MOTION.GESTURES[name];
+        },
+
+        /**
+         * Play a move (a short dance or flourish, avatarmotion MOVES) once. Not while seated; a move
+         * that needs a hat only with one on.
+         *
+         * @param {string} name Move name.
+         * @returns {number} How long it lasts (ms); 0 when it cannot play.
+         */
+        move(name) {
+            if (availableMoves().indexOf(name) < 0) {
+                return 0;
+            }
+            dance = {name: name, start: now()};
+            dancehome = null;
+            return MOTION.MOVES[name].duration;
+        },
+
+        /**
+         * The moves this avatar can play now (a seated one none; the hat tip only with a hat on).
+         *
+         * @returns {string[]}
+         */
+        moves() {
+            return availableMoves();
+        },
+
+        /**
+         * Whether a move is playing.
+         *
+         * @returns {boolean}
+         */
+        isMoving() {
+            return !!dance;
         },
 
         /**

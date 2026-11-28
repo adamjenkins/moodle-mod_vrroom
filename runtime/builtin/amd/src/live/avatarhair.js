@@ -292,7 +292,8 @@ const anglesOf = (d) => {
 
 /**
  * Where the face screen (or the face drawn on the skin, which sits where the screen would) is on a
- * head: its half width across, its top and bottom, and its depth at a point across.
+ * head: its half width across, its top and bottom, and its depth at a point across (and, given a
+ * height, bent back there as avatarmodel bends it: kit.screenBend()).
  *
  * @param {Object} kit The avatarmodel kit.
  * @param {string} shape Head shape.
@@ -322,7 +323,8 @@ const screenPlace = (kit, shape) => {
         halfx: halfx,
         top: C.SCREEN_Y + C.SCREEN_HEIGHT / 2,
         bottom: C.SCREEN_Y - C.SCREEN_HEIGHT / 2,
-        z: (x) => (frame.flat ? -frame.c : -frame.c * Math.sqrt(Math.max(0, 1 - (x / frame.a) ** 2))),
+        z: (x, y) => (frame.flat ? -frame.c : -frame.c * Math.sqrt(Math.max(0, 1 - (x / frame.a) ** 2))) *
+            (y === undefined || typeof kit.screenBend !== 'function' ? 1 : kit.screenBend(shape, y)),
     };
 };
 
@@ -1768,6 +1770,59 @@ const BEARDS = {
 };
 
 /**
+ * The face layout's move of the facial hair: the styles are drawn for the first layout (the nose at
+ * -0.006 m, the mouth at -0.022 m); this maps a height v of that layout to the height on this face
+ * (kit.consts NOSE_Y and MOUTH_Y), so moustaches stay under the nose and over the mouth and the
+ * patch under the lip under it. Piecewise linear through the nose and the mouth, the chin (-0.86)
+ * and the temples (0.3) staying where they are; in full in the middle of the face (x up to 0.3),
+ * fading out towards the ears (by x 0.75), where a beard follows the jaw and the sideburns.
+ *
+ * @param {Object} kit The avatarmodel kit.
+ * @param {string} shape Head shape.
+ * @returns {Function} (x unsigned, v) → v
+ */
+const layoutWarp = (kit, shape) => {
+    const C = kit.consts || {};
+    if (C.NOSE_Y === undefined || C.MOUTH_Y === undefined) {
+        return (x, v) => v;
+    }
+    // The height v at which the middle of the face is at a height y (m): halve till it is there.
+    const vAt = (y) => {
+        let low = -1;
+        let high = 1;
+        for (let i = 0; i < 24; i++) {
+            const mid = (low + high) / 2;
+            const e = Math.sqrt(Math.max(0, 1 - mid * mid));
+            if (kit.headPoint(shape, 0, mid, -e, 1)[1] < y) {
+                low = mid;
+            } else {
+                high = mid;
+            }
+        }
+        return low;
+    };
+    const chin = -0.86;
+    const temple = 0.3;
+    const from = [chin, vAt(-0.022), vAt(-0.006), temple];
+    const to = [chin, Math.max(chin + 0.12, vAt(C.MOUTH_Y)), 0, temple];
+    to[2] = Math.max(to[1] + 0.05, vAt(C.NOSE_Y));
+    if (!(from[1] > chin && from[2] > from[1] && temple > from[2] && temple > to[2])) {
+        return (x, v) => v;
+    }
+    const line = (v) => {
+        if (v <= chin || v >= temple) {
+            return v;
+        }
+        let i = 0;
+        while (v > from[i + 1]) {
+            i++;
+        }
+        return to[i] + (to[i + 1] - to[i]) * (v - from[i]) / (from[i + 1] - from[i]);
+    };
+    return (x, v) => v + (line(v) - v) * (1 - smooth(0.3, 0.75, x));
+};
+
+/**
  * Build facial hair: the parts on the face (moustaches, the patch under the lip) and round the jaw.
  *
  * On the drawn face everything lies on the skin under the face drawing, its edges fading into the
@@ -1799,16 +1854,18 @@ export const buildBeard = (kit, style, shape, options) => {
     const pale = colour.clone().lerp(new THREE.Color('#ffffff'), 0.55);
     const dark = new THREE.Color(SCREEN_COLOUR);
     const hang = spec.hang || 0;
+    const warp = layoutWarp(kit, shape);
     /**
-     * The point of the skin at (X, v).
+     * The point of the skin at (X, v), the height moved with the face layout (layoutWarp()).
      *
      * @param {number} X Across (signed).
      * @param {number} v Height.
      * @returns {number[]}
      */
     const skinAt = (X, v) => {
-        const e = Math.sqrt(Math.max(0, 1 - v * v));
-        return kit.headPoint(shape, e * Math.sin(X * X_TO_V), v, -e * Math.cos(X * X_TO_V), 1);
+        const w = warp(Math.abs(X), v);
+        const e = Math.sqrt(Math.max(0, 1 - w * w));
+        return kit.headPoint(shape, e * Math.sin(X * X_TO_V), w, -e * Math.cos(X * X_TO_V), 1);
     };
     /**
      * Where a point of a part goes: lifted off the skin, a long beard falling, and pressed in behind
@@ -1823,7 +1880,7 @@ export const buildBeard = (kit, style, shape, options) => {
      */
     const place = (p, v, x, lift, onscreen) => {
         if (onscreen) {
-            return [p[0], p[1], screen.z(p[0]) - 0.0012 - lift];
+            return [p[0], p[1], screen.z(p[0], p[1]) - 0.0012 - lift];
         }
         let q = V.add(p, V.mul(V.norm(p), 0.0012 + lift));
         if (hang) {
@@ -1832,7 +1889,7 @@ export const buildBeard = (kit, style, shape, options) => {
         }
         const out = Math.max(Math.abs(q[0]) - screen.halfx, q[1] - screen.top, screen.bottom - q[1]);
         const w = 1 - smooth(0, 0.012, out);
-        const limit = screen.z(q[0]) + 0.0016;
+        const limit = screen.z(q[0], q[1]) + 0.0016;
         if (w > 0 && q[2] < limit) {
             q[2] += (limit - q[2]) * w;
         }

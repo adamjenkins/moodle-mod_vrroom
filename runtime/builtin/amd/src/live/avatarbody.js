@@ -646,7 +646,8 @@ export const createUpperBody = (THREE, materials) => {
          *     body: {radius, length} (m), centre: [x, y, z] the body's centre, wrists: [left, right]
          *     each [x, y, z] or null, now (ms, NaN for no idle motion), lean (radians, into the walk),
          *     swing: [left, right] forward offsets of hanging arms (m), lap (0..1: hanging hands go
-         *     to the lap, seated)}
+         *     to the lap, seated), tilt (radians, a move's sideways tilt added to the idle one), poles:
+         *     [left, right] each [x, y, z] in the body's frame (where the elbow points) or null}
          */
         update(state) {
             const head = state.head;
@@ -657,7 +658,8 @@ export const createUpperBody = (THREE, materials) => {
             const half = body.length / 2 + body.radius;
             const thick = limbThickness(body.radius);
             const idle = bodyIdle(state.now);
-            const frame = (p) => bodyPoint(centre, yaw, torsoFrame(p, idle.tilt, lean));
+            const tilt = idle.tilt + (Number(state.tilt) || 0);
+            const frame = (p) => bodyPoint(centre, yaw, torsoFrame(p, tilt, lean));
             const lap = clamp(Number(state.lap) || 0, 0, 1);
 
             // Neck: from inside the head down into the top of the body.
@@ -670,7 +672,9 @@ export const createUpperBody = (THREE, materials) => {
                 const sp = shoulderPoint(body, idle.rise);
                 const turn = walkTwist(state.gait || null) * (1 - lap);
                 const shoulder = frame([sign * -sp[0] * Math.cos(turn), sp[1], sign * sp[0] * Math.sin(turn)]);
-                const pole = sub(bodyPoint([0, 0, 0], yaw, [sign * -POLE[0], POLE[1], POLE[2]]), [0, 0, 0]);
+                const given = state.poles ? state.poles[arm.side] : null;
+                const local = Array.isArray(given) && given.length === 3 ? given : [sign * -POLE[0], POLE[1], POLE[2]];
+                const pole = sub(bodyPoint([0, 0, 0], yaw, local), [0, 0, 0]);
                 let wrist = state.wrists ? state.wrists[arm.side] : null;
                 if (!Array.isArray(wrist) || wrist.length !== 3 || !wrist.every((v) => Number.isFinite(v))) {
                     // No hand: the arm hangs beside the body, the elbow a little bent, swinging with the
@@ -870,7 +874,9 @@ export const createLowerBody = (THREE, materials) => {
          *
          * @param {Object} state {centre: [x, y, z] the body's centre, yaw, body: {radius, length},
          *     ground (y of the floor, m), gait (stepGait()) or null, now (ms, NaN for no idle
-         *     motion), lean (radians), seat: {weight (0..1), ground (floor under the feet, m)} or null}
+         *     motion), lean (radians), seat: {weight (0..1), ground (floor under the feet, m)} or null,
+         *     tilt (radians, a move's sideways tilt), feet: [left, right] each {at: [x, z] (room), lift (m),
+         *     weight (0..1)} or null: a foot planted there (a move's step) instead of under the hip}
          */
         update(state) {
             const centre = state.centre;
@@ -889,7 +895,7 @@ export const createLowerBody = (THREE, materials) => {
                 const turn = -walkTwist(gait) * (1 - seated);
                 const hx = sign * -hp[0] * Math.cos(turn);
                 const hz = sign * hp[0] * Math.sin(turn);
-                const hip = bodyPoint(centre, yaw, torsoFrame([hx, hp[1], hz], idle.tilt, lean));
+                const hip = bodyPoint(centre, yaw, torsoFrame([hx, hp[1], hz], idle.tilt + (Number(state.tilt) || 0), lean));
                 const step = gait && !seated ? footStep(gait, leg.side) : {forward: 0, lift: 0, pitch: 0};
                 const dir = gait ? gait.dir : [0, 0, -1];
                 // Standing: the feet under the hips, a little apart, moved along the direction of travel.
@@ -899,6 +905,11 @@ export const createLowerBody = (THREE, materials) => {
                 const fz = FOOT_BACK + dir[2] * step.forward;
                 const standfoot = bodyPoint([centre[0], ground, centre[2]], yaw, [fx, 0, fz]);
                 let ankle = [standfoot[0], ground + LEG.ankle + step.lift, standfoot[2]];
+                const planted = state.feet ? state.feet[leg.side] : null;
+                if (planted && Array.isArray(planted.at) && !seated) {
+                    const w = clamp(Number(planted.weight) || 0, 0, 1);
+                    ankle = mix(ankle, [planted.at[0], ground + LEG.ankle + (Number(planted.lift) || 0), planted.at[1]], w);
+                }
                 if (seated > 0) {
                     // Seated: the feet on the floor in front of the seat, or hanging under the knees.
                     const knee = bodyPoint(hip, yaw, [sign * SEAT.apart, 0, -LEG.thigh * SEAT.reach]);
@@ -964,7 +975,7 @@ export const createLowerBody = (THREE, materials) => {
  * @param {Object} options {profile (outline as TORSO), rings (false: no belt and collar), waist (where
  *     the top meets the hips, half body heights; default WAIST)}
  * @returns {Object} {group, bottom (m below the centre), setMaterials(materials), setShape(shape),
- *     update(now, lean), dispose()}
+ *     update(now, lean, tilt), dispose()}
  */
 export const createTorso = (THREE, shape, materials, options = {}) => {
     const group = new THREE.Group();
@@ -1054,10 +1065,11 @@ export const createTorso = (THREE, shape, materials, options = {}) => {
      *
      * @param {number} now Time (ms); NaN under reduced motion.
      * @param {number} lean Radians (positive: the top forwards).
+     * @param {number} tilt Radians sideways, a move's (added to the idle tilt).
      */
-    api.update = (now, lean = 0) => {
+    api.update = (now, lean = 0, tilt = 0) => {
         const idle = bodyIdle(now);
-        group.rotation.set(-lean, 0, idle.tilt);
+        group.rotation.set(-lean, 0, idle.tilt + (Number(tilt) || 0));
         group.scale.set(1 + idle.chest, 1, 1 + idle.chest);
     };
     api.dispose = () => {

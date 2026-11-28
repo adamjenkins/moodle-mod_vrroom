@@ -14,8 +14,8 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Head shapes of the avatar beyond the first four (round, square, oval and heart stay in
- * live/avatarmodel and never change, so saved designs look the same).
+ * Head shapes of the avatar beyond the first four (round, square, oval and heart are made in
+ * live/avatarmodel; since 2026-11-28 their lower halves are a tenth shorter, as these are).
  *
  * Contract with live/avatarmodel (it imports this module; this module imports nothing):
  * - HEAD_SHAPES: the new shape names in the order the designer shows them (the first four are not listed).
@@ -47,34 +47,35 @@
 
 /**
  * The new shapes: a (half width at the eyes), up and down (half height above and below the
- * centre), front and back (depth), mu and md (front-view roundness above and below the centre),
- * nb (top-view roundness at the back), brow (width change towards the crown), cheek (fullness of
- * the lower cheeks) and jaw (width change towards the chin), in m or as factors.
+ * centre; down about a tenth shorter than first made since 2026-11-28, so the chin under the
+ * lowered mouth of the face layouts stays short), front and back (depth), mu and md (front-view
+ * roundness above and below the centre), nb (top-view roundness at the back), brow (width change towards the
+ * crown), cheek (fullness of the lower cheeks) and jaw (width change towards the chin), in m or as factors.
  */
 const SPECS = Object.freeze({
     // Long: narrow and tall, gently flat sides.
-    'long': Object.freeze({a: 0.099, up: 0.14, down: 0.15, front: 0.112, back: 0.12, mu: 2.3, md: 2.4, nb: 2.2, brow: -0.02,
+    'long': Object.freeze({a: 0.099, up: 0.14, down: 0.135, front: 0.112, back: 0.12, mu: 2.3, md: 2.4, nb: 2.2, brow: -0.02,
         cheek: 0, jaw: -0.06}),
     // Wide: broad and a little short, full all round.
-    wide: Object.freeze({a: 0.136, up: 0.112, down: 0.11, front: 0.113, back: 0.12, mu: 2.2, md: 2.3, nb: 2.2, brow: 0,
+    wide: Object.freeze({a: 0.136, up: 0.112, down: 0.1, front: 0.113, back: 0.12, mu: 2.2, md: 2.3, nb: 2.2, brow: 0,
         cheek: 0.02, jaw: 0.02}),
     // Soft: round full cheeks and a soft, rounded jaw.
-    soft: Object.freeze({a: 0.124, up: 0.118, down: 0.116, front: 0.114, back: 0.118, mu: 2.1, md: 2.25, nb: 2, brow: -0.04,
+    soft: Object.freeze({a: 0.124, up: 0.118, down: 0.105, front: 0.114, back: 0.118, mu: 2.1, md: 2.25, nb: 2, brow: -0.04,
         cheek: 0.07, jaw: 0.02}),
     // Angular: a round skull over a square jaw with clear corners.
-    angular: Object.freeze({a: 0.12, up: 0.122, down: 0.132, front: 0.113, back: 0.118, mu: 2.05, md: 5.2, nb: 2.3,
+    angular: Object.freeze({a: 0.12, up: 0.122, down: 0.119, front: 0.113, back: 0.118, mu: 2.05, md: 5.2, nb: 2.3,
         brow: 0, cheek: 0, jaw: 0.08}),
     // Rectangle: tall with straight sides, square brow and square jaw.
-    rectangle: Object.freeze({a: 0.108, up: 0.134, down: 0.14, front: 0.112, back: 0.12, mu: 3.3, md: 3.4, nb: 3.2,
+    rectangle: Object.freeze({a: 0.108, up: 0.134, down: 0.126, front: 0.112, back: 0.12, mu: 3.3, md: 3.4, nb: 3.2,
         brow: 0, cheek: 0, jaw: 0}),
     // Diamond: widest at the cheekbones, narrow brow, narrow pointed chin.
-    diamond: Object.freeze({a: 0.126, up: 0.13, down: 0.138, front: 0.113, back: 0.118, mu: 2, md: 1.75, nb: 2,
+    diamond: Object.freeze({a: 0.126, up: 0.13, down: 0.124, front: 0.113, back: 0.118, mu: 2, md: 1.75, nb: 2,
         brow: -0.2, cheek: 0, jaw: -0.3}),
     // Pear (triangle): narrow brow and temples, a broad square jaw.
-    pear: Object.freeze({a: 0.112, up: 0.125, down: 0.125, front: 0.112, back: 0.118, mu: 2, md: 2.9, nb: 2.2, brow: -0.17,
+    pear: Object.freeze({a: 0.112, up: 0.125, down: 0.113, front: 0.112, back: 0.118, mu: 2, md: 2.9, nb: 2.2, brow: -0.17,
         cheek: 0.04, jaw: 0.22}),
     // Chiselled: high cheekbones, hollow below them, a tapered angular chin.
-    chiselled: Object.freeze({a: 0.122, up: 0.126, down: 0.138, front: 0.112, back: 0.12, mu: 2.8, md: 1.5, nb: 2.4,
+    chiselled: Object.freeze({a: 0.122, up: 0.126, down: 0.124, front: 0.112, back: 0.12, mu: 2.8, md: 1.5, nb: 2.4,
         brow: -0.02, cheek: -0.07, jaw: -0.32}),
 });
 

@@ -24,12 +24,15 @@
  * - Each draw function returns true when it drew the style (false: avatarmodel draws its own,
  *   the first version's drawing). env (FaceEnv) gives the layout and colours:
  *   {px(x, y) → [px, py] canvas pixel of a head point (m, from the head centre, y up), eye: {x, y}
- *   (m, the right eye; the left is at -x), noseY, mouthY (m), feature: {eye, mouth, nose} (scale of
+ *   (m, the right eye; the left is at -x), noseY, mouthY (m; all from faceLayout()), feature: {eye, mouth, nose} (scale of
  *   each feature), drawn (true: on the skin; false: light lines on the dark face screen), inks
  *   ({light, dark, ink} colours of this face style), skin, hair ('#rrggbb'), look (the clean
  *   appearance), width, height (canvas px)}.
  *   drawSkin(ctx, env) first (under the features), then drawStubble, drawEyes or drawClosedEyes
  *   (a blink), drawBrows, drawNose (drawn face only), drawMouth(ctx, env, open 0..1: 0 closed).
+ * - faceLayout(look, chin): the heights of the eyes, nose, moustache and mouth for the look's
+ *   "facelayout" on a head whose chin is chin (m) under its centre; avatarmodel gives them to env
+ *   and to kit().consts (EYE_Y, NOSE_Y, MOUSTACHE_Y, MOUTH_Y), so every part follows the layout.
  * - buildFeatures3D(kit, look, shape, {skin}) → {nose: Object3D|null, ears: Object3D|null} or null
  *   (null: avatarmodel builds its own). The nose hides while the webcam or the picture shows.
  *
@@ -277,8 +280,33 @@ const NOSE_SPECS = Object.freeze({
     bulb: {len: 0.029, w: 0.0108, bw: 0.0045, proj: 0.0138, bridge: 0.0035, tip: 0.24, scoop: 1.2, bulb: 0.55},
 });
 
-/** Lowest point of a 3D nose of the new shapes in the head (m), above the mouth. */
-const NOSE_BOTTOM = -0.0135;
+/** Lowest point of a 3D nose of the new shapes below the nose height (m): the first layout's -0.0135 at -0.006. */
+const NOSE_BOTTOM = -0.0075;
+
+/**
+ * Face layouts ("facelayout"): the height in the head (m, from the head centre, up +Y) of the eyes,
+ * the nose (its middle; a 3D nose's lowest point is NOSE_BOTTOM below it) and the mouth, for a head
+ * whose chin is HEAD_CHIN below its centre (the round head). The nose and the mouth move with the
+ * chin on longer and shorter heads (faceLayout()), the eyes stay. The first version put the eyes at
+ * 0.014, the nose at -0.006 and the mouth at -0.022, all near the middle of the head, which left a
+ * chin as long as the rest of the face; balanced (the default, also for designs saved before) puts
+ * the eyes a little under the middle of the head, the nose a short way below them and the mouth
+ * about halfway from the nose to the chin, so the chin under the mouth is about a fifth of the face.
+ */
+const FACE_LAYOUTS = Object.freeze({
+    balanced: Object.freeze({eye: -0.008, nose: -0.029, mouth: -0.052}),
+    // The eyes higher, a longer nose under them: an older, longer face.
+    higheyes: Object.freeze({eye: 0.007, nose: -0.025, mouth: -0.051}),
+    // The eyes lower under a high forehead: a younger, rounder face.
+    loweyes: Object.freeze({eye: -0.019, nose: -0.037, mouth: -0.056}),
+    // A long nose and the mouth lower.
+    longnose: Object.freeze({eye: -0.006, nose: -0.04, mouth: -0.06}),
+    // Everything a little closer together, round the middle of the face.
+    compact: Object.freeze({eye: -0.012, nose: -0.028, mouth: -0.045}),
+});
+
+/** Depth of the round head's chin under the head centre (m): the head FACE_LAYOUTS are measured on. */
+const HEAD_CHIN = 0.108;
 
 /**
  * Ears (3D): h (half height, m), d (half depth front to back), t (half thickness), out (how far
@@ -388,7 +416,27 @@ export const APPEARANCE = Object.freeze({
         ['liner', ['liner', 'wing', 'kohl', 'lashes', 'graphic']],
         ['shadow', ['smoky', 'bronze', 'gold', 'peach', 'pink', 'plum', 'blue', 'green', 'glitter']],
     ], 'none'),
+    facelayout: describe([['layout', Object.keys(FACE_LAYOUTS)]], 'balanced'),
 });
+
+/**
+ * Where the features of a face are: the height (m, from the head centre) of the eyes, the nose, the
+ * moustache and the mouth for a look's face layout on a head whose chin is chin below its centre.
+ *
+ * @param {Object|null} look Appearance (an unknown or missing facelayout is balanced).
+ * @param {number} chin Depth of the chin under the head centre (m; default the round head's).
+ * @returns {{eyeY: number, noseY: number, moustacheY: number, mouthY: number}}
+ */
+export const faceLayout = (look, chin = HEAD_CHIN) => {
+    const name = look && Object.prototype.hasOwnProperty.call(FACE_LAYOUTS, look.facelayout) ? look.facelayout : 'balanced';
+    const layout = FACE_LAYOUTS[name];
+    // Longer heads spread the nose and the mouth a little further down, shorter ones less (half as
+    // much as the chin is longer or shorter, within 10%).
+    const stretch = Math.max(0.9, Math.min(1.1, 1 + ((Number(chin) || HEAD_CHIN) / HEAD_CHIN - 1) / 2));
+    const nose = layout.nose * stretch;
+    const mouth = layout.mouth * stretch;
+    return {eyeY: layout.eye, noseY: nose, moustacheY: nose + (mouth - nose) * 0.55, mouthY: mouth};
+};
 
 /**
  * Mix two hex colours.
@@ -1791,7 +1839,7 @@ const drawFreckles = (ctx, env, c) => {
     const areas = {
         nose: {x: cx, y: ey + 9 * k, rx: 18 * k, ry: 7 * k},
         cheeks: {x: dx, y: ey + 27 * k, rx: 22 * k, ry: 9 * k, both: true},
-        forehead: {x: cx, y: 7 * k, rx: 26 * k, ry: 3.5 * k},
+        forehead: {x: cx, y: ey - 38.5 * k, rx: 26 * k, ry: 3.5 * k},
         chin: {x: cx, y: env.px(0, env.mouthY)[1] + 24 * k, rx: 14 * k, ry: 5 * k},
     };
     ctx.fillStyle = env.drawn ? mix(c.skin, '#5a2c12', lightness(c.skin) > 0.45 ? 0.36 : 0.45) : mix(c.skin, c.light, 0.15);
@@ -1839,10 +1887,12 @@ const drawLines = (ctx, env, c) => {
     ctx.beginPath();
     spec.parts.forEach((part) => {
         if (part === 'forehead') {
-            [3.5, 8].forEach((y, i) => {
+            // Two lines 42 and 37.5 px above the eyes (where the top of the first canvas was).
+            [-42, -37.5].forEach((up, i) => {
                 const w = (i === 0 ? 26 : 20) * k;
-                ctx.moveTo(cx - w, y * k + 1.2 * k);
-                ctx.quadraticCurveTo(cx, y * k - 1.6 * k, cx + w, y * k + 1.2 * k);
+                const y = ey + up * k;
+                ctx.moveTo(cx - w, y + 1.2 * k);
+                ctx.quadraticCurveTo(cx, y - 1.6 * k, cx + w, y + 1.2 * k);
             });
         } else if (part === 'frown') {
             [-1, 1].forEach((side) => {
@@ -2171,31 +2221,34 @@ export const buildFeatures3D = (kit, look, shape, options) => {
     const THREE = kit.THREE;
     const skin = options.skin;
     const consts = kit.consts || {};
-    const depth = kit.screenFrame(shape).c;
     const env = {look: look};
     const nosestyle = pick(env, 'nose');
+    const noseY = consts.NOSE_Y === undefined ? -0.006 : consts.NOSE_Y;
     let nose = null;
     if (nosestyle !== 'none') {
         let geometry;
-        let y = consts.NOSE_Y === undefined ? -0.006 : consts.NOSE_Y;
-        let out = depth + 0.004;
+        let y = noseY;
+        let out = 0.004;
         if (nosestyle === 'pointed') {
             // The first versions' noses, as they were.
             geometry = new THREE.ConeGeometry(0.0075, 0.018, 8);
             geometry.rotateX(-Math.PI / 2);
-            out = depth + 0.009;
+            out = 0.009;
         } else if (nosestyle === 'round') {
             geometry = new THREE.SphereGeometry(0.0095, 10, 8);
             geometry.scale(1, 0.95, 0.8);
-            out = depth + 0.005;
+            out = 0.005;
         } else if (nosestyle === 'small') {
             geometry = new THREE.SphereGeometry(0.0075, 8, 6);
             geometry.scale(1, 0.85, 1);
         } else {
             geometry = noseGeometry(THREE, NOSE_SPECS[nosestyle]);
-            y = NOSE_BOTTOM;
-            out = depth + 0.002;
+            y = noseY + NOSE_BOTTOM;
+            out = 0.002;
         }
+        // On the face screen where it is at the nose's height (it is bent back towards the chin).
+        const bend = typeof kit.screenBend === 'function' ? kit.screenBend(shape, noseY) : 1;
+        out += kit.screenFrame(shape).c * bend;
         // The skin tone, lit softly (it glows a little in its own colour), so a nose in front of the
         // dark screen reads as skin, not as a dark ball.
         const material = kit.bm(new THREE.MeshStandardMaterial({color: skin.color.clone(), emissive: skin.color.clone(),
@@ -2204,6 +2257,10 @@ export const buildFeatures3D = (kit, look, shape, options) => {
         nose.name = 'nose';
         nose.position.set(0, y, -out);
     }
+    // The ears: from about the brows to under the nose, so they move with the face layout (direction
+    // height -0.07 for the first layout, the eyes at 0.014 and the nose at -0.006).
+    const eyeY = consts.EYE_Y === undefined ? 0.014 : consts.EYE_Y;
+    const earY = -0.07 + ((eyeY + noseY) / 2 - 0.004) * 5;
     let ears = null;
     const covers = typeof kit.hairCoversEars === 'function' ? kit.hairCoversEars(look.hair) :
         COVERING_HAIR.indexOf(look.hair) >= 0;
@@ -2217,7 +2274,7 @@ export const buildFeatures3D = (kit, look, shape, options) => {
             const parts = [-1, 1].map((side) => {
                 const geometry = new THREE.SphereGeometry(1, 8, 6);
                 geometry.scale(0.0065, 0.022, 0.016);
-                const at = kit.headPoint(shape, side, -0.07, 0.075);
+                const at = kit.headPoint(shape, side, earY, 0.075);
                 geometry.translate(at[0] + side * 0.0025, at[1] - 0.001, at[2] + 0.002);
                 return geometry;
             });
@@ -2228,7 +2285,7 @@ export const buildFeatures3D = (kit, look, shape, options) => {
             const parts = [-1, 1].map((side) => {
                 const geometry = earGeometry(THREE, spec);
                 // On the side of the head a little behind the middle, the inner side sunk into it.
-                const at = kit.headPoint(shape, side, -0.07, 0.075);
+                const at = kit.headPoint(shape, side, earY, 0.075);
                 if (side < 0) {
                     geometry.scale(-1, 1, 1);
                     flipWinding(geometry);

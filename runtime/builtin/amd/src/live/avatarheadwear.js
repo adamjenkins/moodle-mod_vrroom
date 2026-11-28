@@ -29,7 +29,8 @@
  * Every hat is made of shells and lofts fitted to the head shape (kit.headPoint), so it follows every
  * head shape: a band ring at a level height round the head, crowns lofted up from it, brims grown out
  * of it, and small parts placed on it. All parts of one finish (cloth, plastic, shiny, metal) are merged
- * into one mesh with vertex colours, so a hat is at most two draw calls; natural colours, the accent
+ * into one mesh with vertex colours, so a hat is two or three draw calls (a part that sways, the pirate
+ * hat's feather or the fez's tassel, is a mesh of its own, turned each frame); natural colours, the accent
  * colour or the body colour are baked into the vertex colours. A hat worn on top ('crown') stays outside
  * 1.07 head sizes above its band, where the hair module presses the hair in; the band is at the height
  * where that pressing starts. 'full' hats (hijab, turban, pagri, head wrap, scrub cap) show no hair.
@@ -172,10 +173,10 @@ export const APPEARANCE = Object.freeze({
         ['none', ['none']],
         ['everyday', ['cap', 'beanie', 'sunhat', 'bucket', 'flatcap', 'beret', 'bandana', 'headphones']],
         ['smart', ['fedora', 'bowler', 'tophat', 'cowboy']],
-        ['tradition', ['hijab', 'turban', 'pagri', 'kufi', 'kippah', 'headwrap']],
+        ['tradition', ['hijab', 'turban', 'pagri', 'kufi', 'fez', 'kippah', 'headwrap']],
         ['work', ['hardhat', 'firehelmet', 'pilotcap', 'policecap', 'security', 'chef', 'scrubcap', 'porter']],
         ['celebration', ['graduation', 'party', 'crown', 'flowercrown']],
-        ['costume', ['wizard', 'tricorne', 'pirate']],
+        ['costume', ['wizard', 'tricorne', 'piratehat', 'pirate']],
     ], 'none'),
     eyewear: describe([
         ['none', ['none']],
@@ -199,7 +200,7 @@ export const COVER = Object.freeze({
     hijab: 'full', turban: 'full', pagri: 'full', kufi: 'crown', kippah: 'crown', headwrap: 'full', hardhat: 'crown',
     firehelmet: 'crown', pilotcap: 'crown', policecap: 'crown', security: 'crown', chef: 'crown', scrubcap: 'full',
     porter: 'crown', graduation: 'crown', party: 'crown', crown: 'crown', flowercrown: 'crown', wizard: 'crown',
-    tricorne: 'crown',
+    tricorne: 'crown', piratehat: 'crown', fez: 'crown',
 });
 
 /** The finishes a hat or eyewear part may have: material settings (with vertex colours). */
@@ -901,6 +902,209 @@ const wrapped = (C, c, o) => {
 };
 
 /**
+ * A cocked hat (a tricorne): a round crown and a brim turned up into flaps between corners that stay low,
+ * edged with gold.
+ *
+ * @param {Object} C Context.
+ * @param {Object} o {corners (azimuths), width (how far a corner spreads, radians), L ((a, c) → brim length,
+ *     c 1 at a corner), beta ((c, t) → angle up from level, t 0 at the band .. 1 at the edge), felt, gold}
+ * @returns {Function} (a, t) → a point of the brim.
+ */
+const cocked = (C, o) => {
+    const Y = C.Y;
+    crown(C, [{k: 1.0, y: Y}, {k: 0.98, y: Y + 0.045}, {k: 0.9, y: Y + 0.078, r: 1}, {k: 0.7, y: Y + 0.096, r: 1},
+        {k: 0.35, y: Y + 0.104, r: 1}, {k: 0, y: Y + 0.106, r: 1}], {n: 36, colour: () => o.felt});
+    const corner = (a) => Math.max(...o.corners.map((c) => Math.exp(-((angleGap(a, c) / o.width) ** 2))));
+    const us = steps(48, -PI, PI, true);
+    const brimPoint = (a, t) => {
+        const p = C.ringAt(a, Y, BAND_SCALE);
+        const l = Math.hypot(p[0], p[2]);
+        const out = [p[0] / l, 0, p[2] / l];
+        const c = corner(a);
+        const L = o.L(a, c);
+        const beta = o.beta(c, t);
+        const r = L * t * Math.cos(beta);
+        return [p[0] + out[0] * r, Y + L * t * Math.sin(beta) - 0.004, p[2] + out[2] * r];
+    };
+    surface(C, us, steps(6, 0, 1), brimPoint, {wrap: true, colour: (a, t) => shade(o.felt, 1 - 0.15 * t)});
+    add(C, tube(C, us.map((a) => brimPoint(a, 1)), {closed: true, r: 0.0028, sides: 4}), o.gold, 'metal');
+    return brimPoint;
+};
+
+/**
+ * An ellipse outline in a decal's plane.
+ *
+ * @param {number} cu Centre across (m).
+ * @param {number} cv Centre up (m).
+ * @param {number} ru Radius across.
+ * @param {number} rv Radius up.
+ * @param {number} count Points.
+ * @returns {number[][]} [[u, v]]
+ */
+const oval = (cu, cv, ru, rv, count) => steps(count, 0, TAU, true).map((f) => [cu + Math.cos(f) * ru, cv + Math.sin(f) * rv]);
+
+/**
+ * A skull and crossbones drawn with flat outlines (white on dark), about 7 cm across at size 1: the
+ * bones crossed behind the lower half of the skull, round eye sockets, a nose and teeth.
+ *
+ * @param {Object} C Context.
+ * @param {number} k Size.
+ * @returns {Object[]} [{outline [[u, v]], colour, layer}], u across (to the viewer's right), v up, centred.
+ */
+const skullAndBones = (C, k) => {
+    const bone = rgb(C, '#e6dcc2');
+    const skull = rgb(C, '#f5f0e2');
+    const dark = rgb(C, '#141211');
+    const list = [];
+    const at = (pts) => pts.map(([u, v]) => [u * k, v * k]);
+    [1, -1].forEach((side) => {
+        const f = 0.62 * side;
+        const d = [Math.cos(f), Math.sin(f)];
+        const n = [-d[1], d[0]];
+        const c = [0, -0.007];
+        const half = 0.032;
+        const w = 0.0028;
+        const end = (s) => [c[0] + d[0] * half * s, c[1] + d[1] * half * s];
+        const a = end(-1);
+        const b = end(1);
+        list.push({outline: at([[a[0] + n[0] * w, a[1] + n[1] * w], [b[0] + n[0] * w, b[1] + n[1] * w],
+            [b[0] - n[0] * w, b[1] - n[1] * w], [a[0] - n[0] * w, a[1] - n[1] * w]]), colour: bone, layer: 0});
+        [a, b].forEach((e, i) => [1, -1].forEach((m) => {
+            const out = i ? 0.0016 : -0.0016;
+            list.push({outline: at(oval(e[0] + n[0] * m * 0.0031 + d[0] * out, e[1] + n[1] * m * 0.0031 + d[1] * out,
+                0.0041, 0.0041, 8)), colour: bone, layer: 0});
+        }));
+    });
+    list.push({outline: at(oval(0, 0.007, 0.0155, 0.0145, 20)), colour: skull, layer: 1});
+    list.push({outline: at([[-0.0098, 0.0005], [0.0098, 0.0005], [0.0092, -0.0085], [0.0062, -0.0128], [-0.0062, -0.0128],
+        [-0.0092, -0.0085]]), colour: skull, layer: 1});
+    [-1, 1].forEach((s) => list.push({outline: at(oval(0.0062 * s, 0.0042, 0.0047, 0.0043, 10)), colour: dark, layer: 2}));
+    list.push({outline: at([[0, -0.0008], [0.0023, -0.0058], [-0.0023, -0.0058]]), colour: dark, layer: 2});
+    [-0.0047, -0.0016, 0.0016, 0.0047].forEach((u) => list.push({outline: at([[u - 0.0006, -0.0074], [u + 0.0006, -0.0074],
+        [u + 0.0006, -0.0124], [u - 0.0006, -0.0124]]), colour: dark, layer: 2}));
+    return list;
+};
+
+/**
+ * A decal: flat outlines laid on a surface of the hat, a little in front of it (higher layers further out).
+ *
+ * @param {Object} C Context.
+ * @param {Function} at (u, v) → the point of the surface under the decal point (u across, v up, m).
+ * @param {Object[]} shapes [{outline [[u, v]], colour, layer}]
+ */
+const decal = (C, at, shapes) => {
+    const e = 0.0006;
+    const lifted = (u, v, h) => {
+        const p = at(u, v);
+        let n = V.norm(V.cross(V.sub(at(u + e, v), at(u - e, v)), V.sub(at(u, v + e), at(u, v - e))));
+        if (V.dot(n, [p[0], 0, p[2]]) < 0) {
+            n = V.mul(n, -1);
+        }
+        return V.add(p, V.mul(n, h));
+    };
+    shapes.forEach((shape) => {
+        const h = 0.0014 + 0.0007 * (shape.layer || 0);
+        const cu = shape.outline.reduce((t, p) => t + p[0], 0) / shape.outline.length;
+        const cv = shape.outline.reduce((t, p) => t + p[1], 0) / shape.outline.length;
+        add(C, fan(C, lifted(cu, cv, h), shape.outline.map(([u, v]) => lifted(u, v, h))), shape.colour);
+    });
+};
+
+/**
+ * A plume: a long curved feather along a smooth spine, its vane widest past the middle and pointed at the
+ * tip, with ragged edges, a pale quill down the middle and the vane cupped a little. It is a part of its
+ * own ('feather', which sways: swing()).
+ *
+ * @param {Object} C Context.
+ * @param {number[][]} points Spine control points from the root to the tip.
+ * @param {Object} o {w (half width at the widest), colour, quill (colour), twist (radians the vane turns
+ *     towards across), across ([x, y, z] the side the vane faces), rows}
+ * @returns {number[]} The root.
+ */
+const plume = (C, points, o) => {
+    const spine = smoothPath(C, points, o.rows || 22);
+    const n = spine.length;
+    const across = o.across || [1, 0, 0];
+    const vs = [-1, -0.62, -0.07, 0, 0.07, 0.62, 1];
+    const frames = spine.map((p, i) => {
+        const t = V.norm(V.sub(spine[Math.min(n - 1, i + 1)], spine[Math.max(0, i - 1)]));
+        const flat = V.norm(V.cross(t, across));
+        const side = V.norm(V.add(V.mul(flat, Math.cos(o.twist || 0)), V.mul(across, Math.sin(o.twist || 0))));
+        return {side: side, normal: V.norm(V.cross(t, side))};
+    });
+    surface(C, spine.map((_, i) => i), vs, (i, v) => {
+        const s = i / (n - 1);
+        const hw = o.w * Math.pow(Math.sin(PI * Math.pow(s, 1.36)), 0.7) + 0.0012;
+        const ragged = Math.abs(v) === 1 && i % 2 && s > 0.12 && s < 0.94 ? 0.78 : 1;
+        const f = frames[i];
+        return V.add(spine[i], V.add(V.mul(f.side, hw * v * ragged), V.mul(f.normal, -0.3 * hw * v * v)));
+    }, {kind: 'feather', colour: (i, v) => {
+        if (v === 0) {
+            return o.quill;
+        }
+        const s = i / (n - 1);
+        const base = shade(o.colour, 0.7 + 0.3 * smooth(0, 0.25, s));
+        return Math.abs(v) === 1 ? shade(mix(base, [1, 1, 1], 0.12), i % 2 ? 0.86 : 1.06) : base;
+    }});
+    return spine[0];
+};
+
+/**
+ * Let a part of a hat sway (the pirate hat's feather, the fez's tassel): its mesh turns round a pivot each
+ * frame, on a damped spring towards a lean against the head's movement plus a slow idle sway. The work
+ * is a few sums per frame in the mesh's onBeforeRender (once per frame, both eyes of a headset share it).
+ *
+ * @param {Object} C Context.
+ * @param {Object} mesh The part's mesh (in the hat group).
+ * @param {Object} o {pivot, gain (lean per m/s), bob (lean per m/s up), max (largest lean), idle (sway),
+ *     period (s), k (spring), d (damping)}
+ */
+const swing = (C, mesh, o) => {
+    const THREE = C.THREE;
+    mesh.geometry.translate(-o.pivot[0], -o.pivot[1], -o.pivot[2]);
+    mesh.geometry.computeBoundingSphere();
+    mesh.position.set(o.pivot[0], o.pivot[1], o.pivot[2]);
+    const at = new THREE.Vector3();
+    const was = new THREE.Vector3();
+    const v = new THREE.Vector3();
+    const turn = new THREE.Quaternion();
+    const size = new THREE.Vector3();
+    const s = {t: null, x: 0, z: 0, vx: 0, vz: 0};
+    const limit = (x) => Math.max(-o.max, Math.min(o.max, x));
+    mesh.onBeforeRender = () => {
+        const now = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
+        const parent = mesh.parent;
+        if (now === s.t || !parent) {
+            return;
+        }
+        const dt = s.t === null ? 0 : Math.min(0.1, Math.max(0, (now - s.t) / 1000));
+        s.t = now;
+        parent.matrixWorld.decompose(at, turn, size);
+        if (dt > 0) {
+            v.subVectors(at, was).divideScalar(dt).applyQuaternion(turn.invert());
+        } else {
+            v.set(0, 0, 0);
+        }
+        was.copy(at);
+        const wobble = TAU * now / 1000 / o.period;
+        const tx = limit(-v.z * o.gain + v.y * o.bob) + o.idle * Math.sin(wobble);
+        const tz = limit(v.x * o.gain) + o.idle * 0.6 * Math.sin(wobble * 0.73 + 1);
+        if (dt > 0) {
+            s.vx += ((tx - s.x) * o.k - s.vx * o.d) * dt;
+            s.vz += ((tz - s.z) * o.k - s.vz * o.d) * dt;
+            s.x += s.vx * dt;
+            s.z += s.vz * dt;
+        } else {
+            s.x = tx;
+            s.z = tz;
+        }
+        mesh.rotation.set(s.x, 0, s.z);
+        mesh.updateMatrix();
+        mesh.matrixWorld.multiplyMatrices(parent.matrixWorld, mesh.matrix);
+    };
+};
+
+/**
  * The hats: id → builder (C, colours) that adds its parts to the context, and may return material tweaks.
  */
 const HATS = {
@@ -1070,29 +1274,31 @@ const HATS = {
     },
 
     /**
-     * Fedora: a pinched, creased felt crown, an accent ribbon with a bow and a snap brim (down at the front,
-     * up at the back).
+     * Fedora: a soft felt crown that tapers, with a deep crease from front to back and the front pinched in on
+     * both sides (a teardrop from above, two humps from the front), a wide contrasting band (accent) with a bow,
+     * and a medium brim snapped down at the front and turned up at the back.
      *
      * @param {Object} C Context.
      * @param {Object} col Colours.
      */
     fedora: (C, col) => {
-        const felt = rgb(C, '#4d4742');
+        const felt = rgb(C, '#5c554e');
         const Y = C.Y;
-        crown(C, [{k: 1.0, y: Y}, {k: 0.985, y: Y + 0.05}, {k: 0.95, y: Y + 0.085, r: 0.5}, {k: 0.9, y: Y + 0.105, r: 1},
-            {k: 0.8, y: Y + 0.115, r: 1}, {k: 0.6, y: Y + 0.117, r: 1}, {k: 0.35, y: Y + 0.106, r: 1},
-            {k: 0.1, y: Y + 0.097, r: 1}, {k: 0, y: Y + 0.096, r: 1}],
-        {n: 34, kf: (a, j) => 1 - 0.12 * smooth(1, 4, j) * Math.exp(-(((Math.abs(a) - 0.55) / 0.3) ** 2)),
-            yf: (a, j, row, x) => (j >= 5 ? 0.012 * Math.min(1, Math.abs(x) / 0.04) : 0),
-            colour: (a, j) => shade(felt, j >= 5 ? 0.9 : 1)});
-        ribbon(C, Y + 0.002, Y + 0.025, 1.01, col.accent, {n: 34});
-        const side = C.ringAt(-PI / 2, Y + 0.014, 1.12);
+        crown(C, [{k: 1.0, y: Y}, {k: 0.975, y: Y + 0.05}, {k: 0.93, y: Y + 0.09, r: 0.5}, {k: 0.87, y: Y + 0.113, r: 1},
+            {k: 0.77, y: Y + 0.123, r: 1}, {k: 0.58, y: Y + 0.124, r: 1}, {k: 0.36, y: Y + 0.12, r: 1},
+            {k: 0.15, y: Y + 0.117, r: 1}, {k: 0, y: Y + 0.117, r: 1}],
+        {n: 40, kf: (a, j) => 1 - 0.22 * smooth(1, 4, j) * Math.exp(-(((Math.abs(a) - 0.62) / 0.34) ** 2)),
+            yf: (a, j, row, x, z) => (j >= 3 ? -0.042 * smooth(2, 4, j) * Math.exp(-((x / 0.03) ** 2)) *
+                (0.7 + 0.3 * sat(-z / 0.08)) : 0),
+            colour: (a, j, p) => shade(felt, j >= 4 ? 0.82 + 0.18 * Math.min(1, Math.abs(p[0]) / 0.03) : 1)});
+        ribbon(C, Y + 0.002, Y + 0.03, 1.008, col.accent, {n: 40});
+        const side = C.ringAt(-PI / 2, Y + 0.016, 1.12);
         [[0, 0.012], [0.016, 0.01]].forEach(([dz, r]) => add(C, placed(C, new C.THREE.SphereGeometry(r, 6, 4),
-            [side[0] - 0.003, side[1], side[2] + dz], null, [0.35, 0.7, 1]), shade(col.accent, 0.9)));
-        brim(C, {n: 34, w: (a) => 0.064 - 0.004 * Math.max(0, -Math.cos(a)), th: 0.005,
-            curl: (a, t) => -0.018 * t * t * Math.max(0, Math.cos(a)) ** 2 + 0.024 * t * t * Math.max(0, -Math.cos(a)) ** 2 +
-                0.01 * t * t * Math.sin(a) ** 2,
-            colour: (a, side) => shade(felt, side === 'bottom' ? 0.8 : 1)});
+            [side[0] - 0.003, side[1], side[2] + dz], null, [0.35, 0.8, 1]), shade(col.accent, 0.9)));
+        brim(C, {n: 40, w: (a) => 0.062 - 0.006 * Math.max(0, -Math.cos(a)), th: 0.005,
+            curl: (a, t) => -0.032 * Math.pow(t, 1.6) * Math.max(0, Math.cos(a)) ** 2 +
+                0.03 * t * t * Math.max(0, -Math.cos(a)) ** 2 + 0.012 * t * t * Math.sin(a) ** 2,
+            colour: (a, side) => shade(felt, side === 'bottom' ? 0.78 : 1)});
     },
 
     /**
@@ -1129,26 +1335,26 @@ const HATS = {
     },
 
     /**
-     * Cowboy hat: a felt crown with a long centre crease and pinched front, a leather band and a wide brim
-     * swept up at the sides.
+     * Cowboy hat: a tall felt crown with a deep crease down the middle and the front pinched, a leather band
+     * with a silver concho, and a wide brim curled up hard at the sides and dipped at the front and back.
      *
      * @param {Object} C Context.
      */
     cowboy: (C) => {
         const felt = rgb(C, '#a87b4f');
         const Y = C.Y;
-        crown(C, [{k: 1.0, y: Y}, {k: 0.97, y: Y + 0.055}, {k: 0.93, y: Y + 0.095, r: 0.5}, {k: 0.86, y: Y + 0.116, r: 1},
-            {k: 0.62, y: Y + 0.124, r: 1}, {k: 0.35, y: Y + 0.118, r: 1}, {k: 0, y: Y + 0.11, r: 1}],
-        {n: 36, kf: (a, j) => 1 - 0.1 * smooth(1, 3, j) * Math.exp(-(((Math.abs(a) - PI / 2) / 0.5) ** 2)) -
-            0.08 * smooth(1, 3, j) * Math.exp(-(((Math.abs(a) - 0.45) / 0.25) ** 2)),
-        yf: (a, j, row, x) => (j >= 3 ? -0.024 * Math.exp(-((x / 0.028) ** 2)) * smooth(2, 4, j) : 0),
-        colour: (a, j) => shade(felt, j >= 4 ? 0.92 : 1)});
-        ribbon(C, Y + 0.002, Y + 0.02, 1.012, rgb(C, '#4e2f1a'), {n: 36});
+        crown(C, [{k: 1.0, y: Y}, {k: 0.975, y: Y + 0.06}, {k: 0.94, y: Y + 0.106, r: 0.5}, {k: 0.87, y: Y + 0.134, r: 1},
+            {k: 0.66, y: Y + 0.143, r: 1}, {k: 0.38, y: Y + 0.138, r: 1}, {k: 0, y: Y + 0.132, r: 1}],
+        {n: 40, kf: (a, j) => 1 - 0.12 * smooth(1, 3, j) * Math.exp(-(((Math.abs(a) - PI / 2) / 0.5) ** 2)) -
+            0.13 * smooth(1, 3, j) * Math.exp(-(((Math.abs(a) - 0.5) / 0.28) ** 2)),
+        yf: (a, j, row, x) => (j >= 3 ? -0.04 * Math.exp(-((x / 0.03) ** 2)) * smooth(2, 4, j) : 0),
+        colour: (a, j, p) => shade(felt, j >= 4 ? 0.84 + 0.16 * Math.min(1, Math.abs(p[0]) / 0.03) : 1)});
+        ribbon(C, Y + 0.002, Y + 0.02, 1.012, rgb(C, '#4e2f1a'), {n: 40});
         add(C, placed(C, new C.THREE.CylinderGeometry(0.008, 0.008, 0.003, 8), V.add(C.ringAt(-PI / 2, Y + 0.011, 1.125),
             [-0.001, 0, 0]), [-1, 0, 0]), rgb(C, '#c9ccd1'));
-        brim(C, {n: 36, w: (a) => 0.1 - 0.008 * Math.sin(a) ** 2, th: 0.006, rows: [0, 0.25, 0.5, 0.75],
-            curl: (a, t) => 0.072 * t * t * Math.sin(a) ** 2 - 0.016 * t * Math.cos(a) ** 2,
-            colour: (a, side) => shade(felt, side === 'bottom' ? 0.82 : 1)});
+        brim(C, {n: 40, w: (a) => 0.1 - 0.008 * Math.sin(a) ** 2, th: 0.006, rows: [0, 0.25, 0.5, 0.75],
+            curl: (a, t) => 0.088 * Math.pow(t, 2.2) * Math.sin(a) ** 2 - 0.022 * t * Math.cos(a) ** 2,
+            colour: (a, side) => shade(felt, side === 'bottom' ? 0.8 : 1)});
     },
 
     /**
@@ -1232,6 +1438,47 @@ const HATS = {
             }
             return shade(white, (i + j) % 2 ? 0.88 : 1);
         }});
+    },
+
+    /**
+     * Fez: a truncated cone of deep red felt with a flat top, tipped a little back, and a black tassel on a
+     * cord from the middle of the top, over the edge and down the back of one side; the tassel sways.
+     *
+     * @param {Object} C Context.
+     * @returns {Object} Material tweaks.
+     */
+    fez: (C) => {
+        const red = rgb(C, '#8e1a20');
+        const black = rgb(C, '#161414');
+        const Y = C.Y;
+        const H = 0.108;
+        const tilt = {angle: 0.13, axis: 'x', from: -0.01, to: 0};
+        const n = 40;
+        crown(C, [{k: 1.0, y: Y - 0.004}, {k: 0.985, y: Y + 0.02}, {k: 0.9, y: Y + 0.07, r: 0.6},
+            {k: 0.838, y: Y + H - 0.004, r: 1}, {k: 0.822, y: Y + H, r: 1}, {k: 0.5, y: Y + H, r: 1}, {k: 0, y: Y + H, r: 1}],
+        {n: n, tilt: tilt, colour: (a, j) => shade(red, j >= 4 ? 0.86 : 0.94 + 0.06 * Math.cos(a))});
+        const ring = bandRing(C, n);
+        const i = 9;
+        const wall = (k, y, r) => {
+            const b = V.lerp(ring[i].p, ring[i].e, r);
+            return tiltPoint([b[0] * k, y, b[2] * k], Y, tilt);
+        };
+        const top = tiltPoint([0, Y + H + 0.002, 0], Y, tilt);
+        add(C, placed(C, new C.THREE.SphereGeometry(0.006, 8, 4), top, null, [1, 0.5, 1]), black);
+        const edge = wall(0.86, Y + H - 0.003, 1);
+        const cord = [top, ...[0.3, 0.6, 0.81].map((k) => wall(k, Y + H + 0.0025, 1)), edge];
+        add(C, tube(C, cord, {r: 0.0016, sides: 4}), black);
+        const down = V.norm(V.sub(wall(0.9, Y + 0.07, 0.6), wall(0.838, Y + H - 0.004, 1)));
+        const out = V.norm([edge[0], 0, edge[2]]);
+        const knot = V.add(V.add(edge, V.mul(down, 0.036)), V.mul(out, 0.006));
+        add(C, tube(C, [edge, V.add(V.add(edge, V.mul(down, 0.015)), V.mul(out, 0.004)), knot], {r: 0.0016, sides: 4}),
+            black, 'tassel');
+        add(C, placed(C, new C.THREE.SphereGeometry(0.0055, 8, 5), knot), black, 'tassel');
+        const tassel = V.add(V.add(knot, V.mul(down, 0.028)), V.mul(out, 0.01));
+        add(C, placed(C, new C.THREE.CylinderGeometry(0.004, 0.014, 0.05, 14, 1, true), tassel, V.mul(down, -1)),
+            (p) => shade(black, 0.75 + 0.6 * hash(Math.round(p[0] * 4000) * 7 + Math.round(p[2] * 4000))), 'tassel');
+        C.swings.push({kind: 'tassel', pivot: edge, gain: 0.35, bob: 0.2, max: 0.5, idle: 0.03, period: 2.2, k: 45, d: 5});
+        return {tassel: {roughness: 0.95}};
     },
 
     /**
@@ -1576,32 +1823,45 @@ const HATS = {
      * @param {Object} col Colours.
      */
     tricorne: (C, col) => {
-        const felt = rgb(C, '#1f1b18');
         const gold = rgb(C, '#d4a84a');
-        const Y = C.Y;
-        crown(C, [{k: 1.0, y: Y}, {k: 0.98, y: Y + 0.045}, {k: 0.9, y: Y + 0.078, r: 1}, {k: 0.7, y: Y + 0.096, r: 1},
-            {k: 0.35, y: Y + 0.104, r: 1}, {k: 0, y: Y + 0.106, r: 1}], {n: 36, colour: () => felt});
-        const corners = [0, TAU / 3, -TAU / 3];
-        const corner = (a) => Math.max(...corners.map((c) => Math.exp(-((angleGap(a, c) / 0.36) ** 2))));
-        const us = steps(48, -PI, PI, true);
-        const brimPoint = (a, t) => {
-            const p = C.ringAt(a, Y, BAND_SCALE);
-            const l = Math.hypot(p[0], p[2]);
-            const o = [p[0] / l, 0, p[2] / l];
-            const c = corner(a);
-            const L = 0.055 + 0.04 * c;
-            const beta = (1 - c) * 1.32 * smooth(0, 0.45, t) + 0.12;
-            const r = L * t * Math.cos(beta);
-            return [p[0] + o[0] * r, Y + L * t * Math.sin(beta) - 0.004, p[2] + o[2] * r];
-        };
-        surface(C, us, steps(6, 0, 1), brimPoint, {wrap: true, colour: (a, t) => shade(felt, 1 - 0.15 * t)});
-        add(C, tube(C, us.map((a) => brimPoint(a, 1)), {closed: true, r: 0.0028, sides: 4}), gold, 'metal');
+        const brimPoint = cocked(C, {corners: [0, TAU / 3, -TAU / 3], width: 0.36, felt: rgb(C, '#1f1b18'), gold: gold,
+            L: (a, c) => 0.055 + 0.04 * c, beta: (c, t) => (1 - c) * 1.32 * smooth(0, 0.45, t) + 0.12});
         const at = brimPoint(-PI / 3, 0.62);
         const out = V.norm([at[0], 0, at[2]]);
         add(C, placed(C, new C.THREE.CylinderGeometry(0.019, 0.019, 0.003, 12), V.add(at, V.mul(out, 0.005)), out),
             col.accent);
         add(C, placed(C, new C.THREE.SphereGeometry(0.006, 6, 4), V.add(at, V.mul(out, 0.008)), out, [1, 0.6, 1]), gold,
             'metal');
+    },
+
+    /**
+     * Pirate hat: a cocked hat with a tall flap turned up at the front, two corners at the front sides and one
+     * at the back, gold trim, a skull and crossbones on the front flap (drawn here, white on the black felt)
+     * and a big curved feather (accent, pale quill) rising from the right side and sweeping back; it sways.
+     *
+     * @param {Object} C Context.
+     * @param {Object} col Colours.
+     * @returns {Object} Material tweaks.
+     */
+    piratehat: (C, col) => {
+        const gold = rgb(C, '#d4a84a');
+        const Y = C.Y;
+        const front = 0.05;
+        const brimPoint = cocked(C, {corners: [PI, 1.15, -1.15], width: 0.32, felt: rgb(C, '#1b1816'), gold: gold,
+            L: (a, c) => 0.046 + 0.026 * c + front * Math.exp(-((a / 0.6) ** 2)),
+            beta: (c, t) => (1 - c) * 1.42 * smooth(0, 0.35, t) + 0.1});
+        const ahead = C.ringAt(0, Y, BAND_SCALE);
+        const R = Math.hypot(ahead[0], ahead[2]) + 0.012;
+        const L = 0.046 + front;
+        decal(C, (u, v) => brimPoint(-u / R, 0.55 + v / L), skullAndBones(C, 1.3));
+        const root = C.ringAt(1.95, Y + 0.026, 1.13);
+        const points = [[0, 0, 0], [0.014, 0.06, 0.0], [0.03, 0.125, 0.04], [0.034, 0.158, 0.11], [0.022, 0.146, 0.185],
+            [0.004, 0.105, 0.235], [-0.01, 0.052, 0.256]].map((d) => V.add(root, d));
+        const pivot = plume(C, points, {w: 0.03, colour: col.accent, quill: rgb(C, '#efe7d4'), twist: 1.05,
+            across: V.norm([root[0], 0, root[2]])});
+        add(C, placed(C, new C.THREE.SphereGeometry(0.0075, 8, 6), pivot, null, [1, 1.3, 1]), gold, 'metal');
+        C.swings.push({kind: 'feather', pivot: pivot, gain: 0.16, bob: 0.25, max: 0.3, idle: 0.025, period: 2.8, k: 70, d: 8});
+        return {feather: {roughness: 0.8}};
     },
 };
 
@@ -1620,11 +1880,19 @@ export const buildHat = (kit, style, shape, options = {}) => {
         return null;
     }
     const C = context(kit, shape);
+    C.swings = [];
     const tweak = builder(C, hatColours(C, options || {})) || {};
     if (!C.parts.length) {
         return null;
     }
-    return finish(C, tweak);
+    const made = finish(C, tweak);
+    C.swings.forEach((o) => {
+        const mesh = made.group.getObjectByName(o.kind);
+        if (mesh) {
+            swing(C, mesh, o);
+        }
+    });
+    return made;
 };
 
 // Eyewear.

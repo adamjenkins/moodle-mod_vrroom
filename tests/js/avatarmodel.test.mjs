@@ -39,6 +39,8 @@ import * as FACE from '../../runtime/builtin/amd/src/live/avatarface.js';
 import * as HAIR from '../../runtime/builtin/amd/src/live/avatarhair.js';
 import * as WEAR from '../../runtime/builtin/amd/src/live/avatarheadwear.js';
 import * as HEAD from '../../runtime/builtin/amd/src/live/avatarhead.js';
+import * as MOTION from '../../runtime/builtin/amd/src/live/avatarmotion.js';
+import {createCreature} from '../../runtime/builtin/amd/src/live/creature.js';
 
 const DELTA = 1e-9;
 
@@ -75,6 +77,7 @@ const FULL = {
     lips: 'coral',
     earshape: 'pointed',
     freckles: 'few',
+    facelayout: 'higheyes',
     cheeks: 'pink',
     marks: 'mole',
     lines: 'crow',
@@ -355,7 +358,7 @@ test('a design saved before the hair and heads keys existed keeps its look', () 
 
 test('every value of every choice is kept; values of another key are not', () => {
     Object.keys(CHOICES).forEach((key) => {
-        // Except the retired pirate hat, which becomes our tricorne (its own test).
+        // Except the retired pirate hat, which becomes our pirate tricorne (its own test).
         CHOICES[key].filter((value) => !(key === 'hat' && value === 'pirate')).forEach((value) => {
             assert.equal(cleanAppearance({schema: SCHEMA, [key]: value})[key], value, key + ' ' + value);
         });
@@ -385,8 +388,8 @@ test('outfit is none or a costume id; anything else is none', () => {
 test('the pirate hat is a model hat, and the assets are the outfit and the hat', () => {
     assert.deepEqual([...MODEL_HATS], ['pirate']);
     assert.deepEqual([...ASSET_NAMES], ['outfit', 'hat']);
-    // The pirate model hat is retired: a design that names it wears our tricorne, made here.
-    assert.equal(cleanAppearance({schema: SCHEMA, hat: 'pirate'}).hat, 'tricorne');
+    // The pirate model hat is retired: a design that names it wears our pirate tricorne, made here.
+    assert.equal(cleanAppearance({schema: SCHEMA, hat: 'pirate'}).hat, 'piratehat');
     assert.equal(COSTUME_SCHEMA, 'vrroom-costume/1');
 });
 
@@ -705,7 +708,8 @@ test('the face screen sits in front of every head shape and keeps its size', () 
         assert.ok(screen.min.z < skull.min.z - 0.004, `${head}: screen in front of the face`);
         const size = screen.getSize(new THREE.Vector3());
         assert.ok(size.x > 0.12 && size.x <= 0.15 + 1e-6, `${head}: screen width ${size.x}`);
-        assert.ok(Math.abs(size.y - 0.11) < 1e-6, `${head}: screen height ${size.y}`);
+        // Tall enough for the lowest mouth of the face layouts (0.136 m since 2026-11-28; it was 0.11).
+        assert.ok(Math.abs(size.y - 0.136) < 1e-6, `${head}: screen height ${size.y}`);
         avatar.dispose();
     });
 });
@@ -729,12 +733,40 @@ test('skin tones colour the head and hands; match uses the body colour', () => {
     avatar.dispose();
 });
 
+test('the face layout: a choice of named layouts, balanced by default, also for designs saved before it', () => {
+    assert.deepEqual([...CHOICES.facelayout], ['balanced', 'higheyes', 'loweyes', 'longnose', 'compact']);
+    assert.equal(DEFAULT_APPEARANCE.facelayout, 'balanced');
+    assert.equal(cleanAppearance(OLD).facelayout, 'balanced', 'a design saved before the key has the balanced layout');
+    assert.equal(cleanAppearance({...OLD, facelayout: 'higheyes'}).facelayout, 'higheyes', 'a saved layout is kept');
+    assert.equal(cleanAppearance({...OLD, facelayout: 'sideways'}).facelayout, 'balanced', 'an unknown layout is balanced');
+    // Balanced puts the eyes a little under the middle of the head and the mouth well under the nose; every
+    // layout keeps the eyes over the nose over the mouth, the mouth above the chin.
+    CHOICES.facelayout.forEach((layout) => {
+        const at = FACE.faceLayout({facelayout: layout});
+        assert.ok(at.eyeY > at.noseY && at.noseY > at.moustacheY && at.moustacheY > at.mouthY, layout);
+        assert.ok(at.eyeY < 0.01 && at.mouthY > -0.08, `${layout}: inside the face`);
+    });
+    const balanced = FACE.faceLayout(null);
+    assert.ok(balanced.eyeY < 0 && balanced.mouthY < -0.05, 'the balanced face sits lower than the first one');
+    // The layout is drawn: another layout, another face.
+    const ops = (facelayout) => {
+        const {avatar, ops: drawn} = build(design({facelayout}));
+        avatar.dispose();
+        return JSON.stringify(drawn);
+    };
+    assert.notEqual(ops('higheyes'), ops('balanced'));
+});
+
 test('the default design draws the first version: round head, no features, the same face', () => {
     const {avatar, ops} = build(design({}));
     const skull = avatar.group.getObjectByName('skull');
     assert.equal(skull.geometry.type, 'SphereGeometry');
-    assert.equal(skull.geometry.parameters.radius, 0.12);
     assert.equal(skull.geometry.parameters.widthSegments, 20);
+    // The round head: 0.12 m round and above the middle, its lower half a tenth shorter (since the face
+    // layouts, 2026-11-28), so the chin under the mouth is short.
+    const head = new THREE.Box3().setFromPoints(headVertices(avatar, skull));
+    assert.ok(Math.abs(head.max.y - 0.12) < 1e-3 && Math.abs(head.max.x - 0.12) < 1e-3, 'round, 0.12 m');
+    assert.ok(Math.abs(head.min.y + 0.108) < 1e-3, `the chin 0.108 m under the middle: ${head.min.y}`);
     ['nose', 'ears', 'beardface', 'beardlower', 'glasses'].forEach((name) => {
         assert.equal(avatar.group.getObjectByName(name) === undefined, true, name);
     });
@@ -1906,7 +1938,7 @@ test('retired costumes and the old pirate hat fall back to their replacements', 
     assert.equal(old({outfit: 'pirate-woman'}).outfit, 'deckhand');
     assert.equal(old({outfit: 'blocky-c'}).outfit, 'none', 'the plain clothes');
     assert.equal(old({outfit: 'blocky-c'}).color, 'green', 'in the person\'s own colours');
-    assert.equal(old({hat: 'pirate'}).hat, 'tricorne');
+    assert.equal(old({hat: 'pirate'}).hat, 'piratehat');
     // Other costume ids are kept as they were.
     assert.equal(old({outfit: 'device-laptop'}).outfit, 'device-laptop');
     assert.equal(old({outfit: 'chef'}).outfit, 'chef');
@@ -1958,5 +1990,105 @@ test('a scripted character: a look from a costume, gestures that blend and end, 
         globalThis.performance.now = real;
         a.dispose();
         b.dispose();
+    }
+});
+
+test('moves: the list, never seated, the hat tip only with a hat, a move that plays and ends, the next never the same', () => {
+    const real = globalThis.performance.now;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    const a = createAvatar(THREE, {...DEFAULT_APPEARANCE, hat: 'none'}, {name: 'Dancer', seed: 'd1'});
+    const b = createAvatar(THREE, {...DEFAULT_APPEARANCE, hat: 'tophat'}, {name: 'Hat', seed: 'd2'});
+    try {
+        const pose = {h: [0, 1.6, 0, 0, 0, 0, 1], l: null, r: null};
+        a.setPose(pose, '3d');
+        b.setPose(pose, '3d');
+        assert.equal(a.moves().indexOf('hattip') < 0, true, 'no hat, no hat tip');
+        assert.equal(b.moves().indexOf('hattip') >= 0, true, 'a hat tip with a hat');
+        assert.equal(a.moves().indexOf('spin') >= 0 && a.moves().length >= 6, true);
+        assert.equal(a.move('moonwalk'), 0);
+        // A spin turns the whole avatar about half way through and faces the front again at the end.
+        const length = a.move('spin');
+        assert.equal(length, MOTION.MOVES.spin.duration);
+        assert.equal(a.isMoving(), true);
+        const facing = () => new THREE.Vector3(0, 0, -1).applyQuaternion(a.group.getObjectByName('head').quaternion);
+        at += length * 0.38;
+        a.setPose(pose, '3d');
+        assert.equal(facing().z > -0.9, true, 'turned part way round');
+        at += length;
+        a.setPose(pose, '3d');
+        assert.equal(a.isMoving(), false);
+        assert.equal(facing().z < -0.99, true, 'facing the front again');
+        // The jump lifts the whole avatar off the floor and puts it back where it was.
+        const headY = () => a.group.getObjectByName('head').position.y;
+        a.move('jump');
+        at += 760;
+        a.setPose(pose, '3d');
+        assert.equal(headY() > 1.7, true, 'in the air');
+        at += 3000;
+        a.setPose(pose, '3d');
+        assert.equal(Math.abs(headY() - 1.6) < 0.01, true, 'landed');
+        // Seated: no moves.
+        a.sit({position: [0, 0.46, 0], yaw: 0});
+        a.setPose({h: [0, 1.28, 0, 0, 0, 0, 1], l: null, r: null}, '3d');
+        assert.equal(a.moves().length, 0);
+        assert.equal(a.move('wave'), 0);
+    } finally {
+        globalThis.performance.now = real;
+        a.dispose();
+        b.dispose();
+    }
+    // The next move is never the one just played (when there is another).
+    for (let i = 0; i < 20; i++) {
+        assert.notEqual(MOTION.nextMove(['wave', 'spin', 'jump'], 'spin', i / 20), 'spin');
+    }
+    assert.equal(MOTION.nextMove(['wave'], 'wave', 0.5), 'wave');
+    assert.equal(MOTION.nextMove([], null, 0.5), null);
+});
+
+test('the wave: the forearm up and rocking side to side about the elbow, not pumping forwards', () => {
+    const shoulder = [0.155, 0.28, 0];
+    const xs = [];
+    const zs = [];
+    for (let ms = 600; ms <= 1800; ms += 50) {
+        const hand = MOTION.moveFrame('wave', ms, {shoulder: shoulder}).hands[1];
+        // The wrist above the shoulder, out to the right.
+        assert.equal(hand.wrist[1] > shoulder[1] + 0.15 && hand.wrist[0] > shoulder[0], true);
+        xs.push(hand.wrist[0]);
+        zs.push(hand.wrist[2]);
+    }
+    const range = (v) => Math.max(...v) - Math.min(...v);
+    assert.equal(range(xs) > 0.12, true, 'side to side');
+    assert.equal(range(zs) < 0.03, true, 'not forwards and back');
+    // The room gesture uses the same arm.
+    const g = MOTION.gestureFrame('wave', 1000, {shoulder: shoulder}).hands[1];
+    assert.equal(Array.isArray(g.pole) && g.wrist[1] > shoulder[1], true);
+    // Every move blends in and out and ends.
+    Object.keys(MOTION.MOVES).forEach((name) => {
+        const d = MOTION.MOVES[name].duration;
+        assert.equal(MOTION.moveFrame(name, 0, {}).weight, 0);
+        assert.equal(MOTION.moveFrame(name, d / 2, {}).weight, 1);
+        assert.equal(MOTION.moveFrame(name, d, {}).weight, 0);
+    });
+});
+
+test('the cat\'s moves: stretch, tail flick and pounce play; others are refused', () => {
+    const cat = createCreature(THREE, {coat: 'tabby'});
+    try {
+        cat.setPose({position: [0, 0, 0], yaw: 0});
+        cat.update(0, true);
+        Object.keys(MOTION.CAT_MOVES).forEach((name) => {
+            assert.equal(cat.move(name), true, name);
+            cat.update(500, true);
+        });
+        assert.equal(cat.move('backflip'), false);
+        // The pounce leaps forwards (the cat looks along -Z at yaw 0) and lands sitting.
+        cat.move('pounce');
+        for (let t = 600; t < 4000; t += 33) {
+            cat.update(t, true);
+        }
+        assert.equal(cat.status().state, 'sit');
+    } finally {
+        cat.dispose();
     }
 });
