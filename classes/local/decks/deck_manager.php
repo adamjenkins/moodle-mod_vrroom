@@ -110,8 +110,14 @@ final class deck_manager {
     public static function describe(\stdClass $deck, \context $context): array {
         $pageurl = '';
         if ((int)$deck->pages > 0) {
-            $pageurl = \moodle_url::make_pluginfile_url($context->id, 'mod_vrroom', self::PAGES_AREA, (int)$deck->id,
-                '/', '00000.png')->out(false);
+            $pageurl = \moodle_url::make_pluginfile_url(
+                $context->id,
+                'mod_vrroom',
+                self::PAGES_AREA,
+                (int)$deck->id,
+                '/',
+                '00000.png'
+            )->out(false);
             // The page number goes where the placeholder name is.
             $pageurl = str_replace('00000.png', '{n}.png', $pageurl);
         }
@@ -141,8 +147,13 @@ final class deck_manager {
      * @param int $userid who uploads
      * @return \stdClass the deck row
      */
-    public static function store(\stdClass $vrroom, \context_module $context, string $screen, array $files,
-            int $userid): \stdClass {
+    public static function store(
+        \stdClass $vrroom,
+        \context_module $context,
+        string $screen,
+        array $files,
+        int $userid
+    ): \stdClass {
         global $DB;
         if (!self::is_screen_name($screen) || !$files) {
             throw new \moodle_exception('deckbadupload', 'mod_vrroom');

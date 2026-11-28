@@ -1300,8 +1300,10 @@ final class environment_registry {
                 $errors[] = "lecterns[{$i}].yaw must be a finite number";
             }
             foreach (['next', 'prev', 'monitor'] as $node) {
-                if (array_key_exists($node, $lectern)
-                        && (!is_string($lectern[$node]) || preg_match(self::SLIDE_NAME_PATTERN, $lectern[$node]) !== 1)) {
+                if (
+                    array_key_exists($node, $lectern)
+                        && (!is_string($lectern[$node]) || preg_match(self::SLIDE_NAME_PATTERN, $lectern[$node]) !== 1)
+                ) {
                     $errors[] = "lecterns[{$i}].{$node} must match " . self::SLIDE_NAME_PATTERN;
                 }
             }

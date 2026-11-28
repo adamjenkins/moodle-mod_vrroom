@@ -225,10 +225,14 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
         unset($data->id);
         $data->vrroomid = $this->get_new_parentid('vrroom');
         $data->screen = (string)($data->screen ?? '');
-        if (!\mod_vrroom\local\decks\deck_manager::is_screen_name($data->screen)
-                || $DB->record_exists('vrroom_decks', ['vrroomid' => $data->vrroomid, 'screen' => $data->screen])) {
-            $this->log('VR room slide deck for screen "' . s($data->screen) . '" is not valid or repeated. Skipping it',
-                backup::LOG_WARNING);
+        if (
+            !\mod_vrroom\local\decks\deck_manager::is_screen_name($data->screen)
+                || $DB->record_exists('vrroom_decks', ['vrroomid' => $data->vrroomid, 'screen' => $data->screen])
+        ) {
+            $this->log(
+                'VR room slide deck for screen "' . s($data->screen) . '" is not valid or repeated. Skipping it',
+                backup::LOG_WARNING
+            );
             return;
         }
         $data->title = \core_text::substr(clean_param((string)($data->title ?? ''), PARAM_TEXT), 0, 255);

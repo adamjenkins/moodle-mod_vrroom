@@ -126,7 +126,7 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
     public function test_get_metadata(): void {
         $collection = provider::get_metadata(new collection('mod_vrroom'));
         $names = array_map(fn($item) => $item->get_name(), $collection->get_collection());
-        $this->assertEqualsCanonicalizing(['vrroom_attempts', 'vrroom_events', 'core_question', 'core_xapi',
+        $this->assertEqualsCanonicalizing(['vrroom_attempts', 'vrroom_events', 'vrroom_decks', 'core_question', 'core_xapi',
             'mod_vrroom_controlsseen', 'mod_vrroom_invertx', 'mod_vrroom_inverty', 'mod_vrroom_locky'], $names);
 
         $fields = [];

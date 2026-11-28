@@ -78,6 +78,7 @@ final class live_services_test extends \advanced_testcase {
                 'appearance' => '',
                 'picture' => '',
                 'assets' => '',
+                'present' => false,
             ]],
             $joinb['peers']
         );
@@ -283,6 +284,8 @@ final class live_services_test extends \advanced_testcase {
                 'appearance' => '',
                 'picture' => '',
                 'assets' => '',
+                // The teacher may present (mod/vrroom:present).
+                'present' => true,
             ]],
             $joina['peers']
         );

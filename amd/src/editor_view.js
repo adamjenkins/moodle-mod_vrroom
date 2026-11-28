@@ -75,6 +75,12 @@ const EYEHEIGHT = 1.6;
 /** Highest surface (metres above the start point) that still counts as the floor. */
 const FLOORTOLERANCE = 0.4;
 
+/**
+ * @var {number} How far above a station or object (m) the room counts as furniture over it: a table top over a
+ * model on the floor, a shelf over a marker. A balcony or a ceiling higher than that is no furniture.
+ */
+const OVERHEAD = 1.1;
+
 /** Field of view (degrees) of the editor camera, and its limits when zooming in a photo room. */
 const FOV = 60;
 const PHOTOFOV = [30, 90];
@@ -497,9 +503,10 @@ export const init = (stage, model, context) => {
     };
 
     /**
-     * Whether a station zone or an object stands in the surroundings' furniture: one ray down from
-     * eye height above its position meets the room's own model (not the props) higher than the
-     * floor tolerance. Something on a table top is fine, something under it or inside it is not.
+     * Whether a station zone or an object stands in the surroundings' furniture: one ray down from OVERHEAD
+     * above its position (a zone's centre) meets the room's own model (not the props) higher than the floor
+     * tolerance. Something on a table top is fine, something under it or inside it is not; a balcony or a
+     * ceiling above it is not furniture.
      *
      * @param {Object} object Zone, prop or interactable document.
      * @returns {boolean}
@@ -509,15 +516,19 @@ export const init = (stage, model, context) => {
             return false;
         }
         handle.root.updateMatrixWorld(true);
-        const p = vec3(object.position, [0, 0, 0]);
+        const p = vec3(object.position || object.center, [0, 0, 0]);
         const ray = new THREE.Raycaster();
-        ray.set(new THREE.Vector3(p[0], p[1] + EYEHEIGHT, p[2]), new THREE.Vector3(0, -1, 0));
-        ray.far = EYEHEIGHT - FLOORTOLERANCE;
+        ray.set(new THREE.Vector3(p[0], p[1] + OVERHEAD, p[2]), new THREE.Vector3(0, -1, 0));
+        ray.far = OVERHEAD - FLOORTOLERANCE;
         return ray.intersectObjects([handle.environment.group], true).length > 0;
     };
 
-    /** The collections whose things are checked against the furniture (start points have their own test). */
-    const FURNITURECHECKED = ['zone', 'prop', 'interactable'];
+    /**
+     * The collections whose things are checked against the furniture (start points have their own test). A zone
+     * is a tall volume, not a thing; pictures, text boards and video screens hang on walls and over furniture.
+     */
+    const FURNITURECHECKED = ['prop', 'interactable'];
+    const HANGING = ['image', 'text', 'media'];
 
     // The last cramped start points and things in furniture told to the editor.
     let lastclearance = '';
@@ -557,7 +568,7 @@ export const init = (stage, model, context) => {
         FURNITURECHECKED.forEach((kind) => {
             const list = Array.isArray(scene[COLLECTIONS[kind]]) ? scene[COLLECTIONS[kind]] : [];
             list.forEach((object) => {
-                if (object && object.id && inFurniture(object)) {
+                if (object && object.id && !HANGING.includes(object.kind) && inFurniture(object)) {
                     buried.push({kind: kind, id: object.id, name: displayName(object)});
                 }
             });

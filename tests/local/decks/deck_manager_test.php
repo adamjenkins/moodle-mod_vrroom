@@ -73,7 +73,7 @@ final class deck_manager_test extends \advanced_testcase {
     private static function draft(int $userid, string $name, string $content): \stored_file {
         return get_file_storage()->create_file_from_string([
             'contextid' => \context_user::instance($userid)->id, 'component' => 'user', 'filearea' => 'draft',
-            'itemid' => file_get_unused_draft_itemid(), 'filepath' => '/', 'filename' => $name,
+            'itemid' => random_int(1, 999999999), 'filepath' => '/', 'filename' => $name,
         ], $content);
     }
 
@@ -160,8 +160,13 @@ final class deck_manager_test extends \advanced_testcase {
         }
         $fx = $this->setup_activity();
         $CFG->pathtogs = '/usr/bin/gs';
-        $deck = deck_manager::store($fx->vrroom, $fx->context, 'screen',
-            [self::draft((int)$fx->teacher->id, 'talk.pdf', self::pdf())], (int)$fx->teacher->id);
+        $deck = deck_manager::store(
+            $fx->vrroom,
+            $fx->context,
+            'screen',
+            [self::draft((int)$fx->teacher->id, 'talk.pdf', self::pdf())],
+            (int)$fx->teacher->id
+        );
         $this->run_render_tasks();
         $deck = $DB->get_record('vrroom_decks', ['id' => $deck->id]);
         $this->assertSame('ready', $deck->state, $deck->error);
@@ -176,7 +181,8 @@ final class deck_manager_test extends \advanced_testcase {
         global $CFG, $DB;
         $fx = $this->setup_activity();
         $teacher = (int)$fx->teacher->id;
-        $deck = deck_manager::store($fx->vrroom, $fx->context, 'screen', [self::draft($teacher, 'a.png', self::png(40, 30))], $teacher);
+        $first = [self::draft($teacher, 'a.png', self::png(40, 30))];
+        $deck = deck_manager::store($fx->vrroom, $fx->context, 'screen', $first, $teacher);
         $this->run_render_tasks();
 
         $CFG->pathtogs = '';
@@ -197,12 +203,19 @@ final class deck_manager_test extends \advanced_testcase {
         $this->assertSame('deckunreadable', $DB->get_field('vrroom_decks', 'error', ['id' => $deck->id]));
 
         set_config('slidesmaxpages', 1, 'mod_vrroom');
-        deck_manager::store($fx->vrroom, $fx->context, 'screen',
-            [self::draft($teacher, 'a.png', self::png(40, 30)), self::draft($teacher, 'b.png', self::png(40, 30))], $teacher);
+        deck_manager::store(
+            $fx->vrroom,
+            $fx->context,
+            'screen',
+            [self::draft($teacher, 'a.png', self::png(40, 30)), self::draft($teacher, 'b.png', self::png(40, 30))],
+            $teacher
+        );
         $this->run_render_tasks();
         $this->assertSame('decktoomanypages', $DB->get_field('vrroom_decks', 'error', ['id' => $deck->id]));
         $this->assertStringContainsString('more slides', deck_manager::describe(
-            $DB->get_record('vrroom_decks', ['id' => $deck->id]), $fx->context)['error']);
+            $DB->get_record('vrroom_decks', ['id' => $deck->id]),
+            $fx->context
+        )['error']);
     }
 
     /**
@@ -212,24 +225,38 @@ final class deck_manager_test extends \advanced_testcase {
         global $DB;
         $fx = $this->setup_activity();
         $this->setUser($fx->teacher);
-        $deck = deck_manager::store($fx->vrroom, $fx->context, 'screen',
-            [self::draft((int)$fx->teacher->id, 'a.png', self::png(40, 30))], (int)$fx->teacher->id);
+        $deck = deck_manager::store(
+            $fx->vrroom,
+            $fx->context,
+            'screen',
+            [self::draft((int)$fx->teacher->id, 'a.png', self::png(40, 30))],
+            (int)$fx->teacher->id
+        );
         $this->run_render_tasks();
         $result = external_api::clean_returnvalue(editor_decks::execute_returns(), editor_decks::execute($fx->module->cmid));
         $this->assertSame('screen', $result['decks'][0]['screen']);
         $this->assertSame('ready', $result['decks'][0]['state']);
 
-        $result = external_api::clean_returnvalue(editor_decks::execute_returns(),
-            editor_decks::execute($fx->module->cmid, 'screen'));
+        $result = external_api::clean_returnvalue(
+            editor_decks::execute_returns(),
+            editor_decks::execute($fx->module->cmid, 'screen')
+        );
         $this->assertSame([], $result['decks']);
         $fs = get_file_storage();
         $this->assertTrue($fs->is_area_empty($fx->context->id, 'mod_vrroom', deck_manager::PAGES_AREA, $deck->id));
         $this->assertTrue($fs->is_area_empty($fx->context->id, 'mod_vrroom', deck_manager::SOURCE_AREA, $deck->id));
 
         // Deleting the activity takes its decks.
-        deck_manager::store($fx->vrroom, $fx->context, 'screen',
-            [self::draft((int)$fx->teacher->id, 'a.png', self::png(40, 30))], (int)$fx->teacher->id);
+        deck_manager::store(
+            $fx->vrroom,
+            $fx->context,
+            'screen',
+            [self::draft((int)$fx->teacher->id, 'a.png', self::png(40, 30))],
+            (int)$fx->teacher->id
+        );
         course_delete_module($fx->module->cmid);
+        // Deprecated in Moodle 5.3 (core_courseformat cmactions), not in 5.2: the notice is not what is tested here.
+        $this->resetDebugging();
         $this->assertFalse($DB->record_exists('vrroom_decks', ['vrroomid' => $fx->vrroom->id]));
     }
 
@@ -249,8 +276,13 @@ final class deck_manager_test extends \advanced_testcase {
     public function test_privacy(): void {
         global $DB;
         $fx = $this->setup_activity();
-        $deck = deck_manager::store($fx->vrroom, $fx->context, 'screen',
-            [self::draft((int)$fx->teacher->id, 'a.png', self::png(40, 30))], (int)$fx->teacher->id);
+        $deck = deck_manager::store(
+            $fx->vrroom,
+            $fx->context,
+            'screen',
+            [self::draft((int)$fx->teacher->id, 'a.png', self::png(40, 30))],
+            (int)$fx->teacher->id
+        );
         $contexts = \mod_vrroom\privacy\provider::get_contexts_for_userid((int)$fx->teacher->id)->get_contextids();
         $this->assertContains((int)$fx->context->id, array_map('intval', $contexts));
         $list = new \core_privacy\local\request\approved_contextlist($fx->teacher, 'mod_vrroom', [$fx->context->id]);
@@ -270,17 +302,30 @@ final class deck_manager_test extends \advanced_testcase {
         global $DB;
         $fx = $this->setup_activity();
         $this->setAdminUser();
-        $deck = deck_manager::store($fx->vrroom, $fx->context, 'screen',
-            [self::draft((int)$fx->teacher->id, 'a.png', self::png(40, 30))], (int)$fx->teacher->id);
+        $deck = deck_manager::store(
+            $fx->vrroom,
+            $fx->context,
+            'screen',
+            [self::draft((int)$fx->teacher->id, 'a.png', self::png(40, 30))],
+            (int)$fx->teacher->id
+        );
         $this->run_render_tasks();
         $cm = get_coursemodule_from_id('vrroom', $fx->module->cmid, 0, false, MUST_EXIST);
         $newcm = duplicate_module($fx->course, $cm);
+        // Deprecated in Moodle 5.3 (core_courseformat cmactions), not in 5.2: the notice is not what is tested here.
+        $this->resetDebugging();
         $newcontext = \context_module::instance($newcm->id);
         $copy = $DB->get_record('vrroom_decks', ['vrroomid' => $newcm->instance], '*', MUST_EXIST);
         $this->assertNotEquals($deck->id, $copy->id);
         $this->assertSame('ready', $copy->state);
         $this->assertEquals(1, $copy->pages);
-        $this->assertTrue(get_file_storage()->file_exists($newcontext->id, 'mod_vrroom', deck_manager::PAGES_AREA, $copy->id,
-            '/', '1.png'));
+        $this->assertTrue(get_file_storage()->file_exists(
+            $newcontext->id,
+            'mod_vrroom',
+            deck_manager::PAGES_AREA,
+            $copy->id,
+            '/',
+            '1.png'
+        ));
     }
 }
