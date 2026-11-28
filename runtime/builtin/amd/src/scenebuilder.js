@@ -395,6 +395,7 @@ const drawHalo = (canvas) => {
 const COLOURS = {
     zone: 0x3d8bfd,
     spawn: 0x20c997,
+    roleplace: 0xffc107,
     portal: 0x6ea8fe,
     frame: 0x3b3f4a,
     grabbable: '#c8a050',
@@ -634,6 +635,9 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
     const props = new Map();
     const zones = new Map();
     const spawns = new Map();
+    // The editor's role-play places (scene.roleplaces): id → {place, helper}; and a line joining each pair's two.
+    const roleplaces = new Map();
+    const pairlines = new Map();
     let hidden = new Set(options.hidden instanceof Set ? options.hidden : []);
     let lockfn = null;
     // Whether the stations' states were shown once: only a later change to "done" pops the marker.
@@ -1506,6 +1510,62 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
         spawns.set(spawn.id, {spawn: spawn, helper: helper});
     };
 
+    /**
+     * The line between a role-play pair's two places (the editor's): redrawn when either moves, gone with either.
+     *
+     * @param {string} pair The pair's name.
+     */
+    const drawPairLine = (pair) => {
+        const old = pairlines.get(pair);
+        if (old) {
+            removeObject(old);
+            pairlines.delete(pair);
+        }
+        const ends = [...roleplaces.values()].filter((r) => r.place.pair === pair && r.helper);
+        if (ends.length !== 2) {
+            return;
+        }
+        const points = ends.map((r) => r.helper.position.clone().setY(r.helper.position.y + 0.03));
+        const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(points),
+            new THREE.LineDashedMaterial({color: COLOURS.roleplace, dashSize: 0.15, gapSize: 0.1}));
+        line.computeLineDistances();
+        line.raycast = () => null;
+        line.name = `vrroom-roleplay-pair-${pair}`;
+        root.add(line);
+        pairlines.set(pair, line);
+    };
+
+    /**
+     * One role-play place in the editor: a ring on the floor with an arrow the way the person faces.
+     *
+     * @param {Object} place {id, pair, side, position, yaw}
+     */
+    const buildRoleplace = (place) => {
+        let helper = null;
+        if (editor) {
+            helper = new THREE.Group();
+            const material = new THREE.MeshBasicMaterial({color: COLOURS.roleplace});
+            const ring = new THREE.Mesh(new THREE.RingGeometry(0.22, 0.3, 32), material);
+            ring.rotation.x = -Math.PI / 2;
+            ring.position.y = 0.02;
+            helper.add(ring);
+            const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.3, 12), material.clone());
+            arrow.rotation.x = -Math.PI / 2;
+            arrow.position.set(0, 0.08, -0.36);
+            helper.add(arrow);
+            const p = vec3(place.position, [0, 0, 0]);
+            helper.position.set(p[0], p[1], p[2]);
+            helper.rotation.y = (Number(place.yaw) || 0) * DEG;
+            helper.userData.vrroomRoleplace = place.id;
+            helper.name = `vrroom-roleplace-${place.id}`;
+            root.add(helper);
+        }
+        roleplaces.set(place.id, {place: place, helper: helper});
+        if (editor) {
+            drawPairLine(place.pair);
+        }
+    };
+
     const removeObject = (object) => {
         if (object.parent) {
             object.parent.remove(object);
@@ -1543,6 +1603,15 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
                     removeObject(record.helper);
                 }
                 spawns.delete(id);
+            }
+        } else if (kind === 'roleplace') {
+            const record = roleplaces.get(id);
+            if (record) {
+                if (record.helper) {
+                    removeObject(record.helper);
+                }
+                roleplaces.delete(id);
+                drawPairLine(record.place.pair);
             }
         }
     };
@@ -1625,6 +1694,7 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
         props: props,
         zones: zones,
         spawns: spawns,
+        roleplaces: roleplaces,
         ready: null,
 
         /**
@@ -2025,7 +2095,7 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
          * What a hit object belongs to.
          *
          * @param {Object} object3d THREE.Object3D that was hit.
-         * @returns {Object|null} {kind: 'interactable'|'prop'|'zone'|'spawn', id}
+         * @returns {Object|null} {kind: 'interactable'|'prop'|'zone'|'spawn'|'roleplace', id}
          */
         findPickable(object3d) {
             let object = object3d;
@@ -2043,6 +2113,9 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
                 if (data.vrroomSpawn !== undefined) {
                     return {kind: 'spawn', id: data.vrroomSpawn};
                 }
+                if (data.vrroomRoleplace !== undefined) {
+                    return {kind: 'roleplace', id: data.vrroomRoleplace};
+                }
                 if (object === root) {
                     return null;
                 }
@@ -2054,7 +2127,7 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
         /**
          * (Re)build one object.
          *
-         * @param {string} kind interactable, prop, zone or spawn.
+         * @param {string} kind interactable, prop, zone, spawn or roleplace.
          * @param {Object} data The scene object.
          * @returns {Promise} settles when its files have loaded (or failed)
          */
@@ -2072,6 +2145,8 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
                 buildZone(data);
             } else if (kind === 'spawn') {
                 buildSpawn(data);
+            } else if (kind === 'roleplace') {
+                buildRoleplace(data);
             }
             return Promise.resolve();
         },
@@ -2126,6 +2201,8 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
             props.clear();
             zones.clear();
             spawns.clear();
+            roleplaces.clear();
+            pairlines.clear();
         },
     };
 
@@ -2143,6 +2220,12 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
         (Array.isArray(doc.spawn) ? doc.spawn : []).forEach((spawn) => {
             if (spawn && typeof spawn.id === 'string') {
                 buildSpawn(spawn);
+            }
+        });
+        // The role-play places are the editor's to show; the viewer draws the room's rings (rolecard.js).
+        (editor && Array.isArray(doc.roleplaces) ? doc.roleplaces : []).forEach((place) => {
+            if (place && typeof place.id === 'string' && typeof place.pair === 'string') {
+                buildRoleplace(place);
             }
         });
         (Array.isArray(doc.interactables) ? doc.interactables : []).forEach((item) => {

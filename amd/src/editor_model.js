@@ -37,6 +37,8 @@ export const COLLECTIONS = Object.freeze({
     zone: 'zones',
     prop: 'props',
     interactable: 'interactables',
+    // The room's role-play places as this activity has them (scene.roleplaces; the room's own until edited).
+    roleplace: 'roleplaces',
 });
 
 /**

@@ -31,7 +31,7 @@
     * fields - list of fields: id, label, path, type, value, step, min, max, checked, isnumber, istext, istextarea,
       isselect, ischeckbox, iscolour, options (value, label, selected), optgroups (label, options), hint, hintid,
       uploadkind, preview (url, alt, caption, placeholder: a picture of the chosen room, or a placeholder text
-      when url is empty)
+      when url is empty), actionname and actionlabel (a button that does that editor action)
     * canduplicate, candelete - which buttons to show
 
     Example context (json):
@@ -117,6 +117,10 @@
         {{#hint}}
         <p class="form-text small mb-0" id="{{hintid}}">{{hint}}</p>
         {{/hint}}
+        {{#actionname}}
+        <button type="button" class="btn btn-outline-secondary btn-sm mt-1" data-action="vrroom-insp-action"
+                data-name="{{actionname}}">{{actionlabel}}</button>
+        {{/actionname}}
         {{#uploadkind}}
         <button type="button" class="btn btn-outline-secondary btn-sm mt-1" data-action="vrroom-insp-upload" data-kind="{{uploadkind}}"
                 data-path="{{path}}">{{#str}}editorupload, mod_vrroom{{/str}}</button>

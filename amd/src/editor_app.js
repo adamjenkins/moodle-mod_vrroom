@@ -82,6 +82,9 @@ const PREFIXES = {
     exhibit: 'x',
 };
 
+/** Most role-play places in a room (scene_validator::MAX_ROLEPLACES). */
+const MAX_ROLEPLACES = 32;
+
 /** Interactable kinds. */
 const INTERACTABLES = ['hotspot', 'model', 'image', 'text', 'portal', 'grabbable', 'media', 'exhibit'];
 
@@ -860,6 +863,76 @@ const start = (root, api, response, strings) => {
     });
 
     /**
+     * Add a role-play pair to the room being edited: two places 1.2 m apart facing each other, where the teacher is
+     * looking, with roles to fill in. The room's own places are copied in first when it has not been edited.
+     */
+    const addRolePair = () => {
+        const scene = model.getActiveScene();
+        if (!scene || isPhotoScene(scene)) {
+            return;
+        }
+        const places = Array.isArray(scene.roleplaces) ? scene.roleplaces : [];
+        if (places.length + 2 > MAX_ROLEPLACES) {
+            noteString('editorroleplacesfull', MAX_ROLEPLACES / 2);
+            return;
+        }
+        // The first free name pair1, pair2, ...
+        const taken = new Set(places.map((p) => p.pair));
+        const n = Array.from({length: places.length + 1}, (v, i) => i + 1).find((i) => !taken.has(`pair${i}`));
+        const pair = `pair${n}`;
+        const p = view ? view.getPlacement() : roomCentre();
+        getStrings(['editorchange_addrolepair', 'editornewrolea', 'editornewroleb']
+            .map((key) => ({key: key, component: 'mod_vrroom'})))
+            .then(([label, rolea, roleb]) => {
+                // Yaw θ looks toward (−sin θ, 0, −cos θ): a looks along +x at b, b along −x at a.
+                const place = (side, dx, yaw, name) => ({id: `rp-pair${n}-${side}`, pair: pair, side: side,
+                    position: [Math.round((p[0] + dx) * 1000) / 1000, Number(p[1]) || 0, p[2]], yaw: yaw, staff: false,
+                    name: name, prompt: ''});
+                const pairplaces = [place('a', -0.6, -90, rolea), place('b', 0.6, 90, roleb)];
+                pairplaces.forEach((o) => keepInside('roleplace', o, boundsOf(scene)));
+                const added = model.transact(label, (draft) => {
+                    const target = findScene(draft, scene.id);
+                    if (!target) {
+                        return false;
+                    }
+                    target.roleplaces = (Array.isArray(target.roleplaces) ? target.roleplaces : []).concat(pairplaces);
+                    return true;
+                });
+                if (added) {
+                    model.select({scene: scene.id, kind: 'roleplace', id: pairplaces[0].id});
+                    if (context.actions.focusField) {
+                        context.actions.focusField('name');
+                    }
+                    announce(label);
+                }
+                return null;
+            }).catch(Notification.exception);
+    };
+
+    /** Put back the room's own role-play places in the room being edited (its pairs, places and roles). */
+    const resetRolePlaces = () => {
+        const scene = model.getActiveScene();
+        const env = scene ? scene.environment || {} : {};
+        const preset = env.type === 'pack' ? context.presets[`${env.pack}/${env.room}`] : null;
+        const own = preset && Array.isArray(preset.roleplaces) ? preset.roleplaces : [];
+        getString('editorchange_resetroleplaces', 'mod_vrroom').then((label) => {
+            const done = model.transact(label, (draft) => {
+                const target = findScene(draft, scene.id);
+                if (!target) {
+                    return false;
+                }
+                target.roleplaces = clone(own);
+                return true;
+            });
+            if (done) {
+                model.select(null);
+                announce(label);
+            }
+            return null;
+        }).catch(Notification.exception);
+    };
+
+    /**
      * Add an object to the room being edited.
      *
      * @param {string} kind Kind.
@@ -867,6 +940,10 @@ const start = (root, api, response, strings) => {
      * @param {HTMLElement} trigger The menu item.
      */
     const addObject = (kind, media, trigger) => {
+        if (kind === 'roleplay') {
+            addRolePair();
+            return;
+        }
         const scene = model.getActiveScene();
         if (!scene || !KINDLABELS[kind] || !kindAllowed(features, kind, media)) {
             return;
@@ -992,7 +1069,14 @@ const start = (root, api, response, strings) => {
                 if (index < 0) {
                     return false;
                 }
-                list.splice(index, 1);
+                const [gone] = list.splice(index, 1);
+                if (ref.kind === 'roleplace') {
+                    // A role-play place goes with its partner: a pair is two places or none.
+                    const partner = list.findIndex((o) => o && o.pair === gone.pair);
+                    if (partner >= 0) {
+                        list.splice(partner, 1);
+                    }
+                }
                 // Keep the room valid on its own: nothing may point at what is gone.
                 getCollection(target, 'interactable').forEach((item) => {
                     if (ref.kind === 'zone' && item.zone === ref.id) {
@@ -1268,6 +1352,12 @@ const start = (root, api, response, strings) => {
         },
         deleteSelection: deleteSelection,
         duplicateSelection: duplicateSelection,
+        // The inspector's action buttons (resetroleplaces: "Reset to the room's own role-play places").
+        inspectorAction: (name) => {
+            if (name === 'resetroleplaces') {
+                resetRolePlaces();
+            }
+        },
         addScene: addScene,
         deleteScene: deleteScene,
         moveScene: moveScene,

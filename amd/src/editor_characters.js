@@ -109,10 +109,18 @@ export const init = (region, model, context, deps) => {
             return true;
         });
     };
+    // Where a character can stand: the room's seats, and the role-play places as this activity has them
+    // (scene.roleplaces: moved, re-worded, added), else the room's own role-play sides.
     const spotsOf = (scene) => {
         const env = scene && scene.environment;
         const def = env && env.type === 'pack' ? (context.presets || {})[`${env.pack}/${env.room}`] : null;
-        return def && Array.isArray(def.spots) ? def.spots : [];
+        const spots = def && Array.isArray(def.spots) ? def.spots : [];
+        if (!scene || !Array.isArray(scene.roleplaces)) {
+            return spots;
+        }
+        const own = scene.roleplaces.filter((p) => p && p.pair && p.side).map((p) => ({spot: `roleplay:${p.pair}:${p.side}`,
+            label: `${p.pair} (${p.side})`, position: p.position, yaw: Number(p.yaw) || 0, staff: !!p.staff}));
+        return own.concat(spots.filter((s) => !String(s.spot).startsWith('roleplay:')));
     };
     const change = (label, mutate) => {
         const scene = sceneNow();

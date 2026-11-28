@@ -106,10 +106,10 @@ export const positionKey = (kind) => (kind === 'zone' ? 'center' : 'position');
 /**
  * How far inside (positive) or outside (negative) the bounds a kind of thing must stay.
  *
- * @param {string} kind spawn, zone, prop or interactable.
+ * @param {string} kind spawn, zone, prop, interactable or roleplace (a role-play place stands inside, as a start point).
  * @returns {number}
  */
-export const insetFor = (kind) => (kind === 'spawn' || kind === 'zone' ? INSET : -WALLSLACK);
+export const insetFor = (kind) => (['spawn', 'zone', 'roleplace'].includes(kind) ? INSET : -WALLSLACK);
 
 /**
  * A floor point (x and z) moved inside bounds.
@@ -385,7 +385,7 @@ export const forgetIds = (doc, ids) => {
  */
 export const idsOfScene = (scene) => {
     const ids = new Set();
-    ['spawn', 'zones', 'props', 'interactables'].forEach((key) => {
+    ['spawn', 'zones', 'props', 'interactables', 'roleplaces'].forEach((key) => {
         list(scene[key]).forEach((o) => {
             if (o && o.id) {
                 ids.add(String(o.id));

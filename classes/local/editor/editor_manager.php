@@ -21,6 +21,7 @@ use mod_vrroom\local\graph\graph_validator;
 use mod_vrroom\local\instance_manager;
 use mod_vrroom\local\panorama;
 use mod_vrroom\local\questions\bank;
+use mod_vrroom\local\scene\roleplaces;
 use mod_vrroom\local\questions\slots;
 use mod_vrroom\local\packages\package_store;
 use mod_vrroom\local\scene\environment_registry;
@@ -92,7 +93,7 @@ final class editor_manager {
         // Scenes and the graph are decoded as objects, so that empty JSON objects stay objects.
         $scenes = [];
         foreach ($DB->get_records('vrroom_scenes', ['vrroomid' => $vrroom->id], 'sortorder ASC, id ASC') as $row) {
-            $scenes[] = json_decode((string)$row->scenejson, false, 512, JSON_THROW_ON_ERROR);
+            $scenes[] = self::with_roleplaces(json_decode((string)$row->scenejson, false, 512, JSON_THROW_ON_ERROR));
         }
         $graph = null;
         if ((string)$vrroom->graphjson !== '') {
@@ -348,7 +349,7 @@ final class editor_manager {
         }
         foreach ($scenes as $i => $scene) {
             if (is_array($scene)) {
-                $scenes[$i] = self::strip_runtime_keys($scene);
+                $scenes[$i] = self::store_roleplaces(self::strip_runtime_keys($scene));
             }
         }
         $errors = scene_validator::validate_set($scenes);
@@ -1395,6 +1396,8 @@ final class editor_manager {
             'slots' => $def['slots'] ?? [],
             // Places a character can stand or sit: the room's role-play sides and seats.
             'spots' => self::character_spots($def),
+            // The room's own role-play places ("Reset to the room's own places" in the editor).
+            'roleplaces' => roleplaces::from_room($def['roleplay'] ?? []),
             // The room's creature templates (a teacher chooses how many cats, 0-6, and their coats).
             'creatures' => array_map(
                 fn($c) => ['name' => $c['name'], 'kind' => $c['kind'], 'coat' => $c['coat']],
@@ -1420,6 +1423,77 @@ final class editor_manager {
             ];
         }
         return $list;
+    }
+
+    /**
+     * A room's own role-play pairs (display text), or [] for a room with none (a preset hall, a missing pack room).
+     *
+     * @param array $environment The scene's environment.
+     * @return array
+     */
+    private static function room_roleplay(array $environment): array {
+        if (
+            ($environment['type'] ?? null) !== 'pack' || !is_string($environment['pack'] ?? null)
+                || !is_string($environment['room'] ?? null)
+        ) {
+            return [];
+        }
+        $def = environment_registry::get_pack_room($environment['pack'], $environment['room']);
+        return $def['roleplay'] ?? [];
+    }
+
+    /**
+     * A stored scene as the editor works on it: its role-play places always listed (the room's own when it has none
+     * of its own), each with its role's text (the room's where the teacher left it).
+     *
+     * @param \stdClass $scene The stored scene, decoded as objects.
+     * @return \stdClass
+     */
+    private static function with_roleplaces(\stdClass $scene): \stdClass {
+        $environment = json_decode(json_encode($scene->environment ?? new \stdClass()), true) ?: [];
+        if (($environment['type'] ?? null) === 'panorama') {
+            return $scene;
+        }
+        $room = roleplaces::from_room(self::room_roleplay($environment));
+        if (!isset($scene->roleplaces) || !is_array($scene->roleplaces)) {
+            // A room without role-play places shows none (an added pair starts the list).
+            if ($room) {
+                $scene->roleplaces = $room;
+            }
+            return $scene;
+        }
+        $own = [];
+        foreach ($room as $place) {
+            $own[$place['pair'] . ':' . $place['side']] = $place;
+        }
+        foreach ($scene->roleplaces as $place) {
+            $match = $own[($place->pair ?? '') . ':' . ($place->side ?? '')] ?? null;
+            foreach (['name', 'prompt'] as $key) {
+                if (!isset($place->$key)) {
+                    $place->$key = $match[$key] ?? '';
+                }
+            }
+        }
+        return $scene;
+    }
+
+    /**
+     * What a scene stores of its role-play places: nothing when they are the room's own (roleplaces::normalise()).
+     *
+     * @param array $scene The scene from the editor.
+     * @return array
+     */
+    private static function store_roleplaces(array $scene): array {
+        if (!array_key_exists('roleplaces', $scene) || !is_array($scene['roleplaces'])) {
+            return $scene;
+        }
+        $stored = roleplaces::normalise($scene['roleplaces'], self::room_roleplay($scene['environment'] ?? []));
+        if ($stored === null) {
+            unset($scene['roleplaces']);
+        } else {
+            $scene['roleplaces'] = $stored;
+        }
+        return $scene;
     }
 
     /**

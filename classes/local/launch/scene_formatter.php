@@ -76,6 +76,15 @@ final class scene_formatter {
             if (($environment['type'] ?? '') === 'pack') {
                 $environment = self::prepare_pack_environment($environment);
             }
+            // The activity's own role-play places (edited in the room editor) in place of the room's.
+            if (isset($scene['roleplaces']) && is_array($scene['roleplaces']) && ($environment['type'] ?? '') !== 'panorama') {
+                $environment['roleplay'] = \mod_vrroom\local\scene\roleplaces::to_pairs(
+                    $scene['roleplaces'],
+                    $environment['roleplay'] ?? [],
+                    $context
+                );
+            }
+            unset($scene['roleplaces']);
             $scene['environment'] = $environment;
         }
         foreach (['spawn', 'zones', 'interactables'] as $list) {

@@ -50,6 +50,8 @@ const STRINGKEYS = [
     'editormedia_video', 'editorloop', 'editorautoplay', 'editorenvironment', 'editorenvironmentfile', 'editorenvironmentpreset',
     'editorenvironmentmodel', 'editorsky', 'editorarscale', 'editorarscalehint', 'editorrenamescene',
     'editoraddhotspot', 'editoraddmodel', 'editoraddimage', 'editoraddtext', 'editoraddzone', 'editoraddspawn',
+    'editorroleplace', 'editorrolename', 'editorroleprompt', 'editorroleplacepartner', 'editorroleplacesreset',
+    'editorroleplacesresethint',
     'editoraddportal', 'editoraddgrabbable', 'editoraddmedia', 'editoraddprop', 'editorquestionunavailable',
     'editorenvironmentmissing', 'envpreviewmissing', 'envpreviewmodel', 'envpreviewnone',
     'packagegroup', 'packageupload',
@@ -139,6 +141,10 @@ export const displayName = (object) => {
     if (object.content && typeof object.content.title === 'string' && object.content.title.trim() !== '') {
         return object.content.title;
     }
+    // A role-play place with no role: its pair and side ("check_in (a)").
+    if (typeof object.pair === 'string' && (object.side === 'a' || object.side === 'b')) {
+        return `${object.pair} (${object.side})`;
+    }
     return String(object.id || '');
 };
 
@@ -184,6 +190,7 @@ const start = (container, model, context, str) => {
 
     const kindlabels = {
         environment: str.editorenvironment, spawn: str.editoraddspawn, zone: str.editoraddzone, prop: str.editoraddprop,
+        roleplace: str.editorroleplace,
         hotspot: str.editoraddhotspot, model: str.editoraddmodel, image: str.editoraddimage, text: str.editoraddtext,
         portal: str.editoraddportal, grabbable: str.editoraddgrabbable, media: str.editoraddmedia,
         exhibit: str.editoraddexhibit,
@@ -422,6 +429,13 @@ const start = (container, model, context, str) => {
                 // No AR in a photo room.
                 return {heading: kindlabels.environment, fields: fields, candelete: false, canduplicate: false};
             }
+            // The room's role-play places: the activity's own once moved or re-worded; this brings the room's back.
+            const roomplaces = envkey !== null && context.presets[envkey] && Array.isArray(context.presets[envkey].roleplaces)
+                ? context.presets[envkey].roleplaces : [];
+            if (roomplaces.length || (Array.isArray(scene.roleplaces) && scene.roleplaces.length)) {
+                fields.push(field('roleplaces-reset', str.editorroleplacesresethint, '', 'action',
+                    {actionname: 'resetroleplaces', actionlabel: str.editorroleplacesreset}));
+            }
             const arscale = scene.xr && scene.xr.arscale !== null && scene.xr.arscale !== undefined ? num(scene.xr.arscale) : '';
             fields.push(field('xr-arscale', str.editorarscale, 'xr.arscale', 'numbernull', {value: arscale, step: '0.01',
                 min: '0.01', max: '1', hint: str.editorarscalehint, hintid: 'vrroom-insp-xr-arscale-hint'}));
@@ -437,6 +451,20 @@ const start = (container, model, context, str) => {
             fields.push(numberField(str.editoryaw, 'yaw', num(object.yaw), '1'));
             const spawns = Array.isArray(scene.spawn) ? scene.spawn : [];
             return {heading: kindlabels.spawn, fields: fields, candelete: spawns.length > 1, canduplicate: true};
+        }
+
+        if (ref.kind === 'roleplace') {
+            // One side of a role-play pair: who stands here, what they are told, where and which way.
+            const partner = (Array.isArray(scene.roleplaces) ? scene.roleplaces : [])
+                .find((p) => p && p.pair === object.pair && p.side !== object.side);
+            fields.push(field(idOf('name'), str.editorrolename, 'name', 'text', {value: object.name || '',
+                hint: partner ? `${str.editorroleplacepartner}: ${displayName(partner)}` : '',
+                hintid: 'vrroom-insp-role-partner'}));
+            fields.push(field(idOf('prompt'), str.editorroleprompt, 'prompt', 'textarea', {value: object.prompt || '',
+                maxlength: 400}));
+            fields.push(...vectorFields(POSITION, 'position', object.position, [0, 0, 0]));
+            fields.push(numberField(str.editoryaw, 'yaw', num(object.yaw), '1'));
+            return {heading: kindlabels.roleplace, fields: fields, candelete: true, canduplicate: false};
         }
 
         if (ref.kind === 'zone') {
@@ -740,6 +768,10 @@ const start = (container, model, context, str) => {
         const before = boundsOf(scene);
         const changed = changeEnvironment(scene, value);
         if (changed) {
+            // New surroundings bring their own role-play places (none for a photo or a plain hall).
+            const env = scene.environment || {};
+            const preset = env.type === 'pack' ? context.presets[`${env.pack}/${env.room}`] : null;
+            scene.roleplaces = preset && Array.isArray(preset.roleplaces) ? JSON.parse(JSON.stringify(preset.roleplaces)) : [];
             if (wasphoto) {
                 // Positions stand; directions only mean something in a photo room.
                 dropPlacements(scene);
@@ -1000,6 +1032,8 @@ const start = (container, model, context, str) => {
             context.actions.duplicateSelection();
         } else if (button.dataset.action === 'vrroom-insp-upload') {
             uploadFor(button);
+        } else if (button.dataset.action === 'vrroom-insp-action' && context.actions.inspectorAction) {
+            context.actions.inspectorAction(button.dataset.name);
         }
     };
     container.addEventListener('change', onChange);

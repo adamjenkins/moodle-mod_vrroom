@@ -48,10 +48,14 @@ import {boundsOf, keepInside, moveStation} from 'mod_vrroom/editor_layout';
 import {EYE, directionToAngles, isPhotoScene, placementOf, setPlacement} from 'mod_vrroom/editor_photo';
 import {createNavigator} from 'mod_vrroom/editor_navigate';
 
+/** What "Put it where I am standing" can put: a station, a start point, a role-play place. */
+const PUTTABLE = ['zone', 'spawn', 'roleplace'];
+
 /** Gizmo modes each kind of thing allows. */
 const MODES = Object.freeze({
     environment: [],
     spawn: ['translate', 'rotate'],
+    roleplace: ['translate', 'rotate'],
     zone: ['translate', 'scale'],
     prop: ['translate', 'rotate', 'scale'],
     hotspot: ['translate'],
@@ -174,10 +178,11 @@ const writeTransform = (draft, ref, t, mode, report) => { // eslint-disable-line
         }
         return true;
     }
-    if (ref.kind === 'spawn') {
+    if (ref.kind === 'spawn' || ref.kind === 'roleplace') {
+        // A start point or a role-play place: on the floor, turned about the vertical only.
         object.position = position;
         object.yaw = Math.round(rotation[1] * 10) / 10;
-        report.clamped = keepInside('spawn', object, bounds);
+        report.clamped = keepInside(ref.kind, object, bounds);
         return true;
     }
     if (ref.kind === 'prop') {
@@ -375,6 +380,9 @@ export const init = (stage, model, context) => {
             case 'spawn':
                 record = handle.spawns.get(ref.id);
                 return record ? record.helper : null;
+            case 'roleplace':
+                record = handle.roleplaces ? handle.roleplaces.get(ref.id) : null;
+                return record ? record.helper : null;
         }
         return null;
     };
@@ -429,7 +437,7 @@ export const init = (stage, model, context) => {
         }
         gizmo.setMode(mode);
         gizmo.setSpace(mode === 'scale' ? 'local' : 'world');
-        const yawonly = ref.kind === 'spawn' && mode === 'rotate';
+        const yawonly = (ref.kind === 'spawn' || ref.kind === 'roleplace') && mode === 'rotate';
         gizmo.showX = !yawonly;
         gizmo.showZ = !yawonly;
         gizmo.showY = true;
@@ -597,7 +605,7 @@ export const init = (stage, model, context) => {
      * The collections whose things are checked against the furniture (start points have their own test). A zone
      * is a tall volume, not a thing; pictures, text boards and video screens hang on walls and over furniture.
      */
-    const FURNITURECHECKED = ['prop', 'interactable'];
+    const FURNITURECHECKED = ['prop', 'interactable', 'roleplace'];
     const HANGING = ['image', 'text', 'media'];
 
     // The last cramped start points and things in furniture told to the editor.
@@ -956,7 +964,7 @@ export const init = (stage, model, context) => {
     const heightOverFloor = (object3d) => {
         // A start point stands on the floor.
         const ref = model.getSelection();
-        if (ref && ref.kind === 'spawn' && objectFor(ref) === object3d) {
+        if (ref && (ref.kind === 'spawn' || ref.kind === 'roleplace') && objectFor(ref) === object3d) {
             return 0;
         }
         const at = new THREE.Vector3();
@@ -1426,7 +1434,7 @@ export const init = (stage, model, context) => {
             return;
         }
         const item = findRef(model.getDocument(), ref);
-        if (ref.kind === 'spawn' && item && mover.getView() === 'walk') {
+        if ((ref.kind === 'spawn' || ref.kind === 'roleplace') && item && mover.getView() === 'walk') {
             mover.controls.teleport(vec3(item.position, [0, 0, 0]), Number(item.yaw) || 0);
             return;
         }
@@ -1459,12 +1467,12 @@ export const init = (stage, model, context) => {
         const ref = model.getSelection();
         const feet = mover.getFeet();
         const object3d = objectFor(ref);
-        if (!feet || !object3d || !['zone', 'spawn'].includes(ref.kind)) {
+        if (!feet || !object3d || !PUTTABLE.includes(ref.kind)) {
             return;
         }
         const height = heightOverFloor(object3d);
         showAt(object3d, {position: new THREE.Vector3(feet.position[0], feet.position[1] + height, feet.position[2]),
-            yaw: ref.kind === 'spawn' ? feet.yaw * Math.PI / 180 : null});
+            yaw: ref.kind === 'zone' ? null : feet.yaw * Math.PI / 180});
         commitPlace(ref, object3d);
     };
 
@@ -1500,7 +1508,7 @@ export const init = (stage, model, context) => {
         if (placing && !(ref && ref.kind === placing.kind && ref.id === placing.id)) {
             stopPlacing();
         }
-        mover.setPutAvailable(!!ref && ['zone', 'spawn'].includes(ref.kind));
+        mover.setPutAvailable(!!ref && PUTTABLE.includes(ref.kind));
     };
 
     /**

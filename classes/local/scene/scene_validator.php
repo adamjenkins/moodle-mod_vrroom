@@ -90,6 +90,80 @@ final class scene_validator {
     /** @var string[] Environment keys a 360° photo room must not carry. */
     public const PANORAMA_FORBIDDEN_KEYS = ['bounds', 'lights', 'shape'];
 
+    /** @var int Most role-play places a room may have (two for each of environment_registry::MAX_ROLEPLAY pairs). */
+    public const MAX_ROLEPLACES = 32;
+
+    /**
+     * Check a room's own role-play places (roleplaces: the activity's edited copy of its surroundings' role-play
+     * spots; absent, the surroundings' own are used). Each is one side of a pair: {id, pair, side (a|b), name (the
+     * role, the teacher's text), prompt?, staff?, position, yaw}; every pair has both sides, once each. A place outside
+     * the room's bounds is refused; one in furniture is the editor's note, not a refusal.
+     *
+     * @param array $scene The scene.
+     * @param bool $panorama Whether it is a 360° photo (no role-play places there).
+     * @param callable $checkid ($id, $where): checks the id is valid and unique in the room.
+     * @param string[] $errors Errors, appended to.
+     */
+    private static function validate_roleplaces(array $scene, bool $panorama, callable $checkid, array &$errors): void {
+        if (!array_key_exists('roleplaces', $scene)) {
+            return;
+        }
+        $places = $scene['roleplaces'];
+        if (!is_array($places) || !array_is_list($places) || count($places) > self::MAX_ROLEPLACES || ($panorama && $places)) {
+            $errors[] = 'roleplaces must be a list of at most ' . self::MAX_ROLEPLACES . ' places (none in a 360° photo)';
+            return;
+        }
+        $bounds = $scene['environment']['bounds'] ?? null;
+        $vector = fn($v) => is_array($v) && array_is_list($v) && count($v) === 3
+            && count(array_filter($v, fn($x) => self::is_number($x))) === 3;
+        $box = is_array($bounds) && $vector($bounds['min'] ?? null) && $vector($bounds['max'] ?? null);
+        $sides = [];
+        foreach ($places as $i => $place) {
+            $where = "roleplaces[{$i}]";
+            if (!is_array($place) || ($place !== [] && array_is_list($place))) {
+                $errors[] = "{$where}: not an object";
+                continue;
+            }
+            $checkid($place['id'] ?? null, $where);
+            $pair = $place['pair'] ?? null;
+            $side = $place['side'] ?? null;
+            if (
+                !is_string($pair) || preg_match(environment_registry::ROLEPLAY_NAME_PATTERN, $pair) !== 1
+                    || !in_array($side, ['a', 'b'], true) || isset($sides[$pair][$side])
+            ) {
+                $errors[] = "{$where}: pair must be a name of lower-case letters, digits and _, side a or b, each side once";
+                continue;
+            }
+            $sides[$pair][$side] = true;
+            if (self::check_vector($place['position'] ?? null, "{$where}.position", $errors) && $box) {
+                foreach ([0, 2] as $axis) {
+                    $v = $place['position'][$axis];
+                    if ($v < $bounds['min'][$axis] - 0.01 || $v > $bounds['max'][$axis] + 0.01) {
+                        $errors[] = "{$where}.position is outside the room's bounds";
+                        break;
+                    }
+                }
+            }
+            if (array_key_exists('yaw', $place) && !self::is_number($place['yaw'])) {
+                $errors[] = "{$where}.yaw must be a finite number";
+            }
+            foreach (['name', 'prompt'] as $key) {
+                $text = $place[$key] ?? '';
+                if (!is_string($text) || \core_text::strlen($text) > environment_registry::MAX_ROLE_TEXT) {
+                    $errors[] = "{$where}.{$key} must be text of at most " . environment_registry::MAX_ROLE_TEXT . ' characters';
+                }
+            }
+            if (array_key_exists('staff', $place) && !is_bool($place['staff'])) {
+                $errors[] = "{$where}.staff must be true or false";
+            }
+        }
+        foreach ($sides as $pair => $have) {
+            if (count($have) !== 2) {
+                $errors[] = "roleplaces: pair {$pair} must have both its places (a and b)";
+            }
+        }
+    }
+
     /**
      * Validate a scene document.
      *
@@ -159,6 +233,8 @@ final class scene_validator {
                 $errors[] = "{$where}.yaw must be a finite number";
             }
         }
+
+        self::validate_roleplaces($scene, $panorama, $checkid, $errors);
 
         // Zones.
         $zones = $scene['zones'] ?? [];

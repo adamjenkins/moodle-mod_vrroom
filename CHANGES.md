@@ -14,6 +14,13 @@
   live room reads the same value at the same moment, and the room's list view gives each value at the marked moments.
   Reading a gauge counts as a task event, so a question at a station ("What is the pressure at delivery?") can be
   answered from it and marked by Moodle. A teacher can hide the readouts.
+- **Role-play places in the room editor**: the places where two people stand to role-play (the yellow rings) now
+  appear in the room editor like start points: select one, drag it on the floor, turn it, or put it where you stand;
+  change its role and what the person standing there is told; add a pair or remove one (a pair's two places go
+  together, joined by a dashed line). The changes are this activity's own: the room itself and other activities
+  using it do not change, and "Reset to the room's own role-play places" brings the room's back. Roles you leave as
+  they were keep the room's translations. Students see the activity's places and role cards, characters placed at a
+  role-play place follow it, and backup and restore keep them.
 - **Exhibits: standing places for a group**: an exhibit marks places on the floor in front of it, a curved front
   row at the distance it is seen whole from and a back row in the gaps behind, clear of the room's furniture; a
   click on it from afar walks you to the nearest free place (one someone already stands on is not offered). Someone
