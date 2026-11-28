@@ -395,8 +395,10 @@ final class scene_validator {
             }
             $dialogue = $c['dialogue'] ?? null;
             $lines = is_array($dialogue) ? ($dialogue['lines'] ?? null) : null;
-            if (!is_array($lines) || !$lines || array_is_list($lines) || count($lines) > self::MAX_LINES
-                    || !is_string($dialogue['start'] ?? null) || !isset($lines[$dialogue['start']])) {
+            if (
+                !is_array($lines) || !$lines || array_is_list($lines) || count($lines) > self::MAX_LINES
+                    || !is_string($dialogue['start'] ?? null) || !isset($lines[$dialogue['start']])
+            ) {
                 $errors[] = "{$where}.dialogue must have lines (at most " . self::MAX_LINES . ') and a start line';
                 continue;
             }
