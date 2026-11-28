@@ -63,7 +63,8 @@ final class environment_registry_polish_test extends \advanced_testcase {
         ];
         $room['stages'] = [['name' => 'stage', 'min' => [-2, 0, -9], 'max' => [2, 2, -7]]];
         $room['creatures'] = [['name' => 'cat', 'kind' => 'cat', 'coat' => 'ginger', 'home' => [1, 0, 1],
-            'perches' => [[0, 1, -2], ['at' => [1, 1, -2], 'from' => [1, 0, -1.2]]], 'behaviour' => ['walk' => 0.5, 'rest' => [8, 40], 'floors' => true]]];
+            'perches' => [[0, 1, -2], ['at' => [1, 1, -2], 'from' => [1, 0, -1.2]]],
+            'behaviour' => ['walk' => 0.5, 'rest' => [8, 40], 'floors' => true]]];
         $room['seats'] = [
             ['name' => 'row1_seat1', 'position' => [-1, 0.45, 2], 'yaw' => 180, 'approach' => [-1, 0, 2.6], 'trigger' => 'chair-1'],
             ['name' => 'row1_seat2', 'position' => [1, 0.45, 2], 'yaw' => 180, 'approach' => [1, 0, 2.6]],
