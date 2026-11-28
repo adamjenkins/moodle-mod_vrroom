@@ -338,6 +338,9 @@ const build = (container, model, str, {questions, maxhints, uid, pending}) => {
         .map((z) => ({value: String(z.id), label: String(z.name || z.id)}));
     const interactablesOf = (scene) => list(scene.interactables).filter(isObject)
         .map((item) => ({value: String(item.id), label: String(item.name || item.id)}));
+    // What an "interact" task can name: the room's objects and its people ("talk to").
+    const talkablesOf = (scene) => interactablesOf(scene).concat(list(scene.characters).filter(isObject)
+        .map((c) => ({value: String(c.id), label: String(c.name || c.id)})));
     const hideablesOf = (scene) => interactablesOf(scene).concat(list(scene.props).filter(isObject)
         .map((p) => ({value: String(p.id), label: String(p.name || p.id)})));
     const mediaOf = (scene) => list(scene.interactables).filter((i) => isObject(i) && i.kind === 'media')
@@ -431,7 +434,7 @@ const build = (container, model, str, {questions, maxhints, uid, pending}) => {
             ctx.zonegroups = groups(doc, zonesOf, o.zone ? String(o.zone) : null, true);
         }
         if (ctx.isinteract) {
-            ctx.targetgroups = groups(doc, interactablesOf, o.target ? String(o.target) : null, true);
+            ctx.targetgroups = groups(doc, talkablesOf, o.target ? String(o.target) : null, true);
         }
         if (ctx.iscollect) {
             const targets = list(o.targets).map(String);

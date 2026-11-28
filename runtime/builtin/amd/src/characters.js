@@ -446,7 +446,8 @@ export const createCharacters = (THREE, env) => {
                 const head = new THREE.Vector3(open.person.at[0], open.person.at[1] + HEAD + 0.45, open.person.at[2]);
                 head.project(env.camera);
                 const rect = env.canvas.getBoundingClientRect();
-                const stage = env.stage.getBoundingClientRect();
+                // Measured against what the bubble is positioned in (the stage's positioned box, in fullscreen too).
+                const stage = (bubble.offsetParent || env.stage).getBoundingClientRect();
                 const x = rect.left - stage.left + (head.x + 1) / 2 * rect.width;
                 const y = rect.top - stage.top + (1 - head.y) / 2 * rect.height;
                 const behind = head.z > 1;

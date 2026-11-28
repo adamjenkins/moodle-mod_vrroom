@@ -382,6 +382,20 @@ class handler extends \core_xapi\handler {
                             $entry['objects'][(string)$item['id']] = true;
                         }
                     }
+                    // A character is talked to: "interacted" on its id, and on <id>-<ending> for a dialogue's ending.
+                    foreach ($scene['characters'] ?? [] as $character) {
+                        if (!is_array($character) || !isset($character['id'])) {
+                            continue;
+                        }
+                        $entry['objects'][(string)$character['id']] = true;
+                        foreach ($character['dialogue']['lines'] ?? [] as $line) {
+                            foreach (is_array($line) ? ($line['replies'] ?? []) : [] as $reply) {
+                                if (is_array($reply) && is_string($reply['end'] ?? null)) {
+                                    $entry['objects'][$character['id'] . '-' . $reply['end']] = true;
+                                }
+                            }
+                        }
+                    }
                     $index[$sceneid] = $entry;
                 }
                 $this->activities[$vrroomid] = [
