@@ -1981,6 +1981,9 @@ const run = (p) => {
         loadModel: () => new Promise((resolve, reject) => {
             window.require(['vrroomruntime_builtin/live/creature'], resolve, reject);
         }),
+        // Who is in the room: the visitor's feet and the others' (live), for the creatures to keep away from.
+        people: () => [{id: 'me', pos: controls.getPosition()}].concat(avatars
+            ? avatars.getPeerPositions3D().map((pos, i) => ({id: 'peer' + i, pos: [pos[0], pos[1] - EYE, pos[2]]})) : []),
     });
     // A slide shown by someone else in the live room (followSlides()).
     const unslides = followSlides(p.live, screens, config);

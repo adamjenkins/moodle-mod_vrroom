@@ -38,6 +38,7 @@
 import Log from 'core/log';
 import {createNav} from 'vrroomruntime_builtin/nav';
 import {createWalk} from 'vrroomruntime_builtin/environment';
+import {createChaseWatch, pickRefuge, PASS} from 'vrroomruntime_builtin/creaturechase';
 
 /** @var {number[]} Heights (m) above its floor where an obstacle stops a cat: over a stair riser, under a table. */
 export const RAYS = [0.24, 0.32];
@@ -55,6 +56,14 @@ const JUMP_UP = 1.6;
 const FOOT_RINGS = [0.5, 0.8, 1.1, 1.4];
 /** @var {number} Seconds a goal search may take before it rests again. */
 const TRIES = 12;
+/** @var {number} Places tried when it flees. */
+const REFUGES = 12;
+/** @var {number} Seconds after a flight before a new chase counts. */
+const CALM = 2;
+/** @var {number} A dash past a cornering chaser goes this far (m) to its side. */
+const DASH = 1.2;
+/** @var {number} Someone passing nearer than this (m) gets a glance. */
+const GLANCE = 1.5;
 /** @var {string[]} What it does at rest. */
 const POSTURES = ['sit', 'lie', 'groom', 'look', 'sit', 'lie'];
 
@@ -100,7 +109,8 @@ export const yawOf = (dx, dz) => Math.atan2(-dx, -dz);
  * Create the creatures of the rooms.
  *
  * @param {Object} THREE three.js namespace.
- * @param {Object} env {loader (GLTFLoader), obstacles() (meshes), loadModel() → Promise of live/creature}
+ * @param {Object} env {loader (GLTFLoader), obstacles() (meshes), loadModel() → Promise of live/creature, people() →
+ *     [{id, pos: [x, y, z] feet}] (the visitor and the others in the room)}
  * @returns {Object} {setRoom(root, doc, handle), update(dt, nowms), list(), goTo(name, point), dispose()}
  */
 export const createCreatures = (THREE, env) => {
@@ -180,14 +190,29 @@ export const createCreatures = (THREE, env) => {
      * @param {Object} c The creature.
      * @param {number[][]} points The path.
      * @param {Function} then Called at its end.
+     * @param {boolean} [run] Running away (run speed, ears flat).
      */
-    const walk = (c, points, then) => {
+    const walk = (c, points, then, run = false) => {
         c.mode = 'walk';
         c.path = points.slice(1);
         c.then = then;
-        c.speed = c.rnd() < 0.15 ? (c.def.behaviour.trot || 1.2) : (c.def.behaviour.walk || 0.5);
-        c.body.setState('move', {});
+        c.fleeing = run;
+        if (run) {
+            c.speed = c.def.behaviour.run || 3.5;
+            c.body.setState('run', {flee: true});
+        } else {
+            c.speed = c.rnd() < 0.15 ? (c.def.behaviour.trot || 1.2) : (c.def.behaviour.walk || 0.5);
+            c.body.setState('move', {});
+        }
     };
+
+    /**
+     * Whether a height is one of the room's floors (not part way up a stair).
+     *
+     * @param {number} y Height.
+     * @returns {boolean}
+     */
+    const onLevel = (y) => room.levels.some((l) => Math.abs(l - y) < 0.12);
 
     /**
      * The floor point below a perch to jump from: the level just under it.
@@ -251,9 +276,10 @@ export const createCreatures = (THREE, env) => {
      *
      * @param {Object} c The creature.
      * @param {Object} place The perch {at, from (or null)}.
+     * @param {boolean} [run] Running away to it.
      * @returns {boolean} whether it set off
      */
-    const toPerch = (c, place) => {
+    const toPerch = (c, place, run = false) => {
         const perch = place.at;
         let path = null;
         if (place.from) {
@@ -276,7 +302,7 @@ export const createCreatures = (THREE, env) => {
                 c.perch = perch;
                 rest(c);
             });
-        });
+        }, run);
         return true;
     };
 
@@ -314,7 +340,8 @@ export const createCreatures = (THREE, env) => {
                 continue;
             }
             const y = floorAt(x, z, nearY);
-            if (y !== null && toPoint(c, [x, y, z])) {
+            // Never a goal on a stair.
+            if (y !== null && onLevel(y) && toPoint(c, [x, y, z])) {
                 return true;
             }
         }
@@ -348,8 +375,105 @@ export const createCreatures = (THREE, env) => {
         if (!gone) {
             gone = randomGoal(c, c.position[1]);
         }
+        // A path that fails twice running: home.
+        c.fails = gone ? 0 : c.fails + 1;
+        if (!gone && c.fails >= 2) {
+            c.fails = 0;
+            gone = toPoint(c, home);
+        }
         if (!gone) {
             rest(c, 3);
+        }
+    };
+
+    /**
+     * A reachable place round a point on a floor: a path and its end, or null.
+     *
+     * @param {Object} c The creature.
+     * @param {number[]} to The place.
+     * @returns {Object|null} {end, points, length}
+     */
+    const reach = (c, to) => {
+        const path = nav.findPath(c.position, to);
+        const end = path && path.points.length > 1 ? path.points[path.points.length - 1] : null;
+        if (!end || Math.hypot(end[0] - to[0], end[2] - to[2]) > 0.5 || !onLevel(end[1])) {
+            return null;
+        }
+        return {end: end, points: path.points, length: path.length};
+    };
+
+    /**
+     * Run from a chaser: to the best of REFUGES places (another floor first, then the farthest, never past the
+     * chaser); else up to the nearest perch; else a dash past the chaser on the side away from the walls.
+     *
+     * @param {Object} c The creature.
+     * @param {number[]} chaser The chaser's feet.
+     */
+    const flee = (c, chaser) => {
+        const b = room.bounds;
+        const candidates = [];
+        const others = c.def.behaviour.floors ? room.levels.filter((y) => Math.abs(y - c.position[1]) > 1) : [];
+        for (let i = 0; i < REFUGES; i++) {
+            // Half the tries on another floor, when there is one.
+            const nearY = others.length && i % 2 === 0 ? others[i % others.length] : c.position[1];
+            const angle = c.rnd() * Math.PI * 2;
+            const distance = 4 + c.rnd() * 8;
+            const x = c.position[0] + Math.sin(angle) * distance;
+            const z = c.position[2] + Math.cos(angle) * distance;
+            if (b && (x < b.min[0] || x > b.max[0] || z < b.min[2] || z > b.max[2])) {
+                continue;
+            }
+            const y = floorAt(x, z, nearY);
+            const found = y === null ? null : reach(c, [x, y, z]);
+            if (found) {
+                candidates.push(found);
+            }
+        }
+        const refuge = pickRefuge(candidates, chaser, c.position[1]);
+        const calm = (x) => {
+            x.calmuntil = x.clock + CALM;
+            rest(x, 4 + x.rnd() * 6);
+        };
+        if (refuge) {
+            walk(c, refuge.points, calm, true);
+            return;
+        }
+        // Cornered: the nearest perch, if one is reachable.
+        const perches = (c.def.perches || []).slice().sort((p, q) => Math.hypot(p.at[0] - c.position[0], p.at[2] - c.position[2])
+            - Math.hypot(q.at[0] - c.position[0], q.at[2] - c.position[2]));
+        if (perches.some((place) => toPerch(c, place, true))) {
+            return;
+        }
+        // Else slip past: DASH m to whichever side of the chaser a path reaches, one quick run.
+        const dx = chaser[0] - c.position[0];
+        const dz = chaser[2] - c.position[2];
+        const d = Math.hypot(dx, dz) || 1;
+        for (const side of [1, -1]) {
+            const to = [chaser[0] + (dx / d) * (PASS + DASH) - side * (dz / d) * DASH, c.position[1],
+                chaser[2] + (dz / d) * (PASS + DASH) + side * (dx / d) * DASH];
+            const found = reach(c, to);
+            if (found) {
+                walk(c, found.points, calm, true);
+                return;
+            }
+        }
+        calm(c);
+    };
+
+    /**
+     * At rest, a look at someone passing close (once per pass).
+     *
+     * @param {Object} c The creature.
+     * @param {Object[]} people [{id, pos}]
+     */
+    const glance = (c, people) => {
+        const near = people.find(({pos}) => Math.abs(pos[1] - c.position[1]) < 1.5
+            && Math.hypot(pos[0] - c.position[0], pos[2] - c.position[2]) < GLANCE);
+        if (near && !c.glanced) {
+            c.glanced = true;
+            c.body.setState('look', {target: [near.pos[0], near.pos[1] + 1.5, near.pos[2]], posture: 'sit'});
+        } else if (!near) {
+            c.glanced = false;
         }
     };
 
@@ -389,6 +513,7 @@ export const createCreatures = (THREE, env) => {
             c.body.setState('stop', {});
             const then = c.then;
             c.then = null;
+            c.fleeing = false;
             if (then) {
                 then(c);
             }
@@ -410,7 +535,8 @@ export const createCreatures = (THREE, env) => {
             const body = model.createCreature(THREE, {kind: def.kind, coat: def.coat || undefined, seed: def.name});
             room.root.add(body.group);
             const c = {def: def, body: body, rnd: random(def.name), position: def.home.slice(), yaw: 0, mode: 'start',
-                clock: 0, until: 0, path: null, then: null, perch: null, landed: null, speed: 0.5};
+                clock: 0, until: 0, path: null, then: null, perch: null, landed: null, speed: 0.5,
+                fleeing: false, fails: 0, calmuntil: 0, glanced: false, watch: createChaseWatch(def.behaviour)};
             body.setPose({position: c.position.slice(), yaw: c.yaw});
             rest(c, 2 + c.rnd() * 4);
             return c;
@@ -479,8 +605,17 @@ export const createCreatures = (THREE, env) => {
                 return;
             }
             const ready = nav && nav.isReady();
+            const people = ready && typeof env.people === 'function' ? env.people() : [];
             creatures.forEach((c) => {
                 c.clock += dt;
+                // Chased: run (not from a perch, where nobody can reach it, and not while already running).
+                const chaser = ready && !c.perch && c.mode !== 'jump' && !c.fleeing && c.clock >= c.calmuntil
+                    ? c.watch.see(people, c.position, nowms) : null;
+                if (chaser) {
+                    flee(c, chaser);
+                } else if (c.mode === 'rest') {
+                    glance(c, people);
+                }
                 if (c.mode === 'walk') {
                     step(c, dt);
                 } else if (c.mode === 'rest' && c.clock >= c.until && ready) {
@@ -499,7 +634,8 @@ export const createCreatures = (THREE, env) => {
             perch: c.perch ? c.perch.slice() : null, state: c.body.status().state})),
 
         /**
-         * Send a creature somewhere now (tests and pictures): a point on a floor, or 'perch:<n>', or 'rest'.
+         * Send a creature somewhere now (tests and pictures): a point on a floor, 'perch:<n>', 'rest', or {at: point} to
+         * put it there at once.
          *
          * @param {string} name The creature.
          * @param {Array|string} where Where.
@@ -512,6 +648,15 @@ export const createCreatures = (THREE, env) => {
             }
             if (where === 'rest') {
                 rest(c);
+                return true;
+            }
+            if (where && Array.isArray(where.at)) {
+                // Tests and pictures: put it there, at rest.
+                c.perch = null;
+                c.fleeing = false;
+                c.position = where.at.map(Number);
+                c.body.setPose({position: c.position.slice(), yaw: c.yaw});
+                rest(c, 60);
                 return true;
             }
             const go = (x) => {
