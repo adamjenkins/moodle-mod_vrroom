@@ -668,7 +668,7 @@
       "category": "learning",
       "file": "rooms/raked-lecture-hall/room.glb",
       "preview": "rooms/raked-lecture-hall/preview.jpg",
-      "bytes": 2295276,
+      "bytes": 2301252,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
@@ -723,7 +723,8 @@
           "yaw": 180,
           "next": "lectern-next",
           "prev": "lectern-prev",
-          "monitor": "lectern-monitor"
+          "monitor": "lectern-monitor",
+          "arrows": true
         }
       ],
       "roleplay": [
@@ -877,8 +878,8 @@
         }
       },
       "stats": {
-        "triangles": 40881,
-        "vertices": 37617,
+        "triangles": 40955,
+        "vertices": 37747,
         "textures": 13
       },
       "walkclear": 0.3,
