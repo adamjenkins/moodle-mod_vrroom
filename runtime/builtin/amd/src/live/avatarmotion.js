@@ -563,8 +563,9 @@ const floss = (frame, t, end, b) => {
     frame.root.x = -0.075 * p;
     frame.tilt = 0.1 * p;
     frame.root.y = (-0.035 - 0.015 * Math.abs(p)) * into;
-    const lh = heelUp(0.25 * Math.max(0, -p));
-    const rh = heelUp(0.25 * Math.max(0, p));
+    // The free heel lifts with each throw of the hips (the knee giving).
+    const lh = heelUp(0.42 * Math.max(0, -p));
+    const rh = heelUp(0.42 * Math.max(0, p));
     frame.feet = [foot(b.home[0].x - 0.03 * into, b.home[0].z, lh.lift, lh.pitch),
         foot(b.home[1].x + 0.03 * into, b.home[1].z, rh.lift, rh.pitch)];
 };
