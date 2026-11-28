@@ -25,6 +25,8 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+import {backDistance} from 'vrroomruntime_builtin/exhibitplaces';
+
 /** @var {number} Least time between two redraws of a gauge (ms). */
 const REDRAW_EVERY = 100;
 
@@ -179,26 +181,38 @@ const draw = (canvas, readout, range, value, t, loop) => {
     ctx.stroke();
 };
 
+/** @var {number} Farthest a board of its first size is read from (m); further, it grows. */
+const BOARD_READ = 2.2;
+
+/** @var {number} The most a board grows. */
+const BOARD_GROWTH = 1.8;
+
 /** @var {number} Height above the floor below which the room counts as the floor, not furniture (m). */
 const FLOOR_TOLERANCE = 0.08;
 
 /**
  * Where an exhibit's gauge boards stand, in its own frame: beside it on one side (+1 right, -1 left), at about eye level
- * for a small exhibit and its middle for a tall one, each turned to face the viewing ring in front of it.
+ * for a small exhibit and its middle for a tall one, each turned to face the viewing ring in front of it. A board is
+ * made bigger the further back the group's back row stands (exhibitplaces.js), so it can be read from there: at most
+ * BOARD_GROWTH times.
  *
  * @param {number[]} size The exhibit's size [w, h, d].
  * @param {number} mounted Its plinth's height (m).
  * @param {number} front The viewing ring's distance in front of its middle (m).
  * @param {number} count How many boards.
  * @param {number} side +1 (right) or -1 (left).
- * @returns {Object[]} [{x, y, z, yaw, width}] one per board
+ * @returns {Object[]} [{x, y, z, yaw, width, scale}] one per board
  */
-export const boardPlaces = (size, mounted, front, count, side) => Array.from({length: count}, (v, i) => {
-    const x = side * (size[0] / 2 + 0.12 + GAUGE[0] / 2 + i * (GAUGE[0] + 0.05));
-    const z = size[2] / 2;
-    return {x: x, y: Math.max(1.25, Math.min(mounted + size[1] * 0.6, 1.6)), z: z, yaw: Math.atan2(-x, front - z),
-        width: GAUGE[0]};
-});
+export const boardPlaces = (size, mounted, front, count, side) => {
+    const scale = Math.min(BOARD_GROWTH, Math.max(1, backDistance(size, mounted, front) / BOARD_READ));
+    const width = GAUGE[0] * scale;
+    return Array.from({length: count}, (v, i) => {
+        const x = side * (size[0] / 2 + 0.12 + width / 2 + i * (width + 0.05));
+        const z = size[2] / 2;
+        return {x: x, y: Math.max(0.2 + GAUGE[2] * scale / 2, Math.max(1.25, Math.min(mounted + size[1] * 0.6, 1.6))), z: z,
+            yaw: Math.atan2(-x, front - z), width: width, scale: scale};
+    });
+};
 
 /**
  * Whether boards at these places would stand in the room's furniture: rays straight down from each board's top at its
@@ -219,7 +233,7 @@ export const boardsBlocked = (THREE, group, places, room, floor) => {
     const ray = new THREE.Raycaster();
     const down = new THREE.Vector3(0, -1, 0);
     return places.some((p) => [-0.5, 0, 0.5].some((k) => {
-        const top = new THREE.Vector3(p.x + Math.cos(p.yaw) * p.width * k, p.y + GAUGE[2] / 2,
+        const top = new THREE.Vector3(p.x + Math.cos(p.yaw) * p.width * k, p.y + GAUGE[2] * (p.scale || 1) / 2,
             p.z - Math.sin(p.yaw) * p.width * k);
         group.localToWorld(top);
         ray.set(top, down);
@@ -268,6 +282,7 @@ export const createGauges = (THREE, x, record, room = null) => {
         // Beside it (boardPlaces), facing the viewing ring.
         mesh.position.set(places[i].x, places[i].y, places[i].z);
         mesh.rotation.y = places[i].yaw;
+        mesh.scale.setScalar(places[i].scale);
         mesh.name = `vrroom-exhibit-gauge-${readout.id}`;
         mesh.userData.exhibitReadout = readout.id;
         record.group.add(mesh);

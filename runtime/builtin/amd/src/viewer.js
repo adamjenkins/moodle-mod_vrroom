@@ -2030,6 +2030,12 @@ const run = (p) => {
         isXr: () => xrmode === 'vr',
         // Step up to an exhibit: walk to where it is seen well (in front of it), as to a station.
         approach: (view) => controls.walkToView(view, {}),
+        // Step up to one of its standing places (exhibitplaces.js), looking at it (tilt: up or down too).
+        walkTo: (position, face, tilt) => controls.walkToGoal(position, {face: face, tilt: !!tilt}),
+        // Where the other people in the room stand ([x, z] each): a place someone stands on is not offered.
+        people: () => (avatars ? avatars.getPeerPositions3D().map((q) => [q[0], q[2]]) : []),
+        isPresenter: () => !!p.live && !!config.canpresent,
+        isLevel: () => controls.isLockedY(),
         position: () => controls.getPosition(),
         announce: (text) => announce(root, text),
         record: (objectid) => session.record('interacted', 'object', objectid, roomScene()),
@@ -2956,6 +2962,10 @@ const run = (p) => {
             const item = matches.find((i) => i.kind === 'hotspot') || matches[0];
             if (!item) {
                 return false;
+            }
+            if (item.kind === 'exhibit') {
+                // As a real click on it: step up to it and open its panel.
+                return exhibits.clickItem(item.id);
             }
             activate(item);
             return true;

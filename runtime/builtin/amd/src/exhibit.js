@@ -40,6 +40,7 @@ import {createTools} from 'vrroomruntime_builtin/exhibittools';
 import {createStrip} from 'vrroomruntime_builtin/exhibitxr';
 import {createGauges} from 'vrroomruntime_builtin/exhibitreadouts';
 import {attachScrollCue} from 'vrroomruntime_builtin/scrollcue';
+import {placesFor, choosePlace} from 'vrroomruntime_builtin/exhibitplaces';
 
 /** @var {number} Longest event id (scene_validator ID_PATTERN). */
 const ID_LENGTH = 64;
@@ -49,6 +50,15 @@ const NEAR = 1.2;
 
 /** @var {number} Farther than this from an exhibit's ring (m), a click on it first walks there. */
 const STEP_UP = 1.5;
+
+/** @var {number} How near (m) another person's feet must be to a standing place to take it. */
+const PLACE_TAKEN = 0.5;
+
+/** @var {number} How far left of what one looks at (a share of the distance) a walker on a screen aims: the panel. */
+const PANEL_SHIFT = 0.18;
+
+/** @var {number} How near (m) the walker's feet must be to a standing place to stand on it. */
+const ON_PLACE = 0.4;
 
 /** @var {number} Milliseconds between two looks at what is under the pointer. */
 const HOVER_EVERY = 80;
@@ -264,6 +274,8 @@ export const createExhibits = (THREE, env) => {
         // Who is inside it (slice 5): a label over it, counted from the live room's peers.
         x.insideLabel = null;
         x.insideCount = 0;
+        // Where a group stands round it (exhibitplaces.js), clear of the room's furniture, marked on the floor.
+        x.places = buildPlaces(x, record);
         exhibits.set(x.id, x);
         apply(x);
     };
@@ -1095,6 +1107,120 @@ export const createExhibits = (THREE, env) => {
     };
 
     /**
+     * An exhibit's standing places in the room: those of exhibitplaces.js placesFor() that the room's own model leaves
+     * free (rays straight down round each place meet nothing above the floor), each marked on the floor (amber; the
+     * presenter's blue). The viewing ring of the scene builder gives way to them.
+     *
+     * @param {Object} x The exhibit.
+     * @param {Object} record The scene builder's record.
+     * @returns {Object[]} [{x, y, z, yaw, row}] in the room
+     */
+    const buildPlaces = (x, record) => {
+        const size = x.ex.size || [1, 1, 1];
+        const mounted = record.mount ? record.mount.position.y : 0;
+        const side = x.gauges && x.gauges.meshes.length ? x.gauges.side : 0;
+        const local = placesFor(size, mounted, record.viewDistance || 1.7, side);
+        const room = typeof env.room === 'function' ? env.room() : null;
+        x.group.updateMatrixWorld(true);
+        const base = x.group.getWorldPosition(new THREE.Vector3());
+        const turn = new THREE.Euler().setFromQuaternion(x.group.getWorldQuaternion(new THREE.Quaternion()), 'YXZ').y;
+        const ray = new THREE.Raycaster();
+        const down = new THREE.Vector3(0, -1, 0);
+        const clear = (p) => !room || [[0, 0], [0.22, 0], [-0.22, 0], [0, 0.22], [0, -0.22]].every(([dx, dz]) => {
+            const top = x.group.localToWorld(new THREE.Vector3(p.x + dx, 2.0, p.z + dz));
+            ray.set(top, down);
+            ray.far = Math.max(0, top.y - base.y - 0.08);
+            return ray.intersectObject(room, true).length === 0;
+        });
+        const places = [];
+        [...local.front, ...local.back, local.presenter].filter(clear).forEach((p) => {
+            const at = x.group.localToWorld(new THREE.Vector3(p.x, 0, p.z));
+            const mark = new THREE.Mesh(new THREE.RingGeometry(0.17, 0.23, 32), new THREE.MeshBasicMaterial({
+                color: p.row === 'presenter' ? 0x4aa3ff : 0xffc107, transparent: true, opacity: 0.45, depthWrite: false,
+                side: THREE.DoubleSide}));
+            mark.rotation.x = -Math.PI / 2;
+            mark.position.set(p.x, 0.02, p.z);
+            mark.renderOrder = 1;
+            mark.raycast = () => null;
+            mark.name = `vrroom-exhibit-place-${p.row}`;
+            x.group.add(mark);
+            places.push({x: at.x, y: base.y, z: at.z, yaw: p.yaw + turn, row: p.row});
+        });
+        const ring = x.group.getObjectByName('vrroom-exhibit-ring');
+        if (ring && places.length) {
+            ring.visible = false;
+        }
+        return places;
+    };
+
+    /**
+     * Whether someone else stands on a place (another person's feet within PLACE_TAKEN of it).
+     *
+     * @param {Object} p The place.
+     * @returns {boolean}
+     */
+    const taken = (p) => (typeof env.people === 'function' ? env.people() : [])
+        .some((q) => Math.hypot(q[0] - p.x, q[1] - p.z) < PLACE_TAKEN);
+
+    /**
+     * Step up to an exhibit: walk to a place of its own, unless standing on one already (or near it with none free).
+     * Its presenter's place for a person who presents; the back row for a level view; else the nearest free place in
+     * front. Without places (no room), the walk to its viewing spot of before.
+     *
+     * @param {Object} x The exhibit.
+     */
+    const stepUp = (x) => {
+        const feet = typeof env.position === 'function' ? env.position() : null;
+        if (!feet || typeof env.walkTo !== 'function') {
+            return;
+        }
+        if (!x.places.length) {
+            if (x.standAt && typeof env.approach === 'function') {
+                const stand = x.group.localToWorld(x.standAt.clone());
+                if (Math.hypot(feet[0] - stand.x, feet[2] - stand.z) > STEP_UP) {
+                    env.approach(viewOf(x));
+                }
+            }
+            return;
+        }
+        const presenter = typeof env.isPresenter === 'function' && env.isPresenter();
+        const on = x.places.find((p) => Math.hypot(p.x - feet[0], p.z - feet[2]) < ON_PLACE);
+        // Standing on a place already: stay (a presenter, unless it is not the presenter's and that one is free).
+        if (on && (!presenter || on.row === 'presenter' || !x.places.some((p) => p.row === 'presenter' && !taken(p)))) {
+            return;
+        }
+        const place = choosePlace(x.places.filter((p) => !taken(p)), feet,
+            {presenter: presenter, level: typeof env.isLevel === 'function' && env.isLevel()});
+        if (!place) {
+            return;
+        }
+        const view = viewOf(x);
+        // Looking at the exhibit and its readout boards together (the middle of both, across and up and down).
+        const boards = offers(x, 'readouts') ? x.gauges.meshes : [];
+        if (boards.length) {
+            const box = new THREE.Box3().setFromObject(x.model);
+            boards.forEach((mesh) => box.expandByObject(mesh));
+            const middle = box.getCenter(new THREE.Vector3());
+            view.look = [middle.x, middle.y, middle.z];
+        }
+        if (!(typeof env.isXr === 'function' && env.isXr())) {
+            // On a screen the exhibit's panel covers the left of the view: aim a little to its left so what one came
+            // to see sits in the clear part (PANEL_SHIFT of the distance).
+            const fx = view.look[0] - place.x;
+            const fz = view.look[2] - place.z;
+            const d = Math.hypot(fx, fz) || 1;
+            view.look = [view.look[0] - (-fz / d) * PANEL_SHIFT * d, view.look[1], view.look[2] - (fx / d) * PANEL_SHIFT * d];
+        }
+        if (place.row === 'presenter') {
+            // Half turned to the group, at eye level.
+            env.walkTo([place.x, place.y, place.z], [place.x - Math.sin(place.yaw) * 2, place.y + 1.6,
+                place.z - Math.cos(place.yaw) * 2], false);
+        } else {
+            env.walkTo([place.x, place.y, place.z], view.look, true);
+        }
+    };
+
+    /**
      * Where an exhibit is seen well, for the walker's walkToView(): its middle, its floor, the way it faces (its +z).
      *
      * @param {Object} x The exhibit.
@@ -1223,14 +1349,7 @@ export const createExhibits = (THREE, env) => {
             if (!hit) {
                 return false;
             }
-            // From across the room: first step up to it (its ring), then read.
-            const feet = typeof env.position === 'function' ? env.position() : null;
-            if (hit.x.standAt && feet && typeof env.approach === 'function') {
-                const stand = hit.x.group.localToWorld(hit.x.standAt.clone());
-                if (Math.hypot(feet[0] - stand.x, feet[2] - stand.z) > STEP_UP) {
-                    env.approach(viewOf(hit.x));
-                }
-            }
+            stepUp(hit.x);
             if (hit.readout) {
                 readReadout(hit.x, hit.readout);
             } else if (hit.index >= 0 && offers(hit.x, 'parts')) {
@@ -1238,6 +1357,23 @@ export const createExhibits = (THREE, env) => {
             } else {
                 openPanel(hit.x);
             }
+            return true;
+        },
+
+        /**
+         * Do what a click on an exhibit (not on a part) does: step up to it and open its panel (the test hooks'
+         * clickObject()).
+         *
+         * @param {string} id The item id.
+         * @returns {boolean} Whether there is such an exhibit.
+         */
+        clickItem(id) {
+            const x = exhibits.get(id);
+            if (!x) {
+                return false;
+            }
+            stepUp(x);
+            openPanel(x);
             return true;
         },
 
@@ -1317,6 +1453,8 @@ export const createExhibits = (THREE, env) => {
             const x = exhibits.get(id);
             return x ? Object.assign({t: x.ex.time ? clockAt(x.record, x.ex.time.loop, Date.now()) : null,
                 following: x.following, parts: x.parts.map((p) => p.node), inside: x.insideCount,
+                places: x.places.map((p) => ({row: p.row, x: Math.round(p.x * 100) / 100, z: Math.round(p.z * 100) / 100,
+                    free: !taken(p)})),
                 board: x.gauges.side,
                 readouts: x.gauges.values(timeOf(x, Date.now())).map((v) => ({id: v.id, value: v.value, text: v.text}))},
                 x.record) : null;

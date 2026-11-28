@@ -14,6 +14,11 @@
   live room reads the same value at the same moment, and the room's list view gives each value at the marked moments.
   Reading a gauge counts as a task event, so a question at a station ("What is the pressure at delivery?") can be
   answered from it and marked by Moodle. A teacher can hide the readouts.
+- **Exhibits: standing places for a group**: an exhibit marks places on the floor in front of it, a curved front
+  row at the distance it is seen whole from and a back row in the gaps behind, clear of the room's furniture; a
+  click on it from afar walks you to the nearest free place (one someone already stands on is not offered). Someone
+  whose view stays level gets the back row, from where all of it fits; a presenter gets a place beside it, on the
+  side away from its readout boards. Readout boards grow when the back row is far, so they can be read from there.
 - **Exhibits: go inside**: an exhibit can have an inside shown at walking scale (a vessel 60 times bigger, say). "Go
   inside" grows the exhibit round you while the view darkens; inside, a bar offers its rides, a still view to watch
   from and the way out. A ride moves slowly at one speed with the horizon level and the head free, and "Leave the

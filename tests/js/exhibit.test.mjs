@@ -138,3 +138,29 @@ test('an inside\'s room id fits a live pose and its event id is the server\'s (s
     assert.equal(insideEventId('x-1'), 'x-1-inside');
     assert.ok(insideEventId('x'.repeat(80)).length <= 64);
 });
+
+test('a group\'s places round an exhibit: a front arc, a back row in its gaps, the presenter beside it', async() => {
+    const {placesFor, choosePlace, levelDistance, ROW_GAP} = await import('../../runtime/builtin/amd/src/exhibitplaces.js');
+    // The test pump: 0.8 x 1.2 x 0.6 m on the floor, framed from 1.7 m, its gauge board on the right.
+    const places = placesFor([0.8, 1.2, 0.6], 0, 1.7, 1);
+    assert.equal(places.front.length, 5);
+    assert.equal(places.back.length, 4);
+    places.front.forEach((p) => assert.ok(Math.abs(Math.hypot(p.x, p.z) - 1.7) < 1e-9));
+    // Neighbours at least two people apart; the back row where a level view takes it all in.
+    const gap = Math.hypot(places.front[1].x - places.front[0].x, places.front[1].z - places.front[0].z);
+    assert.ok(gap >= ROW_GAP - 1e-9, String(gap));
+    assert.ok(Math.abs(Math.hypot(places.back[0].x, places.back[0].z) - levelDistance([0.8, 1.2, 0.6], 0)) < 1e-9);
+    // Each looks at the middle: yaw θ looks toward (−sin θ, −cos θ).
+    const p = places.front[0];
+    assert.ok(Math.abs(-Math.sin(p.yaw) * Math.hypot(p.x, p.z) + p.x) < 1e-9);
+    // The presenter on the side away from the board.
+    assert.ok(places.presenter.x < 0);
+    // Who goes where: the presenter's place; a level view the back row; else the nearest in front.
+    const free = [...places.front, ...places.back, places.presenter];
+    assert.equal(choosePlace(free, [0, 0, 5], {presenter: true}).row, 'presenter');
+    assert.equal(choosePlace(free, [0, 0, 5], {level: true}).row, 'back');
+    const front = choosePlace(free, [2, 0, 5], {});
+    assert.equal(front.row, 'front');
+    assert.ok(front.x > 0);
+    assert.equal(choosePlace([], [0, 0, 0], {}), null);
+});

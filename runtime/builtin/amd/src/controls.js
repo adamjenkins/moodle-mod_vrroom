@@ -2655,7 +2655,8 @@ export const attach = (camera, canvas, options = {}) => {
          *
          * Options: y (the floor height to look for: picks the level, default the walker's), face
          * ([x, y, z] to turn towards on arrival), box ({minx, maxx, minz, maxz}: end inside it when the goal
-         * itself is blocked, as a zone), land (when flying: land first, then walk), nojump (never jump).
+         * itself is blocked, as a zone), land (when flying: land first, then walk), nojump (never jump), tilt (on
+         * arrival look up or down at face too, not only turn to it: an exhibit seen whole).
          *
          * @param {number[]} pos [x, y, z] (y: as opts.y when opts.y is missing)
          * @param {Object} [opts] Options.
@@ -2667,6 +2668,9 @@ export const attach = (camera, canvas, options = {}) => {
             }
             const face = Array.isArray(opts.face) ? new THREE.Vector3(Number(opts.face[0]), Number(opts.face[1]),
                 Number(opts.face[2])) : null;
+            if (face && opts.tilt) {
+                face.tilt = true;
+            }
             const y = Number.isFinite(Number(opts.y)) ? Number(opts.y) : Number(pos[1]);
             return walkToPoint(Number(pos[0]), Number(pos[2]), {y: Number.isFinite(y) ? y : undefined, face: face,
                 box: opts.box || null, land: !!opts.land, nojump: !!opts.nojump});
@@ -2959,6 +2963,13 @@ export const attach = (camera, canvas, options = {}) => {
         getPosition() {
             return [position.x, position.y, position.z];
         },
+
+        /**
+         * Whether up and down are locked (the view stays level).
+         *
+         * @returns {boolean}
+         */
+        isLockedY: () => locky,
 
         /**
          * Current yaw in degrees, normalised to (−180, 180].
