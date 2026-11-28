@@ -1376,6 +1376,20 @@ class LiveController extends Emitter {
     }
 
     /**
+     * Note the page a screen now shows because another person changed it, without sending it: the own state then
+     * carries the current page, never an older one this person showed (which would turn everyone back to it the
+     * next time the state is sent).
+     *
+     * @param {string} screen The screen slot's name.
+     * @param {number} page The page.
+     */
+    noteSlide(screen, page) {
+        if (this.slide && this.slide.s === String(screen)) {
+            this.slide = {s: String(screen), p: Math.round(Number(page))};
+        }
+    }
+
+    /**
      * Whether a person may change the slides (the server's roster says so: mod/vrroom:present).
      *
      * @param {string} peerid The person.

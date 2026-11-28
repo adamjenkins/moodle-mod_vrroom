@@ -48,6 +48,9 @@ const ZONE = 1.2;
 /** @var {number} How many pages either side of the current one stay loaded. */
 const KEEP = 1;
 
+/** @var {number} Width (px) of the picture a lectern's monitor shows a page on. */
+const MONITOR_WIDTH = 1024;
+
 /**
  * The pages to keep loaded around a page.
  *
@@ -165,9 +168,57 @@ export const createScreens = (THREE, env) => {
         screen.plane.scale.set(width, width * aspect, 1);
         screen.plane.visible = true;
         if (screen.monitor) {
-            screen.monitor.material.map = texture;
-            screen.monitor.material.needsUpdate = true;
+            showOnMonitor(screen.monitor, image);
         }
+    };
+
+    /**
+     * Show a page on a lectern's monitor (a laptop's screen face): drawn fitted inside a black picture the shape of
+     * the screen (the wall screen's letterboxing), on an unlit material (no glare from the room's lights). Until the
+     * first page, the monitor keeps the room's own (dark) screen.
+     *
+     * @param {Object} monitor {mesh, original, aspect, canvas, texture, material}
+     * @param {Object} image The page's image (an ImageBitmap or an image element).
+     */
+    const showOnMonitor = (monitor, image) => {
+        if (!image || !(image.width > 0) || !(image.height > 0)) {
+            return;
+        }
+        if (!monitor.canvas) {
+            monitor.canvas = document.createElement('canvas');
+            monitor.canvas.width = MONITOR_WIDTH;
+            monitor.canvas.height = Math.max(1, Math.round(MONITOR_WIDTH * monitor.aspect));
+            monitor.texture = new THREE.CanvasTexture(monitor.canvas);
+            monitor.texture.colorSpace = THREE.SRGBColorSpace;
+            monitor.material = new THREE.MeshBasicMaterial({map: monitor.texture});
+        }
+        const canvas = monitor.canvas;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#000';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        const scale = Math.min(canvas.width / image.width, canvas.height / image.height);
+        const w = image.width * scale;
+        const h = image.height * scale;
+        ctx.drawImage(image, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
+        monitor.texture.needsUpdate = true;
+        monitor.mesh.material = monitor.material;
+    };
+
+    /**
+     * A lectern's monitor: its mesh, its own material (kept until a page is shown) and the shape of its screen
+     * (height over width, from the two longest sides of its box).
+     *
+     * @param {Object} mesh THREE.Mesh
+     * @returns {Object}
+     */
+    const monitorOf = (mesh) => {
+        if (!mesh.geometry.boundingBox) {
+            mesh.geometry.computeBoundingBox();
+        }
+        const size = mesh.geometry.boundingBox.getSize(new THREE.Vector3());
+        const sides = [size.x, size.y, size.z].sort((a, b) => b - a);
+        const aspect = sides[0] > 0 && sides[1] > 0 ? sides[1] / sides[0] : 9 / 16;
+        return {mesh: mesh, original: mesh.material, aspect: aspect, canvas: null, texture: null, material: null};
     };
 
     const lecternOf = (screen) => lecterns.find((l) => l.screen === screen.slot.name) || null;
@@ -273,6 +324,15 @@ export const createScreens = (THREE, env) => {
             if (screen.node) {
                 screen.node.visible = true;
             }
+            if (screen.monitor) {
+                // The room's own screen back, and the page picture away.
+                screen.monitor.mesh.material = screen.monitor.original;
+                if (screen.monitor.texture) {
+                    screen.monitor.texture.dispose();
+                    screen.monitor.material.dispose();
+                }
+                screen.monitor = null;
+            }
         });
         screens = [];
         lecterns = [];
@@ -360,8 +420,7 @@ export const createScreens = (THREE, env) => {
                 const monitor = lectern.monitor ? findNode(root, String(lectern.monitor)) : null;
                 const mesh = monitor && monitor.isMesh ? monitor : null;
                 if (mesh) {
-                    mesh.material = new THREE.MeshBasicMaterial({color: 0xffffff});
-                    screen.monitor = mesh;
+                    screen.monitor = monitorOf(mesh);
                 }
             });
             screens.forEach(show);

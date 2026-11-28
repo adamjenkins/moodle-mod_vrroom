@@ -458,8 +458,9 @@ const followSlides = (live, screens, config) => {
             const feet = head ? [head[0], head[1] - EYE, head[2]] : null;
             const allowed = (typeof live.canPresent === 'function' && live.canPresent(peerid))
                 || (Number(config.presenters) === 1 && !!feet && screens.atLectern(sl.s, feet));
-            if (allowed) {
-                screens.page(sl.s, sl.p, true);
+            if (allowed && screens.page(sl.s, sl.p, true) && typeof live.noteSlide === 'function') {
+                // The own state now carries this page, not an older one of one's own.
+                live.noteSlide(sl.s, sl.p);
             }
         }),
     ];

@@ -2,6 +2,11 @@
 
 ## 0.2.1 (unreleased)
 
+- **The lectern's laptop shows the slide**: in a room whose lectern has a monitor (the lecture hall's laptop), the
+  presenter sees on it the same page as the wall screen, fitted the same way with black bars, unlit so the room's
+  lights cause no glare, and dark until there is a page. In a live room, a page changed by someone else stays for
+  everyone (before, the next update from a person who had changed pages earlier could turn everyone back to that
+  person's last page).
 - **Move round the room in the room editor**: a switch over the 3D preview chooses how you see the room. **Walk**
   walks it as a visitor does (W and S or the arrows walk, A and D turn, drag to look, click the floor to walk
   there, click a staircase to go up or down it, Fly to float above things); **Overview** turns round the whole room
