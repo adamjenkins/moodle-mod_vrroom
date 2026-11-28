@@ -51,6 +51,7 @@ import {createRolePlay} from 'vrroomruntime_builtin/rolecard';
 import {createSlides} from 'vrroomruntime_builtin/slides';
 import {applySlotPictures} from 'vrroomruntime_builtin/slotpictures';
 import {createSeats} from 'vrroomruntime_builtin/seats';
+import {createHands} from 'vrroomruntime_builtin/raisehand';
 import {createScreens} from 'vrroomruntime_builtin/screens';
 import {createExhibits, insideSceneId, insideEventId} from 'vrroomruntime_builtin/exhibit';
 import {createInside} from 'vrroomruntime_builtin/exhibitinside';
@@ -497,6 +498,10 @@ const followStages = (live, root) => {
         }),
         voice.on('peerstage', ({peerid, stage, was}) => {
             const name = nameOf(peerid);
+            // Being given the floor, or losing it, is announced by raisehand.js, not as a stage.
+            if (stage === 'floor' || was === 'floor') {
+                return;
+            }
             if (name && (stage !== null || was !== null)) {
                 say(stage === null ? 'stagepeeroff' : 'stagepeeron', name);
             }
@@ -1737,7 +1742,8 @@ const run = (p) => {
                 .catch((e) => Log.debug(e));
         },
         onClick: (ndc) => {
-            if (slides.click(ndc) || screens.click(ndc) || exhibits.click(ndc) || characters.click(ndc)) {
+            if ((hands && hands.click(ndc)) || slides.click(ndc) || screens.click(ndc) || exhibits.click(ndc)
+                    || characters.click(ndc)) {
                 return true;
             }
             const pad = pickPad(ndc);
@@ -1988,7 +1994,12 @@ const run = (p) => {
         taken: () => (avatars && avatars.getPeerSeats ? avatars.getPeerSeats() : new Set()),
         helpLines: Array.from(root.querySelectorAll('[data-guide-seat]')),
         standButton: root.querySelector('[data-action="vrroom-stand-up"]'),
-        onChange: (number) => selfview.setSeated(number > 0),
+        onChange: (number) => {
+            selfview.setSeated(number > 0);
+            if (hands) {
+                hands.setSeated(number > 0);
+            }
+        },
     });
     // "See yourself" while seated (selfview.js): the room drawn from outside, the own avatar in the chair.
     const selfstrings = {};
@@ -2008,6 +2019,20 @@ const run = (p) => {
             window.require(['vrroomruntime_builtin/live/avatarmodel'], resolve, reject);
         }),
     });
+    // Raised hands and the floor in a live room (raisehand.js).
+    const hands = p.live ? createHands(THREE, {
+        live: p.live, root: root, stage: stage, camera: camera, canvas: canvas,
+        avatars: () => avatars || null,
+        seat: () => seats.current(),
+        hasStage: () => {
+            const env = current.doc.environment || {};
+            return (Array.isArray(env.stages) && env.stages.length > 0) || (Array.isArray(env.lecterns) && env.lecterns.length > 0);
+        },
+        isXr: () => !!xrmode,
+        canPresent: () => !!config.canpresent,
+        announce: (text) => announce(root, text),
+        scene: () => scene3,
+    }) : null;
     // Slide decks on the rooms' screens, paged at their lecterns (screens.js). Alone, anyone pages; in a live room
     // those who may present (mod/vrroom:present, or anyone at the lectern when the activity says so).
     const config = p.config || {};
@@ -2863,6 +2888,9 @@ const run = (p) => {
         }
         // The presenter's lectern bar (and the bigger view going when they leave the lectern).
         screens.update();
+        if (hands) {
+            hands.update();
+        }
         guide.update(dt);
         slides.update(dt);
         exhibits.update();
@@ -2984,6 +3012,9 @@ const run = (p) => {
             return v.z > 1 ? null : [rect.left + (v.x + 1) / 2 * rect.width, rect.top + (1 - v.y) / 2 * rect.height];
         },
         seat: () => seats.current(),
+        sitOn: (number) => seats.sitOn(number),
+        seatPlaces: () => seats.places(),
+        standUp: () => seats.standUp(),
         seatAt: (x, y) => {
             const rect = canvas.getBoundingClientRect();
             return seats.pickAt({x: (x - rect.left) / rect.width * 2 - 1, y: -((y - rect.top) / rect.height) * 2 + 1});
@@ -2991,6 +3022,8 @@ const run = (p) => {
         slide: (screen) => screens.current(screen),
         lecternZoomed: () => screens.isZoomed(),
         lecternButtons: () => screens.buttonsInfo(),
+        hands: () => (hands ? hands.state() : null),
+        handAct: (action, peerid) => (hands ? hands.act(action, peerid) : null),
         // Every other person's whole live state, as this browser has it (tests: what a presenter's actions send).
         peerStates: () => (p.live ? p.live.getPeers().map((peer) => p.live.getPeerState(peer.peerid)) : []),
         exhibit: (id) => exhibits.state(id),
@@ -3092,6 +3125,9 @@ const run = (p) => {
             slides.dispose();
             exhibits.dispose();
             insideview.dispose();
+            if (hands) {
+                hands.dispose();
+            }
             seats.dispose();
             screens.dispose();
             characters.dispose();

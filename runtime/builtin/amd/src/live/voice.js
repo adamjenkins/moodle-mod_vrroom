@@ -33,6 +33,9 @@ import {CAMERA_CONSTRAINTS, createVideoBook} from 'vrroomruntime_builtin/live/vi
 import {STAGE_FADE, STAGE_FRAMES, STAGE_STALE, cleanStages, createStageHold, stageAt, stageGains}
     from 'vrroomruntime_builtin/live/stage';
 
+/** @var {string} The "stage" of the person a presenter gave the floor to. */
+const FLOOR = 'floor';
+
 /** Level above which a voice counts as speaking. */
 const SPEAKING_LEVEL = 0.04;
 
@@ -129,6 +132,8 @@ class Voice {
         // Stages of the room (live/stage): a speaker standing on one is heard by everyone, centred, at full level.
         this.stages = [];
         this.stagesenabled = true;
+        // The person a presenter gave the floor to (raisehand.js): heard by everyone as from a stage, wherever they are.
+        this.floorpeer = null;
         this.ownstage = null;
         this.ownhold = createStageHold();
         this.micstate = 'off';
@@ -651,7 +656,8 @@ class Voice {
         // STAGE_STALE ms and for STAGE_FRAMES of one's own frames (a slow frame rate is no absence).
         this.voices.forEach((voice) => {
             voice.stageframes++;
-            if (voice.stage !== null && now - voice.stageseen > STAGE_STALE && voice.stageframes > STAGE_FRAMES) {
+            if (voice.stage !== null && now - voice.stageseen > STAGE_STALE && voice.stageframes > STAGE_FRAMES
+                    && voice.peerid !== this.floorpeer) {
                 voice.stagehold.reset();
                 this.setVoiceStage(voice, null);
             }
@@ -690,7 +696,7 @@ class Voice {
         voice.stageseen = Date.now();
         voice.stageframes = 0;
         if (voice.stagehold.see(this.stagesenabled ? stageAt(this.stages, pos) : null, voice.stageseen)) {
-            this.setVoiceStage(voice, voice.stagehold.value);
+            this.setVoiceStage(voice, this.stageOf(voice));
         }
         if (!voice.panner) {
             return;
@@ -998,6 +1004,31 @@ class Voice {
         });
         this.ownhold.reset();
         this.setOwnStage(null);
+    }
+
+    /**
+     * Where a voice is heard from: 'floor' for the person who has the floor, else the stage they stand on (or null).
+     *
+     * @param {Object} voice The voice record.
+     * @returns {string|null}
+     */
+    stageOf(voice) {
+        return voice.peerid === this.floorpeer ? FLOOR : voice.stagehold.value;
+    }
+
+    /**
+     * Give the floor to one person (heard by everyone, as from a stage) or to nobody (null): everyone's own voice
+     * returns to where they stand.
+     *
+     * @param {string|null} peerid The person.
+     */
+    setFloor(peerid) {
+        const was = this.floorpeer;
+        this.floorpeer = peerid || null;
+        if (was === this.floorpeer) {
+            return;
+        }
+        this.voices.forEach((voice) => this.setVoiceStage(voice, this.stageOf(voice)));
     }
 
     /**

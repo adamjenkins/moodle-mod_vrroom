@@ -222,6 +222,9 @@ class LiveController extends Emitter {
         // Exhibits ("exhibit1"): the own last record of each exhibit changed, most recent last; each peer's clock
         // offset (the smallest arrival - sent time of its last poses, in ms).
         this.exhibits = new Map();
+        // The own raised hand and, for a presenter, the floor and questions record ("floor1").
+        this.hand = false;
+        this.floor = null;
         this.clockoffsets = new Map();
         this.peerstates = new Map();
         this.firstseen = new Map();
@@ -1436,7 +1439,61 @@ class LiveController extends Emitter {
         if (this.exhibits.size && exhibits) {
             state.ex = Array.from(this.exhibits.values()).slice(-MAX_EXHIBITS);
         }
+        // A raised hand, and a presenter's floor and questions ("floor1"), where the transport carries them.
+        const floor = typeof this.transport.hasFeature !== 'function' || this.transport.hasFeature('floor1');
+        if (floor && this.hand) {
+            state.hd = true;
+        }
+        if (floor && this.floor) {
+            state.qa = Object.assign({}, this.floor);
+        }
         this.transport.broadcast('state', state);
+    }
+
+    /**
+     * Raise or lower the own hand (sent with the own state).
+     *
+     * @param {boolean} on Raised.
+     */
+    setHand(on) {
+        if (this.hand === !!on) {
+            return;
+        }
+        this.hand = !!on;
+        this.sendState();
+    }
+
+    /**
+     * A presenter's floor and questions (sent with the own state; others take it only from a presenter):
+     * {f: peer id with the floor or '', q: 1 when questions are closed, n: change counter}. Null: none of one's own.
+     *
+     * @param {Object|null} record The record.
+     */
+    setFloor(record) {
+        this.floor = record ? {f: String(record.f || ''), q: record.q ? 1 : 0, n: Math.max(0, Math.round(record.n))} : null;
+        if (this.floor && record.lo) {
+            this.floor.lo = String(record.lo);
+        }
+        this.sendState();
+    }
+
+    /**
+     * Whether the transport carries raised hands and the floor ("floor1").
+     *
+     * @returns {boolean}
+     */
+    carriesFloor() {
+        return !!this.transport && (typeof this.transport.hasFeature !== 'function' || this.transport.hasFeature('floor1'));
+    }
+
+    /**
+     * The own peer id in the live room ('' when not joined).
+     *
+     * @returns {string}
+     */
+    selfId() {
+        const self = this.joined && this.transport ? this.transport.getSelf() : null;
+        return self ? self.peerid : '';
     }
 
     /**

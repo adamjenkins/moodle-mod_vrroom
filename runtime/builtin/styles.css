@@ -2036,14 +2036,14 @@ html.vrroom-noscroll body {
     transform: translateX(-50%);
 }
 
-/* The presenter's bigger view of the slide: over the top right of the view, clear of the bar and the panels. Shown
-   and hidden at once (no zoom animation). */
+/* The presenter's bigger view of the slide: over the top right of the view, below the role chip and the toolbar,
+   clear of the bar, the panels and the raised hands' list (top left). Shown and hidden at once (no zoom animation). */
 .vrroom-lecternzoom {
     position: absolute;
-    top: 4rem;
+    top: 6.5rem;
     right: 0.75rem;
     z-index: 6;
-    width: min(48%, 760px);
+    width: min(42%, 640px);
     max-height: calc(100% - 9rem);
     margin: 0;
     padding: 0.375rem;
@@ -2064,4 +2064,52 @@ html.vrroom-noscroll body {
     margin-top: 0.25rem;
     font-size: 0.8125rem;
     color: #f4f6f8;
+}
+
+/* Raised hands: the presenter's list on their own controls (top left), and who has the floor (top middle, below the
+   role chip). */
+.vrroom-handspanel {
+    position: absolute;
+    top: 4rem;
+    left: 0.75rem;
+    z-index: 6;
+    width: min(20rem, calc(100% - 1.5rem));
+    max-height: calc(100% - 9rem);
+    padding: 0.5rem 0.75rem;
+    overflow-y: auto;
+    pointer-events: auto;
+}
+
+.vrroom-handslist {
+    padding-left: 1.25rem;
+    margin: 0 0 0.5rem;
+}
+
+.vrroom-handslist li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    align-items: center;
+    margin-bottom: 0.25rem;
+}
+
+.vrroom-handsquestions {
+    display: flex;
+    gap: 0.375rem;
+    align-items: center;
+}
+
+.vrroom-floorchip {
+    position: absolute;
+    top: 6.25rem;
+    left: 50%;
+    z-index: 6;
+    padding: 0.25rem 0.75rem;
+    pointer-events: none;
+    transform: translateX(-50%);
+}
+
+.vrroom-standup .btn.disabled {
+    pointer-events: auto;
+    opacity: 0.55;
 }

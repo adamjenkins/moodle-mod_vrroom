@@ -440,6 +440,22 @@ export const createSeats = (THREE, env) => {
         /** Stand up now (as the Stand up button does). */
         standUp: standUp,
 
+        /**
+         * Take a seat by its number (tests: as a click on it would).
+         *
+         * @param {number} number The seat's number (index + 1).
+         */
+        sitOn(number) {
+            use(Number(number) - 1);
+        },
+
+        /**
+         * The seats' places (tests): [{number, approach}].
+         *
+         * @returns {Object[]}
+         */
+        places: () => seats.map((seat, i) => ({number: i + 1, approach: seat.approach})),
+
         /** Forget the room. */
         dispose() {
             if (env.standButton) {

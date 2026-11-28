@@ -14,6 +14,12 @@
   live room reads the same value at the same moment, and the room's list view gives each value at the marked moments.
   Reading a gauge counts as a task event, so a question at a station ("What is the pressure at delivery?") can be
   answered from it and marked by Moodle. A teacher can hide the readouts.
+- **Raise your hand**: in a live room, people seated in the audience can raise a hand (their avatar's arm goes up and
+  a hand sign shows over it). The presenter sees the hands in the order they went up, can give one person the floor,
+  so that everyone hears them as they hear the presenter, and can take it back or lower the hand. A switch closes
+  questions for now: the button is greyed out with the reason and any hand up comes down. The floor also ends when
+  the person lowers their hand, stands up or leaves, or the presenter leaves. Only someone who may present can give
+  the floor or close questions.
 - **The lectern**: the slide buttons on a lectern page by where they are, the presenter's left going back and the
   right forward, each with an arrow; standing at a lectern, a bar at the foot of the view gives ◀ Previous, Bigger
   view and Next ▶. Pointing at the lectern's laptop screen (or Bigger view, or a tap on the screen) shows the
