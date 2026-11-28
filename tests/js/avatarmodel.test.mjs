@@ -2120,11 +2120,12 @@ test('moves: the list, never seated, the hat tip only with a hat, a move that pl
         at += 3000;
         a.setPose(pose, '3d');
         assert.equal(Math.abs(headY() - 1.6) < 0.01, true, 'landed');
-        // Seated: no moves.
+        // Seated: only the wave (the arm alone); the others are refused.
         a.sit({position: [0, 0.46, 0], yaw: 0});
         a.setPose({h: [0, 1.28, 0, 0, 0, 0, 1], l: null, r: null}, '3d');
-        assert.equal(a.moves().length, 0);
-        assert.equal(a.move('wave'), 0);
+        assert.deepEqual(a.moves(), ['wave']);
+        assert.equal(a.move('spin'), 0);
+        assert.ok(a.move('wave') > 0);
     } finally {
         globalThis.performance.now = real;
         a.dispose();
@@ -2307,6 +2308,55 @@ test('the hand rides the end of the forearm in a raised arm, for every costume a
         globalThis.performance.now = real;
     }
     assert.equal(wrong.length, 0, wrong.slice(0, 10).join(', '));
+});
+
+test('moves: started part way, stopped early with a short fade; seated only the wave, with the arm', () => {
+    const real = globalThis.performance.now;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    const a = createAvatar(THREE, {...DEFAULT_APPEARANCE, hands: 'natural'}, {seed: 'm'});
+    const pose = {h: [0, 1.6, 0, 0, 0, 0, 1], l: null, r: null};
+    const run = (ms) => {
+        for (let t = 0; t < ms; t += 33) {
+            at += 33;
+            a.setPose(pose, '3d');
+        }
+    };
+    try {
+        a.setPose(pose, '3d');
+        run(300);
+        // Over already, or unknown: refused.
+        assert.equal(a.move('jump', 5000), 0);
+        assert.equal(a.move('floss'), 0);
+        // A star jump started 0.75 s ago: in the air at once.
+        assert.equal(a.move('jump', 700), MOTION.MOVES.jump.duration);
+        run(66);
+        assert.ok(a.isMoving());
+        const air = a.group.getObjectByName('righthand').parent.position.y;
+        assert.ok(air > 1.6, 'arms up in the jump: ' + air.toFixed(2));
+        // Stopped: gone within STOP_MS.
+        a.stopMove();
+        run(MOTION.STOP_MS + 70);
+        assert.equal(a.isMoving(), false);
+        // Seated: the wave plays with the arm alone; the rest are refused.
+        a.sit({position: [0, 0.46, 0], yaw: 0});
+        const seated = {h: [0, 1.28, 0, 0, 0, 0, 1], l: null, r: null};
+        for (let t = 0; t < 600; t += 33) {
+            at += 33;
+            a.setPose(seated, '3d');
+        }
+        assert.equal(a.move('spin'), 0);
+        assert.ok(a.move('wave') > 0);
+        for (let t = 0; t < 900; t += 33) {
+            at += 33;
+            a.setPose(seated, '3d');
+        }
+        assert.ok(a.group.getObjectByName('righthand').parent.position.y > 1.25, 'waving seated');
+        a.stopMove();
+    } finally {
+        globalThis.performance.now = real;
+        a.dispose();
+    }
 });
 
 test('a raised hand: held up until lowered, eased, over a gesture, no moves meanwhile; only the state in VR', () => {

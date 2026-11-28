@@ -51,6 +51,7 @@ import {createAvatar, parseAppearance, parseAssets, cleanPictureUrl, hasLiveVide
     STANDING_HEAD_HEIGHT} from 'vrroomruntime_builtin/live/avatarmodel';
 import {createSpawnFlash, prefersReducedMotion, timeline as flashTimeline} from 'vrroomruntime_builtin/live/spawnflash';
 import {ringPose} from 'vrroomruntime_builtin/live/ring';
+import {MOVES} from 'vrroomruntime_builtin/live/avatarmotion';
 
 /** Seconds between two own pose messages (12 Hz). */
 const SEND_INTERVAL = 1 / 12;
@@ -190,6 +191,10 @@ export const createAvatarLayer = (THREE, options) => {
     // own one (no avatar of ours is drawn here: only the state).
     const raised = new Map();
     let ownraised = false;
+    // Moves being played (dance button, VRRoom): peer id → {name, start (local clock)}, for an avatar built while
+    // it is still on; and the own one (state only).
+    const moving = new Map();
+    let ownmove = null;
 
     // Own camera: {stream, element|null}.
     const local = {stream: null, element: null};
@@ -561,6 +566,12 @@ export const createAvatarLayer = (THREE, options) => {
             if (raised.get(detail.peerid) && typeof entry.avatar.raiseHand === 'function') {
                 entry.avatar.raiseHand(true);
             }
+            const pending = moving.get(detail.peerid);
+            if (pending && typeof entry.avatar.move === 'function') {
+                // A late arrival: their move joins part way; the seat is taken first, so a seated one waves.
+                sitOrStand(entry);
+                entry.avatar.move(pending.name, clockNow() - pending.start);
+            }
         }
     };
 
@@ -906,6 +917,99 @@ export const createAvatarLayer = (THREE, options) => {
         },
 
         /**
+         * The moves an avatar can play, in the menu's order, the wave first.
+         *
+         * Labels are strings move_<name> of local_vravatar (the avatar designer's menu); a page without that
+         * plugin needs its own.
+         *
+         * @param {boolean} seated Only those that can be played seated (the wave, with the arm alone).
+         * @returns {Object[]} [{name, label: {key, component}, seated, hat (needs a hat on), ms (its length)}]
+         */
+        moveList(seated = false) {
+            return Object.keys(MOVES).filter((name) => !seated || MOVES[name].seated).map((name) => ({
+                name: name,
+                label: {key: 'move_' + name, component: 'local_vravatar'},
+                seated: !!MOVES[name].seated,
+                hat: !!MOVES[name].hat,
+                ms: MOVES[name].duration,
+            }));
+        },
+
+        /**
+         * Play a move on a person's avatar as if it had started startedAgoMs ago (a late arrival sees it part
+         * way). Kept for an avatar built while it is still on. null or 'self' is the own one: the state only.
+         *
+         * @param {string|null} peerid Peer id, or null / 'self'.
+         * @param {string} name Move name (moveList()).
+         * @param {number} startedAgoMs How long ago it started (ms).
+         * @returns {number} Its length (ms); 0 for an unknown name, one over already, one not allowed seated while
+         *     they sit, without a hat for the hat tip, or with a hand raised.
+         */
+        playMove(peerid, name, startedAgoMs = 0) {
+            if (disposed || typeof name !== 'string' || !Object.prototype.hasOwnProperty.call(MOVES, name)) {
+                return 0;
+            }
+            const ago = Math.max(0, Number(startedAgoMs) || 0);
+            if (ago >= MOVES[name].duration) {
+                return 0;
+            }
+            const start = clockNow() - ago;
+            if (peerid === null || peerid === undefined || peerid === 'self') {
+                if (ownraised) {
+                    return 0;
+                }
+                ownmove = {name: name, start: start};
+                return MOVES[name].duration;
+            }
+            if (typeof peerid !== 'string' || peerid === '' || raised.get(peerid)) {
+                return 0;
+            }
+            const entry = peers.get(peerid);
+            if (entry && entry.avatar && typeof entry.avatar.move === 'function') {
+                const length = entry.avatar.move(name, ago);
+                if (length > 0) {
+                    moving.set(peerid, {name: name, start: start});
+                }
+                return length;
+            }
+            // No avatar yet: played when it is built (if still on then).
+            moving.set(peerid, {name: name, start: start});
+            return MOVES[name].duration;
+        },
+
+        /**
+         * End a person's move at once (it fades out in a quarter of a second). null or 'self': the own state.
+         *
+         * @param {string|null} peerid Peer id, or null / 'self'.
+         */
+        stopMove(peerid) {
+            if (peerid === null || peerid === undefined || peerid === 'self') {
+                ownmove = null;
+                return;
+            }
+            moving.delete(peerid);
+            const entry = peers.get(peerid);
+            if (entry && entry.avatar && typeof entry.avatar.stopMove === 'function') {
+                entry.avatar.stopMove();
+            }
+        },
+
+        /**
+         * The move a person is playing (as asked, while it lasts), or '' (null or 'self': the own one).
+         *
+         * @param {string|null} peerid Peer id, or null / 'self'.
+         * @returns {string}
+         */
+        playingMove(peerid) {
+            const own = peerid === null || peerid === undefined || peerid === 'self';
+            const m = own ? ownmove : moving.get(peerid);
+            if (!m || clockNow() - m.start >= MOVES[m.name].duration) {
+                return '';
+            }
+            return m.name;
+        },
+
+        /**
          * The top of each drawn avatar's head (with a hat) in the current room, in world coordinates, for
          * markers over a person (the raised hand's). Only avatars shown now are listed.
          *
@@ -1000,6 +1104,7 @@ export const createAvatarLayer = (THREE, options) => {
             local.stream = null;
             removeAll();
             raised.clear();
+            moving.clear();
             disposed = true;
             unsubscribers.forEach((unsubscribe) => {
                 try {

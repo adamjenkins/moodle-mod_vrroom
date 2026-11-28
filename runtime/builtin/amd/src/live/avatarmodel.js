@@ -3897,6 +3897,10 @@ export const createAvatar = (THREE, appearance, options) => {
         } : null;
         const frame = MOTION.moveFrame(dance.name, elapsed, {shoulder: [-sp[0], sp[1], 0], hipx: hipPoint(spec)[0],
             head: [0, bodydrop + grown.lift, 0], radius: spec.radius, hat: hatbox});
+        if (dance.stopat !== undefined) {
+            // Stopped early: it fades out from where it was.
+            frame.weight *= Math.max(0, 1 - (now() - dance.stopat) / MOTION.STOP_MS);
+        }
         if (!frame.weight) {
             if (elapsed > 0) {
                 dance = null;
@@ -3920,13 +3924,17 @@ export const createAvatar = (THREE, appearance, options) => {
     }
 
     /**
-     * The moves this avatar can play now: none seated; the hat tip only with a hat on.
+     * The moves this avatar can play now: none with a hand raised; seated only those marked seated (the wave);
+     * the hat tip only with a hat on.
      *
      * @returns {string[]}
      */
     function availableMoves() {
-        if (seat || seatweight > 0 || raise.on) {
+        if (raise.on) {
             return [];
+        }
+        if (seat || seatweight > 0) {
+            return Object.keys(MOTION.MOVES).filter((n) => MOTION.MOVES[n].seated);
         }
         const hat = !!(builthat || modelhat);
         return Object.keys(MOTION.MOVES).filter((n) => !MOTION.MOVES[n].hat || hat);
@@ -4491,23 +4499,48 @@ export const createAvatar = (THREE, appearance, options) => {
         },
 
         /**
-         * Play a move (a short dance or flourish, avatarmotion MOVES) once. Not while seated; a move
-         * that needs a hat only with one on.
+         * Play a move (a short dance or flourish, avatarmotion MOVES) once, as if it had started startedAgo ms
+         * ago (so two viewers are at the same point, and a late arrival joins it part way). Seated only the
+         * moves that allow it (the wave, with the arm alone); with a hand raised none; a move that needs a hat
+         * only with one on.
          *
          * @param {string} name Move name.
-         * @returns {number} How long it lasts (ms); 0 when it cannot play.
+         * @param {number} startedAgo How long ago it started (ms, 0 now).
+         * @returns {number} How long the whole move lasts (ms); 0 when it cannot play or is already over.
          */
-        move(name) {
+        move(name, startedAgo = 0) {
             if (availableMoves().indexOf(name) < 0) {
                 return 0;
             }
-            dance = {name: name, start: now()};
+            const duration = MOTION.MOVES[name].duration;
+            const ago = Math.max(0, Number(startedAgo) || 0);
+            if (ago >= duration) {
+                return 0;
+            }
+            if (seat || seatweight > 0) {
+                // Seated, a move that allows it (the wave) is played with the arm alone: the room gesture.
+                gesture = {name: name, start: now() - ago, options: {}};
+                return MOTION.GESTURES[name] || duration;
+            }
+            dance = {name: name, start: now() - ago};
             dancehome = null;
-            return MOTION.MOVES[name].duration;
+            return duration;
         },
 
         /**
-         * The moves this avatar can play now (a seated one none; the hat tip only with a hat on).
+         * Stop the move being played: it fades out over STOP_MS from where it was (a seated wave at once).
+         */
+        stopMove() {
+            if (dance && dance.stopat === undefined) {
+                dance.stopat = now();
+            }
+            if (gesture && Object.prototype.hasOwnProperty.call(MOTION.MOVES, gesture.name) && (seat || seatweight > 0)) {
+                gesture = null;
+            }
+        },
+
+        /**
+         * The moves this avatar can play now (none with a hand raised; seated the wave; the hat tip only with a hat).
          *
          * @returns {string[]}
          */

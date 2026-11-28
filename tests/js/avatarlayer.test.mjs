@@ -167,3 +167,68 @@ test('raise hand: setHandRaised on a person, kept for an avatar built later; the
     }
     assert.equal(layer.getPeerHeads().size, 0, 'nothing after dispose');
 });
+
+test('dance button: the move list, playing a move part way, a late arrival joining it, stopping, refusals', () => {
+    const real = globalThis.performance.now;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    const peers = [{peerid: 'p1', name: 'Ana', appearance: '', picture: '', assets: ''},
+        {peerid: 'p2', name: 'Ben', appearance: '', picture: '', assets: ''}];
+    const live = fakeLive(peers);
+    const root = new THREE.Group();
+    const layer = createAvatarLayer(THREE, {live: live, camera: new THREE.PerspectiveCamera(), getRoomRoot: () => root,
+        getSceneId: () => 'room1'});
+    let q = 0;
+    const step = (ms, ids) => {
+        for (let t = 0; t < ms; t += 33) {
+            at += 33;
+            ids.forEach((id, i) => live.handlers.pose({peerid: id, pose: {q: ++q, ts: at, h: [i, 1.6, -2, 0, 0, 0, 1], l: null,
+                r: null, sc: 'room1', m: '3d'}}));
+            layer.update(0.033, at);
+        }
+    };
+    try {
+        // The list: the menu's order, the wave first, each with its label key, seated flag, hat flag and length.
+        const list = layer.moveList();
+        assert.equal(list[0].name, 'wave');
+        assert.ok(list.some((m) => m.name === 'macarena' && m.ms === 7200 && !m.seated));
+        assert.deepEqual(list[0].label, {key: 'move_wave', component: 'local_vravatar'});
+        assert.equal(list.find((m) => m.name === 'hattip').hat, true);
+        assert.deepEqual(layer.moveList(true).map((m) => m.name), ['wave']);
+        assert.equal(list.some((m) => m.name === 'floss'), false);
+        // p1 is drawn; a Macarena started 2 s ago plays from there.
+        step(1200, ['p1']);
+        assert.equal(layer.playMove('p1', 'macarena', 2000), 7200);
+        assert.equal(layer.playingMove('p1'), 'macarena');
+        step(300, ['p1']);
+        // 2.3 s in the hands are on the shoulders (the fifth beat), not out in front as at the start.
+        const avatar = root.children.find((o) => o.visible);
+        const hand = avatar.getObjectByName('righthand').parent.position;
+        assert.ok(hand.y > 1.15, 'right hand up at the shoulder: ' + hand.y.toFixed(2));
+        // Stopped: it fades out within a quarter of a second.
+        layer.stopMove('p1');
+        assert.equal(layer.playingMove('p1'), '');
+        step(400, ['p1']);
+        // p2 arrives late, while their move is on: their avatar is built joining it part way.
+        assert.equal(layer.playMove('p2', 'spin', 500), 2400);
+        step(400, ['p1', 'p2']);
+        assert.equal(layer.playingMove('p2'), 'spin');
+        // Refused: an unknown name, one already over, a raised hand, a bad id.
+        assert.equal(layer.playMove('p1', 'floss', 0), 0);
+        assert.equal(layer.playMove('p1', 'jump', 5000), 0);
+        layer.setHandRaised('p1', true);
+        assert.equal(layer.playMove('p1', 'jump', 0), 0);
+        layer.setHandRaised('p1', false);
+        assert.equal(layer.playMove('', 'jump', 0), 0);
+        // The own one: the state only.
+        assert.equal(layer.playMove('self', 'twist', 0), 3900);
+        assert.equal(layer.playingMove(null), 'twist');
+        layer.stopMove(null);
+        assert.equal(layer.playingMove('self'), '');
+        layer.setHandRaised(null, true);
+        assert.equal(layer.playMove(null, 'twist', 0), 0);
+    } finally {
+        globalThis.performance.now = real;
+        layer.dispose();
+    }
+});

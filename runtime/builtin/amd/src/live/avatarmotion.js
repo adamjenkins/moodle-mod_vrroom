@@ -218,10 +218,11 @@ const FORE = 0.245;
 
 /**
  * The moves an avatar can play, in the order a menu shows them, how long each lasts (ms) and what it
- * needs: hat (only with a hat on). The cat (live/creature) has its own: CAT_MOVES.
+ * needs: hat (only with a hat on); seated: it can be played seated too (the wave: the arm alone). A move
+ * stopped before its end fades out over STOP_MS. The cat (live/creature) has its own: CAT_MOVES.
  */
 export const MOVES = Object.freeze({
-    wave: Object.freeze({duration: 2200}),
+    wave: Object.freeze({duration: 2200, seated: true}),
     hattip: Object.freeze({duration: 1800, hat: true}),
     dab: Object.freeze({duration: 3000}),
     horseride: Object.freeze({duration: 4900}),
@@ -241,6 +242,9 @@ export const MOVES = Object.freeze({
     spin: Object.freeze({duration: 2400}),
     jump: Object.freeze({duration: 1900}),
 });
+
+/** How long a move stopped before its end takes to fade out (ms). */
+export const STOP_MS = 250;
 
 /** How far the waving hand turns about the forearm so its open palm faces the front (radians). */
 const WAVE_TWIST = Math.PI;
