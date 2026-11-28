@@ -3865,7 +3865,7 @@ export const createAvatar = (THREE, appearance, options) => {
     /**
      * Where the move being played plants the feet (room [x, z]), or null.
      *
-     * @returns {Object[]|null} [left, right] {at, lift, weight} or null each.
+     * @returns {Object[]|null} [left, right] {at, lift, pitch, weight} or null each.
      */
     function danceFeet() {
         if (!danceframe || !danceframe.feet || !dancehome || seatweight > 0) {
@@ -3875,6 +3875,7 @@ export const createAvatar = (THREE, appearance, options) => {
             at: [dancehome.x + f.x * Math.cos(dancehome.yaw) + f.z * Math.sin(dancehome.yaw),
                 dancehome.z - f.x * Math.sin(dancehome.yaw) + f.z * Math.cos(dancehome.yaw)],
             lift: f.lift || 0,
+            pitch: f.pitch || 0,
             weight: danceframe.weight,
         } : null));
     }

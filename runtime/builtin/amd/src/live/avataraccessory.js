@@ -197,7 +197,7 @@ export const HAND_HIDES = Object.freeze(['glove']);
 const COVERING = Object.freeze(['long', 'bob', 'afro', 'curly']);
 
 /** Most triangles of one item. */
-export const ITEM_TRIANGLES_MAX = 1600;
+export const ITEM_TRIANGLES_MAX = 1700;
 
 /** Most triangles of a whole set (every slot at its biggest item). */
 export const TRIANGLES_MAX = 6000;
@@ -262,12 +262,17 @@ const at = (o, X, Y, Z, x, y, z) => [o[0] + X[0] * x + Y[0] * y + Z[0] * z, o[1]
 /* ---------------------------------------------------------------------------------------------- */
 /* Geometry: one builder of positions, normals, vertex colours and finish texture coordinates.     */
 
-/** The finishes (columns of the finish texture): [roughness, metalness]. */
-const FINISHES = Object.freeze([[0.85, 0], [0.32, 0.04], [0.26, 0.62], [0.2, 0.12]]);
+/**
+ * The finishes (columns of the finish texture): [roughness, metalness]. POLISH is the jewellery meant to be seen
+ * (chunky chain, medallion, cuff, hoops): smoother and less metallic than METAL, so its own colour shows brighter in
+ * rooms without an environment map and its highlights are sharp.
+ */
+const FINISHES = Object.freeze([[0.85, 0], [0.32, 0.04], [0.26, 0.62], [0.2, 0.12], [0.14, 0.38]]);
 const CLOTH = 0;
 const GLOSS = 1;
 const METAL = 2;
 const PEARL = 3;
+const POLISH = 4;
 
 /**
  * A new geometry builder.
@@ -807,11 +812,11 @@ const torsoContext = (kit, body) => {
  * @returns {Object} The loop's front frame.
  */
 const neckChain = (b, T, C, drop, sharp, chunky) => {
-    const big = chunky ? 0.0055 : 0.0022;
-    const small = chunky ? 0.0028 : 0.0022;
-    const loop = T.loop(drop, sharp, big + 0.002, chunky ? 100 : 80);
-    sweep(b, loop.points, loop.ups, chunky ? links(big, small) : () => [big, small], {closed: true, seg: chunky ? 5 : 4,
-        colour: chunky ? (i) => (i % 2 ? C.metal : C.mix(C.metalhex, '#ffffff', 0.12)) : C.metal, finish: METAL});
+    const big = chunky ? 0.0085 : 0.0022;
+    const small = chunky ? 0.0042 : 0.0022;
+    const loop = T.loop(drop, sharp, big + 0.002, chunky ? 84 : 80);
+    sweep(b, loop.points, loop.ups, chunky ? links(big, small) : () => [big, small], {closed: true, seg: chunky ? 6 : 4,
+        colour: chunky ? (i) => (i % 2 ? C.metal : C.mix(C.metalhex, '#ffffff', 0.2)) : C.metal, finish: chunky ? POLISH : METAL});
     return loop.front;
 };
 
@@ -938,14 +943,15 @@ const buildNeck = (b, style, T, C, swing) => {
         const F = neckChain(b, T, C, T.to(style === 'medallion' ? 0.7 : 0.74), 2, true);
         if (style === 'medallion') {
             swing(F, 0.0, (m, X, Y, Z) => {
-                const c = at([0, 0, 0], X, Y, Z, 0, -0.031, 0.004);
-                ellipsoid(m, at([0, 0, 0], X, Y, Z, 0, -0.003, 0.002), mul(X, 0.003), mul(Y, 0.005), mul(Z, 0.003), C.metal,
-                    METAL, 6, 4);
-                prism(m, c, circle(18, 0.028), X, Y, Z, 0.005, C.metal, C.metaldark, METAL);
-                sweep(m, circle(18, 0.026).map(([x, y]) => at(c, X, Y, Z, x, y, 0.003)), () => Z, () => [0.002, 0.0018],
-                    {closed: true, seg: 4, colour: C.mix(C.metalhex, '#ffffff', 0.2), finish: METAL});
-                prism(m, at(c, X, Y, Z, 0, 0, 0.003), star(0.016), X, Y, Z, 0.003, C.mix(C.metalhex, '#ffffff', 0.15),
-                    C.metaldark, METAL);
+                // A big disc (8 cm across) with a raised rim and a star, on a bail.
+                const c = at([0, 0, 0], X, Y, Z, 0, -0.048, 0.005);
+                ellipsoid(m, at([0, 0, 0], X, Y, Z, 0, -0.005, 0.003), mul(X, 0.0045), mul(Y, 0.0075), mul(Z, 0.0045), C.metal,
+                    POLISH, 6, 4);
+                prism(m, c, circle(20, 0.04), X, Y, Z, 0.007, C.metal, C.metaldark, POLISH);
+                sweep(m, circle(20, 0.037).map(([x, y]) => at(c, X, Y, Z, x, y, 0.004)), () => Z, () => [0.003, 0.0026],
+                    {closed: true, seg: 4, colour: C.mix(C.metalhex, '#ffffff', 0.3), finish: POLISH});
+                prism(m, at(c, X, Y, Z, 0, 0, 0.0042), star(0.024), X, Y, Z, 0.004, C.mix(C.metalhex, '#ffffff', 0.25),
+                    C.metaldark, POLISH);
             });
         }
     } else if (style === 'pendant') {
@@ -959,12 +965,12 @@ const buildNeck = (b, style, T, C, swing) => {
             ellipsoid(m, at(c, X, Y, Z, 0, -0.0015, 0.003), mul(X, 0.0065), mul(Y, 0.008), mul(Z, 0.0025), C.fabric, GLOSS, 8, 5);
         });
     } else if (style === 'pearls') {
-        const r = 0.0052;
-        const drop = T.to(0.8);
+        const r = 0.0075;
+        const drop = T.to(0.78);
         const probe = T.loop(drop, 1.8, r + 0.0015, 60);
         const count = Math.round(probe.total / (r * 2.05));
         const loop = T.loop(drop, 1.8, r + 0.0015, count);
-        loop.points.forEach((p) => sphere(b, p, r, C.pearl, PEARL, 5, 3));
+        loop.points.forEach((p) => sphere(b, p, r, C.pearl, PEARL, 5, 4));
     } else if (style === 'medal') {
         const F = neckRibbon(b, T, T.to(0.6), 1.7, 0.008, 0.0012, (i, j) => (j === 0 || j === 3 ? C.white : C.fabric));
         swing(F, 0, (m, X, Y, Z) => {
@@ -1147,11 +1153,11 @@ const buildEarrings = (b, kit, style, shape, C) => {
             ellipsoid(b, add(top, [0, -0.02, 0]), [0.005, 0, 0], [0, 0.0085, 0], [0, 0, 0.005], C.fabric, GLOSS, 6, 5);
         }
         if (kind === 'hoops' || kind === 'bighoops') {
-            const R = kind === 'bighoops' ? 0.02 : 0.011;
-            const tube = kind === 'bighoops' ? 0.0019 : 0.0016;
-            const centre = add(add(L, mul(X, 0.002)), [0, -R + 0.002, 0]);
+            const R = kind === 'bighoops' ? 0.026 : 0.014;
+            const tube = kind === 'bighoops' ? 0.003 : 0.0024;
+            const centre = add(add(L, mul(X, 0.003)), [0, -R + 0.002, 0]);
             const points = circle(kind === 'bighoops' ? 26 : 18, R).map(([y, z]) => add(centre, [0, y, z]));
-            sweep(b, points, () => X, () => [tube, tube], {closed: true, seg: 5, colour: C.metal, finish: METAL});
+            sweep(b, points, () => X, () => [tube, tube], {closed: true, seg: 6, colour: C.metal, finish: POLISH});
         }
     });
 };
@@ -1236,9 +1242,10 @@ const buildWrist = (m, style, radius, C) => {
         [0.009, 0, -0.009].forEach((y, k) => ring(m, R + 0.0042 + 0.0006 * k, y, 0.0022, 0.0022, 20,
             {seg: 5, colour: k === 1 ? C.mix(C.metalhex, '#ffffff', 0.15) : C.metal, finish: METAL}));
     } else if (style === 'cuff') {
-        ring(m, R + 0.0026, 0, 0.011, 0.0022, 24, {seg: 8, colour: C.metal, finish: METAL});
-        ring(m, R + 0.0042, 0.0095, 0.0011, 0.0011, 24, {seg: 4, colour: C.mix(C.metalhex, '#ffffff', 0.2), finish: METAL});
-        ring(m, R + 0.0042, -0.0095, 0.0011, 0.0011, 24, {seg: 4, colour: C.mix(C.metalhex, '#ffffff', 0.2), finish: METAL});
+        // A wide band (3.2 cm) with raised polished rims.
+        ring(m, R + 0.0036, 0, 0.016, 0.0034, 24, {seg: 8, colour: C.metal, finish: POLISH});
+        ring(m, R + 0.0066, 0.0145, 0.0017, 0.0017, 24, {seg: 4, colour: C.mix(C.metalhex, '#ffffff', 0.3), finish: POLISH});
+        ring(m, R + 0.0066, -0.0145, 0.0017, 0.0017, 24, {seg: 4, colour: C.mix(C.metalhex, '#ffffff', 0.3), finish: POLISH});
     } else if (style === 'chain') {
         ring(m, R + 0.004, 0, 0, 0, 32, {seg: 5, size: links(0.003, 0.0015),
             colour: (i) => (i % 2 ? C.metal : C.mix(C.metalhex, '#ffffff', 0.12)), finish: METAL});

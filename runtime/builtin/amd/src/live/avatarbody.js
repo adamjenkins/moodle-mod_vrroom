@@ -876,7 +876,8 @@ export const createLowerBody = (THREE, materials) => {
          *     ground (y of the floor, m), gait (stepGait()) or null, now (ms, NaN for no idle
          *     motion), lean (radians), seat: {weight (0..1), ground (floor under the feet, m)} or null,
          *     tilt (radians, a move's sideways tilt), feet: [left, right] each {at: [x, z] (room), lift (m),
-         *     weight (0..1)} or null: a foot planted there (a move's step) instead of under the hip}
+         *     pitch (radians, toe up positive; optional, default 0), weight (0..1)} or null: a foot planted
+         *     there (a move's step) instead of under the hip}
          */
         update(state) {
             const centre = state.centre;
@@ -906,9 +907,12 @@ export const createLowerBody = (THREE, materials) => {
                 const standfoot = bodyPoint([centre[0], ground, centre[2]], yaw, [fx, 0, fz]);
                 let ankle = [standfoot[0], ground + LEG.ankle + step.lift, standfoot[2]];
                 const planted = state.feet ? state.feet[leg.side] : null;
+                // A planted foot's own pitch (a move's heel or toe up), blended in with it.
+                let footpitch = step.pitch;
                 if (planted && Array.isArray(planted.at) && !seated) {
                     const w = clamp(Number(planted.weight) || 0, 0, 1);
                     ankle = mix(ankle, [planted.at[0], ground + LEG.ankle + (Number(planted.lift) || 0), planted.at[1]], w);
+                    footpitch += (Number(planted.pitch) || 0) * w;
                 }
                 if (seated > 0) {
                     // Seated: the feet on the floor in front of the seat, or hanging under the knees.
@@ -934,8 +938,8 @@ export const createLowerBody = (THREE, materials) => {
                 // The shoe hangs from the ankle (a foot below the reach floats with it), turned with
                 // the body, the toe lifting at the heel strike and the heel at the push-off.
                 leg.foot.position.set(solved.wrist[0], solved.wrist[1], solved.wrist[2]);
-                leg.foot.rotation.set(step.pitch, yaw + (leg.side === 0 ? TOE_OUT : -TOE_OUT) * (1 - seated * 0.5), 0, 'YXZ');
-                joints[leg.side] = {hip: hip, knee: solved.elbow, ankle: solved.wrist, yaw: yaw, pitch: step.pitch};
+                leg.foot.rotation.set(footpitch, yaw + (leg.side === 0 ? TOE_OUT : -TOE_OUT) * (1 - seated * 0.5), 0, 'YXZ');
+                joints[leg.side] = {hip: hip, knee: solved.elbow, ankle: solved.wrist, yaw: yaw, pitch: footpitch};
             });
         },
 

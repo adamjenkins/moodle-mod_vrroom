@@ -93,6 +93,12 @@ const BLEND = Object.freeze({stand: 0.35, move: 0.25, walk: 0.25, trot: 0.25, ru
 const TAU = Math.PI * 2;
 
 /**
+ * Chasing its tail (move 'chase'): how long (s), how many turns, the walk's speed (m/s), the head's
+ * turn back towards the tail and the tail's curl towards the head (radians a joint).
+ */
+const CHASE = Object.freeze({length: 2.8, turns: 2, speed: 0.45, head: 1.3, tail: -0.32});
+
+/**
  * A number kept between two others.
  *
  * @param {number} v The number.
@@ -1286,6 +1292,8 @@ export const createCreature = (THREE, options = {}) => {
     let T = 0;
     // When the last tail flick started (s, the creature's clock).
     let flickat = -Infinity;
+    // When the last chase after its own tail started (s).
+    let chaseat = -Infinity;
     const where = {pos: [0, 0, 0], yaw: 0, pitch: null, shown: [0, 0, 0], last: null, vx: 0, vy: 0, vz: 0, speed: 0,
         slope: 0, placed: false};
     let current = {name: 'stand', opts: {}, t0: 0};
@@ -1673,7 +1681,12 @@ export const createCreature = (THREE, options = {}) => {
         // The gait.
         const name = current.name;
         const forced = name === 'walk' || name === 'trot' || name === 'run';
+        const chase = T - chaseat < CHASE.length && current.name !== 'jump' ? T - chaseat : -1;
         let speed = where.speed;
+        if (chase >= 0) {
+            // Chasing its tail: the legs step as if walking quickly round.
+            speed = Math.max(speed, CHASE.speed);
+        }
         if (forced && speed < 0.05) {
             speed = Number(current.opts.speed) > 0 ? Number(current.opts.speed) : GAITS[name].speed;
         }
@@ -1730,6 +1743,10 @@ export const createCreature = (THREE, options = {}) => {
             where.shown = where.pos.slice();
             air.height = 0;
         }
+        if (chase >= 0) {
+            // Round twice to its right, after the tail, ending where it faced.
+            yaw -= CHASE.turns * TAU * smooth(chase / CHASE.length);
+        }
         group.position.set(where.shown[0], where.shown[1], where.shown[2]);
         group.rotation.set(0, yaw, 0);
 
@@ -1740,6 +1757,13 @@ export const createCreature = (THREE, options = {}) => {
             pose = mixPose(from, pose, w);
         } else {
             from = null;
+        }
+        if (chase >= 0) {
+            // The chase: walking round, the head turned back after the tail, the tail curled towards it.
+            const k = smooth(chase / 0.3) * smooth((CHASE.length - chase) / 0.3);
+            const round = Object.assign(gaitPose('walk', CHASE.speed, {}), {headyaw: CHASE.head, headroll: 0.2,
+                tailside: CHASE.tail, tailbase: -0.2, tailcurl: 0.05, tailwave: 0.1, ears: -0.2});
+            pose = mixPose(pose, round, k);
         }
         lastpose = pose;
         const tilt = pose.pitch + where.slope;
@@ -1788,8 +1812,8 @@ export const createCreature = (THREE, options = {}) => {
 
         /**
          * Play one of the cat's moves (avatarmotion CAT_MOVES): 'stretch' (the stretch, then stand),
-         * 'tailflick' (lashes the tail, whatever it is doing) or 'pounce' (a short leap forwards that
-         * lands sitting).
+         * 'tailflick' (lashes the tail, whatever it is doing), 'pounce' (a short leap forwards that
+         * lands sitting) or 'chase' (round twice after its own tail, on the spot).
          *
          * @param {string} name Move name.
          * @returns {boolean} False for an unknown move.
@@ -1800,6 +1824,10 @@ export const createCreature = (THREE, options = {}) => {
             }
             if (name === 'tailflick') {
                 flickat = T;
+                return true;
+            }
+            if (name === 'chase') {
+                chaseat = T;
                 return true;
             }
             if (name === 'pounce') {

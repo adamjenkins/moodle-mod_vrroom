@@ -2072,7 +2072,7 @@ test('moves: the list, never seated, the hat tip only with a hat, a move that pl
         assert.equal(a.moves().indexOf('hattip') < 0, true, 'no hat, no hat tip');
         assert.equal(b.moves().indexOf('hattip') >= 0, true, 'a hat tip with a hat');
         assert.equal(a.moves().indexOf('spin') >= 0 && a.moves().length >= 6, true);
-        assert.equal(a.move('moonwalk'), 0);
+        assert.equal(a.move('backflip'), 0);
         // A spin turns the whole avatar about half way through and faces the front again at the end.
         const length = a.move('spin');
         assert.equal(length, MOTION.MOVES.spin.duration);
@@ -2138,6 +2138,65 @@ test('the wave: the forearm up and rocking side to side about the elbow, not pum
     });
 });
 
+test('dances: the recognisable ones are there, every hand within the arm\'s reach, the moonwalk back on the spot', () => {
+    ['floss', 'dab', 'horseride', 'moonwalk', 'twist', 'runningman', 'robot', 'disco'].forEach((name) => {
+        assert.equal(Object.prototype.hasOwnProperty.call(MOTION.MOVES, name), true, name);
+    });
+    // The greetings first in the menu order.
+    assert.equal(Object.keys(MOTION.MOVES)[0], 'wave');
+    // No hand target farther from its shoulder than the arm's length (upper arm 0.27 + forearm 0.245),
+    // on the slim, plain and broad bodies' shoulders; every number finite; the feet's pitch too.
+    const reach = 0.27 + 0.245 + 1e-6;
+    [[0.125, 0.284, 0], [0.155, 0.28, 0], [0.194, 0.284, 0]].forEach((shoulder) => {
+        Object.keys(MOTION.MOVES).forEach((name) => {
+            const d = MOTION.MOVES[name].duration;
+            let far = 0;
+            let finite = true;
+            for (let ms = 0; ms <= d; ms += 20) {
+                const f = MOTION.moveFrame(name, ms, {shoulder: shoulder, hipx: 0.085, head: [0, 0.52, 0]});
+                f.hands.forEach((hand, side) => {
+                    if (hand) {
+                        const m = side === 1 ? 1 : -1;
+                        far = Math.max(far, Math.hypot(hand.wrist[0] - m * shoulder[0], hand.wrist[1] - shoulder[1],
+                            hand.wrist[2] - shoulder[2]));
+                    }
+                });
+                [f.root.x, f.root.y, f.root.z, f.root.yaw, f.tilt, f.lean].concat(...(f.feet || []).map((foot) =>
+                    [foot.x, foot.z, foot.lift, foot.pitch || 0])).forEach((v) => {
+                    finite = finite && Number.isFinite(v);
+                });
+            }
+            assert.equal(far <= reach, true, name + ' reach ' + far);
+            assert.equal(finite, true, name + ' finite');
+        });
+    });
+    // Every dance but the greetings moves the legs (planted feet that step, lift or tip).
+    Object.keys(MOTION.MOVES).filter((n) => n !== 'wave' && n !== 'hattip').forEach((name) => {
+        const d = MOTION.MOVES[name].duration;
+        let range = 0;
+        const first = MOTION.moveFrame(name, d / 2, {}).feet;
+        for (let ms = 300; ms <= d - 300; ms += 20) {
+            const feet = MOTION.moveFrame(name, ms, {}).feet;
+            assert.equal(Array.isArray(feet), true, name + ' plants its feet');
+            feet.forEach((foot, i) => {
+                range = Math.max(range, Math.abs(foot.x - first[i].x), Math.abs(foot.z - first[i].z), foot.lift,
+                    Math.abs(foot.pitch || 0) * 0.1);
+            });
+        }
+        assert.equal(range > 0.03, true, name + ' legs ' + range);
+    });
+    // The moonwalk glides backwards, then comes back to where it started, facing the front.
+    const mw = MOTION.MOVES.moonwalk.duration;
+    const mid = MOTION.moveFrame('moonwalk', 2400, {});
+    assert.equal(Math.hypot(mid.root.x, mid.root.z) > 0.2, true, 'glided away');
+    const back = MOTION.moveFrame('moonwalk', mw - 300, {});
+    assert.equal(Math.hypot(back.root.x, back.root.z) < 0.01, true, 'back on the spot');
+    assert.equal(Math.abs(back.root.yaw) < 0.01, true, 'facing the front');
+    // A heel up lifts the ankle (the toe stays on the floor).
+    const glide = MOTION.moveFrame('moonwalk', 1000, {});
+    assert.equal(glide.feet.some((foot) => foot.pitch < -0.2 && foot.lift > 0.03), true, 'a heel up');
+});
+
 test('the cat\'s moves: stretch, tail flick and pounce play; others are refused', () => {
     const cat = createCreature(THREE, {coat: 'tabby'});
     try {
@@ -2148,9 +2207,23 @@ test('the cat\'s moves: stretch, tail flick and pounce play; others are refused'
             cat.update(500, true);
         });
         assert.equal(cat.move('backflip'), false);
+        // Chasing its tail: round on the spot and facing the way it did at the end.
+        for (let t = 600; t < 4000; t += 33) {
+            cat.update(t, true);
+        }
+        const yaw0 = cat.group.rotation.y;
+        cat.move('chase');
+        for (let t = 4000; t <= 4700; t += 33) {
+            cat.update(t, true);
+        }
+        assert.equal(Math.abs(cat.group.rotation.y - yaw0) > 0.5, true, 'turning');
+        for (let t = 4733; t <= 7500; t += 33) {
+            cat.update(t, true);
+        }
+        assert.equal(Math.abs(cat.group.rotation.y - yaw0) < 1e-6, true, 'facing as before');
         // The pounce leaps forwards (the cat looks along -Z at yaw 0) and lands sitting.
         cat.move('pounce');
-        for (let t = 600; t < 4000; t += 33) {
+        for (let t = 7533; t < 11000; t += 33) {
             cat.update(t, true);
         }
         assert.equal(cat.status().state, 'sit');
