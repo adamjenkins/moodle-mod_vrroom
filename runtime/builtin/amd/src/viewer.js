@@ -465,6 +465,42 @@ const followSlides = (live, screens, config) => {
 };
 
 /**
+ * Stages in a live room (live/stage): the chip while one stands on a stage, and a spoken notice when one steps on
+ * or off it, or another person does.
+ *
+ * @param {Object|null} live The live controller.
+ * @param {HTMLElement} root The viewer's root.
+ * @returns {Function[]} unsubscribers
+ */
+const followStages = (live, root) => {
+    const voice = live && typeof live.getVoice === 'function' ? live.getVoice() : null;
+    if (!voice || typeof voice.setStages !== 'function') {
+        return [];
+    }
+    const chip = root.querySelector('[data-region="vrroom-stagechip"]');
+    const nameOf = (peerid) => {
+        const peer = (live.getPeers() || []).find((x) => x.peerid === peerid);
+        return peer && peer.name ? peer.name : '';
+    };
+    const say = (key, a) => getString(key, 'vrroomruntime_builtin', a).then((text) => announce(root, text))
+        .catch((e) => Log.debug(e));
+    return [
+        voice.on('stage', ({stage}) => {
+            if (chip) {
+                chip.classList.toggle('d-none', stage === null);
+            }
+            say(stage === null ? 'stageoff' : 'stageon');
+        }),
+        voice.on('peerstage', ({peerid, stage, was}) => {
+            const name = nameOf(peerid);
+            if (name && (stage !== null || was !== null)) {
+                say(stage === null ? 'stagepeeroff' : 'stagepeeron', name);
+            }
+        }),
+    ];
+};
+
+/**
  * Run the room: picking, zones, rooms, effects, XR and the frame loop.
  *
  * @param {Object} p Everything prepared by start().
@@ -1948,6 +1984,15 @@ const run = (p) => {
     });
     // A slide shown by someone else in the live room (followSlides()).
     const unslides = followSlides(p.live, screens, config);
+    // Stages: a speaker on one is heard by the whole live room (live/voice, live/stage).
+    const unstages = followStages(p.live, root);
+    const setStages = () => {
+        const voice = p.live && typeof p.live.getVoice === 'function' ? p.live.getVoice() : null;
+        if (voice && typeof voice.setStages === 'function') {
+            const environment = current.doc.environment || {};
+            voice.setStages(isPanorama() ? [] : environment.stages || [], Number(config.stagevoice) !== 0);
+        }
+    };
     // Sound: the HUD's switch, and the audio context made on the first click or key in the room.
     const unbindsound = bindSoundButton(stage.querySelector('[data-action="vrroom-sound-toggle"]'));
     stage.addEventListener('pointerdown', primeSound);
@@ -2461,6 +2506,7 @@ const run = (p) => {
         screens.setRoom(panorama ? null : current.handle.root, current.doc.environment, current.handle.environment);
         characters.setRoom(panorama ? null : current.handle.root, current.doc);
         creatures.setRoom(panorama ? null : current.handle.root, current.doc, current.handle.environment);
+        setStages();
         coach.setRoom();
         updateXrButtons();
         updateFlyToggle();
@@ -2677,6 +2723,20 @@ const run = (p) => {
         creatures: () => creatures.list(),
         creatureGo: (name, where) => creatures.goTo(name, where),
         creaturePath: (from, to) => creatures.path(from, to),
+        micOn: () => {
+            const voice = p.live && typeof p.live.getVoice === 'function' ? p.live.getVoice() : null;
+            return voice ? voice.enableMic().then(() => voice.micstate, (e) => String(e)) : null;
+        },
+        stage: () => {
+            const voice = p.live && typeof p.live.getVoice === 'function' ? p.live.getVoice() : null;
+            if (!voice) {
+                return null;
+            }
+            const peers = (p.live.getPeers() || []).map((peer) => ({peerid: peer.peerid, name: peer.name,
+                stage: voice.getStage(peer.peerid), level: voice.getLevel(peer.peerid),
+                gains: voice.getVoiceGains(peer.peerid)}));
+            return {own: voice.getOwnStage(), audio: voice.ctx ? voice.ctx.state : null, mic: voice.micstate, peers: peers};
+        },
         perchFoot: (perch) => creatures.perchFoot(perch),
         enterZone: (name) => {
             const zone = zonesOf(current.doc).find((z) => z.name === name || plainText(z.name) === name);
@@ -2823,6 +2883,7 @@ const run = (p) => {
             creatures.dispose();
             selfview.dispose();
             unslides.forEach((u) => (typeof u === 'function' ? u() : null));
+            unstages.forEach((u) => (typeof u === 'function' ? u() : null));
             unsubscribe();
             stage.removeEventListener('click', onHudClick);
             stage.removeEventListener('pointerdown', primeSound);

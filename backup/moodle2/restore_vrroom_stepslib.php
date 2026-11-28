@@ -141,6 +141,8 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
 
         // Who may present: backups made before the setting existed get teachers only.
         $data->presenters = \mod_vrroom\local\instance_manager::clean_presenters($data->presenters ?? 0);
+        // Stage voice: backups made before the setting existed get it on (the default).
+        $data->stagevoice = (int)!empty($data->stagevoice ?? 1);
 
         $newitemid = $DB->insert_record('vrroom', $data);
         $this->apply_activity_instance($newitemid);

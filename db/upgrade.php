@@ -105,5 +105,15 @@ function xmldb_vrroom_upgrade(int $oldversion): bool {
         upgrade_mod_savepoint(true, 2026112702, 'vrroom');
     }
 
+    if ($oldversion < 2026112800) {
+        // Stages: whether a speaker on a room's stage is heard by the whole live room.
+        $table = new xmldb_table('vrroom');
+        $field = new xmldb_field('stagevoice', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '1', 'presenters');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        upgrade_mod_savepoint(true, 2026112800, 'vrroom');
+    }
+
     return true;
 }

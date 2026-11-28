@@ -483,6 +483,41 @@ final class instance_manager_test extends \advanced_testcase {
     }
 
     /**
+     * "Stage microphone" is on by default, saved as 0 or 1 on update, and kept by an update without the live fields.
+     */
+    public function test_stage_voice_saved(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+
+        $module = $this->getDataGenerator()->create_module('vrroom', [
+            'course' => $course->id,
+            'stationtitles' => 'Vase',
+            'livemode' => live_settings::MODE_FIXED,
+        ]);
+        $vrroom = $DB->get_record('vrroom', ['id' => $module->id], '*', MUST_EXIST);
+        $this->assertEquals(1, $vrroom->stagevoice);
+
+        $cm = get_coursemodule_from_instance('vrroom', $vrroom->id, $course->id, false, MUST_EXIST);
+        $data = self::form_data_for_update($vrroom, $cm);
+        $data->stagevoice = '0';
+        instance_manager::update_instance($data);
+        $this->assertEquals(0, $DB->get_field('vrroom', 'stagevoice', ['id' => $vrroom->id]));
+
+        // Without the live fields the stored value stays.
+        $data = self::form_data_for_update($DB->get_record('vrroom', ['id' => $vrroom->id], '*', MUST_EXIST), $cm);
+        unset($data->livemode, $data->liverooms, $data->livemaxusers, $data->livevideo, $data->stagevoice);
+        instance_manager::update_instance($data);
+        $this->assertEquals(0, $DB->get_field('vrroom', 'stagevoice', ['id' => $vrroom->id]));
+
+        $data = self::form_data_for_update($DB->get_record('vrroom', ['id' => $vrroom->id], '*', MUST_EXIST), $cm);
+        $data->stagevoice = 1;
+        instance_manager::update_instance($data);
+        $this->assertEquals(1, $DB->get_field('vrroom', 'stagevoice', ['id' => $vrroom->id]));
+    }
+
+    /**
      * A run mode that runs one live room only never gets "students open rooms": it is stored as
      * "On, fixed rooms" (the companion service relies on this), on add and on update.
      */

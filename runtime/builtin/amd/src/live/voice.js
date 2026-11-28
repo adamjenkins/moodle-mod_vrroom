@@ -30,6 +30,8 @@
  */
 
 import {CAMERA_CONSTRAINTS, createVideoBook} from 'vrroomruntime_builtin/live/videostate';
+import {STAGE_FADE, STAGE_FRAMES, STAGE_STALE, cleanStages, createStageHold, stageAt, stageGains}
+    from 'vrroomruntime_builtin/live/stage';
 
 /** Level above which a voice counts as speaking. */
 const SPEAKING_LEVEL = 0.04;
@@ -124,6 +126,11 @@ class Voice {
         this.ptt = false;
         this.talking = false;
         this.spatial = true;
+        // Stages of the room (live/stage): a speaker standing on one is heard by everyone, centred, at full level.
+        this.stages = [];
+        this.stagesenabled = true;
+        this.ownstage = null;
+        this.ownhold = createStageHold();
         this.micstate = 'off';
         this.requesting = null;
         this.unlocked = false;
@@ -636,6 +643,19 @@ class Voice {
      * @param {number[]} quat Orientation [x, y, z, w].
      */
     setListenerPose(pos, quat) {
+        const now = Date.now();
+        if (isVector(pos, 3) && this.ownhold.see(this.stagesenabled ? stageAt(this.stages, pos) : null, now)) {
+            this.setOwnStage(this.ownhold.value);
+        }
+        // A speaker whose poses stopped (gone to another room, or left) is no longer on a stage: no pose for
+        // STAGE_STALE ms and for STAGE_FRAMES of one's own frames (a slow frame rate is no absence).
+        this.voices.forEach((voice) => {
+            voice.stageframes++;
+            if (voice.stage !== null && now - voice.stageseen > STAGE_STALE && voice.stageframes > STAGE_FRAMES) {
+                voice.stagehold.reset();
+                this.setVoiceStage(voice, null);
+            }
+        });
         if (!this.ctx || !isVector(pos, 3) || !isVector(quat, 4)) {
             return;
         }
@@ -664,7 +684,15 @@ class Voice {
      */
     setPeerPose(peerid, pos, quat) {
         const voice = this.voices.get(peerid);
-        if (!voice || !voice.panner || !isVector(pos, 3)) {
+        if (!voice || !isVector(pos, 3)) {
+            return;
+        }
+        voice.stageseen = Date.now();
+        voice.stageframes = 0;
+        if (voice.stagehold.see(this.stagesenabled ? stageAt(this.stages, pos) : null, voice.stageseen)) {
+            this.setVoiceStage(voice, voice.stagehold.value);
+        }
+        if (!voice.panner) {
             return;
         }
         const panner = voice.panner;
@@ -861,6 +889,12 @@ class Voice {
             analyser: null,
             gain: null,
             panner: null,
+            roomgain: null,
+            stagegain: null,
+            stage: null,
+            stagehold: createStageHold(),
+            stageseen: 0,
+            stageframes: 0,
             attached: false,
             level: 0,
             measured: 0,
@@ -906,6 +940,9 @@ class Voice {
             voice.analyser = this.ctx.createAnalyser();
             voice.analyser.fftSize = 512;
             voice.gain = this.ctx.createGain();
+            voice.roomgain = this.ctx.createGain();
+            voice.stagegain = this.ctx.createGain();
+            voice.stagegain.gain.value = 0;
             voice.panner = this.ctx.createPanner();
             Object.keys(PANNER).forEach((key) => {
                 voice.panner[key] = PANNER[key];
@@ -932,12 +969,147 @@ class Voice {
         }
         this.disconnect(voice.gain);
         this.disconnect(voice.panner);
+        this.disconnect(voice.roomgain);
+        this.disconnect(voice.stagegain);
         if (this.spatial && voice.panner) {
-            voice.gain.connect(voice.panner);
+            // In the room through the panner, and beside it the PA path (silent unless the speaker is on a stage).
+            voice.gain.connect(voice.roomgain);
+            voice.roomgain.connect(voice.panner);
             voice.panner.connect(this.ctx.destination);
+            voice.gain.connect(voice.stagegain);
+            voice.stagegain.connect(this.ctx.destination);
         } else {
             voice.gain.connect(this.ctx.destination);
         }
+    }
+
+    /**
+     * The room's stages (its manifest's 'stages'), and whether they carry voices in this activity.
+     *
+     * @param {Object[]} stages [{name, min, max}]
+     * @param {boolean} [enabled] False: stages are ordinary floor (the activity's switch).
+     */
+    setStages(stages, enabled = true) {
+        this.stages = cleanStages(stages);
+        this.stagesenabled = enabled !== false;
+        this.voices.forEach((voice) => {
+            voice.stagehold.reset();
+            this.setVoiceStage(voice, null);
+        });
+        this.ownhold.reset();
+        this.setOwnStage(null);
+    }
+
+    /**
+     * The stage a voice is heard from now (null: from where the speaker stands), cross-faded over STAGE_FADE.
+     *
+     * @param {Object} voice The voice record.
+     * @param {string|null} stage The stage's name.
+     */
+    setVoiceStage(voice, stage) {
+        if (voice.stage === stage) {
+            return;
+        }
+        const was = voice.stage;
+        voice.stage = stage;
+        if (voice.roomgain && voice.stagegain && this.ctx) {
+            const gains = stageGains(stage !== null);
+            const time = this.ctx.currentTime;
+            [[voice.roomgain, gains.room], [voice.stagegain, gains.stage]].forEach(([node, value]) => {
+                node.gain.cancelScheduledValues(time);
+                node.gain.setValueAtTime(node.gain.value, time);
+                node.gain.linearRampToValueAtTime(value, time + STAGE_FADE);
+            });
+        }
+        this.emit('peerstage', {peerid: voice.peerid, stage: stage, was: was});
+    }
+
+    /**
+     * The listener's own stage changed (for the indicator and the notice).
+     *
+     * @param {string|null} stage The stage's name.
+     */
+    setOwnStage(stage) {
+        if (this.ownstage === stage) {
+            return;
+        }
+        this.ownstage = stage;
+        this.emit('stage', {stage: stage});
+    }
+
+    /**
+     * The stage a person is heard from (tests and the roster): null when they are not on one.
+     *
+     * @param {string} peerid Peer id.
+     * @returns {string|null}
+     */
+    getStage(peerid) {
+        const voice = this.voices.get(peerid);
+        return voice ? voice.stage : null;
+    }
+
+    /**
+     * The own stage: what the others hear one from, or null.
+     *
+     * @returns {string|null}
+     */
+    getOwnStage() {
+        return this.ownstage;
+    }
+
+    /**
+     * The gains of one voice now (tests): {room (through the panner), stage (the PA path), stagename}.
+     *
+     * @param {string} peerid Peer id.
+     * @returns {Object|null}
+     */
+    getVoiceGains(peerid) {
+        const voice = this.voices.get(peerid);
+        if (!voice || !voice.roomgain) {
+            return null;
+        }
+        return {room: voice.roomgain.gain.value, stage: voice.stagegain.gain.value, stagename: voice.stage,
+            meter: this.meter(voice)};
+    }
+
+    /**
+     * What one voice sends to the speakers, left and right (tests): a stereo meter on the panner's output and the PA
+     * path, made the first time it is asked for (so it reads from the second call on). RMS of the last 2048 samples.
+     *
+     * @param {Object} voice The voice record.
+     * @returns {Object|null} {left, right}
+     */
+    meter(voice) {
+        if (!this.ctx || !voice.panner) {
+            return null;
+        }
+        if (!voice.meter) {
+            const splitter = this.ctx.createChannelSplitter(2);
+            const sides = [this.ctx.createAnalyser(), this.ctx.createAnalyser()];
+            sides.forEach((analyser, i) => {
+                analyser.fftSize = 2048;
+                splitter.connect(analyser, i);
+            });
+            // A stereo bus: the panner's output and the PA path, as the speakers get them.
+            const bus = this.ctx.createGain();
+            bus.channelCount = 2;
+            bus.channelCountMode = 'explicit';
+            bus.channelInterpretation = 'speakers';
+            voice.panner.connect(bus);
+            voice.stagegain.connect(bus);
+            bus.connect(splitter);
+            voice.meter = {bus: bus, sides: sides, data: new Float32Array(2048)};
+            return null;
+        }
+        const rms = (analyser) => {
+            analyser.getFloatTimeDomainData(voice.meter.data);
+            let sum = 0;
+            voice.meter.data.forEach((v) => {
+                sum += v * v;
+            });
+            return Math.sqrt(sum / voice.meter.data.length);
+        };
+        return {left: rms(voice.meter.sides[0]), right: rms(voice.meter.sides[1])};
     }
 
     /**
@@ -969,6 +1141,11 @@ class Voice {
         this.disconnect(voice.analyser);
         this.disconnect(voice.gain);
         this.disconnect(voice.panner);
+        this.disconnect(voice.roomgain);
+        this.disconnect(voice.stagegain);
+        if (voice.meter) {
+            this.disconnect(voice.meter.bus);
+        }
         try {
             voice.audio.pause();
             voice.audio.srcObject = null;

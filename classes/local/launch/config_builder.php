@@ -146,6 +146,8 @@ final class config_builder {
             // them in a live room.
             'decks' => self::decks($vrroom, $context),
             'presenters' => (int)($vrroom->presenters ?? 0),
+            // Whether a speaker on a stage is heard by the whole room (live/stage).
+            'stagevoice' => (int)!empty($vrroom->stagevoice ?? 1),
             'canpresent' => has_capability('mod/vrroom:present', $context, $user),
             // The activity's template: the viewer's default movement depends on it (escape rooms walk only).
             'template' => (string)($vrroom->template ?? ''),

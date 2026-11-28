@@ -42,7 +42,8 @@ class backup_vrroom_activity_structure_step extends backup_questions_activity_st
         $vrroom = new backup_nested_element('vrroom', ['id'], [
             'name', 'intro', 'introformat', 'runtime', 'template', 'templateconfig', 'graphjson',
             'graphversion', 'grade', 'grademethod', 'maxattempts', 'questionmode', 'retrypenalty', 'completionobjectives',
-            'customised', 'livemode', 'livemaxusers', 'liverooms', 'livevideo', 'presenters', 'timecreated', 'timemodified',
+            'customised', 'livemode', 'livemaxusers', 'liverooms', 'livevideo', 'presenters', 'stagevoice', 'timecreated',
+            'timemodified',
         ]);
 
         $scenes = new backup_nested_element('scenes');

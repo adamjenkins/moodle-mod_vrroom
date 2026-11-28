@@ -1795,3 +1795,16 @@ html.vrroom-noscroll body {
     border-color: #ffc107;
     color: #212529;
 }
+
+/* On a stage in a live room: everyone hears you (live/stage). */
+.vrroom-stagechip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.25rem 0.7rem;
+    border-radius: 1rem;
+    background: #ffc107;
+    color: #212529;
+    font-weight: 600;
+    pointer-events: none;
+}

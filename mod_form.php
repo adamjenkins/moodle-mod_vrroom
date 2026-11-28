@@ -414,6 +414,17 @@ class mod_vrroom_mod_form extends moodleform_mod {
         $mform->setDefault('presenters', 0);
         $mform->addHelpButton('presenters', 'presenters', 'vrroom');
         $mform->hideIf('presenters', 'livemode', 'eq', live_settings::MODE_OFF);
+
+        // A speaker on one of the room's stages is heard by everyone in the live room.
+        $mform->addElement(
+            'advcheckbox',
+            'stagevoice',
+            get_string('stagevoice', 'vrroom'),
+            get_string('stagevoice_label', 'vrroom')
+        );
+        $mform->setDefault('stagevoice', 1);
+        $mform->addHelpButton('stagevoice', 'stagevoice', 'vrroom');
+        $mform->hideIf('stagevoice', 'livemode', 'eq', live_settings::MODE_OFF);
         foreach (array_diff(array_keys(runtime_registry::get_all()), $livecapable) as $other) {
             $mform->hideIf('livemode', 'runtime', 'eq', $other);
             $mform->hideIf('liverooms', 'runtime', 'eq', $other);
