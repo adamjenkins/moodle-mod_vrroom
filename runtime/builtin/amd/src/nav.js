@@ -62,6 +62,15 @@ const EDGE_COST = [0.4, 0.15];
 const LINK_SAMPLE = 0.04;
 /** @var {number} A straightened segment keeps this far (m) to each side on free floor, or the path keeps its turns. */
 const LINE_MARGIN = 0.15;
+
+/** @var {number} How much walk floor round a route point is enough (m): nearer an edge, the point is settled. */
+const EDGE_REACH = 0.15;
+
+/** @var {number} Step of the look for the walk floor's edge round a route point (m). */
+const EDGE_STEP = 0.05;
+
+/** @var {number} How much higher or lower a settled route point may be than its node (m): the same floor, no step. */
+const SETTLE_LEVEL = 0.02;
 /** @var {number} Least clearance (m) kept from a room's own geometry when its walk mesh is already cut back. */
 const MIN_CLEAR = 0.05;
 /** @var {number} How far (m) above and below a ray's height an obstacle still counts as in its way. */
@@ -827,6 +836,72 @@ export const createNav = (THREE, options) => {
     };
 
     /**
+     * How far the walk floor reaches round a point, in its narrowest direction (up to EDGE_REACH), or -1 off it.
+     *
+     * @param {Object} gr Grid.
+     * @param {number} x X.
+     * @param {number} z Z.
+     * @param {number} y Floor height.
+     * @returns {number} Metres.
+     */
+    const roomAt = (gr, x, z, y) => {
+        if (!onWalk(gr, x, z, y)) {
+            return -1;
+        }
+        let least = EDGE_REACH;
+        for (let i = 0; i < 8; i++) {
+            const a = i * Math.PI / 4;
+            for (let d = EDGE_STEP; d <= least + 1e-9; d += EDGE_STEP) {
+                if (!onWalk(gr, x + Math.cos(a) * d, z + Math.sin(a) * d, y)) {
+                    least = d - EDGE_STEP;
+                    break;
+                }
+            }
+        }
+        return least;
+    };
+
+    /**
+     * A route point (a node's centre) moved off the walk floor's edge: within half a cell, to where the floor
+     * reaches furthest round it. A narrow passage (a lecture hall's row, 0.25-0.3 m of walk floor) whose grid line
+     * runs along its edge is walked down its middle, where the walker's own move test lets it go.
+     *
+     * @param {Object} gr Grid.
+     * @param {number[]} p [x, y, z]
+     * @returns {number[]}
+     */
+    const settle = (gr, p) => {
+        const wm = gr.key ? gr.key.wm : null;
+        if (!wm) {
+            return p;
+        }
+        let best = p;
+        let room = roomAt(gr, p[0], p[2], p[1]);
+        if (room >= EDGE_REACH) {
+            return p;
+        }
+        const half = gr.cell / 2;
+        for (let dx = -half; dx <= half + 1e-9; dx += half / 2) {
+            for (let dz = -half; dz <= half + 1e-9; dz += half / 2) {
+                const r = roomAt(gr, p[0] + dx, p[2] + dz, p[1]);
+                if (r <= room + 1e-9) {
+                    continue;
+                }
+                // Only on the same floor (never onto a step) and over a free node of the grid.
+                const y = wm.heightAt(p[0] + dx, p[2] + dz, p[1], step + 0.05);
+                const ix = Math.floor((p[0] + dx - gr.minx) / gr.cell);
+                const iz = Math.floor((p[2] + dz - gr.minz) / gr.cell);
+                if (y === null || Math.abs(y - p[1]) > SETTLE_LEVEL || nodeAt(gr, ix, iz, y, step) < 0) {
+                    continue;
+                }
+                best = [p[0] + dx, y, p[2] + dz];
+                room = r;
+            }
+        }
+        return best;
+    };
+
+    /**
      * Whether the walker can go straight from a to b over free nodes, a step at most at a time. The
      * first and last CLEAR metres are not tested (the walker's own spot may be near a wall).
      *
@@ -1116,7 +1191,9 @@ export const createNav = (THREE, options) => {
             if (!nodes) {
                 return null;
             }
-            const points = nodes.map((n) => centre(gr, n));
+            // Node centres, those between the ends settled off the walk floor's edge (the ends stay: the start is
+            // replaced by the walker's own spot, and the last one decides whether the goal itself is reached).
+            const points = nodes.map((n, i) => (i > 0 && i < nodes.length - 1 ? settle(gr, centre(gr, n)) : centre(gr, n)));
             const end = points[points.length - 1];
             // End on the goal itself when it is (next to) a free node, else on the free node found.
             const exact = Math.hypot(end[0] - to[0], end[2] - to[2]) <= gr.cell;

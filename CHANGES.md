@@ -2,6 +2,8 @@
 
 ## 0.2.1 (unreleased)
 
+- **Click to walk down narrow passages**: a walk along a narrow strip of floor (a lecture hall's row behind the seats)
+  now goes down its middle instead of along its edge, where it used to stop.
 - **The lectern's laptop shows the slide**: in a room whose lectern has a monitor (the lecture hall's laptop), the
   presenter sees on it the same page as the wall screen, fitted the same way with black bars, unlit so the room's
   lights cause no glare, and dark until there is a page. At a lectern with slides, a role-play role shows as its
