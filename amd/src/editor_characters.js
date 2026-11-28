@@ -21,7 +21,9 @@
  * person's id, so two people in the same costume differ), their place (one of the room's role-play sides or
  * seats, a counter's staff side first, or "Here", where the view is looking) and what they say first. "Add a
  * person" adds one; Remove takes one out. Every change is one undoable step of the editor model; the save checks
- * the whole room (scene_validator).
+ * the whole room (scene_validator). A room with example people (room_characters, the airport's) offers "Add this
+ * room's example people", which copies them in; a person on a role-play place is noted (students taking that place
+ * stand there too).
  *
  * Under each person, "Conversation" opens what they say as a list of lines (the first line first), each with the
  * visitor's replies under it: a reply goes to another line or ends the conversation with an ending the teacher names
@@ -48,7 +50,7 @@ const STRINGS = ['editorcharacters', 'editorcharacters_help', 'editorcharacterad
     'editorlinegesture', 'editorgesturenone', 'editorlineremove', 'editorlineadd', 'editorreplytext', 'editorreplygoesto',
     'editorreplyends', 'editorendingname', 'editorreplyadd', 'editorreplyremove', 'editorlineunreached', 'editorproblem_text',
     'editorproblem_long', 'editorproblem_ending', 'editorproblem_next', 'editorbubblepreview', 'editorpreviewrestart',
-    'editorpreviewended', 'editorreplydefault', 'editorendingdefault']
+    'editorpreviewended', 'editorreplydefault', 'editorendingdefault', 'editorcharacterexamples', 'editorcharacterroleplay']
     .concat(GESTURES.map((g) => `editorgesture_${g}`));
 
 /** @var {string[]} Cat coats (VR Avatar's live/creature.js). */
@@ -99,14 +101,15 @@ export const init = (region, model, context, deps) => {
     const previewat = new Map();
 
     const sceneNow = () => model.getActiveScene();
-    // The room's example people (room_characters), shown while the room has none of its own; the first edit copies
-    // them into the room, so they then keep the teacher's words.
+    // The room's example people (room_characters): an offer, "Add this room's example people", which copies those not
+    // yet in the room into it in the teacher's language. Only the people the room holds are ever shown to students.
     const examplesOf = (scene) => {
         const env = scene && scene.environment;
         const def = env && env.type === 'pack' ? (context.presets || {})[`${env.pack}/${env.room}`] : null;
         return def && Array.isArray(def.characters) ? def.characters : [];
     };
-    const peopleOf = (scene) => (Array.isArray(scene.characters) ? scene.characters : examplesOf(scene));
+    const peopleOf = (scene) => (Array.isArray(scene.characters) ? scene.characters : []);
+    const offerOf = (scene) => examplesOf(scene).filter((e) => !peopleOf(scene).some((c) => c.id === e.id));
     const templatesOf = (scene) => {
         const env = scene && scene.environment;
         const def = env && env.type === 'pack' ? (context.presets || {})[`${env.pack}/${env.room}`] : null;
@@ -155,8 +158,7 @@ export const init = (region, model, context, deps) => {
             if (!target) {
                 return false;
             }
-            target.characters = Array.isArray(target.characters) ? target.characters
-                : JSON.parse(JSON.stringify(examplesOf(target)));
+            target.characters = Array.isArray(target.characters) ? target.characters : [];
             return mutate(target.characters);
         });
     };
@@ -209,6 +211,20 @@ export const init = (region, model, context, deps) => {
             }
             return true;
         });
+    };
+
+    const addExamples = () => {
+        const offer = offerOf(sceneNow());
+        if (!offer.length) {
+            return;
+        }
+        const label = str.editorcharacterexamples;
+        if (change(label, (characters) => {
+            offer.forEach((e) => characters.push(JSON.parse(JSON.stringify(e))));
+            return true;
+        })) {
+            deps.announce(`${label}: ${offer.map((e) => e.name).join(', ')}`);
+        }
     };
 
     const remove = (id) => {
@@ -528,7 +544,17 @@ export const init = (region, model, context, deps) => {
             place.dataset.key = `${c.id}|place`;
             line.dataset.key = `${c.id}|line`;
             li.append(field(str.editorcharactername, name), field(str.editorcharactercostume, costume),
-                field(str.editorcharacterplace, place), field(str.editorcharacterline, line), del, conversation(c));
+                field(str.editorcharacterplace, place), field(str.editorcharacterline, line), del);
+            // On a role-play place: students taking that place stand there too (said, not refused).
+            const spot = c.place && typeof c.place.spot === 'string' && c.place.spot.startsWith('roleplay:')
+                ? spots.find((s) => s.spot === c.place.spot) : null;
+            if (spot) {
+                const note = document.createElement('p');
+                note.className = 'small text-warning-emphasis w-100 mb-1';
+                note.textContent = str.editorcharacterroleplay.replace('{$a}', spot.label);
+                li.append(note);
+            }
+            li.append(conversation(c));
             list.appendChild(li);
         });
         // Cats, for a room that has a cat template.
@@ -577,7 +603,20 @@ export const init = (region, model, context, deps) => {
         addbutton.dataset.action = 'vrroom-character-add';
         addbutton.textContent = str.editorcharacteradd;
         addbutton.addEventListener('click', add);
-        region.append(heading, help, list, addbutton, catblock);
+        const buttons = document.createElement('div');
+        buttons.className = 'd-flex flex-wrap gap-2';
+        buttons.append(addbutton);
+        const offer = offerOf(scene);
+        if (offer.length) {
+            const examples = document.createElement('button');
+            examples.type = 'button';
+            examples.className = 'btn btn-sm btn-outline-secondary';
+            examples.dataset.action = 'vrroom-character-examples';
+            examples.textContent = `${str.editorcharacterexamples} (${offer.map((e) => e.name).join(', ')})`;
+            examples.addEventListener('click', addExamples);
+            buttons.append(examples);
+        }
+        region.append(heading, help, list, buttons, catblock);
         if (focused) {
             const again = region.querySelector(`[data-key="${CSS.escape(focused)}"]`);
             if (again) {

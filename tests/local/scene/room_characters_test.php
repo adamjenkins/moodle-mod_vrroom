@@ -21,8 +21,9 @@ defined('MOODLE_INTERNAL') || die();
 require_once(__DIR__ . '/scene_validator_test.php');
 
 /**
- * Tests of a room's example people (room_characters, G2): the airport's check-in agent and security officer, in the
- * reader's language, until the scene has people of its own; valid scene characters; their endings as task targets.
+ * Tests of a room's example people (room_characters, G2): the airport's check-in agent and security officer offered
+ * in the editor in the reader's language; a scene holds only the people put in it; the examples are valid scene
+ * characters; their endings as task targets.
  *
  * @package    mod_vrroom
  * @category   test
@@ -32,8 +33,8 @@ require_once(__DIR__ . '/scene_validator_test.php');
 #[\PHPUnit\Framework\Attributes\CoversClass(room_characters::class)]
 final class room_characters_test extends \advanced_testcase {
     /**
-     * The airport's examples: two people with their texts from the lang file, at the room's staff sides; any other room
-     * has none; a scene's own list (even an empty one) wins.
+     * The airport's examples (the editor's offer): two people with their texts from the lang file, at the room's staff
+     * sides; any other room has none. A scene's characters are only the people it holds.
      */
     public function test_examples_and_own_list(): void {
         $airport = ['type' => 'pack', 'pack' => 'vrroom', 'room' => 'airport'];
@@ -47,7 +48,8 @@ final class room_characters_test extends \advanced_testcase {
         $this->assertSame([], room_characters::examples_for(['type' => 'pack', 'pack' => 'vrroom', 'room' => 'cafe-bar']));
         $this->assertSame([], room_characters::examples_for(null));
 
-        $this->assertSame($people, room_characters::of(['environment' => $airport]));
+        // Only the people a scene holds: the examples never appear by themselves.
+        $this->assertSame([], room_characters::of(['environment' => $airport]));
         $this->assertSame([], room_characters::of(['environment' => $airport, 'characters' => []]));
         $own = [['id' => 'c-1', 'name' => 'Pilot']];
         $this->assertSame($own, room_characters::of(['environment' => $airport, 'characters' => $own]));

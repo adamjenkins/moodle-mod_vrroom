@@ -17,12 +17,12 @@
 namespace mod_vrroom\local\scene;
 
 /**
- * A room's characters: the scene's own list, or, while the scene has none of its own (no "characters" key), the
- * example people of its room (DESIGN-npcs-creatures §7 G2: the airport's check-in agent and security officer).
+ * A room's characters, and its example people (DESIGN-npcs-creatures §10: the airport's check-in agent and security
+ * officer).
  *
- * The examples' names, lines and replies are lang strings, read in the language of whoever sees them; they become
- * the scene's own (copied, in the teacher's words) only when a teacher edits the people in the room editor
- * (amendment c). Removing them all leaves an empty list, so they stay gone.
+ * Only the people a scene holds are ever in a room: a teacher places them (MAVR, 2026-11-29: examples must not appear
+ * by themselves). The examples are an offer in the room editor ("Add this room's example people"), which copies them
+ * into the scene in the teacher's language; their names, lines and replies are lang strings until then.
  *
  * @package    mod_vrroom
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -114,15 +114,12 @@ final class room_characters {
     }
 
     /**
-     * A scene's characters: its own list when it has one (even an empty one), else its room's example people.
+     * A scene's characters: the people it holds (none when it has no list).
      *
      * @param array $scene The scene document.
      * @return array
      */
     public static function of(array $scene): array {
-        if (array_key_exists('characters', $scene)) {
-            return is_array($scene['characters']) ? $scene['characters'] : [];
-        }
-        return self::examples_for($scene['environment'] ?? null);
+        return is_array($scene['characters'] ?? null) ? array_values(array_filter($scene['characters'], 'is_array')) : [];
     }
 }

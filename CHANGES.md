@@ -17,8 +17,8 @@
 - **Conversations with the people in a room**: in the room editor, "Conversation" under a person gives them more
   lines and the replies a visitor can choose, each going to another line or ending the conversation with an ending
   the teacher names. A preview shows the bubble as a student sees it. A task can ask for an ending ("Check-in agent:
-  Checked in"), and the report names it. The list view offers the same conversations. The airport room comes with a
-  check-in agent and a security officer to talk to.
+  Checked in"), and the report names it. The list view offers the same conversations. For the airport room the editor offers
+  example people to add (a check-in agent and a security officer); no person is in a room unless a teacher adds them.
 - **A maker's guide and a checker for packages**: `docs/makers-guide.md` explains how to make room and exhibit
   packages by hand (the format, every key with an example, three worked examples, the limits, licences, uploading and
   downloading). `tools/vrpack-check.php` checks a package on your own computer, without a Moodle site, and gives the

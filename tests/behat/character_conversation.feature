@@ -20,8 +20,20 @@ Feature: A student talks to a person in the room and the teacher sees the ending
       | activity | name             | course | idnumber | template | blank_environment |
       | vrroom   | Airport check-in | C1     | vrroom1  | blank    | vrroom/airport    |
 
-  Scenario: The airport's check-in agent, played through in the list view, and the ending in the report
+  Scenario: No people until the teacher adds the airport's example people; then the check-in agent's conversation
     Given I am on the "Airport check-in" "vrroom activity" page logged in as "student1"
+    And I press "Open the list view"
+    And the VR room room is ready
+    And I should not see "People in the room"
+    And I log out
+    And I am on the "Airport check-in" "mod_vrroom > Room editor" page logged in as "teacher1"
+    And the VR room room editor is ready
+    And I click on "[data-action='vrroom-character-examples']" "css_element"
+    And I should see "This is a role-play place (checkin (b)): students taking it stand here too."
+    And I click on "[data-action='vrroom-editor-save']" "css_element"
+    And I should see "All changes saved" in the "[data-region='vrroom-editor-status']" "css_element"
+    And I log out
+    And I am on the "Airport check-in" "vrroom activity" page logged in as "student1"
     When I press "Open the list view"
     And the VR room room is ready
     Then I should see "People in the room"
