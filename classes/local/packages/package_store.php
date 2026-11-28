@@ -74,11 +74,11 @@ final class package_store {
             'vrroomid' => $vrroomid,
             'packageid' => $package['id'],
             'version' => $package['version'],
-            'kind' => 'room',
+            'kind' => ($package['kind'] ?? 'room') === 'exhibit' ? 'exhibit' : 'room',
             'title' => \core_text::substr(trim($read['texts']['en'][$package['title']] ?? $package['id']), 0, 255),
             'sha256' => hash_file('sha256', $zip),
-            'manifest' => json_encode(['package' => $package, 'room' => $read['room'], 'texts' => $read['texts'],
-                'stats' => $read['stats']], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+            'manifest' => json_encode(['package' => $package, 'room' => $read['room'], 'exhibit' => $read['exhibit'] ?? null,
+                'texts' => $read['texts'], 'stats' => $read['stats']], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
             'userid' => $userid,
             'timecreated' => time(),
         ];
@@ -181,6 +181,27 @@ final class package_store {
             'timecreated DESC, id DESC',
             'id, vrroomid, packageid, version, kind, title, sha256, userid, timecreated'
         ));
+    }
+
+    /**
+     * The exhibit packages an activity may place: its own, and the site library's.
+     *
+     * @param int $vrroomid The activity.
+     * @return \stdClass[] rows with data (the decoded manifest), the activity's own first
+     */
+    public static function exhibits(int $vrroomid): array {
+        global $DB;
+        [$in, $params] = $DB->get_in_or_equal([$vrroomid, 0], SQL_PARAMS_NAMED);
+        $rows = $DB->get_records_select(
+            'vrroom_packages',
+            "kind = :kind AND vrroomid {$in}",
+            ['kind' => 'exhibit'] + $params,
+            'vrroomid DESC, title ASC, id DESC'
+        );
+        foreach ($rows as $row) {
+            $row->data = json_decode($row->manifest, true) ?: [];
+        }
+        return array_values($rows);
     }
 
     /**

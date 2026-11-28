@@ -55,7 +55,13 @@ final class scene_validator {
     /** @var string[] Routines of a character. */
     public const ROUTINES = ['stand', 'sit', 'patrol'];
     /** @var string[] Interactable kinds. */
-    public const KINDS = ['hotspot', 'model', 'image', 'text', 'portal', 'grabbable', 'media'];
+    public const KINDS = ['hotspot', 'model', 'image', 'text', 'portal', 'grabbable', 'media', 'exhibit'];
+
+    /** @var string[] The tools of an exhibit a teacher can offer or not (slice 2; cutaway, x-ray, explode come later). */
+    public const EXHIBIT_TOOLS = ['parts', 'layers', 'time'];
+
+    /** @var string Pattern of an exhibit's package: an uploaded package of this site, pkg<id>. */
+    public const PACKAGE_PATTERN = '/^pkg[1-9][0-9]{0,9}$/';
     /** @var string[] Prop shapes. */
     public const PROP_SHAPES = ['box', 'cylinder', 'sphere'];
     /** @var string[] Shapes of a grabbable without a model file. */
@@ -336,6 +342,12 @@ final class scene_validator {
                 case 'hotspot':
                     self::validate_content($item['content'] ?? null, "{$where}.content", $errors);
                     break;
+                case 'exhibit':
+                    if ($panorama) {
+                        $errors[] = "{$where}: an exhibit stands in a room, not in a 360° photo";
+                    }
+                    self::validate_exhibit($item, $where, $errors);
+                    break;
             }
         }
 
@@ -345,6 +357,62 @@ final class scene_validator {
         }
 
         return $errors;
+    }
+
+    /**
+     * Check an exhibit item: its package (pkg<id>; whether that package is the activity's is checked when the room is
+     * saved and launched) and the teacher's choices for it: which tools students have, the state it opens in, and
+     * whether students may stop following the presenter.
+     *
+     * @param array $item The interactable.
+     * @param string $where Its place, for the errors.
+     * @param string[] $errors Errors, appended to.
+     */
+    private static function validate_exhibit(array $item, string $where, array &$errors): void {
+        if (!is_string($item['package'] ?? null) || preg_match(self::PACKAGE_PATTERN, $item['package']) !== 1) {
+            $errors[] = "{$where}.package must name an exhibit package (pkg<id>)";
+        }
+        // The teacher's choices (amendment b): which tools students have, the state it opens in, following.
+        $tools = $item['tools'] ?? [];
+        if (!is_array($tools) || array_is_list($tools) && $tools !== []) {
+            $errors[] = "{$where}.tools must be an object of tool => true or false";
+        } else {
+            foreach ($tools as $tool => $on) {
+                if (!in_array($tool, self::EXHIBIT_TOOLS, true) || !is_bool($on)) {
+                    $errors[] = "{$where}.tools: " . s((string)$tool) . ' must be one of ' . implode(', ', self::EXHIBIT_TOOLS)
+                        . ', true or false';
+                }
+            }
+        }
+        $opens = $item['opens_with'] ?? [];
+        if (!is_array($opens) || array_is_list($opens) && $opens !== []) {
+            $errors[] = "{$where}.opens_with must be an object {t, speed, paused, layers}";
+            return;
+        }
+        if (array_key_exists('t', $opens) && (!self::is_number($opens['t']) || $opens['t'] < 0 || $opens['t'] > 3600)) {
+            $errors[] = "{$where}.opens_with.t must be seconds from 0 to 3600";
+        }
+        if (
+            array_key_exists('speed', $opens) && (!self::is_number($opens['speed']) || $opens['speed'] <= 0
+                || $opens['speed'] > 16)
+        ) {
+            $errors[] = "{$where}.opens_with.speed must be above 0 and at most 16";
+        }
+        if (array_key_exists('paused', $opens) && !is_bool($opens['paused'])) {
+            $errors[] = "{$where}.opens_with.paused must be true or false";
+        }
+        if (array_key_exists('layers', $opens)) {
+            $layers = $opens['layers'];
+            if (
+                !is_array($layers) || !array_is_list($layers) || count($layers) > 8
+                    || array_filter($layers, fn($l) => !is_string($l) || !preg_match('/^[a-z0-9][a-z0-9-]{0,39}$/', $l))
+            ) {
+                $errors[] = "{$where}.opens_with.layers must list layer ids";
+            }
+        }
+        if (array_key_exists('follow', $item) && !is_bool($item['follow'])) {
+            $errors[] = "{$where}.follow must be true or false";
+        }
     }
 
     /**

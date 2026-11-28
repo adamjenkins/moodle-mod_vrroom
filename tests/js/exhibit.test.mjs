@@ -1,0 +1,91 @@
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+/**
+ * Tests of exhibits' shared clock, their event ids and the live state's exhibit records
+ * (vrroomruntime_builtin/exhibit and the ex key of vrroomruntime_builtin/live/codec).
+ *
+ * Run from the repository root: node --import ./tests/js/support/amd-names.mjs --test tests/js/exhibit.test.mjs
+ *
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {clockAt, eventId, newer} from '../../runtime/builtin/amd/src/exhibit.js';
+import {LIMITS, MAX_EXHIBITS, encode, decode} from '../../runtime/builtin/amd/src/live/codec.js';
+
+const ID = 'x-5b0e8f3c-1c2d-4e5f-8a9b-0c1d2e3f4a5b';
+
+test('the clock runs from its phase at its rate and loops', () => {
+    const record = {phase: 0.5, rate: 1, t0: 10000};
+    assert.equal(clockAt(record, 2, 10000), 0.5);
+    assert.equal(clockAt(record, 2, 11000), 1.5);
+    assert.equal(clockAt(record, 2, 12000), 0.5);
+    // Half speed, paused, backwards.
+    assert.equal(clockAt({phase: 0, rate: 0.5, t0: 0}, 2, 1000), 0.5);
+    assert.equal(clockAt({phase: 1.25, rate: 0, t0: 0}, 2, 99999), 1.25);
+    assert.equal(clockAt({phase: 0.25, rate: -1, t0: 0}, 2, 500), 1.75);
+});
+
+test('a late joiner lands where everyone else is', () => {
+    // A presenter started playing at speed 1 from 0.0 at their 1000 ms; this browser's clock is 250 ms ahead.
+    const record = {phase: 0, rate: 1, t0: 1000 + 250};
+    assert.equal(Math.round(clockAt(record, 2, 3700 + 250) * 1000) / 1000, 0.7);
+});
+
+test('the newest record wins by its counter, then by its sender', () => {
+    assert.ok(newer({n: 2, from: 'a'}, {n: 1, from: 'z'}));
+    assert.ok(!newer({n: 1, from: 'z'}, {n: 2, from: 'a'}));
+    assert.ok(newer({n: 3, from: 'b'}, {n: 3, from: 'a'}));
+    assert.ok(!newer({n: 3, from: 'a'}, {n: 3, from: 'b'}));
+    assert.ok(newer({n: 0, from: 'a'}, null));
+});
+
+test('event ids are the server\'s (exhibit_view::event_id) and never longer than 64 characters', () => {
+    assert.equal(eventId(ID, 'part', 'OutletValve'), `${ID}-part-outletvalve`);
+    assert.equal(eventId(ID, 'marker', 'delivery'), `${ID}-marker-delivery`);
+    assert.equal(eventId('x-1', 'part', 'Inlet Valve.002'), 'x-1-part-inlet-valve-002');
+    const long = eventId(ID, 'marker', 'a-very-long-marker-name-that-goes-on');
+    assert.ok(long.length <= 64, long);
+    assert.ok(!long.endsWith('-'));
+    assert.equal(eventId('x-1', 'part', '***'), 'x-1-part-part');
+});
+
+const state = (changes = {}) => Object.assign({t: 's', m: '3d', sc: 'scene1', mic: 'off'}, changes);
+const record = (changes = {}) => Object.assign({i: ID, n: 4, t: [1.25, 0.5, 1795850000000], l: 3, h: 2, m: 1}, changes);
+
+test('three exhibit records travel beside a slide within the state limit', () => {
+    const three = [record(), record({i: 'x-b', n: 9}), record({i: 'x-c', t: [0, 0, 0], h: -1, m: -1})];
+    const text = encode('state', state({sl: {s: 'screen', p: 2}, ex: three}));
+    assert.ok(text, 'encoded');
+    assert.ok(text.length <= LIMITS.state);
+    assert.deepEqual(decode('state', text).ex, three);
+});
+
+test('bad exhibit records are left out, the state still counts, at most MAX_EXHIBITS travel', () => {
+    for (const ex of [[record({i: 'bad id'})], [record({n: 1.5})], [record({t: [1, 99, 0]})], [record({t: [4000, 1, 0]})],
+        [record({t: [1, 1]})], [record({t: [1, 1, -5]})], [record({l: 256})], [record({h: 64})], [record({m: 20})], 'x', null]) {
+        const decoded = decode('state', encode('state', state({ex: ex})));
+        assert.ok(decoded, JSON.stringify(ex));
+        assert.equal('ex' in decoded, false, JSON.stringify(ex));
+    }
+    const many = Array.from({length: MAX_EXHIBITS + 2}, (v, i) => record({i: 'x-' + i}));
+    assert.equal(decode('state', encode('state', state({ex: many}))).ex.length, MAX_EXHIBITS);
+    // Numbers are rounded as they travel.
+    assert.deepEqual(decode('state', encode('state', state({ex: [record({t: [1.23456, 0.33333, 7]})]}))).ex[0].t,
+        [1.235, 0.333, 7]);
+});

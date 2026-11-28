@@ -236,7 +236,8 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
             !is_string($data->packageid ?? null)
                 || preg_match(\mod_vrroom\local\scene\environment_registry::ROOM_PATTERN, $data->packageid) !== 1
                 || !is_string($data->sha256 ?? null) || preg_match('/^[0-9a-f]{64}$/', $data->sha256) !== 1
-                || ($data->kind ?? '') !== 'room' || !is_array($manifest) || !is_array($manifest['room'] ?? null)
+                || !in_array($data->kind ?? '', ['room', 'exhibit'], true) || !is_array($manifest)
+                || !is_array($manifest[$data->kind] ?? null)
         ) {
             $this->log(
                 'VR room package "' . s((string)($data->packageid ?? '')) . '" is not valid. Skipping it',
@@ -608,12 +609,16 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
             foreach ($fs->get_area_files($context->id, 'mod_vrroom', 'packages', $row->id, 'id', false) as $file) {
                 $sizes[ltrim($file->get_filepath() . $file->get_filename(), '/')] = (int)$file->get_filesize();
             }
-            $room = json_decode($row->manifest, true)['room'] ?? null;
-            $errors = is_array($room) ? \mod_vrroom\local\scene\environment_registry::check_package_room(
-                $row->packageid,
-                $room,
-                new \mod_vrroom\local\packages\package_file_source($row->packageid, $sizes)
-            ) : ['no room'];
+            if ($row->kind === 'exhibit') {
+                $errors = $this->check_exhibit($row, $context);
+            } else {
+                $room = json_decode($row->manifest, true)['room'] ?? null;
+                $errors = is_array($room) ? \mod_vrroom\local\scene\environment_registry::check_package_room(
+                    $row->packageid,
+                    $room,
+                    new \mod_vrroom\local\packages\package_file_source($row->packageid, $sizes)
+                ) : ['no room'];
+            }
             if ($errors) {
                 $this->log('VR room package "' . s($row->packageid) . '" failed its checks: ' . s(implode('; ', $errors))
                     . '. Removing it', backup::LOG_WARNING);
@@ -623,6 +628,39 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
             }
         }
         \mod_vrroom\local\scene\environment_registry::reset_caches();
+    }
+
+    /**
+     * Check a restored exhibit package again, whole: its kept original file (/_package/) is read by the package reader,
+     * must pass, must be the same bytes (SHA-256) and an exhibit; the manifest read now replaces the backup's.
+     *
+     * @param stdClass $row The restored package.
+     * @param \context_module $context The activity.
+     * @return string[] Why it fails, or [].
+     */
+    protected function check_exhibit(stdClass $row, \context_module $context): array {
+        global $DB;
+        $files = get_file_storage()->get_area_files($context->id, 'mod_vrroom', 'packages', $row->id, 'id', false);
+        $zip = null;
+        foreach ($files as $file) {
+            if ($file->get_filepath() === '/_package/') {
+                $zip = make_request_directory() . '/restored.vrpack';
+                $file->copy_content_to($zip);
+            }
+        }
+        if ($zip === null || hash_file('sha256', $zip) !== $row->sha256) {
+            return ['its original file is missing or not the package recorded'];
+        }
+        $read = \mod_vrroom\local\packages\package_reader::read($zip, make_request_directory());
+        if (!$read['ok'] || empty($read['exhibit'])) {
+            return array_map(fn($e) => $e['file'] . ': ' . $e['message'], $read['errors']) ?: ['not an exhibit'];
+        }
+        $DB->set_field('vrroom_packages', 'manifest', json_encode(
+            ['package' => $read['package'], 'room' => [],
+            'exhibit' => $read['exhibit'], 'texts' => $read['texts'], 'stats' => $read['stats']],
+            JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
+        ), ['id' => $row->id]);
+        return [];
     }
 
     /**
@@ -641,11 +679,22 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
             ? $prefix . $this->packagemap[(int)$m[1]] : $pack;
         foreach ($DB->get_records('vrroom_scenes', ['vrroomid' => $vrroom->id], '', 'id, scenejson') as $row) {
             $scene = json_decode($row->scenejson, true);
-            if (
-                is_array($scene) && ($scene['environment']['type'] ?? null) === 'pack'
-                    && is_string($scene['environment']['pack'] ?? null)
-            ) {
+            if (!is_array($scene)) {
+                continue;
+            }
+            $changed = false;
+            if (($scene['environment']['type'] ?? null) === 'pack' && is_string($scene['environment']['pack'] ?? null)) {
                 $scene['environment']['pack'] = $map($scene['environment']['pack']);
+                $changed = true;
+            }
+            // Exhibits placed in the room.
+            foreach (is_array($scene['interactables'] ?? null) ? $scene['interactables'] : [] as $i => $item) {
+                if (is_array($item) && ($item['kind'] ?? null) === 'exhibit' && is_string($item['package'] ?? null)) {
+                    $scene['interactables'][$i]['package'] = $map($item['package']);
+                    $changed = true;
+                }
+            }
+            if ($changed) {
                 $DB->set_field('vrroom_scenes', 'scenejson', json_encode($scene), ['id' => $row->id]);
             }
         }

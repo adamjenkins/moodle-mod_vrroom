@@ -32,6 +32,7 @@ import Pending from 'core/pending';
 import {getStrings} from 'core/str';
 import {Emitter} from 'vrroomruntime_builtin/live/transport';
 import {createMeshTransport} from 'vrroomruntime_builtin/live/mesh';
+import {MAX_EXHIBITS} from 'vrroomruntime_builtin/live/codec';
 import {createVoice} from 'vrroomruntime_builtin/live/voice';
 import {fetchRooms} from 'vrroomruntime_builtin/live/signalling';
 import {createPanel} from 'vrroomruntime_builtin/live/panel';
@@ -106,6 +107,9 @@ const loadTransportFactory = (liveconfig) => {
 
 /** Modes a state message may carry. */
 const MODES = ['3d', 'vr', 'mr', 'ar', 'list'];
+
+/** How many poses a peer's clock offset is taken over. */
+const CLOCK_SAMPLES = 20;
 
 /** How often the own state is sent again, and the panel refreshed (ms). */
 const STATE_INTERVAL = 5000;
@@ -215,6 +219,10 @@ class LiveController extends Emitter {
         this.lastposeat = 0;
         this.actortimer = null;
         this.names = new Map();
+        // Exhibits ("exhibit1"): the own last record of each exhibit changed, most recent last; each peer's clock
+        // offset (the smallest arrival - sent time of its last poses, in ms).
+        this.exhibits = new Map();
+        this.clockoffsets = new Map();
         this.peerstates = new Map();
         this.firstseen = new Map();
         this.statuskey = '';
@@ -1269,6 +1277,7 @@ class LiveController extends Emitter {
         this.names.delete(peerid);
         this.peerstates.delete(peerid);
         this.firstseen.delete(peerid);
+        this.clockoffsets.delete(peerid);
         if (known && this.joined) {
             announce(this.root, this.str('livepeerleft', name));
         }
@@ -1289,6 +1298,7 @@ class LiveController extends Emitter {
             return;
         }
         if (detail.channel === 'pose') {
+            this.noteClock(peerid, message.ts);
             this.emit('pose', {peerid: peerid, pose: message});
         } else if (detail.channel === 'state') {
             const previous = this.peerstates.get(peerid);
@@ -1421,7 +1431,67 @@ class LiveController extends Emitter {
         if (this.slide && carries) {
             state.sl = {s: this.slide.s, p: this.slide.p};
         }
+        // The exhibits last changed ("exhibit1"), at most three, where the transport carries them.
+        const exhibits = typeof this.transport.hasFeature !== 'function' || this.transport.hasFeature('exhibit1');
+        if (this.exhibits.size && exhibits) {
+            state.ex = Array.from(this.exhibits.values()).slice(-MAX_EXHIBITS);
+        }
         this.transport.broadcast('state', state);
+    }
+
+    /**
+     * Show an exhibit's state to everyone (sent with the own state): {i, n, t: [phase, rate, t0], l, h, m}, t0 on this
+     * browser's clock (Date.now()). The record is this person's latest for that exhibit.
+     *
+     * @param {Object} record The record.
+     */
+    setExhibit(record) {
+        this.exhibits.delete(record.i);
+        this.exhibits.set(record.i, Object.assign({}, record));
+        while (this.exhibits.size > MAX_EXHIBITS) {
+            this.exhibits.delete(this.exhibits.keys().next().value);
+        }
+        this.sendState();
+    }
+
+    /**
+     * Whether the transport carries exhibits ("exhibit1").
+     *
+     * @returns {boolean}
+     */
+    sharesExhibits() {
+        return !!this.transport && (typeof this.transport.hasFeature !== 'function' || this.transport.hasFeature('exhibit1'));
+    }
+
+    /**
+     * Keep a peer's clock offset from a pose's send time: the smallest arrival - sent of the last CLOCK_SAMPLES poses
+     * (the one that travelled fastest).
+     *
+     * @param {string} peerid The peer.
+     * @param {number} ts The pose's send time on the peer's clock (ms).
+     */
+    noteClock(peerid, ts) {
+        if (!Number.isFinite(ts)) {
+            return;
+        }
+        const list = this.clockoffsets.get(peerid) || [];
+        list.push(Date.now() - ts);
+        if (list.length > CLOCK_SAMPLES) {
+            list.shift();
+        }
+        this.clockoffsets.set(peerid, list);
+    }
+
+    /**
+     * A time on a peer's clock (ms) as a time on this browser's clock, or the time itself when no pose came yet.
+     *
+     * @param {string} peerid The peer.
+     * @param {number} t Time on its clock.
+     * @returns {number}
+     */
+    localTime(peerid, t) {
+        const list = this.clockoffsets.get(peerid);
+        return list && list.length ? t + Math.min.apply(null, list) : t;
     }
 
     /**

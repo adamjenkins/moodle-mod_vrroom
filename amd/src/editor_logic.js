@@ -29,6 +29,7 @@
 
 import Notification from 'core/notification';
 import Pending from 'core/pending';
+import {eventId} from 'vrroomruntime_builtin/exhibit';
 import Templates from 'core/templates';
 import {getStrings} from 'core/str';
 import {validate} from 'vrroomruntime_builtin/graph';
@@ -276,14 +277,15 @@ const dependentsOf = (objectives, id) => {
  * @param {HTMLElement} container The data-region="vrroom-editor-logic" element.
  * @param {Object} model The editor model (mod_vrroom/editor_model).
  * @param {Object} str Strings by key.
- * @param {Object} options {questions, maxhints, uid, pending}
+ * @param {Object} options {questions, maxhints, uid, pending, exhibits}
  * @param {Object[]} options.questions [{id, label, available}]
  * @param {number} options.maxhints Most hints per objective.
  * @param {string} options.uid Prefix for element ids.
  * @param {Object} options.pending The init Pending, resolved once the panel is drawn.
+ * @param {Function} options.exhibits () → the exhibits the activity may place (their parts and moments are targets).
  * @returns {Promise<Object>} {refresh(), destroy()}
  */
-const build = (container, model, str, {questions, maxhints, uid, pending}) => {
+const build = (container, model, str, {questions, maxhints, uid, pending, exhibits}) => {
     let destroyed = false;
     let sequence = 0;
 
@@ -338,9 +340,22 @@ const build = (container, model, str, {questions, maxhints, uid, pending}) => {
         .map((z) => ({value: String(z.id), label: String(z.name || z.id)}));
     const interactablesOf = (scene) => list(scene.interactables).filter(isObject)
         .map((item) => ({value: String(item.id), label: String(item.name || item.id)}));
-    // What an "interact" task can name: the room's objects and its people ("talk to").
+    // An exhibit's parts ("looked at the outlet valve") and marked moments ("reached delivery"), as their events.
+    const exhibitTargetsOf = (scene) => {
+        const found = [];
+        list(scene.interactables).filter((i) => isObject(i) && i.kind === 'exhibit').forEach((item) => {
+            const ex = list(exhibits()).find((e) => e.key === item.package);
+            const name = String(item.name || item.id);
+            list(ex && ex.parts).forEach((part) => found.push({value: eventId(String(item.id), 'part', part.node),
+                label: `${name}: ${part.title || part.node}`}));
+            list(ex && ex.time && ex.time.markers).forEach((m) => found.push({value: eventId(String(item.id), 'marker', m.id),
+                label: `${name}: ${m.title || m.id}`}));
+        });
+        return found;
+    };
+    // What an "interact" task can name: the room's objects, its people ("talk to") and its exhibits' parts and moments.
     const talkablesOf = (scene) => interactablesOf(scene).concat(list(scene.characters).filter(isObject)
-        .map((c) => ({value: String(c.id), label: String(c.name || c.id)})));
+        .map((c) => ({value: String(c.id), label: String(c.name || c.id)})), exhibitTargetsOf(scene));
     const hideablesOf = (scene) => interactablesOf(scene).concat(list(scene.props).filter(isObject)
         .map((p) => ({value: String(p.id), label: String(p.name || p.id)})));
     const mediaOf = (scene) => list(scene.interactables).filter((i) => isObject(i) && i.kind === 'media')
@@ -1171,7 +1186,8 @@ const setup = (container, model, context) => {
         keys.forEach((key, i) => {
             str[key] = values[i];
         });
-        return build(container, model, str, {questions: questions, maxhints: maxhints, uid: uid, pending: pending});
+        return build(container, model, str, {questions: questions, maxhints: maxhints, uid: uid, pending: pending,
+            exhibits: () => info.exhibits});
     }).catch((error) => {
         pending.resolve();
         Notification.exception(error);

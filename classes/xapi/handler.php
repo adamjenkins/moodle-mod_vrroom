@@ -24,6 +24,7 @@ use mod_vrroom\local\attempt\attempt_manager;
 use mod_vrroom\local\attempt\event_store;
 use mod_vrroom\local\graph\evaluator;
 use mod_vrroom\local\instance_manager;
+use mod_vrroom\local\packages\exhibit_view;
 use mod_vrroom\local\launch\config_builder;
 use mod_vrroom\local\questions\mode;
 use mod_vrroom\local\xapi\iri;
@@ -380,6 +381,13 @@ class handler extends \core_xapi\handler {
                     foreach ($scene['interactables'] ?? [] as $item) {
                         if (isset($item['id'])) {
                             $entry['objects'][(string)$item['id']] = true;
+                        }
+                        // An exhibit: <id>-part-<node> for a part looked at, <id>-marker-<id> for a moment reached.
+                        if (($item['kind'] ?? '') === 'exhibit' && isset($item['id'])) {
+                            $row = exhibit_view::package_of($item['package'] ?? null, $vrroomid);
+                            foreach ($row ? exhibit_view::event_ids((string)$item['id'], $row->data) : [] as $eventid) {
+                                $entry['objects'][$eventid] = true;
+                            }
                         }
                     }
                     // A character is talked to: "interacted" on its id, and on <id>-<ending> for a dialogue's ending.

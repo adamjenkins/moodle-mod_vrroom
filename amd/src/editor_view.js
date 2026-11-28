@@ -390,6 +390,10 @@ export const init = (stage, model, context) => {
         }
         if (ref.kind === 'interactable') {
             const item = findRef(model.getDocument(), ref);
+            if (item && item.kind === 'exhibit') {
+                // An exhibit keeps its package's size.
+                return ['translate', 'rotate'];
+            }
             return item && item.kind === 'hotspot' ? MODES.hotspot : MODES.interactable;
         }
         return MODES[ref.kind] || [];
@@ -411,7 +415,8 @@ export const init = (stage, model, context) => {
         }
         selectionbox = new THREE.BoxHelper(object, SELECTIONCOLOUR);
         scene3.add(selectionbox);
-        if (photomode) {
+        if (photomode || placing) {
+            // While a new thing waits for its click, its arrows stay away (they would take the click).
             // Things in a photo room move by clicking the photo or by the inspector's direction fields.
             gizmo.detach();
             return;
@@ -654,6 +659,9 @@ export const init = (stage, model, context) => {
             textureloader: textureloader,
             resolveUrl: resolveUrl,
             editor: true,
+            // An exhibit's package, from the editor's list of exhibits (its model's address and size).
+            exhibit: (item) => (Array.isArray(context.info.exhibits) ? context.info.exhibits : [])
+                .find((e) => e.key === item.package) || null,
             maxTextureSize: renderer.capabilities.maxTextureSize,
             hidden: hiddenSet(),
             roomName: (sceneid) => {
@@ -1004,6 +1012,7 @@ export const init = (stage, model, context) => {
     const stopPlacing = () => {
         placing = null;
         mover.setPlacing(null);
+        attachGizmo();
     };
 
     /**
@@ -1443,6 +1452,7 @@ export const init = (stage, model, context) => {
             return;
         }
         placing = ref;
+        gizmo.detach();
         mover.setPlacing(displayName(findRef(model.getDocument(), ref)));
     };
 

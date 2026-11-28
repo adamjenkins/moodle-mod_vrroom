@@ -1,0 +1,175 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace mod_vrroom\local\packages;
+
+use mod_vrroom\local\scene\scene_validator;
+
+/**
+ * Exhibit packages (slice 2): reading and refusing them, keeping them, describing them, their event ids, and an
+ * exhibit placed in a room.
+ *
+ * The valid package is the plain test exhibit (tests/fixtures/test-pump-0.1.0.vrpack, made by the room kit:
+ * dev-docs/mavr/moodle-mod_vrroom/exhibits/test-pump/make.py); each broken one is it changed in one way.
+ *
+ * @package    mod_vrroom
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+#[\PHPUnit\Framework\Attributes\CoversClass(package_reader::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(exhibit_view::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(scene_validator::class)]
+final class exhibit_test extends \advanced_testcase {
+    /**
+     * A copy of the test pump, changed by a callback.
+     *
+     * @param callable|null $change Gets the open \ZipArchive and package.json as an array (to change).
+     * @return string The .vrpack file.
+     */
+    private function pump(?callable $change = null): string {
+        $copy = make_request_directory() . '/pump.vrpack';
+        copy(__DIR__ . '/../../fixtures/test-pump-0.1.0.vrpack', $copy);
+        if ($change) {
+            $zip = new \ZipArchive();
+            $this->assertTrue($zip->open($copy));
+            $package = json_decode($zip->getFromName('package.json'), true);
+            $change($zip, $package);
+            $zip->addFromString('package.json', json_encode($package));
+            $zip->close();
+        }
+        return $copy;
+    }
+
+    /**
+     * The refusal messages of a package, one string.
+     *
+     * @param string $zip The package.
+     * @return string
+     */
+    private function refusal(string $zip): string {
+        $read = package_reader::read($zip, make_request_directory());
+        $this->assertFalse($read['ok']);
+        return implode("\n", array_map(fn($e) => "{$e['file']} {$e['key']}: {$e['message']}", $read['errors']));
+    }
+
+    public function test_pump_reads(): void {
+        $read = package_reader::read($this->pump(), make_request_directory());
+        $this->assertTrue($read['ok'], json_encode($read['errors']));
+        $this->assertSame([], $read['room']);
+        $exhibit = $read['exhibit'];
+        $this->assertSame('models/pump.glb', $exhibit['model']);
+        $this->assertSame(['Cylinder', 'Piston', 'InletValve', 'OutletValve'], array_column($exhibit['parts'], 'node'));
+        $this->assertSame(['Stroke'], $exhibit['time']['clips']);
+        $this->assertSame(['intake', 'delivery'], array_column($exhibit['time']['markers'], 'id'));
+        $this->assertSame(2.0, $exhibit['time']['loop']);
+    }
+
+    public function test_broken_exhibits_refused(): void {
+        $this->assertStringContainsString(
+            'must name a node of the model',
+            $this->refusal($this->pump(function ($zip, &$package) {
+                $package['parts'][0]['node'] = 'NoSuchNode';
+            }))
+        );
+        $this->assertStringContainsString(
+            'must list clips of the model',
+            $this->refusal($this->pump(function ($zip, &$package) {
+                $package['time']['clips'] = ['Spin'];
+            }))
+        );
+        $this->assertStringContainsString('within the loop', $this->refusal($this->pump(function ($zip, &$package) {
+            $package['time']['markers'][1]['t'] = 9.0;
+        })));
+        $this->assertStringContainsString(
+            'must be the id of one of the layers',
+            $this->refusal($this->pump(function ($zip, &$package) {
+                $package['parts'][1]['layer'] = 'nolayer';
+            }))
+        );
+        $this->assertStringContainsString(
+            'is not shown by this version of VR room yet',
+            $this->refusal($this->pump(function ($zip, &$package) {
+                $package['cut'] = ['planes' => 'free'];
+            }))
+        );
+        $this->assertStringContainsString('fact sheet', $this->refusal($this->pump(function ($zip, &$package) {
+            $zip->deleteName('FACTS.md');
+        })));
+    }
+
+    public function test_store_describe_and_event_ids(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $vrroom = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id]);
+        $other = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id]);
+        $id = package_store::upload($this->pump(), (int)$vrroom->id, 2)['id'];
+        $this->assertSame('exhibit', $DB->get_field('vrroom_packages', 'kind', ['id' => $id]));
+
+        // The activity may use it; another activity may not.
+        $row = exhibit_view::package_of('pkg' . $id, (int)$vrroom->id);
+        $this->assertNotNull($row);
+        $this->assertNull(exhibit_view::package_of('pkg' . $id, (int)$other->id));
+        $this->assertNull(exhibit_view::package_of('room1', (int)$vrroom->id));
+        $this->assertCount(1, package_store::exhibits((int)$vrroom->id));
+        $this->assertCount(0, package_store::exhibits((int)$other->id));
+
+        $described = exhibit_view::describe($row);
+        $this->assertSame('Test pump', $described['title']);
+        $this->assertSame('Outlet valve', $described['parts'][3]['title']);
+        $this->assertSame('Delivery', $described['time']['markers'][1]['title']);
+        $this->assertStringContainsString('/mod/vrroom/packagefile.php/' . $id . '/', $described['url']);
+        $this->assertStringEndsWith('/models/pump.glb', $described['url']);
+
+        $ids = exhibit_view::event_ids('x-1', $row->data);
+        $this->assertSame(['x-1', 'x-1-part-cylinder', 'x-1-part-piston', 'x-1-part-inletvalve', 'x-1-part-outletvalve',
+            'x-1-marker-intake', 'x-1-marker-delivery'], $ids);
+        $long = exhibit_view::event_id(str_repeat('a', 40), 'marker', 'a-very-long-marker-name');
+        $this->assertLessThanOrEqual(64, strlen($long));
+        $this->assertMatchesRegularExpression(scene_validator::ID_PATTERN, $long);
+    }
+
+    public function test_room_refuses_an_exhibit_file(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $errors = [];
+        $draft = file_get_unused_draft_itemid();
+        get_file_storage()->create_file_from_pathname(['contextid' => \context_user::instance(2)->id, 'component' => 'user',
+            'filearea' => 'draft', 'itemid' => $draft, 'filepath' => '/', 'filename' => 'pump.vrpack'], $this->pump());
+        package_form::validate(['env' => package_form::CHOICE, 'file' => $draft], 'file', 'env', $errors);
+        $this->assertSame(get_string('packageisexhibit', 'mod_vrroom'), $errors['file']);
+    }
+
+    public function test_exhibit_item_validated(): void {
+        $item = ['id' => 'x-1', 'kind' => 'exhibit', 'name' => 'Pump', 'position' => [0, 0, 0], 'package' => 'pkg7',
+            'tools' => ['parts' => true, 'time' => false], 'opens_with' => ['t' => 1.0, 'speed' => 0.5, 'paused' => true,
+            'layers' => ['casing']], 'follow' => false];
+        $scene = ['id' => 'scene1', 'name' => 'Room', 'environment' => ['type' => 'preset', 'preset' => 'hall'],
+            'spawn' => [['id' => 's1', 'position' => [0, 0, 0], 'yaw' => 0]], 'interactables' => [$item]];
+        $this->assertSame([], array_values(array_filter(
+            scene_validator::validate($scene),
+            fn($e) => str_contains($e, 'interactables')
+        )));
+        $bad = $scene;
+        $bad['interactables'][0] = array_merge($item, ['package' => 'room1', 'tools' => ['cut' => true],
+            'opens_with' => ['speed' => 99], 'follow' => 'yes']);
+        $errors = implode("\n", scene_validator::validate($bad));
+        foreach (['package must name an exhibit package', 'tools: cut', 'opens_with.speed', 'follow must be'] as $expected) {
+            $this->assertStringContainsString($expected, $errors);
+        }
+    }
+}

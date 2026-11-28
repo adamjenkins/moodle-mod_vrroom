@@ -52,6 +52,7 @@ import {createSlides} from 'vrroomruntime_builtin/slides';
 import {applySlotPictures} from 'vrroomruntime_builtin/slotpictures';
 import {createSeats} from 'vrroomruntime_builtin/seats';
 import {createScreens} from 'vrroomruntime_builtin/screens';
+import {createExhibits} from 'vrroomruntime_builtin/exhibit';
 import {createCharacters} from 'vrroomruntime_builtin/characters';
 import {createCreatures} from 'vrroomruntime_builtin/creatures';
 import {stairAt, stairTarget} from 'vrroomruntime_builtin/stairs';
@@ -1728,7 +1729,7 @@ const run = (p) => {
                 .catch((e) => Log.debug(e));
         },
         onClick: (ndc) => {
-            if (slides.click(ndc) || screens.click(ndc) || characters.click(ndc)) {
+            if (slides.click(ndc) || screens.click(ndc) || exhibits.click(ndc) || characters.click(ndc)) {
                 return true;
             }
             const pad = pickPad(ndc);
@@ -2014,6 +2015,16 @@ const run = (p) => {
             }
         },
         helpLines: Array.from(root.querySelectorAll('[data-guide-lectern]')),
+    });
+    // Exhibits (exhibit.js): parts, layers and time, shared in a live room like the slides.
+    const exhibits = createExhibits(THREE, {
+        camera: camera, canvas: canvas, root: root,
+        position: () => controls.getPosition(),
+        announce: (text) => announce(root, text),
+        record: (objectid) => session.record('interacted', 'object', objectid, sceneid()),
+        live: p.live,
+        mayPresent: (atexhibit) => !p.live || !!config.canpresent || (Number(config.presenters) === 1 && atexhibit),
+        presentersAtExhibit: () => Number(config.presenters) === 1,
     });
     // Scripted characters (characters.js): the avatar code loads only for a room that has some.
     const characters = createCharacters(THREE, {
@@ -2577,6 +2588,7 @@ const run = (p) => {
         applySlotPictures(panorama ? null : current.handle.root, current.doc);
         // After the slot pictures: a screen with a deck hides the room's own picture there.
         screens.setRoom(panorama ? null : current.handle.root, current.doc.environment, current.handle.environment);
+        exhibits.setRoom(panorama ? null : current.handle);
         characters.setRoom(panorama ? null : current.handle.root, current.doc);
         creatures.setRoom(panorama ? null : current.handle.root, current.doc, current.handle.environment);
         setStages();
@@ -2750,6 +2762,7 @@ const run = (p) => {
         }
         guide.update(dt);
         slides.update(dt);
+        exhibits.update();
         seats.update(dt);
         characters.update(dt, performance.now());
         creatures.update(dt, performance.now());
@@ -2869,6 +2882,7 @@ const run = (p) => {
             return seats.pickAt({x: (x - rect.left) / rect.width * 2 - 1, y: -((y - rect.top) / rect.height) * 2 + 1});
         },
         slide: (screen) => screens.current(screen),
+        exhibit: (id) => exhibits.state(id),
         peers: () => (avatars ? avatars.getPeerPositions3D() : []),
         movement: () => controls.getMovement(),
         setMovement: (state) => controls.setMovement(state),
@@ -2962,6 +2976,7 @@ const run = (p) => {
             coach.dispose();
             roleplay.dispose();
             slides.dispose();
+            exhibits.dispose();
             seats.dispose();
             screens.dispose();
             characters.dispose();

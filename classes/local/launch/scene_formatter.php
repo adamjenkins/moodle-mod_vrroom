@@ -103,6 +103,9 @@ final class scene_formatter {
                 }
                 if ($list === 'interactables') {
                     $item = self::place_in_slot($item, $scene['environment']['slots'] ?? []);
+                    if (($item['kind'] ?? '') === 'exhibit') {
+                        $item = self::prepare_exhibit($item, $context);
+                    }
                 }
                 $scene[$list][$i] = $item;
             }
@@ -111,6 +114,30 @@ final class scene_formatter {
             $scene['characters'] = self::prepare_characters($scene['characters'], $context);
         }
         return $scene;
+    }
+
+    /**
+     * An exhibit for the viewer: its package's description (model address, parts, layers, time, texts in the user's
+     * language), or missing when the activity may not use that package (another activity's, or deleted).
+     *
+     * @param array $item The exhibit item.
+     * @param \context $context The activity's context.
+     * @return array
+     */
+    private static function prepare_exhibit(array $item, \context $context): array {
+        $vrroomid = 0;
+        if ($context instanceof \context_module) {
+            $cm = get_coursemodule_from_id('vrroom', $context->instanceid);
+            $vrroomid = $cm ? (int)$cm->instance : 0;
+        }
+        $row = $vrroomid ? \mod_vrroom\local\packages\exhibit_view::package_of($item['package'] ?? null, $vrroomid) : null;
+        if (!$row) {
+            $item['missing'] = true;
+            unset($item['exhibit']);
+            return $item;
+        }
+        $item['exhibit'] = \mod_vrroom\local\packages\exhibit_view::describe($row);
+        return $item;
     }
 
     /**

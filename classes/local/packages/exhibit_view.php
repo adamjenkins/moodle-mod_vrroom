@@ -1,0 +1,141 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace mod_vrroom\local\packages;
+
+use mod_vrroom\local\scene\environment_registry;
+use mod_vrroom\local\scene\scene_validator;
+
+/**
+ * An exhibit package as the room editor and the viewer use it (DESIGN-exhibit-framework-BUILD sections 2.2 and 3):
+ * its texts in the user's language (else English), the address of its model and preview (packagefile.php), its size,
+ * layers, parts and time; and the event ids a placed exhibit can send (section 1, correction 6).
+ *
+ * @package    mod_vrroom
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+final class exhibit_view {
+    /** @var int Longest event id (scene_validator and graph_validator ID_PATTERN). */
+    public const ID_LENGTH = 64;
+
+    /**
+     * The exhibit package an item names, when the activity may use it: its own copy, or (until the room is saved,
+     * which pins it) one of the site library.
+     *
+     * @param mixed $package The item's package (pkg<id>).
+     * @param int $vrroomid The activity.
+     * @return \stdClass|null The row, with data (the decoded manifest).
+     */
+    public static function package_of($package, int $vrroomid): ?\stdClass {
+        if (!is_string($package) || preg_match(scene_validator::PACKAGE_PATTERN, $package) !== 1) {
+            return null;
+        }
+        $row = package_store::get((int)substr($package, strlen(environment_registry::PACKAGE_PREFIX)));
+        if (!$row || $row->kind !== 'exhibit' || !in_array((int)$row->vrroomid, [$vrroomid, 0], true)) {
+            return null;
+        }
+        return $row;
+    }
+
+    /**
+     * What the editor and the viewer need of an exhibit package.
+     *
+     * @param \stdClass $row The package (package_store::get()).
+     * @return array {key, id, version, title, summary, size, url, previewurl, layers, parts, time}
+     */
+    public static function describe(\stdClass $row): array {
+        $data = $row->data ?? (json_decode($row->manifest, true) ?: []);
+        $exhibit = $data['exhibit'] ?? [];
+        $text = fn($key) => self::text($data, $key);
+        $url = fn($path) => \moodle_url::make_file_url(
+            '/mod/vrroom/packagefile.php',
+            '/' . $row->id . '/' . substr($row->sha256, 0, 16) . '/' . $path
+        )->out(false);
+        $time = $exhibit['time'] ?? null;
+        return [
+            'key' => environment_registry::PACKAGE_PREFIX . $row->id,
+            'id' => $row->packageid,
+            'version' => $row->version,
+            'title' => $text($data['package']['title'] ?? '') ?: $row->title,
+            'summary' => $text($data['package']['summary'] ?? ''),
+            'size' => array_map('floatval', $exhibit['size'] ?? [1, 1, 1]),
+            'url' => $url($exhibit['model'] ?? 'models/model.glb'),
+            'previewurl' => $url('preview.jpg'),
+            'library' => (int)$row->vrroomid === 0,
+            'layers' => array_map(fn($l) => ['id' => $l['id'], 'title' => $text($l['title']), 'xray' => !empty($l['xray']),
+                'default' => !empty($l['default'])], $exhibit['layers'] ?? []),
+            'parts' => array_map(fn($p) => ['node' => $p['node'], 'title' => $text($p['title']),
+                'text' => $text($p['text'] ?? ''), 'layer' => $p['layer'] ?? null], $exhibit['parts'] ?? []),
+            'time' => $time ? ['clips' => $time['clips'], 'loop' => (float)$time['loop'], 'unit' => $text($time['unit'] ?? ''),
+                'speeds' => $time['speeds'], 'markers' => array_map(fn($m) => ['id' => $m['id'], 't' => (float)$m['t'],
+                'title' => $text($m['title'])], $time['markers'] ?? [])] : null,
+        ];
+    }
+
+    /**
+     * The event ids a placed exhibit sends (as 'interacted' with an object): the exhibit itself, each part, each
+     * marker reached.
+     *
+     * @param string $itemid The placed exhibit's id.
+     * @param array $data The package's decoded manifest.
+     * @return string[]
+     */
+    public static function event_ids(string $itemid, array $data): array {
+        $ids = [$itemid];
+        foreach ($data['exhibit']['parts'] ?? [] as $part) {
+            $ids[] = self::event_id($itemid, 'part', $part['node']);
+        }
+        foreach ($data['exhibit']['time']['markers'] ?? [] as $marker) {
+            $ids[] = self::event_id($itemid, 'marker', $marker['id']);
+        }
+        return $ids;
+    }
+
+    /**
+     * The id of a part's or a marker's event: <exhibit>-part-<node> or <exhibit>-marker-<id>, the name as lower-case
+     * letters, digits and dashes, cut so that the whole id is at most ID_LENGTH characters (the scene and task ids'
+     * limit). mod_vrroom's viewer (vrroomruntime_builtin/exhibit) makes the same ids.
+     *
+     * @param string $itemid The placed exhibit's id.
+     * @param string $what part or marker.
+     * @param string $name The part's node or the marker's id.
+     * @return string
+     */
+    public static function event_id(string $itemid, string $what, string $name): string {
+        $prefix = $itemid . '-' . $what . '-';
+        $slug = trim(preg_replace('/[^a-z0-9]+/', '-', strtolower($name)), '-') ?: $what;
+        $slug = rtrim(substr($slug, 0, max(1, self::ID_LENGTH - strlen($prefix))), '-') ?: $what[0];
+        return $prefix . $slug;
+    }
+
+    /**
+     * A text of the package in the user's language, else English; '' when the key is empty or missing.
+     *
+     * @param array $data The package's decoded manifest.
+     * @param string $key The text's key.
+     * @return string Plain text.
+     */
+    public static function text(array $data, string $key): string {
+        if ($key === '') {
+            return '';
+        }
+        $texts = $data['texts'] ?? [];
+        $lang = current_language();
+        $text = $texts[$lang][$key] ?? $texts[explode('_', $lang)[0]][$key] ?? $texts['en'][$key] ?? '';
+        return clean_param((string)$text, PARAM_TEXT);
+    }
+}

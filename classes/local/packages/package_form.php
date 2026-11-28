@@ -89,6 +89,10 @@ final class package_form {
             $errors[$field] = self::describe($read['errors']);
             return null;
         }
+        if (!empty($read['exhibit'])) {
+            $errors[$field] = get_string('packageisexhibit', 'mod_vrroom');
+            return null;
+        }
         $anchors = count($read['room']['anchors'] ?? []);
         foreach ($read['room']['levels'] ?? [] as $level) {
             $anchors += count(is_array($level) ? ($level['anchors'] ?? []) : []);

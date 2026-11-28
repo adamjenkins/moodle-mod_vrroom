@@ -23,11 +23,13 @@ use mod_vrroom\local\packages\package_reader;
 use mod_vrroom\local\packages\package_store;
 
 /**
- * "Upload a room file" in the room editor's Surroundings: a room package (.vrpack) kept as the activity's own copy.
+ * "Upload a room file" in the room editor's Surroundings, and "Upload an exhibit file" in its Add > Exhibit: a package
+ * (.vrpack) kept as the activity's own copy.
  *
- * The form's validation reads the package and lists every reason a refused one has; on success it returns the room's
- * key and its description for the editor (editor_manager::client_room()), which then puts the room in the room list
- * and makes it the current room's surroundings (one undoable step, saved with the room).
+ * The form's validation reads the package and lists every reason a refused one has (a room where an exhibit is wanted,
+ * or the other way round, too); on success it returns, for a room, its key and its description for the editor
+ * (editor_manager::client_room()), which then makes it the current room's surroundings, and for an exhibit its
+ * description (editor_manager::client_exhibit()), which the editor then places.
  *
  * @package    mod_vrroom
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -41,6 +43,8 @@ class package_upload extends \core_form\dynamic_form {
         $mform = $this->_form;
         $mform->addElement('hidden', 'cmid');
         $mform->setType('cmid', PARAM_INT);
+        $mform->addElement('hidden', 'kind');
+        $mform->setType('kind', PARAM_ALPHA);
         $mform->addElement(
             'filepicker',
             'package',
@@ -69,8 +73,21 @@ class package_upload extends \core_form\dynamic_form {
         $read = package_reader::read($zip, make_request_directory());
         if (!$read['ok']) {
             $errors['package'] = package_form::describe($read['errors']);
+        } else if (!empty($read['exhibit']) && $this->kind() === 'room') {
+            $errors['package'] = get_string('packageisexhibit', 'mod_vrroom');
+        } else if (empty($read['exhibit']) && $this->kind() === 'exhibit') {
+            $errors['package'] = get_string('packageisroom', 'mod_vrroom');
         }
         return $errors;
+    }
+
+    /**
+     * What is uploaded: a room or an exhibit.
+     *
+     * @return string room or exhibit
+     */
+    private function kind(): string {
+        return $this->optional_param('kind', 'room', PARAM_ALPHA) === 'exhibit' ? 'exhibit' : 'room';
     }
 
     /**
@@ -96,7 +113,7 @@ class package_upload extends \core_form\dynamic_form {
      * The form's defaults.
      */
     public function set_data_for_dynamic_submission(): void {
-        $this->set_data(['cmid' => (int)$this->optional_param('cmid', 0, PARAM_INT)]);
+        $this->set_data(['cmid' => (int)$this->optional_param('cmid', 0, PARAM_INT), 'kind' => $this->kind()]);
     }
 
     /**
@@ -111,7 +128,7 @@ class package_upload extends \core_form\dynamic_form {
     /**
      * Keep the package as the activity's own copy.
      *
-     * @return array {key, room: the editor's description of it}
+     * @return array {key, room: the editor's description of it} for a room; {exhibit: its description} for an exhibit
      */
     public function process_dynamic_submission() {
         global $USER;
@@ -122,7 +139,11 @@ class package_upload extends \core_form\dynamic_form {
         if (!$result['ok']) {
             throw new \moodle_exception('packagerefused', 'mod_vrroom', '', package_form::describe($result['errors']));
         }
-        $key = package_form::key(package_store::get($result['id']));
+        $row = package_store::get($result['id']);
+        if ($row->kind === 'exhibit') {
+            return ['exhibit' => editor_manager::client_exhibit($row)];
+        }
+        $key = package_form::key($row);
         return ['key' => $key, 'room' => editor_manager::client_room($key)];
     }
 

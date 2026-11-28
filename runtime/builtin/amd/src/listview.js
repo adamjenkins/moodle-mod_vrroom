@@ -95,6 +95,25 @@ const questionSlot = (item, content) => {
 };
 
 /**
+ * An exhibit in the list: what it is, its parts and what each does, its marked moments (the 3D tools' words).
+ *
+ * @param {Object} item Interactable.
+ * @returns {Object|null}
+ */
+const exhibitContext = (item) => {
+    if (item.kind !== 'exhibit' || !item.exhibit) {
+        return null;
+    }
+    const markers = (item.exhibit.time && item.exhibit.time.markers) || [];
+    return {
+        summary: plainText(item.exhibit.summary || ''),
+        parts: (item.exhibit.parts || []).map((p) => ({title: plainText(p.title || p.node), text: plainText(p.text || '')})),
+        hasmoments: markers.length > 0,
+        moments: markers.map((m) => ({title: plainText(m.title || m.id)})),
+    };
+};
+
+/**
  * Template context of one item (labels that need strings are filled in later).
  *
  * @param {Object} item Interactable.
@@ -122,6 +141,7 @@ const itemContext = (item, scene, hidden, usable) => {
         // A picture's own description when the teacher wrote one, else its title.
         alt: plainText(item.kind === 'image' && item.alt ? item.alt : title),
         ismodel: item.kind === 'model',
+        exhibit: exhibitContext(item),
         isaudio: !!mediaurl && item.media === 'audio',
         isvideo: !!mediaurl && item.media === 'video',
         mediaurl: mediaurl,

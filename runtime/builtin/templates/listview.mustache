@@ -30,6 +30,7 @@
 
     Item fields: id, sceneid, title (plain text), html (server-formatted), text (plain text),
     imageurl, alt (a picture's description, else its title), ismodel, isaudio, isvideo, mediaurl,
+    exhibit (null, or an exhibit's summary, parts: [{title, text}], hasmoments, moments: [{title}]),
     portaltext (plain text), uselabel (plain text,
     empty when the item has no use button), hidden, slot, contentmedia (a hotspot's pictures, audio
     and video: list of {url, alt, isimage, isaudio, isvideo}); others also roomlabel.
@@ -95,6 +96,11 @@
                             {{#text}}<p>{{text}}</p>{{/text}}
                             {{#imageurl}}<img class="img-fluid" src="{{imageurl}}" alt="{{alt}}">{{/imageurl}}
                             {{#ismodel}}<p class="text-muted">{{#str}}modelinlist, vrroomruntime_builtin{{/str}}</p>{{/ismodel}}
+                            {{#exhibit}}
+                            {{#summary}}<p>{{summary}}</p>{{/summary}}
+                            <dl class="vrroom-list-exhibit">{{#parts}}<dt>{{title}}</dt><dd>{{text}}</dd>{{/parts}}</dl>
+                            {{#hasmoments}}<p class="mb-1">{{#str}}exhibitmoments, vrroomruntime_builtin{{/str}}:</p><ul>{{#moments}}<li>{{title}}</li>{{/moments}}</ul>{{/hasmoments}}
+                            {{/exhibit}}
                             {{#isaudio}}<audio controls preload="none" src="{{mediaurl}}" aria-label="{{title}}" data-region="vrroom-media" data-item="{{id}}" data-scene="{{sceneid}}"></audio>{{/isaudio}}
                             {{#isvideo}}<video controls preload="none" class="w-100" src="{{mediaurl}}" aria-label="{{title}}" data-region="vrroom-media" data-item="{{id}}" data-scene="{{sceneid}}"></video>{{/isvideo}}
                             {{#portaltext}}<p>{{portaltext}}</p>{{/portaltext}}
@@ -129,6 +135,11 @@
                     {{#text}}<p>{{text}}</p>{{/text}}
                     {{#imageurl}}<img class="img-fluid" src="{{imageurl}}" alt="{{alt}}">{{/imageurl}}
                     {{#ismodel}}<p class="text-muted">{{#str}}modelinlist, vrroomruntime_builtin{{/str}}</p>{{/ismodel}}
+                    {{#exhibit}}
+                    {{#summary}}<p>{{summary}}</p>{{/summary}}
+                    <dl class="vrroom-list-exhibit">{{#parts}}<dt>{{title}}</dt><dd>{{text}}</dd>{{/parts}}</dl>
+                    {{#hasmoments}}<p class="mb-1">{{#str}}exhibitmoments, vrroomruntime_builtin{{/str}}:</p><ul>{{#moments}}<li>{{title}}</li>{{/moments}}</ul>{{/hasmoments}}
+                    {{/exhibit}}
                     {{#isaudio}}<audio controls preload="none" src="{{mediaurl}}" aria-label="{{title}}" data-region="vrroom-media" data-item="{{id}}" data-scene="{{sceneid}}"></audio>{{/isaudio}}
                     {{#isvideo}}<video controls preload="none" class="w-100" src="{{mediaurl}}" aria-label="{{title}}" data-region="vrroom-media" data-item="{{id}}" data-scene="{{sceneid}}"></video>{{/isvideo}}
                     {{#slot}}<div data-region="vrroom-question" data-slot="{{slot}}"></div>{{/slot}}

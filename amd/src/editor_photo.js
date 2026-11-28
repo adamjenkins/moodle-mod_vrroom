@@ -41,7 +41,7 @@ export const LIMITS = Object.freeze({
 });
 
 /** Kinds of thing that make no sense in a photo room (no walking, no floor, no furniture). */
-export const PHOTO_EXCLUDED = Object.freeze(['zone', 'spawn', 'prop', 'grabbable']);
+export const PHOTO_EXCLUDED = Object.freeze(['zone', 'spawn', 'prop', 'grabbable', 'exhibit']);
 
 /** Interactable kinds drawn as flat panels, turned to face the centre. */
 const PLANES = ['image', 'text', 'portal', 'media'];

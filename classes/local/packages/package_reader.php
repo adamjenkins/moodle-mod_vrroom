@@ -42,6 +42,21 @@ final class package_reader {
     /** @var string package.json's schema. */
     public const SCHEMA = 'vrroom-package/1';
 
+    /** @var string[] Exhibit keys of later slices (cutaway, explode, scale travel, readouts, simulations). */
+    public const LATER_KEYS = ['cut', 'explode', 'inside', 'readouts', 'sim'];
+
+    /** @var string Pattern of a layer or marker id. */
+    public const NAME_PATTERN = '/^[a-z0-9][a-z0-9-]{0,39}$/';
+
+    /** @var int Most layers of an exhibit. */
+    public const MAX_LAYERS = 8;
+
+    /** @var int Most parts of an exhibit (part indexes travel in the live state). */
+    public const MAX_PARTS = 64;
+
+    /** @var int Most time markers of an exhibit. */
+    public const MAX_MARKERS = 20;
+
     /** @var string[] Folders a package may have. */
     public const FOLDERS = ['models', 'media', 'lang'];
 
@@ -102,8 +117,10 @@ final class package_reader {
         if ($this->errors) {
             return ['errors' => $this->errors] + $result;
         }
-        [$package, $room, $texts] = $this->package($files, $stats);
-        return ['ok' => !$this->errors, 'errors' => $this->errors, 'package' => $package, 'room' => $room,
+        [$package, $content, $texts] = $this->package($files, $stats);
+        $exhibit = ($package['kind'] ?? null) === 'exhibit';
+        return ['ok' => !$this->errors, 'errors' => $this->errors, 'package' => $package,
+            'room' => $exhibit ? [] : $content, 'exhibit' => $exhibit ? $content : null,
             'texts' => $texts, 'files' => $files, 'stats' => $stats];
     }
 
@@ -402,8 +419,9 @@ final class package_reader {
             $this->fail('package.json', 'schema', 'must be "' . self::SCHEMA . '"');
             return [[], [], $texts];
         }
-        if (($package['kind'] ?? null) !== 'room') {
-            $this->fail('package.json', 'kind', 'must be "room" (exhibit packages come with a later version of VR room)');
+        $kind = $package['kind'] ?? null;
+        if ($kind !== 'room' && $kind !== 'exhibit') {
+            $this->fail('package.json', 'kind', 'must be "room" or "exhibit"');
             return [[], [], $texts];
         }
         $id = $package['id'] ?? null;
@@ -461,11 +479,14 @@ final class package_reader {
         if (array_key_exists('review', $package) && !is_array($package['review'])) {
             $this->fail('package.json', 'review', 'must be an object {by, date, scope} or {}');
         }
+        if (!isset($files['preview.jpg'])) {
+            $this->fail('preview.jpg', '', 'is missing: a package needs a preview picture (at most 1280 × 720)');
+        }
+        if ($kind === 'exhibit') {
+            return [$package, $this->exhibit($package, $files, $stats, $texts), $texts];
+        }
         if (!isset($files['room.glb'])) {
             $this->fail('room.glb', '', 'is missing: a room package needs its model');
-        }
-        if (!isset($files['preview.jpg'])) {
-            $this->fail('preview.jpg', '', 'is missing: a room package needs a preview picture (at most 1280 × 720)');
         }
         $raw = $package['room'] ?? null;
         if (!is_array($raw) || array_is_list($raw)) {
@@ -493,6 +514,161 @@ final class package_reader {
             }
         }
         return [$package, $room, $texts];
+    }
+
+    /**
+     * An exhibit's own keys (DESIGN-exhibit-framework-BUILD section 2.2): its model, footprint, layers, parts and time.
+     * Node and clip names must be in the model; every title and text a key of lang/en.json. The keys of later slices
+     * (cut, explode, inside, readouts, sim) are refused until VR room shows them.
+     *
+     * @param array $package package.json
+     * @param array $files [path => extracted file]
+     * @param array $stats [path => glb stats]
+     * @param array $texts [lang => [key => text]]
+     * @return array The exhibit: {model, size, layers, parts, time}
+     */
+    private function exhibit(array $package, array $files, array $stats, array $texts): array {
+        $known = ['schema', 'kind', 'id', 'version', 'title', 'summary', 'licence', 'credits', 'source', 'ages', 'subjects',
+            'review', 'requires', 'model', 'size', 'layers', 'parts', 'time'];
+        foreach (array_keys($package) as $key) {
+            if (!in_array($key, $known, true)) {
+                $this->fail('package.json', (string)$key, in_array($key, self::LATER_KEYS, true)
+                    ? 'is not shown by this version of VR room yet: leave it out for now'
+                    : 'is not a key of an exhibit package');
+            }
+        }
+        if (!isset($files['FACTS.md'])) {
+            $this->fail('FACTS.md', '', 'is missing: an exhibit needs its fact sheet (what it shows, for teachers)');
+        }
+        $text = function (string $key, $value) use ($texts): string {
+            if (!is_string($value) || (!isset($texts['en'][$value]) && !isset($this->refusedtexts[$value]))) {
+                $this->fail('package.json', $key, 'must be a key of lang/en.json (the text itself goes there)');
+                return '';
+            }
+            return $value;
+        };
+        $model = $package['model'] ?? null;
+        $modelstats = is_string($model) ? ($stats[$model] ?? null) : null;
+        if (
+            !is_string($model) || !str_starts_with($model, 'models/') || self::type_of($model) !== 'glb'
+                || !isset($files[$model])
+        ) {
+            $this->fail('package.json', 'model', 'must name the exhibit\'s model in the package: models/<name>.glb');
+        }
+        $nodes = $modelstats['nodenames'] ?? [];
+        $clips = $modelstats['clipnames'] ?? [];
+        $size = $package['size'] ?? null;
+        if (
+            !is_array($size) || !array_is_list($size) || count($size) !== 3
+                || array_filter($size, fn($v) => !is_int($v) && !is_float($v) || $v < 0.02 || $v > 20)
+        ) {
+            $this->fail('package.json', 'size', 'must be [width, height, depth] in metres, each 0.02 to 20');
+            $size = [1, 1, 1];
+        }
+        $exhibit = ['model' => is_string($model) ? $model : '', 'size' => array_map('floatval', $size), 'layers' => [],
+            'parts' => [], 'time' => null];
+        $layers = $package['layers'] ?? [];
+        if (!is_array($layers) || !array_is_list($layers) || count($layers) > self::MAX_LAYERS) {
+            $this->fail('package.json', 'layers', 'must be a list of at most ' . self::MAX_LAYERS . ' layers');
+            $layers = [];
+        }
+        $layerids = [];
+        foreach ($layers as $i => $layer) {
+            $id = is_array($layer) ? ($layer['id'] ?? null) : null;
+            if (!is_string($id) || preg_match(self::NAME_PATTERN, $id) !== 1 || isset($layerids[$id])) {
+                $this->fail('package.json', "layers[{$i}].id", 'must be a new name of lower-case letters, digits and dashes');
+                continue;
+            }
+            $layerids[$id] = true;
+            $exhibit['layers'][] = ['id' => $id, 'title' => $text("layers[{$i}].title", $layer['title'] ?? null),
+                'xray' => !empty($layer['xray']), 'default' => !array_key_exists('default', $layer) || !empty($layer['default'])];
+        }
+        $parts = $package['parts'] ?? [];
+        if (!is_array($parts) || !array_is_list($parts) || count($parts) > self::MAX_PARTS) {
+            $this->fail('package.json', 'parts', 'must be a list of at most ' . self::MAX_PARTS . ' parts');
+            $parts = [];
+        }
+        $seen = [];
+        foreach ($parts as $i => $part) {
+            $node = is_array($part) ? ($part['node'] ?? null) : null;
+            if (!is_string($node) || !in_array($node, $nodes, true) || isset($seen[$node])) {
+                $this->fail('package.json', "parts[{$i}].node", 'must name a node of the model, once (the model has: '
+                    . s(implode(', ', array_slice($nodes, 0, 20))) . ')');
+                continue;
+            }
+            $seen[$node] = true;
+            $layer = $part['layer'] ?? null;
+            if ($layer !== null && !isset($layerids[$layer])) {
+                $this->fail('package.json', "parts[{$i}].layer", 'must be the id of one of the layers');
+                $layer = null;
+            }
+            $exhibit['parts'][] = ['node' => $node, 'title' => $text("parts[{$i}].title", $part['title'] ?? null),
+                'text' => array_key_exists('text', $part) ? $text("parts[{$i}].text", $part['text']) : '',
+                'layer' => $layer];
+        }
+        if (array_key_exists('time', $package)) {
+            $exhibit['time'] = $this->exhibit_time($package['time'], $clips, $text);
+        }
+        return $exhibit;
+    }
+
+    /**
+     * An exhibit's time: its clips, loop length, unit, speeds and markers.
+     *
+     * @param mixed $time package.json's time.
+     * @param string[] $clips The model's clip names.
+     * @param callable $text (key, value) → the lang key, or '' (failed).
+     * @return array|null {clips, loop, unit, speeds, markers: [{id, t, title}]}
+     */
+    private function exhibit_time($time, array $clips, callable $text): ?array {
+        if (!is_array($time) || array_is_list($time)) {
+            $this->fail('package.json', 'time', 'must be an object {clips, loop, unit, speeds, markers}');
+            return null;
+        }
+        $names = $time['clips'] ?? null;
+        if (!is_array($names) || !array_is_list($names) || !$names || array_diff($names, $clips)) {
+            $this->fail('package.json', 'time.clips', 'must list clips of the model (it has: '
+                . s(implode(', ', $clips) ?: 'none') . ')');
+            $names = [];
+        }
+        $loop = $time['loop'] ?? null;
+        if ((!is_int($loop) && !is_float($loop)) || $loop < 0.1 || $loop > 3600) {
+            $this->fail('package.json', 'time.loop', 'must be the loop\'s length in seconds, 0.1 to 3600');
+            $loop = 1.0;
+        }
+        $speeds = $time['speeds'] ?? [0.25, 0.5, 1];
+        if (
+            !is_array($speeds) || !array_is_list($speeds) || !$speeds || count($speeds) > 8
+                || array_filter($speeds, fn($v) => !is_int($v) && !is_float($v) || $v <= 0 || $v > 16)
+        ) {
+            $this->fail('package.json', 'time.speeds', 'must be a list of 1 to 8 speeds, each above 0 and at most 16');
+            $speeds = [1];
+        }
+        $markers = [];
+        $list = $time['markers'] ?? [];
+        if (!is_array($list) || !array_is_list($list) || count($list) > self::MAX_MARKERS) {
+            $this->fail('package.json', 'time.markers', 'must be a list of at most ' . self::MAX_MARKERS . ' markers');
+            $list = [];
+        }
+        $ids = [];
+        foreach ($list as $i => $marker) {
+            $id = is_array($marker) ? ($marker['id'] ?? null) : null;
+            $t = is_array($marker) ? ($marker['t'] ?? null) : null;
+            if (!is_string($id) || preg_match(self::NAME_PATTERN, $id) !== 1 || isset($ids[$id])) {
+                $this->fail('package.json', "time.markers[{$i}].id", 'must be a new name of lower-case letters, digits '
+                    . 'and dashes');
+                continue;
+            }
+            if ((!is_int($t) && !is_float($t)) || $t < 0 || $t > $loop) {
+                $this->fail('package.json', "time.markers[{$i}].t", 'must be a time in seconds within the loop');
+                continue;
+            }
+            $ids[$id] = true;
+            $markers[] = ['id' => $id, 't' => (float)$t, 'title' => $text("time.markers[{$i}].title", $marker['title'] ?? null)];
+        }
+        return ['clips' => array_values($names), 'loop' => (float)$loop,
+            'unit' => array_key_exists('unit', $time) ? $text('time.unit', $time['unit']) : '',
+            'speeds' => array_map('floatval', $speeds), 'markers' => $markers];
     }
 
     /**

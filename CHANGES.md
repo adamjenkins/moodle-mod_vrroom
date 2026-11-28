@@ -2,6 +2,14 @@
 
 ## 0.2.1 (unreleased)
 
+- **Exhibits**: an exhibit file (.vrpack of kind exhibit: a model with named parts, layers and an animation with
+  marked moments) can be placed in a room with Add > Exhibit in the room editor, uploaded there or chosen from the
+  site library. Students point at a part to read its card, show and hide its layers, and play, pause, slow down,
+  scrub and jump to its moments; a teacher chooses which of these students have, the state it opens in and whether
+  students may stop following the presenter. In a live room a presenter's changes reach everyone at the same moment
+  of the animation, also people who join later (with a vrroom-sync companion server, this needs its update). A
+  task can ask students to look at a part ("Look at the outlet valve") or to reach a moment; the list view describes
+  the exhibit's parts and moments.
 - **Click to walk down narrow passages**: a walk along a narrow strip of floor (a lecture hall's row behind the seats)
   now goes down its middle instead of along its edge, where it used to stop.
 - **The lectern's laptop shows the slide**: in a room whose lectern has a monitor (the lecture hall's laptop), the

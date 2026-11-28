@@ -1,0 +1,757 @@
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+/**
+ * Exhibits in a room (DESIGN-exhibit-framework-BUILD sections 3 and 4, slice 2): a package's model placed by the
+ * teacher, whose named parts can be pointed at and read about, whose layers can be shown or hidden, and whose time
+ * (its animation) can be played, paused, slowed, scrubbed and jumped to its marked moments.
+ *
+ * Every exhibit's look is a pure function of one record, {n, phase, rate, t0, layers, highlight, marker}: time is
+ * t = (phase + rate · (now − t0)) mod loop. Play, pause, speed and scrub only change (phase, rate, t0). In a live room
+ * the record travels in the state message ("exhibit1", codec.js ex): a presenter's change goes to everyone, a late
+ * joiner lands mid-stroke, the newest record by (n, sender) wins, and a student may stop following the presenter
+ * when the teacher allows it.
+ *
+ * Events (as 'interacted' with an object): the exhibit on first use, <id>-part-<node> for each part read about,
+ * <id>-marker-<id> for each marked moment reached (exhibit_view::event_id() makes the same ids).
+ *
+ * @module     vrroomruntime_builtin/exhibit
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+import Log from 'core/log';
+import {getString, getStrings} from 'core/str';
+
+/** @var {number} Longest event id (scene_validator ID_PATTERN). */
+const ID_LENGTH = 64;
+
+/** @var {number} How far round an exhibit's footprint a person stands at it (m): the lectern's ZONE. */
+const NEAR = 1.2;
+
+/** @var {number} Milliseconds between two looks at what is under the pointer. */
+const HOVER_EVERY = 80;
+
+/** @var {number} How much a highlighted part glows. */
+const GLOW = 0.45;
+
+/**
+ * Whether bit i of a layer mask is set (arithmetic: the masks hold at most 8 layers).
+ *
+ * @param {number} mask The mask.
+ * @param {number} i The bit.
+ * @returns {boolean}
+ */
+const hasBit = (mask, i) => Math.floor(mask / Math.pow(2, i)) % 2 === 1;
+
+/**
+ * A layer mask with bit i set or cleared.
+ *
+ * @param {number} mask The mask.
+ * @param {number} i The bit.
+ * @param {boolean} on Set it.
+ * @returns {number}
+ */
+const withBit = (mask, i, on) => {
+    if (hasBit(mask, i) === on) {
+        return mask;
+    }
+    return on ? mask + Math.pow(2, i) : mask - Math.pow(2, i);
+};
+
+/**
+ * The event id of a part or a marker (as exhibit_view::event_id()).
+ *
+ * @param {string} itemid The placed exhibit's id.
+ * @param {string} what part or marker.
+ * @param {string} name The part's node or the marker's id.
+ * @returns {string}
+ */
+export const eventId = (itemid, what, name) => {
+    const prefix = `${itemid}-${what}-`;
+    let slug = String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || what;
+    slug = slug.slice(0, Math.max(1, ID_LENGTH - prefix.length)).replace(/-+$/, '') || what[0];
+    return prefix + slug;
+};
+
+/**
+ * The time of an exhibit's clock: t = (phase + rate · (now − t0)) mod loop.
+ *
+ * @param {Object} record {phase, rate, t0} (t0 in ms on this browser's clock).
+ * @param {number} loop The loop's length (s).
+ * @param {number} now This browser's clock (ms).
+ * @returns {number} Seconds, 0..loop.
+ */
+export const clockAt = (record, loop, now) => {
+    const t = record.phase + record.rate * (now - record.t0) / 1000;
+    return loop > 0 ? ((t % loop) + loop) % loop : 0;
+};
+
+/**
+ * Whether a received record is newer than the one shown: by its counter, then by the sender's id.
+ *
+ * @param {Object} a {n, from}
+ * @param {Object} b {n, from} (the one shown)
+ * @returns {boolean}
+ */
+export const newer = (a, b) => !b || a.n > b.n || (a.n === b.n && String(a.from) > String(b.from));
+
+/**
+ * Create the exhibits of a 3D stage.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} env {camera, canvas, root (the viewer root), announce(text), record(objectid), position() (feet),
+ *     live (the live controller or null), mayPresent(atExhibit), canFollow (bool: live)}
+ * @returns {Object} {setRoom(handle), update(), click(ndc), isOpen(), state(id), dispose()}
+ */
+export const createExhibits = (THREE, env) => {
+    const {camera, canvas, root} = env;
+    const raycaster = new THREE.Raycaster();
+    const panel = root.querySelector('[data-region="vrroom-exhibit"]');
+    const q = (name) => (panel ? panel.querySelector(`[data-region="vrroom-exhibit-${name}"]`) : null);
+    let handle = null;
+    // Placed exhibits by item id: {id, item, ex (the package's description), group, model, parts: [{node, meshes,
+    // title, text, layer}], mixer, record, own (this person's last record), seen (highest n seen), following, sent}.
+    const exhibits = new Map();
+    let open = null;
+    let hoverat = 0;
+    let hovered = null;
+    const recorded = new Set();
+    const strings = {};
+    getStrings(['exhibitplay', 'exhibitpause', 'exhibitchoosepart'].map((key) => ({key: key, component: 'vrroomruntime_builtin'})))
+        .then(([play, pause, choose]) => Object.assign(strings, {play: play, pause: pause, choose: choose}))
+        .catch((e) => Log.debug(e));
+
+    /**
+     * Record an event once per visit.
+     *
+     * @param {string} id The object id.
+     */
+    const once = (id) => {
+        if (!recorded.has(id) && typeof env.record === 'function') {
+            recorded.add(id);
+            env.record(id);
+        }
+    };
+
+    /**
+     * The exhibit's starting record, from the teacher's choices (opens_with) and the package's layers.
+     *
+     * @param {Object} x The exhibit.
+     * @returns {Object}
+     */
+    const openingRecord = (x) => {
+        const opens = x.item.opens_with || {};
+        const layers = x.ex.layers || [];
+        const shown = Array.isArray(opens.layers) ? opens.layers : layers.filter((l) => l.default).map((l) => l.id);
+        let mask = 0;
+        layers.forEach((l, i) => {
+            mask = withBit(mask, i, shown.includes(l.id));
+        });
+        const speed = Number(opens.speed) > 0 ? Number(opens.speed) : 1;
+        return {n: 0, from: '', phase: Number(opens.t) || 0, rate: opens.paused === false ? speed : 0, speed: speed,
+            t0: Date.now(), layers: mask, highlight: -1, marker: -1};
+    };
+
+    /**
+     * Whether a tool is offered to students (the teacher's choice; all are by default).
+     *
+     * @param {Object} x The exhibit.
+     * @param {string} tool parts, layers or time.
+     * @returns {boolean}
+     */
+    const offers = (x, tool) => !x.item.tools || x.item.tools[tool] !== false;
+
+    /**
+     * Set an exhibit up once its model is there: its parts (nodes named in the package), its clock.
+     *
+     * @param {Object} record The scene builder's record (model, clips).
+     */
+    const add = (record) => {
+        const ex = record.exhibit;
+        const x = {id: record.item.id, item: record.item, ex: ex, group: record.group, model: record.model, parts: [],
+            mixer: null, record: null, own: null, seen: 0, following: true, sent: false};
+        const nodes = new Map();
+        record.model.traverse((node) => {
+            if (node.name && !nodes.has(node.name)) {
+                nodes.set(node.name, node);
+            }
+        });
+        (ex.parts || []).forEach((part) => {
+            const node = nodes.get(part.node);
+            const meshes = [];
+            if (node) {
+                node.traverse((o) => {
+                    if (o.isMesh) {
+                        // Each part's own materials, so a highlight touches only it.
+                        o.material = Array.isArray(o.material) ? o.material.map((m) => m.clone()) : o.material.clone();
+                        meshes.push(o);
+                    }
+                });
+            }
+            x.parts.push(Object.assign({}, part, {object: node || null, meshes: meshes}));
+        });
+        if (ex.time && Array.isArray(record.clips) && record.clips.length) {
+            x.mixer = new THREE.AnimationMixer(record.model);
+            record.clips.filter((c) => ex.time.clips.includes(c.name)).forEach((clip) => {
+                const action = x.mixer.clipAction(clip);
+                action.setLoop(THREE.LoopRepeat, Infinity);
+                action.play();
+            });
+        }
+        x.record = openingRecord(x);
+        exhibits.set(x.id, x);
+        apply(x);
+    };
+
+    /**
+     * Show an exhibit as its record says: layers, highlighted part, time.
+     *
+     * @param {Object} x The exhibit.
+     */
+    const apply = (x) => {
+        const r = x.record;
+        const layers = x.ex.layers || [];
+        x.parts.forEach((part, i) => {
+            const at = layers.findIndex((l) => l.id === part.layer);
+            if (part.object) {
+                part.object.visible = at < 0 || hasBit(r.layers, at);
+            }
+            const glow = i === r.highlight || part === hovered;
+            part.meshes.forEach((mesh) => {
+                (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).forEach((m) => {
+                    if (m.emissive) {
+                        m.emissive.setRGB(glow ? GLOW : 0, glow ? GLOW * 0.8 : 0, glow ? 0.1 : 0);
+                    }
+                });
+            });
+        });
+        tick(x, Date.now());
+        if (open === x) {
+            showPanel(x);
+        }
+    };
+
+    /**
+     * Set the exhibit's clock to now; a marked moment passed while playing counts as reached.
+     *
+     * @param {Object} x The exhibit.
+     * @param {number} now This browser's clock (ms).
+     */
+    const tick = (x, now) => {
+        if (!x.mixer || !x.ex.time) {
+            return;
+        }
+        const t = clockAt(x.record, x.ex.time.loop, now);
+        x.mixer.setTime(t);
+        if (x.record.rate !== 0 && x.last !== undefined) {
+            (x.ex.time.markers || []).forEach((m) => {
+                const passed = x.last <= t ? m.t > x.last && m.t <= t : m.t > x.last || m.t <= t;
+                if (passed) {
+                    once(eventId(x.id, 'marker', m.id));
+                }
+            });
+        }
+        x.last = t;
+    };
+
+    /**
+     * Change an exhibit: shown at once, and sent to everyone when this person may present.
+     *
+     * @param {Object} x The exhibit.
+     * @param {Object} change Fields of the record.
+     */
+    const change = (x, change) => {
+        const now = Date.now();
+        const record = Object.assign({}, x.record, change);
+        if (!('phase' in change) && ('rate' in change)) {
+            // A new speed or a pause keeps the moment shown now.
+            record.phase = clockAt(x.record, x.ex.time ? x.ex.time.loop : 1, now);
+            record.t0 = now;
+        }
+        if ('phase' in change) {
+            record.t0 = now;
+        }
+        const live = env.live;
+        const may = !live || typeof env.mayPresent !== 'function' || env.mayPresent(atExhibit(x, env.position()));
+        if (live && may && typeof live.setExhibit === 'function') {
+            record.n = x.seen + 1;
+            x.seen = record.n;
+            record.from = 'me';
+            live.setExhibit({i: x.id, n: record.n, t: [Math.round(record.phase * 1000) / 1000,
+                Math.round(record.rate * 1000) / 1000, Math.round(record.t0)], l: record.layers, h: record.highlight,
+            m: record.marker});
+        } else if (live) {
+            // Not presenting: exploring alone until following again.
+            x.following = false;
+        }
+        x.record = record;
+        x.last = undefined;
+        apply(x);
+    };
+
+    /**
+     * Whether feet stand at an exhibit: within its footprint and NEAR round it.
+     *
+     * @param {Object} x The exhibit.
+     * @param {number[]|null} feet [x, y, z]
+     * @returns {boolean}
+     */
+    const atExhibit = (x, feet) => {
+        if (!Array.isArray(feet)) {
+            return false;
+        }
+        const at = new THREE.Vector3();
+        x.group.getWorldPosition(at);
+        const size = x.ex.size || [1, 1, 1];
+        const reach = Math.max(size[0], size[2]) / 2 + NEAR;
+        return Math.hypot(feet[0] - at.x, feet[2] - at.z) <= reach && Math.abs(feet[1] - at.y) < 2;
+    };
+
+    /**
+     * The exhibit part under a point of the view.
+     *
+     * @param {Object} ndc {x, y}
+     * @returns {Object|null} {x: the exhibit, part, index} (part null: the exhibit, not a named part)
+     */
+    const pick = (ndc) => {
+        if (!exhibits.size) {
+            return null;
+        }
+        raycaster.setFromCamera(new THREE.Vector2(ndc.x, ndc.y), camera);
+        let best = null;
+        exhibits.forEach((x) => {
+            if (!x.group.visible) {
+                return;
+            }
+            const hit = raycaster.intersectObject(x.model, true).find((h) => h.object.visible);
+            if (hit && (!best || hit.distance < best.distance)) {
+                let index = -1;
+                for (let o = hit.object; o && o !== x.model && index < 0; o = o.parent) {
+                    index = x.parts.findIndex((p) => p.object === o);
+                }
+                best = {distance: hit.distance, x: x, index: index};
+            }
+        });
+        return best;
+    };
+
+    /**
+     * Show a part's card (and the exhibit's panel); count it as read about.
+     *
+     * @param {Object} x The exhibit.
+     * @param {number} index The part's index.
+     */
+    const readPart = (x, index) => {
+        const part = x.parts[index];
+        if (!part) {
+            return;
+        }
+        once(x.id);
+        once(eventId(x.id, 'part', part.node));
+        openPanel(x);
+        const card = q('card');
+        if (card) {
+            q('cardtitle').textContent = part.title || part.node;
+            q('cardtext').textContent = part.text || '';
+            card.classList.remove('d-none');
+        }
+        change(x, {highlight: index});
+    };
+
+    // The panel: title, time (play, speed, scrub, moments), layers, parts, following.
+    const openPanel = (x) => {
+        open = x;
+        once(x.id);
+        showPanel(x);
+        if (panel) {
+            panel.classList.remove('d-none');
+        }
+    };
+    const closePanel = () => {
+        open = null;
+        if (panel) {
+            panel.classList.add('d-none');
+        }
+    };
+    const showPanel = (x) => {
+        if (!panel) {
+            return;
+        }
+        q('title').textContent = x.ex.title || x.item.name || '';
+        showTime(x);
+        showLayers(x);
+        showParts(x);
+        q('followbox').classList.toggle('d-none', !env.live || x.item.follow === false);
+        q('follow').checked = x.following;
+    };
+
+    /**
+     * The panel's time: play or pause, speed, the scrub bar, the marked moments.
+     *
+     * @param {Object} x The exhibit.
+     */
+    const showTime = (x) => {
+        const time = x.ex.time;
+        q('time').classList.toggle('d-none', !time || !offers(x, 'time'));
+        if (!time) {
+            return;
+        }
+        const r = x.record;
+        const playing = r.rate !== 0;
+        panel.querySelector('[data-action="vrroom-exhibit-play"]').setAttribute('aria-pressed', playing ? 'true' : 'false');
+        q('playlabel').textContent = playing ? (strings.pause || 'Pause') : (strings.play || 'Play');
+        const speed = q('speed');
+        const options = time.speeds.map((v) => String(v)).join('|');
+        if (speed.dataset.options !== options) {
+            speed.dataset.options = options;
+            speed.replaceChildren(...time.speeds.map((v) => {
+                const o = document.createElement('option');
+                o.value = String(v);
+                o.textContent = `${v}×`;
+                return o;
+            }));
+        }
+        speed.value = String(r.speed || 1);
+        const scrub = q('scrub');
+        scrub.max = String(time.loop);
+        scrub.value = String(Math.round(clockAt(r, time.loop, Date.now()) * 100) / 100);
+        const markers = q('markers');
+        if (markers.dataset.exhibit !== x.id) {
+            markers.dataset.exhibit = x.id;
+            markers.replaceChildren(...(time.markers || []).map((m, i) => {
+                const b = document.createElement('button');
+                b.type = 'button';
+                b.className = 'vrroom-gbtn vrroom-exhibit-marker';
+                b.dataset.action = 'vrroom-exhibit-marker';
+                b.dataset.index = String(i);
+                b.textContent = m.title || m.id;
+                return b;
+            }));
+        }
+    };
+
+    /**
+     * The panel's layers: one checkbox each.
+     *
+     * @param {Object} x The exhibit.
+     */
+    const showLayers = (x) => {
+        const layers = x.ex.layers || [];
+        q('layers').classList.toggle('d-none', !layers.length || !offers(x, 'layers'));
+        const list = q('layerlist');
+        if (list.dataset.exhibit !== x.id) {
+            list.dataset.exhibit = x.id;
+            list.replaceChildren(...layers.map((l, i) => {
+                const label = document.createElement('label');
+                label.className = 'vrroom-exhibit-layer';
+                const box = document.createElement('input');
+                box.type = 'checkbox';
+                box.dataset.action = 'vrroom-exhibit-layer';
+                box.dataset.index = String(i);
+                label.append(box, document.createTextNode(` ${l.title || l.id}`));
+                return label;
+            }));
+        }
+        list.querySelectorAll('input').forEach((box) => {
+            box.checked = hasBit(x.record.layers, Number(box.dataset.index));
+        });
+    };
+
+    /**
+     * The panel's list of parts (choosing one shows its card: the keyboard's way to point at a part).
+     *
+     * @param {Object} x The exhibit.
+     */
+    const showParts = (x) => {
+        const parts = q('parts');
+        q('partsbox').classList.toggle('d-none', !x.parts.length || !offers(x, 'parts'));
+        if (parts.dataset.exhibit === x.id) {
+            return;
+        }
+        parts.dataset.exhibit = x.id;
+        const first = document.createElement('option');
+        first.value = '';
+        first.textContent = strings.choose || '';
+        parts.replaceChildren(first, ...x.parts.map((p, i) => {
+            const o = document.createElement('option');
+            o.value = String(i);
+            o.textContent = p.title || p.node;
+            return o;
+        }));
+    };
+
+    // The panel's controls.
+    const onPanelClick = (e) => {
+        const target = e.target.closest('[data-action]');
+        const x = open;
+        if (!target || !x) {
+            return;
+        }
+        switch (target.dataset.action) {
+            case 'vrroom-exhibit-close':
+                closePanel();
+                canvas.focus({preventScroll: true});
+                break;
+            case 'vrroom-exhibit-play': {
+                const playing = x.record.rate !== 0;
+                change(x, {rate: playing ? 0 : (x.record.speed || 1)});
+                const t = clockAt(x.record, x.ex.time.loop, Date.now());
+                say(playing ? 'exhibitpausedat' : 'exhibitplayingat', momentOf(x, t));
+                break;
+            }
+            case 'vrroom-exhibit-marker': {
+                const marker = (x.ex.time.markers || [])[Number(target.dataset.index)];
+                if (marker) {
+                    change(x, {phase: marker.t, marker: Number(target.dataset.index)});
+                    once(eventId(x.id, 'marker', marker.id));
+                    say('exhibitjumped', marker.title || marker.id);
+                }
+                break;
+            }
+            case 'vrroom-exhibit-cardclose':
+                q('card').classList.add('d-none');
+                change(x, {highlight: -1});
+                break;
+        }
+    };
+    const onPanelChange = (e) => {
+        const x = open;
+        if (!x) {
+            return;
+        }
+        const t = e.target;
+        if (t.dataset.region === 'vrroom-exhibit-speed') {
+            const speed = Number(t.value) || 1;
+            change(x, x.record.rate !== 0 ? {speed: speed, rate: speed} : {speed: speed, rate: 0});
+            say('exhibitspeedset', `${speed}×`);
+        } else if (t.dataset.region === 'vrroom-exhibit-scrub') {
+            change(x, {phase: Number(t.value) || 0, marker: -1});
+        } else if (t.dataset.action === 'vrroom-exhibit-layer') {
+            change(x, {layers: withBit(x.record.layers, Number(t.dataset.index), t.checked)});
+            const layer = (x.ex.layers || [])[Number(t.dataset.index)];
+            say(t.checked ? 'exhibitlayershown' : 'exhibitlayerhidden', layer ? (layer.title || layer.id) : '');
+        } else if (t.dataset.region === 'vrroom-exhibit-parts') {
+            if (t.value !== '') {
+                readPart(x, Number(t.value));
+            }
+        } else if (t.dataset.region === 'vrroom-exhibit-follow') {
+            x.following = t.checked;
+            if (x.following && x.latest) {
+                take(x, x.latest);
+            }
+        }
+    };
+    if (panel) {
+        panel.addEventListener('click', onPanelClick);
+        panel.addEventListener('change', onPanelChange);
+    }
+
+    /**
+     * The moment a time is at: the latest marker at or before it, else the time in seconds.
+     *
+     * @param {Object} x The exhibit.
+     * @param {number} t Seconds.
+     * @returns {string}
+     */
+    const momentOf = (x, t) => {
+        const markers = (x.ex.time && x.ex.time.markers) || [];
+        const before = markers.filter((m) => m.t <= t + 1e-6).sort((a, b) => b.t - a.t)[0];
+        return before ? (before.title || before.id) : `${Math.round(t * 10) / 10} s`;
+    };
+
+    /**
+     * Announce a state change to screen readers.
+     *
+     * @param {string} key String key.
+     * @param {string} a Its value.
+     */
+    const say = (key, a) => {
+        if (typeof env.announce === 'function') {
+            getString(key, 'vrroomruntime_builtin', a).then(env.announce).catch((e) => Log.debug(e));
+        }
+    };
+
+    /**
+     * Show a received record (already allowed and newest).
+     *
+     * @param {Object} x The exhibit.
+     * @param {Object} rec {n, from, t: [phase, rate, t0 local], l, h, m}
+     */
+    const take = (x, rec) => {
+        x.record = {n: rec.n, from: rec.from, phase: rec.t[0], rate: rec.t[1], t0: rec.t[2],
+            speed: rec.t[1] !== 0 ? Math.abs(rec.t[1]) : (x.record.speed || 1), layers: rec.l, highlight: rec.h,
+            marker: rec.m};
+        x.last = undefined;
+        apply(x);
+    };
+
+    // Records from the live room.
+    const heads = new Map();
+    const unsubscribe = [];
+    if (env.live && typeof env.live.on === 'function') {
+        unsubscribe.push(env.live.on('pose', ({peerid, pose}) => {
+            if (pose && Array.isArray(pose.h)) {
+                heads.set(peerid, pose.h);
+            }
+        }));
+        unsubscribe.push(env.live.on('peerleft', ({peerid}) => heads.delete(peerid)));
+        unsubscribe.push(env.live.on('peerstate', ({peerid, state}) => {
+            (state && Array.isArray(state.ex) ? state.ex : []).forEach((r) => receive(peerid, r));
+        }));
+    }
+
+    /**
+     * A record from someone else: kept when they may present and it is the newest; shown when following.
+     *
+     * @param {string} peerid The sender.
+     * @param {Object} r The record.
+     */
+    const receive = (peerid, r) => {
+        const x = exhibits.get(r.i);
+        if (!x) {
+            pending.set(`${peerid}|${r.i}`, {peerid: peerid, r: r});
+            return;
+        }
+        const head = heads.get(peerid);
+        const feet = head ? [head[0], head[1] - 1.6, head[2]] : null;
+        const live = env.live;
+        const allowed = (typeof live.canPresent === 'function' && live.canPresent(peerid))
+            || (typeof env.presentersAtExhibit === 'function' && env.presentersAtExhibit() && atExhibit(x, feet));
+        if (!allowed) {
+            return;
+        }
+        const rec = {n: r.n, from: peerid, t: [r.t[0], r.t[1], typeof live.localTime === 'function'
+            ? live.localTime(peerid, r.t[2]) : r.t[2]], l: r.l, h: r.h, m: r.m};
+        x.seen = Math.max(x.seen, r.n);
+        if (!newer(rec, x.latest)) {
+            return;
+        }
+        x.latest = rec;
+        if (x.following && newer(rec, x.record)) {
+            take(x, rec);
+        }
+    };
+    // Records that came before their exhibit had loaded.
+    const pending = new Map();
+
+    /**
+     * The pointer moved: light the part under it up (a mouse, not while dragging).
+     *
+     * @param {PointerEvent} e The move.
+     */
+    const hover = (e) => {
+        if (e.pointerType === 'touch' || e.buttons || !exhibits.size || Date.now() - hoverat < HOVER_EVERY) {
+            return;
+        }
+        hoverat = Date.now();
+        const rect = canvas.getBoundingClientRect();
+        const hit = pick({x: (e.clientX - rect.left) / rect.width * 2 - 1, y: -((e.clientY - rect.top) / rect.height) * 2 + 1});
+        const part = hit && hit.index >= 0 && offers(hit.x, 'parts') ? hit.x.parts[hit.index] : null;
+        if (part !== hovered) {
+            const before = hovered;
+            hovered = part;
+            exhibits.forEach((x) => {
+                if (x.parts.includes(before) || x.parts.includes(part)) {
+                    apply(x);
+                }
+            });
+            canvas.style.cursor = part ? 'help' : '';
+        }
+    };
+    canvas.addEventListener('pointermove', hover);
+
+    return {
+        /**
+         * A new room: its exhibits are set up as their models arrive.
+         *
+         * @param {Object|null} newhandle The scene builder's handle.
+         */
+        setRoom(newhandle) {
+            handle = newhandle;
+            exhibits.clear();
+            closePanel();
+            hovered = null;
+        },
+
+        /** Once a frame: set up loaded exhibits, move each clock on. */
+        update() {
+            if (handle && handle.items) {
+                handle.items.forEach((record) => {
+                    if (record.kind === 'exhibit' && record.model && record.exhibit && !exhibits.has(record.item.id)) {
+                        add(record);
+                        pending.forEach((entry, key) => {
+                            if (entry.r.i === record.item.id) {
+                                pending.delete(key);
+                                receive(entry.peerid, entry.r);
+                            }
+                        });
+                    }
+                });
+            }
+            const now = Date.now();
+            exhibits.forEach((x) => tick(x, now));
+            if (open && open.ex.time && document.activeElement !== q('scrub')) {
+                q('scrub').value = String(Math.round(clockAt(open.record, open.ex.time.loop, now) * 100) / 100);
+                q('clock').textContent = momentOf(open, clockAt(open.record, open.ex.time.loop, now));
+            }
+        },
+
+        /**
+         * A click or tap: a part shows its card, the rest of an exhibit its panel.
+         *
+         * @param {Object} ndc {x, y}
+         * @returns {boolean} Whether an exhibit took it.
+         */
+        click(ndc) {
+            const hit = pick(ndc);
+            if (!hit) {
+                return false;
+            }
+            if (hit.index >= 0 && offers(hit.x, 'parts')) {
+                readPart(hit.x, hit.index);
+            } else {
+                openPanel(hit.x);
+            }
+            return true;
+        },
+
+        /** Whether the panel is open. */
+        isOpen: () => !!open,
+
+        /**
+         * An exhibit's record (for tests).
+         *
+         * @param {string} id The item id.
+         * @returns {Object|null}
+         */
+        state(id) {
+            const x = exhibits.get(id);
+            return x ? Object.assign({t: x.ex.time ? clockAt(x.record, x.ex.time.loop, Date.now()) : null,
+                following: x.following, parts: x.parts.map((p) => p.node)}, x.record) : null;
+        },
+
+        /** Release everything. */
+        dispose() {
+            canvas.removeEventListener('pointermove', hover);
+            unsubscribe.forEach((u) => (typeof u === 'function' ? u() : null));
+            if (panel) {
+                panel.removeEventListener('click', onPanelClick);
+                panel.removeEventListener('change', onPanelChange);
+            }
+            exhibits.clear();
+        },
+    };
+};

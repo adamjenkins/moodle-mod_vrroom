@@ -573,7 +573,8 @@ const allSettledToUndefined = (promises) => Promise.all(promises).then(() => und
  * string|null (default: fileref.url), editor (bool), hidden (Set of initially hidden ids),
  * onLoadError(error, item), roomName(sceneid) → string|null (portal labels), maxTextureSize
  * (renderer.capabilities.maxTextureSize: picks the phone copy of a 360° photo), phone (bool,
- * default detected), omit (ids of items not built: the viewer shows them another way).
+ * default detected), omit (ids of items not built: the viewer shows them another way), exhibit(item) → the
+ * exhibit package's description ({url, size, ...}: the editor's, by the item's package; default item.exhibit).
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object} scenedoc vrroom-scene/1 document.
@@ -778,6 +779,50 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
             }
             record.group.add(model);
             refreshItem(record);
+            return;
+        }), record.item);
+    };
+
+    // An exhibit (a package's model, authored in metres, its origin the middle of its base): loaded as it is; its clips
+    // and model kept on the record for the viewer's exhibit tools (exhibit.js). The editor shows the package's
+    // footprint as a box until the model is there, or when the package is missing.
+    const buildExhibit = (record) => {
+        const described = typeof options.exhibit === 'function' ? options.exhibit(record.item) : record.item.exhibit;
+        record.exhibit = described || null;
+        const size = described && Array.isArray(described.size) ? described.size.map(Number) : [1, 1, 1];
+        const placeholder = editor || !described ? new THREE.Mesh(new THREE.BoxGeometry(size[0], size[1], size[2]),
+            new THREE.MeshBasicMaterial({color: COLOURS.placeholder, wireframe: true})) : null;
+        if (placeholder) {
+            placeholder.position.y = size[1] / 2;
+            placeholder.name = 'vrroom-placeholder';
+            record.group.add(placeholder);
+        }
+        if (!described || !described.url || !loader) {
+            return;
+        }
+        track(loader.loadAsync(described.url).then((gltf) => {
+            const model = gltf.scene || (gltf.scenes && gltf.scenes[0]);
+            if (disposed || record.disposed) {
+                if (model) {
+                    disposeTree(model);
+                }
+                return;
+            }
+            if (!model) {
+                return;
+            }
+            if (placeholder) {
+                record.group.remove(placeholder);
+                disposeTree(placeholder);
+            }
+            model.name = 'vrroom-exhibit-model';
+            record.group.add(model);
+            record.model = model;
+            record.clips = Array.isArray(gltf.animations) ? gltf.animations : [];
+            refreshItem(record);
+            if (typeof options.onExhibit === 'function') {
+                options.onExhibit(record);
+            }
             return;
         }), record.item);
     };
@@ -1337,6 +1382,9 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
                 break;
             case 'media':
                 buildMedia(record);
+                break;
+            case 'exhibit':
+                buildExhibit(record);
                 break;
             default:
                 break;

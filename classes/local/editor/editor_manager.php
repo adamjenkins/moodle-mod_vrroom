@@ -184,6 +184,8 @@ final class editor_manager {
             'features' => ['logic' => true, 'questions' => true,
                 // Upload a room file (.vrpack) into this activity.
                 'packages' => has_capability('mod/vrroom:uploadpackage', $context)],
+            // The exhibits this activity may place (its own, then the site library's), for Add > Exhibit.
+            'exhibits' => array_map(fn($row) => self::client_exhibit($row), package_store::exhibits((int)$vrroom->id)),
             // The way back, always on the toolbar (mod_vrroom/editor_app asks to save unsaved changes first).
             'exit' => [
                 'label' => get_string('editorbacktoactivity', 'mod_vrroom'),
@@ -556,6 +558,21 @@ final class editor_manager {
             }
             foreach ($scene['interactables'] ?? [] as $item) {
                 $interactables[(string)$item['id']] = (string)($item['kind'] ?? '');
+                // An exhibit's parts and marked moments are things a task can name ("look at the outlet valve").
+                if (
+                    ($item['kind'] ?? '') === 'exhibit' && is_string($item['package'] ?? null)
+                        && preg_match(scene_validator::PACKAGE_PATTERN, $item['package'])
+                ) {
+                    $row = package_store::get((int)substr($item['package'], strlen(environment_registry::PACKAGE_PREFIX)));
+                    foreach (
+                        $row && $row->kind === 'exhibit' ? \mod_vrroom\local\packages\exhibit_view::event_ids(
+                            (string)$item['id'],
+                            $row->data
+                        ) : [] as $eventid
+                    ) {
+                        $interactables[$eventid] = $interactables[$eventid] ?? 'exhibitpart';
+                    }
+                }
             }
             // A character is something to talk to: "talk to X" is an interact objective on its id.
             foreach ($scene['characters'] ?? [] as $character) {
@@ -1274,6 +1291,26 @@ final class editor_manager {
      */
     private static function pin_library_rooms(array &$document, int $vrroomid, \context_module $context): void {
         foreach ($document['scenes'] ?? [] as $i => $scene) {
+            // Exhibits of the library placed in the room: the activity's own copy too.
+            foreach (is_array($scene) && is_array($scene['interactables'] ?? null) ? $scene['interactables'] : [] as $j => $item) {
+                if (!is_array($item) || ($item['kind'] ?? null) !== 'exhibit') {
+                    continue;
+                }
+                $row = \mod_vrroom\local\packages\exhibit_view::package_of($item['package'] ?? null, $vrroomid);
+                if (!$row) {
+                    // Another activity's package, or one deleted since: never stored.
+                    throw new \moodle_exception(
+                        'erroreditorexhibitmissing',
+                        'mod_vrroom',
+                        '',
+                        s((string)($item['name'] ?? $item['id'] ?? ''))
+                    );
+                }
+                if ((int)$row->vrroomid === 0) {
+                    $copy = package_store::copy_to_activity((int)$row->id, $vrroomid, $context);
+                    $document['scenes'][$i]['interactables'][$j]['package'] = environment_registry::PACKAGE_PREFIX . $copy;
+                }
+            }
             $env = is_array($scene) ? ($scene['environment'] ?? null) : null;
             if (
                 !is_array($env) || ($env['type'] ?? null) !== 'pack' || !is_string($env['pack'] ?? null)
@@ -1287,6 +1324,16 @@ final class editor_manager {
                 $document['scenes'][$i]['environment']['pack'] = environment_registry::PACKAGE_PREFIX . $copy;
             }
         }
+    }
+
+    /**
+     * What the room editor needs of one exhibit package (exhibit_view::describe()).
+     *
+     * @param \stdClass $row The package.
+     * @return array
+     */
+    public static function client_exhibit(\stdClass $row): array {
+        return \mod_vrroom\local\packages\exhibit_view::describe($row);
     }
 
     /**

@@ -47,6 +47,7 @@ const GROUPS = [
     ['portal', 'interactable', 'editoraddportal'],
     ['grabbable', 'interactable', 'editoraddgrabbable'],
     ['media', 'interactable', 'editoraddmedia'],
+    ['exhibit', 'interactable', 'editoraddexhibit'],
 ];
 
 /** Groups a photo-only editor leaves out: a photo is its own surroundings, and visitors start at its centre. */

@@ -50,6 +50,8 @@
 import Ajax from 'core/ajax';
 import Log from 'core/log';
 import ModalForm from 'core_form/modalform';
+import ModalEvents from 'core/modal_events';
+import ModalSaveCancel from 'core/modal_save_cancel';
 import Notification from 'core/notification';
 import Pending from 'core/pending';
 import {getString, getStrings} from 'core/str';
@@ -71,16 +73,17 @@ import {applyLabels, getLabelHTML, labelOf, setLabels} from 'mod_vrroom/editor_l
 const KINDLABELS = {
     hotspot: 'editoraddhotspot', model: 'editoraddmodel', image: 'editoraddimage', text: 'editoraddtext',
     zone: 'editoraddzone', spawn: 'editoraddspawn', portal: 'editoraddportal', grabbable: 'editoraddgrabbable',
-    media: 'editoraddmedia', prop: 'editoraddprop',
+    media: 'editoraddmedia', prop: 'editoraddprop', exhibit: 'editoraddexhibit',
 };
 
 /** Kind => id prefix of new objects. */
 const PREFIXES = {
     hotspot: 'h', model: 'm', image: 'i', text: 't', zone: 'z', spawn: 's', portal: 'pt', grabbable: 'g', media: 'a', prop: 'p',
+    exhibit: 'x',
 };
 
 /** Interactable kinds. */
-const INTERACTABLES = ['hotspot', 'model', 'image', 'text', 'portal', 'grabbable', 'media'];
+const INTERACTABLES = ['hotspot', 'model', 'image', 'text', 'portal', 'grabbable', 'media', 'exhibit'];
 
 /** Kind of list => the editor info key of its most items per room. */
 const LIMITS = {interactable: 'maxinteractables', zone: 'maxzones'};
@@ -708,6 +711,9 @@ const start = (root, api, response, strings) => {
                 }
                 return item;
             }
+            case 'exhibit':
+                // A package's model, at its own size; what students may do with it is set in its fields.
+                return {id: id, kind: 'exhibit', name: name, position: at(0), rotation: [0, 0, 0], 'package': extra.asset.key};
             case 'zone':
                 return {id: id, name: name, center: at(1.5), size: [3, 3, 3]};
             case 'spawn':
@@ -743,6 +749,105 @@ const start = (root, api, response, strings) => {
     };
 
     /**
+     * Choose the exhibit to place: one of this activity's, or of the site library, or a new upload.
+     *
+     * @param {HTMLElement} trigger The menu item (focus goes back there).
+     * @returns {Promise<Object|null>} The exhibit's description (exhibit_view::describe()), or null.
+     */
+    const chooseExhibit = (trigger) => {
+        const exhibits = Array.isArray(context.info.exhibits) ? context.info.exhibits : [];
+        const upload = () => context.actions.uploadPackage(trigger, 'exhibit').then((result) => (result && result.exhibit) || null);
+        if (!exhibits.length && features.packages) {
+            return upload();
+        }
+        return getStrings(['editorexhibitchoose', 'editorexhibitupload', 'editorexhibitlibrary', 'editorexhibitnone']
+            .map((key) => ({key: key, component: 'mod_vrroom'})))
+            .then(([title, uploadlabel, library, none]) => ModalSaveCancel.create({title: title,
+                body: exhibitChoices(exhibits, uploadlabel, library, none).outerHTML, show: true, removeOnClose: true}))
+            .then((modal) => waitForChoice(modal, exhibits))
+            .then((choice) => (choice === 'upload' ? upload() : choice))
+            .catch((e) => {
+                Notification.exception(e);
+                return null;
+            });
+    };
+
+    /**
+     * The chooser's body: each exhibit with its preview, title, version and where it is kept; the upload button.
+     *
+     * @param {Object[]} exhibits The exhibits.
+     * @param {string} uploadlabel The upload button's label.
+     * @param {string} library "site library".
+     * @param {string} none What to say when there are none.
+     * @returns {HTMLElement}
+     */
+    const exhibitChoices = (exhibits, uploadlabel, library, none) => {
+        const body = document.createElement('div');
+        if (!exhibits.length) {
+            const p = document.createElement('p');
+            p.textContent = none;
+            body.append(p);
+        }
+        exhibits.forEach((e, i) => {
+            const label = document.createElement('label');
+            label.className = 'd-flex align-items-center gap-2 mb-2';
+            const radio = document.createElement('input');
+            radio.type = 'radio';
+            radio.name = 'vrroom-exhibit-choice';
+            radio.value = e.key;
+            radio.checked = i === 0;
+            const img = document.createElement('img');
+            img.src = e.previewurl;
+            img.alt = '';
+            img.width = 96;
+            img.height = 54;
+            img.style.objectFit = 'cover';
+            const text = document.createElement('span');
+            text.textContent = `${e.title} (${e.version})${e.library ? ` · ${library}` : ''}`;
+            label.append(radio, img, text);
+            body.append(label);
+        });
+        if (features.packages) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'btn btn-outline-secondary mt-2';
+            button.dataset.action = 'vrroom-editor-exhibitupload';
+            button.textContent = uploadlabel;
+            body.append(button);
+        }
+        return body;
+    };
+
+    /**
+     * What the teacher does in the chooser: the exhibit chosen, 'upload', or null (cancelled).
+     *
+     * @param {Object} modal The chooser.
+     * @param {Object[]} exhibits The exhibits.
+     * @returns {Promise<Object|string|null>}
+     */
+    const waitForChoice = (modal, exhibits) => new Promise((resolve) => {
+        let settled = false;
+        const finish = (value) => {
+            if (!settled) {
+                settled = true;
+                resolve(value);
+            }
+        };
+        const rootnode = modal.getRoot()[0];
+        rootnode.addEventListener('click', (e) => {
+            if (e.target.closest('[data-action="vrroom-editor-exhibitupload"]')) {
+                finish('upload');
+                modal.hide();
+            }
+        });
+        modal.getRoot().on(ModalEvents.save, () => {
+            const chosen = rootnode.querySelector('input[name="vrroom-exhibit-choice"]:checked');
+            finish(chosen ? exhibits.find((e) => e.key === chosen.value) || null : null);
+        });
+        modal.getRoot().on(ModalEvents.hidden, () => finish(null));
+    });
+
+    /**
      * Add an object to the room being edited.
      *
      * @param {string} kind Kind.
@@ -768,12 +873,14 @@ const start = (root, api, response, strings) => {
             assetpromise = chooseAsset('image', ['media', 'assets'], trigger);
         } else if (kind === 'media') {
             assetpromise = chooseAsset(media === 'video' ? 'video' : 'audio', ['media', 'assets'], trigger);
+        } else if (kind === 'exhibit') {
+            assetpromise = chooseExhibit(trigger);
         }
         const collection = INTERACTABLES.includes(kind) ? 'interactable' : kind;
         // What the steps below learn, passed along the flat promise chain.
         const state = {asset: null, doc: null, current: null, name: null};
         assetpromise.then((asset) => {
-            if (['model', 'image', 'media'].includes(kind) && !asset) {
+            if (['model', 'image', 'media', 'exhibit'].includes(kind) && !asset) {
                 return null;
             }
             state.asset = asset;
@@ -781,6 +888,10 @@ const start = (root, api, response, strings) => {
             state.current = findScene(state.doc, scene.id);
             const count = getCollection(clone(state.current), collection)
                 .filter((o) => collection !== 'interactable' || o.kind === kind).length;
+            // An exhibit is named after its package.
+            if (kind === 'exhibit' && asset.title) {
+                return asset.title;
+            }
             return getString('editornewname', 'mod_vrroom', {kind: strings[KINDLABELS[kind]], number: count + 1});
         }).then((name) => {
             if (name === null) {
@@ -1150,11 +1261,11 @@ const start = (root, api, response, strings) => {
         moveScene: moveScene,
         upload: (kind, returnfocus) => upload(api.form, kind, context.assets, returnfocus),
         // "Upload a room file (.vrpack)": the room is kept as the activity's own; resolves {key, room} or null.
-        uploadPackage: (returnfocus) => new Promise((resolve) => {
+        uploadPackage: (returnfocus, kind = 'room') => new Promise((resolve) => {
             const form = new ModalForm({
                 formClass: 'mod_vrroom\\form\\package_upload',
-                args: {cmid: api.cmid},
-                modalConfig: {title: getString('packageupload', 'mod_vrroom')},
+                args: {cmid: api.cmid, kind: kind},
+                modalConfig: {title: getString(kind === 'exhibit' ? 'editorexhibitupload' : 'packageupload', 'mod_vrroom')},
                 returnFocus: returnfocus,
             });
             let done = false;
@@ -1162,6 +1273,11 @@ const start = (root, api, response, strings) => {
                 done = true;
                 if (e.detail && e.detail.key && e.detail.room) {
                     context.presets[e.detail.key] = e.detail.room;
+                }
+                if (e.detail && e.detail.exhibit) {
+                    // A new exhibit of this activity: offered from now on.
+                    const list = Array.isArray(context.info.exhibits) ? context.info.exhibits : [];
+                    context.info.exhibits = [e.detail.exhibit].concat(list.filter((x) => x.key !== e.detail.exhibit.key));
                 }
                 resolve(e.detail || null);
             });

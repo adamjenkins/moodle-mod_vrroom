@@ -55,6 +55,9 @@ const STRINGKEYS = [
     'packagegroup', 'packageupload',
     'editorenvironmentpanorama', 'editorpanoramaupload', 'editorpanoramapreview', 'editornorthoffset',
     'editorplacementyaw', 'editorplacementpitch', 'editorplacementdistance', 'editorpicturealt',
+    'editoraddexhibit', 'editorexhibitpackage', 'editorexhibitmissing', 'editorexhibittool_parts', 'editorexhibittool_layers',
+    'editorexhibittool_time', 'editorexhibitopenat', 'editorexhibitopenspeed', 'editorexhibitopenpaused',
+    'editorexhibitopenlayer', 'editorexhibitfollow',
 ];
 
 /** Core text format strings. */
@@ -181,6 +184,49 @@ const start = (container, model, context, str) => {
         environment: str.editorenvironment, spawn: str.editoraddspawn, zone: str.editoraddzone, prop: str.editoraddprop,
         hotspot: str.editoraddhotspot, model: str.editoraddmodel, image: str.editoraddimage, text: str.editoraddtext,
         portal: str.editoraddportal, grabbable: str.editoraddgrabbable, media: str.editoraddmedia,
+        exhibit: str.editoraddexhibit,
+    };
+
+    /**
+     * An exhibit's fields: which exhibit, which tools students have, the state it opens in, following
+     * (amendment b of the exhibit design: the package offers, the teacher decides).
+     *
+     * @param {Object} object The exhibit item.
+     * @returns {Object[]}
+     */
+    const exhibitFields = (object) => {
+        const exhibits = Array.isArray(context.info.exhibits) ? context.info.exhibits : [];
+        const ex = exhibits.find((e) => e.key === object.package) || null;
+        const list = [];
+        const options = exhibits.map((e) => option(e.key, `${e.title} (${e.version})`, e.key === object.package));
+        if (!ex) {
+            options.unshift(option(object.package || '', str.editorexhibitmissing, true));
+        }
+        list.push(selectField(str.editorexhibitpackage, 'package', 'select', options));
+        const tools = object.tools || {};
+        ['parts', 'layers', 'time'].forEach((tool) => {
+            if (tool === 'parts' && ex && !ex.parts.length || tool === 'layers' && ex && !ex.layers.length
+                    || tool === 'time' && ex && !ex.time) {
+                return;
+            }
+            list.push(field(`tools-${tool}`, str[`editorexhibittool_${tool}`], `tools.${tool}`, 'checkbox',
+                {checked: tools[tool] !== false}));
+        });
+        const opens = object.opens_with || {};
+        if (ex && ex.time) {
+            list.push(numberField(str.editorexhibitopenat, 'opens_with.t', num(opens.t, 0), '0.05',
+                {min: '0', max: String(ex.time.loop)}));
+            list.push(numberField(str.editorexhibitopenspeed, 'opens_with.speed', num(opens.speed, 1), '0.05', {min: '0.01'}));
+            list.push(field('opens-paused', str.editorexhibitopenpaused, 'opens_with.paused', 'checkbox',
+                {checked: opens.paused !== false}));
+        }
+        if (ex) {
+            const shown = Array.isArray(opens.layers) ? opens.layers : ex.layers.filter((l) => l.default).map((l) => l.id);
+            ex.layers.forEach((l) => list.push(field(`opens-layer-${l.id}`, str.editorexhibitopenlayer.replace('{$a}',
+                l.title || l.id), `opens_with.layers.${l.id}`, 'exhibitlayer', {ischeckbox: true, checked: shown.includes(l.id)})));
+        }
+        list.push(field('follow', str.editorexhibitfollow, 'follow', 'checkbox', {checked: object.follow !== false}));
+        return list;
     };
 
     /* Field builders. */
@@ -479,6 +525,8 @@ const start = (container, model, context, str) => {
             }
             fields.push(field('loop', str.editorloop, 'loop', 'checkbox', {checked: object.loop === true}));
             fields.push(field('autoplay', str.editorautoplay, 'autoplay', 'checkbox', {checked: object.autoplay === true}));
+        } else if (kind === 'exhibit') {
+            fields.push(...exhibitFields(object));
         }
         return {heading: kindlabels[kind] || '', fields: fields, candelete: true, canduplicate: true};
     };
@@ -570,6 +618,18 @@ const start = (container, model, context, str) => {
                 }
                 setPath(target, path, String(raw).toLowerCase());
                 return true;
+            case 'exhibitlayer': {
+                // One layer of the opening state: the list starts as the package's default layers.
+                const id = path.split('.').pop();
+                const ex = (Array.isArray(context.info.exhibits) ? context.info.exhibits : [])
+                    .find((e) => e.key === target.package);
+                const opens = target.opens_with && typeof target.opens_with === 'object' ? target.opens_with : {};
+                const defaults = ex ? ex.layers.filter((l) => l.default).map((l) => l.id) : [];
+                let shown = Array.isArray(opens.layers) ? opens.layers.slice() : defaults;
+                shown = raw ? Array.from(new Set(shown.concat([id]))) : shown.filter((l) => l !== id);
+                setPath(target, 'opens_with', Object.assign({}, opens, {layers: shown}));
+                return true;
+            }
             case 'checkbox':
                 setPath(target, path, !!raw);
                 return true;
@@ -739,7 +799,7 @@ const start = (container, model, context, str) => {
         }
         const path = input.dataset.path;
         const type = input.dataset.type;
-        const raw = type === 'checkbox' ? input.checked : input.value;
+        const raw = type === 'checkbox' || type === 'exhibitlayer' ? input.checked : input.value;
         if (type === 'envsource' && raw === 'upload:panorama') {
             // The "Upload a 360° photo" entry of the surroundings list.
             uploadFor(input, 'panorama', 'environment');
