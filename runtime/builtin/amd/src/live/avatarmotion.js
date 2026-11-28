@@ -223,7 +223,7 @@ const FORE = 0.245;
 export const MOVES = Object.freeze({
     wave: Object.freeze({duration: 2200}),
     hattip: Object.freeze({duration: 1800, hat: true}),
-    floss: Object.freeze({duration: 3700}),
+    floss: Object.freeze({duration: 3800}),
     dab: Object.freeze({duration: 3000}),
     horseride: Object.freeze({duration: 4900}),
     moonwalk: Object.freeze({duration: 5000}),
@@ -511,8 +511,10 @@ const hattip = (frame, t, end, b) => {
 };
 
 /**
- * The floss: straight arms, fists, swinging from side to side, one in front of the body and one
- * behind at each end; the hips go the other way, fast, the knees bouncing and the free heel lifting.
+ * The floss: both arms dead straight with fists, swung together well out to one side (about 38 degrees
+ * from the body), the arm on that side out behind, the other across in front of the hips; the hips
+ * thrown hard the other way; then the arms whip to the other side, so the arm that was behind comes
+ * across the front. Fast and even (three swings a second), shoulders level, head still, knees soft.
  *
  * @param {Object} frame The frame (changed).
  * @param {number} t Seconds in.
@@ -521,31 +523,50 @@ const hattip = (frame, t, end, b) => {
  */
 const floss = (frame, t, end, b) => {
     const into = inOut(t, end, 0.4);
-    const beat = 0.3;
-    // p: 1 the arms out to the right (the right arm behind, the left in front), -1 to the left.
+    const beat = 0.33;
+    // p: 1 the arms out to the avatar's right (+X), -1 to its left.
     const p = swing(Math.max(0, t - 0.4) + beat, beat, true) * into;
-    const u = (1 - p) / 2;
-    // Each arm straight, pointing down and round the hips: from behind its own side, past its side,
-    // to across the front.
-    const path = (k) => {
-        const a = (-42 + 170 * k) * Math.PI / 180;
-        const d = unit3([0.8 * Math.cos(a), -1, -0.72 * Math.sin(a)]);
-        return [Math.abs(b.sh[0]) + d[0] * 0.5, b.sh[1] + d[1] * 0.5, d[2] * 0.5];
+    const sx = Math.abs(b.sh[0]);
+    const angle = 38 * Math.PI / 180;
+    /**
+     * Where a straight arm's wrist is with the arms out to one side: the arm of that side out and a
+     * little behind, the other across the front of the hips.
+     *
+     * @param {number} side 0 left, 1 right.
+     * @param {number} to 1 the arms to the right, -1 to the left.
+     * @returns {number[]} [x, y, z] of the wrist.
+     */
+    const at = (side, to) => {
+        const own = side === 1 ? 1 : -1;
+        if (own === to) {
+            const d = unit3([to * Math.sin(angle), -Math.cos(angle), 0.3]);
+            return [own * sx + d[0] * 0.5, b.sh[1] + d[1] * 0.5, d[2] * 0.5];
+        }
+        return [to * 0.13, b.sh[1] - 0.37, -0.24];
     };
+    const u = (1 + p) / 2;
     const fist = {grip: 1, forward: 0};
-    frame.hands[1] = reachTo(1, path(u), [1, 0.2, 0.5 - 0.8 * u], fist);
-    frame.hands[0] = reachTo(0, path(1 - u), [1, 0.2, 0.5 - 0.8 * (1 - u)], fist);
-    // Hips against the arms; the shoulders lean with them.
-    frame.root.x = -0.06 * p;
-    frame.tilt = -0.15 * p;
-    frame.root.y = (-0.03 - 0.02 * Math.abs(p)) * into;
-    frame.head.roll = 0.06 * p;
-    frame.head.yaw = -0.08 * p;
-    // The weight on the foot under the hips, the other heel up.
-    const lh = heelUp(0.4 * Math.max(0, -p));
-    const rh = heelUp(0.4 * Math.max(0, p));
-    frame.feet = [foot(b.home[0].x - 0.02 * into, b.home[0].z, lh.lift, lh.pitch),
-        foot(b.home[1].x + 0.02 * into, b.home[1].z, rh.lift, rh.pitch)];
+    [0, 1].forEach((side) => {
+        const w = mix3(at(side, -1), at(side, 1), u);
+        // The arm passing the body goes round it, never through it (or a skirt or coat): kept outside a
+        // circle about the body's axis at hip height.
+        const r = Math.hypot(w[0], w[2]);
+        if (r < 0.31) {
+            const k = r > 1e-6 ? 0.31 / r : 0;
+            w[0] = r > 1e-6 ? w[0] * k : 0.31;
+            w[2] = r > 1e-6 ? w[2] * k : 0;
+        }
+        const own = side === 1 ? 1 : -1;
+        frame.hands[side] = reachTo(side, [own * w[0], w[1], w[2]], [1, 0.3, 0.2], fist);
+    });
+    // The hips thrown hard against the arms, the shoulders kept level over them, the head still.
+    frame.root.x = -0.075 * p;
+    frame.tilt = 0.1 * p;
+    frame.root.y = (-0.035 - 0.015 * Math.abs(p)) * into;
+    const lh = heelUp(0.25 * Math.max(0, -p));
+    const rh = heelUp(0.25 * Math.max(0, p));
+    frame.feet = [foot(b.home[0].x - 0.03 * into, b.home[0].z, lh.lift, lh.pitch),
+        foot(b.home[1].x + 0.03 * into, b.home[1].z, rh.lift, rh.pitch)];
 };
 
 /**
