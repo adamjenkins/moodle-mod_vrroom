@@ -159,7 +159,45 @@
          aria-labelledby="vrroom-editor-tab-room-{{cmid}}" data-region="vrroom-editor-room">
         <nav class="vrroom-editor-outline" data-region="vrroom-editor-outline" aria-label="{{#str}}editoroutline, mod_vrroom{{/str}}"></nav>
         <div class="vrroom-editor-stage flex-grow-1 position-relative" data-region="vrroom-editor-stage">
-            <canvas data-region="vrroom-editor-canvas" tabindex="0" aria-label="{{#str}}editorcanvaslabel, mod_vrroom{{/str}}" aria-describedby="vrroom-editor-help-{{cmid}}"></canvas>
+            <div class="vrroom-editor-canvaswrap position-relative">
+            <canvas data-region="vrroom-editor-canvas" tabindex="0" aria-label="{{#str}}editorcanvaslabel, mod_vrroom{{/str}}" aria-describedby="vrroom-editor-help-{{cmid}} vrroom-editor-viewhint-{{cmid}}"></canvas>
+            {{! How to move round the room: the view switch (Walk, Overview, Plan), the floor of the plan, flying, the start
+                point, putting the chosen thing where one stands; the hint for the view, and the full list behind "?". }}
+            <div class="vrroom-editor-nav d-none" data-region="vrroom-editor-nav">
+                <div class="btn-group btn-group-sm" role="group" aria-label="{{#str}}editorviewlabel, mod_vrroom{{/str}}">
+                    <button type="button" class="btn btn-light" data-action="vrroom-editor-view" data-view="walk" aria-pressed="false">{{#str}}editorviewwalk, mod_vrroom{{/str}}</button>
+                    <button type="button" class="btn btn-light" data-action="vrroom-editor-view" data-view="overview" aria-pressed="true">{{#str}}editorviewoverview, mod_vrroom{{/str}}</button>
+                    <button type="button" class="btn btn-light" data-action="vrroom-editor-view" data-view="plan" aria-pressed="false">{{#str}}editorviewplan, mod_vrroom{{/str}}</button>
+                </div>
+                <label class="visually-hidden" for="vrroom-editor-level-{{cmid}}">{{#str}}editorviewfloor, mod_vrroom{{/str}}</label>
+                <select class="form-select form-select-sm w-auto d-none" id="vrroom-editor-level-{{cmid}}" data-region="vrroom-editor-level"></select>
+                <button type="button" class="btn btn-light btn-sm d-none" data-action="vrroom-editor-fly" aria-pressed="false">{{#str}}editorviewfly, mod_vrroom{{/str}}</button>
+                <button type="button" class="btn btn-light btn-sm" data-action="vrroom-editor-gostart">{{#str}}editorgostart, mod_vrroom{{/str}}</button>
+                <button type="button" class="btn btn-light btn-sm d-none" data-action="vrroom-editor-puthere">{{#str}}editorputhere, mod_vrroom{{/str}}</button>
+            </div>
+            <p class="vrroom-editor-viewhint d-none" id="vrroom-editor-viewhint-{{cmid}}" data-region="vrroom-editor-viewhint" aria-live="polite"></p>
+            <button type="button" class="btn btn-light btn-sm vrroom-editor-viewhelpbutton d-none" data-action="vrroom-editor-viewhelp"
+                    aria-expanded="false" aria-controls="vrroom-editor-viewhelp-{{cmid}}" title="{{#str}}editorviewhelp, mod_vrroom{{/str}}">
+                <span aria-hidden="true">?</span><span class="visually-hidden">{{#str}}editorviewhelp, mod_vrroom{{/str}}</span>
+            </button>
+            <div class="vrroom-editor-viewhelp card shadow d-none" id="vrroom-editor-viewhelp-{{cmid}}" data-region="vrroom-editor-viewhelp">
+                <div class="card-body small">
+                    <h3 class="h6">{{#str}}editorviewhelp, mod_vrroom{{/str}}</h3>
+                    <ul class="mb-0 ps-3">
+                        <li>{{#str}}editorhelpviews, mod_vrroom{{/str}}</li>
+                        <li>{{#str}}editorhelpwalk, mod_vrroom{{/str}}</li>
+                        <li>{{#str}}editorhelpfly, mod_vrroom{{/str}}</li>
+                        <li>{{#str}}editorhelpoverview, mod_vrroom{{/str}}</li>
+                        <li>{{#str}}editorhelpplan, mod_vrroom{{/str}}</li>
+                        <li>{{#str}}editorhelpplace, mod_vrroom{{/str}}</li>
+                        <li>{{#str}}editorhelpdrag, mod_vrroom{{/str}}</li>
+                        <li>{{#str}}editorhelpfind, mod_vrroom{{/str}}</li>
+                        <li>{{#str}}editorhelpgizmo, mod_vrroom{{/str}}</li>
+                        <li>{{#str}}editorhelptouch, mod_vrroom{{/str}}</li>
+                    </ul>
+                </div>
+            </div>
+            </div>
             <p class="visually-hidden" id="vrroom-editor-help-{{cmid}}">{{#str}}editorkeyboardhelp, mod_vrroom{{/str}}</p>
             <p class="small text-body-secondary mt-1 mb-0 d-none" data-region="vrroom-editor-photohelp">{{#str}}editorphotohelp, mod_vrroom{{/str}}</p>
             <section class="vrroom-editor-slots mt-2 d-none" id="vrroom-editor-slots-{{cmid}}" data-region="vrroom-editor-slots"

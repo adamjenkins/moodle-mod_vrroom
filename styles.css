@@ -292,3 +292,68 @@
     height: 2px;
     margin-top: -1px;
 }
+
+/* Moving round the room in the editor: the view switch over the preview's top left, the hint for the view at its
+   bottom left and the "?" with the full list at its bottom right (mod_vrroom/editor_navigate). */
+
+.vrroom-editor .vrroom-editor-nav {
+    position: absolute;
+    top: 0.5rem;
+    left: 0.5rem;
+    right: 0.5rem;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    align-items: center;
+    pointer-events: none;
+}
+
+.vrroom-editor .vrroom-editor-nav > * {
+    pointer-events: auto;
+}
+
+.vrroom-editor .vrroom-editor-nav .btn-light[aria-pressed="true"] {
+    background-color: var(--bs-primary);
+    border-color: var(--bs-primary);
+    color: #fff;
+}
+
+.vrroom-editor .vrroom-editor-viewhint {
+    position: absolute;
+    left: 0.5rem;
+    bottom: 0.5rem;
+    max-width: calc(100% - 4rem);
+    margin: 0;
+    padding: 0.25rem 0.5rem;
+    border-radius: 0.25rem;
+    background-color: rgba(0, 0, 0, 0.72);
+    color: #fff;
+    font-size: 0.875rem;
+    pointer-events: none;
+}
+
+.vrroom-editor .vrroom-editor-viewhelpbutton {
+    position: absolute;
+    right: 0.5rem;
+    bottom: 0.5rem;
+    min-width: 2rem;
+}
+
+.vrroom-editor .vrroom-editor-viewhelp {
+    position: absolute;
+    right: 0.5rem;
+    bottom: 3rem;
+    width: 26rem;
+    max-width: calc(100% - 1rem);
+    max-height: calc(100% - 4rem);
+    overflow-y: auto;
+    z-index: 3;
+}
+
+.vrroom-editor .vrroom-editor-stage canvas.vrroom-editor-placing {
+    cursor: copy;
+}
+
+.vrroom-editor .vrroom-editor-stage canvas.vrroom-editor-walking {
+    cursor: grab;
+}

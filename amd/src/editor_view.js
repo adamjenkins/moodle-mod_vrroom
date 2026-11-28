@@ -14,8 +14,10 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * The room editor's 3D preview: the room drawn by the run mode's own scene builder, an orbit
- * camera, click selection and a move/rotate/resize gizmo.
+ * The room editor's 3D preview: the room drawn by the run mode's own scene builder, three ways to move round it
+ * (mod_vrroom/editor_navigate: Walk as a visitor does, an orbit Overview, a Plan per floor), click selection,
+ * placing a new thing with a click, dragging a thing along the floor or a wall, and a move/rotate/resize gizmo
+ * for fine work.
  *
  * The gizmo wiring follows mod_gear's viewer: OrbitControls plus TransformControls, with
  * 'dragging-changed' switching the orbit camera off while dragging and the change committed when
@@ -43,6 +45,7 @@ import {findAsset} from 'mod_vrroom/editor_assets';
 import {displayName} from 'mod_vrroom/editor_inspector';
 import {boundsOf, keepInside, moveStation} from 'mod_vrroom/editor_layout';
 import {EYE, directionToAngles, isPhotoScene, placementOf, setPlacement} from 'mod_vrroom/editor_photo';
+import {createNavigator} from 'mod_vrroom/editor_navigate';
 
 /** Gizmo modes each kind of thing allows. */
 const MODES = Object.freeze({
@@ -53,6 +56,12 @@ const MODES = Object.freeze({
     hotspot: ['translate'],
     interactable: ['translate', 'rotate', 'scale'],
 });
+
+/** Things that hang on a wall when placed on one (a picture, a text board, a video screen). */
+const WALLKINDS = ['image', 'text', 'media'];
+
+/** How far in front of a wall a hung thing is put (m). */
+const WALLGAP = 0.03;
 
 /** Pointer travel (px) below which a press and release is a click. */
 const CLICKSLOP = 5;
@@ -222,7 +231,8 @@ const writeTransform = (draft, ref, t, mode, report) => { // eslint-disable-line
  * @param {Object} model The editor model.
  * @param {Object} context Editor context ({assets, actions: {deleteSelection, onMode, showMessage, keptInside,
  *     onClearance}}).
- * @returns {Object} {setMode(mode), getMode(), getPlacement(), getLookDirection(), isPhotoMode(), frame(), destroy()}
+ * @returns {Object} {setMode(mode), getMode(), getPlacement(), getLookDirection(), isPhotoMode(), frame(), goTo(),
+ *     goStart(), putHere(), startPlacing(), getView(), setView(view), setSlots(slots), destroy()}
  */
 export const init = (stage, model, context) => {
     const canvas = stage.querySelector('[data-region="vrroom-editor-canvas"]');
@@ -262,6 +272,37 @@ export const init = (stage, model, context) => {
     let queue = Promise.resolve();
     // Whether the drawn room is a photo room (camera at the centre, no gizmo).
     let photomode = false;
+    // The thing the next click places (just added from Add): its selection, or null.
+    let placing = null;
+    // A thing being dragged along the floor or a wall: {ref, object, offset, start: {x, y}, moved}, or null.
+    let dragging = null;
+
+    /**
+     * The walk data of the active room (a pack room's walk mesh, floors, stairs), from the editor's room list.
+     *
+     * @returns {Object|null} {walk, walkclear, stairs, levels}
+     */
+    const roomData = () => {
+        const scene = model.getActiveScene();
+        const env = scene && scene.environment ? scene.environment : null;
+        if (!env || env.type !== 'pack') {
+            return null;
+        }
+        return context.presets[`${env.pack}/${env.room}`] || null;
+    };
+    // Moving round the room (the click handler is set below, when the picking is defined).
+    let clickHandler = () => false;
+    const mover = createNavigator(THREE, {
+        stage: stage,
+        canvas: canvas,
+        camera: camera,
+        orbit: orbit,
+        renderer: renderer,
+        handle: () => handle,
+        room: roomData,
+        scene: () => model.getActiveScene(),
+        onClick: (ndc) => clickHandler(ndc),
+    });
 
     /**
      * Set the orbit camera up for a photo room (look around from the centre) or a walkable room.
@@ -281,6 +322,7 @@ export const init = (stage, model, context) => {
         camera.fov = FOV;
         camera.updateProjectionMatrix();
         canvas.classList.toggle('vrroom-editor-photomode', on);
+        mover.setPhoto(on);
     };
 
     /**
@@ -595,6 +637,11 @@ export const init = (stage, model, context) => {
         }
         const doc = clone(scene);
         const photo = isPhotoScene(scene);
+        const walkdata = roomData();
+        if (walkdata && walkdata.walk && doc.environment) {
+            // The room's walk mesh: Walk goes where a visitor can (floors, stairs, upper levels).
+            doc.environment.walk = walkdata.walk;
+        }
         if (photo && doc.environment.file) {
             // Smaller copies of the photo, when the server lists them with the asset (the run mode picks one).
             const asset = findAsset(context.assets, doc.environment.file);
@@ -637,8 +684,12 @@ export const init = (stage, model, context) => {
                 objects: snapshot(scene),
                 hidden: JSON.stringify(Array.from(hiddenSet())),
             };
-            if (movecamera || switched) {
-                placeCamera(scene);
+            if (photo) {
+                if (movecamera || switched) {
+                    placeCamera(scene);
+                }
+            } else {
+                mover.setRoom(movecamera || switched, scene);
             }
             attachGizmo();
             checkClearance();
@@ -695,8 +746,10 @@ export const init = (stage, model, context) => {
             built.hidden = hiddenjson;
             handle.setHidden(hidden);
         }
+        mover.refresh();
         return Promise.all(work).then(() => {
             if (!destroyed && handle) {
+                mover.refresh();
                 handle.setHidden(hiddenSet());
                 attachGizmo();
                 checkClearance();
@@ -739,7 +792,7 @@ export const init = (stage, model, context) => {
     };
 
     gizmo.addEventListener('dragging-changed', (event) => {
-        orbit.enabled = !event.value;
+        mover.setSuspended(!!event.value);
     });
     gizmo.addEventListener('mouseUp', commitTransform);
 
@@ -773,51 +826,344 @@ export const init = (stage, model, context) => {
         }).catch(Notification.exception);
     };
 
-    // Click selection.
+    // Click selection, placing with a click and dragging along the floor or a wall.
     const raycaster = new THREE.Raycaster();
-    let down = null;
-    const onPointerDown = (e) => {
-        down = e.button === 0 && gizmo.axis === null ? {x: e.clientX, y: e.clientY} : null;
-    };
-    const onPointerUp = (e) => {
-        if (!down || !handle || e.button !== 0) {
-            down = null;
-            return;
-        }
-        const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
-        down = null;
-        if (moved > CLICKSLOP || gizmo.dragging) {
-            return;
-        }
+
+    /**
+     * A point of the page as normalised device coordinates.
+     *
+     * @param {number} x clientX
+     * @param {number} y clientY
+     * @returns {Object} THREE.Vector2
+     */
+    const ndcOf = (x, y) => {
         const rect = canvas.getBoundingClientRect();
-        const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1,
-            -((e.clientY - rect.top) / rect.height) * 2 + 1);
+        return new THREE.Vector2(((x - rect.left) / rect.width) * 2 - 1, -((y - rect.top) / rect.height) * 2 + 1);
+    };
+
+    /**
+     * Whether an object is (inside) another.
+     *
+     * @param {Object} object THREE.Object3D
+     * @param {Object|null} container THREE.Object3D
+     * @returns {boolean}
+     */
+    const within = (object, container) => {
+        if (!container) {
+            return false;
+        }
+        for (let o = object; o; o = o.parent) {
+            if (o === container) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    /**
+     * Whether a hit is drawn (not cut away by the plan).
+     *
+     * @param {Object} hit Raycast hit.
+     * @returns {boolean}
+     */
+    const drawn = (hit) => (renderer.clippingPlanes || []).every((plane) => plane.distanceToPoint(hit.point) >= -1e-3);
+
+    /**
+     * The surface of the room (its own model or a block) under a point of the view, never a given thing.
+     *
+     * @param {Object} ndc THREE.Vector2
+     * @param {Object|null} except THREE.Object3D not to hit (the thing being moved).
+     * @returns {Object|null} {point: THREE.Vector3, normal: THREE.Vector3 (towards the camera)}
+     */
+    const surfaceHit = (ndc, except) => {
+        if (!handle) {
+            return null;
+        }
         raycaster.setFromCamera(ndc, camera);
-        const hits = raycaster.intersectObject(handle.root, true);
+        const targets = [];
+        if (handle.environment && handle.environment.group && !handle.environment.panorama) {
+            targets.push(handle.environment.group);
+        }
+        handle.props.forEach((record) => {
+            if (record && record.mesh && record.mesh.visible) {
+                targets.push(record.mesh);
+            }
+        });
+        const hit = raycaster.intersectObjects(targets, true).find((h) => h.face && !within(h.object, except) && drawn(h));
+        if (!hit) {
+            return null;
+        }
+        const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
+        if (normal.dot(raycaster.ray.direction) > 0) {
+            normal.negate();
+        }
+        return {point: hit.point.clone(), normal: normal};
+    };
+
+    /**
+     * The height of the room's floor (or of what stands there) under a point.
+     *
+     * @param {Object} p THREE.Vector3
+     * @param {Object|null} except THREE.Object3D not to hit.
+     * @returns {number|null}
+     */
+    const floorUnder = (p, except) => {
+        if (!handle || !handle.environment || !handle.environment.group || handle.environment.panorama) {
+            return null;
+        }
+        const down = new THREE.Raycaster(new THREE.Vector3(p.x, p.y + 0.3, p.z), new THREE.Vector3(0, -1, 0), 0, 60);
+        const hit = down.intersectObject(handle.environment.group, true).find((h) => !within(h.object, except));
+        return hit ? hit.point.y : null;
+    };
+
+    /**
+     * How high a thing stands over the floor under it (kept when it is moved to another floor point).
+     *
+     * @param {Object} object3d THREE.Object3D
+     * @returns {number}
+     */
+    const heightOverFloor = (object3d) => {
+        // A start point stands on the floor.
+        const ref = model.getSelection();
+        if (ref && ref.kind === 'spawn' && objectFor(ref) === object3d) {
+            return 0;
+        }
+        const at = new THREE.Vector3();
+        object3d.getWorldPosition(at);
+        const floor = floorUnder(at, object3d);
+        return floor === null ? 0 : Math.max(0, at.y - floor);
+    };
+
+    /**
+     * Where a thing goes for a surface point: on a floor it keeps its height over the floor; a picture, a text or
+     * a video put on a wall hangs there facing out of it; anything else put on a wall stands at its foot.
+     *
+     * @param {Object} ref Selection.
+     * @param {Object} object3d THREE.Object3D
+     * @param {Object} hit From surfaceHit().
+     * @param {number} height Its height over the floor.
+     * @returns {Object} {position: THREE.Vector3 (world), yaw: radians or null (keep)}
+     */
+    const targetFor = (ref, object3d, hit, height) => {
+        const item = findRef(model.getDocument(), ref);
+        const wall = Math.abs(hit.normal.y) < 0.5;
+        if (wall && ref.kind === 'interactable' && item && WALLKINDS.includes(item.kind)) {
+            return {position: hit.point.clone().addScaledVector(hit.normal, WALLGAP),
+                yaw: Math.atan2(hit.normal.x, hit.normal.z)};
+        }
+        const p = hit.point.clone();
+        if (wall) {
+            p.addScaledVector(hit.normal, 0.4);
+            const floor = floorUnder(p, object3d);
+            p.y = (floor === null ? hit.point.y : floor) + height;
+            return {position: p, yaw: null};
+        }
+        p.y += height;
+        return {position: p, yaw: null};
+    };
+
+    /**
+     * Show a thing at a new place (world position, yaw) without changing the document yet.
+     *
+     * @param {Object} object3d THREE.Object3D
+     * @param {Object} target {position, yaw}
+     */
+    const showAt = (object3d, target) => {
+        const local = object3d.parent ? object3d.parent.worldToLocal(target.position.clone()) : target.position.clone();
+        object3d.position.copy(local);
+        if (target.yaw !== null && target.yaw !== undefined) {
+            object3d.rotation.set(0, target.yaw, 0);
+        }
+        object3d.updateMatrixWorld(true);
+    };
+
+    /**
+     * Write where a shown thing now is into the document, as one undoable step.
+     *
+     * @param {Object} ref Selection.
+     * @param {Object} object3d THREE.Object3D (already shown there).
+     */
+    const commitPlace = (ref, object3d) => {
+        const t = readTransform(object3d);
+        const target = findRef(model.getDocument(), ref);
+        const report = {clamped: false};
+        getString('editorchange_move', 'mod_vrroom', displayName(target)).then((label) => {
+            const changed = model.transact(label, (draft) => writeTransform(draft, ref, t, 'translate', report));
+            if (!changed) {
+                built.objects.delete(`${ref.kind}:${ref.id}`);
+                scheduleUpdate();
+            }
+            if (report.clamped && context.actions.keptInside) {
+                context.actions.keptInside([displayName(target)]);
+            }
+            return null;
+        }).catch(Notification.exception);
+    };
+
+    /** Stop placing (the thing stays where it is). */
+    const stopPlacing = () => {
+        placing = null;
+        mover.setPlacing(null);
+    };
+
+    /**
+     * Put the thing being placed at the surface under a point of the view.
+     *
+     * @param {Object} ndc THREE.Vector2
+     * @returns {boolean} true (the click was the placing's).
+     */
+    const placeAt = (ndc) => {
+        const ref = placing;
+        stopPlacing();
+        const object3d = objectFor(ref);
+        const hit = object3d ? surfaceHit(ndc, object3d) : null;
+        if (hit) {
+            showAt(object3d, targetFor(ref, object3d, hit, heightOverFloor(object3d)));
+            commitPlace(ref, object3d);
+        }
+        return true;
+    };
+
+    /**
+     * A click (or tap) on the view: place the thing being placed, choose the thing clicked, fill a picture slot, or
+     * (in a photo room) move the chosen thing to the clicked direction.
+     *
+     * @param {Object} ndc THREE.Vector2
+     * @returns {boolean} Whether the click was used (in Walk an unused click walks).
+     */
+    const handleClick = (ndc) => {
+        if (!handle) {
+            return false;
+        }
+        if (placing && !photomode) {
+            return placeAt(ndc);
+        }
+        raycaster.setFromCamera(ndc, camera);
+        const hits = raycaster.intersectObject(handle.root, true).filter(drawn);
         const scene = model.getActiveScene();
+        // In Walk a station's zone is a volume one stands in: a click through it is for the floor or the things in it
+        // (the station is chosen in the list, the Overview or the Plan).
+        const walkingnow = mover.getView() === 'walk' && !photomode;
         for (const hit of hits) {
             const picked = handle.findPickable(hit.object);
+            if (picked && walkingnow && picked.kind === 'zone') {
+                continue;
+            }
             if (picked && scene) {
                 const kind = picked.kind === 'item' ? 'interactable' : picked.kind;
                 model.select({scene: scene.id, kind: kind, id: picked.id});
-                return;
+                return true;
             }
         }
         // An empty picture slot: the teacher chooses a picture for it.
         const slot = slotHit();
         if (slot && context.actions.slotClicked) {
             context.actions.slotClicked(slot);
-            return;
+            return true;
         }
         if (photomode) {
             // A click on the photo itself places the selected thing there.
             moveSelectionTo(raycaster.ray.direction.clone());
+            return true;
+        }
+        return false;
+    };
+    let lastclick = null;
+    clickHandler = (ndc) => {
+        lastclick = handleClick(ndc);
+        lastclick = lastclick ? (model.getSelection() || {kind: 'used'}).kind : false;
+        return !!lastclick;
+    };
+
+    // Clicks in the Overview, the Plan and a photo room (in Walk the walker's own click handling asks handleClick).
+    let down = null;
+    let justdragged = false;
+    const onPointerDown = (e) => {
+        down = e.button === 0 && gizmo.axis === null ? {x: e.clientX, y: e.clientY} : null;
+    };
+    const onPointerUp = (e) => {
+        if (!down || !handle || e.button !== 0 || justdragged) {
+            down = null;
+            justdragged = false;
             return;
         }
-        model.select(null);
+        const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
+        down = null;
+        if (moved > CLICKSLOP || gizmo.dragging || (mover.getView() === 'walk' && !photomode)) {
+            return;
+        }
+        if (!handleClick(ndcOf(e.clientX, e.clientY))) {
+            model.select(null);
+        }
     };
     canvas.addEventListener('pointerdown', onPointerDown);
     canvas.addEventListener('pointerup', onPointerUp);
+
+    // Dragging the chosen thing (not its arrows) slides it along the floor, or along a wall for a picture.
+    const onDragDown = (e) => {
+        justdragged = false;
+        // The gizmo's arrows and planes keep their exact moves; its free-move centre (XYZ) slides along the floor.
+        const centre = gizmo.axis === 'XYZ';
+        if (photomode || !handle || e.button !== 0 || (gizmo.axis !== null && !centre) || placing) {
+            return;
+        }
+        const ref = model.getSelection();
+        const object3d = objectFor(ref);
+        if (!object3d) {
+            return;
+        }
+        raycaster.setFromCamera(ndcOf(e.clientX, e.clientY), camera);
+        const first = raycaster.intersectObject(handle.root, true).filter(drawn)[0];
+        if (!centre && (!first || !within(first.object, object3d))) {
+            return;
+        }
+        // In Walk a station's zone is a volume one stands in: a press in it looks round or walks, never drags it.
+        if (!centre && ref.kind === 'zone' && walking()) {
+            return;
+        }
+        // The gizmo stays out of this drag.
+        gizmo.enabled = false;
+        dragging = {ref: ref, object: object3d, height: heightOverFloor(object3d), x: e.clientX, y: e.clientY,
+            moved: false, id: e.pointerId};
+        // The camera holds still while the thing moves.
+        mover.setSuspended(true);
+        try {
+            canvas.setPointerCapture(e.pointerId);
+        } catch (err) {
+            // Capture is optional.
+        }
+    };
+    const onDragMove = (e) => {
+        if (!dragging || e.pointerId !== dragging.id) {
+            return;
+        }
+        if (!dragging.moved && Math.hypot(e.clientX - dragging.x, e.clientY - dragging.y) <= CLICKSLOP) {
+            return;
+        }
+        dragging.moved = true;
+        const hit = surfaceHit(ndcOf(e.clientX, e.clientY), dragging.object);
+        if (hit) {
+            showAt(dragging.object, targetFor(dragging.ref, dragging.object, hit, dragging.height));
+        }
+    };
+    const onDragUp = (e) => {
+        if (!dragging || e.pointerId !== dragging.id) {
+            return;
+        }
+        const done = dragging;
+        dragging = null;
+        gizmo.enabled = true;
+        // After the walker's and the orbit's own handlers have seen this release.
+        setTimeout(() => mover.setSuspended(false), 0);
+        if (done.moved) {
+            justdragged = true;
+            commitPlace(done.ref, done.object);
+        }
+    };
+    canvas.addEventListener('pointerdown', onDragDown, true);
+    canvas.addEventListener('pointermove', onDragMove, true);
+    canvas.addEventListener('pointerup', onDragUp, true);
+    canvas.addEventListener('pointercancel', onDragUp, true);
 
     /**
      * Draw the room's picture slots as outlines (filled ones green, empty ones amber, with a faint face that
@@ -1001,6 +1347,8 @@ export const init = (stage, model, context) => {
     };
 
     // Keyboard in the preview.
+    const GIZMOKEYS = {'1': 'translate', '2': 'rotate', '3': 'scale', 'w': 'translate', 'e': 'rotate', 'r': 'scale'};
+    const walking = () => mover.getView() === 'walk' && !photomode;
     const onKeyDown = (e) => {
         const key = e.key.toLowerCase();
         const ctrl = e.ctrlKey || e.metaKey;
@@ -1016,31 +1364,132 @@ export const init = (stage, model, context) => {
             model.redo();
         } else if (ctrl || e.altKey) {
             return;
-        } else if (key === 'w') {
-            setMode('translate');
-        } else if (key === 'e') {
-            setMode('rotate');
-        } else if (key === 'r') {
-            setMode('scale');
+        } else if (GIZMOKEYS[key] && (!walking() || /^[123]$/.test(key))) {
+            // 1, 2 and 3 everywhere; W, E and R only outside Walk, where those keys walk and step.
+            setMode(GIZMOKEYS[key]);
         } else if (key === 'delete' || key === 'backspace') {
             e.preventDefault();
             context.actions.deleteSelection();
         } else if (key === 'escape') {
-            model.select(null);
+            if (placing) {
+                stopPlacing();
+            } else {
+                model.select(null);
+            }
         } else if (key === 'f') {
-            frame();
+            goTo();
         }
     };
     canvas.addEventListener('keydown', onKeyDown);
 
     /**
-     * Where a new object goes: two metres in front of the camera, on the floor, inside the room.
+     * Go to the chosen thing: in Walk stand in front of it (on a start point: on it), in the Plan centre its floor
+     * on it, in the Overview frame it.
+     */
+    const goTo = () => {
+        const ref = model.getSelection();
+        const object3d = objectFor(ref);
+        if (!object3d || photomode || mover.getView() === 'overview') {
+            frame();
+            return;
+        }
+        const item = findRef(model.getDocument(), ref);
+        if (ref.kind === 'spawn' && item && mover.getView() === 'walk') {
+            mover.controls.teleport(vec3(item.position, [0, 0, 0]), Number(item.yaw) || 0);
+            return;
+        }
+        const at = new THREE.Vector3();
+        const box = new THREE.Box3().setFromObject(object3d);
+        if (box.isEmpty()) {
+            object3d.getWorldPosition(at);
+        } else {
+            box.getCenter(at);
+        }
+        const hangs = ref.kind === 'interactable' && item && WALLKINDS.includes(item.kind);
+        mover.showPoint(at, hangs ? {facing: object3d.rotation.y * 180 / Math.PI} : {});
+    };
+
+    /** Go to the room's first start point. */
+    const goStart = () => {
+        const scene = model.getActiveScene();
+        if (!scene) {
+            return;
+        }
+        if (photomode) {
+            placeCamera(scene);
+        } else {
+            mover.goStart(scene);
+        }
+    };
+
+    /** Put the chosen station or start point where the walker stands (a start point also faces the walker's way). */
+    const putHere = () => {
+        const ref = model.getSelection();
+        const feet = mover.getFeet();
+        const object3d = objectFor(ref);
+        if (!feet || !object3d || !['zone', 'spawn'].includes(ref.kind)) {
+            return;
+        }
+        const height = heightOverFloor(object3d);
+        showAt(object3d, {position: new THREE.Vector3(feet.position[0], feet.position[1] + height, feet.position[2]),
+            yaw: ref.kind === 'spawn' ? feet.yaw * Math.PI / 180 : null});
+        commitPlace(ref, object3d);
+    };
+
+    /** The next click on the room places the chosen thing (just added). */
+    const startPlacing = () => {
+        const ref = model.getSelection();
+        if (photomode || !ref || ref.kind === 'environment') {
+            return;
+        }
+        placing = ref;
+        mover.setPlacing(displayName(findRef(model.getDocument(), ref)));
+    };
+
+    // The start point and "Put it where I am standing" over the preview.
+    const onStageClick = (e) => {
+        const button = e.target.closest('[data-action]');
+        if (!button || button.disabled) {
+            return;
+        }
+        if (button.dataset.action === 'vrroom-editor-gostart') {
+            goStart();
+            canvas.focus({preventScroll: true});
+        } else if (button.dataset.action === 'vrroom-editor-puthere') {
+            putHere();
+        }
+    };
+    stage.addEventListener('click', onStageClick);
+
+    // Choosing something else ends placing; "Put it where I am standing" is for stations and start points.
+    const onSelect = () => {
+        const ref = model.getSelection();
+        if (placing && !(ref && ref.kind === placing.kind && ref.id === placing.id)) {
+            stopPlacing();
+        }
+        mover.setPutAvailable(!!ref && ['zone', 'spawn'].includes(ref.kind));
+    };
+
+    /**
+     * Where a new object goes: two metres in front of the walker (on its floor) or of the camera, inside the room.
      *
-     * @returns {number[]} [x, 0, z]
+     * @returns {number[]} [x, y, z]
      */
     const getPlacement = () => {
         if (photomode) {
             return [0, 0, 0];
+        }
+        const feet = mover.getFeet();
+        if (feet) {
+            const yaw = feet.yaw * Math.PI / 180;
+            const b = handle && handle.environment ? handle.environment.bounds : null;
+            let x = feet.position[0] - 2 * Math.sin(yaw);
+            let z = feet.position[2] - 2 * Math.cos(yaw);
+            if (b && Array.isArray(b.min) && Array.isArray(b.max)) {
+                x = Math.min(Math.max(x, b.min[0]), b.max[0]);
+                z = Math.min(Math.max(z, b.min[2]), b.max[2]);
+            }
+            return [r3(x), r3(feet.position[1]), r3(z)];
         }
         const direction = new THREE.Vector3();
         camera.getWorldDirection(direction);
@@ -1090,7 +1539,7 @@ export const init = (stage, model, context) => {
     renderer.setAnimationLoop((time) => {
         timer.update(time);
         const dt = timer.getDelta();
-        orbit.update();
+        mover.update(dt);
         if (handle) {
             handle.update(dt, timer.getElapsed());
         }
@@ -1104,11 +1553,41 @@ export const init = (stage, model, context) => {
         model.on('change', scheduleUpdate),
         model.on('scene', scheduleUpdate),
         model.on('select', attachGizmo),
+        model.on('select', onSelect),
     ];
     queue = rebuild(true).catch((error) => {
         Log.debug(error);
         Notification.exception(error);
     });
+
+    // Hooks for browser tests: the view, where the walker stands, a room point on the page, the selection's place.
+    canvas.vrroomEditorTest = {
+        view: () => mover.getView(),
+        setView: (v) => mover.setView(v),
+        feet: () => mover.getFeet(),
+        camera: () => [camera.position.x, camera.position.y, camera.position.z],
+        placing: () => !!placing,
+        screenOf: (point) => {
+            const v = new THREE.Vector3(Number(point[0]), Number(point[1]), Number(point[2])).project(camera);
+            const rect = canvas.getBoundingClientRect();
+            return v.z > 1 ? null : [rect.left + (v.x + 1) / 2 * rect.width, rect.top + (1 - v.y) / 2 * rect.height];
+        },
+        selectionAt: () => {
+            const object = objectFor(model.getSelection());
+            if (!object) {
+                return null;
+            }
+            const at = new THREE.Vector3();
+            object.getWorldPosition(at);
+            return [at.x, at.y, at.z, object.rotation.y * 180 / Math.PI];
+        },
+        route: () => mover.controls.getRoute(),
+        teleport: (position, yaw) => mover.controls.teleport(position, yaw),
+        lastClick: () => lastclick,
+        clickStairs: (point) => mover.controls.walkToStairsAt(point),
+        isWalking: () => mover.controls.isWalking(),
+        look: (yaw, pitch) => mover.controls.setLook(yaw, pitch),
+    };
 
     return {
         setMode: setMode,
@@ -1117,6 +1596,12 @@ export const init = (stage, model, context) => {
         getLookDirection: getLookDirection,
         isPhotoMode: () => photomode,
         frame: frame,
+        goTo: goTo,
+        goStart: goStart,
+        putHere: putHere,
+        startPlacing: startPlacing,
+        getView: () => mover.getView(),
+        setView: (v) => mover.setView(v),
         setSlots: setSlots,
         /** Release the renderer and everything else. */
         destroy: () => {
@@ -1127,6 +1612,12 @@ export const init = (stage, model, context) => {
             observer.disconnect();
             canvas.removeEventListener('pointerdown', onPointerDown);
             canvas.removeEventListener('pointerup', onPointerUp);
+            canvas.removeEventListener('pointerdown', onDragDown, true);
+            canvas.removeEventListener('pointermove', onDragMove, true);
+            canvas.removeEventListener('pointerup', onDragUp, true);
+            canvas.removeEventListener('pointercancel', onDragUp, true);
+            stage.removeEventListener('click', onStageClick);
+            mover.destroy();
             canvas.removeEventListener('dragover', onDragOver);
             canvas.removeEventListener('dragleave', onDragLeave);
             canvas.removeEventListener('drop', onDrop);

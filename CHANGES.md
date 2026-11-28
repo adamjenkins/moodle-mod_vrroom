@@ -2,6 +2,15 @@
 
 ## 0.2.1 (unreleased)
 
+- **Move round the room in the room editor**: a switch over the 3D preview chooses how you see the room. **Walk**
+  walks it as a visitor does (W and S or the arrows walk, A and D turn, drag to look, click the floor to walk
+  there, click a staircase to go up or down it, Fly to float above things); **Overview** turns round the whole room
+  as before; **Plan** shows one floor from straight above, cut at head height, with a floor list in rooms with
+  several floors. After adding something, click where it should go: it stands on the floor there, or a picture,
+  text or video hangs on the wall clicked, facing the room. Drag a chosen thing to slide it along the floor or a
+  wall; "Put it where I am standing" puts a station or a start point at your feet; choosing a thing in the list
+  takes the view to it; "Go to start point" goes back. A hint over the preview says what the current view does,
+  and "?" lists every key. The gizmo keys are now 1, 2 and 3 (W, E and R still work outside Walk, where they walk).
 - **Upload a room file**: a whole room (a .vrpack room package, with its preview, seats, picture slots and stages)
   can be uploaded where an activity's surroundings are chosen: in the gallery walk and empty-room settings ("Upload a
   room file (.vrpack)") and in the room editor's Surroundings list. The file is checked first and refused with every

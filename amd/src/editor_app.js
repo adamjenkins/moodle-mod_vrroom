@@ -636,7 +636,8 @@ const start = (root, api, response, strings) => {
      * @returns {Object|null}
      */
     const newObject = (kind, id, name, p, extra) => {
-        const at = (y) => [p[0], y, p[2]];
+        // Heights over the floor p stands on (an upper floor in Walk or the Plan).
+        const at = (y) => [p[0], (Number(p[1]) || 0) + y, p[2]];
         switch (kind) {
             case 'hotspot':
                 return {id: id, kind: 'hotspot', name: name, position: at(1.3), rotation: [0, 0, 0],
@@ -688,6 +689,18 @@ const start = (root, api, response, strings) => {
      * @returns {Promise<Object|null>}
      */
     const chooseAsset = (kind, areas, returnfocus) => choose(api.form, kind, context.assets, areas, returnfocus);
+
+    /**
+     * After adding something: the next click on the room puts it there (Esc keeps it where it was put). Not in a
+     * photo room, where things are placed by direction.
+     *
+     * @param {boolean} photo Whether the room is a photo room.
+     */
+    const placeWithClick = (photo) => {
+        if (view && view.startPlacing && !photo) {
+            view.startPlacing();
+        }
+    };
 
     /**
      * Add an object to the room being edited.
@@ -781,6 +794,7 @@ const start = (root, api, response, strings) => {
                 context.actions.focusField('name');
             }
             model.select({scene: scene.id, kind: collection, id: id});
+            placeWithClick(photo);
             announce(label);
             return null;
         }).catch(Notification.exception);
@@ -1083,6 +1097,12 @@ const start = (root, api, response, strings) => {
 
     context.actions = {
         addObject: addObject,
+        // The outline's choice: the view goes to the thing (Walk: in front of it; Plan: its floor; Overview: framed).
+        goToSelection: () => {
+            if (view && view.goTo) {
+                view.goTo();
+            }
+        },
         deleteSelection: deleteSelection,
         duplicateSelection: duplicateSelection,
         addScene: addScene,

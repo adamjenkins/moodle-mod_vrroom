@@ -273,6 +273,10 @@ const start = (container, model, context, headings, texts) => {
             case 'vrroom-editor-select':
                 if (active) {
                     model.select({scene: active.id, kind: button.dataset.kind, id: button.dataset.id});
+                    // The view goes to it.
+                    if (context.actions && context.actions.goToSelection) {
+                        context.actions.goToSelection();
+                    }
                 }
                 break;
             case 'vrroom-editor-addscene':

@@ -1334,6 +1334,12 @@ final class editor_manager {
             'bounds' => $def['bounds'],
             'spawn' => $def['spawn'],
             'url' => $def['url'],
+            // How a visitor walks it, so the editor's Walk view walks as the room does: the walk mesh, the floors
+            // (with their heights, for the plan's floor chooser), the declared stairs and the walk mesh's cut-back.
+            'walk' => $def['walkurl'] ?? null,
+            'levels' => self::client_levels($def['levels'] ?? []),
+            'stairs' => $def['stairs'] ?? [],
+            'walkclear' => (float)($def['walkclear'] ?? 0),
             'previewurl' => $def['previewurl'],
             'credit' => $def['credit'],
             'creditlabel' => get_string('editorenvironmentcredit', 'mod_vrroom', $def['credit']),
@@ -1346,6 +1352,25 @@ final class editor_manager {
                 $def['creatures'] ?? []
             ),
         ];
+    }
+
+    /**
+     * A room's floors as the editor's Walk and Plan use them: key, display name, height and the floor's own start.
+     *
+     * @param array $levels The room's levels (environment_registry).
+     * @return array list of ['key', 'name', 'y', 'start']
+     */
+    private static function client_levels(array $levels): array {
+        $list = [];
+        foreach ($levels as $level) {
+            $list[] = [
+                'key' => (string)($level['key'] ?? ''),
+                'name' => (string)($level['name'] ?? ''),
+                'y' => (float)($level['y'] ?? 0),
+                'start' => $level['start'] ?? null,
+            ];
+        }
+        return $list;
     }
 
     /**
