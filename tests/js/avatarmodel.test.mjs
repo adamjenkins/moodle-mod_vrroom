@@ -35,6 +35,7 @@ import {SCHEMA, COLOURS, HAIR_COLOURS, SKIN_TONES, CHOICES, FLAGS, DEFAULT_APPEA
     handTriangles, handGeometry, handHasCuff, gestureWeights, showsRay, restingHand, hatCover, faceHeights,
 } from '../../runtime/builtin/amd/src/live/avatarmodel.js';
 import {shoulderPoint, armDrop} from '../../runtime/builtin/amd/src/live/avatarbody.js';
+import * as HANDS from '../../runtime/builtin/amd/src/live/avatarhands.js';
 import * as FACE from '../../runtime/builtin/amd/src/live/avatarface.js';
 import * as HAIR from '../../runtime/builtin/amd/src/live/avatarhair.js';
 import * as WEAR from '../../runtime/builtin/amd/src/live/avatarheadwear.js';
@@ -42,11 +43,13 @@ import * as HEAD from '../../runtime/builtin/amd/src/live/avatarhead.js';
 import * as MOTION from '../../runtime/builtin/amd/src/live/avatarmotion.js';
 import * as WARDROBE from '../../runtime/builtin/amd/src/live/avatarwardrobe.js';
 import {createCreature} from '../../runtime/builtin/amd/src/live/creature.js';
+import * as TATTOO from '../../runtime/builtin/amd/src/live/avatartattoo.js';
+import * as ACC from '../../runtime/builtin/amd/src/live/avataraccessory.js';
 
 const DELTA = 1e-9;
 
-/** The appearance keys the face, hair and headwear modules add or extend: key → {values, default}. */
-const MODULE_KEYS = {...FACE.APPEARANCE, ...HAIR.APPEARANCE, ...WEAR.APPEARANCE};
+/** The appearance keys the face, hair, headwear, tattoo and accessory modules add or extend: key → {values, default}. */
+const MODULE_KEYS = {...FACE.APPEARANCE, ...HAIR.APPEARANCE, ...WEAR.APPEARANCE, ...TATTOO.APPEARANCE, ...ACC.APPEARANCE};
 
 /** A full, valid appearance that differs from the default everywhere. */
 const FULL = {
@@ -87,6 +90,33 @@ const FULL = {
     hairgrey: 'temples',
     eyewear: 'round',
     eyewearcolor: 'gold',
+    // The accessory and tattoo modules' keys.
+    neckwear: 'pearls',
+    chest: 'star',
+    earrings: 'hoops',
+    hairflower: 'rose',
+    wristleft: 'watch',
+    wristright: 'beads',
+    ankleleft: 'chain',
+    ankleright: 'bells',
+    metal: 'silver',
+    fabric: 'teal',
+    tattoo1: 'anchor',
+    tattoo1at: 'forearmleft',
+    tattoo1size: 'large',
+    tattoo1ink: 'navy',
+    tattoo2: 'rose',
+    tattoo2at: 'calfright',
+    tattoo2size: 'small',
+    tattoo2ink: 'red',
+    tattoo3: 'none',
+    tattoo3at: 'forearmright',
+    tattoo3size: 'medium',
+    tattoo3ink: 'black',
+    tattoo4: 'none',
+    tattoo4at: 'forearmright',
+    tattoo4size: 'medium',
+    tattoo4ink: 'black',
 };
 
 /** A design saved before the hair and heads keys existed. */
@@ -173,9 +203,9 @@ test('the choices are the allowed values of the contract', () => {
     assert.deepEqual([...CHOICES.haircolor], Object.keys(HAIR_COLOURS));
     assert.deepEqual([...CHOICES.skin], ['match', 'porcelain', 'fair', 'light', 'medium', 'tan', 'brown', 'dark', 'deep']);
     assert.deepEqual([...CHOICES.outfit], ['none'], 'the fixed outfit value; costume ids are checked by pattern');
-    assert.deepEqual([...CHOICES.hands], ['sphere', 'mitten', 'cartoon', 'glove', 'robot', 'paw']);
+    assert.deepEqual([...CHOICES.hands], ['natural', 'cartoon', 'glove', 'robot', 'paw']);
     assert.deepEqual([...CHOICES.handcolor], ['skin', ...Object.keys(COLOURS)]);
-    assert.equal(DEFAULT_APPEARANCE.hands, 'sphere');
+    assert.equal(DEFAULT_APPEARANCE.hands, 'natural', 'the round hands are retired (2026-11-28): natural hands for everyone');
     assert.equal(DEFAULT_APPEARANCE.handcolor, 'skin');
     assert.deepEqual([...FLAGS], ['glasses', 'picture', 'ears']);
     // Every key of the document is a choice or a flag, and every choice is frozen.
@@ -194,7 +224,7 @@ test('the defaults are those of the contract and are frozen', () => {
     const first = {
         schema: SCHEMA, body: 'capsule', head: 'round', color: 'blue', accent: 'grey', hair: 'none',
         haircolor: 'brown', glasses: false, hat: 'none', picture: true, skin: 'match', eyes: 'dots', brows: 'none',
-        nose: 'none', ears: false, beard: 'none', outfit: 'none', hands: 'sphere', handcolor: 'skin', face: 'plate',
+        nose: 'none', ears: false, beard: 'none', outfit: 'none', hands: 'natural', handcolor: 'skin', face: 'plate',
     };
     const added = {};
     Object.keys(MODULE_KEYS).filter((key) => !(key in first)).forEach((key) => {
@@ -360,6 +390,10 @@ test('a design saved before the hair and heads keys existed keeps its look', () 
 test('every value of every choice is kept; values of another key are not', () => {
     Object.keys(CHOICES).forEach((key) => {
         // Except the retired pirate hat, which becomes our pirate tricorne (its own test).
+        // A tattoo slot's keys hold together: alone they are not kept (the tattoo tests).
+        if (/^tattoo[1-4]/.test(key)) {
+            return;
+        }
         CHOICES[key].filter((value) => !(key === 'hat' && value === 'pirate')).forEach((value) => {
             assert.equal(cleanAppearance({schema: SCHEMA, [key]: value})[key], value, key + ' ' + value);
         });
@@ -406,9 +440,16 @@ test('a full document with every key fits well inside the size cap', () => {
     longest.outfit = 'x'.repeat(40);
     const text = JSON.stringify(longest);
     // With the modules' 15 new keys the longest document is about 720 characters (it was under a quarter of the
-    // cap before them): it still has to leave half the cap free.
-    assert.ok(text.length < APPEARANCE_MAX / 2, String(text.length));
-    assert.deepEqual(cleanAppearance(text), longest);
+    // cap before them); with the accessory and tattoo keys (2026-11-28) about 1350: it still has to leave a third
+    // of the cap free.
+    assert.ok(text.length < APPEARANCE_MAX * 2 / 3, String(text.length));
+    // Kept as it is, but for the tattoo slots, whose longest values do not hold together (emptied).
+    const kept = cleanAppearance(text);
+    Object.keys(longest).filter((key) => /^tattoo[1-4]/.test(key)).forEach((key) => {
+        delete kept[key];
+        delete longest[key];
+    });
+    assert.deepEqual(kept, longest);
 });
 
 test('long hair styles cover the ears', () => {
@@ -1789,9 +1830,9 @@ test('changing or taking off a costume puts the face screen back on the head', a
     avatar.dispose();
 });
 
-test('every hand style but the sphere is a low-poly mesh with the three shapes', () => {
+test('every hand style is a low-poly mesh with the three shapes', () => {
     assert.deepEqual([...HAND_STYLES], [...CHOICES.hands]);
-    HAND_STYLES.filter((style) => style !== 'sphere').forEach((style) => {
+    HAND_STYLES.forEach((style) => {
         const triangles = handTriangles(style);
         assert.ok(triangles > 50 && triangles <= HAND_TRIANGLES_MAX, `${style}: ${triangles} triangles`);
         [0, 1].forEach((side) => {
@@ -1807,9 +1848,33 @@ test('every hand style but the sphere is a low-poly mesh with the three shapes',
         const left = handGeometry(THREE, style, 0).getAttribute('position');
         const right = handGeometry(THREE, style, 1).getAttribute('position');
         assert.ok(Math.abs(left.getX(5) + right.getX(5)) < 1e-6 && Math.abs(left.getY(5) - right.getY(5)) < 1e-6);
+        // The point reaches further along -Z than the fist (one finger out), and the hand starts at the wrist.
+        const reach = (shape) => Math.min(...HANDS.handShapeData(style, shape).positions.filter((v, i) => i % 3 === 2));
+        // (A paw points with a raised toe: shorter.)
+        assert.ok(reach('point') < reach('grip') - (style === 'paw' ? 0.018 : 0.025), `${style}: the point shows a finger out`);
+        const back = Math.max(...HANDS.handShapeData(style, 'open').positions.filter((v, i) => i % 3 === 2));
+        assert.ok(back >= 0.05 && back < 0.11, `${style}: the hand meets the forearm at its wrist (+Z ${back})`);
+        const wrist = HANDS.handWrist(style);
+        assert.ok(wrist.centre[2] > 0.04 && wrist.centre[2] < 0.1 && wrist.rx > 0.02 && wrist.rx < 0.045, style);
     });
-    assert.equal(handGeometry(THREE, 'sphere', 0), handGeometry(THREE, 'nonsense', 1), 'unknown styles are spheres');
-    assert.equal(handGeometry(THREE, 'sphere', 0).morphAttributes.position, undefined);
+    // Retired and unknown styles are drawn as their replacement or the default.
+    assert.equal(handGeometry(THREE, 'sphere', 0), handGeometry(THREE, 'natural', 0), 'the round hands are natural hands');
+    assert.equal(handGeometry(THREE, 'mitten', 1), handGeometry(THREE, 'natural', 1), 'the mittens are natural hands');
+    assert.equal(handGeometry(THREE, 'nonsense', 1), handGeometry(THREE, HANDS.HAND_DEFAULT, 1), 'unknown styles: the default');
+    // 30 people in a room: two hands each, within a small budget.
+    assert.ok(HAND_STYLES.every((style) => handTriangles(style) * 60 <= 30000));
+});
+
+test('saved designs with a retired hand style wear its replacement; the others keep their hands', () => {
+    const old = (hands) => cleanAppearance({schema: SCHEMA, body: 'slim', hands: hands, handcolor: 'red'});
+    assert.equal(old('sphere').hands, 'natural');
+    assert.equal(old('mitten').hands, 'natural');
+    assert.equal(old('sphere').handcolor, 'red', 'in the colour chosen');
+    ['natural', 'cartoon', 'glove', 'robot', 'paw'].forEach((style) => assert.equal(old(style).hands, style));
+    assert.equal(old(undefined).hands, 'natural', 'a design from before hand styles: the default');
+    assert.equal(old('claw').hands, 'natural', 'an unknown style: the default');
+    assert.deepEqual(Object.keys(HANDS.HAND_FALLBACK).filter((style) => HAND_STYLES.includes(style)), [],
+        'a retired style is not offered');
 });
 
 test('gestures set the shape weights and the ray', () => {
@@ -1846,10 +1911,10 @@ test('resting hands hang beside the body and turn with it', () => {
     assert.ok(restingHand([3, 9.6, 2], 0, body, 0, 500).position[1] > 8.5);
 });
 
-test('hands: spheres by default, styled meshes that follow the gesture, resting hands in 3D', () => {
+test('hands: natural by default, styled meshes that follow the gesture, resting hands in 3D', () => {
     let avatar = createAvatar(THREE, null, {seed: 'abc'});
     const hand = () => avatar.group.getObjectByName('righthand');
-    assert.equal(hand().geometry, handGeometry(THREE, 'sphere', 1), 'today\'s spheres');
+    assert.equal(hand().geometry, handGeometry(THREE, 'natural', 1), 'natural hands for today\'s look too');
     avatar.setPose({h: [0, 1.6, 0, 0, 0, 0, 1], l: null, r: null}, '3d');
     assert.equal(hand().parent.visible, true, 'resting beside the body in 3D');
     avatar.dispose();
@@ -2156,6 +2221,265 @@ const inked = (list, extra = {}) => {
     });
     return look;
 };
+
+test('tattoos: old designs clean to none, a placement the design does not allow empties the slot', () => {
+    const old = cleanAppearance({schema: SCHEMA, color: 'red'});
+    for (let n = 1; n <= TATTOO.SLOTS; n++) {
+        assert.equal(old['tattoo' + n], 'none');
+        assert.equal(old['tattoo' + n + 'at'], TATTOO.APPEARANCE['tattoo' + n + 'at'].default);
+    }
+    // Allowed: kept.
+    const kept = cleanAppearance(inked([['anchor', 'upperarmleft', 'large', 'navy'], ['maorichin', 'chin']]));
+    assert.equal(kept.tattoo1, 'anchor');
+    assert.equal(kept.tattoo1size, 'large');
+    assert.equal(kept.tattoo1ink, 'navy');
+    assert.equal(kept.tattoo2, 'maorichin');
+    // A facial design on a limb, a limb design on the face, a band on the shoulder: emptied, with the defaults.
+    const dropped = cleanAppearance(inked([['maoriface', 'forearmright', 'large', 'red'], ['anchor', 'chin'],
+        ['geoband', 'shoulderleft'], ['mehndiarm', 'upperarmleft']]));
+    for (let n = 1; n <= 4; n++) {
+        assert.equal(dropped['tattoo' + n], 'none', 'slot ' + n);
+    }
+    assert.equal(dropped.tattoo1size, 'medium');
+    assert.equal(dropped.tattoo1ink, 'black');
+    // A placement already covered (the full face covers the cheeks and the chin) empties the later slot.
+    const covered = cleanAppearance(inked([['maoriface', 'fullface'], ['star', 'cheekleft'], ['anchor', 'forearmleft'],
+        ['rose', 'forearmleft']]));
+    assert.deepEqual([covered.tattoo1, covered.tattoo2, covered.tattoo3, covered.tattoo4], ['maoriface', 'none', 'anchor', 'none']);
+    // Henna designs are always in henna; unknown values are the defaults.
+    assert.equal(cleanAppearance(inked([['mehndiarm', 'forearmleft', 'small', 'green']])).tattoo1ink, 'henna');
+    assert.equal(cleanAppearance(inked([['word', 'forearmleft']])).tattoo1, 'none');
+});
+
+test('tattoos: the sets are disjoint and cover every design, values are letters, no design is text-like', () => {
+    const generic = TATTOO.TATTOO_SETS.generic;
+    const cultural = TATTOO.TATTOO_SETS.cultural;
+    assert.equal(generic.filter((id) => cultural.indexOf(id) >= 0).length, 0);
+    assert.equal(generic.length + cultural.length, Object.keys(TATTOO.DESIGNS).length);
+    assert.equal(generic.length >= 10 && generic.length <= 12, true);
+    Object.keys(TATTOO.APPEARANCE).forEach((key) => TATTOO.APPEARANCE[key].values.forEach((value) => {
+        assert.equal(/^[a-z]+$/.test(value), true, key + ' ' + value);
+    }));
+    // No words, letters, names, flags or the excluded symbols among the ids.
+    const textlike = /text|word|name|letter|script|initial|love|mom|mum|dad|rune|flag|cross|swastika|crescent|star(of)?david|om$/;
+    Object.keys(TATTOO.DESIGNS).forEach((id) => assert.equal(textlike.test(id), false, id));
+    // Every design allows at least one placement, all of them known; every cultural design has a tradition.
+    Object.keys(TATTOO.DESIGNS).forEach((id) => {
+        const design = TATTOO.DESIGNS[id];
+        assert.equal(design.at.length > 0 && design.at.every((at) => TATTOO.PLACEMENTS.indexOf(at) >= 0), true, id);
+        const traditional = Object.prototype.hasOwnProperty.call(TATTOO.TRADITIONS, design.tradition);
+        assert.equal(design.set === 'generic' || traditional, true, id);
+    });
+    // The appearance keys are in CHOICES (the builder knows them).
+    assert.equal(CHOICES.tattoo4.indexOf('celticknot') >= 0 && CHOICES.tattoo4at.indexOf('fullface') >= 0, true);
+});
+
+test('tattoos: one decal mesh on bare skin, hidden under sleeves; facial ones drawn on the face', () => {
+    const pose = {h: [0, 1.6, 0, 0, 0, 0, 1], l: null, r: null};
+    const bare = build(inked([['anchor', 'upperarmright'], ['geoband', 'calfleft'], ['star', 'cheekleft']], {outfit: 'athlete'}));
+    try {
+        bare.avatar.setPose(pose, '3d');
+        const mesh = bare.avatar.group.getObjectByName('tattoos');
+        assert.equal(!!mesh, true);
+        assert.equal(mesh.visible, true);
+        const positions = mesh.geometry.attributes.position.array;
+        assert.equal(positions.some((v) => v !== 0), true);
+        // The face canvas was drawn with more calls than without the cheek star.
+        const plain = build(inked([], {outfit: 'athlete'}));
+        assert.equal(bare.ops.length > plain.ops.length, true);
+        plain.avatar.dispose();
+    } finally {
+        bare.avatar.dispose();
+    }
+    // Long sleeves and trousers (the plain clothes): nothing shows.
+    const covered = build(inked([['anchor', 'upperarmright'], ['geoband', 'calfleft']]));
+    try {
+        covered.avatar.setPose(pose, '3d');
+        assert.equal(covered.avatar.group.getObjectByName('tattoos').visible, false);
+    } finally {
+        covered.avatar.dispose();
+    }
+    // No tattoos: no mesh at all.
+    const none = build(inked([]));
+    assert.equal(none.avatar.group.getObjectByName('tattoos') === undefined, true);
+    none.avatar.dispose();
+});
+
+/** The accessory meshes of an avatar: their triangles and draw calls. */
+const accessoryCost = (avatar) => {
+    let tris = 0;
+    let draws = 0;
+    avatar.group.traverse((child) => {
+        if (child.isMesh && ['accessories', 'headaccessories', 'limbaccessories'].indexOf(child.name) >= 0) {
+            tris += child.geometry.index.count / 3;
+            draws++;
+        }
+    });
+    return {tris, draws};
+};
+
+/** Pose an avatar standing for a few frames (the moving accessories are placed after the limbs). */
+const poseFrames = (avatar, frames = 3) => {
+    for (let i = 0; i < frames; i++) {
+        avatar.setPose({h: [0, 1.6, 0, 0, 0, 0, 1], l: null, r: null}, '3d');
+    }
+};
+
+test('accessories: new keys default to none, an old design loads with none, values are lower-case letters', () => {
+    const keys = Object.keys(ACC.APPEARANCE);
+    assert.equal(keys.length, 10);
+    keys.forEach((key) => {
+        assert.equal(CHOICES[key].length, ACC.APPEARANCE[key].values.length, key);
+        ACC.APPEARANCE[key].values.forEach((v) => assert.equal(/^[a-z]+$/.test(v), true, `${key} ${v}`));
+    });
+    const old = cleanAppearance({schema: SCHEMA, body: 'broad', hair: 'long'});
+    ['neckwear', 'chest', 'earrings', 'hairflower', 'wristleft', 'wristright', 'ankleleft', 'ankleright'].forEach((key) =>
+        assert.equal(old[key], 'none', key));
+    assert.equal(old.metal, 'gold');
+    assert.equal(old.fabric, 'accent');
+    // Unknown values clean to the default.
+    const odd = cleanAppearance({schema: SCHEMA, neckwear: 'Chain!', wristleft: 'rolex', metal: 'tin'});
+    assert.equal(odd.neckwear === 'none' && odd.wristleft === 'none' && odd.metal === 'gold', true);
+    // An old design builds no accessory mesh at all.
+    const plain = createAvatar(THREE, old, {name: 'Old', seed: 'old'});
+    poseFrames(plain);
+    assert.equal(accessoryCost(plain).draws, 0);
+    plain.dispose();
+});
+
+test('accessories: every item builds on every body, within its triangle budget, in one draw call per part', () => {
+    const items = [];
+    const add = (key, extra = {}) => ACC.APPEARANCE[key].values.filter((v) => v !== 'none').forEach((v) =>
+        items.push(Object.assign({[key]: v}, extra)));
+    add('neckwear');
+    add('chest');
+    add('earrings');
+    add('hairflower');
+    add('wristleft');
+    add('ankleleft', {outfit: 'summer'});
+    assert.equal(items.length >= 30, true, `${items.length} items`);
+    ['capsule', 'slim', 'broad'].forEach((body) => items.forEach((item) => {
+        const avatar = createAvatar(THREE, design(Object.assign({body: body, ears: true, hair: 'short'}, item)),
+            {name: 'Item', seed: 'item'});
+        poseFrames(avatar);
+        const cost = accessoryCost(avatar);
+        const label = `${body} ${JSON.stringify(item)}: ${cost.tris} triangles, ${cost.draws} draw calls`;
+        assert.equal(cost.tris > 0 && cost.tris <= ACC.ITEM_TRIANGLES_MAX, true, label);
+        // A pendant, medallion, medal or badge swings: its chain on the torso, the hanging part with the limbs.
+        assert.equal(cost.draws <= (item.neckwear ? 2 : 1), true, label);
+        // Every moving vertex is placed (finite, near the avatar).
+        const moving = avatar.group.getObjectByName('limbaccessories');
+        if (moving) {
+            const a = moving.geometry.attributes.position.array;
+            let ok = true;
+            for (let i = 0; i < a.length; i++) {
+                ok = ok && Number.isFinite(a[i]) && Math.abs(a[i]) < 2.5;
+            }
+            assert.equal(ok, true, label);
+        }
+        avatar.dispose();
+    }));
+});
+
+test('accessories: the most dressed avatar stays within 6000 triangles and 3 draw calls', () => {
+    const heavy = {outfit: 'summer', neckwear: 'medallion', chest: 'flower', earrings: 'bighoops', hairflower: 'daisy',
+        wristleft: 'cuff', wristright: 'beads', ankleleft: 'beads', ankleright: 'bells', ears: true};
+    ['capsule', 'slim', 'broad'].forEach((body) => {
+        const avatar = createAvatar(THREE, design(Object.assign({body: body}, heavy)), {name: 'Heavy', seed: 'heavy'});
+        poseFrames(avatar);
+        const cost = accessoryCost(avatar);
+        assert.equal(cost.tris <= ACC.TRIANGLES_MAX && cost.draws === 3, true, `${body}: ${cost.tris} triangles, ${cost.draws}`);
+        avatar.dispose();
+    });
+});
+
+test('accessories: the costume, hat, hair and hand rules hide what they cover', () => {
+    const hidden = (look) => ACC.hiddenSlots(design(look), hairCoversEars);
+    assert.equal(hidden({outfit: 'suit'}).includes('tie'), true);
+    assert.equal(hidden({outfit: 'suit'}).includes('neck'), false);
+    assert.equal(hidden({outfit: 'astronaut'}).includes('wrists'), true);
+    assert.equal(hidden({outfit: 'none'}).includes('ankles'), true);
+    assert.equal(hidden({outfit: 'summer'}).includes('ankles'), false);
+    assert.equal(hidden({hat: 'hijab'}).includes('ears') && hidden({hat: 'hijab'}).includes('flower'), true);
+    assert.equal(hidden({hair: 'long'}).includes('ears'), true);
+    assert.equal(hidden({hands: 'glove'}).includes('wrists'), true);
+    // Every costume named in the rules exists.
+    Object.keys(ACC.COSTUME_HIDES).concat(ACC.ANKLES_SHOW).forEach((id) =>
+        assert.equal(WARDROBE.COSTUMES.includes(id), true, id));
+    // A necktie under the suit's own tie is not built; a chain is.
+    const suit = createAvatar(THREE, design({outfit: 'suit', neckwear: 'necktie'}), {name: 'Suit', seed: 's'});
+    assert.equal(accessoryCost(suit).draws, 0);
+    suit.setAppearance(design({outfit: 'suit', neckwear: 'chain'}), '');
+    poseFrames(suit);
+    assert.equal(accessoryCost(suit).draws, 1);
+    suit.dispose();
+});
+
+test('accessories: a model costume hides them all; they come back when it is taken off', async() => {
+    const loader = standInLoader();
+    const avatar = await dressed({outfit: 'suit-test', neckwear: 'pearls', wristleft: 'watch', earrings: 'hoops', ears: true},
+        {outfit: URLS.suit}, {loader});
+    poseFrames(avatar);
+    let shown = 0;
+    avatar.group.traverse((child) => {
+        if (child.isMesh && ['accessories', 'headaccessories', 'limbaccessories'].indexOf(child.name) >= 0 && child.visible) {
+            shown++;
+        }
+    });
+    assert.equal(shown, 0);
+    avatar.setAppearance(design({neckwear: 'pearls', wristleft: 'watch', earrings: 'hoops', ears: true}), '', {});
+    poseFrames(avatar);
+    let back = 0;
+    avatar.group.traverse((child) => {
+        if (child.isMesh && ['accessories', 'headaccessories', 'limbaccessories'].indexOf(child.name) >= 0 && child.visible) {
+            back++;
+        }
+    });
+    assert.equal(back, 3);
+    avatar.dispose();
+});
+
+test('accessories: bracelets and anklets ride the joints through a walk, and nothing is made per frame', () => {
+    const avatar = createAvatar(THREE, design({outfit: 'summer', wristleft: 'bangle', ankleright: 'chain'}),
+        {name: 'Walker', seed: 'w'});
+    const realnow = globalThis.performance.now;
+    let at = 1000;
+    let x = 0;
+    let worst = 0;
+    let newest = 0;
+    try {
+        for (let i = 0; i < 240; i++) {
+            at += 16.7;
+            x += 1.3 * 0.0167;
+            globalThis.performance.now = () => at;
+            avatar.setPose({h: [x, 1.6, 0, 0, 0, 0, 1], l: null, r: null}, '3d');
+            const moving = avatar.group.getObjectByName('limbaccessories');
+            if (i === 10) {
+                newest = moving.geometry.id;
+            }
+            // The bangle (the left wrist's item comes first: 22 rings of 6 vertices) is centred on the forearm's cuff.
+            const a = moving.geometry.attributes.position.array;
+            let cx = 0;
+            let cy = 0;
+            let cz = 0;
+            const n = 22 * 6;
+            for (let v = 0; v < n; v++) {
+                cx += a[v * 3] / n;
+                cy += a[v * 3 + 1] / n;
+                cz += a[v * 3 + 2] / n;
+            }
+            const cuff = avatar.group.getObjectByName('leftcuff').position;
+            if (i > 10) {
+                assert.equal(moving.geometry.id, newest);
+            }
+            worst = Math.max(worst, Math.hypot(cx - cuff.x, cy - cuff.y, cz - cuff.z));
+        }
+        assert.equal(worst < 0.01, true, `the bangle strayed ${worst.toFixed(4)} m from the wrist`);
+    } finally {
+        globalThis.performance.now = realnow;
+        avatar.dispose();
+    }
+});
 
 test('every moustache sits between the nose base and the mouth line, on every head shape, layout and face style', () => {
     // The owner's bug (2026-11-28): after the face rebalance the moustaches sat on the mouth. Measured on the

@@ -36,7 +36,7 @@
  *      "beard": "none*|stubble|moustache|goatee|full",
  *      "glasses": bool (false*), "hat": "none*|cap|beanie|sunhat|pirate", "picture": bool (true*),
  *      "outfit": "none*|<costume id>",
- *      "hands": "sphere*|mitten|cartoon|glove|robot|paw", "handcolor": "skin*|<colour>",
+ *      "hands": "natural*|cartoon|glove|robot|paw", "handcolor": "skin*|<colour>",
  *      "face": "plate*|drawn"}
  *
  * Face: "plate" (the first version's look) draws the face in light lines on a dark screen; "drawn"
@@ -54,11 +54,12 @@
  * accent colour for the collar, the belt, the hat and hair ties. Beards use the hair colour (the
  * moustache has a pale rim of it so it shows on the dark screen; stubble is a soft shadow in a light
  * tint of it on the face screen).
- * Hands: "sphere" is the two balls of the first version; the others are low-poly hands that turn with
- * the hand pose and take the gesture of the pose (open, point, grip, pinch); glove, cartoon and robot
- * have a cuff in the accent colour, robot is metallic. "handcolor" "skin" is the skin tone (the body
- * colour for skin "match"), else one of the body colours. A costume whose extras say ownhands draws
- * no hands of ours. Desktop and phone people (mode '3d') get resting hands beside the body.
+ * Hands (live/avatarhands): low-poly hands that turn with the hand pose and take the gesture of the
+ * pose (open, point, grip, pinch); glove, robot and paw have parts in the accent colour, robot is
+ * metallic. The retired "sphere" (the first version's balls) and "mitten" are drawn as "natural".
+ * "handcolor" "skin" is the skin tone (the body colour for skin "match"), else one of the body colours.
+ * A costume whose extras say ownhands draws no hands of ours. Desktop and phone people (mode '3d')
+ * get resting hands beside the body.
  * "outfit" names a costume: "none", or a costume id (lower-case letters, digits and hyphens; which
  * ids exist is up to the plugin that offers costumes, local_vravatar). The hat "pirate" is a model too.
  *
@@ -121,6 +122,9 @@ import * as HAIR from 'vrroomruntime_builtin/live/avatarhair';
 import * as WEAR from 'vrroomruntime_builtin/live/avatarheadwear';
 import * as WARDROBE from 'vrroomruntime_builtin/live/avatarwardrobe';
 import * as MOTION from 'vrroomruntime_builtin/live/avatarmotion';
+import * as HANDS from 'vrroomruntime_builtin/live/avatarhands';
+import * as TATTOO from 'vrroomruntime_builtin/live/avatartattoo';
+import * as ACC from 'vrroomruntime_builtin/live/avataraccessory';
 import {torsoRadiusAt, limbThickness, TORSO_DEPTH, WAIST} from 'vrroomruntime_builtin/live/avatarbody';
 
 /** Schema name of the appearance document. */
@@ -173,8 +177,8 @@ export const SKIN_TONES = Object.freeze({
     deep: '#472a19',
 });
 
-/** Hand styles of the appearance ("hands"); "sphere" is the look of the first version. */
-export const HAND_STYLES = Object.freeze(['sphere', 'mitten', 'cartoon', 'glove', 'robot', 'paw']);
+/** Hand styles of the appearance ("hands"; live/avatarhands). */
+export const HAND_STYLES = HANDS.HAND_STYLES;
 
 /** The allowed values of each choice of the first versions (the modules add to them, CHOICES). */
 const BASE_CHOICES = Object.freeze({
@@ -201,7 +205,8 @@ const BASE_CHOICES = Object.freeze({
 });
 
 /** Appearance keys of the face, hair and headwear modules: key → {values, default}. */
-const MODULE_KEYS = Object.freeze(Object.assign({}, FACE.APPEARANCE, HAIR.APPEARANCE, WEAR.APPEARANCE));
+const MODULE_KEYS = Object.freeze(Object.assign({}, FACE.APPEARANCE, HAIR.APPEARANCE, WEAR.APPEARANCE,
+    TATTOO.APPEARANCE, ACC.APPEARANCE));
 
 /**
  * The allowed values of each choice of the appearance document: the first versions' values, the
@@ -239,6 +244,8 @@ export const npcLook = (costume, seed) => {
         hat: WARDROBE.COSTUME_HATS[costume] || 'none'};
 };
 
+/** The hat a costume brings when nothing else is on the head (avatarwardrobe), for the designer. */
+export const COSTUME_HATS = WARDROBE.COSTUME_HATS;
 
 /** Retired costumes → the costume that replaces them (blocky-* become the plain clothes). */
 export const RETIRED_OUTFITS = Object.freeze({'pirate-captain': 'captain', 'pirate-woman': 'deckhand'});
@@ -280,7 +287,7 @@ const BASE_DEFAULT = Object.freeze({
     ears: false,
     beard: 'none',
     outfit: 'none',
-    hands: 'sphere',
+    hands: HANDS.HAND_DEFAULT,
     handcolor: 'skin',
     face: 'plate',
 });
@@ -637,6 +644,10 @@ export const cleanAppearance = (input) => {
     } else if (/^blocky-[a-z]$/.test(clean.outfit)) {
         clean.outfit = 'none';
     }
+    // Hand styles retired for better ones (2026-11-28): the round and the mitten hands become natural hands.
+    if (typeof value.hands === 'string' && Object.prototype.hasOwnProperty.call(HANDS.HAND_FALLBACK, value.hands)) {
+        clean.hands = HANDS.HAND_FALLBACK[value.hands];
+    }
     if (clean.hat === 'pirate') {
         // The pirate hat model becomes the pirate tricorne (skull and crossbones, feather), else the plain one.
         clean.hat = CHOICES.hat.indexOf('piratehat') >= 0 ? 'piratehat' : 'tricorne';
@@ -645,6 +656,8 @@ export const cleanAppearance = (input) => {
     if (CHOICES.eyewear && (typeof value.eyewear !== 'string' || CHOICES.eyewear.indexOf(value.eyewear) < 0)) {
         clean.eyewear = clean.glasses && CHOICES.eyewear.indexOf('classic') >= 0 ? 'classic' : DEFAULT_APPEARANCE.eyewear;
     }
+    // Tattoos: a placement its design does not allow, or one already covered, empties the slot (live/avatartattoo).
+    TATTOO.cleanTattoos(clean);
     return clean;
 };
 
@@ -1458,97 +1471,19 @@ const makeCanvas = (width, height) => {
 
 // Hands.
 //
-// Every hand style but "sphere" is a low-poly procedural mesh in the grip frame of the pose contract
-// (live/codec.js: -Z along the index finger, +Y out of the back of the hand, the origin in the middle
-// of a closed fist), made of tapered prisms: a palm, the fingers in three segments (two for the
-// mitten's finger block and the paw's toes) and the thumb. One geometry per style and side is shared
-// by every avatar; its base shape is the relaxed open hand and its three morph targets are the point
-// (index straight, the others curled), the grip (a fist) and the pinch (index and thumb tips together),
-// so a hand is one draw call (two with a cuff in the accent colour) and a gesture only sets weights.
-// The left hand is the right one mirrored. Under HAND_TRIANGLES_MAX triangles per hand.
+// The hand meshes and styles are live/avatarhands': a low-poly mesh per style and side in the grip
+// frame of the pose contract (live/codec.js), shared by every avatar, whose base shape is the relaxed
+// open hand and whose three morph targets are the point, the grip and the pinch, so a hand is one
+// draw call (two with parts in the accent colour) and a gesture only sets weights.
 
 /** Most triangles of one hand of any style. */
-export const HAND_TRIANGLES_MAX = 400;
+export const HAND_TRIANGLES_MAX = HANDS.HAND_TRIANGLES_MAX;
 
 /** Morph target index of each shape of a hand mesh (the base shape is the open hand). */
-export const HAND_SHAPES = Object.freeze({point: 0, grip: 1, pinch: 2});
+export const HAND_SHAPES = HANDS.HAND_SHAPES;
 
 /** Gesture codes of a pose's g (as live/codec.js GESTURES; this module has no imports). */
 const GESTURE_CODES = Object.freeze({open: 0, point: 1, grip: 2, pinch: 3});
-
-/**
- * Curl angles (radians, per segment from the knuckle) of each finger in each shape. Fingers are
- * index, middle, ring and little; "block" is the mitten's finger block, "toe" a paw's toe.
- */
-const HAND_CURLS = Object.freeze({
-    open: {index: [0.12, 0.12, 0.08], middle: [0.14, 0.14, 0.08], ring: [0.16, 0.14, 0.1], little: [0.18, 0.16, 0.1],
-        thumb: [0.1, 0.1, 0.05], block: [0.12, 0.1], toe: [0.15, 0.1]},
-    point: {index: [0.02, 0, 0], middle: [1.45, 1.55, 1.1], ring: [1.45, 1.55, 1.1], little: [1.45, 1.55, 1.1],
-        thumb: [0.9, 0.5, 0.3], block: [0.45, 0.35], toe: [0.5, 0.4]},
-    grip: {index: [1.45, 1.55, 1.1], middle: [1.45, 1.55, 1.1], ring: [1.45, 1.55, 1.1], little: [1.45, 1.55, 1.1],
-        thumb: [1.0, 0.6, 0.4], block: [1.5, 1.5], toe: [1.3, 1.3]},
-    pinch: {index: [0.55, 0.65, 0.45], middle: [0.3, 0.4, 0.3], ring: [0.25, 0.3, 0.2], little: [0.2, 0.3, 0.2],
-        thumb: [0.55, 0.35, 0.2], block: [0.6, 0.6], toe: [0.5, 0.4]},
-});
-
-/**
- * The parts of each style (right hand, metres, before HAND_SCALE). palm: rx/ry half sizes at the wrist
- * and knuckles; fingers: base x (and z, default KNUCKLE_Z), curl name, segment lengths, radius; thumb:
- * segment lengths, radius (none for null); sides of the prisms; spread: how much the fingers fan out
- * (default 2.5); taper: end radius share of each segment (default 0.88); gap: space between finger
- * segments (a robot's joints show); cuff: a cuff in the accent colour at the wrist ({back, length, rx,
- * ry (added to the palm at the forearm end), rx2, ry2 (at the palm end), sides}) or false; extras: more
- * fixed parts (prisms; group 1 is the accent colour); accent: whether the style uses the accent colour.
- *
- * Each style is a silhouette of its own, bold enough to read at 3 m: the mitten one rounded block
- * and a thumb; the cartoon hand four fat round fingers and a thumb, oversized (scale: its own size on
- * top of HAND_SCALE); the glove a full hand with a wide flared cuff in the accent colour; the robot a
- * square palm with three square segmented fingers and a wrist joint in the accent colour; the paw a
- * round pad with four fat toe beans and a pad in the accent colour, no thumb.
- */
-const HAND_SPECS = Object.freeze({
-    mitten: {sides: 8, palm: {rx: 0.044, ry: 0.019, rx2: 0.047}, cuff: false, accent: false, taper: 0.94,
-        fingers: [{x: 0, curl: 'block', lengths: [0.046, 0.04], rx: 0.043, ry: 0.018}],
-        thumb: {lengths: [0.036, 0.032], radius: 0.015}},
-    cartoon: {sides: 8, palm: {rx: 0.056, ry: 0.024, rx2: 0.06}, cuff: false, accent: false, spread: 1.2, taper: 0.97,
-        scale: 1.12,
-        fingers: [{x: -0.041, curl: 'index', lengths: [0.032, 0.028], radius: 0.0165},
-            {x: -0.0135, curl: 'middle', lengths: [0.036, 0.031], radius: 0.0175},
-            {x: 0.0135, curl: 'ring', lengths: [0.034, 0.029], radius: 0.017},
-            {x: 0.041, z: -0.02, curl: 'little', lengths: [0.027, 0.024], radius: 0.0155}],
-        thumb: {lengths: [0.03, 0.027], radius: 0.018}},
-    glove: {sides: 6, palm: {rx: 0.042, ry: 0.016, rx2: 0.045}, accent: true,
-        cuff: {back: 0.068, length: 0.072, rx: 0.04, ry: 0.038, rx2: 0.008, ry2: 0.01, sides: 8},
-        fingers: [{x: -0.0285, curl: 'index', lengths: [0.036, 0.022, 0.018], radius: 0.0105},
-            {x: -0.0095, curl: 'middle', lengths: [0.039, 0.024, 0.019], radius: 0.0108},
-            {x: 0.0095, curl: 'ring', lengths: [0.036, 0.022, 0.018], radius: 0.0102},
-            {x: 0.0285, curl: 'little', lengths: [0.03, 0.017, 0.015], radius: 0.0092}],
-        thumb: {lengths: [0.034, 0.03, 0.024], radius: 0.012}},
-    robot: {sides: 4, palm: {rx: 0.054, ry: 0.028, rx2: 0.054}, cuff: false, accent: true, spread: 0.4, taper: 1, gap: 0.007,
-        fingers: [{x: -0.034, curl: 'index', lengths: [0.026, 0.022, 0.017], radius: 0.0145},
-            {x: 0, curl: 'middle', lengths: [0.028, 0.024, 0.017], radius: 0.0145},
-            {x: 0.034, curl: 'ring', lengths: [0.026, 0.022, 0.017], radius: 0.0145}],
-        thumb: {lengths: [0.026, 0.022], radius: 0.0145},
-        extras: [
-            // The wrist joint: a round collar in the accent colour between the palm and the forearm.
-            {group: 1, start: [0, 0.016, 0.074], direction: [0, 0, -1], length: 0.022, p1: [1, 0, 0], rx: 0.036, ry: 0.036,
-                sides: 8},
-            // A short square forearm behind it.
-            {group: 0, start: [0, 0.016, 0.124], direction: [0, 0, -1], length: 0.05, p1: [1, 0, 0], rx: 0.032, ry: 0.026,
-                sides: 4},
-        ]},
-    paw: {sides: 8, palm: {rx: 0.05, ry: 0.03, rx2: 0.058}, cuff: false, accent: true, spread: 1.2, taper: 0.95,
-        fingers: [{x: -0.044, z: -0.018, curl: 'toe', lengths: [0.014, 0.01], radius: 0.0165},
-            {x: -0.0148, curl: 'toe', lengths: [0.016, 0.011], radius: 0.018},
-            {x: 0.0148, curl: 'toe', lengths: [0.016, 0.011], radius: 0.018},
-            {x: 0.044, z: -0.018, curl: 'toe', lengths: [0.014, 0.01], radius: 0.0165}],
-        thumb: null,
-        extras: [
-            // The big pad on the palm side, in the accent colour.
-            {group: 1, start: [0, -0.008, 0.004], direction: [0, -1, 0], length: 0.009, p1: [1, 0, 0], rx: 0.03, ry: 0.024,
-                sides: 8},
-        ]},
-});
 
 /** Size of the styled hands relative to life size (a little over: they are seen across a room, but arms reach them). */
 const HAND_SCALE = 1.0;
@@ -1558,19 +1493,6 @@ const DESIGNED_HEAD = 1.1;
 
 /** The soft shadow under an avatar: radius (m) and darkness (0..1). */
 const BLOB = Object.freeze({radius: 0.42, opacity: 0.32});
-
-/** The wrist end and the knuckle end of the palm in the grip frame (m). */
-const PALM_WRIST = Object.freeze([0, 0.016, 0.06]);
-const PALM_LENGTH = 0.088;
-
-/** Where the fingers start: y and z of the knuckles (m). */
-const KNUCKLE_Y = 0.012;
-const KNUCKLE_Z = -0.026;
-
-/** Base of the thumb, its open direction and the direction it curls towards (right hand). */
-const THUMB_BASE = Object.freeze([-0.03, 0.002, 0.034]);
-const THUMB_DIRECTION = Object.freeze([-0.5, -0.35, -0.8]);
-const THUMB_CURL_TOWARDS = Object.freeze([0.6, -0.5, -0.4]);
 
 /** How long a gesture takes to blend in (s, time constant). */
 const HAND_BLEND = 0.06;
@@ -1584,226 +1506,17 @@ const HAND_PULSE = Object.freeze({level: 0.9, duration: 260, radius: 0.018});
 /** Resting hands beside the body: how far out from the body's side and how low (m), sway (rad). */
 const REST = Object.freeze({out: 0.05, drop: 0.2, sway: 0.06, period: 4.2});
 
-/**
- * Vector helpers on [x, y, z] arrays.
- */
-const v3 = Object.freeze({
-    add: (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]],
-    scale: (a, s) => [a[0] * s, a[1] * s, a[2] * s],
-    dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
-    cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
-    norm: (a) => {
-        const l = Math.hypot(a[0], a[1], a[2]) || 1;
-        return [a[0] / l, a[1] / l, a[2] / l];
-    },
-    // Rotate v about the unit axis k by angle (Rodrigues).
-    rotate: (v, k, angle) => {
-        const c = Math.cos(angle);
-        const s = Math.sin(angle);
-        const kv = v3.cross(k, v);
-        const d = v3.dot(k, v) * (1 - c);
-        return [v[0] * c + kv[0] * s + k[0] * d, v[1] * c + kv[1] * s + k[1] * d, v[2] * c + kv[2] * s + k[2] * d];
-    },
-});
+/** The vertices of one hand shape of a style (live/avatarhands). */
+export const handShapeData = HANDS.handShapeData;
 
-/**
- * Add a tapered prism to a mesh under construction: rings at both ends, the sides with smooth
- * normals and flat caps at both ends.
- *
- * @param {Object} out {positions: number[], normals: number[], indices: number[][] (per group)}
- * @param {number} group Index list (0 the hand, 1 the cuff).
- * @param {Object} part {start, direction (unit), length, p1 (unit, across), rx, ry, rx2, ry2, sides}
- */
-const addPrism = (out, group, part) => {
-    const d = part.direction;
-    const p1 = part.p1;
-    const p2 = v3.cross(d, p1);
-    const end = v3.add(part.start, v3.scale(d, part.length));
-    const n = part.sides;
-    const turn = n === 4 ? Math.PI / 4 : 0;
-    const ring = (centre, rx, ry, normal) => {
-        const first = out.positions.length / 3;
-        for (let k = 0; k < n; k++) {
-            const a = turn + (Math.PI * 2 * k) / n;
-            const c = Math.cos(a);
-            const s = Math.sin(a);
-            const p = v3.add(centre, v3.add(v3.scale(p1, c * rx), v3.scale(p2, s * ry)));
-            const m = normal || v3.norm(v3.add(v3.scale(p1, c / rx), v3.scale(p2, s / ry)));
-            out.positions.push(p[0], p[1], p[2]);
-            out.normals.push(m[0], m[1], m[2]);
-        }
-        return first;
-    };
-    const rx2 = part.rx2 === undefined ? part.rx : part.rx2;
-    const ry2 = part.ry2 === undefined ? part.ry : part.ry2;
-    const list = out.indices[group];
-    const a = ring(part.start, part.rx, part.ry, null);
-    const b = ring(end, rx2, ry2, null);
-    for (let k = 0; k < n; k++) {
-        const k1 = (k + 1) % n;
-        list.push(a + k, a + k1, b + k1, a + k, b + k1, b + k);
-    }
-    const bottom = ring(part.start, part.rx, part.ry, v3.scale(d, -1));
-    const top = ring(end, rx2, ry2, d);
-    for (let k = 1; k < n - 1; k++) {
-        list.push(bottom, bottom + k + 1, bottom + k);
-        list.push(top, top + k, top + k + 1);
-    }
-};
+/** Triangles of one hand of a style. */
+export const handTriangles = HANDS.handTriangles;
 
-/**
- * Add a chain of segments (a finger or the thumb) that curls about one axis.
- *
- * @param {Object} out Mesh under construction (addPrism()).
- * @param {Object} chain {start, direction (unit), towards (where it curls to), lengths, rx, ry, sides,
- *     taper (end radius share, default 0.88), gap (space between segments, default none)}
- * @param {number[]} angles Curl of each segment (radians, added up along the chain).
- */
-const addChain = (out, chain, angles) => {
-    const axis = v3.norm(v3.cross(chain.direction, chain.towards));
-    let point = chain.start;
-    let angle = 0;
-    const taper = chain.taper || 0.88;
-    chain.lengths.forEach((length, i) => {
-        angle += angles[i] || 0;
-        const d = v3.norm(v3.rotate(chain.direction, axis, angle));
-        const shrink = Math.pow(taper, i);
-        const part = {start: point, direction: d, length: length, p1: axis, sides: chain.sides,
-            rx: chain.rx * shrink, ry: chain.ry * shrink, rx2: chain.rx * shrink * taper, ry2: chain.ry * shrink * taper};
-        addPrism(out, 0, part);
-        // The next segment starts a little inside this one, so a bent joint shows no gap (unless the
-        // style wants its joints to show).
-        const advance = chain.gap ? length + chain.gap : length - chain.rx * shrink * 0.35;
-        point = v3.add(point, v3.scale(d, advance));
-    });
-};
+/** The shared geometry of a hand of a style and side (a retired or unknown style as live/avatarhands says). */
+export const handGeometry = HANDS.handGeometry;
 
-/**
- * The vertices of one hand shape of a style (right hand, grip frame).
- *
- * @param {string} style A HAND_STYLES value other than "sphere".
- * @param {string} shape 'open', 'point', 'grip' or 'pinch'.
- * @returns {Object} {positions: number[], normals: number[], indices: number[][]} ([hand, cuff])
- */
-export const handShapeData = (style, shape) => {
-    const spec = HAND_SPECS[style] || HAND_SPECS.glove;
-    const curls = HAND_CURLS[shape] || HAND_CURLS.open;
-    const out = {positions: [], normals: [], indices: [[], []]};
-    const palm = spec.palm;
-    const spread = spec.spread === undefined ? 2.5 : spec.spread;
-    addPrism(out, 0, {start: PALM_WRIST.slice(), direction: [0, 0, -1], length: PALM_LENGTH, p1: [1, 0, 0],
-        rx: palm.rx, ry: palm.ry, rx2: palm.rx2, ry2: palm.ry, sides: spec.sides === 4 ? 4 : 8});
-    spec.fingers.forEach((finger) => {
-        const z = finger.z === undefined ? KNUCKLE_Z : finger.z;
-        addChain(out, {start: [finger.x, KNUCKLE_Y, z], direction: v3.norm([finger.x * spread, 0, -1]),
-            towards: [0, -1, 0], lengths: finger.lengths, rx: finger.rx || finger.radius, ry: finger.ry || finger.radius,
-            sides: spec.sides, taper: spec.taper, gap: spec.gap}, curls[finger.curl]);
-    });
-    if (spec.thumb && spec.thumb.lengths.length) {
-        addChain(out, {start: THUMB_BASE.slice(), direction: v3.norm(THUMB_DIRECTION.slice()), towards: THUMB_CURL_TOWARDS.slice(),
-            lengths: spec.thumb.lengths, rx: spec.thumb.radius, ry: spec.thumb.radius, sides: spec.sides, taper: spec.taper,
-            gap: spec.gap}, curls.thumb);
-    }
-    const cuff = spec.cuff;
-    if (cuff) {
-        addPrism(out, 1, {start: [0, PALM_WRIST[1], PALM_WRIST[2] + cuff.back], direction: [0, 0, -1], length: cuff.length,
-            p1: [1, 0, 0], rx: palm.rx + cuff.rx, ry: palm.ry + cuff.ry, rx2: palm.rx + cuff.rx2, ry2: palm.ry + cuff.ry2,
-            sides: cuff.sides});
-    }
-    (spec.extras || []).forEach((part) => addPrism(out, part.group === 1 ? 1 : 0, part));
-    // Bigger than life, so the shape reads across a room (about the grip point).
-    const scale = HAND_SCALE * (spec.scale || 1);
-    for (let i = 0; i < out.positions.length; i++) {
-        out.positions[i] *= scale;
-    }
-    return out;
-};
-
-/**
- * Triangles of one hand of a style.
- *
- * @param {string} style A HAND_STYLES value other than "sphere".
- * @returns {number}
- */
-export const handTriangles = (style) => {
-    const data = handShapeData(style, 'open');
-    return (data.indices[0].length + data.indices[1].length) / 3;
-};
-
-/** Shared hand geometries: "style:side" → BufferGeometry (never disposed: a few small ones). */
-const handgeometries = new Map();
-
-/**
- * The shared geometry of a hand: a sphere for "sphere" (or an unknown style), else the style's mesh
- * with its morph targets (HAND_SHAPES), mirrored for the left hand.
- *
- * @param {Object} THREE three.js namespace.
- * @param {string} style Hand style.
- * @param {number} side 0 left, 1 right.
- * @returns {Object} THREE.BufferGeometry
- */
-export const handGeometry = (THREE, style, side) => {
-    const known = HAND_STYLES.indexOf(style) > 0 ? style : 'sphere';
-    const key = known === 'sphere' ? 'sphere' : known + ':' + (side === 0 ? 'l' : 'r');
-    let geometry = handgeometries.get(key);
-    if (geometry) {
-        return geometry;
-    }
-    if (known === 'sphere') {
-        geometry = new THREE.SphereGeometry(HAND_RADIUS, 16, 12);
-    } else {
-        const mirror = side === 0 ? -1 : 1;
-        const flat = (list) => {
-            const copy = list.slice();
-            for (let i = 0; i < copy.length; i += 3) {
-                copy[i] *= mirror;
-            }
-            return new THREE.Float32BufferAttribute(copy, 3);
-        };
-        const base = handShapeData(known, 'open');
-        const order = (list) => {
-            if (mirror > 0) {
-                return list;
-            }
-            // Mirrored triangles turn the other way round.
-            const swapped = list.slice();
-            for (let i = 0; i < swapped.length; i += 3) {
-                swapped[i + 1] = list[i + 2];
-                swapped[i + 2] = list[i + 1];
-            }
-            return swapped;
-        };
-        geometry = new THREE.BufferGeometry();
-        geometry.setAttribute('position', flat(base.positions));
-        geometry.setAttribute('normal', flat(base.normals));
-        const hand = order(base.indices[0]);
-        const cuff = order(base.indices[1]);
-        geometry.setIndex(hand.concat(cuff));
-        geometry.addGroup(0, hand.length, 0);
-        if (cuff.length) {
-            geometry.addGroup(hand.length, cuff.length, 1);
-        }
-        const targets = Object.keys(HAND_SHAPES).sort((a, b) => HAND_SHAPES[a] - HAND_SHAPES[b])
-            .map((shape) => handShapeData(known, shape));
-        geometry.morphAttributes.position = targets.map((t) => flat(t.positions));
-        geometry.morphAttributes.normal = targets.map((t) => flat(t.normals));
-        geometry.computeBoundingSphere();
-        // The curled and pointing shapes reach further than the open one.
-        geometry.boundingSphere.radius += 0.05 * HAND_SCALE;
-    }
-    geometry.userData.vrroomShared = true;
-    handgeometries.set(key, geometry);
-    return geometry;
-};
-
-/**
- * Whether a hand style has parts in the accent colour (the glove's cuff, the robot's wrist joint,
- * the paw's pad): a second material.
- *
- * @param {string} style Hand style.
- * @returns {boolean}
- */
-export const handHasCuff = (style) => !!(HAND_SPECS[style] && HAND_SPECS[style].accent);
+/** Whether a hand style has parts in the accent colour: a second material. */
+export const handHasCuff = HANDS.handHasCuff;
 
 /**
  * The morph weights [point, grip, pinch] of a gesture.
@@ -2237,6 +1950,10 @@ export const createAvatar = (THREE, appearance, options) => {
     let builthat = null;
     // The costume made in parts that is worn (avatarwardrobe's dressing) or null.
     let garment = null;
+    // The tattoos on the limbs (live/avatartattoo's decals) or null.
+    let tattoos = null;
+    // The accessories (live/avataraccessory: neckwear, pins, earrings, bracelets, anklets) or null.
+    let accessories = null;
     // Costume URLs that are being loaded by this avatar (so a finished load re-dresses it once).
     const waiting = new Set();
     const pending = [];
@@ -2352,6 +2069,10 @@ export const createAvatar = (THREE, appearance, options) => {
                 feature: FEATURE, drawn: drawn, inks: inks, skin: faceskin,
                 hair: HAIR_COLOURS[style.haircolor] || HAIR_COLOURS.brown, look: style, width: FACE_WIDTH, height: FACE_HEIGHT};
             FACE.drawSkin(ctx, env);
+            if (!outfit) {
+                // Tattoos on the cheeks, the chin or the whole face (live/avatartattoo), under the features.
+                TATTOO.drawFaceTattoos(ctx, env);
+            }
             // Stubble is 3D when the hair module draws beards; the first version's shadow otherwise.
             if (!FACE.drawStubble(ctx, env) && style.beard === 'stubble' && !(HAIR.APPEARANCE.beard &&
                     HAIR.APPEARANCE.beard.values.indexOf('stubble') >= 0)) {
@@ -3647,8 +3368,8 @@ export const createAvatar = (THREE, appearance, options) => {
         const bodymaterial = bm(new THREE.MeshStandardMaterial({color: colour, roughness: 0.6, metalness: 0}));
         // The head and hands: the skin tone, or the body colour ("match", and today's look).
         const {tone, skin} = skinOf(bodymaterial);
-        // The hands: the style and colour of the appearance (spheres in the skin for today's look).
-        const handstyle = look && HAND_STYLES.indexOf(look.hands) >= 0 ? look.hands : 'sphere';
+        // The hands: the style and colour of the appearance (natural hands in the skin for today's look).
+        const handstyle = HANDS.knownHandStyle(look ? look.hands : null);
         const skinhex = tone || '#' + colour.getHexString();
         faceskin = skinhex;
         const useskin = !look || !COLOURS[look.handcolor];
@@ -3707,6 +3428,15 @@ export const createAvatar = (THREE, appearance, options) => {
                 group.add(garment.cloth.mesh);
             }
         }
+        // Tattoos on the bare skin of the limbs and the neck (live/avatartattoo), laid each frame in placeArms().
+        tattoos = TATTOO.dressTattoos(kit(), look, {upper: upperbody, lower: lowerbody, skin: skin,
+            thick: limbThickness((BODIES[bodyshape] || BODIES.capsule).radius)}, tattoos);
+        // Accessories (live/avataraccessory), placed each frame after the limbs.
+        if (accessories) {
+            accessories.remove();
+        }
+        accessories = look ? ACC.buildAccessories(kit(), look, {body: BODIES[bodyshape] || BODIES.capsule, shape: shape,
+            accent: accentcss, torso: torso ? torso.group : null, head: headparts, root: group}) : null;
         facescreen.geometry = bg(screenGeometry(shape, 0, !!look));
         videoscreen.geometry = bg(screenGeometry(shape, 0.002, !!look));
         dress();
@@ -3744,7 +3474,7 @@ export const createAvatar = (THREE, appearance, options) => {
     /**
      * Give both hands a style and colour: new meshes on the shared geometries, the shared materials
      * of the colour (or the avatar's own skin material), a cuff in the accent colour where the style
-     * has one. An unknown style is drawn as spheres.
+     * has one. A retired or unknown style is drawn as live/avatarhands knownHandStyle() says.
      *
      * @param {string} style Hand style (HAND_STYLES).
      * @param {string} hex Hand colour.
@@ -3752,7 +3482,7 @@ export const createAvatar = (THREE, appearance, options) => {
      * @param {string} accenthex Accent colour (the cuff, the ray's tint).
      */
     function dressHands(style, hex, own, accenthex) {
-        const known = HAND_STYLES.indexOf(style) >= 0 ? style : 'sphere';
+        const known = HANDS.knownHandStyle(style);
         hands.forEach((hand) => {
             undressHand(hand);
             const shared = [];
@@ -3974,6 +3704,17 @@ export const createAvatar = (THREE, appearance, options) => {
             handturn.multiply(new THREE.Quaternion().setFromAxisAngle(yaxis, target.twist));
         }
         handturn.multiply(swingturn);
+        if (target.point && !target.up) {
+            // A point aims the index finger along the arm, from the shoulder through the wrist (the back
+            // of the hand up), so it reads from the side as well as from the front.
+            const sp = shoulderPoint(BODIES[bodyshape] || BODIES.capsule, 0);
+            const sign = hand.side === 0 ? -1 : 1;
+            const aim = new THREE.Vector3(target.wrist[0] - sign * Math.abs(sp[0]), target.wrist[1] - sp[1], target.wrist[2]);
+            if (aim.lengthSq() > 1e-6) {
+                handturn.copy(yawturn).multiply(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, -1),
+                    aim.normalize()));
+            }
+        }
         hand.holder.quaternion.slerp(handturn, weight);
         const back = handWrist(hand, false);
         const p = hand.holder.position;
@@ -4188,6 +3929,10 @@ export const createAvatar = (THREE, appearance, options) => {
         handclock = at;
         hands.forEach((hand) => placeHand(hand, immersive, at, dt));
         placeArms(h, grown.scale * headscale * designed, immersive, at);
+        if (accessories) {
+            accessories.update({arms: upperbody ? upperbody.joints : null, legs: lowerbody ? lowerbody.joints : null,
+                yaw: bodyyaw, gait: gait, still: reducedMotion(), hidden: !!outfit});
+        }
     }
 
     /**
@@ -4279,6 +4024,9 @@ export const createAvatar = (THREE, appearance, options) => {
                     legs: lowerbody.joints,
                     seat: seatweight > 0 && lastseat ? {weight: seatweight, top: lastseat.position[1]} : null});
             }
+        }
+        if (tattoos) {
+            tattoos.update();
         }
     }
 
