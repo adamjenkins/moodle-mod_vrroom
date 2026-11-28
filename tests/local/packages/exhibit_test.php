@@ -20,9 +20,9 @@ use mod_vrroom\local\scene\scene_validator;
 
 /**
  * Exhibit packages (slices 2 and 3): reading and refusing them, keeping them, describing them, their event ids, an
- * exhibit placed in a room, the cutaway and explode keys, the open-part warning, and removing unused packages.
+ * exhibit placed in a room, the cutaway and explode keys, the open-part warning, readouts, and removing unused packages.
  *
- * The valid package is the plain test exhibit (tests/fixtures/test-pump-0.2.0.vrpack, made by the room kit:
+ * The valid package is the plain test exhibit (tests/fixtures/test-pump-0.3.0.vrpack, made by the room kit:
  * dev-docs/mavr/moodle-mod_vrroom/exhibits/test-pump/make.py); each broken one is it changed in one way.
  *
  * @package    mod_vrroom
@@ -43,7 +43,7 @@ final class exhibit_test extends \advanced_testcase {
      */
     private function pump(?callable $change = null): string {
         $copy = make_request_directory() . '/pump.vrpack';
-        copy(__DIR__ . '/../../fixtures/test-pump-0.2.0.vrpack', $copy);
+        copy(__DIR__ . '/../../fixtures/test-pump-0.3.0.vrpack', $copy);
         if ($change) {
             $zip = new \ZipArchive();
             $this->assertTrue($zip->open($copy));
@@ -84,6 +84,11 @@ final class exhibit_test extends \advanced_testcase {
         $this->assertSame([0.0, 1.0, 0.0], array_map('floatval', $exhibit['explode']['parts']['Piston']['dir']));
         // Every part that can be cut is closed: nothing to warn about.
         $this->assertSame([], $read['warnings']);
+        // Slice 4: the pressure in the cylinder, read off the clip's time.
+        $this->assertSame(['pressure'], array_column($exhibit['readouts'], 'id'));
+        $this->assertSame('kPa', $exhibit['readouts'][0]['unit']);
+        $this->assertSame([1.0, 240.0], $exhibit['readouts'][0]['table'][5]);
+        $this->assertSame(['gauge', 'graph', 'card'], $exhibit['readouts'][0]['show']);
     }
 
     public function test_broken_exhibits_refused(): void {
@@ -117,6 +122,24 @@ final class exhibit_test extends \advanced_testcase {
             },
             'fact sheet' => function ($zip, &$package) {
                 $zip->deleteName('FACTS.md');
+            },
+            '"sim" readouts come with simulations' => function ($zip, &$package) {
+                $package['readouts'][0]['source'] = 'sim';
+            },
+            'the seconds rising within the loop' => function ($zip, &$package) {
+                $package['readouts'][0]['table'][2][0] = 0.05;
+            },
+            'rows [seconds, value]' => function ($zip, &$package) {
+                $package['readouts'][0]['table'] = [[0, 1], [9, 2]];
+            },
+            'a short unit' => function ($zip, &$package) {
+                $package['readouts'][0]['unit'] = '<b>kPa</b>';
+            },
+            'how it is shown' => function ($zip, &$package) {
+                $package['readouts'][0]['show'] = ['dial'];
+            },
+            'needs the exhibit\'s time' => function ($zip, &$package) {
+                unset($package['time']);
             },
         ];
         foreach ($cases as $expected => $change) {
@@ -163,10 +186,12 @@ final class exhibit_test extends \advanced_testcase {
         $this->assertSame([0.0, 0.0, -1.0], array_map('floatval', $described['explode']['parts']['Cylinder']['dir']));
         $this->assertSame('#c0392b', $described['cut']['cap']);
         $this->assertSame([], $described['open']);
+        $this->assertSame('Pressure in the cylinder', $described['readouts'][0]['title']);
+        $this->assertSame([0.0, 100.0], $described['readouts'][0]['table'][0]);
 
         $ids = exhibit_view::event_ids('x-1', $row->data);
         $this->assertSame(['x-1', 'x-1-part-cylinder', 'x-1-part-piston', 'x-1-part-inletvalve', 'x-1-part-outletvalve',
-            'x-1-marker-intake', 'x-1-marker-delivery'], $ids);
+            'x-1-marker-intake', 'x-1-marker-delivery', 'x-1-readout-pressure'], $ids);
         $long = exhibit_view::event_id(str_repeat('a', 40), 'marker', 'a-very-long-marker-name');
         $this->assertLessThanOrEqual(64, strlen($long));
         $this->assertMatchesRegularExpression(scene_validator::ID_PATTERN, $long);

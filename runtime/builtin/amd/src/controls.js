@@ -183,6 +183,8 @@ const BUMP_SHARE = 0.35;
 const NAV_CHECK = 1;
 /** @var {number} Distance a walk to a station stops at, in front of its content (m, on the floor plane). */
 const VIEW_IDEAL = 1.7;
+/** @var {number} Half the height a level view shows with a margin (radians): for seeing a thing whole without tilting. */
+const LEVEL_HALF = 0.49;
 /** @var {number} Nearest a walk to a station may stop (m). */
 const VIEW_MIN = 1.5;
 /** @var {number} Farthest a walk to a station may stop when the ideal spot is taken (m). */
@@ -303,6 +305,8 @@ export const attach = (camera, canvas, options = {}) => {
     let queued = null;
     // The turn towards a point at the end of a route: {from, to, time} (radians), or null.
     let turning = null;
+    // A point to look at (up or down too: tilt) once a jump lands, else null (a jump's landing levels the view).
+    let landface = null;
     // The bump: {x, z, time} (unit direction the view gives back in), whether the walker is pushing
     // against something, and when the last bump was.
     let nudge = null;
@@ -1294,6 +1298,7 @@ export const attach = (camera, canvas, options = {}) => {
             start: position.clone(),
         };
         turning = null;
+        landface = null;
         pushing = false;
     };
 
@@ -1312,11 +1317,15 @@ export const attach = (camera, canvas, options = {}) => {
         const want = Math.atan2(-dx, -dz);
         let delta = want - yaw;
         delta = Math.atan2(Math.sin(delta), Math.cos(delta));
+        // A point marked tilt (an exhibit's middle) is also looked at up or down, so all of it is in view.
+        const tilt = point.tilt && !locky
+            ? Math.max(-pitchlimit, Math.min(pitchlimit, Math.atan2(point.y - (position.y + eye), Math.hypot(dx, dz)))) : null;
         if (reducedMotion()) {
             yaw += delta;
+            pitch = tilt === null ? pitch : tilt;
             return;
         }
-        turning = {from: yaw, to: yaw + delta, time: 0};
+        turning = {from: yaw, to: yaw + delta, time: 0, pfrom: pitch, pto: tilt};
     };
 
     /**
@@ -1552,6 +1561,7 @@ export const attach = (camera, canvas, options = {}) => {
             return false;
         }
         route = null;
+        landface = opts.face && opts.face.tilt ? opts.face : null;
         if (typeof options.onJump === 'function') {
             // A jump to a station lands facing it (yaw θ looks toward (−sin θ, 0, −cos θ)).
             let facing = null;
@@ -1672,8 +1682,22 @@ export const attach = (camera, canvas, options = {}) => {
         const front = Array.isArray(view.front) && view.front.length >= 2 &&
             Number.isFinite(Number(view.front[0])) && Number.isFinite(Number(view.front[1]))
             ? [Number(view.front[0]), Number(view.front[1])] : null;
+        // How far away it is seen well (an exhibit asks for more, to see all of it): VIEW_IDEAL, VIEW_MIN, VIEW_MAX.
+        const far = (value, fallback) => (Number(value) > 0 ? Number(value) : fallback);
+        let ideal = far(view.ideal, VIEW_IDEAL);
+        // A thing to be seen whole (span: its lowest and highest point, its half depth) by a walker whose view stays
+        // level (up and down locked): far enough back that all of it fits the level view.
+        const span = Array.isArray(view.span) && view.span.length >= 3 ? view.span.map(Number) : null;
+        if (view.tilt && locky && span && span.every(Number.isFinite)) {
+            const eyey = floory + eye;
+            ideal = Math.max(ideal, Math.max(eyey - span[0], span[1] - eyey) / Math.tan(LEVEL_HALF) + span[2]);
+        }
+        const min = Math.min(far(view.min, VIEW_MIN), ideal);
+        const max = Math.max(far(view.max, VIEW_MAX), ideal);
+        // An exhibit is looked at up or down at the end, not only turned to.
+        look.tilt = !!view.tilt;
         return {look: look, floor: floory, front: front, strict: !!view.strict && !!front,
-            exclude: Array.isArray(view.exclude) ? view.exclude : []};
+            exclude: Array.isArray(view.exclude) ? view.exclude : [], ideal: ideal, min: min, max: max};
     };
 
     /**
@@ -1710,7 +1734,7 @@ export const attach = (camera, canvas, options = {}) => {
         };
         turns.forEach((turn) => {
             const angle = start + turn * Math.PI / 180;
-            [VIEW_IDEAL, VIEW_MIN, 1.9, VIEW_MAX].forEach((r) => {
+            [v.ideal, v.min, (v.min + v.max) / 2, v.max].forEach((r) => {
                 if (spots.length >= VIEW_SIGHTS * 2) {
                     return;
                 }
@@ -1744,7 +1768,7 @@ export const attach = (camera, canvas, options = {}) => {
         const length = Math.hypot(dx, dz);
         const prefer = length > 1e-3 ? [dx / length, dz / length] : null;
         let spots = nav.viewSpots([v.look.x, v.floor, v.look.z], {front: v.front, strict: v.strict, prefer: prefer,
-            min: VIEW_MIN, max: VIEW_MAX, ideal: VIEW_IDEAL});
+            min: v.min, max: v.max, ideal: v.ideal});
         const gridded = Array.isArray(spots);
         if (!gridded || !spots.length) {
             spots = ringSpots(v, prefer);
@@ -1772,7 +1796,7 @@ export const attach = (camera, canvas, options = {}) => {
         if (!seen.length) {
             // Nowhere found: straight in front (or on the walker's side) at the ideal distance.
             const way = v.front || prefer || [0, 1];
-            const goal = clamp(new THREE.Vector3(v.look.x + way[0] * VIEW_IDEAL, v.floor, v.look.z + way[1] * VIEW_IDEAL));
+            const goal = clamp(new THREE.Vector3(v.look.x + way[0] * v.ideal, v.floor, v.look.z + way[1] * v.ideal));
             const wm = walkmesh();
             const y = wm ? wm.heightAt(goal.x, goal.z, v.floor) : 0;
             goal.y = y === null ? v.floor : y;
@@ -1805,7 +1829,7 @@ export const attach = (camera, canvas, options = {}) => {
      */
     const inViewOf = (v) => {
         const d = Math.hypot(position.x - v.look.x, position.z - v.look.z);
-        return d >= VIEW_NEAR && d <= VIEW_RANGE && Math.abs(position.y - v.floor) < 0.6;
+        return d >= VIEW_NEAR && d <= Math.max(VIEW_RANGE, v.max + VIEW_RANGE - VIEW_MAX) && Math.abs(position.y - v.floor) < 0.6;
     };
 
     /**
@@ -2458,6 +2482,9 @@ export const attach = (camera, canvas, options = {}) => {
                 turning.time += step;
                 const f = Math.min(1, turning.time / FACE_TIME);
                 yaw = turning.from + (turning.to - turning.from) * f * f * (3 - 2 * f);
+                if (turning.pto !== null && turning.pto !== undefined) {
+                    pitch = turning.pfrom + (turning.pto - turning.pfrom) * f * f * (3 - 2 * f);
+                }
                 if (f >= 1) {
                     turning = null;
                 }
@@ -2533,6 +2560,12 @@ export const attach = (camera, canvas, options = {}) => {
                 pitch = 0;
                 // Looking by moving the device carries on from the new facing.
                 motion.offset = null;
+            }
+            // A jump to something to be seen whole lands looking at it, up or down as well.
+            if (landface) {
+                const face = landface;
+                landface = null;
+                faceTowards(face);
             }
             route = null;
             queued = null;

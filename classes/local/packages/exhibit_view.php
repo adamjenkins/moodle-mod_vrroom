@@ -55,7 +55,7 @@ final class exhibit_view {
      * What the editor and the viewer need of an exhibit package.
      *
      * @param \stdClass $row The package (package_store::get()).
-     * @return array {key, id, version, title, summary, size, url, previewurl, layers, parts, time}
+     * @return array {key, id, version, title, summary, size, url, previewurl, layers, parts, time, cut, explode, open, readouts}
      */
     public static function describe(\stdClass $row): array {
         $data = $row->data ?? (json_decode($row->manifest, true) ?: []);
@@ -88,12 +88,16 @@ final class exhibit_view {
             'cut' => $exhibit['cut'] ?? null,
             'explode' => $exhibit['explode'] ?? null,
             'open' => array_keys($exhibit['open'] ?? []),
+            // Slice 4: readouts, each a value over the clip's time (table), shown as a gauge, a graph or a line.
+            'readouts' => array_map(fn($r) => ['id' => $r['id'], 'title' => $text($r['title']), 'unit' => (string)$r['unit'],
+                'table' => array_map(fn($row) => [(float)$row[0], (float)$row[1]], $r['table']),
+                'show' => array_values($r['show'])], $exhibit['readouts'] ?? []),
         ];
     }
 
     /**
      * The event ids a placed exhibit sends (as 'interacted' with an object): the exhibit itself, each part, each
-     * marker reached.
+     * marker reached, each readout read (its gauge or line opened).
      *
      * @param string $itemid The placed exhibit's id.
      * @param array $data The package's decoded manifest.
@@ -107,6 +111,9 @@ final class exhibit_view {
         foreach ($data['exhibit']['time']['markers'] ?? [] as $marker) {
             $ids[] = self::event_id($itemid, 'marker', $marker['id']);
         }
+        foreach ($data['exhibit']['readouts'] ?? [] as $readout) {
+            $ids[] = self::event_id($itemid, 'readout', $readout['id']);
+        }
         return $ids;
     }
 
@@ -116,8 +123,8 @@ final class exhibit_view {
      * limit). mod_vrroom's viewer (vrroomruntime_builtin/exhibit) makes the same ids.
      *
      * @param string $itemid The placed exhibit's id.
-     * @param string $what part or marker.
-     * @param string $name The part's node or the marker's id.
+     * @param string $what part, marker or readout.
+     * @param string $name The part's node, the marker's or the readout's id.
      * @return string
      */
     public static function event_id(string $itemid, string $what, string $name): string {

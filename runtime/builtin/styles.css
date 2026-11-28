@@ -1826,13 +1826,25 @@ html.vrroom-noscroll body {
     left: 0.75rem;
     bottom: 4.5rem;
     z-index: 6;
+    display: flex;
+    flex-direction: column;
     width: 20rem;
     max-width: calc(100% - 1.5rem);
     max-height: calc(100% - 9rem);
-    overflow-y: auto;
     padding: 0.75rem;
     font-size: 0.9375rem;
     pointer-events: auto;
+}
+
+/* The card is always whole; only the controls scroll when the view is short. */
+.vrroom-exhibit-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+}
+
+.vrroom-exhibit.vrroom-exhibit-collapsed:not(.d-none) {
+    display: block;
 }
 
 .vrroom-exhibit-head,
@@ -1886,7 +1898,8 @@ html.vrroom-noscroll body {
 
 .vrroom-exhibit-card {
     position: relative;
-    margin-top: 0.75rem;
+    flex: 0 0 auto;
+    margin: 0 0 0.5rem;
     padding: 0.5rem 2rem 0.5rem 0.75rem;
     border-radius: 10px;
     background-color: rgba(255, 255, 255, 0.12);
@@ -1924,4 +1937,26 @@ html.vrroom-noscroll body {
 
 .vrroom-exhibit .vrroom-gbtn[aria-expanded="false"] svg {
     transform: rotate(180deg);
+}
+
+/* An exhibit's readouts: one line each, the value read off its moment. */
+.vrroom-exhibit-readouts {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0.125rem 0.75rem;
+    margin: 0 0 0.5rem;
+}
+
+.vrroom-exhibit-readouts dt {
+    font-weight: 600;
+}
+
+.vrroom-exhibit-readouts dd {
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+}
+
+.vrroom-exhibit-readouts dd.vrroom-exhibit-readout-focus {
+    outline: 2px solid #ffc107;
+    outline-offset: 2px;
 }

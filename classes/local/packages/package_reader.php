@@ -43,7 +43,13 @@ final class package_reader {
     public const SCHEMA = 'vrroom-package/1';
 
     /** @var string[] Exhibit keys of later slices (cutaway, explode, scale travel, readouts, simulations). */
-    public const LATER_KEYS = ['inside', 'readouts', 'sim'];
+    public const LATER_KEYS = ['inside', 'sim'];
+
+    /** @var int Most readouts an exhibit has (the design's limit: the list view stays readable). */
+    public const MAX_READOUTS = 12;
+
+    /** @var int Most rows of a readout's table. */
+    public const MAX_TABLE = 200;
 
     /** @var string Pattern of a layer or marker id. */
     public const NAME_PATTERN = '/^[a-z0-9][a-z0-9-]{0,39}$/';
@@ -532,7 +538,7 @@ final class package_reader {
      */
     private function exhibit(array $package, array $files, array $stats, array $texts): array {
         $known = ['schema', 'kind', 'id', 'version', 'title', 'summary', 'licence', 'credits', 'source', 'ages', 'subjects',
-            'review', 'requires', 'model', 'size', 'layers', 'parts', 'time', 'cut', 'explode'];
+            'review', 'requires', 'model', 'size', 'layers', 'parts', 'time', 'cut', 'explode', 'readouts'];
         foreach (array_keys($package) as $key) {
             if (!in_array($key, $known, true)) {
                 $this->fail('package.json', (string)$key, in_array($key, self::LATER_KEYS, true)
@@ -630,7 +636,94 @@ final class package_reader {
         if (array_key_exists('explode', $package)) {
             $exhibit['explode'] = $this->exhibit_explode($package['explode'], $partnodes);
         }
+        if (array_key_exists('readouts', $package)) {
+            $exhibit['readouts'] = $this->exhibit_readouts($package['readouts'], $exhibit['time'] ?? null, $text);
+        }
         return $exhibit;
+    }
+
+    /**
+     * An exhibit's readouts (slice 4): each a value read off its clip's time from a table, linearly between the rows,
+     * shown as a gauge, a graph or a line of the panel. Simulation readouts ("source": "sim") come with slice 7.
+     *
+     * @param mixed $readouts package.json's readouts.
+     * @param array|null $time The exhibit's time (a clip readout needs one).
+     * @param callable $text (key, value) → the lang key, or '' (failed).
+     * @return array [{id, title, unit, source, table: [[t, v], ...], show: [...]}]
+     */
+    private function exhibit_readouts($readouts, ?array $time, callable $text): array {
+        if (!is_array($readouts) || !array_is_list($readouts) || count($readouts) > self::MAX_READOUTS) {
+            $this->fail('package.json', 'readouts', 'must be a list of at most ' . self::MAX_READOUTS . ' readouts');
+            return [];
+        }
+        $kept = [];
+        foreach ($readouts as $i => $readout) {
+            $where = "readouts[{$i}]";
+            $id = is_array($readout) ? ($readout['id'] ?? null) : null;
+            if (!is_string($id) || preg_match(self::NAME_PATTERN, $id) !== 1 || isset($kept[$id])) {
+                $this->fail('package.json', "{$where}.id", 'must be a new name of lower-case letters, digits and dashes');
+                continue;
+            }
+            $source = $readout['source'] ?? 'clip';
+            if ($source !== 'clip') {
+                $this->fail('package.json', "{$where}.source", $source === 'sim'
+                    ? 'is not shown by this version of VR room yet ("sim" readouts come with simulations): use "clip"'
+                    : 'must be "clip" (a table over the clip\'s time)');
+                continue;
+            }
+            if (!$time) {
+                $this->fail('package.json', "{$where}.source", 'needs the exhibit\'s time: a clip readout is read at its moment');
+                continue;
+            }
+            $unit = $readout['unit'] ?? '';
+            if (!is_string($unit) || \core_text::strlen($unit) > 16 || $unit !== clean_param($unit, PARAM_NOTAGS)) {
+                $this->fail('package.json', "{$where}.unit", 'must be a short unit, at most 16 characters of plain text');
+                continue;
+            }
+            $table = $this->readout_table($readout['table'] ?? null, (float)$time['loop'], $where);
+            $show = $readout['show'] ?? ['gauge', 'card'];
+            if (!is_array($show) || !array_is_list($show) || !$show || array_diff($show, ['gauge', 'graph', 'card'])) {
+                $this->fail('package.json', "{$where}.show", 'must list how it is shown: "gauge", "graph" and/or "card"');
+                continue;
+            }
+            if ($table) {
+                $kept[$id] = ['id' => $id, 'title' => $text("{$where}.title", $readout['title'] ?? null), 'unit' => $unit,
+                    'source' => 'clip', 'table' => $table, 'show' => array_values(array_unique($show))];
+            }
+        }
+        return array_values($kept);
+    }
+
+    /**
+     * A readout's table: 2 to MAX_TABLE rows [t, v], t rising from 0 to the loop's end, v a finite number.
+     *
+     * @param mixed $table The table.
+     * @param float $loop The loop's length (s).
+     * @param string $where The readout's place in package.json.
+     * @return array|null The rows as floats, or null (failed).
+     */
+    private function readout_table($table, float $loop, string $where): ?array {
+        $number = fn($v) => (is_int($v) || is_float($v)) && is_finite((float)$v) && abs($v) <= 1e9;
+        $ok = is_array($table) && array_is_list($table) && count($table) >= 2 && count($table) <= self::MAX_TABLE;
+        $rows = [];
+        $last = -INF;
+        foreach ($ok ? $table : [] as $row) {
+            if (
+                !is_array($row) || !array_is_list($row) || count($row) !== 2 || !$number($row[0]) || !$number($row[1])
+                    || $row[0] <= $last || $row[0] < 0 || $row[0] > $loop + 1e-9
+            ) {
+                $ok = false;
+                break;
+            }
+            $last = $row[0];
+            $rows[] = [(float)$row[0], (float)$row[1]];
+        }
+        if (!$ok) {
+            $this->fail('package.json', "{$where}.table", 'must be 2 to ' . self::MAX_TABLE . ' rows [seconds, value], the '
+                . 'seconds rising within the loop (0 to ' . $loop . ')');
+            return null;
+        }
+        return $rows;
     }
 
     /**

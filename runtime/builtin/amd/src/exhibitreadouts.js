@@ -1,0 +1,270 @@
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+/**
+ * An exhibit's readouts (DESIGN-exhibit-framework-BUILD section 3, slice 4): a value read off the exhibit's clip time
+ * from the package's table, linearly between its rows. As the time is the shared record's, every browser reads the
+ * same value at the same moment. Shown as a gauge beside the exhibit (a canvas texture: a dial, the value and, when
+ * the package asks for a graph, the value over the whole loop with the moment marked), and as a line of the panel.
+ * A gauge redraws at most 10 times a second, and only when what it shows has changed.
+ *
+ * @module     vrroomruntime_builtin/exhibitreadouts
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+/** @var {number} Least time between two redraws of a gauge (ms). */
+const REDRAW_EVERY = 100;
+
+/** @var {number[]} A gauge's size (m) without and with its graph. */
+const GAUGE = [0.42, 0.3, 0.46];
+
+/** @var {number} The dial's sweep (radians), from lower left round the top to lower right. */
+const SWEEP = Math.PI * 1.5;
+
+/**
+ * The value of a readout's table at time t: linear between its rows, the first or last row's value outside them.
+ *
+ * @param {number[][]} table Rows [t, v], t rising.
+ * @param {number} t The time (s).
+ * @returns {number|null} The value, or null for no table.
+ */
+export const valueAt = (table, t) => {
+    if (!Array.isArray(table) || !table.length) {
+        return null;
+    }
+    if (t <= table[0][0]) {
+        return table[0][1];
+    }
+    for (let i = 1; i < table.length; i++) {
+        if (t <= table[i][0]) {
+            const [t0, v0] = table[i - 1];
+            const [t1, v1] = table[i];
+            return t1 > t0 ? v0 + (v1 - v0) * (t - t0) / (t1 - t0) : v1;
+        }
+    }
+    return table[table.length - 1][1];
+};
+
+/**
+ * A value as read: three significant figures at most, no trailing zeros (240, 61.3, 0.125).
+ *
+ * @param {number|null} v The value.
+ * @returns {string}
+ */
+export const shown = (v) => {
+    if (v === null || !Number.isFinite(v)) {
+        return '-';
+    }
+    const digits = Math.abs(v) >= 100 ? 0 : Math.abs(v) >= 10 ? 1 : 2;
+    return String(Number(v.toFixed(digits)));
+};
+
+/**
+ * A dial's range: from the table's least to its greatest value, widened to round numbers.
+ *
+ * @param {number[][]} table The rows.
+ * @returns {number[]} [low, high]
+ */
+export const rangeOf = (table) => {
+    const values = table.map((row) => row[1]);
+    let low = Math.min(...values);
+    let high = Math.max(...values);
+    if (high - low < 1e-9) {
+        high = low + 1;
+    }
+    const step = Math.pow(10, Math.floor(Math.log10(high - low)));
+    low = low >= 0 && low < (high - low) ? 0 : Math.floor(low / step) * step;
+    high = Math.ceil(high / step) * step;
+    return [low, high];
+};
+
+/**
+ * Draw a gauge's face.
+ *
+ * @param {HTMLCanvasElement} canvas The canvas.
+ * @param {Object} readout The readout ({title, unit, table, show}).
+ * @param {number[]} range [low, high]
+ * @param {number|null} value The value now.
+ * @param {number} t The time now (s).
+ * @param {number} loop The loop's length (s).
+ */
+const draw = (canvas, readout, range, value, t, loop) => {
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.fillStyle = 'rgba(18, 22, 28, 0.92)';
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#f4f6f8';
+    ctx.textBaseline = 'top';
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 30px sans-serif';
+    ctx.fillText(readout.title || readout.id, w / 2, 12, w - 24);
+    // The dial: an arc with ticks, the needle at the value.
+    const cx = w / 2;
+    const cy = 175;
+    const radius = 105;
+    const start = Math.PI * 0.75;
+    const at = (v) => start + SWEEP * Math.min(1, Math.max(0, (v - range[0]) / (range[1] - range[0])));
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = '#5b6470';
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, start, start + SWEEP);
+    ctx.stroke();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#c9ced6';
+    ctx.font = '20px sans-serif';
+    ctx.fillStyle = '#c9ced6';
+    for (let k = 0; k <= 4; k++) {
+        const v = range[0] + (range[1] - range[0]) * k / 4;
+        const a = at(v);
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(a) * (radius - 16), cy + Math.sin(a) * (radius - 16));
+        ctx.lineTo(cx + Math.cos(a) * (radius + 6), cy + Math.sin(a) * (radius + 6));
+        ctx.stroke();
+        ctx.fillText(shown(v), cx + Math.cos(a) * (radius - 40), cy + Math.sin(a) * (radius - 40) - 10);
+    }
+    if (value !== null) {
+        const a = at(value);
+        ctx.lineWidth = 6;
+        ctx.strokeStyle = '#ffc107';
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(cx + Math.cos(a) * (radius - 10), cy + Math.sin(a) * (radius - 10));
+        ctx.stroke();
+    }
+    ctx.fillStyle = '#ffc107';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#f4f6f8';
+    ctx.font = 'bold 44px sans-serif';
+    // Below the dial's ends, clear of their numbers.
+    ctx.fillText(`${shown(value)} ${readout.unit || ''}`.trim(), cx, cy + 80);
+    if (!(readout.show || []).includes('graph') || h <= 400) {
+        return;
+    }
+    // The graph: the value over the loop, the moment marked.
+    const gx = 30;
+    const gy = 400;
+    const gw = w - 60;
+    const gh = h - gy - 30;
+    ctx.strokeStyle = '#5b6470';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(gx, gy, gw, gh);
+    const px = (time) => gx + gw * time / loop;
+    const py = (v) => gy + gh - gh * (v - range[0]) / (range[1] - range[0]);
+    ctx.strokeStyle = '#7fc8ff';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    readout.table.forEach((row, i) => (i ? ctx.lineTo(px(row[0]), py(row[1])) : ctx.moveTo(px(row[0]), py(row[1]))));
+    ctx.stroke();
+    ctx.strokeStyle = '#ffc107';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(px(t), gy);
+    ctx.lineTo(px(t), gy + gh);
+    ctx.stroke();
+};
+
+/**
+ * Make an exhibit's gauges: one panel per readout shown as a gauge, beside the exhibit on its right, facing out the
+ * way it faces.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} x The exhibit (ex).
+ * @param {Object} record The scene builder's record (group, mount).
+ * @returns {Object} {meshes, update(t, on), values(t), dispose()}
+ */
+export const createGauges = (THREE, x, record) => {
+    const loop = x.ex.time ? x.ex.time.loop : 1;
+    const size = x.ex.size || [1, 1, 1];
+    const mounted = record.mount ? record.mount.position.y : 0;
+    const readouts = (x.ex.readouts || []).map((readout) => Object.assign({}, readout, {range: rangeOf(readout.table)}));
+    const gauges = readouts.filter((r) => (r.show || []).includes('gauge')).map((readout, i) => {
+        const graph = (readout.show || []).includes('graph');
+        const canvas = document.createElement('canvas');
+        canvas.width = 512;
+        canvas.height = graph ? 640 : 384;
+        const texture = new THREE.CanvasTexture(canvas);
+        texture.colorSpace = THREE.SRGBColorSpace;
+        const height = graph ? GAUGE[2] : GAUGE[1];
+        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(GAUGE[0], height),
+            new THREE.MeshBasicMaterial({map: texture, transparent: true}));
+        // At the exhibit's right, about eye level for a small one, its middle for a tall one; turned a little in.
+        mesh.position.set(size[0] / 2 + 0.12 + GAUGE[0] / 2 + i * (GAUGE[0] + 0.05),
+            Math.max(1.25, Math.min(mounted + size[1] * 0.6, 1.6)), size[2] / 2);
+        mesh.rotation.y = -0.3;
+        mesh.name = `vrroom-exhibit-gauge-${readout.id}`;
+        mesh.userData.exhibitReadout = readout.id;
+        record.group.add(mesh);
+        return {readout: readout, mesh: mesh, canvas: canvas, texture: texture, drawn: '', at: 0};
+    });
+
+    return {
+        meshes: gauges.map((g) => g.mesh),
+
+        /**
+         * Redraw the gauges for the moment t (at most every REDRAW_EVERY ms, only what changed).
+         *
+         * @param {number} t The exhibit's time (s).
+         * @param {boolean} on Whether readouts are shown.
+         * @param {number} now This browser's clock (ms).
+         */
+        update(t, on, now) {
+            gauges.forEach((g) => {
+                g.mesh.visible = on;
+                if (!on || now - g.at < REDRAW_EVERY) {
+                    return;
+                }
+                const value = valueAt(g.readout.table, t);
+                const key = `${shown(value)}|${Math.round(t / loop * 200)}`;
+                if (key === g.drawn) {
+                    return;
+                }
+                g.drawn = key;
+                g.at = now;
+                draw(g.canvas, g.readout, g.readout.range, value, t, loop);
+                g.texture.needsUpdate = true;
+            });
+        },
+
+        /**
+         * Every readout's value at t (the panel's lines, tests).
+         *
+         * @param {number} t The exhibit's time (s).
+         * @returns {Object[]} [{id, title, unit, value, text}]
+         */
+        values(t) {
+            return readouts.map((r) => {
+                const value = valueAt(r.table, t);
+                return {id: r.id, title: r.title, unit: r.unit, value: value, text: `${shown(value)} ${r.unit || ''}`.trim(),
+                    card: (r.show || []).includes('card')};
+            });
+        },
+
+        /** Release the textures and meshes. */
+        dispose() {
+            gauges.forEach((g) => {
+                g.texture.dispose();
+                g.mesh.geometry.dispose();
+                g.mesh.material.dispose();
+                if (g.mesh.parent) {
+                    g.mesh.parent.remove(g.mesh);
+                }
+            });
+        },
+    };
+};

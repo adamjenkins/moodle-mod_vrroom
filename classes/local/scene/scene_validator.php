@@ -58,7 +58,7 @@ final class scene_validator {
     public const KINDS = ['hotspot', 'model', 'image', 'text', 'portal', 'grabbable', 'media', 'exhibit'];
 
     /** @var string[] The tools of an exhibit a teacher can offer or not (slice 2; cutaway, x-ray, explode come later). */
-    public const EXHIBIT_TOOLS = ['parts', 'layers', 'time', 'cut', 'xray', 'explode'];
+    public const EXHIBIT_TOOLS = ['parts', 'layers', 'time', 'cut', 'xray', 'explode', 'readouts'];
 
     /** @var float Highest plinth an exhibit may stand on (m). */
     public const MAX_PLINTH = 2.0;

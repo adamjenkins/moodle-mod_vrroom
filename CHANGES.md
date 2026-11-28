@@ -9,6 +9,14 @@
   over the exhibit) and works a strip of buttons in front of it. The controls fold to a title bar; [ and ] move the
   cut. Clicking an exhibit from across the room first walks you up to it; a small exhibit can stand on a plinth.
   Room and exhibit files no longer used by an activity are removed when it is saved.
+- **Exhibits: readouts**: an exhibit can show values that change with its animation (the test pump's cylinder
+  pressure), on a gauge beside it with a graph of the whole cycle, and as a line of its controls; every browser in a
+  live room reads the same value at the same moment, and the room's list view gives each value at the marked moments.
+  Reading a gauge counts as a task event, so a question at a station ("What is the pressure at delivery?") can be
+  answered from it and marked by Moodle. A teacher can hide the readouts.
+- **Exhibits, fixes**: clicking an exhibit from across the room now ends looking at all of it (further back for anyone
+  whose view stays level); the part card is always whole, with only the controls scrolling in a short view; a cut stays
+  on a part that moves apart.
 - **Exhibits**: an exhibit file (.vrpack of kind exhibit: a model with named parts, layers and an animation with
   marked moments) can be placed in a room with Add > Exhibit in the room editor, uploaded there or chosen from the
   site library. Students point at a part to read its card, show and hide its layers, and play, pause, slow down,

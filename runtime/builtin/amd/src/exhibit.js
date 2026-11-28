@@ -25,7 +25,9 @@
  * when the teacher allows it.
  *
  * Events (as 'interacted' with an object): the exhibit on first use, <id>-part-<node> for each part read about,
- * <id>-marker-<id> for each marked moment reached (exhibit_view::event_id() makes the same ids).
+ * <id>-marker-<id> for each marked moment reached, <id>-readout-<id> for each readout read (its gauge clicked;
+ * slice 4) (exhibit_view::event_id() makes the same ids). Readouts (exhibitreadouts.js) are read off the shared time,
+ * so every browser shows the same value; the panel lists each one's value, the gauges' words for every reader.
  *
  * @module     vrroomruntime_builtin/exhibit
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -36,6 +38,7 @@ import Log from 'core/log';
 import {getString, getStrings} from 'core/str';
 import {createTools} from 'vrroomruntime_builtin/exhibittools';
 import {createStrip} from 'vrroomruntime_builtin/exhibitxr';
+import {createGauges} from 'vrroomruntime_builtin/exhibitreadouts';
 
 /** @var {number} Longest event id (scene_validator ID_PATTERN). */
 const ID_LENGTH = 64;
@@ -77,8 +80,8 @@ const withBit = (mask, i, on) => {
  * The event id of a part or a marker (as exhibit_view::event_id()).
  *
  * @param {string} itemid The placed exhibit's id.
- * @param {string} what part or marker.
- * @param {string} name The part's node or the marker's id.
+ * @param {string} what part, marker or readout.
+ * @param {string} name The part's node, the marker's or the readout's id.
  * @returns {string}
  */
 export const eventId = (itemid, what, name) => {
@@ -233,10 +236,13 @@ export const createExhibits = (THREE, env) => {
         }
         x.clips = Array.isArray(record.clips) ? record.clips : [];
         x.standAt = record.standAt || null;
+        x.viewDistance = record.viewDistance || null;
         tools.setup(x);
         x.record = openingRecord(x);
         // In a headset: the controls as a strip of buttons in front of it, and a card over it (exhibitxr.js).
         x.strip = createStrip(THREE, x, record, xrlabels);
+        // Its readouts (slice 4): gauges beside it, read off its shared time.
+        x.gauges = createGauges(THREE, x, record);
         exhibits.set(x.id, x);
         apply(x);
     };
@@ -377,6 +383,10 @@ export const createExhibits = (THREE, env) => {
                 }
                 best = {distance: hit.distance, x: x, index: index};
             }
+            const gauge = x.gauges ? raycaster.intersectObjects(x.gauges.meshes, false).find((h) => h.object.visible) : null;
+            if (gauge && (!best || gauge.distance < best.distance)) {
+                best = {distance: gauge.distance, x: x, index: -1, readout: gauge.object.userData.exhibitReadout};
+            }
         });
         return best;
     };
@@ -427,6 +437,7 @@ export const createExhibits = (THREE, env) => {
             return;
         }
         q('title').textContent = x.ex.title || x.item.name || '';
+        showReadouts(x, Date.now());
         showTime(x);
         showLayers(x);
         showParts(x);
@@ -434,6 +445,72 @@ export const createExhibits = (THREE, env) => {
         q('followbox').classList.toggle('d-none', !env.live || x.item.follow === false);
         q('follow').checked = x.following;
         showFollowing(x);
+    };
+
+    /**
+     * An exhibit's time now (0 without time).
+     *
+     * @param {Object} x The exhibit.
+     * @param {number} now This browser's clock (ms).
+     * @returns {number} seconds
+     */
+    const timeOf = (x, now) => (x.ex.time ? clockAt(x.record, x.ex.time.loop, now) : 0);
+
+    /**
+     * The panel's readouts: a line each, the value at this moment (the gauges' words, for every reader).
+     *
+     * @param {Object} x The exhibit.
+     * @param {number} now This browser's clock (ms).
+     */
+    const showReadouts = (x, now) => {
+        const list = q('readouts');
+        if (!list) {
+            return;
+        }
+        const values = offers(x, 'readouts') ? x.gauges.values(timeOf(x, now)) : [];
+        list.classList.toggle('d-none', !values.length);
+        if (list.dataset.exhibit !== x.id) {
+            list.dataset.exhibit = x.id;
+            list.replaceChildren(...values.flatMap((v) => {
+                const dt = document.createElement('dt');
+                dt.textContent = v.title || v.id;
+                const dd = document.createElement('dd');
+                dd.dataset.readout = v.id;
+                return [dt, dd];
+            }));
+        }
+        values.forEach((v) => {
+            const dd = list.querySelector(`dd[data-readout="${v.id}"]`);
+            if (dd && dd.textContent !== v.text) {
+                dd.textContent = v.text;
+            }
+        });
+    };
+
+    /**
+     * A readout read (its gauge clicked or selected): counted, its line shown and marked; in a headset, its card.
+     *
+     * @param {Object} x The exhibit.
+     * @param {string} id The readout's id.
+     */
+    const readReadout = (x, id) => {
+        const v = x.gauges.values(timeOf(x, Date.now())).find((r) => r.id === id);
+        if (!v || !offers(x, 'readouts')) {
+            return;
+        }
+        once(x.id);
+        once(eventId(x.id, 'readout', id));
+        openPanel(x);
+        const list = q('readouts');
+        if (list) {
+            list.querySelectorAll('dd').forEach((dd) => {
+                dd.classList.toggle('vrroom-exhibit-readout-focus', dd.dataset.readout === id);
+            });
+        }
+        say('exhibitreadoutnow', {title: v.title || v.id, value: v.text});
+        if (x.strip) {
+            x.strip.showCard(v.title || v.id, v.text);
+        }
     };
 
     /**
@@ -900,8 +977,12 @@ export const createExhibits = (THREE, env) => {
         const size = x.ex.size || [1, 1, 1];
         const mount = x.model.parent ? x.model.parent.position.y : 0;
         const front = new THREE.Vector3(0, 0, 1).applyQuaternion(x.group.getWorldQuaternion(new THREE.Quaternion()));
+        // From its ring's distance (all of it in view), looked at up or down at the end (tilt); a walker whose view
+        // stays level stands back until all of it (span) fits.
+        const far = x.viewDistance || 1.7;
         return {look: [base.x, base.y + mount + size[1] / 2, base.z], floor: base.y, ground: [base.x, base.y, base.z],
-            front: [front.x, front.z], strict: false, exclude: [x.group]};
+            front: [front.x, front.z], strict: false, exclude: [x.group], ideal: far, min: Math.max(1.2, far - 0.3),
+            max: far + 0.6, tilt: true, span: [base.y + mount, base.y + mount + size[1], size[2] / 2]};
     };
 
     /**
@@ -956,7 +1037,10 @@ export const createExhibits = (THREE, env) => {
          */
         setRoom(newhandle) {
             handle = newhandle;
-            exhibits.forEach((x) => (x.strip ? x.strip.dispose() : null));
+            exhibits.forEach((x) => {
+                x.strip.dispose();
+                x.gauges.dispose();
+            });
             exhibits.clear();
             closePanel();
             hovered = null;
@@ -984,7 +1068,11 @@ export const createExhibits = (THREE, env) => {
                 if (x.strip) {
                     x.strip.setVisible(xr, x.record.rate !== 0);
                 }
+                x.gauges.update(timeOf(x, now), offers(x, 'readouts') && x.group.visible, now);
             });
+            if (open) {
+                showReadouts(open, now);
+            }
             if (open && open.ex.time && document.activeElement !== q('scrub')) {
                 q('scrub').value = String(Math.round(clockAt(open.record, open.ex.time.loop, now) * 100) / 100);
                 q('clock').textContent = momentOf(open, clockAt(open.record, open.ex.time.loop, now));
@@ -1010,7 +1098,9 @@ export const createExhibits = (THREE, env) => {
                     env.approach(viewOf(hit.x));
                 }
             }
-            if (hit.index >= 0 && offers(hit.x, 'parts')) {
+            if (hit.readout) {
+                readReadout(hit.x, hit.readout);
+            } else if (hit.index >= 0 && offers(hit.x, 'parts')) {
                 readPart(hit.x, hit.index);
             } else {
                 openPanel(hit.x);
@@ -1031,6 +1121,10 @@ export const createExhibits = (THREE, env) => {
             }
             if (object.userData && object.userData.exhibitAction) {
                 act(x, object.userData.exhibitAction);
+                return true;
+            }
+            if (object.userData && object.userData.exhibitReadout) {
+                readReadout(x, object.userData.exhibitReadout);
                 return true;
             }
             let index = -1;
@@ -1056,7 +1150,9 @@ export const createExhibits = (THREE, env) => {
         state(id) {
             const x = exhibits.get(id);
             return x ? Object.assign({t: x.ex.time ? clockAt(x.record, x.ex.time.loop, Date.now()) : null,
-                following: x.following, parts: x.parts.map((p) => p.node)}, x.record) : null;
+                following: x.following, parts: x.parts.map((p) => p.node),
+                readouts: x.gauges.values(timeOf(x, Date.now())).map((v) => ({id: v.id, value: v.value, text: v.text}))},
+                x.record) : null;
         },
 
         /** Release everything. */
@@ -1068,7 +1164,10 @@ export const createExhibits = (THREE, env) => {
                 panel.removeEventListener('change', onPanelChange);
                 root.removeEventListener('keydown', onKey);
             }
-            exhibits.forEach((x) => (x.strip ? x.strip.dispose() : null));
+            exhibits.forEach((x) => {
+                x.strip.dispose();
+                x.gauges.dispose();
+            });
             exhibits.clear();
         },
     };

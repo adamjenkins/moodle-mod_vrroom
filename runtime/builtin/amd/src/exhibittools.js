@@ -20,7 +20,8 @@
  * - Cutaway: the meshes of every part not kept whole get copies of their materials clipped by one plane along the
  *   exhibit's own axis (the part beyond the plane's offset goes); each also draws its back faces in the flat cap
  *   colour (the back-face cap), so a cut closed part reads as solid from outside. Parts that are not closed show
- *   gaps (the package reader warns of them).
+ *   gaps (the package reader warns of them). The cut stays on a part that moves apart: each part has its own copy of
+ *   the plane, moved with it ("cut open, then pull apart").
  * - X-ray: the meshes of a layer marked xray get see-through copies of their materials, drawn after the solid ones.
  * - Explode: after the animation has set its frame, each part listed moves dir · dist · e(a) from where it is, a the
  *   shared amount 0..1, eased; staged parts move one after another.
@@ -79,6 +80,7 @@ export const createTools = (THREE, renderer) => {
     const point = new THREE.Vector3();
     const normal = new THREE.Vector3();
     const quaternion = new THREE.Quaternion();
+    const shift = new THREE.Vector3();
 
     /**
      * A material (or list) for a mesh's state, made once per state.
@@ -103,7 +105,7 @@ export const createTools = (THREE, renderer) => {
                     copy.depthWrite = false;
                 }
                 if (cut) {
-                    copy.clippingPlanes = [x.plane];
+                    copy.clippingPlanes = [m.plane];
                     copy.clipShadows = true;
                 }
                 return copy;
@@ -124,6 +126,8 @@ export const createTools = (THREE, renderer) => {
             const cut = x.ex.cut || null;
             const keep = cut ? cut.keep || [] : [];
             x.plane = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0);
+            // Each part's own copy of the plane (moved with the part when it moves apart); -1: the rest of the model.
+            x.planes = new Map([[-1, x.plane]]);
             x.meshes = [];
             x.model.traverse((mesh) => {
                 if (!mesh.isMesh) {
@@ -138,7 +142,10 @@ export const createTools = (THREE, renderer) => {
                     // Not a named part: its own materials too, so a cut never touches a shared one.
                     mesh.material = Array.isArray(mesh.material) ? mesh.material.map((m) => m.clone()) : mesh.material.clone();
                 }
-                x.meshes.push({mesh: mesh, orig: mesh.material, mats: {}, part: index,
+                if (!x.planes.has(index)) {
+                    x.planes.set(index, new THREE.Plane(new THREE.Vector3(0, 0, -1), 0));
+                }
+                x.meshes.push({mesh: mesh, orig: mesh.material, mats: {}, part: index, plane: x.planes.get(index),
                     layer: part ? (x.ex.layers || []).findIndex((l) => l.id === part.layer) : -1,
                     cuttable: !!cut && !(part && keep.includes(part.node)), cap: null});
             });
@@ -153,7 +160,8 @@ export const createTools = (THREE, renderer) => {
                 const part = x.parts.find((p) => p.node === node);
                 const object = part ? part.object : null;
                 return object ? {object: object, rest: object.position.clone(), animated: animated.has(object.name),
-                    dir: new THREE.Vector3().fromArray(explode.parts[node].dir), dist: explode.parts[node].dist} : null;
+                    part: x.parts.indexOf(part), dir: new THREE.Vector3().fromArray(explode.parts[node].dir),
+                    dist: explode.parts[node].dist} : null;
             }).filter((m) => m) : [];
         },
 
@@ -177,7 +185,7 @@ export const createTools = (THREE, renderer) => {
                 m.mesh.renderOrder = see ? 1 : 0;
                 if (cut && !m.cap) {
                     m.cap = new THREE.Mesh(m.mesh.geometry, new THREE.MeshBasicMaterial({
-                        color: new THREE.Color(x.ex.cut.cap || '#c0392b'), side: THREE.BackSide, clippingPlanes: [x.plane]}));
+                        color: new THREE.Color(x.ex.cut.cap || '#c0392b'), side: THREE.BackSide, clippingPlanes: [m.plane]}));
                     m.cap.name = 'vrroom-exhibit-cap';
                     m.cap.raycast = () => null;
                     m.mesh.add(m.cap);
@@ -212,6 +220,7 @@ export const createTools = (THREE, renderer) => {
                 mount.getWorldQuaternion(quaternion);
                 normal.copy(axis).negate().applyQuaternion(quaternion);
                 x.plane.setFromNormalAndCoplanarPoint(normal, point);
+                x.planes.forEach((plane) => plane.copy(x.plane));
             }
             const order = x.ex.explode ? x.ex.explode.order : 'together';
             const a = Number(r.explode) || 0;
@@ -222,6 +231,13 @@ export const createTools = (THREE, renderer) => {
                 const e = apart(a, k, x.moves.length, order);
                 if (e > 0) {
                     move.object.position.addScaledVector(move.dir, move.dist * e);
+                    // The part's cut moves with it: its plane shifted by the part's move, in the world.
+                    const plane = x.planes.get(move.part);
+                    if (plane && move.object.parent) {
+                        // (transformDirection gives a unit vector: the length comes after it.)
+                        shift.copy(move.dir).transformDirection(move.object.parent.matrixWorld).multiplyScalar(move.dist * e);
+                        plane.translate(shift);
+                    }
                 }
             });
         },

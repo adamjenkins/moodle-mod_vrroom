@@ -163,6 +163,7 @@ $string['editorexhibittool_cut'] = 'Students can cut it open';
 $string['editorexhibittool_explode'] = 'Students can move its parts apart';
 $string['editorexhibittool_layers'] = 'Students can show and hide its layers';
 $string['editorexhibittool_parts'] = 'Students can point at the parts and read about them';
+$string['editorexhibittool_readouts'] = 'Students see its readouts (gauges and values)';
 $string['editorexhibittool_time'] = 'Students can play it, change its speed and move through time';
 $string['editorexhibittool_xray'] = 'Students can see through its outer layers';
 $string['editorexhibitupload'] = 'Upload an exhibit file (.vrpack)';

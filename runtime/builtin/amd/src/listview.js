@@ -32,6 +32,7 @@ import {getString, getStrings} from 'core/str';
 import {createProgress} from 'vrroomruntime_builtin/panels';
 import {renderQuestion} from 'vrroomruntime_builtin/question';
 import {mediaItems} from 'vrroomruntime_builtin/media';
+import {valueAt, shown} from 'vrroomruntime_builtin/exhibitreadouts';
 import {BADGES, region, plainText, announce, showMessage, clearMessage, startScene} from 'vrroomruntime_builtin/util';
 
 /**
@@ -95,7 +96,8 @@ const questionSlot = (item, content) => {
 };
 
 /**
- * An exhibit in the list: what it is, its parts and what each does, its marked moments (the 3D tools' words).
+ * An exhibit in the list: what it is, its parts and what each does, its marked moments (the 3D tools' words), and its
+ * readouts' values at each marked moment (the gauges' table; slice 4).
  *
  * @param {Object} item Interactable.
  * @returns {Object|null}
@@ -105,11 +107,17 @@ const exhibitContext = (item) => {
         return null;
     }
     const markers = (item.exhibit.time && item.exhibit.time.markers) || [];
+    const offered = !item.tools || item.tools.readouts !== false;
+    const readouts = offered ? item.exhibit.readouts || [] : [];
     return {
         summary: plainText(item.exhibit.summary || ''),
         parts: (item.exhibit.parts || []).map((p) => ({title: plainText(p.title || p.node), text: plainText(p.text || '')})),
         hasmoments: markers.length > 0,
         moments: markers.map((m) => ({title: plainText(m.title || m.id)})),
+        hasreadouts: readouts.length > 0 && markers.length > 0,
+        readoutheads: readouts.map((r) => ({title: plainText(r.unit ? `${r.title || r.id} (${r.unit})` : r.title || r.id)})),
+        readoutrows: markers.map((m) => ({moment: plainText(m.title || m.id),
+            cells: readouts.map((r) => ({value: shown(valueAt(r.table, m.t))}))})),
     };
 };
 

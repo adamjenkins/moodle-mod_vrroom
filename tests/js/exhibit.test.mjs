@@ -14,8 +14,8 @@
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 /**
- * Tests of exhibits' shared clock, their event ids and the live state's exhibit records
- * (vrroomruntime_builtin/exhibit and the ex key of vrroomruntime_builtin/live/codec).
+ * Tests of exhibits' shared clock, their event ids, their readouts and the live state's exhibit records
+ * (vrroomruntime_builtin/exhibit, exhibitreadouts and the ex key of vrroomruntime_builtin/live/codec).
  *
  * Run from the repository root: node --import ./tests/js/support/amd-names.mjs --test tests/js/exhibit.test.mjs
  *
@@ -27,6 +27,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {clockAt, eventId, newer} from '../../runtime/builtin/amd/src/exhibit.js';
 import {LIMITS, MAX_EXHIBITS, encode, decode} from '../../runtime/builtin/amd/src/live/codec.js';
+import {valueAt, shown, rangeOf} from '../../runtime/builtin/amd/src/exhibitreadouts.js';
 
 const ID = 'x-5b0e8f3c-1c2d-4e5f-8a9b-0c1d2e3f4a5b';
 
@@ -101,4 +102,30 @@ test('the cutting plane, explode and x-ray travel with the record (slice 3), eac
     const three = [record({p: 0.123, a: 0.5, x: 3}), record({i: 'x-b', p: -0.2, a: 1, x: 255}), record({i: 'x-c', p: 0, a: 0.25})];
     const text = encode('state', state({sl: {s: 'screen', p: 2}, ex: three}));
     assert.ok(text && text.length <= LIMITS.state, 'three full records fit');
+});
+
+// The test pump's pressure (make.py).
+const PRESSURE = [[0, 100], [0.1, 82], [0.5, 66], [0.9, 82], [0.95, 120], [1.0, 240], [1.5, 252], [1.9, 240], [2.0, 100]];
+
+test('a readout is read off its table at the moment, linearly between rows (slice 4)', () => {
+    assert.equal(valueAt(PRESSURE, 1.0), 240);
+    assert.equal(valueAt(PRESSURE, 0.3), 74);
+    assert.equal(valueAt(PRESSURE, 1.25), 246);
+    // Outside the table: its ends; no table: nothing.
+    assert.equal(valueAt(PRESSURE, -1), 100);
+    assert.equal(valueAt(PRESSURE, 5), 100);
+    assert.equal(valueAt([], 1), null);
+    // Two browsers at the same shared moment read the same value.
+    const record = {phase: 0.5, rate: 1, t0: 5000};
+    assert.equal(valueAt(PRESSURE, clockAt(record, 2, 5500)), valueAt(PRESSURE, clockAt(record, 2, 5500)));
+    assert.equal(valueAt(PRESSURE, clockAt(record, 2, 5500)), 240);
+});
+
+test('a readout is shown with at most three figures, and its dial spans round numbers', () => {
+    assert.equal(shown(240), '240');
+    assert.equal(shown(61.333), '61.3');
+    assert.equal(shown(0.125), '0.13');
+    assert.equal(shown(null), '-');
+    assert.deepEqual(rangeOf(PRESSURE), [0, 300]);
+    assert.deepEqual(rangeOf([[0, 5], [1, 5]]), [5, 6]);
 });

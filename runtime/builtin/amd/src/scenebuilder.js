@@ -58,8 +58,24 @@ const LABEL_BEHIND = 0.12;
 const BADGE_SIZE = 0.34;
 const RING_RADIUS = 0.45;
 
-/** @var {number} How far in front of an exhibit's footprint its viewing ring is (m). */
+/** @var {number} At least how far in front of an exhibit's footprint its viewing ring is (m). */
 const EXHIBIT_VIEW = 0.9;
+
+/** @var {number} Half the angle an exhibit may fill in the view when looked at from its ring (radians: 70° view, 70%). */
+const EXHIBIT_HALF_ANGLE = 0.43;
+
+/**
+ * How far from an exhibit's middle (on the floor) a visitor stands to see all of it: at least the ring's least
+ * distance and 1.7 m, further for a tall or wide one, so its whole height fits in the view with a margin.
+ *
+ * @param {number[]} size The exhibit's size [w, h, d] (m).
+ * @returns {number} metres
+ */
+export const exhibitViewDistance = (size) => {
+    const [w, h, d] = Array.isArray(size) && size.length >= 3 ? size.map((v) => Math.max(0, Number(v) || 0)) : [1, 1, 1];
+    const fit = Math.max(h, w * 0.6) / 2 / Math.tan(EXHIBIT_HALF_ANGLE) + d / 2;
+    return Math.round(Math.max(1.7, d / 2 + EXHIBIT_VIEW, fit) * 100) / 100;
+};
 
 /**
  * Marker look by station state (the shared chrome): disc, ring, ring width and icon colour. A dark
@@ -807,8 +823,10 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
             stand.name = 'vrroom-exhibit-plinth';
             record.group.add(stand);
         }
-        // Where a visitor stands to look at it: a ring on the floor in front (its +z), as at a station.
-        const front = size[2] / 2 + EXHIBIT_VIEW;
+        // Where a visitor stands to look at it: a ring on the floor in front (its +z), as at a station, far enough
+        // back to see all of it.
+        const front = exhibitViewDistance(size);
+        record.viewDistance = front;
         const ring = new THREE.Mesh(new THREE.RingGeometry(RING_RADIUS * 0.7, RING_RADIUS, 48),
             new THREE.MeshBasicMaterial({color: 0xffc107, transparent: true, opacity: 0.4, depthWrite: false,
                 side: THREE.DoubleSide}));
