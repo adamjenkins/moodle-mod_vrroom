@@ -223,6 +223,29 @@ JSON
     }
 
     /**
+     * The cats a teacher chooses for a room: none, up to six, each with a coat or "surprise"; more, or an unknown coat
+     * or a bad template name, are reported.
+     */
+    public function test_creatures(): void {
+        $scene = self::valid_scene();
+        // Absent: the room's default. Empty: no cats. Up to six, each with a coat or "surprise".
+        $this->assertSame([], scene_validator::validate($scene));
+        $scene['creatures'] = [];
+        $this->assertSame([], scene_validator::validate($scene));
+        $scene['creatures'] = array_fill(0, 6, ['template' => 'cat', 'coat' => 'surprise']);
+        $scene['creatures'][0]['coat'] = 'ginger';
+        unset($scene['creatures'][1]['coat']);
+        $this->assertSame([], scene_validator::validate($scene));
+        $scene['creatures'][] = ['template' => 'cat'];
+        $this->assertSame(['creatures must be a list of at most 6 creatures'], scene_validator::validate($scene));
+        $scene['creatures'] = [['template' => 'cat', 'coat' => 'purple'], ['template' => 'no spaces allowed']];
+        $errors = scene_validator::validate($scene);
+        $this->assertCount(2, $errors);
+        $this->assertStringStartsWith('creatures[0].coat must be one of', $errors[0]);
+        $this->assertStringStartsWith('creatures[1].template must be', $errors[1]);
+    }
+
+    /**
      * A character with a dialogue: replies lead to another line or end; what breaks the rules is reported.
      */
     public function test_characters(): void {

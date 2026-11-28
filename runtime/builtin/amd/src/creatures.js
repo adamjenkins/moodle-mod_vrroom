@@ -38,7 +38,7 @@
 import Log from 'core/log';
 import {createNav} from 'vrroomruntime_builtin/nav';
 import {createWalk} from 'vrroomruntime_builtin/environment';
-import {createChaseWatch, pickRefuge, PASS} from 'vrroomruntime_builtin/creaturechase';
+import {createChaseWatch, chooseRefuge, creatureInstances, PASS} from 'vrroomruntime_builtin/creaturechase';
 
 /** @var {number[]} Heights (m) above its floor where an obstacle stops a cat: over a stair riser, under a table. */
 export const RAYS = [0.24, 0.32];
@@ -56,10 +56,24 @@ const JUMP_UP = 1.6;
 const FOOT_RINGS = [0.5, 0.8, 1.1, 1.4];
 /** @var {number} Seconds a goal search may take before it rests again. */
 const TRIES = 12;
-/** @var {number} Places tried when it flees. */
-const REFUGES = 12;
 /** @var {number} Seconds after a flight before a new chase counts. */
 const CALM = 2;
+/** @var {number} Grid step (m) of the places a creature may flee to on another floor. */
+const SPOT_GRID = 1;
+/** @var {number} Such a place has its floor this far (m) round it (no stair head or foot, no edge). */
+const SPOT_CLEAR = 0.6;
+/** @var {number} Two creatures keep this far (m) apart while walking. */
+const APART = 0.45;
+/** @var {number} Most seconds a creature waits for another in its way. */
+const HOLD = 1.5;
+/** @var {number} A follower snaps to the driver's position beyond this (m). */
+const FOLLOW_SNAP = 3;
+/** @var {number} Seconds a follower takes to glide to the driver's position. */
+const FOLLOW_LAG = 0.25;
+/** @var {number} Side (m) of the squares a floor's places are spread over for refuges. */
+const SPREAD = 3;
+/** @var {number} Most refuge places tried per floor. */
+const PER_FLOOR = 6;
 /** @var {number} A dash past a cornering chaser goes this far (m) to its side. */
 const DASH = 1.2;
 /** @var {number} Someone passing nearer than this (m) gets a glance. */
@@ -97,6 +111,21 @@ export const isDecal = (mesh) => {
 };
 
 /**
+ * Shuffle a list in place (Fisher-Yates).
+ *
+ * @param {Array} list The list.
+ * @param {Function} rnd () → [0, 1)
+ * @returns {Array} the list
+ */
+const shuffle = (list, rnd) => {
+    for (let i = list.length - 1; i > 0; i--) {
+        const j = Math.floor(rnd() * (i + 1));
+        [list[i], list[j]] = [list[j], list[i]];
+    }
+    return list;
+};
+
+/**
  * The yaw (Object3D.rotation.y; 0 faces -Z) of a direction on the floor.
  *
  * @param {number} dx X.
@@ -110,7 +139,9 @@ export const yawOf = (dx, dz) => Math.atan2(-dx, -dz);
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object} env {loader (GLTFLoader), obstacles() (meshes), loadModel() → Promise of live/creature, people() →
- *     [{id, pos: [x, y, z] feet}] (the visitor and the others in the room)}
+ *     [{id, pos: [x, y, z] feet}] (the visitor and the others in the room), drives() → whether this browser drives
+ *     the room's creatures (live: the lowest peer id in the room; alone: always), publish(actors or null) (what the
+ *     driver sends)}
  * @returns {Object} {setRoom(root, doc, handle), update(dt, nowms), list(), goTo(name, point), dispose()}
  */
 export const createCreatures = (THREE, env) => {
@@ -119,6 +150,12 @@ export const createCreatures = (THREE, env) => {
     let nav = null;
     let floor = null;
     let token = 0;
+    // The creature module's state names (live/creature STATES): the codes sent to followers.
+    let statenames = [];
+    // Driving (this browser runs the behaviour) or following (another browser's actor state is shown).
+    let driving = true;
+    // Milliseconds spent in update(), over the last frames (the measurement of how heavy the cats are).
+    const cost = {frames: 0, ms: 0};
 
     const clearRoom = () => {
         token++;
@@ -131,6 +168,9 @@ export const createCreatures = (THREE, env) => {
             }
         });
         creatures = [];
+        if (typeof env.publish === 'function') {
+            env.publish(null);
+        }
         if (nav) {
             nav.dispose();
             nav = null;
@@ -159,6 +199,9 @@ export const createCreatures = (THREE, env) => {
      * @param {number} [seconds] How long (default: from its behaviour).
      */
     const rest = (c, seconds) => {
+        if (offFloor(c)) {
+            return;
+        }
         const [least, most] = c.def.behaviour.rest || [8, 40];
         c.mode = 'rest';
         c.path = null;
@@ -194,6 +237,7 @@ export const createCreatures = (THREE, env) => {
      */
     const walk = (c, points, then, run = false) => {
         c.mode = 'walk';
+        c.goal = null;
         c.path = points.slice(1);
         c.then = then;
         c.fleeing = run;
@@ -239,6 +283,7 @@ export const createCreatures = (THREE, env) => {
      */
     const leavePerch = (c, next) => {
         c.perch = null;
+        c.goal = null;
         jump(c, c.landed, () => (next ? next(c) : wander(c)));
     };
 
@@ -280,6 +325,22 @@ export const createCreatures = (THREE, env) => {
      * @returns {boolean} whether it set off
      */
     const toPerch = (c, place, run = false) => {
+        const path = perchPath(c, place);
+        if (!path || taken(c, place.at)) {
+            return false;
+        }
+        climb(c, place, path, run);
+        return true;
+    };
+
+    /**
+     * A path to where a perch is jumped up to from, or null.
+     *
+     * @param {Object} c The creature.
+     * @param {Object} place The perch {at, from (or null)}.
+     * @returns {Object|null} findPath's result
+     */
+    const perchPath = (c, place) => {
         const perch = place.at;
         let path = null;
         if (place.from) {
@@ -292,19 +353,38 @@ export const createCreatures = (THREE, env) => {
             const foot = perchFoot(perch);
             path = foot ? pathNear(c.position, foot) : null;
         }
-        if (!path) {
-            return false;
-        }
+        return path;
+    };
+
+    /**
+     * Walk a path to a perch's jump-off spot, then jump up and rest there.
+     *
+     * @param {Object} c The creature.
+     * @param {Object} place The perch {at, from}.
+     * @param {Object} path perchPath().
+     * @param {boolean} run Running away to it.
+     */
+    const climb = (c, place, path, run) => {
+        const perch = place.at;
         walk(c, path.points, () => {
             c.landed = c.position.slice();
             c.yaw = yawOf(perch[0] - c.position[0], perch[2] - c.position[2]);
             jump(c, perch, () => {
                 c.perch = perch;
-                rest(c);
+                rest(c, run ? 6 + c.rnd() * 8 : undefined);
             });
         }, run);
-        return true;
+        c.goal = perch;
     };
+
+    /**
+     * Whether another creature sits on a perch or is on its way there.
+     *
+     * @param {Object} c The creature asking.
+     * @param {number[]} at The perch.
+     * @returns {boolean}
+     */
+    const taken = (c, at) => creatures.some((o) => o !== c && ((o.perch && o.perch === at) || o.goal === at));
 
     /**
      * Go to a point (on its floor).
@@ -314,11 +394,12 @@ export const createCreatures = (THREE, env) => {
      * @returns {boolean} whether it set off
      */
     const toPoint = (c, point) => {
-        const path = nav.findPath(c.position, point);
-        if (!path || path.points.length < 2) {
+        // Only a path that really ends there, on a floor (a goal by a stair foot can snap onto a tread).
+        const found = reach(c, point);
+        if (!found) {
             return false;
         }
-        walk(c, path.points, () => rest(c));
+        walk(c, found.points, () => rest(c));
         return true;
     };
 
@@ -403,61 +484,246 @@ export const createCreatures = (THREE, env) => {
     };
 
     /**
-     * Run from a chaser: to the best of REFUGES places (another floor first, then the farthest, never past the
-     * chaser); else up to the nearest perch; else a dash past the chaser on the side away from the walls.
+     * A creature about to stop part way up a stair goes to the nearest place on the nearest floor instead (whoever is
+     * near): true when it set off.
+     *
+     * @param {Object} c The creature.
+     * @returns {boolean}
+     */
+    const offFloor = (c) => {
+        if (!room || !nav || !nav.isReady() || onLevel(c.position[1])) {
+            return false;
+        }
+        const nearest = room.levels.slice().sort((p, q) => Math.abs(p - c.position[1]) - Math.abs(q - c.position[1]));
+        for (const y of nearest) {
+            const spots = levelSpots(y).slice().sort((p, q) => Math.hypot(p[0] - c.position[0], p[2] - c.position[2])
+                - Math.hypot(q[0] - c.position[0], q[2] - c.position[2]));
+            for (const spot of spots.slice(0, 20)) {
+                const found = reach(c, spot);
+                if (found) {
+                    walk(c, found.points, (x) => rest(x));
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+
+    /**
+     * Places on a floor well clear of its edges and stairs: a grid over the room (SPOT_GRID m) of points on that floor
+     * whose neighbours SPOT_CLEAR m away are on it too. Made once per room and floor.
+     *
+     * @param {number} levelY The floor's height.
+     * @returns {number[][]}
+     */
+    const levelSpots = (levelY) => {
+        const key = String(levelY);
+        if (room.spots[key]) {
+            return room.spots[key];
+        }
+        const spots = [];
+        const b = room.bounds;
+        if (b) {
+            const on = (x, z) => {
+                const y = floorAt(x, z, levelY);
+                return y !== null && Math.abs(y - levelY) < 0.05;
+            };
+            for (let x = b.min[0] + 0.5; x < b.max[0]; x += SPOT_GRID) {
+                for (let z = b.min[2] + 0.5; z < b.max[2]; z += SPOT_GRID) {
+                    if (on(x, z) && on(x + SPOT_CLEAR, z) && on(x - SPOT_CLEAR, z) && on(x, z + SPOT_CLEAR)
+                            && on(x, z - SPOT_CLEAR)) {
+                        spots.push([x, levelY, z]);
+                    }
+                }
+            }
+        }
+        room.spots[key] = spots;
+        return spots;
+    };
+
+    /**
+     * The places a chased creature may run to, spread over the house: on each floor a few spots far apart (the
+     * floor's places bucketed into SPREAD m squares, one from each, the garden included), and each free perch. Only
+     * places a path really reaches count.
+     *
+     * @param {Object} c The creature.
+     * @returns {Object[]} [{end, points, length, perch?}]
+     */
+    const refuges = (c) => {
+        const found = [];
+        const levels = c.def.behaviour.floors ? room.levels : room.levels.filter((y) => Math.abs(y - c.position[1]) < 1);
+        levels.forEach((y) => {
+            const buckets = new Map();
+            levelSpots(y).forEach((p) => {
+                if (Math.hypot(p[0] - c.position[0], p[2] - c.position[2]) < 2.5) {
+                    return;
+                }
+                const key = Math.floor(p[0] / SPREAD) + ',' + Math.floor(p[2] / SPREAD);
+                const list = buckets.get(key) || [];
+                list.push(p);
+                buckets.set(key, list);
+            });
+            const picks = Array.from(buckets.values()).map((list) => list[Math.floor(c.rnd() * list.length)]);
+            shuffle(picks, c.rnd).slice(0, PER_FLOOR).forEach((spot) => {
+                const way = reach(c, spot);
+                if (way) {
+                    found.push(way);
+                }
+            });
+        });
+        (c.def.perches || []).forEach((place) => {
+            if (taken(c, place.at)) {
+                return;
+            }
+            const path = perchPath(c, place);
+            if (path && path.points.length > 1) {
+                found.push({end: path.points[path.points.length - 1], points: path.points, length: path.length,
+                    perch: place});
+            }
+        });
+        return found;
+    };
+
+    /**
+     * Run from a chaser (the owner's rule): to one of the refuges, chosen at random after dropping the nearest
+     * (chooseRefuge); cornered, slip past the chaser DASH m to whichever side a path reaches.
      *
      * @param {Object} c The creature.
      * @param {number[]} chaser The chaser's feet.
      */
     const flee = (c, chaser) => {
-        const b = room.bounds;
-        const candidates = [];
-        const others = c.def.behaviour.floors ? room.levels.filter((y) => Math.abs(y - c.position[1]) > 1) : [];
-        for (let i = 0; i < REFUGES; i++) {
-            // Half the tries on another floor, when there is one.
-            const nearY = others.length && i % 2 === 0 ? others[i % others.length] : c.position[1];
-            const angle = c.rnd() * Math.PI * 2;
-            const distance = 4 + c.rnd() * 8;
-            const x = c.position[0] + Math.sin(angle) * distance;
-            const z = c.position[2] + Math.cos(angle) * distance;
-            if (b && (x < b.min[0] || x > b.max[0] || z < b.min[2] || z > b.max[2])) {
-                continue;
-            }
-            const y = floorAt(x, z, nearY);
-            const found = y === null ? null : reach(c, [x, y, z]);
-            if (found) {
-                candidates.push(found);
-            }
-        }
-        const refuge = pickRefuge(candidates, chaser, c.position[1]);
         const calm = (x) => {
             x.calmuntil = x.clock + CALM;
             rest(x, 4 + x.rnd() * 6);
         };
+        if (c.perch) {
+            c.perch = null;
+        }
+        const refuge = chooseRefuge(refuges(c), chaser, c.rnd);
+        if (refuge && refuge.perch) {
+            climb(c, refuge.perch, refuge, true);
+            c.lastrefuge = 'perch';
+            return;
+        }
         if (refuge) {
+            c.lastrefuge = Math.abs(refuge.end[1] - c.position[1]) > 1 ? 'other floor' : 'same floor';
             walk(c, refuge.points, calm, true);
             return;
         }
-        // Cornered: the nearest perch, if one is reachable.
-        const perches = (c.def.perches || []).slice().sort((p, q) => Math.hypot(p.at[0] - c.position[0], p.at[2] - c.position[2])
-            - Math.hypot(q.at[0] - c.position[0], q.at[2] - c.position[2]));
-        if (perches.some((place) => toPerch(c, place, true))) {
-            return;
-        }
-        // Else slip past: DASH m to whichever side of the chaser a path reaches, one quick run.
+        // Cornered: slip past, DASH m to whichever side of the chaser a path reaches, one quick run.
         const dx = chaser[0] - c.position[0];
         const dz = chaser[2] - c.position[2];
         const d = Math.hypot(dx, dz) || 1;
         for (const side of [1, -1]) {
             const to = [chaser[0] + (dx / d) * (PASS + DASH) - side * (dz / d) * DASH, c.position[1],
                 chaser[2] + (dz / d) * (PASS + DASH) + side * (dx / d) * DASH];
-            const found = reach(c, to);
-            if (found) {
-                walk(c, found.points, calm, true);
+            const way = reach(c, to);
+            if (way) {
+                c.lastrefuge = 'past';
+                walk(c, way.points, calm, true);
                 return;
             }
         }
+        c.lastrefuge = 'none';
         calm(c);
+    };
+
+    /**
+     * The state the driver sends: per creature [key, x, y, z, yaw (degrees), state code].
+     *
+     * @returns {Array}
+     */
+    const actorState = () => creatures.map((c) => {
+        const shown = c.body.status().position || c.position;
+        let yaw = Math.round(((c.yaw * 180 / Math.PI) % 360 + 540) % 360 - 180);
+        yaw = Math.max(-180, Math.min(180, yaw));
+        const st = Math.max(0, statenames.indexOf(c.body.status().state));
+        return [c.def.name, shown[0], shown[1], shown[2], yaw, Math.min(31, st)];
+    });
+
+    /**
+     * A point kept inside the room's bounds (followers never show an actor outside the room).
+     *
+     * @param {number[]} p [x, y, z]
+     * @returns {number[]}
+     */
+    const clampToRoom = (p) => {
+        const b = room && room.bounds;
+        if (!b) {
+            return p.slice();
+        }
+        return p.map((v, i) => Math.max(b.min[i], Math.min(b.max[i], Number(v) || 0)));
+    };
+
+    /**
+     * Show a creature where the driver says: glide to it (a new driver's first state may be a little off), snap
+     * when far, take its posture.
+     *
+     * @param {Object} c The creature.
+     * @param {number} dt Seconds.
+     * @param {number} nowms Milliseconds.
+     */
+    const follow = (c, dt, nowms) => {
+        const r = c.remote;
+        if (r) {
+            const d = Math.hypot(r.position[0] - c.position[0], r.position[1] - c.position[1], r.position[2] - c.position[2]);
+            if (d > FOLLOW_SNAP) {
+                c.position = r.position.slice();
+            } else if (d > 1e-3) {
+                const f = Math.min(1, dt / FOLLOW_LAG);
+                c.position = c.position.map((v, i) => v + (r.position[i] - v) * f);
+            }
+            c.yaw = r.yaw;
+            const name = statenames[r.st] || 'stand';
+            if (name !== c.shownstate) {
+                c.shownstate = name;
+                if (name === 'run') {
+                    c.body.setState('run', {flee: true});
+                } else if (name === 'jump' || name === 'walk' || name === 'trot') {
+                    c.body.setState('move', {});
+                } else {
+                    c.body.setState(name, {});
+                }
+            }
+            c.body.setPose({position: c.position.slice(), yaw: c.yaw});
+        }
+        c.body.update(nowms);
+    };
+
+    /**
+     * Driving starts (the driver left, or one is alone now) or stops (another browser drives).
+     *
+     * @param {boolean} drives Whether this browser drives now.
+     */
+    const handOver = (drives) => {
+        creatures.forEach((c) => {
+            c.path = null;
+            c.then = null;
+            c.fleeing = false;
+            c.shownstate = null;
+            if (drives) {
+                // Carry on from where it is shown; on a perch when it is up off the floor at a perch.
+                const perch = (c.def.perches || []).find((pl) => Math.hypot(pl.at[0] - c.position[0],
+                    pl.at[2] - c.position[2]) < 0.3 && Math.abs(pl.at[1] - c.position[1]) < 0.3);
+                c.perch = perch ? perch.at : null;
+                c.landed = perch && perch.from ? perch.from.slice() : c.landed;
+                c.mode = 'start';
+                rest(c, 1 + c.rnd() * 2);
+            } else {
+                c.mode = 'follow';
+                c.remote = null;
+            }
+        });
+    };
+
+    /**
+     * Add one frame's time to the measurement.
+     *
+     * @param {number} began performance.now() at the start of update().
+     */
+    const measure = (began) => {
+        cost.frames++;
+        cost.ms += performance.now() - began;
     };
 
     /**
@@ -467,11 +733,14 @@ export const createCreatures = (THREE, env) => {
      * @param {Object[]} people [{id, pos}]
      */
     const glance = (c, people) => {
-        const near = people.find(({pos}) => Math.abs(pos[1] - c.position[1]) < 1.5
+        // People, and now and then another creature walking by.
+        const others = creatures.filter((o) => o !== c && o.mode === 'walk').map((o) => ({pos: o.position, cat: true}));
+        const near = people.concat(others).find(({pos}) => Math.abs(pos[1] - c.position[1]) < 1.5
             && Math.hypot(pos[0] - c.position[0], pos[2] - c.position[2]) < GLANCE);
         if (near && !c.glanced) {
             c.glanced = true;
-            c.body.setState('look', {target: [near.pos[0], near.pos[1] + 1.5, near.pos[2]], posture: 'sit'});
+            const height = near.cat ? 0.2 : 1.5;
+            c.body.setState('look', {target: [near.pos[0], near.pos[1] + height, near.pos[2]], posture: 'sit'});
         } else if (!near) {
             c.glanced = false;
         }
@@ -484,6 +753,17 @@ export const createCreatures = (THREE, env) => {
      * @param {number} dt Seconds.
      */
     const step = (c, dt) => {
+        // Another creature just ahead: wait for it (up to HOLD seconds), so they never walk through each other.
+        const next = c.path && c.path[0];
+        if (next && c.held < HOLD && creatures.some((o) => o !== c && Math.abs(o.position[1] - c.position[1]) < 0.5
+                && Math.hypot(o.position[0] - c.position[0], o.position[2] - c.position[2]) < APART
+                && (o.position[0] - c.position[0]) * (next[0] - c.position[0])
+                    + (o.position[2] - c.position[2]) * (next[2] - c.position[2]) > 0)) {
+            c.held += dt;
+            c.body.setPose({position: c.position.slice(), yaw: c.yaw});
+            return;
+        }
+        c.held = 0;
         let left = c.speed * dt;
         while (left > 0 && c.path && c.path.length) {
             const next = c.path[0];
@@ -531,14 +811,28 @@ export const createCreatures = (THREE, env) => {
         if (mine !== token || !room) {
             return null;
         }
-        creatures = defs.map((def) => {
+        statenames = Array.isArray(model.STATES) ? model.STATES : [];
+        const perches = (defs[0] && defs[0].perches) || [];
+        const spots = levelSpots(room.levels[0] || 0);
+        creatures = defs.map((def, i) => {
             const body = model.createCreature(THREE, {kind: def.kind, coat: def.coat || undefined, seed: def.name});
             room.root.add(body.group);
-            const c = {def: def, body: body, rnd: random(def.name), position: def.home.slice(), yaw: 0, mode: 'start',
-                clock: 0, until: 0, path: null, then: null, perch: null, landed: null, speed: 0.5,
-                fleeing: false, fails: 0, calmuntil: 0, glanced: false, watch: createChaseWatch(def.behaviour)};
+            const c = {def: def, body: body, rnd: random(def.name + ':' + i), position: def.home.slice(), yaw: 0,
+                mode: 'start', clock: 0, until: 0, path: null, then: null, perch: null, landed: null, goal: null,
+                speed: 0.5, fleeing: false, fails: 0, calmuntil: 0, glanced: false, held: 0, remote: null,
+                watch: createChaseWatch(def.behaviour)};
+            // Several cats start in different places: home, then the perches, then spots spread over the floor.
+            if (i > 0 && perches[i - 1] && perches[i - 1].from) {
+                c.position = perches[i - 1].at.slice();
+                c.perch = perches[i - 1].at;
+                c.landed = perches[i - 1].from.slice();
+            } else if (i > 0 && spots.length) {
+                c.position = spots[Math.floor(c.rnd() * spots.length)].slice();
+            }
+            c.yaw = c.rnd() * Math.PI * 2;
             body.setPose({position: c.position.slice(), yaw: c.yaw});
-            rest(c, 2 + c.rnd() * 4);
+            // Out of step: each rests a different while first.
+            rest(c, 2 + c.rnd() * 10);
             return c;
         });
         return null;
@@ -555,12 +849,13 @@ export const createCreatures = (THREE, env) => {
         setRoom(root, doc, handle) {
             clearRoom();
             const environment = doc && doc.environment;
-            const defs = root && environment && Array.isArray(environment.creatures) ? environment.creatures : [];
+            const templates = root && environment && Array.isArray(environment.creatures) ? environment.creatures : [];
+            const defs = creatureInstances(templates, doc ? doc.creatures : undefined);
             if (!defs.length) {
                 return;
             }
             const mine = token;
-            room = {root: root, bounds: handle && handle.bounds ? handle.bounds : null,
+            room = {root: root, bounds: handle && handle.bounds ? handle.bounds : null, spots: {},
                 levels: (Array.isArray(environment.levels) ? environment.levels.map((l) => Number(l.y) || 0) : [0])};
             const radius = Math.max(...defs.map((d) => Number(d.body && d.body.radius) || 0.15));
             const surface = typeof environment.floor === 'string' && environment.floor !== ''
@@ -604,6 +899,20 @@ export const createCreatures = (THREE, env) => {
             if (!creatures.length) {
                 return;
             }
+            const began = performance.now();
+            const drives = typeof env.drives !== 'function' || env.drives();
+            if (drives !== driving) {
+                driving = drives;
+                handOver(drives);
+            }
+            if (!driving) {
+                if (typeof env.publish === 'function') {
+                    env.publish(null);
+                }
+                creatures.forEach((c) => follow(c, dt, nowms));
+                measure(began);
+                return;
+            }
             const ready = nav && nav.isReady();
             const people = ready && typeof env.people === 'function' ? env.people() : [];
             creatures.forEach((c) => {
@@ -623,6 +932,36 @@ export const createCreatures = (THREE, env) => {
                 }
                 c.body.update(nowms);
             });
+            if (typeof env.publish === 'function') {
+                env.publish(actorState());
+            }
+            measure(began);
+        },
+
+        /**
+         * The driver's actor state arrived (live, "actors1"): what followers show.
+         *
+         * @param {Array} list [[k, x, y, z, yaw, st]]
+         */
+        applyRemote(list) {
+            (Array.isArray(list) ? list : []).forEach(([k, x, y, z, yaw, st]) => {
+                const c = creatures.find((o) => o.def.name === k);
+                if (c) {
+                    c.remote = {position: clampToRoom([x, y, z]), yaw: yaw * Math.PI / 180, st: st};
+                }
+            });
+        },
+
+        /**
+         * Milliseconds the creatures cost per frame (the mean over the frames since the last call), and how many.
+         *
+         * @returns {Object} {ms, frames, count}
+         */
+        cost() {
+            const result = {ms: cost.frames ? cost.ms / cost.frames : 0, frames: cost.frames, count: creatures.length};
+            cost.frames = 0;
+            cost.ms = 0;
+            return result;
         },
 
         /**
@@ -631,7 +970,8 @@ export const createCreatures = (THREE, env) => {
          * @returns {Object[]} [{name, mode, position, perch (where it sits, or null), state}]
          */
         list: () => creatures.map((c) => ({name: c.def.name, mode: c.mode, position: c.position.slice(),
-            perch: c.perch ? c.perch.slice() : null, state: c.body.status().state})),
+            perch: c.perch ? c.perch.slice() : null, state: c.body.status().state, levels: room ? room.levels.slice() : [],
+            refuge: c.lastrefuge || null})),
 
         /**
          * Send a creature somewhere now (tests and pictures): a point on a floor, 'perch:<n>', 'rest', or {at: point} to

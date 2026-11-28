@@ -25,7 +25,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {LIMITS, encode, decode, normaliseQuat, isSceneId} from '../../runtime/builtin/amd/src/live/codec.js';
+import {LIMITS, MAX_ACTORS, encode, decode, normaliseQuat, isSceneId} from '../../runtime/builtin/amd/src/live/codec.js';
 import {EVENTS, STATES, Emitter, Transport} from '../../runtime/builtin/amd/src/live/transport.js';
 
 const DELTA = 1e-9;
@@ -207,6 +207,21 @@ test('state round trip and validation', () => {
     });
     assert.equal(encode('other', state()), null);
     assert.equal(decode('state', JSON.stringify(Object.assign(state(), {pad: 'x'.repeat(LIMITS.state)}))), null);
+});
+
+test('actors1: valid actors are kept, rounded; bad ones are left out; six cats fit in a pose', () => {
+    const cat = (k, x) => [k, x + 0.123456, 0, -1.987654, 45, 6];
+    const sent = decode('pose', encode('pose', pose({a: [cat('cat', 1), cat('cat-2', 2), ['Bad Key', 0, 0, 0, 0, 0],
+        ['cat-3', 2000, 0, 0, 0, 0], ['cat-4', 0, 0, 0, 0.5, 0], ['cat-5', 0, 0, 0, 0, 99]]})));
+    assert.deepEqual(sent.a, [['cat', 1.12, 0, -1.99, 45, 6], ['cat-2', 2.12, 0, -1.99, 45, 6]]);
+    // None valid: no a.
+    assert.equal('a' in decode('pose', encode('pose', pose({a: [['Bad Key', 0, 0, 0, 0, 0]]}))), false);
+    // Too many: no a.
+    const many = Array.from({length: MAX_ACTORS + 1}, (v, i) => cat('cat-' + i, i));
+    assert.equal('a' in decode('pose', encode('pose', pose({a: many}))), false);
+    // Six cats with long keys and large coordinates still fit in a pose's 1024 bytes.
+    const six = Array.from({length: 6}, (v, i) => ['home-kitchen-cat-' + i, -999.99, 999.99, -999.99, -180, 31]);
+    assert.notEqual(encode('pose', pose({a: six})), null);
 });
 
 test('limits', () => {

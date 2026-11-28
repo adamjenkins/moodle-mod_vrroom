@@ -49,6 +49,9 @@ final class scene_validator {
     public const GESTURES = ['wave', 'point', 'nod', 'shake', 'shrug', 'beckon', 'handover'];
     /** @var string A costume id of the avatar wardrobe. */
     public const COSTUME_PATTERN = '/^[a-z0-9]+(?:-[a-z0-9]+)*$/';
+
+    /** @var int Most creatures (cats) an activity may put in one room. */
+    public const MAX_CREATURES = 6;
     /** @var string[] Routines of a character. */
     public const ROUTINES = ['stand', 'sit', 'patrol'];
     /** @var string[] Interactable kinds. */
@@ -337,8 +340,41 @@ final class scene_validator {
         }
 
         self::validate_characters($scene['characters'] ?? [], $checkid, $errors);
+        if (array_key_exists('creatures', $scene)) {
+            self::validate_creatures($scene['creatures'], $errors);
+        }
 
         return $errors;
+    }
+
+    /**
+     * Check a room's creatures as the activity chooses them: a list of at most MAX_CREATURES
+     * {template: the name of one of the room's creature templates, coat: one of CREATURE_COATS or "surprise" (optional)}.
+     * An empty list means none (the room's default is one of each template, when the key is absent). Whether the
+     * template exists in the room is not checked here: a creature whose template the room lacks is left out at launch.
+     *
+     * @param mixed $creatures The scene's creatures.
+     * @param string[] $errors Errors, appended to.
+     */
+    private static function validate_creatures($creatures, array &$errors): void {
+        if (!is_array($creatures) || !array_is_list($creatures) || count($creatures) > self::MAX_CREATURES) {
+            $errors[] = 'creatures must be a list of at most ' . self::MAX_CREATURES . ' creatures';
+            return;
+        }
+        foreach ($creatures as $i => $creature) {
+            if (
+                !is_array($creature) || !is_string($creature['template'] ?? null)
+                    || preg_match('/^[A-Za-z0-9_-]{1,40}$/', $creature['template']) !== 1
+            ) {
+                $errors[] = "creatures[{$i}].template must be the name of one of the room's creatures";
+                continue;
+            }
+            $coat = $creature['coat'] ?? null;
+            if ($coat !== null && $coat !== 'surprise' && !in_array($coat, environment_registry::CREATURE_COATS, true)) {
+                $errors[] = "creatures[{$i}].coat must be one of " . implode(', ', environment_registry::CREATURE_COATS)
+                    . ' or surprise';
+            }
+        }
     }
 
     /**

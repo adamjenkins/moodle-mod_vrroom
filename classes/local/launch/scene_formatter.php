@@ -355,6 +355,7 @@ final class scene_formatter {
         unset($environment['view'], $environment['ambient'], $environment['env'], $environment['roleplay']);
         unset($environment['slides'], $environment['slots'], $environment['seats'], $environment['lecterns']);
         unset($environment['walkclear'], $environment['stages'], $environment['creatures'], $environment['floor']);
+        unset($environment['stairs']);
         $def = null;
         if (is_string($environment['pack'] ?? null) && is_string($environment['room'] ?? null)) {
             $def = environment_registry::get_pack_room($environment['pack'], $environment['room']);
@@ -386,7 +387,10 @@ final class scene_formatter {
         }
         // Optional keys: opening view, room sound, environment map (URL or colours), role-play spots, slides,
         // picture slots, seats, lecterns, the walk mesh's cut-back.
-        foreach (['view', 'ambient', 'env', 'roleplay', 'slides', 'slots', 'seats', 'lecterns', 'walkclear', 'stages'] as $key) {
+        foreach (
+            ['view', 'ambient', 'env', 'roleplay', 'slides', 'slots', 'seats', 'lecterns', 'walkclear', 'stages',
+                'stairs'] as $key
+        ) {
             if (!empty($def[$key])) {
                 $environment[$key] = $def[$key];
             }

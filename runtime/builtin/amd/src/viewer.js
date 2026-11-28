@@ -54,6 +54,7 @@ import {createSeats} from 'vrroomruntime_builtin/seats';
 import {createScreens} from 'vrroomruntime_builtin/screens';
 import {createCharacters} from 'vrroomruntime_builtin/characters';
 import {createCreatures} from 'vrroomruntime_builtin/creatures';
+import {stairAt, stairTarget} from 'vrroomruntime_builtin/stairs';
 import {createSelfView} from 'vrroomruntime_builtin/selfview';
 import {createStations} from 'vrroomruntime_builtin/stations';
 import {layoutKey, spreadOffset} from 'vrroomruntime_builtin/spawn';
@@ -499,6 +500,50 @@ const followStages = (live, root) => {
         }),
     ];
 };
+
+/**
+ * The hint by the pointer over a staircase ("Go upstairs" with an arrow), and the cursor.
+ *
+ * @param {HTMLElement} stage The stage.
+ * @param {HTMLElement} canvas The canvas.
+ * @returns {Function} (dir or null, clientX, clientY) → shows or hides it
+ */
+const stairHint = (stage, canvas) => {
+    const hint = stage.querySelector('[data-region="vrroom-stairhint"]');
+    const words = {};
+    getStrings([{key: 'stairsgoup', component: 'vrroomruntime_builtin'},
+        {key: 'stairsgodown', component: 'vrroomruntime_builtin'}])
+        .then(([up, down]) => Object.assign(words, {up: up, down: down})).catch((e) => Log.debug(e));
+    const cursors = {up: 'n-resize', down: 's-resize'};
+    return (dir, x, y) => {
+        canvas.style.cursor = cursors[dir] || '';
+        if (!hint) {
+            return;
+        }
+        hint.classList.toggle('d-none', !dir);
+        if (dir) {
+            const box = stage.getBoundingClientRect();
+            hint.textContent = (dir === 'up' ? '↑ ' : '↓ ') + (words[dir] || '');
+            hint.style.left = (x - box.left + 16) + 'px';
+            hint.style.top = (y - box.top + 16) + 'px';
+        }
+    };
+};
+
+/**
+ * The shared creatures in a live room: what the driver sends with its poses, from the driver only (any other sender
+ * is ignored).
+ *
+ * @param {Object|null} live The live controller.
+ * @param {Object} creatures creatures.js.
+ * @param {Function} sceneid () → the room shown.
+ * @returns {Function[]} unsubscribers
+ */
+const followActors = (live, creatures, sceneid) => (live && typeof live.on === 'function' ? [live.on('pose', ({peerid, pose}) => {
+    if (pose && pose.a && pose.sc === sceneid() && peerid === live.actorDriver(sceneid())) {
+        creatures.applyRemote(pose.a);
+    }
+})] : []);
 
 /**
  * Run the room: picking, zones, rooms, effects, XR and the frame loop.
@@ -1657,6 +1702,7 @@ const run = (p) => {
     };
 
     // Controls (desktop and touch) move the rig.
+    const showStairHint = stairHint(stage, canvas);
     const controls = attach(camera, canvas, {
         obstacles: obstacleMeshes,
         posts: stationPosts,
@@ -1671,6 +1717,15 @@ const run = (p) => {
         walkmesh: () => currentWalk(),
         onJump: (position, yaw) => jumpTo(position, Number.isFinite(yaw) ? yaw : null),
         retarget: (point) => retargetClick(point),
+        // Staircases: the room's declared flights (else controls finds them in the walk mesh), the pointer's hint
+        // over one, and the announcement of a walk up or down.
+        stairs: () => (current.doc.environment && Array.isArray(current.doc.environment.stairs)
+            ? current.doc.environment.stairs : null),
+        onStairHover: (dir, x, y) => showStairHint(dir, x, y),
+        onStairs: (dir) => {
+            getString(dir === 'up' ? 'stairsup' : 'stairsdown', 'vrroomruntime_builtin').then((text) => announce(root, text))
+                .catch((e) => Log.debug(e));
+        },
         onClick: (ndc) => {
             if (slides.click(ndc) || screens.click(ndc) || characters.click(ndc)) {
                 return true;
@@ -1981,12 +2036,21 @@ const run = (p) => {
         loadModel: () => new Promise((resolve, reject) => {
             window.require(['vrroomruntime_builtin/live/creature'], resolve, reject);
         }),
+        // In a live room one browser drives the creatures (the lowest peer id in the room) and the others show
+        // what it sends with its poses ("actors1").
+        drives: () => !p.live || !p.live.isJoined() || p.live.drivesActors(sceneid()),
+        publish: (actors) => {
+            if (p.live && typeof p.live.setActors === 'function') {
+                p.live.setActors(actors);
+            }
+        },
         // Who is in the room: the visitor's feet and the others' (live), for the creatures to keep away from.
         people: () => [{id: 'me', pos: controls.getPosition()}].concat(avatars
             ? avatars.getPeerPositions3D().map((pos, i) => ({id: 'peer' + i, pos: [pos[0], pos[1] - EYE, pos[2]]})) : []),
     });
     // A slide shown by someone else in the live room (followSlides()).
     const unslides = followSlides(p.live, screens, config);
+    const unactors = followActors(p.live, creatures, sceneid);
     // Stages: a speaker on one is heard by the whole live room (live/voice, live/stage).
     const unstages = followStages(p.live, root);
     const setStages = () => {
@@ -2158,6 +2222,11 @@ const run = (p) => {
             onSelect: (object) => onXrSelect(object),
             // The landing point of the teleport arc: on the walk mesh (any level) or the floor at y = 0.
             onTeleport: (point) => xrinput.moveHeadTo([point.x, point.y, point.z], null),
+            // Pointing at a staircase offers the landing at its far end.
+            retargetLanding: (point) => {
+                const stair = stairAt(controls.stairs(), point, []);
+                return stair ? stairTarget(stair, controls.getPosition(), point).goal : null;
+            },
             // A photo room allows snap turn but no teleport.
             teleportAllowed: () => xrmode === 'vr' && !switching && !isPanorama(),
             snapAllowed: () => xrmode === 'vr' && !switching,
@@ -2726,6 +2795,16 @@ const run = (p) => {
         creatures: () => creatures.list(),
         creatureGo: (name, where) => creatures.goTo(name, where),
         creaturePath: (from, to) => creatures.path(from, to),
+        creatureCost: () => creatures.cost(),
+        drivesCreatures: () => !p.live || !p.live.isJoined() || p.live.drivesActors(sceneid()),
+        liveInfo: () => (p.live ? {joined: p.live.isJoined(), scene: sceneid(), driver: p.live.actorDriver(sceneid()),
+            peers: p.live.getPeers().map((peer) => ({id: peer.peerid, connected: peer.connected,
+                sc: (p.live.getPeerState(peer.peerid) || {}).sc}))} : null),
+        stairs: () => controls.stairs().map((st) => ({foot: st.foot, head: st.head, flights: st.flights.map((f) => ({
+            foot: f.foot, head: f.head, width: f.width}))})),
+        clickStairs: (point) => controls.walkToStairsAt(point),
+        route: () => controls.getRoute(),
+        renderInfo: () => ({calls: renderer.info.render.calls, triangles: renderer.info.render.triangles}),
         micOn: () => {
             const voice = p.live && typeof p.live.getVoice === 'function' ? p.live.getVoice() : null;
             return voice ? voice.enableMic().then(() => voice.micstate, (e) => String(e)) : null;
@@ -2887,6 +2966,7 @@ const run = (p) => {
             selfview.dispose();
             unslides.forEach((u) => (typeof u === 'function' ? u() : null));
             unstages.forEach((u) => (typeof u === 'function' ? u() : null));
+            unactors.forEach((u) => (typeof u === 'function' ? u() : null));
             unsubscribe();
             stage.removeEventListener('click', onHudClick);
             stage.removeEventListener('pointerdown', primeSound);

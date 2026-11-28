@@ -110,6 +110,9 @@ const MODES = ['3d', 'vr', 'mr', 'ar', 'list'];
 /** How often the own state is sent again, and the panel refreshed (ms). */
 const STATE_INTERVAL = 5000;
 
+/** Milliseconds between two sends of the shared actors while this browser drives them (5 Hz). */
+const ACTOR_INTERVAL = 200;
+
 /** How often the speaking indicators are updated (ms). */
 const SPEAKING_INTERVAL = 250;
 
@@ -206,6 +209,11 @@ class LiveController extends Emitter {
         const first = startScene(config);
         this.sceneid = first ? String(first.id) : '';
         this.seq = 0;
+        // Shared actors ("actors1"): what this browser drives, the last own pose and when it went.
+        this.actors = null;
+        this.lastpose = null;
+        this.lastposeat = 0;
+        this.actortimer = null;
         this.names = new Map();
         this.peerstates = new Map();
         this.firstseen = new Map();
@@ -692,6 +700,12 @@ class LiveController extends Emitter {
         if (message.s && typeof this.transport.hasFeature === 'function' && !this.transport.hasFeature('seats1')) {
             delete message.s;
         }
+        // The shared actors ride on the driver's poses, where the transport carries them.
+        if (this.actors && this.sharesActors()) {
+            message.a = this.actors;
+        }
+        this.lastpose = pose;
+        this.lastposeat = Date.now();
         if (typeof pose.sc === 'string' && pose.sc && pose.sc !== this.sceneid && this.mode !== 'list') {
             this.sceneid = pose.sc;
             this.sendState();
@@ -1289,6 +1303,68 @@ class LiveController extends Emitter {
     }
 
     /**
+     * Whether the transport carries the shared actors ("actors1"; the built-in mesh always does).
+     *
+     * @returns {boolean}
+     */
+    sharesActors() {
+        return !!this.transport && (typeof this.transport.hasFeature !== 'function' || this.transport.hasFeature('actors1'));
+    }
+
+    /**
+     * Who drives a room's shared actors: the lowest peer id among this browser and the others in that room. Alone,
+     * not joined, or on a transport that cannot carry them, this browser drives its own.
+     *
+     * @param {string} sceneid The room.
+     * @returns {string} the driver's peer id ('' when it is this browser, not joined)
+     */
+    actorDriver(sceneid) {
+        const self = this.joined && this.transport ? this.transport.getSelf() : null;
+        if (!self || !this.sharesActors()) {
+            return self ? self.peerid : '';
+        }
+        let driver = self.peerid;
+        this.transport.getPeers().forEach((peer) => {
+            const state = this.peerstates.get(peer.peerid);
+            if (peer.connected !== false && state && state.sc === sceneid && peer.peerid < driver) {
+                driver = peer.peerid;
+            }
+        });
+        return driver;
+    }
+
+    /**
+     * Whether this browser drives a room's shared actors.
+     *
+     * @param {string} sceneid The room.
+     * @returns {boolean}
+     */
+    drivesActors(sceneid) {
+        const self = this.joined && this.transport ? this.transport.getSelf() : null;
+        return !self || this.actorDriver(sceneid) === self.peerid;
+    }
+
+    /**
+     * The actors this browser drives (sent with its poses, and at least every ACTOR_INTERVAL ms while set), or null.
+     *
+     * @param {Array|null} actors [[k, x, y, z, yaw, st]] (live/codec "actors1")
+     */
+    setActors(actors) {
+        this.actors = Array.isArray(actors) && actors.length ? actors : null;
+        if (this.actors && !this.actortimer) {
+            this.actortimer = window.setInterval(() => {
+                if (!this.actors || !this.joined || !this.lastpose || Date.now() - this.lastposeat < ACTOR_INTERVAL) {
+                    return;
+                }
+                this.broadcastPose(this.lastpose);
+            }, ACTOR_INTERVAL);
+        } else if (!this.actors && this.actortimer) {
+            window.clearInterval(this.actortimer);
+            this.actortimer = null;
+        }
+    }
+
+    /**
      * Show a page on a screen to everyone (sent with the own state).
      *
      * @param {string} screen The screen slot's name.
@@ -1788,6 +1864,10 @@ class LiveController extends Emitter {
         if (this.speakingtimer) {
             window.clearInterval(this.speakingtimer);
             this.speakingtimer = null;
+        }
+        if (this.actortimer) {
+            window.clearInterval(this.actortimer);
+            this.actortimer = null;
         }
         if (this.refreshtimer) {
             window.clearTimeout(this.refreshtimer);

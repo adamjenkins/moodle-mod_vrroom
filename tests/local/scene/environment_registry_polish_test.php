@@ -62,6 +62,7 @@ final class environment_registry_polish_test extends \advanced_testcase {
             ['name' => 'front_screen', 'kind' => 'screen', 'position' => [0, 2.2, -9.9], 'yaw' => 0, 'size' => [4, 2.25]],
         ];
         $room['stages'] = [['name' => 'stage', 'min' => [-2, 0, -9], 'max' => [2, 2, -7]]];
+        $room['stairs'] = [['name' => 'main', 'foot' => [0, 0, 0], 'head' => [0, 2.8, -4], 'width' => 1, 'nodes' => ['Stair']]];
         $room['creatures'] = [['name' => 'cat', 'kind' => 'cat', 'coat' => 'ginger', 'home' => [1, 0, 1],
             'perches' => [[0, 1, -2], ['at' => [1, 1, -2], 'from' => [1, 0, -1.2]]],
             'behaviour' => ['walk' => 0.5, 'rest' => [8, 40], 'floors' => true]]];
@@ -141,6 +142,8 @@ final class environment_registry_polish_test extends \advanced_testcase {
                 ['at' => [1.0, 1.0, -2.0], 'from' => [1.0, 0.0, -1.2]]], 'body' => ['radius' => 0.15, 'height' => 0.3],
             'behaviour' => ['walk' => 0.5, 'rest' => [8.0, 40.0], 'floors' => true]]], $def['creatures']);
         $this->assertNull($def['floorurl']);
+        $this->assertSame([['name' => 'main', 'foot' => [0.0, 0.0, 0.0], 'head' => [0.0, 2.8, -4.0], 'width' => 1.0,
+            'nodes' => ['Stair']]], $def['stairs']);
 
         $this->assertSame('audio/ogg', environment_registry::get_file('testpack', 'a', 'ambient.ogg')['mimetype']);
         $this->assertSame('image/jpeg', environment_registry::get_file('testpack', 'a', 'env.jpg')['mimetype']);
@@ -207,7 +210,7 @@ final class environment_registry_polish_test extends \advanced_testcase {
         $this->assertStringContainsString($expected, implode("\n", $parsed['errors']));
         $this->assertStringContainsString("({$key} ignored)", implode("\n", $parsed['errors']));
         // The other optional keys survive.
-        $keys = ['view', 'ambient', 'env', 'roleplay', 'slides', 'slots', 'seats', 'stages', 'creatures'];
+        $keys = ['view', 'ambient', 'env', 'roleplay', 'slides', 'slots', 'seats', 'stages', 'creatures', 'stairs'];
         foreach (array_diff($keys, [$key]) as $other) {
             $this->assertArrayHasKey($other, $parsed['rooms']['a']);
         }
@@ -272,6 +275,10 @@ final class environment_registry_polish_test extends \advanced_testcase {
                 'behaviour' => ['rest' => [40, 8]]]], 'creatures[0].behaviour.rest must be'],
             'perch from too far' => ['creatures', [['name' => 'cat', 'kind' => 'cat', 'home' => [0, 0, 0],
                 'perches' => [['at' => [0, 1, -2], 'from' => [0, 0, 2]]]]], 'creatures[0].perches[0] must be'],
+            'stair head below foot' => ['stairs', [['name' => 'main', 'foot' => [0, 1, 0], 'head' => [0, 0, -2], 'width' => 1]],
+                'stairs[0] must have foot and head'],
+            'stair width' => ['stairs', [['name' => 'main', 'foot' => [0, 0, 0], 'head' => [0, 2, -2], 'width' => 9]],
+                'stairs[0].width must be'],
             'floor missing' => ['floor', 'floor.glb', 'floor does not exist inside the pack'],
             'seats not a list' => ['seats', ['a' => 1], 'seats must be a list'],
             'seat bad name' => ['seats', [['name' => 'Row 1'] + $seat], 'seats[0].name must match'],

@@ -22,7 +22,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createChaseWatch, pickRefuge} from '../../runtime/builtin/amd/src/creaturechase.js';
+import {createChaseWatch, chooseRefuge, creatureInstances} from '../../runtime/builtin/amd/src/creaturechase.js';
 
 const CAT = [0, 0, 0];
 
@@ -65,12 +65,48 @@ test('staying close for more than four seconds is a chase', () => {
     assert.deepEqual(answer, [2, 0, 0]);
 });
 
-test('a refuge on another floor wins; one whose path passes the chaser is never taken', () => {
+test('a refuge whose path passes the chaser is never taken; one alone is taken', () => {
     const chaser = [2, 0, 0];
     const near = {end: [-6, 0, 0], points: [[0, 0, 0], [-6, 0, 0]], length: 6};
-    const upstairs = {end: [5, 2.8, 5], points: [[0, 0, 0], [0, 0, 3], [5, 2.8, 5]], length: 9};
     const past = {end: [10, 0, 0], points: [[0, 0, 0], [2, 0, 0.5], [10, 0, 0]], length: 10};
-    assert.equal(pickRefuge([near, upstairs, past], chaser, 0), upstairs);
-    assert.equal(pickRefuge([near, past], chaser, 0), near);
-    assert.equal(pickRefuge([past], chaser, 0), null);
+    assert.equal(chooseRefuge([past], chaser, Math.random), null);
+    assert.equal(chooseRefuge([near, past], chaser, Math.random), near);
+});
+
+test('the nearest refuge is never chosen; the rest about evenly', () => {
+    const chaser = [0, 0, 5];
+    const at = (x, length) => ({end: [x, 0, -5], points: [[0, 0, 0], [x, 0, -5]], length: length});
+    const four = [at(1, 3), at(2, 6), at(3, 9), at(4, 12)];
+    const counts = new Map(four.map((c) => [c, 0]));
+    let seed = 7;
+    const rnd = () => {
+        seed = (seed * 16807) % 2147483647;
+        return (seed - 1) / 2147483646;
+    };
+    for (let i = 0; i < 3000; i++) {
+        const c = chooseRefuge(four, chaser, rnd);
+        counts.set(c, counts.get(c) + 1);
+    }
+    assert.equal(counts.get(four[0]), 0, 'the nearest is dropped');
+    four.slice(1).forEach((c) => assert.ok(Math.abs(counts.get(c) - 1000) < 120, `about a third: ${counts.get(c)}`));
+    // Five or more: the nearest two are dropped.
+    const six = [at(1, 3), at(2, 4), at(3, 9), at(4, 12), at(5, 15), at(6, 18)];
+    const seen = new Set();
+    for (let i = 0; i < 2000; i++) {
+        seen.add(chooseRefuge(six, chaser, rnd));
+    }
+    assert.ok(!seen.has(six[0]) && !seen.has(six[1]));
+    assert.equal(seen.size, 4);
+});
+
+test('a room has one cat by default; a teacher may choose 0 to 6, each with its own coat', () => {
+    const cat = {name: 'cat', kind: 'cat', coat: 'ginger', home: [0, 0, 0], perches: []};
+    assert.deepEqual(creatureInstances([cat], undefined).map((c) => [c.name, c.coat]), [['cat', 'ginger']]);
+    assert.deepEqual(creatureInstances([cat], []), []);
+    const six = creatureInstances([cat], Array.from({length: 7}, () => ({template: 'cat', coat: 'surprise'})));
+    assert.deepEqual(six.map((c) => c.name), ['cat', 'cat-2', 'cat-3', 'cat-4', 'cat-5', 'cat-6']);
+    assert.equal(new Set(six.map((c) => c.coat)).size, 6, 'surprise gives six different coats');
+    assert.equal(six[0].coat, 'ginger', 'the first keeps the room\'s own coat');
+    const chosen = creatureInstances([cat], [{template: 'cat', coat: 'black'}, {template: 'cat'}, {template: 'dog'}]);
+    assert.deepEqual(chosen.map((c) => [c.name, c.coat]), [['cat', 'black'], ['cat-2', 'tabby']]);
 });

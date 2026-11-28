@@ -36,7 +36,14 @@ import {findScene} from 'mod_vrroom/editor_model';
 /** @var {string[]} Lang strings (mod_vrroom). */
 const STRINGS = ['editorcharacters', 'editorcharacters_help', 'editorcharacteradd', 'editorcharactername',
     'editorcharactercostume', 'editorcharacterplace', 'editorcharacterhere', 'editorcharacterline', 'editorcharacterremove',
-    'editorcharacterdefaultline', 'editorcharacterstaff'];
+    'editorcharacterdefaultline', 'editorcharacterstaff', 'editorcats', 'editorcats_help', 'editorcatcount',
+    'editorcatcoat', 'editorcatsurprise', 'editorcatn'];
+
+/** @var {string[]} Cat coats (VR Avatar's live/creature.js). */
+const CAT_COATS = ['tabby', 'black', 'ginger', 'tuxedo', 'calico', 'grey', 'siamese'];
+
+/** @var {number} Most cats in a room. */
+const MAX_CATS = 6;
 
 /** @var {string[]} Costumes offered (the avatar wardrobe's working clothes first). */
 export const COSTUMES = ['groundstaff', 'security', 'cabincrew', 'pilot', 'police', 'firefighter', 'waiter', 'chef',
@@ -73,9 +80,35 @@ export const newCharacter = (id, name, place, line) => ({
 export const init = (region, model, context, deps) => {
     const str = {};
     let costumes = {};
+    const catnames = {};
     let ready = false;
 
     const sceneNow = () => model.getActiveScene();
+    const templatesOf = (scene) => {
+        const env = scene && scene.environment;
+        const def = env && env.type === 'pack' ? (context.presets || {})[`${env.pack}/${env.room}`] : null;
+        return def && Array.isArray(def.creatures) ? def.creatures : [];
+    };
+    // The cats chosen for the room: the scene's list, or (absent) one of each template, the room's default.
+    const catsOf = (scene) => (Array.isArray(scene.creatures) ? scene.creatures
+        : templatesOf(scene).map((t) => ({template: t.name})));
+    const setCats = (mutate) => {
+        const scene = sceneNow();
+        if (!scene) {
+            return;
+        }
+        const label = str.editorcats;
+        model.transact(label, (draft) => {
+            const target = findScene(draft, scene.id);
+            if (!target) {
+                return false;
+            }
+            const list = catsOf(target).map((c) => Object.assign({}, c));
+            mutate(list);
+            target.creatures = list.slice(0, MAX_CATS);
+            return true;
+        });
+    };
     const spotsOf = (scene) => {
         const env = scene && scene.environment;
         const def = env && env.type === 'pack' ? (context.presets || {})[`${env.pack}/${env.room}`] : null;
@@ -220,13 +253,53 @@ export const init = (region, model, context, deps) => {
                 field(str.editorcharacterplace, place), field(str.editorcharacterline, line), del);
             list.appendChild(li);
         });
+        // Cats, for a room that has a cat template.
+        const templates = templatesOf(scene);
+        const catblock = document.createElement('div');
+        if (templates.length) {
+            const catheading = document.createElement('h3');
+            catheading.className = 'h6 mt-3 mb-1';
+            catheading.textContent = str.editorcats;
+            const cathelp = document.createElement('p');
+            cathelp.className = 'small text-body-secondary mb-1';
+            cathelp.textContent = str.editorcats_help;
+            const cats = catsOf(scene);
+            const count = document.createElement('select');
+            count.className = 'form-select form-select-sm w-auto';
+            count.dataset.region = 'vrroom-cat-count';
+            for (let n = 0; n <= MAX_CATS; n++) {
+                count.add(new Option(String(n), String(n), false, n === cats.length));
+            }
+            count.addEventListener('change', () => setCats((list) => {
+                const n = Number(count.value);
+                while (list.length < n) {
+                    list.push({template: templates[0].name, coat: 'surprise'});
+                }
+                list.length = n;
+            }));
+            const row = document.createElement('div');
+            row.className = 'd-flex flex-wrap align-items-end';
+            row.append(field(str.editorcatcount, count));
+            cats.forEach((cat, i) => {
+                const coat = document.createElement('select');
+                coat.className = 'form-select form-select-sm';
+                coat.dataset.region = 'vrroom-cat-coat';
+                coat.add(new Option(str.editorcatsurprise, 'surprise', false, !CAT_COATS.includes(cat.coat)));
+                CAT_COATS.forEach((c) => coat.add(new Option(catnames[c] || c, c, false, cat.coat === c)));
+                coat.addEventListener('change', () => setCats((list) => {
+                    list[i].coat = coat.value;
+                }));
+                row.append(field(str.editorcatn.replace('{$a}', String(i + 1)) + ' · ' + str.editorcatcoat, coat));
+            });
+            catblock.append(catheading, cathelp, row);
+        }
         const addbutton = document.createElement('button');
         addbutton.type = 'button';
         addbutton.className = 'btn btn-sm btn-secondary';
         addbutton.dataset.action = 'vrroom-character-add';
         addbutton.textContent = str.editorcharacteradd;
         addbutton.addEventListener('click', add);
-        region.append(heading, help, list, addbutton);
+        region.append(heading, help, list, addbutton, catblock);
     };
 
     getStrings(STRINGS.map((key) => ({key: key, component: 'mod_vrroom'}))).then((values) => {
@@ -246,6 +319,14 @@ export const init = (region, model, context, deps) => {
     }).catch(() => {
         costumes = {};
     });
+    // The coats' names (a separate chain: the list shows the ids until they arrive).
+    getStrings(CAT_COATS.map((c) => ({key: 'catcoat_' + c, component: 'mod_vrroom'}))).then((names) => {
+        CAT_COATS.forEach((c, i) => {
+            catnames[c] = names[i];
+        });
+        refresh();
+        return null;
+    }).catch(() => null);
     model.on('change', refresh);
     model.on('scene', refresh);
     return {refresh: refresh};

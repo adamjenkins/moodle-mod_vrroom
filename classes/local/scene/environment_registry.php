@@ -95,7 +95,7 @@ final class environment_registry {
     public const FLOOR_KEYS = ['walk', 'levels', 'links'];
     /** @var string[] Every optional key a room keeps working without: a bad one is dropped, never the room. */
     public const OPTIONAL_KEYS = ['walk', 'levels', 'links', 'view', 'ambient', 'env', 'roleplay', 'slides', 'slots', 'seats',
-        'lecterns', 'walkclear', 'stages', 'creatures', 'floor'];
+        'lecterns', 'walkclear', 'stages', 'creatures', 'floor', 'stairs'];
     /** @var string Pattern of an ambient sound file name (a file in the room's own folder). */
     public const AMBIENT_PATTERN = '/^[a-z0-9][a-z0-9_-]{0,39}\.(ogg|mp3|wav)$/';
     /** @var string Pattern of an environment map image file name (a file in the room's own folder). */
@@ -136,8 +136,14 @@ final class environment_registry {
     /** @var int Most lecterns a room may declare. */
     public const MAX_LECTERNS = 8;
 
+    /** @var int Most flights of stairs a room may declare. */
+    public const MAX_STAIRS = 40;
+
+    /** @var int Most mesh nodes a flight may name (its treads, rails and stringers). */
+    public const MAX_STAIR_NODES = 30;
+
     /** @var int Most creatures a room may declare. */
-    public const MAX_CREATURES = 4;
+    public const MAX_CREATURES = 6;
 
     /** @var int Most perches (high points a creature jumps to) per creature. */
     public const MAX_PERCHES = 8;
@@ -794,6 +800,7 @@ final class environment_registry {
         self::check_lecterns($room, $errors);
         self::check_stages($room, $errors);
         self::check_creatures($room, $errors);
+        self::check_stairs($room, $errors);
         if (array_key_exists('walkclear', $room)) {
             // How far the room's walk mesh is cut back from its own geometry: paths keep only the rest of their
             // clearance from it (nav.js). Only with a walk mesh.
@@ -1349,6 +1356,57 @@ final class environment_registry {
                 ) {
                     $errors[] = "lecterns[{$i}].{$node} must match " . self::SLIDE_NAME_PATTERN;
                 }
+            }
+        }
+    }
+
+    /**
+     * Check a room's flights of stairs: at most MAX_STAIRS, each {name, foot, head, width, nodes}: a unique name, foot
+     * and head inside the bounds with the head at least 0.3 m higher, width 0.3-6 m, and up to MAX_STAIR_NODES node
+     * names (strings of 1-100 characters). A click on a flight takes a visitor all the way up or down it.
+     *
+     * @param array $room manifest room
+     * @param string[] $errors errors, appended to
+     */
+    private static function check_stairs(array $room, array &$errors): void {
+        if (!array_key_exists('stairs', $room)) {
+            return;
+        }
+        $stairs = $room['stairs'];
+        if (!is_array($stairs) || !array_is_list($stairs) || count($stairs) > self::MAX_STAIRS) {
+            $errors[] = 'stairs must be a list of at most ' . self::MAX_STAIRS . ' flights';
+            return;
+        }
+        $bounds = $room['bounds'] ?? null;
+        $okbounds = self::is_box($bounds);
+        $names = [];
+        foreach ($stairs as $i => $flight) {
+            $where = "stairs[{$i}]";
+            $name = is_array($flight) ? ($flight['name'] ?? null) : null;
+            if (!is_string($name) || preg_match(self::SLOT_NAME_PATTERN, $name) !== 1 || isset($names[$name])) {
+                $errors[] = "{$where}.name must be a unique name matching " . self::SLOT_NAME_PATTERN;
+            } else {
+                $names[$name] = true;
+            }
+            $foot = is_array($flight) ? ($flight['foot'] ?? null) : null;
+            $head = is_array($flight) ? ($flight['head'] ?? null) : null;
+            if (
+                !self::is_vector($foot) || !self::is_vector($head) || $head[1] - $foot[1] < 0.3
+                    || ($okbounds && (!self::in_bounds($foot, $bounds) || !self::in_bounds($head, $bounds)))
+            ) {
+                $errors[] = "{$where} must have foot and head inside bounds, the head at least 0.3 m higher";
+            }
+            $width = is_array($flight) ? ($flight['width'] ?? null) : null;
+            if (!self::is_number($width) || $width < 0.3 || $width > 6) {
+                $errors[] = "{$where}.width must be 0.3 to 6 m";
+            }
+            $nodes = is_array($flight) ? ($flight['nodes'] ?? []) : [];
+            if (
+                !is_array($nodes) || !array_is_list($nodes) || count($nodes) > self::MAX_STAIR_NODES
+                    || count(array_filter($nodes, fn($n) => is_string($n) && $n !== '' && strlen($n) <= 100))
+                        !== count($nodes)
+            ) {
+                $errors[] = "{$where}.nodes must be a list of at most " . self::MAX_STAIR_NODES . ' node names';
             }
         }
     }
@@ -1956,6 +2014,11 @@ final class environment_registry {
             'walkurl' => isset($raw['walk']) ? self::file_url($pack, $room, $raw['walk'])->out(false) : null,
             'floorurl' => isset($raw['floor']) ? self::file_url($pack, $room, $raw['floor'])->out(false) : null,
             'creatures' => self::def_creatures($raw),
+            'stairs' => array_map(
+                fn($f) => ['name' => $f['name'], 'foot' => array_map('floatval', $f['foot']),
+                'head' => array_map('floatval', $f['head']), 'width' => (float)$f['width'], 'nodes' => $f['nodes'] ?? []],
+                $raw['stairs'] ?? []
+            ),
             'view' => self::def_view($raw),
             'ambient' => self::def_ambient($pack, $room, $raw),
             'env' => self::def_env($pack, $room, $raw),

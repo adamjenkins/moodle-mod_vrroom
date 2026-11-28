@@ -1273,6 +1273,11 @@ final class editor_manager {
             'slots' => $def['slots'] ?? [],
             // Places a character can stand or sit: the room's role-play sides and seats.
             'spots' => self::character_spots($def),
+            // The room's creature templates (a teacher chooses how many cats, 0-6, and their coats).
+            'creatures' => array_map(
+                fn($c) => ['name' => $c['name'], 'kind' => $c['kind'], 'coat' => $c['coat']],
+                $def['creatures'] ?? []
+            ),
         ];
     }
 
@@ -1341,7 +1346,8 @@ final class editor_manager {
                 $scene['environment']['walkclear'],
                 $scene['environment']['stages'],
                 $scene['environment']['creatures'],
-                $scene['environment']['floor']
+                $scene['environment']['floor'],
+                $scene['environment']['stairs']
             );
         }
         if (isset($scene['interactables']) && is_array($scene['interactables'])) {
