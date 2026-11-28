@@ -186,6 +186,11 @@ export const createAvatarLayer = (THREE, options) => {
     const unsubscribers = [];
     let lookclock = 0;
 
+    // Raised hands asked for (raise-hand feature, VRRoom): peer id → true, kept for avatars built later; and the
+    // own one (no avatar of ours is drawn here: only the state).
+    const raised = new Map();
+    let ownraised = false;
+
     // Own camera: {stream, element|null}.
     const local = {stream: null, element: null};
 
@@ -553,6 +558,9 @@ export const createAvatarLayer = (THREE, options) => {
                 roomroot.add(entry.avatar.object);
             }
             refreshVideo(entry);
+            if (raised.get(detail.peerid) && typeof entry.avatar.raiseHand === 'function') {
+                entry.avatar.raiseHand(true);
+            }
         }
     };
 
@@ -854,6 +862,73 @@ export const createAvatarLayer = (THREE, options) => {
         },
 
         /**
+         * Raise or lower a person's hand (raise-hand feature). The wish is kept, so an avatar built later (a
+         * late arrival, a costume reload) comes up with the hand raised. null or 'self' is the own one: no
+         * avatar of ours is drawn by this layer, so only the state is kept (isHandRaised(null)).
+         *
+         * @param {string|null} peerid Peer id, or null / 'self'.
+         * @param {boolean} on Up or down.
+         */
+        setHandRaised(peerid, on) {
+            if (disposed) {
+                return;
+            }
+            const up = !!on;
+            if (peerid === null || peerid === undefined || peerid === 'self') {
+                ownraised = up;
+                return;
+            }
+            if (typeof peerid !== 'string' || peerid === '') {
+                return;
+            }
+            if (up) {
+                raised.set(peerid, true);
+            } else {
+                raised.delete(peerid);
+            }
+            const entry = peers.get(peerid);
+            if (entry && entry.avatar && typeof entry.avatar.raiseHand === 'function') {
+                entry.avatar.raiseHand(up);
+            }
+        },
+
+        /**
+         * Whether a person's hand is raised as asked (null or 'self' for the own one).
+         *
+         * @param {string|null} peerid Peer id, or null / 'self'.
+         * @returns {boolean}
+         */
+        isHandRaised(peerid) {
+            if (peerid === null || peerid === undefined || peerid === 'self') {
+                return ownraised;
+            }
+            return raised.has(peerid);
+        },
+
+        /**
+         * The top of each drawn avatar's head (with a hat) in the current room, in world coordinates, for
+         * markers over a person (the raised hand's). Only avatars shown now are listed.
+         *
+         * @returns {Map<string, number[]>} peer id → [x, y, z]
+         */
+        getPeerHeads() {
+            const heads = new Map();
+            if (disposed) {
+                return heads;
+            }
+            const now = clockNow();
+            const v = new THREE.Vector3();
+            peers.forEach((entry, peerid) => {
+                const avatar = entry.avatar;
+                if (avatar && isDrawn(entry, now) && avatar.object && avatar.object.visible &&
+                        typeof avatar.headTopWorldPosition === 'function' && avatar.headTopWorldPosition(v)) {
+                    heads.set(peerid, [v.x, v.y, v.z]);
+                }
+            });
+            return heads;
+        },
+
+        /**
          * Show a person's webcam on their avatar, or stop showing it.
          *
          * The stream stays the caller's: its tracks are never stopped here. Without a live video
@@ -924,6 +999,7 @@ export const createAvatarLayer = (THREE, options) => {
             local.element = null;
             local.stream = null;
             removeAll();
+            raised.clear();
             disposed = true;
             unsubscribers.forEach((unsubscribe) => {
                 try {

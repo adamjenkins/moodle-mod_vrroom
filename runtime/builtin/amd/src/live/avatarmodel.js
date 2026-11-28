@@ -1958,6 +1958,8 @@ export const createAvatar = (THREE, appearance, options) => {
     let armpoles = [null, null];
     // A raised hand (raiseHand()): held up or not, which hand, when that last changed and how far up it was then.
     let raise = {on: false, side: 1, changed: -Infinity, from: 0};
+    // The top of the head (with its hat) where the pose put it last, in the group's frame, or null.
+    let crownpoint = null;
     let talking = false;
     let idling = npc;
     let lookpoint = null;
@@ -3990,6 +3992,18 @@ export const createAvatar = (THREE, appearance, options) => {
             tag = Math.max(tag, outfit.top + LABEL_CLEAR);
         }
         label.position.set(h[0], h[1] + tag, h[2]);
+        // The top of the head and whatever is on it (a hat, an outfit), for markers over the avatar.
+        let crown = grown.lift * headscale + grown.scale * headscale * designed * HEAD_RADIUS;
+        if (builthat && !device) {
+            crown = Math.max(crown, grown.lift * headscale + builthat.top * grown.scale * headscale * designed);
+        }
+        if (modelhat && !device) {
+            crown = Math.max(crown, grown.lift * headscale + modelhat.top * grown.scale * headscale);
+        }
+        if (outfit) {
+            crown = Math.max(crown, outfit.top);
+        }
+        crownpoint = [h[0], h[1] + crown, h[2]];
         ring.position.set(h[0], 0, h[2]);
         ring.position.y = ringAboveLabel();
         const immersive = lastmode === 'vr' || lastmode === 'mr' || lastmode === 'ar';
@@ -4562,6 +4576,22 @@ export const createAvatar = (THREE, appearance, options) => {
                 return null;
             }
             return head.getWorldPosition(target);
+        },
+
+        /**
+         * Where the top of the head is in the world, with a hat or an outfit on it, or null while the
+         * avatar is hidden or has no pose yet. The name tag's middle is LABEL_HEIGHT (0.3 m) above the head's
+         * centre or LABEL_CLEAR above a hat; far away it grows (up to 2.8 times) and from 4 m it fades out.
+         *
+         * @param {Object} target THREE.Vector3 to write into.
+         * @returns {Object|null} target, or null
+         */
+        headTopWorldPosition(target) {
+            if (disposed || !lastpose || !group.visible || !crownpoint) {
+                return null;
+            }
+            group.updateMatrixWorld();
+            return target.set(crownpoint[0], crownpoint[1], crownpoint[2]).applyMatrix4(group.matrixWorld);
         },
 
         /**
