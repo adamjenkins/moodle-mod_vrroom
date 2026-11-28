@@ -32,6 +32,9 @@ final class exhibit_view {
     /** @var int Longest event id (scene_validator and graph_validator ID_PATTERN). */
     public const ID_LENGTH = 64;
 
+    /** @var float The clock's loop (s) of an exhibit with a simulation and no clip: an hour (the live record's phase cap). */
+    public const SIM_LOOP = 3600.0;
+
     /**
      * The exhibit package an item names, when the activity may use it: its own copy, or (until the room is saved,
      * which pins it) one of the site library.
@@ -66,6 +69,12 @@ final class exhibit_view {
             '/' . $row->id . '/' . substr($row->sha256, 0, 16) . '/' . $path
         )->out(false);
         $time = $exhibit['time'] ?? null;
+        $sim = !empty($exhibit['sim']) ? \mod_vrroom\local\sim\registry::describe($exhibit['sim']) : null;
+        if ($sim && !$time) {
+            // A simulation runs on the exhibit's clock even with no clip: an hour's loop, played, paused and sped up as
+            // a clip is (the time controls and the shared record are the same).
+            $time = ['clips' => [], 'loop' => self::SIM_LOOP, 'unit' => '', 'speeds' => [0.25, 0.5, 1, 2], 'markers' => []];
+        }
         return [
             'key' => environment_registry::PACKAGE_PREFIX . $row->id,
             'id' => $row->packageid,
@@ -90,8 +99,13 @@ final class exhibit_view {
             'open' => array_keys($exhibit['open'] ?? []),
             // Slice 4: readouts, each a value over the clip's time (table), shown as a gauge, a graph or a line.
             'readouts' => array_map(fn($r) => ['id' => $r['id'], 'title' => $text($r['title']), 'unit' => (string)$r['unit'],
-                'table' => array_map(fn($row) => [(float)$row[0], (float)$row[1]], $r['table']),
+                'source' => $r['source'] ?? 'clip',
+                'table' => array_map(fn($row) => [(float)$row[0], (float)$row[1]], $r['table'] ?? []),
+                'output' => $r['output'] ?? null, 'range' => $r['range'] ?? null,
                 'show' => array_values($r['show'])], $exhibit['readouts'] ?? []),
+            // Slice 7: the simulation (registry::describe(): the module, whether this site has it, its parameters within
+            // the package's limits, its outputs).
+            'sim' => $sim,
             // Slice 5: the inside, its own small room at walking scale (model and walk mesh addresses, where one
             // arrives, the rides and the still view).
             'inside' => !empty($exhibit['inside']) ? [

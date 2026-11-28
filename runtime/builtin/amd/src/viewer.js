@@ -2077,6 +2077,8 @@ const run = (p) => {
     const exhibits = createExhibits(THREE, {
         camera: camera, canvas: canvas, root: root, renderer: renderer,
         isXr: () => xrmode === 'vr',
+        // Reduced motion asked for: a simulation's particles stay still between changes (exhibit.js stepSim).
+        reducedMotion: () => reducedMotion(),
         // Step up to an exhibit: walk to where it is seen well (in front of it), as to a station.
         approach: (view) => controls.walkToView(view, {}),
         // Step up to one of its standing places (exhibitplaces.js), looking at it (tilt: up or down too).
@@ -3058,6 +3060,7 @@ const run = (p) => {
         // Every other person's whole live state, as this browser has it (tests: what a presenter's actions send).
         peerStates: () => (p.live ? p.live.getPeers().map((peer) => p.live.getPeerState(peer.peerid)) : []),
         exhibit: (id) => exhibits.state(id),
+        exhibitSim: (id, index, value, final) => exhibits.simAct(id, index, value, final),
         inside: () => Object.assign(insideview.state(), {scene: sceneid()}),
         insideAct: (action, index) => insideview.act(action, index),
         goInside: (id) => (exhibits.get(id) ? goInside(exhibits.get(id)) : null),

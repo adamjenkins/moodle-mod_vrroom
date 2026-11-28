@@ -60,6 +60,12 @@ const PANEL_SHIFT = 0.18;
 /** @var {number} How near (m) the walker's feet must be to a standing place to stand on it. */
 const ON_PLACE = 0.4;
 
+/** @var {number} Least time (ms) between two records sent while a simulation's control is dragged. */
+const SIM_SEND_EVERY = 250;
+
+/** @var {number} How finely a simulation's record values are rounded (the sender keeps the same rounded values). */
+const SIM_ROUND = 1000;
+
 /** @var {number} How long (ms) a walk goal counts as a place taken, the walker's own and others'. */
 const GOAL_MS = 15000;
 
@@ -214,9 +220,11 @@ export const createExhibits = (THREE, env) => {
             see = withBit(see, i, l.xray && Array.isArray(opens.xray) && opens.xray.includes(l.id));
         });
         const cut = x.ex.cut && opens.cut !== undefined && opens.cut !== null ? Number(opens.cut) : null;
-        return {n: 0, from: '', phase: Number(opens.t) || 0, rate: opens.paused === false ? speed : 0, speed: speed,
+        // A simulation starts at its parameters' defaults (the package's), its clock at the start, and runs.
+        const sim = x.ex.sim && x.ex.sim.available ? {s: 0, acc: [], values: x.ex.sim.params.map((p) => p.default)} : null;
+        return {n: 0, from: '', phase: Number(opens.t) || 0, rate: opens.paused === false || sim ? speed : 0, speed: speed,
             t0: Date.now(), layers: mask, highlight: -1, marker: -1, plane: cut,
-            explode: Math.min(1, Math.max(0, Number(opens.explode) || 0)), xray: see};
+            explode: Math.min(1, Math.max(0, Number(opens.explode) || 0)), xray: see, sim: sim};
     };
 
     /**
@@ -280,7 +288,110 @@ export const createExhibits = (THREE, env) => {
         // Where a group stands round it (exhibitplaces.js), clear of the room's furniture, marked on the floor.
         x.places = buildPlaces(x, record);
         exhibits.set(x.id, x);
+        loadSim(x);
         apply(x);
+    };
+
+    /**
+     * Load an exhibit's simulation module (vrroomsim_<name>/sim), only when such an exhibit is in the room. Without the
+     * module on this site (or when it fails to load), the exhibit shows without it and its panel says so.
+     *
+     * @param {Object} x The exhibit.
+     */
+    const loadSim = (x) => {
+        const sim = x.ex.sim;
+        x.sim = null;
+        x.simout = null;
+        x.simfail = !!sim && !sim.available;
+        if (!sim || !sim.available || typeof window.require !== 'function') {
+            return;
+        }
+        window.require([`vrroomsim_${sim.module}/sim`], (module) => {
+            if (!exhibits.has(x.id)) {
+                return;
+            }
+            const parent = x.model.parent || x.group;
+            x.sim = {module: module, run: module.create(THREE, {box: sim.box, seed: module.hashSeed(x.id), parent: parent})};
+            x.simdrawn = '';
+            apply(x);
+        }, (e) => {
+            Log.debug(e);
+            x.simfail = true;
+            if (open === x) {
+                showSim(x);
+            }
+        });
+    };
+
+    /**
+     * A simulation's accumulators at an exhibit-clock time t: the record's, carried on at its values since its start.
+     *
+     * @param {Object} x The exhibit (with its module loaded).
+     * @param {Object} sim The record's sim {s, acc, values}.
+     * @param {number} t The exhibit's time (s).
+     * @returns {number[]}
+     */
+    const simAcc = (x, sim, t) => {
+        let dt = t - sim.s;
+        if (dt < 0) {
+            dt += x.ex.time.loop;
+        }
+        return x.sim.module.accumulate(sim.acc, sim.values, dt, x.ex.sim.box.size);
+    };
+
+    /**
+     * Draw an exhibit's simulation at time t and read its outputs (with reduced motion asked for, the particles are
+     * drawn again only when a value changes; the readouts go on).
+     *
+     * @param {Object} x The exhibit.
+     * @param {number} t The exhibit's time (s).
+     */
+    const stepSim = (x, t) => {
+        if (!x.sim || !x.record.sim) {
+            return;
+        }
+        const acc = simAcc(x, x.record.sim, t);
+        const key = x.record.sim.values.join('|');
+        if (!(typeof env.reducedMotion === 'function' && env.reducedMotion()) || x.simdrawn !== key) {
+            x.sim.run.draw(acc, x.record.sim.values);
+            x.simdrawn = key;
+        }
+        x.simout = x.sim.run.outputs(acc, x.record.sim.values);
+    };
+
+    /**
+     * Change a simulation's parameter: the accumulators carried on to now at the old values, the new value from now (so
+     * the same particles go on). Shown at once; while a control is dragged, sent at most every SIM_SEND_EVERY ms.
+     *
+     * @param {Object} x The exhibit.
+     * @param {number} index The parameter's index.
+     * @param {number} value Its new value.
+     * @param {boolean} final The drag ended (always sent).
+     */
+    const changeSim = (x, index, value, final) => {
+        if (!x.sim || !x.record.sim) {
+            return;
+        }
+        const now = Date.now();
+        const t = Math.round(clockAt(x.record, x.ex.time.loop, now) * 1000) / 1000;
+        const round = (v) => Math.round(v * SIM_ROUND) / SIM_ROUND;
+        const acc = simAcc(x, x.record.sim, t).map(round);
+        const values = x.record.sim.values.slice();
+        values[index] = value;
+        const sim = {s: t, acc: acc, values: values};
+        const p = x.ex.sim.params[index];
+        if (final) {
+            say('exhibitsimset', {title: p.title, value: `${value} ${p.unit}`.trim()});
+        }
+        if (!final && now - (x.simsentat || 0) < SIM_SEND_EVERY) {
+            // Shown now, sent with the next one.
+            x.record = Object.assign({}, x.record, {sim: sim});
+            x.simunsent = true;
+            return;
+        }
+        x.simsentat = now;
+        x.simunsent = false;
+        change(x, {sim: sim});
     };
 
     /**
@@ -311,12 +422,15 @@ export const createExhibits = (THREE, env) => {
      * @param {number} now This browser's clock (ms).
      */
     const tick = (x, now) => {
-        if (!x.mixer || !x.ex.time) {
+        if (!x.ex.time || (!x.mixer && !x.sim)) {
             tools.update(x, x.record);
             return;
         }
         const t = clockAt(x.record, x.ex.time.loop, now);
-        x.mixer.setTime(t);
+        if (x.mixer) {
+            x.mixer.setTime(t);
+        }
+        stepSim(x, t);
         tools.update(x, x.record);
         if (x.record.rate !== 0 && x.last !== undefined) {
             (x.ex.time.markers || []).forEach((m) => {
@@ -357,6 +471,10 @@ export const createExhibits = (THREE, env) => {
             m: record.marker, a: Math.round(record.explode * 1000) / 1000, x: record.xray};
             if (record.plane !== null) {
                 sent.p = Math.round(record.plane * 1000) / 1000;
+            }
+            if (record.sim) {
+                // The simulation: [its start, its accumulators, its values] (sim.js ACCUMULATORS, PARAMS).
+                sent.v = [record.sim.s].concat(record.sim.acc, record.sim.values);
             }
             live.setExhibit(sent);
         } else if (live && !onlyLooking(change) && x.item.follow !== false) {
@@ -480,6 +598,7 @@ export const createExhibits = (THREE, env) => {
         showLayers(x);
         showParts(x);
         showLook(x);
+        showSim(x);
         q('followbox').classList.toggle('d-none', !env.live || x.item.follow === false);
         q('follow').checked = x.following;
         showFollowing(x);
@@ -751,6 +870,9 @@ export const createExhibits = (THREE, env) => {
         }
         speed.value = String(r.speed || 1);
         const scrub = q('scrub');
+        // A simulation with no clip has no moments to scrub to: play, pause and speed only.
+        scrub.classList.toggle('d-none', !time.clips.length);
+        q('markers').classList.toggle('d-none', !time.clips.length);
         scrub.max = String(time.loop);
         scrub.value = String(Math.round(clockAt(r, time.loop, Date.now()) * 100) / 100);
         const markers = q('markers');
@@ -766,6 +888,61 @@ export const createExhibits = (THREE, env) => {
                 return b;
             }));
         }
+    };
+
+    /**
+     * The panel's simulation: a slider per parameter within the package's limits (keyboard-operable, its value said when
+     * set), or why there is none ("needs the simulation module X").
+     *
+     * @param {Object} x The exhibit.
+     */
+    const showSim = (x) => {
+        const box = q('sim');
+        const sim = x.ex.sim;
+        box.classList.toggle('d-none', !sim);
+        if (!sim) {
+            return;
+        }
+        const note = q('simnote');
+        const list = q('simlist');
+        if (x.simfail || !sim.available) {
+            note.classList.remove('d-none');
+            getString('exhibitsimneeds', 'vrroomruntime_builtin', sim.module).then((text) => {
+                note.textContent = text;
+                return null;
+            }).catch((e) => Log.debug(e));
+            list.replaceChildren();
+            return;
+        }
+        note.classList.add('d-none');
+        const values = x.record.sim ? x.record.sim.values : sim.params.map((p) => p.default);
+        if (list.dataset.exhibit !== x.id) {
+            list.dataset.exhibit = x.id;
+            list.replaceChildren(...sim.params.map((p, i) => {
+                const label = document.createElement('label');
+                label.className = 'vrroom-exhibit-parts';
+                const name = document.createElement('span');
+                const input = document.createElement('input');
+                input.type = 'range';
+                input.className = 'vrroom-exhibit-scrub';
+                input.dataset.region = 'vrroom-exhibit-simparam';
+                input.dataset.index = String(i);
+                input.min = String(p.min);
+                input.max = String(p.max);
+                input.step = String(p.step || 'any');
+                label.append(name, input);
+                return label;
+            }));
+        }
+        sim.params.forEach((p, i) => {
+            const input = list.querySelector(`input[data-index="${i}"]`);
+            const text = `${p.title}: ${values[i]} ${p.unit}`.trim();
+            input.previousElementSibling.textContent = text;
+            input.setAttribute('aria-valuetext', `${values[i]} ${p.unit}`.trim());
+            if (document.activeElement !== input) {
+                input.value = String(values[i]);
+            }
+        });
     };
 
     /**
@@ -912,6 +1089,10 @@ export const createExhibits = (THREE, env) => {
     };
     const onPanelChange = (e) => {
         const t = e.target;
+        if (open && t.dataset.region === 'vrroom-exhibit-simparam') {
+            changeSim(open, Number(t.dataset.index), Number(t.value), true);
+            return;
+        }
         const name = (t.dataset.region || t.dataset.action || '').replace(/^vrroom-exhibit-/, '');
         if (open && CHANGES[name]) {
             CHANGES[name](open, t);
@@ -931,6 +1112,13 @@ export const createExhibits = (THREE, env) => {
     if (panel) {
         panel.addEventListener('click', onPanelClick);
         panel.addEventListener('change', onPanelChange);
+        // A simulation's slider shows its effect while it is dragged (sent at most every SIM_SEND_EVERY ms).
+        panel.addEventListener('input', (e) => {
+            if (open && e.target.dataset.region === 'vrroom-exhibit-simparam') {
+                changeSim(open, Number(e.target.dataset.index), Number(e.target.value), false);
+                showSim(open);
+            }
+        });
         root.addEventListener('keydown', onKey);
         // The controls that scroll in a short view say there is more (a fade and a chevron at the cut edge).
         if (q('body')) {
@@ -972,9 +1160,30 @@ export const createExhibits = (THREE, env) => {
     const take = (x, rec) => {
         x.record = {n: rec.n, from: rec.from, phase: rec.t[0], rate: rec.t[1], t0: rec.t[2],
             speed: rec.t[1] !== 0 ? Math.abs(rec.t[1]) : (x.record.speed || 1), layers: rec.l, highlight: rec.h,
-            marker: rec.m, plane: rec.p === undefined ? null : rec.p, explode: rec.a || 0, xray: rec.x || 0};
+            marker: rec.m, plane: rec.p === undefined ? null : rec.p, explode: rec.a || 0, xray: rec.x || 0,
+            sim: simOf(x, rec.v) || x.record.sim};
         x.last = undefined;
         apply(x);
+    };
+
+    /**
+     * A record's simulation from its v: [start, accumulators…, values…], when it fits the exhibit's module.
+     *
+     * @param {Object} x The exhibit.
+     * @param {number[]|undefined} v The record's v.
+     * @returns {Object|null} {s, acc, values}
+     */
+    const simOf = (x, v) => {
+        const params = x.ex.sim && x.ex.sim.available ? x.ex.sim.params : null;
+        if (!params || !Array.isArray(v)) {
+            return null;
+        }
+        const count = v.length - 1 - params.length;
+        if (count < 0) {
+            return null;
+        }
+        const values = v.slice(1 + count).map((value, i) => Math.min(params[i].max, Math.max(params[i].min, value)));
+        return {s: v[0], acc: v.slice(1, 1 + count), values: values};
     };
 
     // Records from the live room.
@@ -1029,7 +1238,7 @@ export const createExhibits = (THREE, env) => {
             return;
         }
         const rec = {n: r.n, from: peerid, t: [r.t[0], r.t[1], typeof live.localTime === 'function'
-            ? live.localTime(peerid, r.t[2]) : r.t[2]], l: r.l, h: r.h, m: r.m, p: r.p, a: r.a, x: r.x};
+            ? live.localTime(peerid, r.t[2]) : r.t[2]], l: r.l, h: r.h, m: r.m, p: r.p, a: r.a, x: r.x, v: r.v};
         x.seen = Math.max(x.seen, r.n);
         if (!newer(rec, x.latest)) {
             return;
@@ -1346,6 +1555,9 @@ export const createExhibits = (THREE, env) => {
             exhibits.forEach((x) => {
                 x.strip.dispose();
                 x.gauges.dispose();
+                if (x.sim) {
+                    x.sim.run.dispose();
+                }
             });
             exhibits.clear();
             closePanel();
@@ -1514,8 +1726,30 @@ export const createExhibits = (THREE, env) => {
                 places: x.places.map((p) => ({row: p.row, x: Math.round(p.x * 100) / 100, z: Math.round(p.z * 100) / 100,
                     free: !taken(p)})),
                 board: x.gauges.side,
-                readouts: x.gauges.values(timeOf(x, Date.now())).map((v) => ({id: v.id, value: v.value, text: v.text}))},
+                readouts: x.gauges.values(timeOf(x, Date.now())).map((v) => ({id: v.id, value: v.value, text: v.text})),
+                simloaded: !!x.sim, simfail: !!x.simfail, simout: x.simout},
                 x.record) : null;
+        },
+
+        /**
+         * Move a simulation's parameter as its slider does (tests): final false is a step of a drag.
+         *
+         * @param {string} id The exhibit item's id.
+         * @param {number} index The parameter's index.
+         * @param {number} value Its value.
+         * @param {boolean} final The drag ended.
+         * @returns {boolean} Whether there was such an exhibit with its module loaded.
+         */
+        simAct(id, index, value, final) {
+            const x = exhibits.get(id);
+            if (!x || !x.sim) {
+                return false;
+            }
+            changeSim(x, index, value, final !== false);
+            if (open === x) {
+                showSim(x);
+            }
+            return true;
         },
 
         /** Release everything. */
@@ -1530,6 +1764,9 @@ export const createExhibits = (THREE, env) => {
             exhibits.forEach((x) => {
                 x.strip.dispose();
                 x.gauges.dispose();
+                if (x.sim) {
+                    x.sim.run.dispose();
+                }
             });
             exhibits.clear();
         },

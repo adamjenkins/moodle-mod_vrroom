@@ -17,6 +17,7 @@
 namespace mod_vrroom\local\packages;
 
 use mod_vrroom\local\scene\environment_registry;
+use mod_vrroom\local\sim\registry as sim_registry;
 
 /**
  * Read and check an uploaded VR room package (.vrpack): a zip with package.json, the room's models, texts and
@@ -42,8 +43,8 @@ final class package_reader {
     /** @var string package.json's schema. */
     public const SCHEMA = 'vrroom-package/1';
 
-    /** @var string[] Exhibit keys of later slices (cutaway, explode, scale travel, readouts, simulations). */
-    public const LATER_KEYS = ['sim'];
+    /** @var string[] Exhibit keys of later slices (none left since simulations came in slice 7). */
+    public const LATER_KEYS = [];
 
     /** @var int Most rides an inside has. */
     public const MAX_RIDES = 8;
@@ -547,7 +548,7 @@ final class package_reader {
      */
     private function exhibit(array $package, array $files, array $stats, array $texts): array {
         $known = ['schema', 'kind', 'id', 'version', 'title', 'summary', 'licence', 'credits', 'source', 'ages', 'subjects',
-            'review', 'requires', 'model', 'size', 'layers', 'parts', 'time', 'cut', 'explode', 'readouts', 'inside'];
+            'review', 'requires', 'model', 'size', 'layers', 'parts', 'time', 'cut', 'explode', 'readouts', 'inside', 'sim'];
         foreach (array_keys($package) as $key) {
             if (!in_array($key, $known, true)) {
                 $this->fail('package.json', (string)$key, in_array($key, self::LATER_KEYS, true)
@@ -645,8 +646,16 @@ final class package_reader {
         if (array_key_exists('explode', $package)) {
             $exhibit['explode'] = $this->exhibit_explode($package['explode'], $partnodes);
         }
+        if (array_key_exists('sim', $package)) {
+            $exhibit['sim'] = $this->exhibit_sim($package['sim'], $exhibit['size'], $package['requires'] ?? null);
+        }
         if (array_key_exists('readouts', $package)) {
-            $exhibit['readouts'] = $this->exhibit_readouts($package['readouts'], $exhibit['time'] ?? null, $text);
+            $exhibit['readouts'] = $this->exhibit_readouts(
+                $package['readouts'],
+                $exhibit['time'] ?? null,
+                $text,
+                $exhibit['sim'] ?? null
+            );
         }
         if (array_key_exists('inside', $package)) {
             $exhibit['inside'] = $this->exhibit_inside($package['inside'], $files, $exhibit['model'], $text);
@@ -762,15 +771,96 @@ final class package_reader {
     }
 
     /**
+     * An exhibit's simulation (slice 7): which installed module drives it (sub-plugin vrroomsim), its major version,
+     * the box it fills in the exhibit's own frame, and limits for its parameters within the module's own.
+     *
+     * A module this site does not have is not a refusal: the package is kept with a warning, and the viewer and the
+     * editor say "needs the simulation module X" until an administrator installs it.
+     *
+     * @param mixed $sim package.json's sim.
+     * @param float[] $size The exhibit's [width, height, depth] (m).
+     * @param mixed $requires package.json's requires ({"sim": {"<module>": "<major>"}}, optional).
+     * @return array|null {module, version, box: {centre, size}, params: {id: {min, max, default}}}
+     */
+    private function exhibit_sim($sim, array $size, $requires): ?array {
+        if (!is_array($sim) || array_is_list($sim)) {
+            $this->fail('package.json', 'sim', 'must be an object {module, version, box, params}');
+            return null;
+        }
+        foreach (array_keys($sim) as $key) {
+            if (!in_array($key, ['module', 'version', 'box', 'params'], true)) {
+                $this->fail('package.json', "sim.{$key}", 'is not a key of sim (it has module, version, box and params)');
+            }
+        }
+        $name = $sim['module'] ?? null;
+        if (!is_string($name) || preg_match(sim_registry::NAME_PATTERN, $name) !== 1) {
+            $this->fail('package.json', 'sim.module', 'must name a simulation module: lower-case letters and digits');
+            return null;
+        }
+        $version = $sim['version'] ?? null;
+        if (!is_int($version) || $version < 1 || $version > 999) {
+            $this->fail('package.json', 'sim.version', 'must be the module\'s major version, a whole number (1 for a first '
+                . 'version)');
+            return null;
+        }
+        if ($requires !== null) {
+            $needs = is_array($requires) ? ($requires['sim'] ?? null) : null;
+            if (is_array($needs) && array_key_exists($name, $needs) && (string)$needs[$name] !== (string)$version) {
+                $this->fail('package.json', 'requires.sim', "must ask for the same version of {$name} as sim.version");
+            }
+        }
+        $box = $sim['box'] ?? null;
+        $vector = fn($v, $lo, $hi) => is_array($v) && array_is_list($v) && count($v) === 3
+            && !array_filter($v, fn($n) => !is_int($n) && !is_float($n) || $n < $lo || $n > $hi);
+        if (!is_array($box) || !$vector($box['centre'] ?? null, -20, 20) || !$vector($box['size'] ?? null, 0.05, 20)) {
+            $this->fail('package.json', 'sim.box', 'must be {"centre": [x, y, z], "size": [width, height, depth]} in metres, '
+                . 'in the exhibit\'s own frame');
+            return null;
+        }
+        foreach ([0, 1, 2] as $axis) {
+            $half = $box['size'][$axis] / 2;
+            $lo = $axis === 1 ? 0 : -$size[$axis] / 2;
+            $hi = $axis === 1 ? $size[1] : $size[$axis] / 2;
+            if ($box['centre'][$axis] - $half < $lo - 0.001 || $box['centre'][$axis] + $half > $hi + 0.001) {
+                $this->fail('package.json', 'sim.box', 'must lie within the exhibit\'s size (its middle on the floor)');
+                return null;
+            }
+        }
+        $kept = ['module' => $name, 'version' => $version,
+            'box' => ['centre' => array_map('floatval', $box['centre']), 'size' => array_map('floatval', $box['size'])],
+            'params' => []];
+        $module = sim_registry::get($name);
+        if (!$module) {
+            $this->warnings[] = ['file' => 'package.json', 'key' => 'sim.module', 'message' => "needs the simulation module "
+                . "{$name}, which this site does not have: the exhibit shows without it until an administrator installs it"];
+            $kept['params'] = is_array($sim['params'] ?? null) ? $sim['params'] : [];
+            return $kept;
+        }
+        if ($module->version() !== $version) {
+            $this->fail('package.json', 'sim.version', "must be {$module->version()}: this site's {$name} module is version "
+                . $module->version());
+            return null;
+        }
+        [$errors, $limits] = sim_registry::limits($module, $sim['params'] ?? null);
+        foreach (array_merge($errors, $module->validate($sim)) as $error) {
+            $this->fail('package.json', 'sim', $error);
+        }
+        $kept['params'] = $limits;
+        return $kept;
+    }
+
+    /**
      * An exhibit's readouts (slice 4): each a value read off its clip's time from a table, linearly between the rows,
-     * shown as a gauge, a graph or a line of the panel. Simulation readouts ("source": "sim") come with slice 7.
+     * shown as a gauge, a graph or a line of the panel; or (slice 7) an output of its simulation ("source": "sim",
+     * "output", "range" for the gauge's dial), shown as a gauge or a line.
      *
      * @param mixed $readouts package.json's readouts.
      * @param array|null $time The exhibit's time (a clip readout needs one).
      * @param callable $text (key, value) → the lang key, or '' (failed).
-     * @return array [{id, title, unit, source, table: [[t, v], ...], show: [...]}]
+     * @param array|null $sim The exhibit's simulation (a sim readout needs one).
+     * @return array [{id, title, unit, source, table: [[t, v], ...] | output and range, show: [...]}]
      */
-    private function exhibit_readouts($readouts, ?array $time, callable $text): array {
+    private function exhibit_readouts($readouts, ?array $time, callable $text, ?array $sim = null): array {
         if (!is_array($readouts) || !array_is_list($readouts) || count($readouts) > self::MAX_READOUTS) {
             $this->fail('package.json', 'readouts', 'must be a list of at most ' . self::MAX_READOUTS . ' readouts');
             return [];
@@ -784,10 +874,16 @@ final class package_reader {
                 continue;
             }
             $source = $readout['source'] ?? 'clip';
+            if ($source === 'sim') {
+                $sr = $this->sim_readout($readout, $where, $sim, $text);
+                if ($sr) {
+                    $kept[$id] = ['id' => $id] + $sr;
+                }
+                continue;
+            }
             if ($source !== 'clip') {
-                $this->fail('package.json', "{$where}.source", $source === 'sim'
-                    ? 'is not shown by this version of VR room yet ("sim" readouts come with simulations): use "clip"'
-                    : 'must be "clip" (a table over the clip\'s time)');
+                $this->fail('package.json', "{$where}.source", 'must be "clip" (a table over the clip\'s time) or "sim" (an '
+                    . 'output of the exhibit\'s simulation)');
                 continue;
             }
             if (!$time) {
@@ -811,6 +907,52 @@ final class package_reader {
             }
         }
         return array_values($kept);
+    }
+
+    /**
+     * A readout of the simulation: one of the module's outputs (when the module is installed; any name otherwise), the
+     * range its gauge shows, shown as a gauge and/or a line (a graph over the loop has no meaning for a simulation).
+     *
+     * @param array $readout The readout.
+     * @param string $where Its place in package.json.
+     * @param array|null $sim The exhibit's simulation.
+     * @param callable $text (key, value) → the lang key, or '' (failed).
+     * @return array|null {title, unit, source, output, range, show}
+     */
+    private function sim_readout(array $readout, string $where, ?array $sim, callable $text): ?array {
+        if (!$sim) {
+            $this->fail('package.json', "{$where}.source", 'needs the exhibit\'s sim: a "sim" readout shows one of its outputs');
+            return null;
+        }
+        $output = $readout['output'] ?? null;
+        $module = sim_registry::get($sim['module']);
+        $outputs = $module ? array_column($module->outputs(), 'id') : null;
+        $known = $outputs === null || in_array($output, $outputs, true);
+        if (!is_string($output) || preg_match(self::NAME_PATTERN, $output) !== 1 || !$known) {
+            $this->fail('package.json', "{$where}.output", 'must name an output of the simulation'
+                . ($outputs !== null ? ' (' . implode(', ', $outputs) . ')' : ''));
+            return null;
+        }
+        $range = $readout['range'] ?? null;
+        $numbers = is_array($range) && array_is_list($range) && count($range) === 2
+            && !array_filter($range, fn($v) => !is_int($v) && !is_float($v));
+        if (!$numbers || $range[0] >= $range[1]) {
+            $this->fail('package.json', "{$where}.range", 'must be [lowest, highest], what its gauge\'s dial shows');
+            return null;
+        }
+        $unit = $readout['unit'] ?? '';
+        if (!is_string($unit) || \core_text::strlen($unit) > 16 || $unit !== clean_param($unit, PARAM_NOTAGS)) {
+            $this->fail('package.json', "{$where}.unit", 'must be a short unit, at most 16 characters of plain text');
+            return null;
+        }
+        $show = $readout['show'] ?? ['gauge', 'card'];
+        if (!is_array($show) || !array_is_list($show) || !$show || array_diff($show, ['gauge', 'card'])) {
+            $this->fail('package.json', "{$where}.show", 'must list how it is shown: "gauge" and/or "card" (a simulation\'s '
+                . 'readouts have no graph over a loop)');
+            return null;
+        }
+        return ['title' => $text("{$where}.title", $readout['title'] ?? null), 'unit' => $unit, 'source' => 'sim',
+            'output' => $output, 'range' => [(float)$range[0], (float)$range[1]], 'show' => array_values(array_unique($show))];
     }
 
     /**

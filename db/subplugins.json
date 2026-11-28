@@ -2,11 +2,13 @@
     "subplugintypes": {
         "vrroomenv": "environment",
         "vrroomruntime": "runtime",
-        "vrroomtemplate": "template"
+        "vrroomtemplate": "template",
+        "vrroomsim": "sim"
     },
     "plugintypes": {
         "vrroomenv": "mod/vrroom/environment",
         "vrroomruntime": "mod/vrroom/runtime",
-        "vrroomtemplate": "mod/vrroom/template"
+        "vrroomtemplate": "mod/vrroom/template",
+        "vrroomsim": "mod/vrroom/sim"
     }
 }

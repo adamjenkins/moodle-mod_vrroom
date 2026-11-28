@@ -14,6 +14,12 @@
   live room reads the same value at the same moment, and the room's list view gives each value at the marked moments.
   Reading a gauge counts as a task event, so a question at a station ("What is the pressure at delivery?") can be
   answered from it and marked by Moodle. A teacher can hide the readouts.
+- **Simulations in exhibits**: a new kind of plugin, the simulation module, installed by a site administrator. An
+  exhibit file names a module and sets its limits; VR room shows the module's controls in the exhibit's panel and its
+  outputs on the exhibit's gauges, which tasks can use like any readout. In a live room everyone sees the same
+  simulation, also people who come in later; only a presenter's changes are shared. The first module, "Particles in a
+  box" (an ideal gas behind a piston), comes with VR room. An exhibit whose module the site lacks says so and still
+  shows.
 - **Two people stepping up to an exhibit at once go to different places**: in a live room, where each person is
   walking to is shared, so a standing place someone is on the way to counts as taken; when two choose the same place
   in the same moment, one of them is sent on to the next free place.

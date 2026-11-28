@@ -1,0 +1,141 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace mod_vrroom\local\sim;
+
+/**
+ * The installed simulation modules (sub-plugins vrroomsim) and what a package's sim block may ask of them.
+ *
+ * @package    mod_vrroom
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+final class registry {
+    /** @var string A module's name: the vrroomsim_<name> part. */
+    public const NAME_PATTERN = '/^[a-z][a-z0-9]{0,29}$/';
+
+    /** @var int Most parameters a module may have (the live record carries their values). */
+    public const MAX_PARAMS = 6;
+
+    /**
+     * The names of the installed modules.
+     *
+     * @return string[]
+     */
+    public static function names(): array {
+        return array_keys(\core_component::get_plugin_list('vrroomsim'));
+    }
+
+    /**
+     * An installed module by its name, or null.
+     *
+     * @param string $name The name.
+     * @return module|null
+     */
+    public static function get(string $name): ?module {
+        if (preg_match(self::NAME_PATTERN, $name) !== 1 || !in_array($name, self::names(), true)) {
+            return null;
+        }
+        $class = "\\vrroomsim_{$name}\\sim";
+        if (!class_exists($class)) {
+            return null;
+        }
+        $module = new $class();
+        return $module instanceof module ? $module : null;
+    }
+
+    /**
+     * Check a package's parameter limits against a module's: each named parameter is the module's, its min and max
+     * within the module's range and in order, its default within them.
+     *
+     * @param module $module The module.
+     * @param mixed $params The package's sim.params: {id: {min?, max?, default?}}.
+     * @return array [errors (string[]), kept: {id: {min, max, default}} for every module parameter]
+     */
+    public static function limits(module $module, $params): array {
+        $errors = [];
+        $kept = [];
+        if ($params !== null && (!is_array($params) || ($params && array_is_list($params)))) {
+            return [['sim.params must be an object {"<parameter>": {"min", "max", "default"}}'], []];
+        }
+        $declared = [];
+        foreach ($module->params() as $p) {
+            $declared[$p['id']] = $p;
+        }
+        foreach (array_keys($params ?? []) as $id) {
+            if (!isset($declared[$id])) {
+                $errors[] = "sim.params.{$id} is not a parameter of this module (it has: "
+                    . implode(', ', array_keys($declared)) . ')';
+            }
+        }
+        foreach ($declared as $id => $p) {
+            $given = is_array($params[$id] ?? null) ? $params[$id] : [];
+            $num = fn($v) => is_int($v) || is_float($v);
+            $min = $given['min'] ?? $p['min'];
+            $max = $given['max'] ?? $p['max'];
+            $default = $given['default'] ?? $p['default'];
+            if (!$num($min) || !$num($max) || !$num($default)) {
+                $errors[] = "sim.params.{$id}: min, max and default must be numbers";
+                continue;
+            }
+            if ($min < $p['min'] || $max > $p['max'] || $min > $max) {
+                $errors[] = "sim.params.{$id}: min and max must be within the module's {$p['min']} to {$p['max']}, min first";
+                continue;
+            }
+            if ($default < $min || $default > $max) {
+                $errors[] = "sim.params.{$id}.default must be between its min ({$min}) and max ({$max})";
+                continue;
+            }
+            $kept[$id] = ['min' => (float)$min, 'max' => (float)$max, 'default' => (float)$default];
+        }
+        return [$errors, $kept];
+    }
+
+    /**
+     * What the viewer and the editor need of an exhibit's simulation: whether the module is here, its parameters with
+     * the package's limits and their titles, its outputs.
+     *
+     * @param array $sim The exhibit's sim block (package_reader).
+     * @return array {module, version, available, kind, box, params: [{id, title, unit, min, max, step, default}],
+     *     outputs: [{id, title, unit}], budget}
+     */
+    public static function describe(array $sim): array {
+        $name = (string)($sim['module'] ?? '');
+        $module = self::get($name);
+        $view = ['module' => $name, 'version' => (int)($sim['version'] ?? 0), 'available' => false, 'kind' => '',
+            'box' => $sim['box'] ?? null, 'params' => [], 'outputs' => [], 'budget' => null];
+        if (!$module || $module->version() !== $view['version']) {
+            return $view;
+        }
+        [$errors, $limits] = self::limits($module, $sim['params'] ?? null);
+        if ($errors) {
+            return $view;
+        }
+        $component = "vrroomsim_{$name}";
+        $view['available'] = true;
+        $view['kind'] = $module->kind();
+        $view['budget'] = $module->budget();
+        foreach ($module->params() as $p) {
+            $view['params'][] = ['id' => $p['id'], 'title' => get_string('param_' . $p['id'], $component),
+                'unit' => (string)$p['unit'], 'step' => (float)$p['step']] + $limits[$p['id']];
+        }
+        foreach ($module->outputs() as $o) {
+            $view['outputs'][] = ['id' => $o['id'], 'title' => get_string('output_' . $o['id'], $component),
+                'unit' => (string)$o['unit']];
+        }
+        return $view;
+    }
+}

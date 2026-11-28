@@ -257,7 +257,13 @@ export const createGauges = (THREE, x, record, room = null) => {
     const loop = x.ex.time ? x.ex.time.loop : 1;
     const size = x.ex.size || [1, 1, 1];
     const mounted = record.mount ? record.mount.position.y : 0;
-    const readouts = (x.ex.readouts || []).map((readout) => Object.assign({}, readout, {range: rangeOf(readout.table)}));
+    // A simulation's readout (source "sim") has its dial's range from the package and its value from the simulation's
+    // outputs now (x.simout, set by exhibit.js each frame); a clip's, from its table at the moment.
+    const isSim = (r) => r.source === 'sim';
+    const readouts = (x.ex.readouts || []).map((readout) => Object.assign({}, readout,
+        {range: isSim(readout) && Array.isArray(readout.range) ? readout.range : rangeOf(readout.table || [])}));
+    const valueOf = (r, t) => (isSim(r) ? (x.simout && Number.isFinite(x.simout[r.output]) ? x.simout[r.output] : null)
+        : valueAt(r.table, t));
     const shownas = readouts.filter((r) => (r.show || []).includes('gauge'));
     const front = record.viewDistance || 1.7;
     let side = 1;
@@ -306,8 +312,8 @@ export const createGauges = (THREE, x, record, room = null) => {
                 if (!on || now - g.at < REDRAW_EVERY) {
                     return;
                 }
-                const value = valueAt(g.readout.table, t);
-                const key = `${shown(value)}|${Math.round(t / loop * 200)}`;
+                const value = valueOf(g.readout, t);
+                const key = isSim(g.readout) ? shown(value) : `${shown(value)}|${Math.round(t / loop * 200)}`;
                 if (key === g.drawn) {
                     return;
                 }
@@ -326,7 +332,7 @@ export const createGauges = (THREE, x, record, room = null) => {
          */
         values(t) {
             return readouts.map((r) => {
-                const value = valueAt(r.table, t);
+                const value = valueOf(r, t);
                 return {id: r.id, title: r.title, unit: r.unit, value: value, text: `${shown(value)} ${r.unit || ''}`.trim(),
                     card: (r.show || []).includes('card')};
             });

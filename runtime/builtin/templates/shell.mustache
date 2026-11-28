@@ -189,6 +189,11 @@
                 <input type="range" class="vrroom-exhibit-scrub" data-region="vrroom-exhibit-scrub" min="0" max="1" step="0.01" value="0" aria-label="{{#str}}exhibittime, vrroomruntime_builtin{{/str}}">
                 <div class="vrroom-exhibit-markers" data-region="vrroom-exhibit-markers" role="group" aria-label="{{#str}}exhibitmoments, vrroomruntime_builtin{{/str}}"></div>
             </div>
+            <fieldset class="vrroom-exhibit-layers d-none" data-region="vrroom-exhibit-sim">
+                <legend>{{#str}}exhibitsim, vrroomruntime_builtin{{/str}}</legend>
+                <p class="small mb-1 d-none" data-region="vrroom-exhibit-simnote"></p>
+                <div data-region="vrroom-exhibit-simlist"></div>
+            </fieldset>
             <fieldset class="vrroom-exhibit-layers" data-region="vrroom-exhibit-layers">
                 <legend>{{#str}}exhibitlayers, vrroomruntime_builtin{{/str}}</legend>
                 <div data-region="vrroom-exhibit-layerlist"></div>

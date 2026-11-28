@@ -775,10 +775,10 @@ const start = (root, api, response, strings) => {
         if (!exhibits.length && features.packages) {
             return upload();
         }
-        return getStrings(['editorexhibitchoose', 'editorexhibitupload', 'editorexhibitlibrary', 'editorexhibitnone']
-            .map((key) => ({key: key, component: 'mod_vrroom'})))
-            .then(([title, uploadlabel, library, none]) => ModalSaveCancel.create({title: title,
-                body: exhibitChoices(exhibits, uploadlabel, library, none).outerHTML, show: true, removeOnClose: true}))
+        return getStrings(['editorexhibitchoose', 'editorexhibitupload', 'editorexhibitlibrary', 'editorexhibitnone',
+            'editorexhibitneedssim'].map((key) => ({key: key, component: 'mod_vrroom'})))
+            .then(([title, uploadlabel, library, none, needs]) => ModalSaveCancel.create({title: title,
+                body: exhibitChoices(exhibits, uploadlabel, library, none, needs).outerHTML, show: true, removeOnClose: true}))
             .then((modal) => waitForChoice(modal, exhibits))
             .then((choice) => (choice === 'upload' ? upload() : choice))
             .catch((e) => {
@@ -794,15 +794,19 @@ const start = (root, api, response, strings) => {
      * @param {string} uploadlabel The upload button's label.
      * @param {string} library "site library".
      * @param {string} none What to say when there are none.
+     * @param {string} needs What an exhibit whose simulation module is missing says ({$a}: the module).
      * @returns {HTMLElement}
      */
-    const exhibitChoices = (exhibits, uploadlabel, library, none) => {
+    const exhibitChoices = (exhibits, uploadlabel, library, none, needs) => {
         const body = document.createElement('div');
         if (!exhibits.length) {
             const p = document.createElement('p');
             p.textContent = none;
             body.append(p);
         }
+        // An exhibit whose simulation module this site lacks cannot be placed: shown greyed out, saying which module.
+        const missing = (e) => !!(e.sim && !e.sim.available);
+        const first = exhibits.findIndex((e) => !missing(e));
         exhibits.forEach((e, i) => {
             const label = document.createElement('label');
             label.className = 'd-flex align-items-center gap-2 mb-2';
@@ -810,7 +814,8 @@ const start = (root, api, response, strings) => {
             radio.type = 'radio';
             radio.name = 'vrroom-exhibit-choice';
             radio.value = e.key;
-            radio.checked = i === 0;
+            radio.checked = i === first;
+            radio.disabled = missing(e);
             const img = document.createElement('img');
             img.src = e.previewurl;
             img.alt = '';
@@ -818,7 +823,11 @@ const start = (root, api, response, strings) => {
             img.height = 54;
             img.style.objectFit = 'cover';
             const text = document.createElement('span');
-            text.textContent = `${e.title} (${e.version})${e.library ? ` · ${library}` : ''}`;
+            text.textContent = `${e.title} (${e.version})${e.library ? ` · ${library}` : ''}`
+                + (missing(e) ? ` · ${String(needs).replace('{$a}', e.sim.module)}` : '');
+            if (missing(e)) {
+                label.classList.add('text-body-secondary');
+            }
             label.append(radio, img, text);
             body.append(label);
         });

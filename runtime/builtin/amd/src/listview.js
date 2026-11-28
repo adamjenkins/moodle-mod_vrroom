@@ -108,7 +108,9 @@ const exhibitContext = (item) => {
     }
     const markers = (item.exhibit.time && item.exhibit.time.markers) || [];
     const offered = !item.tools || item.tools.readouts !== false;
-    const readouts = offered ? item.exhibit.readouts || [] : [];
+    // A simulation's readouts have no table over moments (they come from the running simulation, in 3D only).
+    const readouts = offered ? (item.exhibit.readouts || []).filter((r) => r.source !== 'sim') : [];
+    const sim = item.exhibit.sim && item.exhibit.sim.available ? item.exhibit.sim : null;
     const inside = (!item.tools || item.tools.inside !== false) ? item.exhibit.inside || null : null;
     return {
         summary: plainText(item.exhibit.summary || ''),
@@ -123,6 +125,11 @@ const exhibitContext = (item) => {
         hasinside: !!inside,
         insidescale: inside ? Math.round(inside.scale || 1) : 0,
         insiderides: inside ? (inside.rides || []).map((r) => ({title: plainText(r.title || r.id)})) : [],
+        // Its simulation (slice 7): it runs in the 3D room only; the list says what can be changed, and how far.
+        hassim: !!sim,
+        simparams: sim ? sim.params.map((p) => ({title: plainText(p.title || p.id),
+            range: plainText(`${p.min}–${p.max} ${p.unit || ''}`.trim()), start: plainText(`${p.default} ${p.unit || ''}`.trim())}))
+            : [],
     };
 };
 

@@ -58,6 +58,77 @@ final class exhibit_test extends \advanced_testcase {
     }
 
     /**
+     * The test gas (slice 7): its simulation read with the package's limits, its readouts from the simulation, and the
+     * description the viewer gets (the module here, its parameters titled, an hour's clock with no clip); then what is
+     * refused, and a module the site lacks kept with a warning ("needs the simulation module").
+     */
+    public function test_gas_simulation_reads_and_refusals(): void {
+        $this->resetAfterTest();
+        $read = package_reader::read($this->pump(null, 'test-gas-0.1.0'), make_request_directory());
+        $this->assertTrue($read['ok'], json_encode($read['errors']));
+        $sim = $read['exhibit']['sim'];
+        $this->assertSame('particles', $sim['module']);
+        $this->assertSame(1, $sim['version']);
+        $this->assertSame(['min' => 150.0, 'max' => 600.0, 'default' => 300.0], $sim['params']['temperature']);
+        $this->assertSame(['min' => 0.4, 'max' => 1.0, 'default' => 1.0], $sim['params']['volume']);
+        $this->assertSame(['pressure', 'speed'], array_column($read['exhibit']['readouts'], 'id'));
+        $this->assertSame('sim', $read['exhibit']['readouts'][0]['source']);
+        $this->assertSame('meanspeed', $read['exhibit']['readouts'][1]['output']);
+        $this->assertSame([0.0, 1000.0], $read['exhibit']['readouts'][0]['range']);
+
+        $view = \mod_vrroom\local\sim\registry::describe($sim);
+        $this->assertTrue($view['available']);
+        $this->assertSame('measured', $view['kind']);
+        $this->assertSame(['particles', 'temperature', 'volume'], array_column($view['params'], 'id'));
+        $this->assertSame('Temperature', $view['params'][1]['title']);
+        $this->assertSame(150.0, $view['params'][1]['min']);
+        $this->assertSame(['pressure', 'meanspeed'], array_column($view['outputs'], 'id'));
+
+        $cases = [
+            'within the module\'s 100 to 1000' => function ($zip, &$package) {
+                $package['sim']['params']['temperature']['max'] = 5000;
+            },
+            'is not a parameter of this module' => function ($zip, &$package) {
+                $package['sim']['params']['gravity'] = ['min' => 1, 'max' => 2, 'default' => 1];
+            },
+            'must be between its min' => function ($zip, &$package) {
+                $package['sim']['params']['volume']['default'] = 0.2;
+            },
+            'must be 1: this site\'s particles module is version 1' => function ($zip, &$package) {
+                $package['sim']['version'] = 2;
+            },
+            'must lie within the exhibit\'s size' => function ($zip, &$package) {
+                $package['sim']['box']['size'][0] = 3;
+            },
+            'must name an output of the simulation (pressure, meanspeed)' => function ($zip, &$package) {
+                $package['readouts'][0]['output'] = 'density';
+            },
+            'have no graph over a loop' => function ($zip, &$package) {
+                $package['readouts'][0]['show'] = ['graph'];
+            },
+            'must be [lowest, highest]' => function ($zip, &$package) {
+                $package['readouts'][0]['range'] = [10, 5];
+            },
+            'must ask for the same version of particles' => function ($zip, &$package) {
+                $package['requires']['sim']['particles'] = '2';
+            },
+        ];
+        foreach ($cases as $expected => $change) {
+            $this->assertStringContainsString($expected, $this->refusal($this->pump($change, 'test-gas-0.1.0')), $expected);
+        }
+
+        // A module this site does not have: kept, with a warning, and described as not available.
+        $read = package_reader::read($this->pump(function ($zip, &$package) {
+            $package['sim']['module'] = 'nosuchsim';
+            unset($package['requires']);
+            $package['readouts'] = [];
+        }, 'test-gas-0.1.0'), make_request_directory());
+        $this->assertTrue($read['ok'], json_encode($read['errors']));
+        $this->assertStringContainsString('needs the simulation module nosuchsim', json_encode($read['warnings']));
+        $this->assertFalse(\mod_vrroom\local\sim\registry::describe($read['exhibit']['sim'])['available']);
+    }
+
+    /**
      * The refusal messages of a package, one string.
      *
      * @param string $zip The package.
@@ -107,7 +178,7 @@ final class exhibit_test extends \advanced_testcase {
             'must be the id of one of the layers' => function ($zip, &$package) {
                 $package['parts'][1]['layer'] = 'nolayer';
             },
-            'is not shown by this version of VR room yet' => function ($zip, &$package) {
+            'must be the module\'s major version' => function ($zip, &$package) {
                 $package['sim'] = ['module' => 'particles'];
             },
             'a free plane is not shown by this version' => function ($zip, &$package) {
@@ -125,7 +196,7 @@ final class exhibit_test extends \advanced_testcase {
             'fact sheet' => function ($zip, &$package) {
                 $zip->deleteName('FACTS.md');
             },
-            '"sim" readouts come with simulations' => function ($zip, &$package) {
+            'needs the exhibit\'s sim' => function ($zip, &$package) {
                 $package['readouts'][0]['source'] = 'sim';
             },
             'the seconds rising within the loop' => function ($zip, &$package) {
