@@ -49,7 +49,7 @@ const SEATED_EYE = 0.8;
  * Create the outside view.
  *
  * @param {Object} THREE three.js namespace.
- * @param {Object} env {camera (the visitor's own), canvas, scene (where the avatar goes), button, seatOf() (the
+ * @param {Object} env {camera (the visitor's own), canvas, stage, scene (where the avatar goes), button, seatOf() (the
  *     seat sat on: {position, yaw} or null), look() → {yaw, pitch} (the visitor's own look), obstacles() (meshes),
  *     selflook {appearance, picture, assets}, name, isXr(), loadModel() → Promise of live/avatarmodel, announce(text),
  *     strings {on, off}}
@@ -65,6 +65,10 @@ export const createSelfView = (THREE, env) => {
     let loading = null;
 
     const setButton = () => {
+        // The outside view hides the reticle (it would sit on the back of one's own head).
+        if (env.stage) {
+            env.stage.classList.toggle('vrroom-selfview', on);
+        }
         if (!env.button) {
             return;
         }
@@ -91,7 +95,7 @@ export const createSelfView = (THREE, env) => {
             } catch (e) {
                 assets = null;
             }
-            avatar = model.createAvatar(THREE, appearance, {name: env.name || '', pictureurl: look.picture || '',
+            avatar = model.createAvatar(THREE, appearance, {name: look.name || env.name || '', pictureurl: look.picture || '',
                 seed: 'self', assets: assets || undefined});
             avatar.group.visible = false;
             env.scene.add(avatar.group);

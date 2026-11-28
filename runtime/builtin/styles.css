@@ -1783,3 +1783,14 @@ html.vrroom-noscroll body {
     right: 0.35rem;
     padding: 0 0.5rem;
 }
+
+/* The outside view (selfview.js): no reticle; the pressed See yourself button in the toolbar's active amber. */
+.vrroom-selfview .vrroom-crosshair {
+    display: none;
+}
+
+.vrroom-standup [aria-pressed="true"] {
+    background-color: #ffc107;
+    border-color: #ffc107;
+    color: #212529;
+}

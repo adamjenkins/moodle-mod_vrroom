@@ -198,6 +198,31 @@ const triangleDistance2 = (px, pz, t) => {
 };
 
 /**
+ * The height range of an upright triangle on the vertical line through a point of its plan: the heights where its
+ * edges pass (within 2 cm in plan) over the point, or null when fewer than two do (then its whole height counts).
+ *
+ * @param {Float64Array} tri The triangle's corners [x, y, z] × 3.
+ * @param {number} cx X of the point.
+ * @param {number} cz Z of the point.
+ * @returns {number[]|null} [low, high]
+ */
+export const uprightRange = (tri, cx, cz) => {
+    const ys = [];
+    for (let e = 0; e < 3; e++) {
+        const a = e * 3;
+        const b = ((e + 1) % 3) * 3;
+        const dx = tri[b] - tri[a];
+        const dz = tri[b + 2] - tri[a + 2];
+        const length = dx * dx + dz * dz;
+        const t = length > 1e-12 ? Math.max(0, Math.min(1, ((cx - tri[a]) * dx + (cz - tri[a + 2]) * dz) / length)) : 0;
+        if (Math.hypot(tri[a] + dx * t - cx, tri[a + 2] + dz * t - cz) < 0.02) {
+            ys.push(tri[a + 1] + (tri[b + 1] - tri[a + 1]) * t);
+        }
+    }
+    return ys.length >= 2 ? [Math.min(...ys), Math.max(...ys)] : null;
+};
+
+/**
  * Make the navigation of the current room.
  *
  * Options: obstacles() → THREE.Mesh[] (as controls.js), posts() → [{x, z, r, y0, y1}], walkmesh() → the walk
@@ -445,6 +470,15 @@ export const createNav = (THREE, options) => {
                     }
                     let lo = ymin;
                     let hi = ymax;
+                    if (upright) {
+                        // A wall's big triangles round a door: only the triangle's own height at this point of the wall
+                        // counts, not its whole height (VR EnvRooms, 2026-11-28).
+                        const range = uprightRange(tri, closestpoint[0], closestpoint[1]);
+                        if (range) {
+                            lo = range[0];
+                            hi = range[1];
+                        }
+                    }
                     if (!upright) {
                         const y = tri[1] - (normalx * (closestpoint[0] - tri[0]) + normalz * (closestpoint[1] - tri[2])) / normaly;
                         const spread = 2 * clear * slope;

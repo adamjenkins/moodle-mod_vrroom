@@ -170,6 +170,8 @@ class runtime extends base {
             $context
         );
         $config['selflook'] = $self['self'] ?? ['appearance' => '', 'picture' => '', 'assets' => ''];
+        // The name on the own avatar's plate in that view, as others see it.
+        $config['selflook']['name'] = fullname($user, has_capability('moodle/site:viewfullnames', $context));
         return new launch_descriptor(launch_descriptor::TYPE_INLINE, $config);
     }
 }

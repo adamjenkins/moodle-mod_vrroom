@@ -63,6 +63,7 @@ import {init as initOutline} from 'mod_vrroom/editor_outline';
 import {init as initView, isWebGLAvailable} from 'mod_vrroom/editor_view';
 import {init as initLogic} from 'mod_vrroom/editor_logic';
 import {init as initSlots} from 'mod_vrroom/editor_slots';
+import {init as initCharacters} from 'mod_vrroom/editor_characters';
 import {applyLabels, getLabelHTML, labelOf, setLabels} from 'mod_vrroom/editor_labels';
 
 /** Kind => lang string naming it. */
@@ -1617,6 +1618,8 @@ const start = (root, api, response, strings) => {
     // assets, so only VR room's own editor takes them (not an editor another plugin runs with its backend).
     initSlots(region(root, 'vrroom-editor-slots'), model, context, {view: view, chooseAsset: chooseAsset,
         announce: announce, showMessage: showMessage, cmid: api.own ? api.cmid : 0});
+    // The people in the room (scripted characters).
+    initCharacters(region(root, 'vrroom-editor-characters'), model, context, {view: view, announce: announce});
     let logic = Promise.resolve(null);
     if (features.logic) {
         const logicapi = initLogic(region(root, 'vrroom-editor-logic'), model, {

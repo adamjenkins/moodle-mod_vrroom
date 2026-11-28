@@ -44,7 +44,8 @@
     * data-region="vrroom-editor-status", "vrroom-editor-attempts", "vrroom-editor-room", "vrroom-editor-outline",
       "vrroom-editor-stage", "vrroom-editor-canvas", "vrroom-editor-message", "vrroom-editor-inspector",
       "vrroom-editor-tasks", "vrroom-editor-logic", "vrroom-editor-live", "vrroom-editor-note", "vrroom-editor-notetext",
-      "vrroom-editor-slots" (the picture slot list, mod_vrroom/editor_slots)
+      "vrroom-editor-slots" (the picture slot list, mod_vrroom/editor_slots), "vrroom-editor-characters" (the people,
+      mod_vrroom/editor_characters)
 
     Context variables required for this template:
     * rootid - id of the editor's root element
@@ -163,6 +164,8 @@
             <p class="small text-body-secondary mt-1 mb-0 d-none" data-region="vrroom-editor-photohelp">{{#str}}editorphotohelp, mod_vrroom{{/str}}</p>
             <section class="vrroom-editor-slots mt-2 d-none" id="vrroom-editor-slots-{{cmid}}" data-region="vrroom-editor-slots"
                      aria-labelledby="vrroom-editor-slots-{{cmid}}-heading"></section>
+            <section class="vrroom-editor-characters mt-2 d-none" id="vrroom-editor-characters-{{cmid}}"
+                     data-region="vrroom-editor-characters" aria-labelledby="vrroom-editor-characters-{{cmid}}-heading"></section>
             <div class="alert alert-warning d-none" data-region="vrroom-editor-message" role="status"></div>
             <div class="position-absolute top-50 start-50 translate-middle bg-body border rounded shadow p-4 text-center d-none"
                  style="width: calc(100% - 2rem); max-width: 26rem;" data-region="vrroom-editor-empty">

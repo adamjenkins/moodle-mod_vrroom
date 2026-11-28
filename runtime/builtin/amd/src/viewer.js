@@ -1893,7 +1893,7 @@ const run = (p) => {
     getStrings([{key: 'selfviewon', component: 'vrroomruntime_builtin'}, {key: 'selfviewoff', component: 'vrroomruntime_builtin'}])
         .then(([on, off]) => Object.assign(selfstrings, {on: on, off: off})).catch((e) => Log.debug(e));
     const selfview = createSelfView(THREE, {
-        camera: camera, canvas: canvas, scene: scene3,
+        camera: camera, canvas: canvas, scene: scene3, stage: stage,
         button: root.querySelector('[data-action="vrroom-see-yourself"]'),
         seatOf: () => seats.seatOf(seats.current()),
         look: () => controls.getLook(),

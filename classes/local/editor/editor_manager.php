@@ -1246,7 +1246,36 @@ final class editor_manager {
             'credit' => $def['credit'],
             'creditlabel' => get_string('editorenvironmentcredit', 'mod_vrroom', $def['credit']),
             'slots' => $def['slots'] ?? [],
+            // Places a character can stand or sit: the room's role-play sides and seats.
+            'spots' => self::character_spots($def),
         ];
+    }
+
+    /**
+     * The places of a pack room a character can be put: each side of each role-play spot and each seat (staff
+     * places, behind a counter, first), with their position and yaw.
+     *
+     * @param array $def environment definition
+     * @return array list of ['spot' (roleplay:<name>:<a|b> or seat:<name>), 'label', 'position', 'yaw', 'staff']
+     */
+    private static function character_spots(array $def): array {
+        $spots = [];
+        foreach ($def['roleplay'] ?? [] as $pair) {
+            foreach (['a', 'b'] as $side) {
+                if (!isset($pair[$side]['position'])) {
+                    continue;
+                }
+                $spots[] = ['spot' => "roleplay:{$pair['name']}:{$side}", 'label' => "{$pair['name']} ({$side})",
+                    'position' => $pair[$side]['position'], 'yaw' => (float)$pair[$side]['yaw'],
+                    'staff' => !empty($pair[$side]['staff'])];
+            }
+        }
+        foreach ($def['seats'] ?? [] as $seat) {
+            $spots[] = ['spot' => "seat:{$seat['name']}", 'label' => $seat['name'], 'position' => $seat['position'],
+                'yaw' => (float)$seat['yaw'], 'staff' => !empty($seat['staff'])];
+        }
+        usort($spots, fn($a, $b) => [(int)!$a['staff'], $a['label']] <=> [(int)!$b['staff'], $b['label']]);
+        return $spots;
     }
 
     /**
