@@ -62,6 +62,7 @@ import {findSpot, insideBounds} from 'vrroomruntime_builtin/spawn';
 import {WALK_STEP} from 'vrroomruntime_builtin/environment';
 import {createNav} from 'vrroomruntime_builtin/nav';
 import {playThud} from 'vrroomruntime_builtin/sound';
+import {roomStairs, stairAt, stairTarget} from 'vrroomruntime_builtin/stairs';
 
 /** Walking speed in metres per second. */
 const WALK = 2.5;
@@ -162,6 +163,12 @@ const ROUTE_RAMP = 0.4;
 const ROUTE_SLOW = 0.8;
 /** @var {number} How close the walker comes to a turning point before heading for the next one (m). */
 const ROUTE_CORNER = 0.2;
+/** @var {number} How many times a route stopped short of a waypoint is planned again from where the walker stands. */
+const ROUTE_REPLANS = 2;
+/** @var {number} Seconds a blocked route waits (someone on the stairs moves on) before it is planned again. */
+const ROUTE_WAIT = 0.6;
+/** @var {number} Milliseconds between two looks at what is under the pointer (the stairs hint). */
+const HOVER_EVERY = 120;
 /** @var {number} Seconds of the turn towards what the walker was taken to. */
 const FACE_TIME = 0.5;
 /** @var {number} How far the view gives back on a bump (m). */
@@ -286,6 +293,8 @@ export const attach = (camera, canvas, options = {}) => {
     // index, length, speed, time, face: THREE.Vector3|null, id}, or null. A walk asked for while flying waits
     // for the landing in queued.
     let route = null;
+    let stairscache = null;
+    let hoverat = 0;
     // A ride along a fixed path (a slide down a pole): {points, lengths, total, time, duration, done}.
     let ride = null;
     // Sitting on a seat ({onLeave(reason)}): the walker stays put, looking about; a move asks to stand up.
@@ -1322,6 +1331,27 @@ export const attach = (camera, canvas, options = {}) => {
     };
 
     /**
+     * Plan the route again from where the walker stands (a route stopped by a corner), at most ROUTE_REPLANS times.
+     *
+     * @returns {boolean} whether a new route goes on
+     */
+    const replanRoute = () => {
+        const tries = (route.replans || 0) + 1;
+        if (tries > ROUTE_REPLANS) {
+            return false;
+        }
+        const goal = route.points[route.points.length - 1];
+        const face = route.face;
+        const path = nav.findPath([position.x, position.y, position.z], [goal.x, goal.y, goal.z]);
+        if (!path || path.points.length < 2) {
+            return false;
+        }
+        followRoute(path.points, face);
+        route.replans = tries;
+        return true;
+    };
+
+    /**
      * Walking along the route; a walk that an obstacle stops (no progress) ends there with a bump.
      *
      * @param {number} step Seconds of this frame.
@@ -1352,10 +1382,25 @@ export const attach = (camera, canvas, options = {}) => {
         const moved = moveBy(wantx, wantz);
         clamp(position);
         if (!moved) {
+            // Blocked short of a waypoint: wait a moment (someone in the way on the stairs moves on), then plan
+            // again from here (a corner the path passes too closely), twice at most, before giving up with a bump.
+            route.stuck = (route.stuck || 0) + step;
+            if (route.stuck < ROUTE_WAIT) {
+                return;
+            }
+            route.stuck = 0;
+            if (replanRoute()) {
+                return;
+            }
             checkBump(fromx, fromz, wantx, wantz);
+            // It cannot get there: it ends facing where it was going.
+            if (!route.face) {
+                route.face = route.points[route.points.length - 1];
+            }
             endRoute();
             return;
         }
+        route.stuck = 0;
         if (last && distance <= Math.max(0.05, move)) {
             endRoute();
             return;
@@ -1958,9 +2003,147 @@ export const attach = (camera, canvas, options = {}) => {
         startWalk(goal);
     };
 
+    /**
+     * The room's staircases (stairs.js): declared by the room, else found in its walk mesh; made once per walk mesh.
+     *
+     * @returns {Object[]}
+     */
+    const stairsNow = () => {
+        const wm = walkmesh();
+        const declared = typeof options.stairs === 'function' ? options.stairs() : null;
+        if (!stairscache || stairscache.wm !== wm || stairscache.declared !== declared) {
+            stairscache = {wm: wm, declared: declared,
+                list: roomStairs(declared, wm && typeof wm.corners === 'function' ? wm.corners() : null)};
+        }
+        return stairscache.list;
+    };
+
+    /**
+     * What the ray under the pointer meets first: the room's geometry or the walk mesh; and the staircase it is on.
+     *
+     * @returns {Object|null} {stair, point: [x, y, z]} or null
+     */
+    const stairUnderRay = () => {
+        const stairs = stairsNow();
+        if (!stairs.length) {
+            return null;
+        }
+        let best = null;
+        const meshes = obstacles() || [];
+        if (meshes.length) {
+            const hit = withDoubleSided(meshes, () => {
+                probe.set(raycaster.ray.origin, raycaster.ray.direction);
+                probe.near = 0;
+                probe.far = 60;
+                return probe.intersectObjects(meshes, false)[0] || null;
+            });
+            if (hit) {
+                const names = [];
+                for (let o = hit.object; o; o = o.parent) {
+                    if (o.name) {
+                        names.push(o.name);
+                    }
+                }
+                best = {distance: hit.distance, point: hit.point, names: names};
+            }
+        }
+        const wm = walkmesh();
+        const floorhit = wm ? wm.raycast(raycaster.ray, 60) : null;
+        if (floorhit && (!best || floorhit.distance < best.distance)) {
+            best = {distance: floorhit.distance, point: floorhit.point, names: []};
+        }
+        if (!best) {
+            return null;
+        }
+        const point = [best.point.x, best.point.y, best.point.z];
+        const stair = stairAt(stairs, point, best.names);
+        return stair ? {stair: stair, point: point} : null;
+    };
+
+    /**
+     * The way a landing leads from a point: of 16 headings, the one with the longest run of walkable floor at its
+     * level (up to 4 m), straight on (the stairs' own direction) when it is as good as the best.
+     *
+     * @param {Object} at THREE.Vector3 on the landing.
+     * @param {number[]} onward [dx, dz] the stairs' direction there.
+     * @returns {number[]} [dx, dz] unit
+     */
+    const openWay = (at, onward) => {
+        const wm = walkmesh();
+        const run = (dx, dz) => {
+            if (!wm) {
+                return 4;
+            }
+            let d = 0;
+            while (d < 4 && wm.heightAt(at.x + dx * (d + 0.25), at.z + dz * (d + 0.25), at.y, 0.3) !== null) {
+                d += 0.25;
+            }
+            return d;
+        };
+        const length = Math.hypot(onward[0], onward[1]) || 1;
+        let best = [onward[0] / length, onward[1] / length];
+        let bestrun = run(best[0], best[1]);
+        for (let h = 0; h < 16; h++) {
+            const a = h * Math.PI / 8;
+            const d = run(Math.sin(a), Math.cos(a));
+            if (d > bestrun + 0.5) {
+                best = [Math.sin(a), Math.cos(a)];
+                bestrun = d;
+            }
+        }
+        return best;
+    };
+
+    /**
+     * Walk all the way up or down a staircase clicked at a point (owner, 2026-11-28).
+     *
+     * @param {Object} stair The staircase.
+     * @param {number[]} point Where it was clicked.
+     * @returns {string} 'up' or 'down'
+     */
+    const walkStairs = (stair, point) => {
+        const target = stairTarget(stair, [position.x, position.y, position.z], point);
+        const goal = new THREE.Vector3(target.goal[0], target.goal[1], target.goal[2]);
+        const onward = [target.face[0] - target.goal[0], target.face[2] - target.goal[2]];
+        const face = openWay(goal, onward);
+        startWalk(goal, {face: new THREE.Vector3(goal.x + face[0], goal.y, goal.z + face[1]), nojump: true});
+        if (typeof options.onStairHover === 'function') {
+            options.onStairHover(null);
+        }
+        if (typeof options.onStairs === 'function') {
+            options.onStairs(target.dir);
+        }
+        return target.dir;
+    };
+
+    /**
+     * Over a staircase the pointer says where a click would go (options.onStairHover(dir or null, x, y)), at most
+     * every HOVER_EVERY ms.
+     *
+     * @param {PointerEvent} e The move.
+     */
+    const hoverStairs = (e) => {
+        if (typeof options.onStairHover !== 'function' || !walk || movement !== 'walk' || Date.now() - hoverat < HOVER_EVERY) {
+            return;
+        }
+        hoverat = Date.now();
+        const p = ndc(e.clientX, e.clientY);
+        camera.updateMatrixWorld(true);
+        raycaster.setFromCamera(new THREE.Vector2(p.x, p.y), camera);
+        const onstairs = stairUnderRay();
+        options.onStairHover(onstairs ? stairTarget(onstairs.stair, [position.x, position.y, position.z],
+            onstairs.point).dir : null, e.clientX, e.clientY);
+    };
+
     const walkToFloor = (point) => {
         camera.updateMatrixWorld(true);
         raycaster.setFromCamera(new THREE.Vector2(point.x, point.y), camera);
+        // A click anywhere on a staircase takes the walker all the way up or down it.
+        const onstairs = stairUnderRay();
+        if (onstairs) {
+            walkStairs(onstairs.stair, onstairs.point);
+            return;
+        }
         const wm = walkmesh();
         if (wm) {
             walkToWalkMesh(wm);
@@ -2061,6 +2244,9 @@ export const attach = (camera, canvas, options = {}) => {
             }
             return;
         }
+        if (!drag && e.pointerType !== 'touch') {
+            hoverStairs(e);
+        }
         if (!drag || e.pointerId !== drag.id) {
             return;
         }
@@ -2118,6 +2304,11 @@ export const attach = (camera, canvas, options = {}) => {
         }
     };
     listen(canvas, 'pointerup', (e) => endDrag(e, false));
+    listen(canvas, 'pointerleave', () => {
+        if (typeof options.onStairHover === 'function') {
+            options.onStairHover(null);
+        }
+    });
     listen(canvas, 'pointercancel', (e) => endDrag(e, true));
 
     // The wheel zooms while walking is off (it scrolls the page otherwise).
@@ -2405,6 +2596,25 @@ export const attach = (camera, canvas, options = {}) => {
             // can be closer than that to the side: only a spot in or right against geometry is refused.
             return withDoubleSided(meshes, (originals) => roomToStand(meshes, originals, x, z, false, STANDCLEARANCE, false));
         },
+
+        /**
+         * Walk all the way up or down the staircase at a point, as a click there would (tests).
+         *
+         * @param {number[]} pos A point on, beside or under a flight.
+         * @param {string[]} [names] Names of the node hit and its ancestors.
+         * @returns {string|null} 'up', 'down', or null (no staircase there)
+         */
+        walkToStairsAt(pos, names = []) {
+            const stair = stairAt(stairsNow(), pos, names);
+            return stair ? walkStairs(stair, pos) : null;
+        },
+
+        /**
+         * The room's staircases (stairs.js), for tests and the headset's pointer.
+         *
+         * @returns {Object[]}
+         */
+        stairs: () => stairsNow(),
 
         /**
          * Walk to a floor point along a path round the furniture (a station approach, "take me there").

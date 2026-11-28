@@ -268,6 +268,14 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
                 break;
             }
         }
+        // A landing on a staircase offers its far end instead (options.retargetLanding: [x, y, z] → the landing).
+        if (landing && typeof options.retargetLanding === 'function') {
+            const far = options.retargetLanding([landing.x, landing.y, landing.z]);
+            if (Array.isArray(far)) {
+                landing = new THREE.Vector3(far[0], far[1], far[2]);
+                points[count - 1].copy(landing);
+            }
+        }
         const valid = !!landing && inBounds(landing) && (!walk || headroomFree(entry, landing));
         return {count: count, landing: landing, valid: valid};
     };

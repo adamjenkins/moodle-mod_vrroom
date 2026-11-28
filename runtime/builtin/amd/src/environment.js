@@ -599,6 +599,14 @@ export const createWalk = (THREE, root) => {
         triangles: total,
 
         /**
+         * The walkable triangles, [ax, ay, az, bx, by, bz, cx, cy, cz] each, in room coordinates (read only: stairs.js
+         * finds the flights in them).
+         *
+         * @returns {Float32Array|number[]}
+         */
+        corners: () => tris,
+
+        /**
          * The walkable height under a point nearest to a height.
          *
          * @param {number} x Point x.

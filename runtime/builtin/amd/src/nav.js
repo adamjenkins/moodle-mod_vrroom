@@ -54,6 +54,14 @@ const CLEAR = 0.3;
 const BAND_LOW = 0.4;
 /** @var {number} Highest obstacle height above a node's floor that blocks it (m). */
 const BAND_HIGH = 1.2;
+// Extra path cost (m) of a cell next to an edge (a wall, the mesh's edge) and of the band beyond it: paths keep to the
+// middle of doors and corridors, so the walker has room to pass corners (owner, 2026-11-28).
+/** @var {number[]} Edge costs. */
+const EDGE_COST = [0.4, 0.15];
+/** @var {number} Spacing (m) of the walk-mesh tests along a step from cell to cell (the walker's moves are about this). */
+const LINK_SAMPLE = 0.04;
+/** @var {number} A straightened segment keeps this far (m) to each side on free floor, or the path keeps its turns. */
+const LINE_MARGIN = 0.15;
 /** @var {number} Least clearance (m) kept from a room's own geometry when its walk mesh is already cut back. */
 const MIN_CLEAR = 0.05;
 /** @var {number} How far (m) above and below a ray's height an obstacle still counts as in its way. */
@@ -411,6 +419,7 @@ export const createNav = (THREE, options) => {
             }
         }
         const blocked = new Uint8Array(nodes);
+        const near = new Uint8Array(nodes);
         const lowest = floormin + Math.min(BAND_LOW, ...(k.rays || [BAND_LOW])) - RAY_SLACK;
         const highest = floormax + Math.max(BAND_HIGH, ...(k.rays || [BAND_HIGH])) + RAY_SLACK;
         const tri = new Float64Array(9);
@@ -453,10 +462,13 @@ export const createNav = (THREE, options) => {
             }
             const upright = Math.abs(normaly) / length < 0.2;
             const slope = upright ? 0 : Math.hypot(normalx, normalz) / Math.abs(normaly);
-            const ix0 = Math.max(0, Math.floor((Math.min(tri[0], tri[3], tri[6]) - clear - minx) / cell));
-            const ix1 = Math.min(nx - 1, Math.floor((Math.max(tri[0], tri[3], tri[6]) + clear - minx) / cell));
-            const iz0 = Math.max(0, Math.floor((Math.min(tri[2], tri[5], tri[8]) - clear - minz) / cell));
-            const iz1 = Math.min(nz - 1, Math.floor((Math.max(tri[2], tri[5], tri[8]) + clear - minz) / cell));
+            // Within clear a node is blocked; on a cut-back walk mesh, between clear and the walker's whole radius it is
+            // only "near" (the mesh may not be cut round this piece: a stair's newel post, a rail).
+            const outer = Math.max(clear, radius);
+            const ix0 = Math.max(0, Math.floor((Math.min(tri[0], tri[3], tri[6]) - outer - minx) / cell));
+            const ix1 = Math.min(nx - 1, Math.floor((Math.max(tri[0], tri[3], tri[6]) + outer - minx) / cell));
+            const iz0 = Math.max(0, Math.floor((Math.min(tri[2], tri[5], tri[8]) - outer - minz) / cell));
+            const iz1 = Math.min(nz - 1, Math.floor((Math.max(tri[2], tri[5], tri[8]) + outer - minz) / cell));
             for (let iz = iz0; iz <= iz1; iz++) {
                 const pz = minz + (iz + 0.5) * cell;
                 for (let ix = ix0; ix <= ix1; ix++) {
@@ -467,9 +479,11 @@ export const createNav = (THREE, options) => {
                         continue;
                     }
                     const px = minx + (ix + 0.5) * cell;
-                    if (triangleDistance2(px, pz, tri) > clear * clear) {
+                    const d2 = triangleDistance2(px, pz, tri);
+                    if (d2 > outer * outer) {
                         continue;
                     }
+                    const inside = d2 <= clear * clear;
                     let lo = ymin;
                     let hi = ymax;
                     if (upright) {
@@ -483,13 +497,13 @@ export const createNav = (THREE, options) => {
                     }
                     if (!upright) {
                         const y = tri[1] - (normalx * (closestpoint[0] - tri[0]) + normalz * (closestpoint[1] - tri[2])) / normaly;
-                        const spread = 2 * clear * slope;
+                        const spread = 2 * outer * slope;
                         lo = Math.max(ymin, y - spread);
                         hi = Math.min(ymax, y + spread);
                     }
                     for (let n = first; n < last; n++) {
                         if (!blocked[n] && inWay(lo, hi, nodey[n])) {
-                            blocked[n] = 1;
+                            (inside ? blocked : near)[n] = 1;
                         }
                     }
                 }
@@ -558,7 +572,7 @@ export const createNav = (THREE, options) => {
         });
         return {
             key: k, minx: minx, minz: minz, cell: cell, nx: nx, nz: nz, start: start, nodey: nodey,
-            nodecolumn: nodecolumn, blocked: blocked, nodes: nodes,
+            nodecolumn: nodecolumn, blocked: blocked, near: near, nodes: nodes,
             g: new Float32Array(nodes), parent: new Int32Array(nodes), seen: new Uint32Array(nodes),
             closed: new Uint32Array(nodes), stamp: 0,
         };
@@ -649,7 +663,74 @@ export const createNav = (THREE, options) => {
         const cut = gr.key && gr.key.cut > 0;
         const corner1 = side1 < 0 && (!cut || blockedAt(gr, ix + dx, iz, y, step));
         const corner2 = side2 < 0 && (!cut || blockedAt(gr, ix, iz + dz, y, step));
-        return corner1 || corner2;
+        if (corner1 || corner2) {
+            return true;
+        }
+        // With a side off the mesh, the diagonal itself must stay on the walk mesh (the walker cannot leave it).
+        if (cut && (side1 < 0 || side2 < 0)) {
+            return !onWalk(gr, gr.minx + (ix + 0.5 + dx / 2) * gr.cell, gr.minz + (iz + 0.5 + dz / 2) * gr.cell, y);
+        }
+        return false;
+    };
+
+    /**
+     * Whether a straight walk from a to b stays on the grid's walk mesh (every LINK_SAMPLE m; true without a walk mesh).
+     *
+     * @param {Object} gr Grid.
+     * @param {number[]} a [x, y, z]
+     * @param {number[]} b [x, y, z]
+     * @returns {boolean}
+     */
+    const segmentOnWalk = (gr, a, b) => {
+        if (!gr.key || !gr.key.wm) {
+            return true;
+        }
+        const samples = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[2] - a[2]) / LINK_SAMPLE));
+        for (let i = 1; i <= samples; i++) {
+            const f = i / samples;
+            if (!onWalk(gr, a[0] + (b[0] - a[0]) * f, a[2] + (b[2] - a[2]) * f, a[1] + (b[1] - a[1]) * f)) {
+                return false;
+            }
+        }
+        return true;
+    };
+
+    /**
+     * Whether the walker can step from a node to its neighbour on the walk mesh (no gap between them: a row cut back
+     * from its riser, a mesh's notch). Worked out when first asked and kept per grid; always true without a walk mesh.
+     *
+     * @param {Object} gr Grid.
+     * @param {number} n From node.
+     * @param {number} m To node.
+     * @param {number} k Which of the eight neighbours.
+     * @returns {boolean}
+     */
+    const linked = (gr, n, m, k) => {
+        if (!gr.key || !gr.key.wm) {
+            return true;
+        }
+        if (!gr.links) {
+            gr.links = new Uint8Array(gr.nodes * 8);
+        }
+        const at = n * 8 + k;
+        if (!gr.links[at]) {
+            gr.links[at] = segmentOnWalk(gr, centre(gr, n), centre(gr, m)) ? 1 : 2;
+        }
+        return gr.links[at] === 1;
+    };
+
+    /**
+     * Whether a point is on the grid's walk mesh within a step of a height (true when there is no walk mesh).
+     *
+     * @param {Object} gr Grid.
+     * @param {number} x X.
+     * @param {number} z Z.
+     * @param {number} y Height.
+     * @returns {boolean}
+     */
+    const onWalk = (gr, x, z, y) => {
+        const wm = gr.key ? gr.key.wm : null;
+        return !wm || wm.heightAt(x, z, y, step + 0.05) !== null;
     };
 
     /**
@@ -687,15 +768,30 @@ export const createNav = (THREE, options) => {
      * @param {number} y Floor height.
      * @param {number} z Z.
      * @param {Object|null} box {minx, maxx, minz, maxz} or null.
+     * @param {number[]|null} [reachfrom] Only a node a straight walk from here reaches on the walk mesh (the walker's
+     *     own spot, for the start of a path).
      * @returns {number} node, or -1
      */
-    const snap = (gr, x, y, z, box) => {
+    const snap = (gr, x, y, z, box, reachfrom = null) => {
         const cx = Math.floor((x - gr.minx) / gr.cell);
         const cz = Math.floor((z - gr.minz) / gr.cell);
         const reach = Math.ceil(SNAP / gr.cell);
-        let best = -1;
-        let bestscore = Infinity;
-        let bestinbox = false;
+        const best = {n: -1, score: Infinity, inbox: false};
+        // One candidate node: kept when it is nearer (in the box first) and, for a start, reachable.
+        const offer = (n, px, pz, d2) => {
+            const dy = Math.abs(gr.nodey[n] - y);
+            if (gr.blocked[n] || dy > SNAPLEVEL) {
+                return;
+            }
+            const inbox = !!box && px >= box.minx && px <= box.maxx && pz >= box.minz && pz <= box.maxz;
+            const score = d2 + 4 * dy * dy;
+            const better = (inbox && !best.inbox) || (inbox === best.inbox && score < best.score);
+            if (better && (!reachfrom || segmentOnWalk(gr, reachfrom, [px, gr.nodey[n], pz]))) {
+                best.n = n;
+                best.score = score;
+                best.inbox = inbox;
+            }
+        };
         for (let iz = cz - reach; iz <= cz + reach; iz++) {
             for (let ix = cx - reach; ix <= cx + reach; ix++) {
                 if (ix < 0 || iz < 0 || ix >= gr.nx || iz >= gr.nz) {
@@ -709,21 +805,11 @@ export const createNav = (THREE, options) => {
                 }
                 const column = iz * gr.nx + ix;
                 for (let n = gr.start[column]; n < gr.start[column + 1]; n++) {
-                    const dy = Math.abs(gr.nodey[n] - y);
-                    if (gr.blocked[n] || dy > SNAPLEVEL) {
-                        continue;
-                    }
-                    const inbox = !!box && px >= box.minx && px <= box.maxx && pz >= box.minz && pz <= box.maxz;
-                    const score = d2 + 4 * dy * dy;
-                    if ((inbox && !bestinbox) || (inbox === bestinbox && score < bestscore)) {
-                        best = n;
-                        bestscore = score;
-                        bestinbox = inbox;
-                    }
+                    offer(n, px, pz, d2);
                 }
             }
         }
-        return best;
+        return best.n;
     };
 
     /**
@@ -757,24 +843,78 @@ export const createNav = (THREE, options) => {
             return true;
         }
         const samples = Math.ceil(distance / (gr.cell * 0.5));
+        // The corridor: the line's two sides LINE_MARGIN away must be free floor too.
+        const sidex = -dz / distance * LINE_MARGIN;
+        const sidez = dx / distance * LINE_MARGIN;
+        const free = (x, z, y) => nodeAt(gr, Math.floor((x - gr.minx) / gr.cell), Math.floor((z - gr.minz) / gr.cell), y, step);
         let y = a[1];
         for (let i = 1; i < samples; i++) {
             const f = i / samples;
             const along = f * distance;
             const x = a[0] + dx * f;
             const z = a[2] + dz * f;
-            const ix = Math.floor((x - gr.minx) / gr.cell);
-            const iz = Math.floor((z - gr.minz) / gr.cell);
-            const n = nodeAt(gr, ix, iz, y, step);
+            const n = free(x, z, y);
+            const ends = along < radius || distance - along < radius;
+            // The walker never leaves the walk mesh, near the ends either.
+            if (!onWalk(gr, x, z, n < 0 ? y : gr.nodey[n])) {
+                return false;
+            }
             if (n < 0) {
-                if (along < radius || distance - along < radius) {
+                if (ends) {
                     continue;
                 }
+                return false;
+            }
+            if (!ends && ((gr.near && gr.near[n]) || free(x + sidex, z + sidez, gr.nodey[n]) < 0
+                    || free(x - sidex, z - sidez, gr.nodey[n]) < 0 || !onWalk(gr, x, z, gr.nodey[n])
+                    || !onWalk(gr, x + sidex, z + sidez, gr.nodey[n]) || !onWalk(gr, x - sidex, z - sidez, gr.nodey[n]))) {
                 return false;
             }
             y = gr.nodey[n];
         }
         return Math.abs(y - b[1]) <= step + 0.05;
+    };
+
+    /**
+     * Mark the cells near an edge (once per grid): 1 next to a cell that is missing or blocked, 2 one further.
+     *
+     * @param {Object} gr Grid.
+     * @returns {Uint8Array}
+     */
+    const edgesOf = (gr) => {
+        if (gr.edges) {
+            return gr.edges;
+        }
+        const edges = new Uint8Array(gr.nodes);
+        const around = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+        const cell = (n) => {
+            const column = gr.nodecolumn[n];
+            const ix = column % gr.nx;
+            return [ix, (column - ix) / gr.nx];
+        };
+        for (let n = 0; n < gr.nodes; n++) {
+            if (gr.blocked[n]) {
+                continue;
+            }
+            const [ix, iz] = cell(n);
+            if ((gr.near && gr.near[n]) || around.some(([dx, dz]) => nodeAt(gr, ix + dx, iz + dz, gr.nodey[n], step) < 0)) {
+                edges[n] = 1;
+            }
+        }
+        for (let n = 0; n < gr.nodes; n++) {
+            if (gr.blocked[n] || edges[n]) {
+                continue;
+            }
+            const [ix, iz] = cell(n);
+            if (around.some(([dx, dz]) => {
+                const m = nodeAt(gr, ix + dx, iz + dz, gr.nodey[n], step);
+                return m >= 0 && edges[m] === 1;
+            })) {
+                edges[n] = 2;
+            }
+        }
+        gr.edges = edges;
+        return edges;
     };
 
     /**
@@ -851,6 +991,7 @@ export const createNav = (THREE, options) => {
         push(from, heuristic(from));
         const neighbours = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
         const found = [-1, -1, -1, -1];
+        const edges = edgesOf(gr);
         let expanded = 0;
         while (heapnodes.length) {
             const n = pop();
@@ -885,9 +1026,13 @@ export const createNav = (THREE, options) => {
                 if (k >= 4 && cutsCorner(gr, found, ix, iz, dx, dz, y)) {
                     continue;
                 }
+                if (!linked(gr, n, m, k)) {
+                    continue;
+                }
                 const flat = k >= 4 ? Math.SQRT2 * gr.cell : gr.cell;
                 const rise = gr.nodey[m] - y;
-                const cost = gr.g[n] + Math.sqrt(flat * flat + rise * rise);
+                const near = edges[m] ? EDGE_COST[edges[m] - 1] : 0;
+                const cost = gr.g[n] + Math.sqrt(flat * flat + rise * rise) + near;
                 if (gr.seen[m] !== stamp || cost < gr.g[m]) {
                     gr.seen[m] = stamp;
                     gr.g[m] = cost;
@@ -961,7 +1106,8 @@ export const createNav = (THREE, options) => {
             if (!gr) {
                 return null;
             }
-            const start = snap(gr, from[0], from[1], from[2], null);
+            // The first cell must be one the walker can walk to straight on the walk mesh.
+            const start = snap(gr, from[0], from[1], from[2], null, from);
             const goal = snap(gr, to[0], to[1], to[2], opts.box || null);
             if (start < 0 || goal < 0) {
                 return null;

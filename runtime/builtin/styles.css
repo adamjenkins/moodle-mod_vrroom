@@ -1808,3 +1808,14 @@ html.vrroom-noscroll body {
     font-weight: 600;
     pointer-events: none;
 }
+
+/* Over a staircase: where a click goes (controls.js, stairs.js). */
+.vrroom-stairhint {
+    position: absolute;
+    z-index: 6;
+    padding: 0.15rem 0.6rem;
+    border-radius: 1rem;
+    font-size: 0.875rem;
+    pointer-events: none;
+    white-space: nowrap;
+}
