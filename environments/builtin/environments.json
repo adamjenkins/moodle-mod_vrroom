@@ -7685,7 +7685,7 @@
       "category": "home",
       "file": "rooms/home-kitchen/room.glb",
       "preview": "rooms/home-kitchen/preview.jpg",
-      "bytes": 2245024,
+      "bytes": 2246904,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
@@ -8000,8 +8000,8 @@
         }
       },
       "stats": {
-        "triangles": 28136,
-        "vertices": 37480,
+        "triangles": 28160,
+        "vertices": 37528,
         "textures": 21
       },
       "walkclear": 0.3,
