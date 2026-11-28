@@ -2861,6 +2861,8 @@ const run = (p) => {
             // At a lectern with slides the role shows as its chip only: its card would cover the lectern's monitor.
             roleplay.setCompact(screens.atAnyLectern(standing));
         }
+        // The presenter's lectern bar (and the bigger view going when they leave the lectern).
+        screens.update();
         guide.update(dt);
         slides.update(dt);
         exhibits.update();
@@ -2987,6 +2989,10 @@ const run = (p) => {
             return seats.pickAt({x: (x - rect.left) / rect.width * 2 - 1, y: -((y - rect.top) / rect.height) * 2 + 1});
         },
         slide: (screen) => screens.current(screen),
+        lecternZoomed: () => screens.isZoomed(),
+        lecternButtons: () => screens.buttonsInfo(),
+        // Every other person's whole live state, as this browser has it (tests: what a presenter's actions send).
+        peerStates: () => (p.live ? p.live.getPeers().map((peer) => p.live.getPeerState(peer.peerid)) : []),
         exhibit: (id) => exhibits.state(id),
         inside: () => Object.assign(insideview.state(), {scene: sceneid()}),
         insideAct: (action, index) => insideview.act(action, index),

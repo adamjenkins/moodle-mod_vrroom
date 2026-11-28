@@ -1560,7 +1560,16 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
             helper.name = `vrroom-roleplace-${place.id}`;
             root.add(helper);
         }
-        roleplaces.set(place.id, {place: place, helper: helper});
+        // Its role's name over it, shown while it is chosen or the pointer is on it (the editor's view decides).
+        let label = null;
+        if (helper) {
+            const name = String(place.name || '').trim() || `${place.pair} (${place.side})`;
+            label = makeLabel(name);
+            label.position.y = 0.75;
+            label.visible = false;
+            helper.add(label);
+        }
+        roleplaces.set(place.id, {place: place, helper: helper, label: label});
         if (editor) {
             drawPairLine(place.pair);
         }

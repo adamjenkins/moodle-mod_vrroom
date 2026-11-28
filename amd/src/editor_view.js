@@ -48,6 +48,9 @@ import {boundsOf, keepInside, moveStation} from 'mod_vrroom/editor_layout';
 import {EYE, directionToAngles, isPhotoScene, placementOf, setPlacement} from 'mod_vrroom/editor_photo';
 import {createNavigator} from 'mod_vrroom/editor_navigate';
 
+/** Least size (px across on the screen) of a role-play place's ring in the editor. */
+const ROLEPLACE_PX = 26;
+
 /** What "Put it where I am standing" can put: a station, a start point, a role-play place. */
 const PUTTABLE = ['zone', 'spawn', 'roleplace'];
 
@@ -1571,6 +1574,57 @@ export const init = (stage, model, context) => {
         camera.aspect = width / height;
         camera.updateProjectionMatrix();
     };
+    /**
+     * Role-play places never smaller than ROLEPLACE_PX across on the screen (the Plan and Overview of a whole room
+     * would make them dots), and the name of the chosen or pointed-at one shown.
+     */
+    const sizeRoleplaces = () => {
+        if (!handle || !handle.roleplaces || !handle.roleplaces.size) {
+            return;
+        }
+        const ref = model.getSelection();
+        const height = canvas.clientHeight || 1;
+        const a = new THREE.Vector3();
+        const b = new THREE.Vector3();
+        const up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
+        handle.roleplaces.forEach((record, id) => {
+            if (!record.helper) {
+                return;
+            }
+            record.helper.getWorldPosition(a);
+            b.copy(a).add(up);
+            a.project(camera);
+            b.project(camera);
+            const perMetre = Math.abs(b.y - a.y) * height / 2;
+            const scale = perMetre > 0 ? Math.min(8, Math.max(1, ROLEPLACE_PX / (0.6 * perMetre))) : 1;
+            record.helper.scale.setScalar(scale);
+            if (record.label) {
+                record.label.visible = (!!ref && ref.kind === 'roleplace' && ref.id === id) || hoveredplace === id;
+            }
+        });
+    };
+    // The role-play place under the pointer (within ROLEPLACE_PX of its ring on the screen).
+    let hoveredplace = null;
+    canvas.addEventListener('pointermove', (e) => {
+        hoveredplace = null;
+        if (!handle || !handle.roleplaces || e.buttons) {
+            return;
+        }
+        const rect = canvas.getBoundingClientRect();
+        const p = new THREE.Vector3();
+        handle.roleplaces.forEach((record, id) => {
+            if (!record.helper) {
+                return;
+            }
+            record.helper.getWorldPosition(p).project(camera);
+            const x = (p.x + 1) / 2 * rect.width;
+            const y = (1 - p.y) / 2 * rect.height;
+            if (p.z < 1 && Math.hypot(x - (e.clientX - rect.left), y - (e.clientY - rect.top)) < ROLEPLACE_PX) {
+                hoveredplace = id;
+            }
+        });
+    });
+
     const observer = new ResizeObserver(resize);
     observer.observe(canvas);
     resize();
@@ -1587,6 +1641,7 @@ export const init = (stage, model, context) => {
         if (selectionbox) {
             selectionbox.update();
         }
+        sizeRoleplaces();
         renderer.render(scene3, camera);
     });
 

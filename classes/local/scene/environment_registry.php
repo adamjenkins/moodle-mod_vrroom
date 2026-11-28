@@ -1503,6 +1503,9 @@ final class environment_registry {
                     $errors[] = "lecterns[{$i}].{$node} must match " . self::SLIDE_NAME_PATTERN;
                 }
             }
+            if (array_key_exists('arrows', $lectern) && !is_bool($lectern['arrows'])) {
+                $errors[] = "lecterns[{$i}].arrows must be true or false";
+            }
         }
     }
 
@@ -1925,7 +1928,7 @@ final class environment_registry {
      *
      * @param array $raw manifest room
      * @return array list of ['name', 'screen', 'position' => [x, y, z], 'yaw', 'next', 'prev', 'monitor' (null when
-     *     not given)]
+     *     not given), 'arrows' (bool)]
      */
     private static function def_lecterns(array $raw): array {
         $lecterns = [];
@@ -1938,6 +1941,8 @@ final class environment_registry {
                 'next' => $lectern['next'] ?? null,
                 'prev' => $lectern['prev'] ?? null,
                 'monitor' => $lectern['monitor'] ?? null,
+                // Whether its button nodes carry their own arrows (the viewer then draws none).
+                'arrows' => ($lectern['arrows'] ?? false) === true,
             ];
         }
         return $lecterns;

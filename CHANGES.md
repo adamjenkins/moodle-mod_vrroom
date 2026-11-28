@@ -14,6 +14,14 @@
   live room reads the same value at the same moment, and the room's list view gives each value at the marked moments.
   Reading a gauge counts as a task event, so a question at a station ("What is the pressure at delivery?") can be
   answered from it and marked by Moodle. A teacher can hide the readouts.
+- **The lectern**: the slide buttons on a lectern page by where they are, the presenter's left going back and the
+  right forward, each with an arrow; standing at a lectern, a bar at the foot of the view gives ◀ Previous, Bigger
+  view and Next ▶. Pointing at the lectern's laptop screen (or Bigger view, or a tap on the screen) shows the
+  current slide large for the presenter alone: nobody else in the room sees it, and it follows the slides. Escape,
+  a second tap or moving the pointer away closes it. A room whose buttons carry their own arrows says so
+  ("arrows": true) and the viewer draws none.
+- **Role-play places in the room editor, easier to find**: their rings keep a usable size in the Plan and Overview of
+  a whole room, and the chosen or pointed-at place shows its role's name.
 - **Role-play places in the room editor**: the places where two people stand to role-play (the yellow rings) now
   appear in the room editor like start points: select one, drag it on the floor, turn it, or put it where you stand;
   change its role and what the person standing there is told; add a pair or remove one (a pair's two places go
