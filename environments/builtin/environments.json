@@ -5866,7 +5866,7 @@
       "category": "work",
       "file": "rooms/airport/room.glb",
       "preview": "rooms/airport/preview.jpg",
-      "bytes": 2651688,
+      "bytes": 2659872,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
@@ -6194,8 +6194,8 @@
         }
       },
       "stats": {
-        "triangles": 32158,
-        "vertices": 43637,
+        "triangles": 32314,
+        "vertices": 43959,
         "textures": 11
       },
       "walkclear": 0.3,
@@ -10035,7 +10035,7 @@
       "category": "work",
       "file": "rooms/post-office/room.glb",
       "preview": "rooms/post-office/preview.jpg",
-      "bytes": 2631936,
+      "bytes": 2642440,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
@@ -10299,8 +10299,8 @@
         }
       },
       "stats": {
-        "triangles": 32963,
-        "vertices": 46802,
+        "triangles": 33267,
+        "vertices": 47110,
         "textures": 16
       },
       "walkclear": 0.3,
