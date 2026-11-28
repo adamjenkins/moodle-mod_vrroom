@@ -3564,7 +3564,7 @@
       ],
       "stairs": [
         {
-          "name": "flight-1",
+          "name": "flight_1",
           "foot": [
             -7.9,
             0,
@@ -3579,7 +3579,7 @@
           "nodes": []
         },
         {
-          "name": "flight-2",
+          "name": "flight_2",
           "foot": [
             7.9,
             0,
@@ -3594,7 +3594,7 @@
           "nodes": []
         },
         {
-          "name": "aisle-1",
+          "name": "aisle_1",
           "foot": [
             -8.4,
             0,
@@ -3609,7 +3609,7 @@
           "nodes": []
         },
         {
-          "name": "aisle-2",
+          "name": "aisle_2",
           "foot": [
             -5.3,
             0,
@@ -3624,7 +3624,7 @@
           "nodes": []
         },
         {
-          "name": "aisle-3",
+          "name": "aisle_3",
           "foot": [
             5.3,
             0,
@@ -3639,7 +3639,7 @@
           "nodes": []
         },
         {
-          "name": "aisle-4",
+          "name": "aisle_4",
           "foot": [
             8.4,
             0,
@@ -7773,7 +7773,7 @@
       ],
       "stairs": [
         {
-          "name": "gallery-stair",
+          "name": "gallery_stair",
           "foot": [
             14.3,
             0,
@@ -8410,7 +8410,7 @@
       ],
       "stairs": [
         {
-          "name": "hall-stairs",
+          "name": "hall_stairs",
           "foot": [
             4.4,
             0,
@@ -10750,7 +10750,7 @@
       ],
       "stairs": [
         {
-          "name": "entrance-steps",
+          "name": "entrance_steps",
           "foot": [
             0,
             -0.6,
@@ -10767,7 +10767,7 @@
           ]
         },
         {
-          "name": "mezzanine-stairs",
+          "name": "mezzanine_stairs",
           "foot": [
             7.4,
             0,
