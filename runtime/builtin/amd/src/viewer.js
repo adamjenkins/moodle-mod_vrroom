@@ -2018,7 +2018,10 @@ const run = (p) => {
     });
     // Exhibits (exhibit.js): parts, layers and time, shared in a live room like the slides.
     const exhibits = createExhibits(THREE, {
-        camera: camera, canvas: canvas, root: root,
+        camera: camera, canvas: canvas, root: root, renderer: renderer,
+        isXr: () => xrmode === 'vr',
+        // Step up to an exhibit: walk to where it is seen well (in front of it), as to a station.
+        approach: (view) => controls.walkToView(view, {}),
         position: () => controls.getPosition(),
         announce: (text) => announce(root, text),
         record: (objectid) => session.record('interacted', 'object', objectid, sceneid()),
@@ -2182,7 +2185,8 @@ const run = (p) => {
             xr.exit();
             return true;
         }
-        if (xrmode === 'vr' && (slides.select(object) || seats.select(object) || screens.select(object))) {
+        if (xrmode === 'vr' && (slides.select(object) || seats.select(object) || screens.select(object)
+                || exhibits.select(object))) {
             return true;
         }
         const pad = padOf(object);

@@ -83,6 +83,11 @@ final class exhibit_view {
             'time' => $time ? ['clips' => $time['clips'], 'loop' => (float)$time['loop'], 'unit' => $text($time['unit'] ?? ''),
                 'speeds' => $time['speeds'], 'markers' => array_map(fn($m) => ['id' => $m['id'], 't' => (float)$m['t'],
                 'title' => $text($m['title'])], $time['markers'] ?? [])] : null,
+            // Slice 3: the cutaway (planes along its axes, kept parts, cap colour), explode, and the parts that are not
+            // closed (a cut shows gaps in them).
+            'cut' => $exhibit['cut'] ?? null,
+            'explode' => $exhibit['explode'] ?? null,
+            'open' => array_keys($exhibit['open'] ?? []),
         ];
     }
 

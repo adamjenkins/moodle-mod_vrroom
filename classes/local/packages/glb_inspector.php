@@ -122,6 +122,86 @@ final class glb_inspector {
     }
 
     /**
+     * How many open edges each named node's meshes have (and its children's): edges used by one triangle only, after
+     * vertices at the same place are joined. A part with open edges is not closed: cut, it shows gaps where the
+     * viewer's back-face cap has nothing to draw. Only triangle lists with indices are counted (others count as 0).
+     *
+     * @param string $path A GLB file that inspect() accepted.
+     * @param string[] $names The nodes to count.
+     * @return int[] node name => open edges
+     */
+    public static function open_edges(string $path, array $names): array {
+        $data = (string)file_get_contents($path);
+        $header = unpack('Vlength', substr($data, 12, 4));
+        $gltf = json_decode(substr($data, 20, $header['length']), true, 64) ?: [];
+        $binat = 20 + $header['length'] + 8;
+        $nodes = is_array($gltf['nodes'] ?? null) ? $gltf['nodes'] : [];
+        $read = function (int $index) use ($gltf, $data, $binat): array {
+            $accessor = $gltf['accessors'][$index] ?? null;
+            $view = is_array($accessor) ? ($gltf['bufferViews'][$accessor['bufferView'] ?? -1] ?? null) : null;
+            if (!$view || ($view['buffer'] ?? 0) !== 0) {
+                return [];
+            }
+            $formats = [5121 => ['C', 1], 5123 => ['v', 2], 5125 => ['V', 4], 5126 => ['g', 4]];
+            [$format, $bytes] = $formats[$accessor['componentType']] ?? [null, 0];
+            $width = ['SCALAR' => 1, 'VEC2' => 2, 'VEC3' => 3, 'VEC4' => 4][$accessor['type']] ?? 0;
+            if (!$format || !$width) {
+                return [];
+            }
+            $stride = (int)($view['byteStride'] ?? $bytes * $width);
+            $start = $binat + (int)($view['byteOffset'] ?? 0) + (int)($accessor['byteOffset'] ?? 0);
+            $values = [];
+            for ($i = 0; $i < (int)$accessor['count']; $i++) {
+                $values[] = array_values(unpack($format . $width, $data, $start + $i * $stride));
+            }
+            return $values;
+        };
+        $counts = [];
+        foreach ($nodes as $index => $node) {
+            $name = $node['name'] ?? null;
+            if (!in_array($name, $names, true)) {
+                continue;
+            }
+            $edges = [];
+            $stack = [$index];
+            while ($stack) {
+                $at = $nodes[array_pop($stack)] ?? [];
+                foreach (is_array($at['children'] ?? null) ? $at['children'] : [] as $child) {
+                    $stack[] = (int)$child;
+                }
+                $mesh = $gltf['meshes'][$at['mesh'] ?? -1] ?? null;
+                foreach (is_array($mesh['primitives'] ?? null) ? $mesh['primitives'] : [] as $primitive) {
+                    $triangles = (int)($primitive['mode'] ?? 4) === 4;
+                    if (!$triangles || !isset($primitive['indices'], $primitive['attributes']['POSITION'])) {
+                        continue;
+                    }
+                    // Rounded, and -0 made 0, so the same corner is one key whatever side of zero it came from.
+                    $positions = array_map(
+                        fn($p) => sprintf(
+                            '%.4f,%.4f,%.4f',
+                            round($p[0], 4) + 0.0,
+                            round($p[1], 4) + 0.0,
+                            round($p[2], 4) + 0.0
+                        ),
+                        $read((int)$primitive['attributes']['POSITION'])
+                    );
+                    $indices = array_map(fn($i) => $i[0], $read((int)$primitive['indices']));
+                    for ($t = 0; $t + 2 < count($indices); $t += 3) {
+                        for ($e = 0; $e < 3; $e++) {
+                            $a = $positions[$indices[$t + $e]] ?? '';
+                            $b = $positions[$indices[$t + ($e + 1) % 3]] ?? '';
+                            $key = strcmp($a, $b) < 0 ? "{$a}|{$b}" : "{$b}|{$a}";
+                            $edges[$key] = ($edges[$key] ?? 0) + 1;
+                        }
+                    }
+                }
+            }
+            $counts[$name] = count(array_filter($edges, fn($used) => $used === 1));
+        }
+        return $counts;
+    }
+
+    /**
      * Refuse any buffer or image with a uri: everything must be in the file's own BIN chunk.
      *
      * @param array $gltf The JSON.

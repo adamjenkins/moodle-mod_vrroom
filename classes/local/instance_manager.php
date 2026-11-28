@@ -286,6 +286,8 @@ final class instance_manager {
             } else {
                 grader::grade_item_update($vrroom);
             }
+            // Room and exhibit files tried and replaced in the settings: only what the activity uses is kept.
+            \mod_vrroom\local\packages\package_store::remove_unused((int)$vrroom->id);
 
             $transaction->allow_commit();
         } catch (\Throwable $e) {

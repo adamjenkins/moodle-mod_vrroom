@@ -1902,3 +1902,26 @@ html.vrroom-noscroll body {
     top: 0.25rem;
     right: 0.25rem;
 }
+
+.vrroom-exhibit-following {
+    margin: 0 0 0.25rem;
+    font-size: 0.875rem;
+    opacity: 0.85;
+}
+
+.vrroom-exhibit.vrroom-exhibit-collapsed .vrroom-exhibit-body,
+.vrroom-exhibit.vrroom-exhibit-collapsed .vrroom-exhibit-card {
+    display: none;
+}
+
+.vrroom-exhibit.vrroom-exhibit-collapsed {
+    width: auto;
+}
+
+.vrroom-exhibit.vrroom-exhibit-collapsed .vrroom-exhibit-head {
+    margin-bottom: 0;
+}
+
+.vrroom-exhibit .vrroom-gbtn[aria-expanded="false"] svg {
+    transform: rotate(180deg);
+}

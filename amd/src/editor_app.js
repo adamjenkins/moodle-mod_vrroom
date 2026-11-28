@@ -669,6 +669,17 @@ const start = (root, api, response, strings) => {
     };
 
     /**
+     * The plinth a new exhibit stands on: a small model's middle at chest height (1.2 m), none for one a metre tall.
+     *
+     * @param {Object} exhibit The exhibit's description (size).
+     * @returns {number} Metres.
+     */
+    const plinthFor = (exhibit) => {
+        const height = exhibit && Array.isArray(exhibit.size) ? Number(exhibit.size[1]) || 1 : 1;
+        return height >= 1 ? 0 : Math.round(Math.min(1.2, Math.max(0, 1.2 - height / 2)) * 20) / 20;
+    };
+
+    /**
      * A new object of a kind, placed at p.
      *
      * @param {string} kind Kind.
@@ -713,7 +724,8 @@ const start = (root, api, response, strings) => {
             }
             case 'exhibit':
                 // A package's model, at its own size; what students may do with it is set in its fields.
-                return {id: id, kind: 'exhibit', name: name, position: at(0), rotation: [0, 0, 0], 'package': extra.asset.key};
+                return {id: id, kind: 'exhibit', name: name, position: at(0), rotation: [0, 0, 0], 'package': extra.asset.key,
+                    plinth: plinthFor(extra.asset)};
             case 'zone':
                 return {id: id, name: name, center: at(1.5), size: [3, 3, 3]};
             case 'spawn':

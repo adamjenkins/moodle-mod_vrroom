@@ -57,7 +57,9 @@ const STRINGKEYS = [
     'editorplacementyaw', 'editorplacementpitch', 'editorplacementdistance', 'editorpicturealt',
     'editoraddexhibit', 'editorexhibitpackage', 'editorexhibitmissing', 'editorexhibittool_parts', 'editorexhibittool_layers',
     'editorexhibittool_time', 'editorexhibitopenat', 'editorexhibitopenspeed', 'editorexhibitopenpaused',
-    'editorexhibitopenlayer', 'editorexhibitfollow',
+    'editorexhibitopenlayer', 'editorexhibitfollow', 'editorexhibittool_cut', 'editorexhibittool_xray',
+    'editorexhibittool_explode', 'editorexhibitopencut', 'editorexhibitopenexplode', 'editorexhibitopenxray',
+    'editorexhibitplinth', 'editorexhibitopenparts',
 ];
 
 /** Core text format strings. */
@@ -204,15 +206,34 @@ const start = (container, model, context, str) => {
         }
         list.push(selectField(str.editorexhibitpackage, 'package', 'select', options));
         const tools = object.tools || {};
-        ['parts', 'layers', 'time'].forEach((tool) => {
-            if (tool === 'parts' && ex && !ex.parts.length || tool === 'layers' && ex && !ex.layers.length
-                    || tool === 'time' && ex && !ex.time) {
+        const has = {parts: !ex || ex.parts.length > 0, layers: !ex || ex.layers.length > 0, time: !ex || !!ex.time,
+            cut: !ex || !!ex.cut, xray: !ex || ex.layers.some((l) => l.xray), explode: !ex || !!ex.explode};
+        ['parts', 'layers', 'time', 'cut', 'xray', 'explode'].forEach((tool) => {
+            if (!has[tool]) {
                 return;
             }
-            list.push(field(`tools-${tool}`, str[`editorexhibittool_${tool}`], `tools.${tool}`, 'checkbox',
-                {checked: tools[tool] !== false}));
+            let label = str[`editorexhibittool_${tool}`];
+            if (tool === 'cut' && ex && ex.open && ex.open.length) {
+                // Parts that are not closed show gaps when cut: say which.
+                label += ` ${str.editorexhibitopenparts.replace('{$a}', ex.open.join(', '))}`;
+            }
+            list.push(field(`tools-${tool}`, label, `tools.${tool}`, 'checkbox', {checked: tools[tool] !== false}));
         });
-        const opens = object.opens_with || {};
+        list.push(...exhibitOpenFields(ex, object.opens_with || {}));
+        list.push(numberField(str.editorexhibitplinth, 'plinth', num(object.plinth, 0), '0.05', {min: '0', max: '2'}));
+        list.push(field('follow', str.editorexhibitfollow, 'follow', 'checkbox', {checked: object.follow !== false}));
+        return list;
+    };
+
+    /**
+     * The state an exhibit opens in: time, speed, paused; layers shown and seen through; cut; apart.
+     *
+     * @param {Object|null} ex The exhibit's package.
+     * @param {Object} opens The item's opens_with.
+     * @returns {Object[]}
+     */
+    const exhibitOpenFields = (ex, opens) => {
+        const list = [];
         if (ex && ex.time) {
             list.push(numberField(str.editorexhibitopenat, 'opens_with.t', num(opens.t, 0), '0.05',
                 {min: '0', max: String(ex.time.loop)}));
@@ -224,8 +245,19 @@ const start = (container, model, context, str) => {
             const shown = Array.isArray(opens.layers) ? opens.layers : ex.layers.filter((l) => l.default).map((l) => l.id);
             ex.layers.forEach((l) => list.push(field(`opens-layer-${l.id}`, str.editorexhibitopenlayer.replace('{$a}',
                 l.title || l.id), `opens_with.layers.${l.id}`, 'exhibitlayer', {ischeckbox: true, checked: shown.includes(l.id)})));
+            const see = Array.isArray(opens.xray) ? opens.xray : [];
+            ex.layers.filter((l) => l.xray).forEach((l) => list.push(field(`opens-xray-${l.id}`,
+                str.editorexhibitopenxray.replace('{$a}', l.title || l.id), `opens_with.xray.${l.id}`, 'exhibitlayer',
+                {ischeckbox: true, checked: see.includes(l.id)})));
+            if (ex.cut) {
+                list.push(field('opens-cut', str.editorexhibitopencut, 'opens_with.cut', 'exhibitcut',
+                    {ischeckbox: true, checked: opens.cut !== undefined && opens.cut !== null}));
+            }
+            if (ex.explode) {
+                list.push(numberField(str.editorexhibitopenexplode, 'opens_with.explode', num(opens.explode, 0), '0.05',
+                    {min: '0', max: '1'}));
+            }
         }
-        list.push(field('follow', str.editorexhibitfollow, 'follow', 'checkbox', {checked: object.follow !== false}));
         return list;
     };
 
@@ -619,15 +651,25 @@ const start = (container, model, context, str) => {
                 setPath(target, path, String(raw).toLowerCase());
                 return true;
             case 'exhibitlayer': {
-                // One layer of the opening state: the list starts as the package's default layers.
-                const id = path.split('.').pop();
+                // One layer of the opening state (shown, or seen through): the shown list starts as the package's
+                // default layers, the see-through list empty.
+                const [, which, id] = path.split('.');
                 const ex = (Array.isArray(context.info.exhibits) ? context.info.exhibits : [])
                     .find((e) => e.key === target.package);
                 const opens = target.opens_with && typeof target.opens_with === 'object' ? target.opens_with : {};
-                const defaults = ex ? ex.layers.filter((l) => l.default).map((l) => l.id) : [];
-                let shown = Array.isArray(opens.layers) ? opens.layers.slice() : defaults;
+                const defaults = ex && which === 'layers' ? ex.layers.filter((l) => l.default).map((l) => l.id) : [];
+                let shown = Array.isArray(opens[which]) ? opens[which].slice() : defaults;
                 shown = raw ? Array.from(new Set(shown.concat([id]))) : shown.filter((l) => l !== id);
-                setPath(target, 'opens_with', Object.assign({}, opens, {layers: shown}));
+                setPath(target, 'opens_with', Object.assign({}, opens, {[which]: shown}));
+                return true;
+            }
+            case 'exhibitcut': {
+                // Opens cut: at the middle of its plane's range (students move it from there).
+                const ex = (Array.isArray(context.info.exhibits) ? context.info.exhibits : [])
+                    .find((e) => e.key === target.package);
+                const range = ex && ex.cut ? ex.cut.planes[0] : null;
+                const opens = target.opens_with && typeof target.opens_with === 'object' ? target.opens_with : {};
+                setPath(target, 'opens_with', Object.assign({}, opens, {cut: raw && range ? (range.min + range.max) / 2 : null}));
                 return true;
             }
             case 'checkbox':
@@ -799,7 +841,7 @@ const start = (container, model, context, str) => {
         }
         const path = input.dataset.path;
         const type = input.dataset.type;
-        const raw = type === 'checkbox' || type === 'exhibitlayer' ? input.checked : input.value;
+        const raw = ['checkbox', 'exhibitlayer', 'exhibitcut'].includes(type) ? input.checked : input.value;
         if (type === 'envsource' && raw === 'upload:panorama') {
             // The "Upload a 360° photo" entry of the surroundings list.
             uploadFor(input, 'panorama', 'environment');

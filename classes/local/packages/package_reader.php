@@ -43,7 +43,7 @@ final class package_reader {
     public const SCHEMA = 'vrroom-package/1';
 
     /** @var string[] Exhibit keys of later slices (cutaway, explode, scale travel, readouts, simulations). */
-    public const LATER_KEYS = ['cut', 'explode', 'inside', 'readouts', 'sim'];
+    public const LATER_KEYS = ['inside', 'readouts', 'sim'];
 
     /** @var string Pattern of a layer or marker id. */
     public const NAME_PATTERN = '/^[a-z0-9][a-z0-9-]{0,39}$/';
@@ -78,6 +78,9 @@ final class package_reader {
     /** @var array Errors so far: [{file, key, message}]. */
     private array $errors = [];
 
+    /** @var array What is allowed but worth knowing (a cuttable part that is not closed): [{file, key, message}]. */
+    private array $warnings = [];
+
     /** @var array Text keys already refused (no second "missing" message for them): [key => true]. */
     private array $refusedtexts = [];
 
@@ -103,7 +106,7 @@ final class package_reader {
      * @return array See read().
      */
     private function run(string $zip, string $workdir): array {
-        $result = ['ok' => false, 'errors' => [], 'package' => [], 'room' => [], 'texts' => [], 'files' => [],
+        $result = ['ok' => false, 'errors' => [], 'warnings' => [], 'package' => [], 'room' => [], 'texts' => [], 'files' => [],
             'stats' => []];
         $entries = $this->entries($zip);
         if ($this->errors) {
@@ -119,7 +122,7 @@ final class package_reader {
         }
         [$package, $content, $texts] = $this->package($files, $stats);
         $exhibit = ($package['kind'] ?? null) === 'exhibit';
-        return ['ok' => !$this->errors, 'errors' => $this->errors, 'package' => $package,
+        return ['ok' => !$this->errors, 'errors' => $this->errors, 'warnings' => $this->warnings, 'package' => $package,
             'room' => $exhibit ? [] : $content, 'exhibit' => $exhibit ? $content : null,
             'texts' => $texts, 'files' => $files, 'stats' => $stats];
     }
@@ -529,7 +532,7 @@ final class package_reader {
      */
     private function exhibit(array $package, array $files, array $stats, array $texts): array {
         $known = ['schema', 'kind', 'id', 'version', 'title', 'summary', 'licence', 'credits', 'source', 'ages', 'subjects',
-            'review', 'requires', 'model', 'size', 'layers', 'parts', 'time'];
+            'review', 'requires', 'model', 'size', 'layers', 'parts', 'time', 'cut', 'explode'];
         foreach (array_keys($package) as $key) {
             if (!in_array($key, $known, true)) {
                 $this->fail('package.json', (string)$key, in_array($key, self::LATER_KEYS, true)
@@ -609,7 +612,118 @@ final class package_reader {
         if (array_key_exists('time', $package)) {
             $exhibit['time'] = $this->exhibit_time($package['time'], $clips, $text);
         }
+        $partnodes = array_column($exhibit['parts'], 'node');
+        if (array_key_exists('cut', $package)) {
+            $exhibit['cut'] = $this->exhibit_cut($package['cut'], $partnodes, $exhibit['size']);
+            // A part that can be cut but is not closed shows gaps when cut: said, not refused.
+            if ($exhibit['cut'] && isset($files[$exhibit['model']])) {
+                $cuttable = array_values(array_diff($partnodes, $exhibit['cut']['keep']));
+                foreach (glb_inspector::open_edges($files[$exhibit['model']], $cuttable) as $node => $open) {
+                    if ($open > 0) {
+                        $exhibit['open'][$node] = $open;
+                        $this->warnings[] = ['file' => $exhibit['model'], 'key' => $node, 'message' => "is not closed ({$open} "
+                            . 'open edges): cut, it shows gaps. Close its mesh, or keep it whole (cut.keep).'];
+                    }
+                }
+            }
+        }
+        if (array_key_exists('explode', $package)) {
+            $exhibit['explode'] = $this->exhibit_explode($package['explode'], $partnodes);
+        }
         return $exhibit;
+    }
+
+    /**
+     * An exhibit's cutaway: up to three planes along its axes (each with the range its offset may take, in the
+     * exhibit's own metres), the parts never cut, the cap colour.
+     *
+     * @param mixed $cut package.json's cut.
+     * @param string[] $parts The part nodes.
+     * @param float[] $size The exhibit's size.
+     * @return array|null {planes: [{axis, min, max}], keep: [nodes], cap: '#rrggbb'}
+     */
+    private function exhibit_cut($cut, array $parts, array $size): ?array {
+        if (!is_array($cut) || array_is_list($cut)) {
+            $this->fail('package.json', 'cut', 'must be an object {planes, keep, cap}');
+            return null;
+        }
+        $planes = $cut['planes'] ?? null;
+        if ($planes === 'free') {
+            $this->fail('package.json', 'cut.planes', 'is "free": a free plane is not shown by this version of VR room '
+                . 'yet; give up to three planes along x, y or z');
+            return null;
+        }
+        if (!is_array($planes) || !array_is_list($planes) || !$planes || count($planes) > 3) {
+            $this->fail('package.json', 'cut.planes', 'must list 1 to 3 planes {axis: "x", "y" or "z", min, max}');
+            return null;
+        }
+        $kept = [];
+        $reach = max($size) * 2;
+        foreach ($planes as $i => $plane) {
+            $axis = is_array($plane) ? ($plane['axis'] ?? null) : null;
+            $min = is_array($plane) ? ($plane['min'] ?? null) : null;
+            $max = is_array($plane) ? ($plane['max'] ?? null) : null;
+            if (
+                !in_array($axis, ['x', 'y', 'z'], true) || (!is_int($min) && !is_float($min)) || (!is_int($max) && !is_float($max))
+                    || $min >= $max || abs($min) > $reach || abs($max) > $reach
+            ) {
+                $this->fail('package.json', "cut.planes[{$i}]", 'must be {axis: "x", "y" or "z", min, max}: min below max, '
+                    . 'both within the exhibit (in metres from its origin)');
+                continue;
+            }
+            $kept[] = ['axis' => $axis, 'min' => (float)$min, 'max' => (float)$max];
+        }
+        $keep = $cut['keep'] ?? [];
+        if (!is_array($keep) || !array_is_list($keep) || array_diff($keep, $parts)) {
+            $this->fail('package.json', 'cut.keep', 'must list part nodes (the parts never cut)');
+            $keep = [];
+        }
+        $cap = $cut['cap'] ?? '#c0392b';
+        if (!is_string($cap) || preg_match('/^#[0-9a-fA-F]{6}$/', $cap) !== 1) {
+            $this->fail('package.json', 'cut.cap', 'must be a colour #rrggbb');
+            $cap = '#c0392b';
+        }
+        return $kept ? ['planes' => $kept, 'keep' => array_values($keep), 'cap' => strtolower($cap)] : null;
+    }
+
+    /**
+     * An exhibit's explode: for each part that moves apart, its direction (in its parent's frame) and distance, and
+     * whether they move together or one after another.
+     *
+     * @param mixed $explode package.json's explode.
+     * @param string[] $parts The part nodes.
+     * @return array|null {parts: {node: {dir: [x, y, z] (unit), dist}}, order}
+     */
+    private function exhibit_explode($explode, array $parts): ?array {
+        if (
+            !is_array($explode) || array_is_list($explode) || !is_array($explode['parts'] ?? null)
+                || array_is_list($explode['parts'])
+        ) {
+            $this->fail('package.json', 'explode', 'must be an object {parts: {node: {dir, dist}}, order}');
+            return null;
+        }
+        $kept = [];
+        foreach ($explode['parts'] as $node => $move) {
+            $dir = is_array($move) ? ($move['dir'] ?? null) : null;
+            $dist = is_array($move) ? ($move['dist'] ?? null) : null;
+            $length = is_array($dir) && count($dir) === 3 && !array_filter($dir, fn($v) => !is_int($v) && !is_float($v))
+                ? sqrt($dir[0] ** 2 + $dir[1] ** 2 + $dir[2] ** 2) : 0;
+            if (
+                !in_array((string)$node, $parts, true) || $length < 1e-6 || (!is_int($dist) && !is_float($dist)) || $dist <= 0
+                    || $dist > 5
+            ) {
+                $this->fail('package.json', "explode.parts.{$node}", 'must be a part node with {dir: [x, y, z], dist: metres, '
+                    . 'above 0 and at most 5}');
+                continue;
+            }
+            $kept[(string)$node] = ['dir' => array_map(fn($v) => round($v / $length, 4), $dir), 'dist' => (float)$dist];
+        }
+        $order = $explode['order'] ?? 'together';
+        if (!in_array($order, ['together', 'staged'], true)) {
+            $this->fail('package.json', 'explode.order', 'must be "together" or "staged"');
+            $order = 'together';
+        }
+        return $kept ? ['parts' => $kept, 'order' => $order] : null;
     }
 
     /**

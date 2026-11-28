@@ -19,10 +19,10 @@ namespace mod_vrroom\local\packages;
 use mod_vrroom\local\scene\scene_validator;
 
 /**
- * Exhibit packages (slice 2): reading and refusing them, keeping them, describing them, their event ids, and an
- * exhibit placed in a room.
+ * Exhibit packages (slices 2 and 3): reading and refusing them, keeping them, describing them, their event ids, an
+ * exhibit placed in a room, the cutaway and explode keys, the open-part warning, and removing unused packages.
  *
- * The valid package is the plain test exhibit (tests/fixtures/test-pump-0.1.0.vrpack, made by the room kit:
+ * The valid package is the plain test exhibit (tests/fixtures/test-pump-0.2.0.vrpack, made by the room kit:
  * dev-docs/mavr/moodle-mod_vrroom/exhibits/test-pump/make.py); each broken one is it changed in one way.
  *
  * @package    mod_vrroom
@@ -31,6 +31,8 @@ use mod_vrroom\local\scene\scene_validator;
  */
 #[\PHPUnit\Framework\Attributes\CoversClass(package_reader::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(exhibit_view::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(glb_inspector::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(package_store::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(scene_validator::class)]
 final class exhibit_test extends \advanced_testcase {
     /**
@@ -41,7 +43,7 @@ final class exhibit_test extends \advanced_testcase {
      */
     private function pump(?callable $change = null): string {
         $copy = make_request_directory() . '/pump.vrpack';
-        copy(__DIR__ . '/../../fixtures/test-pump-0.1.0.vrpack', $copy);
+        copy(__DIR__ . '/../../fixtures/test-pump-0.2.0.vrpack', $copy);
         if ($change) {
             $zip = new \ZipArchive();
             $this->assertTrue($zip->open($copy));
@@ -75,39 +77,63 @@ final class exhibit_test extends \advanced_testcase {
         $this->assertSame(['Stroke'], $exhibit['time']['clips']);
         $this->assertSame(['intake', 'delivery'], array_column($exhibit['time']['markers'], 'id'));
         $this->assertSame(2.0, $exhibit['time']['loop']);
+        // Slice 3: one plane across the front, the piston kept whole; four parts move apart.
+        $this->assertSame([['axis' => 'z', 'min' => -0.2, 'max' => 0.2]], $exhibit['cut']['planes']);
+        $this->assertSame(['Piston'], $exhibit['cut']['keep']);
+        $this->assertSame(['Cylinder', 'Piston', 'InletValve', 'OutletValve'], array_keys($exhibit['explode']['parts']));
+        $this->assertSame([0.0, 1.0, 0.0], array_map('floatval', $exhibit['explode']['parts']['Piston']['dir']));
+        // Every part that can be cut is closed: nothing to warn about.
+        $this->assertSame([], $read['warnings']);
     }
 
     public function test_broken_exhibits_refused(): void {
-        $this->assertStringContainsString(
-            'must name a node of the model',
-            $this->refusal($this->pump(function ($zip, &$package) {
+        $cases = [
+            'must name a node of the model' => function ($zip, &$package) {
                 $package['parts'][0]['node'] = 'NoSuchNode';
-            }))
-        );
-        $this->assertStringContainsString(
-            'must list clips of the model',
-            $this->refusal($this->pump(function ($zip, &$package) {
+            },
+            'must list clips of the model' => function ($zip, &$package) {
                 $package['time']['clips'] = ['Spin'];
-            }))
-        );
-        $this->assertStringContainsString('within the loop', $this->refusal($this->pump(function ($zip, &$package) {
-            $package['time']['markers'][1]['t'] = 9.0;
-        })));
-        $this->assertStringContainsString(
-            'must be the id of one of the layers',
-            $this->refusal($this->pump(function ($zip, &$package) {
+            },
+            'within the loop' => function ($zip, &$package) {
+                $package['time']['markers'][1]['t'] = 9.0;
+            },
+            'must be the id of one of the layers' => function ($zip, &$package) {
                 $package['parts'][1]['layer'] = 'nolayer';
-            }))
-        );
-        $this->assertStringContainsString(
-            'is not shown by this version of VR room yet',
-            $this->refusal($this->pump(function ($zip, &$package) {
-                $package['cut'] = ['planes' => 'free'];
-            }))
-        );
-        $this->assertStringContainsString('fact sheet', $this->refusal($this->pump(function ($zip, &$package) {
-            $zip->deleteName('FACTS.md');
-        })));
+            },
+            'is not shown by this version of VR room yet' => function ($zip, &$package) {
+                $package['inside'] = ['model' => 'models/pump.glb'];
+            },
+            'a free plane is not shown by this version' => function ($zip, &$package) {
+                $package['cut']['planes'] = 'free';
+            },
+            'min below max' => function ($zip, &$package) {
+                $package['cut']['planes'][0] = ['axis' => 'w', 'min' => 1, 'max' => 0];
+            },
+            'must list part nodes' => function ($zip, &$package) {
+                $package['cut']['keep'] = ['Nowhere'];
+            },
+            'must be a part node with' => function ($zip, &$package) {
+                $package['explode']['parts']['Piston']['dir'] = [0, 0, 0];
+            },
+            'fact sheet' => function ($zip, &$package) {
+                $zip->deleteName('FACTS.md');
+            },
+        ];
+        foreach ($cases as $expected => $change) {
+            $this->assertStringContainsString($expected, $this->refusal($this->pump($change)), $expected);
+        }
+    }
+
+    public function test_open_part_warned_not_refused(): void {
+        // The piston is not closed (its cylinder has no bottom): cut, it would show gaps.
+        $read = package_reader::read($this->pump(function ($zip, &$package) {
+            $package['cut']['keep'] = [];
+        }), make_request_directory());
+        $this->assertTrue($read['ok'], json_encode($read['errors']));
+        $this->assertCount(1, $read['warnings']);
+        $this->assertSame('Piston', $read['warnings'][0]['key']);
+        $this->assertStringContainsString('is not closed', $read['warnings'][0]['message']);
+        $this->assertSame(['Piston'], array_keys($read['exhibit']['open']));
     }
 
     public function test_store_describe_and_event_ids(): void {
@@ -134,6 +160,9 @@ final class exhibit_test extends \advanced_testcase {
         $this->assertSame('Delivery', $described['time']['markers'][1]['title']);
         $this->assertStringContainsString('/mod/vrroom/packagefile.php/' . $id . '/', $described['url']);
         $this->assertStringEndsWith('/models/pump.glb', $described['url']);
+        $this->assertSame([0.0, 0.0, -1.0], array_map('floatval', $described['explode']['parts']['Cylinder']['dir']));
+        $this->assertSame('#c0392b', $described['cut']['cap']);
+        $this->assertSame([], $described['open']);
 
         $ids = exhibit_view::event_ids('x-1', $row->data);
         $this->assertSame(['x-1', 'x-1-part-cylinder', 'x-1-part-piston', 'x-1-part-inletvalve', 'x-1-part-outletvalve',
@@ -141,6 +170,29 @@ final class exhibit_test extends \advanced_testcase {
         $long = exhibit_view::event_id(str_repeat('a', 40), 'marker', 'a-very-long-marker-name');
         $this->assertLessThanOrEqual(64, strlen($long));
         $this->assertMatchesRegularExpression(scene_validator::ID_PATTERN, $long);
+    }
+
+    public function test_unused_packages_removed(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $vrroom = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id]);
+        $used = package_store::upload($this->pump(), (int)$vrroom->id, 2)['id'];
+        $unused = package_store::upload($this->pump(), (int)$vrroom->id, 2)['id'];
+        $library = package_store::upload($this->pump(), 0, 2)['id'];
+        $row = $DB->get_records('vrroom_scenes', ['vrroomid' => $vrroom->id], 'id', '*', 0, 1);
+        $row = reset($row);
+        $scene = json_decode($row->scenejson, true);
+        $scene['interactables'][] = ['id' => 'x-1', 'kind' => 'exhibit', 'name' => 'Pump', 'position' => [0, 0, 0],
+            'package' => 'pkg' . $used];
+        $DB->set_field('vrroom_scenes', 'scenejson', json_encode($scene), ['id' => $row->id]);
+
+        $this->assertSame(1, package_store::remove_unused((int)$vrroom->id));
+        $this->assertTrue($DB->record_exists('vrroom_packages', ['id' => $used]));
+        $this->assertFalse($DB->record_exists('vrroom_packages', ['id' => $unused]));
+        // The site library is never touched.
+        $this->assertTrue($DB->record_exists('vrroom_packages', ['id' => $library]));
     }
 
     public function test_room_refuses_an_exhibit_file(): void {
@@ -156,8 +208,10 @@ final class exhibit_test extends \advanced_testcase {
 
     public function test_exhibit_item_validated(): void {
         $item = ['id' => 'x-1', 'kind' => 'exhibit', 'name' => 'Pump', 'position' => [0, 0, 0], 'package' => 'pkg7',
-            'tools' => ['parts' => true, 'time' => false], 'opens_with' => ['t' => 1.0, 'speed' => 0.5, 'paused' => true,
-            'layers' => ['casing']], 'follow' => false];
+            'tools' => ['parts' => true, 'time' => false, 'cut' => true, 'xray' => false, 'explode' => true],
+            'opens_with' => ['t' => 1.0, 'speed' => 0.5, 'paused' => true, 'layers' => ['casing'], 'xray' => ['casing'],
+                'cut' => 0.05, 'explode' => 0.5],
+            'follow' => false, 'plinth' => 0.75];
         $scene = ['id' => 'scene1', 'name' => 'Room', 'environment' => ['type' => 'preset', 'preset' => 'hall'],
             'spawn' => [['id' => 's1', 'position' => [0, 0, 0], 'yaw' => 0]], 'interactables' => [$item]];
         $this->assertSame([], array_values(array_filter(
@@ -165,11 +219,13 @@ final class exhibit_test extends \advanced_testcase {
             fn($e) => str_contains($e, 'interactables')
         )));
         $bad = $scene;
-        $bad['interactables'][0] = array_merge($item, ['package' => 'room1', 'tools' => ['cut' => true],
-            'opens_with' => ['speed' => 99], 'follow' => 'yes']);
+        $bad['interactables'][0] = array_merge($item, ['package' => 'room1', 'tools' => ['inside' => true],
+            'opens_with' => ['speed' => 99, 'explode' => 2, 'cut' => 'x'], 'follow' => 'yes', 'plinth' => 3]);
         $errors = implode("\n", scene_validator::validate($bad));
-        foreach (['package must name an exhibit package', 'tools: cut', 'opens_with.speed', 'follow must be'] as $expected) {
-            $this->assertStringContainsString($expected, $errors);
+        $expected = ['package must name an exhibit package', 'tools: inside', 'opens_with.speed', 'opens_with.explode',
+            'opens_with.cut', 'follow must be', 'plinth must be'];
+        foreach ($expected as $message) {
+            $this->assertStringContainsString($message, $errors);
         }
     }
 }

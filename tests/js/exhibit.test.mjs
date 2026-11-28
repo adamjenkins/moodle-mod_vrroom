@@ -89,3 +89,16 @@ test('bad exhibit records are left out, the state still counts, at most MAX_EXHI
     assert.deepEqual(decode('state', encode('state', state({ex: [record({t: [1.23456, 0.33333, 7]})]}))).ex[0].t,
         [1.235, 0.333, 7]);
 });
+
+test('the cutting plane, explode and x-ray travel with the record (slice 3), each optional', () => {
+    const full = record({p: -0.05, a: 0.75, x: 1});
+    assert.deepEqual(decode('state', encode('state', state({ex: [full]}))).ex[0], full);
+    // Without them the record still counts (an older browser's), and "not cut, not exploded" is left out.
+    assert.deepEqual(decode('state', encode('state', state({ex: [record({p: null, a: 0, x: 0})]}))).ex[0], record());
+    for (const bad of [{p: 99}, {p: 'x'}, {a: 2}, {a: -0.1}, {x: 300}, {x: 1.5}]) {
+        assert.equal('ex' in decode('state', encode('state', state({ex: [record(bad)]}))), false, JSON.stringify(bad));
+    }
+    const three = [record({p: 0.123, a: 0.5, x: 3}), record({i: 'x-b', p: -0.2, a: 1, x: 255}), record({i: 'x-c', p: 0, a: 0.25})];
+    const text = encode('state', state({sl: {s: 'screen', p: 2}, ex: three}));
+    assert.ok(text && text.length <= LIMITS.state, 'three full records fit');
+});

@@ -34,6 +34,8 @@
 
 import Log from 'core/log';
 import {getString, getStrings} from 'core/str';
+import {createTools} from 'vrroomruntime_builtin/exhibittools';
+import {createStrip} from 'vrroomruntime_builtin/exhibitxr';
 
 /** @var {number} Longest event id (scene_validator ID_PATTERN). */
 const ID_LENGTH = 64;
@@ -41,11 +43,11 @@ const ID_LENGTH = 64;
 /** @var {number} How far round an exhibit's footprint a person stands at it (m): the lectern's ZONE. */
 const NEAR = 1.2;
 
+/** @var {number} Farther than this from an exhibit's ring (m), a click on it first walks there. */
+const STEP_UP = 1.5;
+
 /** @var {number} Milliseconds between two looks at what is under the pointer. */
 const HOVER_EVERY = 80;
-
-/** @var {number} How much a highlighted part glows. */
-const GLOW = 0.45;
 
 /**
  * Whether bit i of a layer mask is set (arithmetic: the masks hold at most 8 layers).
@@ -119,6 +121,7 @@ export const newer = (a, b) => !b || a.n > b.n || (a.n === b.n && String(a.from)
 export const createExhibits = (THREE, env) => {
     const {camera, canvas, root} = env;
     const raycaster = new THREE.Raycaster();
+    const tools = createTools(THREE, env.renderer || null);
     const panel = root.querySelector('[data-region="vrroom-exhibit"]');
     const q = (name) => (panel ? panel.querySelector(`[data-region="vrroom-exhibit-${name}"]`) : null);
     let handle = null;
@@ -130,8 +133,19 @@ export const createExhibits = (THREE, env) => {
     let hovered = null;
     const recorded = new Set();
     const strings = {};
-    getStrings(['exhibitplay', 'exhibitpause', 'exhibitchoosepart'].map((key) => ({key: key, component: 'vrroomruntime_builtin'})))
-        .then(([play, pause, choose]) => Object.assign(strings, {play: play, pause: pause, choose: choose}))
+    getStrings(['exhibitplay', 'exhibitpause', 'exhibitchoosepart', 'exhibitfollowingsomeone']
+        .map((key) => ({key: key, component: 'vrroomruntime_builtin'})))
+        .then(([play, pause, choose, someone]) => Object.assign(strings, {play: play, pause: pause, choose: choose,
+            someone: someone}))
+        .catch((e) => Log.debug(e));
+    // The headset strip's labels (exhibitxr.js draws them when a headset is in use).
+    const xrlabels = {};
+    const XRKEYS = ['play', 'pause', 'slower', 'faster', 'prev', 'next', 'cut', 'cutless', 'cutmore', 'xray', 'apartless',
+        'apartmore', 'layers'];
+    getStrings(XRKEYS.map((key) => ({key: `exhibitxr${key}`, component: 'vrroomruntime_builtin'})))
+        .then((list) => XRKEYS.forEach((key, i) => {
+            xrlabels[key] = list[i];
+        }))
         .catch((e) => Log.debug(e));
 
     /**
@@ -161,8 +175,14 @@ export const createExhibits = (THREE, env) => {
             mask = withBit(mask, i, shown.includes(l.id));
         });
         const speed = Number(opens.speed) > 0 ? Number(opens.speed) : 1;
+        let see = 0;
+        layers.forEach((l, i) => {
+            see = withBit(see, i, l.xray && Array.isArray(opens.xray) && opens.xray.includes(l.id));
+        });
+        const cut = x.ex.cut && opens.cut !== undefined && opens.cut !== null ? Number(opens.cut) : null;
         return {n: 0, from: '', phase: Number(opens.t) || 0, rate: opens.paused === false ? speed : 0, speed: speed,
-            t0: Date.now(), layers: mask, highlight: -1, marker: -1};
+            t0: Date.now(), layers: mask, highlight: -1, marker: -1, plane: cut,
+            explode: Math.min(1, Math.max(0, Number(opens.explode) || 0)), xray: see};
     };
 
     /**
@@ -211,7 +231,12 @@ export const createExhibits = (THREE, env) => {
                 action.play();
             });
         }
+        x.clips = Array.isArray(record.clips) ? record.clips : [];
+        x.standAt = record.standAt || null;
+        tools.setup(x);
         x.record = openingRecord(x);
+        // In a headset: the controls as a strip of buttons in front of it, and a card over it (exhibitxr.js).
+        x.strip = createStrip(THREE, x, record, xrlabels);
         exhibits.set(x.id, x);
         apply(x);
     };
@@ -224,20 +249,13 @@ export const createExhibits = (THREE, env) => {
     const apply = (x) => {
         const r = x.record;
         const layers = x.ex.layers || [];
-        x.parts.forEach((part, i) => {
+        x.parts.forEach((part) => {
             const at = layers.findIndex((l) => l.id === part.layer);
             if (part.object) {
                 part.object.visible = at < 0 || hasBit(r.layers, at);
             }
-            const glow = i === r.highlight || part === hovered;
-            part.meshes.forEach((mesh) => {
-                (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).forEach((m) => {
-                    if (m.emissive) {
-                        m.emissive.setRGB(glow ? GLOW : 0, glow ? GLOW * 0.8 : 0, glow ? 0.1 : 0);
-                    }
-                });
-            });
         });
+        tools.apply(x, r, x.parts.indexOf(hovered));
         tick(x, Date.now());
         if (open === x) {
             showPanel(x);
@@ -252,10 +270,12 @@ export const createExhibits = (THREE, env) => {
      */
     const tick = (x, now) => {
         if (!x.mixer || !x.ex.time) {
+            tools.update(x, x.record);
             return;
         }
         const t = clockAt(x.record, x.ex.time.loop, now);
         x.mixer.setTime(t);
+        tools.update(x, x.record);
         if (x.record.rate !== 0 && x.last !== undefined) {
             (x.ex.time.markers || []).forEach((m) => {
                 const passed = x.last <= t ? m.t > x.last && m.t <= t : m.t > x.last || m.t <= t;
@@ -290,17 +310,30 @@ export const createExhibits = (THREE, env) => {
             record.n = x.seen + 1;
             x.seen = record.n;
             record.from = 'me';
-            live.setExhibit({i: x.id, n: record.n, t: [Math.round(record.phase * 1000) / 1000,
+            const sent = {i: x.id, n: record.n, t: [Math.round(record.phase * 1000) / 1000,
                 Math.round(record.rate * 1000) / 1000, Math.round(record.t0)], l: record.layers, h: record.highlight,
-            m: record.marker});
-        } else if (live) {
-            // Not presenting: exploring alone until following again.
+            m: record.marker, a: Math.round(record.explode * 1000) / 1000, x: record.xray};
+            if (record.plane !== null) {
+                sent.p = Math.round(record.plane * 1000) / 1000;
+            }
+            live.setExhibit(sent);
+        } else if (live && !onlyLooking(change) && x.item.follow !== false) {
+            // Not presenting: exploring alone until following again (reading a part is no exploring; and a teacher
+            // may keep students following, when their own changes last until the presenter's next one).
             x.following = false;
         }
         x.record = record;
         x.last = undefined;
         apply(x);
     };
+
+    /**
+     * Whether a change is only one's own pointing at a part (the card), which never stops following.
+     *
+     * @param {Object} fields The changed fields.
+     * @returns {boolean}
+     */
+    const onlyLooking = (fields) => Object.keys(fields).every((key) => key === 'highlight');
 
     /**
      * Whether feet stand at an exhibit: within its footprint and NEAR round it.
@@ -368,6 +401,9 @@ export const createExhibits = (THREE, env) => {
             q('cardtext').textContent = part.text || '';
             card.classList.remove('d-none');
         }
+        if (x.strip) {
+            x.strip.showCard(part.title || part.node, part.text || '');
+        }
         change(x, {highlight: index});
     };
 
@@ -394,8 +430,92 @@ export const createExhibits = (THREE, env) => {
         showTime(x);
         showLayers(x);
         showParts(x);
+        showLook(x);
         q('followbox').classList.toggle('d-none', !env.live || x.item.follow === false);
         q('follow').checked = x.following;
+        showFollowing(x);
+    };
+
+    /**
+     * The panel's cutaway, see-through layers and explode (slice 3), as offered.
+     *
+     * @param {Object} x The exhibit.
+     */
+    const showLook = (x) => {
+        const r = x.record;
+        const cut = x.ex.cut;
+        q('cut').classList.toggle('d-none', !cut || !offers(x, 'cut'));
+        if (cut) {
+            const range = cut.planes[0];
+            q('cuton').checked = r.plane !== null;
+            const at = q('cutat');
+            at.disabled = r.plane === null;
+            at.value = String(r.plane === null ? 0.5 : (r.plane - range.min) / (range.max - range.min));
+        }
+        const layers = x.ex.layers || [];
+        const see = layers.map((l, i) => ({l: l, i: i})).filter((e) => e.l.xray);
+        q('xray').classList.toggle('d-none', !see.length || !offers(x, 'xray'));
+        const list = q('xraylist');
+        if (list.dataset.exhibit !== x.id) {
+            list.dataset.exhibit = x.id;
+            list.replaceChildren(...see.map((e) => {
+                const label = document.createElement('label');
+                label.className = 'vrroom-exhibit-layer';
+                const box = document.createElement('input');
+                box.type = 'checkbox';
+                box.dataset.action = 'vrroom-exhibit-xray';
+                box.dataset.index = String(e.i);
+                label.append(box, document.createTextNode(` ${e.l.title || e.l.id}`));
+                return label;
+            }));
+        }
+        list.querySelectorAll('input').forEach((box) => {
+            box.checked = hasBit(r.xray || 0, Number(box.dataset.index));
+        });
+        q('explodebox').classList.toggle('d-none', !x.ex.explode || !offers(x, 'explode'));
+        q('explode').value = String(r.explode || 0);
+    };
+
+    /**
+     * "Following <name>" while the exhibit shows a presenter's record.
+     *
+     * @param {Object} x The exhibit.
+     */
+    const showFollowing = (x) => {
+        const line = q('following');
+        const from = x.record.from;
+        const shown = !!env.live && x.following && !!from && from !== 'me';
+        line.classList.toggle('d-none', !shown);
+        if (!shown) {
+            return;
+        }
+        const peers = typeof env.live.getPeers === 'function' ? env.live.getPeers() : [];
+        const peer = peers.find((p) => p.peerid === from);
+        const name = peer && peer.name ? peer.name : (strings.someone || '');
+        if (line.dataset.name !== name) {
+            line.dataset.name = name;
+            getString('exhibitfollowing', 'vrroomruntime_builtin', name).then((text) => {
+                line.textContent = text;
+                return null;
+            }).catch((e) => Log.debug(e));
+        }
+    };
+
+    /**
+     * Move the cutting plane by a share of its range ([ and ] keys, the headset's buttons).
+     *
+     * @param {Object} x The exhibit.
+     * @param {number} step Share of the range (negative: back).
+     */
+    const moveCut = (x, step) => {
+        const range = x.ex.cut ? x.ex.cut.planes[0] : null;
+        if (!range || !offers(x, 'cut')) {
+            return;
+        }
+        const now = x.record.plane === null ? (range.min + range.max) / 2 : x.record.plane;
+        const plane = Math.min(range.max, Math.max(range.min, now + step * (range.max - range.min)));
+        change(x, {plane: Math.round(plane * 1000) / 1000});
+        say('exhibitcutopen', `${Math.round((plane - range.min) / (range.max - range.min) * 100)}%`);
     };
 
     /**
@@ -525,38 +645,82 @@ export const createExhibits = (THREE, env) => {
                 q('card').classList.add('d-none');
                 change(x, {highlight: -1});
                 break;
+            case 'vrroom-exhibit-collapse': {
+                const folded = !panel.classList.contains('vrroom-exhibit-collapsed');
+                panel.classList.toggle('vrroom-exhibit-collapsed', folded);
+                target.setAttribute('aria-expanded', folded ? 'false' : 'true');
+                break;
+            }
         }
     };
-    const onPanelChange = (e) => {
-        const x = open;
-        if (!x) {
-            return;
-        }
-        const t = e.target;
-        if (t.dataset.region === 'vrroom-exhibit-speed') {
+    /**
+     * The panel's fields, by what changed: each changes the exhibit (and says so to screen readers).
+     */
+    const CHANGES = {
+        speed: (x, t) => {
             const speed = Number(t.value) || 1;
             change(x, x.record.rate !== 0 ? {speed: speed, rate: speed} : {speed: speed, rate: 0});
             say('exhibitspeedset', `${speed}×`);
-        } else if (t.dataset.region === 'vrroom-exhibit-scrub') {
-            change(x, {phase: Number(t.value) || 0, marker: -1});
-        } else if (t.dataset.action === 'vrroom-exhibit-layer') {
+        },
+        scrub: (x, t) => change(x, {phase: Number(t.value) || 0, marker: -1}),
+        layer: (x, t) => {
             change(x, {layers: withBit(x.record.layers, Number(t.dataset.index), t.checked)});
             const layer = (x.ex.layers || [])[Number(t.dataset.index)];
             say(t.checked ? 'exhibitlayershown' : 'exhibitlayerhidden', layer ? (layer.title || layer.id) : '');
-        } else if (t.dataset.region === 'vrroom-exhibit-parts') {
+        },
+        parts: (x, t) => {
             if (t.value !== '') {
                 readPart(x, Number(t.value));
             }
-        } else if (t.dataset.region === 'vrroom-exhibit-follow') {
+        },
+        cuton: (x, t) => {
+            const range = x.ex.cut.planes[0];
+            change(x, {plane: t.checked ? (range.min + range.max) / 2 : null});
+            say(t.checked ? 'exhibitcutopen' : 'exhibitcutclosed', '50%');
+        },
+        cutat: (x, t) => {
+            const range = x.ex.cut.planes[0];
+            change(x, {plane: Math.round((range.min + Number(t.value) * (range.max - range.min)) * 1000) / 1000});
+        },
+        xray: (x, t) => {
+            const index = Number(t.dataset.index);
+            change(x, {xray: withBit(x.record.xray || 0, index, t.checked)});
+            const layer = (x.ex.layers || [])[index];
+            say(t.checked ? 'exhibitxrayon' : 'exhibitxrayoff', layer ? (layer.title || layer.id) : '');
+        },
+        explode: (x, t) => {
+            change(x, {explode: Math.round(Number(t.value) * 1000) / 1000});
+            say('exhibitexploded', String(Math.round(Number(t.value) * 100)));
+        },
+        follow: (x, t) => {
             x.following = t.checked;
             if (x.following && x.latest) {
                 take(x, x.latest);
             }
+        },
+    };
+    const onPanelChange = (e) => {
+        const t = e.target;
+        const name = (t.dataset.region || t.dataset.action || '').replace(/^vrroom-exhibit-/, '');
+        if (open && CHANGES[name]) {
+            CHANGES[name](open, t);
         }
+    };
+    // [ and ] move the cut while the controls are open (keyboard users).
+    const onKey = (e) => {
+        if (!open || e.ctrlKey || e.altKey || e.metaKey || !['BracketLeft', 'BracketRight'].includes(e.code)) {
+            return;
+        }
+        if (e.target.closest && e.target.closest('input[type="text"], textarea, select')) {
+            return;
+        }
+        e.preventDefault();
+        moveCut(open, e.code === 'BracketRight' ? 0.05 : -0.05);
     };
     if (panel) {
         panel.addEventListener('click', onPanelClick);
         panel.addEventListener('change', onPanelChange);
+        root.addEventListener('keydown', onKey);
     }
 
     /**
@@ -593,7 +757,7 @@ export const createExhibits = (THREE, env) => {
     const take = (x, rec) => {
         x.record = {n: rec.n, from: rec.from, phase: rec.t[0], rate: rec.t[1], t0: rec.t[2],
             speed: rec.t[1] !== 0 ? Math.abs(rec.t[1]) : (x.record.speed || 1), layers: rec.l, highlight: rec.h,
-            marker: rec.m};
+            marker: rec.m, plane: rec.p === undefined ? null : rec.p, explode: rec.a || 0, xray: rec.x || 0};
         x.last = undefined;
         apply(x);
     };
@@ -634,7 +798,7 @@ export const createExhibits = (THREE, env) => {
             return;
         }
         const rec = {n: r.n, from: peerid, t: [r.t[0], r.t[1], typeof live.localTime === 'function'
-            ? live.localTime(peerid, r.t[2]) : r.t[2]], l: r.l, h: r.h, m: r.m};
+            ? live.localTime(peerid, r.t[2]) : r.t[2]], l: r.l, h: r.h, m: r.m, p: r.p, a: r.a, x: r.x};
         x.seen = Math.max(x.seen, r.n);
         if (!newer(rec, x.latest)) {
             return;
@@ -646,6 +810,117 @@ export const createExhibits = (THREE, env) => {
     };
     // Records that came before their exhibit had loaded.
     const pending = new Map();
+
+    /**
+     * A headset button's action (exhibitxr.js), as the panel's controls do it.
+     *
+     * @param {Object} x The exhibit.
+     * @param {string} action play, slower, faster, prev, next, layers, xray, cut, cutless, cutmore, apartless, apartmore.
+     */
+    const act = (x, action) => {
+        if (!(TIMEACTIONS.includes(action) ? actTime(x, action) : actLook(x, action))) {
+            Log.debug(`Unknown exhibit action ${action}`);
+        }
+    };
+
+    /** The headset strip's time actions. */
+    const TIMEACTIONS = ['play', 'slower', 'faster', 'prev', 'next'];
+
+    /**
+     * A time action: play or pause, slower, faster, the moment before or after.
+     *
+     * @param {Object} x The exhibit.
+     * @param {string} action The action.
+     * @returns {boolean} Whether it was one.
+     */
+    const actTime = (x, action) => {
+        const r = x.record;
+        const time = x.ex.time;
+        if (!time) {
+            return true;
+        }
+        if (action === 'play') {
+            change(x, {rate: r.rate !== 0 ? 0 : (r.speed || 1)});
+            return true;
+        }
+        if (action === 'slower' || action === 'faster') {
+            const speeds = time.speeds;
+            const at = Math.max(0, speeds.indexOf(r.speed || 1));
+            const speed = speeds[Math.min(speeds.length - 1, Math.max(0, at + (action === 'faster' ? 1 : -1)))];
+            change(x, r.rate !== 0 ? {speed: speed, rate: speed} : {speed: speed});
+            return true;
+        }
+        const markers = (time.markers || []).slice().sort((a, b) => a.t - b.t);
+        const t = clockAt(r, time.loop, Date.now());
+        const found = action === 'next' ? markers.find((m) => m.t > t + 0.01) || markers[0]
+            : markers.slice().reverse().find((m) => m.t < t - 0.05) || markers[markers.length - 1];
+        if (found) {
+            change(x, {phase: found.t, marker: time.markers.indexOf(found)});
+            once(eventId(x.id, 'marker', found.id));
+        }
+        return true;
+    };
+
+    /**
+     * A look action: the first layer, see-through, the cut, apart.
+     *
+     * @param {Object} x The exhibit.
+     * @param {string} action The action.
+     * @returns {boolean} Whether it was one.
+     */
+    const actLook = (x, action) => {
+        const r = x.record;
+        const firstxray = (x.ex.layers || []).findIndex((l) => l.xray);
+        const range = x.ex.cut ? x.ex.cut.planes[0] : null;
+        const looks = {
+            layers: () => change(x, {layers: withBit(r.layers, 0, !hasBit(r.layers, 0))}),
+            xray: () => firstxray >= 0 && change(x, {xray: withBit(r.xray || 0, firstxray, !hasBit(r.xray || 0, firstxray))}),
+            cut: () => change(x, {plane: r.plane === null && range ? (range.min + range.max) / 2 : null}),
+            cutless: () => moveCut(x, -0.1),
+            cutmore: () => moveCut(x, 0.1),
+            apartless: () => change(x, {explode: Math.max(0, (r.explode || 0) - 0.25)}),
+            apartmore: () => change(x, {explode: Math.min(1, (r.explode || 0) + 0.25)}),
+        };
+        if (!looks[action]) {
+            return false;
+        }
+        looks[action]();
+        return true;
+    };
+
+    /**
+     * Where an exhibit is seen well, for the walker's walkToView(): its middle, its floor, the way it faces (its +z).
+     *
+     * @param {Object} x The exhibit.
+     * @returns {Object} {look, floor, ground, front, strict, exclude}
+     */
+    const viewOf = (x) => {
+        const base = new THREE.Vector3();
+        x.group.getWorldPosition(base);
+        const size = x.ex.size || [1, 1, 1];
+        const mount = x.model.parent ? x.model.parent.position.y : 0;
+        const front = new THREE.Vector3(0, 0, 1).applyQuaternion(x.group.getWorldQuaternion(new THREE.Quaternion()));
+        return {look: [base.x, base.y + mount + size[1] / 2, base.z], floor: base.y, ground: [base.x, base.y, base.z],
+            front: [front.x, front.z], strict: false, exclude: [x.group]};
+    };
+
+    /**
+     * The exhibit an object belongs to (a part, a headset button), or null.
+     *
+     * @param {Object} object THREE.Object3D
+     * @returns {Object|null}
+     */
+    const exhibitOf = (object) => {
+        let found = null;
+        exhibits.forEach((x) => {
+            for (let o = object; o && !found; o = o.parent) {
+                if (o === x.group) {
+                    found = x;
+                }
+            }
+        });
+        return found;
+    };
 
     /**
      * The pointer moved: light the part under it up (a mouse, not while dragging).
@@ -681,6 +956,7 @@ export const createExhibits = (THREE, env) => {
          */
         setRoom(newhandle) {
             handle = newhandle;
+            exhibits.forEach((x) => (x.strip ? x.strip.dispose() : null));
             exhibits.clear();
             closePanel();
             hovered = null;
@@ -702,7 +978,13 @@ export const createExhibits = (THREE, env) => {
                 });
             }
             const now = Date.now();
-            exhibits.forEach((x) => tick(x, now));
+            const xr = typeof env.isXr === 'function' && env.isXr();
+            exhibits.forEach((x) => {
+                tick(x, now);
+                if (x.strip) {
+                    x.strip.setVisible(xr, x.record.rate !== 0);
+                }
+            });
             if (open && open.ex.time && document.activeElement !== q('scrub')) {
                 q('scrub').value = String(Math.round(clockAt(open.record, open.ex.time.loop, now) * 100) / 100);
                 q('clock').textContent = momentOf(open, clockAt(open.record, open.ex.time.loop, now));
@@ -720,12 +1002,46 @@ export const createExhibits = (THREE, env) => {
             if (!hit) {
                 return false;
             }
+            // From across the room: first step up to it (its ring), then read.
+            const feet = typeof env.position === 'function' ? env.position() : null;
+            if (hit.x.standAt && feet && typeof env.approach === 'function') {
+                const stand = hit.x.group.localToWorld(hit.x.standAt.clone());
+                if (Math.hypot(feet[0] - stand.x, feet[2] - stand.z) > STEP_UP) {
+                    env.approach(viewOf(hit.x));
+                }
+            }
             if (hit.index >= 0 && offers(hit.x, 'parts')) {
                 readPart(hit.x, hit.index);
             } else {
                 openPanel(hit.x);
             }
             return true;
+        },
+
+        /**
+         * A headset's select (controller ray, hand): a part shows its card, a strip button does its action.
+         *
+         * @param {Object} object What the ray selected.
+         * @returns {boolean} Whether an exhibit took it.
+         */
+        select(object) {
+            const x = object ? exhibitOf(object) : null;
+            if (!x) {
+                return false;
+            }
+            if (object.userData && object.userData.exhibitAction) {
+                act(x, object.userData.exhibitAction);
+                return true;
+            }
+            let index = -1;
+            for (let o = object; o && o !== x.model && index < 0; o = o.parent) {
+                index = x.parts.findIndex((p) => p.object === o);
+            }
+            if (index >= 0 && offers(x, 'parts')) {
+                readPart(x, index);
+                return true;
+            }
+            return false;
         },
 
         /** Whether the panel is open. */
@@ -750,7 +1066,9 @@ export const createExhibits = (THREE, env) => {
             if (panel) {
                 panel.removeEventListener('click', onPanelClick);
                 panel.removeEventListener('change', onPanelChange);
+                root.removeEventListener('keydown', onKey);
             }
+            exhibits.forEach((x) => (x.strip ? x.strip.dispose() : null));
             exhibits.clear();
         },
     };

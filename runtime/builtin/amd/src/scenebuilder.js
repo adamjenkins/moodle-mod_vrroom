@@ -58,6 +58,9 @@ const LABEL_BEHIND = 0.12;
 const BADGE_SIZE = 0.34;
 const RING_RADIUS = 0.45;
 
+/** @var {number} How far in front of an exhibit's footprint its viewing ring is (m). */
+const EXHIBIT_VIEW = 0.9;
+
 /**
  * Marker look by station state (the shared chrome): disc, ring, ring width and icon colour. A dark
  * glass disc with a white ring for a station to do, an amber ring for the next one, a green disc with
@@ -790,12 +793,38 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
         const described = typeof options.exhibit === 'function' ? options.exhibit(record.item) : record.item.exhibit;
         record.exhibit = described || null;
         const size = described && Array.isArray(described.size) ? described.size.map(Number) : [1, 1, 1];
+        // A plinth or table under it (the teacher's height): a small model sits at chest height, not on the floor.
+        const plinth = Math.max(0, Math.min(2, Number(record.item.plinth) || 0));
+        const mount = new THREE.Group();
+        mount.name = 'vrroom-exhibit-mount';
+        mount.position.y = plinth;
+        record.group.add(mount);
+        record.mount = mount;
+        if (plinth > 0) {
+            const stand = new THREE.Mesh(new THREE.BoxGeometry(size[0] + 0.12, plinth, size[2] + 0.12),
+                new THREE.MeshStandardMaterial({color: new THREE.Color('#d9d4cc'), roughness: 0.85}));
+            stand.position.y = plinth / 2;
+            stand.name = 'vrroom-exhibit-plinth';
+            record.group.add(stand);
+        }
+        // Where a visitor stands to look at it: a ring on the floor in front (its +z), as at a station.
+        const front = size[2] / 2 + EXHIBIT_VIEW;
+        const ring = new THREE.Mesh(new THREE.RingGeometry(RING_RADIUS * 0.7, RING_RADIUS, 48),
+            new THREE.MeshBasicMaterial({color: 0xffc107, transparent: true, opacity: 0.4, depthWrite: false,
+                side: THREE.DoubleSide}));
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.set(0, 0.02, front);
+        ring.renderOrder = 1;
+        ring.name = 'vrroom-exhibit-ring';
+        ring.raycast = () => null;
+        record.group.add(ring);
+        record.standAt = new THREE.Vector3(0, 0, front);
         const placeholder = editor || !described ? new THREE.Mesh(new THREE.BoxGeometry(size[0], size[1], size[2]),
             new THREE.MeshBasicMaterial({color: COLOURS.placeholder, wireframe: true})) : null;
         if (placeholder) {
             placeholder.position.y = size[1] / 2;
             placeholder.name = 'vrroom-placeholder';
-            record.group.add(placeholder);
+            mount.add(placeholder);
         }
         if (!described || !described.url || !loader) {
             return;
@@ -812,11 +841,11 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
                 return;
             }
             if (placeholder) {
-                record.group.remove(placeholder);
+                mount.remove(placeholder);
                 disposeTree(placeholder);
             }
             model.name = 'vrroom-exhibit-model';
-            record.group.add(model);
+            mount.add(model);
             record.model = model;
             record.clips = Array.isArray(gltf.animations) ? gltf.animations : [];
             refreshItem(record);

@@ -58,7 +58,10 @@ final class scene_validator {
     public const KINDS = ['hotspot', 'model', 'image', 'text', 'portal', 'grabbable', 'media', 'exhibit'];
 
     /** @var string[] The tools of an exhibit a teacher can offer or not (slice 2; cutaway, x-ray, explode come later). */
-    public const EXHIBIT_TOOLS = ['parts', 'layers', 'time'];
+    public const EXHIBIT_TOOLS = ['parts', 'layers', 'time', 'cut', 'xray', 'explode'];
+
+    /** @var float Highest plinth an exhibit may stand on (m). */
+    public const MAX_PLINTH = 2.0;
 
     /** @var string Pattern of an exhibit's package: an uploaded package of this site, pkg<id>. */
     public const PACKAGE_PATTERN = '/^pkg[1-9][0-9]{0,9}$/';
@@ -401,17 +404,39 @@ final class scene_validator {
         if (array_key_exists('paused', $opens) && !is_bool($opens['paused'])) {
             $errors[] = "{$where}.opens_with.paused must be true or false";
         }
-        if (array_key_exists('layers', $opens)) {
-            $layers = $opens['layers'];
+        foreach (['layers', 'xray'] as $key) {
+            if (!array_key_exists($key, $opens)) {
+                continue;
+            }
+            $layers = $opens[$key];
             if (
                 !is_array($layers) || !array_is_list($layers) || count($layers) > 8
                     || array_filter($layers, fn($l) => !is_string($l) || !preg_match('/^[a-z0-9][a-z0-9-]{0,39}$/', $l))
             ) {
-                $errors[] = "{$where}.opens_with.layers must list layer ids";
+                $errors[] = "{$where}.opens_with.{$key} must list layer ids";
             }
+        }
+        // The cutting plane's offset (null: not cut) and how far apart it opens exploded (0..1).
+        if (
+            array_key_exists('cut', $opens) && $opens['cut'] !== null
+                && (!self::is_number($opens['cut']) || abs($opens['cut']) > 40)
+        ) {
+            $errors[] = "{$where}.opens_with.cut must be the plane's offset in metres, or null";
+        }
+        if (
+            array_key_exists('explode', $opens)
+                && (!self::is_number($opens['explode']) || $opens['explode'] < 0 || $opens['explode'] > 1)
+        ) {
+            $errors[] = "{$where}.opens_with.explode must be from 0 to 1";
         }
         if (array_key_exists('follow', $item) && !is_bool($item['follow'])) {
             $errors[] = "{$where}.follow must be true or false";
+        }
+        if (
+            array_key_exists('plinth', $item)
+                && (!self::is_number($item['plinth']) || $item['plinth'] < 0 || $item['plinth'] > self::MAX_PLINTH)
+        ) {
+            $errors[] = "{$where}.plinth must be a height from 0 to " . self::MAX_PLINTH . ' metres';
         }
     }
 

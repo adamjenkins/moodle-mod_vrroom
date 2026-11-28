@@ -291,6 +291,8 @@ final class editor_manager {
         } finally {
             $lock->release();
         }
+        // Room and exhibit files uploaded and then not used: only what the activity uses is kept (and backed up).
+        package_store::remove_unused((int)$vrroom->id);
 
         // 8. Events.
         $graphupdated = $version !== $versionbefore;

@@ -2,6 +2,13 @@
 
 ## 0.2.1 (unreleased)
 
+- **Exhibits: cut open, see through, take apart**: an exhibit can be cut open along a plane while it runs (the cut
+  faces drawn solid in the maker's colour), its outer layers made see-through, and its parts moved apart; a
+  teacher chooses which of these students have and how it opens. In a live room everyone sees the same cut and the
+  same parts apart, and a follower sees whom they follow. In a headset the controller ray points at parts (a card
+  over the exhibit) and works a strip of buttons in front of it. The controls fold to a title bar; [ and ] move the
+  cut. Clicking an exhibit from across the room first walks you up to it; a small exhibit can stand on a plinth.
+  Room and exhibit files no longer used by an activity are removed when it is saved.
 - **Exhibits**: an exhibit file (.vrpack of kind exhibit: a model with named parts, layers and an animation with
   marked moments) can be placed in a room with Add > Exhibit in the room editor, uploaded there or chosen from the
   site library. Students point at a part to read its card, show and hide its layers, and play, pause, slow down,
