@@ -1734,3 +1734,52 @@ html.vrroom-noscroll body {
     z-index: 5;
     pointer-events: auto;
 }
+
+/* A character's speech bubble (characters.js): above the head, readable at a glance, wrapping long lines. */
+.vrroom-npc-bubble {
+    position: absolute;
+    z-index: 6;
+    width: min(22rem, calc(100% - 1rem));
+    transform: translate(-50%, -100%);
+    padding: 0.75rem 1rem;
+    border-radius: 0.75rem;
+    background: rgba(255, 255, 255, 0.97);
+    color: #212529;
+    box-shadow: 0 0.25rem 1rem rgba(0, 0, 0, 0.35);
+    pointer-events: auto;
+}
+
+.vrroom-npc-name {
+    margin: 0 1.5rem 0.25rem 0;
+    font-weight: 700;
+}
+
+.vrroom-npc-text {
+    margin-bottom: 0.5rem;
+    font-size: 1.05rem;
+    overflow-wrap: anywhere;
+}
+
+.vrroom-npc-replies {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+}
+
+.vrroom-npc-reply {
+    text-align: left;
+    white-space: normal;
+}
+
+.vrroom-npc-reply:focus-visible,
+.vrroom-npc-close:focus-visible {
+    outline: 3px solid #0f6cbf;
+    outline-offset: 2px;
+}
+
+.vrroom-npc-close {
+    position: absolute;
+    top: 0.35rem;
+    right: 0.35rem;
+    padding: 0 0.5rem;
+}

@@ -52,6 +52,7 @@ import {createSlides} from 'vrroomruntime_builtin/slides';
 import {applySlotPictures} from 'vrroomruntime_builtin/slotpictures';
 import {createSeats} from 'vrroomruntime_builtin/seats';
 import {createScreens} from 'vrroomruntime_builtin/screens';
+import {createCharacters} from 'vrroomruntime_builtin/characters';
 import {createStations} from 'vrroomruntime_builtin/stations';
 import {layoutKey, spreadOffset} from 'vrroomruntime_builtin/spawn';
 import {region, plainText, announce, showMessage, clearMessage, startScene, showStageNotice, closeStageNotice}
@@ -1226,6 +1227,8 @@ const run = (p) => {
 
     // Station markers are posts the walker stops in front of (not in a 360° photo, where nobody walks).
     let postcache = null;
+    // Where the characters stand (characters.js, made later), as posts.
+    let characterPosts = () => [];
     const stationPosts = () => {
         const handle = current.handle;
         if (postcache && postcache.handle === handle && postcache.version === obstacleversion) {
@@ -1241,6 +1244,8 @@ const run = (p) => {
                     list.push({x: where.x, z: where.z, r: POST_RADIUS, y0: where.y - 2.2, y1: where.y + 0.4});
                 }
             });
+            // Characters stand in the way too (the walker stops at them, paths go round).
+            list.push(...characterPosts());
         }
         postcache = {handle: handle, version: obstacleversion, list: list};
         return list;
@@ -1621,7 +1626,7 @@ const run = (p) => {
         onJump: (position, yaw) => jumpTo(position, Number.isFinite(yaw) ? yaw : null),
         retarget: (point) => retargetClick(point),
         onClick: (ndc) => {
-            if (slides.click(ndc) || screens.click(ndc)) {
+            if (slides.click(ndc) || screens.click(ndc) || characters.click(ndc)) {
                 return true;
             }
             const pad = pickPad(ndc);
@@ -1646,7 +1651,7 @@ const run = (p) => {
                 activate(item);
                 return;
             }
-            if (seats.click({x: 0, y: 0})) {
+            if (characters.activate() || seats.click({x: 0, y: 0})) {
                 return;
             }
             // Enter inside a station's zone counts as its visit.
@@ -1889,6 +1894,21 @@ const run = (p) => {
         },
         helpLines: Array.from(root.querySelectorAll('[data-guide-lectern]')),
     });
+    // Scripted characters (characters.js): the avatar code loads only for a room that has some.
+    const characters = createCharacters(THREE, {
+        camera: camera, canvas: canvas, stage: stage,
+        position: () => controls.getPosition(),
+        announce: (text) => announce(root, text),
+        record: (objectid) => session.record('interacted', 'object', objectid, sceneid()),
+        isXr: () => !!xrmode,
+        onPosts: () => {
+            obstacleversion++;
+        },
+        loadModel: () => new Promise((resolve, reject) => {
+            window.require(['vrroomruntime_builtin/live/avatarmodel'], resolve, reject);
+        }),
+    });
+    characterPosts = () => characters.posts();
     // A slide shown by someone else in the live room (followSlides()).
     const unslides = followSlides(p.live, screens, config);
     // Sound: the HUD's switch, and the audio context made on the first click or key in the room.
@@ -2402,6 +2422,7 @@ const run = (p) => {
         applySlotPictures(panorama ? null : current.handle.root, current.doc);
         // After the slot pictures: a screen with a deck hides the room's own picture there.
         screens.setRoom(panorama ? null : current.handle.root, current.doc.environment, current.handle.environment);
+        characters.setRoom(panorama ? null : current.handle.root, current.doc);
         coach.setRoom();
         updateXrButtons();
         updateFlyToggle();
@@ -2571,6 +2592,7 @@ const run = (p) => {
         guide.update(dt);
         slides.update(dt);
         seats.update(dt);
+        characters.update(dt, performance.now());
         showPathShown();
         if (avatars) {
             avatars.update(dt, performance.now());
@@ -2747,6 +2769,7 @@ const run = (p) => {
             slides.dispose();
             seats.dispose();
             screens.dispose();
+            characters.dispose();
             unslides.forEach((u) => (typeof u === 'function' ? u() : null));
             unsubscribe();
             stage.removeEventListener('click', onHudClick);

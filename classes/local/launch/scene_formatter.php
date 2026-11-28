@@ -107,7 +107,45 @@ final class scene_formatter {
                 $scene[$list][$i] = $item;
             }
         }
+        if (!empty($scene['characters']) && is_array($scene['characters'])) {
+            $scene['characters'] = self::prepare_characters($scene['characters'], $context);
+        }
         return $scene;
+    }
+
+    /**
+     * Characters for the viewer: their name and every line and reply as plain text (filters and multilang, as
+     * station text); the persona and goal are not sent (they are for a later AI conversation, not the room).
+     *
+     * @param array $characters the scene's characters
+     * @param \context $context the content's context
+     * @return array
+     */
+    public static function prepare_characters(array $characters, \context $context): array {
+        foreach ($characters as $i => $character) {
+            if (!is_array($character)) {
+                continue;
+            }
+            unset($character['persona'], $character['goal']);
+            $character['name'] = self::plain((string)($character['name'] ?? ''), $context);
+            $lines = $character['dialogue']['lines'] ?? [];
+            if (is_array($lines)) {
+                foreach ($lines as $id => $line) {
+                    if (!is_array($line)) {
+                        continue;
+                    }
+                    $line['text'] = self::plain((string)($line['text'] ?? ''), $context);
+                    foreach ($line['replies'] ?? [] as $r => $reply) {
+                        if (is_array($reply)) {
+                            $line['replies'][$r]['text'] = self::plain((string)($reply['text'] ?? ''), $context);
+                        }
+                    }
+                    $character['dialogue']['lines'][$id] = $line;
+                }
+            }
+            $characters[$i] = $character;
+        }
+        return $characters;
     }
 
     /**

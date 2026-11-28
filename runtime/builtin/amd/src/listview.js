@@ -308,7 +308,19 @@ export const start = (root, session, config) => {
             });
         });
 
+        // The characters of the rooms, with what they say first.
+        const people = [];
+        scenes.forEach((scene) => {
+            (Array.isArray(scene.characters) ? scene.characters : []).forEach((c) => {
+                const lines = (c.dialogue && c.dialogue.lines) || {};
+                const first = lines[c.dialogue ? c.dialogue.start : ''] || {};
+                people.push({name: plainText(c.name || ''), text: plainText(first.text || '')});
+            });
+        });
+
         const context = {
+            haspeople: people.length > 0,
+            people: people,
             canswitch: !!config.canswitch3d,
             stations: stations,
             hasothers: others.length > 0,

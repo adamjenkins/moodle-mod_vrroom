@@ -37,6 +37,20 @@ final class scene_validator {
     public const MAX_ZONES = 200;
     /** @var int Longest description (alt text) of a picture, in characters. */
     public const MAX_ALT = 1000;
+    /** @var int Most characters (scripted people) in one scene. */
+    public const MAX_CHARACTERS = 20;
+    /** @var int Most lines of a character's dialogue. */
+    public const MAX_LINES = 30;
+    /** @var int Most replies to one line. */
+    public const MAX_REPLIES = 4;
+    /** @var int Longest text of a line, a reply, a persona or a goal, in characters. */
+    public const MAX_LINE_TEXT = 1000;
+    /** @var string[] Gestures a line may play (the avatar's named set). */
+    public const GESTURES = ['wave', 'point', 'nod', 'shake', 'shrug', 'beckon', 'handover'];
+    /** @var string A costume id of the avatar wardrobe. */
+    public const COSTUME_PATTERN = '/^[a-z0-9]+(?:-[a-z0-9]+)*$/';
+    /** @var string[] Routines of a character. */
+    public const ROUTINES = ['stand', 'sit', 'patrol'];
     /** @var string[] Interactable kinds. */
     public const KINDS = ['hotspot', 'model', 'image', 'text', 'portal', 'grabbable', 'media'];
     /** @var string[] Prop shapes. */
@@ -322,7 +336,94 @@ final class scene_validator {
             }
         }
 
+        self::validate_characters($scene['characters'] ?? [], $checkid, $errors);
+
         return $errors;
+    }
+
+    /**
+     * Check a scene's characters (scripted people): id, name, look (a costume id or an avatar design), place (a
+     * position and yaw, or a spot of the room by name), routine, a dialogue (lines by id: text, optional gesture,
+     * up to MAX_REPLIES replies each leading to another line or an ending), persona and goal (for a later AI
+     * conversation; stored, unused by the scripted dialogue).
+     *
+     * @param mixed $characters the scene's characters
+     * @param callable $checkid checks an id is valid and unique in the scene
+     * @param string[] $errors errors, appended to
+     */
+    private static function validate_characters($characters, callable $checkid, array &$errors): void {
+        if (!is_array($characters) || !array_is_list($characters) || count($characters) > self::MAX_CHARACTERS) {
+            $errors[] = 'characters must be a list of at most ' . self::MAX_CHARACTERS;
+            return;
+        }
+        $text = fn($v) => is_string($v) && \core_text::strlen($v) <= self::MAX_LINE_TEXT;
+        foreach ($characters as $i => $c) {
+            $where = "characters[{$i}]";
+            if (!is_array($c)) {
+                $errors[] = "{$where}: not an object";
+                continue;
+            }
+            $checkid($c['id'] ?? null, $where);
+            if (!is_string($c['name'] ?? null) || trim($c['name']) === '') {
+                $errors[] = "{$where}.name must be text";
+            }
+            $look = $c['look'] ?? [];
+            $badcostume = isset($look['costume']) && !preg_match(self::COSTUME_PATTERN, (string)$look['costume']);
+            if (!is_array($look) || $badcostume || (isset($look['avatar']) && !is_array($look['avatar']))) {
+                $errors[] = "{$where}.look must be {costume} or {avatar}";
+            }
+            $place = $c['place'] ?? null;
+            if (!is_array($place)) {
+                $errors[] = "{$where}.place must have a position";
+                continue;
+            }
+            $placed = self::check_vector($place['position'] ?? null, "{$where}.place.position", $errors);
+            if ($placed && array_key_exists('yaw', $place) && !self::is_number($place['yaw'])) {
+                $errors[] = "{$where}.place.yaw must be a finite number";
+            }
+            if (isset($place['spot']) && !preg_match('/^(roleplay|seat):[a-z0-9_]{1,60}(:[ab])?$/', (string)$place['spot'])) {
+                $errors[] = "{$where}.place.spot must name a role-play side or a seat of the room";
+            }
+            $routine = $c['routine']['kind'] ?? 'stand';
+            if (!in_array($routine, self::ROUTINES, true)) {
+                $errors[] = "{$where}.routine.kind must be one of " . implode(', ', self::ROUTINES);
+            }
+            foreach (['persona', 'goal'] as $key) {
+                if (array_key_exists($key, $c) && !$text($c[$key])) {
+                    $errors[] = "{$where}.{$key} must be text of at most " . self::MAX_LINE_TEXT . ' characters';
+                }
+            }
+            $dialogue = $c['dialogue'] ?? null;
+            $lines = is_array($dialogue) ? ($dialogue['lines'] ?? null) : null;
+            if (!is_array($lines) || !$lines || array_is_list($lines) || count($lines) > self::MAX_LINES
+                    || !is_string($dialogue['start'] ?? null) || !isset($lines[$dialogue['start']])) {
+                $errors[] = "{$where}.dialogue must have lines (at most " . self::MAX_LINES . ') and a start line';
+                continue;
+            }
+            foreach ($lines as $lineid => $line) {
+                $at = "{$where}.dialogue.lines.{$lineid}";
+                if (!self::is_id((string)$lineid) || !is_array($line) || !$text($line['text'] ?? null)) {
+                    $errors[] = "{$at} must have an id and text";
+                    continue;
+                }
+                if (isset($line['gesture']) && !in_array($line['gesture'], self::GESTURES, true)) {
+                    $errors[] = "{$at}.gesture must be one of " . implode(', ', self::GESTURES);
+                }
+                $replies = $line['replies'] ?? [];
+                if (!is_array($replies) || !array_is_list($replies) || count($replies) > self::MAX_REPLIES) {
+                    $errors[] = "{$at}.replies must be a list of at most " . self::MAX_REPLIES;
+                    continue;
+                }
+                foreach ($replies as $r => $reply) {
+                    $next = $reply['next'] ?? null;
+                    $end = $reply['end'] ?? null;
+                    $leads = (is_string($next) && isset($lines[$next])) xor (is_string($end) && self::is_id($end));
+                    if (!is_array($reply) || !$text($reply['text'] ?? null) || !$leads) {
+                        $errors[] = "{$at}.replies[{$r}] must have text and lead to a line or an ending";
+                    }
+                }
+            }
+        }
     }
 
     /**

@@ -552,6 +552,12 @@ final class editor_manager {
             foreach ($scene['interactables'] ?? [] as $item) {
                 $interactables[(string)$item['id']] = (string)($item['kind'] ?? '');
             }
+            // A character is something to talk to: "talk to X" is an interact objective on its id.
+            foreach ($scene['characters'] ?? [] as $character) {
+                if (is_array($character) && isset($character['id'])) {
+                    $interactables[(string)$character['id']] = 'character';
+                }
+            }
             foreach ($scene['props'] ?? [] as $prop) {
                 $props[(string)$prop['id']] = true;
             }
