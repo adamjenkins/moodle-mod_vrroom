@@ -22,6 +22,7 @@ use mod_vrroom\local\instance_manager;
 use mod_vrroom\local\panorama;
 use mod_vrroom\local\questions\bank;
 use mod_vrroom\local\questions\slots;
+use mod_vrroom\local\packages\package_store;
 use mod_vrroom\local\scene\environment_registry;
 use mod_vrroom\local\scene\scene_validator;
 use mod_vrroom\local\template\compiled_activity;
@@ -128,7 +129,7 @@ final class editor_manager {
         // Presets and installed pack rooms under one key space (environment_registry), plus an entry
         // for every pack room a room uses that this site lacks (the editor offers it as "not installed").
         $presets = [];
-        foreach (environment_registry::get_all() as $key => $def) {
+        foreach (environment_registry::get_all((int)$vrroom->id) as $key => $def) {
             $presets[$key] = self::client_environment($def);
         }
         foreach ($scenes as $scene) {
@@ -180,7 +181,9 @@ final class editor_manager {
             'maxbytes' => self::get_max_bytes(),
             'panorama' => panorama::limits(),
             // What this editor offers; another plugin embedding the editor turns parts off.
-            'features' => ['logic' => true, 'questions' => true],
+            'features' => ['logic' => true, 'questions' => true,
+                // Upload a room file (.vrpack) into this activity.
+                'packages' => has_capability('mod/vrroom:uploadpackage', $context)],
             // The way back, always on the toolbar (mod_vrroom/editor_app asks to save unsaved changes first).
             'exit' => [
                 'label' => get_string('editorbacktoactivity', 'mod_vrroom'),
@@ -279,6 +282,8 @@ final class editor_manager {
             foreach ((array)$DB->get_record('vrroom', ['id' => $vrroom->id], '*', MUST_EXIST) as $field => $value) {
                 $vrroom->$field = $value;
             }
+            // A room of the site library becomes the activity's own copy before it is stored (the activity pins it).
+            self::pin_library_rooms($document, (int)$vrroom->id, $context);
             [$version, $versionbefore, $scenesupdated, $scenes, $customised] =
                 self::validate_and_store($cm, $context, $vrroom, $document);
         } finally {
@@ -1049,7 +1054,25 @@ final class editor_manager {
             return false;
         }
         $values = unpack('a4magic/Vversion/Vlength', $header);
-        return $values['magic'] === 'glTF' && $values['version'] === 2 && $values['length'] >= 12 && $values['length'] <= $size;
+        if (!($values['magic'] === 'glTF' && $values['version'] === 2 && $values['length'] >= 12 && $values['length'] <= $size)) {
+            return false;
+        }
+        return self::glb_problem($file) === null;
+    }
+
+    /**
+     * What makes a GLB file unsafe or unshowable, or null: data outside the file (an external or data URI, which every
+     * student's browser would fetch), a required extension VR room cannot decode (Draco, Meshopt, KTX2: with the fix),
+     * too many extras (glb_inspector, the same checks as a room package's models).
+     *
+     * @param \stored_file $file The file.
+     * @return string|null The first reason, plain text.
+     */
+    public static function glb_problem(\stored_file $file): ?string {
+        $path = make_request_directory() . '/model.glb';
+        $file->copy_content_to($path);
+        $errors = \mod_vrroom\local\packages\glb_inspector::inspect($path)['errors'];
+        return $errors ? $file->get_filename() . ' ' . $errors[0] : null;
     }
 
     /**
@@ -1243,6 +1266,41 @@ final class editor_manager {
     }
 
     /**
+     * Copy every site-library room package a document's rooms use into the activity, and point the rooms at the copy.
+     *
+     * @param array $document The editor document (changed).
+     * @param int $vrroomid The activity.
+     * @param \context_module $context Its context.
+     */
+    private static function pin_library_rooms(array &$document, int $vrroomid, \context_module $context): void {
+        foreach ($document['scenes'] ?? [] as $i => $scene) {
+            $env = is_array($scene) ? ($scene['environment'] ?? null) : null;
+            if (
+                !is_array($env) || ($env['type'] ?? null) !== 'pack' || !is_string($env['pack'] ?? null)
+                    || !is_string($env['room'] ?? null)
+            ) {
+                continue;
+            }
+            $libraryid = environment_registry::library_package($env['pack'] . '/' . $env['room']);
+            if ($libraryid) {
+                $copy = package_store::copy_to_activity($libraryid, $vrroomid, $context);
+                $document['scenes'][$i]['environment']['pack'] = environment_registry::PACKAGE_PREFIX . $copy;
+            }
+        }
+    }
+
+    /**
+     * What the room editor needs of one room, by its key (a room just uploaded, for the editor's room list).
+     *
+     * @param string $key environment key
+     * @return array|null
+     */
+    public static function client_room(string $key): ?array {
+        $def = environment_registry::get($key);
+        return $def === null ? null : self::client_environment($def);
+    }
+
+    /**
      * What the room editor needs of an environment definition (presets keep every presets.json key).
      *
      * Every entry has 'previewurl': the room's preview image URL, or null when it has none.
@@ -1251,6 +1309,15 @@ final class editor_manager {
      * @return array
      */
     private static function client_environment(array $def): array {
+        // An uploaded room package is listed by where it is kept, not by its own group (which would put it next to the
+        // built-in room it may be a copy of).
+        if (
+            str_starts_with((string)($def['pack'] ?? ''), environment_registry::PACKAGE_PREFIX)
+                && preg_match('/^' . environment_registry::PACKAGE_PREFIX . '\d+$/', (string)$def['pack'])
+        ) {
+            $library = environment_registry::library_package($def['pack'] . '/' . ($def['room'] ?? ''));
+            $def['group'] = get_string($library ? 'envgroup_library' : 'envgroup_own', 'mod_vrroom');
+        }
         if ($def['kind'] === 'preset') {
             unset($def['environment'], $def['missing']);
             $def['previewurl'] = environment_registry::preview_url($def);

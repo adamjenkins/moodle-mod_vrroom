@@ -1,0 +1,578 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace mod_vrroom\local\packages;
+
+use mod_vrroom\local\scene\environment_registry;
+
+/**
+ * Read and check an uploaded VR room package (.vrpack): a zip with package.json, the room's models, texts and
+ * pictures (DESIGN-exhibit-framework-BUILD-2026-11-28 sections 2 and 6).
+ *
+ * Nothing is trusted and nothing is stored here. In order:
+ * 1. the container: a real zip, not larger than the limit;
+ * 2. its entries, from the central directory only: how many, their names (no path tricks, only known folders),
+ *    no links or encryption, allowed types, declared sizes and compression ratios;
+ * 3. extraction, one entry at a time, streamed and counted (a zip that lies about sizes is stopped);
+ * 4. each file by its own bytes: GLB (glb_inspector), PNG or JPEG (header only), JSON, Markdown and licence text
+ *    (plain, no HTML);
+ * 5. package.json: its own keys, then the room through VR room's own room checks (environment_registry), every
+ *    text key present in lang/en.json.
+ * Every failure is reported as {file, key, message}, in words a maker can act on; a stage that fails stops the
+ * stages after it.
+ *
+ * @package    mod_vrroom
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+final class package_reader {
+    /** @var string package.json's schema. */
+    public const SCHEMA = 'vrroom-package/1';
+
+    /** @var string[] Folders a package may have. */
+    public const FOLDERS = ['models', 'media', 'lang'];
+
+    /** @var string[] Files at the root a package may have, besides its room files. */
+    public const ROOT_FILES = ['package.json', 'preview.jpg', 'room.glb', 'walk.glb', 'floor.glb', 'FACTS.md', 'LICENSE',
+        'CREDITS.md'];
+
+    /** @var array Allowed extensions => the kind of check. */
+    public const TYPES = ['glb' => 'glb', 'jpg' => 'image', 'jpeg' => 'image', 'png' => 'image', 'json' => 'json',
+        'md' => 'text'];
+
+    /** @var string[] Licences a package may carry (the room standard's, and share-alike). */
+    public const LICENCES = ['CC0-1.0', 'CC-BY-4.0', 'CC-BY-SA-4.0'];
+
+    /** @var string[] Subjects a package may list. */
+    public const SUBJECTS = ['biology', 'physics', 'chemistry', 'earth', 'astronomy', 'engineering', 'history',
+        'languages', 'maths', 'other'];
+
+    /** @var array Errors so far: [{file, key, message}]. */
+    private array $errors = [];
+
+    /** @var array Text keys already refused (no second "missing" message for them): [key => true]. */
+    private array $refusedtexts = [];
+
+    /**
+     * Read and check a package.
+     *
+     * @param string $zip The uploaded file.
+     * @param string $workdir An empty directory to extract into (make_request_directory()).
+     * @return array {ok: bool, errors: [{file, key, message}], package: array (package.json, checked),
+     *     room: array (the room as a room pack's manifest room), texts: [lang => [key => text]],
+     *     files: [path in the package => extracted file], stats: [path => glb_inspector stats]}
+     */
+    public static function read(string $zip, string $workdir): array {
+        $reader = new self();
+        return $reader->run($zip, $workdir);
+    }
+
+    /**
+     * The checks, in order.
+     *
+     * @param string $zip The uploaded file.
+     * @param string $workdir Where to extract.
+     * @return array See read().
+     */
+    private function run(string $zip, string $workdir): array {
+        $result = ['ok' => false, 'errors' => [], 'package' => [], 'room' => [], 'texts' => [], 'files' => [],
+            'stats' => []];
+        $entries = $this->entries($zip);
+        if ($this->errors) {
+            return ['errors' => $this->errors] + $result;
+        }
+        $files = $this->extract($zip, $entries, $workdir);
+        if ($this->errors) {
+            return ['errors' => $this->errors] + $result;
+        }
+        $stats = $this->contents($files);
+        if ($this->errors) {
+            return ['errors' => $this->errors] + $result;
+        }
+        [$package, $room, $texts] = $this->package($files, $stats);
+        return ['ok' => !$this->errors, 'errors' => $this->errors, 'package' => $package, 'room' => $room,
+            'texts' => $texts, 'files' => $files, 'stats' => $stats];
+    }
+
+    /**
+     * Note a failure.
+     *
+     * @param string $file The file in the package ('' for the package itself).
+     * @param string $key The key or entry concerned ('' when none).
+     * @param string $message What is wrong, and how to fix it where that is not plain.
+     */
+    private function fail(string $file, string $key, string $message): void {
+        $this->errors[] = ['file' => $file, 'key' => $key, 'message' => $message];
+    }
+
+    /**
+     * Stages 1 and 2: the container and its central directory.
+     *
+     * @param string $zip The file.
+     * @return array [path => declared size]
+     */
+    private function entries(string $zip): array {
+        $size = is_file($zip) ? (int)filesize($zip) : 0;
+        $limit = package_limits::get('zip');
+        if ($size > $limit) {
+            $this->fail('', '', "is {$size} bytes; a package may be at most {$limit} bytes");
+            return [];
+        }
+        $archive = new \ZipArchive();
+        if ($size === 0 || $archive->open($zip, \ZipArchive::RDONLY) !== true) {
+            $this->fail('', '', 'is not a zip file (a .vrpack is an ordinary zip)');
+            return [];
+        }
+        $entries = [];
+        $total = 0;
+        $seen = [];
+        if ($archive->numFiles > package_limits::get('entries')) {
+            $this->fail('', '', "holds {$archive->numFiles} files; a package may hold at most "
+                . package_limits::get('entries'));
+            $archive->close();
+            return [];
+        }
+        for ($i = 0; $i < $archive->numFiles; $i++) {
+            $stat = $archive->statIndex($i, \ZipArchive::FL_UNCHANGED);
+            $name = (string)($stat['name'] ?? '');
+            if ($name === '' || str_ends_with($name, '/')) {
+                // A folder entry: allowed only for the known folders.
+                if (!in_array(rtrim($name, '/'), self::FOLDERS, true)) {
+                    $this->fail($name, '', 'is a folder a package may not have (only models/, media/ and lang/)');
+                }
+                continue;
+            }
+            if (!$this->good_name($name)) {
+                continue;
+            }
+            $lower = \core_text::strtolower($name);
+            if (isset($seen[$lower])) {
+                $this->fail($name, '', 'is in the package twice (names are compared without case)');
+                continue;
+            }
+            $seen[$lower] = true;
+            if (
+                $archive->getExternalAttributesIndex($i, $opsys, $attr) && $opsys === \ZipArchive::OPSYS_UNIX
+                    && (($attr >> 16) & 0170000) === 0120000
+            ) {
+                $this->fail($name, '', 'is a symbolic link; a package holds only plain files');
+                continue;
+            }
+            if (($stat['encryption_method'] ?? 0) !== 0) {
+                $this->fail($name, '', 'is encrypted; a package may not be');
+                continue;
+            }
+            $declared = (int)($stat['size'] ?? 0);
+            $packed = (int)($stat['comp_size'] ?? 0);
+            $type = self::type_of($name);
+            $limit = package_limits::get($type === 'glb' ? 'glb' : ($type === 'image' ? 'image' : 'text'));
+            if ($declared > $limit) {
+                $article = in_array($type[0] ?? '', ['a', 'e', 'i', 'o', 'u'], true) ? 'an' : 'a';
+                $this->fail($name, '', "is {$declared} bytes unpacked; {$article} {$type} file may be at most {$limit}");
+                continue;
+            }
+            if ($declared > 0 && ($packed === 0 || $declared / $packed > package_limits::get('ratio'))) {
+                $this->fail($name, '', 'is compressed more than ' . package_limits::get('ratio')
+                    . ' times; that is how zip bombs are made, and real content never needs it');
+                continue;
+            }
+            $total += $declared;
+            $entries[$name] = $declared;
+        }
+        $archive->close();
+        if ($total > package_limits::get('total')) {
+            $this->fail('', '', "unpacks to {$total} bytes; a package may unpack to at most " . package_limits::get('total'));
+        }
+        return $entries;
+    }
+
+    /**
+     * Whether an entry's name is one a package may have: ASCII, lower case (but the root's LICENSE, FACTS.md and
+     * CREDITS.md), a known root file or a file in one of FOLDERS, an allowed type.
+     *
+     * @param string $name The entry's name.
+     * @return bool
+     */
+    private function good_name(string $name): bool {
+        $segments = explode('/', $name);
+        $root = count($segments) === 1;
+        if (
+            count($segments) > 2 || preg_match('~^[A-Za-z0-9][A-Za-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)?$~', $name) !== 1
+                || str_contains($name, '..')
+        ) {
+            $this->fail($name, '', 'has a name a package may not use: letters, digits, dots, dashes and '
+                . 'underscores only, at most one folder deep, no ".."');
+            return false;
+        }
+        // At the root: the known files, and pictures the room names (its environment picture).
+        $picture = preg_match('/^[a-z0-9][a-z0-9_-]*\.(jpg|jpeg|png)$/', $name) === 1;
+        if ($root && !in_array($name, self::ROOT_FILES, true) && !$picture) {
+            $this->fail($name, '', 'is not a file a package may have at its root (' . implode(', ', self::ROOT_FILES)
+                . ', and pictures)');
+            return false;
+        }
+        if (!$root && !in_array($segments[0], self::FOLDERS, true)) {
+            $this->fail($name, '', 'is in a folder a package may not have (only models/, media/ and lang/)');
+            return false;
+        }
+        if ($name !== 'LICENSE' && self::type_of($name) === null) {
+            $this->fail($name, '', 'is of a type a package may not hold (allowed: .glb, .jpg, .png, .json, .md; no SVG, '
+                . 'HTML, audio or scripts)');
+            return false;
+        }
+        if (!$root && $segments[0] === 'lang' && preg_match('/^[a-z]{2,3}(_[a-z]{2,4})?\.json$/', $segments[1]) !== 1) {
+            $this->fail($name, '', 'must be lang/<language code>.json, such as lang/en.json');
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * The kind of check a file gets, by its extension.
+     *
+     * @param string $name The file's name.
+     * @return string|null 'glb', 'image', 'json', 'text', or null for a type a package may not hold
+     */
+    private static function type_of(string $name): ?string {
+        if ($name === 'LICENSE') {
+            return 'text';
+        }
+        $extension = \core_text::strtolower(pathinfo($name, PATHINFO_EXTENSION));
+        return self::TYPES[$extension] ?? null;
+    }
+
+    /**
+     * Stage 3: extract each entry, streamed, counting the real bytes; stop at the declared size.
+     *
+     * @param string $zip The file.
+     * @param array $entries [path => declared size]
+     * @param string $workdir Where to put them.
+     * @return array [path => extracted file]
+     */
+    private function extract(string $zip, array $entries, string $workdir): array {
+        $archive = new \ZipArchive();
+        if ($archive->open($zip, \ZipArchive::RDONLY) !== true) {
+            $this->fail('', '', 'could not be opened again to unpack it');
+            return [];
+        }
+        $files = [];
+        foreach ($entries as $name => $declared) {
+            // Never written by its zip name: a flat name made from the checked one.
+            $target = $workdir . '/' . str_replace('/', '__', $name);
+            $in = $archive->getStream($name);
+            $out = fopen($target, 'wb');
+            $count = 0;
+            $toolong = false;
+            while ($in && !feof($in)) {
+                $chunk = fread($in, 65536);
+                if ($chunk === false) {
+                    break;
+                }
+                $count += strlen($chunk);
+                if ($count > $declared) {
+                    $toolong = true;
+                    break;
+                }
+                fwrite($out, $chunk);
+            }
+            if ($in) {
+                fclose($in);
+            }
+            fclose($out);
+            if ($toolong || $count !== $declared) {
+                $this->fail($name, '', 'unpacks to a different size than the zip says; the package is damaged or forged');
+                continue;
+            }
+            $files[$name] = $target;
+        }
+        $archive->close();
+        return $files;
+    }
+
+    /**
+     * Stage 4: each file by its own bytes.
+     *
+     * @param array $files [path => extracted file]
+     * @return array [path => glb_inspector stats] for the models
+     */
+    private function contents(array $files): array {
+        $stats = [];
+        foreach ($files as $name => $file) {
+            switch (self::type_of($name)) {
+                case 'glb':
+                    $inspected = glb_inspector::inspect($file);
+                    foreach ($inspected['errors'] as $error) {
+                        $this->fail($name, '', $error);
+                    }
+                    $stats[$name] = $inspected['stats'] + ['nodenames' => $inspected['nodes'], 'clipnames' => $inspected['clips']];
+                    $this->budget($name, $inspected['stats']);
+                    break;
+                case 'image':
+                    $size = image_header::size((string)file_get_contents($file, false, null, 0, 65536));
+                    if ($size === null) {
+                        $this->fail($name, '', 'is not a PNG or JPEG image (by its contents, whatever its name)');
+                    } else if (max($size['width'], $size['height']) > package_limits::get('texture')) {
+                        $this->fail($name, '', "is {$size['width']} × {$size['height']} pixels; a picture may be at most "
+                            . package_limits::get('texture') . ' pixels on its longer side');
+                    }
+                    break;
+                case 'json':
+                    $data = json_decode((string)file_get_contents($file), true, 32);
+                    if (!is_array($data)) {
+                        $this->fail($name, '', 'is not valid JSON (or is nested deeper than 32 levels)');
+                    }
+                    break;
+                default:
+                    $this->text_file($name, (string)file_get_contents($file));
+            }
+        }
+        return $stats;
+    }
+
+    /**
+     * A model against the budgets.
+     *
+     * @param string $name The file.
+     * @param array $stats glb_inspector stats.
+     */
+    private function budget(string $name, array $stats): void {
+        $checks = [
+            'triangles' => [$stats['triangles'], 'triangles'],
+            'drawcalls' => [$stats['drawcalls'], 'mesh parts (draw calls)'],
+            'nodes' => [$stats['nodes'], 'nodes'],
+            'texturebytes' => [$stats['texturebytes'], 'bytes of decoded textures'],
+        ];
+        foreach ($checks as $limit => [$value, $what]) {
+            if ($value > package_limits::get($limit)) {
+                $this->fail($name, '', "has {$value} {$what}; a room may have at most " . package_limits::get($limit));
+            }
+        }
+        foreach ($stats['images'] as $i => $image) {
+            if (max($image['width'], $image['height']) > package_limits::get('texture')) {
+                $this->fail($name, "images[{$i}]", "is a {$image['width']} × {$image['height']} texture; at most "
+                    . package_limits::get('texture') . ' pixels on its longer side (scale it down before export)');
+            }
+        }
+    }
+
+    /**
+     * A Markdown or licence file: UTF-8 plain text, no HTML.
+     *
+     * @param string $name The file.
+     * @param string $text Its contents.
+     */
+    private function text_file(string $name, string $text): void {
+        if (!mb_check_encoding($text, 'UTF-8')) {
+            $this->fail($name, '', 'is not UTF-8 text');
+        } else if (preg_match('~<\s*[A-Za-z!/?]~', $text) === 1) {
+            $this->fail($name, '', 'contains HTML (or something that looks like it); write plain text or Markdown '
+                . 'without tags');
+        }
+    }
+
+    /**
+     * Stage 5: package.json, the room, the texts.
+     *
+     * @param array $files [path => extracted file]
+     * @param array $stats [path => glb stats]
+     * @return array [package, room (as a pack manifest room), texts]
+     */
+    private function package(array $files, array $stats): array {
+        if (!isset($files['package.json'])) {
+            $this->fail('package.json', '', 'is missing: every package needs one');
+            return [[], [], []];
+        }
+        $package = json_decode((string)file_get_contents($files['package.json']), true, 32);
+        $texts = $this->texts($files);
+        if (($package['schema'] ?? null) !== self::SCHEMA) {
+            $this->fail('package.json', 'schema', 'must be "' . self::SCHEMA . '"');
+            return [[], [], $texts];
+        }
+        if (($package['kind'] ?? null) !== 'room') {
+            $this->fail('package.json', 'kind', 'must be "room" (exhibit packages come with a later version of VR room)');
+            return [[], [], $texts];
+        }
+        $id = $package['id'] ?? null;
+        if (!is_string($id) || preg_match(environment_registry::ROOM_PATTERN, $id) !== 1) {
+            $this->fail('package.json', 'id', 'must be 1-40 lower-case letters, digits and dashes, starting with a letter '
+                . 'or digit');
+            $id = 'room';
+        }
+        if (!is_string($package['version'] ?? null) || preg_match('/^\d{1,4}\.\d{1,4}\.\d{1,4}$/', $package['version']) !== 1) {
+            $this->fail('package.json', 'version', 'must be x.y.z, such as 1.0.0');
+        }
+        foreach (['title', 'summary'] as $key) {
+            if (
+                !is_string($package[$key] ?? null) || (!isset($texts['en'][$package[$key]])
+                    && !isset($this->refusedtexts[$package[$key]]))
+            ) {
+                $this->fail('package.json', $key, 'must be a key of lang/en.json (the text itself goes there)');
+            }
+        }
+        if (!in_array($package['licence'] ?? null, self::LICENCES, true)) {
+            $this->fail('package.json', 'licence', 'must be one of ' . implode(', ', self::LICENCES));
+        }
+        if (!isset($files['LICENSE'])) {
+            $this->fail('LICENSE', '', 'is missing: the licence text must be in the package');
+        }
+        $credits = $package['credits'] ?? null;
+        if (!is_array($credits) || !array_is_list($credits) || !$credits || count($credits) > 20) {
+            $this->fail('package.json', 'credits', 'must list 1 to 20 makers as {"name", "role"}');
+            $credits = [];
+        }
+        $names = [];
+        foreach ($credits as $i => $credit) {
+            if (
+                !is_array($credit) || !is_string($credit['name'] ?? null) || trim($credit['name']) === ''
+                    || \core_text::strlen($credit['name']) > 100 || preg_match('~<~', $credit['name'])
+            ) {
+                $this->fail('package.json', "credits[{$i}].name", 'must be a plain name of 1-100 characters');
+                continue;
+            }
+            $names[] = trim($credit['name']) . (is_string($credit['role'] ?? null) && trim($credit['role']) !== ''
+                ? ' (' . trim(clean_param($credit['role'], PARAM_TEXT)) . ')' : '');
+        }
+        if (!is_string($package['source'] ?? null) || preg_match('~^https://[^\s<>"]+$~', $package['source']) !== 1) {
+            $this->fail('package.json', 'source', 'must be the https address of the package\'s repository (its issues '
+                . 'page is where people report problems)');
+        }
+        $this->list_check($package, 'subjects', self::SUBJECTS);
+        $ages = $package['ages'] ?? [5, 19];
+        if (
+            !is_array($ages) || count($ages) !== 2 || !is_int($ages[0]) || !is_int($ages[1]) || $ages[0] < 3
+                || $ages[1] > 19 || $ages[0] > $ages[1]
+        ) {
+            $this->fail('package.json', 'ages', 'must be [youngest, oldest], from 3 to 19');
+        }
+        if (array_key_exists('review', $package) && !is_array($package['review'])) {
+            $this->fail('package.json', 'review', 'must be an object {by, date, scope} or {}');
+        }
+        if (!isset($files['room.glb'])) {
+            $this->fail('room.glb', '', 'is missing: a room package needs its model');
+        }
+        if (!isset($files['preview.jpg'])) {
+            $this->fail('preview.jpg', '', 'is missing: a room package needs a preview picture (at most 1280 × 720)');
+        }
+        $raw = $package['room'] ?? null;
+        if (!is_array($raw) || array_is_list($raw)) {
+            $this->fail('package.json', 'room', 'must be the room: the keys of a room pack\'s manifest room');
+            return [$package, [], $texts];
+        }
+        // The room as VR room's own checks know it: a room of a pack laid out as rooms/<id>/.
+        $room = $raw;
+        unset($room['file'], $room['preview'], $room['bytes'], $room['credit'], $room['licence'], $room['source']);
+        $room['name'] = 'room_package';
+        $room['file'] = "rooms/{$id}/room.glb";
+        $room['preview'] = "rooms/{$id}/preview.jpg";
+        $room['bytes'] = isset($files['room.glb']) ? (int)filesize($files['room.glb']) : 0;
+        $room['credit'] = implode('; ', $names) ?: 'Unknown';
+        $room['licence'] = in_array($package['licence'] ?? null, environment_registry::LICENCES, true)
+            ? $package['licence'] : 'CC-BY-4.0';
+        $room['source'] = is_string($package['source'] ?? null) ? $package['source'] : 'https://example.org';
+        $source = new package_file_source($id, $files);
+        foreach (environment_registry::check_package_room($id, $room, $source) as $error) {
+            $this->fail('package.json', 'room', $error);
+        }
+        foreach ($this->text_keys($room) as $key) {
+            if (!isset($texts['en'][$key]) && !isset($this->refusedtexts[$key])) {
+                $this->fail('lang/en.json', $key, 'is missing: the room names it (a place, a level or a seat label)');
+            }
+        }
+        return [$package, $room, $texts];
+    }
+
+    /**
+     * A list key that may only hold words of a vocabulary.
+     *
+     * @param array $package package.json
+     * @param string $key The key.
+     * @param string[] $words Its vocabulary.
+     */
+    private function list_check(array $package, string $key, array $words): void {
+        if (!array_key_exists($key, $package)) {
+            return;
+        }
+        $list = $package[$key];
+        if (!is_array($list) || !array_is_list($list) || array_diff($list, $words)) {
+            $this->fail('package.json', $key, 'must be a list of: ' . implode(', ', $words));
+        }
+    }
+
+    /**
+     * The texts of lang/*.json: plain text only, keys as lang string keys.
+     *
+     * @param array $files [path => extracted file]
+     * @return array [lang => [key => text]]
+     */
+    private function texts(array $files): array {
+        $texts = [];
+        foreach ($files as $name => $file) {
+            if (!str_starts_with($name, 'lang/')) {
+                continue;
+            }
+            $lang = basename($name, '.json');
+            $data = json_decode((string)file_get_contents($file), true, 4);
+            if (!is_array($data) || array_is_list($data) && $data) {
+                $this->fail($name, '', 'must be an object of texts: {"key": "text", ...}');
+                continue;
+            }
+            foreach ($data as $key => $text) {
+                if (
+                    preg_match('/^[a-z0-9_]{1,100}$/', (string)$key) !== 1 || !is_string($text)
+                        || \core_text::strlen($text) > 2000
+                ) {
+                    $this->fail($name, (string)$key, 'must be a key of lower-case letters, digits and underscores '
+                        . 'with a text of at most 2000 characters');
+                    continue;
+                }
+                if (preg_match('~<\s*[A-Za-z!/?]~', $text) === 1) {
+                    $this->fail($name, (string)$key, 'contains HTML (or something that looks like it); texts are shown '
+                        . 'as plain text, so write them without tags');
+                    $this->refusedtexts[(string)$key] = true;
+                    continue;
+                }
+                $texts[$lang][(string)$key] = $text;
+            }
+        }
+        if (!isset($texts['en'])) {
+            $this->fail('lang/en.json', '', 'is missing: every package needs its texts in English at least');
+        }
+        return $texts;
+    }
+
+    /**
+     * The text keys a room names: its levels' and anchors' names, its seats' and role-play spots' labels.
+     *
+     * @param array $room The room.
+     * @return string[]
+     */
+    private function text_keys(array $room): array {
+        $keys = [];
+        $named = function ($list) use (&$keys): void {
+            foreach (is_array($list) ? $list : [] as $entry) {
+                if (is_array($entry) && is_string($entry['name'] ?? null) && preg_match('/^[a-z0-9_]{1,100}$/', $entry['name'])) {
+                    $keys[] = $entry['name'];
+                }
+            }
+        };
+        $named($room['levels'] ?? []);
+        $named($room['anchors'] ?? []);
+        foreach (is_array($room['levels'] ?? null) ? $room['levels'] : [] as $level) {
+            $named(is_array($level) ? ($level['anchors'] ?? []) : []);
+        }
+        return array_values(array_unique($keys));
+    }
+}

@@ -220,7 +220,7 @@ final class editor_manager_test extends \advanced_testcase {
         $this->assertSame(20, $info['maxscenes']);
         $this->assertSame(20 * 1048576, $info['maxbytes']);
         $this->assertSame(panorama::limits(), $info['panorama']);
-        $this->assertSame(['logic' => true, 'questions' => true], $info['features']);
+        $this->assertSame(['logic' => true, 'questions' => true, 'packages' => true], $info['features']);
     }
 
     /**
@@ -783,7 +783,7 @@ final class editor_manager_test extends \advanced_testcase {
     }
 
     /**
-     * Only binary glTF 2.0 files whose header length fits the file count as GLB.
+     * Only binary glTF 2.0 files whose header length fits the file, with no data outside it, count as GLB.
      */
     public function test_is_glb(): void {
         $this->resetAfterTest();
@@ -795,8 +795,18 @@ final class editor_manager_test extends \advanced_testcase {
         $this->assertFalse(editor_manager::is_glb(self::store_file($context, 'test', 4, 'd.glb', 'mod_vrroom', $v1)));
         $toolong = 'glTF' . pack('V', 2) . pack('V', 4000);
         $this->assertFalse(editor_manager::is_glb(self::store_file($context, 'test', 5, 'e.glb', 'mod_vrroom', $toolong)));
+        // A header with no JSON chunk is not a model (glb_inspector).
         $headeronly = 'glTF' . pack('V', 2) . pack('V', 12);
-        $this->assertTrue(editor_manager::is_glb(self::store_file($context, 'test', 6, 'f.glb', 'mod_vrroom', $headeronly)));
+        $this->assertFalse(editor_manager::is_glb(self::store_file($context, 'test', 6, 'f.glb', 'mod_vrroom', $headeronly)));
+        // Data outside the file (an external address every student's browser would fetch) is refused, with the reason.
+        $json = json_encode(['asset' => ['version' => '2.0'], 'buffers' => [['uri' => 'https://example.invalid/b.bin',
+            'byteLength' => 4]]]);
+        $json .= str_repeat(' ', (4 - strlen($json) % 4) % 4);
+        $external = 'glTF' . pack('VV', 2, 20 + strlen($json)) . pack('VV', strlen($json), 0x4E4F534A) . $json;
+        $file = self::store_file($context, 'test', 7, 'g.glb', 'mod_vrroom', $external);
+        $this->assertFalse(editor_manager::is_glb($file));
+        $problem = (string)editor_manager::glb_problem($file);
+        $this->assertStringContainsString('g.glb buffers[0] points to an external file or address', $problem);
     }
 
     /**

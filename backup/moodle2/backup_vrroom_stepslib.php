@@ -69,6 +69,12 @@ class backup_vrroom_activity_structure_step extends backup_questions_activity_st
             'screen', 'title', 'pages', 'state', 'error', 'userid', 'timecreated', 'timemodified',
         ]);
 
+        // Uploaded room packages (.vrpack) the activity keeps its own copy of (teacher content, kept without user data).
+        $packages = new backup_nested_element('packages');
+        $package = new backup_nested_element('package', ['id'], [
+            'packageid', 'version', 'kind', 'title', 'sha256', 'manifest', 'userid', 'timecreated',
+        ]);
+
         $attempts = new backup_nested_element('attempts');
         $attempt = new backup_nested_element('attempt', ['id'], [
             'userid', 'attemptnum', 'state', 'uniqueid', 'slotmap', 'graphversion', 'score',
@@ -93,6 +99,8 @@ class backup_vrroom_activity_structure_step extends backup_questions_activity_st
         $slots->add_child($slot);
         $vrroom->add_child($decks);
         $decks->add_child($deck);
+        $vrroom->add_child($packages);
+        $packages->add_child($package);
         $vrroom->add_child($attempts);
         $attempts->add_child($attempt);
         $attempt->add_child($events);
@@ -105,6 +113,7 @@ class backup_vrroom_activity_structure_step extends backup_questions_activity_st
         $slot->set_source_table('vrroom_slots', ['vrroomid' => backup::VAR_PARENTID], 'slot ASC');
         $slot->set_source_alias('slot', 'slotnumber');
         $deck->set_source_table('vrroom_decks', ['vrroomid' => backup::VAR_PARENTID], 'id ASC');
+        $package->set_source_table('vrroom_packages', ['vrroomid' => backup::VAR_PARENTID], 'id ASC');
 
         if ($userinfo) {
             $attempt->set_source_table('vrroom_attempts', ['vrroomid' => backup::VAR_PARENTID], 'id ASC');
@@ -115,6 +124,7 @@ class backup_vrroom_activity_structure_step extends backup_questions_activity_st
         // Id annotations.
         $attempt->annotate_ids('user', 'userid');
         $deck->annotate_ids('user', 'userid');
+        $package->annotate_ids('user', 'userid');
 
         // File annotations (none of these areas is keyed by an element id).
         $vrroom->annotate_files('mod_vrroom', 'intro', null);
@@ -125,6 +135,7 @@ class backup_vrroom_activity_structure_step extends backup_questions_activity_st
         // A deck's files are keyed by the deck's id.
         $deck->annotate_files('mod_vrroom', 'decksource', 'id');
         $deck->annotate_files('mod_vrroom', 'deckpages', 'id');
+        $package->annotate_files('mod_vrroom', 'packages', 'id');
 
         return $this->prepare_activity_structure($vrroom);
     }

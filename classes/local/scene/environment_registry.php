@@ -50,6 +50,8 @@ namespace mod_vrroom\local\scene;
 final class environment_registry {
     /** @var string Manifest schema. */
     public const SCHEMA = 'vrroom-envpack/1';
+    /** @var string Prefix of the pack name of an uploaded room package: pkg<row id>. */
+    public const PACKAGE_PREFIX = 'pkg';
     /** @var string Manifest file name at the pack root. */
     public const MANIFEST = 'environments.json';
     /** @var string Sub-plugin type of room packs. */
@@ -61,7 +63,7 @@ final class environment_registry {
     /** @var string[] Room categories, in the order the choice lists show them. */
     public const CATEGORIES = ['learning', 'culture', 'work', 'home', 'historic', 'outdoors', 'scifi', 'other'];
     /** @var string[] Licences a room may carry. */
-    public const LICENCES = ['CC0-1.0', 'PD', 'CC-BY-3.0', 'CC-BY-4.0', 'MPL-2.0', 'MIT', 'Apache-2.0'];
+    public const LICENCES = ['CC0-1.0', 'PD', 'CC-BY-3.0', 'CC-BY-4.0', 'CC-BY-SA-4.0', 'MPL-2.0', 'MIT', 'Apache-2.0'];
     /** @var int Fewest station anchors of a room. */
     public const MIN_ANCHORS = 4;
     /** @var int Fewest station anchors of a small room ('small' => true). */
@@ -207,14 +209,18 @@ final class environment_registry {
      *
      * Manifest errors are reported once per request with debugging(DEBUG_DEVELOPER).
      *
+     * @param int $vrroomid the activity: its own uploaded rooms are listed with the site library's (0: the library's)
      * @return array key => definition
      */
-    public static function get_all(): array {
+    public static function get_all(int $vrroomid = 0): array {
         $all = [];
         foreach (presets::get_all() as $id => $preset) {
             $all[$id] = self::preset_def($id, $preset);
         }
         foreach (self::get_packs() as $pack => $info) {
+            if (!self::offered($info, $vrroomid)) {
+                continue;
+            }
             foreach ($info['rooms'] as $room => $raw) {
                 $all["{$pack}/{$room}"] = self::pack_def($pack, $room, $raw, $info['dir']);
             }
@@ -421,9 +427,10 @@ final class environment_registry {
      *
      * @param string|null $keep the stored key, kept as a choice even when not installed
      * @param bool $includepacks false lists the presets only
+     * @param int $vrroomid the activity: its own uploaded rooms are offered with the site library's (0: the library's)
      * @return array group label => [key => name], labels and names plain text
      */
-    public static function get_choices(?string $keep = null, bool $includepacks = true): array {
+    public static function get_choices(?string $keep = null, bool $includepacks = true, int $vrroomid = 0): array {
         $choices = [];
         $builtin = [];
         foreach (presets::get_all() as $id => $preset) {
@@ -433,9 +440,21 @@ final class environment_registry {
 
         if ($includepacks) {
             $bycategory = array_fill_keys(self::CATEGORIES, []);
+            $library = [];
+            $own = [];
             foreach (self::get_packs() as $pack => $info) {
+                if (!self::offered($info, $vrroomid) && "{$pack}/" !== substr((string)$keep, 0, strlen($pack) + 1)) {
+                    continue;
+                }
                 foreach ($info['rooms'] as $room => $raw) {
-                    $bycategory[$raw['category']]["{$pack}/{$room}"] = self::room_name($pack, $room, $raw);
+                    $name = self::room_name($pack, $room, $raw);
+                    if (!isset($info['package'])) {
+                        $bycategory[$raw['category']]["{$pack}/{$room}"] = $name;
+                    } else if ($info['package']['vrroomid'] === 0) {
+                        $library["{$pack}/{$room}"] = $name;
+                    } else {
+                        $own["{$pack}/{$room}"] = $name;
+                    }
                 }
             }
             foreach ($bycategory as $category => $rooms) {
@@ -444,8 +463,17 @@ final class environment_registry {
                 }
                 \core_collator::asort($rooms);
                 // The plugin's own modelled rooms first in each group, then the room packs' rooms.
-                $own = array_filter($rooms, fn($key) => str_starts_with($key, self::BUILTIN_PACK . '/'), ARRAY_FILTER_USE_KEY);
-                $choices[get_string('envcategory_' . $category, 'mod_vrroom')] = $own + array_diff_key($rooms, $own);
+                $builtin = array_filter($rooms, fn($key) => str_starts_with($key, self::BUILTIN_PACK . '/'), ARRAY_FILTER_USE_KEY);
+                $choices[get_string('envcategory_' . $category, 'mod_vrroom')] = $builtin + array_diff_key($rooms, $builtin);
+            }
+            // Uploaded room packages: the site library's, and this activity's own.
+            if ($library) {
+                \core_collator::asort($library);
+                $choices[get_string('envgroup_library', 'mod_vrroom')] = $library;
+            }
+            if ($own) {
+                \core_collator::asort($own);
+                $choices[get_string('envgroup_own', 'mod_vrroom')] = $own;
             }
         }
 
@@ -513,6 +541,15 @@ final class environment_registry {
      * @return \moodle_url
      */
     public static function file_url(string $pack, string $room, string $filename): \moodle_url {
+        $packs = self::get_packs();
+        if (isset($packs[$pack]['package'])) {
+            // An uploaded package: served from the File API, its hash in the address so it caches for good.
+            $package = $packs[$pack]['package'];
+            return \moodle_url::make_file_url(
+                '/mod/vrroom/packagefile.php',
+                '/' . $package['id'] . '/' . substr($package['sha256'], 0, 16) . '/' . $filename
+            );
+        }
         $revision = self::get_revision($pack);
         return \moodle_url::make_file_url('/mod/vrroom/envfile.php', "/{$pack}/{$revision}/{$room}/{$filename}");
     }
@@ -571,10 +608,11 @@ final class environment_registry {
      *
      * @param string $json manifest text
      * @param string $pack pack name (for the room keys in messages)
-     * @param string $dir pack directory (files must resolve inside it)
+     * @param string|file_source $dir pack directory (files must resolve inside it), or where its files are
      * @return array ['rooms' => id => raw room, 'errors' => string[]]
      */
-    public static function parse_manifest(string $json, string $pack, string $dir): array {
+    public static function parse_manifest(string $json, string $pack, string|file_source $dir): array {
+        $files = is_string($dir) ? new dir_file_source($dir) : $dir;
         $data = json_decode($json, true, 64);
         if (!is_array($data) || ($data['schema'] ?? null) !== self::SCHEMA) {
             return ['rooms' => [], 'errors' => [self::MANIFEST . ' is not a ' . self::SCHEMA . ' document']];
@@ -585,7 +623,7 @@ final class environment_registry {
         $rooms = [];
         $errors = [];
         foreach ($data['rooms'] as $id => $room) {
-            $roomerrors = self::check_room((string)$id, $room, $dir);
+            $roomerrors = self::check_room((string)$id, $room, $files);
             if ($roomerrors && is_array($room) && !array_is_list($room)) {
                 // A bad optional key never costs the room: drop each key whose removal clears errors, then re-check.
                 $kept = $room;
@@ -596,7 +634,7 @@ final class environment_registry {
                     }
                     $without = $kept;
                     unset($without[$key]);
-                    $left = self::check_room((string)$id, $without, $dir);
+                    $left = self::check_room((string)$id, $without, $files);
                     if (count($left) < count($roomerrors)) {
                         $kept = $without;
                         $dropped[] = $key;
@@ -609,7 +647,7 @@ final class environment_registry {
                 if ($roomerrors && array_intersect_key($kept, array_flip(self::FLOOR_KEYS))) {
                     // Floor keys depend on each other (level anchors join the station list): try the flat room.
                     $flat = array_diff_key($kept, array_flip(self::FLOOR_KEYS));
-                    if (!self::check_room((string)$id, $flat, $dir)) {
+                    if (!self::check_room((string)$id, $flat, $files)) {
                         $dropped = array_merge($dropped, array_keys(array_intersect_key($kept, array_flip(self::FLOOR_KEYS))));
                         $kept = $flat;
                         $roomerrors = [];
@@ -617,7 +655,7 @@ final class environment_registry {
                 }
                 if (!$roomerrors) {
                     $ignored = implode(', ', $dropped);
-                    foreach (self::check_room((string)$id, $room, $dir) as $error) {
+                    foreach (self::check_room((string)$id, $room, $files) as $error) {
                         $errors[] = "{$pack}/{$id}: {$error} ({$ignored} ignored)";
                     }
                     $rooms[(string)$id] = $kept;
@@ -693,9 +731,117 @@ final class environment_registry {
                 : self::parse_manifest($json, (string)$name, $dir);
             $packs[(string)$name] = ['dir' => $dir] + $parsed;
         }
+        // Uploaded room packages (.vrpack), checked when they were uploaded: packs named pkg<id>.
+        if (self::$testpacks === null) {
+            $packs += self::package_packs();
+        }
         ksort($packs, SORT_STRING);
         self::$packs = $packs;
         return self::$packs;
+    }
+
+    /**
+     * A pack room as its manifest has it, with the pack's directory and component (for exporting it as a package).
+     *
+     * @param string $pack pack name
+     * @param string $room room id
+     * @return array|null ['raw' => manifest room, 'dir' => string, 'component' => string], or null
+     */
+    public static function raw_pack_room(string $pack, string $room): ?array {
+        $packs = self::get_packs();
+        if (!isset($packs[$pack]['rooms'][$room]) || empty($packs[$pack]['dir'])) {
+            return null;
+        }
+        return ['raw' => $packs[$pack]['rooms'][$room], 'dir' => $packs[$pack]['dir'], 'component' => self::component($pack)];
+    }
+
+    /**
+     * Check an uploaded room package's room strictly: every rule of the schema, nothing dropped (a maker gets every
+     * reason). The package's files appear as rooms/<id>/<name> (package_file_source).
+     *
+     * @param string $id room id
+     * @param array $room the room as a pack manifest's room
+     * @param file_source $files the package's files
+     * @return string[] errors
+     */
+    public static function check_package_room(string $id, array $room, file_source $files): array {
+        return self::check_room($id, $room, $files);
+    }
+
+    /**
+     * The uploaded room packages as packs: 'pkg<id>' => ['dir' => '', 'rooms' => [id => room], 'errors' => [],
+     * 'package' => ['id', 'vrroomid', 'sha256', 'texts']]. None while the table does not exist yet (an upgrade).
+     *
+     * @return array
+     */
+    private static function package_packs(): array {
+        try {
+            $rows = \mod_vrroom\local\packages\package_store::all_rooms();
+        } catch (\dml_exception $e) {
+            return [];
+        }
+        $packs = [];
+        foreach ($rows as $row) {
+            $room = $row->data['room'] ?? null;
+            if (!is_array($room)) {
+                continue;
+            }
+            $packs[self::PACKAGE_PREFIX . $row->id] = ['dir' => '', 'rooms' => [$row->packageid => $room], 'errors' => [],
+                'package' => ['id' => (int)$row->id, 'vrroomid' => (int)$row->vrroomid, 'sha256' => $row->sha256,
+                    'texts' => $row->data['texts'] ?? [], 'title' => (string)($row->data['package']['title'] ?? 'title')]];
+        }
+        return $packs;
+    }
+
+    /**
+     * Whether a pack's rooms are offered to an activity: installed packs always; an uploaded package when it is in the
+     * site library or the activity's own copy.
+     *
+     * @param array $info a pack from get_packs()
+     * @param int $vrroomid the activity, or 0
+     * @return bool
+     */
+    private static function offered(array $info, int $vrroomid): bool {
+        if (!isset($info['package'])) {
+            return true;
+        }
+        $owner = $info['package']['vrroomid'];
+        return $owner === 0 || ($vrroomid > 0 && $owner === $vrroomid);
+    }
+
+    /**
+     * Whether a pack key is a site-library package (which an activity copies in before using it), and its row id.
+     *
+     * @param string $key environment key pack/room
+     * @return int the library row's id, or 0
+     */
+    public static function library_package(string $key): int {
+        $parsed = self::split_key($key);
+        if ($parsed === null) {
+            return 0;
+        }
+        $info = self::get_packs()[$parsed[0]] ?? null;
+        return isset($info['package']) && $info['package']['vrroomid'] === 0 ? $info['package']['id'] : 0;
+    }
+
+    /**
+     * A text of a pack: an uploaded package's (in the user's language, else English), else a lang string of the pack's
+     * component, else null.
+     *
+     * @param string $pack pack name
+     * @param string $key text key
+     * @return string|null plain text
+     */
+    private static function pack_text(string $pack, string $key): ?string {
+        $packs = self::get_packs();
+        if (isset($packs[$pack]['package'])) {
+            $texts = $packs[$pack]['package']['texts'];
+            $lang = current_language();
+            $text = $texts[$lang][$key] ?? $texts[explode('_', $lang)[0]][$key] ?? $texts['en'][$key] ?? null;
+            return $text === null ? null : clean_param($text, PARAM_TEXT);
+        }
+        $component = self::component($pack);
+        return get_string_manager()->string_exists($key, $component) ? get_string($key, $component) : null;
     }
 
     /**
@@ -703,10 +849,10 @@ final class environment_registry {
      *
      * @param string $id room id
      * @param mixed $room room value
-     * @param string $dir pack directory
+     * @param file_source $files where the pack's files are
      * @return string[] errors, [] when valid
      */
-    private static function check_room(string $id, $room, string $dir): array {
+    private static function check_room(string $id, $room, file_source $files): array {
         if (preg_match(self::ROOM_PATTERN, $id) !== 1) {
             return ['room id must match ' . self::ROOM_PATTERN];
         }
@@ -738,10 +884,10 @@ final class environment_registry {
         if (!is_string($file) || $file !== "rooms/{$id}/" . self::MODEL_NAME) {
             $errors[] = "file must be rooms/{$id}/" . self::MODEL_NAME;
         } else {
-            $path = self::inside($dir, $file);
+            $path = $files->path($file);
             if ($path === null) {
                 $errors[] = 'file does not exist inside the pack';
-            } else if (filesize($path) > self::MAX_MODEL_BYTES) {
+            } else if ($files->size($path) > self::MAX_MODEL_BYTES) {
                 $errors[] = 'file is larger than ' . self::MAX_MODEL_BYTES . ' bytes';
             }
         }
@@ -749,7 +895,7 @@ final class environment_registry {
         $previewnames = implode('|', array_map('preg_quote', self::PREVIEW_NAMES));
         if (!is_string($preview) || preg_match('~^rooms/' . preg_quote($id, '~') . '/(' . $previewnames . ')$~', $preview) !== 1) {
             $errors[] = "preview must be rooms/{$id}/ followed by one of " . implode(', ', self::PREVIEW_NAMES);
-        } else if (self::inside($dir, $preview) === null) {
+        } else if ($files->path($preview) === null) {
             $errors[] = 'preview does not exist inside the pack';
         }
 
@@ -758,10 +904,10 @@ final class environment_registry {
             if (!is_string($walk) || preg_match(self::WALK_PATTERN, $walk) !== 1 || $walk === self::MODEL_NAME) {
                 $errors[] = 'walk must be the file name of a .glb file (not ' . self::MODEL_NAME . ') in rooms/' . $id . '/';
             } else {
-                $path = self::inside($dir, "rooms/{$id}/{$walk}");
+                $path = $files->path("rooms/{$id}/{$walk}");
                 if ($path === null) {
                     $errors[] = 'walk does not exist inside the pack';
-                } else if (filesize($path) > self::MAX_WALK_BYTES) {
+                } else if ($files->size($path) > self::MAX_WALK_BYTES) {
                     $errors[] = 'walk is larger than ' . self::MAX_WALK_BYTES . ' bytes';
                 }
             }
@@ -773,10 +919,10 @@ final class environment_registry {
             if (!is_string($floor) || preg_match(self::WALK_PATTERN, $floor) !== 1 || $floor === self::MODEL_NAME) {
                 $errors[] = 'floor must be the file name of a .glb file (not ' . self::MODEL_NAME . ') in rooms/' . $id . '/';
             } else {
-                $path = self::inside($dir, "rooms/{$id}/{$floor}");
+                $path = $files->path("rooms/{$id}/{$floor}");
                 if ($path === null) {
                     $errors[] = 'floor does not exist inside the pack';
-                } else if (filesize($path) > self::MAX_WALK_BYTES) {
+                } else if ($files->size($path) > self::MAX_WALK_BYTES) {
                     $errors[] = 'floor is larger than ' . self::MAX_WALK_BYTES . ' bytes';
                 }
             }
@@ -791,8 +937,8 @@ final class environment_registry {
         self::check_levels($room, $errors);
         self::check_links($room, $errors);
         self::check_view($room, $errors);
-        self::check_ambient($id, $room, $dir, $errors);
-        self::check_env($id, $room, $dir, $errors);
+        self::check_ambient($id, $room, $files, $errors);
+        self::check_env($id, $room, $files, $errors);
         self::check_roleplay($room, $errors);
         self::check_slides($room, $errors);
         self::check_slots($room, $errors);
@@ -1035,10 +1181,10 @@ final class environment_registry {
      *
      * @param string $id room id
      * @param array $room manifest room
-     * @param string $dir pack directory
+     * @param file_source $files where the pack's files are
      * @param string[] $errors errors, appended to
      */
-    private static function check_ambient(string $id, array $room, string $dir, array &$errors): void {
+    private static function check_ambient(string $id, array $room, file_source $files, array &$errors): void {
         if (!array_key_exists('ambient', $room)) {
             return;
         }
@@ -1048,7 +1194,7 @@ final class environment_registry {
             return;
         }
         $src = $ambient['src'] ?? null;
-        self::check_extra_file($id, $src, self::AMBIENT_PATTERN, 'ambient.src', '.ogg, .mp3 or .wav', $dir, $errors);
+        self::check_extra_file($id, $src, self::AMBIENT_PATTERN, 'ambient.src', '.ogg, .mp3 or .wav', $files, $errors);
         $gain = $ambient['gain'] ?? null;
         if (array_key_exists('gain', $ambient) && (!self::is_number($gain) || $gain < 0 || $gain > 1)) {
             $errors[] = 'ambient.gain must be a number from 0 to 1';
@@ -1061,16 +1207,16 @@ final class environment_registry {
      *
      * @param string $id room id
      * @param array $room manifest room
-     * @param string $dir pack directory
+     * @param file_source $files where the pack's files are
      * @param string[] $errors errors, appended to
      */
-    private static function check_env(string $id, array $room, string $dir, array &$errors): void {
+    private static function check_env(string $id, array $room, file_source $files, array &$errors): void {
         if (!array_key_exists('env', $room)) {
             return;
         }
         $env = $room['env'];
         if (is_string($env)) {
-            self::check_extra_file($id, $env, self::ENV_PATTERN, 'env', '.jpg, .jpeg or .png', $dir, $errors);
+            self::check_extra_file($id, $env, self::ENV_PATTERN, 'env', '.jpg, .jpeg or .png', $files, $errors);
             return;
         }
         if (!is_array($env) || ($env !== [] && array_is_list($env))) {
@@ -1102,7 +1248,7 @@ final class environment_registry {
      * @param string $pattern file name pattern
      * @param string $field manifest field, for the messages
      * @param string $types allowed extensions, for the messages
-     * @param string $dir pack directory
+     * @param file_source $files where the pack's files are
      * @param string[] $errors errors, appended to
      */
     private static function check_extra_file(
@@ -1111,17 +1257,17 @@ final class environment_registry {
         string $pattern,
         string $field,
         string $types,
-        string $dir,
+        file_source $files,
         array &$errors
     ): void {
         if (!is_string($name) || preg_match($pattern, $name) !== 1) {
             $errors[] = "{$field} must be the file name of a {$types} file in rooms/{$id}/";
             return;
         }
-        $path = self::inside($dir, "rooms/{$id}/{$name}");
+        $path = $files->path("rooms/{$id}/{$name}");
         if ($path === null) {
             $errors[] = "{$field} does not exist inside the pack";
-        } else if (filesize($path) > self::MAX_EXTRA_BYTES) {
+        } else if ($files->size($path) > self::MAX_EXTRA_BYTES) {
             $errors[] = "{$field} is larger than " . self::MAX_EXTRA_BYTES . ' bytes';
         }
     }
@@ -1838,7 +1984,11 @@ final class environment_registry {
      */
     private static function display_text(string $pack, string $text): string {
         if (preg_match('/^[a-z0-9_]{1,100}$/', $text) === 1) {
-            foreach (array_unique([self::component($pack), 'mod_vrroom']) as $component) {
+            $own = self::pack_text($pack, $text);
+            if ($own !== null) {
+                return $own;
+            }
+            foreach (['mod_vrroom'] as $component) {
                 if (get_string_manager()->string_exists($text, $component)) {
                     return get_string($text, $component);
                 }
@@ -1877,13 +2027,12 @@ final class environment_registry {
      * @return array list of ['key' => string, 'name' => string, 'y' => float, 'start' => placement (only when given)]
      */
     private static function def_levels(string $pack, array $raw): array {
-        $component = self::component($pack);
         $levels = [];
         foreach ($raw['levels'] ?? [] as $level) {
             $key = $level['name'];
             $entry = [
                 'key' => $key,
-                'name' => get_string_manager()->string_exists($key, $component) ? get_string($key, $component) : $key,
+                'name' => self::pack_text($pack, $key) ?? $key,
                 'y' => (float)$level['y'],
             ];
             if (isset($level['start'])) {
@@ -2078,11 +2227,11 @@ final class environment_registry {
      * @return string plain text
      */
     private static function room_name(string $pack, string $room, array $raw): string {
-        $component = self::component($pack);
-        if (get_string_manager()->string_exists($raw['name'], $component)) {
-            return get_string($raw['name'], $component);
+        $packs = self::get_packs();
+        if (isset($packs[$pack]['package'])) {
+            return self::pack_text($pack, $packs[$pack]['package']['title']) ?? $room;
         }
-        return $room;
+        return self::pack_text($pack, $raw['name']) ?? $room;
     }
 
     /**

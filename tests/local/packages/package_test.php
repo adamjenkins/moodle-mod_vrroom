@@ -1,0 +1,207 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace mod_vrroom\local\packages;
+
+use mod_vrroom\local\scene\environment_registry;
+
+/**
+ * Room packages (.vrpack): reading and refusing them, keeping them, and the rooms they add.
+ *
+ * The valid package is the built-in café exported by room_exporter; each broken one is that package changed in one way.
+ *
+ * @package    mod_vrroom
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+#[\PHPUnit\Framework\Attributes\CoversClass(package_reader::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(package_store::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(glb_inspector::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(room_exporter::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_vrroom\privacy\provider::class)]
+final class package_test extends \advanced_testcase {
+    /**
+     * The café, exported as a package into a temporary directory.
+     *
+     * @return string The .vrpack file.
+     */
+    private function cafe(): string {
+        $out = make_request_directory() . '/cafe-bar.vrpack';
+        $result = room_exporter::export('vrroom', 'cafe-bar', $out);
+        $this->assertTrue($result['ok'], $result['message']);
+        return $out;
+    }
+
+    /**
+     * A copy of the café package with one change.
+     *
+     * @param callable $change Gets the open \ZipArchive.
+     * @return string The changed .vrpack file.
+     */
+    private function broken(callable $change): string {
+        $copy = make_request_directory() . '/broken.vrpack';
+        copy($this->cafe(), $copy);
+        $zip = new \ZipArchive();
+        $this->assertTrue($zip->open($copy));
+        $change($zip);
+        $zip->close();
+        return $copy;
+    }
+
+    /**
+     * The refusal messages of a package, one string.
+     *
+     * @param string $zip The package.
+     * @return string Every error as "file [key]: message", one per line.
+     */
+    private function refusal(string $zip): string {
+        $read = package_reader::read($zip, make_request_directory());
+        $this->assertFalse($read['ok']);
+        return implode("\n", array_map(fn($e) => "{$e['file']} [{$e['key']}]: {$e['message']}", $read['errors']));
+    }
+
+    /**
+     * A small GLB whose JSON is the given array.
+     *
+     * @param array $gltf The JSON.
+     * @return string The bytes.
+     */
+    private static function glb(array $gltf): string {
+        $json = json_encode($gltf);
+        $json .= str_repeat(' ', (4 - strlen($json) % 4) % 4);
+        return pack('a4VV', 'glTF', 2, 20 + strlen($json)) . pack('VV', strlen($json), 0x4E4F534A) . $json;
+    }
+
+    public function test_exported_room_reads(): void {
+        $this->resetAfterTest();
+        $read = package_reader::read($this->cafe(), make_request_directory());
+        $this->assertTrue($read['ok'], json_encode($read['errors']));
+        $this->assertSame('cafe-bar', $read['package']['id']);
+        $this->assertNotEmpty($read['room']['anchors']);
+        $this->assertGreaterThan(0, $read['stats']['room.glb']['triangles']);
+    }
+
+    public function test_external_uri_refused(): void {
+        $zip = $this->broken(fn($z) => $z->addFromString('room.glb', self::glb(['asset' => ['version' => '2.0'],
+            'buffers' => [['uri' => 'https://example.invalid/room.bin', 'byteLength' => 4]]])));
+        $this->assertStringContainsString('room.glb', $this->refusal($zip));
+        $this->assertStringContainsString('buffers[0] points to an external file or address', $this->refusal($zip));
+    }
+
+    public function test_path_traversal_refused(): void {
+        $zip = $this->broken(fn($z) => $z->addFromString('../../config.json', '{}'));
+        $this->assertStringContainsString('has a name a package may not use', $this->refusal($zip));
+    }
+
+    public function test_oversized_texture_refused(): void {
+        // Only the header is read: a PNG that says 8192 × 8192.
+        $png = "\x89PNG\r\n\x1a\n" . pack('N', 13) . 'IHDR' . pack('NN', 8192, 8192) . "\x08\x06\x00\x00\x00" . 'crc!';
+        $zip = $this->broken(fn($z) => $z->addFromString('media/poster.png', $png));
+        $this->assertStringContainsString('8192 × 8192 pixels', $this->refusal($zip));
+    }
+
+    public function test_html_in_text_refused(): void {
+        $zip = $this->broken(function ($z) {
+            $texts = json_decode($z->getFromName('lang/en.json'), true);
+            $texts['title'] = '<script>alert(1)</script>Café';
+            $z->addFromString('lang/en.json', json_encode($texts));
+        });
+        $this->assertStringContainsString('contains HTML', $this->refusal($zip));
+    }
+
+    public function test_zip_bomb_refused(): void {
+        $zip = $this->broken(fn($z) => $z->addFromString('media/zeros.jpg', str_repeat("\0", 5 * 1024 * 1024)));
+        $this->assertStringContainsString('compressed more than', $this->refusal($zip));
+    }
+
+    public function test_compressed_glb_refused_with_fix(): void {
+        $path = make_request_directory() . '/draco.glb';
+        file_put_contents($path, self::glb(['asset' => ['version' => '2.0'],
+            'extensionsRequired' => ['KHR_draco_mesh_compression']]));
+        $errors = glb_inspector::inspect($path)['errors'];
+        $this->assertCount(1, $errors);
+        $this->assertStringContainsString('re-export without it', $errors[0]);
+    }
+
+    public function test_store_library_copy_and_room(): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/course/lib.php');
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $vrroom = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id]);
+
+        $result = package_store::upload($this->cafe(), 0, 2);
+        $this->assertTrue($result['ok']);
+        $libraryid = $result['id'];
+        $key = environment_registry::PACKAGE_PREFIX . $libraryid . '/cafe-bar';
+        $this->assertSame($libraryid, environment_registry::library_package($key));
+        $def = environment_registry::get($key);
+        $this->assertNotNull($def);
+        $this->assertNotEmpty($def['anchors']);
+        $this->assertStringContainsString('/mod/vrroom/packagefile.php/' . $libraryid . '/', $def['url']);
+
+        // The activity pins its own copy; asking again gives the same copy.
+        $copy = package_store::copy_to_activity($libraryid, (int)$vrroom->id);
+        $this->assertNotSame($libraryid, $copy);
+        $this->assertSame($copy, package_store::copy_to_activity($libraryid, (int)$vrroom->id));
+        $row = package_store::get($copy);
+        $this->assertNotNull(package_store::file($row, 'room.glb'));
+        $this->assertNull(package_store::file($row, '../room.glb'));
+        $this->assertSame(0, environment_registry::library_package(environment_registry::PACKAGE_PREFIX . $copy . '/cafe-bar'));
+
+        // Duplicating the activity (backup and restore) carries its copy, checked again, to the new activity.
+        $newcm = \core_courseformat\formatactions::cm($course->id)->duplicate((int)$vrroom->cmid);
+        $restored = package_store::list((int)$newcm->instance);
+        $this->assertCount(1, $restored);
+        $this->assertNotNull(package_store::file(package_store::get((int)$restored[0]->id), 'room.glb'));
+
+        // Removing the library's package leaves the activity's copy.
+        package_store::delete($libraryid);
+        $this->assertNull(environment_registry::get($key));
+        $this->assertNotNull(environment_registry::get(environment_registry::PACKAGE_PREFIX . $copy . '/cafe-bar'));
+
+        // Deleting the activity deletes its packages.
+        \core_courseformat\formatactions::cm($course->id)->delete((int)$vrroom->cmid);
+        $this->assertFalse($GLOBALS['DB']->record_exists('vrroom_packages', ['id' => $copy]));
+    }
+
+    public function test_privacy_library_uploader(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $user = $this->getDataGenerator()->create_user();
+        $id = package_store::upload($this->cafe(), 0, (int)$user->id)['id'];
+        $contexts = \mod_vrroom\privacy\provider::get_contexts_for_userid((int)$user->id)->get_contextids();
+        $this->assertContains((int)\context_system::instance()->id, array_map('intval', $contexts));
+        $userlist = new \core_privacy\local\request\userlist(\context_system::instance(), 'mod_vrroom');
+        \mod_vrroom\privacy\provider::get_users_in_context($userlist);
+        $this->assertContains((int)$user->id, array_map('intval', $userlist->get_userids()));
+
+        // Deleting the user's data keeps the room and forgets who uploaded it.
+        $approved = new \core_privacy\local\request\approved_contextlist($user, 'mod_vrroom', [\context_system::instance()->id]);
+        \mod_vrroom\privacy\provider::delete_data_for_user($approved);
+        $this->assertSame('0', (string)$DB->get_field('vrroom_packages', 'userid', ['id' => $id]));
+    }
+
+    public function test_refused_upload_keeps_nothing(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $zip = $this->broken(fn($z) => $z->addFromString('../../config.json', '{}'));
+        $result = package_store::upload($zip, 0, 2);
+        $this->assertFalse($result['ok']);
+        $this->assertSame(0, $DB->count_records('vrroom_packages'));
+    }
+}

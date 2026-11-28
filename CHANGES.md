@@ -2,6 +2,17 @@
 
 ## 0.2.1 (unreleased)
 
+- **Upload a room file**: a whole room (a .vrpack room package, with its preview, seats, picture slots and stages)
+  can be uploaded where an activity's surroundings are chosen: in the gallery walk and empty-room settings ("Upload a
+  room file (.vrpack)") and in the room editor's Surroundings list. The file is checked first and refused with every
+  reason when it does not pass (a zip bomb, a file name outside the package, data outside a model, a picture larger
+  than 4096 pixels, HTML in a text, Draco or KTX2 compression, with how to fix each). The activity keeps its own copy,
+  which backup, restore and duplication carry. Administrators can keep rooms for every teacher in the site's room
+  library (Site administration > Plugins > Activity modules > VR room > Room library); an activity that uses one
+  copies it, so removing it from the library never changes an activity. New capabilities:
+  mod/vrroom:uploadpackage (teachers) and mod/vrroom:managelibrary (managers); new setting: largest room file.
+- **Models are checked more closely**: a 3D model (.glb) whose data or pictures lie outside the file, or that needs a
+  decoder VR room lacks, is refused when it is uploaded, with the reason.
 - **Click to walk arrives**: a click on the floor (or "Take me there") now takes you all the way there instead of
   stopping at a corner, a door jamb or a gap in a room's floor; a walk that meets someone on the stairs waits a
   moment and goes on.

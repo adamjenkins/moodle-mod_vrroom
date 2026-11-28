@@ -17,6 +17,7 @@
 namespace vrroomtemplate_blank;
 
 use mod_vrroom\form\environment_preview;
+use mod_vrroom\local\packages\package_form;
 use mod_vrroom\local\scene\environment_registry;
 use mod_vrroom\local\template\compiled_activity;
 
@@ -65,13 +66,28 @@ class template extends \mod_vrroom\local\template\base {
         // Presets and installed pack rooms grouped by category; a stored room this site lacks stays a
         // choice (selectgroups drops any submitted value that is not an option).
         $storedenvironment = $config !== null && is_string($config->environment ?? null) ? $config->environment : null;
-        $environments = environment_registry::get_choices($storedenvironment);
+        $environments = environment_registry::get_choices($storedenvironment, true, (int)($this->editinginstance ?? 0));
+        // A room file (.vrpack): a whole room with its seats, slots and stages.
+        package_form::add_choice($environments, \context_course::instance($courseid));
         $mform->addElement('selectgroups', 'blank_environment', get_string('environment', self::COMPONENT), $environments);
         $mform->setDefault('blank_environment', self::DEFAULT_ENVIRONMENT);
         $mform->addHelpButton('blank_environment', 'environment', self::COMPONENT);
-        environment_preview::add($mform, 'blank_environment', $environments, $storedenvironment ?? self::DEFAULT_ENVIRONMENT);
+        environment_preview::add(
+            $mform,
+            'blank_environment',
+            $environments,
+            $storedenvironment ?? self::DEFAULT_ENVIRONMENT,
+            null,
+            [package_form::CHOICE => ['name' => get_string('packageupload', 'mod_vrroom'),
+            'placeholder' => get_string(
+                'packagepreview',
+                'mod_vrroom'
+            ),
+            'places' => 0]]
+        );
+        package_form::add_field($mform, 'blank_package', 'blank_environment');
 
-        return ['blank_environment'];
+        return ['blank_environment', 'blank_package'];
     }
 
     /**
@@ -101,6 +117,11 @@ class template extends \mod_vrroom\local\template\base {
      */
     public function validation(array $data, array $files, int $courseid): array {
         $environment = $data['blank_environment'] ?? self::DEFAULT_ENVIRONMENT;
+        if ($environment === package_form::CHOICE) {
+            $errors = [];
+            package_form::validate($data, 'blank_package', 'blank_environment', $errors);
+            return $errors;
+        }
         $stored = $this->editinginstance !== null ? self::load_stored_config($this->editinginstance) : null;
         if (!is_string($environment) || self::resolve_environment($environment, $stored, false) === null) {
             return ['blank_environment' => get_string('required')];
@@ -144,7 +165,9 @@ class template extends \mod_vrroom\local\template\base {
      * @param \context_module $context module context
      */
     public function save_files(\stdClass $formdata, \context_module $context): void {
-        // The template uploads nothing; files added in the room editor live in their own area.
+        // An uploaded room file (or a room of the site library) becomes the activity's own room package; files added
+        // in the room editor live in their own area.
+        package_form::save($formdata, $context, 'blank_package', 'blank_environment');
     }
 
     /**

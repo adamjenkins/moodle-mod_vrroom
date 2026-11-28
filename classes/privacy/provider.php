@@ -89,6 +89,11 @@ class provider implements
             'title' => 'privacy:metadata:vrroom_decks:title',
             'timemodified' => 'privacy:metadata:vrroom_decks:timemodified',
         ], 'privacy:metadata:vrroom_decks');
+        $collection->add_database_table('vrroom_packages', [
+            'userid' => 'privacy:metadata:vrroom_packages:userid',
+            'title' => 'privacy:metadata:vrroom_packages:title',
+            'timecreated' => 'privacy:metadata:vrroom_packages:timecreated',
+        ], 'privacy:metadata:vrroom_packages');
 
         $collection->add_subsystem_link('core_question', [], 'privacy:metadata:core_question');
         $collection->add_subsystem_link('core_xapi', [], 'privacy:metadata:core_xapi');
@@ -103,6 +108,7 @@ class provider implements
      * @return contextlist
      */
     public static function get_contexts_for_userid(int $userid): contextlist {
+        global $DB;
         $contextlist = new contextlist();
         $sql = "SELECT ctx.id
                   FROM {context} ctx
@@ -128,6 +134,18 @@ class provider implements
             'userid' => $userid,
         ]);
 
+        // Room packages the user uploaded: into an activity, or to the site library (the system context).
+        $sql = "SELECT ctx.id
+                  FROM {context} ctx
+                  JOIN {course_modules} cm ON cm.id = ctx.instanceid AND ctx.contextlevel = :contextlevel
+                  JOIN {modules} m ON m.id = cm.module AND m.name = :modname
+                  JOIN {vrroom_packages} p ON p.vrroomid = cm.instance
+                 WHERE p.userid = :userid";
+        $contextlist->add_from_sql($sql, ['contextlevel' => CONTEXT_MODULE, 'modname' => 'vrroom', 'userid' => $userid]);
+        if ($DB->record_exists('vrroom_packages', ['vrroomid' => 0, 'userid' => $userid])) {
+            $contextlist->add_system_context();
+        }
+
         \core_xapi\privacy\provider::add_contexts_for_userid($contextlist, $userid, self::COMPONENT);
 
         return $contextlist;
@@ -141,6 +159,11 @@ class provider implements
      */
     public static function get_users_in_context(userlist $userlist): void {
         $context = $userlist->get_context();
+        if ($context instanceof \context_system) {
+            // Who uploaded room packages to the site library.
+            $userlist->add_from_sql('userid', "SELECT userid FROM {vrroom_packages} WHERE vrroomid = 0 AND userid > 0", []);
+            return;
+        }
         if (!$context instanceof \context_module) {
             return;
         }
@@ -154,6 +177,13 @@ class provider implements
                   FROM {course_modules} cm
                   JOIN {modules} m ON m.id = cm.module AND m.name = :modname
                   JOIN {vrroom_decks} d ON d.vrroomid = cm.instance
+                 WHERE cm.id = :cmid";
+        $userlist->add_from_sql('userid', $sql, ['modname' => 'vrroom', 'cmid' => $context->instanceid]);
+
+        $sql = "SELECT p.userid
+                  FROM {course_modules} cm
+                  JOIN {modules} m ON m.id = cm.module AND m.name = :modname
+                  JOIN {vrroom_packages} p ON p.vrroomid = cm.instance
                  WHERE cm.id = :cmid";
         $userlist->add_from_sql('userid', $sql, ['modname' => 'vrroom', 'cmid' => $context->instanceid]);
 
@@ -194,6 +224,11 @@ class provider implements
         $userid = (int)$user->id;
 
         foreach ($contextlist->get_contexts() as $context) {
+            if ($context instanceof \context_system) {
+                // Room packages uploaded to the site library.
+                self::export_packages($context, 0, $userid);
+                continue;
+            }
             $vrroomid = self::get_vrroomid($context);
             if ($vrroomid === null) {
                 continue;
@@ -216,6 +251,7 @@ class provider implements
                 self::export_attempt($context, $userid, $attempt);
             }
 
+            self::export_packages($context, $vrroomid, $userid);
             $decks = $DB->get_records('vrroom_decks', ['vrroomid' => $vrroomid, 'userid' => $userid], 'screen ASC');
             if ($decks) {
                 writer::with_context($context)->export_data([get_string('privacy:decks', self::COMPONENT)], (object)[
@@ -295,6 +331,11 @@ class provider implements
      * @return void
      */
     public static function delete_data_for_all_users_in_context(\context $context): void {
+        if ($context instanceof \context_system) {
+            // The site library's packages stay; who uploaded them is forgotten.
+            self::forget_deck_uploaders(0, null);
+            return;
+        }
         $vrroomid = self::get_vrroomid($context);
         if ($vrroomid === null) {
             return;
@@ -313,6 +354,10 @@ class provider implements
     public static function delete_data_for_user(approved_contextlist $contextlist): void {
         $userid = (int)$contextlist->get_user()->id;
         foreach ($contextlist->get_contexts() as $context) {
+            if ($context instanceof \context_system) {
+                self::forget_deck_uploaders(0, [$userid]);
+                continue;
+            }
             $vrroomid = self::get_vrroomid($context);
             if ($vrroomid === null) {
                 continue;
@@ -332,6 +377,10 @@ class provider implements
      */
     public static function delete_data_for_users(approved_userlist $userlist): void {
         $context = $userlist->get_context();
+        if ($context instanceof \context_system) {
+            self::forget_deck_uploaders(0, array_map('intval', $userlist->get_userids()) ?: [0]);
+            return;
+        }
         $vrroomid = self::get_vrroomid($context);
         if ($vrroomid === null) {
             return;
@@ -398,7 +447,8 @@ class provider implements
     }
 
     /**
-     * Forget who uploaded slide decks: the decks are the activity's content and stay; the uploader becomes 0.
+     * Forget who uploaded slide decks and room packages: they are the activity's (or the library's) content and stay;
+     * the uploader becomes 0.
      *
      * @param int $vrroomid the activity
      * @param int[]|null $userids the users, or null for all
@@ -414,5 +464,29 @@ class provider implements
             $params += $inparams;
         }
         $DB->set_field_select('vrroom_decks', 'userid', 0, $select, $params);
+        $DB->set_field_select('vrroom_packages', 'userid', 0, $select, $params);
+    }
+
+    /**
+     * Export the room packages a user uploaded to an activity (or, for vrroomid 0, to the site library).
+     *
+     * @param \context $context the context
+     * @param int $vrroomid the activity, or 0
+     * @param int $userid the user
+     * @return void
+     */
+    private static function export_packages(\context $context, int $vrroomid, int $userid): void {
+        global $DB;
+        $packages = $DB->get_records('vrroom_packages', ['vrroomid' => $vrroomid, 'userid' => $userid], 'id ASC');
+        if (!$packages) {
+            return;
+        }
+        writer::with_context($context)->export_data([get_string('privacy:packages', self::COMPONENT)], (object)[
+            'packages' => array_values(array_map(fn($p) => (object)[
+                'title' => $p->title,
+                'package' => $p->packageid . ' ' . $p->version,
+                'timecreated' => transform::datetime($p->timecreated),
+            ], $packages)),
+        ]);
     }
 }

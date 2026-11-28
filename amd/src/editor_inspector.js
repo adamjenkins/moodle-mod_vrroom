@@ -52,6 +52,7 @@ const STRINGKEYS = [
     'editoraddhotspot', 'editoraddmodel', 'editoraddimage', 'editoraddtext', 'editoraddzone', 'editoraddspawn',
     'editoraddportal', 'editoraddgrabbable', 'editoraddmedia', 'editoraddprop', 'editorquestionunavailable',
     'editorenvironmentmissing', 'envpreviewmissing', 'envpreviewmodel', 'envpreviewnone',
+    'packagegroup', 'packageupload',
     'editorenvironmentpanorama', 'editorpanoramaupload', 'editorpanoramapreview', 'editornorthoffset',
     'editorplacementyaw', 'editorplacementpitch', 'editorplacementdistance', 'editorpicturealt',
 ];
@@ -292,6 +293,10 @@ const start = (container, model, context, str) => {
                 optgroups.push({label: str.editorenvironmentmodel, options: modeloptions});
             }
             optgroups.push({label: str.editorenvironmentpanorama, options: photooptions});
+            // A room file (.vrpack): a whole room with its seats, slots and stages.
+            if (features.packages && context.actions && context.actions.uploadPackage) {
+                optgroups.push({label: str.packagegroup, options: [option('upload:package', str.packageupload, false)]});
+            }
             // A room from a room pack shows its credit, or that this site lacks it.
             const extra = {options: [], optgroups: optgroups, uploadkind: allowmodels ? 'model' : null};
             if (envkey !== null) {
@@ -740,6 +745,11 @@ const start = (container, model, context, str) => {
             uploadFor(input, 'panorama', 'environment');
             return;
         }
+        if (type === 'envsource' && raw === 'upload:package') {
+            // The "Upload a room file" entry: the room becomes this room's surroundings.
+            uploadPackage(input);
+            return;
+        }
         const object = findRef(model.getDocument(), ref);
         const name = ref.kind === 'environment'
             ? displayName(findScene(model.getDocument(), ref.scene)) : displayName(object);
@@ -749,6 +759,37 @@ const start = (container, model, context, str) => {
                 // Show the stored value again.
                 refresh();
             }
+            return null;
+        }).catch(Notification.exception);
+    };
+
+    /**
+     * Upload a room file (.vrpack) and make its room the current room's surroundings, as one undoable step.
+     *
+     * @param {HTMLElement} input The surroundings list.
+     */
+    const uploadPackage = (input) => {
+        const ref = model.getSelection();
+        if (!ref) {
+            return;
+        }
+        let picked = null;
+        context.actions.uploadPackage(input).then((result) => {
+            if (!result || !result.key || destroyed) {
+                refresh();
+                return null;
+            }
+            picked = result;
+            return getString('editorchange_edit', 'mod_vrroom', String((result.room && result.room.name) || result.key));
+        }).then((label) => {
+            if (label === null || !picked || destroyed) {
+                return null;
+            }
+            transactAndReport(label, (draft) => {
+                const scene = findScene(draft, ref.scene);
+                return scene ? applyEnvironment(scene, `preset:${picked.key}`) : false;
+            }, label);
+            refresh();
             return null;
         }).catch(Notification.exception);
     };

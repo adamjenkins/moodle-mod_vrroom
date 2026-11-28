@@ -90,6 +90,26 @@ $capabilities = [
         ],
     ],
 
+    // Upload a room package (.vrpack) into one's own activity (where its surroundings are chosen, or in the editor).
+    'mod/vrroom:uploadpackage' => [
+        'captype' => 'write',
+        'contextlevel' => CONTEXT_MODULE,
+        'archetypes' => [
+            'editingteacher' => CAP_ALLOW,
+            'manager' => CAP_ALLOW,
+        ],
+    ],
+
+    // Add room packages to the site library and remove them (Site administration > Plugins > VR room > Room library).
+    'mod/vrroom:managelibrary' => [
+        'riskbitmask' => RISK_CONFIG,
+        'captype' => 'write',
+        'contextlevel' => CONTEXT_SYSTEM,
+        'archetypes' => [
+            'manager' => CAP_ALLOW,
+        ],
+    ],
+
     'mod/vrroom:manage' => [
         'riskbitmask' => RISK_XSS,
         'captype' => 'write',

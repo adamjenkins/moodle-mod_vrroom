@@ -1,0 +1,253 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace mod_vrroom\local\packages;
+
+use mod_vrroom\local\scene\environment_registry;
+
+/**
+ * Where checked room packages are kept: the site library (vrroomid 0, system context, file area 'library') and each
+ * activity's own copies (module context, file area 'packages'), one vrroom_packages row each, item id = the row's id.
+ *
+ * An activity always uses its own copy: choosing a library package copies it in (the file pool keeps one copy of the
+ * bytes), so backup and restore of the activity carry it, and an update in the library reaches the activity only
+ * when its teacher asks (amendment c). The package's files are kept as they were in the package (models/x.glb at
+ * filepath /models/), with the uploaded file itself at /_package/.
+ *
+ * @package    mod_vrroom
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+final class package_store {
+    /** @var string File area of the site library (system context). */
+    public const LIBRARY_AREA = 'library';
+
+    /** @var string File area of an activity's packages (module context). */
+    public const ACTIVITY_AREA = 'packages';
+
+    /**
+     * Read, check and keep an uploaded package.
+     *
+     * @param string $zip The uploaded file.
+     * @param int $vrroomid The activity, or 0 for the site library.
+     * @param int $userid Who uploads it.
+     * @param \context|null $context The activity's context (needed while the activity is being created), or null.
+     * @return array {ok, errors: [{file, key, message}], id: the row's id when kept}
+     */
+    public static function upload(string $zip, int $vrroomid, int $userid, ?\context $context = null): array {
+        $work = make_request_directory();
+        $read = package_reader::read($zip, $work);
+        if (!$read['ok']) {
+            return ['ok' => false, 'errors' => $read['errors'], 'id' => 0];
+        }
+        $id = self::keep($read, $zip, $vrroomid, $userid, $context);
+        return ['ok' => true, 'errors' => [], 'id' => $id];
+    }
+
+    /**
+     * Keep a checked package: its row and its files.
+     *
+     * @param array $read package_reader::read()'s result (ok).
+     * @param string $zip The uploaded file.
+     * @param int $vrroomid The activity, or 0.
+     * @param int $userid Who uploads it.
+     * @param \context|null $context The activity's context, or null to look it up.
+     * @return int The row's id.
+     */
+    private static function keep(array $read, string $zip, int $vrroomid, int $userid, ?\context $context): int {
+        global $DB;
+        $package = $read['package'];
+        $row = (object)[
+            'vrroomid' => $vrroomid,
+            'packageid' => $package['id'],
+            'version' => $package['version'],
+            'kind' => 'room',
+            'title' => \core_text::substr(trim($read['texts']['en'][$package['title']] ?? $package['id']), 0, 255),
+            'sha256' => hash_file('sha256', $zip),
+            'manifest' => json_encode(['package' => $package, 'room' => $read['room'], 'texts' => $read['texts'],
+                'stats' => $read['stats']], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+            'userid' => $userid,
+            'timecreated' => time(),
+        ];
+        $row->id = $DB->insert_record('vrroom_packages', $row);
+        [$place, $area] = self::place($vrroomid, $context);
+        $fs = get_file_storage();
+        foreach ($read['files'] as $path => $file) {
+            $dir = dirname($path);
+            $fs->create_file_from_pathname(['contextid' => $place->id, 'component' => 'mod_vrroom', 'filearea' => $area,
+                'itemid' => $row->id, 'filepath' => $dir === '.' ? '/' : '/' . $dir . '/', 'filename' => basename($path),
+                'userid' => $userid], $file);
+        }
+        $fs->create_file_from_pathname(['contextid' => $place->id, 'component' => 'mod_vrroom', 'filearea' => $area,
+            'itemid' => $row->id, 'filepath' => '/_package/', 'filename' => "{$package['id']}-{$package['version']}.vrpack",
+            'userid' => $userid], $zip);
+        environment_registry::reset_caches();
+        return (int)$row->id;
+    }
+
+    /**
+     * Copy a library package into an activity (or return the activity's copy of the same bytes, when it has one).
+     *
+     * @param int $libraryid The library row.
+     * @param int $vrroomid The activity.
+     * @param \context|null $context The activity's context, or null to look it up.
+     * @return int The activity's row id.
+     */
+    public static function copy_to_activity(int $libraryid, int $vrroomid, ?\context $context = null): int {
+        global $DB;
+        $source = $DB->get_record('vrroom_packages', ['id' => $libraryid, 'vrroomid' => 0], '*', MUST_EXIST);
+        $existing = $DB->get_record(
+            'vrroom_packages',
+            ['vrroomid' => $vrroomid, 'sha256' => $source->sha256],
+            'id',
+            IGNORE_MULTIPLE
+        );
+        if ($existing) {
+            return (int)$existing->id;
+        }
+        $row = clone $source;
+        unset($row->id);
+        $row->vrroomid = $vrroomid;
+        $row->timecreated = time();
+        $row->id = $DB->insert_record('vrroom_packages', $row);
+        [$from, $fromarea] = self::place(0);
+        [$to, $toarea] = self::place($vrroomid, $context);
+        $fs = get_file_storage();
+        foreach ($fs->get_area_files($from->id, 'mod_vrroom', $fromarea, $libraryid, 'id', false) as $file) {
+            $fs->create_file_from_storedfile(['contextid' => $to->id, 'filearea' => $toarea, 'itemid' => $row->id], $file);
+        }
+        environment_registry::reset_caches();
+        return (int)$row->id;
+    }
+
+    /**
+     * Where a package's files are kept.
+     *
+     * @param int $vrroomid The activity, or 0 for the library.
+     * @param \context|null $context The activity's context when known (while it is being created).
+     * @return array [context, file area]
+     */
+    public static function place(int $vrroomid, ?\context $context = null): array {
+        if ($vrroomid === 0) {
+            return [\context_system::instance(), self::LIBRARY_AREA];
+        }
+        if ($context instanceof \context_module) {
+            return [$context, self::ACTIVITY_AREA];
+        }
+        $cm = get_coursemodule_from_instance('vrroom', $vrroomid, 0, false, MUST_EXIST);
+        return [\context_module::instance($cm->id), self::ACTIVITY_AREA];
+    }
+
+    /**
+     * A package's row with its manifest decoded.
+     *
+     * @param int $id The row's id.
+     * @return \stdClass|null
+     */
+    public static function get(int $id): ?\stdClass {
+        global $DB;
+        $row = $DB->get_record('vrroom_packages', ['id' => $id]);
+        if (!$row) {
+            return null;
+        }
+        $row->data = json_decode($row->manifest, true) ?: [];
+        return $row;
+    }
+
+    /**
+     * The packages of the library (vrroomid 0) or of an activity, newest first.
+     *
+     * @param int $vrroomid The activity, or 0.
+     * @return \stdClass[]
+     */
+    public static function list(int $vrroomid): array {
+        global $DB;
+        return array_values($DB->get_records(
+            'vrroom_packages',
+            ['vrroomid' => $vrroomid],
+            'timecreated DESC, id DESC',
+            'id, vrroomid, packageid, version, kind, title, sha256, userid, timecreated'
+        ));
+    }
+
+    /**
+     * Every room package (the registry's packs 'pkg<id>').
+     *
+     * @return \stdClass[] rows with data (the decoded manifest)
+     */
+    public static function all_rooms(): array {
+        global $DB;
+        $rows = $DB->get_records('vrroom_packages', ['kind' => 'room'], 'id');
+        foreach ($rows as $row) {
+            $row->data = json_decode($row->manifest, true) ?: [];
+        }
+        return array_values($rows);
+    }
+
+    /**
+     * Delete a package: its files and its row.
+     *
+     * @param int $id The row's id.
+     */
+    public static function delete(int $id): void {
+        global $DB;
+        $row = $DB->get_record('vrroom_packages', ['id' => $id]);
+        if (!$row) {
+            return;
+        }
+        [$context, $area] = self::place((int)$row->vrroomid);
+        get_file_storage()->delete_area_files($context->id, 'mod_vrroom', $area, $id);
+        $DB->delete_records('vrroom_packages', ['id' => $id]);
+        environment_registry::reset_caches();
+    }
+
+    /**
+     * Delete an activity's packages (the activity is being deleted).
+     *
+     * @param int $vrroomid The activity.
+     * @param \context $context Its context.
+     */
+    public static function delete_activity(int $vrroomid, \context $context): void {
+        global $DB;
+        get_file_storage()->delete_area_files($context->id, 'mod_vrroom', self::ACTIVITY_AREA);
+        $DB->delete_records('vrroom_packages', ['vrroomid' => $vrroomid]);
+        environment_registry::reset_caches();
+    }
+
+    /**
+     * One file of a package.
+     *
+     * @param \stdClass $row The package.
+     * @param string $path Its path in the package (models/x.glb).
+     * @return \stored_file|null
+     */
+    public static function file(\stdClass $row, string $path): ?\stored_file {
+        if (str_contains($path, '..') || str_starts_with($path, '_package')) {
+            return null;
+        }
+        [$context, $area] = self::place((int)$row->vrroomid);
+        $dir = dirname($path);
+        $file = get_file_storage()->get_file(
+            $context->id,
+            'mod_vrroom',
+            $area,
+            (int)$row->id,
+            $dir === '.' ? '/' : '/' . $dir . '/',
+            basename($path)
+        );
+        return $file ?: null;
+    }
+}

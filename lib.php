@@ -421,5 +421,6 @@ function vrroom_get_file_areas($course, $cm, $context): array {
         'media' => get_string('area_media', 'vrroom'),
         'environment' => get_string('area_environment', 'vrroom'),
         'assets' => get_string('area_assets', 'vrroom'),
+        'packages' => get_string('area_packages', 'vrroom'),
     ];
 }

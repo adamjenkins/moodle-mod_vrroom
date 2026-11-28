@@ -19,6 +19,7 @@ namespace vrroomtemplate_gallery;
 use vrroomtemplate_gallery\local\layout;
 use mod_vrroom\form\environment_preview;
 use mod_vrroom\local\questions\bank;
+use mod_vrroom\local\packages\package_form;
 use mod_vrroom\local\scene\environment_registry;
 use mod_vrroom\local\template\compiled_activity;
 
@@ -116,10 +117,12 @@ class template extends \mod_vrroom\local\template\base {
         // Presets and installed pack rooms grouped by category; a stored room this site lacks stays a
         // choice (selectgroups drops any submitted value that is not an option).
         $storedenvironment = $config !== null && is_string($config->environment ?? null) ? $config->environment : null;
-        $environments = environment_registry::get_choices($storedenvironment);
+        $environments = environment_registry::get_choices($storedenvironment, true, (int)($this->editinginstance ?? 0));
         $environments[get_string('environmentuploadgroup', self::COMPONENT)] = [
             self::ENVIRONMENT_UPLOAD => get_string('environmentupload', self::COMPONENT),
         ];
+        // A room file (.vrpack): a whole room with its seats, slots and stages.
+        package_form::add_choice($environments, \context_course::instance($courseid));
         $mform->addElement('selectgroups', 'gallery_environment', get_string('environment', self::COMPONENT), $environments);
         $mform->setDefault('gallery_environment', self::new_environment());
         $mform->addHelpButton('gallery_environment', 'environment', self::COMPONENT);
@@ -135,6 +138,11 @@ class template extends \mod_vrroom\local\template\base {
                     'placeholder' => get_string('envpreviewmodel', 'mod_vrroom'),
                     'places' => layout::MAX_UPLOAD_STATIONS,
                 ],
+                package_form::CHOICE => [
+                    'name' => get_string('packageupload', 'mod_vrroom'),
+                    'placeholder' => get_string('packagepreview', 'mod_vrroom'),
+                    'places' => layout::MAX_UPLOAD_STATIONS,
+                ],
             ]
         );
 
@@ -147,6 +155,7 @@ class template extends \mod_vrroom\local\template\base {
         );
         $mform->addHelpButton('gallery_environmentfile', 'environmentfile', self::COMPONENT);
         $mform->hideIf('gallery_environmentfile', 'gallery_environment', 'neq', self::ENVIRONMENT_UPLOAD);
+        package_form::add_field($mform, 'gallery_package', 'gallery_environment');
 
         $mform->addElement('advcheckbox', 'gallery_ordered', get_string('ordered', self::COMPONENT));
         $mform->setDefault('gallery_ordered', 0);
@@ -233,7 +242,7 @@ class template extends \mod_vrroom\local\template\base {
             get_string('addstations', self::COMPONENT)
         );
 
-        return ['gallery_environment', 'gallery_environmentfile', 'gallery_ordered', 'gallery_addstations'];
+        return ['gallery_environment', 'gallery_environmentfile', 'gallery_package', 'gallery_ordered', 'gallery_addstations'];
     }
 
     /**
@@ -340,10 +349,18 @@ class template extends \mod_vrroom\local\template\base {
         $errors = [];
 
         $environment = (string)($data['gallery_environment'] ?? self::DEFAULT_ENVIRONMENT);
-        if ($environment === self::ENVIRONMENT_UPLOAD) {
+        if ($environment === package_form::CHOICE) {
+            // A room file: checked whole; its room's anchors are the places for stations.
+            $limit = package_form::validate($data, 'gallery_package', 'gallery_environment', $errors);
+            if ($limit === null) {
+                return $errors;
+            }
+        } else if ($environment === self::ENVIRONMENT_UPLOAD) {
             $limit = layout::MAX_UPLOAD_STATIONS;
             if (!self::draft_has_files((int)($data['gallery_environmentfile'] ?? 0))) {
                 $errors['gallery_environmentfile'] = get_string('errorenvironmentfile', self::COMPONENT);
+            } else if ($problem = package_form::draft_model_problem((int)$data['gallery_environmentfile'])) {
+                $errors['gallery_environmentfile'] = $problem;
             }
         } else {
             $def = environment_registry::resolve($environment, $this->stored_snapshot($environment, $courseid));
@@ -389,6 +406,11 @@ class template extends \mod_vrroom\local\template\base {
             $mediatype = self::clean_mediatype($data['gallery_mediatype'][$i] ?? null);
             if ($mediatype === self::MEDIA_MODEL && !self::draft_has_files((int)($data['gallery_model'][$i] ?? 0))) {
                 $errors["gallery_model[{$i}]"] = get_string('errormodelrequired', self::COMPONENT);
+            } else if (
+                $mediatype === self::MEDIA_MODEL
+                    && ($problem = package_form::draft_model_problem((int)$data['gallery_model'][$i]))
+            ) {
+                $errors["gallery_model[{$i}]"] = $problem;
             }
             if ($mediatype === self::MEDIA_IMAGE && !self::draft_has_files((int)($data['gallery_image'][$i] ?? 0))) {
                 $errors["gallery_image[{$i}]"] = get_string('errorimagerequired', self::COMPONENT);
@@ -521,6 +543,8 @@ class template extends \mod_vrroom\local\template\base {
         global $CFG;
         require_once($CFG->libdir . '/filelib.php');
 
+        // An uploaded room file (or a room of the site library) becomes the activity's own room package first.
+        package_form::save($formdata, $context, 'gallery_package', 'gallery_environment');
         $data = (array)$formdata;
         $fs = get_file_storage();
 

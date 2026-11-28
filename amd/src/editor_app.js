@@ -49,6 +49,7 @@
 
 import Ajax from 'core/ajax';
 import Log from 'core/log';
+import ModalForm from 'core_form/modalform';
 import Notification from 'core/notification';
 import Pending from 'core/pending';
 import {getString, getStrings} from 'core/str';
@@ -331,7 +332,7 @@ export const init = ({cmid, rootid, backend}) => {
  * What the editor info allows (an older server sends no features: everything).
  *
  * @param {Object} info Editor info.
- * @returns {Object} {logic: boolean, questions: boolean, kinds: string[]|null, photoonly: boolean}
+ * @returns {Object} {logic: boolean, questions: boolean, kinds: string[]|null, photoonly: boolean, packages: boolean}
  */
 const featuresOf = (info) => {
     const features = info && info.features && typeof info.features === 'object' ? info.features : {};
@@ -340,6 +341,7 @@ const featuresOf = (info) => {
         questions: features.questions !== false,
         kinds: Array.isArray(features.kinds) ? features.kinds.map(String) : null,
         photoonly: features.photoonly === true,
+        packages: features.packages === true,
     };
 };
 
@@ -1087,6 +1089,32 @@ const start = (root, api, response, strings) => {
         deleteScene: deleteScene,
         moveScene: moveScene,
         upload: (kind, returnfocus) => upload(api.form, kind, context.assets, returnfocus),
+        // "Upload a room file (.vrpack)": the room is kept as the activity's own; resolves {key, room} or null.
+        uploadPackage: (returnfocus) => new Promise((resolve) => {
+            const form = new ModalForm({
+                formClass: 'mod_vrroom\\form\\package_upload',
+                args: {cmid: api.cmid},
+                modalConfig: {title: getString('packageupload', 'mod_vrroom')},
+                returnFocus: returnfocus,
+            });
+            let done = false;
+            form.addEventListener(form.events.FORM_SUBMITTED, (e) => {
+                done = true;
+                if (e.detail && e.detail.key && e.detail.room) {
+                    context.presets[e.detail.key] = e.detail.room;
+                }
+                resolve(e.detail || null);
+            });
+            form.addEventListener(form.events.FORM_CANCELLED, () => resolve(null));
+            form.show().then(() => {
+                form.modal.getRoot().on('modal:hidden', () => {
+                    if (!done) {
+                        resolve(null);
+                    }
+                });
+                return null;
+            }).catch(Notification.exception);
+        }),
         showMessage: ({key, component}) => {
             getString(key, component).then(showMessage).catch(Notification.exception);
         },

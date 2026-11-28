@@ -93,6 +93,8 @@ final class instance_manager {
             // only after this returns, so the context comes from $data->coursemodule.
             $context = \context_module::instance($data->coursemodule);
 
+            // For a template that keeps files by activity (an uploaded room package).
+            $data->vrroomid = (int)$vrroom->id;
             $template->save_files($data, $context);
             $vrroom->templateconfig = json_encode($template->extract_config($data), self::JSON_FLAGS);
             $DB->set_field('vrroom', 'templateconfig', $vrroom->templateconfig, ['id' => $vrroom->id]);
@@ -262,6 +264,7 @@ final class instance_manager {
                     'timemodified' => $vrroom->timemodified,
                 ]);
             } else {
+                $data->vrroomid = (int)$vrroom->id;
                 $template->save_files($data, $context);
                 $vrroom->templateconfig = json_encode($template->extract_config($data), self::JSON_FLAGS);
                 $vrroom->customised = 0;
@@ -336,6 +339,9 @@ final class instance_manager {
         $DB->delete_records('vrroom_scenes', ['vrroomid' => $vrroom->id]);
         // Slide decks (their files go with the module context).
         $DB->delete_records('vrroom_decks', ['vrroomid' => $vrroom->id]);
+        // The activity's own room packages (their files go with the module context's files).
+        $DB->delete_records('vrroom_packages', ['vrroomid' => $vrroom->id]);
+        \mod_vrroom\local\scene\environment_registry::reset_caches();
         $DB->delete_records('vrroom_graphs', ['vrroomid' => $vrroom->id]);
         $DB->delete_records('vrroom', ['id' => $vrroom->id]);
 

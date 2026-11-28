@@ -39,6 +39,9 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
     /** @var string Pattern of a statement id, as the xAPI handler accepts it (lowercase uuid). */
     private const UUID_PATTERN = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/';
 
+    /** @var int[] Restored room packages: old row id => new row id. */
+    private array $packagemap = [];
+
     /** @var int[] Longest value of each vrroom_events text column (db/install.xml). */
     private const EVENT_LENGTHS = ['verb' => 20, 'objecttype' => 20, 'sceneid' => 36, 'objectid' => 64];
 
@@ -64,6 +67,7 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
         $paths[] = new restore_path_element('vrroom_scene', '/activity/vrroom/scenes/scene');
         $paths[] = new restore_path_element('vrroom_graph', '/activity/vrroom/graphs/graph');
         $paths[] = new restore_path_element('vrroom_deck', '/activity/vrroom/decks/deck');
+        $paths[] = new restore_path_element('vrroom_package', '/activity/vrroom/packages/package');
 
         $slot = new restore_path_element('vrroom_slot', '/activity/vrroom/slots/slot');
         $paths[] = $slot;
@@ -212,6 +216,40 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
 
         $newitemid = $DB->insert_record('vrroom_graphs', $data);
         $this->set_mapping('vrroom_graph', $oldid, $newitemid);
+    }
+
+    /**
+     * Restore an uploaded room package (its files follow in after_execute(), by the package's new id; its room is
+     * checked again there).
+     *
+     * @param array|stdClass $data element data
+     * @return void
+     */
+    protected function process_vrroom_package($data) {
+        global $DB;
+        $data = (object)$data;
+        $oldid = $data->id;
+        unset($data->id);
+        $data->vrroomid = $this->get_new_parentid('vrroom');
+        $manifest = json_decode((string)($data->manifest ?? ''), true);
+        if (
+            !is_string($data->packageid ?? null)
+                || preg_match(\mod_vrroom\local\scene\environment_registry::ROOM_PATTERN, $data->packageid) !== 1
+                || !is_string($data->sha256 ?? null) || preg_match('/^[0-9a-f]{64}$/', $data->sha256) !== 1
+                || ($data->kind ?? '') !== 'room' || !is_array($manifest) || !is_array($manifest['room'] ?? null)
+        ) {
+            $this->log(
+                'VR room package "' . s((string)($data->packageid ?? '')) . '" is not valid. Skipping it',
+                backup::LOG_WARNING
+            );
+            return;
+        }
+        $data->version = \core_text::substr(clean_param((string)($data->version ?? ''), PARAM_NOTAGS), 0, 20);
+        $data->title = \core_text::substr(clean_param((string)($data->title ?? ''), PARAM_TEXT), 0, 255);
+        $data->userid = (int)$this->get_mappingid('user', (int)($data->userid ?? 0));
+        $newid = $DB->insert_record('vrroom_packages', $data);
+        $this->set_mapping('vrroom_package', $oldid, $newid, true);
+        $this->packagemap[(int)$oldid] = (int)$newid;
     }
 
     /**
@@ -535,6 +573,7 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
         $this->add_related_files('mod_vrroom', 'assets', null);
         $this->add_related_files('mod_vrroom', 'decksource', 'vrroom_deck');
         $this->add_related_files('mod_vrroom', 'deckpages', 'vrroom_deck');
+        $this->add_related_files('mod_vrroom', 'packages', 'vrroom_package');
 
         $vrroomid = $this->get_new_parentid('vrroom');
         if (!$vrroomid) {
@@ -546,9 +585,77 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
             $task->set_custom_data(['deckid' => (int)$deck->id]);
             \core\task\manager::queue_adhoc_task($task, true);
         }
+        $this->check_packages($vrroomid);
         $vrroom = $DB->get_record('vrroom', ['id' => $vrroomid], '*', MUST_EXIST);
+        $this->remap_packages($vrroom);
         $this->remap_template_config($vrroom);
         $this->check_room($vrroom);
+    }
+
+    /**
+     * Check each restored room package's room again, against the files that came with it (a backup could carry a
+     * manifest no upload ever checked); a package that fails is removed, with a warning.
+     *
+     * @param int $vrroomid The restored activity.
+     * @return void
+     */
+    protected function check_packages(int $vrroomid): void {
+        global $DB;
+        $context = \context_module::instance($this->task->get_moduleid());
+        $fs = get_file_storage();
+        foreach ($DB->get_records('vrroom_packages', ['vrroomid' => $vrroomid]) as $row) {
+            $sizes = [];
+            foreach ($fs->get_area_files($context->id, 'mod_vrroom', 'packages', $row->id, 'id', false) as $file) {
+                $sizes[ltrim($file->get_filepath() . $file->get_filename(), '/')] = (int)$file->get_filesize();
+            }
+            $room = json_decode($row->manifest, true)['room'] ?? null;
+            $errors = is_array($room) ? \mod_vrroom\local\scene\environment_registry::check_package_room(
+                $row->packageid,
+                $room,
+                new \mod_vrroom\local\packages\package_file_source($row->packageid, $sizes)
+            ) : ['no room'];
+            if ($errors) {
+                $this->log('VR room package "' . s($row->packageid) . '" failed its checks: ' . s(implode('; ', $errors))
+                    . '. Removing it', backup::LOG_WARNING);
+                $fs->delete_area_files($context->id, 'mod_vrroom', 'packages', $row->id);
+                $DB->delete_records('vrroom_packages', ['id' => $row->id]);
+                unset($this->packagemap[array_search((int)$row->id, $this->packagemap, true)]);
+            }
+        }
+        \mod_vrroom\local\scene\environment_registry::reset_caches();
+    }
+
+    /**
+     * Point the restored rooms and the template's config at the restored packages' new ids (pkg<old> → pkg<new>).
+     *
+     * @param stdClass $vrroom The restored vrroom row (templateconfig is updated in place).
+     * @return void
+     */
+    protected function remap_packages(stdClass $vrroom): void {
+        global $DB;
+        if (!$this->packagemap) {
+            return;
+        }
+        $prefix = \mod_vrroom\local\scene\environment_registry::PACKAGE_PREFIX;
+        $map = fn(string $pack) => preg_match('/^' . $prefix . '(\d+)$/', $pack, $m) && isset($this->packagemap[(int)$m[1]])
+            ? $prefix . $this->packagemap[(int)$m[1]] : $pack;
+        foreach ($DB->get_records('vrroom_scenes', ['vrroomid' => $vrroom->id], '', 'id, scenejson') as $row) {
+            $scene = json_decode($row->scenejson, true);
+            if (
+                is_array($scene) && ($scene['environment']['type'] ?? null) === 'pack'
+                    && is_string($scene['environment']['pack'] ?? null)
+            ) {
+                $scene['environment']['pack'] = $map($scene['environment']['pack']);
+                $DB->set_field('vrroom_scenes', 'scenejson', json_encode($scene), ['id' => $row->id]);
+            }
+        }
+        $config = json_decode((string)$vrroom->templateconfig, true);
+        if (is_array($config) && is_string($config['environment'] ?? null) && str_contains($config['environment'], '/')) {
+            [$pack, $room] = explode('/', $config['environment'], 2);
+            $config['environment'] = $map($pack) . '/' . $room;
+            $vrroom->templateconfig = json_encode($config, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+            $DB->set_field('vrroom', 'templateconfig', $vrroom->templateconfig, ['id' => $vrroom->id]);
+        }
     }
 
     /**

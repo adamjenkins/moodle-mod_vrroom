@@ -46,6 +46,14 @@ if ($ADMIN->fulltree) {
         PARAM_INT
     ));
 
+    // The largest room package (.vrpack) one may upload, in MB (50 at most: package_limits).
+    $settings->add(new admin_setting_configtext(
+        'mod_vrroom/packagemaxsize',
+        new lang_string('packagemaxsize', 'mod_vrroom'),
+        new lang_string('packagemaxsize_desc', 'mod_vrroom'),
+        50,
+        PARAM_INT
+    ));
     $settings->add(new admin_setting_configtext(
         'mod_vrroom/slidesmaxsize',
         new lang_string('slidesmaxsize', 'mod_vrroom'),
@@ -121,6 +129,14 @@ if ($ADMIN->fulltree) {
     ));
 }
 $ADMIN->add('modvrroomfolder', $settings);
+// The site's library of room packages (.vrpack): upload, list, remove.
+$ADMIN->add('modvrroomfolder', new admin_externalpage(
+    'mod_vrroom_library',
+    new lang_string('library', 'mod_vrroom'),
+    new moodle_url('/mod/vrroom/library.php'),
+    'mod/vrroom:managelibrary',
+    $module->is_enabled() === false
+));
 // Tell core the settings structure is already added.
 $settings = null;
 

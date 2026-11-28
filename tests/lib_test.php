@@ -236,7 +236,7 @@ final class lib_test extends \advanced_testcase {
         $vrroom = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id]);
         $cm = get_coursemodule_from_instance('vrroom', $vrroom->id);
         $areas = vrroom_get_file_areas($course, $cm, \context_module::instance($cm->id));
-        $this->assertSame(['models', 'media', 'environment', 'assets'], array_keys($areas));
+        $this->assertSame(['models', 'media', 'environment', 'assets', 'packages'], array_keys($areas));
     }
 
     /**

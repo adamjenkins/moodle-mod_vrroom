@@ -93,7 +93,15 @@ class asset_upload extends \core_form\dynamic_form {
                     $file->delete();
                 }
             } else if (!editor_manager::is_glb($file)) {
-                $errors['assetfile'] = get_string('erroreditorbadglb', 'mod_vrroom', s($file->get_filename()));
+                // The reason, when the file is glTF but unsafe or unshowable (data outside the file, Draco, ...).
+                $handle = $file->get_content_file_handle();
+                $magic = $handle ? (string)fread($handle, 4) : '';
+                if ($handle) {
+                    fclose($handle);
+                }
+                $problem = $magic === 'glTF' ? editor_manager::glb_problem($file) : null;
+                $errors['assetfile'] = $problem !== null ? $problem
+                    : get_string('erroreditorbadglb', 'mod_vrroom', s($file->get_filename()));
             }
         }
         return $errors;
