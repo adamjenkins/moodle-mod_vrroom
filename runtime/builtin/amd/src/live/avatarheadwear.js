@@ -1441,8 +1441,9 @@ const HATS = {
     },
 
     /**
-     * Fez: a truncated cone of deep red felt with a flat top, tipped a little back, and a black tassel on a
-     * cord from the middle of the top, over the edge and down the back of one side; the tassel sways.
+     * Fez: a truncated cone of deep red felt sitting on the crown (its base about three quarters of the head's
+     * width, its flat top clearly smaller), tipped a little back, and a black tassel on a cord from the middle
+     * of the top, over the edge, hanging from a third of the way down the side; the tassel sways.
      *
      * @param {Object} C Context.
      * @returns {Object} Material tweaks.
@@ -1450,32 +1451,45 @@ const HATS = {
     fez: (C) => {
         const red = rgb(C, '#8e1a20');
         const black = rgb(C, '#161414');
-        const Y = C.Y;
-        const H = 0.108;
-        const tilt = {angle: 0.13, axis: 'x', from: -0.01, to: 0};
+        const S = 1.08;
+        // The base: the height where the ring on the shell is three quarters of the head's widest.
+        const want = 0.75 * C.sp(PI / 2, PI / 2, 1)[0];
+        let lo = C.Y;
+        let hi = C.ext.top;
+        for (let k = 0; k < 20; k++) {
+            const mid = (lo + hi) / 2;
+            if (C.ringAt(PI / 2, mid, S)[0] > want) {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        const Y = lo;
+        const H = 0.1;
+        const tilt = {angle: 0.12, axis: 'x', from: -0.01, to: 0};
         const n = 40;
-        crown(C, [{k: 1.0, y: Y - 0.004}, {k: 0.985, y: Y + 0.02}, {k: 0.9, y: Y + 0.07, r: 0.6},
-            {k: 0.838, y: Y + H - 0.004, r: 1}, {k: 0.822, y: Y + H, r: 1}, {k: 0.5, y: Y + H, r: 1}, {k: 0, y: Y + H, r: 1}],
-        {n: n, tilt: tilt, colour: (a, j) => shade(red, j >= 4 ? 0.86 : 0.94 + 0.06 * Math.cos(a))});
-        const ring = bandRing(C, n);
+        crown(C, [{k: 0.94, y: Y - 0.014}, {k: 1.0, y: Y}, {k: 0.89, y: Y + H / 2, r: 0.6}, {k: 0.785, y: Y + H - 0.004, r: 1},
+            {k: 0.77, y: Y + H, r: 1}, {k: 0.45, y: Y + H, r: 1}, {k: 0, y: Y + H, r: 1}],
+        {n: n, y: Y, s: S, tilt: tilt, colour: (a, j) => shade(red, j >= 4 ? 0.86 : 0.94 + 0.06 * Math.cos(a))});
+        const ring = bandRing(C, n, Y, S);
         const i = 9;
         const wall = (k, y, r) => {
             const b = V.lerp(ring[i].p, ring[i].e, r);
             return tiltPoint([b[0] * k, y, b[2] * k], Y, tilt);
         };
         const top = tiltPoint([0, Y + H + 0.002, 0], Y, tilt);
-        add(C, placed(C, new C.THREE.SphereGeometry(0.006, 8, 4), top, null, [1, 0.5, 1]), black);
-        const edge = wall(0.86, Y + H - 0.003, 1);
-        const cord = [top, ...[0.3, 0.6, 0.81].map((k) => wall(k, Y + H + 0.0025, 1)), edge];
-        add(C, tube(C, cord, {r: 0.0016, sides: 4}), black);
-        const down = V.norm(V.sub(wall(0.9, Y + 0.07, 0.6), wall(0.838, Y + H - 0.004, 1)));
+        add(C, placed(C, new C.THREE.SphereGeometry(0.0065, 8, 4), top, null, [1, 0.5, 1]), black);
+        const edge = wall(0.8, Y + H - 0.003, 1);
+        const cord = [top, ...[0.3, 0.55, 0.76].map((k) => wall(k, Y + H + 0.0025, 1)), edge];
+        add(C, tube(C, cord, {r: 0.0018, sides: 4}), black);
+        const down = V.norm(V.sub(wall(0.89, Y + H / 2, 0.6), wall(0.785, Y + H - 0.004, 1)));
         const out = V.norm([edge[0], 0, edge[2]]);
-        const knot = V.add(V.add(edge, V.mul(down, 0.036)), V.mul(out, 0.006));
-        add(C, tube(C, [edge, V.add(V.add(edge, V.mul(down, 0.015)), V.mul(out, 0.004)), knot], {r: 0.0016, sides: 4}),
+        const knot = V.add(V.add(edge, V.mul(down, H / 3)), V.mul(out, 0.007));
+        add(C, tube(C, [edge, V.add(V.add(edge, V.mul(down, H / 6)), V.mul(out, 0.005)), knot], {r: 0.0018, sides: 4}),
             black, 'tassel');
-        add(C, placed(C, new C.THREE.SphereGeometry(0.0055, 8, 5), knot), black, 'tassel');
-        const tassel = V.add(V.add(knot, V.mul(down, 0.028)), V.mul(out, 0.01));
-        add(C, placed(C, new C.THREE.CylinderGeometry(0.004, 0.014, 0.05, 14, 1, true), tassel, V.mul(down, -1)),
+        add(C, placed(C, new C.THREE.SphereGeometry(0.0075, 8, 5), knot), black, 'tassel');
+        const tassel = V.add(V.add(knot, V.mul(down, 0.031)), V.mul(out, 0.012));
+        add(C, placed(C, new C.THREE.CylinderGeometry(0.0055, 0.019, 0.055, 16, 1, true), tassel, V.mul(down, -1)),
             (p) => shade(black, 0.75 + 0.6 * hash(Math.round(p[0] * 4000) * 7 + Math.round(p[2] * 4000))), 'tassel');
         C.swings.push({kind: 'tassel', pivot: edge, gain: 0.35, bob: 0.2, max: 0.5, idle: 0.03, period: 2.2, k: 45, d: 5});
         return {tassel: {roughness: 0.95}};

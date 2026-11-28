@@ -235,8 +235,10 @@ export const npcLook = (costume, seed) => {
         hair: pick(['short', 'long', 'bun', 'curly', 'afro', 'ponytail', 'braids', 'buzz', 'bob', 'sidepart'], 3),
         haircolor: pick(['black', 'brown', 'blonde', 'auburn', 'grey'], 4), eyes: pick(['round', 'almond', 'dots'], 5),
         brows: pick(['thin', 'thick', 'arched'], 6), nose: pick(['small', 'round', 'none'], 7),
-        color: pick(['blue', 'teal', 'green', 'indigo', 'red', 'orange'], 8), accent: 'white'};
+        color: pick(['blue', 'teal', 'green', 'indigo', 'red', 'orange'], 8), accent: 'white',
+        hat: WARDROBE.COSTUME_HATS[costume] || 'none'};
 };
+
 
 /** Retired costumes → the costume that replaces them (blocky-* become the plain clothes). */
 export const RETIRED_OUTFITS = Object.freeze({'pirate-captain': 'captain', 'pirate-woman': 'deckhand'});
@@ -451,6 +453,13 @@ const SCREEN_SQUARE = HEAD_HALF + 0.008;
 
 /** Face canvas size (px). */
 const FACE_WIDTH = 192;
+/**
+ * The part of the face picture a device's screen shows (height shares from the bottom): from just
+ * below the mouth to the top, so the face fills the screen and the brows are not cut (the picture
+ * reaches further below the mouth since the face layouts of 2026-11-28).
+ */
+const DEVICE_FACE_BAND = Object.freeze([(-0.078 - (SCREEN_Y - SCREEN_HEIGHT / 2)) / SCREEN_HEIGHT,
+    1]);
 const FACE_HEIGHT = Math.round(FACE_WIDTH * SCREEN_HEIGHT / SCREEN_WIDTH);
 
 /** Eyes (and glasses): distance from the middle and height in the head (m). */
@@ -863,17 +872,22 @@ const DEVICE_SCREEN_GAP = 0.003;
  * @param {Object} screen {center, size, normal} (clean extras).
  * @param {number[]} neck Neck point [x, y, z].
  * @param {number} aspect Aspect ratio (width / height) of the picture shown on it.
+ * @param {number[]} band The part of the picture to show: [bottom, top] height shares (default all of it).
  * @returns {Object} {position [x, y, z] (a little in front of the screen), normal, width, height, crop}
  *     where crop is the coverCrop() of the picture onto the screen.
  */
-export const fitScreen = (screen, neck, aspect) => {
+export const fitScreen = (screen, neck, aspect, band = [0, 1]) => {
     const n = screen.normal;
+    // Cover the screen with the band of the picture (its height share from the bottom), not the whole picture.
+    const share = Math.max(0.05, band[1] - band[0]);
+    const crop = coverCrop(aspect / share, screen.size[0] / screen.size[1]);
     return {
         position: [0, 1, 2].map((i) => screen.center[i] - neck[i] + n[i] * DEVICE_SCREEN_GAP),
         normal: n.slice(),
         width: screen.size[0],
         height: screen.size[1],
-        crop: coverCrop(aspect, screen.size[0] / screen.size[1]),
+        crop: {repeatx: crop.repeatx, offsetx: crop.offsetx, repeaty: crop.repeaty * share,
+            offsety: band[0] + crop.offsety * share},
     };
 };
 
@@ -1189,7 +1203,7 @@ const screenFrame = (shape) => {
  * @param {Object|null} style Clean appearance (null: the default).
  * @returns {{EYE_Y: number, NOSE_Y: number, MOUSTACHE_Y: number, MOUTH_Y: number}}
  */
-const faceHeights = (style) => {
+export const faceHeights = (style) => {
     const layout = FACE.faceLayout(style, -headPoint((style && style.head) || 'round', 0, -1, 0)[1]);
     return {EYE_Y: layout.eyeY, NOSE_Y: layout.noseY, MOUSTACHE_Y: layout.moustacheY, MOUTH_Y: layout.mouthY};
 };
@@ -3483,7 +3497,7 @@ export const createAvatar = (THREE, appearance, options) => {
         }
         let screen = null;
         if (layout === 'device' || layout === 'standing') {
-            const fit = fitScreen(extras.screen, extras.neck, FACE_WIDTH / FACE_HEIGHT);
+            const fit = fitScreen(extras.screen, extras.neck, FACE_WIDTH / FACE_HEIGHT, DEVICE_FACE_BAND);
             const turn = turnTo([0, 0, 1], fit.normal);
             facescreen.geometry = keep(resources.geometries, new THREE.PlaneGeometry(fit.width, fit.height));
             videoscreen.geometry = keep(resources.geometries, new THREE.PlaneGeometry(fit.width, fit.height));
@@ -3945,10 +3959,9 @@ export const createAvatar = (THREE, appearance, options) => {
         if (!target || weight <= 0) {
             return;
         }
-        // The wrist where the frame says, the hand just beyond it, turned so its fingers point up or forwards.
+        // The wrist where the frame says, the hand turned so its fingers point up or forwards, and the hand
+        // beyond the wrist along its own wrist axis (not straight below it: a raised hand is above its wrist).
         const wrist = bodyPoint(bodycentre, bodyyaw, target.wrist);
-        const p = hand.holder.position;
-        p.set(p.x + (wrist[0] - p.x) * weight, p.y + (wrist[1] - 0.05 - p.y) * weight, p.z + (wrist[2] - p.z) * weight);
         yawturn.setFromAxisAngle(yaxis, bodyyaw);
         swingturn.setFromAxisAngle(xaxis, Math.PI / 2 * (target.up || 0));
         handturn.copy(yawturn);
@@ -3962,6 +3975,10 @@ export const createAvatar = (THREE, appearance, options) => {
         }
         handturn.multiply(swingturn);
         hand.holder.quaternion.slerp(handturn, weight);
+        const back = handWrist(hand, false);
+        const p = hand.holder.position;
+        p.set(p.x + (wrist[0] - back.x - p.x) * weight, p.y + (wrist[1] - back.y - p.y) * weight,
+            p.z + (wrist[2] - back.z - p.z) * weight);
         if (Array.isArray(target.pole) && weight > 0.05) {
             armpoles[hand.side] = target.pole;
         }
@@ -4174,6 +4191,20 @@ export const createAvatar = (THREE, appearance, options) => {
     }
 
     /**
+     * From a hand's holder to the wrist the arm meets, along the hand's own wrist axis (its +Z: the
+     * grip frame's, behind the fingers), however the hand is turned: up beside a resting hand, below a
+     * raised one. A round hand is met at the top of its ball, so the cuff touches it.
+     *
+     * @param {Object} hand Hand entry (its holder turned).
+     * @param {boolean} immersive The peer is in VR, MR or AR (a tracked hand: its wrist further back).
+     * @returns {Object} THREE.Vector3 (room).
+     */
+    function handWrist(hand, immersive) {
+        const reach = hand.style === 'sphere' ? HAND_RADIUS * 0.7 : (immersive ? 0.07 : 0.05) * HAND_SCALE;
+        return new THREE.Vector3(0, 0, reach).applyQuaternion(hand.holder.quaternion);
+    }
+
+    /**
      * Reach the arms to the hands just placed: a tracked hand's wrist is behind the hand along its
      * grip, a resting hand's wrist is just above it, a hidden hand lets the arm hang.
      *
@@ -4201,10 +4232,8 @@ export const createAvatar = (THREE, appearance, options) => {
             if (!hand.holder.visible) {
                 return null;
             }
-            // A round hand is met at the top of its ball, so the cuff touches it; the shaped hands at their wrist.
-            const reach = hand.style === 'sphere' ? HAND_RADIUS * 0.7 : (immersive ? 0.07 : 0.05) * HAND_SCALE;
-            const offset = immersive ? new THREE.Vector3(0, 0, reach).applyQuaternion(hand.holder.quaternion) :
-                new THREE.Vector3(0, reach, 0);
+            // The arm meets the hand at its wrist, along the hand's own wrist axis however it is turned.
+            const offset = handWrist(hand, immersive);
             const p = hand.holder.position;
             return [p.x + offset.x, p.y + offset.y, p.z + offset.z];
         });

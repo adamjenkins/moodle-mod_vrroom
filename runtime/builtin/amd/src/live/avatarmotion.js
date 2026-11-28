@@ -408,22 +408,31 @@ export const moveFrame = (name, elapsed, body = {}) => {
         frame.hands[1] = reachTo(1, [0.2, 0.04 + 0.03 * dip, -0.26 + 0.07 * sway], [1, -0.6, 0.4], {grip: 1, forward: 1});
         frame.hands[0] = reachTo(0, [0.2, 0.04 + 0.03 * dip, -0.26 - 0.07 * sway], [1, -0.6, 0.4], {grip: 1, forward: 1});
     } else if (name === 'disco') {
-        // The point: up and out to the right, then down across to the left, twice; hip out with it.
-        const beat = 0.62;
-        const into = ramp(t, 0.15, 0.4) * (1 - ramp(t, end - 0.5, end - 0.25));
-        const phase = (t - 0.3) / beat;
-        const hi = phase < 0 ? 0 : smooth(0.5 + 0.5 * Math.sin((phase - 0.25) * Math.PI * 2) * 1.6) * into;
-        const up = aimArm(sh, 1, [0.6, 1, -0.3], [0.45, 1, -0.35], {point: 1});
-        const down = reachTo(1, [-0.12, -0.22, -0.3], [1, 0, 0.6], {point: 1});
-        frame.hands[1] = Object.assign({}, up, {wrist: mix3(down.wrist, up.wrist, hi), pole: mix3(down.pole, up.pole, hi)});
+        // The disco point: the right arm straight, diagonally up and out, the index finger pointing, the
+        // hip pushed to the other side and the left hand on it; the pointing arm sweeps down across the
+        // body to the left hip and back up, twice. The hand stays well away from the head.
+        const into = ramp(t, 0.1, 0.35) * (1 - ramp(t, end - 0.45, end - 0.2));
+        const beat = 0.6;
+        const phase = Math.max(0, t - 0.35) / beat;
+        // 1 up, 0 down: up for most of each beat, a quick sweep down and back.
+        const hi = phase <= 0 ? 1 : 1 - bump(phase % 2, 0.9, 1.9);
+        // Nearly straight (a slight bend gives the elbow a side to go), the elbow always down and out.
+        const up = aimArm(sh, 1, [0.6, 0.74, -0.28], [0.56, 0.8, -0.24], {point: 1});
+        const low = [-0.16, -0.3, -0.26];
+        // The sweep curves out in front of the chest, away from the face.
+        const front = [0.2, 0.1, -0.5];
+        const u = 1 - hi;
+        const swept = [0, 1, 2].map((k) => (1 - u) * (1 - u) * up.wrist[k] + 2 * u * (1 - u) * front[k] + u * u * low[k]);
+        frame.hands[1] = Object.assign({}, up, {wrist: swept, pole: [0.5, -1, 0.15]});
         frame.hands[0] = onHip(sh, 0, hipx);
-        frame.root.x = (0.02 + 0.03 * hi) * into;
-        frame.root.y = -0.03 * (1 - hi) * into;
-        frame.tilt = (0.03 + 0.07 * hi) * into;
-        frame.head.yaw = (-0.15 - 0.2 * hi) * into;
-        frame.head.pitch = (0.3 * hi - 0.15 * (1 - hi)) * into;
-        frame.feet = [{x: home[0].x - 0.03 * into, z: home[0].z, lift: 0},
-            {x: home[1].x + 0.07 * into, z: home[1].z - 0.03 * into, lift: 0}];
+        // The hip out to the left (away from the point), the shoulders tipping towards the point.
+        frame.root.x = -0.035 * into;
+        frame.root.y = -0.025 * (1 - hi) * into;
+        frame.tilt = -0.08 * into;
+        frame.head.yaw = (-0.25 * hi + 0.15 * (1 - hi)) * into;
+        frame.head.pitch = (0.22 * hi - 0.12 * (1 - hi)) * into;
+        frame.feet = [{x: home[0].x - 0.06 * into, z: home[0].z, lift: 0},
+            {x: home[1].x + 0.03 * into, z: home[1].z - 0.04 * into, lift: 0.01 * into}];
     } else if (name === 'jump') {
         // Crouch, spring, arms up in the air, land with the knees giving, stand.
         const crouch = 0.1 * bump(t, 0.1, 0.62);
@@ -469,7 +478,8 @@ export const moveFrame = (name, elapsed, body = {}) => {
     } else if (name === 'hattip') {
         // The right hand to the brim at the side of the front, a nod, and back.
         const reach = ramp(t, 0.1, 0.5) * (1 - ramp(t, 1.0, 1.4));
-        const brim = reachTo(1, [0.13, head[1] + 0.12, -0.1], [1, -0.3, 0.1], {grip: 0.7, up: 1});
+        // The wrist just under the brim at the side: the hand, beyond it, meets the brim.
+        const brim = reachTo(1, [0.14, head[1] + 0.04, -0.1], [1, -0.3, 0.1], {grip: 0.7, up: 1});
         const rest = reachTo(1, [Math.abs(sh[0]) + 0.08, -0.45, -0.04], [1, -0.4, 1]);
         frame.hands[1] = Object.assign({}, brim, {wrist: mix3(rest.wrist, brim.wrist, reach)});
         frame.head.pitch = -0.22 * bump(t, 0.45, 1.05);

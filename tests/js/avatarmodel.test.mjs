@@ -32,7 +32,7 @@ import {SCHEMA, COLOURS, HAIR_COLOURS, SKIN_TONES, CHOICES, FLAGS, DEFAULT_APPEA
     hairCoversEars, createAvatar, cleanCostumeId, parseAssets, parseCostumeExtras, findCostumeExtras, costumeLayout,
     selectTintMaterials, fitScreen, devicePitch, lightPulse, shellScale, earCutBottom, loadCostume, clearCostumes,
     STUBBLE_STOPS, stubbleBand, MODEL_HATS, ASSET_NAMES, COSTUME_SCHEMA, HAND_STYLES, HAND_TRIANGLES_MAX, HAND_SHAPES,
-    handTriangles, handGeometry, handHasCuff, gestureWeights, showsRay, restingHand, hatCover,
+    handTriangles, handGeometry, handHasCuff, gestureWeights, showsRay, restingHand, hatCover, faceHeights,
 } from '../../runtime/builtin/amd/src/live/avatarmodel.js';
 import {shoulderPoint, armDrop} from '../../runtime/builtin/amd/src/live/avatarbody.js';
 import * as FACE from '../../runtime/builtin/amd/src/live/avatarface.js';
@@ -40,6 +40,7 @@ import * as HAIR from '../../runtime/builtin/amd/src/live/avatarhair.js';
 import * as WEAR from '../../runtime/builtin/amd/src/live/avatarheadwear.js';
 import * as HEAD from '../../runtime/builtin/amd/src/live/avatarhead.js';
 import * as MOTION from '../../runtime/builtin/amd/src/live/avatarmotion.js';
+import * as WARDROBE from '../../runtime/builtin/amd/src/live/avatarwardrobe.js';
 import {createCreature} from '../../runtime/builtin/amd/src/live/creature.js';
 
 const DELTA = 1e-9;
@@ -2091,4 +2092,109 @@ test('the cat\'s moves: stretch, tail flick and pounce play; others are refused'
     } finally {
         cat.dispose();
     }
+});
+
+test('the hand rides the end of the forearm in a raised arm, for every costume and hand style', () => {
+    // The owner's bug (2026-11-28): the hand placed straight below its wrist, whatever its turn, so a raised
+    // hand sat part way down the forearm. Measured: the forearm's end (the cuff piece's end nearer the hand)
+    // to the hand's wrist (its holder plus the wrist reach along the hand's own +Z).
+    const real = globalThis.performance.now;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    const gap = (a, name) => {
+        const cuff = a.group.getObjectByName(name + 'cuff');
+        const holder = a.group.getObjectByName(name + 'hand').parent;
+        const dir = new THREE.Vector3(0, 1, 0).applyQuaternion(cuff.quaternion);
+        const ends = [1, -1].map((k) => cuff.position.clone().addScaledVector(dir, k * cuff.scale.y / 2));
+        const wrist = ends[0].distanceTo(holder.position) < ends[1].distanceTo(holder.position) ? ends[0] : ends[1];
+        return wrist.distanceTo(holder.position.clone().addScaledVector(new THREE.Vector3(0, 0, 1)
+            .applyQuaternion(holder.quaternion), 0.05));
+    };
+    const wrong = [];
+    try {
+        ['none', ...WARDROBE.COSTUMES].forEach((outfit) => {
+            // (The first version's round hand, where it still exists, is met at the top of its ball: no wrist.)
+            CHOICES.hands.filter((hands) => hands !== 'sphere').forEach((hands) => {
+                [['wave', 1100], ['hattip', 650]].forEach(([move, ms]) => {
+                    at = 1000;
+                    const a = createAvatar(THREE, {...DEFAULT_APPEARANCE, outfit: outfit, hands: hands, hat: 'fez'}, {seed: 'w'});
+                    const pose = {h: [0, 1.6, 0, 0, 0, 0, 1], l: null, r: null};
+                    a.setPose(pose, '3d');
+                    a.move(move);
+                    for (let t = 0; t <= ms; t += 33) {
+                        at = 1000 + t;
+                        a.setPose(pose, '3d');
+                    }
+                    const g = gap(a, 'right');
+                    if (!(g < 0.01)) {
+                        wrong.push(outfit + '/' + hands + '/' + move + ' ' + g.toFixed(3));
+                    }
+                    a.dispose();
+                });
+            });
+        });
+    } finally {
+        globalThis.performance.now = real;
+    }
+    assert.equal(wrong.length, 0, wrong.slice(0, 10).join(', '));
+});
+
+/**
+ * A design wearing tattoos: [[design, placement, size?, ink?], ...] in slots 1.. (live/avatartattoo).
+ *
+ * @param {Array[]} list Tattoos.
+ * @param {Object} extra Other keys.
+ * @returns {Object}
+ */
+const inked = (list, extra = {}) => {
+    const look = Object.assign({schema: SCHEMA, face: 'drawn', skin: 'medium'}, extra);
+    list.forEach(([design, at, size, ink], i) => {
+        look['tattoo' + (i + 1)] = design;
+        look['tattoo' + (i + 1) + 'at'] = at;
+        look['tattoo' + (i + 1) + 'size'] = size || 'medium';
+        look['tattoo' + (i + 1) + 'ink'] = ink || 'black';
+    });
+    return look;
+};
+
+test('every moustache sits between the nose base and the mouth line, on every head shape, layout and face style', () => {
+    // The owner's bug (2026-11-28): after the face rebalance the moustaches sat on the mouth. Measured on the
+    // facial hair's red vertices (a red beard, so neither the skin it fades into nor the plate's rim counts):
+    // across the nose's width the top stays under the nose base; across the whole width the bottom stays
+    // above the mouth line's top (half a millimetre allowed at a drooping end).
+    const wrong = [];
+    const heads = CHOICES.head;
+    const layouts = CHOICES.facelayout;
+    [['drawn', layouts], ['plate', ['balanced']]].forEach(([face, list]) => {
+        heads.forEach((head) => {
+            list.forEach((layout) => {
+                ['moustache', 'pencil', 'chevron', 'handlebar', 'walrus', 'horseshoe', 'goatee', 'full'].forEach((beard) => {
+                    const a = createAvatar(THREE, {...DEFAULT_APPEARANCE, face: face, head: head, facelayout: layout, beard: beard,
+                        beardcolor: 'red', hair: 'short'}, {seed: 'm'});
+                    a.setPose({h: [0, 1.6, 0, 0, 0, 0, 1], l: null, r: null}, '3d');
+                    const mesh = a.group.getObjectByName('beardface');
+                    const pos = mesh.geometry.attributes.position;
+                    const col = mesh.geometry.attributes.color;
+                    let top = -Infinity;
+                    let bottom = Infinity;
+                    for (let i = 0; i < pos.count; i++) {
+                        const y = pos.getY(i);
+                        if (!(col.getX(i) > 0.15 && col.getY(i) < 0.45 * col.getX(i)) || y > -0.02) {
+                            continue;
+                        }
+                        bottom = Math.min(bottom, y);
+                        if (Math.abs(pos.getX(i)) < 0.025) {
+                            top = Math.max(top, y);
+                        }
+                    }
+                    const h = faceHeights({head: head, facelayout: layout});
+                    if (!(top <= h.NOSE_Y - 0.0075 && bottom >= h.MOUTH_Y + 0.0025 - 0.0005)) {
+                        wrong.push([face, head, layout, beard].join('/'));
+                    }
+                    a.dispose();
+                });
+            });
+        });
+    });
+    assert.equal(wrong.length, 0, wrong.slice(0, 10).join(', '));
 });

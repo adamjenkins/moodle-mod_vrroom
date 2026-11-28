@@ -1677,6 +1677,7 @@ const moustache = (vc, hh, x1, t, extra = {}) => {
     const round = (x) => Math.sqrt(Math.max(0, 1 - Math.pow(x / x1, 3)));
     const dip = extra.dip === undefined ? 0.012 : extra.dip;
     return {
+        moustache: true,
         front: true, x0: extra.gap || 0, x1: x1, cols: extra.cols || 14, rows: extra.rows || 4,
         top: (x) => vc(x) + hh(x) * round(x) - dip * smooth(0.05, 0, x),
         bottom: (x) => vc(x) - hh(x) * round(x),
@@ -1781,6 +1782,91 @@ const BEARDS = {
  * @param {string} shape Head shape.
  * @returns {Function} (x unsigned, v) → v
  */
+/** A 3D nose's lowest point below the nose's middle (m; avatarface NOSE_BOTTOM). */
+const NOSE_BASE = 0.0075;
+/** Half the thickness of the drawn mouth line (m): a moustache stops above it. */
+const MOUTH_HALF = 0.0025;
+/** Space a moustache keeps from the nose base and from the mouth line (m). */
+const MOUSTACHE_CLEAR = 0.001;
+/** How far across the face (x) the middle of a moustache reaches: the part under the nose. */
+const MOUSTACHE_MIDDLE = 0.12;
+/** The thinnest a moustache is made to fit (m). */
+const MOUSTACHE_MIN = 0.0025;
+
+/**
+ * The moustache anchor (2026-11-28): every moustache sits in the band between the nose base and the
+ * mouth line of this face (kit.consts NOSE_Y, MOUTH_Y), touching neither: a moustache that fits keeps
+ * its height and is centred in the band; a taller one is made as tall as the band. Measured over its
+ * whole width (drooping ends, tufts), applied after the layout's warp, so it holds for every head
+ * shape and layout.
+ *
+ * @param {Object} kit The avatarmodel kit.
+ * @param {string} shape Head shape.
+ * @param {Function} warp layoutWarp()'s (x, v) → v.
+ * @param {Object} part A moustache part (top(x), bottom(x)).
+ * @returns {Function} (v after the warp) → v
+ */
+const moustacheFit = (kit, shape, warp, part) => {
+    const C = kit.consts || {};
+    if (C.NOSE_Y === undefined || C.MOUTH_Y === undefined) {
+        return (v) => v;
+    }
+    const yOf = (v) => kit.headPoint(shape, 0, v, -Math.sqrt(Math.max(0, 1 - v * v)), 1)[1];
+    const vOf = (y) => {
+        let low = -1;
+        let high = 1;
+        for (let i = 0; i < 24; i++) {
+            const mid = (low + high) / 2;
+            if (yOf(mid) < y) {
+                low = mid;
+            } else {
+                high = mid;
+            }
+        }
+        return low;
+    };
+    // Its highest and lowest points across its width (the ends may droop or rise; the tufts hang lower).
+    let top = -Infinity;
+    let bottom = Infinity;
+    for (let i = 0; i <= 16; i++) {
+        const x = part.x0 + (part.x1 - part.x0) * i / 16;
+        // Only the middle must stay under the nose (a handlebar's tips curl up beside it); all of it over the mouth.
+        if (x <= MOUSTACHE_MIDDLE) {
+            top = Math.max(top, yOf(warp(x, part.top(x))));
+        }
+        bottom = Math.min(bottom, yOf(warp(x, part.bottom(x) - (part.tufts || 0))));
+    }
+    // The hair stands off the skin along the head's radius (place()): on the lower face that also moves it
+    // down, so the band is set where the skin must be for the hair to land inside it.
+    const mid = kit.headPoint(shape, 0, warp(0, part.bottom(0)), -1, 1);
+    const radius = Math.hypot(mid[0], mid[1], mid[2]) || 0.12;
+    let thick = 0;
+    for (let i = 0; i <= 8; i++) {
+        thick = Math.max(thick, part.t(part.x0 + (part.x1 - part.x0) * i / 8, 0) || 0);
+    }
+    // The edges barely stand off (the top edge sits on the skin); the thickest hair, at the bottom, most.
+    let high = (C.NOSE_Y - NOSE_BASE - MOUSTACHE_CLEAR) / (1 + 0.0012 / radius);
+    // A moustache made smaller is made thinner in the same measure (it stands off, and so drops, less).
+    let low = (C.MOUTH_Y + MOUTH_HALF + MOUSTACHE_CLEAR) / (1 + (0.0012 + thick) / radius);
+    const first = Math.min(1, (high - low) / Math.max(1e-6, top - bottom));
+    low = (C.MOUTH_Y + MOUTH_HALF + MOUSTACHE_CLEAR) / (1 + (0.0012 + thick * first) / radius);
+    if (high - low < MOUSTACHE_MIN) {
+        // Nose and mouth too close for the clearances (a compact layout): a thin moustache between them.
+        const centre = (C.NOSE_Y - NOSE_BASE + C.MOUTH_Y + MOUTH_HALF) / 2;
+        high = centre + MOUSTACHE_MIN / 2;
+        low = centre - MOUSTACHE_MIN / 2;
+    }
+    if (!(top > bottom)) {
+        return (v) => v;
+    }
+    const k = Math.min(1, (high - low) / (top - bottom));
+    const middle = (high + low) / 2;
+    const from = (top + bottom) / 2;
+    const fitted = (v) => vOf(middle + (yOf(v) - from) * k);
+    fitted.lift = Math.min(1, first);
+    return fitted;
+};
+
 const layoutWarp = (kit, shape) => {
     const C = kit.consts || {};
     if (C.NOSE_Y === undefined || C.MOUTH_Y === undefined) {
@@ -1862,8 +1948,9 @@ export const buildBeard = (kit, style, shape, options) => {
      * @param {number} v Height.
      * @returns {number[]}
      */
+    let fit = null;
     const skinAt = (X, v) => {
-        const w = warp(Math.abs(X), v);
+        const w = fit ? fit(warp(Math.abs(X), v)) : warp(Math.abs(X), v);
         const e = Math.sqrt(Math.max(0, 1 - w * w));
         return kit.headPoint(shape, e * Math.sin(X * X_TO_V), w, -e * Math.cos(X * X_TO_V), 1);
     };
@@ -1913,6 +2000,8 @@ export const buildBeard = (kit, style, shape, options) => {
     const lowerparts = [];
     const faceparts = [];
     spec.parts.forEach((part, n) => {
+        // A moustache is fitted between the nose base and the mouth line (moustacheFit()).
+        fit = part.moustache ? moustacheFit(kit, shape, warp, part) : null;
         const across = part.x0 > 0 ? [-1, 1] : [0];
         across.forEach((side) => {
             /**
@@ -1962,7 +2051,7 @@ export const buildBeard = (kit, style, shape, options) => {
                             }
                         } else {
                             // Strand clumps stand out a little; the edge runs out to the skin.
-                            lift = part.t(x, v) * Math.pow(edge, 0.6) * (0.85 + 0.3 * strand);
+                            lift = part.t(x, v) * Math.pow(edge, 0.6) * (0.85 + 0.3 * strand) * (fit && fit.lift ? fit.lift : 1);
                             tint = hairAt(strand, f, seed);
                             if (!onscreen) {
                                 // A soft boundary: towards the top edge the hair thins into the skin, strand by strand.
@@ -2002,6 +2091,7 @@ export const buildBeard = (kit, style, shape, options) => {
             }
         });
     });
+    fit = null;
     const material = kit.bm(new THREE.MeshStandardMaterial({color: 0xffffff, vertexColors: true, roughness: 0.92,
         metalness: 0, side: THREE.DoubleSide}));
     /**

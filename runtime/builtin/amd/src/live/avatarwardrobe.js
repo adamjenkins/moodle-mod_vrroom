@@ -48,6 +48,12 @@
  */
 
 /** Costume ids, in the designer's order. */
+/**
+ * The hat a costume brings when nothing else is on the head (the wearer can change or remove it):
+ * costume id → hat value of avatarheadwear.
+ */
+export const COSTUME_HATS = Object.freeze({captain: 'piratehat', deckhand: 'piratehat'});
+
 export const COSTUMES = Object.freeze([
     'pilot', 'cabincrew', 'groundstaff',
     'security', 'police', 'firefighter', 'builder', 'farmer',
