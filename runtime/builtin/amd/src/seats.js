@@ -17,11 +17,12 @@
  * Seats in the built-in viewer: chairs, benches and stools a room declares, that a visitor can sit on.
  *
  * A room's manifest may declare seats ({name, position, yaw, approach, trigger?}; environment_registry
- * check_seats()). A click or tap on a seat (its trigger node, or a point of the room within REACH of the
- * seat), or Enter while looking at it, walks to its standing point ('approach') and sits: a short ride to
- * seated eye height, turning to face the seat's way (controls.sit()). Looking about stays free; a step, the
- * stick or a click on the floor stands up (controls.standUp()) at the standing point, or the nearest free
- * floor point when someone stands there or it is off the floor, searched outward in rings. A slide, a jump
+ * check_seats()). A click or tap on a seat (its trigger node, a point of the room within REACH of the seat, or a
+ * ray passing within RAY_REACH of the seat's middle), or Enter while looking at it, walks to its standing point
+ * ('approach') and sits: a short ride to seated eye height, turning to face the seat's way (controls.sit()).
+ * Looking about stays free; a step, the stick or a click on the floor stands up (controls.standUp()) at the
+ * standing point, or the nearest free floor point when someone stands there or it is off the floor, searched
+ * outward in rings. A slide, a jump
  * ("Take me there", back to the start) or a room change ends the sitting at once.
  *
  * A seat's number is its place in the manifest's list plus 1 (0: standing); live rooms send it with the pose
@@ -39,6 +40,9 @@ import {findNode} from 'vrroomruntime_builtin/slides';
 
 /** @var {number} How near (m, in plan) a clicked point of the room must be to a seat with no trigger node. */
 const REACH = 0.45;
+
+/** @var {number} How near (m) a click's ray must pass to the middle of a seat without its own node. */
+const RAY_REACH = 0.35;
 
 /** @var {number} Height (m) of a seated person's eye above the seat surface. */
 export const SEATED_EYE = 0.8;
@@ -238,13 +242,36 @@ export const createSeats = (THREE, env) => {
         return seatNear(seats, [hit.point.x, hit.point.y, hit.point.z]);
     };
 
+    const point = new THREE.Vector3();
     const pick = (ndc) => {
         if (!roomroot || !seats.length || !ndc) {
             return -1;
         }
         raycaster.setFromCamera(new THREE.Vector2(ndc.x, ndc.y), camera);
         const hit = raycaster.intersectObject(roomroot, true)[0];
-        return hit ? seatOfHit(hit) : -1;
+        const byhit = hit ? seatOfHit(hit) : -1;
+        if (byhit >= 0) {
+            return byhit;
+        }
+        // A seat without its own node (an instanced row): the one the click's ray passes nearest, within RAY_REACH of
+        // its middle, and not behind what the ray meets first (a seat a little behind the hit, as a folded pan, is in).
+        const ray = raycaster.ray;
+        const limit = hit ? hit.distance + 0.6 : Infinity;
+        let best = -1;
+        let bestalong = Infinity;
+        seats.forEach((seat, i) => {
+            if (seat.trigger && nodes[i]) {
+                return;
+            }
+            point.set(seat.position[0], seat.position[1] + 0.25, seat.position[2]);
+            const along = point.clone().sub(ray.origin).dot(ray.direction);
+            if (along <= 0 || along > limit || along >= bestalong || ray.distanceToPoint(point) > RAY_REACH) {
+                return;
+            }
+            best = i;
+            bestalong = along;
+        });
+        return best;
     };
 
     return {
@@ -273,7 +300,8 @@ export const createSeats = (THREE, env) => {
          */
         click(ndc) {
             const i = pick(ndc);
-            if (i < 0) {
+            // A staff seat (a character's, behind a counter) is not for visitors: the click goes on as usual.
+            if (i < 0 || seats[i].staff) {
                 return false;
             }
             use(i);
@@ -292,7 +320,7 @@ export const createSeats = (THREE, env) => {
                 ancestors.add(o);
             }
             const i = nodes.findIndex((n) => n && ancestors.has(n));
-            if (i < 0) {
+            if (i < 0 || seats[i].staff) {
                 return false;
             }
             use(i);

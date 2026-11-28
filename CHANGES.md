@@ -20,6 +20,15 @@
   vrroom-sync companion server, seats need the server's update: an older one leaves them out). Look around while
   seated with the mouse, A, D or the arrow keys; W or the Stand up button stands you up. Known limit: in a
   headset, choosing a seat takes you to it but does not sit you down yet.
+- **Presentation screen**: in a room with a screen (the lecture hall), upload slides in the room editor (a PDF
+  works everywhere; PowerPoint or OpenDocument where the site has a document converter; pictures make a slide
+  each). The slides are prepared in the background ("Preparing your slides…") and appear on the screen. At the
+  lectern, Page Down and Page Up (or the lectern's buttons) change the slide; it is announced, and in a live room
+  everyone sees the same slide. "Who can present" (activity settings): teachers only, or also anyone standing at
+  the lectern, for student presentations. The list view shows the slides as pictures. Live slides through a
+  vrroom-sync companion server need the server's update. New site settings: largest slide deck and most slides.
+- **Walking paths** ("Take me there", click to walk, walking to a seat) now go everywhere the walker itself can:
+  upper floors, stairs, row passages and behind counters that paths used to give up on.
 - The pole slide is a little slower, and takes longer on a taller pole (about 2 s for the fire station).
 - The speaker button is now called "Mute sounds": it mutes the chimes and other sound effects (and a room's
   own sound, where a room has one).

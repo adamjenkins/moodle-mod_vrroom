@@ -1732,4 +1732,5 @@ html.vrroom-noscroll body {
 /* The Stand up button while seated (seats.js): above the canvas. */
 .vrroom-standup {
     z-index: 5;
+    pointer-events: auto;
 }

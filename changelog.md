@@ -36,6 +36,19 @@ All notable changes to this plugin are documented here. The format follows
 - Live pose key `s` (seat number 1..400, `MAX_SEAT`, transport feature "seats1"; the mesh carries it; the
   controller drops it for a companion without the feature). The avatar layer gets `getSeat()` and
   `seatOf(number)`.
+- Presentation screens: table `vrroom_decks` (one deck per screen slot name; files `decksource`, `deckpages`,
+  item id = deck id), field `vrroom.presenters`, capability `mod/vrroom:present` (build 2026112702), adhoc task
+  `render_deck` (Ghostscript at 150 dpi scaled to 1600 px, the core converter API for PPT/PPTX/ODP, pictures),
+  form `deck_upload`, service `mod_vrroom_editor_decks`, settings `slidesmaxsize`/`slidesmaxpages`, launch config
+  `decks`/`presenters`/`canpresent`. Room key `lecterns` (`{name, screen, position, yaw, next?, prev?, monitor?}`).
+  `screens.js`: the deck on the screen slot (current page ±1 loaded), lectern buttons or Page Down/Up (also ]/[)
+  in the lectern's 1.2 m zone, the monitor, announcements; live state key `sl` ("slides1"), taken from senders
+  the roster marks `present` (server: `mod/vrroom:present`) or, with presenters = 1, standing at the lectern.
+  Backup/restore, duplication, privacy (uploader, anonymised on delete), deletion with the activity; tests.
+- `nav.js`: blocked only by what crosses the walker's ray heights (0.5/1.1 m on a walk mesh, 0.4/1.1 flat),
+  near-level faces ignored; skinned and morphed meshes read as drawn; room key `walkclear` (0-0.5 m, with a walk
+  mesh): the room's own geometry keeps CLEAR - walkclear, and a diagonal past an off-mesh side is allowed.
+- Room flag `staff` on a seat or a role-play side: a place for a character, not offered to visitors.
 - Node tests stub Moodle's `core/*` modules (`tests/js/support/amd-resolve.mjs`).
 
 ### Fixed

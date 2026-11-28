@@ -126,7 +126,7 @@ final class environment_registry_polish_test extends \advanced_testcase {
             'size' => [1.6, 1.2], 'node' => 'frame-1-picture'], $def['slots'][0]);
         $this->assertNull($def['slots'][1]['node']);
         $this->assertSame(['name' => 'row1_seat1', 'position' => [-1.0, 0.45, 2.0], 'yaw' => 180.0,
-            'approach' => [-1.0, 0.0, 2.6], 'trigger' => 'chair-1'], $def['seats'][0]);
+            'approach' => [-1.0, 0.0, 2.6], 'trigger' => 'chair-1', 'staff' => false], $def['seats'][0]);
         $this->assertNull($def['seats'][1]['trigger']);
         // No walk mesh, no cut-back.
         $this->assertSame(0.0, $def['walkclear']);
@@ -255,6 +255,9 @@ final class environment_registry_polish_test extends \advanced_testcase {
             'seat far approach' => ['seats', [array_merge($seat, ['approach' => [0, 0, 4]])], 'seats[0].approach is more than'],
             'seat no yaw' => ['seats', [array_diff_key($seat, ['yaw' => 1])], 'seats[0].yaw must be a finite number'],
             'seat bad trigger' => ['seats', [array_merge($seat, ['trigger' => 'a chair'])], 'seats[0].trigger must match'],
+            'seat bad staff' => ['seats', [array_merge($seat, ['staff' => 'yes'])], 'seats[0].staff must be true or false'],
+            'roleplay bad staff' => ['roleplay', [array_merge($spot, ['a' => ['position' => [2, 0, 2], 'yaw' => 0, 'staff' => 1]])],
+                'roleplay[0].a.staff must be true or false'],
             'roleplay not a list' => ['roleplay', ['a' => $spot], 'roleplay must be a list'],
             'roleplay bad name' => ['roleplay', [['name' => 'Counter!'] + $spot], 'roleplay[0].name must match'],
             'roleplay outside' => ['roleplay', [array_merge($spot, ['b' => ['position' => [2, 0, 40], 'yaw' => 0]])],

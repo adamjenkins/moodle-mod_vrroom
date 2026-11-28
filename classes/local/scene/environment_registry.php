@@ -94,7 +94,8 @@ final class environment_registry {
     /** @var string[] Optional floor keys a room keeps working without: an error in them leaves the room flat. */
     public const FLOOR_KEYS = ['walk', 'levels', 'links'];
     /** @var string[] Every optional key a room keeps working without: a bad one is dropped, never the room. */
-    public const OPTIONAL_KEYS = ['walk', 'levels', 'links', 'view', 'ambient', 'env', 'roleplay', 'slides', 'slots', 'seats', 'lecterns', 'walkclear'];
+    public const OPTIONAL_KEYS = ['walk', 'levels', 'links', 'view', 'ambient', 'env', 'roleplay', 'slides', 'slots', 'seats',
+        'lecterns', 'walkclear'];
     /** @var string Pattern of an ambient sound file name (a file in the room's own folder). */
     public const AMBIENT_PATTERN = '/^[a-z0-9][a-z0-9_-]{0,39}\.(ogg|mp3|wav)$/';
     /** @var string Pattern of an environment map image file name (a file in the room's own folder). */
@@ -1242,6 +1243,9 @@ final class environment_registry {
                     $errors[] = "seats[{$i}].trigger must match " . self::SLIDE_NAME_PATTERN;
                 }
             }
+            if (array_key_exists('staff', $seat) && !is_bool($seat['staff'])) {
+                $errors[] = "seats[{$i}].staff must be true or false";
+            }
         }
     }
 
@@ -1337,6 +1341,9 @@ final class environment_registry {
                     $errors[] = "roleplay[{$i}].{$side} must have a position of 3 finite numbers and a yaw";
                 } else if ($okbounds && !self::in_bounds($spot[$side]['position'], $bounds)) {
                     $errors[] = "roleplay[{$i}].{$side} is outside bounds";
+                }
+                if (is_array($spot[$side] ?? null) && array_key_exists('staff', $spot[$side]) && !is_bool($spot[$side]['staff'])) {
+                    $errors[] = "roleplay[{$i}].{$side}.staff must be true or false";
                 }
             }
             if (!array_key_exists('roles', $spot)) {
@@ -1475,6 +1482,8 @@ final class environment_registry {
                 'yaw' => (float)$seat['yaw'],
                 'approach' => array_map('floatval', $seat['approach']),
                 'trigger' => $seat['trigger'] ?? null,
+                // A place for a character (behind a counter), not offered to visitors.
+                'staff' => !empty($seat['staff']),
             ];
         }
         return $seats;
@@ -1518,8 +1527,10 @@ final class environment_registry {
         foreach ($raw['roleplay'] ?? [] as $spot) {
             $entry = [
                 'name' => $spot['name'],
-                'a' => ['position' => array_map('floatval', $spot['a']['position']), 'yaw' => (float)$spot['a']['yaw']],
-                'b' => ['position' => array_map('floatval', $spot['b']['position']), 'yaw' => (float)$spot['b']['yaw']],
+                'a' => ['position' => array_map('floatval', $spot['a']['position']), 'yaw' => (float)$spot['a']['yaw'],
+                    'staff' => !empty($spot['a']['staff'])],
+                'b' => ['position' => array_map('floatval', $spot['b']['position']), 'yaw' => (float)$spot['b']['yaw'],
+                    'staff' => !empty($spot['b']['staff'])],
                 'roles' => [],
             ];
             foreach ($spot['roles'] ?? [] as $role) {

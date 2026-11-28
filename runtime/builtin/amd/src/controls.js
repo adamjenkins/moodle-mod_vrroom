@@ -2536,6 +2536,8 @@ export const attach = (camera, canvas, options = {}) => {
             }
             leaveSeat('ride');
             seated = {onLeave: onLeave};
+            // Sitting down, one looks ahead (at the front, the screen), not at the floor one looked at to choose.
+            pitch = 0;
             // Yaw θ looks toward (−sin θ, 0, −cos θ); a seat faces (sin ψ, 0, cos ψ): θ = ψ + π.
             let delta = Number(seatyaw) * Math.PI / 180 + Math.PI - yaw;
             delta = Math.atan2(Math.sin(delta), Math.cos(delta));
