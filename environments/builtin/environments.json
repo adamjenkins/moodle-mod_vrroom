@@ -668,7 +668,7 @@
       "category": "learning",
       "file": "rooms/raked-lecture-hall/room.glb",
       "preview": "rooms/raked-lecture-hall/preview.jpg",
-      "bytes": 2290396,
+      "bytes": 2295276,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
@@ -877,8 +877,8 @@
         }
       },
       "stats": {
-        "triangles": 40845,
-        "vertices": 37545,
+        "triangles": 40881,
+        "vertices": 37617,
         "textures": 13
       },
       "walkclear": 0.3,
