@@ -2132,3 +2132,21 @@ html.vrroom-noscroll body {
     border-radius: 0.75rem;
     justify-content: center;
 }
+
+/* The presenter's raised hands folded to a chip while no hand is up (top left, where the list opens). */
+.vrroom-handschip {
+    position: absolute;
+    top: 4rem;
+    left: 0.75rem;
+    z-index: 6;
+    padding: 0.25rem 0.6rem;
+    border: 0;
+    border-radius: 1rem;
+    color: #f4f6f8;
+    font-size: 0.9rem;
+}
+
+/* The list's "No hands raised", readable on the dark glass. */
+.vrroom-handspanel .text-body-secondary {
+    color: rgba(244, 246, 248, 0.75) !important; /* stylelint-disable-line declaration-no-important */
+}

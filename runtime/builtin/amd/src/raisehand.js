@@ -72,7 +72,8 @@ const RECHECK = 1000;
 const MARKER_REACH = 28;
 
 /** @var {string[]} The module's strings. */
-const KEYS = ['handraise', 'handlower', 'handraised', 'handlowered', 'handsclosed', 'handspanel', 'handsnone',
+const KEYS = ['questionsclosedshort', 'handraise', 'handlower', 'handraised', 'handlowered', 'handsclosed', 'handspanel',
+    'handsnone',
     'handsgive', 'handstake', 'handslowerother', 'handsquestions', 'floorme', 'floormicoff', 'floorover', 'handsseat',
     'handsstanding', 'questionsopened', 'questionsclosed', 'handslist', 'floorpeer'];
 
@@ -178,8 +179,18 @@ export const createHands = (THREE, env) => {
     const chip = document.createElement('div');
     chip.className = 'vrroom-floorchip vrroom-glass d-none';
     chip.setAttribute('role', 'status');
+    panel.id = `vrroom-handspanel-${Math.random().toString(36).slice(2, 8)}`;
+    // With no hand up the list folds to a small chip (top left); clicking or focusing it opens the list and its
+    // questions switch, which folds again when the focus leaves it while still no hand is up.
+    const fold = document.createElement('button');
+    fold.type = 'button';
+    fold.className = 'vrroom-handschip vrroom-glass d-none';
+    fold.dataset.action = 'vrroom-hands-open';
+    fold.setAttribute('aria-expanded', 'false');
+    fold.setAttribute('aria-controls', panel.id);
+    let unfolded = false;
     if (env.stage) {
-        env.stage.append(panel, chip);
+        env.stage.append(panel, fold, chip);
     }
 
     /**
@@ -281,10 +292,18 @@ export const createHands = (THREE, env) => {
         button.setAttribute('aria-disabled', off ? 'true' : 'false');
         button.title = off ? (str.handsclosed || '') : '';
         reason.textContent = off ? (str.handsclosed || '') : '';
-        // The presenter's list: hands in the order they went up.
-        panel.classList.toggle('d-none', !(joined() && presenting()));
+        // The presenter's list: hands in the order they went up. Open by itself while a hand is up; else folded to its
+        // chip (none at all in a room with no stage or lectern), or open while the presenter has opened it.
+        const up = presenting() ? Array.from(hands.entries()).filter(([peerid]) => isHere(peerid))
+            .sort((a, b) => a[1] - b[1]) : [];
+        const present = joined() && presenting();
+        const listed = present && (up.length > 0 || unfolded);
+        panel.classList.toggle('d-none', !listed);
+        fold.classList.toggle('d-none', !present || listed || !env.hasStage());
+        fold.setAttribute('aria-expanded', listed ? 'true' : 'false');
+        fold.textContent = `✋ ${up.length}${closed() ? ` · ${str.questionsclosedshort || ''}` : ''}`;
+        fold.setAttribute('aria-label', (str.handspanel || '').replace('{$a}', String(up.length)));
         if (presenting()) {
-            const up = Array.from(hands.entries()).filter(([peerid]) => isHere(peerid)).sort((a, b) => a[1] - b[1]);
             title.textContent = (str.handspanel || '').replace('{$a}', String(up.length));
             panel.setAttribute('aria-label', str.handslist || '');
             list.replaceChildren(...(up.length ? up.map(([peerid]) => row(peerid)) : [empty()]));
@@ -363,6 +382,19 @@ export const createHands = (THREE, env) => {
         }
     });
     questionsbox.addEventListener('change', () => act('questions', ''));
+    const unfold = () => {
+        unfolded = true;
+        draw();
+        questionsbox.focus();
+    };
+    fold.addEventListener('click', unfold);
+    fold.addEventListener('focus', unfold);
+    panel.addEventListener('focusout', (e) => {
+        if (unfolded && !panel.contains(e.relatedTarget)) {
+            unfolded = false;
+            draw();
+        }
+    });
 
     const unsubscribe = live ? [
         live.on('peerstate', ({peerid, state}) => {
@@ -595,6 +627,7 @@ export const createHands = (THREE, env) => {
             button.remove();
             reason.remove();
             panel.remove();
+            fold.remove();
             chip.remove();
         },
     };

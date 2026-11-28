@@ -14,6 +14,13 @@
   live room reads the same value at the same moment, and the room's list view gives each value at the marked moments.
   Reading a gauge counts as a task event, so a question at a station ("What is the pressure at delivery?") can be
   answered from it and marked by Moodle. A teacher can hide the readouts.
+- **A maker's guide and a checker for packages**: `docs/makers-guide.md` explains how to make room and exhibit
+  packages by hand (the format, every key with an example, three worked examples, the limits, licences, uploading and
+  downloading). `tools/vrpack-check.php` checks a package on your own computer, without a Moodle site, and gives the
+  same refusals and warnings as an upload.
+- **The presenter's raised hands fold away**: with no hand up, the list is a small chip (click or focus it for the
+  questions switch); it opens by itself when a hand goes up. In a room with no stage or lectern it shows only while a
+  hand is up.
 - **Simulations in exhibits**: a new kind of plugin, the simulation module, installed by a site administrator. An
   exhibit file names a module and sets its limits; VR room shows the module's controls in the exhibit's panel and its
   outputs on the exhibit's gauges, which tasks can use like any readout. In a live room everyone sees the same

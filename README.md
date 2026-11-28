@@ -109,6 +109,18 @@ Room files are served to logged-in users by `envfile.php`. If a room's pack is n
 students see a plain hall of the same size and teachers see a warning on the activity page. The
 credits of the rooms an activity uses are shown on its activity page.
 
+## Room and exhibit packages
+
+A package (`.vrpack`, a zip of models, pictures and texts, never code) holds one room or one exhibit. Teachers
+upload packages into their activities, administrators into the site's room library (Site administration > Plugins >
+Activity modules > VR room > Room library), and both can download them again unchanged. Exhibits can name a
+simulation module (sub-plugin type `vrroomsim`, installed at `mod/vrroom/sim/<name>`); VR room includes one,
+"Particles in a box" (`vrroomsim_particles`).
+
+To make packages by hand, read the maker's guide, [`docs/makers-guide.md`](docs/makers-guide.md). To check a package
+on your own computer, without a Moodle site, run `php tools/vrpack-check.php <file.vrpack>`: it gives the same
+refusals and warnings as an upload.
+
 ## Live mode
 
 A teacher can turn on **Live mode** in the activity settings (*Live mode* section). Then people

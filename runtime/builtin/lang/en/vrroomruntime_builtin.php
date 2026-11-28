@@ -412,6 +412,7 @@ $string['progresspillvisited'] = '✓ Done: {$a->title} · {$a->done} of {$a->to
 $string['questionlocked'] = 'Visit this station first to unlock its question.';
 $string['questionpreview'] = 'Questions are not available in preview.';
 $string['questionsclosed'] = 'Questions are closed';
+$string['questionsclosedshort'] = 'questions closed';
 $string['questionsopened'] = 'Questions are open';
 $string['retrynotice'] = 'That is not right yet. You can try again.';
 $string['rolebadge'] = 'Your role: {$a}';
