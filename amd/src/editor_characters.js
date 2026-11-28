@@ -21,8 +21,13 @@
  * person's id, so two people in the same costume differ), their place (one of the room's role-play sides or
  * seats, a counter's staff side first, or "Here", where the view is looking) and what they say first. "Add a
  * person" adds one; Remove takes one out. Every change is one undoable step of the editor model; the save checks
- * the whole room (scene_validator). Longer dialogues (replies, endings) are kept as they are when the first line is
- * edited.
+ * the whole room (scene_validator).
+ *
+ * Under each person, "Conversation" opens what they say as a list of lines (the first line first), each with the
+ * visitor's replies under it: a reply goes to another line or ends the conversation with an ending the teacher names
+ * (a task can ask for it). A preview shows the bubble and its reply buttons as a student sees them, and can be played
+ * through. A line no reply leads to is warned of, not refused; what the server would refuse is said by the field.
+ * A person with only a first line and no replies behaves as a one-line person.
  *
  * @module     mod_vrroom/editor_characters
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -32,12 +37,19 @@
 import Notification from 'core/notification';
 import {getString, getStrings} from 'core/str';
 import {findScene} from 'mod_vrroom/editor_model';
+import {normalise, order, lineTitle, endingId, endingName, addLine, removeLine, unreachable, problems, GESTURES, MAX_REPLIES,
+    MAX_LINES} from 'mod_vrroom/editor_dialogue';
 
 /** @var {string[]} Lang strings (mod_vrroom). */
 const STRINGS = ['editorcharacters', 'editorcharacters_help', 'editorcharacteradd', 'editorcharactername',
     'editorcharactercostume', 'editorcharacterplace', 'editorcharacterhere', 'editorcharacterline', 'editorcharacterremove',
     'editorcharacterdefaultline', 'editorcharacterstaff', 'editorcats', 'editorcats_help', 'editorcatcount',
-    'editorcatcoat', 'editorcatsurprise', 'editorcatn'];
+    'editorcatcoat', 'editorcatsurprise', 'editorcatn', 'editorconversation', 'editorconversationlines', 'editorlinetext',
+    'editorlinegesture', 'editorgesturenone', 'editorlineremove', 'editorlineadd', 'editorreplytext', 'editorreplygoesto',
+    'editorreplyends', 'editorendingname', 'editorreplyadd', 'editorreplyremove', 'editorlineunreached', 'editorproblem_text',
+    'editorproblem_long', 'editorproblem_ending', 'editorproblem_next', 'editorbubblepreview', 'editorpreviewrestart',
+    'editorpreviewended', 'editorreplydefault', 'editorendingdefault']
+    .concat(GESTURES.map((g) => `editorgesture_${g}`));
 
 /** @var {string[]} Cat coats (VR Avatar's live/creature.js). */
 const CAT_COATS = ['tabby', 'black', 'ginger', 'tuxedo', 'calico', 'grey', 'siamese'];
@@ -82,8 +94,19 @@ export const init = (region, model, context, deps) => {
     let costumes = {};
     const catnames = {};
     let ready = false;
+    // Conversations open in the form, and where each one's preview is (line id, or 'end:<ending>').
+    const opened = new Set();
+    const previewat = new Map();
 
     const sceneNow = () => model.getActiveScene();
+    // The room's example people (room_characters), shown while the room has none of its own; the first edit copies
+    // them into the room, so they then keep the teacher's words.
+    const examplesOf = (scene) => {
+        const env = scene && scene.environment;
+        const def = env && env.type === 'pack' ? (context.presets || {})[`${env.pack}/${env.room}`] : null;
+        return def && Array.isArray(def.characters) ? def.characters : [];
+    };
+    const peopleOf = (scene) => (Array.isArray(scene.characters) ? scene.characters : examplesOf(scene));
     const templatesOf = (scene) => {
         const env = scene && scene.environment;
         const def = env && env.type === 'pack' ? (context.presets || {})[`${env.pack}/${env.room}`] : null;
@@ -132,7 +155,8 @@ export const init = (region, model, context, deps) => {
             if (!target) {
                 return false;
             }
-            target.characters = Array.isArray(target.characters) ? target.characters : [];
+            target.characters = Array.isArray(target.characters) ? target.characters
+                : JSON.parse(JSON.stringify(examplesOf(target)));
             return mutate(target.characters);
         });
     };
@@ -142,7 +166,7 @@ export const init = (region, model, context, deps) => {
         if (!scene) {
             return;
         }
-        const list = Array.isArray(scene.characters) ? scene.characters : [];
+        const list = peopleOf(scene);
         const spots = spotsOf(scene);
         const p = deps.view && deps.view.getPlacement ? deps.view.getPlacement() : [0, 0, 0];
         const free = spots.find((s) => !list.some((c) => c.place && c.place.spot === s.spot));
@@ -198,6 +222,242 @@ export const init = (region, model, context, deps) => {
         });
     };
 
+    /**
+     * Change a person's conversation (one undoable step).
+     *
+     * @param {string} id The person.
+     * @param {Function} mutate Gets the normalised dialogue to change; returns false for no change.
+     */
+    const talk = (id, mutate) => {
+        change(str.editorconversation, (characters) => {
+            const c = characters.find((x) => x.id === id);
+            if (!c) {
+                return false;
+            }
+            const d = normalise(c.dialogue, str.editorcharacterdefaultline);
+            if (mutate(d) === false) {
+                return false;
+            }
+            c.dialogue = d;
+            return true;
+        });
+    };
+
+    /**
+     * The conversation form of one person: the preview, then each line with its replies.
+     *
+     * @param {Object} c The person.
+     * @returns {HTMLElement}
+     */
+    const conversation = (c) => {
+        const d = normalise(c.dialogue, '');
+        const box = document.createElement('details');
+        box.className = 'vrroom-editor-conversation w-100 mt-1';
+        box.open = opened.has(c.id);
+        box.addEventListener('toggle', () => (box.open ? opened.add(c.id) : opened.delete(c.id)));
+        const summary = document.createElement('summary');
+        summary.className = 'small';
+        summary.dataset.key = `${c.id}|summary`;
+        summary.textContent = `${str.editorconversation} (${str.editorconversationlines.replace('{$a}',
+            String(Object.keys(d.lines).length))})`;
+        box.append(summary, preview(c, d));
+        const issues = problems(d);
+        const lost = unreachable(d);
+        const say = (where, problem) => {
+            const p = document.createElement('p');
+            p.className = 'small text-danger mb-1';
+            p.textContent = str[`editorproblem_${problem}`];
+            where.append(p);
+        };
+        order(d).forEach((lineid, n) => {
+            const line = d.lines[lineid];
+            const fieldset = document.createElement('fieldset');
+            fieldset.className = 'border rounded p-2 mb-2';
+            fieldset.dataset.line = lineid;
+            const legend = document.createElement('legend');
+            legend.className = 'small fw-bold float-none w-auto px-1 mb-0';
+            legend.textContent = lineTitle(d, lineid);
+            const text = document.createElement('textarea');
+            text.className = 'form-control form-control-sm';
+            text.rows = 2;
+            text.value = line.text;
+            text.dataset.key = `${c.id}|${lineid}|text`;
+            text.addEventListener('change', () => talk(c.id, (x) => {
+                x.lines[lineid].text = text.value.trim();
+            }));
+            const gesture = document.createElement('select');
+            gesture.className = 'form-select form-select-sm w-auto';
+            gesture.dataset.key = `${c.id}|${lineid}|gesture`;
+            gesture.add(new Option(str.editorgesturenone, '', false, !line.gesture));
+            GESTURES.forEach((g) => gesture.add(new Option(str[`editorgesture_${g}`] || g, g, false, line.gesture === g)));
+            gesture.addEventListener('change', () => talk(c.id, (x) => {
+                if (gesture.value) {
+                    x.lines[lineid].gesture = gesture.value;
+                } else {
+                    delete x.lines[lineid].gesture;
+                }
+            }));
+            fieldset.append(legend, field(str.editorlinetext, text));
+            issues.filter((i) => i.line === lineid && i.reply < 0).forEach((i) => say(fieldset, i.problem));
+            if (n > 0 && lost.includes(lineid)) {
+                const warn = document.createElement('p');
+                warn.className = 'small text-warning-emphasis mb-1';
+                warn.textContent = str.editorlineunreached;
+                fieldset.append(warn);
+            }
+            fieldset.append(field(str.editorlinegesture, gesture));
+            const replies = document.createElement('ol');
+            replies.className = 'ps-3 mb-1';
+            (line.replies || []).forEach((r, i) => {
+                const li = document.createElement('li');
+                li.className = 'd-flex flex-wrap align-items-end mb-1';
+                const rt = document.createElement('input');
+                rt.className = 'form-control form-control-sm';
+                rt.value = r.text;
+                rt.dataset.key = `${c.id}|${lineid}|${i}|text`;
+                rt.addEventListener('change', () => talk(c.id, (x) => {
+                    x.lines[lineid].replies[i].text = rt.value.trim();
+                }));
+                const goes = document.createElement('select');
+                goes.className = 'form-select form-select-sm w-auto';
+                goes.dataset.key = `${c.id}|${lineid}|${i}|goes`;
+                order(d).forEach((target) => goes.add(new Option(lineTitle(d, target), target, false, r.next === target)));
+                goes.add(new Option(str.editorreplyends, '', false, r.end !== undefined));
+                goes.addEventListener('change', () => talk(c.id, (x) => {
+                    const reply = x.lines[lineid].replies[i];
+                    if (goes.value) {
+                        delete reply.end;
+                        reply.next = goes.value;
+                    } else {
+                        delete reply.next;
+                        reply.end = endingId(str.editorendingdefault) || 'End';
+                    }
+                }));
+                li.append(field(str.editorreplytext, rt), field(str.editorreplygoesto, goes));
+                if (r.end !== undefined) {
+                    const end = document.createElement('input');
+                    end.className = 'form-control form-control-sm';
+                    end.value = endingName(r.end);
+                    end.dataset.key = `${c.id}|${lineid}|${i}|end`;
+                    end.addEventListener('change', () => talk(c.id, (x) => {
+                        x.lines[lineid].replies[i].end = endingId(end.value);
+                    }));
+                    li.append(field(str.editorendingname, end));
+                }
+                const del = document.createElement('button');
+                del.type = 'button';
+                del.className = 'btn btn-sm btn-outline-secondary mb-1';
+                del.textContent = str.editorreplyremove;
+                del.dataset.key = `${c.id}|${lineid}|${i}|remove`;
+                del.addEventListener('click', () => talk(c.id, (x) => {
+                    x.lines[lineid].replies.splice(i, 1);
+                    if (!x.lines[lineid].replies.length) {
+                        delete x.lines[lineid].replies;
+                    }
+                }));
+                li.append(del);
+                issues.filter((p) => p.line === lineid && p.reply === i).forEach((p) => say(li, p.problem));
+                replies.append(li);
+            });
+            fieldset.append(replies);
+            const buttons = document.createElement('div');
+            buttons.className = 'd-flex flex-wrap gap-1';
+            if ((line.replies || []).length < MAX_REPLIES) {
+                const addreply = document.createElement('button');
+                addreply.type = 'button';
+                addreply.className = 'btn btn-sm btn-outline-primary';
+                addreply.textContent = str.editorreplyadd;
+                addreply.dataset.key = `${c.id}|${lineid}|addreply`;
+                addreply.addEventListener('click', () => talk(c.id, (x) => {
+                    x.lines[lineid].replies = (x.lines[lineid].replies || []).concat([{text: str.editorreplydefault,
+                        end: endingId(str.editorendingdefault) || 'End'}]);
+                }));
+                buttons.append(addreply);
+            }
+            if (n > 0) {
+                const removeline = document.createElement('button');
+                removeline.type = 'button';
+                removeline.className = 'btn btn-sm btn-outline-danger';
+                removeline.textContent = str.editorlineremove;
+                removeline.dataset.key = `${c.id}|${lineid}|removeline`;
+                removeline.addEventListener('click', () => talk(c.id, (x) => removeLine(x, lineid)));
+                buttons.append(removeline);
+            }
+            fieldset.append(buttons);
+            box.append(fieldset);
+        });
+        if (Object.keys(d.lines).length < MAX_LINES) {
+            const addline = document.createElement('button');
+            addline.type = 'button';
+            addline.className = 'btn btn-sm btn-outline-primary';
+            addline.textContent = str.editorlineadd;
+            addline.dataset.key = `${c.id}|addline`;
+            addline.addEventListener('click', () => talk(c.id, (x) => (addLine(x, '') ? true : false)));
+            box.append(addline);
+        }
+        return box;
+    };
+
+    /**
+     * The bubble as a student sees it, and played through: its reply buttons go on as in the room.
+     *
+     * @param {Object} c The person.
+     * @param {Object} d Their normalised dialogue.
+     * @returns {HTMLElement}
+     */
+    const preview = (c, d) => {
+        const wrap = document.createElement('div');
+        wrap.className = 'vrroom-editor-bubblepreview my-2';
+        const label = document.createElement('p');
+        label.className = 'small text-body-secondary mb-1';
+        label.textContent = str.editorbubblepreview;
+        const bubble = document.createElement('div');
+        bubble.className = 'vrroom-editor-bubble';
+        bubble.setAttribute('role', 'group');
+        bubble.setAttribute('aria-label', `${str.editorbubblepreview}: ${c.name || ''}`);
+        let at = previewat.get(c.id) || d.start;
+        if (!at.startsWith('end:') && !d.lines[at]) {
+            at = d.start;
+        }
+        const name = document.createElement('strong');
+        name.textContent = c.name || '';
+        const said = document.createElement('p');
+        said.className = 'mb-1';
+        const buttons = document.createElement('div');
+        buttons.className = 'vrroom-npc-replies d-flex flex-wrap gap-1';
+        const go = (where) => {
+            previewat.set(c.id, where);
+            refresh();
+        };
+        if (at.startsWith('end:')) {
+            said.textContent = str.editorpreviewended.replace('{$a}', endingName(at.slice(4)));
+        } else {
+            said.textContent = d.lines[at].text;
+            (d.lines[at].replies || []).forEach((r, i) => {
+                const b = document.createElement('button');
+                b.type = 'button';
+                b.className = 'btn btn-sm btn-outline-primary';
+                b.textContent = `${i + 1}. ${r.text}`;
+                b.dataset.key = `${c.id}|preview|${i}`;
+                const next = d.lines[r.next] ? r.next : d.start;
+                b.addEventListener('click', () => go(r.end !== undefined ? `end:${r.end}` : next));
+                buttons.append(b);
+            });
+        }
+        if (at !== d.start) {
+            const again = document.createElement('button');
+            again.type = 'button';
+            again.className = 'btn btn-sm btn-link';
+            again.textContent = str.editorpreviewrestart;
+            again.dataset.key = `${c.id}|preview|restart`;
+            again.addEventListener('click', () => go(d.start));
+            buttons.append(again);
+        }
+        bubble.append(name, said, buttons);
+        wrap.append(label, bubble);
+        return wrap;
+    };
+
     const field = (labeltext, input) => {
         const wrap = document.createElement('label');
         wrap.className = 'd-flex flex-column small me-2 mb-1';
@@ -212,6 +472,9 @@ export const init = (region, model, context, deps) => {
         const scene = sceneNow();
         const env = scene && scene.environment;
         const pack = env && env.type === 'pack';
+        // The field that had the focus gets it back after the list is drawn again (data-key).
+        const focused = region.contains(document.activeElement) && document.activeElement.dataset
+            ? document.activeElement.dataset.key : '';
         region.classList.toggle('d-none', !pack);
         region.replaceChildren();
         if (!pack) {
@@ -230,7 +493,7 @@ export const init = (region, model, context, deps) => {
         list.className = 'list-unstyled mb-2';
         list.setAttribute('aria-labelledby', heading.id);
         const spots = spotsOf(scene);
-        (Array.isArray(scene.characters) ? scene.characters : []).forEach((c) => {
+        peopleOf(scene).forEach((c) => {
             const li = document.createElement('li');
             li.className = 'd-flex flex-wrap align-items-end py-1 border-bottom';
             li.dataset.character = c.id;
@@ -240,7 +503,8 @@ export const init = (region, model, context, deps) => {
             name.addEventListener('change', () => edit(c.id, 'name', name.value.trim() || c.name));
             const costume = document.createElement('select');
             costume.className = 'form-select form-select-sm';
-            COSTUMES.forEach((id) => costume.add(new Option(costumes[id] || id, id, false, (c.look || {}).costume === id)));
+            const wearing = (c.look || {}).costume || ((c.look || {}).avatar || {}).outfit;
+            COSTUMES.forEach((id) => costume.add(new Option(costumes[id] || id, id, false, wearing === id)));
             costume.addEventListener('change', () => edit(c.id, 'costume', costume.value));
             const place = document.createElement('select');
             place.className = 'form-select form-select-sm';
@@ -259,8 +523,12 @@ export const init = (region, model, context, deps) => {
             del.textContent = str.editorcharacterremove;
             del.setAttribute('aria-label', str.editorcharacterremove + ': ' + (c.name || ''));
             del.addEventListener('click', () => remove(c.id));
+            name.dataset.key = `${c.id}|name`;
+            costume.dataset.key = `${c.id}|costume`;
+            place.dataset.key = `${c.id}|place`;
+            line.dataset.key = `${c.id}|line`;
             li.append(field(str.editorcharactername, name), field(str.editorcharactercostume, costume),
-                field(str.editorcharacterplace, place), field(str.editorcharacterline, line), del);
+                field(str.editorcharacterplace, place), field(str.editorcharacterline, line), del, conversation(c));
             list.appendChild(li);
         });
         // Cats, for a room that has a cat template.
@@ -310,6 +578,12 @@ export const init = (region, model, context, deps) => {
         addbutton.textContent = str.editorcharacteradd;
         addbutton.addEventListener('click', add);
         region.append(heading, help, list, addbutton, catblock);
+        if (focused) {
+            const again = region.querySelector(`[data-key="${CSS.escape(focused)}"]`);
+            if (again) {
+                again.focus();
+            }
+        }
     };
 
     getStrings(STRINGS.map((key) => ({key: key, component: 'mod_vrroom'}))).then((values) => {

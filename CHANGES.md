@@ -14,6 +14,11 @@
   live room reads the same value at the same moment, and the room's list view gives each value at the marked moments.
   Reading a gauge counts as a task event, so a question at a station ("What is the pressure at delivery?") can be
   answered from it and marked by Moodle. A teacher can hide the readouts.
+- **Conversations with the people in a room**: in the room editor, "Conversation" under a person gives them more
+  lines and the replies a visitor can choose, each going to another line or ending the conversation with an ending
+  the teacher names. A preview shows the bubble as a student sees it. A task can ask for an ending ("Check-in agent:
+  Checked in"), and the report names it. The list view offers the same conversations. The airport room comes with a
+  check-in agent and a security officer to talk to.
 - **A maker's guide and a checker for packages**: `docs/makers-guide.md` explains how to make room and exhibit
   packages by hand (the format, every key with an example, three worked examples, the limits, licences, uploading and
   downloading). `tools/vrpack-check.php` checks a package on your own computer, without a Moodle site, and gives the

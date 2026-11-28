@@ -192,6 +192,17 @@ class report_attempt implements renderable, templatable {
                     }
                 }
             }
+            // People, and each ending of their conversations by the name the teacher gave it ("Agent: Checked in").
+            foreach (\mod_vrroom\local\scene\room_characters::of($scene) as $character) {
+                if (!is_array($character) || !isset($character['id'])) {
+                    continue;
+                }
+                $name = (string)($character['name'] ?? $character['id']);
+                $this->names[(string)$character['id']] = $name;
+                foreach (\mod_vrroom\local\editor\editor_manager::dialogue_endings($character['dialogue'] ?? null) as $end) {
+                    $this->names[$character['id'] . '-' . $end] = $name . ': ' . str_replace('_', ' ', $end);
+                }
+            }
         }
         try {
             $graph = instance_manager::get_graph((int)$this->attempt->vrroomid, (int)$this->attempt->graphversion);

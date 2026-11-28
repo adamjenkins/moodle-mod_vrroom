@@ -1,0 +1,90 @@
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+/**
+ * Tests of the room editor's conversation form helpers (mod_vrroom/editor_dialogue): the lines' order, adding and
+ * removing lines, endings by the teacher's names, lines no reply leads to, what the server would refuse, and the task
+ * targets a scene's people give.
+ *
+ * Run from the repository root: node --import ./tests/js/support/amd-names.mjs --test tests/js/editordialogue.test.mjs
+ *
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {normalise, order, lineTitle, endingId, endingName, addLine, removeLine, endings, unreachable, problems, targets,
+    MAX_LINES} from '../../amd/src/editor_dialogue.js';
+
+const checkin = () => normalise({start: 'a', lines: {
+    a: {text: 'Where are you flying?', gesture: 'wave', replies: [{text: 'Paris', next: 'b'}, {text: 'Nowhere', end: 'Not_flying'}]},
+    b: {text: 'Passport, please.', replies: [{text: 'Here', end: 'Checked_in'}]},
+}});
+
+test('a one-line person stays a one-line person; a missing dialogue gets a first line', () => {
+    const one = normalise({start: 'a', lines: {a: {text: 'Hello'}}});
+    assert.deepEqual(one, {start: 'a', lines: {a: {text: 'Hello'}}});
+    assert.deepEqual(normalise(null, 'Hi'), {start: 'a', lines: {a: {text: 'Hi'}}});
+    assert.deepEqual(endings(one), []);
+});
+
+test('lines are listed first line first, titled by number and first words', () => {
+    const d = checkin();
+    assert.deepEqual(order(d), ['a', 'b']);
+    assert.equal(lineTitle(d, 'b'), '2. Passport, please.');
+    assert.equal(lineTitle(normalise({start: 'a', lines: {a: {text: 'x'.repeat(60)}}}), 'a'), `1. ${'x'.repeat(39)}…`);
+});
+
+test('endings are named in plain words and stored as ids', () => {
+    assert.equal(endingId('  Checked in '), 'Checked_in');
+    assert.equal(endingId('No passport!'), 'No_passport');
+    assert.equal(endingId('***'), '');
+    assert.equal(endingName('Checked_in'), 'Checked in');
+    assert.deepEqual(endings(checkin()), ['Not_flying', 'Checked_in']);
+});
+
+test('adding and removing lines: a removed line\'s replies end the conversation instead; the first line stays', () => {
+    const d = checkin();
+    const id = addLine(d, '');
+    assert.equal(id, 'l3');
+    assert.deepEqual(unreachable(d), ['l3']);
+    assert.ok(problems(d).some((p) => p.line === 'l3' && p.problem === 'text'));
+    assert.equal(removeLine(d, 'a'), false);
+    assert.equal(removeLine(d, 'b'), true);
+    assert.deepEqual(d.lines.a.replies[0], {text: 'Paris', end: 'End'});
+    while (addLine(d, 'more')) {
+        // Fill up to the limit.
+    }
+    assert.equal(Object.keys(d.lines).length, MAX_LINES);
+    assert.equal(addLine(d, 'one too many'), '');
+});
+
+test('what the server would refuse is found before saving', () => {
+    const d = checkin();
+    d.lines.a.replies[1].end = 'bad ending';
+    d.lines.b.replies[0].text = '';
+    d.lines.a.replies[0].next = 'gone';
+    assert.deepEqual(problems(d).map((p) => `${p.line}.${p.reply}.${p.problem}`).sort(),
+        ['a.0.next', 'a.1.ending', 'b.0.text']);
+    assert.deepEqual(problems(checkin()), []);
+});
+
+test('task targets: each person, and each of their endings by name', () => {
+    const people = [{id: 'c-1', name: 'Check-in agent', dialogue: checkin()}, {id: 'c-2', name: 'Porter'}];
+    assert.deepEqual(targets(people).map((t) => [t.value, t.label]), [
+        ['c-1', 'Check-in agent'], ['c-1-Not_flying', 'Check-in agent: Not flying'],
+        ['c-1-Checked_in', 'Check-in agent: Checked in'], ['c-2', 'Porter']]);
+});

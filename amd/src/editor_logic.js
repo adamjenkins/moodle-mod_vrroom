@@ -28,6 +28,7 @@
  */
 
 import Notification from 'core/notification';
+import {targets as dialogueTargets} from 'mod_vrroom/editor_dialogue';
 import Pending from 'core/pending';
 import {eventId} from 'vrroomruntime_builtin/exhibit';
 import Templates from 'core/templates';
@@ -277,15 +278,16 @@ const dependentsOf = (objectives, id) => {
  * @param {HTMLElement} container The data-region="vrroom-editor-logic" element.
  * @param {Object} model The editor model (mod_vrroom/editor_model).
  * @param {Object} str Strings by key.
- * @param {Object} options {questions, maxhints, uid, pending, exhibits}
+ * @param {Object} options {questions, maxhints, uid, pending, exhibits, presets}
  * @param {Object[]} options.questions [{id, label, available}]
  * @param {number} options.maxhints Most hints per objective.
  * @param {string} options.uid Prefix for element ids.
  * @param {Object} options.pending The init Pending, resolved once the panel is drawn.
  * @param {Function} options.exhibits () → the exhibits the activity may place (their parts and moments are targets).
+ * @param {Object} options.presets The rooms by 'pack/room' (their example people are targets while a room has none).
  * @returns {Promise<Object>} {refresh(), destroy()}
  */
-const build = (container, model, str, {questions, maxhints, uid, pending, exhibits}) => {
+const build = (container, model, str, {questions, maxhints, uid, pending, exhibits, presets}) => {
     let destroyed = false;
     let sequence = 0;
 
@@ -354,8 +356,18 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
         return found;
     };
     // What an "interact" task can name: the room's objects, its people ("talk to") and its exhibits' parts and moments.
-    const talkablesOf = (scene) => interactablesOf(scene).concat(list(scene.characters).filter(isObject)
-        .map((c) => ({value: String(c.id), label: String(c.name || c.id)})), exhibitTargetsOf(scene));
+    // A person is "talk to"; each ending of their conversation is "reach this ending", by the name the teacher gave it.
+    // The room's example people count while the room has none of its own (room_characters on the server).
+    const peopleOf = (scene) => {
+        if (Array.isArray(scene.characters)) {
+            return scene.characters;
+        }
+        const env = scene.environment;
+        const preset = env && env.type === 'pack' ? (presets || {})[`${env.pack}/${env.room}`] : null;
+        return preset && Array.isArray(preset.characters) ? preset.characters : [];
+    };
+    const talkablesOf = (scene) => interactablesOf(scene).concat(dialogueTargets(peopleOf(scene))
+        .map((t) => ({value: t.value, label: t.label})), exhibitTargetsOf(scene));
     const hideablesOf = (scene) => interactablesOf(scene).concat(list(scene.props).filter(isObject)
         .map((p) => ({value: String(p.id), label: String(p.name || p.id)})));
     const mediaOf = (scene) => list(scene.interactables).filter((i) => isObject(i) && i.kind === 'media')
@@ -1187,7 +1199,7 @@ const setup = (container, model, context) => {
             str[key] = values[i];
         });
         return build(container, model, str, {questions: questions, maxhints: maxhints, uid: uid, pending: pending,
-            exhibits: () => info.exhibits});
+            exhibits: () => info.exhibits, presets: (context && context.presets) || {}});
     }).catch((error) => {
         pending.resolve();
         Notification.exception(error);

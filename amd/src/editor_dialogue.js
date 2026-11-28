@@ -1,0 +1,236 @@
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+
+/**
+ * A character's conversation as a teacher edits it (the room editor's form, editor_characters.js): pure functions over
+ * the scene's dialogue {start, lines: {id: {text, gesture?, replies?: [{text, next} | {text, end}]}}}, with the same
+ * limits as scene_validator.
+ *
+ * Endings are named by the teacher ("Checked in"); they are stored as ids with underscores for spaces ("Checked_in")
+ * and shown back with spaces. A reached ending is the task target '<character id>-<ending>'.
+ *
+ * @module     mod_vrroom/editor_dialogue
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+/** @var {number} Most lines, replies to a line, characters of a text (scene_validator MAX_LINES, MAX_REPLIES, MAX_LINE_TEXT). */
+export const MAX_LINES = 30;
+export const MAX_REPLIES = 4;
+export const MAX_TEXT = 1000;
+
+/** @var {string[]} The gestures a line may play (scene_validator GESTURES; VR Avatar's set). */
+export const GESTURES = ['wave', 'point', 'nod', 'shake', 'shrug', 'beckon', 'handover'];
+
+/** @var {RegExp} An id of a line or an ending (scene_validator ID_PATTERN). */
+const ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+/**
+ * A copy of a dialogue, made whole: a start line that exists, replies as lists.
+ *
+ * @param {Object|null} dialogue The dialogue.
+ * @param {string} [first] The text of a new first line.
+ * @returns {Object}
+ */
+export const normalise = (dialogue, first = '') => {
+    const lines = {};
+    const source = dialogue && dialogue.lines && typeof dialogue.lines === 'object' ? dialogue.lines : {};
+    Object.keys(source).forEach((id) => {
+        const line = source[id] || {};
+        lines[id] = {text: String(line.text || '')};
+        if (line.gesture) {
+            lines[id].gesture = String(line.gesture);
+        }
+        if (Array.isArray(line.replies) && line.replies.length) {
+            lines[id].replies = line.replies.map((r) => (r.end !== undefined ? {text: String(r.text || ''), end: String(r.end)}
+                : {text: String(r.text || ''), next: String(r.next || '')}));
+        }
+    });
+    let start = dialogue && lines[dialogue.start] ? String(dialogue.start) : Object.keys(lines)[0];
+    if (!start) {
+        start = 'a';
+        lines.a = {text: first};
+    }
+    return {start: start, lines: lines};
+};
+
+/**
+ * The lines in the order the form shows them: the first line, then the others as they were added.
+ *
+ * @param {Object} dialogue normalise()d.
+ * @returns {string[]}
+ */
+export const order = (dialogue) => [dialogue.start].concat(Object.keys(dialogue.lines).filter((id) => id !== dialogue.start));
+
+/**
+ * A short title for a line in "goes to" lists: its number and its first words.
+ *
+ * @param {Object} dialogue normalise()d.
+ * @param {string} id The line.
+ * @returns {string}
+ */
+export const lineTitle = (dialogue, id) => {
+    const n = order(dialogue).indexOf(id) + 1;
+    const text = String((dialogue.lines[id] || {}).text || '').trim();
+    return `${n}. ${text.length > 40 ? text.slice(0, 39) + '…' : text}`;
+};
+
+/**
+ * An ending's id from the name a teacher types ("Checked in" → "Checked_in"), or '' when nothing is left.
+ *
+ * @param {string} name The name.
+ * @returns {string}
+ */
+export const endingId = (name) => String(name || '').trim().replace(/\s+/g, '_').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40);
+
+/**
+ * An ending's name as a teacher reads it ("Checked_in" → "Checked in").
+ *
+ * @param {string} id The ending's id.
+ * @returns {string}
+ */
+export const endingName = (id) => String(id || '').replace(/_/g, ' ');
+
+/**
+ * Add a line (with no replies) and return its id, or '' at the limit.
+ *
+ * @param {Object} dialogue normalise()d (changed).
+ * @param {string} text Its text.
+ * @returns {string}
+ */
+export const addLine = (dialogue, text) => {
+    const ids = Object.keys(dialogue.lines);
+    if (ids.length >= MAX_LINES) {
+        return '';
+    }
+    let n = ids.length + 1;
+    while (dialogue.lines[`l${n}`]) {
+        n++;
+    }
+    const id = `l${n}`;
+    dialogue.lines[id] = {text: text};
+    return id;
+};
+
+/**
+ * Remove a line (never the first). Replies that went to it end the conversation instead, as "End".
+ *
+ * @param {Object} dialogue normalise()d (changed).
+ * @param {string} id The line.
+ * @returns {boolean}
+ */
+export const removeLine = (dialogue, id) => {
+    if (id === dialogue.start || !dialogue.lines[id]) {
+        return false;
+    }
+    delete dialogue.lines[id];
+    Object.values(dialogue.lines).forEach((line) => (line.replies || []).forEach((r) => {
+        if (r.next === id) {
+            delete r.next;
+            r.end = 'End';
+        }
+    }));
+    return true;
+};
+
+/**
+ * Every ending of a dialogue, once each, in the form's order.
+ *
+ * @param {Object|null} dialogue The dialogue.
+ * @returns {string[]} Ending ids.
+ */
+export const endings = (dialogue) => {
+    const d = normalise(dialogue);
+    const found = [];
+    order(d).forEach((id) => (d.lines[id].replies || []).forEach((r) => {
+        if (r.end !== undefined && ID.test(r.end) && !found.includes(r.end)) {
+            found.push(r.end);
+        }
+    }));
+    return found;
+};
+
+/**
+ * Lines no reply leads to (other than the first): the form warns of them; they are allowed.
+ *
+ * @param {Object} dialogue normalise()d.
+ * @returns {string[]}
+ */
+export const unreachable = (dialogue) => {
+    // Walk the replies from the first line (each line once).
+    const reached = new Set([dialogue.start]);
+    const queue = [dialogue.start];
+    while (queue.length) {
+        const line = dialogue.lines[queue.shift()];
+        for (const r of (line && line.replies) || []) {
+            if (r.next && dialogue.lines[r.next] && !reached.has(r.next)) {
+                reached.add(r.next);
+                queue.push(r.next);
+            }
+        }
+    }
+    return order(dialogue).filter((id) => !reached.has(id));
+};
+
+/**
+ * What the server would refuse (scene_validator's rules for a dialogue), so the form can say it before saving.
+ *
+ * @param {Object} dialogue normalise()d.
+ * @returns {Object[]} [{line, reply (index or -1), problem: 'text' | 'long' | 'ending' | 'next'}]
+ */
+export const problems = (dialogue) => {
+    const found = [];
+    order(dialogue).forEach((id) => {
+        const line = dialogue.lines[id];
+        const text = String(line.text || '').trim();
+        if (!text) {
+            found.push({line: id, reply: -1, problem: 'text'});
+        } else if (text.length > MAX_TEXT) {
+            found.push({line: id, reply: -1, problem: 'long'});
+        }
+        (line.replies || []).forEach((r, i) => {
+            if (!String(r.text || '').trim()) {
+                found.push({line: id, reply: i, problem: 'text'});
+            } else if (String(r.text).length > MAX_TEXT) {
+                found.push({line: id, reply: i, problem: 'long'});
+            }
+            if (r.end !== undefined && !ID.test(r.end)) {
+                found.push({line: id, reply: i, problem: 'ending'});
+            }
+            if (r.end === undefined && !dialogue.lines[r.next]) {
+                found.push({line: id, reply: i, problem: 'next'});
+            }
+        });
+    });
+    return found;
+};
+
+/**
+ * The task targets of a scene's characters: each person ("talk to") and each of their endings ("reach this ending").
+ *
+ * @param {Object[]} characters The scene's characters.
+ * @returns {Object[]} [{value, label, ending}]
+ */
+export const targets = (characters) => {
+    const found = [];
+    (Array.isArray(characters) ? characters : []).filter((c) => c && typeof c === 'object').forEach((c) => {
+        const name = String(c.name || c.id);
+        found.push({value: String(c.id), label: name, ending: ''});
+        endings(c.dialogue).forEach((end) => found.push({value: `${c.id}-${end}`, label: `${name}: ${endingName(end)}`,
+            ending: end}));
+    });
+    return found;
+};

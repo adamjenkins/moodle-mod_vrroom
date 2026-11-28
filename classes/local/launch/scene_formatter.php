@@ -119,8 +119,10 @@ final class scene_formatter {
                 $scene[$list][$i] = $item;
             }
         }
-        if (!empty($scene['characters']) && is_array($scene['characters'])) {
-            $scene['characters'] = self::prepare_characters($scene['characters'], $context);
+        // The scene's people, or its room's example people while it has none of its own (room_characters).
+        $characters = \mod_vrroom\local\scene\room_characters::of($scene);
+        if ($characters) {
+            $scene['characters'] = self::prepare_characters($characters, $context);
         }
         return $scene;
     }

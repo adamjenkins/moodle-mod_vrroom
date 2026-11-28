@@ -28,6 +28,7 @@
 import Notification from 'core/notification';
 import Pending from 'core/pending';
 import Templates from 'core/templates';
+import {scriptedSource} from 'vrroomruntime_builtin/characters';
 import {getString, getStrings} from 'core/str';
 import {createProgress} from 'vrroomruntime_builtin/panels';
 import {renderQuestion} from 'vrroomruntime_builtin/question';
@@ -257,14 +258,19 @@ export const start = (root, session, config) => {
         {key: 'objectivestatus_available', component: 'vrroomruntime_builtin'},
         {key: 'objectivestatus_completed', component: 'vrroomruntime_builtin'},
         {key: 'stationlocked', component: 'vrroomruntime_builtin'},
+        {key: 'listtalk', component: 'vrroomruntime_builtin'},
+        {key: 'listtalkended', component: 'vrroomruntime_builtin'},
+        {key: 'listtalkagain', component: 'vrroomruntime_builtin'},
     ];
+    // Each person's conversation by their id (played in the list by "Talk to").
+    const dialogues = new Map();
     scenes.forEach((scene) => {
         stringrequests.push({key: 'roomlabel', component: 'vrroomruntime_builtin', param: plainText(scene.name || '')});
     });
 
     return getStrings(stringrequests).then((strings) => {
-        const [locked, available, completed, stationlocked] = strings;
-        const roomlabels = strings.slice(4);
+        const [locked, available, completed, stationlocked, talk, talkended, talkagain] = strings;
+        const roomlabels = strings.slice(7);
         const labels = {locked: locked, available: available, completed: completed};
         const state = session.getState();
         const usable = usableIds(session.graph);
@@ -348,13 +354,16 @@ export const start = (root, session, config) => {
             });
         });
 
-        // The characters of the rooms, with what they say first.
+        // The characters of the rooms, with what they say first; "Talk to" plays their conversation in place.
         const people = [];
         scenes.forEach((scene) => {
             (Array.isArray(scene.characters) ? scene.characters : []).forEach((c) => {
                 const lines = (c.dialogue && c.dialogue.lines) || {};
                 const first = lines[c.dialogue ? c.dialogue.start : ''] || {};
-                people.push({name: plainText(c.name || ''), text: plainText(first.text || '')});
+                const name = plainText(c.name || '');
+                people.push({id: String(c.id), sceneid: String(scene.id), name: name, text: plainText(first.text || ''),
+                    talk: talk.replace('{$a}', name)});
+                dialogues.set(String(c.id), c.dialogue || null);
             });
         });
 
@@ -395,6 +404,54 @@ export const start = (root, session, config) => {
                         renderQuestion(qhost, session, qhost.dataset.slot);
                     }
                 });
+            };
+
+            // A person's conversation in the list, as in the 3D bubble: "Talk to" counts as talking to them; each
+            // reply is a button; an ending is recorded as '<person>-<ending>' (a task can ask for it).
+            const talks = new Map();
+            const talkTo = (button) => {
+                const person = button.closest('[data-region="vrroom-list-person"]');
+                const id = person.dataset.person;
+                const sceneid = person.dataset.scene;
+                const box = person.querySelector('[data-region="vrroom-list-talk"]');
+                let turn;
+                if (button.dataset.action === 'vrroom-list-talk') {
+                    const source = scriptedSource(dialogues.get(id));
+                    talks.set(id, source);
+                    session.setScene(sceneid);
+                    session.record('interacted', 'object', id, sceneid);
+                    turn = source.start();
+                } else {
+                    const source = talks.get(id);
+                    turn = source ? source.choose(Number(button.dataset.index)) : null;
+                }
+                if (!turn) {
+                    return;
+                }
+                const said = document.createElement('p');
+                said.className = 'mb-1';
+                const replies = document.createElement('div');
+                replies.className = 'd-flex flex-wrap gap-1 mb-1';
+                if (turn.ending) {
+                    session.record('interacted', 'object', `${id}-${turn.ending}`, sceneid);
+                    said.textContent = talkended.replace('{$a}', turn.ending.replace(/_/g, ' '));
+                } else {
+                    said.textContent = plainText(turn.text);
+                    turn.replies.forEach((text, i) => {
+                        const reply = document.createElement('button');
+                        reply.type = 'button';
+                        reply.className = 'btn btn-light btn-sm border';
+                        reply.dataset.action = 'vrroom-list-reply';
+                        reply.dataset.index = String(i);
+                        reply.textContent = plainText(text);
+                        replies.append(reply);
+                    });
+                }
+                box.replaceChildren(said, replies);
+                const talkbutton = person.querySelector('[data-action="vrroom-list-talk"]');
+                talkbutton.textContent = talkagain;
+                const first = replies.querySelector('button');
+                (first || talkbutton).focus();
             };
 
             const openStation = (button, quiet) => {
@@ -463,6 +520,12 @@ export const start = (root, session, config) => {
                 if (stationbutton) {
                     e.preventDefault();
                     openStation(stationbutton, false);
+                    return;
+                }
+                const talkbutton = e.target.closest('[data-action="vrroom-list-talk"], [data-action="vrroom-list-reply"]');
+                if (talkbutton) {
+                    e.preventDefault();
+                    talkTo(talkbutton);
                     return;
                 }
                 const itembutton = e.target.closest('[data-action="vrroom-open-item"]');

@@ -36,7 +36,8 @@
     empty when the item has no use button), hidden, slot, contentmedia (a hotspot's pictures, audio
     and video: list of {url, alt, isimage, isaudio, isvideo}); others also roomlabel.
     hasscreens, screens: the slides on the rooms' screens: screen (slot name), title, pages (n, count, url).
-    haspeople, people: the rooms' characters: name, text (what they say first; plain text).
+    haspeople, people: the rooms' characters: id, sceneid, name, text (what they say first; plain text), talk (the
+        "Talk to" button's label; the conversation is played in place by listview.js).
 
     Example context (json):
     {
@@ -158,7 +159,9 @@
     {{#haspeople}}
     <h3 class="h5">{{#str}}listcharacters, vrroomruntime_builtin{{/str}}</h3>
     <ul class="list-unstyled">
-        {{#people}}<li class="mb-2"><strong>{{name}}</strong>: {{text}}</li>{{/people}}
+        {{#people}}<li class="mb-3" data-region="vrroom-list-person" data-person="{{id}}" data-scene="{{sceneid}}"><strong>{{name}}</strong>
+            <div data-region="vrroom-list-talk" aria-live="polite"><p class="mb-1">{{text}}</p></div>
+            <button type="button" class="btn btn-outline-primary btn-sm" data-action="vrroom-list-talk">{{talk}}</button></li>{{/people}}
     </ul>
     {{/haspeople}}
     {{#hasscreens}}

@@ -577,10 +577,16 @@ final class editor_manager {
                     }
                 }
             }
-            // A character is something to talk to: "talk to X" is an interact objective on its id.
-            foreach ($scene['characters'] ?? [] as $character) {
+            // A character is something to talk to: "talk to X" is an interact objective on its id (the room's example
+            // people while the scene has none of its own).
+            foreach (\mod_vrroom\local\scene\room_characters::of($scene) as $character) {
                 if (is_array($character) && isset($character['id'])) {
                     $interactables[(string)$character['id']] = 'character';
+                    // Each ending of their conversation: "reach this ending" is an interact objective on
+                    // '<character id>-<ending>' (runtime characters.js records it so).
+                    foreach (self::dialogue_endings($character['dialogue'] ?? null) as $ending) {
+                        $interactables[$character['id'] . '-' . $ending] = 'characterending';
+                    }
                 }
             }
             foreach ($scene['props'] ?? [] as $prop) {
@@ -1330,6 +1336,24 @@ final class editor_manager {
     }
 
     /**
+     * The endings of a character's conversation (the ends its replies name), once each.
+     *
+     * @param mixed $dialogue The character's dialogue.
+     * @return string[]
+     */
+    public static function dialogue_endings($dialogue): array {
+        $found = [];
+        foreach (is_array($dialogue) && is_array($dialogue['lines'] ?? null) ? $dialogue['lines'] : [] as $line) {
+            foreach (is_array($line) && is_array($line['replies'] ?? null) ? $line['replies'] : [] as $reply) {
+                if (is_array($reply) && is_string($reply['end'] ?? null) && $reply['end'] !== '') {
+                    $found[$reply['end']] = true;
+                }
+            }
+        }
+        return array_keys($found);
+    }
+
+    /**
      * What the room editor needs of one exhibit package (exhibit_view::describe()).
      *
      * @param \stdClass $row The package.
@@ -1398,6 +1422,9 @@ final class editor_manager {
             'slots' => $def['slots'] ?? [],
             // Places a character can stand or sit: the room's role-play sides and seats.
             'spots' => self::character_spots($def),
+            // The room's example people (room_characters), shown until a teacher edits the people of the room.
+            'characters' => \mod_vrroom\local\scene\room_characters::examples_for(['type' => 'pack', 'pack' => $def['pack'],
+                'room' => $def['room']]),
             // The room's own role-play places ("Reset to the room's own places" in the editor).
             'roleplaces' => roleplaces::from_room($def['roleplay'] ?? []),
             // The room's creature templates (a teacher chooses how many cats, 0-6, and their coats).

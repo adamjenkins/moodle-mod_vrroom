@@ -391,7 +391,7 @@ class handler extends \core_xapi\handler {
                         }
                     }
                     // A character is talked to: "interacted" on its id, and on <id>-<ending> for a dialogue's ending.
-                    foreach ($scene['characters'] ?? [] as $character) {
+                    foreach (\mod_vrroom\local\scene\room_characters::of($scene) as $character) {
                         if (!is_array($character) || !isset($character['id'])) {
                             continue;
                         }
