@@ -63,7 +63,7 @@ final class environment_registry_polish_test extends \advanced_testcase {
         ];
         $room['stages'] = [['name' => 'stage', 'min' => [-2, 0, -9], 'max' => [2, 2, -7]]];
         $room['creatures'] = [['name' => 'cat', 'kind' => 'cat', 'coat' => 'ginger', 'home' => [1, 0, 1],
-            'perches' => [[0, 1, -2]], 'behaviour' => ['walk' => 0.5, 'rest' => [8, 40], 'floors' => true]]];
+            'perches' => [[0, 1, -2], ['at' => [1, 1, -2], 'from' => [1, 0, -1.2]]], 'behaviour' => ['walk' => 0.5, 'rest' => [8, 40], 'floors' => true]]];
         $room['seats'] = [
             ['name' => 'row1_seat1', 'position' => [-1, 0.45, 2], 'yaw' => 180, 'approach' => [-1, 0, 2.6], 'trigger' => 'chair-1'],
             ['name' => 'row1_seat2', 'position' => [1, 0.45, 2], 'yaw' => 180, 'approach' => [1, 0, 2.6]],
@@ -136,7 +136,8 @@ final class environment_registry_polish_test extends \advanced_testcase {
         $this->assertSame([['name' => 'stage', 'min' => [-2.0, 0.0, -9.0], 'max' => [2.0, 2.0, -7.0]]], $def['stages']);
         // The cat: defaults filled in (body), numbers as floats; no floor file, so no floor URL.
         $this->assertSame([['name' => 'cat', 'kind' => 'cat', 'coat' => 'ginger', 'home' => [1.0, 0.0, 1.0],
-            'perches' => [[0.0, 1.0, -2.0]], 'body' => ['radius' => 0.15, 'height' => 0.3],
+            'perches' => [['at' => [0.0, 1.0, -2.0], 'from' => null],
+                ['at' => [1.0, 1.0, -2.0], 'from' => [1.0, 0.0, -1.2]]], 'body' => ['radius' => 0.15, 'height' => 0.3],
             'behaviour' => ['walk' => 0.5, 'rest' => [8.0, 40.0], 'floors' => true]]], $def['creatures']);
         $this->assertNull($def['floorurl']);
 
@@ -268,6 +269,8 @@ final class environment_registry_polish_test extends \advanced_testcase {
                 'creatures[0].home must be a point inside bounds'],
             'creature rest' => ['creatures', [['name' => 'cat', 'kind' => 'cat', 'home' => [0, 0, 0],
                 'behaviour' => ['rest' => [40, 8]]]], 'creatures[0].behaviour.rest must be'],
+            'perch from too far' => ['creatures', [['name' => 'cat', 'kind' => 'cat', 'home' => [0, 0, 0],
+                'perches' => [['at' => [0, 1, -2], 'from' => [0, 0, 2]]]]], 'creatures[0].perches[0] must be'],
             'floor missing' => ['floor', 'floor.glb', 'floor does not exist inside the pack'],
             'seats not a list' => ['seats', ['a' => 1], 'seats must be a list'],
             'seat bad name' => ['seats', [['name' => 'Row 1'] + $seat], 'seats[0].name must match'],

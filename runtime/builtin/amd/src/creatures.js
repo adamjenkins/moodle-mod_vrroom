@@ -77,6 +77,17 @@ const random = (seed) => {
 };
 
 /**
+ * Whether a mesh is a decal: every material of it named "decal-…" (the room kit's convention).
+ *
+ * @param {Object} mesh THREE.Mesh.
+ * @returns {boolean}
+ */
+export const isDecal = (mesh) => {
+    const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    return list.length > 0 && list.every((m) => !!m && typeof m.name === 'string' && m.name.startsWith('decal-'));
+};
+
+/**
  * The yaw (Object3D.rotation.y; 0 faces -Z) of a direction on the floor.
  *
  * @param {number} dx X.
@@ -235,18 +246,26 @@ export const createCreatures = (THREE, env) => {
     };
 
     /**
-     * Go up to a perch at the end of a walk.
+     * Go up to a perch at the end of a walk: to the floor spot the room gives for it (from), else to the nearest
+     * reachable place round the point under it.
      *
      * @param {Object} c The creature.
-     * @param {number[]} perch The perch.
+     * @param {Object} place The perch {at, from (or null)}.
      * @returns {boolean} whether it set off
      */
-    const toPerch = (c, perch) => {
-        const foot = perchFoot(perch);
-        if (!foot) {
-            return false;
+    const toPerch = (c, place) => {
+        const perch = place.at;
+        let path = null;
+        if (place.from) {
+            path = nav.findPath(c.position, place.from);
+            const end = path && path.points.length ? path.points[path.points.length - 1] : null;
+            if (!end || Math.hypot(end[0] - place.from[0], end[2] - place.from[2]) > 0.3) {
+                path = null;
+            }
+        } else {
+            const foot = perchFoot(perch);
+            path = foot ? pathNear(c.position, foot) : null;
         }
-        const path = pathNear(c.position, foot);
         if (!path) {
             return false;
         }
@@ -436,7 +455,8 @@ export const createCreatures = (THREE, env) => {
                 }
                 floor = made || (handle && handle.walk) || null;
                 nav = createNav(THREE, {
-                    obstacles: env.obstacles,
+                    // Decals (the kit's "decal-" materials: shadow strips, marks) are pictures, not things in the way.
+                    obstacles: () => env.obstacles().filter((mesh) => !isDecal(mesh)),
                     walkmesh: () => floor,
                     bounds: () => (room ? room.bounds : null),
                     step: STEP,
@@ -473,7 +493,7 @@ export const createCreatures = (THREE, env) => {
         /**
          * The creatures now (for tests and pictures).
          *
-         * @returns {Object[]} [{name, mode, position, perch, state}]
+         * @returns {Object[]} [{name, mode, position, perch (where it sits, or null), state}]
          */
         list: () => creatures.map((c) => ({name: c.def.name, mode: c.mode, position: c.position.slice(),
             perch: c.perch ? c.perch.slice() : null, state: c.body.status().state})),

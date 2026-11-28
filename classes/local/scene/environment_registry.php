@@ -142,6 +142,12 @@ final class environment_registry {
     /** @var int Most perches (high points a creature jumps to) per creature. */
     public const MAX_PERCHES = 8;
 
+    /** @var float Farthest (m) across from a perch the floor spot it is jumped up to from may be. */
+    public const PERCH_ACROSS = 1.6;
+
+    /** @var float Highest (m) a perch may be above the floor spot it is jumped up to from. */
+    public const PERCH_UP = 1.6;
+
     /** @var string[] Creature kinds the runtime builds in code (VR Avatar's live/creature.js). */
     public const CREATURE_KINDS = ['cat'];
 
@@ -1391,11 +1397,15 @@ final class environment_registry {
                 $errors[] = "{$where}.home must be a point inside bounds";
             }
             $perches = $creature['perches'] ?? [];
-            if (
-                !is_array($perches) || !array_is_list($perches) || count($perches) > self::MAX_PERCHES
-                    || count(array_filter($perches, $inside)) !== count($perches)
-            ) {
-                $errors[] = "{$where}.perches must be a list of at most " . self::MAX_PERCHES . ' points inside bounds';
+            if (!is_array($perches) || !array_is_list($perches) || count($perches) > self::MAX_PERCHES) {
+                $errors[] = "{$where}.perches must be a list of at most " . self::MAX_PERCHES . ' perches';
+                $perches = [];
+            }
+            foreach ($perches as $j => $perch) {
+                if (!self::is_perch($perch, $inside)) {
+                    $errors[] = "{$where}.perches[{$j}] must be a point inside bounds, or {at, from} with from at most "
+                        . self::PERCH_ACROSS . ' m across and up to ' . self::PERCH_UP . ' m below at';
+                }
             }
             if (array_key_exists('body', $creature)) {
                 $body = $creature['body'];
@@ -1437,13 +1447,36 @@ final class environment_registry {
     }
 
     /**
+     * Whether a perch is a point inside the bounds, or {at, from}: the perch and the floor spot a creature jumps up to
+     * it from, near enough across and below it.
+     *
+     * @param mixed $perch The perch.
+     * @param callable $inside point → whether it is inside the bounds
+     * @return bool
+     */
+    private static function is_perch($perch, callable $inside): bool {
+        if (!is_array($perch) || !array_key_exists('at', $perch)) {
+            return $inside($perch);
+        }
+        $at = $perch['at'];
+        $from = $perch['from'] ?? null;
+        if (!$inside($at) || !$inside($from)) {
+            return false;
+        }
+        $up = $at[1] - $from[1];
+        return hypot($at[0] - $from[0], $at[2] - $from[2]) <= self::PERCH_ACROSS && $up > 0 && $up <= self::PERCH_UP;
+    }
+
+    /**
      * A room's creatures as the viewer gets them (numbers as floats, defaults filled in).
      *
      * @param array $raw manifest room (checked)
      * @return array
      */
     private static function def_creatures(array $raw): array {
-        $points = fn($list) => array_map(fn($p) => array_map('floatval', $p), $list);
+        $points = fn($list) => array_map(fn($p) => isset($p['at'])
+            ? ['at' => array_map('floatval', $p['at']), 'from' => array_map('floatval', $p['from'])]
+            : ['at' => array_map('floatval', $p), 'from' => null], $list);
         $out = [];
         foreach ($raw['creatures'] ?? [] as $creature) {
             $behaviour = $creature['behaviour'] ?? [];
