@@ -409,6 +409,8 @@ export const init = (region, model, context, deps) => {
         }).then(({html, js}) => {
             if (!destroyed) {
                 Templates.replaceNodeContents(region, html, js);
+                // Named by its heading once the heading is there (the page's template has none to point at).
+                region.setAttribute('aria-labelledby', region.id ? region.id + '-heading' : 'vrroom-editor-slots-heading');
             }
             return null;
         }).catch(Notification.exception);

@@ -220,6 +220,8 @@ export const init = (region, model, context, deps) => {
         const heading = document.createElement('h3');
         heading.className = 'h6 mt-2 mb-1';
         heading.id = (region.id || 'vrroom-editor-characters') + '-heading';
+        // Named by its heading once the heading is there (the page's template has none to point at).
+        region.setAttribute('aria-labelledby', heading.id);
         heading.textContent = str.editorcharacters;
         const help = document.createElement('p');
         help.className = 'small text-body-secondary mb-1';

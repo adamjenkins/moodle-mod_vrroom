@@ -88,10 +88,10 @@ function xmldb_vrroom_upgrade(int $oldversion): bool {
         $table->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE, null);
         $table->add_field('vrroomid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
         $table->add_field('screen', XMLDB_TYPE_CHAR, '60', null, XMLDB_NOTNULL, null, null);
-        $table->add_field('title', XMLDB_TYPE_CHAR, '255', null, XMLDB_NOTNULL, null, '');
+        $table->add_field('title', XMLDB_TYPE_CHAR, '255', null, XMLDB_NOTNULL, null, null);
         $table->add_field('pages', XMLDB_TYPE_INTEGER, '6', null, XMLDB_NOTNULL, null, '0');
         $table->add_field('state', XMLDB_TYPE_CHAR, '10', null, XMLDB_NOTNULL, null, 'preparing');
-        $table->add_field('error', XMLDB_TYPE_CHAR, '40', null, XMLDB_NOTNULL, null, '');
+        $table->add_field('error', XMLDB_TYPE_CHAR, '40', null, XMLDB_NOTNULL, null, null);
         $table->add_field('userid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
         $table->add_field('timecreated', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
         $table->add_field('timemodified', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
@@ -121,9 +121,9 @@ function xmldb_vrroom_upgrade(int $oldversion): bool {
         $table->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE, null);
         $table->add_field('vrroomid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
         $table->add_field('packageid', XMLDB_TYPE_CHAR, '40', null, XMLDB_NOTNULL, null, null);
-        $table->add_field('version', XMLDB_TYPE_CHAR, '20', null, XMLDB_NOTNULL, null, '');
+        $table->add_field('version', XMLDB_TYPE_CHAR, '20', null, XMLDB_NOTNULL, null, null);
         $table->add_field('kind', XMLDB_TYPE_CHAR, '10', null, XMLDB_NOTNULL, null, 'room');
-        $table->add_field('title', XMLDB_TYPE_CHAR, '255', null, XMLDB_NOTNULL, null, '');
+        $table->add_field('title', XMLDB_TYPE_CHAR, '255', null, XMLDB_NOTNULL, null, null);
         $table->add_field('sha256', XMLDB_TYPE_CHAR, '64', null, XMLDB_NOTNULL, null, null);
         $table->add_field('manifest', XMLDB_TYPE_TEXT, null, null, XMLDB_NOTNULL, null, null);
         $table->add_field('userid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
@@ -135,6 +135,25 @@ function xmldb_vrroom_upgrade(int $oldversion): bool {
             $dbman->create_table($table);
         }
         upgrade_mod_savepoint(true, 2026112801, 'vrroom');
+    }
+
+    if ($oldversion < 2026112802) {
+        // No empty-string default on a NOT NULL text column (XMLDB warns of it, and moodle-plugin-ci stops on the
+        // warning): every insert gives these a value, so the default is dropped and the columns stay NOT NULL.
+        $columns = [
+            ['vrroom_decks', 'title', '255'],
+            ['vrroom_decks', 'error', '40'],
+            ['vrroom_packages', 'version', '20'],
+            ['vrroom_packages', 'title', '255'],
+        ];
+        foreach ($columns as [$tablename, $fieldname, $length]) {
+            $table = new xmldb_table($tablename);
+            $field = new xmldb_field($fieldname, XMLDB_TYPE_CHAR, $length, null, XMLDB_NOTNULL, null, null);
+            if ($dbman->field_exists($table, $field)) {
+                $dbman->change_field_default($table, $field);
+            }
+        }
+        upgrade_mod_savepoint(true, 2026112802, 'vrroom');
     }
 
     return true;

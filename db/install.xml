@@ -143,10 +143,10 @@
         <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
         <FIELD NAME="vrroomid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="The activity."/>
         <FIELD NAME="screen" TYPE="char" LENGTH="60" NOTNULL="true" SEQUENCE="false" COMMENT="Name of the room's screen slot the deck is shown on."/>
-        <FIELD NAME="title" TYPE="char" LENGTH="255" NOTNULL="true" DEFAULT="" SEQUENCE="false" COMMENT="The uploaded file's name."/>
+        <FIELD NAME="title" TYPE="char" LENGTH="255" NOTNULL="true" SEQUENCE="false" COMMENT="The uploaded file's name."/>
         <FIELD NAME="pages" TYPE="int" LENGTH="6" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Number of rendered pages (0 until ready)."/>
         <FIELD NAME="state" TYPE="char" LENGTH="10" NOTNULL="true" DEFAULT="preparing" SEQUENCE="false" COMMENT="preparing, ready or failed."/>
-        <FIELD NAME="error" TYPE="char" LENGTH="40" NOTNULL="true" DEFAULT="" SEQUENCE="false" COMMENT="Why rendering failed: a mod_vrroom string key."/>
+        <FIELD NAME="error" TYPE="char" LENGTH="40" NOTNULL="true" SEQUENCE="false" COMMENT="Why rendering failed: a mod_vrroom string key."/>
         <FIELD NAME="userid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Who uploaded the deck."/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
@@ -165,9 +165,9 @@
         <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
         <FIELD NAME="vrroomid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="The activity whose copy this is, or 0 for the site library."/>
         <FIELD NAME="packageid" TYPE="char" LENGTH="40" NOTNULL="true" SEQUENCE="false" COMMENT="The package's id (package.json id)."/>
-        <FIELD NAME="version" TYPE="char" LENGTH="20" NOTNULL="true" DEFAULT="" SEQUENCE="false" COMMENT="The package's version (x.y.z)."/>
+        <FIELD NAME="version" TYPE="char" LENGTH="20" NOTNULL="true" SEQUENCE="false" COMMENT="The package's version (x.y.z)."/>
         <FIELD NAME="kind" TYPE="char" LENGTH="10" NOTNULL="true" DEFAULT="room" SEQUENCE="false" COMMENT="room (exhibit later)."/>
-        <FIELD NAME="title" TYPE="char" LENGTH="255" NOTNULL="true" DEFAULT="" SEQUENCE="false" COMMENT="The English title, for lists."/>
+        <FIELD NAME="title" TYPE="char" LENGTH="255" NOTNULL="true" SEQUENCE="false" COMMENT="The English title, for lists."/>
         <FIELD NAME="sha256" TYPE="char" LENGTH="64" NOTNULL="true" SEQUENCE="false" COMMENT="SHA-256 of the uploaded file: what an activity pins."/>
         <FIELD NAME="manifest" TYPE="text" NOTNULL="true" SEQUENCE="false" COMMENT="The checked package.json, the room as a pack room, the texts and the models' stats (JSON)."/>
         <FIELD NAME="userid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Who uploaded it."/>

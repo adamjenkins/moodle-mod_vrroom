@@ -138,6 +138,12 @@ final class package_form {
      */
     public static function save(\stdClass $formdata, \context_module $context, string $field, string $choicefield): void {
         global $USER;
+        $choice = (string)($formdata->$choicefield ?? '');
+        $libraryid = $choice === self::CHOICE ? 0 : environment_registry::library_package($choice);
+        if ($choice !== self::CHOICE && !$libraryid) {
+            // Nothing to keep: a built-in room, an upload of a bare model, or a package the activity has already.
+            return;
+        }
         $vrroomid = (int)($formdata->vrroomid ?? 0) ?: (int)get_coursemodule_from_id(
             'vrroom',
             $context->instanceid,
@@ -145,7 +151,6 @@ final class package_form {
             false,
             MUST_EXIST
         )->instance;
-        $choice = (string)($formdata->$choicefield ?? '');
         if ($choice === self::CHOICE) {
             $zip = self::draft_file((int)($formdata->$field ?? 0));
             if ($zip === null) {
@@ -158,7 +163,6 @@ final class package_form {
             $formdata->$choicefield = self::key(package_store::get($result['id']));
             return;
         }
-        $libraryid = environment_registry::library_package($choice);
         if ($libraryid) {
             $formdata->$choicefield = self::key(package_store::get(package_store::copy_to_activity(
                 $libraryid,
