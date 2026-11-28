@@ -33,6 +33,7 @@ import {SCHEMA, COLOURS, HAIR_COLOURS, SKIN_TONES, CHOICES, FLAGS, DEFAULT_APPEA
     selectTintMaterials, fitScreen, devicePitch, lightPulse, shellScale, earCutBottom, loadCostume, clearCostumes,
     STUBBLE_STOPS, stubbleBand, MODEL_HATS, ASSET_NAMES, COSTUME_SCHEMA, HAND_STYLES, HAND_TRIANGLES_MAX, HAND_SHAPES,
     handTriangles, handGeometry, handHasCuff, gestureWeights, showsRay, restingHand, hatCover, faceHeights,
+    RETIRED_OUTFITS, npcLook,
 } from '../../runtime/builtin/amd/src/live/avatarmodel.js';
 import {shoulderPoint, armDrop} from '../../runtime/builtin/amd/src/live/avatarbody.js';
 import * as HANDS from '../../runtime/builtin/amd/src/live/avatarhands.js';
@@ -407,7 +408,7 @@ test('every value of every choice is kept; values of another key are not', () =>
 });
 
 test('outfit is none or a costume id; anything else is none', () => {
-    ['suit-tie', 'mini-female-f', 'device-tv', 'lalobot', 'captain', 'none'].forEach((value) => {
+    ['device-laptop', 'device-tv', 'some-model-b', 'captain', 'none'].forEach((value) => {
         assert.equal(cleanAppearance({schema: SCHEMA, outfit: value}).outfit, value, value);
         assert.equal(cleanCostumeId(value), value);
     });
@@ -1798,7 +1799,7 @@ test('an outfit whose model is missing or fails to load leaves the look without 
     const plain = build(design({hair: 'mohawk'})).avatar;
     const count = triangles(plain.group);
     plain.dispose();
-    const bare = await dressed({hair: 'mohawk', outfit: 'suit-tie'}, {});
+    const bare = await dressed({hair: 'mohawk', outfit: 'some-model-b'}, {});
     const failed = await dressed({hair: 'mohawk', outfit: 'missing'}, {outfit: URLS.missing}, {onError: () => null});
     const counts = [triangles(bare.group), triangles(failed.group)];
     bare.dispose();
@@ -2012,6 +2013,31 @@ test('retired costumes and the old pirate hat fall back to their replacements', 
     const avatar = createAvatar(THREE, old({outfit: 'pirate-captain', hat: 'pirate'}), {name: 'Old', seed: 'o'});
     assert.equal(avatar.group.getObjectByName('hat') !== undefined, true, 'the tricorne is built');
     avatar.dispose();
+});
+
+test('the one-piece models whose arms could not move become costumes made in code, for people and characters', () => {
+    const old = (changes) => cleanAppearance({schema: SCHEMA, body: 'broad', color: 'teal', ...changes});
+    const minis = ['a', 'b', 'c', 'd', 'e', 'f'].flatMap((c) => ['mini-male-' + c, 'mini-female-' + c]);
+    const gone = [...minis, 'business-dude', 'suit-tie', 'sunflower', 'cactus', 'alien-green', 'alien-pink', 'lalobot',
+        'robot-screen'];
+    assert.equal(Object.keys(RETIRED_OUTFITS).length, 22);
+    gone.forEach((id) => {
+        const target = RETIRED_OUTFITS[id];
+        assert.ok(target === 'none' || WARDROBE.COSTUMES.includes(target), `${id} → ${target}`);
+        assert.equal(old({outfit: id}).outfit, target, id);
+        assert.equal(old({outfit: id}).color, 'teal', 'the person\'s colours are kept');
+    });
+    assert.equal(old({outfit: 'business-dude'}).outfit, 'suit');
+    assert.equal(old({outfit: 'alien-green'}).outfit, 'astronaut');
+    assert.equal(old({outfit: 'mini-female-c'}).outfit, 'skirt');
+    // The screens stay.
+    ['device-laptop', 'device-monitor', 'device-tv', 'device-computer'].forEach((id) => assert.equal(old({outfit: id}).outfit, id));
+    // A teacher's character placed with a removed model wears its replacement, with arms that wave.
+    const npc = createAvatar(THREE, null, {name: 'Maya', seed: 'maya-1', mode: 'npc'});
+    assert.equal(cleanAppearance(npcLook('suit-tie', 0.4)).outfit, 'suit');
+    npc.setLook({costume: 'suit-tie'});
+    assert.ok(npc.gesture('wave') > 0, 'the replacement waves');
+    npc.dispose();
 });
 
 test('a scripted character: a look from a costume, gestures that blend and end, talking, looking at a point', () => {

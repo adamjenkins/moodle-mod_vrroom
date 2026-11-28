@@ -247,8 +247,22 @@ export const npcLook = (costume, seed) => {
 /** The hat a costume brings when nothing else is on the head (avatarwardrobe), for the designer. */
 export const COSTUME_HATS = WARDROBE.COSTUME_HATS;
 
-/** Retired costumes → the costume that replaces them (blocky-* become the plain clothes). */
-export const RETIRED_OUTFITS = Object.freeze({'pirate-captain': 'captain', 'pirate-woman': 'deckhand'});
+/**
+ * Retired costume models → the costume that replaces them: the pirates (2026-11-27), and the one-piece
+ * models whose arms could not move (2026-11-28) the costume made in code nearest to each, or the plain
+ * clothes ('none'). blocky-* become the plain clothes too (cleanAppearance()). The same list as
+ * local_vravatar's design::RETIRED_OUTFITS, so the designer, rooms and characters read old looks alike.
+ */
+export const RETIRED_OUTFITS = Object.freeze({
+    'pirate-captain': 'captain', 'pirate-woman': 'deckhand',
+    'business-dude': 'suit', 'suit-tie': 'suit',
+    'mini-male-a': 'summer', 'mini-male-b': 'summer', 'mini-male-c': 'police', 'mini-male-d': 'suit',
+    'mini-male-e': 'tracksuit', 'mini-male-f': 'explorer',
+    'mini-female-a': 'summer', 'mini-female-b': 'summer', 'mini-female-c': 'skirt', 'mini-female-d': 'office',
+    'mini-female-e': 'office', 'mini-female-f': 'explorer',
+    'sunflower': 'none', 'cactus': 'none', 'alien-green': 'astronaut', 'alien-pink': 'astronaut',
+    'lalobot': 'none', 'robot-screen': 'none',
+});
 
 /** A costume id: lower-case letters and digits in words joined by hyphens, at most 40 characters. */
 export const COSTUME_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
