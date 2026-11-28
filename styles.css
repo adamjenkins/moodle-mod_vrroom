@@ -357,3 +357,17 @@
 .vrroom-editor .vrroom-editor-stage canvas.vrroom-editor-walking {
     cursor: grab;
 }
+
+/* The larger preview: the whole editor fills the window, over the page's header and its sticky footer. */
+
+.vrroom-editor.vrroom-editor-large {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 1045;
+    overflow: auto;
+    padding: 0.5rem 1rem;
+    background-color: var(--bs-body-bg, #fff);
+}

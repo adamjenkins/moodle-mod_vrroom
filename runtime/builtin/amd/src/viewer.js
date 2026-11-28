@@ -2745,6 +2745,8 @@ const run = (p) => {
             const standing = controls.getPosition();
             coach.update(controls.getYaw(), standing);
             roleplay.update(standing);
+            // At a lectern with slides the role shows as its chip only: its card would cover the lectern's monitor.
+            roleplay.setCompact(screens.atAnyLectern(standing));
         }
         guide.update(dt);
         slides.update(dt);

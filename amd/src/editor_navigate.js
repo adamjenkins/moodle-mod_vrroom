@@ -47,6 +47,12 @@ const PLANCUT = 2.3;
 /** @var {Object} The pointer over a staircase: which way a click goes. */
 const STAIRCURSORS = {up: 'n-resize', down: 's-resize'};
 
+/** @var {number[]} The heights below and above a floor that count as that floor's walkable area (m). */
+const FLOORBAND = [0.4, 0.6];
+
+/** @var {number} Margin round a floor's walkable area when the Overview and the Plan frame it (m). */
+const FRAMEMARGIN = 1;
+
 /** @var {number} How far in front of a thing the Walk view stands to show it (m). */
 const SHOWDISTANCE = 2.2;
 
@@ -300,18 +306,52 @@ export const createNavigator = (THREE, env) => {
     };
 
     /**
-     * How high above a floor the plan's camera stands to see the room's width.
+     * The chosen floor's walkable area on the ground (its walk mesh's triangles at that floor's height), with a margin;
+     * without a walk mesh, the room's bounds. Not the model's whole ground (a road, a car park, lawns).
+     *
+     * @returns {Object|null} {min: [x, z], max: [x, z]}
+     */
+    const floorBox = () => {
+        const handle = env.handle();
+        const wm = walkmesh();
+        const y = levels()[level].y;
+        let box = wm && typeof wm.extent === 'function' ? wm.extent(y - FLOORBAND[0], y + FLOORBAND[1]) : null;
+        if (!box) {
+            const b = handle && handle.environment ? handle.environment.bounds : null;
+            if (!b || !Array.isArray(b.min) || !Array.isArray(b.max)) {
+                return null;
+            }
+            box = {min: [b.min[0], b.min[2]], max: [b.max[0], b.max[2]]};
+        }
+        return {min: [box.min[0] - FRAMEMARGIN, box.min[1] - FRAMEMARGIN],
+            max: [box.max[0] + FRAMEMARGIN, box.max[1] + FRAMEMARGIN]};
+    };
+
+    /**
+     * How far the camera stands from the floor to see all of its walkable area in the preview (x across, z up the
+     * view).
      *
      * @returns {number} Metres.
      */
     const planHeight = () => {
-        const handle = env.handle();
-        const b = handle && handle.environment ? handle.environment.bounds : null;
-        if (!b || !Array.isArray(b.min) || !Array.isArray(b.max)) {
+        const box = floorBox();
+        if (!box) {
             return 14;
         }
-        const extent = Math.max(b.max[0] - b.min[0], b.max[2] - b.min[2]);
-        return Math.max(6, Math.min(80, extent * 0.95 / Math.tan(camera.fov * Math.PI / 360)));
+        const tanv = Math.tan(camera.fov * Math.PI / 360);
+        const tanh = tanv * Math.max(0.1, camera.aspect || 1);
+        const fit = Math.max((box.max[1] - box.min[1]) / 2 / tanv, (box.max[0] - box.min[0]) / 2 / tanh);
+        return Math.max(4, Math.min(120, fit));
+    };
+
+    /**
+     * The middle of the chosen floor's walkable area.
+     *
+     * @returns {Object} {x, z}
+     */
+    const floorMiddle = () => {
+        const box = floorBox();
+        return box ? {x: (box.min[0] + box.max[0]) / 2, z: (box.min[1] + box.max[1]) / 2} : {x: 0, z: 0};
     };
 
     /**
@@ -335,7 +375,7 @@ export const createNavigator = (THREE, env) => {
      */
     const overviewOver = (at, f) => {
         const y = levels()[level].y;
-        const back = Math.max(6, planHeight() * 0.45);
+        const back = Math.max(5, planHeight() * 0.75);
         const dx = f ? -f.x : 0;
         const dz = f ? -f.z : 1;
         orbit.target.set(at.x, y, at.z);
@@ -376,9 +416,11 @@ export const createNavigator = (THREE, env) => {
         }
         setOrbitFor();
         if (next === 'plan') {
-            planOver(at.x, at.z);
+            // The whole of the chosen floor.
+            const middle = floorMiddle();
+            planOver(middle.x, middle.z);
         } else if (next === 'overview' && before !== 'overview') {
-            overviewOver(at, before === 'plan' ? null : facing().direction);
+            overviewOver(floorMiddle(), before === 'plan' ? null : facing().direction);
         }
         showButtons();
         if (typeof env.onView === 'function') {
@@ -498,10 +540,11 @@ export const createNavigator = (THREE, env) => {
         level = chosen;
         if (view === 'plan') {
             setOrbitFor();
-            planOver(orbit.target.x, orbit.target.z);
+            const middle = floorMiddle();
+            planOver(middle.x, middle.z);
         } else if (view === 'overview') {
             setOrbitFor();
-            overviewOver({x: orbit.target.x, z: orbit.target.z}, facing().direction);
+            overviewOver(floorMiddle(), facing().direction);
         } else if (view === 'walk') {
             // The floor's own start when it has one, else straight up or down from here.
             const p = controls.getPosition();

@@ -392,6 +392,43 @@ const layoutPhotoOnly = (root) => {
 const MIN_STAGE_HEIGHT = 420;
 
 /**
+ * How much of the window's bottom the page's fixed sticky footer covers (px).
+ *
+ * @returns {number}
+ */
+const bottomBar = () => {
+    let covered = 0;
+    document.querySelectorAll('#sticky-footer, .stickyfooter').forEach((bar) => {
+        const style = window.getComputedStyle(bar);
+        const rect = bar.getBoundingClientRect();
+        if (style.position === 'fixed' && style.display !== 'none' && rect.height > 0) {
+            covered = Math.max(covered, window.innerHeight - rect.top);
+        }
+    });
+    return Math.max(0, Math.round(covered));
+};
+
+/**
+ * Switch the larger preview on or off: the whole editor (toolbar, list, preview and details) fills the window,
+ * over the page's header and footer; Esc or the button again comes back.
+ *
+ * @param {HTMLElement} root Editor root.
+ * @param {boolean} on Larger.
+ */
+const setLarge = (root, on) => {
+    root.classList.toggle('vrroom-editor-large', on);
+    root.querySelectorAll('[data-action="vrroom-editor-large"]').forEach((button) => {
+        button.setAttribute('aria-pressed', on ? 'true' : 'false');
+        const label = button.querySelector('[data-region="vrroom-editor-largelabel"]');
+        if (label) {
+            label.textContent = on ? button.dataset.labelOff : button.dataset.labelOn;
+        }
+    });
+    // The preview's height follows (fitStage listens to resize).
+    window.dispatchEvent(new Event('resize'));
+};
+
+/**
  * Keep the 3D preview as tall as the window below its top (at least MIN_STAGE_HEIGHT), so that it fills
  * the first screen: sets --vrroom-editor-stage-height on the root, which styles.css gives the canvas.
  *
@@ -407,9 +444,12 @@ const fitStage = (root) => {
         if (!canvas.isConnected || canvas.offsetParent === null) {
             return;
         }
-        const top = canvas.getBoundingClientRect().top + window.scrollY;
-        // A little room below for the photo help line.
-        const height = Math.max(MIN_STAGE_HEIGHT, Math.round(window.innerHeight - top - 40));
+        // In the larger preview the editor is fixed over the page: its top is the canvas's place in the window.
+        const large = root.classList.contains('vrroom-editor-large');
+        const top = canvas.getBoundingClientRect().top + (large ? 0 : window.scrollY);
+        // A little room below for the photo help line, and none of it under the page's sticky footer (its
+        // Previous and Next bar), which would hide the preview's hint and "?".
+        const height = Math.max(MIN_STAGE_HEIGHT, Math.round(window.innerHeight - top - (large ? 16 : 40 + bottomBar())));
         const value = `${height}px`;
         if (value !== last) {
             last = value;
@@ -1623,9 +1663,19 @@ const start = (root, api, response, strings) => {
                 e.preventDefault();
                 leave(button);
                 break;
+            case 'vrroom-editor-large':
+                setLarge(root, !root.classList.contains('vrroom-editor-large'));
+                break;
             case 'vrroom-editor-empty-add':
                 addScene(features.photoonly ? 'photo' : 'preset', button);
                 break;
+        }
+    });
+    // Esc leaves the larger preview (not while typing in a field or with a dialogue open).
+    root.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && root.classList.contains('vrroom-editor-large') && !document.querySelector('.modal.show')
+                && !e.target.closest('input, textarea, select, [contenteditable="true"]')) {
+            setLarge(root, false);
         }
     });
     window.addEventListener('beforeunload', (e) => {

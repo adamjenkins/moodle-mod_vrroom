@@ -88,7 +88,7 @@ export const atLectern = (lectern, p) => {
  * @param {Object} env {camera, canvas, decks (by screen name), position() (the walker's feet), announce(text),
  *     isXr(), mayPresent(atLectern) (default: yes), share(screen, page) (live rooms), helpLines}
  * @returns {Object} {setRoom(root, ...environments), click(ndc), select(object), page(screen, page, remote),
- *     atLectern(screen, feet), current(screen), dispose()}
+ *     atLectern(screen, feet), atAnyLectern(feet), current(screen), dispose()}
  */
 export const createScreens = (THREE, env) => {
     const raycaster = new THREE.Raycaster();
@@ -479,6 +479,16 @@ export const createScreens = (THREE, env) => {
          */
         atLectern(name, p) {
             return lecterns.some((l) => l.screen === name && atLectern(l, p));
+        },
+
+        /**
+         * Whether a floor point is at a lectern whose screen shows a deck.
+         *
+         * @param {number[]} p [x, y, z] feet.
+         * @returns {boolean}
+         */
+        atAnyLectern(p) {
+            return Array.isArray(p) && lecterns.some((l) => atLectern(l, p));
         },
 
         /**

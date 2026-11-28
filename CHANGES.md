@@ -4,7 +4,8 @@
 
 - **The lectern's laptop shows the slide**: in a room whose lectern has a monitor (the lecture hall's laptop), the
   presenter sees on it the same page as the wall screen, fitted the same way with black bars, unlit so the room's
-  lights cause no glare, and dark until there is a page. In a live room, a page changed by someone else stays for
+  lights cause no glare, and dark until there is a page. At a lectern with slides, a role-play role shows as its
+  chip only, so its card does not cover the monitor. In a live room, a page changed by someone else stays for
   everyone (before, the next update from a person who had changed pages earlier could turn everyone back to that
   person's last page).
 - **Move round the room in the room editor**: a switch over the 3D preview chooses how you see the room. **Walk**
@@ -16,6 +17,9 @@
   wall; "Put it where I am standing" puts a station or a start point at your feet; choosing a thing in the list
   takes the view to it; "Go to start point" goes back. A hint over the preview says what the current view does,
   and "?" lists every key. The gizmo keys are now 1, 2 and 3 (W, E and R still work outside Walk, where they walk).
+  The Overview and the Plan open on the chosen floor's walkable area, not the whole model's ground; "Larger preview"
+  makes the editor fill the window (Esc or "Normal size" brings it back), and the preview no longer reaches under
+  the page's sticky footer.
 - **Upload a room file**: a whole room (a .vrpack room package, with its preview, seats, picture slots and stages)
   can be uploaded where an activity's surroundings are chosen: in the gallery walk and empty-room settings ("Upload a
   room file (.vrpack)") and in the room editor's Surroundings list. The file is checked first and refused with every

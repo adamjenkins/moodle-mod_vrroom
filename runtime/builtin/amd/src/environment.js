@@ -718,6 +718,31 @@ export const createWalk = (THREE, root) => {
             return null;
         },
 
+        /**
+         * The box on the ground (x and z) of the walkable floor between two heights: one floor of the room (the room
+         * editor frames its views on it).
+         *
+         * @param {number} lo Lowest height of a triangle's middle.
+         * @param {number} hi Highest.
+         * @returns {Object|null} {min: [x, z], max: [x, z]}, or null when no floor is there.
+         */
+        extent(lo, hi) {
+            const box = {min: [Infinity, Infinity], max: [-Infinity, -Infinity]};
+            for (let o = 0; o < tris.length; o += 9) {
+                const y = (tris[o + 1] + tris[o + 4] + tris[o + 7]) / 3;
+                if (y < lo || y > hi) {
+                    continue;
+                }
+                for (let k = 0; k < 9; k += 3) {
+                    box.min[0] = Math.min(box.min[0], tris[o + k]);
+                    box.max[0] = Math.max(box.max[0], tris[o + k]);
+                    box.min[1] = Math.min(box.min[1], tris[o + k + 2]);
+                    box.max[1] = Math.max(box.max[1], tris[o + k + 2]);
+                }
+            }
+            return box.min[0] === Infinity ? null : box;
+        },
+
         /** Release the mesh. */
         dispose() {
             meshes.forEach((mesh) => mesh.geometry.dispose());

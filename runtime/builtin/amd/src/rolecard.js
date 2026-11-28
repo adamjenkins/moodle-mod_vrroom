@@ -92,7 +92,7 @@ export const spotsOf = (entries) => {
  * Create the role-play layer of a 3D stage.
  *
  * @param {HTMLElement} root The viewer root (holding the vrroom-rolebadge and vrroom-rolecard regions).
- * @returns {Object} {setRoom(parent, ...environments), update(position), hide(), dispose()}
+ * @returns {Object} {setRoom(parent, ...environments), update(position), setCompact(on), isOpen(), hide(), dispose()}
  */
 export const createRolePlay = (root) => {
     const badge = region(root, 'vrroom-rolebadge');
@@ -106,6 +106,8 @@ export const createRolePlay = (root) => {
     let shown = null;
     let closedkey = null;
     let sequence = 0;
+    // Only the role's chip, not its card (the student stands at a lectern with slides: the card would hide them).
+    let compact = false;
     const local = new THREE.Vector3();
 
     const clearRings = () => {
@@ -151,7 +153,7 @@ export const createRolePlay = (root) => {
             }
             if (card && cardtext) {
                 cardtext.textContent = spot.role.prompt;
-                card.classList.toggle('d-none', !spot.role.prompt || closedkey === spot.key);
+                card.classList.toggle('d-none', !spot.role.prompt || closedkey === spot.key || compact);
             }
             return undefined;
         }).catch((error) => Log.debug(error));
@@ -249,6 +251,22 @@ export const createRolePlay = (root) => {
                 closedkey = null;
             }
             show(best);
+        },
+
+        /**
+         * Show only the role's chip (on) or its card too (off), as when the student stands at a lectern with slides
+         * showing: the card would cover the lectern's monitor.
+         *
+         * @param {boolean} on Only the chip.
+         */
+        setCompact(on) {
+            if (on === compact) {
+                return;
+            }
+            compact = on;
+            if (card && shown && shown.role && shown.role.prompt && closedkey !== shown.key) {
+                card.classList.toggle('d-none', compact);
+            }
         },
 
         /**
