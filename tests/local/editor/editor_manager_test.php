@@ -806,7 +806,7 @@ final class editor_manager_test extends \advanced_testcase {
         $file = self::store_file($context, 'test', 7, 'g.glb', 'mod_vrroom', $external);
         $this->assertFalse(editor_manager::is_glb($file));
         $problem = (string)editor_manager::glb_problem($file);
-        $this->assertStringContainsString('g.glb buffers[0] points to an external file or address', $problem);
+        $this->assertStringContainsString('g.glb keeps part of the model outside the file (an external file or address)', $problem);
     }
 
     /**

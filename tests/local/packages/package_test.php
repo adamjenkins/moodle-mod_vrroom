@@ -98,7 +98,9 @@ final class package_test extends \advanced_testcase {
         $zip = $this->broken(fn($z) => $z->addFromString('room.glb', self::glb(['asset' => ['version' => '2.0'],
             'buffers' => [['uri' => 'https://example.invalid/room.bin', 'byteLength' => 4]]])));
         $this->assertStringContainsString('room.glb', $this->refusal($zip));
-        $this->assertStringContainsString('buffers[0] points to an external file or address', $this->refusal($zip));
+        $refusal = $this->refusal($zip);
+        $this->assertStringContainsString('keeps part of the model outside the file (an external file or address)', $refusal);
+        $this->assertStringContainsString('In the file: buffers[0]', $refusal);
     }
 
     public function test_path_traversal_refused(): void {
@@ -137,7 +139,7 @@ final class package_test extends \advanced_testcase {
     }
 
     public function test_store_library_copy_and_room(): void {
-        global $CFG;
+        global $CFG, $DB;
         require_once($CFG->dirroot . '/course/lib.php');
         $this->resetAfterTest();
         $this->setAdminUser();
@@ -163,11 +165,34 @@ final class package_test extends \advanced_testcase {
         $this->assertNull(package_store::file($row, '../room.glb'));
         $this->assertSame(0, environment_registry::library_package(environment_registry::PACKAGE_PREFIX . $copy . '/cafe-bar'));
 
-        // Duplicating the activity (backup and restore) carries its copy, checked again, to the new activity.
+        // The activity's room uses its copy (as the settings form and the editor leave it).
+        $env = ['type' => 'pack', 'pack' => environment_registry::PACKAGE_PREFIX . $copy, 'room' => 'cafe-bar'];
+        $scenes = $DB->get_records('vrroom_scenes', ['vrroomid' => $vrroom->id]);
+        $this->assertNotEmpty($scenes);
+        foreach ($scenes as $row) {
+            $scene = json_decode($row->scenejson, true);
+            $scene['environment'] = $env;
+            $DB->set_field('vrroom_scenes', 'scenejson', json_encode($scene), ['id' => $row->id]);
+        }
+        $config = json_decode((string)$DB->get_field('vrroom', 'templateconfig', ['id' => $vrroom->id]), true) ?: [];
+        $config['environment'] = $env['pack'] . '/cafe-bar';
+        $DB->set_field('vrroom', 'templateconfig', json_encode($config), ['id' => $vrroom->id]);
+
+        // Duplicating the activity (backup and restore) carries its copy, checked again, to the new activity, and the
+        // new activity's rooms and template point at the new copy (pkg<old> -> pkg<new>).
         $newcm = \core_courseformat\formatactions::cm($course->id)->duplicate((int)$vrroom->cmid);
         $restored = package_store::list((int)$newcm->instance);
         $this->assertCount(1, $restored);
-        $this->assertNotNull(package_store::file(package_store::get((int)$restored[0]->id), 'room.glb'));
+        $newid = (int)$restored[0]->id;
+        $this->assertNotSame($copy, $newid);
+        $this->assertNotNull(package_store::file(package_store::get($newid), 'room.glb'));
+        $newkey = environment_registry::PACKAGE_PREFIX . $newid;
+        foreach ($DB->get_records('vrroom_scenes', ['vrroomid' => $newcm->instance]) as $row) {
+            $this->assertSame($newkey, json_decode($row->scenejson, true)['environment']['pack']);
+        }
+        $newconfig = json_decode((string)$DB->get_field('vrroom', 'templateconfig', ['id' => $newcm->instance]), true);
+        $this->assertSame($newkey . '/cafe-bar', $newconfig['environment']);
+        $this->assertNotNull(environment_registry::get($newkey . '/cafe-bar'));
 
         // Removing the library's package leaves the activity's copy.
         package_store::delete($libraryid);

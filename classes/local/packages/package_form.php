@@ -184,7 +184,7 @@ final class package_form {
         $lines = [get_string('packagerefusedintro', 'mod_vrroom')];
         foreach ($errors as $error) {
             $where = $error['file'] === '' ? get_string('packagethepackage', 'mod_vrroom') : $error['file'];
-            $lines[] = '• ' . $where . ($error['key'] !== '' ? ' [' . $error['key'] . ']' : '') . ': ' . $error['message'];
+            $lines[] = '• ' . $where . ($error['key'] !== '' ? ', "' . $error['key'] . '"' : '') . ': ' . $error['message'];
         }
         return implode("\n", $lines);
     }

@@ -362,8 +362,9 @@ final class package_reader {
         }
         foreach ($stats['images'] as $i => $image) {
             if (max($image['width'], $image['height']) > package_limits::get('texture')) {
-                $this->fail($name, "images[{$i}]", "is a {$image['width']} × {$image['height']} texture; at most "
-                    . package_limits::get('texture') . ' pixels on its longer side (scale it down before export)');
+                $this->fail($name, '', "has a {$image['width']} × {$image['height']} picture; at most "
+                    . package_limits::get('texture') . " pixels on its longer side (scale it down before export). In the file: "
+                    . "images[{$i}]");
             }
         }
     }

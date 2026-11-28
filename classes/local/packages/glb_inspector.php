@@ -132,8 +132,9 @@ final class glb_inspector {
             foreach (is_array($gltf[$list] ?? null) ? $gltf[$list] : [] as $i => $entry) {
                 if (is_array($entry) && array_key_exists('uri', $entry)) {
                     $kind = str_starts_with((string)$entry['uri'], 'data:') ? 'a data URI' : 'an external file or address';
-                    $errors[] = "{$list}[{$i}] points to {$kind}: everything must be inside the .glb (export it as a "
-                        . 'single binary .glb with the images embedded)';
+                    $what = $list === 'images' ? 'a picture' : 'part of the model';
+                    $errors[] = "keeps {$what} outside the file ({$kind}): everything must be inside the .glb (export it "
+                        . "as a single binary .glb with the images embedded). In the file: {$list}[{$i}]";
                 }
             }
         }
@@ -240,14 +241,14 @@ final class glb_inspector {
             $offset = (int)($view['byteOffset'] ?? 0);
             $length = (int)($view['byteLength'] ?? 0);
             if ($offset < 0 || $length <= 0 || $offset + $length > $binlength) {
-                $result['errors'][] = "images[{$i}] does not fit the file";
+                $result['errors'][] = "has a picture that does not fit inside the file (it is damaged). In the file: images[{$i}]";
                 continue;
             }
             fseek($handle, $binat + $offset);
             $head = (string)fread($handle, min($length, 65536));
             $size = image_header::size($head);
             if ($size === null) {
-                $result['errors'][] = "images[{$i}] is not a PNG or JPEG image";
+                $result['errors'][] = "has a picture that is not a PNG or JPEG image. In the file: images[{$i}]";
                 continue;
             }
             $result['stats']['images'][] = $size;

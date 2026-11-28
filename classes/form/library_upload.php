@@ -43,7 +43,24 @@ class library_upload extends \moodleform {
             ['accepted_types' => '*', 'maxbytes' => package_limits::get('zip')]
         );
         $mform->addHelpButton('package', 'packagefile', 'mod_vrroom');
-        $mform->addRule('package', null, 'required', null, 'client');
+        // No "required" rule: its legend reads oddly on a one-field page; an empty upload is answered in validation().
         $this->add_action_buttons(false, get_string('libraryadd', 'mod_vrroom'));
+    }
+
+    /**
+     * A room file must be chosen.
+     *
+     * @param array $data The form's data.
+     * @param array $files Unused.
+     * @return array
+     */
+    public function validation($data, $files): array {
+        global $USER;
+        $errors = parent::validation($data, $files);
+        $draft = (int)($data['package'] ?? 0);
+        if ($draft <= 0 || get_file_storage()->is_area_empty(\context_user::instance($USER->id)->id, 'user', 'draft', $draft)) {
+            $errors['package'] = get_string('packagemissing', 'mod_vrroom');
+        }
+        return $errors;
     }
 }
