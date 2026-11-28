@@ -53,6 +53,7 @@ import {applySlotPictures} from 'vrroomruntime_builtin/slotpictures';
 import {createSeats} from 'vrroomruntime_builtin/seats';
 import {createScreens} from 'vrroomruntime_builtin/screens';
 import {createCharacters} from 'vrroomruntime_builtin/characters';
+import {createCreatures} from 'vrroomruntime_builtin/creatures';
 import {createSelfView} from 'vrroomruntime_builtin/selfview';
 import {createStations} from 'vrroomruntime_builtin/stations';
 import {layoutKey, spreadOffset} from 'vrroomruntime_builtin/spawn';
@@ -1937,6 +1938,14 @@ const run = (p) => {
         }),
     });
     characterPosts = () => characters.posts();
+    // Creatures (creatures.js): the cat's body code loads only for a room that has one.
+    const creatures = createCreatures(THREE, {
+        loader: new GLTFLoader(),
+        obstacles: () => obstacleMeshes(),
+        loadModel: () => new Promise((resolve, reject) => {
+            window.require(['vrroomruntime_builtin/live/creature'], resolve, reject);
+        }),
+    });
     // A slide shown by someone else in the live room (followSlides()).
     const unslides = followSlides(p.live, screens, config);
     // Sound: the HUD's switch, and the audio context made on the first click or key in the room.
@@ -2451,6 +2460,7 @@ const run = (p) => {
         // After the slot pictures: a screen with a deck hides the room's own picture there.
         screens.setRoom(panorama ? null : current.handle.root, current.doc.environment, current.handle.environment);
         characters.setRoom(panorama ? null : current.handle.root, current.doc);
+        creatures.setRoom(panorama ? null : current.handle.root, current.doc, current.handle.environment);
         coach.setRoom();
         updateXrButtons();
         updateFlyToggle();
@@ -2621,6 +2631,7 @@ const run = (p) => {
         slides.update(dt);
         seats.update(dt);
         characters.update(dt, performance.now());
+        creatures.update(dt, performance.now());
         showPathShown();
         if (avatars) {
             avatars.update(dt, performance.now());
@@ -2663,6 +2674,10 @@ const run = (p) => {
     // Behat hooks.
     root.dataset.vrroomReady = '3d';
     root.vrroomTest = {
+        creatures: () => creatures.list(),
+        creatureGo: (name, where) => creatures.goTo(name, where),
+        creaturePath: (from, to) => creatures.path(from, to),
+        perchFoot: (perch) => creatures.perchFoot(perch),
         enterZone: (name) => {
             const zone = zonesOf(current.doc).find((z) => z.name === name || plainText(z.name) === name);
             if (!zone) {
@@ -2805,6 +2820,7 @@ const run = (p) => {
             seats.dispose();
             screens.dispose();
             characters.dispose();
+            creatures.dispose();
             selfview.dispose();
             unslides.forEach((u) => (typeof u === 'function' ? u() : null));
             unsubscribe();

@@ -226,7 +226,8 @@ export const uprightRange = (tri, cx, cz) => {
  * Make the navigation of the current room.
  *
  * Options: obstacles() → THREE.Mesh[] (as controls.js), posts() → [{x, z, r, y0, y1}], walkmesh() → the walk
- * API or null, bounds() → {min, max} or null, step (highest step between neighbouring nodes, m).
+ * API or null, bounds() → {min, max} or null, step (highest step between neighbouring nodes, m), clear (the
+ * walker's radius, m; default CLEAR: a person; a cat's is 0.15).
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object} options Options.
@@ -238,6 +239,7 @@ export const createNav = (THREE, options) => {
     const walkmesh = typeof options.walkmesh === 'function' ? options.walkmesh : () => null;
     const bounds = typeof options.bounds === 'function' ? options.bounds : () => null;
     const step = Number.isFinite(options.step) ? options.step : 0.35;
+    const radius = Number.isFinite(options.clear) && options.clear > 0 ? options.clear : CLEAR;
     // The heights the walker's own rays look at (controls.js), and how far the room's walk mesh is already cut
     // back from its own geometry ('walkclear': then only what is nearer than CLEAR less that blocks a node).
     // By default the heights of controls.js: knee 0.5 and chest 1.1 on a walk mesh, 0.4 and 1.1 on a flat floor.
@@ -419,7 +421,7 @@ export const createNav = (THREE, options) => {
             : (lo, hi, y) => hi >= y + BAND_LOW && lo <= y + BAND_HIGH;
         // The clearance kept from the triangle being blocked: less for the room's own geometry when its walk mesh
         // is cut back already.
-        let clear = CLEAR;
+        let clear = radius;
 
         /**
          * Block the nodes a triangle (in tri) comes near.
@@ -499,7 +501,7 @@ export const createNav = (THREE, options) => {
             if (!mesh || !mesh.isMesh) {
                 continue;
             }
-            clear = k.cut > 0 && isRoom(mesh) ? Math.max(MIN_CLEAR, CLEAR - k.cut) : CLEAR;
+            clear = k.cut > 0 && isRoom(mesh) ? Math.max(MIN_CLEAR, radius - k.cut) : radius;
             const copies = worldCopies(mesh);
             for (const copy of copies) {
                 const {positions, index, count} = copy;
@@ -530,7 +532,7 @@ export const createNav = (THREE, options) => {
         }
         // Station posts: upright cylinders.
         (k.postlist || []).forEach((post) => {
-            const reach = Number(post.r) + CLEAR;
+            const reach = Number(post.r) + radius;
             if (!Number.isFinite(reach)) {
                 return;
             }
@@ -765,7 +767,7 @@ export const createNav = (THREE, options) => {
             const iz = Math.floor((z - gr.minz) / gr.cell);
             const n = nodeAt(gr, ix, iz, y, step);
             if (n < 0) {
-                if (along < CLEAR || distance - along < CLEAR) {
+                if (along < radius || distance - along < radius) {
                     continue;
                 }
                 return false;

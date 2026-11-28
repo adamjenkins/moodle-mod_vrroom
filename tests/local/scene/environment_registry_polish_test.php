@@ -62,6 +62,8 @@ final class environment_registry_polish_test extends \advanced_testcase {
             ['name' => 'front_screen', 'kind' => 'screen', 'position' => [0, 2.2, -9.9], 'yaw' => 0, 'size' => [4, 2.25]],
         ];
         $room['stages'] = [['name' => 'stage', 'min' => [-2, 0, -9], 'max' => [2, 2, -7]]];
+        $room['creatures'] = [['name' => 'cat', 'kind' => 'cat', 'coat' => 'ginger', 'home' => [1, 0, 1],
+            'perches' => [[0, 1, -2]], 'behaviour' => ['walk' => 0.5, 'rest' => [8, 40], 'floors' => true]]];
         $room['seats'] = [
             ['name' => 'row1_seat1', 'position' => [-1, 0.45, 2], 'yaw' => 180, 'approach' => [-1, 0, 2.6], 'trigger' => 'chair-1'],
             ['name' => 'row1_seat2', 'position' => [1, 0.45, 2], 'yaw' => 180, 'approach' => [1, 0, 2.6]],
@@ -132,6 +134,11 @@ final class environment_registry_polish_test extends \advanced_testcase {
         // No walk mesh, no cut-back.
         $this->assertSame(0.0, $def['walkclear']);
         $this->assertSame([['name' => 'stage', 'min' => [-2.0, 0.0, -9.0], 'max' => [2.0, 2.0, -7.0]]], $def['stages']);
+        // The cat: defaults filled in (body), numbers as floats; no floor file, so no floor URL.
+        $this->assertSame([['name' => 'cat', 'kind' => 'cat', 'coat' => 'ginger', 'home' => [1.0, 0.0, 1.0],
+            'perches' => [[0.0, 1.0, -2.0]], 'body' => ['radius' => 0.15, 'height' => 0.3],
+            'behaviour' => ['walk' => 0.5, 'rest' => [8.0, 40.0], 'floors' => true]]], $def['creatures']);
+        $this->assertNull($def['floorurl']);
 
         $this->assertSame('audio/ogg', environment_registry::get_file('testpack', 'a', 'ambient.ogg')['mimetype']);
         $this->assertSame('image/jpeg', environment_registry::get_file('testpack', 'a', 'env.jpg')['mimetype']);
@@ -198,7 +205,8 @@ final class environment_registry_polish_test extends \advanced_testcase {
         $this->assertStringContainsString($expected, implode("\n", $parsed['errors']));
         $this->assertStringContainsString("({$key} ignored)", implode("\n", $parsed['errors']));
         // The other optional keys survive.
-        foreach (array_diff(['view', 'ambient', 'env', 'roleplay', 'slides', 'slots', 'seats', 'stages'], [$key]) as $other) {
+        $keys = ['view', 'ambient', 'env', 'roleplay', 'slides', 'slots', 'seats', 'stages', 'creatures'];
+        foreach (array_diff($keys, [$key]) as $other) {
             $this->assertArrayHasKey($other, $parsed['rooms']['a']);
         }
     }
@@ -254,6 +262,13 @@ final class environment_registry_polish_test extends \advanced_testcase {
                 'stages[0] must have min and max'],
             'stage outside' => ['stages', [['name' => 'stage', 'min' => [0, 0, 0], 'max' => [1, 2, 50]]],
                 'stages[0] is outside bounds'],
+            'creature kind' => ['creatures', [['name' => 'dog', 'kind' => 'dog', 'home' => [0, 0, 0]]],
+                'creatures[0].kind must be one of'],
+            'creature home outside' => ['creatures', [['name' => 'cat', 'kind' => 'cat', 'home' => [0, 0, 50]]],
+                'creatures[0].home must be a point inside bounds'],
+            'creature rest' => ['creatures', [['name' => 'cat', 'kind' => 'cat', 'home' => [0, 0, 0],
+                'behaviour' => ['rest' => [40, 8]]]], 'creatures[0].behaviour.rest must be'],
+            'floor missing' => ['floor', 'floor.glb', 'floor does not exist inside the pack'],
             'seats not a list' => ['seats', ['a' => 1], 'seats must be a list'],
             'seat bad name' => ['seats', [['name' => 'Row 1'] + $seat], 'seats[0].name must match'],
             'seat twice' => ['seats', [$seat, $seat], 'seats[1].name "seat_1" is not unique'],

@@ -136,6 +136,22 @@ final class environment_registry {
     /** @var int Most lecterns a room may declare. */
     public const MAX_LECTERNS = 8;
 
+    /** @var int Most creatures a room may declare. */
+    public const MAX_CREATURES = 4;
+
+    /** @var int Most perches (high points a creature jumps to) per creature. */
+    public const MAX_PERCHES = 8;
+
+    /** @var string[] Creature kinds the runtime builds in code (VR Avatar's live/creature.js). */
+    public const CREATURE_KINDS = ['cat'];
+
+    /** @var string[] Coats a cat may have. */
+    public const CREATURE_COATS = ['tabby', 'black', 'ginger', 'tuxedo', 'calico', 'grey', 'siamese'];
+
+    /** @var array Behaviour numbers a creature may set: key => [least, most]. */
+    public const CREATURE_BEHAVIOUR = ['walk' => [0.1, 2], 'trot' => [0.2, 3], 'run' => [0.5, 6], 'flee' => [0.5, 6],
+        'chase' => [0.2, 4]];
+
     /** @var int Most stages (boxes where a speaker is heard by the whole room) a room may declare. */
     public const MAX_STAGES = 8;
 
@@ -451,8 +467,8 @@ final class environment_registry {
             $path = self::inside($dir, $raw['file']);
             return $path === null ? null : ['path' => $path, 'mimetype' => 'model/gltf-binary'];
         }
-        if (isset($raw['walk']) && $filename === $raw['walk']) {
-            $path = self::inside($dir, dirname($raw['file']) . '/' . $raw['walk']);
+        if ((isset($raw['walk']) && $filename === $raw['walk']) || (isset($raw['floor']) && $filename === $raw['floor'])) {
+            $path = self::inside($dir, dirname($raw['file']) . '/' . $filename);
             return $path === null ? null : ['path' => $path, 'mimetype' => 'model/gltf-binary'];
         }
         $extras = [];
@@ -739,6 +755,21 @@ final class environment_registry {
             }
         }
 
+        if (array_key_exists('floor', $room)) {
+            // The uncut floor (every level and stair) that a room's creatures walk on: like the walk mesh.
+            $floor = $room['floor'];
+            if (!is_string($floor) || preg_match(self::WALK_PATTERN, $floor) !== 1 || $floor === self::MODEL_NAME) {
+                $errors[] = 'floor must be the file name of a .glb file (not ' . self::MODEL_NAME . ') in rooms/' . $id . '/';
+            } else {
+                $path = self::inside($dir, "rooms/{$id}/{$floor}");
+                if ($path === null) {
+                    $errors[] = 'floor does not exist inside the pack';
+                } else if (filesize($path) > self::MAX_WALK_BYTES) {
+                    $errors[] = 'floor is larger than ' . self::MAX_WALK_BYTES . ' bytes';
+                }
+            }
+        }
+
         // The station list is the top-level anchors followed by every level's anchors.
         $layout = $room;
         if (is_array($room['anchors'] ?? null) && array_is_list($room['anchors'])) {
@@ -756,6 +787,7 @@ final class environment_registry {
         self::check_seats($room, $errors);
         self::check_lecterns($room, $errors);
         self::check_stages($room, $errors);
+        self::check_creatures($room, $errors);
         if (array_key_exists('walkclear', $room)) {
             // How far the room's walk mesh is cut back from its own geometry: paths keep only the rest of their
             // clearance from it (nav.js). Only with a walk mesh.
@@ -1316,6 +1348,127 @@ final class environment_registry {
     }
 
     /**
+     * Check a room's creatures: at most MAX_CREATURES, each with a unique name, a kind of CREATURE_KINDS, an optional
+     * coat of CREATURE_COATS, a home and up to MAX_PERCHES perches inside the bounds, an optional body {radius 0.05-0.5,
+     * height 0.1-1} and optional behaviour (speeds in CREATURE_BEHAVIOUR's ranges, rest [least, most] seconds 1-600,
+     * floors a boolean).
+     *
+     * @param array $room manifest room
+     * @param string[] $errors errors, appended to
+     */
+    private static function check_creatures(array $room, array &$errors): void {
+        if (!array_key_exists('creatures', $room)) {
+            return;
+        }
+        $creatures = $room['creatures'];
+        if (!is_array($creatures) || !array_is_list($creatures) || count($creatures) > self::MAX_CREATURES) {
+            $errors[] = 'creatures must be a list of at most ' . self::MAX_CREATURES . ' creatures';
+            return;
+        }
+        $bounds = $room['bounds'] ?? null;
+        $okbounds = self::is_box($bounds);
+        $inside = fn($point) => self::is_vector($point) && (!$okbounds || self::in_bounds($point, $bounds));
+        $names = [];
+        foreach ($creatures as $i => $creature) {
+            $where = "creatures[{$i}]";
+            if (!is_array($creature) || ($creature !== [] && array_is_list($creature))) {
+                $errors[] = "{$where} must be an object";
+                continue;
+            }
+            $name = $creature['name'] ?? null;
+            if (!is_string($name) || preg_match(self::SLOT_NAME_PATTERN, $name) !== 1 || isset($names[$name])) {
+                $errors[] = "{$where}.name must be a unique name matching " . self::SLOT_NAME_PATTERN;
+            } else {
+                $names[$name] = true;
+            }
+            if (!in_array($creature['kind'] ?? null, self::CREATURE_KINDS, true)) {
+                $errors[] = "{$where}.kind must be one of " . implode(', ', self::CREATURE_KINDS);
+            }
+            if (array_key_exists('coat', $creature) && !in_array($creature['coat'], self::CREATURE_COATS, true)) {
+                $errors[] = "{$where}.coat must be one of " . implode(', ', self::CREATURE_COATS);
+            }
+            if (!$inside($creature['home'] ?? null)) {
+                $errors[] = "{$where}.home must be a point inside bounds";
+            }
+            $perches = $creature['perches'] ?? [];
+            if (
+                !is_array($perches) || !array_is_list($perches) || count($perches) > self::MAX_PERCHES
+                    || count(array_filter($perches, $inside)) !== count($perches)
+            ) {
+                $errors[] = "{$where}.perches must be a list of at most " . self::MAX_PERCHES . ' points inside bounds';
+            }
+            if (array_key_exists('body', $creature)) {
+                $body = $creature['body'];
+                $radius = is_array($body) ? ($body['radius'] ?? null) : null;
+                $height = is_array($body) ? ($body['height'] ?? null) : null;
+                if (
+                    !self::is_number($radius) || $radius < 0.05 || $radius > 0.5
+                        || !self::is_number($height) || $height < 0.1 || $height > 1
+                ) {
+                    $errors[] = "{$where}.body must have radius 0.05-0.5 and height 0.1-1";
+                }
+            }
+            if (array_key_exists('behaviour', $creature)) {
+                $behaviour = $creature['behaviour'];
+                if (!is_array($behaviour) || ($behaviour !== [] && array_is_list($behaviour))) {
+                    $errors[] = "{$where}.behaviour must be an object";
+                    continue;
+                }
+                foreach (self::CREATURE_BEHAVIOUR as $key => [$least, $most]) {
+                    if (
+                        array_key_exists($key, $behaviour) && (!self::is_number($behaviour[$key])
+                            || $behaviour[$key] < $least || $behaviour[$key] > $most)
+                    ) {
+                        $errors[] = "{$where}.behaviour.{$key} must be {$least} to {$most}";
+                    }
+                }
+                $rest = $behaviour['rest'] ?? [8, 40];
+                if (
+                    !is_array($rest) || !array_is_list($rest) || count($rest) !== 2 || !self::is_number($rest[0])
+                        || !self::is_number($rest[1]) || $rest[0] < 1 || $rest[1] > 600 || $rest[0] > $rest[1]
+                ) {
+                    $errors[] = "{$where}.behaviour.rest must be [least, most] seconds, 1 to 600";
+                }
+                if (array_key_exists('floors', $behaviour) && !is_bool($behaviour['floors'])) {
+                    $errors[] = "{$where}.behaviour.floors must be true or false";
+                }
+            }
+        }
+    }
+
+    /**
+     * A room's creatures as the viewer gets them (numbers as floats, defaults filled in).
+     *
+     * @param array $raw manifest room (checked)
+     * @return array
+     */
+    private static function def_creatures(array $raw): array {
+        $points = fn($list) => array_map(fn($p) => array_map('floatval', $p), $list);
+        $out = [];
+        foreach ($raw['creatures'] ?? [] as $creature) {
+            $behaviour = $creature['behaviour'] ?? [];
+            $speeds = [];
+            foreach (array_keys(self::CREATURE_BEHAVIOUR) as $key) {
+                if (isset($behaviour[$key])) {
+                    $speeds[$key] = (float)$behaviour[$key];
+                }
+            }
+            $out[] = [
+                'name' => $creature['name'],
+                'kind' => $creature['kind'],
+                'coat' => $creature['coat'] ?? null,
+                'home' => array_map('floatval', $creature['home']),
+                'perches' => $points($creature['perches'] ?? []),
+                'body' => ['radius' => (float)($creature['body']['radius'] ?? 0.15),
+                    'height' => (float)($creature['body']['height'] ?? 0.3)],
+                'behaviour' => $speeds + ['rest' => array_map('floatval', $behaviour['rest'] ?? [8, 40]),
+                    'floors' => (bool)($behaviour['floors'] ?? false)],
+            ];
+        }
+        return $out;
+    }
+
+    /**
      * Check a room's stages: at most MAX_STAGES, each a unique name and a box [min, max] (min below max on every axis)
      * inside the room's bounds. Someone standing in a stage is heard by everyone in a live room (as a PA).
      *
@@ -1768,6 +1921,8 @@ final class environment_registry {
             'levels' => self::def_levels($pack, $raw),
             'links' => self::def_links($raw),
             'walkurl' => isset($raw['walk']) ? self::file_url($pack, $room, $raw['walk'])->out(false) : null,
+            'floorurl' => isset($raw['floor']) ? self::file_url($pack, $room, $raw['floor'])->out(false) : null,
+            'creatures' => self::def_creatures($raw),
             'view' => self::def_view($raw),
             'ambient' => self::def_ambient($pack, $room, $raw),
             'env' => self::def_env($pack, $room, $raw),

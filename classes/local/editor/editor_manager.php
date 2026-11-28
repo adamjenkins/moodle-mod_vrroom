@@ -1314,7 +1314,9 @@ final class editor_manager {
                 $scene['environment']['seats'],
                 $scene['environment']['lecterns'],
                 $scene['environment']['walkclear'],
-                $scene['environment']['stages']
+                $scene['environment']['stages'],
+                $scene['environment']['creatures'],
+                $scene['environment']['floor']
             );
         }
         if (isset($scene['interactables']) && is_array($scene['interactables'])) {
