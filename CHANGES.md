@@ -2,6 +2,18 @@
 
 ## 0.2.1 (unreleased)
 
+- **Click to walk arrives**: a click on the floor (or "Take me there") now takes you all the way there instead of
+  stopping at a corner, a door jamb or a gap in a room's floor; a walk that meets someone on the stairs waits a
+  moment and goes on.
+- **Click a staircase to go up or down it**: a click anywhere on a staircase (a step, the rail, its side or its
+  underside) walks you all the way up or down it to the landing, facing the way the landing leads. Over a staircase
+  the pointer shows an arrow and "Go upstairs" or "Go downstairs"; in a headset the teleport lands on the far
+  landing. Walking with the keys or the stick still stops wherever you like. Rooms can also declare their flights.
+- **Cats**: a room with a cat (the home kitchen) can have none or up to six, each with its coat ("Surprise me" gives
+  each a different one), set in the room editor. A chased cat runs to one of its refuges at random (upstairs,
+  downstairs, outside or onto a perch, never just round the corner), and in a live room everyone sees the same cats
+  in the same places (with a vrroom-sync companion server, shared cats need the server's update: with an older one
+  each person sees their own cats).
 - **Never stuck on a balcony**: walking along a railing, a balcony edge or the corner of a stair can no
   longer trap you; the way you came is always open, without switching to fly mode.
 - **Slide down the fire station's pole**: upstairs, click (or tap) the pole to slide down to the ground floor
