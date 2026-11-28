@@ -112,6 +112,12 @@ const BUDGET = 500;
 
 /** @var {number[]} Heights of the obstacle rays above a walk-mesh floor: above one stair riser, and the chest. */
 const WALKHEIGHTS = [0.5, 1.1];
+/** @var {number} How far ahead (m) along a route the view looks while walking it. */
+const PATH_AHEAD = 1.2;
+
+/** @var {number} Time constant (s) of the view turning to follow a route (about 0.4 s for most of a turn). */
+const FACE_EASE = 0.15;
+
 /** @var {number} Seconds of the move into a seat or out of it. */
 const SIT_TIME = 0.6;
 
@@ -1352,7 +1358,48 @@ export const attach = (camera, canvas, options = {}) => {
         }
         if (last && distance <= Math.max(0.05, move)) {
             endRoute();
+            return;
         }
+        faceAlong(step);
+    };
+
+    /**
+     * During a route walk, turn the view to face along the path (a little ahead, so bends are smooth) and level
+     * it, eased; not once the visitor has looked round themselves, and not under prefers-reduced-motion (one
+     * quick step instead of a sweep).
+     *
+     * @param {number} step Seconds of this frame.
+     */
+    const faceAlong = (step) => {
+        if (!route || route.userlook || motion.on) {
+            return;
+        }
+        // The point PATH_AHEAD metres further along the path from here.
+        let left = PATH_AHEAD;
+        let from = {x: position.x, z: position.z};
+        let target = null;
+        for (let i = route.index; i < route.points.length; i++) {
+            const p = route.points[i];
+            const d = Math.hypot(p.x - from.x, p.z - from.z);
+            if (d >= left || i === route.points.length - 1) {
+                const f = d > 1e-6 ? Math.min(1, left / d) : 0;
+                target = {x: from.x + (p.x - from.x) * f, z: from.z + (p.z - from.z) * f};
+                break;
+            }
+            left -= d;
+            from = p;
+        }
+        if (!target || Math.hypot(target.x - position.x, target.z - position.z) < 0.05) {
+            return;
+        }
+        // Yaw θ looks toward (−sin θ, 0, −cos θ).
+        const want = Math.atan2(-(target.x - position.x), -(target.z - position.z));
+        let delta = want - yaw;
+        delta = Math.atan2(Math.sin(delta), Math.cos(delta));
+        const k = reducedMotion() ? 1 : 1 - Math.exp(-step / FACE_EASE);
+        turning = null;
+        yaw += delta * k;
+        pitch += (0 - pitch) * k;
     };
 
     /**
@@ -2024,6 +2071,10 @@ export const attach = (camera, canvas, options = {}) => {
         drag.moved = Math.max(drag.moved, Math.hypot(e.clientX - drag.x, e.clientY - drag.y));
         if (drag.moved >= CLICK) {
             turning = null;
+            if (route) {
+                // The visitor looks round during a walk: their look wins until the walk ends.
+                route.userlook = true;
+            }
             const turn = (invertx ? -dx : dx) * LOOK;
             if (motion.on && motion.offset !== null) {
                 // The device sets the view; dragging turns it on top of that.
@@ -2226,6 +2277,10 @@ export const attach = (camera, canvas, options = {}) => {
                 return;
             }
             const input = readKeys();
+            if (input.turn !== 0 && route) {
+                // A turn key during a walk: the visitor's look wins until the walk ends.
+                route.userlook = true;
+            }
             turnBy(input.turn, step);
             followDevice();
             if (seated) {
@@ -2558,6 +2613,15 @@ export const attach = (camera, canvas, options = {}) => {
         standUp(point) {
             seated = null;
             return this.rideAlong([[position.x, position.y, position.z], point.map(Number)], SIT_TIME, null, {seat: true});
+        },
+
+        /**
+         * The look in radians: yaw (looking toward (−sin, −cos)) and pitch (up is positive).
+         *
+         * @returns {Object} {yaw, pitch}
+         */
+        getLook() {
+            return {yaw: yaw, pitch: pitch};
         },
 
         /**

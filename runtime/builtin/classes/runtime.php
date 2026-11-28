@@ -164,6 +164,12 @@ class runtime extends base {
         $context = \context_module::instance($cm->id);
         $config = config_builder::build($cm, $context, $vrroom, $attempt, $user);
         $config['live'] = access::launch_block($cm, $context, $vrroom, $attempt, $user);
+        // The visitor's own avatar look, for "See yourself" while seated (the avatar appearance listeners).
+        $self = \vrroomruntime_builtin\local\live\room_manager::appearances(
+            [(object)['peerid' => 'self', 'userid' => (int)$user->id]],
+            $context
+        );
+        $config['selflook'] = $self['self'] ?? ['appearance' => '', 'picture' => '', 'assets' => ''];
         return new launch_descriptor(launch_descriptor::TYPE_INLINE, $config);
     }
 }

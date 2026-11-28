@@ -53,6 +53,7 @@ import {applySlotPictures} from 'vrroomruntime_builtin/slotpictures';
 import {createSeats} from 'vrroomruntime_builtin/seats';
 import {createScreens} from 'vrroomruntime_builtin/screens';
 import {createCharacters} from 'vrroomruntime_builtin/characters';
+import {createSelfView} from 'vrroomruntime_builtin/selfview';
 import {createStations} from 'vrroomruntime_builtin/stations';
 import {layoutKey, spreadOffset} from 'vrroomruntime_builtin/spawn';
 import {region, plainText, announce, showMessage, clearMessage, startScene, showStageNotice, closeStageNotice}
@@ -415,6 +416,14 @@ export const start = (root, session, config, options = {}) => {
         throw error;
     });
 };
+
+/**
+ * The visitor's own avatar look from the launch config (for "See yourself"), or null.
+ *
+ * @param {Object} p Everything prepared by start().
+ * @returns {Object|null} {appearance, picture, assets}
+ */
+const selfLookOf = (p) => (p.config && p.config.selflook) || null;
 
 /**
  * Follow the slides others show in a live room: a page is taken when the server says the sender may present
@@ -1877,6 +1886,25 @@ const run = (p) => {
         taken: () => (avatars && avatars.getPeerSeats ? avatars.getPeerSeats() : new Set()),
         helpLines: Array.from(root.querySelectorAll('[data-guide-seat]')),
         standButton: root.querySelector('[data-action="vrroom-stand-up"]'),
+        onChange: (number) => selfview.setSeated(number > 0),
+    });
+    // "See yourself" while seated (selfview.js): the room drawn from outside, the own avatar in the chair.
+    const selfstrings = {};
+    getStrings([{key: 'selfviewon', component: 'vrroomruntime_builtin'}, {key: 'selfviewoff', component: 'vrroomruntime_builtin'}])
+        .then(([on, off]) => Object.assign(selfstrings, {on: on, off: off})).catch((e) => Log.debug(e));
+    const selfview = createSelfView(THREE, {
+        camera: camera, canvas: canvas, scene: scene3,
+        button: root.querySelector('[data-action="vrroom-see-yourself"]'),
+        seatOf: () => seats.seatOf(seats.current()),
+        look: () => controls.getLook(),
+        obstacles: () => obstacleMeshes(),
+        selflook: selfLookOf(p),
+        isXr: () => !!xrmode,
+        announce: (text) => announce(root, text),
+        strings: selfstrings,
+        loadModel: () => new Promise((resolve, reject) => {
+            window.require(['vrroomruntime_builtin/live/avatarmodel'], resolve, reject);
+        }),
     });
     // Slide decks on the rooms' screens, paged at their lecterns (screens.js). Alone, anyone pages; in a live room
     // those who may present (mod/vrroom:present, or anyone at the lectern when the activity says so).
@@ -2616,7 +2644,8 @@ const run = (p) => {
         // the glow at high quality, straight to the screen or the headset otherwise (render.js).
         director.beforeRender();
         try {
-            look3d.render(scene3, camera);
+            selfview.update(performance.now());
+            look3d.render(scene3, selfview.active() ? selfview.camera() : camera);
         } finally {
             director.afterRender();
         }
@@ -2667,12 +2696,18 @@ const run = (p) => {
         // Stand somewhere, read where, and find a room point on the page: a test then clicks there for real.
         place: (position, yawdeg) => controls.teleport(position, yawdeg),
         position: () => controls.getPosition(),
+        look: () => controls.getLook(),
+        selfView: () => selfview.active(),
         screenOf: (point) => {
             const v = new THREE.Vector3(Number(point[0]), Number(point[1]), Number(point[2])).project(camera);
             const rect = canvas.getBoundingClientRect();
             return v.z > 1 ? null : [rect.left + (v.x + 1) / 2 * rect.width, rect.top + (1 - v.y) / 2 * rect.height];
         },
         seat: () => seats.current(),
+        seatAt: (x, y) => {
+            const rect = canvas.getBoundingClientRect();
+            return seats.pickAt({x: (x - rect.left) / rect.width * 2 - 1, y: -((y - rect.top) / rect.height) * 2 + 1});
+        },
         slide: (screen) => screens.current(screen),
         peers: () => (avatars ? avatars.getPeerPositions3D() : []),
         movement: () => controls.getMovement(),
@@ -2770,6 +2805,7 @@ const run = (p) => {
             seats.dispose();
             screens.dispose();
             characters.dispose();
+            selfview.dispose();
             unslides.forEach((u) => (typeof u === 'function' ? u() : null));
             unsubscribe();
             stage.removeEventListener('click', onHudClick);

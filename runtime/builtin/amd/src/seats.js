@@ -41,6 +41,15 @@ import {findNode} from 'vrroomruntime_builtin/slides';
 /** @var {number} How near (m, in plan) a clicked point of the room must be to a seat with no trigger node. */
 const REACH = 0.45;
 
+/**
+ * @var {number[]} A seat's box for clicks, in its own frame (m): width, from below the surface to the backrest top
+ * [width, bottom, depth, top]; the surface centre is at 0.
+ */
+const SEAT_BOX = [0.5, -0.45, 0.55, 0.5];
+
+/** @var {number} How far (m) behind the first thing a click's ray meets a seat may still be picked. */
+const BEHIND = 1.2;
+
 /** @var {number} How near (m) a click's ray must pass to the middle of a seat without its own node. */
 const RAY_REACH = 0.35;
 
@@ -105,6 +114,17 @@ export const seatNear = (seats, point) => {
         }
     });
     return best;
+};
+
+/**
+ * Whether a mesh is see-through (glass): every material transparent and mostly clear.
+ *
+ * @param {Object} object A three.js object.
+ * @returns {boolean}
+ */
+const seeThrough = (object) => {
+    const materials = Array.isArray(object.material) ? object.material : [object.material];
+    return materials.length > 0 && materials.every((m) => m && m.transparent && Number(m.opacity) < 0.6);
 };
 
 /**
@@ -243,20 +263,61 @@ export const createSeats = (THREE, env) => {
     };
 
     const point = new THREE.Vector3();
+    const local = new THREE.Ray();
+    const matrix = new THREE.Matrix4();
+    const entry = new THREE.Vector3();
+    const box = new THREE.Box3(new THREE.Vector3(-SEAT_BOX[0] / 2, SEAT_BOX[1], -SEAT_BOX[2] / 2),
+        new THREE.Vector3(SEAT_BOX[0] / 2, SEAT_BOX[3], SEAT_BOX[2] / 2));
+
+    /**
+     * The seat (without its own node) whose box the ray enters first, before limit.
+     *
+     * @param {Object} ray THREE.Ray in room coordinates.
+     * @param {number} limit Farthest distance along the ray.
+     * @returns {number} Index or -1.
+     */
+    const seatBoxHit = (ray, limit) => {
+        let best = -1;
+        let bestdistance = limit;
+        seats.forEach((seat, i) => {
+            if (seat.trigger && nodes[i]) {
+                return;
+            }
+            // Into the seat's own frame: origin at the seat surface centre, turned by its yaw.
+            matrix.makeRotationY(Number(seat.yaw) * Math.PI / 180)
+                .setPosition(seat.position[0], seat.position[1], seat.position[2]).invert();
+            local.copy(ray).applyMatrix4(matrix);
+            if (local.intersectBox(box, entry)) {
+                const d = entry.distanceTo(local.origin);
+                if (d < bestdistance) {
+                    best = i;
+                    bestdistance = d;
+                }
+            }
+        });
+        return best;
+    };
+
     const pick = (ndc) => {
         if (!roomroot || !seats.length || !ndc) {
             return -1;
         }
         raycaster.setFromCamera(new THREE.Vector2(ndc.x, ndc.y), camera);
-        const hit = raycaster.intersectObject(roomroot, true)[0];
+        // Glass one sees through (a balcony's balustrade) hides no seat.
+        const hit = raycaster.intersectObject(roomroot, true).find((h) => !seeThrough(h.object));
         const byhit = hit ? seatOfHit(hit) : -1;
         if (byhit >= 0) {
             return byhit;
         }
-        // A seat without its own node (an instanced row): the one the click's ray passes nearest, within RAY_REACH of
-        // its middle, and not behind what the ray meets first (a seat a little behind the hit, as a folded pan, is in).
+        // A seat without its own node (an instanced row): the first one whose seat-sized box the ray enters; only
+        // when it enters none, the one the ray passes nearest, within RAY_REACH of its middle; either no more than
+        // BEHIND past what the ray meets first (a folded pan, a chair behind a railing).
         const ray = raycaster.ray;
-        const limit = hit ? hit.distance + 0.6 : Infinity;
+        const limit = hit ? hit.distance + BEHIND : Infinity;
+        const inbox = seatBoxHit(ray, limit);
+        if (inbox >= 0) {
+            return inbox;
+        }
         let best = -1;
         let bestalong = Infinity;
         seats.forEach((seat, i) => {
@@ -306,6 +367,16 @@ export const createSeats = (THREE, env) => {
             }
             use(i);
             return true;
+        },
+
+        /**
+         * The seat at a point of the view (a test hook): its index, or -1.
+         *
+         * @param {Object} ndc {x, y}.
+         * @returns {number}
+         */
+        pickAt(ndc) {
+            return pick(ndc);
         },
 
         /**
