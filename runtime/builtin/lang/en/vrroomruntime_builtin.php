@@ -433,6 +433,7 @@ $string['seatsitting'] = 'Sitting down ({$a}). Look around with the mouse, A, D 
 $string['seatstanding'] = 'Standing up.';
 $string['seatstandup'] = 'Stand up';
 $string['seattaken'] = 'Someone is already sitting there ({$a}).';
+$string['seattakenby'] = '{$a->name} is sitting there ({$a->seat}).';
 $string['selfviewoff'] = 'Back in your own view.';
 $string['selfviewon'] = 'Seeing yourself from outside. Drag, swipe or use the arrow keys to go round; the wheel goes nearer or farther; Escape returns to your own view.';
 $string['showcontrols'] = 'Show controls';

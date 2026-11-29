@@ -182,7 +182,8 @@ export const scriptedSource = (dialogue) => {
  * @param {Object} character The character.
  * @param {Object} environment The room's environment (roleplay, seats).
  * @returns {Object} {position: [x, y, z], yaw (degrees, as an item's rotation y), seated: bool, floor: y of the floor
- *     under it (a seat's: its approach's, the floor a visitor walks up to it on)}
+ *     under it (a seat's: its approach's, the floor a visitor walks up to it on); on a seat also seat (its name) and
+ *     approach (where one stands to sit on it)}
  */
 export const placeOf = (character, environment) => {
     const place = character.place || {};
@@ -194,7 +195,9 @@ export const placeOf = (character, environment) => {
             const p = seat.position.map(Number);
             const floor = Array.isArray(seat.approach) && Number.isFinite(Number(seat.approach[1]))
                 ? Number(seat.approach[1]) : p[1] - SEAT_HEIGHT;
-            return {position: p, yaw: Number(seat.yaw) || 0, seated: true, floor: floor};
+            const approach = Array.isArray(seat.approach) ? seat.approach.map(Number) : [p[0], floor, p[2]];
+            return {position: p, yaw: Number(seat.yaw) || 0, seated: true, floor: floor, seat: String(seat.name),
+                approach: approach};
         }
     } else if (spot[0] === 'roleplay') {
         const pair = (env.roleplay || []).find((r) => r.name === spot[1]);
@@ -236,6 +239,16 @@ export const attentionOf = (...environments) => {
 };
 
 /**
+ * Where a character meant for a seat stands when someone already holds that seat (another character, or a visitor
+ * sitting there when the room loads): beside it, at its approach, facing the way the seat faces.
+ *
+ * @param {Object} place placeOf() of a seat.
+ * @returns {Object} the place, standing
+ */
+export const besideSeat = (place) => ({position: place.approach.slice(), yaw: place.yaw, seated: false,
+    floor: place.approach[1]});
+
+/**
  * The height of a character's eyes: a seated one's SEATED_EYE above its seat, as a seated visitor's are (seats.js),
  * a standing one's HEAD above where it stands.
  *
@@ -262,9 +275,9 @@ const floorOf = (person) => (person.seated && Number.isFinite(person.floor) ? pe
  *     announce(text), record(objectid) (an 'interacted' statement), isXr(), onPosts() (the posts changed),
  *     loadModel() → Promise of live/avatarmodel-lazy, findPath(from, to) → {points} or null (the walker's paths),
  *     drives() (this browser runs the patrols), publish(actors or null), people() → [[x, y, z]] (everyone's feet,
- *     the visitor's first)}
- * @returns {Object} {setRoom(root, doc, environment), click(ndc), activate(), posts(), close(), update(dt, nowms),
- *     applyRemote(list), state(), dispose()}
+ *     the visitor's first), seatHeld(name) (whether a visitor sits on that seat of the room now)}
+ * @returns {Object} {setRoom(root, doc, environment), click(ndc), activate(), posts(), seats(), close(),
+ *     update(dt, nowms), applyRemote(list), state(), dispose()}
  */
 export const createCharacters = (THREE, env) => {
     const raycaster = new THREE.Raycaster();
@@ -606,13 +619,22 @@ export const createCharacters = (THREE, env) => {
             }
             const mine = token;
             const attention = attentionOf(doc.environment, environment);
+            // One person a seat: a seat already held (by a character before this one, or by a visitor sitting there now)
+            // leaves this one standing beside it.
+            const held = new Set();
             people = list.map((data, index) => {
-                const place = placeOf(data, doc.environment);
+                let place = placeOf(data, doc.environment);
+                if (place.seated && (held.has(place.seat) || (env.seatHeld && env.seatHeld(place.seat)))) {
+                    place = besideSeat(place);
+                } else if (place.seated) {
+                    held.add(place.seat);
+                }
                 const routine = data.routine || {};
                 const points = routine.kind === 'patrol' && Array.isArray(routine.points)
                     ? routine.points.filter((q) => Array.isArray(q) && q.length === 3).map((q) => q.map(Number)) : [];
                 return {data: data, name: String(data.name || ''), at: place.position, yaw: place.yaw, facing: place.yaw,
-                    seated: place.seated, floor: place.floor, avatar: null, near: 0, key: 'np' + index,
+                    seated: place.seated, floor: place.floor, seat: place.seated ? place.seat : null, avatar: null, near: 0,
+                    key: 'np' + index,
                     patrol: !place.seated && points.length >= 2 ? {points: points, pause: Math.max(0, Number(routine.pause) || 6),
                         index: 0, path: null, until: 0, blocked: 0, state: STATES.still} : null, remote: null};
             });
@@ -814,6 +836,13 @@ export const createCharacters = (THREE, env) => {
                 }
             });
         },
+
+        /**
+         * The seats characters sit on: a seat's name → the character's name (no visitor may sit there).
+         *
+         * @returns {Map<string, string>}
+         */
+        seats: () => new Map(people.filter((q) => q.seat).map((q) => [q.seat, q.name])),
 
         /**
          * The characters now (tests): where each is and what its patrol is doing.

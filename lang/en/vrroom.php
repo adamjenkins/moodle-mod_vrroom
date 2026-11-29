@@ -117,6 +117,7 @@ $string['editorcharacternew'] = 'Person {$a}';
 $string['editorcharacterplace'] = 'Place';
 $string['editorcharacterremove'] = 'Remove';
 $string['editorcharacterroleplay'] = 'This is a role-play place ({$a}): students taking it stand here too.';
+$string['editorcharacterseattaken'] = '{$a} sits on this seat already: this person will stand beside it.';
 $string['editorcharacters'] = 'People in the room';
 $string['editorcharacters_help'] = 'People who stand at a counter or a desk and say something when a visitor talks to them (click them, or press Enter nearby). Put them at one of the room\'s places, or where the view is looking. Open "Conversation" under a person to give them more lines and the replies a visitor can choose; a reply can end the conversation with an ending a task can ask for.';
 $string['editorcharacterstaff'] = 'staff side';

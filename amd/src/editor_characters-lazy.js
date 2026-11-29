@@ -51,6 +51,7 @@ const STRINGS = ['editorcharacters', 'editorcharacters_help', 'editorcharacterad
     'editorreplyends', 'editorendingname', 'editorreplyadd', 'editorreplyremove', 'editorlineunreached', 'editorproblem_text',
     'editorproblem_long', 'editorproblem_ending', 'editorproblem_next', 'editorbubblepreview', 'editorpreviewrestart',
     'editorpreviewended', 'editorreplydefault', 'editorendingdefault', 'editorcharacterexamples', 'editorcharacterroleplay',
+    'editorcharacterseattaken',
     'editorroutine', 'editorroutine_stand', 'editorroutine_patrol', 'editorpatrolpoint', 'editorpatroladd', 'editorpatrolremove',
     'editorpatrolpause', 'editorpatroltwo']
     .concat(GESTURES.map((g) => `editorgesture_${g}`));
@@ -149,6 +150,35 @@ export const init = (region, model, context, deps) => {
         const own = scene.roleplaces.filter((p) => p && p.pair && p.side).map((p) => ({spot: `roleplay:${p.pair}:${p.side}`,
             label: `${p.pair} (${p.side})`, position: p.position, yaw: Number(p.yaw) || 0, staff: !!p.staff}));
         return own.concat(spots.filter((s) => !String(s.spot).startsWith('roleplay:')));
+    };
+    /**
+     * What a person's place calls for (said, not refused): on a role-play place, students taking it stand there too;
+     * on a seat an earlier person takes (noted in seated, a seat → that person's name), this one stands beside it.
+     *
+     * @param {Object} c The person.
+     * @param {Object[]} spots spotsOf() of the room.
+     * @param {Map<string, string>} seated Seats taken so far, filled in.
+     * @returns {HTMLElement[]} the notes
+     */
+    const placeNotes = (c, spots, seated) => {
+        const spot = c.place && typeof c.place.spot === 'string' ? c.place.spot : '';
+        const note = (text) => {
+            const p = document.createElement('p');
+            p.className = 'small text-warning-emphasis w-100 mb-1';
+            p.textContent = text;
+            return p;
+        };
+        const notes = [];
+        const place = spot.startsWith('roleplay:') ? spots.find((s) => s.spot === spot) : null;
+        if (place) {
+            notes.push(note(str.editorcharacterroleplay.replace('{$a}', place.label)));
+        }
+        if (spot.startsWith('seat:') && seated.has(spot)) {
+            notes.push(note(str.editorcharacterseattaken.replace('{$a}', seated.get(spot))));
+        } else if (spot.startsWith('seat:')) {
+            seated.set(spot, c.name || '');
+        }
+        return notes;
     };
     const change = (label, mutate) => {
         const scene = sceneNow();
@@ -597,6 +627,8 @@ export const init = (region, model, context, deps) => {
         list.className = 'list-unstyled mb-2';
         list.setAttribute('aria-labelledby', heading.id);
         const spots = spotsOf(scene);
+        // One person a seat: a later person on a seat an earlier one takes stands beside it in the room (characters.js).
+        const seated = new Map();
         peopleOf(scene).forEach((c) => {
             const li = document.createElement('li');
             li.className = 'd-flex flex-wrap align-items-end py-1 border-bottom';
@@ -634,15 +666,7 @@ export const init = (region, model, context, deps) => {
             li.append(field(str.editorcharactername, name), field(str.editorcharactercostume, costume),
                 field(str.editorcharacterplace, place), field(str.editorcharacterline, line), del);
             li.append(routineOf(c));
-            // On a role-play place: students taking that place stand there too (said, not refused).
-            const spot = c.place && typeof c.place.spot === 'string' && c.place.spot.startsWith('roleplay:')
-                ? spots.find((s) => s.spot === c.place.spot) : null;
-            if (spot) {
-                const note = document.createElement('p');
-                note.className = 'small text-warning-emphasis w-100 mb-1';
-                note.textContent = str.editorcharacterroleplay.replace('{$a}', spot.label);
-                li.append(note);
-            }
+            li.append(...placeNotes(c, spots, seated));
             li.append(conversation(c));
             list.appendChild(li);
         });

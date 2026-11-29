@@ -128,15 +128,53 @@ const seeThrough = (object) => {
 };
 
 /**
+ * The seats nobody else may sit on: those live peers sit on, and those the room's characters sit on.
+ *
+ * @param {Iterable<number>} peers Seat numbers the others sit on.
+ * @param {Map<string, string>} characters Seat name → the name of the character sitting there.
+ * @param {Function} numberOf (name) → the seat's number, 0 for none.
+ * @returns {Set<number>}
+ */
+export const takenSeats = (peers, characters, numberOf) => {
+    const taken = new Set(peers || []);
+    (characters || new Map()).forEach((name, seat) => {
+        const n = numberOf(seat);
+        if (n > 0) {
+            taken.add(n);
+        }
+    });
+    return taken;
+};
+
+/**
+ * Who of the room's characters sits on a seat: their name, or ''.
+ *
+ * @param {number} number The seat's number.
+ * @param {Map<string, string>} characters Seat name → character's name.
+ * @param {Function} numberOf (name) → the seat's number.
+ * @returns {string}
+ */
+export const occupantOf = (number, characters, numberOf) => {
+    let who = '';
+    (characters || new Map()).forEach((name, seat) => {
+        if (!who && numberOf(seat) === number) {
+            who = name;
+        }
+    });
+    return who;
+};
+
+/**
  * Create the seats of the current room.
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object} env {controls, camera, eye (eye height), isXr(), jump(position, yaw), announce(text),
- *     walk() (the walk mesh API or null), people() ([[x, z], ...] of others), taken() (Set of seat numbers
- *     others sit on), onChange(number) (the own seat number, 0 standing), helpLines (the help's seat lines),
+ *     walk() (the walk mesh API or null), people() ([[x, z], ...] of others, characters too), taken() (Set of seat
+ *     numbers others sit on: live peers and the room's characters), occupant(number) (the name of the character
+ *     sitting there, or ''), onChange(number) (the own seat number, 0 standing), helpLines (the help's seat lines),
  *     standButton (the Stand up button, shown while seated)}
  * @returns {Object} {setRoom(root, ...environments), click(ndc), select(object), current(), seatOf(number),
- *     update(dt), standUp(), dispose()}
+ *     numberOf(name), update(dt), standUp(), dispose()}
  */
 export const createSeats = (THREE, env) => {
     const {controls, camera} = env;
@@ -147,7 +185,7 @@ export const createSeats = (THREE, env) => {
     let pending = -1;
     let mine = 0;
     const strings = {};
-    ['seatsitting', 'seatstanding', 'seattaken'].forEach((key) => {
+    ['seatsitting', 'seatstanding', 'seattaken', 'seattakenby'].forEach((key) => {
         getString(key, 'vrroomruntime_builtin').then((s) => {
             strings[key] = s;
             return s;
@@ -205,6 +243,20 @@ export const createSeats = (THREE, env) => {
         env.standButton.addEventListener('click', onStandButton);
     }
 
+    /**
+     * Say that a seat is taken: by whom, when a character sits there.
+     *
+     * @param {number} i The seat's index.
+     */
+    const refuse = (i) => {
+        const who = typeof env.occupant === 'function' ? env.occupant(i + 1) : '';
+        if (who) {
+            say('seattakenby', {name: who, seat: label(seats[i])});
+        } else {
+            say('seattaken', label(seats[i]));
+        }
+    };
+
     const sitOn = (i) => {
         const seat = seats[i];
         const eye = Number(env.eye) || 1.6;
@@ -226,7 +278,7 @@ export const createSeats = (THREE, env) => {
             return;
         }
         if (env.taken().has(i + 1)) {
-            say('seattaken', label(seat));
+            refuse(i);
             return;
         }
         if (env.isXr()) {
@@ -419,6 +471,16 @@ export const createSeats = (THREE, env) => {
         },
 
         /**
+         * A seat's number by its name in the room (0: no such seat).
+         *
+         * @param {string} name The seat's name.
+         * @returns {number}
+         */
+        numberOf(name) {
+            return seats.findIndex((seat) => seat.name === name) + 1;
+        },
+
+        /**
          * Sit down on arrival after a walk to a seat.
          */
         update() {
@@ -429,7 +491,7 @@ export const createSeats = (THREE, env) => {
                 const seat = seats[i];
                 if (seat && Math.hypot(p[0] - seat.approach[0], p[2] - seat.approach[2]) <= NEAR) {
                     if (env.taken().has(i + 1)) {
-                        say('seattaken', label(seat));
+                        refuse(i);
                     } else {
                         sitOn(i);
                     }

@@ -50,7 +50,7 @@ import {createCoach} from 'vrroomruntime_builtin/coach';
 import {createRolePlay} from 'vrroomruntime_builtin/rolecard';
 import {createSlides} from 'vrroomruntime_builtin/slides';
 import {applySlotPictures} from 'vrroomruntime_builtin/slotpictures';
-import {createSeats} from 'vrroomruntime_builtin/seats';
+import {createSeats, takenSeats, occupantOf} from 'vrroomruntime_builtin/seats';
 import {MAX_ACTORS} from 'vrroomruntime_builtin/live/codec';
 import {createHands} from 'vrroomruntime_builtin/raisehand';
 import {createDance} from 'vrroomruntime_builtin/dance';
@@ -1003,8 +1003,10 @@ const run = (p) => {
             return {position: [0, 0, 0], yaw: yaw, free: true};
         }
         current.handle.root.updateMatrixWorld(true);
-        const avoid = avatars ? avatars.getPeerPositions() : [];
-        const others = avoid.length > 0 || (p.live && p.live.isJoined() && p.live.getPeers().length > 0);
+        const peers = avatars ? avatars.getPeerPositions() : [];
+        const others = peers.length > 0 || (p.live && p.live.isJoined() && p.live.getPeers().length > 0);
+        // Nobody arrives standing inside someone: the others and the room's characters.
+        const avoid = peers.concat(characterSpots());
         if (p.live && others) {
             const offset = spreadOffset(String((p.config && p.config.userid) || ''));
             const spread = controls.findStart([base[0] + offset[0], base[1], base[2] + offset[1]], yaw, {
@@ -1346,6 +1348,10 @@ const run = (p) => {
     let postcache = null;
     // Where the characters stand (characters.js, made later), as posts.
     let characterPosts = () => [];
+    // The seats the room's characters sit on: name → character's name (characters.seats()).
+    let characterSeats = () => new Map();
+    // Where the room's characters are, [[x, z], ...] (to keep clear of, as of the others).
+    const characterSpots = () => characterPosts().map((q) => [q.x, q.z]);
     const stationPosts = () => {
         const handle = current.handle;
         if (postcache && postcache.handle === handle && postcache.version === obstacleversion) {
@@ -2004,8 +2010,12 @@ const run = (p) => {
         jump: (position, yaw) => jumpTo(position, yaw),
         announce: (text) => announce(root, text),
         walk: () => currentWalk(),
-        people: () => (avatars ? avatars.getPeerPositions() : []),
-        taken: () => (avatars && avatars.getPeerSeats ? avatars.getPeerSeats() : new Set()),
+        people: () => (avatars ? avatars.getPeerPositions() : []).concat(characterSpots()),
+        // Taken: a seat a live peer sits on, or one the room's characters sit on (the same in every browser, as
+        // characters are part of the room).
+        taken: () => takenSeats(avatars && avatars.getPeerSeats ? avatars.getPeerSeats() : [], characterSeats(),
+            (name) => seats.numberOf(name)),
+        occupant: (number) => occupantOf(number, characterSeats(), (name) => seats.numberOf(name)),
         helpLines: Array.from(root.querySelectorAll('[data-guide-seat]')),
         standButton: root.querySelector('[data-action="vrroom-stand-up"]'),
         onChange: (number) => {
@@ -2219,8 +2229,15 @@ const run = (p) => {
         publish: (actors) => publishActors('characters', actors),
         people: () => [controls.getPosition()].concat(avatars
             ? avatars.getPeerPositions3D().map((pos) => [pos[0], pos[1] - EYE, pos[2]]) : []),
+        // A seat this visitor or a live peer sits on when the room loads: a character meant for it stands beside it.
+        seatHeld: (name) => {
+            const n = seats.numberOf(name);
+            return n > 0 && (seats.current() === n
+                || !!(avatars && avatars.getPeerSeats && new Set(avatars.getPeerSeats()).has(n)));
+        },
     });
     characterPosts = () => characters.posts();
+    characterSeats = () => characters.seats();
     // Creatures (creatures.js): the cat's body code loads only for a room that has one.
     const creatures = createCreatures(THREE, {
         loader: new GLTFLoader(),
@@ -2270,7 +2287,8 @@ const run = (p) => {
         // A room with an authored opening view starts there, after a short establishing sweep (arrival.js).
         const view = current.doc.environment ? current.doc.environment.view : null;
         if (view && startAtView(THREE, view, {controls: controls, director: director, eye: EYE, walk: currentWalk(),
-                bounds: current.handle.environment.bounds, avoid: avatars ? avatars.getPeerPositions() : [],
+                bounds: current.handle.environment.bounds,
+                avoid: (avatars ? avatars.getPeerPositions() : []).concat(characterSpots()),
                 blockers: obstacleMeshes()})) {
             rememberSpawn(null, null);
             return;
