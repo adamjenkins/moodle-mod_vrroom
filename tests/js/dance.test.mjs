@@ -26,7 +26,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {listMoves, shouldPlay, plainLabel, PEER_GAP} from '../../runtime/builtin/amd/src/dance.js';
+import {listMoves, shouldPlay, plainLabel, buttonState, PEER_GAP} from '../../runtime/builtin/amd/src/dance.js';
 import {MOVES} from '../../runtime/builtin/amd/src/live/avatarmotion.js';
 import {encode, decode} from '../../runtime/builtin/amd/src/live/codec.js';
 
@@ -67,4 +67,12 @@ test('the dance travels in the state (dn), bad ones left out', () => {
         assert.ok(d, JSON.stringify(bad));
         assert.equal('dn' in d, false, JSON.stringify(bad));
     }
+});
+
+test('the toolbar button: "Dance" opening the moves, "Stop dancing" and pressed while a move plays', () => {
+    const strings = {dance: 'Dance', stop: 'Stop dancing'};
+    assert.deepEqual(buttonState(false, strings), {label: 'Dance', pressed: false, haspopup: true});
+    assert.deepEqual(buttonState(true, strings), {label: 'Stop dancing', pressed: true, haspopup: false});
+    // Before the strings load the button has no name yet, never "undefined".
+    assert.equal(buttonState(false, {}).label, '');
 });

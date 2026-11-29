@@ -1574,6 +1574,7 @@ html.vrroom-noscroll body {
     .vrroom-stage .vrroom-moremenu:not(.d-none),
     .vrroom-stage .vrroom-progress:not(.d-none),
     .vrroom-stage .vrroom-settings:not(.d-none),
+    .vrroom-stage .vrroom-dancemenu:not(.d-none),
     .vrroom-stage .vrroom-peoplepop:not(.d-none),
     .vrroom-stage .vrroom-guide:not(.d-none),
     .vrroom-stage .vrroom-exitmenu:not(.d-none),
@@ -2116,21 +2117,23 @@ html.vrroom-noscroll body {
     opacity: 0.55;
 }
 
-/* Dancing: the moves open above the Dance button, in the bottom bar. */
-.vrroom-dancemenu {
+/* Dancing: the moves open downward from the Dance button in the toolbar, at the right, as the view settings do; on a
+   narrow view they keep within the stage and scroll. */
+.vrroom-stage .vrroom-dancemenu {
     position: absolute;
-    bottom: calc(100% + 0.5rem);
-    left: 50%;
-    transform: translateX(-50%);
+    top: calc(0.75rem + 60px);
+    right: 0.75rem;
+    /* Above the presenter's hands chip (6), which a phone-wide menu would otherwise cover its first move with. */
+    z-index: 7;
     display: flex;
     flex-wrap: wrap;
     gap: 0.35rem;
-    width: min(34rem, 90vw);
-    max-height: 40vh;
+    width: 22rem;
+    max-width: calc(100% - 1.5rem);
+    max-height: calc(100% - 0.75rem - 60px - 0.75rem);
     overflow-y: auto;
     padding: 0.5rem;
     border-radius: 0.75rem;
-    justify-content: center;
 }
 
 /* The presenter's raised hands folded to a chip while no hand is up (top left, where the list opens). */

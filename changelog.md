@@ -111,6 +111,11 @@ All notable changes to this plugin are documented here. The format follows
 
 ### Changed
 
+- The Dance button (`dance.js`) is a `.vrroom-gbtn.vrroom-hud-icon.vrroom-hud-extra` icon button inserted after
+  `vrroom-sound-toggle` (so the More menu carries it on a phone); its moves (`.vrroom-dancemenu`) drop down at the
+  stage's top right like the view settings, close on a press elsewhere, and keep the menu keys. While dancing it has
+  `aria-pressed="true"` and the name "Stop dancing" (`buttonState()`, node-tested). The view settings toggle's icon is
+  a gear.
 - three.js is the module `vrroomruntime_builtin/three-lazy` (`runtime/builtin/amd/src/three-lazy.js`, built by
   `tools/build-three.sh`), which Moodle leaves out of `core/first.js` (`lib/classes/requirejs.php`, the `-lazy`
   rule); `first.js` was about 1.18 MB larger with it. Every importer in mod_vrroom and local_vravatar uses the new

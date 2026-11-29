@@ -2,6 +2,10 @@
 
 ## 0.2.1 (unreleased)
 
+- **Dance in the toolbar; settings as a gear**: the Dance button is now an icon in the room's toolbar, just right of
+  the sound button, and its moves open below it (on a phone, Dance is in the toolbar's More menu). While a move
+  plays, the button is pressed and reads "Stop dancing". The view settings button shows a gear instead of a sun-like
+  icon that looked like a light or dark mode switch.
 - **Lighter pages across the site**: the 3D library is now loaded only on the pages that show a VR room, its
   editor or the avatar designer. Before, every page of a site with VR room installed carried it (about 1.2 MB
   of JavaScript), VR room or not. Live rooms now tell the privacy page that the others in the room see your seat, a

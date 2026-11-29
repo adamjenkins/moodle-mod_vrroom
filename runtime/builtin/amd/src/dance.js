@@ -115,6 +115,24 @@ const moveLabels = (list) => {
     .then(([texts, own]) => new Map(list.map((m, k) => [m.name, pick(texts[k], own[k], m.name)])));
 };
 
+/** The Dance button's icon: two music notes, in the toolbar's line style. */
+const ICON = '<svg class="vrroom-icon" aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" '
+    + 'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
+    + '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>';
+
+/**
+ * The Dance button's name and state: "Dance" opening the moves, or "Stop dancing", pressed, while a move plays.
+ *
+ * @param {boolean} dancing Whether the own move is playing.
+ * @param {Object} strings {dance, stop}.
+ * @returns {Object} {label, pressed, haspopup}
+ */
+export const buttonState = (dancing, strings) => ({
+    label: (dancing ? strings.stop : strings.dance) || '',
+    pressed: dancing,
+    haspopup: !dancing,
+});
+
 /**
  * Create the Dance button and play moves.
  *
@@ -135,21 +153,32 @@ export const createDance = (env) => {
     // Peers' records: peerid → {dn, n played, at (ms, when played)}.
     const peers = new Map();
 
-    const bar = env.root.querySelector('.vrroom-standup');
+    // The button sits in the room's toolbar, just right of the sound button; on a phone the toolbar's More menu
+    // carries it, as it does the other .vrroom-hud-extra buttons. The moves open under the toolbar, at the right.
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = 'btn btn-light shadow d-none';
+    button.className = 'vrroom-gbtn vrroom-hud-icon vrroom-hud-extra d-none';
     button.dataset.action = 'vrroom-dance';
     button.setAttribute('aria-haspopup', 'true');
     button.setAttribute('aria-expanded', 'false');
+    button.innerHTML = ICON;
+    const buttonName = document.createElement('span');
+    buttonName.className = 'visually-hidden';
+    button.appendChild(buttonName);
     const menu = document.createElement('div');
     menu.className = 'vrroom-dancemenu vrroom-glass d-none';
     menu.setAttribute('role', 'menu');
     menu.id = `vrroom-dancemenu-${Math.random().toString(36).slice(2, 8)}`;
     button.setAttribute('aria-controls', menu.id);
-    if (bar) {
-        bar.append(button, menu);
+    const sound = env.root.querySelector('.vrroom-hud-buttons [data-action="vrroom-sound-toggle"]');
+    const toolbar = env.root.querySelector('.vrroom-hud-buttons');
+    if (sound) {
+        sound.after(button);
+    } else if (toolbar) {
+        toolbar.appendChild(button);
     }
+    const stage = env.root.querySelector('[data-region="vrroom-stage"]') || env.root;
+    stage.appendChild(menu);
     const strings = {};
     getStrings([{key: 'dance', component: 'vrroomruntime_builtin'}, {key: 'dancestop', component: 'vrroomruntime_builtin'},
         {key: 'dancemenu', component: 'vrroomruntime_builtin'}]).then(([dance, stop, title]) => {
@@ -180,8 +209,15 @@ export const createDance = (env) => {
     const draw = () => {
         const shown = !!motion && env.allowed && !env.isXr() && (!live || joined() || !live.isJoined || !live.isJoined());
         button.classList.toggle('d-none', !shown);
-        button.textContent = mine ? (strings.stop || '') : (strings.dance || '');
-        button.setAttribute('aria-haspopup', mine ? 'false' : 'true');
+        const state = buttonState(!!mine, strings);
+        buttonName.textContent = state.label;
+        button.title = state.label;
+        button.setAttribute('aria-haspopup', state.haspopup ? 'true' : 'false');
+        if (state.pressed) {
+            button.setAttribute('aria-pressed', 'true');
+        } else {
+            button.removeAttribute('aria-pressed');
+        }
         if (!shown || mine) {
             closeMenu(false);
         }
@@ -302,6 +338,13 @@ export const createDance = (env) => {
             start(item.dataset.move);
         }
     });
+    // A press anywhere else closes the moves, as it does the toolbar's other popovers (they share the corner).
+    const onOutside = (e) => {
+        if (!menu.contains(e.target) && !button.contains(e.target)) {
+            closeMenu(false);
+        }
+    };
+    document.addEventListener('pointerdown', onOutside, true);
     menu.addEventListener('keydown', (e) => {
         const items = Array.from(menu.querySelectorAll('[role="menuitem"]'));
         const at = items.indexOf(document.activeElement);
@@ -430,6 +473,7 @@ export const createDance = (env) => {
         dispose() {
             stop(true);
             unsubscribe.forEach((u) => (typeof u === 'function' ? u() : null));
+            document.removeEventListener('pointerdown', onOutside, true);
             button.remove();
             menu.remove();
         },
