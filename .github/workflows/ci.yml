@@ -8,10 +8,11 @@ on: [push, pull_request]
 permissions:
   contents: read
 
-# A newer push to the same branch or pull request cancels the run still going for the older one.
+# A newer push to a pull request cancels the run still going for the older one. Each push to a branch has a run
+# of its own (its commit's sha is the group), so a later commit never cancels a release commit's run.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
