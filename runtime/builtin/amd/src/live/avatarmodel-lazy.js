@@ -1899,6 +1899,9 @@ export const createAvatar = (THREE, appearance, options) => {
     let picturetoken = 0;
     let bodydrop = HEAD_RADIUS + NECK + BODIES.capsule.radius + BODIES.capsule.length / 2;
     let lastpose = {h: [0, STANDING_HEAD_HEIGHT, 0, 0, 0, 0, 1], l: null, r: null, g: [0, 0, 0, 0], lv: 1, rv: 1};
+    // Whether setPose() came since the last update() (a live peer's pose comes every frame; the own avatar in
+    // "See yourself" is posed once, in its chair).
+    let posed = false;
     // The body shape drawn (BODIES key): where resting hands hang.
     let bodyshape = 'capsule';
     // The webcam fade the head's size follows (videoHeadScale()).
@@ -3946,7 +3949,7 @@ export const createAvatar = (THREE, appearance, options) => {
      * @returns {Object[]|null} [left, right] {at, lift, pitch, weight} or null each.
      */
     function danceFeet() {
-        if (!danceframe || !danceframe.feet || !dancehome || seatweight > 0) {
+        if (!danceframe || !danceframe.feet || !dancehome || seat || seatweight > 0) {
             return null;
         }
         return danceframe.feet.map((f) => (f ? {
@@ -4380,6 +4383,7 @@ export const createAvatar = (THREE, appearance, options) => {
             const fade = (v) => (v === undefined || v === null ? 1 : Math.min(1, Math.max(0, Number(v) || 0)));
             lastpose = {h: pose.h, l: pose.l || null, r: pose.r || null, g: g, lv: fade(pose.lv), rv: fade(pose.rv)};
             lastmode = typeof mode === 'string' ? mode : '3d';
+            posed = true;
             applyPose();
             applyVideoState(now());
         },
@@ -4411,6 +4415,11 @@ export const createAvatar = (THREE, appearance, options) => {
             }
             seat = {position: where.position.map(Number), yaw: Number(where.yaw) || 0,
                 ground: Number.isFinite(where.ground) ? Number(where.ground) : null};
+            // A standing move ends at once: its feet, hops and kicks have no place in a chair (seated, a move is
+            // played as a gesture, with the arm alone).
+            dance = null;
+            danceframe = null;
+            dancehome = null;
         },
 
         /** Stand up from a seat (blended out over SIT_BLEND). */
@@ -4757,6 +4766,13 @@ export const createAvatar = (THREE, appearance, options) => {
         update(nowms) {
             if (!disposed) {
                 const at = Number.isFinite(Number(nowms)) ? Number(nowms) : now();
+                // Posed once and left (the own avatar in "See yourself", a character standing at its place): the
+                // body is placed again from the last pose, as if it had been posed now, so it sits down, stands up,
+                // raises a hand and plays a move. One posed every frame (a live peer) is not placed twice.
+                if (!posed) {
+                    applyPose();
+                }
+                posed = false;
                 if (talking) {
                     mouthlevel = reducedMotion() ? 0.3 : MOTION.talkFrame(at, motionseed).level;
                 }

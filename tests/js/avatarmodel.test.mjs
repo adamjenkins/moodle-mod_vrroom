@@ -2509,6 +2509,323 @@ test('a raised hand rides the forearm and clears the neighbours, seated and stan
     assert.equal(wrong.length, 0, wrong.length + ' of ' + cases + ': ' + wrong.slice(0, 10).join(', '));
 });
 
+test('see yourself: sat and posed once, then only updated, the legs sit on the seat and are in view all round', () => {
+    // selfview.js's calls: setGround(null), sit(), setPose() once with the seated head, then update() every frame. The
+    // body must still sit down (the owner's legs were lost: posed once straight after sit(), the sit blend stayed at 0
+    // and the standing legs went down through the chair and the floor). Every costume, the three bodies, no hat and the
+    // tricorne, two seat headings. The knees at the seat's height and in front of it, the ankles below them and above
+    // the floor, every leg part shown and inside the view of See yourself's camera from behind, both sides and the front
+    // (2 m from the head, 0.25 rad above it). Then a seated wave plays from update() alone.
+    const real = globalThis.performance.now;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    const SEAT = 0.47;
+    const wrong = [];
+    let cases = 0;
+    const frustum = new THREE.Frustum();
+    const camera = new THREE.PerspectiveCamera(70, 16 / 9, 0.05, 100);
+    const sphere = new THREE.Sphere();
+    const inView = (mesh) => {
+        if (!mesh.geometry.boundingSphere) {
+            mesh.geometry.computeBoundingSphere();
+        }
+        sphere.copy(mesh.geometry.boundingSphere).applyMatrix4(mesh.matrixWorld);
+        return frustum.intersectsSphere(sphere);
+    };
+    const shown = (o) => {
+        for (let p = o; p; p = p.parent) {
+            if (!p.visible) {
+                return false;
+            }
+        }
+        return true;
+    };
+    try {
+        ['none', ...WARDROBE.COSTUMES].forEach((outfit) => {
+            ['capsule', 'slim', 'broad'].forEach((body) => {
+                ['none', 'pirate'].forEach((hat) => {
+                    [0, Math.PI / 2].forEach((seatyaw) => {
+                        at = 1000;
+                        const a = createAvatar(THREE, {...DEFAULT_APPEARANCE, outfit: outfit, body: body, hat: hat}, {seed: 'self'});
+                        const yaw = seatyaw + Math.PI;
+                        const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0, 'YXZ'));
+                        a.setGround(null);
+                        a.sit({position: [0, SEAT, 0], yaw: yaw});
+                        a.setPose({h: [0, SEAT + 0.8, 0, q.x, q.y, q.z, q.w], l: null, r: null}, '3d');
+                        for (let t = 0; t <= 1000; t += 16.7) {
+                            at = 1000 + t;
+                            a.update(at);
+                        }
+                        a.group.updateMatrixWorld(true);
+                        const tag = outfit + '/' + body + '/' + hat + '/' + seatyaw.toFixed(2);
+                        const forward = [-Math.sin(yaw), -Math.cos(yaw)];
+                        ['left', 'right'].forEach((side) => {
+                            const knee = a.group.getObjectByName(side + 'knee').getWorldPosition(new THREE.Vector3());
+                            const ankle = a.group.getObjectByName(side + 'ankle').getWorldPosition(new THREE.Vector3());
+                            if (Math.abs(knee.y - SEAT) > 0.12) {
+                                wrong.push(tag + ' ' + side + ' knee at ' + knee.y.toFixed(2));
+                            }
+                            if (knee.x * forward[0] + knee.z * forward[1] < 0.2) {
+                                wrong.push(tag + ' ' + side + ' knee not in front of the seat');
+                            }
+                            if (!(ankle.y > 0 && ankle.y < knee.y - 0.2)) {
+                                wrong.push(tag + ' ' + side + ' ankle at ' + ankle.y.toFixed(2));
+                            }
+                        });
+                        const parts = ['thigh', 'knee', 'shin', 'ankle', 'shoeupper'].flatMap((n) => ['left' + n, 'right' + n])
+                            .map((n) => a.group.getObjectByName(n));
+                        parts.filter((m) => !shown(m)).forEach((m) => wrong.push(tag + ' ' + m.name + ' hidden'));
+                        const head = new THREE.Vector3(0, SEAT + 0.8, 0);
+                        [0, Math.PI / 2, Math.PI, -Math.PI / 2].forEach((turn) => {
+                            const look = yaw + turn;
+                            camera.position.set(Math.sin(look) * Math.cos(0.25), Math.sin(0.25), Math.cos(look) * Math.cos(0.25))
+                                .multiplyScalar(2).add(head);
+                            camera.lookAt(head);
+                            camera.updateMatrixWorld(true);
+                            frustum.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix,
+                                camera.matrixWorldInverse));
+                            parts.filter((m) => !inView(m)).forEach((m) => wrong.push(tag + ' ' + m.name + ' out of view at '
+                                + turn.toFixed(2)));
+                        });
+                        cases++;
+                        a.dispose();
+                    });
+                });
+            });
+        });
+        // A seated wave, from update() alone: the right hand goes up and comes down again.
+        at = 1000;
+        const a = createAvatar(THREE, {...DEFAULT_APPEARANCE}, {seed: 'self'});
+        a.sit({position: [0, SEAT, 0], yaw: 0});
+        a.setPose({h: [0, SEAT + 0.8, 0, 0, 0, 0, 1], l: null, r: null}, '3d');
+        for (; at < 2000; at += 16.7) {
+            a.update(at);
+        }
+        const hand = () => a.group.getObjectByName('righthand').parent.getWorldPosition(new THREE.Vector3()).y;
+        const rest = hand();
+        const length = a.move('wave', 0);
+        let highest = rest;
+        const end = at + length + 500;
+        for (; at < end; at += 16.7) {
+            a.update(at);
+            highest = Math.max(highest, hand());
+        }
+        assert.ok(length > 0, 'the wave plays seated');
+        assert.ok(highest > rest + 0.3, 'the hand went up ' + (highest - rest).toFixed(2) + ' m');
+        assert.ok(Math.abs(hand() - rest) < 0.02, 'and came down again');
+        a.dispose();
+    } finally {
+        globalThis.performance.now = real;
+    }
+    assert.ok(cases > 150, cases + ' cases');
+    assert.equal(wrong.length, 0, wrong.length + ' wrong of ' + cases + ': ' + wrong.slice(0, 10).join(', '));
+});
+
+test('placing the body is idempotent: posed once and updated N times is the same body as posed every frame', () => {
+    // update() re-places the body from the last pose when no setPose() came since the last update. Posed once then updated N times
+    // (N = 1, 2, 60, 600), with or without one more setPose() part way, must give the same joints as an avatar posed
+    // every frame at the same moments: seated and standing, still, with a move, a gesture and a raised hand. Reduced
+    // motion (no idle sway), so the two can be compared to the millimetre. Seated, the knees are not above the hips,
+    // the feet below the knees and above the floor given to sit(), within 22 cm of it (a 0.46 m seat: the shin, 0.34 m
+    // as SEAT.drop takes it, leaves the feet hanging about 10 cm). A live peer or a character (posed every frame) is
+    // never re-placed by update(): its joints after update() are the joints its setPose() gave.
+    const real = globalThis.performance.now;
+    const realmedia = globalThis.matchMedia;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    globalThis.matchMedia = () => ({matches: true});
+    const JOINTS = ['lefthip', 'righthip', 'leftknee', 'rightknee', 'leftankle', 'rightankle', 'torsobody', 'head'];
+    const read = (a) => {
+        a.group.updateMatrixWorld(true);
+        const out = JOINTS.map((n) => a.group.getObjectByName(n).getWorldPosition(new THREE.Vector3()));
+        ['left', 'right'].forEach((side) => out.push(a.group.getObjectByName(side + 'hand').parent.getWorldPosition(
+            new THREE.Vector3())));
+        return out;
+    };
+    const wrong = [];
+    let cases = 0;
+    const SEAT = 0.46;
+    const ACTS = {
+        still: () => 0,
+        move: (a, seated) => a.move(seated ? 'wave' : 'twist', 0),
+        gesture: (a) => a.gesture('wave'),
+        raise: (a) => a.raiseHand(true, {side: 'right'}),
+    };
+    try {
+        ['none', 'captain', 'police', 'dress'].forEach((outfit) => {
+            [false, true].forEach((seated) => {
+                Object.keys(ACTS).forEach((act) => {
+                    [1, 2, 60, 600].forEach((frames) => {
+                        [false, true].forEach((between) => {
+                            at = 1000;
+                            const look = {...DEFAULT_APPEARANCE, outfit: outfit, hat: 'piratehat', hands: 'glove'};
+                            const subject = createAvatar(THREE, look, {seed: 's'});
+                            const reference = createAvatar(THREE, look, {seed: 's'});
+                            const pose = {h: [0, seated ? SEAT + 0.8 : 1.6, 0, 0, 1, 0, 0], l: null, r: null};
+                            [subject, reference].forEach((a) => {
+                                a.setGround(0);
+                                if (seated) {
+                                    a.sit({position: [0, SEAT, 0], yaw: Math.PI, ground: 0});
+                                }
+                                a.setPose(pose, '3d');
+                            });
+                            // Let the seat blend finish first, both posed every frame, then start the act on both.
+                            for (let i = 0; i < 40; i++) {
+                                at += 16.7;
+                                [subject, reference].forEach((a) => {
+                                    a.setPose(pose, '3d');
+                                    a.update(at);
+                                });
+                            }
+                            [subject, reference].forEach((a) => ACTS[act](a, seated));
+                            for (let i = 0; i < frames; i++) {
+                                at += 16.7;
+                                if (between && i === Math.floor(frames / 2)) {
+                                    subject.setPose(pose, '3d');
+                                }
+                                reference.setPose(pose, '3d');
+                                reference.update(at);
+                                subject.update(at);
+                            }
+                            // The subject's last re-placing was at this frame's clock, as the reference's setPose().
+                            const a = read(subject);
+                            const b = read(reference);
+                            const tag = [outfit, seated ? 'seated' : 'standing', act, frames, between ? 'between' : 'once'].join('/');
+                            const worst = Math.max(...a.map((p, i) => p.distanceTo(b[i])));
+                            if (!(worst < 0.002)) {
+                                wrong.push(tag + ' off by ' + worst.toFixed(3) + ' m');
+                            }
+                            if (seated) {
+                                const [lh, rh, lk, rk, la, ra] = a;
+                                [[lh, lk, la], [rh, rk, ra]].forEach(([hip, knee, ankle], side) => {
+                                    if (knee.y > hip.y + 0.05 || ankle.y > knee.y - 0.2 || ankle.y < 0 || ankle.y > 0.22) {
+                                        wrong.push(tag + ' leg ' + side + ' hip ' + hip.y.toFixed(2) + ' knee ' + knee.y.toFixed(2)
+                                            + ' ankle ' + ankle.y.toFixed(2));
+                                    }
+                                });
+                            }
+                            cases++;
+                            subject.dispose();
+                            reference.dispose();
+                        });
+                    });
+                });
+            });
+        });
+        // Posed every frame (a live peer, a character): update() adds nothing to what setPose() placed.
+        at = 1000;
+        const peer = createAvatar(THREE, {...DEFAULT_APPEARANCE, outfit: 'captain'}, {seed: 'p'});
+        peer.sit({position: [0, SEAT, 0], yaw: 0, ground: 0});
+        for (let i = 0; i < 90; i++) {
+            at += 16.7;
+            peer.setPose({h: [0, SEAT + 0.8, 0, 0, 0, 0, 1], l: null, r: null}, '3d');
+            if (i === 10) {
+                peer.move('wave', 0);
+            }
+            const before = read(peer);
+            peer.update(at);
+            const after = read(peer);
+            const moved = Math.max(...before.map((p, k) => p.distanceTo(after[k])));
+            if (moved > 0) {
+                wrong.push('peer re-placed by update() at frame ' + i + ' by ' + moved.toFixed(4));
+            }
+        }
+        peer.dispose();
+    } finally {
+        globalThis.performance.now = real;
+        globalThis.matchMedia = realmedia;
+    }
+    assert.equal(cases, 4 * 2 * 4 * 4 * 2);
+    assert.equal(wrong.length, 0, wrong.length + ' wrong of ' + cases + ': ' + wrong.slice(0, 10).join(', '));
+});
+
+test('seated, no move reaches the legs: every move at every phase, sat on mid-move or played in the chair', () => {
+    // The owner once saw a seated avatar's legs folded upward in See yourself. A standing move's kicks, hops and steps
+    // must never reach a seated body, whatever order the calls come in: sit() ends a standing move at once (no
+    // stopMove()), and a move asked for in the chair is played with the arm alone (the wave) or refused. Every move,
+    // at ten phases, both orders, posed every frame (a peer) and posed once (See yourself): on every frame after the
+    // sit, both knees no higher than their hip (+5 cm) and both feet at least 15 cm below their knee.
+    const real = globalThis.performance.now;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    const SEAT = 0.45;
+    const W = (a, n) => a.group.getObjectByName(n).getWorldPosition(new THREE.Vector3());
+    const wrong = [];
+    let cases = 0;
+    const check = (a, tag) => {
+        a.group.updateMatrixWorld(true);
+        ['left', 'right'].forEach((side) => {
+            const hip = W(a, side + 'hip');
+            const knee = W(a, side + 'knee');
+            const ankle = W(a, side + 'ankle');
+            if (knee.y > hip.y + 0.05 || ankle.y > knee.y - 0.15) {
+                wrong.push(tag + ' ' + side + ' hip ' + hip.y.toFixed(2) + ' knee ' + knee.y.toFixed(2) + ' ankle '
+                    + ankle.y.toFixed(2));
+            }
+        });
+    };
+    const seated = {h: [0, SEAT + 0.8, 0, 0, 1, 0, 0], l: null, r: null};
+    const standing = {h: [0, 1.6, 0, 0, 1, 0, 0], l: null, r: null};
+    try {
+        Object.keys(MOTION.MOVES).forEach((name) => {
+            const length = MOTION.MOVES[name].duration;
+            for (let k = 0; k < 10; k++) {
+                [true, false].forEach((every) => {
+                    const how = every ? 'every' : 'once';
+                    // Sat on mid-move: the last standing frame and the sit in the same millisecond, no stopMove().
+                    at = 1000;
+                    let a = createAvatar(THREE, {...DEFAULT_APPEARANCE, outfit: 'captain', hat: 'piratehat'}, {seed: 'self'});
+                    a.setGround(0);
+                    a.setPose(standing, '3d');
+                    a.move(name, 0);
+                    for (const until = at + length * k / 10; at < until;) {
+                        at += 16.7;
+                        a.setPose(standing, '3d');
+                        a.update(at);
+                    }
+                    a.setGround(null);
+                    a.sit({position: [0, SEAT, 0], yaw: Math.PI});
+                    a.setPose(seated, '3d');
+                    check(a, name + '/' + k + '/sat mid-move/' + how + '/at once');
+                    for (let i = 0; i < 60; i++) {
+                        at += 16.7;
+                        if (every) {
+                            a.setPose(seated, '3d');
+                        }
+                        a.update(at);
+                        check(a, name + '/' + k + '/sat mid-move/' + how + '/' + i);
+                    }
+                    a.dispose();
+                    // In the chair first, then the move asked for.
+                    at = 1000;
+                    a = createAvatar(THREE, {...DEFAULT_APPEARANCE, outfit: 'captain', hat: 'piratehat'}, {seed: 'self'});
+                    a.sit({position: [0, SEAT, 0], yaw: Math.PI, ground: 0});
+                    for (let i = 0; i < 30; i++) {
+                        at += 16.7;
+                        a.setPose(seated, '3d');
+                        a.update(at);
+                    }
+                    a.move(name, length * k / 10);
+                    for (let i = 0; i < 90; i++) {
+                        at += 16.7;
+                        if (every) {
+                            a.setPose(seated, '3d');
+                        }
+                        a.update(at);
+                        check(a, name + '/' + k + '/moved in the chair/' + how + '/' + i);
+                    }
+                    a.dispose();
+                    cases += 2;
+                });
+            }
+        });
+    } finally {
+        globalThis.performance.now = real;
+    }
+    assert.ok(cases >= 18 * 10 * 4, cases + ' cases');
+    assert.equal(wrong.length, 0, wrong.length + ' wrong frames in ' + cases + ' cases: ' + wrong.slice(0, 10).join(', '));
+});
+
 test('the party dances: hands on sleeves, outside the head, the hat and the body, every costume, hand and hat', () => {
     // The Macarena (shoulders, behind the head, hips, back pockets), the arm letters (over the head and the hat), the
     // chicken dance (armpits, claps) and the sprinkler (behind the head), held poses sampled on every costume, hand style
