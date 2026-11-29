@@ -1,6 +1,37 @@
 # Changes
 
-## 0.2.1 (unreleased)
+## 0.2.1 (2026-11-29) — ALPHA
+
+For trying on the VR Tools demo site, with headsets. Needs Moodle 5.2 or 5.3. Install it before the other VR room
+plugins' 0.2.1 releases (local_vravatar, vrroomruntime_companion, vrroomenv_rooms), which need it.
+
+### Known gaps
+
+- **Nothing new has been tried in a headset yet.** Everything below was tested in desktop browsers (and phone-size
+  views); this release is for the first headset testing.
+- **Voice through the companion service at lecture size is unproved.** Live rooms through the companion were tested with
+  two or three people, not tens.
+- **On Moodle 5.2, live rooms have had no testing with several people;** the testing was on 5.3.
+- **The exhibits are plain test models** (a pump, a gas cylinder, a lab bench): they show what exhibits can do, not
+  finished teaching material.
+- **Start-up:** the room editor now fetches its 15 parts separately when opened. Measured, they arrive within 0.1 to 0.2
+  s of each other, and the editor is ready in about 5.5 s on the test server, as before; a room starts in 2 to 3 s
+  (before: 3.5 to 3.9 s), and other pages carry 2.7 MB less JavaScript.
+- **A rare automated-test failure is Moodle's, not VR room's:** on Moodle 5.3 a page's first load right after the test
+  site is reset can fail now and then (a Moodle 5.3 issue; a report for Moodle's tracker is drafted, not yet filed), which stops one
+  test; run alone, it passes.
+- **Seated, your legs can sink through the chair** the first time you open "See yourself" after sitting down. Switching
+  the view off and on puts it right. A fix is being tested for 0.2.2.
+- **Once, on a test build, a seated avatar showed its legs folded upward** in "See yourself". It has not been seen
+  again. If you see it, please note the room, the seat and what you did just before.
+- **Getting caught at the foot of the stairs in the home kitchen** was reported once and has not been reproduced (in
+  12,897 clicked walks and 589 keyboard approaches). If it happens, please note where you stood, where you clicked, and
+  whether it was your own avatar or a cat. There is no way yet to free a walker who is held in place; one is planned
+  for 0.2.2.
+- **In the home kitchen, a station placed at the front door stands in the doorway** and can block the hall. Avoid
+  that place for now.
+
+### New and changed
 
 - **Cats get round each other**: several cats running away at once no longer run into each other and stop. They
   pass each other, go through doorways and up the stairs one after another, and never stand inside one another.
@@ -197,45 +228,3 @@
   bookcase no longer runs into a rafter) and a wider stair; the fire station's stair no longer starts against a
   wall; the lecture hall's aisle is no longer blocked by a bin; furniture no longer passes through walls or other
   furniture.
-
-## 0.2.0 (2026-11-27) — ALPHA
-
-New for teachers and students:
-
-- **Eleven ready-made rooms come with the plugin**: a two-storey gallery, a raked lecture hall, a terrace
-  garden, an escape lab, a café bar, a fire station, an airport, a home kitchen, a restaurant, a hotel and a
-  post office. They have signs and menus in real English, moving parts, a clock showing the real time,
-  their own quiet room sound, and an opening view the room was made with. New gallery and escape activities
-  start in the gallery and the escape lab.
-- **Several floors**: students walk up and down stairs and ramps; rooms can have upper floors.
-- **Walking made easy**: click or tap the floor to walk there along a path that goes round furniture; every
-  task in the progress list has "Take me there"; a floor arrow points to the next station. A walk stops in
-  front of what the station shows, not against it.
-- **Fly mode** (G key or the Walk/Fly button), including flying through walls, for teachers and explorers.
-- **Stations you complete on purpose**: look at a station for a moment, or click it; a short "done" moment
-  (tick, sparks, a card naming the next station) follows. Markers show what a station holds: a speech
-  bubble, a magnifier, a key or an "i".
-- **Role-play spots**: in the café, airport, kitchen, fire station, hotel, post office, lecture hall and
-  restaurant, standing on a spot shows the student's role and what to do.
-- **A first-time guide**: one tip at a time ("Drag to look around", "Click the floor to walk there"…),
-  shown once and replayable from the help.
-- **Clearer controls**: one translucent style for every control, a compact phone layout with a "More"
-  menu, and help and Exit that stay inside full screen.
-- **Better-looking rooms**: lighting with soft reflections and a gentle glow, with a picture-quality
-  setting (automatic, high, low).
-- **People in live rooms**: avatars with shoulders, arms that reach their hands, a shaped body, readable
-  faces that blink and move their mouths while speaking, a shadow, and name plates that fade with distance.
-- **Live rooms that cannot work say so**: teachers see on the settings page and the activity page whether
-  live rooms will work and why not; a student who cannot join, or finds the room full, carries on alone with
-  a clear notice.
-- Headset (VR/AR) users on a site without HTTPS see one line about it in the help, and teachers one line on
-  the activity page, instead of a notice in the room.
-
-For administrators:
-
-- Room packs can describe an opening view, a room sound, an environment light and role-play spots with roles
-  and prompts; a bad value drops only that setting, never the room.
-- Uninstalling the plugin now also removes its user preferences.
-
-Bundled sub-plugins updated to 0.2.0: the built-in viewer, and the escape, gallery walk and virtual tour
-templates (each now requires VR room 0.2.0).

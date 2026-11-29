@@ -25,9 +25,9 @@
 defined('MOODLE_INTERNAL') || die();
 
 $plugin->component = 'vrroomruntime_builtin';
-$plugin->version = 2026112700;
-$plugin->release = '0.2.0';
+$plugin->version = 2026112901;
+$plugin->release = '0.2.1';
 $plugin->maturity = MATURITY_ALPHA;
 $plugin->requires = 2026042000;
 $plugin->supported = [502, 503];
-$plugin->dependencies = ['mod_vrroom' => 2026112700];
+$plugin->dependencies = ['mod_vrroom' => 2026112901];
