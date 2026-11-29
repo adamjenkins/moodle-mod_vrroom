@@ -57,7 +57,7 @@ import {createDance} from 'vrroomruntime_builtin/dance';
 import {createScreens} from 'vrroomruntime_builtin/screens';
 import {createExhibits, insideSceneId, insideEventId} from 'vrroomruntime_builtin/exhibit';
 import {createInside} from 'vrroomruntime_builtin/exhibitinside';
-import {createCharacters} from 'vrroomruntime_builtin/characters';
+import {createCharacters, attentionOf} from 'vrroomruntime_builtin/characters';
 import {createCreatures} from 'vrroomruntime_builtin/creatures';
 import {stairAt, stairTarget} from 'vrroomruntime_builtin/stairs';
 import {createSelfView} from 'vrroomruntime_builtin/selfview';
@@ -659,6 +659,13 @@ const run = (p) => {
     });
     // The avatar modules load only in a live room: a room on one's own never fetches them.
     let avatars = null;
+    // What the others' avatars look at now and then when idle: this room's screens, stages and lecterns (none in a
+    // photo room).
+    const setAttention = () => {
+        if (avatars && typeof avatars.setAttention === 'function') {
+            avatars.setAttention(isPanorama() ? [] : attentionOf(current.doc.environment, current.handle.environment));
+        }
+    };
     if (p.live && typeof window.require === 'function') {
         window.require(['vrroomruntime_builtin/live/avatars-lazy'], (module) => {
             if (stopped || avatars) {
@@ -667,6 +674,7 @@ const run = (p) => {
             avatars = module.createAvatarLayer(THREE, avatarOptions(p.live));
             avatars.setRoom(current.handle.root, current.doc.id);
             avatars.setMode(xrmode || '3d');
+            setAttention();
         });
     }
     // Webcams: the avatar layer registers itself with the live controller (avatars.js), which hands
@@ -2784,7 +2792,8 @@ const run = (p) => {
         // After the slot pictures: a screen with a deck hides the room's own picture there.
         screens.setRoom(panorama ? null : current.handle.root, current.doc.environment, current.handle.environment);
         exhibits.setRoom(panorama ? null : current.handle);
-        characters.setRoom(panorama ? null : current.handle.root, current.doc);
+        characters.setRoom(panorama ? null : current.handle.root, current.doc, current.handle.environment);
+        setAttention();
         creatures.setRoom(panorama ? null : current.handle.root, current.doc, current.handle.environment);
         setStages();
         coach.setRoom();
@@ -3082,6 +3091,26 @@ const run = (p) => {
             const v = new THREE.Vector3(Number(point[0]), Number(point[1]), Number(point[2])).project(camera);
             const rect = canvas.getBoundingClientRect();
             return v.z > 1 ? null : [rect.left + (v.x + 1) / 2 * rect.width, rect.top + (1 - v.y) / 2 * rect.height];
+        },
+        // A click at a room point, as the mouse there would (the canvas's own click: a staircase, the floor, a thing):
+        // {at: [x, y] on the page, top: what a real mouse click there would land on (the canvas, or what covers it)},
+        // or null when the point is behind the view.
+        clickPoint: (point) => {
+            const v = new THREE.Vector3(Number(point[0]), Number(point[1]), Number(point[2])).project(camera);
+            if (v.z > 1 || Math.abs(v.x) > 1 || Math.abs(v.y) > 1) {
+                return null;
+            }
+            const rect = canvas.getBoundingClientRect();
+            const at = [rect.left + (v.x + 1) / 2 * rect.width, rect.top + (1 - v.y) / 2 * rect.height];
+            const top = document.elementFromPoint(at[0], at[1]);
+            controls.click({x: v.x, y: v.y});
+            let what = null;
+            if (top === canvas) {
+                what = 'canvas';
+            } else if (top) {
+                what = top.className || top.tagName;
+            }
+            return {at: at, top: what};
         },
         seat: () => seats.current(),
         sitOn: (number) => seats.sitOn(number),

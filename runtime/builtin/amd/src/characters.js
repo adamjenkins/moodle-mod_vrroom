@@ -208,6 +208,33 @@ export const placeOf = (character, environment) => {
     return {position: p, yaw: Number(place.yaw) || 0, seated: false, floor: p[1]};
 };
 
+/** @var {number} Height (m) above a stage's floor or a lectern's foot that an idle avatar looks at: a speaker's head. */
+const ATTENTION_HEAD = 1.5;
+
+/**
+ * The room's points of attention, for idle avatars (VR Avatar's setAttention()): the middle of each screen, a
+ * speaker's head on each stage (the middle of its floor) and at each lectern. The first environment with a list of
+ * each kind wins (the activity's own, then the room's), as screens.js reads them.
+ *
+ * @param {...Object} environments The activity's room environment, then the room's (either may be missing).
+ * @returns {Array[]} [[x, y, z], ...] (room), screens first; [] for none
+ */
+export const attentionOf = (...environments) => {
+    const list = (key) => environments.map((e) => e && e[key]).find(Array.isArray) || [];
+    const finite = (p) => Array.isArray(p) && p.length === 3 && p.every((v) => Number.isFinite(Number(v)));
+    const points = [];
+    list('slots').filter((s) => s && s.kind === 'screen' && finite(s.position))
+        .forEach((s) => points.push(s.position.map(Number)));
+    list('stages').filter((s) => s && finite(s.min) && finite(s.max)).forEach((s) => {
+        points.push([(Number(s.min[0]) + Number(s.max[0])) / 2, Number(s.min[1]) + ATTENTION_HEAD,
+            (Number(s.min[2]) + Number(s.max[2])) / 2]);
+    });
+    list('lecterns').filter((l) => l && finite(l.position)).forEach((l) => {
+        points.push([Number(l.position[0]), Number(l.position[1]) + ATTENTION_HEAD, Number(l.position[2])]);
+    });
+    return points;
+};
+
 /**
  * The height of a character's eyes: a seated one's SEATED_EYE above its seat, as a seated visitor's are (seats.js),
  * a standing one's HEAD above where it stands.
@@ -236,8 +263,8 @@ const floorOf = (person) => (person.seated && Number.isFinite(person.floor) ? pe
  *     loadModel() → Promise of live/avatarmodel-lazy, findPath(from, to) → {points} or null (the walker's paths),
  *     drives() (this browser runs the patrols), publish(actors or null), people() → [[x, y, z]] (everyone's feet,
  *     the visitor's first)}
- * @returns {Object} {setRoom(root, doc), click(ndc), activate(), posts(), close(), update(dt, nowms), applyRemote(list),
- *     state(), dispose()}
+ * @returns {Object} {setRoom(root, doc, environment), click(ndc), activate(), posts(), close(), update(dt, nowms),
+ *     applyRemote(list), state(), dispose()}
  */
 export const createCharacters = (THREE, env) => {
     const raycaster = new THREE.Raycaster();
@@ -569,14 +596,16 @@ export const createCharacters = (THREE, env) => {
          *
          * @param {Object|null} root The room's root group.
          * @param {Object} doc The room's document (characters, environment).
+         * @param {Object} [environment] The room's own environment (its stages, lecterns and screens, looked at).
          */
-        setRoom(root, doc) {
+        setRoom(root, doc, environment) {
             clear();
             const list = root && doc && Array.isArray(doc.characters) ? doc.characters : [];
             if (!list.length) {
                 return;
             }
             const mine = token;
+            const attention = attentionOf(doc.environment, environment);
             people = list.map((data, index) => {
                 const place = placeOf(data, doc.environment);
                 const routine = data.routine || {};
@@ -604,6 +633,9 @@ export const createCharacters = (THREE, env) => {
                     if (person.avatar.setGround) {
                         // The floor under it: a seated character's feet are on the floor, not on the seat.
                         person.avatar.setGround(floorOf(person));
+                    }
+                    if (person.avatar.setAttention) {
+                        person.avatar.setAttention(attention);
                     }
                     if (person.seated && person.avatar.sit) {
                         person.avatar.sit({position: person.at, yaw: person.yaw * Math.PI / 180 + Math.PI});
