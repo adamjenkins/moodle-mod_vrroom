@@ -38,7 +38,7 @@
 import Log from 'core/log';
 import {createNav} from 'vrroomruntime_builtin/nav';
 import {createWalk} from 'vrroomruntime_builtin/environment';
-import {createChaseWatch, chooseRefuge, creatureInstances, createStallWatch, dropReached, passStep, PASS}
+import {createChaseWatch, chooseRefuge, creatureInstances, createStallWatch, dropReached, passStep, pathLeft, PASS}
     from 'vrroomruntime_builtin/creaturechase';
 
 /** @var {number[]} Heights (m) above its floor where an obstacle stops a cat: over a stair riser, under a table. */
@@ -770,7 +770,7 @@ export const createCreatures = (THREE, env) => {
             c.position = [res.to[0], y === null ? c.position[1] : y, res.to[2]];
         }
         c.body.setPose({position: c.position.slice(), yaw: c.yaw});
-        if (c.stall.see(c.position, c.clock * 1000, true)) {
+        if (c.stall.see(pathLeft(c.position, c.path), c.clock * 1000, true)) {
             unstick(c);
         }
     };
@@ -844,7 +844,7 @@ export const createCreatures = (THREE, env) => {
             c.position[1] = y;
         }
         c.body.setPose({position: c.position.slice(), yaw: c.yaw});
-        if (c.path && c.path.length && c.stall.see(c.position, c.clock * 1000, true)) {
+        if (c.path && c.path.length && c.stall.see(pathLeft(c.position, c.path), c.clock * 1000, true)) {
             unstick(c);
             return;
         }

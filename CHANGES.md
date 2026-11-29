@@ -1,5 +1,14 @@
 # Changes
 
+## 0.2.2 (unreleased)
+
+- **Never held in place**: if you stand just off the walkable floor and your keys or stick get you nowhere for half a
+  second, you are put back on the floor where you last walked.
+- **Teleports land on the right floor**: a jump to a spot with no floor of its own no longer puts you on a gallery or
+  landing above it; you land on the nearest floor at that level.
+- **Cats on narrow stairs**: cats meeting on a narrow stair, or going up it together, no longer get caught going back
+  and forth. One that cannot get on gives up the stair and goes another way.
+
 ## 0.2.1 (2026-11-29) — ALPHA
 
 For trying on the VR Tools demo site, with headsets. Needs Moodle 5.2 or 5.3. Install it before the other VR room

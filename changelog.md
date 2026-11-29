@@ -3,6 +3,19 @@
 All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+- Walker: the unstick rule (`unstick()`): held keys or stick moving the walker less than HELD_PROGRESS (5 cm) for
+  HELD_FOR (0.5 s) while it stands off the walk mesh put it back at the last position on the mesh (else the nearest
+  mesh floor within NEAR_MESH), with the bump; walking into a wall on the mesh does nothing.
+- `teleport()`: lands on walk-mesh floor within LAND_WITHIN (1 m) of the level asked for, else the nearest such floor
+  within NEAR_MESH (`meshNear()`), else as before (an off-mesh ground point under a gallery put the walker 2.8 m up).
+- Creatures (`creaturechase.js`): others within SAME_FLIGHT (1 m) in height count when passing, and touching is
+  measured in space, so two cats on one stair flight see each other; the stall watch measures progress along the path
+  (`pathLeft()`), so going back and forth on a narrow stair counts as stalled and the cat re-plans (another refuge or a
+  rest). Node tests on a 0.6 m stair flight: head-on, three up together.
+
 ## [0.2.1] - 2026-11-29
 
 ### Added

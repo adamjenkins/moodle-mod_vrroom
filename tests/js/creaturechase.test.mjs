@@ -22,8 +22,8 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createChaseWatch, chooseRefuge, creatureInstances, createStallWatch, dropReached, givesWay, passStep, TOUCH,
-    SAME_PLACE}
+import {createChaseWatch, chooseRefuge, creatureInstances, createStallWatch, dropReached, givesWay, passStep, pathLeft,
+    TOUCH, SAME_PLACE}
     from '../../runtime/builtin/amd/src/creaturechase.js';
 
 const CAT = [0, 0, 0];
@@ -170,10 +170,13 @@ const simulate = (cats, free, seconds) => {
                 c.yaw = Math.atan2(-dx, -dz);
             }
             c.pos = to;
+            if (free.heightAt) {
+                c.pos = [to[0], free.heightAt(to), to[2]];
+            }
             if (!c.path.length && arrived[k] === null) {
                 arrived[k] = t;
             }
-            if (c.path.length && c.stall.see(c.pos, t * 1000, true)) {
+            if (c.path.length && c.stall.see(pathLeft(c.pos, c.path), t * 1000, true)) {
                 c.stall.reset();
                 const next = (c.refuges || []).shift();
                 if (next) {
@@ -184,7 +187,8 @@ const simulate = (cats, free, seconds) => {
         let near = false;
         for (let i = 0; i < cats.length; i++) {
             for (let j = i + 1; j < cats.length; j++) {
-                const d = Math.hypot(cats[i].pos[0] - cats[j].pos[0], cats[i].pos[2] - cats[j].pos[2]);
+                const d = Math.hypot(cats[i].pos[0] - cats[j].pos[0], cats[i].pos[1] - cats[j].pos[1],
+                    cats[i].pos[2] - cats[j].pos[2]);
                 closest = Math.min(closest, d);
                 near = near || d < TOUCH - 0.01;
             }
@@ -267,14 +271,49 @@ test('six cats chased at once each reach a refuge of their own without standing 
     assert.ok(r.touching <= 0.25, JSON.stringify(r));
 });
 
-test('a walk that gets nowhere for half a second is noticed; one that moves is not', () => {
+test('a walk that gets no nearer for half a second is noticed, back and forth too; one that gets on is not', () => {
     const w = createStallWatch();
-    assert.equal(w.see([0, 0, 0], 0, true), false);
-    assert.equal(w.see([0.01, 0, 0], 300, true), false);
-    assert.equal(w.see([0.02, 0, 0], 520, true), true);
+    assert.equal(w.see(3, 0, true), false);
+    assert.equal(w.see(2.99, 300, true), false);
+    assert.equal(w.see(2.98, 520, true), true);
     w.reset();
-    assert.equal(w.see([0, 0, 0], 0, true), false);
-    assert.equal(w.see([0.2, 0, 0], 400, true), false);
-    assert.equal(w.see([0.4, 0, 0], 800, true), false);
-    assert.equal(w.see([0.4, 0, 0], 900, false), false);
+    // Back and forth: it moves all the time but gets no nearer.
+    assert.equal(w.see(3, 0, true), false);
+    assert.equal(w.see(3.2, 200, true), false);
+    assert.equal(w.see(2.97, 400, true), false);
+    assert.equal(w.see(3.1, 550, true), true);
+    w.reset();
+    assert.equal(w.see(3, 0, true), false);
+    assert.equal(w.see(2.8, 400, true), false);
+    assert.equal(w.see(2.6, 800, true), false);
+    assert.equal(w.see(2.6, 900, false), false);
+    assert.equal(pathLeft([0, 0, 0], [[3, 0, 4], [3, 0, 6]]), 7);
+});
+
+/**
+ * A stair flight 0.6 m wide rising 2.8 m over 4 m (z from 2 to -2), with landings 1.5 m wide at either end, as the
+ * home kitchen's hall stairs (the owner's report: cats caught on the stairs).
+ *
+ * @param {number[]} p [x, y, z]
+ * @returns {boolean}
+ */
+const flight = (p) => (Math.abs(p[2]) <= 2 ? Math.abs(p[0]) <= 0.3 : Math.abs(p[0]) <= 0.75 && Math.abs(p[2]) <= 3.5);
+flight.heightAt = (p) => Math.max(0, Math.min(2.8, (2 - p[2]) * 0.7));
+
+test('two cats meeting head-on on a 0.6 m stair flight both get where they are going', () => {
+    // Each, should it stall, gives up the stair and goes back where it came from, then tries again.
+    const up = cat(0, [0, 0, 3], [[0, 0, 2], [0, 2.8, -2], [0, 2.8, -3]], true);
+    const down = cat(1, [0, 2.8, -3], [[0, 2.8, -2], [0, 0, 2], [0, 0, 3]], true);
+    up.refuges = [[0, 0, 3.2], [0, 2.8, -3]];
+    down.refuges = [[0, 2.8, -3.2], [0, 0, 3]];
+    const r = simulate([up, down], flight, 15);
+    assert.ok(r.arrived.every((a) => a !== null && a < 10), JSON.stringify(r));
+    assert.ok(r.touching <= 0.25, JSON.stringify(r));
+});
+
+test('three cats up a 0.6 m stair flight together go single file and all get to the top', () => {
+    const cats = [0, 1, 2].map((k) => cat(k, [-0.5 + 0.5 * k, 0, 3 + 0.3 * k], [[0, 0, 2], [0, 2.8, -2], [-0.5 + 0.5 * k, 2.8, -3]]));
+    const r = simulate(cats, flight, 15);
+    assert.ok(r.arrived.every((a) => a !== null && a < 6), JSON.stringify(r));
+    assert.ok(r.touching <= 0.25, JSON.stringify(r));
 });

@@ -60,6 +60,17 @@ export const SAME_PLACE = 1.2;
 export const REACHED = 0.3;
 /** @var {number} Creatures this far apart in height (m) are on different floors or stair flights. */
 const OTHER_LEVEL = 0.5;
+/** @var {number} Passing: others within this height (m) count, so two on one stair flight see each other. */
+const SAME_FLIGHT = 1;
+
+/**
+ * Distance in space (on a stair flight two creatures a step apart in height are that much further apart).
+ *
+ * @param {number[]} a [x, y, z]
+ * @param {number[]} b [x, y, z]
+ * @returns {number}
+ */
+const spatial = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
 /**
  * Distance on the floor plane.
@@ -223,10 +234,13 @@ export const passStep = (self, others, next, step, free) => {
     }
     const fx = dx / d;
     const fz = dz / d;
-    const level = (others || []).filter((o) => Math.abs(o.pos[1] - pos[1]) < OTHER_LEVEL);
-    // A step never ends inside another creature (moving away from one already too close is allowed). Along the path
-    // the path is trusted; a step off it must land on free floor.
-    const apart = (p) => level.every((o) => flat(p, o.pos) >= TOUCH || flat(p, o.pos) > flat(pos, o.pos));
+    const level = (others || []).filter((o) => Math.abs(o.pos[1] - pos[1]) < SAME_FLIGHT);
+    // A step never ends inside another creature (moving away from one already too close is allowed), measured in
+    // space so that two on a stair flight a step apart in height do not count as touching. Along the path the path is
+    // trusted; a step off it must land on free floor.
+    const height = next[1] - pos[1];
+    const at = (p) => [p[0], pos[1] + (d > 1e-6 ? height * Math.min(1, flat(p, pos) / d) : 0), p[2]];
+    const apart = (p) => level.every((o) => spatial(at(p), o.pos) >= TOUCH || spatial(at(p), o.pos) > spatial(pos, o.pos));
     const ok = (p) => apart(p) && free(p);
     const along = (k) => [pos[0] + fx * k, pos[1], pos[2] + fz * k];
     const {ahead, blocker} = frontOf(level, pos, fx, fz);
@@ -324,28 +338,47 @@ const backOff = (pos, other, dist, fx, fz, step, ok) => {
 };
 
 /**
- * Notice a walk that has stopped getting anywhere.
+ * Notice a walk that has stopped getting anywhere: the path still to go (pathLeft()) has not got PROGRESS metres
+ * shorter than its best for STALL ms. Going back and forth on a narrow stair, or backing off to let another by,
+ * makes no progress, so it counts as stalled too.
  *
- * @returns {Object} {see(pos, nowms, walking) → whether it has made no progress for STALL ms, reset()}
+ * @returns {Object} {see(left, nowms, walking) → whether it is stalled, reset()}
  */
 export const createStallWatch = () => {
-    let mark = null;
+    let best = null;
     return {
-        see(pos, nowms, walking) {
+        see(left, nowms, walking) {
             if (!walking) {
-                mark = null;
+                best = null;
                 return false;
             }
-            if (!mark || flat(pos, mark.pos) >= PROGRESS || Math.abs(pos[1] - mark.pos[1]) >= PROGRESS) {
-                mark = {pos: pos.slice(), at: nowms};
+            if (!best || left <= best.left - PROGRESS) {
+                best = {left: left, at: nowms};
                 return false;
             }
-            return nowms - mark.at >= STALL;
+            return nowms - best.at >= STALL;
         },
         reset() {
-            mark = null;
+            best = null;
         },
     };
+};
+
+/**
+ * How far a creature still has to go: to its next path point, then along the rest of its path.
+ *
+ * @param {number[]} pos Where it is.
+ * @param {number[][]} path The points still to go.
+ * @returns {number} metres
+ */
+export const pathLeft = (pos, path) => {
+    let left = 0;
+    let from = pos;
+    (path || []).forEach((p) => {
+        left += spatial(from, p);
+        from = p;
+    });
+    return left;
 };
 
 /**
