@@ -41,6 +41,8 @@ room first; the other VR room plugins' 0.2.1 releases work with it unchanged.
   the table).
 - **One person a seat**: you can no longer sit on a seat one of the room's people sits on; the room tells you who is
   sitting there. A person placed on a seat someone already holds stands beside it, and the room editor notes it.
+- **Two-place seats**: on the kitchen's window seat and the café's and fire station's sofas, a click now sits you on
+  the half you clicked; before, it always meant the first half (so with someone there, you could not sit beside them).
 - **Avatars are a little more alive**: the eyes move and lead a glance; characters and other people fidget now and then
   (a look at the wrist, folded arms, crossed ankles and the like) and stop smoothly for anything real; not everyone in a
   room glances at a speaker at once. Gestures and moves are smoother at their start and end.

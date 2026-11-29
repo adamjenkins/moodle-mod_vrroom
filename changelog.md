@@ -5,6 +5,8 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [0.2.3] - 2026-11-29
 
+Version 2026112904 (2026112903 was a release candidate on the test sites only).
+
 ### Fixed
 - Seated avatars (VR Avatar, bec1bc6): the seat blend held at fully seated (it stepped back every other frame, so a
   seated body swapped between two places 30 times a second); seated feet stay planted while the body breathes.
@@ -21,6 +23,9 @@ All notable changes to this plugin are documented here. The format follows
   earlier, higher seat and planted the feet above the hips (owner, 2026-11-29). Node `selfviewseat.test.mjs`. With VR
   Avatar's guard (eeb8804): `sit()` resets the ground estimate, the seated floor is never above the seat, and a seated
   foot is never above its knee or hip.
+- Two-place seats (e246022, `seats.js` `placeOn`): the places sharing a seat's node (home kitchen window seat, café and
+  fire station sofas) are told apart by the point clicked; a headset's select takes the first free one. Node
+  `seatoccupancy.test.mjs`.
 - Walking (97cef71, `controls.js` `slideAlong`): a step that would leave the walk floor turns towards its edge (20 to
   85 degrees, shortened by the cosine), one side while the wanted way stays within 20 degrees, changing sides once.
   Measured with walkcheck on the committed rooms: the airport's stair-foot clicks 48 failures of 2,750 → 0 of 2,779;
