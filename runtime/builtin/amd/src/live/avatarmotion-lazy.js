@@ -1467,9 +1467,10 @@ const cancan = (frame, t, end, b) => {
  * @param {Object|null} hand A hand of a frame.
  * @param {number} side 0 left, 1 right.
  * @param {number[]} shoulder Right shoulder [x, y, z].
+ * @param {number} share How much of the arm's length at most.
  * @returns {Object|null}
  */
-const withinReach = (hand, side, shoulder) => {
+const withinReach = (hand, side, shoulder, share = 0.985) => {
     if (!hand) {
         return hand;
     }
@@ -1477,7 +1478,7 @@ const withinReach = (hand, side, shoulder) => {
     const sh = [m * Math.abs(shoulder[0]), shoulder[1], shoulder[2] || 0];
     const d = [hand.wrist[0] - sh[0], hand.wrist[1] - sh[1], hand.wrist[2] - sh[2]];
     const l = Math.hypot(d[0], d[1], d[2]);
-    const most = (UPPER + FORE) * 0.985;
+    const most = (UPPER + FORE) * share;
     if (l <= most) {
         return hand;
     }
@@ -1520,6 +1521,118 @@ export const moveFrame = (name, elapsed, body = {}) => {
 };
 
 /**
+ * Small things people do while idle (an avatar no one is moving): name → {duration (ms), seated, standing (whether it
+ * is done in a chair, standing), needs ('hat' or 'glasses': only when worn)}.
+ */
+export const FIDGETS = Object.freeze({
+    wrist: Object.freeze({duration: 2400, seated: true, standing: true}),
+    scratch: Object.freeze({duration: 2200, seated: true, standing: true}),
+    hat: Object.freeze({duration: 1700, seated: true, standing: true, needs: 'hat'}),
+    glasses: Object.freeze({duration: 1300, seated: true, standing: true, needs: 'glasses'}),
+    fold: Object.freeze({duration: 5200, seated: true, standing: true}),
+    stretch: Object.freeze({duration: 2800, standing: true}),
+    shift: Object.freeze({duration: 3200, standing: true}),
+    settle: Object.freeze({duration: 1800, seated: true}),
+    ankles: Object.freeze({duration: 7000, seated: true}),
+    elbow: Object.freeze({duration: 5000, seated: true}),
+});
+
+/** How much of the arm's length a fidget's hand reaches out at most (the elbow always a little bent). */
+const FIDGET_REACH = 0.88;
+
+/** How long a fidget takes to blend in and out (ms): slower than a gesture's, it is done without hurry. */
+const FIDGET_BLEND = 550;
+
+/**
+ * How much of a fidget shows at a moment (0..1): in and out over FIDGET_BLEND with no jolt at either end (smootherstep:
+ * it starts and stops with no speed and no acceleration).
+ *
+ * @param {number} elapsed ms since it started.
+ * @param {number} duration ms.
+ * @returns {number}
+ */
+const fidgetWeight = (elapsed, duration) => {
+    if (!(elapsed >= 0) || elapsed >= duration) {
+        return 0;
+    }
+    const k = Math.min(1, elapsed / FIDGET_BLEND, (duration - elapsed) / FIDGET_BLEND);
+    return k * k * k * (k * (k * 6 - 15) + 10);
+};
+
+/** How the idle time is cut up (ms): at most one fidget in each slot, starting at least FIDGET_LEAD into it. */
+const FIDGET_SLOT = 14000;
+const FIDGET_LEAD = 4000;
+
+/**
+ * A repeatable number in [0, 1) for two numbers (the same two give the same number in every browser).
+ *
+ * @param {number} a
+ * @param {number} b
+ * @returns {number}
+ */
+const hash01 = (a, b) => {
+    const x = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453;
+    return x - Math.floor(x);
+};
+
+/**
+ * The fidget an idle avatar is doing at a moment, if any: a pure function of the person (seed) and the time, so
+ * every browser shows the same one, placing the body any number of times gives the same, and no two people are in
+ * step. About half of the 14 s slots hold one, at an irregular point in the slot.
+ *
+ * @param {number} seed 0..1 (seedOf()).
+ * @param {number} now Time (ms).
+ * @param {Object} ctx {seated, hat, glasses} (booleans).
+ * @returns {Object|null} {name, start (ms)}
+ */
+export const fidgetAt = (seed, now, ctx = {}) => {
+    if (!Number.isFinite(now)) {
+        return null;
+    }
+    const names = Object.keys(FIDGETS).filter((n) => {
+        const f = FIDGETS[n];
+        return (ctx.seated ? f.seated : f.standing) && (!f.needs || !!ctx[f.needs]);
+    });
+    if (!names.length) {
+        return null;
+    }
+    const shift = (Number(seed) || 0) * 997000;
+    const slot = Math.floor((now + shift) / FIDGET_SLOT);
+    if (hash01(seed * 1000 + 3, slot) > 0.5) {
+        return null;
+    }
+    const name = names[Math.floor(hash01(slot, seed * 1000 + 7) * names.length) % names.length];
+    const duration = FIDGETS[name].duration;
+    const start = slot * FIDGET_SLOT - shift + FIDGET_LEAD + hash01(slot + 0.5, seed * 1000) *
+        Math.max(0, FIDGET_SLOT - FIDGET_LEAD - duration);
+    return now >= start && now < start + duration ? {name: name, start: start} : null;
+};
+
+/** How long idle eyes rest on one place (ms, on the person's own idle clock) before the next jump. */
+const EYE_SLOT = 2300;
+
+/**
+ * Where idle eyes rest at a moment (radians from the head's ahead, yaw + to the left as the head's turn, pitch + up):
+ * about half the time ahead, otherwise a small look aside, up or down, held and then a jump (a saccade) to the next, as
+ * eyes move. A pure function of the person (seed) and the time, so no two people's eyes move together.
+ *
+ * @param {number} now Time (ms), the person's own idle clock; NaN for none.
+ * @param {number} seed 0..1 (seedOf()).
+ * @returns {Object} {yaw, pitch} (radians)
+ */
+export const idleEyes = (now, seed = 0) => {
+    if (!Number.isFinite(now)) {
+        return {yaw: 0, pitch: 0};
+    }
+    const s = Number(seed) || 0;
+    const slot = Math.floor((now + s * 7919) / EYE_SLOT);
+    if (hash01(slot, s * 1000 + 11) < 0.45) {
+        return {yaw: 0, pitch: 0};
+    }
+    return {yaw: (hash01(slot + 0.3, s * 1000 + 13) * 2 - 1) * 0.25, pitch: (hash01(slot + 0.7, s * 1000 + 17) * 2 - 1) * 0.1};
+};
+
+/**
  * The pace of a person's own idle clock (breathing and the weight shift): no two people breathe in step.
  *
  * @param {number} seed 0..1 (seedOf()).
@@ -1528,6 +1641,87 @@ export const moveFrame = (name, elapsed, body = {}) => {
 export const idleClock = (seed) => {
     const s = Number(seed) || 0;
     return {rate: 0.88 + 0.33 * ((s * 7.77) % 1), offset: s * 1000003};
+};
+
+/**
+ * One fidget's frame, in the shape of moveFrame()'s (no root and no steps), plus cross: crossed ankles (0..1).
+ *
+ * @param {string} name A FIDGETS name.
+ * @param {number} elapsed ms since it started.
+ * @param {Object} body As moveFrame()'s.
+ * @returns {Object} {weight, tilt, lean, head, hands (each also arc: 1 to go round the shoulder on the way), cross}
+ */
+export const fidgetFrame = (name, elapsed, body = {}) => {
+    const spec = Object.prototype.hasOwnProperty.call(FIDGETS, name) ? FIDGETS[name] : null;
+    const duration = spec ? spec.duration : 0;
+    const frame = {weight: fidgetWeight(elapsed, duration), tilt: 0, lean: 0, head: {yaw: 0, pitch: 0, roll: 0},
+        hands: [null, null], cross: 0};
+    if (!frame.weight) {
+        return frame;
+    }
+    const t = elapsed / 1000;
+    const end = duration / 1000;
+    const sh = body.shoulder || [0.15, 0.28, 0];
+    const b = {sh: sh, hipx: Math.abs(body.hipx || 0.085), head: body.head || [0, 0.52, 0],
+        r: Number(body.radius) || 0.18, hat: body.hat || null};
+    // How far into the fidget's held part (0 at the ends): it eases in and out inside the blend.
+    const hold = ramp(t, 0.15, 0.55) * (1 - ramp(t, end - 0.55, end - 0.15));
+    if (name === 'wrist') {
+        // The left forearm comes up in front, the watch side up; a look down at it.
+        frame.hands[0] = reachTo(0, [0.05, 0.08, -0.3], [1, -0.6, 0.3], {forward: 1, roll: 1.3, grip: 0.3});
+        frame.head.yaw = 0.3 * hold;
+        frame.head.pitch = -0.32 * hold;
+    } else if (name === 'scratch') {
+        // The right hand to the side of the head, low (under a hat's brim), the fingers rubbing.
+        frame.hands[1] = reachTo(1, [0.14, Math.min(b.head[1] - 0.02, napeY(b) + 0.03), 0.03], [1, 0.2, 0.4],
+            {up: 1, grip: 0.45 + 0.3 * Math.sin(t * 15)});
+        frame.head.roll = -0.1 * hold;
+        frame.head.pitch = -0.06 * hold;
+    } else if (name === 'hat') {
+        // The right hand to the brim and a small straightening tug.
+        frame.hands[1] = reachTo(1, [0.14, b.head[1] + 0.04 - 0.01 * bump(t, 0.6, 1.1), -0.1], [1, -0.3, 0.1],
+            {grip: 0.7, up: 1});
+        frame.head.pitch = -0.05 * hold;
+    } else if (name === 'glasses') {
+        // A finger up to the bridge of the glasses, in front of the face.
+        frame.hands[1] = reachTo(1, [0.05, b.head[1] - 0.16, -0.26], [1, -0.6, 0.2], {up: 1, point: 1});
+        frame.head.pitch = -0.04 * hold;
+    } else if (name === 'fold') {
+        // The arms folded in front of the chest, each hand at the other elbow, outside the body.
+        frame.hands[1] = reachTo(1, [-0.1, 0.07, -(b.r + 0.08)], [1, -0.3, 0.4], {grip: 0.6, forward: 0.2});
+        frame.hands[0] = reachTo(0, [-0.1, 0.03, -(b.r + 0.13)], [1, -0.4, 0.4], {grip: 0.6, forward: 0.2});
+        frame.head.pitch = 0.04 * hold;
+    } else if (name === 'stretch') {
+        // Both arms up and out, a lean back and the face up.
+        [0, 1].forEach((side) => {
+            frame.hands[side] = aimArm(sh, side, [0.55, 0.83, -0.05], [0.45, 0.9, 0], {up: 1, grip: 0.1});
+        });
+        frame.head.pitch = 0.16 * hold;
+        frame.lean = -0.05 * hold;
+    } else if (name === 'shift') {
+        // The weight onto one foot, the hips and shoulders tilting with it.
+        frame.tilt = 0.05 * hold;
+    } else if (name === 'settle') {
+        // A shuffle in the chair: a little to one side and back.
+        frame.tilt = 0.04 * bump(t, 0.1, end - 0.1);
+        frame.lean = -0.04 * bump(t, 0.4, end - 0.1);
+        frame.head.pitch = 0.04 * bump(t, 0.4, end - 0.1);
+    } else if (name === 'ankles') {
+        frame.cross = hold;
+    } else if (name === 'elbow') {
+        // Leaning a little on the left, the left forearm out on the armrest (within the seat).
+        frame.tilt = 0.06 * hold;
+        frame.hands[0] = reachTo(0, [0.26, -0.12, -0.12], [1, -0.2, 0.6], {grip: 0.2});
+        frame.head.roll = 0.04 * hold;
+    }
+    // Never a straight arm: at full stretch the elbow stopped dead in one frame (and sprang out again). A hand that goes
+    // up by the head goes round the shoulder on its way (arc), not through it.
+    const round = ['scratch', 'hat', 'glasses', 'stretch'].includes(name) ? 1 : 0;
+    frame.hands = frame.hands.map((hand, side) => {
+        const kept = withinReach(hand, side, sh, FIDGET_REACH);
+        return kept ? Object.assign({}, kept, {arc: round}) : kept;
+    });
+    return frame;
 };
 
 /**

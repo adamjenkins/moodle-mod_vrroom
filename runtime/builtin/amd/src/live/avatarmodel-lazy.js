@@ -125,7 +125,7 @@ import * as MOTION from 'vrroomruntime_builtin/live/avatarmotion-lazy';
 import * as HANDS from 'vrroomruntime_builtin/live/avatarhands-lazy';
 import * as TATTOO from 'vrroomruntime_builtin/live/avatartattoo-lazy';
 import * as ACC from 'vrroomruntime_builtin/live/avataraccessory-lazy';
-import {torsoRadiusAt, limbThickness, TORSO_DEPTH, WAIST} from 'vrroomruntime_builtin/live/avatarbody-lazy';
+import {torsoRadiusAt, limbThickness, TORSO_DEPTH, WAIST, restPole} from 'vrroomruntime_builtin/live/avatarbody-lazy';
 
 /** Schema name of the appearance document. */
 export const SCHEMA = 'vrroom-avatar/1';
@@ -386,6 +386,33 @@ const HEAD_STILL_MS = 1500;
 
 /** A turn of the real head bigger than this (radians, 2°) counts as the person looking somewhere. */
 const HEAD_STILL_TURN = 2 * Math.PI / 180;
+
+/** A voice this loud (0..1) counts as talking for idle life, and for this long after (ms): no fidgets meanwhile. */
+const SPEAKING = 0.12;
+const SPOKE_MS = 2000;
+
+/** How long a fidget takes to let go when something real begins (ms). */
+const FIDGET_LETGO_MS = 300;
+
+/** Two turns of a hand this close to half a turn apart (|dot| of their quaternions) go by the level hand between. */
+const HALF_TURN = 0.25;
+
+/** How far a fidgeting hand's way bows forwards and out at its middle (m), round the shoulder. */
+const ARC_FORWARD = 0.2;
+const ARC_OUT = 0.12;
+
+/** How far the eyes turn in the head at most (radians): sideways, up and down; the head turns for the rest. */
+const EYE_REACH = Object.freeze({yaw: 0.45, pitch: 0.3});
+
+/**
+ * The eyes are drawn in steps of this much of their reach (about a pixel of the iris), at most every EYE_FRAME_MS (a face
+ * redraw each).
+ */
+const EYE_STEP = 1 / 4;
+const EYE_FRAME_MS = 50;
+
+/** How fast the eyes go to a glance (ms), ahead of the head's turn there. */
+const EYE_LEAD_MS = 120;
 
 /** How deep idle breathing is (bodyIdle() depth): standing, and seated (where the chest is what moves). */
 const BREATH_DEPTH = Object.freeze({standing: 1.25, seated: 1.8});
@@ -1970,10 +1997,21 @@ export const createAvatar = (THREE, appearance, options) => {
     let armpoles = [null, null];
     // A raised hand (raiseHand()): held up or not, which hand, when that last changed and how far up it was then.
     let raise = {on: false, side: 1, changed: -Infinity, from: 0};
-    // Idle life: the person's own idle clock (breathing out of step with everyone else), when the real head last
-    // turned (idle looking waits until it has been still for HEAD_STILL_MS), the rotation it turned to, a point to
-    // glance at (setGlance()) and the room's points of attention (setAttention()).
+    // Idle life: the person's own idle clock (breathing out of step with everyone else), the fidget being done
+    // now (fidgetFrame(), or null), when the real head last turned (idle looking waits until it has been still
+    // for HEAD_STILL_MS), the rotation it turned to, a point to glance at (setGlance()) and the room's points of
+    // attention (setAttention()).
     const iclock = MOTION.idleClock(motionseed);
+    let idleframe = null;
+    // A fidget letting go because something real began ({pick, since} or null), when (idle clock) the last such thing
+    // ended (no fidget that began before it is shown), and when the voice was last heard (ms).
+    let fidgetheld = null;
+    let fidgetfree = -Infinity;
+    let spokeat = -Infinity;
+    // Where the eyes look ([x, y] -1..1, canvas right and down): wanted now, drawn last and when.
+    let gaze = [0, 0];
+    let gazeshown = [0, 0];
+    let gazedrawnat = -Infinity;
     let headmoved = -Infinity;
     let headanchor = null;
     let glance = null;
@@ -2107,6 +2145,7 @@ export const createAvatar = (THREE, appearance, options) => {
             // mouth; the face module draws what it knows, this builder the first version's styles.
             const placed = faceHeights(style);
             const env = {px: facePixel, eye: {x: EYE_X, y: placed.EYE_Y}, noseY: placed.NOSE_Y, mouthY: placed.MOUTH_Y,
+                gaze: gazeshown,
                 feature: FEATURE, drawn: drawn, inks: inks, skin: faceskin,
                 hair: HAIR_COLOURS[style.haircolor] || HAIR_COLOURS.brown, look: style, width: FACE_WIDTH, height: FACE_HEIGHT};
             FACE.drawSkin(ctx, env);
@@ -2212,6 +2251,13 @@ export const createAvatar = (THREE, appearance, options) => {
         const closed = at >= blinkat;
         let redraw = closed !== eyesclosed;
         eyesclosed = closed;
+        // The eyes follow where they look, in steps, at most every EYE_FRAME_MS.
+        const want = gaze.map((g) => Math.round(g / EYE_STEP) * EYE_STEP);
+        if ((want[0] !== gazeshown[0] || want[1] !== gazeshown[1]) && (redraw || at - gazedrawnat >= EYE_FRAME_MS)) {
+            gazeshown = want;
+            gazedrawnat = at;
+            redraw = true;
+        }
         const open = mouthlevel > MOUTH_QUIET
             ? Math.ceil(Math.min(1, (mouthlevel - MOUTH_QUIET) / MOUTH_SPAN) * MOUTH_STEPS) / MOUTH_STEPS : 0;
         if (open !== mouthshown && (redraw || at - mouthdrawnat >= MOUTH_FRAME_MS)) {
@@ -3674,13 +3720,18 @@ export const createAvatar = (THREE, appearance, options) => {
             const idle = MOTION.idleHead(idleTime(at), motionseed);
             turn.yaw += idle.yaw * looking;
             turn.pitch += idle.pitch * looking;
-            const point = glancePoint(at);
+            const point = glancePoint(at, 400);
             if (point && !lookpoint) {
                 const look = MOTION.lookAngles([h[0], h[1], h[2]], yaw, point.at);
                 const w = looking * point.weight;
                 turn.yaw += Math.max(-0.7, Math.min(0.7, look.yaw + look.shoulders)) * w;
                 turn.pitch += Math.max(-0.3, Math.min(0.3, look.pitch)) * w;
             }
+        }
+        if (idleframe) {
+            turn.yaw += idleframe.head.yaw * idleframe.weight;
+            turn.pitch += idleframe.head.pitch * idleframe.weight;
+            turn.roll += idleframe.head.roll * idleframe.weight;
         }
         if (gesture) {
             const frame = MOTION.gestureFrame(gesture.name, at - gesture.start, gesture.options);
@@ -3708,6 +3759,81 @@ export const createAvatar = (THREE, appearance, options) => {
             head.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(yaxis, turn.yaw))
                 .multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(turn.pitch, 0, turn.roll, 'XYZ')));
         }
+        gaze = eyeGaze(h, at);
+    }
+
+    /**
+     * Where the eyes look in the head now ([x, y], -1..1, the face canvas's right and down), from the head as just
+     * turned: at the point looked at (lookAt()) or glanced at, reaching it ahead of the head and taking up the turn the
+     * head's limits leave; otherwise, while idle, now and then a small look aside (MOTION.idleEyes()). Ahead in a
+     * headset, under reduced motion and for a picture.
+     *
+     * @param {number[]} h Head pose.
+     * @param {number} at Now (ms).
+     * @returns {number[]}
+     */
+    function eyeGaze(h, at) {
+        if (reducedMotion() || picture || lastmode === 'vr' || lastmode === 'mr' || lastmode === 'ar') {
+            return [0, 0];
+        }
+        const looking = idleLooking(at);
+        let target = lookpoint;
+        let weight = lookpoint ? 1 : 0;
+        if (!target && looking > 0) {
+            const point = glancePoint(at, EYE_LEAD_MS);
+            if (point) {
+                target = point.at;
+                weight = looking * point.weight;
+            }
+        }
+        let yaw = 0;
+        let pitch = 0;
+        if (target) {
+            const d = new THREE.Vector3(target[0] - h[0], target[1] - h[1], target[2] - h[2])
+                .applyQuaternion(head.quaternion.clone().invert());
+            yaw = Math.atan2(-d.x, -d.z) * weight;
+            pitch = Math.atan2(d.y, Math.hypot(d.x, d.z)) * weight;
+        }
+        if (looking > 0 && weight < 1) {
+            const idle = MOTION.idleEyes(idleTime(at), motionseed);
+            yaw += idle.yaw * looking * (1 - weight);
+            pitch += idle.pitch * looking * (1 - weight);
+        }
+        // A turn to the left (+ yaw) is towards the head's -X, which is the face canvas's right (its u = 1 edge lies on
+        // the head's -X side); up is the canvas's up.
+        return [Math.max(-1, Math.min(1, yaw / EYE_REACH.yaw)), Math.max(-1, Math.min(1, -pitch / EYE_REACH.pitch))];
+    }
+
+    /**
+     * What a hand reaches for this frame, if anything: a move's, else a gesture's, else (the right hand) the talking
+     * loop's, else a fidget's (which goes round the shoulder: arc).
+     *
+     * @param {Object} hand Hand entry.
+     * @param {number} at Now (ms).
+     * @returns {Object} {target (or null), weight (0..1), arc (0..1)}
+     */
+    function handTarget(hand, at) {
+        if (danceframe && danceframe.hands[hand.side]) {
+            return {target: danceframe.hands[hand.side], weight: danceframe.weight, arc: 0};
+        }
+        if (gesture) {
+            const spec = BODIES[bodyshape] || BODIES.capsule;
+            const shoulder = shoulderPoint(spec, 0);
+            const frame = MOTION.gestureFrame(gesture.name, at - gesture.start, Object.assign({
+                shoulder: [-shoulder[0], shoulder[1], 0]}, gesture.options, {target: gesture.options && gesture.options.target ?
+                toBody(gesture.options.target) : undefined}));
+            if (frame.hands[hand.side]) {
+                return {target: frame.hands[hand.side], weight: frame.weight, arc: 0};
+            }
+        }
+        if (talking && hand.side === 1 && !reducedMotion()) {
+            return {target: MOTION.talkFrame(at, motionseed).hand, weight: 0.8, arc: 0};
+        }
+        if (idleframe && idleframe.hands[hand.side]) {
+            const target = idleframe.hands[hand.side];
+            return {target: target, weight: idleframe.weight, arc: Number(target.arc) || 0};
+        }
+        return {target: null, weight: 0, arc: 0};
     }
 
     /**
@@ -3718,30 +3844,11 @@ export const createAvatar = (THREE, appearance, options) => {
      * @param {Object} result {code, amount} the hand's shape (changed).
      */
     function gestureHand(hand, at, result) {
-        let target = null;
-        let weight = 0;
         armpoles[hand.side] = null;
         const raised = raiseAmount(at);
-        if (danceframe && danceframe.hands[hand.side]) {
-            target = danceframe.hands[hand.side];
-            weight = danceframe.weight;
-        } else if (gesture) {
-            const spec = BODIES[bodyshape] || BODIES.capsule;
-            const shoulder = shoulderPoint(spec, 0);
-            const frame = MOTION.gestureFrame(gesture.name, at - gesture.start, Object.assign({
-                shoulder: [-shoulder[0], shoulder[1], 0]}, gesture.options, {target: gesture.options && gesture.options.target ?
-                toBody(gesture.options.target) : undefined}));
-            if (frame.hands[hand.side]) {
-                target = frame.hands[hand.side];
-                weight = frame.weight;
-            }
-        }
-        if (!target && talking && hand.side === 1 && !reducedMotion()) {
-            target = MOTION.talkFrame(at, motionseed).hand;
-            weight = 0.8;
-        }
+        const {target, weight, arc} = handTarget(hand, at);
         if (target && weight > 0) {
-            reachHand(hand, target, weight, result);
+            reachHand(hand, target, weight, result, arc);
         }
         if (raised > 0 && hand.side === raise.side) {
             // A raised hand goes over whatever else that arm was doing (a gesture, talking), held until lowered.
@@ -3820,11 +3927,12 @@ export const createAvatar = (THREE, appearance, options) => {
      * else now and then the nearest point of attention (a stage, a screen), on this person's own clock.
      *
      * @param {number} at Now (ms).
+     * @param {number} ramp How long the turn to a new glance takes (ms): the head's, or the eyes' (shorter).
      * @returns {Object|null} {at: [x, y, z], weight (0..1)}
      */
-    function glancePoint(at) {
+    function glancePoint(at, ramp) {
         if (glance) {
-            const k = Math.min(1, Math.max(0, (at - glance.since) / 400));
+            const k = Math.min(1, Math.max(0, (at - glance.since) / ramp));
             return {at: glance.at, weight: k * k * (3 - 2 * k)};
         }
         if (!attention.length) {
@@ -3850,6 +3958,119 @@ export const createAvatar = (THREE, appearance, options) => {
     }
 
     /**
+     * The fidget being done now, as a frame (MOTION.fidgetFrame()), or null: only when nothing real is going on
+     * (walking, sitting down or standing up, a move, a gesture, a raised hand, talking, tracked hands, a headset,
+     * a costume model, reduced motion).
+     *
+     * @param {number} at Now (ms).
+     * @returns {Object|null}
+     */
+    function idleFidget(at) {
+        const t = idleTime(at);
+        if (!fidgetsShown()) {
+            // Nothing of the arms comes from a fidget here (tracked hands, a costume model, no idle life).
+            fidgetheld = null;
+            fidgetfree = t;
+            return null;
+        }
+        const ctx = fidgetContext();
+        if (fidgetBusy(at)) {
+            // Something real began: the fidget going on then lets go over FIDGET_LETGO_MS (dropped at once, its hand
+            // jumped back in one frame), and none starts until it is over.
+            if (!fidgetheld) {
+                fidgetheld = {pick: MOTION.fidgetAt(motionseed, t, ctx), since: at};
+            }
+            fidgetfree = t;
+            const held = fidgetheld.pick;
+            const k = Math.min(1, Math.max(0, (at - fidgetheld.since) / FIDGET_LETGO_MS));
+            const frame = held && k < 1 ? fidgetFrameAt(held, t) : null;
+            if (!frame) {
+                return null;
+            }
+            frame.weight *= 1 - k * k * (3 - 2 * k);
+            return frame.weight > 0 ? frame : null;
+        }
+        fidgetheld = null;
+        const pick = MOTION.fidgetAt(motionseed, t, ctx);
+        // Only one that begins after the last interruption (not one caught halfway, which would jump in).
+        if (!pick || pick.start < fidgetfree) {
+            return null;
+        }
+        const frame = fidgetFrameAt(pick, t);
+        return frame && frame.weight > 0 ? frame : null;
+    }
+
+    /**
+     * Whether fidgets can show at all: idle life on, no headset or tracked hands, no costume model, no reduced motion.
+     *
+     * @returns {boolean}
+     */
+    function fidgetsShown() {
+        const immersive = lastmode === 'vr' || lastmode === 'mr' || lastmode === 'ar';
+        return idling && !reducedMotion() && !immersive && !outfit && !(walkdemo > 0) && !lastpose.l && !lastpose.r;
+    }
+
+    /**
+     * Whether something real is going on that a fidget gives way to: a move, a gesture, talking (the voice heard within
+     * SPOKE_MS), a raised hand, sitting down or standing up, walking.
+     *
+     * @param {number} at Now (ms).
+     * @returns {boolean}
+     */
+    function fidgetBusy(at) {
+        const seating = seat ? seatweight < 1 : seatweight > 0;
+        const raised = raise.on || raiseAmount(at) > 0;
+        return !!(dance || gesture || talking || at - spokeat < SPOKE_MS || raised || seating || (gait && gait.speed > 0.1));
+    }
+
+    /**
+     * What the fidgets may use: seated or standing, a hat, glasses.
+     *
+     * @returns {Object} {seated, hat, glasses}
+     */
+    function fidgetContext() {
+        const glasses = !!look && ((look.eyewear && look.eyewear !== 'none') || look.glasses === true);
+        return {seated: !!seat, hat: !!(builthat || modelhat), glasses: glasses};
+    }
+
+    /**
+     * How a move and a fidget shift the body now: the sideways tilt (both), the part of it the seated feet follow (the
+     * move's), the fidget's lean (the seated feet do not follow it) and crossed ankles.
+     *
+     * @returns {Object} {tilt, planttilt, idlelean, cross} (radians; cross 0..1)
+     */
+    function bodyShifts() {
+        const move = danceframe ? danceframe.tilt * danceframe.weight : 0;
+        const w = idleframe ? idleframe.weight : 0;
+        return {
+            tilt: move + (idleframe ? idleframe.tilt * w : 0),
+            planttilt: move,
+            idlelean: idleframe ? idleframe.lean * w : 0,
+            cross: idleframe ? idleframe.cross * w : 0,
+        };
+    }
+
+    /**
+     * A fidget's frame at a moment, for this body.
+     *
+     * @param {Object} pick {name, start} (MOTION.fidgetAt()).
+     * @param {number} t The idle clock now (ms).
+     * @returns {Object|null}
+     */
+    function fidgetFrameAt(pick, t) {
+        const spec = BODIES[bodyshape] || BODIES.capsule;
+        const sp = shoulderPoint(spec, 0);
+        const grown = videoHeadScale(headgrow);
+        const hatbox = builthat && builthat.box ? {
+            min: builthat.box.min.map((v, i) => v * grown.scale + (i === 1 ? bodydrop + grown.lift : 0)),
+            max: builthat.box.max.map((v, i) => v * grown.scale + (i === 1 ? bodydrop + grown.lift : 0)),
+        } : null;
+        const frame = MOTION.fidgetFrame(pick.name, t - pick.start, {shoulder: [-sp[0], sp[1], 0], hipx: hipPoint(spec)[0],
+            head: [0, bodydrop + grown.lift, 0], radius: spec.radius, hat: hatbox});
+        return frame.weight > 0 ? frame : null;
+    }
+
+    /**
      * How far up the raised hand is now (0 down, 1 up), easing between the two over RAISE_MS.
      *
      * @param {number} at Now (ms).
@@ -3862,14 +4083,35 @@ export const createAvatar = (THREE, appearance, options) => {
     }
 
     /**
+     * A pole between two (directions in the body's frame), by weight: their directions blended, so a pole far longer
+     * than the other does not take over early; the second when the blend comes out near nothing.
+     *
+     * @param {number[]} from Pole now.
+     * @param {number[]} to Pole wanted.
+     * @param {number} weight 0..1
+     * @returns {number[]}
+     */
+    function blendPole(from, to, weight) {
+        const w = Math.max(0, Math.min(1, weight));
+        const a = from.map(Number);
+        const b = to.map(Number);
+        const la = Math.hypot(...a) || 1;
+        const lb = Math.hypot(...b) || 1;
+        const m = a.map((v, i) => v / la * (1 - w) + b[i] / lb * w);
+        return Math.hypot(...m) < 0.2 ? b : m;
+    }
+
+    /**
      * Blend a hand (placed at rest or by an earlier target) towards a frame's hand.
      *
      * @param {Object} hand Hand entry.
      * @param {Object} target {wrist, up, roll, twist, point, grip, pole} in the body's frame.
      * @param {number} weight 0..1
      * @param {Object} result {code, amount} the hand's shape (changed).
+     * @param {number} arc How far (0..1) the way there bows forwards and out (a hand going from the lap to the head
+     *     goes round the shoulder, not through it; at the shoulder the arm turned over in one frame).
      */
-    function reachHand(hand, target, weight, result) {
+    function reachHand(hand, target, weight, result, arc = 0) {
         // The wrist where the frame says, the hand turned so its fingers point up or forwards, and the hand
         // beyond the wrist along its own wrist axis (not straight below it: a raised hand is above its wrist).
         const wrist = bodyPoint(bodycentre, bodyyaw, target.wrist);
@@ -3896,13 +4138,32 @@ export const createAvatar = (THREE, appearance, options) => {
                     aim.normalize()));
             }
         }
-        hand.holder.quaternion.slerp(handturn, weight);
+        const turned = hand.holder.quaternion;
+        if (Math.abs(turned.dot(handturn)) < HALF_TURN) {
+            // Half a turn apart (a hanging hand going up beside the head): the shorter way round is whichever side a
+            // breath tips it to, so the hand swapped sides from one frame to the next. It goes by the hand held level
+            // and ahead instead, a quarter turn from either.
+            if (weight < 0.5) {
+                turned.slerp(yawturn, weight * 2);
+            } else {
+                turned.copy(yawturn).slerp(handturn, weight * 2 - 1);
+            }
+        } else {
+            turned.slerp(handturn, weight);
+        }
         const back = handWrist(hand, false);
         const p = hand.holder.position;
         p.set(p.x + (wrist[0] - back.x - p.x) * weight, p.y + (wrist[1] - back.y - p.y) * weight,
             p.z + (wrist[2] - back.z - p.z) * weight);
-        if (Array.isArray(target.pole) && weight > 0.05) {
-            armpoles[hand.side] = target.pole;
+        if (arc > 0) {
+            const bow = arc * 4 * weight * (1 - weight);
+            const out = bodyPoint([0, 0, 0], bodyyaw, [(hand.side === 1 ? 1 : -1) * ARC_OUT * bow, 0, -ARC_FORWARD * bow]);
+            p.set(p.x + out[0], p.y + out[1], p.z + out[2]);
+        }
+        if (Array.isArray(target.pole) && weight > 0) {
+            // The elbow turns to the frame's pole with its weight (taken at once it jumped the elbow at the start and
+            // the end of every gesture, move and fidget), from where it points now.
+            armpoles[hand.side] = blendPole(armpoles[hand.side] || restPole(hand.side), target.pole, weight);
         }
         if (target.point) {
             result.code = GESTURE_CODES.point;
@@ -4110,6 +4371,7 @@ export const createAvatar = (THREE, appearance, options) => {
     function applyPose() {
         const raw = lastpose.h;
         const h = dancedHead(raw);
+        idleframe = idleFidget(now());
         // A device has no head to grow (its screen is big already); a body costume scales the head.
         const device = !!outfit && outfit.layout !== 'body';
         const grown = device ? {scale: 1, lift: 0} : videoHeadScale(headgrow);
@@ -4203,7 +4465,8 @@ export const createAvatar = (THREE, appearance, options) => {
         const idle = idleTime(at);
         const depth = breathDepth();
         const sway = reducedMotion() ? 0 : 1;
-        const tilt = danceframe ? danceframe.tilt * danceframe.weight : 0;
+        const shifts = bodyShifts();
+        const tilt = shifts.tilt;
         if (torso) {
             torso.update(idle, bodylean, tilt, depth, sway);
         }
@@ -4234,10 +4497,13 @@ export const createAvatar = (THREE, appearance, options) => {
                 now: idle,
                 depth: depth,
                 sway: sway,
+                cross: shifts.cross,
                 lean: bodylean,
                 seat: seatweight > 0 ? {weight: seatweight, ground: lastseat && Number.isFinite(lastseat.ground) ?
                     lastseat.ground : ground} : null,
                 tilt: tilt,
+                planttilt: shifts.planttilt,
+                plantlean: bodylean - shifts.idlelean,
                 feet: danceFeet(),
             });
             if (garment && garment.cloth) {
@@ -4360,6 +4626,9 @@ export const createAvatar = (THREE, appearance, options) => {
             if (danceframe) {
                 bodylean += danceframe.lean * danceframe.weight;
             }
+        }
+        if (idleframe) {
+            bodylean += idleframe.lean * idleframe.weight;
         }
         // The neck never stretches: when the head moves away from the body faster than the body
         // follows (standing up from a seat, a lean beyond the spine's), the body is drawn after it.
@@ -4741,6 +5010,15 @@ export const createAvatar = (THREE, appearance, options) => {
         },
 
         /**
+         * Where the eyes are drawn looking now: [x, y], -1..1 each (the face canvas's right and down), [0, 0] ahead.
+         *
+         * @returns {number[]}
+         */
+        getGaze() {
+            return gazeshown.slice();
+        },
+
+        /**
          * The room's points of attention (a stage, a lectern, a screen): an idle avatar now and then looks at the
          * nearest within 25 m. An empty list for none.
          *
@@ -4829,6 +5107,10 @@ export const createAvatar = (THREE, appearance, options) => {
             ringmaterial.opacity = 0.25 + 0.75 * value;
             // The mouth follows the voice (drawn by animateFace() when the face is rendered).
             mouthlevel = value;
+            if (value >= SPEAKING) {
+                // No fidgets while someone talks (and for SPOKE_MS after: not between words).
+                spokeat = now();
+            }
         },
 
         /**

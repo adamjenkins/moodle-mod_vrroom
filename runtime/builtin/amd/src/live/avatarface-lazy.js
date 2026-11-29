@@ -27,7 +27,8 @@
  *   (m, the right eye; the left is at -x), noseY, mouthY (m; all from faceLayout()), feature: {eye, mouth, nose} (scale of
  *   each feature), drawn (true: on the skin; false: light lines on the dark face screen), inks
  *   ({light, dark, ink} colours of this face style), skin, hair ('#rrggbb'), look (the clean
- *   appearance), width, height (canvas px)}.
+ *   appearance), width, height (canvas px), gaze ([x, y], -1..1 each: where the eyes look, + to the canvas's right
+ *   and down; optional, [0, 0] ahead)}.
  *   drawSkin(ctx, env) first (under the features), then drawStubble, drawEyes or drawClosedEyes
  *   (a blink), drawBrows, drawNose (drawn face only), drawMouth(ctx, env, open 0..1: 0 closed).
  * - faceLayout(look, chin): the heights of the eyes, nose, moustache and mouth for the look's
@@ -789,6 +790,17 @@ const irisColour = (env, side) => {
  * @param {number} side Mirror of the frame (keeps the highlight on the same side for both eyes).
  * @param {Object} options {shine, sparkle, pupil (plain pupil radius)}
  */
+/**
+ * Where the eyes look (env.gaze), each part clamped to -1..1: [x across the canvas (+ to its right), y (+ down)].
+ *
+ * @param {Object} env FaceEnv.
+ * @returns {number[]}
+ */
+const gazeOf = (env) => {
+    const g = Array.isArray(env.gaze) ? env.gaze : [0, 0];
+    return [0, 1].map((i) => Math.max(-1, Math.min(1, Number(g[i]) || 0)));
+};
+
 const drawIris = (ctx, x, y, r, colour, c, side, options = {}) => {
     if (colour) {
         ctx.fillStyle = colour;
@@ -834,6 +846,8 @@ const drawOldEye = (ctx, env, style, centre, c) => {
     const [px, py, side] = centre;
     const colour = irisColour(env, side);
     const s = env.feature.eye * unit(env);
+    // Where the eyes look: the pupil or iris moves inside the eye; a dot or a bead moves a little.
+    const [gx, gy] = gazeOf(env);
     ctx.save();
     ctx.translate(px, py);
     ctx.scale(s, s);
@@ -842,7 +856,7 @@ const drawOldEye = (ctx, env, style, centre, c) => {
         ctx.beginPath();
         ctx.arc(0, 0, 13, 0, Math.PI * 2);
         ctx.fill();
-        drawIris(ctx, 0, 1, colour ? 7.5 : 6.5, colour, c, 1, {shine: 2.2});
+        drawIris(ctx, gx * 4.5, 1 + gy * 4, colour ? 7.5 : 6.5, colour, c, 1, {shine: 2.2});
     } else if (style === 'almond') {
         ctx.fillStyle = c.light;
         ctx.beginPath();
@@ -850,7 +864,7 @@ const drawOldEye = (ctx, env, style, centre, c) => {
         ctx.fill();
         ctx.save();
         ctx.clip();
-        drawIris(ctx, 0, 0, colour ? 6.8 : 5.5, colour, c, 1, {shine: colour ? 1.9 : 0.01});
+        drawIris(ctx, gx * 7, gy * 2, colour ? 6.8 : 5.5, colour, c, 1, {shine: colour ? 1.9 : 0.01});
         ctx.restore();
     } else if (style === 'sleepy') {
         ctx.fillStyle = c.light;
@@ -861,7 +875,7 @@ const drawOldEye = (ctx, env, style, centre, c) => {
         if (colour) {
             ctx.save();
             ctx.clip();
-            drawIris(ctx, 0, 4.5, 6.5, colour, c, 1, {shine: 1.6});
+            drawIris(ctx, gx * 5, 4.5 + gy * 1.5, 6.5, colour, c, 1, {shine: 1.6});
             ctx.restore();
         }
         ctx.strokeStyle = c.ink;
@@ -872,6 +886,7 @@ const drawOldEye = (ctx, env, style, centre, c) => {
         ctx.lineTo(14, 2);
         ctx.stroke();
     } else if (style === 'beads') {
+        ctx.translate(gx * 2.5, gy * 2.5);
         // eslint-disable-next-line no-nested-ternary
         ctx.fillStyle = colour ? (env.drawn ? mix(colour, '#000000', 0.35) : colour) : c.ink;
         ctx.beginPath();
@@ -883,6 +898,7 @@ const drawOldEye = (ctx, env, style, centre, c) => {
         ctx.fill();
     } else {
         // Dots: today's look; an eye colour tints them.
+        ctx.translate(gx * 2.5, gy * 2.5);
         // eslint-disable-next-line no-nested-ternary
         ctx.fillStyle = colour ? (env.drawn ? mix(colour, '#000000', 0.3) : colour) : c.ink;
         ctx.beginPath();
@@ -923,7 +939,10 @@ const drawShapedEye = (ctx, env, e, side, c) => {
     // The iris sits a little high under the lid, as eyes do.
     // eslint-disable-next-line no-nested-ternary
     const irisY = e.low < 0 ? -e.up * 0.35 : (e.cut ? -e.up * 0.05 + 1 : -e.up * 0.12 + 0.5);
-    drawIris(ctx, 0, irisY, e.iris, colour, c, side, {shine: e.shine, sparkle: e.sparkle, pupil: e.iris * 0.98});
+    // Where the eyes look: the iris moves inside the opening (this frame is mirrored for the eye on the left).
+    const [gx, gy] = gazeOf(env);
+    drawIris(ctx, gx * side * Math.max(0, e.w - e.iris) * 0.7, irisY + gy * e.up * 0.3, e.iris, colour, c, side,
+        {shine: e.shine, sparkle: e.sparkle, pupil: e.iris * 0.98});
     ctx.restore();
     ctx.strokeStyle = c.ink;
     ctx.lineCap = 'round';

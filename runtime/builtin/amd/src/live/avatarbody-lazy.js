@@ -122,6 +122,17 @@ const HIP_MIN = 0.075;
 /** Which way the elbow bends, in the body's frame: mostly back, then down and a little out (left arm; x is mirrored). */
 const POLE = Object.freeze([-0.25, -0.7, 1]);
 
+/**
+ * Where an arm's elbow points with no pole given (in the body's frame): down, back and a little out.
+ *
+ * @param {number} side 0 left, 1 right.
+ * @returns {number[]}
+ */
+export const restPole = (side) => {
+    const sign = side === 0 ? -1 : 1;
+    return [sign * -POLE[0], POLE[1], POLE[2]];
+};
+
 /** Which way the knee bends, in the body's frame: forwards and a little out (left leg; x is mirrored). */
 const KNEE_POLE = Object.freeze([-0.12, 0, -1]);
 
@@ -677,7 +688,7 @@ export const createUpperBody = (THREE, materials) => {
                 const turn = walkTwist(state.gait || null) * (1 - lap);
                 const shoulder = frame([sign * -sp[0] * Math.cos(turn), sp[1], sign * sp[0] * Math.sin(turn)]);
                 const given = state.poles ? state.poles[arm.side] : null;
-                const local = Array.isArray(given) && given.length === 3 ? given : [sign * -POLE[0], POLE[1], POLE[2]];
+                const local = Array.isArray(given) && given.length === 3 ? given : restPole(arm.side);
                 const pole = sub(bodyPoint([0, 0, 0], yaw, local), [0, 0, 0]);
                 let wrist = state.wrists ? state.wrists[arm.side] : null;
                 if (!Array.isArray(wrist) || wrist.length !== 3 || !wrist.every((v) => Number.isFinite(v))) {
@@ -741,6 +752,42 @@ export const shoeGeometry = (THREE, size = SHOE) => {
     sole.scale(size.width * 1.1, 1, size.length / 2 * 1.04);
     sole.translate(0, groundy + size.sole / 2, middle);
     return {upper: upper, collar: collar, sole: sole};
+};
+
+/**
+ * Crossed ankles (an idle fidget), at full cross (m, the body's frame): the left ankle over to the right one, a little
+ * forwards and up; the right one in a little and back.
+ */
+const CROSS = Object.freeze({left: Object.freeze([0.17, 0.035, -0.06]), right: Object.freeze([-0.03, 0, 0.03])});
+
+/**
+ * Where a seated foot's ankle is: on the floor in front of the seat, or hanging under the knee from a high stool. The
+ * feet are planted: measured from the hip without the idle weight shift and without a fidget's shift in the chair
+ * (planttilt, plantlean), so breathing, the slow sway and a shuffle move the hips and the knees take it up. With crossed
+ * ankles (state.cross) the left goes over the right.
+ *
+ * @param {Object} state The lower body's update() state.
+ * @param {number} side 0 left, 1 right.
+ * @param {number[]} at The hip in the torso's frame [x, y, z].
+ * @param {number} ground The floor (m).
+ * @returns {number[]} [x, y, z]
+ */
+const seatedFoot = (state, side, at, ground) => {
+    const sign = side === 0 ? -1 : 1;
+    const yaw = Number(state.yaw) || 0;
+    const tilt = state.planttilt === undefined ? Number(state.tilt) || 0 : Number(state.planttilt) || 0;
+    const lean = state.plantlean === undefined ? Number(state.lean) || 0 : Number(state.plantlean) || 0;
+    const hip = bodyPoint(state.centre, yaw, torsoFrame(at, tilt, lean));
+    const knee = bodyPoint(hip, yaw, [sign * SEAT.apart, 0, -LEG.thigh * SEAT.reach]);
+    const floor = (state.seat && Number.isFinite(state.seat.ground) ? state.seat.ground : ground) + LEG.ankle;
+    const foot = [knee[0], Math.max(floor, knee[1] - LEG.shin * SEAT.drop), knee[2]];
+    const cross = clamp(Number(state.cross) || 0, 0, 1);
+    if (!cross) {
+        return foot;
+    }
+    const c = side === 0 ? CROSS.left : CROSS.right;
+    const shift = bodyPoint([0, 0, 0], yaw, [c[0] * cross, 0, c[2] * cross]);
+    return [foot[0] + shift[0], foot[1] + c[1] * cross, foot[2] + shift[2]];
 };
 
 /**
@@ -879,8 +926,9 @@ export const createLowerBody = (THREE, materials) => {
          * @param {Object} state {centre: [x, y, z] the body's centre, yaw, body: {radius, length},
          *     ground (y of the floor, m), gait (stepGait()) or null, now (ms, NaN for no idle
          *     motion), lean (radians), seat: {weight (0..1), ground (floor under the feet, m)} or null,
-         *     tilt (radians, a move's sideways tilt), depth and sway (bodyIdle()), feet: [left, right] each
-         *     {at: [x, z] (room), lift (m),
+         *     tilt (radians, a move's sideways tilt), planttilt and plantlean (radians, the parts of tilt and lean
+         *     the seated feet follow; optional, all of them), depth and sway (bodyIdle()), cross (0..1, crossed
+         *     ankles when seated), feet: [left, right] each {at: [x, z] (room), lift (m),
          *     pitch (radians, toe up positive; optional, default 0), weight (0..1)} or null: a foot planted
          *     there (a move's step) instead of under the hip}
          */
@@ -920,14 +968,7 @@ export const createLowerBody = (THREE, materials) => {
                     footpitch += (Number(planted.pitch) || 0) * w;
                 }
                 if (seated > 0) {
-                    // Seated: the feet on the floor in front of the seat, or hanging under the knees.
-                    // The feet are planted: measured from the hip without the idle weight shift (breathing and the
-                    // slow sway move the hips, the knees take it up, the feet stay where they are on the floor).
-                    const resthip = bodyPoint(centre, yaw, torsoFrame([hx, hp[1], hz], Number(state.tilt) || 0, lean));
-                    const knee = bodyPoint(resthip, yaw, [sign * SEAT.apart, 0, -LEG.thigh * SEAT.reach]);
-                    const floor = (state.seat && Number.isFinite(state.seat.ground) ? state.seat.ground : ground) + LEG.ankle;
-                    const low = Math.max(floor, knee[1] - LEG.shin * SEAT.drop);
-                    ankle = mix(ankle, [knee[0], low, knee[2]], seated);
+                    ankle = mix(ankle, seatedFoot(state, leg.side, [hx, hp[1], hz], ground), seated);
                 }
                 const kpole = bodyPoint([0, 0, 0], yaw, [sign * -KNEE_POLE[0], seated * 0.6, KNEE_POLE[2]]);
                 const solved = solveArm(hip, ankle, LEG.thigh, LEG.shin, kpole, 1);

@@ -83,7 +83,7 @@ globalThis.document = {
 globalThis.window = globalThis;
 
 const THREE = await import('../../runtime/builtin/amd/src/three-lazy.js');
-const {createAvatarLayer} = await import('../../runtime/builtin/amd/src/live/avatars-lazy.js');
+const {createAvatarLayer, glanceChoice} = await import('../../runtime/builtin/amd/src/live/avatars-lazy.js');
 
 /**
  * A stand-in live controller: events by type, one peer, joined.
@@ -227,6 +227,108 @@ test('dance button: the move list, playing a move part way, a late arrival joini
         assert.equal(layer.playingMove('self'), '');
         layer.setHandRaised(null, true);
         assert.equal(layer.playMove(null, 'twist', 0), 0);
+    } finally {
+        globalThis.performance.now = real;
+        layer.dispose();
+    }
+});
+
+test('glances: not everyone at once (each person by their own chance and wait), the same choice every time', () => {
+    // The rule by itself: over 200 people, near a talker about three in four look, far away about a third; a walker
+    // close by, about three in five; the waits spread over 0.2 to 2.2 s; asked again, the same answer.
+    const share = (distance, talking) => {
+        const all = [...Array(200).keys()].map((k) => glanceChoice('p' + k, 'talker', 1, distance, talking));
+        return {go: all.filter((c) => c.go).length / all.length, waits: all.map((c) => c.wait)};
+    };
+    const near = share(1, true);
+    const far = share(8, true);
+    const walker = share(2, false);
+    assert.ok(near.go > 0.6 && near.go < 0.85, 'near: ' + near.go);
+    assert.ok(far.go > 0.22 && far.go < 0.48, 'far: ' + far.go);
+    assert.ok(walker.go > 0.47 && walker.go < 0.73, 'walker: ' + walker.go);
+    assert.ok(Math.min(...near.waits) >= 200 && Math.max(...near.waits) <= 2200);
+    assert.ok(Math.max(...near.waits) - Math.min(...near.waits) > 1500, 'the waits spread');
+    assert.deepEqual(glanceChoice('p7', 'talker', 3, 2, true), glanceChoice('p7', 'talker', 3, 2, true));
+    // A new round is a new chance: someone who did not look may look the next time.
+    const rounds = [...Array(10).keys()].map((r) => glanceChoice('p1', 'talker', r, 3, true).go);
+    assert.ok(rounds.includes(true) && rounds.includes(false), rounds.join(' '));
+
+    // In the layer: twelve people standing still in a ring 2 to 5 m round someone who starts talking. Their heads turn
+    // to the talker over time, not together, and not everyone's at first.
+    const real = globalThis.performance.now;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    const ring = [...Array(12).keys()].map((k) => ({peerid: 'r' + k, name: 'R' + k, appearance: '', picture: '', assets: ''}));
+    const peers = [{peerid: 'talker', name: 'T', appearance: '', picture: '', assets: ''}].concat(ring);
+    const live = fakeLive(peers);
+    let talking = false;
+    live.getVoice = () => ({getLevel: (id) => (talking && id === 'talker' ? 0.5 : 0), setPeerPose: () => null});
+    const root = new THREE.Group();
+    const layer = createAvatarLayer(THREE, {live: live, camera: new THREE.PerspectiveCamera(), getRoomRoot: () => root,
+        getSceneId: () => 'room1'});
+    const place = (k) => {
+        const angle = k / 12 * Math.PI * 2;
+        const r = 2 + (k % 4);
+        return [Math.sin(angle) * r, 1.6, Math.cos(angle) * r];
+    };
+    // Each faces the middle (yaw towards the talker at the origin), but a little aside, so a glance turns the head.
+    const facing = (k) => {
+        const p = place(k);
+        const yaw = Math.atan2(p[0], p[2]) + 0.5;
+        return [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)];
+    };
+    let q = 0;
+    const turned = new Map();
+    const step = (ms) => {
+        for (let t = 0; t < ms; t += 33) {
+            at += 33;
+            q++;
+            live.handlers.pose({peerid: 'talker', pose: {q: q, ts: at, h: [0, 1.6, 0, 0, 0, 0, 1], l: null, r: null, sc: 'room1', m: '3d'}});
+            ring.forEach((p, k) => {
+                live.handlers.pose({peerid: p.peerid, pose: {q: q, ts: at, h: place(k).concat(facing(k)), l: null, r: null,
+                    sc: 'room1', m: '3d'}});
+            });
+            layer.update(0.033, at);
+        }
+    };
+    try {
+        step(3000);
+        // How far (radians) a head looks away from the talker at the origin.
+        const off = (head) => {
+            const at3 = head.getWorldPosition(new THREE.Vector3());
+            const ahead = new THREE.Vector3(0, 0, -1).applyQuaternion(head.getWorldQuaternion(new THREE.Quaternion()));
+            return ahead.angleTo(new THREE.Vector3(-at3.x, 1.6 - at3.y, -at3.z));
+        };
+        const rest = new Map();
+        root.updateMatrixWorld(true);
+        root.children.forEach((o) => {
+            const head = o.getObjectByName('head');
+            const p = head ? head.getWorldPosition(new THREE.Vector3()) : null;
+            if (head && Math.hypot(p.x, p.z) > 1) {
+                rest.set(o, off(head));
+            }
+        });
+        assert.equal(rest.size, 12, 'the ring drawn');
+        talking = true;
+        const began = at;
+        const seen = [];
+        for (let n = 0; n < 12; n++) {
+            step(250);
+            // A head that has turned towards the talker counts as having glanced (once, the first time).
+            root.updateMatrixWorld(true);
+            rest.forEach((before, o) => {
+                if (!turned.has(o) && off(o.getObjectByName('head')) < before - 0.2) {
+                    turned.set(o, at - began);
+                }
+            });
+            seen.push(turned.size);
+        }
+        const times = [...turned.values()];
+        // Not all, not none; spread over more than a second; never most of them in one quarter second.
+        assert.ok(turned.size >= 3 && turned.size <= 11, 'glanced: ' + turned.size + ' of ' + rest.size + ' (' + seen.join(' ') + ')');
+        assert.ok(Math.max(...times) - Math.min(...times) >= 1000, 'spread: ' + times.join(' '));
+        const most = Math.max(...seen.map((v, k) => v - (k ? seen[k - 1] : 0)));
+        assert.ok(most <= Math.ceil(turned.size / 2), 'at most half in a quarter second: ' + seen.join(' '));
     } finally {
         globalThis.performance.now = real;
         layer.dispose();

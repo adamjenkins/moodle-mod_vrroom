@@ -2826,6 +2826,44 @@ test('seated, no move reaches the legs: every move at every phase, sat on mid-mo
     assert.equal(wrong.length, 0, wrong.length + ' wrong frames in ' + cases + ' cases: ' + wrong.slice(0, 10).join(', '));
 });
 
+/**
+ * Whether an avatar (by its seed text) is doing a fidget at any moment from from to to (ms, the page clock), as the model
+ * decides it (MOTION.fidgetAt() on the person's own idle clock).
+ *
+ * @param {string} seedtext The avatar's seed option.
+ * @param {Object} ctx {seated, hat, glasses}; hat or glasses undefined: with and without.
+ * @param {number} from ms.
+ * @param {number} to ms.
+ * @returns {boolean}
+ */
+const fidgetIn = (seedtext, ctx, from, to) => {
+    const seed = MOTION.seedOf(seedtext);
+    const clock = MOTION.idleClock(seed);
+    const hats = ctx.hat === undefined ? [false, true] : [ctx.hat];
+    const glasses = ctx.glasses === undefined ? [false, true] : [ctx.glasses];
+    for (let t = from; t <= to; t += 25) {
+        for (const hat of hats) {
+            for (const g of glasses) {
+                if (MOTION.fidgetAt(seed, (t + clock.offset) * clock.rate, {seated: ctx.seated, hat: hat, glasses: g})) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+};
+
+/**
+ * Whether a look wears glasses, as the model decides it for the fidgets.
+ *
+ * @param {Object} look Appearance.
+ * @returns {boolean}
+ */
+const wearsGlasses = (look) => {
+    const clean = cleanAppearance(look);
+    return (!!clean.eyewear && clean.eyewear !== 'none') || clean.glasses === true;
+};
+
 test('idle life: breathing out of step, looking round only while the real head is still, never in a headset', () => {
     const real = globalThis.performance.now;
     let at = 1000;
@@ -2983,7 +3021,8 @@ test('idle life seated and walking: the knees, feet and hands are where they wer
                         }
                         a.update(at);
                     });
-                    if (i % 30) {
+                    // Fidgets move the hands and feet on purpose (their own test): compared away from them.
+                    if (i % 30 || (seated && fidgetIn('c-' + outfit, {seated: true}, at - 1500, at))) {
                         continue;
                     }
                     on.group.updateMatrixWorld(true);
@@ -3053,7 +3092,12 @@ test('frame to frame: seated feet planted, seated hands on the lap and every lim
             [false, true].forEach((seated) => {
                 [false, true].forEach((uneven) => {
                     [false, true].forEach((idle) => {
+                        // A window with breathing only: fidgets (when idle) have their own test.
                         at = 1000;
+                        while (idle && fidgetIn('f-' + name, {seated: seated, hat: false, glasses: wearsGlasses(DEFAULT_APPEARANCE)},
+                            at, at + 780 * 34)) {
+                            at += 2000;
+                        }
                         const a = createAvatar(THREE, {...DEFAULT_APPEARANCE}, {seed: 'f-' + name, mode: path.npc ? 'npc' : undefined});
                         a.setIdle(idle);
                         a.setGround(0);
@@ -3113,6 +3157,430 @@ test('frame to frame: seated feet planted, seated hands on the lap and every lim
     }
     assert.equal(cases, 40);
     assert.equal(wrong.length, 0, wrong.length + ' wrong: ' + wrong.slice(0, 12).join(', '));
+});
+
+test('fidgets: every one happens, moves smoothly frame to frame (no flicker), stays in the seat and lets go for anything real', () => {
+    // For each fidget, a person and a moment it happens (MOTION.fidgetAt() on their own idle clock), seated or standing as
+    // it is done, with a hat and glasses when it needs them; from 0.5 s before it to 0.5 s after, posed every frame (a
+    // live peer) and posed once then updated (a character), at 60 fps and at uneven frame times. A fidget's hands go
+    // somewhere (over 4 cm) and come back; no hand, elbow, knee or foot accelerates beyond 40 m/s² between frames (a
+    // hand to the head takes under 20; the flicker was over 150) or reverses direction two frames running; seated, the
+    // hands stay within 0.45 m of the body's middle sideways and forwards, and the feet stay planted except while the
+    // ankles cross.
+    const real = globalThis.performance.now;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    const LIMBS = ['leftelbow', 'rightelbow', 'leftknee', 'rightknee', 'leftankle', 'rightankle'];
+    const where = (a) => {
+        a.group.updateMatrixWorld(true);
+        const out = {};
+        LIMBS.forEach((n) => {
+            out[n] = a.group.getObjectByName(n).getWorldPosition(new THREE.Vector3());
+        });
+        ['left', 'right'].forEach((side) => {
+            out[side + 'hand'] = a.group.getObjectByName(side + 'hand').parent.getWorldPosition(new THREE.Vector3());
+        });
+        return out;
+    };
+    const UNEVEN = [16.7, 8.3, 33.3, 16.7, 11.1, 25];
+    const wrong = [];
+    const seen = new Set();
+    try {
+        Object.entries(MOTION.FIDGETS).forEach(([name, spec]) => {
+            const seated = !spec.standing;
+            const look = {...DEFAULT_APPEARANCE, hat: spec.needs === 'hat' ? 'cap' : 'none', glasses: spec.needs === 'glasses'};
+            const ctx = {seated: seated, hat: spec.needs === 'hat', glasses: wearsGlasses(look)};
+            // Find a person and a moment for it.
+            let found = null;
+            for (let k = 0; k < 400 && !found; k++) {
+                const seedtext = 'fid-' + k;
+                const seed = MOTION.seedOf(seedtext);
+                const clock = MOTION.idleClock(seed);
+                for (let t = 4000; t < 120000 && !found; t += 250) {
+                    const f = MOTION.fidgetAt(seed, (t + clock.offset) * clock.rate, ctx);
+                    if (f && f.name === name) {
+                        // Back to its start on the page clock.
+                        found = {seedtext: seedtext, start: f.start / clock.rate - clock.offset, duration: spec.duration / clock.rate};
+                    }
+                }
+            }
+            assert.ok(found, 'no one does ' + name);
+            [['peer', true, false], ['character', false, true]].forEach(([path, every, update]) => {
+                [false, true].forEach((uneven) => {
+                    at = found.start - 3500;
+                    // The same person with idle looking and fidgets off (the same breathing and sway): what the fidget adds.
+                    const pair = [true, false].map((idle) => {
+                        const p = createAvatar(THREE, look, {seed: found.seedtext, mode: path === 'character' ? 'npc' : undefined});
+                        p.setIdle(idle);
+                        return p;
+                    });
+                    const [a, twin] = pair;
+                    const pose = {h: [0, seated ? 1.25 : 1.6, 0, 0, 1, 0, 0], l: null, r: null};
+                    pair.forEach((p) => {
+                        p.setGround(0);
+                        if (seated) {
+                            p.sit({position: [0, 0.45, 0], yaw: Math.PI, ground: 0});
+                        }
+                        p.setPose(pose, '3d');
+                    });
+                    const frames = [];
+                    const plain = [];
+                    const times = [];
+                    let i = 0;
+                    while (at < found.start + found.duration + 500) {
+                        at += uneven ? UNEVEN[i % UNEVEN.length] : 16.7;
+                        i++;
+                        pair.forEach((p) => {
+                            if (every) {
+                                p.setPose(pose, '3d');
+                            }
+                            if (update) {
+                                p.update(at);
+                            }
+                        });
+                        if (at >= found.start - 500) {
+                            frames.push(where(a));
+                            plain.push(where(twin));
+                            times.push(at);
+                        }
+                    }
+                    pair.forEach((p) => p.dispose());
+                    const tag = [name, path, uneven ? 'uneven' : '60fps'].join('/');
+                    let reach = 0;
+                    Object.keys(frames[0]).forEach((joint) => {
+                        let rev = 0;
+                        let accel = 0;
+                        let prev = null;
+                        for (let n = 1; n < frames.length; n++) {
+                            const d = frames[n][joint].clone().sub(frames[n - 1][joint]);
+                            if (prev && d.dot(prev) < 0 && d.length() > 0.00005 && prev.length() > 0.00005) {
+                                rev++;
+                                if (rev >= 2) {
+                                    wrong.push(tag + ' ' + joint + ' reverses frame after frame at ' + n);
+                                    break;
+                                }
+                            } else {
+                                rev = 0;
+                            }
+                            if (n >= 2) {
+                                const v1 = d.clone().divideScalar((times[n] - times[n - 1]) / 1000);
+                                const v0 = prev.clone().divideScalar((times[n - 1] - times[n - 2]) / 1000);
+                                accel = Math.max(accel, v1.distanceTo(v0) / ((times[n] - times[n - 2]) / 2000));
+                            }
+                            prev = d;
+                        }
+                        if (accel > 40) {
+                            wrong.push(tag + ' ' + joint + ' ' + accel.toFixed(0) + ' m/s²');
+                        }
+                        if (joint.endsWith('hand')) {
+                            reach = Math.max(reach, ...frames.map((f, n) => f[joint].distanceTo(plain[n][joint])));
+                            const back = frames[frames.length - 1][joint].distanceTo(plain[plain.length - 1][joint]);
+                            if (back > 0.005) {
+                                wrong.push(tag + ' ' + joint + ' not back: ' + back.toFixed(3) + ' m');
+                            }
+                            if (seated && frames.some((f) => Math.abs(f[joint].x) > 0.45 || Math.abs(f[joint].z) > 0.45)) {
+                                wrong.push(tag + ' ' + joint + ' out of the seat');
+                            }
+                        }
+                        if (seated && joint.endsWith('ankle') && name !== 'ankles') {
+                            const moved = Math.max(...frames.map((f, n) => f[joint].distanceTo(plain[n][joint])));
+                            if (moved > 0.002) {
+                                wrong.push(tag + ' ' + joint + ' moved ' + moved.toFixed(3) + ' m');
+                            }
+                        }
+                    });
+                    if (spec.duration && ['wrist', 'scratch', 'hat', 'glasses', 'fold', 'stretch', 'elbow'].includes(name) && reach < 0.04) {
+                        wrong.push(tag + ' hands stayed put (' + reach.toFixed(3) + ' m)');
+                    }
+                    if (name === 'ankles') {
+                        const cross = frames.map((f) => f.leftankle.x - f.rightankle.x);
+                        if (Math.max(...cross) - Math.min(...cross) < 0.04) {
+                            wrong.push(tag + ' the ankles did not cross');
+                        }
+                    }
+                    seen.add(name);
+                });
+            });
+        });
+
+        // Anything real lets go: someone talking, a raised hand, walking, a gesture, tracked hands. Begun halfway through a
+        // fidget with the hands up, the hands go back smoothly within FIDGET_LETGO_MS (tracked hands take over at once)
+        // and then are where the same person's are without idle life.
+        let pick = null;
+        let seedtext = null;
+        for (let k = 0; k < 400 && !pick; k++) {
+            const seed = MOTION.seedOf('fid-' + k);
+            const clock = MOTION.idleClock(seed);
+            for (let t = 8000; t < 60000 && !pick; t += 250) {
+                const f = MOTION.fidgetAt(seed, (t + clock.offset) * clock.rate, {seated: false, hat: false, glasses: false});
+                if (f && (f.name === 'fold' || f.name === 'wrist' || f.name === 'scratch')) {
+                    pick = {name: f.name, start: f.start / clock.rate - clock.offset, duration: MOTION.FIDGETS[f.name].duration / clock.rate};
+                    seedtext = 'fid-' + k;
+                }
+            }
+        }
+        assert.ok(pick, 'someone folds their arms, looks at a wrist or scratches');
+        const middle = pick.start + pick.duration / 2;
+        const hands = (p) => ['left', 'right'].map((side) => p.group.getObjectByName(side + 'hand').parent
+            .getWorldPosition(new THREE.Vector3()));
+        ['talk', 'raise', 'walk', 'gesture', 'tracked'].forEach((what) => {
+            at = pick.start - 3000;
+            const a = createAvatar(THREE, {...DEFAULT_APPEARANCE}, {seed: seedtext, mode: 'npc'});
+            const b = createAvatar(THREE, {...DEFAULT_APPEARANCE}, {seed: seedtext, mode: 'npc'});
+            b.setIdle(false);
+            let x = 0;
+            let begun = false;
+            const pose = () => ({h: [x, 1.6, 0, 0, 1, 0, 0], l: begun && what === 'tracked' ? [0.2, 1.1, -0.2, 0, 0, 0, 1] : null,
+                r: begun && what === 'tracked' ? [-0.2, 1.1, -0.2, 0, 0, 0, 1] : null});
+            const path = [];
+            const twinpath = [];
+            const times = [];
+            let away = 0;
+            while (at < middle + 1500) {
+                at += 16.7;
+                if (!begun && at >= middle) {
+                    begun = true;
+                    a.group.updateMatrixWorld(true);
+                    b.group.updateMatrixWorld(true);
+                    away = Math.max(...hands(a).map((h, k) => h.distanceTo(hands(b)[k])));
+                    [a, b].forEach((p) => {
+                        if (what === 'raise') {
+                            p.raiseHand(true);
+                        }
+                        if (what === 'gesture') {
+                            p.gesture('wave');
+                        }
+                    });
+                }
+                if (begun && what === 'walk') {
+                    x += 0.0167 * 1.2;
+                }
+                [a, b].forEach((p) => {
+                    if (begun && what === 'talk') {
+                        p.setSpeaking(0.5);
+                    }
+                    p.setPose(pose(), begun && what === 'tracked' ? 'vr' : '3d');
+                    p.update(at);
+                });
+                a.group.updateMatrixWorld(true);
+                b.group.updateMatrixWorld(true);
+                if (at >= middle - 200) {
+                    path.push(hands(a));
+                    twinpath.push(hands(b));
+                    times.push(at);
+                }
+            }
+            b.group.updateMatrixWorld(true);
+            if (away < 0.05) {
+                wrong.push(what + ': the fidget was not under way when it began (' + away.toFixed(3) + ' m)');
+            }
+            if (what !== 'tracked') {
+                // What the hands do letting go of the fidget, against what the same thing does to them without one (a
+                // raised hand, a wave and the walk's swing have their own): no more than 40 m/s² beyond it.
+                const peak = (track) => {
+                    let accel = 0;
+                    for (let n = 2; n < track.length; n++) {
+                        track[n].forEach((h, k) => {
+                            const v1 = h.clone().sub(track[n - 1][k]).divideScalar((times[n] - times[n - 1]) / 1000);
+                            const v0 = track[n - 1][k].clone().sub(track[n - 2][k]).divideScalar((times[n - 1] - times[n - 2]) / 1000);
+                            accel = Math.max(accel, v1.distanceTo(v0) / ((times[n] - times[n - 2]) / 2000));
+                        });
+                    }
+                    return accel;
+                };
+                const mine = peak(path);
+                const own = peak(twinpath);
+                if (mine > Math.max(40, own + 40)) {
+                    wrong.push(pick.name + ' then ' + what + ': ' + mine.toFixed(0) + ' m/s² letting go (' + own.toFixed(0) +
+                        ' without the fidget)');
+                }
+            }
+            const worst = Math.max(...hands(a).map((h, k) => h.distanceTo(hands(b)[k])));
+            if (worst > 0.01) {
+                wrong.push(pick.name + ' then ' + what + ': the hands still ' + worst.toFixed(3) + ' m off');
+            }
+            a.dispose();
+            b.dispose();
+        });
+    } finally {
+        globalThis.performance.now = real;
+    }
+    assert.deepEqual([...seen].sort(), Object.keys(MOTION.FIDGETS).sort());
+    assert.equal(wrong.length, 0, wrong.length + ' wrong: ' + wrong.slice(0, 40).join(', '));
+});
+
+test('frame to frame, every gesture and the smooth moves: no flicker, no snap (the elbow turns with the weight)', () => {
+    // Every gesture standing and seated, and the moves whose arms the elbow blend made smooth, at 60 fps and uneven frame
+    // times: no hand, elbow, knee or foot reverses direction two frames running, and none accelerates past 600 m/s²
+    // (before the elbow turned with the weight, the wave's elbow snapped at 1,400 to 1,600 and the robot's at 1,700).
+    const real = globalThis.performance.now;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    const J = ['leftelbow', 'rightelbow', 'leftknee', 'rightknee', 'leftankle', 'rightankle'];
+    const where = (a) => {
+        a.group.updateMatrixWorld(true);
+        const o = {};
+        J.forEach((j) => {
+            o[j] = a.group.getObjectByName(j).getWorldPosition(new THREE.Vector3());
+        });
+        ['left', 'right'].forEach((side) => {
+            o[side + 'hand'] = a.group.getObjectByName(side + 'hand').parent.getWorldPosition(new THREE.Vector3());
+        });
+        return o;
+    };
+    const UNEVEN = [16.7, 8.3, 33.3, 16.7, 11.1, 25];
+    const SMOOTH_MOVES = ['wave', 'hattip', 'horseride', 'twist', 'sprinkler', 'robot', 'runningman'];
+    const wrong = [];
+    let cases = 0;
+    const run = (kind, name, seated, uneven) => {
+        at = 1000;
+        const a = createAvatar(THREE, {...DEFAULT_APPEARANCE, hat: 'cap'}, {seed: 'mv'});
+        a.setGround(0);
+        const pose = {h: [0, seated ? 1.25 : 1.6, 0, 0, 1, 0, 0], l: null, r: null};
+        if (seated) {
+            a.sit({position: [0, 0.45, 0], yaw: Math.PI, ground: 0});
+        }
+        a.setPose(pose, '3d');
+        for (let i = 0; i < 120; i++) {
+            at += 16.7;
+            a.setPose(pose, '3d');
+        }
+        const length = kind === 'move' ? MOTION.MOVES[name].duration : MOTION.GESTURES[name];
+        if (kind === 'move') {
+            assert.ok(a.move(name), name);
+        } else {
+            a.gesture(name, {target: [1, 1.5, -2]});
+        }
+        const end = at + length + 600;
+        const frames = [];
+        const times = [];
+        let i = 0;
+        while (at < end) {
+            at += uneven ? UNEVEN[i++ % UNEVEN.length] : 16.7;
+            a.setPose(pose, '3d');
+            frames.push(where(a));
+            times.push(at);
+        }
+        a.dispose();
+        const tag = [kind, name, seated ? 'seated' : 'standing', uneven ? 'uneven' : '60fps'].join('/');
+        Object.keys(frames[0]).forEach((joint) => {
+            let reversals = 0;
+            let peak = 0;
+            let prev = null;
+            for (let n = 1; n < frames.length; n++) {
+                const d = frames[n][joint].clone().sub(frames[n - 1][joint]);
+                if (prev && d.dot(prev) < 0 && d.length() > 0.00005 && prev.length() > 0.00005) {
+                    reversals++;
+                    if (reversals === 2) {
+                        wrong.push(tag + ' ' + joint + ' reverses frame after frame');
+                    }
+                } else {
+                    reversals = 0;
+                }
+                if (n >= 2) {
+                    const v1 = d.clone().divideScalar((times[n] - times[n - 1]) / 1000);
+                    const v0 = prev.clone().divideScalar((times[n - 1] - times[n - 2]) / 1000);
+                    peak = Math.max(peak, v1.distanceTo(v0) / ((times[n] - times[n - 2]) / 2000));
+                }
+                prev = d;
+            }
+            if (peak > 600) {
+                wrong.push(tag + ' ' + joint + ' ' + peak.toFixed(0) + ' m/s²');
+            }
+        });
+        cases++;
+    };
+    try {
+        Object.keys(MOTION.GESTURES).forEach((name) => {
+            [false, true].forEach((seated) => {
+                [false, true].forEach((uneven) => run('gesture', name, seated, uneven));
+            });
+        });
+        SMOOTH_MOVES.forEach((name) => {
+            [false, true].forEach((uneven) => run('move', name, false, uneven));
+        });
+    } finally {
+        globalThis.performance.now = real;
+    }
+    assert.equal(cases, Object.keys(MOTION.GESTURES).length * 4 + SMOOTH_MOVES.length * 2);
+    assert.equal(wrong.length, 0, wrong.length + ' wrong: ' + wrong.slice(0, 20).join(', '));
+});
+
+test('the eyes: they lead a glance and take up what the head does not turn, rest now and then aside, never flicker', () => {
+    const real = globalThis.performance.now;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    const wrong = [];
+    try {
+        const a = createAvatar(THREE, {...DEFAULT_APPEARANCE}, {seed: 'eyes', mode: 'npc'});
+        a.setIdle(true);
+        const pose = {h: [0, 1.6, 0, 0, 0, 0, 1], l: null, r: null};
+        const run = (ms) => {
+            const end = at + ms;
+            const gazes = [];
+            while (at < end) {
+                at += 16.7;
+                a.setPose(pose, '3d');
+                a.update(at);
+                gazes.push([at, a.getGaze()]);
+            }
+            return gazes;
+        };
+        // Still long enough for idle looking; then over a minute the eyes rest ahead and aside, and change seldom.
+        run(3000);
+        const idle = run(60000);
+        const changes = idle.filter((g, k) => k && (g[1][0] !== idle[k - 1][1][0] || g[1][1] !== idle[k - 1][1][1]));
+        const aside = idle.filter((g) => Math.abs(g[1][0]) >= 0.25).length / idle.length;
+        assert.ok(aside > 0.05 && aside < 0.9, 'the eyes rest aside some of the time: ' + aside.toFixed(2));
+        assert.ok(changes.length > 5, 'the eyes move: ' + changes.length + ' changes in a minute');
+        // A redraw at most every EYE_FRAME_MS, and never back and forth: a change undone at the next change within 0.2 s.
+        changes.forEach((g, k) => {
+            if (k && g[0] - changes[k - 1][0] < 49) {
+                wrong.push('redrawn ' + (g[0] - changes[k - 1][0]).toFixed(0) + ' ms apart');
+            }
+            if (k >= 2 && g[0] - changes[k - 2][0] < 200 && g[1][0] === changes[k - 2][1][0] && g[1][1] === changes[k - 2][1][1] &&
+                    changes[k - 1][1][0] !== g[1][0]) {
+                wrong.push('back and forth at ' + g[0].toFixed(0));
+            }
+        });
+        // A glance far to the left (+X is the avatar's left when it faces -Z? measured from the head's turn): the eyes get
+        // there within 0.2 s, before the head has turned, and stay turned to the end where the head stops at its limit.
+        const head = () => new THREE.Euler().setFromQuaternion(a.group.getObjectByName('head').quaternion, 'YXZ').y;
+        const before = head();
+        a.setGlance([-3, 1.6, -1]);
+        const lead = run(200);
+        const turned = head() - before;
+        const eye = lead[lead.length - 1][1][0];
+        assert.ok(Math.abs(eye) >= 0.5, 'the eyes lead the glance: ' + eye);
+        assert.ok(Math.abs(turned) < 0.5, 'the head is still turning: ' + turned.toFixed(2));
+        const held = run(1500);
+        const last = held[held.length - 1][1][0];
+        assert.ok(Math.sign(last) === Math.sign(eye) && Math.abs(last) > 0.3, 'the eyes take up the rest: ' + last);
+        // The head turned towards the point: + yaw to the left (-X); the gaze has the same sign as that turn.
+        assert.ok(head() - before > 0.3 && eye > 0, 'head ' + (head() - before).toFixed(2) + ', eyes ' + eye);
+        // In a headset, ahead.
+        run(500);
+        a.setPose({h: [0, 1.6, 0, 0, 0, 0, 1], l: [0.2, 1.1, -0.2, 0, 0, 0, 1], r: [-0.2, 1.1, -0.2, 0, 0, 0, 1]}, 'vr');
+        a.update(at += 16.7);
+        a.update(at += 60);
+        assert.deepEqual(a.getGaze(), [0, 0]);
+        a.dispose();
+        // Not idling (the designer, See yourself): the eyes stay ahead.
+        const own = createAvatar(THREE, {...DEFAULT_APPEARANCE}, {seed: 'self'});
+        for (let i = 0; i < 600; i++) {
+            at += 16.7;
+            own.setPose(pose, '3d');
+            own.update(at);
+            if (own.getGaze()[0] || own.getGaze()[1]) {
+                wrong.push('own avatar\'s eyes moved');
+                break;
+            }
+        }
+        own.dispose();
+    } finally {
+        globalThis.performance.now = real;
+    }
+    assert.equal(wrong.length, 0, wrong.slice(0, 10).join(', '));
 });
 
 test('the party dances: hands on sleeves, outside the head, the hat and the body, every costume, hand and hat', () => {

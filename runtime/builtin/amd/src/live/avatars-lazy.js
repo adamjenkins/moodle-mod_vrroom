@@ -101,6 +101,48 @@ const GLANCE_TALK = Object.freeze({level: 0.12, near: 8});
 /** Someone walking this fast (m/s) and this near (m) draws idle glances. */
 const GLANCE_WALK = Object.freeze({speed: 0.4, near: 2.5});
 
+/**
+ * Not everyone glances at once: the chance that one person glances at a new talker (close by, falling with distance, at
+ * least floor) or walker, the shortest and longest wait before they do (ms), and how long someone who did not look
+ * waits before deciding again while it goes on (ms).
+ */
+const GLANCE_STAGGER = Object.freeze({talk: 0.75, perm: 0.05, floor: 0.35, walk: 0.6, wait: [200, 2200], again: 6000});
+
+/**
+ * A repeatable number in [0, 1) for a string (the same string gives the same number).
+ *
+ * @param {string} text
+ * @returns {number}
+ */
+const hashText = (text) => {
+    let h = 7;
+    for (let i = 0; i < text.length; i++) {
+        h = (h * 31 + text.charCodeAt(i)) % 1000003;
+    }
+    // Spread over 0..1 (consecutive strings are near each other before this).
+    const x = Math.sin(h * 12.9898) * 43758.5453;
+    return x - Math.floor(x);
+};
+
+/**
+ * Whether one person glances at someone who has just started talking or walking near them, and after how long: each
+ * person by their own chance and their own wait, so a room does not turn together.
+ *
+ * @param {string} me Who would glance (peer id).
+ * @param {string} other Who they would glance at (peer id; '' for the visitor).
+ * @param {number} round How many times this person has decided before (a new chance each time).
+ * @param {number} distance Between them (m).
+ * @param {boolean} talking The other is talking (else walking).
+ * @returns {Object} {go (boolean), wait (ms)}
+ */
+export const glanceChoice = (me, other, round, distance, talking) => {
+    const key = String(me) + '|' + String(other) + '|' + String(round);
+    const chance = talking ? Math.max(GLANCE_STAGGER.floor, GLANCE_STAGGER.talk - GLANCE_STAGGER.perm * (Number(distance) || 0)) :
+        GLANCE_STAGGER.walk;
+    const [lo, hi] = GLANCE_STAGGER.wait;
+    return {go: hashText(key + '|go') < chance, wait: lo + (hi - lo) * hashText(key + '|wait')};
+};
+
 /** Size of the self view (px). */
 const SELF_VIEW_WIDTH = 120;
 
@@ -686,10 +728,15 @@ export const createAvatarLayer = (THREE, options) => {
      * walking close by (the visitor too), else nothing (it looks round by itself). Computed here, in every browser,
      * from what each already has: nothing is sent.
      *
+     * Not everyone at once: when the one to glance at changes, each person decides by their own chance whether to look
+     * and waits their own while first (glanceChoice()); someone who did not look decides again every
+     * GLANCE_STAGGER.again while it goes on.
+     *
      * @param {Object|null} v The voice (levels), or null.
      * @param {number} elapsed Seconds since the last choice (for walking speeds).
+     * @param {number} now Now (ms).
      */
-    const chooseGlances = (v, elapsed) => {
+    const chooseGlances = (v, elapsed, now) => {
         const people = [];
         peers.forEach((entry, peerid) => {
             if (!entry.avatar || !entry.lastpos || !entry.avatar.object.visible) {
@@ -711,6 +758,7 @@ export const createAvatarLayer = (THREE, options) => {
             }
             let best = null;
             let score = 0;
+            let far = 0;
             people.forEach((other) => {
                 if (other === me) {
                     return;
@@ -725,9 +773,19 @@ export const createAvatarLayer = (THREE, options) => {
                 if (s > score) {
                     score = s;
                     best = other;
+                    far = d;
                 }
             });
-            me.entry.avatar.setGlance(best ? best.at : null);
+            const id = best ? String(best.id === null ? '' : best.id) : null;
+            const was = me.entry.glancing || {id: null, since: 0, go: false, wait: 0, round: 0};
+            let state = was;
+            if (id !== was.id || (id !== null && !was.go && now - was.since >= GLANCE_STAGGER.again)) {
+                const round = was.round + 1;
+                const choice = id === null ? {go: false, wait: 0} : glanceChoice(me.id, id, round, far, score >= 2);
+                state = {id: id, since: now, go: choice.go, wait: choice.wait, round: round};
+                me.entry.glancing = state;
+            }
+            me.entry.avatar.setGlance(best && state.go && now - state.since >= state.wait ? best.at : null);
         });
     };
 
@@ -869,7 +927,7 @@ export const createAvatarLayer = (THREE, options) => {
             });
             glanceclock += step * 1000;
             if (glanceclock >= GLANCE_REFRESH) {
-                chooseGlances(v, glanceclock / 1000);
+                chooseGlances(v, glanceclock / 1000, now);
                 glanceclock = 0;
             }
         },
