@@ -3,6 +3,42 @@
 All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.2.3] - 2026-11-29
+
+### Fixed
+- Seated avatars (VR Avatar, bec1bc6): the seat blend held at fully seated (it stepped back every other frame, so a
+  seated body swapped between two places 30 times a second); seated feet stay planted while the body breathes.
+- Characters on a seat (ca346aa, `characters.js` `eyeOf`, `placeOf().floor`): the eyes SEATED_EYE (0.8 m) above the
+  seat, as a seated visitor's (`seats.js`), not 1.25 m; the feet on the seat's floor (its approach's height); the click
+  zone, the walker's post and the bubble follow. Node `characterseat.test.mjs`.
+- One person a seat (7baa9a2, owner 2026-11-29): `seats.js` `takenSeats`/`occupantOf`: a seat a character sits on is
+  taken as a peer's is (click, select, walk-to arrival, `sitOn`), refused with the character's name (`seattakenby`);
+  `characters.js`: a second character meant for a taken seat, or one whose seat a visitor holds at load, stands beside
+  it (`besideSeat`); `seats()`; standing up, arriving and the opening view keep clear of characters; the editor notes a
+  person on a seat another takes (`editorcharacterseattaken`). Node `seatoccupancy.test.mjs`.
+- See yourself (0d6b12a, `selfview.js`, `seats.js` `seatOf().floor`): the own seated avatar is given the floor under the
+  seat (its approach's height) in `setGround()` and `sit()`, not null; the avatar kept a ground estimate from an
+  earlier, higher seat and planted the feet above the hips (owner, 2026-11-29). Node `selfviewseat.test.mjs`. With VR
+  Avatar's guard (eeb8804): `sit()` resets the ground estimate, the seated floor is never above the seat, and a seated
+  foot is never above its knee or hip.
+- Walking (97cef71, `controls.js` `slideAlong`): a step that would leave the walk floor turns towards its edge (20 to
+  85 degrees, shortened by the cosine), one side while the wanted way stays within 20 degrees, changing sides once.
+  Measured with walkcheck on the committed rooms: the airport's stair-foot clicks 48 failures of 2,750 → 0 of 2,779;
+  the kitchen stair foot's stalls 51 → 41 (the rest head-on or in a nook), no traps or pockets. Node
+  `walkslide.test.mjs`.
+
+### Added
+- Points of attention (82dd07b, `characters.js` `attentionOf`): screens, a speaker's head on each stage and at each
+  lectern, to the avatar layer and the characters (VR Avatar's `setAttention`). Node `attention.test.mjs`.
+- Eyes, fidgets and staggered glances (VR Avatar, ca14fd3): `avatar.getGaze()`.
+- Test hooks: `controls.click(ndc)`, the viewer's `clickPoint(point)`.
+- Rooms (`environments/builtin`, VR EnvRooms, ad3ba30): airport, escape lab, home kitchen, fire station, hotel and
+  restaurant rebuilt with the room kit's rounder cut-back (r² − 1): gated on 97cef71's walker, routes, stairs and
+  stair-foot clicks all clean; stops with no wall ahead before → after: escape lab 14 → 10, kitchen 41 → 33, fire
+  station 18 → 11, hotel 28 → 11. Airport: belt barriers at z 4.1 either side of the security arch (x 4.50-5.75 and
+  2.30-2.98), so the lane is the only way through. Fire station sofa_1 and hotel armchairs_green_1 sit; the airport's
+  upstairs café chairs and the restaurant's terrace chairs have reachable approaches.
+
 ## [0.2.2] - 2026-11-29
 
 ### Fixed

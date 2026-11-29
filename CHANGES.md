@@ -1,9 +1,9 @@
 # Changes
 
-## 0.2.2 (2026-11-29) — ALPHA
+## 0.2.3 (2026-11-29) — ALPHA
 
-Improvements to 0.2.1 for the headset testing on the VR Tools demo site. Needs Moodle 5.2 or 5.3. Upgrade VR room
-first; the other VR room plugins' 0.2.1 releases work with it unchanged.
+Fixes and improvements to 0.2.2 for the headset testing on the VR Tools demo site. Needs Moodle 5.2 or 5.3. Upgrade VR
+room first; the other VR room plugins' 0.2.1 releases work with it unchanged.
 
 ### Known gaps
 
@@ -20,32 +20,37 @@ first; the other VR room plugins' 0.2.1 releases work with it unchanged.
 - **A rare automated-test failure is Moodle's, not VR room's:** on Moodle 5.3 a page's first load right after the test
   site is reset can fail now and then (a Moodle 5.3 issue; a report for Moodle's tracker is drafted, not yet filed), which stops one
   test; run alone, it passes.
-- **Once, on a test build, a seated avatar showed its legs folded upward** in "See yourself". It has not been seen
-  again. If you see it, please note the room, the seat and what you did just before.
-- **Walking diagonally into some corners of the walkable floor can stop you**, for example round the post at the foot
-  of the home kitchen's stairs: turn a little to walk on. Sliding round such corners is planned for 0.2.3. If you are
-  ever held in place just off the floor, you are now put back on it after half a second. If you still get caught,
-  please note where you stood, where you clicked or which keys you held, and whether it was your avatar or a cat.
-- **In the airport, a click on the stairs from one spot near their foot can stop you after a step** instead of taking
-  you up: click a little further up the stairs, or walk to them first. A fix is planned for 0.2.3.
-- **Two seats may not let you sit**: the fire station's sofa (its first place) and the hotel's green armchair (the first
-  one). Choose another seat for now; the rooms are being corrected for 0.2.3.
+- **On the terrace garden's upper terrace**, the place to stand up from the east bench's last seat is reached only along
+  a very narrow strip, so a click on that seat may not walk you there; walk up to it first.
+- **Five rooms keep their 0.2.2 walkable floors**: the café bar, two-storey gallery, lecture hall, post office and
+  terrace garden were not rebuilt in time; their small notches round posts and furniture edges are still there.
+- **Ten of the dances still jump at a moment within their moves.**
+- **Some new motion has only been checked in tests**: crossed ankles and other fidgets in the lap, and glances between
+  people in a live room, were not yet seen in a real room.
+- **A room holds at most 20 people (characters)**, so a big audience is 20 at most.
 
 ### New and changed
 
-- **Never held in place**: if you stand just off the walkable floor and your keys or stick get you nowhere for half a
-  second, you are put back on the floor where you last walked.
-- **Teleports land on the right floor**: a jump to a spot with no floor of its own no longer puts you on a gallery or
-  landing above it; you land on the nearest floor at that level.
-- **Cats on narrow stairs**: cats meeting on a narrow stair, or going up it together, no longer get caught going back
-  and forth. One that cannot get on gives up the stair and goes another way.
-- **See yourself sits you down**: the first time you turn See yourself on after sitting, your avatar now sits in the
-  chair (it used to stand with its legs sunk into the seat until you turned the view off and on). Sitting down also
-  ends a dance at once. Seated characters now sit with their hands on their lap.
-- **Avatars are a little more alive**: everyone breathes at their own pace (more visibly when seated), so a room no
-  longer breathes in unison. In a live room, someone who keeps their head still for a moment looks round a little and
-  glances at whoever starts talking nearby or walks close by. The moment they turn their own head, their avatar shows
-  that again, and in a headset the tracked head is never moved. With reduced motion, avatars only breathe.
-- **Home kitchen**: the open front door now lies flat against the wall instead of standing in the hall, a station at the
-  front door is placed by the hall's wall instead of in the doorway, and the notch in the floor at the foot of the stairs,
-  where walkers coming from the hall stopped dead, is gone.
+- **Seated avatars no longer flicker**: seated hands and legs held still instead of switching between two places many
+  times a second, and seated feet stay planted while the avatar breathes.
+- **No more feet in your face**: in See yourself, sitting down after sitting somewhere higher (the kitchen landing's
+  window seat, then the kitchen table) could fold your avatar's legs up to its face. Your feet now always rest on the
+  floor under the seat.
+- **Seated people sit at the right height**: characters on a seat now sit on it, with their feet on the floor; before,
+  they sat about half a metre too high (a check-in agent looked as if standing behind the desk, a café customer as if on
+  the table).
+- **One person a seat**: you can no longer sit on a seat one of the room's people sits on; the room tells you who is
+  sitting there. A person placed on a seat someone already holds stands beside it, and the room editor notes it.
+- **Avatars are a little more alive**: the eyes move and lead a glance; characters and other people fidget now and then
+  (a look at the wrist, folded arms, crossed ankles and the like) and stop smoothly for anything real; not everyone in a
+  room glances at a speaker at once. Gestures and moves are smoother at their start and end.
+- **People look at what matters**: an idle person now and then looks at the room's screen, its stage or its lectern.
+- **Walking slides round corners**: walking at an angle into the edge of the walkable floor, a corner of it or the curve
+  round a post now slides you along it instead of stopping you dead; in a narrow nook you stop instead of jiggling.
+- **The airport stairs**: a click on the stairs from near their foot now takes you all the way up.
+- **Smoother walking in six rooms**: the walkable floors of the airport, escape lab, home kitchen, fire station, hotel and
+  restaurant no longer have small notches round posts and furniture edges that could stop you dead.
+- **Airport security**: belt barriers either side of the security arch, so passengers walk through the metal detector.
+- **Seats that would not sit now do**: the fire station's sofa and the hotel lobby's armchairs (the armchairs are a
+  little narrower). In the airport's upstairs café and on the restaurant's terrace, every chair has a place you can walk
+  to and sit down from.
