@@ -401,6 +401,17 @@ const HALF_TURN = 0.25;
 const ARC_FORWARD = 0.2;
 const ARC_OUT = 0.12;
 
+/** A move of the head this far (m) from one placement to the next is a jump: the floor estimate starts again there. */
+const HEAD_JUMP = 0.5;
+
+/** The least an estimated floor is below the head (m): deeper than any crouch. */
+const HEAD_OVER_FLOOR = 0.7;
+
+/** A seat's usual height over its floor, and the nearest and furthest a seated person's floor can be below the seat (m). */
+const SEAT_HEIGHT = 0.45;
+const SEAT_CLEAR = 0.15;
+const SEAT_DEEP = 1.3;
+
 /** How far the eyes turn in the head at most (radians): sideways, up and down; the head turns for the rest. */
 const EYE_REACH = Object.freeze({yaw: 0.45, pitch: 0.3});
 
@@ -1975,6 +1986,8 @@ export const createAvatar = (THREE, appearance, options) => {
     // STANDING_HEAD_HEIGHT above it); null until the first pose.
     let givenground = null;
     let ground = null;
+    // Where the head was at the last placement (a jump restarts the floor estimate).
+    let lasthead = null;
     // Seated: {position [x, y, z] (the seat's top, where the hips rest), yaw, ground} or null, and the blend 0..1.
     let seat = null;
     let lastseat = null;
@@ -4034,6 +4047,25 @@ export const createAvatar = (THREE, appearance, options) => {
     }
 
     /**
+     * The floor under a seated person's feet: the one the seat gives, else the one given to the avatar, else a normal
+     * seat height (SEAT_HEIGHT) below the seat; never less than SEAT_CLEAR below the seat (a floor at or above the seat
+     * would plant the feet above the hips) nor more than SEAT_DEEP below it.
+     *
+     * @param {Object} where The seat {position, ground}.
+     * @returns {number}
+     */
+    function seatFloor(where) {
+        const top = where.position[1];
+        let floor = top - SEAT_HEIGHT;
+        if (Number.isFinite(where.ground)) {
+            floor = where.ground;
+        } else if (givenground !== null) {
+            floor = givenground;
+        }
+        return Math.max(top - SEAT_DEEP, Math.min(top - SEAT_CLEAR, floor));
+    }
+
+    /**
      * How a move and a fidget shift the body now: the sideways tilt (both), the part of it the seated feet follow (the
      * move's), the fidget's lean (the seated feet do not follow it) and crossed ankles.
      *
@@ -4499,8 +4531,7 @@ export const createAvatar = (THREE, appearance, options) => {
                 sway: sway,
                 cross: shifts.cross,
                 lean: bodylean,
-                seat: seatweight > 0 ? {weight: seatweight, ground: lastseat && Number.isFinite(lastseat.ground) ?
-                    lastseat.ground : ground} : null,
+                seat: seatweight > 0 ? {weight: seatweight, ground: lastseat ? seatFloor(lastseat) : ground} : null,
                 tilt: tilt,
                 planttilt: shifts.planttilt,
                 plantlean: bodylean - shifts.idlelean,
@@ -4584,13 +4615,25 @@ export const createAvatar = (THREE, appearance, options) => {
         // The floor: the room's, or a standing head's height below the head. A head that moves
         // carries the estimate with it (stairs, ramps); a head that stays and goes down (crouching)
         // bends the knees; a head higher than standing lifts it.
+        // A jump of the head (a teleport, another floor, a seat elsewhere) starts the estimate again where it is: followed
+        // for one frame only, it stayed on the floor left behind, above the head after going down.
+        const jumped = lasthead !== null &&
+            Math.hypot(raw[0] - lasthead[0], raw[1] - lasthead[1], raw[2] - lasthead[2]) > HEAD_JUMP;
+        lasthead = [raw[0], raw[1], raw[2]];
         if (givenground !== null) {
             ground = givenground;
-        } else if (ground === null || gait.speed > 0.2 || dt === 0) {
+        } else if (seat) {
+            // Seated, the floor comes from the seat (seatFloor()), not from the head.
+            ground = seatFloor(seat);
+        } else if (ground === null || jumped || gait.speed > 0.2 || dt === 0) {
             const want = raw[1] - STANDING_HEAD_HEIGHT;
-            ground = ground === null || dt === 0 ? want : ground + (want - ground) * (1 - Math.exp(-dt / GROUND_FOLLOW));
+            ground = ground === null || jumped || dt === 0 ? want : ground + (want - ground) * (1 - Math.exp(-dt / GROUND_FOLLOW));
         } else if (raw[1] - ground > STANDING_HEAD_HEIGHT) {
             ground = raw[1] - STANDING_HEAD_HEIGHT;
+        }
+        if (givenground === null && !seat && raw[1] - ground < HEAD_OVER_FLOOR) {
+            // Never a floor at the head: deeper than any crouch, it can only be a floor left behind.
+            ground = raw[1] - HEAD_OVER_FLOOR;
         }
         // Standing, the body hangs from the head; seated, its seat is on the seat.
         const standing = [h[0], h[1] - bodydrop, h[2]];
@@ -4808,6 +4851,12 @@ export const createAvatar = (THREE, appearance, options) => {
             }
             seat = {position: where.position.map(Number), yaw: Number(where.yaw) || 0,
                 ground: Number.isFinite(where.ground) ? Number(where.ground) : null};
+            if (givenground === null) {
+                // The floor estimated from the head belongs to where the person was before (an upstairs seat, a
+                // dance on a landing): it is never lowered while seated, so the feet were planted up there and the
+                // legs folded up to the face. Seated, it starts from this seat.
+                ground = seatFloor(seat);
+            }
             // A standing move ends at once: its feet, hops and kicks have no place in a chair (seated, a move is
             // played as a gesture, with the arm alone).
             dance = null;

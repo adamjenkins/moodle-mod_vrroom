@@ -754,6 +754,9 @@ export const shoeGeometry = (THREE, size = SHOE) => {
     return {upper: upper, collar: collar, sole: sole};
 };
 
+/** How far a seated foot stays below the knee at least (m), whatever floor is given: most of a shin, so the knee never rises. */
+const FOOT_UNDER_KNEE = LEG.shin * 0.8;
+
 /**
  * Crossed ankles (an idle fidget), at full cross (m, the body's frame): the left ankle over to the right one, a little
  * forwards and up; the right one in a little and back.
@@ -780,7 +783,9 @@ const seatedFoot = (state, side, at, ground) => {
     const hip = bodyPoint(state.centre, yaw, torsoFrame(at, tilt, lean));
     const knee = bodyPoint(hip, yaw, [sign * SEAT.apart, 0, -LEG.thigh * SEAT.reach]);
     const floor = (state.seat && Number.isFinite(state.seat.ground) ? state.seat.ground : ground) + LEG.ankle;
-    const foot = [knee[0], Math.max(floor, knee[1] - LEG.shin * SEAT.drop), knee[2]];
+    // Never above the knee: whatever floor is passed (one at the seat or above it planted the feet in the face), the
+    // foot stays a little below the knee, and the shin hangs from it.
+    const foot = [knee[0], Math.min(knee[1] - FOOT_UNDER_KNEE, Math.max(floor, knee[1] - LEG.shin * SEAT.drop)), knee[2]];
     const cross = clamp(Number(state.cross) || 0, 0, 1);
     if (!cross) {
         return foot;

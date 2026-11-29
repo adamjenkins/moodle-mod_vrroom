@@ -3506,6 +3506,146 @@ test('frame to frame, every gesture and the smooth moves: no flicker, no snap (t
     assert.equal(wrong.length, 0, wrong.length + ' wrong: ' + wrong.slice(0, 20).join(', '));
 });
 
+test('the floor never folds the legs: sit high, stand, sit low (the owner\'s kitchen), absurd floors and heads', () => {
+    // The owner saw his feet in his face at the kitchen table, "sometimes": See yourself passed no floor, the kept own
+    // avatar's floor estimate was still up on the landing where he had sat before, and it is never lowered while seated.
+    // Here every order of a high and a low seat and a standing dance upstairs, with the floor passed and without, as See
+    // yourself places (posed once, updated) and as a peer (posed every frame); then absurd floors and heads. Seated:
+    // each knee at most 10 cm above its hip (a low seat's knees-up; the folded legs had them 36 cm up and the feet 72
+    // cm over the hips), each ankle at least 20 cm under its hip and 10 cm under its knee, within 1.3 m of the seat.
+    // Standing after a level change: the feet on that level's floor.
+    const real = globalThis.performance.now;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    const W = (a, n) => a.group.getObjectByName(n).getWorldPosition(new THREE.Vector3());
+    const LOOK = {...DEFAULT_APPEARANCE, body: 'broad', outfit: 'police', hat: 'pirate', hands: 'glove', glasses: true};
+    const wrong = [];
+    let cases = 0;
+    const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI, 0, 'YXZ'));
+    const head = (x, y, z) => ({h: [x, y, z, turn.x, turn.y, turn.z, turn.w], l: null, r: null});
+    const frames = (a, ms, pose) => {
+        const end = at + ms;
+        while (at < end) {
+            at += 16.7;
+            if (pose) {
+                a.setPose(pose, '3d');
+            }
+            a.update(at);
+        }
+    };
+    // As See yourself places: the floor (or null), the seat (with its floor or not), the head, then frames.
+    const sitAt = (a, seat, floor, every) => {
+        a.setGround(floor);
+        a.sit(floor === null ? {position: seat, yaw: Math.PI} : {position: seat, yaw: Math.PI, ground: floor});
+        const pose = head(seat[0], seat[1] + 0.8, seat[2]);
+        a.setPose(pose, '3d');
+        frames(a, 3000, every ? pose : null);
+    };
+    const danceAt = (a, floor) => {
+        a.stand();
+        a.setGround(floor);
+        frames(a, 2000, head(0, floor + 1.6, 0));
+    };
+    const legsSeated = (a, seat, tag) => {
+        a.group.updateMatrixWorld(true);
+        ['left', 'right'].forEach((side) => {
+            const hip = W(a, side + 'hip');
+            const knee = W(a, side + 'knee');
+            const ankle = W(a, side + 'ankle');
+            if (knee.y > hip.y + 0.1 || ankle.y > hip.y - 0.2 || ankle.y > knee.y - 0.1 || ankle.y < seat[1] - 1.3) {
+                wrong.push(tag + ' ' + side + ': hip ' + hip.y.toFixed(2) + ' knee ' + knee.y.toFixed(2) + ' ankle ' + ankle.y.toFixed(2));
+            }
+        });
+        cases++;
+    };
+    const HIGH = [2.95, 3.3, -4.2];
+    const LOW = [-2.25, 0.47, 1.84];
+    try {
+        [false, true].forEach((every) => {
+            [false, true].forEach((given) => {
+                const floorOf = (seat) => (given ? (seat === HIGH ? 2.8 : 0) : null);
+                const path = (every ? 'peer' : 'see yourself') + (given ? ', floor given' : ', no floor');
+                // High then low (the owner's), and the reverse.
+                [[HIGH, LOW], [LOW, HIGH]].forEach(([first, second]) => {
+                    at = 1000;
+                    const a = createAvatar(THREE, LOOK, {seed: 'self'});
+                    sitAt(a, first, floorOf(first), every);
+                    legsSeated(a, first, path + ' first seat');
+                    at += 20000;
+                    sitAt(a, second, floorOf(second), every);
+                    legsSeated(a, second, path + ' ' + (second === LOW ? 'high then low' : 'low then high'));
+                    a.dispose();
+                });
+                // A standing dance upstairs, then the low seat; a dance downstairs, then the high seat.
+                [[2.8, LOW], [0, HIGH]].forEach(([level, seat]) => {
+                    at = 1000;
+                    const a = createAvatar(THREE, LOOK, {seed: 'self'});
+                    danceAt(a, level);
+                    sitAt(a, seat, floorOf(seat), every);
+                    legsSeated(a, seat, path + ' dance at ' + level + ' then a seat');
+                    a.dispose();
+                });
+            });
+        });
+        // Absurd values: a floor at or above the seat, far above, far below, not a number; a head under the seat and far
+        // above it; given to sit() and to setGround().
+        [0.47, 1.5, 3.3, 50, -40, NaN].forEach((floor) => {
+            [-0.5, 0.8, 3].forEach((rise) => {
+                [true, false].forEach((viaSit) => {
+                    at = 1000;
+                    const a = createAvatar(THREE, LOOK, {seed: 'absurd'});
+                    a.setGround(viaSit ? null : floor);
+                    a.sit({position: LOW, yaw: Math.PI, ground: viaSit ? floor : undefined});
+                    a.setPose(head(LOW[0], LOW[1] + rise, LOW[2]), '3d');
+                    frames(a, 2000, null);
+                    legsSeated(a, LOW, 'floor ' + floor + (viaSit ? ' (sit)' : ' (setGround)') + ', head ' + rise + ' over the seat');
+                    a.dispose();
+                });
+            });
+        });
+        // Standing again after a level change, with no floor given: the feet on the new level, not floating or sunk.
+        [[3.3, 0], [0.47, 2.8]].forEach(([seatY, level]) => {
+            [false, true].forEach((every) => {
+                at = 1000;
+                const a = createAvatar(THREE, LOOK, {seed: 'stand'});
+                sitAt(a, [0, seatY, 0], null, every);
+                a.stand();
+                a.setGround(null);
+                const pose = head(4, level + 1.6, 4);
+                a.setPose(pose, '3d');
+                frames(a, 2000, pose);
+                a.group.updateMatrixWorld(true);
+                ['left', 'right'].forEach((side) => {
+                    const ankle = W(a, side + 'ankle');
+                    if (Math.abs(ankle.y - level) > 0.2) {
+                        wrong.push('stood up at ' + level + ' after a seat at ' + seatY + ': ' + side + ' ankle ' + ankle.y.toFixed(2));
+                    }
+                });
+                cases++;
+                a.dispose();
+            });
+        });
+        // A peer who jumps down a level (a teleport, no floor given): standing on the new level within a second.
+        at = 1000;
+        const peer = createAvatar(THREE, LOOK, {seed: 'peer'});
+        frames(peer, 2000, head(0, 2.8 + 1.6, 0));
+        frames(peer, 1000, head(6, 1.6, 6));
+        peer.group.updateMatrixWorld(true);
+        ['left', 'right'].forEach((side) => {
+            const ankle = W(peer, side + 'ankle');
+            if (Math.abs(ankle.y) > 0.2) {
+                wrong.push('peer down a level: ' + side + ' ankle ' + ankle.y.toFixed(2));
+            }
+        });
+        cases++;
+        peer.dispose();
+    } finally {
+        globalThis.performance.now = real;
+    }
+    assert.equal(cases, 2 * 2 * 6 + 36 + 4 + 1);
+    assert.equal(wrong.length, 0, wrong.length + ' wrong: ' + wrong.slice(0, 15).join('; '));
+});
+
 test('the eyes: they lead a glance and take up what the head does not turn, rest now and then aside, never flicker', () => {
     const real = globalThis.performance.now;
     let at = 1000;
