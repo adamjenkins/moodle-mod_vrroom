@@ -57,7 +57,49 @@ All notable changes to this plugin are documented here. The format follows
   avatar_appearance hook) seated; the real camera (and so the live pose) stays at the seated eyes.
 - Seats: picked by a seat-sized box (0.5 × 0.55 m, 0.45 below to 0.5 above the surface) the click's ray enters,
   through see-through glass and up to 1.2 m behind the first thing it meets; sitting levels the view.
-- Characters (work in progress): scene `characters` validated and formatted; `characters.js` in the viewer.
+- Characters: scene `characters` (`{id, name, look: {costume} | {avatar}, place: {position, yaw} | {spot}, routine,
+  dialogue: {start, lines: {id: {text, gesture?, replies?: [{text, next} | {text, end}]}}}}`, at most 20, 30 lines,
+  4 replies a line), validated in `scene_validator` and formatted at launch; `characters.js`: placed avatars in npc mode
+  that idle and face a visitor, a speech bubble on click, tap or Enter with reply buttons (keys 1-4); `interacted` on
+  the character's id and on `<id>-<ending>` for an ending reached.
+- Room editor: the people list (`editor_characters.js`) with a conversation form per person (`editor_dialogue.js`:
+  lines, gestures, replies going to a line or ending the conversation with a named ending, a playable preview,
+  warnings for unreached lines); the task panel offers each ending as an interact target; the cross-check, the xAPI
+  handler and the attempt report know `<person>-<ending>` (`editor_manager::dialogue_endings()`). Example people of a
+  room (`scene\room_characters`, the airport's check-in agent and security officer as lang strings) are an offer in
+  the editor ("Add this room's example people"); a scene holds only the people put in it.
+- Character routine `patrol` (2-6 points, pause 0-120 s, at most 6 walkers a room): the walker's paths
+  (`controls.findPathBetween()`), waiting for and stepping round people, stopping at most 6 s for someone standing in
+  front unless talked to. In a live room the walkers travel with the creatures as actors `np<index>` ("actors1",
+  `MAX_ACTORS` 12), followers predict ahead up to 0.3 s.
+- `live/driver.js`: who drives the shared actors (the lowest peer id that is sending; one silent for 1 s is passed
+  over); a hidden tab stops driving (`controller.setTabHidden()`), a returning one follows for 1 s; a pose too large
+  drops actors from the end, a state too large its oldest exhibit records.
+- Room packages (`.vrpack`, schema `vrroom-package/1`, rooms and exhibits): `packages\package_reader` (zip limits,
+  file types, `glb_inspector` budgets, plain texts in `lang/*.json`), `package_store` (an activity's own copies and
+  the site library, table `vrroom_packages`), `packagefile.php` (the extracted files), `packagedownload.php` (the
+  stored `.vrpack` as an attachment: `mod/vrroom:managelibrary` for the library, `mod/vrroom:manage` for an
+  activity's), `library.php` (Room library), uploads in the activity form and the room editor, `room_exporter` and
+  `cli/export_room_package.php`, backup and restore, privacy (uploader).
+- Exhibits (an interactable kind `exhibit` naming a package): parts and layers, time (clips, loop, speeds, markers),
+  cutaway (planes, kept parts, capped cuts), x-ray, explode, readouts (a table over the clip's time or, from a
+  simulation, `source: "sim"`, shown as gauges and panel lines, `<item>-readout-<id>` events), going inside (a model
+  and walk mesh at walking scale, rides, a still seat); the shared exhibit state `ex` ("exhibit1") under the presenter
+  rule; standing places for a group (`exhibitplaces.js`), shown only when they help; walk goals `wg` ("goal1") so
+  two people do not take one place; the list view's parts, moments, readout table and inside.
+- Sub-plugin type `vrroomsim` (`mod/vrroom/sim/<name>`, interface `local\sim\module`, `local\sim\registry`,
+  `plugininfo\vrroomsim`), an exhibit's `sim` block, the record's `v`; the bundled module `vrroomsim_particles`
+  (an ideal gas behind a piston, deterministic, pressure counted from the piston hits).
+- Role-play places editable per activity (scene `roleplaces`: moved, re-worded, added), with the editor's
+  role-play list and markers.
+- The lectern: page buttons placed by where they are, a presenter's bar and a bigger view of the slide.
+- Raised hands and the floor (`raisehand.js`, state keys `hd` and `qa`, "floor1"): the presenter's list (folded to a
+  chip when empty), giving and taking back the floor (heard by all as the stage voice), closing questions; `qa` taken
+  only from presenters.
+- Dancing (`dance.js`, state key `dn`, "dance1"): the avatar's moves for everyone to see; activity field
+  `vrroom.livedance` (upgrade 2026112900, backup and restore).
+- The maker's guide (`docs/makers-guide.md`) and the offline checker (`tools/vrpack-check.php`, the plugin's own
+  reader with stand-ins for Moodle; `checker_test` keeps the two in step).
 - Behat: `picture_slots_and_slides.feature` (slots, slides, who may present).
 - Node tests stub Moodle's `core/*` modules (`tests/js/support/amd-resolve.mjs`).
 

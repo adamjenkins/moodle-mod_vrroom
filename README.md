@@ -76,7 +76,8 @@ objectives and recorded statements under *Reports* and can delete attempts there
 
 ## What is included
 
-No release has been tagged yet (0.1.0, ALPHA). The code includes:
+The last release is 0.2.0 (ALPHA); what has been added since is listed under "0.2.1 (unreleased)" in
+`CHANGES.md`. The code includes:
 
 - The activity with scenes, task graph (objectives and rules), attempts, grading and completion.
 - The built-in viewer for desktop and phone browsers, with WebXR for VR headsets (and AR and mixed
@@ -88,6 +89,13 @@ No release has been tagged yet (0.1.0, ALPHA). The code includes:
   simple built-in rooms.
 - xAPI statements through Moodle's xAPI web service, validated and stored by the activity.
 - Teacher reports, privacy provider, backup and restore, course reset and clean uninstall.
+- Rooms with seats, stairs, picture slots, presentation screens with a lectern, and role-play places a teacher
+  can move and re-word.
+- Room and exhibit packages (below), with exhibits that can be taken apart, cut open, seen through, played in time,
+  read off gauges and gone inside, and simulation modules for exhibits (the bundled "Particles in a box").
+- People in a room who talk with the visitor in conversations with choices, and who can walk between points; cats.
+- In live rooms: raising a hand and giving someone the floor, dancing, and everyone seeing the same exhibits,
+  slides, cats and walking people.
 
 Separate, optional: the **companion** run mode (`vrroomruntime_companion` plus the
 `vrroom-companion` container stack) for larger live rooms. Not yet built: Hubs integration,
@@ -155,6 +163,10 @@ How it works and what it discloses:
   network. An administrator can add STUN and TURN servers (with a TURN REST shared secret, for
   example coturn's `static-auth-secret`) under *Site administration > Plugins > Activity modules
   > VR room > Built-in viewer*, or turn live mode off for the whole site there.
+- What the others in a live room see of you: your name, your avatar, where you are and look, your voice and camera
+  while they are on, the seat you sit on, a raised hand, a dance move, and where you are walking to (so two people do
+  not take the same standing place). A presenter's slide, exhibit controls and who has the floor are seen by all.
+  None of this is stored.
 - Nothing is recorded: presence rows go when a person leaves or stops responding for 20 seconds,
   connection messages when delivered or after 60 seconds.
 - Voice needs HTTPS. On a plain-HTTP site avatars and the participant list work, but browsers
