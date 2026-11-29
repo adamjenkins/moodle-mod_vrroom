@@ -37,6 +37,7 @@ import * as THREE from 'vrroomruntime_builtin/three';
 import {GLTFLoader, OrbitControls, TransformControls} from 'vrroomruntime_builtin/three';
 import {buildScene, readTransform} from 'vrroomruntime_builtin/scenebuilder';
 import {boardPlaces, boardsBlocked} from 'vrroomruntime_builtin/exhibitreadouts';
+import {placesFor} from 'vrroomruntime_builtin/exhibitplaces';
 import {register as registerMozLightmap} from 'vrroomruntime_builtin/mozlightmap';
 import Log from 'core/log';
 import Notification from 'core/notification';
@@ -273,6 +274,8 @@ export const init = (stage, model, context) => {
     let built = {sceneid: null, environment: '', objects: new Map(), hidden: ''};
     let mode = 'translate';
     let selectionbox = null;
+    // The selected exhibit's standing places, drawn on its floor while it is selected (exhibitplaces.js).
+    let placemarks = null;
     // The room's picture slots, drawn as outlines over the room (setSlots()).
     const slotgroup = new THREE.Group();
     slotgroup.name = 'vrroom-editor-slots';
@@ -411,6 +414,51 @@ export const init = (stage, model, context) => {
         return MODES[ref.kind] || [];
     };
 
+    /** Take the selected exhibit's standing places off the floor. */
+    const clearPlaces = () => {
+        if (placemarks) {
+            placemarks.parent.remove(placemarks);
+            placemarks.children.forEach((m) => {
+                m.geometry.dispose();
+                m.material.dispose();
+            });
+            placemarks = null;
+        }
+    };
+
+    /**
+     * Draw a selected exhibit's standing places on its floor, as the room shows them while a student's panel is open
+     * (the room's furniture may take some of them there).
+     *
+     * @param {Object|null} ref The selection.
+     */
+    const showPlaces = (ref) => {
+        clearPlaces();
+        const item = ref && ref.kind === 'interactable' ? findRef(model.getDocument(), ref) : null;
+        const record = item && item.kind === 'exhibit' && handle && handle.items ? handle.items.get(item.id) : null;
+        if (!record || !record.group || !record.exhibit) {
+            return;
+        }
+        const ex = record.exhibit;
+        // The viewer puts the gauge boards on the right unless furniture is there (the presenter's place is opposite).
+        const gauges = (!item.tools || item.tools.readouts !== false)
+            && (ex.readouts || []).some((r) => (r.show || []).includes('gauge'));
+        const local = placesFor(ex.size || [1, 1, 1], record.mount ? record.mount.position.y : 0, record.viewDistance || 1.7,
+            gauges ? 1 : 0);
+        placemarks = new THREE.Group();
+        placemarks.name = 'vrroom-editor-exhibit-places';
+        [...local.front, ...local.back, local.presenter].forEach((p) => {
+            const mark = new THREE.Mesh(new THREE.RingGeometry(0.17, 0.23, 32), new THREE.MeshBasicMaterial({
+                color: p.row === 'presenter' ? 0x4aa3ff : 0xffc107, transparent: true, opacity: 0.6, depthWrite: false,
+                side: THREE.DoubleSide}));
+            mark.rotation.x = -Math.PI / 2;
+            mark.position.set(p.x, 0.02, p.z);
+            mark.raycast = () => null;
+            placemarks.add(mark);
+        });
+        record.group.add(placemarks);
+    };
+
     /** Put the gizmo and the selection outline on the selected thing. */
     const attachGizmo = () => {
         if (selectionbox) {
@@ -420,6 +468,7 @@ export const init = (stage, model, context) => {
             selectionbox = null;
         }
         const ref = model.getSelection();
+        showPlaces(ref);
         const object = objectFor(ref);
         if (!object) {
             gizmo.detach();
@@ -468,6 +517,7 @@ export const init = (stage, model, context) => {
     /** Throw the drawn room away. */
     const disposeRoom = () => {
         gizmo.detach();
+        clearPlaces();
         if (selectionbox) {
             scene3.remove(selectionbox);
             selectionbox = null;

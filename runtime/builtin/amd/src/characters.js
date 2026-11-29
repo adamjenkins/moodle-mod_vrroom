@@ -71,9 +71,39 @@ const YIELD_AFTER = 3;
 /** @var {number} How far (m) it steps aside. */
 const ASIDE = 0.6;
 /** @var {number} How near (m) someone must stand in front of a patrolling character to stop it (to talk). */
-const STOP_FOR = 1.5;
+const STOP_FOR = 1.2;
+/** @var {number} Longest (s) a patrolling character stays for someone in front of it who is not talking to it. */
+const STOP_MAX = 6;
 /** @var {number[]} Actor states sent to followers: standing still, walking, pausing at a point. */
 export const STATES = {still: 0, walking: 1, pausing: 2};
+
+/**
+ * Where a patrol goes on from, for a browser that takes over driving it: after the point it stands at, else the point
+ * most ahead of the way it faces.
+ *
+ * @param {number[][]} points The patrol's points.
+ * @param {number[]} at Where the walker is.
+ * @param {number} facing Its yaw (degrees, as an item's rotation y: 0 faces +Z).
+ * @returns {number} The index of the point to go to.
+ */
+export const resumeIndex = (points, at, facing) => {
+    const on = points.findIndex((q) => Math.hypot(q[0] - at[0], q[2] - at[2]) <= 0.3);
+    if (on >= 0) {
+        return (on + 1) % points.length;
+    }
+    const yaw = facing * Math.PI / 180;
+    let best = 0;
+    let score = -Infinity;
+    points.forEach((q, i) => {
+        const d = Math.hypot(q[0] - at[0], q[2] - at[2]) || 1;
+        const ahead = ((q[0] - at[0]) * Math.sin(yaw) + (q[2] - at[2]) * Math.cos(yaw)) / d;
+        if (ahead > score) {
+            score = ahead;
+            best = i;
+        }
+    });
+    return best;
+};
 
 /**
  * Walk along a path: where one is after going `step` metres from `at` along the remaining points.
@@ -235,6 +265,11 @@ export const createCharacters = (THREE, env) => {
      */
     const drive = (person, dt, nowms) => {
         const t = person.patrol;
+        if (t.resume) {
+            t.resume = false;
+            t.index = resumeIndex(t.points, person.at, person.facing);
+            t.until = t.state === STATES.pausing ? nowms + 1000 : 0;
+        }
         const ahead = (q, within) => {
             const dx = q[0] - person.at[0];
             const dz = q[2] - person.at[2];
@@ -243,9 +278,12 @@ export const createCharacters = (THREE, env) => {
             return d > 0.05 && d <= within && (dx * Math.sin(yaw) + dz * Math.cos(yaw)) / d > 0.5;
         };
         const talkedto = open && open.person === person;
-        if (talkedto || everyone().some((q) => ahead(q, STOP_FOR) && Math.abs(q[1] - person.at[1]) < 1.5
-            && Math.hypot(q[0] - person.at[0], q[2] - person.at[2]) <= STOP_FOR && t.state !== STATES.walking)) {
-            // Someone talking to it, or standing just in front of it while it is still: it stays and faces them.
+        const infront = t.state !== STATES.walking && everyone().some((q) => ahead(q, STOP_FOR)
+            && Math.abs(q[1] - person.at[1]) < 1.5);
+        // Someone talking to it, or standing just in front of it while it is still: it stays for them, but for at most
+        // STOP_MAX seconds when nobody is talking (someone standing about does not hold it for ever).
+        t.held = talkedto || infront ? (t.held || 0) + dt : 0;
+        if (talkedto || (infront && t.held < STOP_MAX)) {
             t.state = STATES.still;
             return;
         }
@@ -313,8 +351,9 @@ export const createCharacters = (THREE, env) => {
         const delta = ((((r.yaw - person.facing) % 360) + 540) % 360) - 180;
         person.facing = ((((person.facing + (jump ? delta : delta * k)) % 360) + 540) % 360) - 180;
         person.patrol.state = r.st;
-        // A new driver carries on from here: the next point is the nearest one ahead.
+        // Should this browser become the driver, it carries on from here (resume()).
         person.patrol.path = null;
+        person.patrol.resume = true;
         pose(person);
     };
     const distance = (person) => {
@@ -579,9 +618,11 @@ export const createCharacters = (THREE, env) => {
             const walkers = people.filter((person) => person.patrol);
             walkers.forEach((person) => (driving ? drive(person, dt, nowms) : follow(person, dt)));
             if (walkers.length) {
-                if (driving && typeof env.publish === 'function') {
-                    env.publish(walkers.map((w) => [w.key, w.at[0], w.at[1], w.at[2], Math.round(((w.facing + 540) % 360) - 180),
-                        w.patrol.state]));
+                if (typeof env.publish === 'function') {
+                    // Only the driving browser sends where they are; a browser that stops driving stops sending at once
+                    // (else its last positions would keep it looking like the driver).
+                    env.publish(driving ? walkers.map((w) => [w.key, w.at[0], w.at[1], w.at[2],
+                        Math.round(((w.facing + 540) % 360) - 180), w.patrol.state]) : null);
                 }
                 // The walker's posts move with them (at most twice a second).
                 if (nowms - postsat > 500 && env.onPosts) {

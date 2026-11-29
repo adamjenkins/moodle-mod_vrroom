@@ -2176,6 +2176,14 @@ const run = (p) => {
     // The shared actors this browser drives in a live room: the creatures' and the patrolling characters', sent together
     // with its poses ("actors1"; codec MAX_ACTORS).
     const actorlists = {creatures: null, characters: null};
+    // A tab in the background stops drawing, so what it drives would freeze for everyone: it stops driving, and the
+    // next browser takes over (live/driver).
+    const onVisibility = () => {
+        if (p.live && typeof p.live.setTabHidden === 'function') {
+            p.live.setTabHidden(document.hidden);
+        }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
     const publishActors = (who, list) => {
         actorlists[who] = Array.isArray(list) && list.length ? list : null;
         const all = [].concat(actorlists.creatures || [], actorlists.characters || []);
@@ -3183,6 +3191,7 @@ const run = (p) => {
             seats.dispose();
             screens.dispose();
             characters.dispose();
+            document.removeEventListener('visibilitychange', onVisibility);
             creatures.dispose();
             selfview.dispose();
             unslides.forEach((u) => (typeof u === 'function' ? u() : null));

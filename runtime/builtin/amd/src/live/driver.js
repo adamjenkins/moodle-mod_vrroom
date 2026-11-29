@@ -1,0 +1,61 @@
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+
+/**
+ * Who drives a live room's shared actors (the cat, the people who walk between points): the lowest peer id in the
+ * room that is driving now. A candidate that has sent no actor update for STALE ms is passed over for the next one,
+ * so a driver that left without a word, or whose tab went to the background and stopped stepping, is replaced within
+ * about a second by the same rule in every browser. This browser does not drive while its tab is hidden, nor for
+ * STALE ms after it comes back (it follows the one that took over first, so nothing jumps), and a browser that has
+ * only just come into the room passes nobody over yet.
+ *
+ * @module     vrroomruntime_builtin/live/driver
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+/** @var {number} How long (ms) without an actor update before a driver is passed over. */
+export const STALE = 1000;
+
+/**
+ * Choose the driver.
+ *
+ * @param {Object} o {self: this browser's peer id, hidden (its tab is hidden), backat (ms when it came back, 0: never
+ *     away), peers: [{peerid, actorsat (ms of its last actor update, 0: none)}] (the others in the room), now (ms),
+ *     joinedat (ms when this browser came into the room)}
+ * @returns {string} The driver's peer id; '' when nobody drives (this tab hidden and nobody else).
+ */
+export const chooseDriver = (o) => {
+    const settled = o.now - o.joinedat >= STALE;
+    const selfready = !o.hidden && !(o.backat && o.now - o.backat < STALE);
+    const candidates = [{peerid: o.self, me: true}].concat((o.peers || []).map((p) => ({peerid: p.peerid,
+        actorsat: Number(p.actorsat) || 0}))).sort((a, b) => (a.peerid < b.peerid ? -1 : (a.peerid > b.peerid ? 1 : 0)));
+    let fallback = '';
+    for (const c of candidates) {
+        if (c.me) {
+            if (selfready) {
+                return c.peerid;
+            }
+            continue;
+        }
+        if (!settled || o.now - c.actorsat < STALE) {
+            return c.peerid;
+        }
+        // Stale: passed over, but kept in mind when there is nobody else (this tab hidden).
+        fallback = fallback || c.peerid;
+    }
+    return fallback;
+};

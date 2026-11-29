@@ -14,6 +14,11 @@
   live room reads the same value at the same moment, and the room's list view gives each value at the marked moments.
   Reading a gauge counts as a task event, so a question at a station ("What is the pressure at delivery?") can be
   answered from it and marked by Moodle. A teacher can hide the readouts.
+- **Live rooms keep their cat and walking people moving**: when the browser moving them leaves, or its tab goes to
+  the background, another takes over within about a second.
+- **Less clutter on the floor**: an exhibit's standing places are shown only while its panel is open, the pointer is
+  on it, or you are walking to it; otherwise one faint mark in front of it. The room editor shows the selected
+  exhibit's places.
 - **People who walk around**: in the room editor a person can "Walk between points" (two to six, placed where the
   view is looking) with a pause at each. They walk round the furniture, stop when someone talks to them, and wait
   for or step round a person in their way. In a live room everyone sees them in the same place, also people who come

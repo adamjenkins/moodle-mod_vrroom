@@ -171,6 +171,7 @@ export const createExhibits = (THREE, env) => {
     let open = null;
     let hoverat = 0;
     let hovered = null;
+    let pointed = null;
     const recorded = new Set();
     const strings = {};
     getStrings(['exhibitplay', 'exhibitpause', 'exhibitchoosepart', 'exhibitfollowingsomeone']
@@ -1361,6 +1362,9 @@ export const createExhibits = (THREE, env) => {
             return ray.intersectObject(room, true).length === 0;
         });
         const places = [];
+        x.marks = [];
+        // The faint mark shown when the places are not: the front place most in front of it.
+        const beacon = local.front.slice().sort((a, b) => Math.abs(a.x) - Math.abs(b.x))[0];
         [...local.front, ...local.back, local.presenter].filter(clear).forEach((p) => {
             const at = x.group.localToWorld(new THREE.Vector3(p.x, 0, p.z));
             const mark = new THREE.Mesh(new THREE.RingGeometry(0.17, 0.23, 32), new THREE.MeshBasicMaterial({
@@ -1371,14 +1375,33 @@ export const createExhibits = (THREE, env) => {
             mark.renderOrder = 1;
             mark.raycast = () => null;
             mark.name = `vrroom-exhibit-place-${p.row}`;
+            mark.visible = false;
             x.group.add(mark);
-            places.push({x: at.x, y: base.y, z: at.z, yaw: p.yaw + turn, row: p.row});
+            const place = {x: at.x, y: base.y, z: at.z, yaw: p.yaw + turn, row: p.row};
+            places.push(place);
+            x.marks.push({mesh: mark, place: place, beacon: p === beacon});
         });
         const ring = x.group.getObjectByName('vrroom-exhibit-ring');
         if (ring && places.length) {
             ring.visible = false;
         }
         return places;
+    };
+
+    /**
+     * An exhibit's standing places on the floor, only when they help: while its panel is open for this person, the
+     * pointer is on it, or this person is walking to it. Otherwise one faint mark in front of it, so it still reads as
+     * something to walk up to. A place someone else stands on (or walks to) has no mark.
+     *
+     * @param {Object} x The exhibit.
+     */
+    const showMarks = (x) => {
+        const shown = open === x || pointed === x || (mygoal && mygoal.exhibit === x);
+        (x.marks || []).forEach((m) => {
+            const visible = (shown || m.beacon) && !taken(m.place) && x.group.visible;
+            m.mesh.visible = visible;
+            m.mesh.material.opacity = shown ? 0.45 : 0.18;
+        });
     };
 
     /**
@@ -1530,6 +1553,8 @@ export const createExhibits = (THREE, env) => {
         hoverat = Date.now();
         const rect = canvas.getBoundingClientRect();
         const hit = pick({x: (e.clientX - rect.left) / rect.width * 2 - 1, y: -((e.clientY - rect.top) / rect.height) * 2 + 1});
+        // The exhibit under the pointer shows its standing places (showMarks()).
+        pointed = hit ? hit.x : null;
         const part = hit && hit.index >= 0 && offers(hit.x, 'parts') ? hit.x.parts[hit.index] : null;
         if (part !== hovered) {
             const before = hovered;
@@ -1589,6 +1614,7 @@ export const createExhibits = (THREE, env) => {
             }
             const xr = typeof env.isXr === 'function' && env.isXr();
             exhibits.forEach((x) => {
+                showMarks(x);
                 tick(x, now);
                 if (x.strip) {
                     x.strip.setVisible(xr, x.record.rate !== 0);

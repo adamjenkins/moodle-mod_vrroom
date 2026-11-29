@@ -29,6 +29,7 @@
 import Ajax from 'core/ajax';
 import Notification from 'core/notification';
 import Pending from 'core/pending';
+import {chooseDriver} from 'vrroomruntime_builtin/live/driver';
 import {getStrings} from 'core/str';
 import {Emitter} from 'vrroomruntime_builtin/live/transport';
 import {createMeshTransport} from 'vrroomruntime_builtin/live/mesh';
@@ -231,6 +232,11 @@ class LiveController extends Emitter {
         this.goal = null;
         this.clockoffsets = new Map();
         this.peerstates = new Map();
+        // Shared actors' driver (live/driver): when each peer last sent actors, and this tab's visibility.
+        this.actorsat = new Map();
+        this.tabhidden = false;
+        this.tabbackat = 0;
+        this.joinedat = 0;
         this.firstseen = new Map();
         this.statuskey = '';
         this.statetimer = null;
@@ -970,6 +976,7 @@ class LiveController extends Emitter {
         }
         const wasjoined = this.joined;
         this.joined = true;
+        this.joinedat = Date.now();
         this.joining = false;
         this.root.dataset.vrroomLive = 'joined';
         hideFallbackPill(this.root);
@@ -1285,6 +1292,7 @@ class LiveController extends Emitter {
         this.peerstates.delete(peerid);
         this.firstseen.delete(peerid);
         this.clockoffsets.delete(peerid);
+        this.actorsat.delete(peerid);
         if (known && this.joined) {
             announce(this.root, this.str('livepeerleft', name));
         }
@@ -1306,6 +1314,9 @@ class LiveController extends Emitter {
         }
         if (detail.channel === 'pose') {
             this.noteClock(peerid, message.ts);
+            if (Array.isArray(message.a) && message.a.length) {
+                this.actorsat.set(peerid, Date.now());
+            }
             this.emit('pose', {peerid: peerid, pose: message});
         } else if (detail.channel === 'state') {
             const previous = this.peerstates.get(peerid);
@@ -1316,6 +1327,24 @@ class LiveController extends Emitter {
                     || !!previous.cam !== !!message.cam) {
                 this.scheduleRefresh();
             }
+        }
+    }
+
+    /**
+     * This tab went to the background or came back: hidden, it stops sending the actors it drives (they freeze when a
+     * tab stops drawing) so that the next browser takes over; back, it follows for a moment before driving again.
+     *
+     * @param {boolean} hidden Whether the tab is hidden.
+     */
+    setTabHidden(hidden) {
+        if (this.tabhidden === !!hidden) {
+            return;
+        }
+        this.tabhidden = !!hidden;
+        if (hidden) {
+            this.setActors(null);
+        } else {
+            this.tabbackat = Date.now();
         }
     }
 
@@ -1340,14 +1369,13 @@ class LiveController extends Emitter {
         if (!self || !this.sharesActors()) {
             return self ? self.peerid : '';
         }
-        let driver = self.peerid;
-        this.transport.getPeers().forEach((peer) => {
+        // The lowest peer id in the room that is driving now (live/driver: a silent one is passed over after STALE ms).
+        const peers = this.transport.getPeers().filter((peer) => {
             const state = this.peerstates.get(peer.peerid);
-            if (peer.connected !== false && state && state.sc === sceneid && peer.peerid < driver) {
-                driver = peer.peerid;
-            }
-        });
-        return driver;
+            return peer.connected !== false && state && state.sc === sceneid;
+        }).map((peer) => ({peerid: peer.peerid, actorsat: this.actorsat.get(peer.peerid) || 0}));
+        return chooseDriver({self: self.peerid, hidden: this.tabhidden, backat: this.tabbackat, peers: peers, now: Date.now(),
+            joinedat: this.joinedat || 0});
     }
 
     /**
