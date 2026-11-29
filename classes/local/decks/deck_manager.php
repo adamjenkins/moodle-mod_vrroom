@@ -158,6 +158,17 @@ final class deck_manager {
         if (!self::is_screen_name($screen) || !$files) {
             throw new \moodle_exception('deckbadupload', 'mod_vrroom');
         }
+        // The file picker's limits are the browser's: the draft area can be posted with sub-folders or a larger size.
+        $bytes = 0;
+        foreach ($files as $file) {
+            if ($file->get_filepath() !== '/') {
+                throw new \moodle_exception('deckbadupload', 'mod_vrroom');
+            }
+            $bytes += (int)$file->get_filesize();
+        }
+        if ($bytes > self::max_bytes()) {
+            throw new \moodle_exception('decktoolarge', 'mod_vrroom', '', display_size(self::max_bytes()));
+        }
         $now = time();
         $deck = $DB->get_record('vrroom_decks', ['vrroomid' => $vrroom->id, 'screen' => $screen]);
         if (!$deck) {

@@ -31,6 +31,11 @@ room first; the other VR room plugins' 0.2.1 releases work with it unchanged.
 
 ### New and changed
 
+- **Security and robustness fixes from the release check**: the reasons a refused room file is not accepted are shown
+  as text, never as page code (a file could name its parts with HTML); the site's largest slide deck size and the one
+  folder of slides are kept by the server, not only by the file picker; a room cannot use another activity's uploaded
+  room file, from the editor or after a restore; restoring a hand-edited backup with an over-long slide error no longer
+  stops the restore; the privacy user list no longer names a removed uploader.
 - **Seated avatars no longer flicker**: seated hands and legs held still instead of switching between two places many
   times a second, and seated feet stay planted while the avatar breathes.
 - **No more feet in your face**: in See yourself, sitting down after sitting somewhere higher (the kitchen landing's

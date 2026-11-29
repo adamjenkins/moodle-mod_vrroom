@@ -260,11 +260,13 @@ final class environment_registry {
      *
      * @param string $pack pack name ('rooms' for vrroomenv_rooms)
      * @param string $room room id
+     * @param int|null $vrroomid the activity that uses the room: an uploaded package of another activity then counts
+     *     as not installed (pack_owned()); null for no owner check
      * @return array|null the definition, or null when the pack or the room is not installed
      */
-    public static function get_pack_room(string $pack, string $room): ?array {
+    public static function get_pack_room(string $pack, string $room, ?int $vrroomid = null): ?array {
         $packs = self::get_packs();
-        if (!isset($packs[$pack]['rooms'][$room])) {
+        if (!isset($packs[$pack]['rooms'][$room]) || ($vrroomid !== null && !self::offered($packs[$pack], $vrroomid))) {
             return null;
         }
         return self::pack_def($pack, $room, $packs[$pack]['rooms'][$room], $packs[$pack]['dir']);
@@ -791,6 +793,19 @@ final class environment_registry {
                     'texts' => $row->data['texts'] ?? [], 'title' => (string)($row->data['package']['title'] ?? 'title')]];
         }
         return $packs;
+    }
+
+    /**
+     * Whether an activity may use a pack: the owner rule of offered(), for a pack name (pkg<id> for an uploaded package).
+     * A pack this site does not have is not refused: the room then shows as missing (a plain hall).
+     *
+     * @param string $pack pack name
+     * @param int $vrroomid the activity
+     * @return bool
+     */
+    public static function pack_owned(string $pack, int $vrroomid): bool {
+        $packs = self::get_packs();
+        return !isset($packs[$pack]) || self::offered($packs[$pack], $vrroomid);
     }
 
     /**

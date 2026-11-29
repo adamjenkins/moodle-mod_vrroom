@@ -66,6 +66,8 @@ class deck_upload extends \core_form\dynamic_form {
             $errors['deckfiles'] = get_string('deckonedocument', 'mod_vrroom');
         } else if (count($names) > deck_manager::max_pages()) {
             $errors['deckfiles'] = get_string('decktoomanypages', 'mod_vrroom');
+        } else if (array_sum(array_map(fn($f) => (int)($f->size ?? 0), $draft->list)) > deck_manager::max_bytes()) {
+            $errors['deckfiles'] = get_string('decktoolarge', 'mod_vrroom', display_size(deck_manager::max_bytes()));
         }
         if (!deck_manager::is_screen_name((string)($data['screen'] ?? ''))) {
             $errors['deckfiles'] = get_string('deckbadupload', 'mod_vrroom');

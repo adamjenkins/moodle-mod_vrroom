@@ -44,6 +44,20 @@ final class scene_formatter {
     public const FILE_AREAS = ['models', 'media', 'environment', 'assets'];
 
     /**
+     * The VR room activity a context belongs to.
+     *
+     * @param \context $context
+     * @return int the activity id, or 0 outside a VR room module context
+     */
+    private static function vrroom_of(\context $context): int {
+        if ($context->contextlevel !== CONTEXT_MODULE) {
+            return 0;
+        }
+        $cm = get_coursemodule_from_id('vrroom', $context->instanceid, 0, false, IGNORE_MISSING);
+        return $cm ? (int)$cm->instance : 0;
+    }
+
+    /**
      * Format a stored scene for the client.
      *
      * @param array $scene decoded vrroom-scene/1 document
@@ -74,7 +88,7 @@ final class scene_formatter {
                 }
             }
             if (($environment['type'] ?? '') === 'pack') {
-                $environment = self::prepare_pack_environment($environment);
+                $environment = self::prepare_pack_environment($environment, self::vrroom_of($context));
             }
             // The activity's own role-play places (edited in the room editor) in place of the room's.
             if (isset($scene['roleplaces']) && is_array($scene['roleplaces']) && ($environment['type'] ?? '') !== 'panorama') {
@@ -385,9 +399,10 @@ final class scene_formatter {
      * down to the floor below) when given.
      *
      * @param array $environment environment block of type 'pack'
+     * @param int $vrroomid the activity showing the room: another activity's uploaded package counts as missing
      * @return array
      */
-    private static function prepare_pack_environment(array $environment): array {
+    private static function prepare_pack_environment(array $environment, int $vrroomid): array {
         unset($environment['url'], $environment['roomname'], $environment['credit'], $environment['missing']);
         unset($environment['walk'], $environment['levels'], $environment['links'], $environment['previewurl']);
         unset($environment['view'], $environment['ambient'], $environment['env'], $environment['roleplay']);
@@ -396,7 +411,7 @@ final class scene_formatter {
         unset($environment['stairs']);
         $def = null;
         if (is_string($environment['pack'] ?? null) && is_string($environment['room'] ?? null)) {
-            $def = environment_registry::get_pack_room($environment['pack'], $environment['room']);
+            $def = environment_registry::get_pack_room($environment['pack'], $environment['room'], $vrroomid);
         }
         if ($def === null) {
             $environment['missing'] = true;

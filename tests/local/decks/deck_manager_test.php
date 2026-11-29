@@ -219,6 +219,34 @@ final class deck_manager_test extends \advanced_testcase {
     }
 
     /**
+     * The server keeps the size limit and the one folder, whatever the file picker was told: nothing is stored.
+     */
+    public function test_too_large_or_in_a_folder_refused(): void {
+        global $DB;
+        $fx = $this->setup_activity();
+        $teacher = (int)$fx->teacher->id;
+        set_config('slidesmaxsize', 1, 'mod_vrroom');
+        $big = self::draft($teacher, 'big.png', str_repeat('x', 1048577));
+        try {
+            deck_manager::store($fx->vrroom, $fx->context, 'screen', [$big], $teacher);
+            $this->fail('A deck over the size limit was stored.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('decktoolarge', $e->errorcode);
+        }
+        $nested = get_file_storage()->create_file_from_string([
+            'contextid' => \context_user::instance($teacher)->id, 'component' => 'user', 'filearea' => 'draft',
+            'itemid' => random_int(1, 999999999), 'filepath' => '/sub/', 'filename' => 'a.png',
+        ], self::png(40, 30));
+        try {
+            deck_manager::store($fx->vrroom, $fx->context, 'screen', [$nested], $teacher);
+            $this->fail('A deck file in a folder was stored.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('deckbadupload', $e->errorcode);
+        }
+        $this->assertSame(0, $DB->count_records('vrroom_decks', ['vrroomid' => $fx->vrroom->id]));
+    }
+
+    /**
      * The editor's service lists the decks and takes one away (files too); students may not use it.
      */
     public function test_editor_service_and_deletion(): void {

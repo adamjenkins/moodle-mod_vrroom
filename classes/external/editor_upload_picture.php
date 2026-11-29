@@ -45,6 +45,7 @@ class editor_upload_picture extends external_api {
         return new external_function_parameters([
             'cmid' => new external_value(PARAM_INT, 'Course module id'),
             'filename' => new external_value(PARAM_FILE, 'The picture\'s file name'),
+            // Raw: base64 of a picture, decoded strictly and checked as an image in execute() before it is stored.
             'content' => new external_value(PARAM_RAW, 'The picture, base64-encoded'),
         ]);
     }

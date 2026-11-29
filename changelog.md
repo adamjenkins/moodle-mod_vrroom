@@ -56,6 +56,24 @@ Version 2026112905 (2026112903 and 2026112904 were release candidates on the tes
   2.30-2.98), so the lane is the only way through. Fire station sofa_1 and hotel armchairs_green_1 sit; the airport's
   upstairs café chairs and the restaurant's terrace chairs have reachable approaches.
 
+### Security
+- Room package refusals (`package_form::describe()`): each part from the uploaded file (entry names, lang keys) and the
+  message passed through `s()`, lines joined with `<br>`; formslib prints a field error as HTML (`{{{error}}}`), as the
+  library page already escaped (`library.php`). PHPUnit `package_test::test_refusal_text_is_escaped`.
+- Slide decks (`deck_manager::store()`, `deck_upload::validation()`): the `slidesmaxsize` limit on all the files
+  together and files only at `/`, on the server (`decktoolarge`, `deckbadupload`); the draft area could be posted with a
+  larger size or sub-folders. PHPUnit `deck_manager_test::test_too_large_or_in_a_folder_refused`.
+- Room packages of another activity (`environment_registry::pack_owned()`, the room lists' owner rule): refused on an
+  editor save (`erroreditorroompackmissing`), missing at launch (`get_pack_room(..., $vrroomid)`) and on the activity
+  page; a restore turns a package name the backup does not hold into one that resolves to nothing. PHPUnit
+  `backup_restore_test::test_backup_restore_unmapped_package_is_dropped`.
+
+### Fixed (release check)
+- Restore cuts a slide deck's `error` to its column's 40 characters.
+- Privacy: a module's user list leaves out decks and packages whose uploader was erased (`userid > 0`).
+- Reason comments on the three `PARAM_RAW` reads (`mod_form.php`, `editor_upload_picture`); GPL headers in both
+  `styles.css`.
+
 ## [0.2.2] - 2026-11-29
 
 ### Fixed

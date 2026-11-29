@@ -177,14 +177,14 @@ class provider implements
                   FROM {course_modules} cm
                   JOIN {modules} m ON m.id = cm.module AND m.name = :modname
                   JOIN {vrroom_decks} d ON d.vrroomid = cm.instance
-                 WHERE cm.id = :cmid";
+                 WHERE cm.id = :cmid AND d.userid > 0";
         $userlist->add_from_sql('userid', $sql, ['modname' => 'vrroom', 'cmid' => $context->instanceid]);
 
         $sql = "SELECT p.userid
                   FROM {course_modules} cm
                   JOIN {modules} m ON m.id = cm.module AND m.name = :modname
                   JOIN {vrroom_packages} p ON p.vrroomid = cm.instance
-                 WHERE cm.id = :cmid";
+                 WHERE cm.id = :cmid AND p.userid > 0";
         $userlist->add_from_sql('userid', $sql, ['modname' => 'vrroom', 'cmid' => $context->instanceid]);
 
         \core_xapi\privacy\provider::add_userids_for_context($userlist);

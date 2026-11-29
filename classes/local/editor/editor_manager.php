@@ -1327,6 +1327,15 @@ final class editor_manager {
             ) {
                 continue;
             }
+            if (!environment_registry::pack_owned($env['pack'], $vrroomid)) {
+                // Another activity's uploaded room package: never stored (the same rule as the room lists).
+                throw new \moodle_exception(
+                    'erroreditorroompackmissing',
+                    'mod_vrroom',
+                    '',
+                    s((string)($scene['name'] ?? $scene['id'] ?? ''))
+                );
+            }
             $libraryid = environment_registry::library_package($env['pack'] . '/' . $env['room']);
             if ($libraryid) {
                 $copy = package_store::copy_to_activity($libraryid, $vrroomid, $context);

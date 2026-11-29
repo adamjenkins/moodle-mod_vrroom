@@ -39,6 +39,9 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
     /** @var string Pattern of a statement id, as the xAPI handler accepts it (lowercase uuid). */
     private const UUID_PATTERN = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/';
 
+    /** @var string A package name of the right shape that no package has (ids are far below it). */
+    private const NO_PACKAGE = 'pkg9999999999';
+
     /** @var int[] Restored room packages: old row id => new row id. */
     private array $packagemap = [];
 
@@ -282,7 +285,7 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
         $data->pages = max(0, (int)($data->pages ?? 0));
         $data->state = in_array($data->state ?? '', \mod_vrroom\local\decks\deck_manager::STATES, true)
             ? $data->state : 'preparing';
-        $data->error = clean_param((string)($data->error ?? ''), PARAM_ALPHANUMEXT);
+        $data->error = \core_text::substr(clean_param((string)($data->error ?? ''), PARAM_ALPHANUMEXT), 0, 40);
         $data->userid = (int)$this->get_mappingid('user', (int)($data->userid ?? 0));
         $newitemid = $DB->insert_record('vrroom_decks', $data);
         $this->set_mapping('vrroom_deck', $oldid, $newitemid, true);
@@ -668,17 +671,21 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
     /**
      * Point the restored rooms and the template's config at the restored packages' new ids (pkg<old> → pkg<new>).
      *
+     * A package the backup does not hold (pkg<old> unmapped) would name whatever package has that number on this site,
+     * so it becomes NO_PACKAGE: a name of the right shape that resolves to nothing (the room shows as missing).
+     *
      * @param stdClass $vrroom The restored vrroom row (templateconfig is updated in place).
      * @return void
      */
     protected function remap_packages(stdClass $vrroom): void {
         global $DB;
-        if (!$this->packagemap) {
-            return;
-        }
         $prefix = \mod_vrroom\local\scene\environment_registry::PACKAGE_PREFIX;
-        $map = fn(string $pack) => preg_match('/^' . $prefix . '(\d+)$/', $pack, $m) && isset($this->packagemap[(int)$m[1]])
-            ? $prefix . $this->packagemap[(int)$m[1]] : $pack;
+        $map = function (string $pack) use ($prefix): string {
+            if (preg_match('/^' . $prefix . '(\d+)$/', $pack, $m) !== 1) {
+                return $pack;
+            }
+            return isset($this->packagemap[(int)$m[1]]) ? $prefix . $this->packagemap[(int)$m[1]] : self::NO_PACKAGE;
+        };
         foreach ($DB->get_records('vrroom_scenes', ['vrroomid' => $vrroom->id], '', 'id, scenejson') as $row) {
             $scene = json_decode($row->scenejson, true);
             if (!is_array($scene)) {
@@ -686,14 +693,15 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
             }
             $changed = false;
             if (($scene['environment']['type'] ?? null) === 'pack' && is_string($scene['environment']['pack'] ?? null)) {
-                $scene['environment']['pack'] = $map($scene['environment']['pack']);
-                $changed = true;
+                $pack = $map($scene['environment']['pack']);
+                $changed = $pack !== $scene['environment']['pack'];
+                $scene['environment']['pack'] = $pack;
             }
             // Exhibits placed in the room.
             foreach (is_array($scene['interactables'] ?? null) ? $scene['interactables'] : [] as $i => $item) {
                 if (is_array($item) && ($item['kind'] ?? null) === 'exhibit' && is_string($item['package'] ?? null)) {
                     $scene['interactables'][$i]['package'] = $map($item['package']);
-                    $changed = true;
+                    $changed = $changed || $scene['interactables'][$i]['package'] !== $item['package'];
                 }
             }
             if ($changed) {
@@ -703,6 +711,9 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
         $config = json_decode((string)$vrroom->templateconfig, true);
         if (is_array($config) && is_string($config['environment'] ?? null) && str_contains($config['environment'], '/')) {
             [$pack, $room] = explode('/', $config['environment'], 2);
+            if ($map($pack) === $pack) {
+                return;
+            }
             $config['environment'] = $map($pack) . '/' . $room;
             $vrroom->templateconfig = json_encode($config, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
             $DB->set_field('vrroom', 'templateconfig', $vrroom->templateconfig, ['id' => $vrroom->id]);

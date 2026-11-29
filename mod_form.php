@@ -98,6 +98,7 @@ class mod_vrroom_mod_form extends moodleform_mod {
             field_carry::apply(
                 $courseid . ':' . ($this->_instance ? 'cm' . (int)$this->_cm->id : 'section' . (int)$this->_section),
                 $name,
+                // A submit button: only whether it was sent counts (PARAM_INT would clean its label to 0).
                 optional_param('vrroom_choosetemplate', '', PARAM_RAW) !== '',
                 optional_param('vrroom_formtemplate', '', PARAM_PLUGIN)
             );
@@ -542,6 +543,7 @@ class mod_vrroom_mod_form extends moodleform_mod {
         $name = null;
         $requested = optional_param('template', '', PARAM_PLUGIN);
         $shown = optional_param('vrroom_formtemplate', '', PARAM_PLUGIN);
+        // The reload button is read raw only to test that it was sent; its value is never used.
         if ($shown !== '' && isset($all[$shown]) && optional_param('vrroom_choosetemplate', '', PARAM_RAW) === '') {
             // A submission other than the reload button keeps the fields the page showed, so what
             // the teacher typed in them survives; validation() then asks for the reload.

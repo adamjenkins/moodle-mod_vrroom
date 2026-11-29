@@ -217,7 +217,7 @@ $envdef = null;
 if (($firstenv['type'] ?? '') === 'preset' && is_string($firstenv['preset'] ?? null)) {
     $envdef = environment_registry::get($firstenv['preset']);
 } else if (($firstenv['type'] ?? '') === 'pack' && is_string($firstenv['pack'] ?? null) && is_string($firstenv['room'] ?? null)) {
-    $envdef = environment_registry::get_pack_room($firstenv['pack'], $firstenv['room']);
+    $envdef = environment_registry::get_pack_room($firstenv['pack'], $firstenv['room'], (int)$vrroom->id);
 }
 if ($envdef !== null) {
     $previewurl = (string)(environment_registry::preview_url($envdef) ?? '');

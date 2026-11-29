@@ -183,18 +183,22 @@ final class package_form {
     }
 
     /**
-     * The refusal reasons as one plain text: "file [key]: message", one per line.
+     * The refusal reasons as HTML, one line each: "file, "key": message".
+     *
+     * The parts come from the uploaded file (zip entry names, lang keys), and formslib and the exception page print
+     * the text as HTML, so each part is escaped here, as library.php does.
      *
      * @param array $errors [{file, key, message}]
-     * @return string
+     * @return string HTML
      */
     public static function describe(array $errors): string {
-        $lines = [get_string('packagerefusedintro', 'mod_vrroom')];
+        $lines = [s(get_string('packagerefusedintro', 'mod_vrroom'))];
         foreach ($errors as $error) {
             $where = $error['file'] === '' ? get_string('packagethepackage', 'mod_vrroom') : $error['file'];
-            $lines[] = '• ' . $where . ($error['key'] !== '' ? ', "' . $error['key'] . '"' : '') . ': ' . $error['message'];
+            $lines[] = '• ' . s($where) . ($error['key'] !== '' ? ', "' . s($error['key']) . '"' : '') . ': '
+                . s($error['message']);
         }
-        return implode("\n", $lines);
+        return implode('<br>', $lines);
     }
 
     /**

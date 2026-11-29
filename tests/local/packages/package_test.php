@@ -31,6 +31,7 @@ use mod_vrroom\local\scene\environment_registry;
 #[\PHPUnit\Framework\Attributes\CoversClass(package_store::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(glb_inspector::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(room_exporter::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(package_form::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(\mod_vrroom\privacy\provider::class)]
 final class package_test extends \advanced_testcase {
     /**
@@ -130,6 +131,19 @@ final class package_test extends \advanced_testcase {
     public function test_path_traversal_refused(): void {
         $zip = $this->broken(fn($z) => $z->addFromString('../../config.json', '{}'));
         $this->assertStringContainsString('has a name a package may not use', $this->refusal($zip));
+    }
+
+    /**
+     * A refused entry name from the file is escaped in the refusal the upload forms print as HTML.
+     */
+    public function test_refusal_text_is_escaped(): void {
+        $zip = $this->broken(fn($z) => $z->addFromString('Theo &amp; <b>.json', '{}'));
+        $read = package_reader::read($zip, make_request_directory());
+        $this->assertFalse($read['ok']);
+        $html = package_form::describe($read['errors']);
+        $this->assertStringContainsString('Theo &amp;amp; &lt;b&gt;.json', $html);
+        $this->assertStringNotContainsString('<b>', $html);
+        $this->assertStringContainsString('<br>• ', $html);
     }
 
     public function test_oversized_texture_refused(): void {

@@ -307,6 +307,37 @@ final class backup_restore_test extends \advanced_testcase {
     }
 
     /**
+     * A room from an uploaded package the backup does not hold (another activity's) cannot point at whatever package
+     * has that number on the restoring site: the restored room and the config name no package.
+     */
+    public function test_backup_restore_unmapped_package_is_dropped(): void {
+        global $CFG, $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        environment_registry::phpunit_set_packs(['testpack' => $CFG->dirroot . '/mod/vrroom/tests/fixtures/envpack']);
+        $course = $this->getDataGenerator()->create_course();
+        $module = $this->getDataGenerator()->create_module('vrroom', [
+            'course' => $course->id,
+            'stationtitles' => 'Vase|Portrait',
+            'gallery_environment' => 'testpack/a',
+        ]);
+        $cm = get_coursemodule_from_instance('vrroom', $module->id, 0, false, MUST_EXIST);
+        $row = $DB->get_record('vrroom_scenes', ['vrroomid' => $module->id], '*', MUST_EXIST);
+        $scene = json_decode($row->scenejson, true);
+        $scene['environment']['pack'] = 'pkg77';
+        $DB->set_field('vrroom_scenes', 'scenejson', json_encode($scene), ['id' => $row->id]);
+        $config = json_decode($DB->get_field('vrroom', 'templateconfig', ['id' => $module->id]), true);
+        $config['environment'] = 'pkg77/a';
+        $DB->set_field('vrroom', 'templateconfig', json_encode($config), ['id' => $module->id]);
+
+        $newcourseid = $this->backup_and_restore($course, $cm, false);
+        [$new] = $this->get_restored($newcourseid);
+        $restored = json_decode($DB->get_field('vrroom_scenes', 'scenejson', ['vrroomid' => $new->id], MUST_EXIST), true);
+        $this->assertSame('pkg9999999999', $restored['environment']['pack']);
+        $this->assertSame('pkg9999999999/a', json_decode($new->templateconfig, true)['environment']);
+    }
+
+    /**
      * The room editor mark (customised), the attempt deadline (timedue) and the room editor
      * files (area assets) come across unchanged.
      */
