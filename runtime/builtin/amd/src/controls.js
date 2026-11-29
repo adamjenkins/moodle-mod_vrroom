@@ -128,6 +128,14 @@ const FLOORSMOOTH = 0.12;
 const FLOORLAG = 0.1;
 /** @var {number} On a walk mesh, a start spot is on the start point's level when its floor is this close (m). */
 const SAMELEVEL = 1;
+/** @var {number} Held movement keys moving the walker less than this (m) ... */
+const HELD_PROGRESS = 0.05;
+/** @var {number} ... for this many seconds, off the walk mesh, step it back onto the mesh (the unstick rule). */
+const HELD_FOR = 0.5;
+/** @var {number} A teleport lands on walk-mesh floor this close (m) in height to the level asked for. */
+const LAND_WITHIN = 1;
+/** @var {number} How far round a point (m) a teleport or the unstick rule looks for walk-mesh floor. */
+const NEAR_MESH = 1;
 /** @var {string[]} Movement states, in G's cycle order. */
 const MOVEMENTS = ['walk', 'fly', 'noclip'];
 /** @var {number} Flying speed (m/s); Shift multiplies it by FLYBOOST (stays under the live snap speed of 8 m/s). */
@@ -312,6 +320,9 @@ export const attach = (camera, canvas, options = {}) => {
     let nudge = null;
     let pushing = false;
     let lastbump = -Infinity;
+    // The unstick rule: the last position on the walk mesh, and since when held keys have got nowhere.
+    let lastgood = null;
+    let held = null;
     let navclock = NAV_CHECK;
     const keys = new Set();
     let shift = false;
@@ -653,6 +664,75 @@ export const attach = (camera, canvas, options = {}) => {
         // Along x or z alone (sliding along a walk-mesh edge): those moves are checked for obstacles too, so
         // sliding along an edge never takes the walker into a railing post beside it.
         return standOn(wm, x, z) || guardedStand(wm, x, position.z) || guardedStand(wm, position.x, z);
+    };
+
+    /**
+     * Walk-mesh floor near a point: the point itself when it has floor within `within` of y, else the nearest of
+     * rings round it out to NEAR_MESH.
+     *
+     * @param {Object} wm Walk API.
+     * @param {number} x X.
+     * @param {number} z Z.
+     * @param {number} y Height to be near.
+     * @param {number} within How far (m) in height.
+     * @returns {number[]|null} [x, y, z]
+     */
+    const meshNear = (wm, x, z, y, within) => {
+        for (let r = 0; r <= NEAR_MESH + 1e-9; r += 0.15) {
+            const count = r === 0 ? 1 : 12;
+            for (let k = 0; k < count; k++) {
+                const px = x + r * Math.cos(k * Math.PI / 6);
+                const pz = z + r * Math.sin(k * Math.PI / 6);
+                const h = insideBounds(bounds, px, pz, MARGIN) ? wm.heightAt(px, pz, y, within) : null;
+                if (h !== null) {
+                    return [px, h, pz];
+                }
+            }
+        }
+        return null;
+    };
+
+    /**
+     * The unstick rule (keyboard and stick): remember the last position on the walk mesh; when held keys have
+     * moved the walker less than HELD_PROGRESS for HELD_FOR seconds while it stands off the walk mesh (an authored
+     * point beside it, or squeezed off it), put it back there (or on the nearest walk-mesh floor), with the bump.
+     * Walking into a wall on the mesh is not being stuck: nothing happens then.
+     *
+     * @param {number} step Seconds of this frame.
+     * @param {boolean} pressing Whether movement keys or the stick are held.
+     */
+    const unstick = (step, pressing) => {
+        const wm = walkmesh();
+        if (!wm || movement !== 'walk') {
+            held = null;
+            return;
+        }
+        if (wm.heightAt(position.x, position.z, position.y, WALK_STEP) !== null) {
+            lastgood = position.clone();
+            held = null;
+            return;
+        }
+        if (!pressing) {
+            held = null;
+            return;
+        }
+        if (!held || Math.hypot(position.x - held.x, position.z - held.z) >= HELD_PROGRESS) {
+            held = {x: position.x, z: position.z, time: 0};
+            return;
+        }
+        held.time += step;
+        if (held.time < HELD_FOR) {
+            return;
+        }
+        held = null;
+        const back = lastgood && Math.abs(lastgood.y - position.y) <= LAND_WITHIN ? [lastgood.x, lastgood.y, lastgood.z]
+            : meshNear(wm, position.x, position.z, position.y, LAND_WITHIN);
+        if (back) {
+            bump(back[0] - position.x, back[2] - position.z);
+            position.set(back[0], back[1], back[2]);
+            showny = position.y;
+            apply();
+        }
     };
 
     /**
@@ -1506,10 +1586,13 @@ export const attach = (camera, canvas, options = {}) => {
             moveBy(wantx, wantz);
             clamp(position);
             checkBump(fromx, fromz, wantx, wantz);
+            unstick(step, true);
         } else if (route) {
             walkRoute(step);
+            unstick(step, false);
         } else {
             pushing = false;
+            unstick(step, false);
         }
     };
 
@@ -2585,8 +2668,17 @@ export const attach = (camera, canvas, options = {}) => {
                     const level = pos[1] !== null && Number.isFinite(wanted) ? wanted : 0;
                     position.set(Number(pos[0]) || 0, level, Number(pos[2]) || 0);
                     clamp(position);
-                    const y = wm.heightAt(position.x, position.z, level);
-                    position.y = y === null ? level : y;
+                    // Walk-mesh floor near the level asked for (not a gallery 2.8 m above an off-mesh ground point),
+                    // else close by on that level, else (an authored point well off the mesh) the floor there.
+                    const near = meshNear(wm, position.x, position.z, level, LAND_WITHIN);
+                    if (near) {
+                        position.set(near[0], near[1], near[2]);
+                    } else {
+                        const y = wm.heightAt(position.x, position.z, level);
+                        position.y = y === null ? level : y;
+                    }
+                    lastgood = null;
+                    held = null;
                 } else {
                     position.set(Number(pos[0]) || 0, 0, Number(pos[2]) || 0);
                     clamp(position);
