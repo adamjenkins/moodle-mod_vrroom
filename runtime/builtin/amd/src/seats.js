@@ -128,6 +128,27 @@ const seeThrough = (object) => {
 };
 
 /**
+ * Of the places on one seat's node (a sofa's or a window seat's two), the one nearest a point in plan.
+ *
+ * @param {Object[]} seats The room's seats.
+ * @param {number[]} indices The indices of the places on the node.
+ * @param {number[]} point [x, y, z] clicked.
+ * @returns {number} The index, or -1 for none.
+ */
+export const placeOn = (seats, indices, point) => {
+    let best = -1;
+    let bestd = Infinity;
+    indices.forEach((i) => {
+        const d = Math.hypot(seats[i].position[0] - point[0], seats[i].position[2] - point[2]);
+        if (d < bestd) {
+            best = i;
+            bestd = d;
+        }
+    });
+    return best;
+};
+
+/**
  * The seats nobody else may sit on: those live peers sit on, and those the room's characters sit on.
  *
  * @param {Iterable<number>} peers Seat numbers the others sit on.
@@ -307,11 +328,13 @@ export const createSeats = (THREE, env) => {
         for (let o = hit.object; o; o = o.parent) {
             ancestors.add(o);
         }
-        const byNode = nodes.findIndex((n) => n && ancestors.has(n));
+        // A seat of several places (a sofa, a window seat) shares its node: the place nearest the point clicked.
+        const point = [hit.point.x, hit.point.y, hit.point.z];
+        const byNode = placeOn(seats, seats.map((s, i) => i).filter((i) => nodes[i] && ancestors.has(nodes[i])), point);
         if (byNode >= 0) {
             return byNode;
         }
-        return seatNear(seats, [hit.point.x, hit.point.y, hit.point.z]);
+        return seatNear(seats, point);
     };
 
     const point = new THREE.Vector3();
@@ -442,7 +465,10 @@ export const createSeats = (THREE, env) => {
             for (let o = object; o; o = o.parent) {
                 ancestors.add(o);
             }
-            const i = nodes.findIndex((n) => n && ancestors.has(n));
+            // A seat of several places: the first one free (a headset's select has no point to be nearest to).
+            const on = seats.map((s, k) => k).filter((k) => nodes[k] && ancestors.has(nodes[k]));
+            const taken = env.taken();
+            const i = on.find((k) => !taken.has(k + 1)) ?? (on.length ? on[0] : -1);
             if (i < 0 || seats[i].staff) {
                 return false;
             }

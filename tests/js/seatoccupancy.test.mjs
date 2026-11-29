@@ -14,10 +14,11 @@
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 /**
- * Tests of who holds a seat (owner, 2026-11-29: "Avatars shouldn't be able to sit on other avatars"): a seat a live
- * peer or one of the room's characters sits on is taken (seats.js takenSeats, occupantOf); one person a seat among
- * the characters, and a character meant for a seat a visitor holds when the room loads stands beside it
- * (characters.js setRoom, seats(), besideSeat).
+ * Tests of who holds a seat, and which place of a two-place seat a click takes (owner, 2026-11-29: "Avatars shouldn't
+ * be able to sit on other avatars"): a seat a live peer or one of the room's characters sits on is taken (seats.js
+ * takenSeats, occupantOf); one person a seat among the characters, and a character meant for a seat a visitor holds when
+ * the room loads stands beside it (characters.js setRoom, seats(), besideSeat); a click on a seat of two places takes
+ * the place nearest it (placeOn).
  *
  * Run from the repository root: node --import ./tests/js/support/amd-names.mjs --test tests/js/seatoccupancy.test.mjs
  *
@@ -39,7 +40,7 @@ globalThis.document = globalThis.document || {addEventListener: noop, removeEven
 document.createElement = document.createElement || element;
 
 const THREE = await import('../../runtime/builtin/amd/src/three.js');
-const {takenSeats, occupantOf} = await import('../../runtime/builtin/amd/src/seats.js');
+const {takenSeats, occupantOf, placeOn} = await import('../../runtime/builtin/amd/src/seats.js');
 const {createCharacters, besideSeat, placeOf} = await import('../../runtime/builtin/amd/src/characters.js');
 
 const SEATS = ['window_seat_1', 'window_seat_2', 'chairs_5'];
@@ -87,4 +88,12 @@ test('a character meant for a seat a visitor holds when the room loads stands be
     assert.equal(c.seats().size, 0);
     const place = besideSeat(placeOf(person('Teenager', 'window_seat_1'), environment));
     assert.deepEqual([place.seated, place.position, place.floor], [false, [2.95, 2.8, -3.6], 2.8]);
+});
+
+test('a seat of two places (the window seat, a sofa): a click takes the place nearest it', () => {
+    const seats = [{name: 'stools_1', position: [-3, 0.65, -1.25]},
+        {name: 'window_seat_1', position: [2.95, 3.3, -4.2]}, {name: 'window_seat_2', position: [3.55, 3.3, -4.2]}];
+    assert.equal(placeOn(seats, [1, 2], [3.5, 3.35, -4.1]), 2, 'the right half');
+    assert.equal(placeOn(seats, [1, 2], [2.9, 3.35, -4.3]), 1, 'the left half');
+    assert.equal(placeOn(seats, [], [0, 0, 0]), -1);
 });
