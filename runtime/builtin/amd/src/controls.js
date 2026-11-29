@@ -128,6 +128,14 @@ const FLOORSMOOTH = 0.12;
 const FLOORLAG = 0.1;
 /** @var {number} On a walk mesh, a start spot is on the start point's level when its floor is this close (m). */
 const SAMELEVEL = 1;
+/**
+ * @var {number[]} Angles (degrees) a blocked step is turned by to slide along a walk-mesh edge at any angle (a straight
+ * edge, a corner, the curve cut round a post), smallest first; the step is shortened to its share along the wanted way
+ * (cos of the turn), so 75° when pushing 15° off head-on gives the slide a wall would.
+ */
+const SLIDE_TURNS = [20, -20, 40, -40, 60, -60, 75, -75, 85, -85];
+/** @var {number} The wanted way may turn this much (radians) before a slide may change sides (see slideside). */
+const SLIDE_KEEP = 20 * Math.PI / 180;
 /** @var {number} Held movement keys moving the walker less than this (m) ... */
 const HELD_PROGRESS = 0.05;
 /** @var {number} ... for this many seconds, off the walk mesh, step it back onto the mesh (the unstick rule). */
@@ -286,7 +294,7 @@ export const motionLookAvailable = () => {
  *     getPosition(), getYaw(), setBounds(bounds), setInvert(x, y), setLockY(locked), setEnabled(enabled),
  *     setWalk(on), setPitchLimit(degrees), setMotionLook(on) → Promise<boolean>, isMotionLook(),
  *     walkToGoal(position, opts), walkToView(view, opts), inView(view), findViewPath(view), findPath(position, opts),
- *     floorAt(x, z, nearY), getRoute(), stopWalk(), detach()}
+ *     floorAt(x, z, nearY), getRoute(), stopWalk(), click(ndc) (tests), detach()}
  */
 export const attach = (camera, canvas, options = {}) => {
     const eye = Number.isFinite(options.eyeHeight) ? options.eyeHeight : 1.6;
@@ -323,6 +331,13 @@ export const attach = (camera, canvas, options = {}) => {
     // The unstick rule: the last position on the walk mesh, and since when held keys have got nowhere.
     let lastgood = null;
     let held = null;
+    // The side (1 or -1) a blocked step slid to along a walk-mesh edge, and the way wanted then: kept until a full step
+    // succeeds or the wanted way turns by more than SLIDE_KEEP, so that in a nook the walker stops instead of
+    // zig-zagging between its two faces. It may change once (slideflipped) where the edge turns a corner and only the
+    // other side goes on.
+    let slideside = 0;
+    let slideway = 0;
+    let slideflipped = false;
     let navclock = NAV_CHECK;
     const keys = new Set();
     let shift = false;
@@ -661,9 +676,62 @@ export const attach = (camera, canvas, options = {}) => {
             position.z = z;
             return true;
         }
-        // Along x or z alone (sliding along a walk-mesh edge): those moves are checked for obstacles too, so
-        // sliding along an edge never takes the walker into a railing post beside it.
-        return standOn(wm, x, z) || guardedStand(wm, x, position.z) || guardedStand(wm, position.x, z);
+        // Blocked by the walk mesh's edge: the step turned toward the edge (any angle, so a corner or an arc cut
+        // round a post does not stop the walker dead), then along x or z alone. Those moves are checked for
+        // obstacles too, so sliding along an edge never takes the walker into a railing post beside it.
+        if (standOn(wm, x, z)) {
+            slideside = 0;
+            return true;
+        }
+        return slideAlong(wm, x - position.x, z - position.z) || guardedStand(wm, x, position.z)
+            || guardedStand(wm, position.x, z);
+    };
+
+    /**
+     * Slide along a walk-mesh edge the walker's step would cross: the step turned by SLIDE_TURNS, shortened to its
+     * share along the wanted way (cos of the turn), the smallest turn that stays on the mesh; while the wanted way stays
+     * about the same, only on the side it first slid to (slideside), or once on the other side when that one is blocked
+     * (the corner of a cut, where the edge turns), else not at all.
+     *
+     * @param {Object} wm Walk API.
+     * @param {number} dx Wanted move in x.
+     * @param {number} dz Wanted move in z.
+     * @returns {boolean} Whether the walker moved.
+     */
+    const slideAlong = (wm, dx, dz) => {
+        // Still wanting about the same way: only the side it is sliding to.
+        const way = Math.atan2(dz, dx);
+        const turned = Math.abs(Math.atan2(Math.sin(way - slideway), Math.cos(way - slideway)));
+        if (slideside && turned > SLIDE_KEEP) {
+            slideside = 0;
+        }
+        const along = (side) => {
+            for (const degrees of SLIDE_TURNS.filter((t) => !side || Math.sign(t) === side)) {
+                const a = degrees * Math.PI / 180;
+                const c = Math.cos(a);
+                const sx = (dx * c - dz * Math.sin(a)) * c;
+                const sz = (dx * Math.sin(a) + dz * c) * c;
+                if (Math.hypot(sx, sz) > 1e-4 && guardedStand(wm, position.x + sx, position.z + sz)) {
+                    return Math.sign(degrees);
+                }
+            }
+            return 0;
+        };
+        if (!slideside) {
+            slideflipped = false;
+            slideside = along(0);
+            slideway = way;
+            return slideside !== 0;
+        }
+        if (along(slideside)) {
+            return true;
+        }
+        if (!slideflipped && along(-slideside)) {
+            slideside = -slideside;
+            slideflipped = true;
+            return true;
+        }
+        return false;
     };
 
     /**
@@ -2262,6 +2330,22 @@ export const attach = (camera, canvas, options = {}) => {
             onstairs.point).dir : null, e.clientX, e.clientY);
     };
 
+    /**
+     * A click on the canvas at a point (normalised device coordinates): what it is on acts (options.onClick), else the
+     * walker walks there (a floor, a staircase).
+     *
+     * @param {Object} point {x, y} in -1..1.
+     */
+    const clickAt = (point) => {
+        route = null;
+        queued = null;
+        turning = null;
+        const handled = options.onClick ? options.onClick(point) : false;
+        if (!handled && walk && movement === 'walk') {
+            walkToFloor(point);
+        }
+    };
+
     const walkToFloor = (point) => {
         camera.updateMatrixWorld(true);
         raycaster.setFromCamera(new THREE.Vector2(point.x, point.y), camera);
@@ -2417,18 +2501,11 @@ export const attach = (camera, canvas, options = {}) => {
             // Mid-slide: clicks wait until the walker is down.
             return;
         }
-        const point = ndc(e.clientX, e.clientY);
         // A new click ends the walk on its way; a walk it asks for replaces it (Shift-click runs).
         if (e.shiftKey) {
             shift = true;
         }
-        route = null;
-        queued = null;
-        turning = null;
-        const handled = options.onClick ? options.onClick(point) : false;
-        if (!handled && walk && movement === 'walk') {
-            walkToFloor(point);
-        }
+        clickAt(ndc(e.clientX, e.clientY));
     };
     listen(canvas, 'pointerup', (e) => endDrag(e, false));
     listen(canvas, 'pointerleave', () => {
@@ -2758,6 +2835,17 @@ export const attach = (camera, canvas, options = {}) => {
             // Walking keeps the body radius only along the direction of travel, so a walked-to spot
             // can be closer than that to the side: only a spot in or right against geometry is refused.
             return withDoubleSided(meshes, (originals) => roomToStand(meshes, originals, x, z, false, STANDCLEARANCE, false));
+        },
+
+        /**
+         * A click on the canvas at a point, by the same way a mouse click or tap there goes (tests).
+         *
+         * @param {Object} point {x, y} normalised device coordinates (-1..1).
+         */
+        click(point) {
+            if (point && Number.isFinite(Number(point.x)) && Number.isFinite(Number(point.y))) {
+                clickAt({x: Number(point.x), y: Number(point.y)});
+            }
         },
 
         /**
