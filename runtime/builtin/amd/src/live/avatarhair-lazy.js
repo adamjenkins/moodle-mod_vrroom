@@ -52,8 +52,8 @@
  * thin on the cheeks), the columns are shaded as strands, the lower edge ends in pointed tufts and
  * full beards turn their lower edge under; towards the cheeks the colour thins into the skin. On the drawn face it lies on the
  * skin under the face drawing; on the plate face the
- * moustache and the patch under the lip sit on the dark screen with a pale rim, and the rest frames
- * the screen. The parts on the face (moustaches, the patch under the lip) are the "face" mesh, the
+ * screen is a device and carries no hair: the moustache and the patch under the lip are left out, and
+ * the rest frames the screen. The parts on the face (moustaches, the patch under the lip) are the "face" mesh, the
  * parts round the jaw the "lower" one. Stubble and heavy stubble are a thin layer on the skin,
  * speckled in the beard colour (so they show below and round the plate's screen too).
  *
@@ -130,9 +130,6 @@ const EAR_AZIMUTH = PI * 0.52;
 
 /** Grey mixed into hair and beards for "hairgrey" and "greying". */
 const GREY = '#d9d9d6';
-
-/** The colour of the plate face's screen (the moustache's pale rim fades into it). */
-const SCREEN_COLOUR = '#1b1f24';
 
 /** Torso of each body shape (radius and length of its straight part, m), for long hair to clear. */
 const BODY_SIZES = Object.freeze({capsule: [0.18, 0.2], slim: [0.14, 0.3], broad: [0.225, 0.13]});
@@ -1912,8 +1909,9 @@ const layoutWarp = (kit, shape) => {
  * Build facial hair: the parts on the face (moustaches, the patch under the lip) and round the jaw.
  *
  * On the drawn face everything lies on the skin under the face drawing, its edges fading into the
- * skin. On the plate face the parts on the face sit on the dark screen over a pale rim (so they show
- * in every colour), and what lies under the screen is pressed in behind it, so the rest frames it.
+ * skin. On the plate face the screen is a device and carries no hair: the parts on the face (the
+ * moustache, the patch under the lip) are left out, and what lies under the screen is pressed in behind
+ * it, so the rest frames it.
  *
  * @param {Object} kit The avatarmodel kit.
  * @param {string} style Beard style.
@@ -1937,8 +1935,6 @@ export const buildBeard = (kit, style, shape, options) => {
     const grey = new THREE.Color(GREY);
     const skin = options && options.skin && options.skin.color ? options.skin.color.clone() :
         new THREE.Color(skinHex(kit, look) || '#c99266');
-    const pale = colour.clone().lerp(new THREE.Color('#ffffff'), 0.55);
-    const dark = new THREE.Color(SCREEN_COLOUR);
     const hang = spec.hang || 0;
     const warp = layoutWarp(kit, shape);
     /**
@@ -1956,19 +1952,15 @@ export const buildBeard = (kit, style, shape, options) => {
     };
     /**
      * Where a point of a part goes: lifted off the skin, a long beard falling, and pressed in behind
-     * the screen where it would come in front of it (or, on the screen, onto the screen).
+     * the screen where it would come in front of it.
      *
      * @param {number[]} p Skin point.
      * @param {number} v Height.
      * @param {number} x Across (unsigned).
      * @param {number} lift Height above the skin (m).
-     * @param {boolean} onscreen On the plate's screen.
      * @returns {number[]}
      */
-    const place = (p, v, x, lift, onscreen) => {
-        if (onscreen) {
-            return [p[0], p[1], screen.z(p[0], p[1]) - 0.0012 - lift];
-        }
+    const place = (p, v, x, lift) => {
         let q = V.add(p, V.mul(V.norm(p), 0.0012 + lift));
         if (hang) {
             const k = smooth(-0.45, -0.88, v) * (1 - 0.6 * Math.min(1, x * x));
@@ -2005,44 +1997,39 @@ export const buildBeard = (kit, style, shape, options) => {
         const across = part.x0 > 0 ? [-1, 1] : [0];
         across.forEach((side) => {
             /**
-             * One strip: the part itself, or (rim) a bigger copy behind it on the plate's screen.
+             * One strip: the part itself.
              *
-             * @param {boolean} onscreen On the plate's screen.
-             * @param {number} grow How much bigger (v): the rim.
              * @returns {Object} THREE.BufferGeometry
              */
-            const strip = (onscreen, grow) => {
+            const strip = () => {
                 const cols = side ? part.cols : 2 * part.cols;
                 const rows = part.rows;
-                const close = part.close && !onscreen && !grow;
+                const close = part.close;
                 const height = rows + 1 + (close ? 1 : 0);
                 const positions = [];
                 const colours = [];
                 const index = [];
                 for (let c = 0; c <= cols; c++) {
-                    const x0 = Math.max(0, part.x0 - grow / X_TO_V);
-                    const x1 = part.x1 + grow / X_TO_V;
+                    const x0 = part.x0;
+                    const x1 = part.x1;
                     const X = side ? side * (x0 + (x1 - x0) * c / cols) : -x1 + 2 * x1 * c / cols;
                     const x = Math.abs(X);
                     const xs = Math.min(x, part.x1);
-                    const top = part.top(Math.max(xs, part.x0)) + grow;
-                    const bottom = Math.min(top, part.bottom(Math.max(xs, part.x0)) - tuftAt(X, part.tufts, part.count) - grow);
+                    const top = part.top(Math.max(xs, part.x0));
+                    const bottom = Math.min(top, part.bottom(Math.max(xs, part.x0)) - tuftAt(X, part.tufts, part.count));
                     const strand = hash(c * 1.37 + n * 11 + side * 3.1);
                     const column = [];
                     for (let r = 0; r <= rows; r++) {
                         const f = r / rows;
                         const v = top + (bottom - top) * f;
-                        const edge = smooth(0, part.soft[0] + grow, top - v) *
-                            (close ? 1 : smooth(0, part.soft[1] + grow, v - bottom)) *
-                            smooth(0, part.soft[2] + grow, (x1 - x) * X_TO_V) *
-                            (part.x0 > 0 ? smooth(0, part.soft[2] + grow, (x - x0) * X_TO_V) : 1);
+                        const edge = smooth(0, part.soft[0], top - v) *
+                            (close ? 1 : smooth(0, part.soft[1], v - bottom)) *
+                            smooth(0, part.soft[2], (x1 - x) * X_TO_V) *
+                            (part.x0 > 0 ? smooth(0, part.soft[2], (x - x0) * X_TO_V) : 1);
                         const seed = c * 31 + r * 7 + n * 101;
                         let lift = 0;
                         let tint;
-                        if (grow) {
-                            lift = 0.0004;
-                            tint = dark.clone().lerp(pale, smooth(0, 0.6, edge));
-                        } else if (spec.stubble) {
+                        if (spec.stubble) {
                             lift = part.t(x, v) * edge;
                             const speck = 0.75 + 0.5 * hash(seed * 1.91);
                             tint = skin.clone().lerp(colour, spec.stubble * smooth(0, 0.8, edge) * speck);
@@ -2053,21 +2040,19 @@ export const buildBeard = (kit, style, shape, options) => {
                             // Strand clumps stand out a little; the edge runs out to the skin.
                             lift = part.t(x, v) * Math.pow(edge, 0.6) * (0.85 + 0.3 * strand) * (fit && fit.lift ? fit.lift : 1);
                             tint = hairAt(strand, f, seed);
-                            if (!onscreen) {
-                                // A soft boundary: towards the top edge the hair thins into the skin, strand by strand.
-                                const mix = smooth(0, part.fade, top - v) * (0.35 + 0.65 * smooth(0, 0.5, edge)) *
-                                    (0.75 + 0.5 * hash(seed * 0.73));
-                                tint = skin.clone().multiplyScalar(0.96).lerp(tint, sat(mix));
-                            }
+                            // A soft boundary: towards the top edge the hair thins into the skin, strand by strand.
+                            const mix = smooth(0, part.fade, top - v) * (0.35 + 0.65 * smooth(0, 0.5, edge)) *
+                                (0.75 + 0.5 * hash(seed * 0.73));
+                            tint = skin.clone().multiplyScalar(0.96).lerp(tint, sat(mix));
                         }
-                        const p = place(skinAt(X, v), v, x, lift, onscreen);
+                        const p = place(skinAt(X, v), v, x, lift);
                         column.push(p);
                         colours.push(tint.r, tint.g, tint.b);
                     }
                     if (close) {
                         // Turn the lower edge under, back to the skin a little higher up.
                         const v = bottom + 0.035;
-                        column.push(place(skinAt(X, v), v, x, 0.0006, false));
+                        column.push(place(skinAt(X, v), v, x, 0.0006));
                         const tint = hairAt(strand, 1, c).multiplyScalar(0.6);
                         colours.push(tint.r, tint.g, tint.b);
                     }
@@ -2083,12 +2068,10 @@ export const buildBeard = (kit, style, shape, options) => {
                 return partGeometry(THREE, positions, colours, index);
             };
             if (part.front && plate) {
-                faceparts.push(strip(true, 0), strip(true, 0.03));
-            } else if (part.front) {
-                faceparts.push(strip(false, 0));
-            } else {
-                lowerparts.push(strip(false, 0));
+                // No hair on the face screen.
+                return;
             }
+            (part.front ? faceparts : lowerparts).push(strip());
         });
     });
     fit = null;

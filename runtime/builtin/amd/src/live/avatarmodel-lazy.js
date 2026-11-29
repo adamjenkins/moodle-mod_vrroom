@@ -37,11 +37,13 @@
  *      "glasses": bool (false*), "hat": "none*|cap|beanie|sunhat|pirate", "picture": bool (true*),
  *      "outfit": "none*|<costume id>",
  *      "hands": "natural*|cartoon|glove|robot|paw", "handcolor": "skin*|<colour>",
- *      "face": "plate*|drawn"}
+ *      "face": "drawn*|plate"}
  *
- * Face: "plate" (the first version's look) draws the face in light lines on a dark screen; "drawn"
- * paints the eyes, brows, nose and a mouth in dark lines straight on the skin, with no screen, and
- * the webcam shows in a rounded window over the face.
+ * Face: "drawn" (the default) paints the eyes, brows, nose and a mouth in dark lines straight on
+ * the skin, with no screen, and the webcam shows in a rounded window over the face; "plate" shows the
+ * face as display graphics (dark LED pixels) on a screen of lit, coloured glass (from the accent colour)
+ * in a heavy bezel, a plain rounded rectangle standing in front of the face. An
+ * appearance that does not say which face it has gets the drawn face.
  *
  * Colours: red #d32f2f, orange #f57c00, yellow #fbc02d, green #388e3c, teal #00897b, cyan #00acc1,
  * blue #1e88e5, indigo #3949ab, purple #8e24aa, pink #d81b60, brown #6d4c41, grey #757575,
@@ -52,8 +54,8 @@
  * brown #8a5636, dark #683f25, deep #472a19; "match" uses the body colour, as the first version did.
  * The body colour is used for the body, and for the head and hands when the skin is "match"; the
  * accent colour for the collar, the belt, the hat and hair ties. Beards use the hair colour (the
- * moustache has a pale rim of it so it shows on the dark screen; stubble is a soft shadow in a light
- * tint of it on the face screen).
+ * face screen carries no hair: no moustache or patch under the lip on it; stubble is a soft shadow
+ * round it). The face screen has no nose.
  * Hands (live/avatarhands-lazy): low-poly hands that turn with the hand pose and take the gesture of the
  * pose (open, point, grip, pinch); glove, robot and paw have parts in the accent colour, robot is
  * metallic. The retired "sphere" (the first version's balls) and "mitten" are drawn as "natural".
@@ -91,7 +93,7 @@
  * hat is drawn a little bigger, so the hat shows from every side.
  *
  * Without an appearance (null) the avatar looks as before: one colour worked out from the seed
- * (the anonymous peer id) and a dark visor band. The webcam still works on such an avatar: the video
+ * (the anonymous peer id) and a pale glass visor band. The webcam still works on such an avatar: the video
  * fades in on a screen over the visor.
  *
  * The face screen is on the front of the head (-Z): it shows the designed face (eyes, brows, a
@@ -200,7 +202,7 @@ const BASE_CHOICES = Object.freeze({
     handcolor: Object.freeze(['skin', ...Object.keys(COLOURS)]),
     // The fixed values; a costume id (COSTUME_ID) is allowed as well (cleanAppearance()).
     outfit: Object.freeze(['none']),
-    // The face on a dark screen (the first version's), or drawn on the skin.
+    // The face on a screen of coloured glass, or drawn on the skin (the default).
     face: Object.freeze(['plate', 'drawn']),
 });
 
@@ -306,7 +308,7 @@ const BASE_DEFAULT = Object.freeze({
     outfit: 'none',
     hands: HANDS.HAND_DEFAULT,
     handcolor: 'skin',
-    face: 'plate',
+    face: 'drawn',
 });
 
 /** The default appearance: the look of the first version (new keys default to it too). */
@@ -558,20 +560,75 @@ const drawScaled = (ctx, x, y, scale, draw) => {
     ctx.restore();
 };
 
-/** Colour of the face screen and the visor. */
-const SCREEN_COLOUR = '#1b1f24';
-
-/** Colour of the designed eyes and smile. */
-const FACE_COLOUR = '#e8f4ff';
+/*
+ * The face screen ("plate") is a device: a plain rounded rectangle of coloured glass lit from within,
+ * in a heavy grey bezel, standing in front of the face (not bent to it), with the face on it as
+ * display graphics (LED pixels, dark on the lit glass). The glass is a mid, saturated cool colour (the
+ * accent colour when it is green, teal, cyan, blue, indigo or purple; teal otherwise), so it is never
+ * near white, near black, a skin tone or a warm hue that could read as a painted face. The first
+ * screen (near black, with white eyes and a white mouth on a human head) read as blackface (owner,
+ * 2026-11-29); a pale screen could read as a white mask on a dark face.
+ */
 
 /**
- * Colours of the designed face: on the dark screen ("plate") and drawn on the skin ("drawn").
- * light: whites of the eyes; dark: pupils; ink: lines (brows, mouth, dots, lids).
+ * The screens: accent colour → glass (top and bottom of its gradient), ink (the graphics: lines and
+ * pupils), light (the eyes' whites, a light tint of the glass).
+ */
+const SCREENS = Object.freeze({
+    teal: Object.freeze({glass: Object.freeze(['#4fd1c1', '#1e9e8f']), ink: '#062f2a', light: '#c2f2ec'}),
+    cyan: Object.freeze({glass: Object.freeze(['#5fd3ea', '#1fa6c4']), ink: '#05303b', light: '#c8f1fa'}),
+    blue: Object.freeze({glass: Object.freeze(['#6aa8f5', '#2f74d6']), ink: '#071d3d', light: '#d0e4fd'}),
+    indigo: Object.freeze({glass: Object.freeze(['#8a95ec', '#5160c8']), ink: '#0e1238', light: '#dadff9'}),
+    purple: Object.freeze({glass: Object.freeze(['#b989e6', '#8a4fc4']), ink: '#250b3a', light: '#ecdcf9'}),
+    green: Object.freeze({glass: Object.freeze(['#6fd08a', '#2f9e55']), ink: '#07301a', light: '#cff3d9'}),
+});
+
+/**
+ * The screen of an accent colour (teal for an accent with no screen of its own).
+ *
+ * @param {string} accent Accent colour name.
+ * @returns {Object} A SCREENS entry.
+ */
+export const screenOf = (accent) => (Object.prototype.hasOwnProperty.call(SCREENS, accent) ? SCREENS[accent] : SCREENS.teal);
+
+/** The plain look's visor band: pale glass. */
+const VISOR_COLOUR = '#d6edf8';
+
+/** The bezel round the glass: its face, and the line at its inner and outer edges. */
+const SCREEN_BEZEL = Object.freeze(['#aeb8c2', '#56636f']);
+
+/** Width of the bezel (face canvas px). */
+const SCREEN_BEZEL_WIDTH = 12;
+
+/** Corner radius of the screen (face canvas px). */
+const SCREEN_CORNER = 26;
+
+/** Size of one LED pixel of the screen's graphics (face canvas px). */
+const SCREEN_PIXEL = 3;
+
+/**
+ * Colours of the designed face: on the face screen ("plate", see faceInks()) and drawn on the skin
+ * ("drawn"). light: whites of the eyes; dark: pupils; ink: lines (brows, mouth, dots, lids); glass:
+ * the screen under them (plate only).
  */
 const FACE_INKS = Object.freeze({
-    plate: Object.freeze({light: FACE_COLOUR, dark: SCREEN_COLOUR, ink: FACE_COLOUR}),
     drawn: Object.freeze({light: '#ffffff', dark: '#2a211c', ink: '#2a211c'}),
 });
+
+/**
+ * The inks of a face style for an accent colour.
+ *
+ * @param {boolean} drawn Drawn on the skin.
+ * @param {string} accent Accent colour name.
+ * @returns {Object} {light, dark, ink, glass}
+ */
+const faceInks = (drawn, accent) => {
+    if (drawn) {
+        return FACE_INKS.drawn;
+    }
+    const screen = screenOf(accent);
+    return {light: screen.light, dark: screen.ink, ink: screen.ink, glass: mixHex(screen.glass[0], screen.glass[1], 0.5)};
+};
 
 /** Colour of the glasses frame. */
 const GLASSES_COLOUR = '#202326';
@@ -2111,8 +2168,139 @@ export const createAvatar = (THREE, appearance, options) => {
         (0.5 - (y - SCREEN_Y) / SCREEN_HEIGHT) * FACE_HEIGHT,
     ];
 
-    // One branch per part of the face, each short.
-    // eslint-disable-next-line complexity
+    /**
+     * The face screen's glass and bezel: a rounded rectangle of coloured glass, brighter towards the
+     * top, in a heavy grey bezel with an edge line, filling the face canvas.
+     *
+     * @param {CanvasRenderingContext2D} ctx Face canvas context.
+     * @param {Object} screen A SCREENS entry.
+     */
+    const drawGlass = (ctx, screen) => {
+        const b = SCREEN_BEZEL_WIDTH;
+        ctx.fillStyle = SCREEN_BEZEL[1];
+        roundRect(ctx, 0, 0, FACE_WIDTH, FACE_HEIGHT, SCREEN_CORNER);
+        ctx.fill();
+        ctx.fillStyle = SCREEN_BEZEL[0];
+        roundRect(ctx, 1.5, 1.5, FACE_WIDTH - 3, FACE_HEIGHT - 3, SCREEN_CORNER - 1.5);
+        ctx.fill();
+        ctx.fillStyle = SCREEN_BEZEL[1];
+        roundRect(ctx, b - 1.5, b - 1.5, FACE_WIDTH - 2 * b + 3, FACE_HEIGHT - 2 * b + 3, SCREEN_CORNER - b + 1.5);
+        ctx.fill();
+        const glass = typeof ctx.createLinearGradient === 'function' ? ctx.createLinearGradient(0, b, 0, FACE_HEIGHT - b) : null;
+        if (glass) {
+            glass.addColorStop(0, screen.glass[0]);
+            glass.addColorStop(1, screen.glass[1]);
+        }
+        ctx.fillStyle = glass || screen.glass[1];
+        roundRect(ctx, b, b, FACE_WIDTH - 2 * b, FACE_HEIGHT - 2 * b, SCREEN_CORNER - b);
+        ctx.fill();
+    };
+
+    // The features at LED resolution: drawn on the face canvas, taken down to one pixel per LED, then
+    // shown again in blocks on the glass, with a faint grid between the LEDs.
+    const ledcanvas = makeCanvas(Math.ceil(FACE_WIDTH / SCREEN_PIXEL), Math.ceil(FACE_HEIGHT / SCREEN_PIXEL));
+
+    /**
+     * Put what is drawn on the face canvas onto the screen as display graphics: the glass and bezel
+     * under it, the drawing in LED pixels, and the LED grid.
+     *
+     * @param {CanvasRenderingContext2D} ctx Face canvas context (holding the features on a clear canvas).
+     * @param {Object} screen A SCREENS entry.
+     */
+    const showOnScreen = (ctx, screen) => {
+        const led = ledcanvas.getContext('2d');
+        if (!led || typeof ctx.drawImage !== 'function') {
+            return;
+        }
+        led.clearRect(0, 0, ledcanvas.width, ledcanvas.height);
+        led.imageSmoothingEnabled = true;
+        led.drawImage(facecanvas, 0, 0, ledcanvas.width, ledcanvas.height);
+        // Keep nothing outside the screen's rounded corners, then cover the sharp drawing with the glass.
+        ctx.save();
+        ctx.globalCompositeOperation = 'destination-in';
+        ctx.fillStyle = '#ffffff';
+        roundRect(ctx, 0, 0, FACE_WIDTH, FACE_HEIGHT, SCREEN_CORNER);
+        ctx.fill();
+        ctx.restore();
+        drawGlass(ctx, screen);
+        const b = SCREEN_BEZEL_WIDTH;
+        ctx.save();
+        roundRect(ctx, b, b, FACE_WIDTH - 2 * b, FACE_HEIGHT - 2 * b, SCREEN_CORNER - b);
+        ctx.clip();
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(ledcanvas, 0, 0, ledcanvas.width, ledcanvas.height, 0, 0,
+            ledcanvas.width * SCREEN_PIXEL, ledcanvas.height * SCREEN_PIXEL);
+        ctx.strokeStyle = screen.glass[0];
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        for (let x = SCREEN_PIXEL; x < FACE_WIDTH; x += SCREEN_PIXEL) {
+            ctx.moveTo(x, 0);
+            ctx.lineTo(x, FACE_HEIGHT);
+        }
+        for (let y = SCREEN_PIXEL; y < FACE_HEIGHT; y += SCREEN_PIXEL) {
+            ctx.moveTo(0, y);
+            ctx.lineTo(FACE_WIDTH, y);
+        }
+        ctx.stroke();
+        ctx.restore();
+    };
+
+    /**
+     * Draw the designed face: skin details, stubble, eyes, brows (a nose when drawn on the skin) and a
+     * mouth; the face module draws what it knows, this builder the first version's styles.
+     *
+     * @param {CanvasRenderingContext2D} ctx Face canvas context.
+     * @param {Object} style The appearance.
+     * @param {boolean} drawn On the skin (false: for the screen).
+     * @param {Object} inks FACE_INKS entry.
+     */
+    const drawFeatures = (ctx, style, drawn, inks) => {
+        const placed = faceHeights(style);
+        const env = {px: facePixel, eye: {x: EYE_X, y: placed.EYE_Y}, noseY: placed.NOSE_Y, mouthY: placed.MOUTH_Y,
+            gaze: gazeshown,
+            feature: FEATURE, drawn: drawn, inks: inks, skin: faceskin,
+            hair: HAIR_COLOURS[style.haircolor] || HAIR_COLOURS.brown, look: style, width: FACE_WIDTH, height: FACE_HEIGHT};
+        FACE.drawSkin(ctx, env);
+        if (!outfit) {
+            // Tattoos on the cheeks, the chin or the whole face (live/avatartattoo-lazy), under the features.
+            TATTOO.drawFaceTattoos(ctx, env);
+        }
+        // Stubble is 3D when the hair module draws beards; the first version's shadow otherwise.
+        if (!FACE.drawStubble(ctx, env) && style.beard === 'stubble' && !(HAIR.APPEARANCE.beard &&
+                HAIR.APPEARANCE.beard.values.indexOf('stubble') >= 0)) {
+            drawStubble(ctx, drawn ? HAIR_COLOURS[style.haircolor] : mixHex(HAIR_COLOURS[style.haircolor], inks.ink, 0.4));
+        }
+        if (eyesclosed) {
+            if (!FACE.drawClosedEyes(ctx, env)) {
+                drawClosedEyes(ctx, inks);
+            }
+        } else if (!FACE.drawEyes(ctx, env)) {
+            drawEyes(ctx, style.eyes, inks);
+        }
+        if (!FACE.drawBrows(ctx, env)) {
+            drawBrows(ctx, style.brows, inks);
+        }
+        if (drawn && !FACE.drawNose(ctx, env)) {
+            drawNose(ctx, style.nose);
+        }
+        const [mx, my] = facePixel(0, MOUTH_Y);
+        if (FACE.drawMouth(ctx, env, mouthshown)) {
+            return;
+        }
+        drawScaled(ctx, mx, my, FEATURE.mouth, () => {
+            if (mouthshown > 0) {
+                drawOpenMouth(ctx, mx, my, mouthshown, inks);
+            } else {
+                ctx.strokeStyle = inks.ink;
+                ctx.lineWidth = 6;
+                ctx.lineCap = 'round';
+                ctx.beginPath();
+                ctx.arc(mx, my - 14, 26, Math.PI * 0.22, Math.PI * 0.78);
+                ctx.stroke();
+            }
+        });
+    };
+
     const drawFace = () => {
         const ctx = facecanvas.getContext('2d');
         if (!ctx) {
@@ -2122,13 +2310,12 @@ export const createAvatar = (THREE, appearance, options) => {
         const style = look || DEFAULT_APPEARANCE;
         // A drawn face has no screen: the canvas stays clear (the material cuts it out) round the lines.
         const drawn = !!look && style.face === 'drawn';
-        const inks = drawn ? FACE_INKS.drawn : FACE_INKS.plate;
-        if (!drawn) {
-            ctx.fillStyle = SCREEN_COLOUR;
-            roundRect(ctx, 0, 0, FACE_WIDTH, FACE_HEIGHT, 26);
-            ctx.fill();
-        }
+        const screen = screenOf(style.accent);
+        const inks = faceInks(drawn, style.accent);
         if (picture) {
+            if (!drawn) {
+                drawGlass(ctx, screen);
+            }
             // Round badge, cropped to fill the circle.
             const cx = FACE_WIDTH / 2;
             const cy = FACE_HEIGHT / 2;
@@ -2154,53 +2341,10 @@ export const createAvatar = (THREE, appearance, options) => {
             ctx.arc(cx, cy, radius, 0, Math.PI * 2);
             ctx.stroke();
         } else {
-            // Designed face: skin details, stubble, eyes, brows (a nose when drawn on the skin) and a
-            // mouth; the face module draws what it knows, this builder the first version's styles.
-            const placed = faceHeights(style);
-            const env = {px: facePixel, eye: {x: EYE_X, y: placed.EYE_Y}, noseY: placed.NOSE_Y, mouthY: placed.MOUTH_Y,
-                gaze: gazeshown,
-                feature: FEATURE, drawn: drawn, inks: inks, skin: faceskin,
-                hair: HAIR_COLOURS[style.haircolor] || HAIR_COLOURS.brown, look: style, width: FACE_WIDTH, height: FACE_HEIGHT};
-            FACE.drawSkin(ctx, env);
-            if (!outfit) {
-                // Tattoos on the cheeks, the chin or the whole face (live/avatartattoo-lazy), under the features.
-                TATTOO.drawFaceTattoos(ctx, env);
+            drawFeatures(ctx, style, drawn, inks);
+            if (!drawn) {
+                showOnScreen(ctx, screen);
             }
-            // Stubble is 3D when the hair module draws beards; the first version's shadow otherwise.
-            if (!FACE.drawStubble(ctx, env) && style.beard === 'stubble' && !(HAIR.APPEARANCE.beard &&
-                    HAIR.APPEARANCE.beard.values.indexOf('stubble') >= 0)) {
-                drawStubble(ctx, drawn ? HAIR_COLOURS[style.haircolor] : mixHex(HAIR_COLOURS[style.haircolor], '#ffffff', 0.3));
-            }
-            if (eyesclosed) {
-                if (!FACE.drawClosedEyes(ctx, env)) {
-                    drawClosedEyes(ctx, inks);
-                }
-            } else if (!FACE.drawEyes(ctx, env)) {
-                drawEyes(ctx, style.eyes, inks);
-            }
-            if (!FACE.drawBrows(ctx, env)) {
-                drawBrows(ctx, style.brows, inks);
-            }
-            if (drawn && !FACE.drawNose(ctx, env)) {
-                drawNose(ctx, style.nose);
-            }
-            const [mx, my] = facePixel(0, MOUTH_Y);
-            if (FACE.drawMouth(ctx, env, mouthshown)) {
-                facetexture.needsUpdate = true;
-                return;
-            }
-            drawScaled(ctx, mx, my, FEATURE.mouth, () => {
-                if (mouthshown > 0) {
-                    drawOpenMouth(ctx, mx, my, mouthshown, inks);
-                } else {
-                    ctx.strokeStyle = inks.ink;
-                    ctx.lineWidth = 6;
-                    ctx.lineCap = 'round';
-                    ctx.beginPath();
-                    ctx.arc(mx, my - 14, 26, Math.PI * 0.22, Math.PI * 0.78);
-                    ctx.stroke();
-                }
-            });
         }
         facetexture.needsUpdate = true;
     };
@@ -2406,7 +2550,7 @@ export const createAvatar = (THREE, appearance, options) => {
 
     /**
      * Draw stubble on the lower face: a soft shadow along the jaw and the lower cheeks, in a tint of
-     * the hair colour that shows on the dark screen.
+     * the hair colour that shows on the screen.
      *
      * The shadow is one smooth elliptical radial gradient (STUBBLE_STOPS: clear in the middle, where
      * the mouth is, then a soft band round it), so it has no rings and never covers the mouth. It
@@ -2999,6 +3143,10 @@ export const createAvatar = (THREE, appearance, options) => {
      */
     // eslint-disable-next-line complexity
     const buildFeatures = (style, shape, skin, hairmaterial) => {
+        if (style.face !== 'drawn') {
+            // The face screen is a device: no nose of skin stands on its glass.
+            style = Object.assign({}, style, {nose: 'none'});
+        }
         const depth = screenFrame(shape).c;
         const ext = headExtent(shape);
         const beard = HAIR.buildBeard(kit(), style.beard, shape, {material: hairmaterial, skin: skin, look: style});
@@ -3036,8 +3184,8 @@ export const createAvatar = (THREE, appearance, options) => {
                 geometry = new THREE.SphereGeometry(0.0075, 8, 6);
                 geometry.scale(1, 0.85, 1);
             }
-            // The skin tone, lit softly (it glows a little in its own colour), so a small nose in
-            // front of the dark screen reads as skin, not as a dark ball.
+            // The skin tone, lit softly (it glows a little in its own colour), so a small nose reads
+            // as skin, not as a dark ball.
             const nosematerial = bm(new THREE.MeshStandardMaterial({color: skin.color.clone(),
                 emissive: skin.color.clone(), emissiveIntensity: 0.35, roughness: 0.9, metalness: 0}));
             nose = new THREE.Mesh(bg(geometry), nosematerial);
@@ -3452,7 +3600,9 @@ export const createAvatar = (THREE, appearance, options) => {
      */
     const buildPlain = (skin) => {
         headparts.add(new THREE.Mesh(bg(new THREE.SphereGeometry(HEAD_RADIUS, 24, 16)), skin));
-        const visormaterial = bm(new THREE.MeshStandardMaterial({color: 0x1b1f24, roughness: 0.3, metalness: 0.2}));
+        // A pale glass band, lit a little from within (never a dark band across a face).
+        const visormaterial = bm(new THREE.MeshStandardMaterial({color: VISOR_COLOUR, emissive: VISOR_COLOUR,
+            emissiveIntensity: 0.35, roughness: 0.25, metalness: 0.1}));
         const visor = new THREE.Mesh(bg(new THREE.CylinderGeometry(HEAD_RADIUS * 1.02, HEAD_RADIUS * 1.02, 0.05, 24, 1,
             true, Math.PI * 0.7, Math.PI * 0.6)), visormaterial);
         visor.position.y = 0.02;
@@ -3541,8 +3691,11 @@ export const createAvatar = (THREE, appearance, options) => {
         }
         accessories = look ? ACC.buildAccessories(kit(), look, {body: BODIES[bodyshape] || BODIES.capsule, shape: shape,
             accent: accentcss, torso: torso ? torso.group : null, head: headparts, root: group}) : null;
-        facescreen.geometry = bg(screenGeometry(shape, 0, !!look));
-        videoscreen.geometry = bg(screenGeometry(shape, 0.002, !!look));
+        // A drawn face lies on the skin, bent with the face; the face screen is a device, a plain rounded
+        // rectangle standing in front of the face, not bent to its outline.
+        const bent = !!look && look.face === 'drawn';
+        facescreen.geometry = bg(screenGeometry(shape, 0, bent));
+        videoscreen.geometry = bg(screenGeometry(shape, 0.002, bent));
         dress();
         inert(group);
         drawFace();

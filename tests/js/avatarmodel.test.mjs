@@ -220,12 +220,13 @@ test('the choices are the allowed values of the contract', () => {
 });
 
 test('the defaults are those of the contract and are frozen', () => {
-    // The first versions' keys keep their defaults (the look of the first version); every key a module adds
+    // The first versions' keys keep their defaults (the look of the first version) but the face, drawn on the
+    // skin since 2026-11-29 (the owner: the first, dark screen face read as blackface); every key a module adds
     // has the module's default.
     const first = {
         schema: SCHEMA, body: 'capsule', head: 'round', color: 'blue', accent: 'grey', hair: 'none',
         haircolor: 'brown', glasses: false, hat: 'none', picture: true, skin: 'match', eyes: 'dots', brows: 'none',
-        nose: 'none', ears: false, beard: 'none', outfit: 'none', hands: 'natural', handcolor: 'skin', face: 'plate',
+        nose: 'none', ears: false, beard: 'none', outfit: 'none', hands: 'natural', handcolor: 'skin', face: 'drawn',
     };
     const added = {};
     Object.keys(MODULE_KEYS).filter((key) => !(key in first)).forEach((key) => {
@@ -510,6 +511,8 @@ globalThis.document = {
     createElement: () => {
         const canvas = {width: 0, height: 0, log: []};
         canvas.getContext = () => context(canvas.log);
+        // A canvas drawn onto another (the face screen's LED pixels) is logged by its size, not its whole log.
+        canvas.toJSON = () => ({canvas: [canvas.width, canvas.height]});
         canvases.push(canvas);
         return canvas;
     },
@@ -801,7 +804,8 @@ test('the face layout: a choice of named layouts, balanced by default, also for 
 });
 
 test('the default design draws the first version: round head, no features, the same face', () => {
-    const {avatar, ops} = build(design({}));
+    // The first version's face on the screen (the default face is drawn on the skin since 2026-11-29).
+    const {avatar, ops} = build(design({face: 'plate'}));
     const skull = avatar.group.getObjectByName('skull');
     assert.equal(skull.geometry.type, 'SphereGeometry');
     assert.equal(skull.geometry.parameters.widthSegments, 20);
@@ -819,8 +823,10 @@ test('the default design draws the first version: round head, no features, the s
     assert.equal(ellipses.length, 2, 'two eyes');
     ellipses.forEach((op) => assert.deepEqual(op.slice(3, 5), [10, 13], 'dot eyes'));
     // The smile is one stroked curve (the face module draws it as a polyline; it was an arc).
-    assert.equal(names.filter((name) => name === 'stroke').length, 1, 'only the smile: no brows');
-    assert.equal(names.filter((name) => name === 'quadraticCurveTo').length, 4, 'only the screen corners');
+    assert.equal(names.filter((name) => name === 'stroke').length, 2, 'only the smile and the LED grid: no brows');
+    // Six rounded rectangles: the cut to the screen, the bezel's edge, face and inner edge, the glass and
+    // the LED area.
+    assert.equal(names.filter((name) => name === 'quadraticCurveTo').length, 24, 'only the screen corners');
     avatar.dispose();
     // A design saved before the new keys builds the same parts and draws the same face as the same design
     // with every new key at its default.
@@ -837,30 +843,83 @@ test('the default design draws the first version: round head, no features, the s
 
 test('eyes, brows and stubble are drawn on the designed face', () => {
     const count = (ops, name) => ops.filter((op) => op[0] === name).length;
-    const base = build(design({})).ops;
-    const round = build(design({eyes: 'round'})).ops;
+    // On the face screen, as the first versions drew them.
+    const screen = (changes) => design({face: 'plate', ...changes});
+    const base = build(screen({})).ops;
+    const round = build(screen({eyes: 'round'})).ops;
     // The smile is a stroked polyline now (avatarface.js drawMouth), no longer an arc.
     assert.equal(count(round, 'arc'), 6, 'eye, pupil and highlight twice');
-    const almond = build(design({eyes: 'almond'})).ops.filter((op) => op[0] === 'ellipse');
+    const almond = build(screen({eyes: 'almond'})).ops.filter((op) => op[0] === 'ellipse');
     assert.equal(almond.length, 2);
     assert.ok(almond[0][5] !== 0 && almond[0][5] === -almond[1][5], 'almond eyes slant, mirrored');
-    const sleepy = build(design({eyes: 'sleepy'})).ops;
-    assert.equal(count(sleepy, 'stroke'), 1 + 2, 'two lids and the smile');
+    const sleepy = build(screen({eyes: 'sleepy'})).ops;
+    assert.equal(count(sleepy, 'stroke'), count(base, 'stroke') + 2, 'two lids, the smile and the LED grid');
     ['thin', 'thick', 'arched'].forEach((brows) => {
-        const ops = build(design({brows})).ops;
+        const ops = build(screen({brows})).ops;
         assert.equal(count(ops, 'stroke'), count(base, 'stroke') + 2, brows);
     });
-    const thick = build(design({brows: 'thick'})).ops;
+    const thick = build(screen({brows: 'thick'})).ops;
     assert.ok(thick.some((op) => op[0] === 'set' && op[1] === 'lineWidth' && op[2] === 7));
-    const arched = build(design({brows: 'arched'})).ops;
-    assert.equal(count(arched, 'quadraticCurveTo'), 4 + 2, 'arched brows are curves');
+    const arched = build(screen({brows: 'arched'})).ops;
+    assert.equal(count(arched, 'quadraticCurveTo'), count(base, 'quadraticCurveTo') + 2, 'arched brows are curves');
     // Stubble is 3D on the jaw now (the hair module's beards; its own test): the face canvas draws no
     // shadow for it, so it is not drawn twice. The first version's shadow stays exported for a builder
     // without the hair module (STUBBLE_STOPS, stubbleBand()).
-    const stubble = build(design({beard: 'stubble', haircolor: 'black'})).ops;
+    const stubble = build(screen({beard: 'stubble', haircolor: 'black'})).ops;
     assert.equal(count(stubble, 'createRadialGradient'), count(base, 'createRadialGradient'), 'no canvas stubble');
     assert.ok(STUBBLE_STOPS.length >= 3 && stubbleBand(0, 0).rx > 0);
     assert.deepEqual(build(design({beard: 'stubble'})).ops, build(design({beard: 'stubble'})).ops);
+});
+
+test('the face is drawn on the skin unless a design chose the screen, and the screen is coloured glass', () => {
+    // The owner (2026-11-29): the first screen face, near black with white eyes and a white mouth on a human head,
+    // read as blackface. A look that does not say which face it has gets the drawn face.
+    assert.equal(DEFAULT_APPEARANCE.face, 'drawn');
+    assert.equal(cleanAppearance({schema: SCHEMA}).face, 'drawn');
+    assert.equal(cleanAppearance({schema: SCHEMA, skin: 'brown', hair: 'afro'}).face, 'drawn');
+    assert.equal(cleanAppearance({schema: SCHEMA, face: 'screen'}).face, 'drawn');
+    assert.equal(parseAppearance(JSON.stringify({schema: SCHEMA, skin: 'deep'})).face, 'drawn');
+    assert.equal(cleanAppearance({schema: SCHEMA, face: 'plate'}).face, 'plate');
+    const hsl = (hex) => new THREE.Color(hex).getHSL({}, THREE.SRGBColorSpace);
+    const colours = (ops, what) => ops.filter((op) => op[0] === 'set' && op[1] === what && typeof op[2] === 'string')
+        .map((op) => op[2]);
+    Object.keys(SKIN_TONES).concat(['match']).forEach((skin) => {
+        Object.keys(COLOURS).forEach((accent) => {
+            const eyes = ['dots', 'round', 'almond', 'sleepy'][Object.keys(COLOURS).indexOf(accent) % 4];
+            const {avatar, ops} = build(design({face: 'plate', skin, accent, eyes, hair: 'afro', haircolor: 'black'}));
+            const what = `${skin} ${accent} ${eyes}`;
+            // The features are drawn, cut to the screen, then the screen goes over them (a grey bezel and the
+            // glass) with the features again as LED pixels on it.
+            const cut = ops.findIndex((op) => op[0] === 'set' && op[1] === 'globalCompositeOperation' && op[2] === 'destination-in');
+            assert.ok(cut > 0, `${what}: cut to the screen`);
+            assert.ok(ops.slice(cut).some((op) => op[0] === 'drawImage'), `${what}: LED pixels`);
+            // The glass: a lit, saturated, cool colour (green to purple), never near white, near black, a skin
+            // tone or a warm hue.
+            const stops = ops.filter((op) => op[0] === 'addColorStop').map((op) => hsl(op[2]));
+            assert.ok(stops.length >= 2, `${what}: glass`);
+            stops.forEach((c) => {
+                assert.ok(c.h > 0.3 && c.h < 0.8 && c.s > 0.4 && c.l > 0.35 && c.l < 0.75, `${what}: glass ${JSON.stringify(c)}`);
+            });
+            // The lines are dark on it: brows, lids and the mouth in the display's ink; never the first screen's
+            // near-black ground with white lines.
+            const fills = colours(ops, 'fillStyle');
+            assert.ok(!fills.includes('#1b1f24') && !colours(ops, 'strokeStyle').includes('#e8f4ff'), `${what}: not the old screen`);
+            const grid = ops.slice(cut).filter((op) => op[0] === 'set' && op[1] === 'strokeStyle').map((op) => op[2]);
+            colours(ops.slice(0, cut), 'strokeStyle').filter((c) => c.startsWith('#') && !grid.includes(c))
+                .forEach((c) => assert.ok(hsl(c).l < 0.5, `${what}: line ${c}`));
+            avatar.dispose();
+        });
+    });
+    // The plain look (no design): a pale glass visor band, not a dark one.
+    const plain = createAvatar(THREE, null, {seed: 'p'});
+    const visors = [];
+    plain.group.traverse((o) => {
+        if (o.isMesh && o.geometry && o.geometry.type === 'CylinderGeometry' && o.material && o.material.color) {
+            visors.push(o.material.color.getHSL({}, THREE.SRGBColorSpace).l);
+        }
+    });
+    assert.ok(visors.length > 0 && visors.every((l) => l > 0.7), `visor lightness ${visors}`);
+    plain.dispose();
 });
 
 test('every value of every face key draws its own face, on the plate and on the skin', () => {
@@ -876,7 +935,8 @@ test('every value of every face key draws its own face, on the plate and on the 
                 // hair colour (brown by default), and a gloss (the natural lip shade) is drawn on the skin only
                 // (avatarface.js drawMouth: `env.drawn`).
                 const same = seen.get(drawing);
-                const allowed = (key === 'browcolor' && [same, value].sort().join() === 'brown,hair') ||
+                // On the face screen every brow is in the display's ink.
+                const allowed = (key === 'browcolor' && (face === 'plate' || [same, value].sort().join() === 'brown,hair')) ||
                     (key === 'lips' && face === 'plate' && [same, value].sort().join() === 'gloss,none');
                 assert.ok(same === undefined || allowed, `${face} ${key}: ${value} is drawn like ${same}`);
                 seen.set(drawing, value);
@@ -954,7 +1014,9 @@ test('every nose stands in front of the face screen; beards are small and in the
         ['plate', 'drawn'].forEach((face) => {
             const {avatar} = build(design({beard, face, skin: 'light'}));
             const found = ['beardface', 'beardlower'].map((name) => avatar.group.getObjectByName(name)).filter(Boolean);
-            assert.ok(found.length > 0, `${beard}: built`);
+            // The face screen carries no hair: on the plate only the parts round the jaw are built.
+            assert.ok(face === 'plate' || found.length > 0, `${beard}: built`);
+            assert.ok(face === 'drawn' || !avatar.group.getObjectByName('beardface'), `${beard}: nothing on the screen`);
             const count = found.reduce((n, part) => n + triangles(part), 0);
             const draws = found.reduce((n, part) => n + drawCalls(part), 0);
             assert.ok(count <= 1500 && draws <= 2, `${beard} ${face}: ${count} triangles, ${draws} draw calls`);
@@ -1243,7 +1305,7 @@ test('hair that leaves the ears free is cut round them', () => {
     assert.ok(beside(true) < beside(false), 'cut round the ears');
 });
 
-test('light skin stays warm, the nose is small and in the skin tone, the moustache has a light rim', () => {
+test('light skin stays warm, the nose is small and in the skin tone, no hair or nose on the face screen', () => {
     ['porcelain', 'fair', 'light'].forEach((skin) => {
         const {avatar} = build(design({skin}));
         const material = avatar.group.getObjectByName('skull').material;
@@ -1264,14 +1326,19 @@ test('light skin stays warm, the nose is small and in the skin tone, the moustac
         assert.ok(part.material.emissiveIntensity > 0, `${nose}: soft shading`);
         avatar.dispose();
     });
-    // On the plate the moustache sits on the dark screen over a pale rim of the hair colour, so it shows in every
-    // hair colour, black too: the hair module draws it in the vertex colours of the beard mesh.
+    // The face screen is a device: no moustache, patch under the lip or nose stands on its glass (2026-11-29);
+    // on the skin they are there.
     Object.keys(HAIR_COLOURS).forEach((haircolor) => {
-        const {avatar} = build(design({beard: 'moustache', haircolor}));
-        const light = vertexColours(avatar.group.getObjectByName('beardface'))
-            .filter((c) => new THREE.Color(...c).getHSL({}, THREE.SRGBColorSpace).l > 0.5);
-        assert.ok(light.length > 0, `${haircolor}: a light rim`);
-        avatar.dispose();
+        ['moustache', 'goatee', 'full'].forEach((beard) => {
+            const plate = build(design({beard, haircolor, nose: 'pointed', face: 'plate'})).avatar;
+            assert.equal(plate.group.getObjectByName('beardface'), undefined, `${haircolor} ${beard}: none on the screen`);
+            assert.equal(plate.group.getObjectByName('nose'), undefined, `${haircolor} ${beard}: no nose on the screen`);
+            plate.dispose();
+            const drawn = build(design({beard, haircolor, nose: 'pointed', face: 'drawn'})).avatar;
+            assert.ok(drawn.group.getObjectByName('beardface'), `${haircolor} ${beard}: on the skin`);
+            assert.ok(drawn.group.getObjectByName('nose'), `${haircolor} ${beard}: a nose on the skin`);
+            drawn.dispose();
+        });
     });
 });
 
@@ -4136,13 +4203,14 @@ test('accessories: bracelets and anklets ride the joints through a walk, and not
 
 test('every moustache sits between the nose base and the mouth line, on every head shape, layout and face style', () => {
     // The owner's bug (2026-11-28): after the face rebalance the moustaches sat on the mouth. Measured on the
-    // facial hair's red vertices (a red beard, so neither the skin it fades into nor the plate's rim counts):
+    // facial hair's red vertices (a red beard, so the skin it fades into does not count; the face screen carries no
+    // facial hair, so only the drawn face is measured):
     // across the nose's width the top stays under the nose base; across the whole width the bottom stays
     // above the mouth line's top (half a millimetre allowed at a drooping end).
     const wrong = [];
     const heads = CHOICES.head;
     const layouts = CHOICES.facelayout;
-    [['drawn', layouts], ['plate', ['balanced']]].forEach(([face, list]) => {
+    [['drawn', layouts]].forEach(([face, list]) => {
         heads.forEach((head) => {
             list.forEach((layout) => {
                 ['moustache', 'pencil', 'chevron', 'handlebar', 'walrus', 'horseshoe', 'goatee', 'full'].forEach((beard) => {

@@ -25,8 +25,9 @@
  *   the first version's drawing). env (FaceEnv) gives the layout and colours:
  *   {px(x, y) → [px, py] canvas pixel of a head point (m, from the head centre, y up), eye: {x, y}
  *   (m, the right eye; the left is at -x), noseY, mouthY (m; all from faceLayout()), feature: {eye, mouth, nose} (scale of
- *   each feature), drawn (true: on the skin; false: light lines on the dark face screen), inks
- *   ({light, dark, ink} colours of this face style), skin, hair ('#rrggbb'), look (the clean
+ *   each feature), drawn (true: on the skin; false: for the face screen, dark display graphics on
+ *   coloured glass), inks ({light, dark, ink, glass} colours of this face style; glass: the screen under
+ *   them), skin, hair ('#rrggbb'), look (the clean
  *   appearance), width, height (canvas px), gaze ([x, y], -1..1 each: where the eyes look, + to the canvas's right
  *   and down; optional, [0, 0] ahead)}.
  *   drawSkin(ctx, env) first (under the features), then drawStubble, drawEyes or drawClosedEyes
@@ -512,14 +513,18 @@ const sequence = (seed) => {
  */
 const palette = (env) => {
     const inks = env.inks || {light: '#ffffff', dark: '#2a211c', ink: '#2a211c'};
-    const skin = env.skin || '#c99266';
+    const glass = inks.glass || '#37b8a8';
+    // On the screen, marks of the skin (freckles, moles, patches, blush) are display graphics too: a
+    // pale tint of the ink on the glass, never a skin colour.
+    const skin = env.drawn ? env.skin || '#c99266' : mix(glass, inks.ink, 0.3);
     return {
         ink: inks.ink,
         light: inks.light,
         dark: inks.dark,
+        glass: glass,
         skin: skin,
-        // Lines on the skin: a deeper shade of it; on the screen: a dim light line.
-        shade: env.drawn ? mix(skin, '#2b1a12', lightness(skin) > 0.45 ? 0.3 : 0.4) : mix(inks.light, inks.dark, 0.45),
+        // Lines on the skin: a deeper shade of it; on the screen: a softer ink line.
+        shade: env.drawn ? mix(skin, '#2b1a12', lightness(skin) > 0.45 ? 0.3 : 0.4) : mix(inks.ink, glass, 0.45),
         mouth: env.drawn ? '#4a1c20' : inks.dark,
         teeth: env.drawn ? '#fbfaf6' : inks.light,
     };
@@ -666,13 +671,12 @@ const drawLashes = (ctx, at, count, length, up) => {
  * @param {CanvasRenderingContext2D} ctx Context.
  * @param {Object} e Eye spec.
  * @param {Object} m MAKEUP entry.
- * @param {boolean} drawn On the skin (false: on the dark screen, where a dark shadow is lifted so it shows).
  */
-const drawShadow = (ctx, e, m, drawn = true) => {
+const drawShadow = (ctx, e, m) => {
     if (!m.shadow) {
         return;
     }
-    const shadow = drawn ? m.shadow : mix(m.shadow, '#ffffff', lightness(m.shadow) < 0.4 ? 0.45 : 0.12);
+    const shadow = m.shadow;
     const p = (e.peak || 0) * e.w;
     const top = Math.max(e.up, 7) * 1.33 + 9;
     ctx.fillStyle = shadow;
@@ -892,7 +896,7 @@ const drawOldEye = (ctx, env, style, centre, c) => {
         ctx.beginPath();
         ctx.arc(0, 0, 7.5, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = env.drawn ? '#ffffff' : c.dark;
+        ctx.fillStyle = '#ffffff';
         ctx.beginPath();
         ctx.arc(2.6, -2.6, 2.3, 0, Math.PI * 2);
         ctx.fill();
@@ -1025,7 +1029,7 @@ export const drawEyes = (ctx, env) => {
     const e = eyeSpec(style);
     eyeCentres(env).forEach((centre) => {
         if (m) {
-            inEye(ctx, env, centre, e.tilt, () => drawShadow(ctx, e, m, env.drawn));
+            inEye(ctx, env, centre, e.tilt, () => drawShadow(ctx, e, m));
         }
         if (OLD_EYES[style]) {
             drawOldEye(ctx, env, style, centre, c);
@@ -1055,7 +1059,7 @@ export const drawClosedEyes = (ctx, env) => {
     eyeCentres(env).forEach((centre) => {
         inEye(ctx, env, centre, old ? 0 : e.tilt, () => {
             if (m) {
-                drawShadow(ctx, e, m, env.drawn);
+                drawShadow(ctx, e, m);
             }
             ctx.strokeStyle = c.ink;
             ctx.lineCap = 'round';
@@ -1078,8 +1082,8 @@ export const drawClosedEyes = (ctx, env) => {
 };
 
 /**
- * The brow colour: the hair colour (or the chosen one), deepened a little on the skin; a light
- * tint of it on the dark screen, so every colour shows.
+ * The brow colour: the hair colour (or the chosen one), deepened a little on the skin; on the face
+ * screen the display's ink, like every line there.
  *
  * @param {Object} env FaceEnv.
  * @param {Object} c palette().
@@ -1088,7 +1092,7 @@ export const drawClosedEyes = (ctx, env) => {
 const browColour = (env, c) => {
     const name = pick(env, 'browcolor');
     const hair = HAIR_HEX[name] || env.hair || '#5d3a1a';
-    return env.drawn ? mix(hair, '#1a1210', 0.18) : mix(hair, c.light, 0.68);
+    return env.drawn ? mix(hair, '#1a1210', 0.18) : c.ink;
 };
 
 /**
@@ -1221,7 +1225,7 @@ export const drawBrows = (ctx, env) => {
             fillBand(ctx, points.filter((p) => p[3] >= b.gap[1]), false);
         } else if (b.hairs) {
             // A lighter base, then hair strokes brushed up and out.
-            ctx.fillStyle = env.drawn ? mix(colour, c.skin, 0.3) : mix(colour, c.dark, 0.3);
+            ctx.fillStyle = env.drawn ? mix(colour, c.skin, 0.3) : mix(colour, c.glass, 0.3);
             fillBand(ctx, points, false);
             ctx.strokeStyle = colour;
             ctx.lineWidth = style === 'bushy' ? 1.9 : 1.5;
@@ -1791,7 +1795,7 @@ const drawCheeks = (ctx, env, c) => {
         return;
     }
     const k = unit(env);
-    const base = env.drawn ? c.skin : c.dark;
+    const base = env.drawn ? c.skin : c.glass;
     const colour = BLUSH[style] || BLUSH.pink;
     const [ex, ey] = env.px(env.eye.x * 0.98, env.eye.y);
     const [cx] = env.px(0, 0);
@@ -1861,7 +1865,7 @@ const drawFreckles = (ctx, env, c) => {
         forehead: {x: cx, y: ey - 38.5 * k, rx: 26 * k, ry: 3.5 * k},
         chin: {x: cx, y: env.px(0, env.mouthY)[1] + 24 * k, rx: 14 * k, ry: 5 * k},
     };
-    ctx.fillStyle = env.drawn ? mix(c.skin, '#5a2c12', lightness(c.skin) > 0.45 ? 0.36 : 0.45) : mix(c.skin, c.light, 0.15);
+    ctx.fillStyle = env.drawn ? mix(c.skin, '#5a2c12', lightness(c.skin) > 0.45 ? 0.36 : 0.45) : c.skin;
     const next = sequence(7919);
     for (let i = 0; i < spec.count; i++) {
         const area = areas[spec.areas[i % spec.areas.length]];
@@ -1960,7 +1964,7 @@ const drawMarks = (ctx, env, c) => {
     const [rx] = eyeCentres(env)[1];
     const [, ny] = env.px(0, env.noseY);
     const [, my] = env.px(0, env.mouthY);
-    const mole = env.drawn ? mix(c.skin, '#24140c', 0.62) : mix(c.skin, c.light, 0.1);
+    const mole = env.drawn ? mix(c.skin, '#24140c', 0.62) : c.shade;
     /**
      * One mole.
      *
@@ -1997,7 +2001,7 @@ const drawMarks = (ctx, env, c) => {
             dot(lx - 6 * k, ly + 43 * k, 2.1);
             break;
         case 'birthmark': {
-            const colour = env.drawn ? mix(c.skin, '#7a3a2a', 0.42) : mix(c.skin, c.dark, 0.35);
+            const colour = env.drawn ? mix(c.skin, '#7a3a2a', 0.42) : c.shade;
             ctx.fillStyle = colour;
             ctx.beginPath();
             ctx.ellipse(rx - 4 * k, ny + 12 * k, 13 * k, 9 * k, 0.5, 0, Math.PI * 2);
@@ -2008,7 +2012,7 @@ const drawMarks = (ctx, env, c) => {
         }
         case 'patches': {
             // Lighter patches of skin (vitiligo), round an eye and a corner of the mouth.
-            ctx.fillStyle = env.drawn ? mix(c.skin, '#f3dccb', 0.42) : mix(c.skin, c.dark, 0.25);
+            ctx.fillStyle = env.drawn ? mix(c.skin, '#f3dccb', 0.42) : c.skin;
             ctx.beginPath();
             ctx.ellipse(rx + 12 * k, ly + 4 * k, 34 * k, 26 * k, 0.4, 0, Math.PI * 2);
             ctx.moveTo(rx + 30 * k, ly + 36 * k);
@@ -2019,7 +2023,7 @@ const drawMarks = (ctx, env, c) => {
             break;
         }
         case 'scar':
-            ctx.strokeStyle = env.drawn ? mix(c.skin, '#b0606a', 0.35) : mix(c.light, c.dark, 0.3);
+            ctx.strokeStyle = env.drawn ? mix(c.skin, '#b0606a', 0.35) : c.shade;
             ctx.lineWidth = 3 * k;
             ctx.beginPath();
             ctx.moveTo(lx - 10 * k, ly + 24 * k);
@@ -2268,8 +2272,8 @@ export const buildFeatures3D = (kit, look, shape, options) => {
         // On the face screen where it is at the nose's height (it is bent back towards the chin).
         const bend = typeof kit.screenBend === 'function' ? kit.screenBend(shape, noseY) : 1;
         out += kit.screenFrame(shape).c * bend;
-        // The skin tone, lit softly (it glows a little in its own colour), so a nose in front of the
-        // dark screen reads as skin, not as a dark ball.
+        // The skin tone, lit softly (it glows a little in its own colour), so a nose reads as skin,
+        // not as a dark ball.
         const material = kit.bm(new THREE.MeshStandardMaterial({color: skin.color.clone(), emissive: skin.color.clone(),
             emissiveIntensity: 0.35, roughness: 0.9, metalness: 0}));
         nose = new THREE.Mesh(kit.bg(geometry), material);
