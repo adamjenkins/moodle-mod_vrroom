@@ -7795,7 +7795,7 @@
       "category": "home",
       "file": "rooms/home-kitchen/room.glb",
       "preview": "rooms/home-kitchen/preview.jpg",
-      "bytes": 2248792,
+      "bytes": 2248848,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
@@ -7858,11 +7858,11 @@
         },
         {
           "position": [
-            3.1,
+            4.95,
             0,
-            4.45
+            3.9
           ],
-          "yaw": 180,
+          "yaw": -90,
           "name": "front_door"
         }
       ],
@@ -8042,7 +8042,7 @@
               ],
               "from": [
                 -2.05,
-                0,
+                0.0,
                 -3.55
               ]
             },
@@ -8078,19 +8078,19 @@
               ],
               "from": [
                 -3.06,
-                0,
+                0.0,
                 3.2
               ]
             },
             {
               "at": [
-                -3,
+                -3.0,
                 0.65,
                 -1.25
               ],
               "from": [
-                -3,
-                0,
+                -3.0,
+                0.0,
                 -0.6
               ]
             },
@@ -8102,7 +8102,7 @@
               ],
               "from": [
                 -2.5,
-                0,
+                0.0,
                 -13.6
               ]
             }
@@ -8187,9 +8187,9 @@
           ],
           "yaw": -180.0,
           "approach": [
-            -2.845,
+            -3.52,
             0.0,
-            -0.67
+            -0.95
           ]
         },
         {
@@ -8201,9 +8201,9 @@
           ],
           "yaw": -180.0,
           "approach": [
-            -2.295,
+            -2.15,
             0.0,
-            -0.67
+            -0.73
           ]
         },
         {
@@ -8215,9 +8215,9 @@
           ],
           "yaw": -180.0,
           "approach": [
-            -1.195,
+            -1.05,
             0.0,
-            -0.67
+            -0.73
           ]
         },
         {
@@ -8414,7 +8414,7 @@
           "name": "hall_stairs",
           "foot": [
             4.4,
-            0,
+            0.0,
             2.1
           ],
           "head": [
