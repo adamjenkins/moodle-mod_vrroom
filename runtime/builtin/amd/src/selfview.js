@@ -24,7 +24,7 @@
  *
  * It is a local view only. The visitor's own camera stays at their seated eyes and the live pose stream reads
  * it, so others see them looking where they look (the camera they see from outside is never sent). The own
- * avatar is VR Avatar's model (live/avatarmodel, loaded only when the view is first used) in the visitor's own
+ * avatar is VR Avatar's model (live/avatarmodel-lazy, loaded only when the view is first used) in the visitor's own
  * look (the launch config's selflook), seated in the chair. Not offered in a headset.
  *
  * Dancing (dance.js) uses it too: standing, a dance turns it on for the move's length, the own avatar standing where
@@ -61,7 +61,7 @@ const DANCER_DISTANCE = 3;
  * @param {Object} THREE three.js namespace.
  * @param {Object} env {camera (the visitor's own), canvas, stage, scene (where the avatar goes), button, seatOf() (the
  *     seat sat on: {position, yaw} or null), look() → {yaw, pitch} (the visitor's own look), obstacles() (meshes),
- *     selflook {appearance, picture, assets}, name, isXr(), loadModel() → Promise of live/avatarmodel, announce(text),
+ *     selflook {appearance, picture, assets}, name, isXr(), loadModel() → Promise of live/avatarmodel-lazy, announce(text),
  *     strings {on, off}, standing() → {position [x, y, z] of the feet, yaw (radians, the look's)} or null}
  * @returns {Object} {active(), camera(), setSeated(seated), toggle(), dance(name), stopDance(), moves(), dancing(),
  *     update(nowms), dispose()}
@@ -264,7 +264,7 @@ export const createSelfView = (THREE, env) => {
         toggle: onButton,
 
         /**
-         * Show the own avatar dancing a move (live/avatarmodel move()): standing, the view turns on for its length;
+         * Show the own avatar dancing a move (live/avatarmodel-lazy move()): standing, the view turns on for its length;
          * seated, it plays in the chair (seen while the view is on).
          *
          * @param {string} name Move name.
@@ -325,7 +325,7 @@ export const createSelfView = (THREE, env) => {
         dancing: () => !!dance,
 
         /**
-         * The moves the own avatar can play standing (live/avatarmodel moves(): the hat tip only with a hat on).
+         * The moves the own avatar can play standing (live/avatarmodel-lazy moves(): the hat tip only with a hat on).
          *
          * @returns {Promise<string[]>}
          */

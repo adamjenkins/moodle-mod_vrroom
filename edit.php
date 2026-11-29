@@ -51,7 +51,7 @@ if (!\core_component::get_component_directory('vrroomruntime_builtin')) {
 }
 
 $rootid = 'vrroom-editor-' . $cm->id;
-$PAGE->requires->js_call_amd('mod_vrroom/editor_app', 'init', [['cmid' => (int)$cm->id, 'rootid' => $rootid]]);
+$PAGE->requires->js_call_amd('mod_vrroom/editor_app-lazy', 'init', [['cmid' => (int)$cm->id, 'rootid' => $rootid]]);
 
 echo $OUTPUT->header();
 echo $OUTPUT->heading(get_string('editorheading', 'vrroom', $name), 2);

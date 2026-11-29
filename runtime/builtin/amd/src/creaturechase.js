@@ -123,7 +123,7 @@ export const chooseRefuge = (candidates, chaser, rnd) => {
     return rest[Math.min(rest.length - 1, Math.floor(rnd() * rest.length))];
 };
 
-/** @var {string[]} Coats a cat can have (VR Avatar's live/creature.js). */
+/** @var {string[]} Coats a cat can have (VR Avatar's live/creature-lazy.js). */
 export const COATS = ['tabby', 'black', 'ginger', 'tuxedo', 'calico', 'grey', 'siamese'];
 
 /** @var {number} Most creatures in a room. */

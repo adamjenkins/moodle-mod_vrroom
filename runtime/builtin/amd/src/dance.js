@@ -14,13 +14,13 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Dancing: the Dance button opens the avatar's moves (VR Avatar's list, live/avatars moveList() or, with no live room,
- * live/avatarmotion MOVES, in the same order); choosing one plays it.
+ * Dancing: the Dance button opens the avatar's moves (VR Avatar's list, live/avatars-lazy moveList() or, with no live room,
+ * live/avatarmotion-lazy MOVES, in the same order); choosing one plays it.
  *
  * The own avatar is shown dancing from outside (selfview.js: standing, the view turns on for the move's length). In a
  * live room the move goes to everyone with the own state ("dance1": dn {m: name, s: start on this browser's clock, n:
  * counter}); each browser starts it on its own clock (the peer's clock offset, as exhibits do), so everyone sees the
- * same point of it, a late arrival too. A name a browser does not know is ignored (live/avatars playMove() gives 0).
+ * same point of it, a late arrival too. A name a browser does not know is ignored (live/avatars-lazy playMove() gives 0).
  *
  * One move at a time: choosing again while dancing stops it (the button reads Stop dancing). A move ends at its end,
  * or when the person walks off, sits down or stands up, raises a hand, or leaves; the next one may start COOLDOWN ms
@@ -79,7 +79,7 @@ export const shouldPlay = (last, dn, ago, length, now) => {
  * The moves in menu order from VR Avatar's list: the layer's moveList() when there is a layer, else avatarmotion's MOVES
  * in the same shape (labels: local_vravatar's move_<name>).
  *
- * @param {Object|null} layer live/avatars layer.
+ * @param {Object|null} layer live/avatars-lazy layer.
  * @param {Object|null} moves avatarmotion MOVES.
  * @param {boolean} seated Only those that can be played seated.
  * @returns {Object[]} [{name, label: {key, component}, seated, hat, ms}]
@@ -137,8 +137,8 @@ export const buttonState = (dancing, strings) => ({
  * Create the Dance button and play moves.
  *
  * @param {Object} env {live (or null), root, isXr(), allowed (dancing allowed here: a live room with livedance on, or no
- *     live room), reduced() (reduced motion asked for), announce(text), avatars() (live/avatars layer or null), selfview
- *     (selfview.js), seated(), position() → [x, y, z], walking(), handUp(), loadMotion() → Promise of live/avatarmotion}
+ *     live room), reduced() (reduced motion asked for), announce(text), avatars() (live/avatars-lazy layer or null), selfview
+ *     (selfview.js), seated(), position() → [x, y, z], walking(), handUp(), loadMotion() → Promise of live/avatarmotion-lazy}
  * @returns {Object} {update(), setSeated(seated), stop(), state(), act(name), dispose()}
  */
 export const createDance = (env) => {

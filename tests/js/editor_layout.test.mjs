@@ -28,7 +28,7 @@ import assert from 'node:assert/strict';
 import {
     INSET, WALLSLACK, boundsOf, clampPoint, keepInside, isInside, stationMembers, moveStation, fitToEnvironment,
     graphReferences, forgetIds, idsOfScene, portalsInto, retargetPortals, usedAssetItemids, isNetworkError,
-} from '../../amd/src/editor_layout.js';
+} from '../../amd/src/editor_layout-lazy.js';
 
 const GALLERY = {min: [-5.6, 0, -14.6], max: [5.6, 0, 14.6]};
 const KITCHEN = {min: [-2.3, 0, -2.05], max: [3.0, 0, 2.05]};

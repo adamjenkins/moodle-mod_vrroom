@@ -14,7 +14,7 @@
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 /**
- * Tests of the avatar builder (vrroomruntime_builtin/live/avatarmodel): the appearance document,
+ * Tests of the avatar builder (vrroomruntime_builtin/live/avatarmodel-lazy): the appearance document,
  * the palettes, the cover crop, the fade and the live video check, and (with the bundled three.js and
  * a stand-in canvas) the hair styles, head shapes, skin tones and face features it builds, and the
  * costumes (model extras, tint, device screens, the model hat and the fallback without a model).
@@ -34,18 +34,18 @@ import {SCHEMA, COLOURS, HAIR_COLOURS, SKIN_TONES, CHOICES, FLAGS, DEFAULT_APPEA
     STUBBLE_STOPS, stubbleBand, MODEL_HATS, ASSET_NAMES, COSTUME_SCHEMA, HAND_STYLES, HAND_TRIANGLES_MAX, HAND_SHAPES,
     handTriangles, handGeometry, handHasCuff, gestureWeights, showsRay, restingHand, hatCover, faceHeights,
     RETIRED_OUTFITS, npcLook,
-} from '../../runtime/builtin/amd/src/live/avatarmodel.js';
-import {shoulderPoint, armDrop} from '../../runtime/builtin/amd/src/live/avatarbody.js';
-import * as HANDS from '../../runtime/builtin/amd/src/live/avatarhands.js';
-import * as FACE from '../../runtime/builtin/amd/src/live/avatarface.js';
-import * as HAIR from '../../runtime/builtin/amd/src/live/avatarhair.js';
-import * as WEAR from '../../runtime/builtin/amd/src/live/avatarheadwear.js';
-import * as HEAD from '../../runtime/builtin/amd/src/live/avatarhead.js';
-import * as MOTION from '../../runtime/builtin/amd/src/live/avatarmotion.js';
-import * as WARDROBE from '../../runtime/builtin/amd/src/live/avatarwardrobe.js';
-import {createCreature} from '../../runtime/builtin/amd/src/live/creature.js';
-import * as TATTOO from '../../runtime/builtin/amd/src/live/avatartattoo.js';
-import * as ACC from '../../runtime/builtin/amd/src/live/avataraccessory.js';
+} from '../../runtime/builtin/amd/src/live/avatarmodel-lazy.js';
+import {shoulderPoint, armDrop} from '../../runtime/builtin/amd/src/live/avatarbody-lazy.js';
+import * as HANDS from '../../runtime/builtin/amd/src/live/avatarhands-lazy.js';
+import * as FACE from '../../runtime/builtin/amd/src/live/avatarface-lazy.js';
+import * as HAIR from '../../runtime/builtin/amd/src/live/avatarhair-lazy.js';
+import * as WEAR from '../../runtime/builtin/amd/src/live/avatarheadwear-lazy.js';
+import * as HEAD from '../../runtime/builtin/amd/src/live/avatarhead-lazy.js';
+import * as MOTION from '../../runtime/builtin/amd/src/live/avatarmotion-lazy.js';
+import * as WARDROBE from '../../runtime/builtin/amd/src/live/avatarwardrobe-lazy.js';
+import {createCreature} from '../../runtime/builtin/amd/src/live/creature-lazy.js';
+import * as TATTOO from '../../runtime/builtin/amd/src/live/avatartattoo-lazy.js';
+import * as ACC from '../../runtime/builtin/amd/src/live/avataraccessory-lazy.js';
 
 const DELTA = 1e-9;
 
@@ -2644,7 +2644,7 @@ test('the party dances: the Macarena ends facing the front where it began; each 
 });
 
 /**
- * A design wearing tattoos: [[design, placement, size?, ink?], ...] in slots 1.. (live/avatartattoo).
+ * A design wearing tattoos: [[design, placement, size?, ink?], ...] in slots 1.. (live/avatartattoo-lazy).
  *
  * @param {Array[]} list Tattoos.
  * @param {Object} extra Other keys.

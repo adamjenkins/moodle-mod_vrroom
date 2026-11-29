@@ -6,9 +6,9 @@
   the sound button, and its moves open below it (on a phone, Dance is in the toolbar's More menu). While a move
   plays, the button is pressed and reads "Stop dancing". The view settings button shows a gear instead of a sun-like
   icon that looked like a light or dark mode switch.
-- **Lighter pages across the site**: the 3D library is now loaded only on the pages that show a VR room, its
-  editor or the avatar designer. Before, every page of a site with VR room installed carried it (about 1.2 MB
-  of JavaScript), VR room or not. Live rooms now tell the privacy page that the others in the room see your seat, a
+- **Lighter pages across the site**: the 3D library, the room editor and the avatar code are now loaded only on
+  the pages that use them (a VR room, its editor, a live room, the avatar designer). Before, every page of a site with
+  VR room installed carried them (about 2 MB of JavaScript), VR room or not. Live rooms now tell the privacy page that the others in the room see your seat, a
   raised hand, a dance move and where you are walking to.
 - **Exhibits: cut open, see through, take apart**: an exhibit can be cut open along a plane while it runs (the cut
   faces drawn solid in the maker's colour), its outer layers made see-through, and its parts moved apart; a

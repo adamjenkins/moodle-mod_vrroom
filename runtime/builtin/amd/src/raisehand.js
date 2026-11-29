@@ -36,7 +36,7 @@
  * and the presenter's own record then forgets them: raising the hand again does not give the floor back unasked.
  * Their microphone is never switched on for them: told they have the floor, they are told to turn it on if it is off.
  *
- * The avatar's arm goes up (live/avatars.js setHandRaised(), VR Avatar's), and a ✋ marker floats beside
+ * The avatar's arm goes up (live/avatars-lazy.js setHandRaised(), VR Avatar's), and a ✋ marker floats beside
  * the head top of a raised hand (a 🎤 for the person with the floor), clear of the name tag, for
  * everyone. A presenter clicks a marker, or uses the list on their own controls, to give or take back the floor.
  * The list view has none of this (it is 3D-only). In a headset there is no button yet (untested in a headset: the
@@ -55,7 +55,7 @@ const MARKER_LIFT = 0.1;
 
 /**
  * @var {number} How far beside the head (m, to the viewer's right) the marker stands: clear of the name tag at any
- * distance (the tag is centred over the head; live/avatars.js).
+ * distance (the tag is centred over the head; live/avatars-lazy.js).
  */
 const MARKER_SIDE = 0.35;
 
@@ -458,7 +458,7 @@ export const createHands = (THREE, env) => {
         }),
     ] : [];
 
-    // Arms raised on the avatars that have them (live/avatars.js setHandRaised, when VR Avatar's layer has it).
+    // Arms raised on the avatars that have them (live/avatars-lazy.js setHandRaised, when VR Avatar's layer has it).
     const armed = new Set();
     const raiseArm = (peerid, on) => {
         const layer = env.avatars();

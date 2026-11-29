@@ -27,7 +27,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {normalise, order, lineTitle, endingId, endingName, addLine, removeLine, endings, unreachable, problems, targets,
-    MAX_LINES} from '../../amd/src/editor_dialogue.js';
+    MAX_LINES} from '../../amd/src/editor_dialogue-lazy.js';
 
 const checkin = () => normalise({start: 'a', lines: {
     a: {text: 'Where are you flying?', gesture: 'wave', replies: [{text: 'Paris', next: 'b'}, {text: 'Nowhere', end: 'Not_flying'}]},

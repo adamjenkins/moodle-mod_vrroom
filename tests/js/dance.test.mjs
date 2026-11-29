@@ -27,7 +27,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {listMoves, shouldPlay, plainLabel, buttonState, PEER_GAP} from '../../runtime/builtin/amd/src/dance.js';
-import {MOVES} from '../../runtime/builtin/amd/src/live/avatarmotion.js';
+import {MOVES} from '../../runtime/builtin/amd/src/live/avatarmotion-lazy.js';
 import {encode, decode} from '../../runtime/builtin/amd/src/live/codec.js';
 
 test('the menu is VR Avatar\'s list, in its order; seated only the wave', () => {

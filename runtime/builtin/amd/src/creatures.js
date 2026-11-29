@@ -16,7 +16,7 @@
 /**
  * Creatures of a room (its manifest's 'creatures': for now a house cat) living on their own.
  *
- * Each creature is VR Avatar's live/creature.js body (built in code, loaded only for a room that has one), moved
+ * Each creature is VR Avatar's live/creature-lazy.js body (built in code, loaded only for a room that has one), moved
  * by a small state machine:
  *
  * - rest: sits, lies, grooms or looks about for a random while (the creature's behaviour.rest, seconds);
@@ -138,7 +138,7 @@ export const yawOf = (dx, dz) => Math.atan2(-dx, -dz);
  * Create the creatures of the rooms.
  *
  * @param {Object} THREE three.js namespace.
- * @param {Object} env {loader (GLTFLoader), obstacles() (meshes), loadModel() → Promise of live/creature, people() →
+ * @param {Object} env {loader (GLTFLoader), obstacles() (meshes), loadModel() → Promise of live/creature-lazy, people() →
  *     [{id, pos: [x, y, z] feet}] (the visitor and the others in the room), drives() → whether this browser drives
  *     the room's creatures (live: the lowest peer id in the room; alone: always), publish(actors or null) (what the
  *     driver sends)}
@@ -150,7 +150,7 @@ export const createCreatures = (THREE, env) => {
     let nav = null;
     let floor = null;
     let token = 0;
-    // The creature module's state names (live/creature STATES): the codes sent to followers.
+    // The creature module's state names (live/creature-lazy STATES): the codes sent to followers.
     let statenames = [];
     // Driving (this browser runs the behaviour) or following (another browser's actor state is shown).
     let driving = true;

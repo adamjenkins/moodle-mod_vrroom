@@ -1,0 +1,4818 @@
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+/**
+ * A simple procedural avatar for a person in a live room: a head with a face screen, a body,
+ * hands in VR, a name label and a ring that shows when the person speaks.
+ *
+ * The same builder draws the live avatars and the preview of the avatar designer (local_vravatar),
+ * so what a person designs is exactly what the others see.
+ *
+ * Appearance document "vrroom-avatar/1" (only names are stored and sent; the hex values are here).
+ * Every key is optional; a missing or unknown value is the default (marked *), and the defaults
+ * draw the look of the first version, so designs saved before a key existed look the same:
+ *
+ *     {"schema": "vrroom-avatar/1",
+ *      "body": "capsule*|slim|broad",
+ *      "head": "round*|square|oval|heart",
+ *      "color": <colour, blue*>, "accent": <colour, grey*>,
+ *      "skin": "match*|porcelain|fair|light|medium|tan|brown|dark|deep",
+ *      "hair": "none*|short|long|bun|curly|afro|ponytail|braids|buzz|bob|mohawk|sidepart|pigtails|topknot",
+ *      "haircolor": <hair colour, brown*>,
+ *      "eyes": "dots*|round|almond|sleepy", "brows": "none*|thin|thick|arched",
+ *      "nose": "none*|small|round|pointed", "ears": bool (false*),
+ *      "beard": "none*|stubble|moustache|goatee|full",
+ *      "glasses": bool (false*), "hat": "none*|cap|beanie|sunhat|pirate", "picture": bool (true*),
+ *      "outfit": "none*|<costume id>",
+ *      "hands": "natural*|cartoon|glove|robot|paw", "handcolor": "skin*|<colour>",
+ *      "face": "plate*|drawn"}
+ *
+ * Face: "plate" (the first version's look) draws the face in light lines on a dark screen; "drawn"
+ * paints the eyes, brows, nose and a mouth in dark lines straight on the skin, with no screen, and
+ * the webcam shows in a rounded window over the face.
+ *
+ * Colours: red #d32f2f, orange #f57c00, yellow #fbc02d, green #388e3c, teal #00897b, cyan #00acc1,
+ * blue #1e88e5, indigo #3949ab, purple #8e24aa, pink #d81b60, brown #6d4c41, grey #757575,
+ * black #1b1b1d, white #f4f4f2.
+ * Hair colours: black #1c1c1c, brown #5d3a1a, blonde #e0c068, auburn #8d3b1f, grey #9e9e9e,
+ * white #eeeeee, red #b8452a, pink #e78fb3, blue #3f6fd8, purple #7b4bb5.
+ * Skin tones: porcelain #f9e4d8, fair #f1cfb6, light #e3b48f, medium #c99266, tan #b07646,
+ * brown #8a5636, dark #683f25, deep #472a19; "match" uses the body colour, as the first version did.
+ * The body colour is used for the body, and for the head and hands when the skin is "match"; the
+ * accent colour for the collar, the belt, the hat and hair ties. Beards use the hair colour (the
+ * moustache has a pale rim of it so it shows on the dark screen; stubble is a soft shadow in a light
+ * tint of it on the face screen).
+ * Hands (live/avatarhands-lazy): low-poly hands that turn with the hand pose and take the gesture of the
+ * pose (open, point, grip, pinch); glove, robot and paw have parts in the accent colour, robot is
+ * metallic. The retired "sphere" (the first version's balls) and "mitten" are drawn as "natural".
+ * "handcolor" "skin" is the skin tone (the body colour for skin "match"), else one of the body colours.
+ * A costume whose extras say ownhands draws no hands of ours. Desktop and phone people (mode '3d')
+ * get resting hands beside the body.
+ * "outfit" names a costume: "none", or a costume id (lower-case letters, digits and hyphens; which
+ * ids exist is up to the plugin that offers costumes, local_vravatar). The hat "pirate" is a model too.
+ *
+ * Costumes (models, "vrroom-costume/1"): the builder never knows where costumes come from. The caller
+ * gives the model URLs as assets {outfit: url, hat: url} (createAvatar() option assets, the third
+ * argument of setAppearance()); an outfit other than "none" is worn when assets.outfit is given, the
+ * pirate hat when assets.hat is given. The glTF binary files are loaded once per URL with three.js's
+ * GLTFLoader (shared by every avatar, cloned per avatar), and their scene extras
+ * {"vrroom": {schema, kind, neck, headscale, screen, tint, ownhands, lights, hat}} say how to wear them
+ * (feet at y = 0, facing -Z, metres; "neck" is where our head centre goes):
+ * - kind "body": the costume replaces the built-in body and follows its position and yaw; our head
+ *   sits at its neck point, scaled by headscale (and doubled while the webcam shows). The materials
+ *   named in tint take the accent colour; lights are small glowing lamps (a bright bead with a soft
+ *   halo), gently pulsing (steady with prefers-reduced-motion).
+ * - kind "device" (a laptop, a monitor, a TV, a computer): replaces the head and the body; the device
+ *   turns with the head's yaw (and a little with its pitch) and its screen (extras.screen) shows the
+ *   face screen: the designed face, the profile picture or the webcam, cropped to fill it. A device
+ *   that stands on the floor (a robot with a screen for a head) is worn like a body, with the face on
+ *   its screen. The head does not grow for the webcam on a device.
+ * - kind "accessory" with a hat offset: the pirate hat, worn on the head like the other hats.
+ * A costume that cannot be loaded, or no asset, leaves the avatar as it would be without it.
+ *
+ * Head shapes: round (a sphere), square (a rounded cube), oval (taller and narrower) and heart
+ * (wider at the brow, narrow chin). The hair, hats, glasses, ears, beard and the face screen follow
+ * the shape. Hair never covers the face screen; ears are left out under hair that covers them
+ * (long, bob, afro, curly), and other hair is cut round the ears when they show. Under a hat, the
+ * parts of the hair a hat would squash are left out (the mohawk's spikes, the top knot, the curls
+ * and afro clumps on top, and the afro is flatter), and over the afro, the bob and the side part the
+ * hat is drawn a little bigger, so the hat shows from every side.
+ *
+ * Without an appearance (null) the avatar looks as before: one colour worked out from the seed
+ * (the anonymous peer id) and a dark visor band. The webcam still works on such an avatar: the video
+ * fades in on a screen over the visor.
+ *
+ * The face screen is on the front of the head (-Z): it shows the designed face (eyes, brows, a
+ * smile and stubble), the profile picture as a round badge when the appearance asks for it and a
+ * picture URL is given, and the live webcam when setVideo() is given a playing video element. The
+ * video is shown un-mirrored (as the camera sees the person, which is how the others see them),
+ * cropped to fill the screen, and cross-faded in and out over about 300 ms. While the video shows,
+ * the glasses, the nose and the beard are hidden (the real face is on the screen); while the profile
+ * picture shows, the nose and the moustache are hidden so they do not cover it.
+ *
+ * A new avatar stands in its group with its head centre at (0, STANDING_HEAD_HEIGHT, 0) looking
+ * along -Z, until setPose() moves it; a preview camera should look at it from -Z.
+ *
+ * The avatar as a group with a sphere head follows mod_gear's collaborative viewer.
+ *
+ * @module     vrroomruntime_builtin/live/avatarmodel-lazy
+ * @copyright  2026 Boban Blagojevic
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+import {createUpperBody, createLowerBody, createTorso, newGait, stepGait, armSwing, walkLean, shoulderPoint,
+    lapPoint, armDrop, seatLift, bodyPoint, torsoFrame, bodyIdle, footStep, hipPoint, LEG}
+    from 'vrroomruntime_builtin/live/avatarbody-lazy';
+import * as HEAD from 'vrroomruntime_builtin/live/avatarhead-lazy';
+import * as FACE from 'vrroomruntime_builtin/live/avatarface-lazy';
+import * as HAIR from 'vrroomruntime_builtin/live/avatarhair-lazy';
+import * as WEAR from 'vrroomruntime_builtin/live/avatarheadwear-lazy';
+import * as WARDROBE from 'vrroomruntime_builtin/live/avatarwardrobe-lazy';
+import * as MOTION from 'vrroomruntime_builtin/live/avatarmotion-lazy';
+import * as HANDS from 'vrroomruntime_builtin/live/avatarhands-lazy';
+import * as TATTOO from 'vrroomruntime_builtin/live/avatartattoo-lazy';
+import * as ACC from 'vrroomruntime_builtin/live/avataraccessory-lazy';
+import {torsoRadiusAt, limbThickness, TORSO_DEPTH, WAIST} from 'vrroomruntime_builtin/live/avatarbody-lazy';
+
+/** Schema name of the appearance document. */
+export const SCHEMA = 'vrroom-avatar/1';
+
+/** Body and accent colours: name → hex. */
+export const COLOURS = Object.freeze({
+    red: '#d32f2f',
+    orange: '#f57c00',
+    yellow: '#fbc02d',
+    green: '#388e3c',
+    teal: '#00897b',
+    cyan: '#00acc1',
+    blue: '#1e88e5',
+    indigo: '#3949ab',
+    purple: '#8e24aa',
+    pink: '#d81b60',
+    brown: '#6d4c41',
+    grey: '#757575',
+    black: '#1b1b1d',
+    white: '#f4f4f2',
+});
+
+/** Hair colours (also beards): name → hex. */
+export const HAIR_COLOURS = Object.freeze({
+    black: '#1c1c1c',
+    brown: '#5d3a1a',
+    blonde: '#e0c068',
+    auburn: '#8d3b1f',
+    grey: '#9e9e9e',
+    white: '#eeeeee',
+    red: '#b8452a',
+    pink: '#e78fb3',
+    blue: '#3f6fd8',
+    purple: '#7b4bb5',
+});
+
+/**
+ * Skin tones of the head and hands, light to deep: name → hex. The choice "match" (the default) is
+ * not here: it uses the body colour, as the first version did.
+ */
+export const SKIN_TONES = Object.freeze({
+    porcelain: '#f9e4d8',
+    fair: '#f1cfb6',
+    light: '#e3b48f',
+    medium: '#c99266',
+    tan: '#b07646',
+    brown: '#8a5636',
+    dark: '#683f25',
+    deep: '#472a19',
+});
+
+/** Hand styles of the appearance ("hands"; live/avatarhands-lazy). */
+export const HAND_STYLES = HANDS.HAND_STYLES;
+
+/** The allowed values of each choice of the first versions (the modules add to them, CHOICES). */
+const BASE_CHOICES = Object.freeze({
+    body: Object.freeze(['capsule', 'slim', 'broad']),
+    head: Object.freeze(['round', 'square', 'oval', 'heart']),
+    color: Object.freeze(Object.keys(COLOURS)),
+    accent: Object.freeze(Object.keys(COLOURS)),
+    hair: Object.freeze(['none', 'short', 'long', 'bun', 'curly', 'afro', 'ponytail', 'braids', 'buzz', 'bob', 'mohawk',
+        'sidepart', 'pigtails', 'topknot']),
+    haircolor: Object.freeze(Object.keys(HAIR_COLOURS)),
+    hat: Object.freeze(['none', 'cap', 'beanie', 'sunhat', 'pirate']),
+    skin: Object.freeze(['match', ...Object.keys(SKIN_TONES)]),
+    eyes: Object.freeze(['dots', 'round', 'almond', 'sleepy']),
+    brows: Object.freeze(['none', 'thin', 'thick', 'arched']),
+    nose: Object.freeze(['none', 'small', 'round', 'pointed']),
+    beard: Object.freeze(['none', 'stubble', 'moustache', 'goatee', 'full']),
+    hands: HAND_STYLES,
+    // "skin" follows the skin tone (the body colour for "match"), as the first version did.
+    handcolor: Object.freeze(['skin', ...Object.keys(COLOURS)]),
+    // The fixed values; a costume id (COSTUME_ID) is allowed as well (cleanAppearance()).
+    outfit: Object.freeze(['none']),
+    // The face on a dark screen (the first version's), or drawn on the skin.
+    face: Object.freeze(['plate', 'drawn']),
+});
+
+/** Appearance keys of the face, hair and headwear modules: key → {values, default}. */
+const MODULE_KEYS = Object.freeze(Object.assign({}, FACE.APPEARANCE, HAIR.APPEARANCE, WEAR.APPEARANCE,
+    TATTOO.APPEARANCE, ACC.APPEARANCE));
+
+/**
+ * The allowed values of each choice of the appearance document: the first versions' values, the
+ * modules' values of the same keys (which keep every old value), the new head shapes, and the
+ * modules' new keys.
+ */
+export const CHOICES = Object.freeze((() => {
+    const all = Object.assign({}, BASE_CHOICES);
+    Object.keys(MODULE_KEYS).forEach((key) => {
+        // The module's order; an old value it leaves out stays allowed, at the end.
+        const values = MODULE_KEYS[key].values || [];
+        const old = all[key] || [];
+        all[key] = Object.freeze([...values, ...old.filter((v) => values.indexOf(v) < 0)]);
+    });
+    all.head = Object.freeze([...BASE_CHOICES.head, ...HEAD.HEAD_SHAPES.filter((v) => BASE_CHOICES.head.indexOf(v) < 0)]);
+    return all;
+})());
+
+/**
+ * A character's whole look from a costume and a seed: the body, skin, hair and face picked from the
+ * seed (so a room's characters differ, and no costume implies a gender: any body, any face).
+ *
+ * @param {string} costume Costume id.
+ * @param {number} seed 0..1.
+ * @returns {Object} Appearance document.
+ */
+export const npcLook = (costume, seed) => {
+    const pick = (list, k) => list[Math.floor(((seed * 9973 * (k + 1)) % 1) * list.length) % list.length];
+    return {schema: SCHEMA, outfit: costume, face: 'drawn', hands: 'cartoon', handcolor: 'skin',
+        body: pick(['capsule', 'slim', 'broad'], 1), skin: pick(Object.keys(SKIN_TONES), 2),
+        hair: pick(['short', 'long', 'bun', 'curly', 'afro', 'ponytail', 'braids', 'buzz', 'bob', 'sidepart'], 3),
+        haircolor: pick(['black', 'brown', 'blonde', 'auburn', 'grey'], 4), eyes: pick(['round', 'almond', 'dots'], 5),
+        brows: pick(['thin', 'thick', 'arched'], 6), nose: pick(['small', 'round', 'none'], 7),
+        color: pick(['blue', 'teal', 'green', 'indigo', 'red', 'orange'], 8), accent: 'white',
+        hat: WARDROBE.COSTUME_HATS[costume] || 'none'};
+};
+
+/** The gestures made with the head alone (they play while a hand is raised; the others do not). */
+const HEAD_GESTURES = Object.freeze(['nod', 'shake']);
+
+/** The hat a costume brings when nothing else is on the head (avatarwardrobe), for the designer. */
+export const COSTUME_HATS = WARDROBE.COSTUME_HATS;
+
+/**
+ * Retired costume models → the costume that replaces them: the pirates (2026-11-27), and the one-piece
+ * models whose arms could not move (2026-11-28) the costume made in code nearest to each, or the plain
+ * clothes ('none'). blocky-* become the plain clothes too (cleanAppearance()). The same list as
+ * local_vravatar's design::RETIRED_OUTFITS, so the designer, rooms and characters read old looks alike.
+ */
+export const RETIRED_OUTFITS = Object.freeze({
+    'pirate-captain': 'captain', 'pirate-woman': 'deckhand',
+    'business-dude': 'suit', 'suit-tie': 'suit',
+    'mini-male-a': 'summer', 'mini-male-b': 'summer', 'mini-male-c': 'police', 'mini-male-d': 'suit',
+    'mini-male-e': 'tracksuit', 'mini-male-f': 'explorer',
+    'mini-female-a': 'summer', 'mini-female-b': 'summer', 'mini-female-c': 'skirt', 'mini-female-d': 'office',
+    'mini-female-e': 'office', 'mini-female-f': 'explorer',
+    'sunflower': 'none', 'cactus': 'none', 'alien-green': 'astronaut', 'alien-pink': 'astronaut',
+    'lalobot': 'none', 'robot-screen': 'none',
+});
+
+/** A costume id: lower-case letters and digits in words joined by hyphens, at most 40 characters. */
+export const COSTUME_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/** Longest costume id. */
+const COSTUME_ID_MAX = 40;
+
+/** Hats that are models (the value of "hat" → the asset that holds the model). */
+export const MODEL_HATS = Object.freeze(['pirate']);
+
+/** Names of the assets a caller may give (model URLs). */
+export const ASSET_NAMES = Object.freeze(['outfit', 'hat']);
+
+/** Schema name of the costume extras in a model. */
+export const COSTUME_SCHEMA = 'vrroom-costume/1';
+
+/** The on/off choices of the appearance document. */
+export const FLAGS = Object.freeze(['glasses', 'picture', 'ears']);
+
+/** The default appearance of the first versions' keys. */
+const BASE_DEFAULT = Object.freeze({
+    schema: SCHEMA,
+    body: 'capsule',
+    head: 'round',
+    color: 'blue',
+    accent: 'grey',
+    hair: 'none',
+    haircolor: 'brown',
+    glasses: false,
+    hat: 'none',
+    picture: true,
+    skin: 'match',
+    eyes: 'dots',
+    brows: 'none',
+    nose: 'none',
+    ears: false,
+    beard: 'none',
+    outfit: 'none',
+    hands: HANDS.HAND_DEFAULT,
+    handcolor: 'skin',
+    face: 'plate',
+});
+
+/** The default appearance: the look of the first version (new keys default to it too). */
+export const DEFAULT_APPEARANCE = Object.freeze((() => {
+    const all = Object.assign({}, BASE_DEFAULT);
+    Object.keys(MODULE_KEYS).forEach((key) => {
+        if (!Object.prototype.hasOwnProperty.call(all, key)) {
+            all[key] = MODULE_KEYS[key].default;
+        }
+    });
+    return all;
+})());
+
+/** Hair styles that cover the ears (no ears are drawn under them). */
+const HAIR_OVER_EARS = Object.freeze(['long', 'bob', 'afro', 'curly']);
+
+/**
+ * Whether a hair style covers the ears, so that no ears are drawn.
+ *
+ * @param {string} style Hair style.
+ * @returns {boolean}
+ */
+export const hairCoversEars = (style) => HAIR_OVER_EARS.indexOf(style) >= 0 || HAIR.COVERS_EARS.indexOf(style) >= 0;
+
+/**
+ * How a hat covers the hair: 'none', 'crown' (a hat on top), 'full' (no hair shows) or 'band'.
+ *
+ * @param {string} hat Hat style.
+ * @returns {string}
+ */
+export const hatCover = (hat) => (!hat || hat === 'none' ? 'none' : WEAR.COVER[hat] || 'crown');
+
+/** Longest appearance document accepted (characters of JSON). */
+export const APPEARANCE_MAX = 2048;
+
+/** Duration of the webcam cross-fade (ms). */
+export const FADE_MS = 300;
+
+/** Height of the head centre of a new avatar, before setPose() (m). */
+export const STANDING_HEAD_HEIGHT = 1.6;
+
+/** Head radius (m). */
+const HEAD_RADIUS = 0.12;
+
+/** Half size of the rounded-square head (m). */
+const HEAD_HALF = 0.11;
+
+/**
+ * How much the head grows while the webcam shows (1 = twice its size), so the face on the screen can
+ * be seen across the room. It grows with the video's fade, upwards from the neck.
+ */
+export const VIDEO_HEAD_GROWTH = 1;
+
+/**
+ * Head scale and how far the head is lifted (m) at a webcam fade value.
+ *
+ * @param {number} value Video fade, 0 (no video) to 1 (video fully shown).
+ * @returns {{scale: number, lift: number}}
+ */
+export const videoHeadScale = (value) => {
+    const grow = Math.min(1, Math.max(0, Number(value) || 0)) * VIDEO_HEAD_GROWTH;
+    return {scale: 1 + grow, lift: grow * HEAD_RADIUS};
+};
+
+/** Body shapes: capsule radius and length of its straight part (m). */
+const BODIES = {
+    capsule: {radius: 0.18, length: 0.34},
+    slim: {radius: 0.145, length: 0.42},
+    broad: {radius: 0.225, length: 0.26},
+};
+
+/** How fast a seat is taken and left (s for the whole blend). */
+const SIT_BLEND = 0.3;
+
+/** How much further than standing the head may be from the body's centre (m): the neck's give. */
+const NECK_SLACK = 0.015;
+
+/** The most the seated spine leans towards the head, forwards or back (radians). */
+const SIT_LEAN = 0.35;
+
+/** How fast the estimated floor follows a moving head (s). */
+const GROUND_FOLLOW = 0.25;
+
+/** Gap between the bottom of the head and the top of the body (m). */
+const NECK = 0.05;
+
+/** Hand radius (m). */
+const HAND_RADIUS = 0.045;
+
+/** Height of the name label above the head centre (m). */
+const LABEL_HEIGHT = 0.3;
+
+/** Size of the label in the room (m) up to LABEL_NEAR away. */
+const LABEL_WIDTH = 0.6;
+
+/** Height of the label in the room (m) at its own size. */
+const LABEL_TALL = LABEL_WIDTH * 64 / 256;
+
+/** Distance (m) up to which the label keeps its size in the room; further away it keeps its size on screen. */
+const LABEL_NEAR = 3;
+
+/** Most the label grows with distance: a name 8 m away reads as one 3 m away. */
+const LABEL_GROW_MAX = 2.8;
+
+/** Label canvas size (drawing units) and its pixels per unit (sharp when the label grows). */
+const CANVAS_WIDTH = 256;
+const CANVAS_HEIGHT = 64;
+const CANVAS_PIXELS = 2;
+
+/** Longest name shown on the label (characters, then an ellipsis). */
+const NAME_MAX = 24;
+
+/** Room left between the top of a model hat or an outfit and the middle of the name label (m). */
+const LABEL_CLEAR = 0.1;
+
+/** Colours of a costume's lamps after the first (which is in the accent colour): green, amber. */
+const LIGHT_COLOURS = Object.freeze(['#43e070', '#ffc233']);
+
+/** Radius of a costume lamp's bead (m). */
+export const LIGHT_RADIUS = 0.027;
+
+/** Diameter of a costume lamp's halo (m). */
+export const LIGHT_HALO = 0.11;
+
+/** Side of the halo's soft round texture (pixels). */
+const HALO_SIZE = 32;
+
+/** Name tags are fully shown up to this distance (m)... */
+const LABEL_FADE_NEAR = 4;
+
+/** ...and fade out by this distance (m). */
+const LABEL_FADE_FAR = 12;
+
+/** Shortest and longest time between two blinks (ms). */
+const BLINK_MIN = 3000;
+const BLINK_MAX = 6000;
+
+/** How long the eyes stay closed in a blink (ms). */
+const BLINK_MS = 120;
+
+/** Shortest time between two face redraws while the mouth moves (ms, about 15 frames a second). */
+const MOUTH_FRAME_MS = 66;
+
+/** Voice level below which the mouth stays closed, and the level span that opens it fully. */
+const MOUTH_QUIET = 0.04;
+const MOUTH_SPAN = 0.45;
+
+/** Steps of mouth opening drawn (fewer redraws for tiny changes). */
+const MOUTH_STEPS = 6;
+
+/** Height of the speaking ring above the head centre (m). */
+const RING_HEIGHT = 0.42;
+
+/** Colours of the microphone dot on the label. */
+const MIC_COLOURS = {off: '#9e9e9e', on: '#43a047', muted: '#e53935'};
+
+/** Smallest horizontal look direction for which the body turns with the head. */
+const MIN_YAW_LENGTH = 0.05;
+
+/** Face screen: width, height and centre height in the head (m); low enough for a mouth near the chin (face layouts). */
+const SCREEN_WIDTH = 0.15;
+const SCREEN_HEIGHT = 0.136;
+const SCREEN_Y = -0.028;
+
+/** Face screen: distance of its centre from the head centre, round and square head (m). */
+const SCREEN_ROUND = HEAD_RADIUS + 0.007;
+const SCREEN_SQUARE = HEAD_HALF + 0.008;
+
+/** Face canvas size (px). */
+const FACE_WIDTH = 192;
+/**
+ * The part of the face picture a device's screen shows (height shares from the bottom): from just
+ * below the mouth to the top, so the face fills the screen and the brows are not cut (the picture
+ * reaches further below the mouth since the face layouts of 2026-11-28).
+ */
+const DEVICE_FACE_BAND = Object.freeze([(-0.078 - (SCREEN_Y - SCREEN_HEIGHT / 2)) / SCREEN_HEIGHT,
+    1]);
+const FACE_HEIGHT = Math.round(FACE_WIDTH * SCREEN_HEIGHT / SCREEN_WIDTH);
+
+/** Eyes (and glasses): distance from the middle and height in the head (m). */
+const EYE_X = 0.04;
+const EYE_Y = 0.014;
+
+/** How much bigger the drawn eyes, brows, nose and mouth are than first drawn, so a face reads across a room. */
+const FEATURE = Object.freeze({eye: 1.6, mouth: 1.4, nose: 1.5});
+
+/**
+ * Draw something scaled about a point of the face canvas.
+ *
+ * @param {CanvasRenderingContext2D} ctx Face canvas context.
+ * @param {number} x Point x.
+ * @param {number} y Point y.
+ * @param {number} scale Scale.
+ * @param {Function} draw Draws in the scaled frame.
+ */
+const drawScaled = (ctx, x, y, scale, draw) => {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+    ctx.translate(-x, -y);
+    draw();
+    ctx.restore();
+};
+
+/** Colour of the face screen and the visor. */
+const SCREEN_COLOUR = '#1b1f24';
+
+/** Colour of the designed eyes and smile. */
+const FACE_COLOUR = '#e8f4ff';
+
+/**
+ * Colours of the designed face: on the dark screen ("plate") and drawn on the skin ("drawn").
+ * light: whites of the eyes; dark: pupils; ink: lines (brows, mouth, dots, lids).
+ */
+const FACE_INKS = Object.freeze({
+    plate: Object.freeze({light: FACE_COLOUR, dark: SCREEN_COLOUR, ink: FACE_COLOUR}),
+    drawn: Object.freeze({light: '#ffffff', dark: '#2a211c', ink: '#2a211c'}),
+});
+
+/** Colour of the glasses frame. */
+const GLASSES_COLOUR = '#202326';
+
+/** How much shorter the lower half of the round, square, oval and heart heads is than the upper. */
+const CHIN_SHORTER = 0.9;
+
+/** Oval head: half width, half height and half depth (m). */
+const OVAL = Object.freeze({x: 0.104, y: 0.136, z: 0.116});
+
+/** Gap between an oval or heart head and its face screen (m). */
+const SCREEN_GAP = 0.008;
+
+/** Height of the nose and of the moustache in the head (m). */
+const NOSE_Y = -0.006;
+const MOUSTACHE_Y = -0.016;
+
+/** Height of the mouth in the head (m). */
+const MOUTH_Y = -0.022;
+
+/**
+ * Sphere theta (0 is the crown) of the lower edge of the hair band above the ears: where hair
+ * that leaves the ears free is cut round them.
+ */
+const EAR_CUT = Math.PI * 0.435;
+
+/**
+ * The rounded cut of the hair round an ear (sphere phi from the ear's centre): flat at EAR_CUT up to
+ * EAR_ARCH_FLAT, then rounding down to the hair's full length at EAR_ARCH_OUT.
+ */
+const EAR_ARCH_FLAT = Math.PI * 0.065;
+const EAR_ARCH_OUT = Math.PI * 0.125;
+
+/**
+ * Sphere phi of the ears' centres: the left one at 2 pi, the right one at 3 pi (as the sides piece
+ * runs from 1.8 pi to 3.2 pi), each moved a little towards the back, where the ears sit.
+ */
+const EAR_PHIS = Object.freeze([Math.PI * 2.02, Math.PI * 2.98]);
+
+/** Columns of the sides cut round the ears: a few round the back, many round each ear. */
+const EAR_COLUMNS = Object.freeze((() => {
+    const start = Math.PI * 1.8;
+    const end = Math.PI * 3.2;
+    const list = [];
+    for (let i = 0; i <= 10; i++) {
+        const phi = start + (end - start) * i / 10;
+        if (EAR_PHIS.every((ear) => Math.abs(phi - ear) > EAR_ARCH_OUT + 0.02)) {
+            list.push(phi);
+        }
+    }
+    EAR_PHIS.forEach((ear) => {
+        for (let i = 0; i <= 12; i++) {
+            list.push(ear - EAR_ARCH_OUT + EAR_ARCH_OUT * 2 * i / 12);
+        }
+    });
+    return list.sort((a, b) => a - b);
+})());
+
+/**
+ * How much bigger a hat is drawn over a hair style that stands out further than the hat (1 = its
+ * own size), so the hat sits on the hair and shows from every side.
+ */
+const HAT_FIT = Object.freeze({afro: 1.25, bob: 1.04, sidepart: 1.04});
+
+/**
+ * The taper of the buzz cut's sides and back (shellScale()): from just below the crown it sinks
+ * smoothly into the head (below the skull's flat faces too), so its lower edge is soft.
+ */
+const BUZZ_TAPER = Object.freeze({from: Math.PI * 0.42, to: Math.PI * 0.6, floor: 0.98});
+
+/** Warm colour the skin glows a little in, so light skin tones do not look grey in cool light. */
+const SKIN_GLOW = '#ff9466';
+
+/**
+ * Whether a value is a plain object (not null, not an array).
+ *
+ * @param {*} value Anything.
+ * @returns {boolean}
+ */
+const isObject = (value) => !!value && typeof value === 'object' && !Array.isArray(value);
+
+/**
+ * The outfit of an appearance: "none" or a costume id; anything else is "none".
+ *
+ * @param {*} value Outfit value.
+ * @returns {string}
+ */
+export const cleanCostumeId = (value) => (typeof value === 'string' && value.length <= COSTUME_ID_MAX &&
+    COSTUME_ID.test(value) ? value : 'none');
+
+/**
+ * A clean appearance document, or null for "today's look".
+ *
+ * Accepts the object or its JSON text. Anything that is not a "vrroom-avatar/1" document gives null;
+ * unknown keys are dropped and unknown values replaced by the defaults.
+ *
+ * @param {Object|string|null} input Appearance.
+ * @returns {Object|null} A new object with every key of DEFAULT_APPEARANCE, or null.
+ */
+export const cleanAppearance = (input) => {
+    let value = input;
+    if (typeof value === 'string') {
+        if (value === '' || value.length > APPEARANCE_MAX) {
+            return null;
+        }
+        try {
+            value = JSON.parse(value);
+        } catch (error) {
+            return null;
+        }
+    }
+    if (!isObject(value) || value.schema !== SCHEMA) {
+        return null;
+    }
+    const clean = {schema: SCHEMA};
+    Object.keys(DEFAULT_APPEARANCE).forEach((key) => {
+        if (key === 'schema') {
+            return;
+        }
+        if (FLAGS.indexOf(key) >= 0) {
+            // A real true or false is kept; anything else is the default, as on the server.
+            clean[key] = typeof value[key] === 'boolean' ? value[key] : DEFAULT_APPEARANCE[key];
+        } else if (key === 'outfit') {
+            clean[key] = cleanCostumeId(value[key]);
+        } else {
+            const allowed = CHOICES[key];
+            clean[key] = typeof value[key] === 'string' && allowed.indexOf(value[key]) >= 0 ? value[key] : DEFAULT_APPEARANCE[key];
+        }
+    });
+    // Items retired for our own (2026-11-27): the third-party pirates and pirate hat become ours, the
+    // blocky characters the plain clothes in the person's own colours.
+    if (Object.prototype.hasOwnProperty.call(RETIRED_OUTFITS, clean.outfit)) {
+        clean.outfit = RETIRED_OUTFITS[clean.outfit];
+    } else if (/^blocky-[a-z]$/.test(clean.outfit)) {
+        clean.outfit = 'none';
+    }
+    // Hand styles retired for better ones (2026-11-28): the round and the mitten hands become natural hands.
+    if (typeof value.hands === 'string' && Object.prototype.hasOwnProperty.call(HANDS.HAND_FALLBACK, value.hands)) {
+        clean.hands = HANDS.HAND_FALLBACK[value.hands];
+    }
+    if (clean.hat === 'pirate') {
+        // The pirate hat model becomes the pirate tricorne (skull and crossbones, feather), else the plain one.
+        clean.hat = CHOICES.hat.indexOf('piratehat') >= 0 ? 'piratehat' : 'tricorne';
+    }
+    // Glasses before there were eyewear styles: the first version's glasses.
+    if (CHOICES.eyewear && (typeof value.eyewear !== 'string' || CHOICES.eyewear.indexOf(value.eyewear) < 0)) {
+        clean.eyewear = clean.glasses && CHOICES.eyewear.indexOf('classic') >= 0 ? 'classic' : DEFAULT_APPEARANCE.eyewear;
+    }
+    // Tattoos: a placement its design does not allow, or one already covered, empties the slot (live/avatartattoo-lazy).
+    TATTOO.cleanTattoos(clean);
+    return clean;
+};
+
+/**
+ * The appearance of a peer as the server sends it: JSON text, '' for none.
+ *
+ * @param {*} text JSON text of the appearance document.
+ * @returns {Object|null} Clean appearance or null ('' or invalid).
+ */
+export const parseAppearance = (text) => (typeof text === 'string' ? cleanAppearance(text) : null);
+
+/**
+ * A picture URL that may be loaded: http(s) only, else ''.
+ *
+ * @param {*} url URL.
+ * @returns {string}
+ */
+export const cleanPictureUrl = (url) => {
+    const text = typeof url === 'string' ? url.trim() : '';
+    return /^https?:\/\//i.test(text) && text.length <= 2048 ? text : '';
+};
+
+/**
+ * Texture repeat and offset that fill a screen with an image without stretching it (cover crop).
+ *
+ * @param {number} source Aspect ratio (width / height) of the image.
+ * @param {number} target Aspect ratio (width / height) of the screen.
+ * @returns {Object} {repeatx, repeaty, offsetx, offsety}
+ */
+export const coverCrop = (source, target) => {
+    const s = Number(source);
+    const t = Number(target);
+    if (!(s > 0) || !(t > 0) || !Number.isFinite(s) || !Number.isFinite(t)) {
+        return {repeatx: 1, repeaty: 1, offsetx: 0, offsety: 0};
+    }
+    if (s > t) {
+        const r = t / s;
+        return {repeatx: r, repeaty: 1, offsetx: (1 - r) / 2, offsety: 0};
+    }
+    const r = s / t;
+    return {repeatx: 1, repeaty: r, offsetx: 0, offsety: (1 - r) / 2};
+};
+
+/**
+ * The costume model URLs of an avatar: only the names of ASSET_NAMES, each a clean http(s) URL.
+ *
+ * Accepts the object or its JSON text (as the peer list sends it, '' for none); anything else gives {}.
+ *
+ * @param {Object|string|null} input {outfit: url, hat: url}
+ * @returns {Object} A new object with the clean URLs only.
+ */
+export const parseAssets = (input) => {
+    let value = input;
+    if (typeof value === 'string') {
+        if (value === '' || value.length > 8192) {
+            return {};
+        }
+        try {
+            value = JSON.parse(value);
+        } catch (error) {
+            return {};
+        }
+    }
+    const clean = {};
+    if (!isObject(value)) {
+        return clean;
+    }
+    ASSET_NAMES.forEach((name) => {
+        const url = cleanPictureUrl(value[name]);
+        if (url) {
+            clean[name] = url;
+        }
+    });
+    return clean;
+};
+
+/**
+ * A point [x, y, z] of finite numbers, or a fallback.
+ *
+ * @param {*} value Anything.
+ * @param {number[]|null} fallback Fallback.
+ * @returns {number[]|null}
+ */
+const point3 = (value, fallback) => (Array.isArray(value) && value.length === 3 &&
+    value.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < 100) ? value.slice() : fallback);
+
+/** Most lights a costume may carry. */
+const LIGHTS_MAX = 16;
+
+/** Most tinted material names a costume may carry. */
+const TINT_MAX = 16;
+
+/**
+ * Clean costume extras ("vrroom-costume/1"), or null when they are not usable.
+ *
+ * Accepts {vrroom: {...}} (the scene extras as GLTFLoader puts them in userData) or the inner object.
+ * A device without a usable screen, an accessory without a hat offset and an unknown kind give null.
+ *
+ * @param {*} input Scene userData or the extras object.
+ * @returns {Object|null} {kind, neck, headscale, screen|null, tint: string[], ownhands, lights: number[][],
+ *     hat: {offset}|null, credit, licence}
+ */
+// One check per field of the costume's extras, in the order of the schema.
+// eslint-disable-next-line complexity
+export const parseCostumeExtras = (input) => {
+    const value = isObject(input) && isObject(input.vrroom) ? input.vrroom : input;
+    if (!isObject(value) || value.schema !== COSTUME_SCHEMA) {
+        return null;
+    }
+    const kind = value.kind;
+    if (kind !== 'body' && kind !== 'device' && kind !== 'accessory') {
+        return null;
+    }
+    const headscale = Number(value.headscale);
+    const extras = {
+        kind: kind,
+        neck: point3(value.neck, [0, STANDING_HEAD_HEIGHT, 0]),
+        headscale: Number.isFinite(headscale) && headscale > 0 ? Math.min(3, Math.max(0.5, headscale)) : 1,
+        screen: null,
+        tint: Array.isArray(value.tint) ? value.tint.filter((name) => typeof name === 'string' && name !== '')
+            .slice(0, TINT_MAX) : [],
+        ownhands: value.ownhands === true,
+        lights: Array.isArray(value.lights) ? value.lights.map((p) => point3(p, null)).filter((p) => p)
+            .slice(0, LIGHTS_MAX) : [],
+        hat: null,
+        credit: typeof value.credit === 'string' ? value.credit : '',
+        licence: typeof value.licence === 'string' ? value.licence : '',
+    };
+    const screen = isObject(value.screen) ? value.screen : null;
+    if (screen) {
+        const centre = point3(screen.center, null);
+        const size = Array.isArray(screen.size) && screen.size.length === 2 &&
+            screen.size.every((n) => typeof n === 'number' && n > 0 && n < 10) ? screen.size.slice() : null;
+        let normal = point3(screen.normal, [0, 0, -1]);
+        const length = Math.hypot(normal[0], normal[1], normal[2]);
+        normal = length > 1e-6 ? normal.map((n) => n / length) : [0, 0, -1];
+        if (centre && size) {
+            extras.screen = {center: centre, size: size, normal: normal};
+        }
+    }
+    if (kind === 'device' && !extras.screen) {
+        return null;
+    }
+    if (kind === 'accessory') {
+        const offset = isObject(value.hat) ? point3(value.hat.offset, null) : null;
+        if (!offset) {
+            return null;
+        }
+        extras.hat = {offset: offset};
+    }
+    return extras;
+};
+
+/**
+ * The costume extras of a loaded model: those of the scene, else the first node that has them.
+ *
+ * @param {Object|null} scene THREE.Object3D (gltf.scene).
+ * @returns {Object|null} Clean extras (parseCostumeExtras()).
+ */
+export const findCostumeExtras = (scene) => {
+    if (!scene) {
+        return null;
+    }
+    let found = parseCostumeExtras(scene.userData);
+    if (!found && typeof scene.traverse === 'function') {
+        scene.traverse((child) => {
+            if (!found && child !== scene) {
+                found = parseCostumeExtras(child.userData);
+            }
+        });
+    }
+    return found;
+};
+
+/** Lowest point (m) of a device that stands on the floor (a robot with a screen head), not floating. */
+const STANDING_BELOW = 0.3;
+
+/**
+ * How a costume is worn.
+ *
+ * @param {Object|null} extras Clean extras.
+ * @param {number} lowest The model's lowest point (m, feet at 0).
+ * @returns {string} 'body' (replaces the body), 'device' (replaces the head and the body and turns
+ *     with the head), 'standing' (a device on legs: worn like a body, the face on its screen), 'hat'
+ *     (an accessory hat) or '' (not wearable).
+ */
+export const costumeLayout = (extras, lowest) => {
+    if (!extras) {
+        return '';
+    }
+    if (extras.kind === 'body') {
+        return 'body';
+    }
+    if (extras.kind === 'device') {
+        return Number(lowest) < STANDING_BELOW ? 'standing' : 'device';
+    }
+    return extras.hat ? 'hat' : '';
+};
+
+/**
+ * The materials of a costume that take the accent colour: those named in extras.tint.
+ *
+ * @param {Object[]} list Materials (each with a name), duplicates allowed.
+ * @param {string[]} names Material names from the extras.
+ * @returns {Object[]} The materials to tint, each once, in the order found.
+ */
+export const selectTintMaterials = (list, names) => {
+    const wanted = Array.isArray(names) ? names : [];
+    const out = [];
+    (Array.isArray(list) ? list : []).forEach((material) => {
+        if (material && typeof material.name === 'string' && wanted.indexOf(material.name) >= 0 &&
+                out.indexOf(material) < 0) {
+            out.push(material);
+        }
+    });
+    return out;
+};
+
+/** Gap between a device's screen and the face drawn on it (m), so they do not flicker. */
+const DEVICE_SCREEN_GAP = 0.003;
+
+/**
+ * Where the face goes on a device's screen, relative to the costume's neck point.
+ *
+ * @param {Object} screen {center, size, normal} (clean extras).
+ * @param {number[]} neck Neck point [x, y, z].
+ * @param {number} aspect Aspect ratio (width / height) of the picture shown on it.
+ * @param {number[]} band The part of the picture to show: [bottom, top] height shares (default all of it).
+ * @returns {Object} {position [x, y, z] (a little in front of the screen), normal, width, height, crop}
+ *     where crop is the coverCrop() of the picture onto the screen.
+ */
+export const fitScreen = (screen, neck, aspect, band = [0, 1]) => {
+    const n = screen.normal;
+    // Cover the screen with the band of the picture (its height share from the bottom), not the whole picture.
+    const share = Math.max(0.05, band[1] - band[0]);
+    const crop = coverCrop(aspect / share, screen.size[0] / screen.size[1]);
+    return {
+        position: [0, 1, 2].map((i) => screen.center[i] - neck[i] + n[i] * DEVICE_SCREEN_GAP),
+        normal: n.slice(),
+        width: screen.size[0],
+        height: screen.size[1],
+        crop: {repeatx: crop.repeatx, offsetx: crop.offsetx, repeaty: crop.repeaty * share,
+            offsety: band[0] + crop.offsety * share},
+    };
+};
+
+/** How much a device tilts with the head's pitch (1 = as much), and the most it tilts (radians). */
+const DEVICE_PITCH_SHARE = 0.5;
+const DEVICE_PITCH_MAX = 0.3;
+
+/**
+ * The tilt of a device for a look direction: a share of the head's pitch, clamped.
+ *
+ * @param {number[]} direction Look direction [x, y, z].
+ * @returns {number} Radians about X, positive when looking up.
+ */
+export const devicePitch = (direction) => {
+    const [x, y, z] = direction.map((n) => Number(n) || 0);
+    const pitch = Math.atan2(y, Math.hypot(x, z));
+    return Math.max(-DEVICE_PITCH_MAX, Math.min(DEVICE_PITCH_MAX, pitch * DEVICE_PITCH_SHARE));
+};
+
+/** Period (ms) of the costume lights' pulse. */
+const LIGHT_PERIOD = 1800;
+
+/**
+ * Brightness (0..1) of a costume light at a time: a gentle pulse, steady (1) with reduced motion.
+ *
+ * @param {number} index Light number (lights pulse out of step).
+ * @param {number} at Time (ms).
+ * @param {boolean} still Reduced motion.
+ * @returns {number}
+ */
+export const lightPulse = (index, at, still) => {
+    if (still) {
+        return 1;
+    }
+    return 0.65 + 0.35 * Math.sin((Number(at) || 0) / LIGHT_PERIOD * Math.PI * 2 + index * 1.3);
+};
+
+/**
+ * Whether the person asks for reduced motion.
+ *
+ * @returns {boolean}
+ */
+const reducedMotion = () => {
+    try {
+        return typeof window !== 'undefined' && typeof window.matchMedia === 'function' &&
+            window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    } catch (error) {
+        return false;
+    }
+};
+
+/** Loaded costumes by URL: {promise, value: {scene, extras, lowest, top}|null, failed}. */
+const costumes = new Map();
+
+/**
+ * Load a costume model (once per URL; every avatar gets the same entry and clones its scene).
+ *
+ * @param {Object} THREE three.js namespace (its GLTFLoader is used unless a loader is given).
+ * @param {string} url Model URL (http(s)).
+ * @param {Object|null} loader Something with loadAsync(url) → Promise of {scene} (a GLTFLoader).
+ * @returns {Object} The cache entry {promise, value, failed}; the promise never rejects (null on failure).
+ */
+export const loadCostume = (THREE, url, loader = null) => {
+    const key = cleanPictureUrl(url);
+    let entry = costumes.get(key);
+    if (entry) {
+        return entry;
+    }
+    entry = {promise: null, value: null, failed: false};
+    costumes.set(key, entry);
+    const source = loader || (key && THREE.GLTFLoader ? new THREE.GLTFLoader() : null);
+    entry.promise = Promise.resolve()
+        .then(() => {
+            if (!source || typeof source.loadAsync !== 'function') {
+                throw new Error('No glTF loader for ' + key);
+            }
+            return source.loadAsync(key);
+        })
+        .then((gltf) => {
+            const scene = gltf && (gltf.scene || (Array.isArray(gltf.scenes) ? gltf.scenes[0] : null));
+            const extras = findCostumeExtras(scene);
+            if (!extras) {
+                throw new Error('Not a vrroom-costume/1 model: ' + key);
+            }
+            scene.updateMatrixWorld(true);
+            const box = new THREE.Box3().setFromObject(scene);
+            entry.value = {scene: scene, extras: extras, lowest: box.min.y, top: box.max.y};
+            return entry.value;
+        })
+        .catch((error) => {
+            entry.failed = true;
+            entry.error = error;
+            return null;
+        });
+    return entry;
+};
+
+/** Forget every loaded costume (for tests). */
+export const clearCostumes = () => costumes.clear();
+
+/**
+ * The size of a hair shell at a height: shells with a taper sink into the head towards their lower
+ * edge, so the edge has no rim (a smooth step from scale to floor between two sphere thetas).
+ *
+ * @param {number} scale Shell size relative to the head.
+ * @param {number} theta Sphere theta of the point (0 is the crown).
+ * @param {Object|null} taper {from, to, floor} or null.
+ * @returns {number}
+ */
+export const shellScale = (scale, theta, taper) => {
+    if (!taper || !(taper.to > taper.from)) {
+        return scale;
+    }
+    const t = Math.min(1, Math.max(0, (theta - taper.from) / (taper.to - taper.from)));
+    const smooth = t * t * (3 - 2 * t);
+    return scale + (taper.floor - scale) * smooth;
+};
+
+/**
+ * Sphere theta (0 is the crown) of the lower edge of the hair at the sides cut round an ear: up at
+ * EAR_CUT above the ear, rounding down to the full length (to) on either side of it.
+ *
+ * @param {number} offset Sphere phi from the ear's centre (radians, signed).
+ * @param {number} to Theta of the lower edge away from the ears.
+ * @returns {number}
+ */
+export const earCutBottom = (offset, to) => {
+    const d = Math.abs(offset);
+    if (to <= EAR_CUT || d >= EAR_ARCH_OUT) {
+        return to;
+    }
+    if (d <= EAR_ARCH_FLAT) {
+        return EAR_CUT;
+    }
+    const k = (d - EAR_ARCH_FLAT) / (EAR_ARCH_OUT - EAR_ARCH_FLAT);
+    return EAR_CUT + (to - EAR_CUT) * (1 - Math.sqrt(1 - k * k));
+};
+
+/**
+ * The value of a fade at a time.
+ *
+ * @param {Object} fade {from, to, start} (start in ms).
+ * @param {number} now Time in ms.
+ * @param {number} duration Fade duration in ms.
+ * @returns {number} Between from and to.
+ */
+export const fadeValue = (fade, now, duration = FADE_MS) => {
+    if (!fade || !(duration > 0)) {
+        return fade ? fade.to : 0;
+    }
+    const t = Math.min(1, Math.max(0, (Number(now) - fade.start) / duration));
+    return fade.from + (fade.to - fade.from) * t;
+};
+
+/**
+ * Opacity of a name tag seen from a distance: 1 up to LABEL_FADE_NEAR, 0 from LABEL_FADE_FAR, linear between.
+ *
+ * @param {number} distance Metres from the viewer's eyes to the tag.
+ * @returns {number} 0..1
+ */
+export const labelOpacity = (distance) => {
+    const d = Number(distance);
+    if (!Number.isFinite(d) || d <= LABEL_FADE_NEAR) {
+        return 1;
+    }
+    return Math.max(0, 1 - (d - LABEL_FADE_NEAR) / (LABEL_FADE_FAR - LABEL_FADE_NEAR));
+};
+
+/**
+ * Whether a media stream has a video track that is live and not muted.
+ *
+ * @param {Object|null} stream MediaStream.
+ * @returns {boolean}
+ */
+export const hasLiveVideo = (stream) => {
+    if (!stream || typeof stream.getVideoTracks !== 'function') {
+        return false;
+    }
+    return stream.getVideoTracks().some((track) => track && track.readyState === 'live' && !track.muted &&
+        track.enabled !== false);
+};
+
+/**
+ * A stable hue (0..359) from a peer id.
+ *
+ * @param {string} peerid Peer id.
+ * @returns {number}
+ */
+export const hueOf = (peerid) => {
+    const text = String(peerid || '');
+    // Polynomial string hash kept below 2^31 so it stays exact in floating point.
+    let hash = 7;
+    for (let i = 0; i < text.length; i++) {
+        hash = (hash * 31 + text.charCodeAt(i)) % 2147483647;
+    }
+    return hash % 360;
+};
+
+/**
+ * A name cut to the label length.
+ *
+ * @param {string} name Plain text name.
+ * @returns {string}
+ */
+const shortName = (name) => {
+    const chars = Array.from(String(name || '').replace(/\s+/g, ' ').trim());
+    return chars.length > NAME_MAX ? chars.slice(0, NAME_MAX).join('') + '…' : chars.join('');
+};
+
+/**
+ * Make an object invisible to raycasts and shadows.
+ *
+ * @param {Object} object THREE.Object3D
+ */
+const inert = (object) => {
+    object.traverse((child) => {
+        child.castShadow = false;
+        child.receiveShadow = false;
+        child.raycast = () => undefined;
+    });
+};
+
+/**
+ * Distance from the centre to the surface of a rounded cube (superellipsoid, power 4) along a
+ * unit direction, for a half size of 1.
+ *
+ * @param {number} x Direction x.
+ * @param {number} y Direction y.
+ * @param {number} z Direction z.
+ * @returns {number}
+ */
+const squareRadius = (x, y, z) => Math.pow(x ** 4 + y ** 4 + z ** 4, -0.25);
+
+/**
+ * How much wider than a sphere the heart head is at a height: wider at the brow, narrow at the chin.
+ *
+ * @param {number} y Height of a unit direction (-1 chin to 1 crown).
+ * @returns {number} Width factor.
+ */
+const heartWidth = (y) => (y >= 0.15 ? 1.07 : 1.07 - 0.37 * Math.pow((0.15 - y) / 1.15, 1.4));
+
+/**
+ * The point of the head surface (or of a shell around it) in a direction from the head centre.
+ *
+ * @param {string} shape Head shape: round, square, oval or heart.
+ * @param {number} x Direction x.
+ * @param {number} y Direction y.
+ * @param {number} z Direction z.
+ * @param {number} scale Size relative to the head (1 = the head itself).
+ * @returns {number[]} [x, y, z] (m).
+ */
+const headPoint = (shape, x, y, z, scale = 1) => {
+    if (shape !== 'round' && shape !== 'square' && shape !== 'oval' && shape !== 'heart') {
+        const point = HEAD.shapePoint(shape, x, y, z, scale);
+        if (point) {
+            return point;
+        }
+    }
+    const length = Math.hypot(x, y, z) || 1;
+    const ux = x / length;
+    const uy = y / length;
+    const uz = z / length;
+    let r = HEAD_RADIUS * scale;
+    // The lower head is a little shorter than the upper (CHIN_SHORTER), so the chin under the mouth
+    // stays short (face layouts).
+    const lower = uy < 0 ? CHIN_SHORTER : 1;
+    if (shape === 'square') {
+        r = HEAD_HALF * squareRadius(ux, uy, uz) * scale;
+    } else if (shape === 'oval') {
+        r = scale / Math.hypot(ux / OVAL.x, uy / OVAL.y, uz / OVAL.z);
+    } else if (shape === 'heart') {
+        const width = heartWidth(uy);
+        return [ux * r * width, uy * r * lower, uz * r * (1 + (width - 1) * 0.4)];
+    }
+    return [ux * r, uy * r * lower, uz * r];
+};
+
+/**
+ * How far the head reaches to the side, the top, the front and the back (m).
+ *
+ * @param {string} shape Head shape.
+ * @returns {{side: number, top: number, front: number, back: number}}
+ */
+const headExtent = (shape) => ({
+    side: headPoint(shape, 1, 0, 0)[0],
+    top: headPoint(shape, 0, 1, 0)[1],
+    front: -headPoint(shape, 0, 0, -1)[2],
+    back: headPoint(shape, 0, 0, 1)[2],
+});
+
+/**
+ * How the face screen sits on a head: flat (square head), or bent round an ellipse (circle for the
+ * round head) with half width a and half depth c at the screen's height.
+ *
+ * @param {string} shape Head shape.
+ * @returns {{flat: boolean, a: number, c: number}}
+ */
+const screenFrame = (shape) => {
+    if (shape === 'square') {
+        return {flat: true, a: SCREEN_SQUARE, c: SCREEN_SQUARE};
+    }
+    if (shape !== 'round') {
+        const extent = headExtent(shape);
+        return {flat: false, a: extent.side + SCREEN_GAP, c: extent.front + SCREEN_GAP};
+    }
+    return {flat: false, a: SCREEN_ROUND, c: SCREEN_ROUND};
+};
+
+/**
+ * The heights of the eyes, nose, moustache and mouth (m) of a look's face layout on its head shape
+ * (live/avatarface-lazy faceLayout()), as the kit's consts name them.
+ *
+ * @param {Object|null} style Clean appearance (null: the default).
+ * @returns {{EYE_Y: number, NOSE_Y: number, MOUSTACHE_Y: number, MOUTH_Y: number}}
+ */
+export const faceHeights = (style) => {
+    const layout = FACE.faceLayout(style, -headPoint((style && style.head) || 'round', 0, -1, 0)[1]);
+    return {EYE_Y: layout.eyeY, NOSE_Y: layout.noseY, MOUSTACHE_Y: layout.moustacheY, MOUTH_Y: layout.mouthY};
+};
+
+/**
+ * How far the face screen is bent back at a height, so it keeps its gap to a face that slopes back
+ * towards the chin and the brow: the share (0.25 to 1) of screenFrame()'s size there (both a and c,
+ * or only the depth of a flat screen).
+ *
+ * @param {string} shape Head shape.
+ * @param {number} y Height in the head (m).
+ * @returns {number}
+ */
+const screenBend = (shape, y) => {
+    const front = (height) => {
+        // The front of the head's middle line at a height: halve the elevation till it is there.
+        let low = -Math.PI / 2;
+        let high = Math.PI / 2;
+        for (let i = 0; i < 24; i++) {
+            const mid = (low + high) / 2;
+            if (headPoint(shape, 0, Math.sin(mid), -Math.cos(mid))[1] < height) {
+                low = mid;
+            } else {
+                high = mid;
+            }
+        }
+        const point = headPoint(shape, 0, Math.sin(low), -Math.cos(low));
+        return Math.abs(point[1] - height) < 0.002 ? -point[2] : 0;
+    };
+    const frame = screenFrame(shape);
+    const middle = front(0);
+    return Math.max(0.25, Math.min(1, (front(y) + frame.c - middle) / frame.c));
+};
+
+/**
+ * The point of the front of an ellipse (in the XZ plane, front at -Z) at an arc length from its
+ * front centre, so that a screen bent round it keeps its width.
+ *
+ * @param {number} a Half width (m).
+ * @param {number} c Half depth (m).
+ * @param {number} s Arc length, signed (m).
+ * @returns {number[]} [x, z]
+ */
+const ellipseArc = (a, c, s) => {
+    const steps = 96;
+    const target = Math.abs(s);
+    const sign = s < 0 ? -1 : 1;
+    let length = 0;
+    let px = 0;
+    let pz = c;
+    for (let i = 1; i <= steps; i++) {
+        const t = Math.PI / 2 * i / steps;
+        const nx = a * Math.sin(t);
+        const nz = c * Math.cos(t);
+        const d = Math.hypot(nx - px, nz - pz);
+        if (length + d >= target) {
+            const k = d > 0 ? (target - length) / d : 0;
+            return [sign * (px + (nx - px) * k), -(pz + (nz - pz) * k)];
+        }
+        length += d;
+        px = nx;
+        pz = nz;
+    }
+    return [sign * px, -pz];
+};
+
+/**
+ * The stubble shadow's gradient: [where (0 the middle, 1 the edge of the band's ellipse), opacity].
+ * Clear over the inner half, where the mouth is; a soft band along the jaw; clear at the edge.
+ */
+export const STUBBLE_STOPS = Object.freeze([[0, 0], [0.5, 0], [0.74, 0.4], [0.9, 0.26], [1, 0]]);
+
+/**
+ * The ellipse of the stubble shadow on the face canvas, round the mouth.
+ *
+ * @param {number} mx Mouth x (px).
+ * @param {number} my Mouth y (px).
+ * @returns {{cx: number, cy: number, rx: number, ry: number}} Centre and radii (px).
+ */
+export const stubbleBand = (mx, my) => ({cx: mx, cy: my - 6, rx: 86, ry: 56});
+
+/**
+ * A CSS rgba() colour from a hex colour and an opacity.
+ *
+ * @param {string} hex Colour '#rrggbb'.
+ * @param {number} alpha Opacity 0..1.
+ * @returns {string}
+ */
+const rgba = (hex, alpha) => {
+    const text = String(hex);
+    const channel = (at) => parseInt(text.slice(at, at + 2), 16) || 0;
+    return `rgba(${channel(1)}, ${channel(3)}, ${channel(5)}, ${alpha})`;
+};
+
+/** Line width of each eyebrow style on the face canvas (px). */
+const BROW_WIDTHS = {thick: 7, thin: 3, arched: 4.5};
+
+/**
+ * Mix two hex colours.
+ *
+ * @param {string} from Colour '#rrggbb'.
+ * @param {string} to Colour '#rrggbb'.
+ * @param {number} t 0 (from) to 1 (to).
+ * @returns {string} Colour '#rrggbb'.
+ */
+const mixHex = (from, to, t) => {
+    let out = '#';
+    // The red, green and blue pairs of hex digits.
+    [1, 3, 5].forEach((at) => {
+        const ca = parseInt(from.slice(at, at + 2), 16);
+        const cb = parseInt(to.slice(at, at + 2), 16);
+        out += Math.round(ca + (cb - ca) * t).toString(16).padStart(2, '0');
+    });
+    return out;
+};
+
+/**
+ * Lightness of a hex colour, 0 (black) to 1 (white), roughly as the eye sees it.
+ *
+ * @param {string} hex Colour '#rrggbb'.
+ * @returns {number}
+ */
+const lightness = (hex) => {
+    const channel = (at) => parseInt(hex.slice(at, at + 2), 16);
+    return (0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5)) / 255;
+};
+
+/**
+ * Evenly spread directions on a sphere (golden spiral).
+ *
+ * @param {number} count How many.
+ * @returns {number[][]} [x, y, z] unit directions.
+ */
+const spiralDirections = (count) => {
+    const list = [];
+    for (let i = 0; i < count; i++) {
+        const y = 1 - (2 * i + 1) / count;
+        const r = Math.sqrt(1 - y * y);
+        const angle = i * 2.399963;
+        list.push([Math.cos(angle) * r, y, Math.sin(angle) * r]);
+    }
+    return list;
+};
+
+/**
+ * Directions of the clumps of an afro over its base volume: the crown, and the sides and back,
+ * never in front of the face.
+ */
+const AFRO_DIRECTIONS = Object.freeze(spiralDirections(40).filter(([, y, z]) => y > 0.6 || (z > -0.1 && y > -0.6)));
+
+/**
+ * Directions of the curls of curly hair: evenly spread (golden spiral), on the crown, the sides and
+ * the back, never in front of the face.
+ */
+const CURL_DIRECTIONS = Object.freeze((() => {
+    const list = [];
+    const count = 34;
+    for (let i = 0; i < count; i++) {
+        const y = 1 - (2 * i + 1) / count;
+        const r = Math.sqrt(1 - y * y);
+        const angle = i * 2.399963;
+        const x = Math.cos(angle) * r;
+        const z = Math.sin(angle) * r;
+        if (y > 0.68 || (z > -0.3 && y > -0.3)) {
+            list.push([x, y, z]);
+        }
+    }
+    return list;
+})());
+
+/**
+ * Shape a unit sphere (or a part of one) to the head, or to a shell around it.
+ *
+ * Options: flare (the shell grows by up to this much towards the bottom, for hair that stands out
+ * at the chin), tilt (the piece is turned by this angle round the Z axis before it is shaped,
+ * which moves its edges and seams to one side) and taper (shellScale(): the shell sinks into the
+ * head towards its lower edge).
+ *
+ * @param {Object} geometry THREE.SphereGeometry of radius 1.
+ * @param {number} scale Size relative to the head (1 = the head itself).
+ * @param {string} shape Head shape.
+ * @param {Object} options {flare, tilt, taper}
+ * @returns {Object} The same geometry.
+ */
+const shapeToHead = (geometry, scale, shape, options = {}) => {
+    const flare = options.flare || 0;
+    const tilt = options.tilt || 0;
+    const taper = options.taper || null;
+    const cos = Math.cos(tilt);
+    const sin = Math.sin(tilt);
+    const position = geometry.attributes.position;
+    for (let i = 0; i < position.count; i++) {
+        let x = position.getX(i);
+        let y = position.getY(i);
+        const z = position.getZ(i);
+        const length = Math.hypot(x, y, z) || 1;
+        x /= length;
+        y /= length;
+        const size = taper ? shellScale(scale, Math.acos(Math.max(-1, Math.min(1, y))), taper) : scale;
+        if (tilt) {
+            const tx = x * cos - y * sin;
+            y = x * sin + y * cos;
+            x = tx;
+        }
+        const grow = flare ? flare * Math.max(0, 0.3 - y) / 1.3 : 0;
+        const point = headPoint(shape, x, y, z / length, size + grow);
+        position.setXYZ(i, point[0], point[1], point[2]);
+    }
+    position.needsUpdate = true;
+    geometry.computeVertexNormals();
+    geometry.computeBoundingSphere();
+    return geometry;
+};
+
+/**
+ * Draw a rounded rectangle path.
+ *
+ * @param {CanvasRenderingContext2D} ctx Context.
+ * @param {number} x Left.
+ * @param {number} y Top.
+ * @param {number} w Width.
+ * @param {number} h Height.
+ * @param {number} r Corner radius.
+ */
+const roundRect = (ctx, x, y, w, h, r) => {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+};
+
+/**
+ * A canvas of a size.
+ *
+ * @param {number} width Width (px).
+ * @param {number} height Height (px).
+ * @returns {HTMLCanvasElement}
+ */
+const makeCanvas = (width, height) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    return canvas;
+};
+
+// Hands.
+//
+// The hand meshes and styles are live/avatarhands-lazy': a low-poly mesh per style and side in the grip
+// frame of the pose contract (live/codec.js), shared by every avatar, whose base shape is the relaxed
+// open hand and whose three morph targets are the point, the grip and the pinch, so a hand is one
+// draw call (two with parts in the accent colour) and a gesture only sets weights.
+
+/** Most triangles of one hand of any style. */
+export const HAND_TRIANGLES_MAX = HANDS.HAND_TRIANGLES_MAX;
+
+/** Morph target index of each shape of a hand mesh (the base shape is the open hand). */
+export const HAND_SHAPES = HANDS.HAND_SHAPES;
+
+/** Gesture codes of a pose's g (as live/codec.js GESTURES; this module has no imports). */
+const GESTURE_CODES = Object.freeze({open: 0, point: 1, grip: 2, pinch: 3});
+
+/** Size of the styled hands relative to life size (a little over: they are seen across a room, but arms reach them). */
+const HAND_SCALE = 1.0;
+
+/** Head size of a designed avatar relative to HEAD_RADIUS (the first version's look stays 1). */
+const DESIGNED_HEAD = 1.1;
+
+/** The soft shadow under an avatar: radius (m) and darkness (0..1). */
+const BLOB = Object.freeze({radius: 0.42, opacity: 0.32});
+
+/** How long a gesture takes to blend in (s, time constant). */
+const HAND_BLEND = 0.06;
+
+/** Pointing ray: length, where it starts on the hand (m along -Z) and its radius (m). */
+export const HAND_RAY = Object.freeze({length: 1.5, start: 0.09, radius: 0.0025});
+
+/** The click pulse at the end of the ray: trigger level, duration (ms) and radius (m). */
+const HAND_PULSE = Object.freeze({level: 0.9, duration: 260, radius: 0.018});
+
+/** Resting hands beside the body: how far out from the body's side and how low (m), sway (rad). */
+const REST = Object.freeze({out: 0.05, drop: 0.2, sway: 0.06, period: 4.2});
+
+/** The vertices of one hand shape of a style (live/avatarhands-lazy). */
+export const handShapeData = HANDS.handShapeData;
+
+/** Triangles of one hand of a style. */
+export const handTriangles = HANDS.handTriangles;
+
+/** The shared geometry of a hand of a style and side (a retired or unknown style as live/avatarhands-lazy says). */
+export const handGeometry = HANDS.handGeometry;
+
+/** Whether a hand style has parts in the accent colour: a second material. */
+export const handHasCuff = HANDS.handHasCuff;
+
+/**
+ * The morph weights [point, grip, pinch] of a gesture.
+ *
+ * @param {number} code Gesture code (0 open, 1 point, 2 grip, 3 pinch).
+ * @param {number} amount Trigger or pinch strength, 0..1.
+ * @returns {number[]}
+ */
+export const gestureWeights = (code, amount) => {
+    const value = Math.min(1, Math.max(0, Number(amount) || 0));
+    if (code === GESTURE_CODES.point) {
+        return [1, 0, 0];
+    }
+    if (code === GESTURE_CODES.grip) {
+        return [0, 1, 0];
+    }
+    if (code === GESTURE_CODES.pinch) {
+        return [0, 0, 0.6 + 0.4 * value];
+    }
+    return [0, 0, 0];
+};
+
+/**
+ * Whether a hand shows its pointing ray: pointing, or the trigger past half way.
+ *
+ * @param {number} code Gesture code.
+ * @param {number} amount 0..1.
+ * @returns {boolean}
+ */
+export const showsRay = (code, amount) => code === GESTURE_CODES.point || Number(amount) > 0.5;
+
+/**
+ * Where a resting hand (a desktop or phone peer) hangs: beside the body, turned with the body's
+ * yaw, swaying a little, swinging with the walk, or lying on the lap when seated.
+ *
+ * @param {number[]} head Head position [x, y, z].
+ * @param {number} yaw Body yaw (radians, as Object3D.rotation.y).
+ * @param {Object} body {drop (head centre to body centre), radius, length} (m).
+ * @param {number} side 0 left, 1 right.
+ * @param {number} at Time (ms) for the sway; NaN for none.
+ * @param {Object} extra {centre ([x, y, z] the body's centre, default below the head), swing (m
+ *     forwards, the walk), lap (0..1, seated), lean (radians)}
+ * @returns {Object} {position: [x, y, z], yaw, swing (radians about the body's x axis)}
+ */
+export const restingHand = (head, yaw, body, side, at, extra = {}) => {
+    const sign = side === 0 ? -1 : 1;
+    const phase = side === 0 ? 0 : Math.PI * 0.8;
+    const swing = Number.isFinite(at) ? REST.sway * Math.sin((at / 1000) * (Math.PI * 2 / REST.period) + phase) : 0;
+    const centre = extra.centre || [head[0], head[1] - body.drop, head[2]];
+    const idle = bodyIdle(at);
+    const sp = shoulderPoint(body, idle.rise);
+    const lap = Math.min(1, Math.max(0, Number(extra.lap) || 0));
+    const lp = lapPoint(body);
+    const forward = (Number(extra.swing) || 0) + Math.sin(swing) * 0.05;
+    // The wrist: hanging beside the body, or on the lap; the hand hangs just below it.
+    const wrist = [
+        sign * (Math.abs(sp[0]) + 0.075) * (1 - lap) + sign * -lp[0] * lap,
+        (sp[1] - armDrop()) * (1 - lap) + (lp[1] + 0.04) * lap,
+        (-0.02 - forward) * (1 - lap) + (lp[2] + 0.06) * lap,
+    ];
+    const local = torsoFrame([wrist[0], wrist[1] - 0.05 * (1 - lap * 0.6), wrist[2] - 0.03 * lap], idle.tilt,
+        Number(extra.lean) || 0);
+    return {position: bodyPoint(centre, yaw, local), yaw: yaw, swing: swing + lap * 1.1};
+};
+
+/** Shared hand materials: key → {material, users}. */
+const handmaterials = new Map();
+
+/**
+ * A shared hand material (counted; give it back with releaseHandMaterial()).
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {string} kind 'skin' (matte, with the warm glow of the skin tones), 'plain', 'metal' or 'cuff'.
+ * @param {string} hex Colour.
+ * @returns {Object} THREE.MeshStandardMaterial
+ */
+export const acquireHandMaterial = (THREE, kind, hex) => {
+    const key = kind + ':' + hex;
+    let entry = handmaterials.get(key);
+    if (!entry) {
+        const options = {color: new THREE.Color(hex), roughness: 0.7, metalness: 0};
+        if (kind === 'metal') {
+            // Without an environment map a strong metal reflects nothing and turns dark: keep the swatch colour.
+            options.roughness = 0.45;
+            options.metalness = 0.2;
+        } else if (kind === 'skin') {
+            options.roughness = 0.75;
+            options.emissive = new THREE.Color(mixHex(hex, SKIN_GLOW, 0.4));
+            options.emissiveIntensity = 0.04 + 0.18 * lightness(hex);
+        } else if (kind === 'plain') {
+            options.roughness = 0.6;
+        }
+        const material = new THREE.MeshStandardMaterial(options);
+        material.userData.vrroomShared = key;
+        entry = {material: material, users: 0};
+        handmaterials.set(key, entry);
+    }
+    entry.users++;
+    return entry.material;
+};
+
+/**
+ * Give back a shared hand material; the last user disposes it.
+ *
+ * @param {Object|null} material A material from acquireHandMaterial().
+ */
+export const releaseHandMaterial = (material) => {
+    const key = material && material.userData ? material.userData.vrroomShared : null;
+    const entry = typeof key === 'string' ? handmaterials.get(key) : null;
+    if (!entry || entry.material !== material) {
+        return;
+    }
+    entry.users--;
+    if (entry.users <= 0) {
+        handmaterials.delete(key);
+        material.dispose();
+    }
+};
+
+/** Shared geometries of the pointing ray and its pulse, by name. */
+const raygeometries = new Map();
+
+/**
+ * The shared geometry of the pointing ray (a thin tube along -Z from the origin, fading out towards
+ * its end through vertex alpha) or of the click pulse (a small sphere).
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {string} which 'ray' or 'pulse'.
+ * @returns {Object} THREE.BufferGeometry
+ */
+const rayGeometry = (THREE, which) => {
+    let geometry = raygeometries.get(which);
+    if (geometry) {
+        return geometry;
+    }
+    if (which === 'pulse') {
+        geometry = new THREE.SphereGeometry(HAND_PULSE.radius, 10, 8);
+    } else {
+        geometry = new THREE.CylinderGeometry(HAND_RAY.radius, HAND_RAY.radius * 0.6, HAND_RAY.length, 6, 4, true);
+        geometry.translate(0, HAND_RAY.length / 2, 0);
+        geometry.rotateX(-Math.PI / 2);
+        const position = geometry.getAttribute('position');
+        const colours = [];
+        for (let i = 0; i < position.count; i++) {
+            const along = Math.min(1, Math.max(0, -position.getZ(i) / HAND_RAY.length));
+            colours.push(1, 1, 1, Math.pow(1 - along, 1.5));
+        }
+        geometry.setAttribute('color', new THREE.Float32BufferAttribute(colours, 4));
+    }
+    geometry.userData.vrroomShared = true;
+    raygeometries.set(which, geometry);
+    return geometry;
+};
+
+/**
+ * Create an avatar.
+ *
+ * Options: name (plain text for the label), pictureurl (profile picture, used when the appearance
+ * has picture: true), seed (the anonymous peer id: the colour of an avatar without appearance and
+ * the peer id kept in userData; peerid is accepted as an alias), assets (costume model URLs
+ * {outfit, hat}, see parseAssets()), loader (a glTF loader with loadAsync(url), instead of
+ * THREE.GLTFLoader) and onError(error) (told when a costume cannot be loaded or worn; the avatar
+ * then looks as it would without it).
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object|string|null} appearance Appearance document (object or JSON), or null for today's look.
+ * @param {Object} options {name, pictureurl, seed, assets, loader, onError}
+ * @returns {Object} Avatar {group, object (the same group), setPose(pose, mode), setName(name),
+ *     setSpeaking(level), setMicState(state), setAppearance(appearance, pictureurl, assets),
+ *     setVideo(video|null), update(nowms), whenDressed() → Promise, dispose()}
+ */
+export const createAvatar = (THREE, appearance, options) => {
+    const opts = options || {};
+    const seed = String(opts.seed || opts.peerid || '');
+    const srgb = (texture) => {
+        if (THREE.SRGBColorSpace) {
+            texture.colorSpace = THREE.SRGBColorSpace;
+        }
+        return texture;
+    };
+    const now = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
+
+    // Resources that live as long as the avatar.
+    const geometries = [];
+    const materials = [];
+    const textures = [];
+    // Resources of the current appearance, replaced by setAppearance().
+    let built = {geometries: [], materials: [], textures: []};
+    // The halo texture of costume lamps, made when a costume first has lamps.
+    let halotexture = null;
+    const keep = (list, item) => {
+        list.push(item);
+        return item;
+    };
+    const bg = (item) => keep(built.geometries, item);
+    const bm = (item) => keep(built.materials, item);
+
+    const group = new THREE.Group();
+    group.name = 'vrroom-avatar';
+    group.userData.vrroomPeer = seed;
+
+    // Head (moved and turned by the head pose); its parts are rebuilt with the appearance.
+    const head = new THREE.Group();
+    head.name = 'head';
+    group.add(head);
+    const headparts = new THREE.Group();
+    headparts.name = 'headparts';
+    head.add(headparts);
+
+    // Body (turns with the head's yaw only).
+    const body = new THREE.Group();
+    body.name = 'body';
+    group.add(body);
+
+    // A soft round shadow on the floor under the avatar, so it stands in the room rather than floats.
+    const blobcanvas = typeof document !== 'undefined' ? document.createElement('canvas') : null;
+    let blobtexture = null;
+    if (blobcanvas) {
+        blobcanvas.width = 64;
+        blobcanvas.height = 64;
+        const bctx = blobcanvas.getContext('2d');
+        if (bctx) {
+            const shade = bctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+            shade.addColorStop(0, 'rgba(0,0,0,1)');
+            shade.addColorStop(0.5, 'rgba(0,0,0,0.55)');
+            shade.addColorStop(1, 'rgba(0,0,0,0)');
+            bctx.fillStyle = shade;
+            bctx.fillRect(0, 0, 64, 64);
+            blobtexture = keep(textures, new THREE.CanvasTexture(blobcanvas));
+        }
+    }
+    const blob = new THREE.Mesh(keep(geometries, new THREE.PlaneGeometry(BLOB.radius * 2, BLOB.radius * 2).rotateX(-Math.PI / 2)),
+        keep(materials, new THREE.MeshBasicMaterial({color: 0x000000, map: blobtexture, transparent: true, opacity: BLOB.opacity,
+            depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2})));
+    blob.name = 'shadow';
+    blob.visible = !!blobtexture;
+    blob.renderOrder = 1;
+    group.add(blob);
+
+    // Hands: per side a holder at the hand pose with the hand mesh (shared geometry and materials,
+    // rebuilt with the appearance), the pointing ray and its click pulse.
+    const hands = [0, 1].map((side) => {
+        const holder = new THREE.Group();
+        holder.name = side === 0 ? 'lefthandholder' : 'righthandholder';
+        holder.visible = false;
+        group.add(holder);
+        const raymaterial = keep(materials, new THREE.MeshBasicMaterial({color: 0xffffff, vertexColors: true, transparent: true,
+            opacity: 0, depthWrite: false, toneMapped: false}));
+        const ray = new THREE.Mesh(rayGeometry(THREE, 'ray'), raymaterial);
+        ray.name = 'handray';
+        ray.position.set(0, 0, -HAND_RAY.start);
+        ray.visible = false;
+        ray.renderOrder = 2;
+        holder.add(ray);
+        const pulsematerial = keep(materials, new THREE.MeshBasicMaterial({color: 0xffffff, transparent: true, opacity: 0,
+            depthWrite: false, toneMapped: false}));
+        const pulse = new THREE.Mesh(rayGeometry(THREE, 'pulse'), pulsematerial);
+        pulse.name = 'handpulse';
+        pulse.position.set(0, 0, -HAND_RAY.start - HAND_RAY.length);
+        pulse.visible = false;
+        holder.add(pulse);
+        // Mesh, its shared materials, the morph weights shown, ray opacity, last amount, pulse start.
+        return {side: side, holder: holder, mesh: null, shared: [], style: 'sphere', weights: [0, 0, 0], ray: ray,
+            raymaterial: raymaterial, rayopacity: 0, pulse: pulse, pulsematerial: pulsematerial, amount: 0, pulsestart: null,
+            immersive: false};
+    });
+    let handclock = null;
+
+    // Face canvas: designed face or picture badge (drawn with canvas calls, never HTML).
+    const facecanvas = makeCanvas(FACE_WIDTH, FACE_HEIGHT);
+    const facetexture = keep(textures, srgb(new THREE.CanvasTexture(facecanvas)));
+    const facematerial = keep(materials, new THREE.MeshBasicMaterial({map: facetexture, alphaTest: 0.5, toneMapped: false}));
+    const facescreen = new THREE.Mesh(undefined, facematerial);
+    facescreen.name = 'facescreen';
+
+    // Webcam screen in front of the face screen, with rounded corners from an alpha mask.
+    const maskcanvas = makeCanvas(64, Math.round(64 * SCREEN_HEIGHT / SCREEN_WIDTH));
+    const maskctx = maskcanvas.getContext('2d');
+    if (maskctx) {
+        maskctx.fillStyle = '#000000';
+        maskctx.fillRect(0, 0, maskcanvas.width, maskcanvas.height);
+        maskctx.fillStyle = '#ffffff';
+        roundRect(maskctx, 0, 0, maskcanvas.width, maskcanvas.height, 9);
+        maskctx.fill();
+    }
+    const masktexture = keep(textures, new THREE.CanvasTexture(maskcanvas));
+    const videomaterial = keep(materials, new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        alphaMap: masktexture,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        toneMapped: false,
+    }));
+    const videoscreen = new THREE.Mesh(undefined, videomaterial);
+    videoscreen.name = 'videoscreen';
+    videoscreen.renderOrder = 1;
+    videoscreen.visible = false;
+    head.add(facescreen);
+    head.add(videoscreen);
+
+    // Name label: a canvas drawn with fillText (never HTML).
+    const canvas = makeCanvas(CANVAS_WIDTH * CANVAS_PIXELS, CANVAS_HEIGHT * CANVAS_PIXELS);
+    const texture = keep(textures, srgb(new THREE.CanvasTexture(canvas)));
+    const labelmaterial = keep(materials, new THREE.SpriteMaterial({map: texture, transparent: true, depthTest: true}));
+    const label = new THREE.Sprite(labelmaterial);
+    label.name = 'label';
+    label.scale.set(LABEL_WIDTH, LABEL_TALL, 1);
+    group.add(label);
+
+    // Speaking ring above the label.
+    const ringmaterial = keep(materials, new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+    }));
+    const ring = new THREE.Mesh(keep(geometries, new THREE.TorusGeometry(0.07, 0.007, 8, 40)), ringmaterial);
+    ring.name = 'ring';
+    ring.rotation.x = Math.PI / 2;
+    ring.visible = false;
+    group.add(ring);
+
+    // Further than LABEL_NEAR away the label grows with the distance (up to LABEL_GROW_MAX), so a name
+    // stays readable across the room, and its bottom stays where it was, just above the head; the
+    // speaking ring stays above it. Set just before the label is drawn, for the camera drawing it.
+    const labelat = new THREE.Vector3();
+    const viewerat = new THREE.Vector3();
+    let labelgrow = 1;
+    const ringAboveLabel = () => label.position.y + RING_HEIGHT - LABEL_HEIGHT + LABEL_TALL * (labelgrow - 1);
+    label.onBeforeRender = (renderer, scene, camera) => {
+        label.getWorldPosition(labelat);
+        camera.getWorldPosition(viewerat);
+        const distance = labelat.distanceTo(viewerat);
+        // Names fade with distance: full up close, gone across a big hall, so a crowd stays calm.
+        labelmaterial.opacity = labelOpacity(distance);
+        const grow = Math.min(LABEL_GROW_MAX, Math.max(1, distance / LABEL_NEAR));
+        if (Math.abs(grow - labelgrow) < 0.005) {
+            return;
+        }
+        labelgrow = grow;
+        label.scale.set(LABEL_WIDTH * grow, LABEL_TALL * grow, 1);
+        label.center.set(0.5, 0.5 / grow);
+        label.updateMatrixWorld(true);
+        ring.position.y = ringAboveLabel();
+        ring.updateMatrixWorld(true);
+    };
+
+    let name = '';
+    let micstate = 'off';
+    let yaw = 0;
+    let disposed = false;
+    // Face life (animateFace()): when the next blink starts, whether the eyes are shut now, the voice
+    // level given, the mouth opening drawn (0..1) and when it was last drawn.
+    let blinkat = 0;
+    let eyesclosed = false;
+    let mouthlevel = 0;
+    let mouthshown = 0;
+    let mouthdrawnat = 0;
+    let look = null;
+    let pictureurl = '';
+    let picture = null;
+    let picturetoken = 0;
+    let bodydrop = HEAD_RADIUS + NECK + BODIES.capsule.radius + BODIES.capsule.length / 2;
+    let lastpose = {h: [0, STANDING_HEAD_HEIGHT, 0, 0, 0, 0, 1], l: null, r: null, g: [0, 0, 0, 0], lv: 1, rv: 1};
+    // The body shape drawn (BODIES key): where resting hands hang.
+    let bodyshape = 'capsule';
+    // The webcam fade the head's size follows (videoHeadScale()).
+    let headgrow = 0;
+    let lastmode = '3d';
+    let glasses = null;
+    // Parts that hide while the webcam (or the profile picture) shows; null when not built.
+    let nose = null;
+    let beardface = null;
+    let beardlower = null;
+    let accentcss = COLOURS.grey;
+    // The head's skin colour '#rrggbb' (for a face drawn on the skin).
+    let faceskin = '#c99266';
+    const quaternion = new THREE.Quaternion();
+    const forward = new THREE.Vector3();
+
+    // Webcam state.
+    let video = null;
+    let pendingvideo = null;
+    let videotexture = null;
+    let fade = {from: 0, to: 0, start: 0};
+    const videolisteners = [];
+
+    // Costumes. The worn outfit: {url, layout, value (cache value), holder (THREE.Group at the neck
+    // point), screen ({width, height}) or null, lights [{mesh, index}], resources} or null.
+    let assets = parseAssets(opts.assets);
+    let outfit = null;
+    // Neck, shoulders and arms that reach the hands, and the legs (live/avatarbody-lazy), made with the first look.
+    let upperbody = null;
+    let lowerbody = null;
+    // The steps worked out from the head's motion (stepGait()), and a walk shown in place (the designer).
+    const gait = newGait();
+    let walkdemo = 0;
+    // The floor: given by the room (setGround()), or estimated from the head (a standing head is
+    // STANDING_HEAD_HEIGHT above it); null until the first pose.
+    let givenground = null;
+    let ground = null;
+    // Seated: {position [x, y, z] (the seat's top, where the hips rest), yaw, ground} or null, and the blend 0..1.
+    let seat = null;
+    let lastseat = null;
+    let seatweight = 0;
+    // Where the body's centre was placed last, and its yaw (the torso and the limbs share them).
+    let bodycentre = [0, STANDING_HEAD_HEIGHT - 0.6, 0];
+    let bodyyaw = 0;
+    let bodylean = 0;
+    let limbclock = null;
+    // A scripted character (mode 'npc'): no webcam, no picture; its gesture {name, start, options},
+    // talking, idle motion and the point it looks at.
+    const npc = opts.mode === 'npc';
+    const motionseed = MOTION.seedOf(seed);
+    let gesture = null;
+    // A move being played (avatarmotion MOVES) {name, start}, this frame of it, where it started
+    // {x, z, yaw} and the elbow poles its (or a gesture's) hands ask for.
+    let dance = null;
+    let danceframe = null;
+    let dancehome = null;
+    let armpoles = [null, null];
+    // A raised hand (raiseHand()): held up or not, which hand, when that last changed and how far up it was then.
+    let raise = {on: false, side: 1, changed: -Infinity, from: 0};
+    // The top of the head (with its hat) where the pose put it last, in the group's frame, or null.
+    let crownpoint = null;
+    let talking = false;
+    let idling = npc;
+    let lookpoint = null;
+    // A designed avatar's torso (live/avatarbody-lazy): shoulders, waist and a flared hem instead of the capsule.
+    let torso = null;
+    // The worn model hat: {url, top (m above the head centre, before fit), fit} or null.
+    let modelhat = null;
+    // A hat of the headwear module: {top (m above the head centre, fitted)} or null.
+    let builthat = null;
+    // The costume made in parts that is worn (avatarwardrobe's dressing) or null.
+    let garment = null;
+    // The tattoos on the limbs (live/avatartattoo-lazy's decals) or null.
+    let tattoos = null;
+    // The accessories (live/avataraccessory-lazy: neckwear, pins, earrings, bracelets, anklets) or null.
+    let accessories = null;
+    // Costume URLs that are being loaded by this avatar (so a finished load re-dresses it once).
+    const waiting = new Set();
+    const pending = [];
+    const loader = opts.loader || null;
+    const report = (error) => {
+        if (typeof opts.onError === 'function') {
+            try {
+                opts.onError(error);
+            } catch (ignored) {
+                // The caller's logger failed; nothing else to do.
+            }
+        }
+    };
+    const outfitholder = new THREE.Group();
+    outfitholder.name = 'outfit';
+    outfitholder.rotation.order = 'YXZ';
+    group.add(outfitholder);
+
+    const drawLabel = () => {
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+            return;
+        }
+        // Drawn in CANVAS_WIDTH × CANVAS_HEIGHT units on a canvas CANVAS_PIXELS times as sharp.
+        ctx.setTransform(CANVAS_PIXELS, 0, 0, CANVAS_PIXELS, 0, 0);
+        ctx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+        // Name, shrunk to fit; the plate is only as wide as the name, centred, so names side by side
+        // across a room do not run into each other.
+        const text = shortName(name);
+        const space = CANVAS_WIDTH - 48;
+        let size = 30;
+        ctx.font = `600 ${size}px sans-serif`;
+        while (size > 14 && ctx.measureText(text).width > space) {
+            size -= 2;
+            ctx.font = `600 ${size}px sans-serif`;
+        }
+        const plate = Math.min(CANVAS_WIDTH, 42 + Math.min(space, ctx.measureText(text).width) + 18);
+        const left = (CANVAS_WIDTH - plate) / 2;
+        ctx.fillStyle = 'rgba(20, 24, 28, 0.8)';
+        roundRect(ctx, left, 4, plate, CANVAS_HEIGHT - 8, 14);
+        ctx.fill();
+        // Microphone dot.
+        ctx.fillStyle = MIC_COLOURS[micstate] || MIC_COLOURS.off;
+        ctx.beginPath();
+        ctx.arc(left + 24, CANVAS_HEIGHT / 2, 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(text, left + 42, CANVAS_HEIGHT / 2 + 1, space);
+        texture.needsUpdate = true;
+    };
+
+    /**
+     * Canvas pixel of a point of the head.
+     *
+     * @param {number} x Across the face (m).
+     * @param {number} y Height (m).
+     * @returns {number[]} [px, py]
+     */
+    const facePixel = (x, y) => [
+        (0.5 + x / SCREEN_WIDTH) * FACE_WIDTH,
+        (0.5 - (y - SCREEN_Y) / SCREEN_HEIGHT) * FACE_HEIGHT,
+    ];
+
+    // One branch per part of the face, each short.
+    // eslint-disable-next-line complexity
+    const drawFace = () => {
+        const ctx = facecanvas.getContext('2d');
+        if (!ctx) {
+            return;
+        }
+        ctx.clearRect(0, 0, FACE_WIDTH, FACE_HEIGHT);
+        const style = look || DEFAULT_APPEARANCE;
+        // A drawn face has no screen: the canvas stays clear (the material cuts it out) round the lines.
+        const drawn = !!look && style.face === 'drawn';
+        const inks = drawn ? FACE_INKS.drawn : FACE_INKS.plate;
+        if (!drawn) {
+            ctx.fillStyle = SCREEN_COLOUR;
+            roundRect(ctx, 0, 0, FACE_WIDTH, FACE_HEIGHT, 26);
+            ctx.fill();
+        }
+        if (picture) {
+            // Round badge, cropped to fill the circle.
+            const cx = FACE_WIDTH / 2;
+            const cy = FACE_HEIGHT / 2;
+            const radius = FACE_HEIGHT * 0.45;
+            const iw = picture.naturalWidth || picture.width || 1;
+            const ih = picture.naturalHeight || picture.height || 1;
+            const side = Math.min(iw, ih);
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+            ctx.closePath();
+            ctx.clip();
+            try {
+                ctx.drawImage(picture, (iw - side) / 2, (ih - side) / 2, side, side, cx - radius, cy - radius,
+                    radius * 2, radius * 2);
+            } catch (error) {
+                // A picture that cannot be drawn leaves the badge empty.
+            }
+            ctx.restore();
+            ctx.strokeStyle = accentcss;
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+            ctx.stroke();
+        } else {
+            // Designed face: skin details, stubble, eyes, brows (a nose when drawn on the skin) and a
+            // mouth; the face module draws what it knows, this builder the first version's styles.
+            const placed = faceHeights(style);
+            const env = {px: facePixel, eye: {x: EYE_X, y: placed.EYE_Y}, noseY: placed.NOSE_Y, mouthY: placed.MOUTH_Y,
+                feature: FEATURE, drawn: drawn, inks: inks, skin: faceskin,
+                hair: HAIR_COLOURS[style.haircolor] || HAIR_COLOURS.brown, look: style, width: FACE_WIDTH, height: FACE_HEIGHT};
+            FACE.drawSkin(ctx, env);
+            if (!outfit) {
+                // Tattoos on the cheeks, the chin or the whole face (live/avatartattoo-lazy), under the features.
+                TATTOO.drawFaceTattoos(ctx, env);
+            }
+            // Stubble is 3D when the hair module draws beards; the first version's shadow otherwise.
+            if (!FACE.drawStubble(ctx, env) && style.beard === 'stubble' && !(HAIR.APPEARANCE.beard &&
+                    HAIR.APPEARANCE.beard.values.indexOf('stubble') >= 0)) {
+                drawStubble(ctx, drawn ? HAIR_COLOURS[style.haircolor] : mixHex(HAIR_COLOURS[style.haircolor], '#ffffff', 0.3));
+            }
+            if (eyesclosed) {
+                if (!FACE.drawClosedEyes(ctx, env)) {
+                    drawClosedEyes(ctx, inks);
+                }
+            } else if (!FACE.drawEyes(ctx, env)) {
+                drawEyes(ctx, style.eyes, inks);
+            }
+            if (!FACE.drawBrows(ctx, env)) {
+                drawBrows(ctx, style.brows, inks);
+            }
+            if (drawn && !FACE.drawNose(ctx, env)) {
+                drawNose(ctx, style.nose);
+            }
+            const [mx, my] = facePixel(0, MOUTH_Y);
+            if (FACE.drawMouth(ctx, env, mouthshown)) {
+                facetexture.needsUpdate = true;
+                return;
+            }
+            drawScaled(ctx, mx, my, FEATURE.mouth, () => {
+                if (mouthshown > 0) {
+                    drawOpenMouth(ctx, mx, my, mouthshown, inks);
+                } else {
+                    ctx.strokeStyle = inks.ink;
+                    ctx.lineWidth = 6;
+                    ctx.lineCap = 'round';
+                    ctx.beginPath();
+                    ctx.arc(mx, my - 14, 26, Math.PI * 0.22, Math.PI * 0.78);
+                    ctx.stroke();
+                }
+            });
+        }
+        facetexture.needsUpdate = true;
+    };
+
+    /**
+     * Draw the eyes shut, for a blink: a short curved lid line where each eye is.
+     *
+     * @param {CanvasRenderingContext2D} ctx Face canvas context.
+     * @param {Object} inks FACE_INKS entry.
+     */
+    function drawClosedEyes(ctx, inks) {
+        ctx.strokeStyle = inks.ink;
+        ctx.lineWidth = 4;
+        ctx.lineCap = 'round';
+        [-EYE_X, EYE_X].forEach((x) => {
+            const [px, py] = facePixel(x, EYE_Y);
+            drawScaled(ctx, px, py, FEATURE.eye, () => {
+                ctx.beginPath();
+                ctx.moveTo(px - 13, py);
+                ctx.quadraticCurveTo(px, py + 6, px + 13, py);
+                ctx.stroke();
+            });
+        });
+    }
+
+    /**
+     * Draw the mouth open while the person speaks: a rounded opening that grows with the voice.
+     *
+     * @param {CanvasRenderingContext2D} ctx Face canvas context.
+     * @param {number} mx Mouth centre x on the canvas.
+     * @param {number} my Mouth centre y on the canvas.
+     * @param {number} open 0..1
+     * @param {Object} inks FACE_INKS entry.
+     */
+    function drawOpenMouth(ctx, mx, my, open, inks) {
+        const rx = 15 + 7 * open;
+        const ry = 3 + 10 * open;
+        ctx.beginPath();
+        ctx.ellipse(mx, my + 4, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fillStyle = inks.dark;
+        ctx.fill();
+        ctx.strokeStyle = inks.ink;
+        ctx.lineWidth = 5;
+        ctx.stroke();
+    }
+
+    // Face life: a blink every BLINK_MIN..BLINK_MAX ms and a mouth that follows the voice. The face
+    // canvas is drawn again only when the eyes open or close, and at most MOUTH_FRAME_MS apart while
+    // the mouth moves. Driven from the face screen's own render, so a face nobody sees costs nothing.
+    const nextBlink = (at) => at + BLINK_MIN + Math.random() * (BLINK_MAX - BLINK_MIN);
+    const animateFace = (at) => {
+        if (disposed || picture) {
+            return;
+        }
+        if (!blinkat) {
+            blinkat = nextBlink(at);
+        }
+        if (at >= blinkat + BLINK_MS) {
+            blinkat = nextBlink(at);
+        }
+        const closed = at >= blinkat;
+        let redraw = closed !== eyesclosed;
+        eyesclosed = closed;
+        const open = mouthlevel > MOUTH_QUIET
+            ? Math.ceil(Math.min(1, (mouthlevel - MOUTH_QUIET) / MOUTH_SPAN) * MOUTH_STEPS) / MOUTH_STEPS : 0;
+        if (open !== mouthshown && (redraw || at - mouthdrawnat >= MOUTH_FRAME_MS)) {
+            mouthshown = open;
+            mouthdrawnat = at;
+            redraw = true;
+        }
+        if (redraw) {
+            drawFace();
+        }
+    };
+    facescreen.onBeforeRender = () => animateFace(now());
+
+    /**
+     * Draw the eyes of the designed face.
+     *
+     * @param {CanvasRenderingContext2D} ctx Face canvas context.
+     * @param {string} style dots (the first version's), round, almond or sleepy.
+     * @param {Object} inks FACE_INKS entry.
+     */
+    function drawEyes(ctx, style, inks) {
+        [-EYE_X, EYE_X].forEach((x) => {
+            const [px, py] = facePixel(x, EYE_Y);
+            // -1 for the eye on the left of the canvas, 1 for the right one.
+            const side = x < 0 ? -1 : 1;
+            ctx.save();
+            ctx.translate(px, py);
+            ctx.scale(FEATURE.eye, FEATURE.eye);
+            ctx.translate(-px, -py);
+            ctx.fillStyle = style === 'dots' ? inks.ink : inks.light;
+            ctx.beginPath();
+            if (style === 'round') {
+                ctx.arc(px, py, 13, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = inks.dark;
+                ctx.beginPath();
+                ctx.arc(px, py + 1, 6.5, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = inks.light;
+                ctx.beginPath();
+                ctx.arc(px + 2.5, py - 2, 2.2, 0, Math.PI * 2);
+                ctx.fill();
+            } else if (style === 'almond') {
+                // Outer corners a little up.
+                ctx.ellipse(px, py, 15, 8, -side * 0.2, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = inks.dark;
+                ctx.beginPath();
+                ctx.arc(px, py, 5.5, 0, Math.PI * 2);
+                ctx.fill();
+            } else if (style === 'sleepy') {
+                // The lower half of the eye under a straight lid.
+                ctx.ellipse(px, py + 2, 13, 9, 0, 0, Math.PI);
+                ctx.closePath();
+                ctx.fill();
+                ctx.strokeStyle = inks.ink;
+                ctx.lineWidth = 4;
+                ctx.lineCap = 'round';
+                ctx.beginPath();
+                ctx.moveTo(px - 14, py + 2);
+                ctx.lineTo(px + 14, py + 2);
+                ctx.stroke();
+            } else {
+                ctx.ellipse(px, py, 10, 13, 0, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.restore();
+        });
+    }
+
+    /**
+     * Draw the brows of the designed face.
+     *
+     * @param {CanvasRenderingContext2D} ctx Face canvas context.
+     * @param {string} style none, thin, thick or arched.
+     * @param {Object} inks FACE_INKS entry.
+     */
+    function drawBrows(ctx, style, inks) {
+        if (style !== 'thin' && style !== 'thick' && style !== 'arched') {
+            return;
+        }
+        ctx.strokeStyle = inks.ink;
+        ctx.lineCap = 'round';
+        ctx.lineWidth = BROW_WIDTHS[style] || BROW_WIDTHS.arched;
+        [-EYE_X, EYE_X].forEach((x) => {
+            const [px, py] = facePixel(x, EYE_Y);
+            const side = x < 0 ? -1 : 1;
+            const y = py - 20;
+            const inner = px - side * 13;
+            const outer = px + side * 14;
+            drawScaled(ctx, px, py, FEATURE.eye, () => {
+                ctx.beginPath();
+                if (style === 'arched') {
+                    ctx.moveTo(inner, y + 3);
+                    ctx.quadraticCurveTo(px + side * 2, y - 7, outer, y + 4);
+                } else {
+                    ctx.moveTo(inner, y + 1);
+                    ctx.lineTo(outer, y - 1);
+                }
+                ctx.stroke();
+            });
+        });
+    }
+
+    /**
+     * Draw the nose of a face drawn on the skin: a soft line in a shade of the skin.
+     *
+     * @param {CanvasRenderingContext2D} ctx Face canvas context.
+     * @param {string} style none, small, round or pointed.
+     */
+    function drawNose(ctx, style) {
+        if (style !== 'small' && style !== 'round' && style !== 'pointed') {
+            return;
+        }
+        const [nx, ny] = facePixel(0, NOSE_Y);
+        ctx.strokeStyle = mixHex(faceskin, '#000000', 0.35);
+        ctx.lineWidth = 4;
+        ctx.lineCap = 'round';
+        drawScaled(ctx, nx, ny, FEATURE.nose, () => {
+            ctx.beginPath();
+            if (style === 'round') {
+                ctx.arc(nx, ny, 8, Math.PI * 0.1, Math.PI * 0.9);
+            } else if (style === 'pointed') {
+                ctx.moveTo(nx - 2, ny - 14);
+                ctx.lineTo(nx + 7, ny + 4);
+                ctx.lineTo(nx - 3, ny + 5);
+            } else {
+                ctx.arc(nx, ny, 5, Math.PI * 0.15, Math.PI * 0.85);
+            }
+            ctx.stroke();
+        });
+    }
+
+    /**
+     * Draw stubble on the lower face: a soft shadow along the jaw and the lower cheeks, in a tint of
+     * the hair colour that shows on the dark screen.
+     *
+     * The shadow is one smooth elliptical radial gradient (STUBBLE_STOPS: clear in the middle, where
+     * the mouth is, then a soft band round it), so it has no rings and never covers the mouth. It
+     * stays inside the screen and below the nose; without canvas gradients no stubble is drawn.
+     *
+     * @param {CanvasRenderingContext2D} ctx Face canvas context.
+     * @param {string} colour Colour '#rrggbb' of the shadow.
+     */
+    function drawStubble(ctx, colour) {
+        if (typeof ctx.createRadialGradient !== 'function') {
+            return;
+        }
+        const [mx, my] = facePixel(0, MOUTH_Y);
+        const top = facePixel(0, NOSE_Y)[1] + 4;
+        const band = stubbleBand(mx, my);
+        ctx.save();
+        roundRect(ctx, 0, 0, FACE_WIDTH, FACE_HEIGHT, 26);
+        ctx.clip();
+        ctx.beginPath();
+        ctx.rect(0, top, FACE_WIDTH, FACE_HEIGHT - top);
+        ctx.clip();
+        // A circle gradient squashed into the ellipse of the band.
+        ctx.translate(band.cx, band.cy);
+        ctx.scale(1, band.ry / band.rx);
+        const gradient = ctx.createRadialGradient(0, 0, 0, 0, 0, band.rx);
+        if (gradient && typeof gradient.addColorStop === 'function') {
+            STUBBLE_STOPS.forEach(([at, alpha]) => gradient.addColorStop(at, rgba(colour, alpha)));
+            ctx.fillStyle = gradient;
+            ctx.fillRect(-band.rx, -band.rx, band.rx * 2, band.rx * 2);
+        }
+        ctx.restore();
+    }
+
+    /**
+     * Face screen geometry: a plane bent round the head (round, oval and heart) or flat in front of
+     * it (square), facing -Z, with u running to the right of someone who looks at the face.
+     *
+     * @param {string} shape Head shape.
+     * @param {number} lift How far in front of the head the screen sits (m).
+     * @param {boolean} bend Bent back towards the chin and the brow with the head (screenBend()); not
+     *     for today's look, whose sphere head is not the designed round head.
+     * @returns {Object} THREE.BufferGeometry
+     */
+    const screenGeometry = (shape, lift, bend = true) => {
+        const frame = screenFrame(shape);
+        const geometry = new THREE.PlaneGeometry(SCREEN_WIDTH, SCREEN_HEIGHT, frame.flat ? 1 : 8, 12);
+        const position = geometry.attributes.position;
+        const radius = frame.c + lift;
+        for (let i = 0; i < position.count; i++) {
+            const x = position.getX(i);
+            const y = position.getY(i) + SCREEN_Y;
+            const k = bend ? screenBend(shape, y) : 1;
+            if (frame.flat) {
+                position.setXYZ(i, -x, y, -radius * k);
+            } else if (frame.a === frame.c) {
+                const angle = x / radius;
+                position.setXYZ(i, -radius * k * Math.sin(angle), y, -radius * k * Math.cos(angle));
+            } else {
+                const [ex, ez] = ellipseArc(frame.a + lift, radius, x);
+                position.setXYZ(i, -ex * k, y, ez * k);
+            }
+        }
+        position.needsUpdate = true;
+        geometry.computeVertexNormals();
+        geometry.computeBoundingSphere();
+        return geometry;
+    };
+
+    /**
+     * A piece of a unit sphere shaped to the head.
+     *
+     * Options: w and h (sphere segments, default 16 and 6), and flare and tilt (see shapeToHead()).
+     *
+     * @param {number} scale Size relative to the head.
+     * @param {string} shape Head shape.
+     * @param {number} phistart Sphere phi start (the front of the head, -Z, is phi 1.5 pi).
+     * @param {number} philength Sphere phi length.
+     * @param {number} thetastart Sphere theta start (0 is the crown).
+     * @param {number} thetalength Sphere theta length.
+     * @param {Object} options {w, h, flare, tilt}
+     * @returns {Object} THREE.BufferGeometry
+     */
+    const headPiece = (scale, shape, phistart, philength, thetastart, thetalength, options = {}) => bg(shapeToHead(
+        new THREE.SphereGeometry(1, options.w || 16, options.h || 6, phistart, philength, thetastart, thetalength),
+        scale, shape, options));
+
+    /**
+     * Move a geometry into place (it is changed and returned).
+     *
+     * @param {Object} geometry THREE.BufferGeometry
+     * @param {number[]} position [x, y, z]
+     * @param {Object|null} turn THREE.Quaternion, or null.
+     * @param {number[]} scale [x, y, z]
+     * @returns {Object} The same geometry.
+     */
+    const placeGeometry = (geometry, position, turn, scale = [1, 1, 1]) => geometry.applyMatrix4(new THREE.Matrix4().compose(
+        new THREE.Vector3(position[0], position[1], position[2]), turn || new THREE.Quaternion(),
+        new THREE.Vector3(scale[0], scale[1], scale[2])));
+
+    /**
+     * The turn that points one direction along another.
+     *
+     * @param {number[]} from Direction [x, y, z].
+     * @param {number[]} to Direction [x, y, z].
+     * @returns {Object} THREE.Quaternion
+     */
+    const turnTo = (from, to) => new THREE.Quaternion().setFromUnitVectors(
+        new THREE.Vector3(from[0], from[1], from[2]).normalize(), new THREE.Vector3(to[0], to[1], to[2]).normalize());
+
+    /**
+     * One geometry made of several (positions, normals and indices), so many small parts cost one
+     * draw call. The parts are disposed.
+     *
+     * @param {Object[]} parts Indexed THREE.BufferGeometry objects, already in place.
+     * @returns {Object} THREE.BufferGeometry
+     */
+    const mergeGeometries = (parts) => {
+        let vertices = 0;
+        let indices = 0;
+        parts.forEach((part) => {
+            vertices += part.attributes.position.count;
+            indices += part.index ? part.index.count : part.attributes.position.count;
+        });
+        const positions = new Float32Array(vertices * 3);
+        const normals = new Float32Array(vertices * 3);
+        const index = vertices > 65535 ? new Uint32Array(indices) : new Uint16Array(indices);
+        let v = 0;
+        let i = 0;
+        parts.forEach((part) => {
+            const count = part.attributes.position.count;
+            for (let k = 0; k < count; k++) {
+                positions[(v + k) * 3] = part.attributes.position.getX(k);
+                positions[(v + k) * 3 + 1] = part.attributes.position.getY(k);
+                positions[(v + k) * 3 + 2] = part.attributes.position.getZ(k);
+                normals[(v + k) * 3] = part.attributes.normal.getX(k);
+                normals[(v + k) * 3 + 1] = part.attributes.normal.getY(k);
+                normals[(v + k) * 3 + 2] = part.attributes.normal.getZ(k);
+            }
+            if (part.index) {
+                for (let k = 0; k < part.index.count; k++) {
+                    index[i++] = part.index.getX(k) + v;
+                }
+            } else {
+                for (let k = 0; k < count; k++) {
+                    index[i++] = v + k;
+                }
+            }
+            v += count;
+            part.dispose();
+        });
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+        geometry.setIndex(new THREE.BufferAttribute(index, 1));
+        geometry.computeBoundingSphere();
+        return bg(geometry);
+    };
+
+    /**
+     * A geometry from a grid of points: rows of columns, each row joined to the next.
+     *
+     * @param {number[][][]} rows Rows of [x, y, z] points, all of the same length.
+     * @returns {Object} THREE.BufferGeometry
+     */
+    const gridGeometry = (rows) => {
+        const columns = rows[0].length;
+        const positions = new Float32Array(rows.length * columns * 3);
+        const index = [];
+        rows.forEach((row, r) => {
+            row.forEach((point, c) => {
+                positions.set(point, (r * columns + c) * 3);
+                if (r > 0 && c > 0) {
+                    const a = (r - 1) * columns + c - 1;
+                    const b = (r - 1) * columns + c;
+                    const d = r * columns + c - 1;
+                    const e = r * columns + c;
+                    index.push(a, d, b, b, d, e);
+                }
+            });
+        });
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        geometry.setIndex(index);
+        geometry.computeVertexNormals();
+        geometry.computeBoundingSphere();
+        return bg(geometry);
+    };
+
+    /**
+     * The back of long hair: a curved, thick shell that lies against the back of the head and
+     * hangs to the shoulders, a little fuller at the bottom, with a soft rounded lower edge that is
+     * longest in the middle. Its thickness runs out at the two side edges, so it is closed all round
+     * except at the top, which is tucked under the sides of the hair.
+     *
+     * @param {string} shape Head shape.
+     * @returns {Object} THREE.BufferGeometry
+     */
+    const hairFall = (shape) => {
+        const ext = headExtent(shape);
+        // Half the angle round the back (0 is straight behind), columns across and rows down.
+        const span = Math.PI * 0.6;
+        const columns = 12;
+        const down = 5;
+        const top = -0.02;
+        const bottom = -0.21;
+        const thick = 0.02;
+        const roll = [0.25, 0.5, 0.75].map((t) => t * Math.PI);
+        const point = (u, t, offset, sag) => {
+            const angle = (u * 2 - 1) * span;
+            const grow = 0.98 + 0.16 * t;
+            const a = ext.side * grow + offset;
+            const c = ext.back * grow + offset;
+            // Longest in the middle of the back, rising clearly towards the sides (a rounded edge).
+            const lowest = bottom + 0.1 * Math.abs(u * 2 - 1) ** 1.5;
+            return [a * Math.sin(angle), top + (lowest - top) * t - sag, c * Math.cos(angle)];
+        };
+        const rows = [];
+        const row = (fn) => {
+            const list = [];
+            for (let i = 0; i <= columns; i++) {
+                const u = i / columns;
+                list.push(fn(u, thick / 2 * Math.sqrt(Math.sin(Math.PI * u))));
+            }
+            rows.push(list);
+        };
+        // Down the outside, round the lower edge, and back up the inside.
+        for (let k = 0; k <= down; k++) {
+            row((u, half) => point(u, k / down, half, 0));
+        }
+        roll.forEach((angle) => row((u, half) => point(u, 1, half * Math.cos(angle), half * Math.sin(angle) * 0.8)));
+        for (let k = down; k >= 0; k--) {
+            row((u, half) => point(u, k / down, -half, 0));
+        }
+        return gridGeometry(rows);
+    };
+
+    /**
+     * The geometry kit the face, hair and headwear modules build with: three.js, this avatar's
+     * resource lists (bg() and bm() keep a geometry or material until the next appearance) and the
+     * head helpers, so their parts follow every head shape.
+     *
+     * @returns {Object}
+     */
+    const kit = () => ({
+        THREE: THREE, bg: bg, bm: bm, headPiece: headPiece, headPoint: headPoint, headExtent: headExtent,
+        screenFrame: screenFrame, placeGeometry: placeGeometry, turnTo: turnTo, mergeGeometries: mergeGeometries,
+        gridGeometry: gridGeometry, hairFall: hairFall, shellScale: shellScale, earCutBottom: earCutBottom,
+        bt: (texture) => keep(built.textures, texture),
+        hairCoversEars: hairCoversEars,
+        torsoRadius: (y) => torsoRadiusAt(BODIES[bodyshape] || BODIES.capsule, y),
+        mixHex: mixHex, rgba: rgba, colours: COLOURS, haircolours: HAIR_COLOURS, skintones: SKIN_TONES,
+        consts: Object.assign({HEAD_RADIUS: HEAD_RADIUS, HEAD_HALF: HEAD_HALF, EYE_X: EYE_X, EYE_Y: EYE_Y, NOSE_Y: NOSE_Y,
+            MOUSTACHE_Y: MOUSTACHE_Y, MOUTH_Y: MOUTH_Y, SCREEN_WIDTH: SCREEN_WIDTH, SCREEN_HEIGHT: SCREEN_HEIGHT,
+            SCREEN_Y: SCREEN_Y, EAR_CUT: EAR_CUT, EAR_PHIS: EAR_PHIS, EAR_COLUMNS: EAR_COLUMNS, BUZZ_TAPER: BUZZ_TAPER,
+            GLASSES_COLOUR: GLASSES_COLOUR, DESIGNED_HEAD: DESIGNED_HEAD}, faceHeights(look)),
+        screenBend: screenBend,
+    });
+
+    /**
+     * Build a hair style in a group named "hair" on the head.
+     *
+     * All styles are pieces of shells round the head or small parts placed on its surface, so they
+     * follow the head shape and grow with the head while the webcam shows. None covers the face
+     * screen (front of the head, below the hairline).
+     *
+     * Options: ears (the ears show: hair round the sides is cut round them) and hat (the hat worn:
+     * the parts a hat would squash are left out, so the hat shows from every side).
+     *
+     * @param {string} style Hair style.
+     * @param {string} shape Head shape.
+     * @param {Object} material Hair material.
+     * @param {Object} tie Material of hair ties (the accent colour).
+     * @param {Object} options {ears, hat}
+     * @returns {Object} THREE.Group
+     */
+    // One plain branch per hair style reads better than a table of fourteen small builders.
+    // eslint-disable-next-line complexity
+    const buildHair = (style, shape, material, tie, options = {}) => {
+        if (style && style !== 'none') {
+            const made = HAIR.buildHair(kit(), style, shape, {material: material, tie: tie, ears: !!options.ears,
+                hat: options.hat || 'none', cover: hatCover(options.hat), look: look});
+            if (made) {
+                made.name = 'hair';
+                headparts.add(made);
+                return made;
+            }
+        }
+        const hair = new THREE.Group();
+        hair.name = 'hair';
+        headparts.add(hair);
+        if (style === 'none' || !style) {
+            return hair;
+        }
+        const ears = !!options.ears;
+        const hat = !!options.hat && options.hat !== 'none';
+        const ext = headExtent(shape);
+        const PI = Math.PI;
+        const add = (geometry, mat = material) => {
+            const mesh = new THREE.Mesh(geometry, mat);
+            hair.add(mesh);
+            return mesh;
+        };
+        const piece = (scale, phistart, philength, thetastart, thetalength, opts) =>
+            add(headPiece(scale, shape, phistart, philength, thetastart, thetalength, opts));
+        // The sides and back from the hairline down to sidesend, open at the front; when the ears
+        // show, one shell whose lower edge rises in a rounded arch over each ear (earCutBottom()),
+        // with the back and the sideburns below it.
+        const sides = (scale, from, to, opts = {}) => {
+            if (!ears || to <= EAR_CUT) {
+                return piece(scale, PI * 1.8, PI * 1.4, from, to - from, opts);
+            }
+            const rows = Math.max(3, Math.min(opts.h || 5, 5));
+            const grid = [];
+            for (let r = 0; r <= rows; r++) {
+                grid.push(EAR_COLUMNS.map((phi) => {
+                    const offset = Math.min(...EAR_PHIS.map((ear) => Math.abs(phi - ear)));
+                    const theta = from + (earCutBottom(offset, to) - from) * r / rows;
+                    const st = Math.sin(theta);
+                    return headPoint(shape, -Math.cos(phi) * st, Math.cos(theta), Math.sin(phi) * st,
+                        shellScale(scale, theta, opts.taper || null));
+                }));
+            }
+            const mesh = add(gridGeometry(grid));
+            mesh.name = 'earcut';
+            return mesh;
+        };
+        // Crown down to the hairline, and the sides and back down to sidesend.
+        const capAndSides = (scale, sidesend, opts, hairline = PI * 0.28) => {
+            piece(scale, 0, PI * 2, 0, hairline, opts);
+            sides(scale, hairline, sidesend, opts);
+        };
+        // A hanging lock from root to tip, thick at the root.
+        const lock = (root, tip, rroot, rtip) => {
+            const dir = [root[0] - tip[0], root[1] - tip[1], root[2] - tip[2]];
+            const length = Math.hypot(dir[0], dir[1], dir[2]);
+            const geometry = new THREE.CylinderGeometry(rroot, rtip, length, 8, 1);
+            placeGeometry(geometry, [(root[0] + tip[0]) / 2, (root[1] + tip[1]) / 2, (root[2] + tip[2]) / 2],
+                turnTo([0, 1, 0], dir));
+            add(bg(geometry));
+            const ball = new THREE.SphereGeometry(rroot * 1.1, 8, 5);
+            placeGeometry(ball, root, null);
+            add(bg(ball));
+        };
+        // A hair tie round an axis.
+        const hairTie = (point, axis, radius) => {
+            const geometry = new THREE.TorusGeometry(radius, 0.006, 4, 10);
+            placeGeometry(geometry, point, turnTo([0, 0, 1], axis));
+            return add(bg(geometry), tie);
+        };
+
+        if (style === 'short' || style === 'long' || style === 'bun') {
+            capAndSides(1.07, style === 'long' ? PI * 0.66 : PI * 0.6);
+            if (style === 'long') {
+                const fall = add(hairFall(shape));
+                fall.name = 'fall';
+            } else if (style === 'bun') {
+                const bun = add(bg(new THREE.SphereGeometry(0.05, 10, 8)));
+                bun.position.set(0, ext.back * 0.7, ext.back * 0.95);
+            }
+        } else if (style === 'buzz') {
+            // Cropped: a very thin cap tight to the head with a high hairline, in a darker, duller
+            // tint of the hair colour (the skin shows through cropped hair). Lower than any other
+            // style, and at the back and the sides it fades into the head (taper), so its edge has
+            // no rim and the outline is the head's own.
+            const cropped = bm(material.clone());
+            const hsl = cropped.color.getHSL({});
+            cropped.color.setHSL(hsl.h, hsl.s * 0.6, hsl.l * 0.82);
+            cropped.roughness = 1;
+            piece(1.008, 0, PI * 2, 0, PI * 0.22, {w: 14, h: 4}).material = cropped;
+            const before = hair.children.length;
+            sides(1.008, PI * 0.22, PI * 0.6, {w: 14, h: 6, taper: BUZZ_TAPER});
+            hair.children.slice(before).forEach((mesh) => {
+                mesh.material = cropped;
+            });
+        } else if (style === 'curly') {
+            // A close cap under clustered curls (under a hat, only the curls below it).
+            capAndSides(1.04, PI * 0.62, {w: 12, h: 4});
+            const curls = add(mergeGeometries(CURL_DIRECTIONS.filter((dir) => !hat || dir[1] < 0.4).map((dir) =>
+                placeGeometry(new THREE.SphereGeometry(0.03, 5, 4), headPoint(shape, dir[0], dir[1], dir[2], 1.02), null))));
+            curls.name = 'curls';
+        } else if (style === 'afro') {
+            // A big round volume of low-poly clumps over a base volume round the crown, sides and
+            // back, open at the face; under a hat it is flatter and has no clumps on top, and the
+            // hat is drawn bigger to sit on it (HAT_FIT).
+            const axes = hat ? [ext.side * 1.3, ext.top * 1.02, ext.back * 1.28] : [ext.side * 1.42, ext.top * 1.18,
+                ext.back * 1.38];
+            const centre = [0, 0.018, 0.012];
+            const puff = (phistart, philength, thetastart, thetalength, w, h) => {
+                const geometry = new THREE.SphereGeometry(1, w, h, phistart, philength, thetastart, thetalength);
+                geometry.scale(axes[0], axes[1], axes[2]);
+                geometry.translate(centre[0], centre[1], centre[2]);
+                geometry.computeVertexNormals();
+                return bg(geometry);
+            };
+            add(puff(0, PI * 2, 0, PI * 0.3, 12, 3));
+            add(puff(PI * 1.8, PI * 1.4, PI * 0.3, PI * 0.46, 12, 5));
+            const clump = (dir, reach, radius) => placeGeometry(new THREE.IcosahedronGeometry(radius, 0),
+                [centre[0] + dir[0] * axes[0] * reach, centre[1] + dir[1] * axes[1] * reach,
+                    centre[2] + dir[2] * axes[2] * reach], null);
+            const clumps = AFRO_DIRECTIONS.filter((dir) => !hat || dir[1] < 0.15).map((dir) => clump(dir, 0.94, 0.042));
+            // Round the edge of the opening at the cheeks, so it has no flat cut.
+            [PI * 1.84, PI * 1.16].forEach((phi) => {
+                [0.4, 0.52, 0.64].forEach((t) => {
+                    const theta = PI * t;
+                    clumps.push(clump([-Math.cos(phi) * Math.sin(theta), Math.cos(theta), Math.sin(phi) * Math.sin(theta)],
+                        0.97, 0.036));
+                });
+            });
+            const blobs = add(mergeGeometries(clumps));
+            blobs.name = 'clumps';
+        } else if (style === 'ponytail') {
+            capAndSides(1.06, PI * 0.58, {w: 14, h: 5});
+            const root = [0, ext.top * 0.2, ext.back * 1.06];
+            const tip = [0, root[1] - 0.2, root[2] + 0.06];
+            lock(root, tip, 0.028, 0.01);
+            hairTie([0, root[1] - 0.012, root[2] + 0.004], [0, -0.2, 0.06], 0.026);
+        } else if (style === 'topknot') {
+            // Under a hat the knot is left out (the hat sits where it was).
+            capAndSides(1.05, PI * 0.58, {w: 14, h: 5});
+            if (!hat) {
+                const knot = add(bg(new THREE.SphereGeometry(0.042, 10, 8)));
+                knot.name = 'knot';
+                knot.position.set(0, ext.top * 1.05 + 0.028, 0);
+                hairTie([0, ext.top * 1.05 + 0.002, 0], [0, 1, 0], 0.026);
+            }
+        } else if (style === 'pigtails') {
+            capAndSides(1.06, PI * 0.6, {w: 14, h: 5});
+            [-1, 1].forEach((side) => {
+                // Behind the ears.
+                const root = [side * ext.side * 1.04, ext.top * 0.25, ext.back * 0.55];
+                const down = [side * 0.07, -0.15, 0.03];
+                lock(root, [root[0] + down[0], root[1] + down[1], root[2] + down[2]], 0.024, 0.009);
+                hairTie([root[0] + down[0] * 0.08, root[1] + down[1] * 0.08, root[2] + down[2] * 0.08], down, 0.024);
+            });
+        } else if (style === 'braids') {
+            capAndSides(1.06, PI * 0.62, {w: 12, h: 4});
+            const segments = [];
+            [-1, 1].forEach((side) => {
+                // Behind the ears.
+                for (let k = 0; k < 5; k++) {
+                    segments.push(placeGeometry(new THREE.SphereGeometry(0.024 - 0.0015 * k, 6, 4),
+                        [side * (ext.side * 0.92 + 0.012 * k), -0.02 - 0.036 * k, ext.back * 0.5 + 0.004 * k], null,
+                        [1, 1.2, 1]));
+                }
+                hairTie([side * (ext.side * 0.92 + 0.048), -0.02 - 0.036 * 4 - 0.022, ext.back * 0.5 + 0.016], [0, 1, 0],
+                    0.012);
+            });
+            add(mergeGeometries(segments));
+        } else if (style === 'bob') {
+            // Chin length, standing out a little at the bottom, with a fringe.
+            piece(1.09, 0, PI * 2, 0, PI * 0.28, {w: 16, h: 4});
+            piece(1.09, PI * 1.78, PI * 1.44, PI * 0.28, PI * 0.48, {w: 16, h: 6, flare: 0.1});
+            piece(1.1, PI * 1.2, PI * 0.6, PI * 0.15, PI * 0.18, {w: 8, h: 3});
+        } else if (style === 'mohawk') {
+            // A close strip from the forehead to the nape, and a crest of flat spikes on it (left
+            // out under a hat, which would squash them).
+            piece(1.03, PI * 1.45, PI * 0.1, 0, PI * 0.3, {w: 3, h: 4});
+            piece(1.03, PI * 0.45, PI * 0.1, 0, PI * 0.62, {w: 3, h: 6});
+            if (!hat) {
+                const spikes = [];
+                for (let k = 0; k < 8; k++) {
+                    const angle = 0.6 - k * 2.6 / 7;
+                    const dir = [0, Math.cos(angle), -Math.sin(angle)];
+                    const height = 0.045 + 0.03 * Math.sin(PI * (k + 0.5) / 8);
+                    const base = headPoint(shape, dir[0], dir[1], dir[2], 1.02);
+                    const out = height / 2 - 0.01;
+                    spikes.push(placeGeometry(new THREE.ConeGeometry(0.02, height, 5, 1),
+                        [base[0], base[1] + dir[1] * out, base[2] + dir[2] * out], turnTo([0, 1, 0], dir), [0.45, 1, 1.4]));
+                }
+                add(mergeGeometries(spikes)).name = 'spikes';
+            }
+        } else if (style === 'sidepart') {
+            // Two halves of the crown with a step between them (the parting, moved to one side by the
+            // tilt), the fuller half swept over with a fringe, and the sides as short hair.
+            const tilt = 0.28;
+            // Under the step, a whole crown in a darker tint, so the parting reads as a line in the
+            // hair and no skin shows through the step.
+            const under = bm(material.clone());
+            const hsl = under.color.getHSL({});
+            under.color.setHSL(hsl.h, hsl.s, hsl.l * 0.7);
+            const parting = piece(1.045, 0, PI * 2, 0, PI * 0.3, {w: 12, h: 4, tilt: tilt});
+            parting.material = under;
+            parting.name = 'parting';
+            piece(1.06, PI * 1.5, PI, 0, PI * 0.3, {w: 8, h: 5, tilt: tilt});
+            piece(1.1, PI * 0.5, PI, 0, PI * 0.33, {w: 8, h: 5, tilt: tilt});
+            sides(1.07, PI * 0.2, PI * 0.6);
+            piece(1.11, PI * 1.2, PI * 0.3, PI * 0.18, PI * 0.14, {w: 5, h: 2, tilt: tilt});
+        }
+        return hair;
+    };
+
+    /**
+     * Build a hat in a group named "hat" on the head.
+     *
+     * @param {string} style Hat style.
+     * @param {string} shape Head shape.
+     * @param {Object} material Hat material (the accent colour).
+     * @param {number} fit How much bigger than the head's own hat it is drawn (HAT_FIT), so it sits
+     *     on hair that stands out further than the hat.
+     * @param {Object|null} body The body's material (a hat in the body colour), or null.
+     */
+    const buildHat = (style, shape, material, fit = 1, body = null) => {
+        if (style && style !== 'none') {
+            const made = WEAR.buildHat(kit(), style, shape, {accent: material, body: body, fit: fit});
+            if (made && made.group) {
+                made.group.name = 'hat';
+                made.group.scale.multiplyScalar(fit);
+                // Its box on the head (the head's centre the origin), for moves whose hands go near it.
+                made.group.updateMatrixWorld(true);
+                const box = new THREE.Box3().setFromObject(made.group);
+                headparts.add(made.group);
+                builthat = {top: (Number(made.top) || 0) * fit, box: box.isEmpty() ? null :
+                    {min: box.min.toArray(), max: box.max.toArray()}};
+                return;
+            }
+        }
+        if (style !== 'cap' && style !== 'beanie' && style !== 'sunhat') {
+            return;
+        }
+        const ext = headExtent(shape);
+        const hat = new THREE.Group();
+        hat.name = 'hat';
+        hat.scale.setScalar(fit);
+        headparts.add(hat);
+        if (style === 'cap') {
+            hat.add(new THREE.Mesh(headPiece(1.1, shape, 0, Math.PI * 2, 0, Math.PI * 0.36), material));
+            // Brim: the front half of a thin disc.
+            const brim = new THREE.Mesh(bg(new THREE.CylinderGeometry(0.085, 0.085, 0.008, 12, 1, false,
+                Math.PI * 0.5, Math.PI)), material);
+            brim.position.set(0, ext.top * 0.5, -ext.front * 0.82);
+            brim.rotation.x = -0.12;
+            hat.add(brim);
+        } else if (style === 'beanie') {
+            hat.add(new THREE.Mesh(headPiece(1.1, shape, 0, Math.PI * 2, 0, Math.PI * 0.36), material));
+            hat.add(new THREE.Mesh(headPiece(1.14, shape, 0, Math.PI * 2, Math.PI * 0.3, Math.PI * 0.08), material));
+            const bobble = new THREE.Mesh(bg(new THREE.SphereGeometry(0.028, 8, 6)), material);
+            bobble.position.set(0, ext.top * 1.12 + 0.02, 0);
+            hat.add(bobble);
+        } else {
+            hat.add(new THREE.Mesh(headPiece(1.13, shape, 0, Math.PI * 2, 0, Math.PI * 0.36), material));
+            const brim = new THREE.Mesh(bg(new THREE.CylinderGeometry(0.25, 0.25, 0.006, 24)), material);
+            brim.position.y = Math.max(0.057, ext.top * 0.475);
+            hat.add(brim);
+        }
+    };
+
+    const buildGlasses = (shape) => {
+        const made = WEAR.buildEyewear(kit(), look.eyewear || 'classic', shape, {colour: look.eyewearcolor || '', look: look});
+        if (made) {
+            made.name = 'glasses';
+            headparts.add(made);
+            return made;
+        }
+        const material = bm(new THREE.MeshStandardMaterial({color: GLASSES_COLOUR, roughness: 0.4, metalness: 0.3}));
+        const front = screenFrame(shape).c + 0.012;
+        const frame = new THREE.Group();
+        frame.name = 'glasses';
+        const lens = bg(new THREE.TorusGeometry(0.026, 0.004, 4, 14));
+        [-EYE_X, EYE_X].forEach((x) => {
+            const rim = new THREE.Mesh(lens, material);
+            rim.position.set(x, EYE_Y, -front);
+            frame.add(rim);
+        });
+        const bridge = new THREE.Mesh(bg(new THREE.CylinderGeometry(0.003, 0.003, EYE_X * 2 - 0.052, 4)), material);
+        bridge.rotation.z = Math.PI / 2;
+        bridge.position.set(0, EYE_Y, -front);
+        frame.add(bridge);
+        const armlength = front;
+        const arm = bg(new THREE.BoxGeometry(0.004, 0.004, armlength));
+        [-1, 1].forEach((side) => {
+            const piece = new THREE.Mesh(arm, material);
+            piece.position.set(side * (EYE_X + 0.026), EYE_Y, -front + armlength / 2);
+            frame.add(piece);
+        });
+        headparts.add(frame);
+        return frame;
+    };
+
+    /**
+     * Build the nose, the ears and the beard of a designed avatar (stubble is drawn on the face).
+     *
+     * The nose and the moustache sit on the face screen, so they hide while the webcam or the
+     * profile picture shows; the goatee and the full beard sit under and round the screen's lower
+     * edge and hide only while the webcam shows (applyFaceParts()).
+     *
+     * @param {Object} style Clean appearance.
+     * @param {string} shape Head shape.
+     * @param {Object} skin Skin material.
+     * @param {Object} hairmaterial Hair material (beards are in the hair colour).
+     */
+    // eslint-disable-next-line complexity
+    const buildFeatures = (style, shape, skin, hairmaterial) => {
+        const depth = screenFrame(shape).c;
+        const ext = headExtent(shape);
+        const beard = HAIR.buildBeard(kit(), style.beard, shape, {material: hairmaterial, skin: skin, look: style});
+        if (beard) {
+            beardface = beard.face || null;
+            beardlower = beard.lower || null;
+            [beardface, beardlower].forEach((part) => part && headparts.add(part));
+            style = Object.assign({}, style, {beard: 'none'});
+        }
+        const features = FACE.buildFeatures3D(kit(), style, shape, {skin: skin});
+        if (features) {
+            nose = features.nose || null;
+            if (nose) {
+                nose.name = 'nose';
+                headparts.add(nose);
+            }
+            if (features.ears) {
+                headparts.add(features.ears);
+            }
+            style = Object.assign({}, style, {nose: 'none', ears: false});
+        }
+        if (style.nose === 'small' || style.nose === 'round' || style.nose === 'pointed') {
+            let geometry;
+            let out = depth + 0.004;
+            if (style.nose === 'pointed') {
+                geometry = new THREE.ConeGeometry(0.0075, 0.018, 8);
+                // Tip forwards (-Z).
+                geometry.rotateX(-Math.PI / 2);
+                out = depth + 0.009;
+            } else if (style.nose === 'round') {
+                geometry = new THREE.SphereGeometry(0.0095, 10, 8);
+                geometry.scale(1, 0.95, 0.8);
+                out = depth + 0.005;
+            } else {
+                geometry = new THREE.SphereGeometry(0.0075, 8, 6);
+                geometry.scale(1, 0.85, 1);
+            }
+            // The skin tone, lit softly (it glows a little in its own colour), so a small nose in
+            // front of the dark screen reads as skin, not as a dark ball.
+            const nosematerial = bm(new THREE.MeshStandardMaterial({color: skin.color.clone(),
+                emissive: skin.color.clone(), emissiveIntensity: 0.35, roughness: 0.9, metalness: 0}));
+            nose = new THREE.Mesh(bg(geometry), nosematerial);
+            nose.name = 'nose';
+            nose.position.set(0, NOSE_Y, -out);
+            headparts.add(nose);
+        }
+        if (style.ears && !hairCoversEars(style.hair)) {
+            const geometry = bg(new THREE.SphereGeometry(0.028, 8, 6));
+            const ears = new THREE.Group();
+            ears.name = 'ears';
+            [-1, 1].forEach((side) => {
+                const ear = new THREE.Mesh(geometry, skin);
+                ear.scale.set(0.4, 1, 0.7);
+                ear.position.set(side * (ext.side + 0.004), -0.008, 0.008);
+                ears.add(ear);
+            });
+            headparts.add(ears);
+        }
+        if (style.beard === 'moustache' || style.beard === 'full') {
+            beardface = new THREE.Group();
+            beardface.name = 'beardface';
+            const geometry = bg(new THREE.CapsuleGeometry(0.0055, 0.02, 2, 6));
+            // A light rim round it in a pale tint of the hair colour, so that it shows on the dark
+            // screen in every hair colour (black too).
+            const rim = bm(new THREE.MeshBasicMaterial({color: new THREE.Color(mixHex(HAIR_COLOURS[style.haircolor] ||
+                HAIR_COLOURS.brown, '#ffffff', 0.55)), toneMapped: false}));
+            [-1, 1].forEach((side) => {
+                const half = new THREE.Mesh(geometry, hairmaterial);
+                // Lying across the lip, the outer end a little lower.
+                half.rotation.z = Math.PI / 2 - side * 0.3;
+                half.position.set(side * 0.013, MOUSTACHE_Y, -(depth + 0.006));
+                beardface.add(half);
+                const outline = new THREE.Mesh(geometry, rim);
+                outline.name = 'moustacherim';
+                outline.rotation.z = half.rotation.z;
+                outline.scale.set(1.45, 1.12, 0.6);
+                outline.position.set(half.position.x, MOUSTACHE_Y, -(depth + 0.003));
+                beardface.add(outline);
+            });
+            headparts.add(beardface);
+        }
+        if (style.beard === 'goatee' || style.beard === 'full') {
+            beardlower = new THREE.Group();
+            beardlower.name = 'beardlower';
+            const chin = headPoint(shape, 0, -0.62, -0.78);
+            const size = style.beard === 'full' ? 1.2 : 1;
+            const tuft = new THREE.Mesh(bg(new THREE.SphereGeometry(0.022, 8, 6)), hairmaterial);
+            tuft.scale.set(0.95 * size, 1.3 * size, 0.7 * size);
+            tuft.position.set(chin[0], chin[1] - 0.004, chin[2] - 0.006);
+            beardlower.add(tuft);
+            if (style.beard === 'full') {
+                // Jaw and sideburns: a shell round the lower front of the head, behind the screen.
+                beardlower.add(new THREE.Mesh(headPiece(1.04, shape, Math.PI * 0.92, Math.PI * 1.16, Math.PI * 0.52,
+                    Math.PI * 0.36, {w: 14, h: 4}), hairmaterial));
+            }
+            headparts.add(beardlower);
+        }
+    };
+
+    const buildBody = (shape, material, accent) => {
+        const spec = BODIES[shape] || BODIES.capsule;
+        bodyshape = BODIES[shape] ? shape : 'capsule';
+        bodydrop = HEAD_RADIUS + NECK + spec.radius + spec.length / 2;
+        if (torso) {
+            torso.dispose();
+            torso = null;
+        }
+        if (accent) {
+            // Designed bodies: the shaped torso brings its own collar, belt and hem.
+            torso = createTorso(THREE, spec, {body: material, accent: accent},
+                {rings: !look});
+            body.add(torso.group);
+            return;
+        }
+        // The first version's anonymous look keeps its capsule.
+        body.add(new THREE.Mesh(bg(new THREE.CapsuleGeometry(spec.radius, spec.length, 6, 16)), material));
+    };
+
+    const clearParts = () => {
+        [headparts, body].forEach((parent) => {
+            while (parent.children.length) {
+                parent.remove(parent.children[0]);
+            }
+        });
+        built.geometries.forEach((g) => g.dispose());
+        built.materials.forEach((m) => m.dispose());
+        built.textures.forEach((t) => t.dispose());
+        built = {geometries: [], materials: [], textures: []};
+        glasses = null;
+        if (garment && garment.cloth) {
+            garment.cloth.mesh.removeFromParent();
+        }
+        garment = null;
+        nose = null;
+        beardface = null;
+        beardlower = null;
+        modelhat = null;
+    };
+
+    // Costumes.
+
+    /** @returns {string} The outfit model URL the look asks for, or '' (none, or a costume made in parts here). */
+    const outfitUrl = () => (look && look.outfit !== 'none' && WARDROBE.COSTUMES.indexOf(look.outfit) < 0 && assets.outfit ?
+        assets.outfit : '');
+
+    /** @returns {string} The hat model URL the look asks for, or ''. */
+    const hatUrl = () => (look && MODEL_HATS.indexOf(look.hat) >= 0 && assets.hat ? assets.hat : '');
+
+    // URLs whose failure was told already.
+    const reported = new Set();
+
+    /**
+     * Where a costume model is: '' (none asked for), 'loading', 'ready' or 'failed' (it did not load,
+     * or it is not of a wanted layout). While it loads, the avatar is dressed again when it is there.
+     *
+     * @param {string} url Model URL, or ''.
+     * @param {string[]} layouts The wanted layouts (costumeLayout()).
+     * @returns {string}
+     */
+    const costumeState = (url, layouts) => {
+        if (!url) {
+            return '';
+        }
+        const entry = loadCostume(THREE, url, loader);
+        if (!entry.value && !entry.failed) {
+            if (!waiting.has(url)) {
+                waiting.add(url);
+                pending.push(entry.promise.then(() => {
+                    waiting.delete(url);
+                    if (!disposed && (url === outfitUrl() || url === hatUrl())) {
+                        try {
+                            build();
+                        } catch (error) {
+                            report(error);
+                        }
+                    }
+                    return undefined;
+                }));
+            }
+            return 'loading';
+        }
+        const wearable = entry.value && layouts.indexOf(costumeLayout(entry.value.extras, entry.value.lowest)) >= 0;
+        if (!wearable) {
+            if (!reported.has(url)) {
+                reported.add(url);
+                report(entry.error || new Error('The costume cannot be worn here: ' + url));
+            }
+            return 'failed';
+        }
+        return 'ready';
+    };
+
+    /**
+     * Give the materials of a costume named in its extras the accent colour (as copies, so the shared
+     * model keeps its colours).
+     *
+     * @param {Object} model THREE.Object3D, a clone of a costume scene.
+     * @param {string[]} names Material names (extras.tint).
+     * @param {Function} keepmaterial Keeps a new material for disposal; returns it.
+     */
+    const tintModel = (model, names, keepmaterial) => {
+        if (!names.length) {
+            return;
+        }
+        const found = [];
+        model.traverse((child) => {
+            if (child.isMesh) {
+                (Array.isArray(child.material) ? child.material : [child.material]).forEach((m) => found.push(m));
+            }
+        });
+        const copies = new Map();
+        selectTintMaterials(found, names).forEach((material) => {
+            const copy = keepmaterial(material.clone());
+            if (copy.color) {
+                copy.color.set(accentcss);
+            }
+            copies.set(material, copy);
+        });
+        model.traverse((child) => {
+            if (child.isMesh) {
+                child.material = Array.isArray(child.material) ? child.material.map((m) => copies.get(m) || m) :
+                    copies.get(child.material) || child.material;
+            }
+        });
+    };
+
+    /**
+     * Put a model hat on the head, like the built hats: at its offset above the head centre (raised
+     * for a taller head), drawn bigger over hair that stands out (fit).
+     *
+     * @param {Object} value Costume cache value.
+     * @param {string} shape Head shape.
+     * @param {number} fit HAT_FIT of the hair.
+     */
+    const wearHat = (value, shape, fit) => {
+        const offset = value.extras.hat.offset;
+        const model = value.scene.clone(true);
+        tintModel(model, value.extras.tint, bm);
+        model.position.set(offset[0], offset[1] + Math.max(0, headExtent(shape).top - HEAD_RADIUS), offset[2]);
+        const hat = new THREE.Group();
+        hat.name = 'hat';
+        hat.userData.vrroomCostume = true;
+        hat.scale.setScalar(fit);
+        hat.add(model);
+        headparts.add(hat);
+        modelhat = {top: (value.top + model.position.y) * fit};
+    };
+
+    /**
+     * Take the outfit off: the built body and head come back and the face screen goes back on the head.
+     */
+    const undress = () => {
+        if (!outfit) {
+            return;
+        }
+        while (outfitholder.children.length) {
+            outfitholder.remove(outfitholder.children[0]);
+        }
+        outfit.resources.geometries.forEach((g) => g.dispose());
+        outfit.resources.materials.forEach((m) => m.dispose());
+        outfit = null;
+        [facescreen, videoscreen].forEach((mesh) => {
+            head.add(mesh);
+            mesh.position.set(0, 0, 0);
+            mesh.quaternion.identity();
+        });
+        facetexture.repeat.set(1, 1);
+        facetexture.offset.set(0, 0);
+        body.visible = true;
+        head.visible = true;
+    };
+
+    /**
+     * Put on the outfit the look asks for, if its model is there: a body costume in place of the
+     * body, a device in place of the head and the body with the face screen on its screen.
+     */
+    const dress = () => {
+        if (costumeState(outfitUrl(), ['body', 'device', 'standing']) !== 'ready') {
+            return;
+        }
+        const url = outfitUrl();
+        const value = loadCostume(THREE, url, loader).value;
+        const extras = value.extras;
+        const layout = costumeLayout(extras, value.lowest);
+        const resources = {geometries: [], materials: []};
+        const keepmaterial = (material) => keep(resources.materials, material);
+        const model = value.scene.clone(true);
+        model.name = 'costume';
+        model.userData.vrroomCostume = true;
+        // The neck point at the holder's origin, which follows the head.
+        model.position.set(-extras.neck[0], -extras.neck[1], -extras.neck[2]);
+        tintModel(model, extras.tint, keepmaterial);
+        outfitholder.add(model);
+        // Lamps: glowing beads with a soft halo, in the accent colour and two fixed colours.
+        const lights = [];
+        if (extras.lights.length) {
+            const geometry = keep(resources.geometries, new THREE.SphereGeometry(LIGHT_RADIUS, 12, 8));
+            const colours = [accentcss, ...LIGHT_COLOURS];
+            const glow = haloTexture();
+            extras.lights.forEach((position, index) => {
+                const base = new THREE.Color(colours[index % colours.length]);
+                const material = keepmaterial(new THREE.MeshBasicMaterial({color: base.clone(), toneMapped: false}));
+                const mesh = new THREE.Mesh(geometry, material);
+                mesh.name = 'costumelight';
+                mesh.position.set(position[0], position[1], position[2]);
+                // The halo: an additive sprite (always facing the viewer), drawn after the bead.
+                const halo = new THREE.Sprite(keepmaterial(new THREE.SpriteMaterial({map: glow, color: base.clone(),
+                    transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false,
+                    toneMapped: false})));
+                halo.name = 'costumelighthalo';
+                halo.scale.set(LIGHT_HALO, LIGHT_HALO, 1);
+                halo.renderOrder = 1;
+                // Never picked (a sprite needs the raycaster's camera, which rays from controllers lack).
+                halo.raycast = () => undefined;
+                mesh.add(halo);
+                model.add(mesh);
+                lights.push({mesh: mesh, halo: halo, base: base, index: index});
+            });
+            // The pulse moves on whenever the lamps are drawn, also where nobody calls update().
+            lights[0].mesh.onBeforeRender = () => pulseLights(now());
+        }
+        let screen = null;
+        if (layout === 'device' || layout === 'standing') {
+            const fit = fitScreen(extras.screen, extras.neck, FACE_WIDTH / FACE_HEIGHT, DEVICE_FACE_BAND);
+            const turn = turnTo([0, 0, 1], fit.normal);
+            facescreen.geometry = keep(resources.geometries, new THREE.PlaneGeometry(fit.width, fit.height));
+            videoscreen.geometry = keep(resources.geometries, new THREE.PlaneGeometry(fit.width, fit.height));
+            [facescreen, videoscreen].forEach((mesh, i) => {
+                outfitholder.add(mesh);
+                mesh.position.set(fit.position[0] + fit.normal[0] * 0.002 * i, fit.position[1] + fit.normal[1] * 0.002 * i,
+                    fit.position[2] + fit.normal[2] * 0.002 * i);
+                mesh.quaternion.copy(turn);
+            });
+            facescreen.visible = true;
+            facetexture.repeat.set(fit.crop.repeatx, fit.crop.repeaty);
+            facetexture.offset.set(fit.crop.offsetx, fit.crop.offsety);
+            screen = {width: fit.width, height: fit.height};
+            head.visible = false;
+        }
+        body.visible = false;
+        outfit = {url: url, layout: layout, value: value, screen: screen, lights: lights, still: reducedMotion(),
+            top: value.top - extras.neck[1], resources: resources};
+        pulseLights(now());
+    };
+
+    /**
+     * The soft round texture of the lamps' halos, made once per avatar (white, alpha falling off
+     * from the middle; the sprite's colour tints it).
+     *
+     * @returns {Object} THREE.DataTexture
+     */
+    function haloTexture() {
+        if (!halotexture) {
+            const data = new Uint8Array(HALO_SIZE * HALO_SIZE * 4);
+            const middle = (HALO_SIZE - 1) / 2;
+            for (let y = 0; y < HALO_SIZE; y++) {
+                for (let x = 0; x < HALO_SIZE; x++) {
+                    const r = Math.min(1, Math.hypot(x - middle, y - middle) / middle);
+                    const i = (y * HALO_SIZE + x) * 4;
+                    data[i] = data[i + 1] = data[i + 2] = 255;
+                    data[i + 3] = Math.round(255 * Math.pow(1 - r, 2));
+                }
+            }
+            halotexture = keep(textures, new THREE.DataTexture(data, HALO_SIZE, HALO_SIZE, THREE.RGBAFormat));
+            halotexture.magFilter = THREE.LinearFilter;
+            halotexture.minFilter = THREE.LinearFilter;
+            halotexture.needsUpdate = true;
+        }
+        return halotexture;
+    }
+
+    /**
+     * Move the pulse of the costume's lamps on.
+     *
+     * @param {number} at Now (ms).
+     */
+    function pulseLights(at) {
+        if (!outfit) {
+            return;
+        }
+        outfit.lights.forEach((light) => {
+            const level = lightPulse(light.index, at, outfit.still);
+            light.mesh.material.color.copy(light.base).multiplyScalar(level);
+            light.halo.material.opacity = 0.6 * level;
+        });
+    }
+
+    /**
+     * The skin: the chosen skin tone (glowing a little in a warm tint of itself, the lighter the
+     * more, so light tones stay warm and do not turn grey in the rooms' cool light; rougher than
+     * the body, so the highlights do not wash it out), or the body material without one.
+     *
+     * @param {Object} bodymaterial The body's material.
+     * @returns {Object} {tone: '#rrggbb' or '', skin: material}
+     */
+    const skinOf = (bodymaterial) => {
+        const tone = look && Object.prototype.hasOwnProperty.call(SKIN_TONES, look.skin) ? SKIN_TONES[look.skin] : '';
+        if (!tone) {
+            return {tone: '', skin: bodymaterial};
+        }
+        const skin = bm(new THREE.MeshStandardMaterial({color: new THREE.Color(tone), roughness: 0.75, metalness: 0,
+            emissive: new THREE.Color(mixHex(tone, SKIN_GLOW, 0.4)), emissiveIntensity: 0.04 + 0.18 * lightness(tone)}));
+        return {tone: tone, skin: skin};
+    };
+
+    /**
+     * The head and body of an appearance: skull, hair, hat, glasses, features and body.
+     *
+     * @param {string} shape The head shape.
+     * @param {Object} skin The skin material.
+     * @param {Object} bodymaterial The body's material.
+     */
+    const buildDressed = (shape, skin, bodymaterial) => {
+        const doubleside = THREE.DoubleSide;
+        const headgeometry = shapeToHead(new THREE.SphereGeometry(1, 20, 14), 1, shape);
+        const skull = new THREE.Mesh(bg(headgeometry), skin);
+        skull.name = 'skull';
+        headparts.add(skull);
+        const accent = bm(new THREE.MeshStandardMaterial({color: new THREE.Color(accentcss), roughness: 0.7,
+            metalness: 0, side: doubleside}));
+        const hair = bm(new THREE.MeshStandardMaterial({color: new THREE.Color(HAIR_COLOURS[look.haircolor]),
+            roughness: 0.9, metalness: 0, side: doubleside}));
+        // A model hat counts as a hat for the hair while it loads and once it is there; without
+        // its model (none given, or it failed) the hair is as without a hat.
+        const hatstate = costumeState(hatUrl(), ['hat']);
+        const modelhatworn = hatstate === 'ready' || hatstate === 'loading';
+        const hatworn = MODEL_HATS.indexOf(look.hat) >= 0 && !modelhatworn ? 'none' : look.hat;
+        const fit = HAIR.HAT_FIT[look.hair] || HAT_FIT[look.hair] || 1;
+        const cover = hatCover(hatworn);
+        // A scarf or hood shows no hair; headphones and the like leave it as without a hat.
+        buildHair(cover === 'full' ? 'none' : look.hair, shape, hair, accent, {ears: look.ears && !hairCoversEars(look.hair),
+            hat: cover === 'band' ? 'none' : hatworn});
+        builthat = null;
+        buildHat(look.hat, shape, accent, fit, bodymaterial);
+        if (hatstate === 'ready') {
+            wearHat(loadCostume(THREE, hatUrl(), loader).value, shape, fit);
+        }
+        if (look.eyewear ? look.eyewear !== 'none' : look.glasses) {
+            glasses = buildGlasses(shape);
+        }
+        // A scarf or hood covers the ears too.
+        buildFeatures(cover === 'full' ? Object.assign({}, look, {ears: false}) : look, shape, skin, hair);
+        buildBody(look.body, bodymaterial, accent);
+        facescreen.visible = true;
+    };
+
+    /**
+     * Today's look: a sphere head with a visor band on its front (-Z) and a capsule body.
+     *
+     * @param {Object} skin The skin material.
+     */
+    const buildPlain = (skin) => {
+        headparts.add(new THREE.Mesh(bg(new THREE.SphereGeometry(HEAD_RADIUS, 24, 16)), skin));
+        const visormaterial = bm(new THREE.MeshStandardMaterial({color: 0x1b1f24, roughness: 0.3, metalness: 0.2}));
+        const visor = new THREE.Mesh(bg(new THREE.CylinderGeometry(HEAD_RADIUS * 1.02, HEAD_RADIUS * 1.02, 0.05, 24, 1,
+            true, Math.PI * 0.7, Math.PI * 0.6)), visormaterial);
+        visor.position.y = 0.02;
+        headparts.add(visor);
+        buildBody('capsule', skin, null);
+        facescreen.visible = false;
+    };
+
+    // eslint-disable-next-line complexity
+    const build = () => {
+        undress();
+        clearParts();
+        const shape = look ? look.head : 'round';
+        const colour = look ? new THREE.Color(COLOURS[look.color]) :
+            new THREE.Color().setHSL(hueOf(seed) / 360, 0.55, 0.55);
+        accentcss = look ? COLOURS[look.accent] : COLOURS.grey;
+        const bodymaterial = bm(new THREE.MeshStandardMaterial({color: colour, roughness: 0.6, metalness: 0}));
+        // The head and hands: the skin tone, or the body colour ("match", and today's look).
+        const {tone, skin} = skinOf(bodymaterial);
+        // The hands: the style and colour of the appearance (natural hands in the skin for today's look).
+        const handstyle = HANDS.knownHandStyle(look ? look.hands : null);
+        const skinhex = tone || '#' + colour.getHexString();
+        faceskin = skinhex;
+        const useskin = !look || !COLOURS[look.handcolor];
+        dressHands(handstyle, useskin ? skinhex : COLOURS[look.handcolor], useskin ? skin : null, accentcss);
+        if (look) {
+            buildDressed(shape, skin, bodymaterial);
+        } else {
+            buildPlain(skin);
+        }
+        // The arms: sleeves in the body colour, cuffs in the accent colour (one colour for the anonymous look).
+        const armaccent = look ? bm(new THREE.MeshStandardMaterial({color: new THREE.Color(accentcss), roughness: 0.7,
+            metalness: 0})) : bodymaterial;
+        const armmaterials = {sleeve: bodymaterial, skin: skin, accent: armaccent};
+        if (!upperbody) {
+            upperbody = createUpperBody(THREE, armmaterials);
+            group.add(upperbody.group);
+        } else {
+            upperbody.setMaterials(armmaterials);
+        }
+        // The legs: plain trousers in a dark shade of the body colour, and shoes (one colour for
+        // the anonymous look).
+        const legmaterials = look ? {
+            legs: bm(new THREE.MeshStandardMaterial({color: new THREE.Color(mixHex('#' + colour.getHexString(), '#23262b', 0.62)),
+                roughness: 0.8, metalness: 0})),
+            shoe: bm(new THREE.MeshStandardMaterial({color: new THREE.Color('#3a332e'), roughness: 0.55, metalness: 0})),
+            sole: bm(new THREE.MeshStandardMaterial({color: new THREE.Color('#ece7de'), roughness: 0.8, metalness: 0})),
+        } : {legs: bodymaterial, shoe: bodymaterial, sole: bodymaterial};
+        if (!lowerbody) {
+            lowerbody = createLowerBody(THREE, legmaterials);
+            group.add(lowerbody.group);
+        } else {
+            lowerbody.setMaterials(legmaterials);
+        }
+        if (torso) {
+            torso.setMaterials({hips: legmaterials.legs});
+        }
+        lowerbody.setShoe(null);
+        // A costume made in parts on the skeleton (live/avatarwardrobe-lazy): it colours each bone and
+        // adds its parts and hanging cloth.
+        // A costume made here, or the plain clothes (also under a model costume, which hides them, and
+        // when its model is missing or fails to load).
+        garment = look ? WARDROBE.buildCostume(kit(), WARDROBE.COSTUMES.indexOf(look.outfit) >= 0 ? look.outfit : 'plain', {
+            colour: '#' + colour.getHexString(), accent: accentcss,
+            skin: skinhex, skinmaterial: skin, body: BODIES[bodyshape] || BODIES.capsule}) : null;
+        if (garment) {
+            if (torso) {
+                torso.setMaterials({body: garment.torso.body || bodymaterial, hips: garment.torso.hips || legmaterials.legs});
+                (garment.parts || []).forEach((part) => torso.group.add(part));
+            }
+            upperbody.setMaterials(Object.assign({}, armmaterials, garment.arms || {}));
+            lowerbody.setMaterials(Object.assign({}, legmaterials, garment.legs || {}, garment.shoe || {}));
+            if (garment.shoegeometry) {
+                lowerbody.setShoe(garment.shoegeometry);
+            }
+            if (garment.cloth) {
+                group.add(garment.cloth.mesh);
+            }
+        }
+        // Tattoos on the bare skin of the limbs and the neck (live/avatartattoo-lazy), laid each frame in placeArms().
+        tattoos = TATTOO.dressTattoos(kit(), look, {upper: upperbody, lower: lowerbody, skin: skin,
+            thick: limbThickness((BODIES[bodyshape] || BODIES.capsule).radius)}, tattoos);
+        // Accessories (live/avataraccessory-lazy), placed each frame after the limbs.
+        if (accessories) {
+            accessories.remove();
+        }
+        accessories = look ? ACC.buildAccessories(kit(), look, {body: BODIES[bodyshape] || BODIES.capsule, shape: shape,
+            accent: accentcss, torso: torso ? torso.group : null, head: headparts, root: group}) : null;
+        facescreen.geometry = bg(screenGeometry(shape, 0, !!look));
+        videoscreen.geometry = bg(screenGeometry(shape, 0.002, !!look));
+        dress();
+        inert(group);
+        drawFace();
+        fitVideo();
+        applyPose();
+        applyVideoState(now());
+    };
+
+    const loadPicture = () => {
+        picturetoken++;
+        picture = null;
+        applyFaceParts(fadeValue(fade, now()));
+        const url = look && look.picture ? pictureurl : '';
+        if (!url || typeof Image === 'undefined') {
+            return;
+        }
+        const token = picturetoken;
+        const image = new Image();
+        image.crossOrigin = 'anonymous';
+        image.decoding = 'async';
+        image.onload = () => {
+            if (!disposed && token === picturetoken) {
+                picture = image;
+                drawFace();
+                applyFaceParts(fadeValue(fade, now()));
+            }
+        };
+        // A picture that does not load leaves the designed face.
+        image.onerror = () => undefined;
+        image.src = url;
+    };
+
+    /**
+     * Give both hands a style and colour: new meshes on the shared geometries, the shared materials
+     * of the colour (or the avatar's own skin material), a cuff in the accent colour where the style
+     * has one. A retired or unknown style is drawn as live/avatarhands-lazy knownHandStyle() says.
+     *
+     * @param {string} style Hand style (HAND_STYLES).
+     * @param {string} hex Hand colour.
+     * @param {Object|null} own The avatar's skin material to use as it is, or null for a shared one.
+     * @param {string} accenthex Accent colour (the cuff, the ray's tint).
+     */
+    function dressHands(style, hex, own, accenthex) {
+        const known = HANDS.knownHandStyle(style);
+        hands.forEach((hand) => {
+            undressHand(hand);
+            const shared = [];
+            let material = own;
+            if (known === 'robot') {
+                material = acquireHandMaterial(THREE, 'metal', hex);
+                shared.push(material);
+            } else if (!material) {
+                material = acquireHandMaterial(THREE, 'plain', hex);
+                shared.push(material);
+            }
+            let materiallist = material;
+            if (handHasCuff(known)) {
+                const cuff = acquireHandMaterial(THREE, 'cuff', accenthex);
+                shared.push(cuff);
+                materiallist = [material, cuff];
+            }
+            const mesh = new THREE.Mesh(handGeometry(THREE, known, hand.side), materiallist);
+            mesh.name = hand.side === 0 ? 'lefthand' : 'righthand';
+            if (mesh.morphTargetInfluences) {
+                mesh.morphTargetInfluences.fill(0);
+            }
+            hand.holder.add(mesh);
+            hand.mesh = mesh;
+            hand.shared = shared;
+            hand.style = known;
+            hand.weights = [0, 0, 0];
+            hand.raymaterial.color.set(mixHex(accenthex, '#ffffff', 0.6));
+            hand.pulsematerial.color.set(mixHex(accenthex, '#ffffff', 0.4));
+        });
+    }
+
+    /**
+     * Take a hand's mesh off and give its shared materials back.
+     *
+     * @param {Object} hand Hand entry.
+     */
+    function undressHand(hand) {
+        if (hand.mesh) {
+            hand.holder.remove(hand.mesh);
+            hand.mesh = null;
+        }
+        hand.shared.forEach((material) => releaseHandMaterial(material));
+        hand.shared = [];
+    }
+
+    // Resting hands: these two rotations hang a hand at the side (fingers down, the back outwards,
+    // the thumb forwards) in the body's frame, before its yaw.
+    const restturn = [-1, 1].map((sign) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
+        new THREE.Vector3(0, 0, sign), new THREE.Vector3(sign, 0, 0), new THREE.Vector3(0, 1, 0))));
+    const handturn = new THREE.Quaternion();
+    const swingturn = new THREE.Quaternion();
+    const yawturn = new THREE.Quaternion();
+    const xaxis = new THREE.Vector3(1, 0, 0);
+    const zaxis = new THREE.Vector3(0, 0, 1);
+    const yaxis = new THREE.Vector3(0, 1, 0);
+
+    /**
+     * Put one hand where the last pose says: at its pose in an immersive mode (held and fading as
+     * the interpolation says), resting beside the body for a desktop or phone peer, or hidden (a
+     * costume with its own hands, a floating device, or an immersive peer without that hand). The
+     * shape follows the gesture, and the pointing ray and click pulse show while it points.
+     *
+     * @param {Object} hand Hand entry.
+     * @param {boolean} immersive The peer is in VR, MR or AR.
+     * @param {number} at Now (ms).
+     * @param {number} dt Seconds since the hands were last placed.
+     */
+    function placeHand(hand, immersive, at, dt) {
+        const key = hand.side === 0 ? 'l' : 'r';
+        const visibility = Math.min(1, Math.max(0, Number(lastpose[key + 'v'])));
+        const placed = positionHand(hand, immersive, at, lastpose[key], visibility);
+        // A hand that just appeared, or moved between resting and tracked, takes its shape at once.
+        const fresh = !hand.holder.visible || hand.immersive !== immersive;
+        hand.immersive = immersive;
+        hand.holder.visible = placed.shown;
+        if (!placed.shown) {
+            hideHandExtras(hand);
+            return;
+        }
+        hand.mesh.scale.setScalar(placed.scale);
+        shapeHand(hand, placed.code, placed.amount, dt > 0 && !fresh ? 1 - Math.exp(-dt / HAND_BLEND) : 1);
+        handRayAndPulse(hand, immersive, placed.code, placed.amount, visibility, at, dt);
+    }
+
+    /**
+     * Put a hand's holder at its tracked pose (immersive) or resting beside the body, or not at all
+     * (a costume with its own hands, a floating device, or an immersive peer without that hand).
+     *
+     * @param {Object} hand Hand entry.
+     * @param {boolean} immersive The peer is in VR, MR or AR.
+     * @param {number} at Now (ms).
+     * @param {number[]|null} pose The hand's pose.
+     * @param {number} visibility The hand's visibility (0..1).
+     * @returns {Object} {shown, scale, code, amount}
+     */
+    function positionHand(hand, immersive, at, pose, visibility) {
+        const result = {shown: false, scale: 1, code: 0, amount: 0};
+        const ownhands = !!(outfit && outfit.value && outfit.value.extras && outfit.value.extras.ownhands);
+        const floating = !!outfit && outfit.layout === 'device';
+        if (ownhands || !hand.mesh) {
+            return result;
+        }
+        if (immersive) {
+            if (Array.isArray(pose) && pose.length === 7 && visibility > 0.02) {
+                const gesture = lastpose.g;
+                hand.holder.position.set(pose[0], pose[1], pose[2]);
+                hand.holder.quaternion.set(pose[3], pose[4], pose[5], pose[6]).normalize();
+                result.shown = true;
+                result.scale = 0.35 + 0.65 * visibility;
+                result.code = gesture[hand.side * 2];
+                result.amount = gesture[hand.side * 2 + 1];
+            }
+            return result;
+        }
+        if (!floating) {
+            const spec = BODIES[bodyshape] || BODIES.capsule;
+            const rest = restingHand(lastpose.h, bodyyaw, {drop: bodydrop, radius: spec.radius, length: spec.length},
+                hand.side, reducedMotion() ? NaN : at, {centre: bodycentre, swing: armSwing(gait, hand.side), lap: seatweight,
+                    lean: bodylean});
+            hand.holder.position.set(rest.position[0], rest.position[1], rest.position[2]);
+            yawturn.setFromAxisAngle(yaxis, bodyyaw);
+            swingturn.setFromAxisAngle(xaxis, rest.swing);
+            handturn.copy(yawturn).multiply(swingturn).multiply(restturn[hand.side]);
+            hand.holder.quaternion.copy(handturn);
+            result.shown = true;
+            gestureHand(hand, at, result);
+        }
+        return result;
+    }
+
+    /**
+     * A character's head: its idle look round, a gesture's nod or shake, and turning to look at a
+     * point (the shoulders turn a little with it). Changes yaw (the body's) and the head's turn.
+     *
+     * @param {number[]} h Head pose.
+     */
+    function moveHead(h) {
+        const at = now();
+        const still = reducedMotion();
+        const turn = {yaw: 0, pitch: 0, roll: 0};
+        if (idling && !still) {
+            const idle = MOTION.idleHead(at, motionseed);
+            turn.yaw += idle.yaw;
+            turn.pitch += idle.pitch;
+        }
+        if (gesture) {
+            const frame = MOTION.gestureFrame(gesture.name, at - gesture.start, gesture.options);
+            if (!frame.weight && at - gesture.start > 0) {
+                gesture = null;
+            } else {
+                turn.yaw += frame.head.yaw * frame.weight;
+                turn.pitch += frame.head.pitch * frame.weight;
+                turn.roll += frame.head.roll * frame.weight;
+            }
+        }
+        if (danceframe) {
+            turn.yaw += danceframe.head.yaw * danceframe.weight;
+            turn.pitch += danceframe.head.pitch * danceframe.weight;
+            turn.roll += danceframe.head.roll * danceframe.weight;
+        }
+        if (lookpoint) {
+            const look = MOTION.lookAngles([h[0], h[1], h[2]], yaw, lookpoint);
+            yaw += look.shoulders;
+            turn.yaw += look.yaw;
+            turn.pitch += look.pitch;
+        }
+        if (turn.yaw || turn.pitch || turn.roll) {
+            // About the head's own up, side and front axes, after the pose's turn.
+            head.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(yaxis, turn.yaw))
+                .multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(turn.pitch, 0, turn.roll, 'XYZ')));
+        }
+    }
+
+    /**
+     * Blend a resting hand towards a gesture's or the talking loop's pose for this frame.
+     *
+     * @param {Object} hand Hand entry (its holder placed at rest).
+     * @param {number} at Now (ms).
+     * @param {Object} result {code, amount} the hand's shape (changed).
+     */
+    function gestureHand(hand, at, result) {
+        let target = null;
+        let weight = 0;
+        armpoles[hand.side] = null;
+        const raised = raiseAmount(at);
+        if (danceframe && danceframe.hands[hand.side]) {
+            target = danceframe.hands[hand.side];
+            weight = danceframe.weight;
+        } else if (gesture) {
+            const spec = BODIES[bodyshape] || BODIES.capsule;
+            const shoulder = shoulderPoint(spec, 0);
+            const frame = MOTION.gestureFrame(gesture.name, at - gesture.start, Object.assign({
+                shoulder: [-shoulder[0], shoulder[1], 0]}, gesture.options, {target: gesture.options && gesture.options.target ?
+                toBody(gesture.options.target) : undefined}));
+            if (frame.hands[hand.side]) {
+                target = frame.hands[hand.side];
+                weight = frame.weight;
+            }
+        }
+        if (!target && talking && hand.side === 1 && !reducedMotion()) {
+            target = MOTION.talkFrame(at, motionseed).hand;
+            weight = 0.8;
+        }
+        if (target && weight > 0) {
+            reachHand(hand, target, weight, result);
+        }
+        if (raised > 0 && hand.side === raise.side) {
+            // A raised hand goes over whatever else that arm was doing (a gesture, talking), held until lowered.
+            const sp = shoulderPoint(BODIES[bodyshape] || BODIES.capsule, 0);
+            const up = MOTION.raisedArm([-sp[0], sp[1], 0], hand.side, raise.on ? (at - raise.changed) / 1000 : 0,
+                reducedMotion());
+            if (raised < 1) {
+                // On the way up or down the hand swings out to the side, clear of the face (not straight
+                // from the lap through the head).
+                const out = 4 * raised * (1 - raised);
+                up.wrist = [up.wrist[0] + (hand.side === 1 ? 1 : -1) * 0.12 * out / Math.max(raised, 0.05), up.wrist[1],
+                    up.wrist[2] - 0.04 * out / Math.max(raised, 0.05)];
+            }
+            reachHand(hand, up, raised, result);
+            result.code = 0;
+            result.amount = 0;
+        }
+    }
+
+    /**
+     * How far up the raised hand is now (0 down, 1 up), easing between the two over RAISE_MS.
+     *
+     * @param {number} at Now (ms).
+     * @returns {number} 0..1
+     */
+    function raiseAmount(at) {
+        const k = Math.min(1, Math.max(0, (at - raise.changed) / MOTION.RAISE_MS));
+        const eased = k * k * (3 - 2 * k);
+        return raise.on ? raise.from + (1 - raise.from) * eased : raise.from * (1 - eased);
+    }
+
+    /**
+     * Blend a hand (placed at rest or by an earlier target) towards a frame's hand.
+     *
+     * @param {Object} hand Hand entry.
+     * @param {Object} target {wrist, up, roll, twist, point, grip, pole} in the body's frame.
+     * @param {number} weight 0..1
+     * @param {Object} result {code, amount} the hand's shape (changed).
+     */
+    function reachHand(hand, target, weight, result) {
+        // The wrist where the frame says, the hand turned so its fingers point up or forwards, and the hand
+        // beyond the wrist along its own wrist axis (not straight below it: a raised hand is above its wrist).
+        const wrist = bodyPoint(bodycentre, bodyyaw, target.wrist);
+        yawturn.setFromAxisAngle(yaxis, bodyyaw);
+        swingturn.setFromAxisAngle(xaxis, Math.PI / 2 * (target.up || 0));
+        handturn.copy(yawturn);
+        if (target.roll) {
+            // Turned about the body's front-to-back axis with the forearm (a wave's rock).
+            handturn.multiply(new THREE.Quaternion().setFromAxisAngle(zaxis, target.roll));
+        }
+        if (target.twist) {
+            // Turned about the upright forearm (the palm to the front).
+            handturn.multiply(new THREE.Quaternion().setFromAxisAngle(yaxis, target.twist));
+        }
+        handturn.multiply(swingturn);
+        if (target.point && !target.up) {
+            // A point aims the index finger along the arm, from the shoulder through the wrist (the back
+            // of the hand up), so it reads from the side as well as from the front.
+            const sp = shoulderPoint(BODIES[bodyshape] || BODIES.capsule, 0);
+            const sign = hand.side === 0 ? -1 : 1;
+            const aim = new THREE.Vector3(target.wrist[0] - sign * Math.abs(sp[0]), target.wrist[1] - sp[1], target.wrist[2]);
+            if (aim.lengthSq() > 1e-6) {
+                handturn.copy(yawturn).multiply(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, -1),
+                    aim.normalize()));
+            }
+        }
+        hand.holder.quaternion.slerp(handturn, weight);
+        const back = handWrist(hand, false);
+        const p = hand.holder.position;
+        p.set(p.x + (wrist[0] - back.x - p.x) * weight, p.y + (wrist[1] - back.y - p.y) * weight,
+            p.z + (wrist[2] - back.z - p.z) * weight);
+        if (Array.isArray(target.pole) && weight > 0.05) {
+            armpoles[hand.side] = target.pole;
+        }
+        if (target.point) {
+            result.code = GESTURE_CODES.point;
+            result.amount = target.point * weight;
+        } else if (target.grip) {
+            result.code = GESTURE_CODES.grip;
+            result.amount = target.grip * weight;
+        }
+    }
+
+    /**
+     * A room point in the body's frame (for a gesture's target).
+     *
+     * @param {number[]} point [x, y, z] (room).
+     * @returns {number[]} [x, y, z] in the body's frame.
+     */
+    function toBody(point) {
+        const dx = point[0] - bodycentre[0];
+        const dz = point[2] - bodycentre[2];
+        const c = Math.cos(bodyyaw);
+        const s = Math.sin(bodyyaw);
+        return [dx * c - dz * s, point[1] - bodycentre[1], dx * s + dz * c];
+    }
+
+    /**
+     * A hidden hand shows no ray and no pulse.
+     *
+     * @param {Object} hand Hand entry.
+     */
+    function hideHandExtras(hand) {
+        hand.rayopacity = 0;
+        hand.ray.visible = false;
+        hand.pulse.visible = false;
+        hand.pulsestart = null;
+        hand.amount = 0;
+    }
+
+    /**
+     * Blend the hand's shape towards the gesture's.
+     *
+     * @param {Object} hand Hand entry.
+     * @param {number} code Gesture code.
+     * @param {number} amount Gesture amount.
+     * @param {number} blend Share of the way to go this frame (1: at once).
+     */
+    function shapeHand(hand, code, amount, blend) {
+        const target = gestureWeights(code, amount);
+        hand.weights = hand.weights.map((w, i) => w + (target[i] - w) * blend);
+        if (hand.mesh.morphTargetInfluences) {
+            hand.weights.forEach((w, i) => {
+                hand.mesh.morphTargetInfluences[i] = w;
+            });
+        }
+    }
+
+    /**
+     * The ray fades in and out while the hand points; the pulse plays when the trigger crosses the
+     * click level.
+     *
+     * @param {Object} hand Hand entry.
+     * @param {boolean} immersive The peer is in VR, MR or AR.
+     * @param {number} code Gesture code.
+     * @param {number} amount Gesture amount.
+     * @param {number} visibility The hand's visibility (0..1).
+     * @param {number} at Now (ms).
+     * @param {number} dt Seconds since the hands were last placed.
+     */
+    function handRayAndPulse(hand, immersive, code, amount, visibility, at, dt) {
+        const raytarget = immersive && showsRay(code, amount) ? 0.75 * visibility : 0;
+        hand.rayopacity += (raytarget - hand.rayopacity) * (dt > 0 ? 1 - Math.exp(-dt / 0.08) : 1);
+        hand.raymaterial.opacity = hand.rayopacity;
+        hand.ray.visible = hand.rayopacity > 0.01;
+        if (immersive && amount >= HAND_PULSE.level && hand.amount < HAND_PULSE.level) {
+            hand.pulsestart = at;
+        }
+        hand.amount = amount;
+        const age = hand.pulsestart === null ? Infinity : at - hand.pulsestart;
+        if (age >= 0 && age < HAND_PULSE.duration) {
+            const t = age / HAND_PULSE.duration;
+            hand.pulse.visible = true;
+            hand.pulse.scale.setScalar(reducedMotion() ? 1 : 1 + 2 * t);
+            hand.pulsematerial.opacity = 0.85 * (1 - t);
+        } else {
+            hand.pulse.visible = false;
+            hand.pulsestart = null;
+        }
+    }
+
+    /**
+     * The head pose with the move being played: the whole avatar moved and turned by the move's root,
+     * in the frame where the move started. Updates danceframe (null when no move plays).
+     *
+     * @param {number[]} raw Head pose.
+     * @returns {number[]} Head pose to draw.
+     */
+    function dancedHead(raw) {
+        danceframe = null;
+        if (!dance) {
+            return raw;
+        }
+        const elapsed = now() - dance.start;
+        const spec = BODIES[bodyshape] || BODIES.capsule;
+        const sp = shoulderPoint(spec, 0);
+        const grown = videoHeadScale(headgrow);
+        const hatbox = builthat && builthat.box ? {
+            min: builthat.box.min.map((v, i) => v * grown.scale + (i === 1 ? bodydrop + grown.lift : 0)),
+            max: builthat.box.max.map((v, i) => v * grown.scale + (i === 1 ? bodydrop + grown.lift : 0)),
+        } : null;
+        const frame = MOTION.moveFrame(dance.name, elapsed, {shoulder: [-sp[0], sp[1], 0], hipx: hipPoint(spec)[0],
+            head: [0, bodydrop + grown.lift, 0], radius: spec.radius, hat: hatbox});
+        if (dance.stopat !== undefined) {
+            // Stopped early: it fades out from where it was.
+            frame.weight *= Math.max(0, 1 - (now() - dance.stopat) / MOTION.STOP_MS);
+        }
+        if (!frame.weight) {
+            if (elapsed > 0) {
+                dance = null;
+            }
+            return raw;
+        }
+        if (!dancehome) {
+            quaternion.set(raw[3], raw[4], raw[5], raw[6]).normalize();
+            forward.set(0, 0, -1).applyQuaternion(quaternion);
+            dancehome = {x: raw[0], z: raw[2], yaw: Math.atan2(-forward.x, -forward.z)};
+        }
+        danceframe = frame;
+        const w = frame.weight;
+        const c = Math.cos(dancehome.yaw);
+        const s = Math.sin(dancehome.yaw);
+        const r = frame.root;
+        const turned = new THREE.Quaternion(raw[3], raw[4], raw[5], raw[6]).normalize()
+            .premultiply(new THREE.Quaternion().setFromAxisAngle(yaxis, Math.atan2(Math.sin(r.yaw), Math.cos(r.yaw)) * w));
+        return [raw[0] + (r.x * c + r.z * s) * w, raw[1] + r.y * w, raw[2] + (-r.x * s + r.z * c) * w,
+            turned.x, turned.y, turned.z, turned.w];
+    }
+
+    /**
+     * The moves this avatar can play now: none with a hand raised; seated only those marked seated (the wave);
+     * the hat tip only with a hat on.
+     *
+     * @returns {string[]}
+     */
+    function availableMoves() {
+        if (raise.on) {
+            return [];
+        }
+        if (seat || seatweight > 0) {
+            return Object.keys(MOTION.MOVES).filter((n) => MOTION.MOVES[n].seated);
+        }
+        const hat = !!(builthat || modelhat);
+        return Object.keys(MOTION.MOVES).filter((n) => !MOTION.MOVES[n].hat || hat);
+    }
+
+    /**
+     * Where the move being played plants the feet (room [x, z]), or null.
+     *
+     * @returns {Object[]|null} [left, right] {at, lift, pitch, weight} or null each.
+     */
+    function danceFeet() {
+        if (!danceframe || !danceframe.feet || !dancehome || seatweight > 0) {
+            return null;
+        }
+        return danceframe.feet.map((f) => (f ? {
+            at: [dancehome.x + f.x * Math.cos(dancehome.yaw) + f.z * Math.sin(dancehome.yaw),
+                dancehome.z - f.x * Math.sin(dancehome.yaw) + f.z * Math.cos(dancehome.yaw)],
+            lift: f.lift || 0,
+            pitch: f.pitch || 0,
+            weight: danceframe.weight,
+        } : null));
+    }
+
+    /**
+     * How far above the head's centre the name tag goes, and where the top of the head and whatever
+     * is on it (a hat, an outfit) is, for markers over the avatar. The name tag and the speaking ring
+     * stay just above the head (however big it is), a model hat and the outfit.
+     *
+     * @param {Object} grown videoHeadScale(): {scale, lift}.
+     * @param {number} size The head's scale besides the video's (a body costume, the designed head).
+     * @param {boolean} device The outfit is a device (no head, no hat).
+     * @param {number} headscale A body costume's head scale (the model hat ignores the designed head).
+     * @returns {Object} {tag, crown} in metres above the head's centre.
+     */
+    function headMarks(grown, size, device, headscale) {
+        const lift = grown.lift * headscale;
+        let tag = LABEL_HEIGHT + lift + (grown.scale * size - 1) * HEAD_RADIUS;
+        let crown = lift + grown.scale * size * HEAD_RADIUS;
+        if (modelhat && !device) {
+            tag = Math.max(tag, lift + modelhat.top * grown.scale * headscale + LABEL_CLEAR);
+            crown = Math.max(crown, lift + modelhat.top * grown.scale * headscale);
+        }
+        if (builthat && !device) {
+            tag = Math.max(tag, lift + builthat.top * grown.scale * size + LABEL_CLEAR);
+            crown = Math.max(crown, lift + builthat.top * grown.scale * size);
+        }
+        if (outfit) {
+            tag = Math.max(tag, outfit.top + LABEL_CLEAR);
+            crown = Math.max(crown, outfit.top);
+        }
+        return {tag: tag, crown: crown};
+    }
+
+    /**
+     * Put the head, body and hands where the last pose says.
+     */
+    function applyPose() {
+        const raw = lastpose.h;
+        const h = dancedHead(raw);
+        // A device has no head to grow (its screen is big already); a body costume scales the head.
+        const device = !!outfit && outfit.layout !== 'body';
+        const grown = device ? {scale: 1, lift: 0} : videoHeadScale(headgrow);
+        const headscale = outfit && outfit.layout === 'body' ? outfit.value.extras.headscale : 1;
+        head.position.set(h[0], h[1] + grown.lift * headscale, h[2]);
+        const designed = look && !outfit ? DESIGNED_HEAD : 1;
+        head.scale.setScalar(grown.scale * headscale * designed);
+        // The shadow lies on the floor a standing person's eye height below the head.
+        blob.position.set(h[0], (ground === null ? h[1] - STANDING_HEAD_HEIGHT : ground) + 0.01, h[2]);
+        quaternion.set(h[3], h[4], h[5], h[6]).normalize();
+        head.quaternion.copy(quaternion);
+        forward.set(0, 0, -1).applyQuaternion(quaternion);
+        if (Math.hypot(forward.x, forward.z) > MIN_YAW_LENGTH) {
+            yaw = Math.atan2(-forward.x, -forward.z);
+        }
+        moveHead(h);
+        placeBody(h, raw);
+        body.position.set(bodycentre[0], bodycentre[1], bodycentre[2]);
+        body.rotation.set(0, bodyyaw, 0);
+        // The outfit hangs from the head like the body; a floating device also tilts a little.
+        outfitholder.position.set(h[0], h[1], h[2]);
+        outfitholder.rotation.set(outfit && outfit.layout === 'device' ? devicePitch([forward.x, forward.y, forward.z]) : 0,
+            yaw, 0);
+        const marks = headMarks(grown, headscale * designed, device, headscale);
+        label.position.set(h[0], h[1] + marks.tag, h[2]);
+        const crown = marks.crown;
+        crownpoint = [h[0], h[1] + crown, h[2]];
+        ring.position.set(h[0], 0, h[2]);
+        ring.position.y = ringAboveLabel();
+        const immersive = lastmode === 'vr' || lastmode === 'mr' || lastmode === 'ar';
+        const at = now();
+        const dt = handclock === null ? 0 : Math.min(0.5, Math.max(0, (at - handclock) / 1000));
+        handclock = at;
+        hands.forEach((hand) => placeHand(hand, immersive, at, dt));
+        placeArms(h, grown.scale * headscale * designed, immersive, at);
+        if (accessories) {
+            accessories.update({arms: upperbody ? upperbody.joints : null, legs: lowerbody ? lowerbody.joints : null,
+                yaw: bodyyaw, gait: gait, still: reducedMotion(), hidden: !!outfit});
+        }
+    }
+
+    /**
+     * From a hand's holder to the wrist the arm meets, along the hand's own wrist axis (its +Z: the
+     * grip frame's, behind the fingers), however the hand is turned: up beside a resting hand, below a
+     * raised one. A round hand is met at the top of its ball, so the cuff touches it.
+     *
+     * @param {Object} hand Hand entry (its holder turned).
+     * @param {boolean} immersive The peer is in VR, MR or AR (a tracked hand: its wrist further back).
+     * @returns {Object} THREE.Vector3 (room).
+     */
+    function handWrist(hand, immersive) {
+        const reach = hand.style === 'sphere' ? HAND_RADIUS * 0.7 : (immersive ? 0.07 : 0.05) * HAND_SCALE;
+        return new THREE.Vector3(0, 0, reach).applyQuaternion(hand.holder.quaternion);
+    }
+
+    /**
+     * Reach the arms to the hands just placed: a tracked hand's wrist is behind the hand along its
+     * grip, a resting hand's wrist is just above it, a hidden hand lets the arm hang.
+     *
+     * @param {number[]} h Head pose.
+     * @param {number} headgrowth Head scale (the camera video and a body costume grow it).
+     * @param {boolean} immersive The peer is in VR, MR or AR.
+     * @param {number} at Now (ms).
+     */
+    function placeArms(h, headgrowth, immersive, at) {
+        if (!upperbody) {
+            return;
+        }
+        upperbody.setVisible(!outfit);
+        if (lowerbody) {
+            lowerbody.setVisible(!outfit);
+        }
+        if (garment && garment.cloth) {
+            // A model costume brings its own body: the plain clothes' hem hides with the body.
+            garment.cloth.mesh.visible = !outfit;
+        }
+        if (outfit) {
+            return;
+        }
+        const wrists = hands.map((hand) => {
+            if (!hand.holder.visible) {
+                return null;
+            }
+            // The arm meets the hand at its wrist, along the hand's own wrist axis however it is turned.
+            const offset = handWrist(hand, immersive);
+            const p = hand.holder.position;
+            return [p.x + offset.x, p.y + offset.y, p.z + offset.z];
+        });
+        const spec = BODIES[bodyshape] || BODIES.capsule;
+        const idle = reducedMotion() ? NaN : at;
+        const tilt = danceframe ? danceframe.tilt * danceframe.weight : 0;
+        if (torso) {
+            torso.update(idle, bodylean, tilt);
+        }
+        upperbody.update({
+            head: [h[0], h[1], h[2]],
+            headradius: HEAD_RADIUS * headgrowth,
+            yaw: bodyyaw,
+            body: {drop: bodydrop, radius: spec.radius, length: spec.length},
+            centre: bodycentre,
+            gait: gait,
+            wrists: wrists,
+            now: idle,
+            lean: bodylean,
+            swing: [armSwing(gait, 0), armSwing(gait, 1)],
+            lap: seatweight,
+            tilt: tilt,
+            poles: armpoles,
+        });
+        if (lowerbody) {
+            lowerbody.update({
+                centre: bodycentre,
+                yaw: bodyyaw,
+                body: spec,
+                ground: ground === null ? h[1] - STANDING_HEAD_HEIGHT : ground,
+                gait: gait,
+                now: idle,
+                lean: bodylean,
+                seat: seatweight > 0 ? {weight: seatweight, ground: lastseat && Number.isFinite(lastseat.ground) ?
+                    lastseat.ground : ground} : null,
+                tilt: tilt,
+                feet: danceFeet(),
+            });
+            if (garment && garment.cloth) {
+                garment.cloth.update({centre: bodycentre, yaw: bodyyaw, thick: limbThickness(spec.radius),
+                    body: {radius: spec.radius, length: spec.length, depth: TORSO_DEPTH, radiusAt: (y) => torsoRadiusAt(spec, y),
+                        waistradius: torsoRadiusAt(spec, WAIST * (spec.length / 2 + spec.radius)) + 0.006},
+                    legs: lowerbody.joints,
+                    seat: seatweight > 0 && lastseat ? {weight: seatweight, top: lastseat.position[1]} : null});
+            }
+        }
+        if (tattoos) {
+            tattoos.update();
+        }
+    }
+
+    /**
+     * How far the body must sink so that each foot on the ground (not swinging) is reached by a
+     * nearly straight leg (negative: it may rise a little).
+     *
+     * @param {Object} spec Body shape {radius, length}.
+     * @param {number} height The body centre's height above the floor (m).
+     * @returns {number} Metres.
+     */
+    function stanceDrop(spec, height) {
+        if (!gait.weight) {
+            return 0;
+        }
+        const hp = hipPoint(spec);
+        const reach = (LEG.thigh + LEG.shin) * 0.997;
+        let drop = -Infinity;
+        [0, 1].forEach((side) => {
+            const step = footStep(gait, side);
+            const hipheight = height + hp[1];
+            const across = Math.abs(step.forward);
+            const up = LEG.ankle + step.lift;
+            // Only the foot that bears weight (lifted less than a swinging foot) pulls the body down.
+            if (step.lift < 0.05 && across < reach) {
+                const needed = Math.sqrt(reach * reach - across * across) + up;
+                drop = Math.max(drop, hipheight - needed);
+            }
+        });
+        // A little up too (the neck's give), so the leg passing under the hips is straight.
+        return Number.isFinite(drop) ? Math.min(0.09, Math.max(-0.012, drop)) * gait.weight : 0;
+    }
+
+    /**
+     * Where the body is: hanging from the head while standing or walking, its seat on the chair
+     * while seated (blended over SIT_BLEND); the steps and the floor follow the head's motion.
+     *
+     * @param {number[]} h Head pose (with a move's offset).
+     * @param {number[]} raw The head pose given (the steps and the floor are measured from it).
+     */
+    // eslint-disable-next-line complexity
+    function placeBody(h, raw = h) {
+        const at = now();
+        const dt = limbclock === null ? 0 : Math.min(0.5, Math.max(0, (at - limbclock) / 1000));
+        limbclock = at;
+        const spec = BODIES[bodyshape] || BODIES.capsule;
+        // The seat blends in and out.
+        const target = seat ? 1 : 0;
+        seatweight = target > seatweight ? Math.min(1, seatweight + dt / SIT_BLEND) : Math.max(0, seatweight - dt / SIT_BLEND);
+        if (seat) {
+            lastseat = seat;
+        }
+        if (walkdemo > 0) {
+            // The designer's walk in place: the gait runs as if the head moved forwards at walkdemo m/s.
+            const c = Math.cos(yaw);
+            const s = Math.sin(yaw);
+            const travelled = (at / 1000) * walkdemo;
+            stepGait(gait, [raw[0] - s * travelled, raw[1], raw[2] - c * travelled], yaw, at, false);
+        } else {
+            // Measured from the real head: a move's sway or jump is not a walk.
+            stepGait(gait, [raw[0], raw[1], raw[2]], yaw, at, reducedMotion() || seatweight > 0);
+        }
+        // The floor: the room's, or a standing head's height below the head. A head that moves
+        // carries the estimate with it (stairs, ramps); a head that stays and goes down (crouching)
+        // bends the knees; a head higher than standing lifts it.
+        if (givenground !== null) {
+            ground = givenground;
+        } else if (ground === null || gait.speed > 0.2 || dt === 0) {
+            const want = raw[1] - STANDING_HEAD_HEIGHT;
+            ground = ground === null || dt === 0 ? want : ground + (want - ground) * (1 - Math.exp(-dt / GROUND_FOLLOW));
+        } else if (raw[1] - ground > STANDING_HEAD_HEIGHT) {
+            ground = raw[1] - STANDING_HEAD_HEIGHT;
+        }
+        // Standing, the body hangs from the head; seated, its seat is on the seat.
+        const standing = [h[0], h[1] - bodydrop, h[2]];
+        bodylean = walkdemo > 0 || seatweight === 0 ? walkLean(gait) : 0;
+        if (seatweight > 0 && lastseat) {
+            const w = seatweight * seatweight * (3 - 2 * seatweight);
+            let turn = lastseat.yaw - yaw;
+            turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+            bodyyaw = yaw + turn * w;
+            // The hips stay on the seat; the spine leans from them towards the real head (a person
+            // leaning forwards or back, taller or shorter), as far as SIT_LEAN, and the neck takes the rest.
+            const seatpoint = lastseat.position;
+            const lift = seatLift(spec);
+            const c = Math.cos(lastseat.yaw);
+            const s = Math.sin(lastseat.yaw);
+            const dx = h[0] - seatpoint[0];
+            const dz = h[2] - seatpoint[2];
+            // How far the head is in front of the seat (the seated person looks along -Z of the seat's yaw).
+            const ahead = -(dx * s + dz * c);
+            const lean = Math.max(-SIT_LEAN, Math.min(SIT_LEAN, Math.atan2(ahead, Math.max(0.2, h[1] - seatpoint[1]))));
+            const sat = [seatpoint[0] - s * Math.sin(lean) * lift, seatpoint[1] + Math.cos(lean) * lift,
+                seatpoint[2] - c * Math.sin(lean) * lift];
+            bodycentre = [standing[0] + (sat[0] - standing[0]) * w, standing[1] + (sat[1] - standing[1]) * w,
+                standing[2] + (sat[2] - standing[2]) * w];
+            bodylean = lean * w;
+        } else {
+            // Walking, the body sinks just as far as the leg on the ground needs to reach its foot
+            // nearly straight (most at contact, with the feet apart; none as the legs pass): the neck
+            // takes it up.
+            bodycentre = [standing[0], standing[1] - stanceDrop(spec, standing[1] - (ground === null ?
+                h[1] - STANDING_HEAD_HEIGHT : ground)), standing[2]];
+            bodyyaw = yaw;
+            if (danceframe) {
+                bodylean += danceframe.lean * danceframe.weight;
+            }
+        }
+        // The neck never stretches: when the head moves away from the body faster than the body
+        // follows (standing up from a seat, a lean beyond the spine's), the body is drawn after it.
+        // Measured from the neck's base (the top of the torso, after the lean) to the head's centre.
+        const half = spec.length / 2 + spec.radius;
+        const reach = bodydrop - half + NECK_SLACK;
+        const top = bodyPoint(bodycentre, bodyyaw, torsoFrame([0, half, 0], 0, bodylean));
+        const gap = [h[0] - top[0], h[1] - top[1], h[2] - top[2]];
+        const apart = Math.hypot(gap[0], gap[1], gap[2]);
+        if (apart > reach) {
+            const k = (apart - reach) / apart;
+            bodycentre = [bodycentre[0] + gap[0] * k, bodycentre[1] + gap[1] * k, bodycentre[2] + gap[2] * k];
+        }
+    }
+
+    // Webcam.
+
+    const fitVideo = () => {
+        if (!videotexture || !video) {
+            return;
+        }
+        const target = outfit && outfit.screen ? outfit.screen.width / outfit.screen.height : SCREEN_WIDTH / SCREEN_HEIGHT;
+        const crop = coverCrop((video.videoWidth || 4) / (video.videoHeight || 3), target);
+        videotexture.repeat.set(crop.repeatx, crop.repeaty);
+        videotexture.offset.set(crop.offsetx, crop.offsety);
+    };
+
+    const unlistenVideo = () => {
+        videolisteners.forEach(([element, type, handler]) => element.removeEventListener(type, handler));
+        videolisteners.length = 0;
+    };
+
+    const listenVideo = (element, type, handler) => {
+        element.addEventListener(type, handler);
+        videolisteners.push([element, type, handler]);
+    };
+
+    const releaseVideo = () => {
+        unlistenVideo();
+        if (videotexture) {
+            videomaterial.map = null;
+            videomaterial.needsUpdate = true;
+            videotexture.dispose();
+            videotexture = null;
+        }
+        video = null;
+    };
+
+    const fadeTo = (target, at) => {
+        const current = fadeValue(fade, at);
+        fade = {from: current, to: target, start: at};
+    };
+
+    /**
+     * Show or hide the parts in front of the face screen: the glasses, the nose and the beard hide
+     * while the webcam shows; the nose and the moustache also while the profile picture shows.
+     *
+     * @param {number} value Video fade, 0 to 1.
+     */
+    function applyFaceParts(value) {
+        const camera = value >= 0.5;
+        const covered = camera || !!picture;
+        if (glasses) {
+            glasses.visible = !camera;
+        }
+        if (nose) {
+            nose.visible = !covered;
+        }
+        if (beardface) {
+            beardface.visible = !covered;
+        }
+        if (beardlower) {
+            beardlower.visible = !camera;
+        }
+    }
+
+    /**
+     * Show the webcam layer as far as its fade has got.
+     *
+     * @param {number} at Now (ms).
+     */
+    function applyVideoState(at) {
+        const value = fadeValue(fade, at);
+        videomaterial.opacity = value;
+        if (Math.abs(value - headgrow) > 1e-4) {
+            headgrow = value;
+            applyPose();
+        }
+        videoscreen.visible = value > 0.001 || fade.to > 0;
+        applyFaceParts(value);
+        if (fade.to === 0 && value <= 0.001 && videotexture && !pendingvideo) {
+            releaseVideo();
+        }
+    }
+
+    const showVideo = (element) => {
+        if (disposed || pendingvideo !== element) {
+            return;
+        }
+        pendingvideo = null;
+        if (video !== element) {
+            releaseVideo();
+            video = element;
+            videotexture = srgb(new THREE.VideoTexture(element));
+            videotexture.generateMipmaps = false;
+            videotexture.minFilter = THREE.LinearFilter;
+            videotexture.magFilter = THREE.LinearFilter;
+            videomaterial.map = videotexture;
+            videomaterial.needsUpdate = true;
+            listenVideo(element, 'loadedmetadata', fitVideo);
+            listenVideo(element, 'resize', fitVideo);
+            fitVideo();
+        }
+        fadeTo(1, now());
+        applyVideoState(now());
+    };
+
+    // The fade moves on whenever the screen is drawn, also where nobody calls update().
+    videoscreen.onBeforeRender = () => applyVideoState(now());
+
+    const avatar = {
+        /** @type {Object} THREE.Group holding head, body, hands, label and ring. */
+        group: group,
+
+        /** @type {Object} The same group (older name). */
+        object: group,
+
+        /**
+         * Show a pose (room coordinates).
+         *
+         * Hands are drawn at l and r in modes 'vr', 'mr' and 'ar' (lv and rv, 0..1, fade them, as
+         * live/interpolation.js gives them; 1 when left out) in the shape of their gesture g
+         * [lg, la, rg, ra] ("hands1"; open when left out), with the pointing ray while a hand points
+         * or its amount is past half way. In mode '3d' the hands rest beside the body.
+         *
+         * @param {Object} pose {h: number[7], l: number[7]|null, r: number[7]|null, g?: number[4], lv?, rv?}
+         * @param {string} mode The person's mode ('3d', 'vr', 'mr', 'ar').
+         */
+        setPose(pose, mode) {
+            if (disposed || !pose || !Array.isArray(pose.h) || pose.h.length !== 7) {
+                return;
+            }
+            const g = Array.isArray(pose.g) && pose.g.length === 4 ? pose.g.map((v) => Number(v) || 0) : [0, 0, 0, 0];
+            const fade = (v) => (v === undefined || v === null ? 1 : Math.min(1, Math.max(0, Number(v) || 0)));
+            lastpose = {h: pose.h, l: pose.l || null, r: pose.r || null, g: g, lv: fade(pose.lv), rv: fade(pose.rv)};
+            lastmode = typeof mode === 'string' ? mode : '3d';
+            applyPose();
+            applyVideoState(now());
+        },
+
+        /**
+         * Give the height of the floor under the person (m), so the feet stand on it; null to
+         * estimate it from the head (a standing head is STANDING_HEAD_HEIGHT above the floor, and
+         * the estimate follows the head while it moves).
+         *
+         * @param {number|null} y Floor height, or null.
+         */
+        setGround(y) {
+            givenground = Number.isFinite(y) ? Number(y) : null;
+        },
+
+        /**
+         * Sit down: the hips on a seat, the thighs forwards and the feet on the floor (or hanging
+         * from a high stool), blended in over SIT_BLEND; the walk stops while seated. The head
+         * stays where the pose puts it.
+         *
+         * @param {Object} where {position: [x, y, z] the seat's top under the hips, yaw (radians, the
+         *     way the seated person faces, as Object3D.rotation.y), ground (floor height, m; default
+         *     the floor under the person)}
+         */
+        sit(where) {
+            if (!where || !Array.isArray(where.position) || where.position.length !== 3 ||
+                    !where.position.every((v) => Number.isFinite(Number(v)))) {
+                return;
+            }
+            seat = {position: where.position.map(Number), yaw: Number(where.yaw) || 0,
+                ground: Number.isFinite(where.ground) ? Number(where.ground) : null};
+        },
+
+        /** Stand up from a seat (blended out over SIT_BLEND). */
+        stand() {
+            seat = null;
+        },
+
+        /** @returns {boolean} Whether the avatar is seated (or sitting down). */
+        isSeated() {
+            return !!seat;
+        },
+
+        /**
+         * A character's look: a whole design document, as a person's, or the shorthand {costume} (the
+         * rest picked from the character's seed: body, skin, hair and face).
+         *
+         * @param {Object|string} value Appearance, or {costume: id}.
+         */
+        setLook(value) {
+            const look = value && typeof value === 'object' && value.costume && !value.schema ?
+                npcLook(value.costume, motionseed) : value;
+            this.setAppearance(look, '', {});
+        },
+
+        /**
+         * Play a named gesture (MOTION.GESTURES: wave, point, nod, shake, shrug, beckon, handover), blending
+         * in and out; it overlays talking.
+         *
+         * @param {string} name Gesture.
+         * @param {Object} options {target: [x, y, z] (room) for point}
+         * @returns {number} How long it lasts (ms); 0 for an unknown name, or an arm gesture while a hand is raised.
+         */
+        gesture(name, options = {}) {
+            if (!Object.prototype.hasOwnProperty.call(MOTION.GESTURES, name)) {
+                return 0;
+            }
+            if (raise.on && HEAD_GESTURES.indexOf(name) < 0) {
+                // The arms are busy holding a hand up: only a nod or a head shake.
+                return 0;
+            }
+            gesture = {name: name, start: now(), options: options || {}};
+            return MOTION.GESTURES[name];
+        },
+
+        /**
+         * Raise a hand and hold it up (asking to speak), or lower it again; it eases up or down over
+         * RAISE_MS and composes with sitting, looking round and talking. It stops a move or an arm gesture
+         * being played, and no move plays while it is up. On a person in VR, MR or AR the tracked hands place the arms,
+         * so it changes nothing there but isHandRaised() (show the request some other way). An avatar
+         * without arms of ours (a screen device, a costume with its own hands) only keeps the state.
+         *
+         * @param {boolean} on Up (true) or down.
+         * @param {Object} options {side: 'right' (default) or 'left'}
+         * @returns {boolean} Whether the hand is now up.
+         */
+        raiseHand(on, options = {}) {
+            const up = !!on;
+            const at = now();
+            const side = options && options.side === 'left' ? 0 : 1;
+            if (up === raise.on && (!up || side === raise.side)) {
+                return raise.on;
+            }
+            if (up && raise.on && side !== raise.side) {
+                // The other hand: straight across, no blend between the arms.
+                raise = {on: true, side: side, changed: at, from: 0};
+                return true;
+            }
+            raise = {on: up, side: up ? side : raise.side, changed: at, from: raiseAmount(at)};
+            if (up) {
+                // A move, or a gesture that uses the arms, stops; a nod or a head shake carries on.
+                dance = null;
+                if (gesture && HEAD_GESTURES.indexOf(gesture.name) < 0) {
+                    gesture = null;
+                }
+            }
+            return raise.on;
+        },
+
+        /**
+         * Whether the hand is raised (asked for, even while it is still going up).
+         *
+         * @returns {boolean}
+         */
+        isHandRaised() {
+            return raise.on;
+        },
+
+        /**
+         * Which hand is raised: 'left', 'right', or '' when none.
+         *
+         * @returns {string}
+         */
+        raisedHand() {
+            if (!raise.on) {
+                return '';
+            }
+            return raise.side === 0 ? 'left' : 'right';
+        },
+
+        /**
+         * Play a move (a short dance or flourish, avatarmotion MOVES) once, as if it had started startedAgo ms
+         * ago (so two viewers are at the same point, and a late arrival joins it part way). Seated only the
+         * moves that allow it (the wave, with the arm alone); with a hand raised none; a move that needs a hat
+         * only with one on.
+         *
+         * @param {string} name Move name.
+         * @param {number} startedAgo How long ago it started (ms, 0 now).
+         * @returns {number} How long the whole move lasts (ms); 0 when it cannot play or is already over.
+         */
+        move(name, startedAgo = 0) {
+            if (availableMoves().indexOf(name) < 0) {
+                return 0;
+            }
+            const duration = MOTION.MOVES[name].duration;
+            const ago = Math.max(0, Number(startedAgo) || 0);
+            if (ago >= duration) {
+                return 0;
+            }
+            if (seat || seatweight > 0) {
+                // Seated, a move that allows it (the wave) is played with the arm alone: the room gesture.
+                gesture = {name: name, start: now() - ago, options: {}};
+                return MOTION.GESTURES[name] || duration;
+            }
+            dance = {name: name, start: now() - ago};
+            dancehome = null;
+            return duration;
+        },
+
+        /**
+         * Stop the move being played: it fades out over STOP_MS from where it was (a seated wave at once).
+         */
+        stopMove() {
+            if (dance && dance.stopat === undefined) {
+                dance.stopat = now();
+            }
+            if (gesture && Object.prototype.hasOwnProperty.call(MOTION.MOVES, gesture.name) && (seat || seatweight > 0)) {
+                gesture = null;
+            }
+        },
+
+        /**
+         * The moves this avatar can play now (none with a hand raised; seated the wave; the hat tip only with a hat).
+         *
+         * @returns {string[]}
+         */
+        moves() {
+            return availableMoves();
+        },
+
+        /**
+         * Whether a move is playing.
+         *
+         * @returns {boolean}
+         */
+        isMoving() {
+            return !!dance;
+        },
+
+        /**
+         * Talk (small hand movement and the mouth moving) while a speech bubble is open.
+         *
+         * @param {boolean} value
+         */
+        setTalking(value) {
+            talking = !!value;
+            if (!talking) {
+                mouthlevel = 0;
+            }
+        },
+
+        /**
+         * The idle motion of the head (on by default for a character; breathing and blinking are always on).
+         *
+         * @param {boolean} value
+         */
+        setIdle(value) {
+            idling = !!value;
+        },
+
+        /**
+         * Look at a point (the head, then the shoulders, within natural limits), or ahead (null).
+         *
+         * @param {number[]|null} point [x, y, z] (room).
+         */
+        lookAt(point) {
+            lookpoint = Array.isArray(point) && point.length === 3 && point.every((v) => Number.isFinite(Number(v))) ?
+                point.map(Number) : null;
+        },
+
+        /**
+         * Walk in place at a speed (m/s), to show the walk (the designer's preview); 0 to stand.
+         *
+         * @param {number} speed m/s
+         */
+        setWalkDemo(speed) {
+            walkdemo = Math.max(0, Math.min(3, Number(speed) || 0));
+        },
+
+        /**
+         * Where the head is in the world (so station labels can make way for a face), or null while
+         * the avatar is hidden or has no pose yet.
+         *
+         * @param {Object} target THREE.Vector3 to write into.
+         * @returns {Object|null} target, or null
+         */
+        headWorldPosition(target) {
+            if (disposed || !lastpose || !group.visible) {
+                return null;
+            }
+            return head.getWorldPosition(target);
+        },
+
+        /**
+         * Where the top of the head is in the world, with a hat or an outfit on it, or null while the
+         * avatar is hidden or has no pose yet. The name tag's middle is LABEL_HEIGHT (0.3 m) above the head's
+         * centre or LABEL_CLEAR above a hat; far away it grows (up to 2.8 times) and from 4 m it fades out.
+         *
+         * @param {Object} target THREE.Vector3 to write into.
+         * @returns {Object|null} target, or null
+         */
+        headTopWorldPosition(target) {
+            if (disposed || !lastpose || !group.visible || !crownpoint) {
+                return null;
+            }
+            group.updateMatrixWorld();
+            return target.set(crownpoint[0], crownpoint[1], crownpoint[2]).applyMatrix4(group.matrixWorld);
+        },
+
+        /**
+         * Set the name on the label.
+         *
+         * @param {string} value Plain text.
+         */
+        setName(value) {
+            const text = String(value || '');
+            if (disposed || text === name) {
+                return;
+            }
+            name = text;
+            drawLabel();
+        },
+
+        /**
+         * Show how loud the person speaks.
+         *
+         * @param {number} level 0..1
+         */
+        setSpeaking(level) {
+            if (disposed) {
+                return;
+            }
+            const value = Math.min(1, Math.max(0, Number(level) || 0));
+            ring.visible = value > 0.02;
+            ring.scale.setScalar(1 + value * 0.8);
+            ringmaterial.opacity = 0.25 + 0.75 * value;
+            // The mouth follows the voice (drawn by animateFace() when the face is rendered).
+            mouthlevel = value;
+        },
+
+        /**
+         * Show the microphone state.
+         *
+         * @param {string} state 'off', 'on' or 'muted'.
+         */
+        setMicState(state) {
+            const value = Object.prototype.hasOwnProperty.call(MIC_COLOURS, state) ? state : 'off';
+            if (disposed || value === micstate) {
+                return;
+            }
+            micstate = value;
+            drawLabel();
+        },
+
+        /**
+         * Change the look. Nothing happens when it is the same as before.
+         *
+         * @param {Object|string|null} value Appearance document (object or JSON), or null for today's look.
+         * @param {string} url Profile picture URL, or ''.
+         * @param {Object|string|undefined} models Costume model URLs {outfit, hat} (parseAssets()); left
+         *     out, the ones given before are kept.
+         */
+        setAppearance(value, url = '', models = undefined) {
+            if (disposed) {
+                return;
+            }
+            const next = cleanAppearance(value);
+            const nexturl = cleanPictureUrl(url);
+            const nextassets = models === undefined ? assets : parseAssets(models);
+            const changed = JSON.stringify(next) !== JSON.stringify(look) ||
+                JSON.stringify(nextassets) !== JSON.stringify(assets);
+            const picturechanged = nexturl !== pictureurl;
+            look = next;
+            pictureurl = nexturl;
+            assets = nextassets;
+            if (changed) {
+                build();
+            }
+            if (changed || picturechanged) {
+                loadPicture();
+                drawFace();
+            }
+        },
+
+        /**
+         * Show a live webcam on the face screen, or go back to the face.
+         *
+         * The video fades in once it has a frame to show, and fades out on null. The element stays
+         * the caller's: it is never played, paused or removed here.
+         *
+         * @param {HTMLVideoElement|null} element A playing video element, or null.
+         */
+        setVideo(element) {
+            if (disposed || npc) {
+                return;
+            }
+            const at = now();
+            if (!element) {
+                pendingvideo = null;
+                fadeTo(0, at);
+                applyVideoState(at);
+                return;
+            }
+            if (element === video && fade.to === 1) {
+                return;
+            }
+            pendingvideo = element;
+            // HAVE_CURRENT_DATA: a frame can be shown.
+            if (element.readyState >= 2 || element === video) {
+                showVideo(element);
+            } else {
+                const ready = () => {
+                    element.removeEventListener('loadeddata', ready);
+                    showVideo(element);
+                };
+                element.addEventListener('loadeddata', ready);
+            }
+        },
+
+        /**
+         * Move the webcam fade on (also done by setPose() and when the screen is drawn).
+         *
+         * @param {number} nowms performance.now()
+         */
+        update(nowms) {
+            if (!disposed) {
+                const at = Number.isFinite(Number(nowms)) ? Number(nowms) : now();
+                if (talking) {
+                    mouthlevel = reducedMotion() ? 0.3 : MOTION.talkFrame(at, motionseed).level;
+                }
+                applyVideoState(at);
+                pulseLights(at);
+                animateFace(at);
+            }
+        },
+
+        /**
+         * Wait until the costume models asked for so far have loaded (or failed) and are worn.
+         *
+         * @returns {Promise} Resolves with undefined; never rejects.
+         */
+        whenDressed() {
+            return Promise.all(pending.slice()).then(() => undefined);
+        },
+
+        /** Remove the avatar and release its GPU resources. */
+        dispose() {
+            if (disposed) {
+                return;
+            }
+            disposed = true;
+            picturetoken++;
+            pendingvideo = null;
+            releaseVideo();
+            if (group.parent) {
+                group.parent.remove(group);
+            }
+            undress();
+            clearParts();
+            if (lowerbody) {
+                lowerbody.dispose();
+                lowerbody = null;
+            }
+            if (upperbody) {
+                upperbody.dispose();
+                upperbody = null;
+            }
+            if (torso) {
+                torso.dispose();
+                torso = null;
+            }
+            hands.forEach((hand) => undressHand(hand));
+            geometries.forEach((g) => g.dispose());
+            materials.forEach((m) => m.dispose());
+            textures.forEach((t) => t.dispose());
+        },
+    };
+
+    name = String(opts.name || '');
+    drawLabel();
+    look = cleanAppearance(appearance);
+    pictureurl = npc ? '' : cleanPictureUrl(opts.pictureurl);
+    build();
+    loadPicture();
+    return avatar;
+};

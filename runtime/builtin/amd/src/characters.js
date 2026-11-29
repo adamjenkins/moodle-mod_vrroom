@@ -19,7 +19,7 @@
  *
  * A scene's characters ({id, name, look: {costume} | {avatar}, place: {position, yaw} | {spot}, dialogue:
  * {start, lines: {id: {text, gesture?, replies?}}}}; scene_validator) are avatars with nobody driving them (VR
- * Avatar's live/avatarmodel in 'npc' mode, loaded only when a room has characters). Each stands at its place,
+ * Avatar's live/avatarmodel-lazy in 'npc' mode, loaded only when a room has characters). Each stands at its place,
  * or at a spot of the room by name ('roleplay:<spot>:<a|b>' or 'seat:<name>', sitting there), idles out of step
  * with the others, and turns its head and then, after a moment, its body to a visitor who comes within NEAR.
  *
@@ -206,7 +206,7 @@ export const placeOf = (character, environment) => {
  * @param {Object} THREE three.js namespace.
  * @param {Object} env {camera, canvas, stage (the element the bubble goes in), position() (the visitor's feet),
  *     announce(text), record(objectid) (an 'interacted' statement), isXr(), onPosts() (the posts changed),
- *     loadModel() → Promise of live/avatarmodel, findPath(from, to) → {points} or null (the walker's paths),
+ *     loadModel() → Promise of live/avatarmodel-lazy, findPath(from, to) → {points} or null (the walker's paths),
  *     drives() (this browser runs the patrols), publish(actors or null), people() → [[x, y, z]] (everyone's feet,
  *     the visitor's first)}
  * @returns {Object} {setRoom(root, doc), click(ndc), activate(), posts(), close(), update(dt, nowms), applyRemote(list),

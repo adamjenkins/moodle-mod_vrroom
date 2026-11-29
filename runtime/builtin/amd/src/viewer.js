@@ -660,7 +660,7 @@ const run = (p) => {
     // The avatar modules load only in a live room: a room on one's own never fetches them.
     let avatars = null;
     if (p.live && typeof window.require === 'function') {
-        window.require(['vrroomruntime_builtin/live/avatars'], (module) => {
+        window.require(['vrroomruntime_builtin/live/avatars-lazy'], (module) => {
             if (stopped || avatars) {
                 return;
             }
@@ -2026,7 +2026,7 @@ const run = (p) => {
         strings: selfstrings,
         standing: () => ({position: controls.getPosition(), yaw: controls.getLook().yaw}),
         loadModel: () => new Promise((resolve, reject) => {
-            window.require(['vrroomruntime_builtin/live/avatarmodel'], resolve, reject);
+            window.require(['vrroomruntime_builtin/live/avatarmodel-lazy'], resolve, reject);
         }),
     });
     // Raised hands and the floor in a live room (raisehand.js).
@@ -2057,7 +2057,7 @@ const run = (p) => {
         walking: () => controls.getRoute() !== null,
         handUp: () => !!(hands && hands.state().mine),
         loadMotion: () => new Promise((resolve, reject) => {
-            window.require(['vrroomruntime_builtin/live/avatarmotion'], resolve, reject);
+            window.require(['vrroomruntime_builtin/live/avatarmotion-lazy'], resolve, reject);
         }),
     });
     // Slide decks on the rooms' screens, paged at their lecterns (screens.js). Alone, anyone pages; in a live room
@@ -2203,7 +2203,7 @@ const run = (p) => {
             obstacleversion++;
         },
         loadModel: () => new Promise((resolve, reject) => {
-            window.require(['vrroomruntime_builtin/live/avatarmodel'], resolve, reject);
+            window.require(['vrroomruntime_builtin/live/avatarmodel-lazy'], resolve, reject);
         }),
         // Patrols: the walker's paths, run by one browser in a live room (as the cat), sent with its poses.
         findPath: (from, to) => controls.findPathBetween(from, to),
@@ -2218,7 +2218,7 @@ const run = (p) => {
         loader: new GLTFLoader(),
         obstacles: () => obstacleMeshes(),
         loadModel: () => new Promise((resolve, reject) => {
-            window.require(['vrroomruntime_builtin/live/creature'], resolve, reject);
+            window.require(['vrroomruntime_builtin/live/creature-lazy'], resolve, reject);
         }),
         // In a live room one browser drives the creatures (the lowest peer id in the room) and the others show
         // what it sends with its poses ("actors1").

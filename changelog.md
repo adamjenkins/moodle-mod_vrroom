@@ -111,6 +111,10 @@ All notable changes to this plugin are documented here. The format follows
 
 ### Changed
 
+- The room editor's modules are `mod_vrroom/editor_*-lazy` (`edit.php` calls `editor_app-lazy`; `editor_app` stays as
+  a 456-byte re-export for other plugins, such as assignsubmission_vrtour), and the avatar and creature modules are
+  `vrroomruntime_builtin/live/avatar*-lazy`, `live/avatars-lazy` and `live/creature-lazy`: Moodle leaves them out of
+  `core/first.js` (about 790 KB less on every page).
 - The Dance button (`dance.js`) is a `.vrroom-gbtn.vrroom-hud-icon.vrroom-hud-extra` icon button inserted after
   `vrroom-sound-toggle` (so the More menu carries it on a phone); its moves (`.vrroom-dancemenu`) drop down at the
   stage's top right like the view settings, close on a press elsewhere, and keep the menu keys. While dancing it has

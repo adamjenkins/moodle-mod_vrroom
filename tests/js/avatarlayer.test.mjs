@@ -14,7 +14,7 @@
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 /**
- * Tests of the avatar layer's raise-hand calls (vrroomruntime_builtin/live/avatars): setHandRaised() on a
+ * Tests of the avatar layer's raise-hand calls (vrroomruntime_builtin/live/avatars-lazy): setHandRaised() on a
  * person's avatar, kept for an avatar built later, the own state, and getPeerHeads() (the top of each
  * drawn head, a hat included).
  *
@@ -83,7 +83,7 @@ globalThis.document = {
 globalThis.window = globalThis;
 
 const THREE = await import('../../runtime/builtin/amd/src/three-lazy.js');
-const {createAvatarLayer} = await import('../../runtime/builtin/amd/src/live/avatars.js');
+const {createAvatarLayer} = await import('../../runtime/builtin/amd/src/live/avatars-lazy.js');
 
 /**
  * A stand-in live controller: events by type, one peer, joined.

@@ -156,7 +156,7 @@ final class environment_registry {
     /** @var float Highest (m) a perch may be above the floor spot it is jumped up to from. */
     public const PERCH_UP = 1.6;
 
-    /** @var string[] Creature kinds the runtime builds in code (VR Avatar's live/creature.js). */
+    /** @var string[] Creature kinds the runtime builds in code (VR Avatar's live/creature-lazy.js). */
     public const CREATURE_KINDS = ['cat'];
 
     /** @var string[] Coats a cat may have. */

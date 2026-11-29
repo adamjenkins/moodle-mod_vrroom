@@ -26,7 +26,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {slotLabel, slotPicture, slotsOf} from '../../amd/src/editor_slots.js';
+import {slotLabel, slotPicture, slotsOf} from '../../amd/src/editor_slots-lazy.js';
 import {applySlotPictures, filledSlots} from '../../runtime/builtin/amd/src/slotpictures.js';
 
 const SLOTS = [

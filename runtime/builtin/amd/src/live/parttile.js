@@ -15,7 +15,7 @@
 
 /**
  * Picture tiles of avatar parts for the avatar designer (local_vravatar), drawn by the same builder
- * as the live avatars (live/avatarmodel.js), so a tile shows exactly what the others will see.
+ * as the live avatars (live/avatarmodel-lazy.js), so a tile shows exactly what the others will see.
  *
  * Public API, version PART_TILE_API = 1 (a change of signature or meaning gets a new version):
  *
@@ -41,7 +41,7 @@
 
 import * as THREE from 'vrroomruntime_builtin/three-lazy';
 import {createAvatar, cleanAppearance, DEFAULT_APPEARANCE, CHOICES, FLAGS, STANDING_HEAD_HEIGHT}
-    from 'vrroomruntime_builtin/live/avatarmodel';
+    from 'vrroomruntime_builtin/live/avatarmodel-lazy';
 
 /** Version of the public API of this module. */
 export const PART_TILE_API = 1;
