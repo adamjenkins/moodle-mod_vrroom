@@ -40,7 +40,7 @@ screenshots:
   - path: .camp/screenshots/05-room-editor.jpg
     caption: 'The room editor: rooms, zones and stations on the left, the 3D room with move handles on the right.'
   - path: .camp/screenshots/06-live-room.jpg
-    caption: 'A live room: students see each other as avatars, with the people list and microphone and camera controls.'
+    caption: 'A live room: two students in the café see each other as avatars, among the people of the room.'
   - path: .camp/screenshots/07-photo-room-editor.jpg
     caption: 'A 360° photo room in the editor, with information points placed on the photo (photo: Poly Haven, CC0).'
   - path: .camp/screenshots/08-photo-room.jpg

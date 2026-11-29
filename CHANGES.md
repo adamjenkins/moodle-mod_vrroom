@@ -22,8 +22,8 @@ room first; the other VR room plugins' 0.2.1 releases work with it unchanged.
   test; run alone, it passes.
 - **On the terrace garden's upper terrace**, the place to stand up from the east bench's last seat is reached only along
   a very narrow strip, so a click on that seat may not walk you there; walk up to it first.
-- **Five rooms keep their 0.2.2 walkable floors**: the café bar, two-storey gallery, lecture hall, post office and
-  terrace garden were not rebuilt in time; their small notches round posts and furniture edges are still there.
+- **Two rooms keep their 0.2.2 walkable floors**: the lecture hall and the terrace garden were not rebuilt in time;
+  their small notches round posts and furniture edges are still there.
 - **Ten of the dances still jump at a moment within their moves.**
 - **Some new motion has only been checked in tests**: crossed ankles and other fidgets in the lap, and glances between
   people in a live room, were not yet seen in a real room.
@@ -54,8 +54,11 @@ room first; the other VR room plugins' 0.2.1 releases work with it unchanged.
 - **Walking slides round corners**: walking at an angle into the edge of the walkable floor, a corner of it or the curve
   round a post now slides you along it instead of stopping you dead; in a narrow nook you stop instead of jiggling.
 - **The airport stairs**: a click on the stairs from near their foot now takes you all the way up.
-- **Smoother walking in six rooms**: the walkable floors of the airport, escape lab, home kitchen, fire station, hotel and
-  restaurant no longer have small notches round posts and furniture edges that could stop you dead.
+- **Smoother walking in nine rooms**: the walkable floors of the airport, escape lab, home kitchen, fire station, hotel,
+  restaurant, post office, café bar and two-storey gallery no longer have small notches round posts and furniture edges
+  that could stop you dead.
+- **Post office**: the manager's chair now has a place you can walk to and sit down from, and the mail-bag frame stands
+  clear of the walk behind the counter.
 - **Airport security**: belt barriers either side of the security arch, so passengers walk through the metal detector.
 - **Seats that would not sit now do**: the fire station's sofa and the hotel lobby's armchairs (the armchairs are a
   little narrower). In the airport's upstairs café and on the restaurant's terrace, every chair has a place you can walk

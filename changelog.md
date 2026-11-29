@@ -37,6 +37,13 @@ Version 2026112905 (2026112903 and 2026112904 were release candidates on the tes
   else teal) in a grey frame in front of the face, with no nose or facial hair on it; the plain look's visor band is
   pale glass. The first screen face read as blackface (owner, 2026-11-29).
 
+- Rooms (`environments/builtin`, VR EnvRooms, d166afa): post office, café bar and two-storey gallery on walk floors
+  without the cut-back's notches; gated on 97cef71's walker (routes post office 0/262, café bar 0/290, gallery 0/244;
+  stairs all pass; no keyboard traps; stair-foot clicks 0/6,243, 0/1,386, 0/1,679). Post office: the manager's chair has a
+  reachable approach; the mail-bag frame stands clear of the walk behind the counter.
+- Listing picture `.camp/screenshots/06-live-room.jpg` retaken (two students in the showcase café): the old one showed
+  the first screen face.
+
 ### Added
 - Points of attention (82dd07b, `characters.js` `attentionOf`): screens, a speaker's head on each stage and at each
   lectern, to the avatar layer and the characters (VR Avatar's `setAttention`). Node `attention.test.mjs`.
