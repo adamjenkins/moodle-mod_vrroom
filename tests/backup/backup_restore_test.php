@@ -335,6 +335,16 @@ final class backup_restore_test extends \advanced_testcase {
         $restored = json_decode($DB->get_field('vrroom_scenes', 'scenejson', ['vrroomid' => $new->id], MUST_EXIST), true);
         $this->assertSame('pkg9999999999', $restored['environment']['pack']);
         $this->assertSame('pkg9999999999/a', json_decode($new->templateconfig, true)['environment']);
+        // A site library package the activity uses without a copy of its own stays named, on this site.
+        $library = $DB->insert_record('vrroom_packages', (object)['vrroomid' => 0, 'userid' => 0, 'kind' => 'room',
+            'packageid' => 'library-room', 'version' => '1', 'title' => 'Library room', 'sha256' => str_repeat('0', 64),
+            'manifest' => '{}', 'timecreated' => time()]);
+        $scene['environment']['pack'] = 'pkg' . $library;
+        $DB->set_field('vrroom_scenes', 'scenejson', json_encode($scene), ['id' => $row->id]);
+        $newcourseid = $this->backup_and_restore($course, $cm, false);
+        [$new] = $this->get_restored($newcourseid);
+        $restored = json_decode($DB->get_field('vrroom_scenes', 'scenejson', ['vrroomid' => $new->id], MUST_EXIST), true);
+        $this->assertSame('pkg' . $library, $restored['environment']['pack']);
     }
 
     /**

@@ -65,7 +65,8 @@ Version 2026112905 (2026112903 and 2026112904 were release candidates on the tes
   larger size or sub-folders. PHPUnit `deck_manager_test::test_too_large_or_in_a_folder_refused`.
 - Room packages of another activity (`environment_registry::pack_owned()`, the room lists' owner rule): refused on an
   editor save (`erroreditorroompackmissing`), missing at launch (`get_pack_room(..., $vrroomid)`) and on the activity
-  page; a restore turns a package name the backup does not hold into one that resolves to nothing. PHPUnit
+  page; a restore turns a package name the backup does not hold into one that resolves to nothing, unless it is a site library package here (the escape template's
+  form uses library rooms without a copy). PHPUnit
   `backup_restore_test::test_backup_restore_unmapped_package_is_dropped`.
 
 ### Fixed (release check)

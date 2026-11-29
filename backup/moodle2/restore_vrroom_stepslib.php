@@ -671,8 +671,10 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
     /**
      * Point the restored rooms and the template's config at the restored packages' new ids (pkg<old> → pkg<new>).
      *
-     * A package the backup does not hold (pkg<old> unmapped) would name whatever package has that number on this site,
-     * so it becomes NO_PACKAGE: a name of the right shape that resolves to nothing (the room shows as missing).
+     * A package the backup does not hold (pkg<old> unmapped) is kept when it is a site library package here (an
+     * activity can use one without a copy of its own: the escape template's form offers the library's rooms and keeps
+     * their key). Any other would name whatever package has that number on this site, so it becomes NO_PACKAGE: a name
+     * of the right shape that resolves to nothing (the room shows as missing).
      *
      * @param stdClass $vrroom The restored vrroom row (templateconfig is updated in place).
      * @return void
@@ -684,7 +686,11 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
             if (preg_match('/^' . $prefix . '(\d+)$/', $pack, $m) !== 1) {
                 return $pack;
             }
-            return isset($this->packagemap[(int)$m[1]]) ? $prefix . $this->packagemap[(int)$m[1]] : self::NO_PACKAGE;
+            if (isset($this->packagemap[(int)$m[1]])) {
+                return $prefix . $this->packagemap[(int)$m[1]];
+            }
+            $row = \mod_vrroom\local\packages\package_store::get((int)$m[1]);
+            return $row && (int)$row->vrroomid === 0 ? $pack : self::NO_PACKAGE;
         };
         foreach ($DB->get_records('vrroom_scenes', ['vrroomid' => $vrroom->id], '', 'id, scenejson') as $row) {
             $scene = json_decode($row->scenejson, true);
