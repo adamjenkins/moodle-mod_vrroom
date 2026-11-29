@@ -38,7 +38,8 @@
 import Log from 'core/log';
 import {createNav} from 'vrroomruntime_builtin/nav';
 import {createWalk} from 'vrroomruntime_builtin/environment';
-import {createChaseWatch, chooseRefuge, creatureInstances, PASS} from 'vrroomruntime_builtin/creaturechase';
+import {createChaseWatch, chooseRefuge, creatureInstances, createStallWatch, dropReached, passStep, PASS}
+    from 'vrroomruntime_builtin/creaturechase';
 
 /** @var {number[]} Heights (m) above its floor where an obstacle stops a cat: over a stair riser, under a table. */
 export const RAYS = [0.24, 0.32];
@@ -62,10 +63,8 @@ const CALM = 2;
 const SPOT_GRID = 1;
 /** @var {number} Such a place has its floor this far (m) round it (no stair head or foot, no edge). */
 const SPOT_CLEAR = 0.6;
-/** @var {number} Two creatures keep this far (m) apart while walking. */
-const APART = 0.45;
-/** @var {number} Most seconds a creature waits for another in its way. */
-const HOLD = 1.5;
+/** @var {number} Most new ways a fleeing creature tries after stalling, before it gives up and rests. */
+const REPLANS = 3;
 /** @var {number} A follower snaps to the driver's position beyond this (m). */
 const FOLLOW_SNAP = 3;
 /** @var {number} Seconds a follower takes to glide to the driver's position. */
@@ -238,6 +237,7 @@ export const createCreatures = (THREE, env) => {
     const walk = (c, points, then, run = false) => {
         c.mode = 'walk';
         c.goal = null;
+        c.stall.reset();
         c.path = points.slice(1);
         c.then = then;
         c.fleeing = run;
@@ -599,15 +599,21 @@ export const createCreatures = (THREE, env) => {
         if (c.perch) {
             c.perch = null;
         }
-        const refuge = chooseRefuge(refuges(c), chaser, c.rnd);
+        c.chaser = chaser.slice();
+        // Not where another fleeing creature is running, nor (after a stall) where this one could not get to.
+        const taken = creatures.filter((o) => o !== c && o.fleeing && o.goalend).map((o) => o.goalend)
+            .concat(c.avoid || []);
+        const refuge = chooseRefuge(refuges(c), chaser, c.rnd, taken);
         if (refuge && refuge.perch) {
             climb(c, refuge.perch, refuge, true);
             c.lastrefuge = 'perch';
+            c.goalend = refuge.end.slice();
             return;
         }
         if (refuge) {
             c.lastrefuge = Math.abs(refuge.end[1] - c.position[1]) > 1 ? 'other floor' : 'same floor';
             walk(c, refuge.points, calm, true);
+            c.goalend = refuge.end.slice();
             return;
         }
         // Cornered: slip past, DASH m to whichever side of the chaser a path reaches, one quick run.
@@ -621,6 +627,7 @@ export const createCreatures = (THREE, env) => {
             if (way) {
                 c.lastrefuge = 'past';
                 walk(c, way.points, calm, true);
+                c.goalend = to;
                 return;
             }
         }
@@ -747,24 +754,73 @@ export const createCreatures = (THREE, env) => {
     };
 
     /**
+     * A frame off the path: a step aside, a step back to let another by, or a wait (passStep()).
+     *
+     * @param {Object} c The creature.
+     * @param {Object} res passStep()'s {to, how}.
+     */
+    const stepAside = (c, res) => {
+        if (res.how !== 'wait') {
+            const dx = res.to[0] - c.position[0];
+            const dz = res.to[2] - c.position[2];
+            if (Math.hypot(dx, dz) > 1e-4) {
+                c.yaw = yawOf(dx, dz);
+            }
+            const y = floorAt(res.to[0], res.to[2], c.position[1]);
+            c.position = [res.to[0], y === null ? c.position[1] : y, res.to[2]];
+        }
+        c.body.setPose({position: c.position.slice(), yaw: c.yaw});
+        if (c.stall.see(c.position, c.clock * 1000, true)) {
+            unstick(c);
+        }
+    };
+
+    /**
+     * A walk that has made no progress for STALL ms: a fleeing creature runs somewhere else (up to REPLANS times),
+     * another rests a moment and then goes its way.
+     *
+     * @param {Object} c The creature.
+     */
+    const unstick = (c) => {
+        c.stall.reset();
+        c.replans++;
+        if (c.fleeing && c.chaser && c.replans <= REPLANS) {
+            c.avoid = c.goalend ? [c.goalend] : null;
+            flee(c, c.chaser);
+            c.avoid = null;
+            return;
+        }
+        c.replans = 0;
+        c.path = null;
+        c.then = null;
+        c.fleeing = false;
+        rest(c, 1 + c.rnd());
+    };
+
+    /**
      * Move along the path for dt seconds.
      *
      * @param {Object} c The creature.
      * @param {number} dt Seconds.
      */
     const step = (c, dt) => {
-        // Another creature just ahead: wait for it (up to HOLD seconds), so they never walk through each other.
+        // Round the other creatures (passStep: single file, step aside, give way); never into one of them.
+        dropReached(c.path, c.position);
         const next = c.path && c.path[0];
-        if (next && c.held < HOLD && creatures.some((o) => o !== c && Math.abs(o.position[1] - c.position[1]) < 0.5
-                && Math.hypot(o.position[0] - c.position[0], o.position[2] - c.position[2]) < APART
-                && (o.position[0] - c.position[0]) * (next[0] - c.position[0])
-                    + (o.position[2] - c.position[2]) * (next[2] - c.position[2]) > 0)) {
-            c.held += dt;
-            c.body.setPose({position: c.position.slice(), yaw: c.yaw});
-            return;
-        }
-        c.held = 0;
         let left = c.speed * dt;
+        if (next) {
+            const others = creatures.filter((o) => o !== c).map((o) => ({pos: o.position, index: o.def.index,
+                fleeing: o.fleeing, moving: o.mode === 'walk', heading: [-Math.sin(o.yaw), -Math.cos(o.yaw)]}));
+            const res = passStep({pos: c.position, index: c.def.index, fleeing: c.fleeing}, others, next, left,
+                (p) => nav.freeAt(p));
+            if (res.how === 'wait' || res.how === 'side' || res.how === 'back') {
+                stepAside(c, res);
+                return;
+            }
+            if (res.how === 'follow') {
+                left = Math.hypot(res.to[0] - c.position[0], res.to[2] - c.position[2]);
+            }
+        }
         while (left > 0 && c.path && c.path.length) {
             const next = c.path[0];
             const dx = next[0] - c.position[0];
@@ -788,8 +844,14 @@ export const createCreatures = (THREE, env) => {
             c.position[1] = y;
         }
         c.body.setPose({position: c.position.slice(), yaw: c.yaw});
+        if (c.path && c.path.length && c.stall.see(c.position, c.clock * 1000, true)) {
+            unstick(c);
+            return;
+        }
         if (!c.path || !c.path.length) {
             c.path = null;
+            c.stall.reset();
+            c.replans = 0;
             c.body.setState('stop', {});
             const then = c.then;
             c.then = null;
@@ -819,8 +881,9 @@ export const createCreatures = (THREE, env) => {
             room.root.add(body.group);
             const c = {def: def, body: body, rnd: random(def.name + ':' + i), position: def.home.slice(), yaw: 0,
                 mode: 'start', clock: 0, until: 0, path: null, then: null, perch: null, landed: null, goal: null,
-                speed: 0.5, fleeing: false, fails: 0, calmuntil: 0, glanced: false, held: 0, remote: null,
-                watch: createChaseWatch(def.behaviour)};
+                speed: 0.5, fleeing: false, fails: 0, calmuntil: 0, glanced: false, remote: null,
+                watch: createChaseWatch(def.behaviour), stall: createStallWatch(), goalend: null, chaser: null,
+                replans: 0, avoid: null};
             // Several cats start in different places: home, then the perches, then spots spread over the floor.
             if (i > 0 && perches[i - 1] && perches[i - 1].from) {
                 c.position = perches[i - 1].at.slice();

@@ -2,6 +2,9 @@
 
 ## 0.2.1 (unreleased)
 
+- **Cats get round each other**: several cats running away at once no longer run into each other and stop. They
+  pass each other, go through doorways and up the stairs one after another, and never stand inside one another.
+  Each one runs to a different hiding place, and one that cannot get on soon runs somewhere else.
 - **Dance in the toolbar; settings as a gear**: the Dance button is now an icon in the room's toolbar, just right of
   the sound button, and its moves open below it (on a phone, Dance is in the toolbar's More menu). While a move
   plays, the button is pressed and reads "Stop dancing". The view settings button shows a gear instead of a sun-like

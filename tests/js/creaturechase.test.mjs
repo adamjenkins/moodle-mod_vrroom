@@ -22,7 +22,9 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createChaseWatch, chooseRefuge, creatureInstances} from '../../runtime/builtin/amd/src/creaturechase.js';
+import {createChaseWatch, chooseRefuge, creatureInstances, createStallWatch, dropReached, givesWay, passStep, TOUCH,
+    SAME_PLACE}
+    from '../../runtime/builtin/amd/src/creaturechase.js';
 
 const CAT = [0, 0, 0];
 
@@ -109,4 +111,170 @@ test('a room has one cat by default; a teacher may choose 0 to 6, each with its 
     assert.equal(six[0].coat, 'ginger', 'the first keeps the room\'s own coat');
     const chosen = creatureInstances([cat], [{template: 'cat', coat: 'black'}, {template: 'cat'}, {template: 'dog'}]);
     assert.deepEqual(chosen.map((c) => [c.name, c.coat]), [['cat', 'black'], ['cat-2', 'tabby']]);
+});
+
+/**
+ * Run cats along straight paths with passStep() at 60 frames a second, as creatures.js does (the owner's report
+ * 2026-11-29: cats running away kept running into each other). A stalled fleeing cat is sent to its next refuge.
+ *
+ * @param {Object[]} cats [{pos, path: [[x, y, z]], index, fleeing, refuges?: [[x, y, z]]}]
+ * @param {Function} free (p) → whether the floor there is free.
+ * @param {number} seconds How long at most.
+ * @returns {Object} {arrived: [seconds or null], touching (longest run, s), closest (m), hows (counts)}
+ */
+const simulate = (cats, free, seconds) => {
+    const dt = 1 / 60;
+    const speed = 3.5;
+    const arrived = cats.map(() => null);
+    const hows = {};
+    let touching = 0;
+    let longest = 0;
+    let closest = Infinity;
+    cats.forEach((c) => {
+        c.stall = createStallWatch();
+        c.yaw = 0;
+        c.moving = true;
+    });
+    for (let t = 0; t < seconds; t += dt) {
+        cats.forEach((c, k) => {
+            if (!c.path.length) {
+                c.moving = false;
+                return;
+            }
+            dropReached(c.path, c.pos);
+            const others = cats.filter((o) => o !== c).map((o) => ({pos: o.pos, index: o.index, fleeing: o.fleeing,
+                moving: o.moving, heading: [-Math.sin(o.yaw), -Math.cos(o.yaw)]}));
+            const res = passStep({pos: c.pos, index: c.index, fleeing: c.fleeing}, others, c.path[0], speed * dt, free);
+            hows[res.how] = (hows[res.how] || 0) + 1;
+            let to = res.to;
+            if (res.how === 'go' || res.how === 'follow') {
+                // Along the path, through its points.
+                let left = Math.hypot(res.to[0] - c.pos[0], res.to[2] - c.pos[2]);
+                to = c.pos.slice();
+                while (left > 1e-9 && c.path.length) {
+                    const n = c.path[0];
+                    const d = Math.hypot(n[0] - to[0], n[2] - to[2]);
+                    if (d <= left) {
+                        to = n.slice();
+                        c.path.shift();
+                        left -= d;
+                    } else {
+                        to = [to[0] + (n[0] - to[0]) * left / d, to[1], to[2] + (n[2] - to[2]) * left / d];
+                        left = 0;
+                    }
+                }
+            }
+            const dx = to[0] - c.pos[0];
+            const dz = to[2] - c.pos[2];
+            if (Math.hypot(dx, dz) > 1e-6) {
+                c.yaw = Math.atan2(-dx, -dz);
+            }
+            c.pos = to;
+            if (!c.path.length && arrived[k] === null) {
+                arrived[k] = t;
+            }
+            if (c.path.length && c.stall.see(c.pos, t * 1000, true)) {
+                c.stall.reset();
+                const next = (c.refuges || []).shift();
+                if (next) {
+                    c.path = [next];
+                }
+            }
+        });
+        let near = false;
+        for (let i = 0; i < cats.length; i++) {
+            for (let j = i + 1; j < cats.length; j++) {
+                const d = Math.hypot(cats[i].pos[0] - cats[j].pos[0], cats[i].pos[2] - cats[j].pos[2]);
+                closest = Math.min(closest, d);
+                near = near || d < TOUCH - 0.01;
+            }
+        }
+        touching = near ? touching + dt : 0;
+        longest = Math.max(longest, touching);
+        if (arrived.every((a) => a !== null)) {
+            break;
+        }
+    }
+    return {arrived, touching: longest, closest, hows};
+};
+
+const cat = (index, pos, path, fleeing = true, refuges = []) => ({index, pos, path, fleeing, refuges});
+
+test('two cats meeting head-on in a corridor step aside and pass', () => {
+    const corridor = (p) => Math.abs(p[2]) <= 0.5 && Math.abs(p[0]) <= 4;
+    const r = simulate([cat(0, [-3, 0, 0], [[3, 0, 0]]), cat(1, [3, 0, 0], [[-3, 0, 0]])], corridor, 10);
+    // 6 m at 3.5 m/s is 1.7 s: passing costs them under a second each.
+    assert.ok(r.arrived.every((a) => a !== null && a < 2.7), JSON.stringify(r));
+    assert.ok(r.touching <= 0.25, JSON.stringify(r));
+    assert.ok(r.hows.side > 0, 'they stepped aside');
+});
+
+test('head-on in a doorway one cat wide: the one that gives way backs out and the other comes through', () => {
+    // A wall at x = 0 with an opening 0.4 m wide; open floor either side.
+    const room = (p) => Math.abs(p[0]) <= 4 && Math.abs(p[2]) <= 3 && (Math.abs(p[0]) > 0.2 || Math.abs(p[2]) <= 0.2);
+    const r = simulate([cat(0, [-1.5, 0, 0], [[0, 0, 0], [3, 0, 0]]), cat(1, [1.5, 0, 0], [[0, 0, 0], [-3, 0, 0]])], room, 10);
+    assert.ok(r.arrived.every((a) => a !== null && a < 5), JSON.stringify(r));
+    assert.ok(r.touching <= 0.25, JSON.stringify(r));
+    assert.ok(givesWay({index: 1, fleeing: true}, {index: 0, fleeing: true}), 'the higher index gives way');
+    assert.ok(givesWay({index: 0, fleeing: false}, {index: 1, fleeing: true}), 'a calm cat gives way to a fleeing one');
+});
+
+test('two cats fleeing at once never choose the same refuge when another is left', () => {
+    const candidates = [[5, 0, 5], [-5, 0, 5], [5, 0, -5], [-5, 0, -5]].map((end, k) => ({end, points: [[0, 0, 0], end],
+        length: 7 + k}));
+    for (let seed = 0; seed < 200; seed++) {
+        let x = seed;
+        const rnd = () => {
+            x = (x * 9301 + 49297) % 233280;
+            return x / 233280;
+        };
+        const first = chooseRefuge(candidates, [3, 0, 0], rnd);
+        const second = chooseRefuge(candidates, [3, 0, 0], rnd, [first.end]);
+        assert.ok(Math.hypot(first.end[0] - second.end[0], first.end[2] - second.end[2]) >= SAME_PLACE);
+    }
+    // With only the taken one left, it is still taken (better than none).
+    assert.deepEqual(chooseRefuge(candidates.slice(0, 1), [3, 0, 0], Math.random, [[5, 0, 5]]).end, [5, 0, 5]);
+});
+
+test('three cats through one doorway go single file', () => {
+    const room = (p) => Math.abs(p[0]) <= 4 && Math.abs(p[2]) <= 3 && (Math.abs(p[0]) > 0.2 || Math.abs(p[2]) <= 0.2);
+    const r = simulate([0, 1, 2].map((k) => cat(k, [-2, 0, k - 1], [[-0.4, 0, 0], [0.4, 0, 0], [3, 0, k - 1]])), room, 10);
+    assert.ok(r.arrived.every((a) => a !== null && a < 4), JSON.stringify(r));
+    assert.ok(r.touching <= 0.25, JSON.stringify(r));
+});
+
+test('six cats chased at once each reach a refuge of their own without standing in each other', () => {
+    const room = (p) => Math.abs(p[0]) <= 6 && Math.abs(p[2]) <= 6;
+    const ends = [[5, 0, 5], [-5, 0, 5], [5, 0, -5], [-5, 0, -5], [0, 0, 5.5], [0, 0, -5.5], [5.5, 0, 0], [-5.5, 0, 0]];
+    const candidates = ends.map((end) => ({end, points: [[0, 0, 0], end], length: Math.hypot(end[0], end[2])}));
+    let x = 7;
+    const rnd = () => {
+        x = (x * 9301 + 49297) % 233280;
+        return x / 233280;
+    };
+    const taken = [];
+    const cats = [0, 1, 2, 3, 4, 5].map((k) => {
+        const pos = [-0.5 + 0.5 * (k % 3), 0, -0.25 + 0.5 * Math.floor(k / 3)];
+        const pick = chooseRefuge(candidates, [3, 0, 0.3], rnd, taken);
+        taken.push(pick.end);
+        return cat(k, pos, [pick.end.slice()], true, ends.filter((e) => !taken.includes(e)));
+    });
+    const distinct = new Set(taken.map((e) => e.join(',')));
+    assert.equal(distinct.size, 6, 'six different refuges');
+    const r = simulate(cats, room, 10);
+    // The farthest refuge is 6 m away: 1.7 s at a run.
+    assert.ok(r.arrived.every((a) => a !== null && a < 4), JSON.stringify(r));
+    assert.ok(r.touching <= 0.25, JSON.stringify(r));
+});
+
+test('a walk that gets nowhere for half a second is noticed; one that moves is not', () => {
+    const w = createStallWatch();
+    assert.equal(w.see([0, 0, 0], 0, true), false);
+    assert.equal(w.see([0.01, 0, 0], 300, true), false);
+    assert.equal(w.see([0.02, 0, 0], 520, true), true);
+    w.reset();
+    assert.equal(w.see([0, 0, 0], 0, true), false);
+    assert.equal(w.see([0.2, 0, 0], 400, true), false);
+    assert.equal(w.see([0.4, 0, 0], 800, true), false);
+    assert.equal(w.see([0.4, 0, 0], 900, false), false);
 });

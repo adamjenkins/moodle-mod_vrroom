@@ -248,7 +248,7 @@ export const uprightRange = (tri, cx, cz) => {
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object} options Options.
- * @returns {Object} {ensure(), isReady(), findPath(from, to, opts), viewSpots(target, opts), dispose()}
+ * @returns {Object} {ensure(), isReady(), freeAt(point), findPath(from, to, opts), viewSpots(target, opts), dispose()}
  */
 export const createNav = (THREE, options) => {
     const obstacles = typeof options.obstacles === 'function' ? options.obstacles : () => [];
@@ -1162,6 +1162,22 @@ export const createNav = (THREE, options) => {
          */
         isReady() {
             return !!ensure();
+        },
+
+        /**
+         * Whether a point is free floor for this grid's walker (a node within 0.35 m of its height, not blocked).
+         *
+         * @param {number[]} point [x, y, z]
+         * @returns {boolean}
+         */
+        freeAt(point) {
+            const gr = ensure();
+            if (!gr) {
+                return false;
+            }
+            const ix = Math.floor((point[0] - gr.minx) / gr.cell);
+            const iz = Math.floor((point[2] - gr.minz) / gr.cell);
+            return nodeAt(gr, ix, iz, point[1], 0.35) >= 0;
         },
 
         /**

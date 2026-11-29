@@ -105,6 +105,14 @@ All notable changes to this plugin are documented here. The format follows
 
 ### Fixed
 
+- Cats running into each other (owner's report 2026-11-29): `creaturechase.passStep()` replaces the wait-for-the-one-
+  ahead rule (both waited, then walked through each other): single file behind one going the same way, a step to the
+  own right (then left) for one met head-on or standing in the way, and where there is no room (`nav.freeAt()`) the
+  one that gives way (`givesWay()`: calm to fleeing, then the higher index) backs off while the other follows; no step
+  ends within `TOUCH` (0.3 m) of another. Fleeing creatures choose different refuges (`chooseRefuge(..., taken)`); a
+  walk with no progress for 0.5 s (`createStallWatch()`) runs to another refuge (up to 3 times) or rests; path points
+  within 0.3 m count as reached (`dropReached()`). Node tests: head-on in a corridor and in a one-cat doorway, two to
+  one refuge, three through a doorway, six chased at once.
 - The walker could be trapped inside a railing post: the walk-mesh edge fallback moved along x or z without
   an obstacle check (`controls.js` `guardedStand()`), and a walker inside a solid was stopped by its far side
   in every direction (`exitAhead()`: the nearer way out is now always open).
