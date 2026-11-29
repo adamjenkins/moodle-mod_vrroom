@@ -460,14 +460,15 @@ export const createSeats = (THREE, env) => {
         },
 
         /**
-         * A seat by its number, for drawing a seated person: {position, yaw}, or null.
+         * A seat by its number, for drawing a seated person: {position, yaw, floor (the y of the floor its feet rest on:
+         * its approach's, where one stands to sit)}, or null.
          *
          * @param {number} number 1..seats.
          * @returns {Object|null}
          */
         seatOf(number) {
             const seat = seats[number - 1];
-            return seat ? {position: seat.position.slice(), yaw: seat.yaw} : null;
+            return seat ? {position: seat.position.slice(), yaw: seat.yaw, floor: Number(seat.approach[1])} : null;
         },
 
         /**

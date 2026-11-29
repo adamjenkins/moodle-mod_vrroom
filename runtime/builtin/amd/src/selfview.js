@@ -60,7 +60,7 @@ const DANCER_DISTANCE = 3;
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object} env {camera (the visitor's own), canvas, stage, scene (where the avatar goes), button, seatOf() (the
- *     seat sat on: {position, yaw} or null), look() → {yaw, pitch} (the visitor's own look), obstacles() (meshes),
+ *     seat sat on: {position, yaw, floor} or null), look() → {yaw, pitch} (the visitor's own look), obstacles() (meshes),
  *     selflook {appearance, picture, assets}, name, isXr(), loadModel() → Promise of live/avatarmodel-lazy, announce(text),
  *     strings {on, off}, standing() → {position [x, y, z] of the feet, yaw (radians, the look's)} or null}
  * @returns {Object} {active(), camera(), setSeated(seated), toggle(), dance(name), stopDance(), moves(), dancing(),
@@ -130,11 +130,14 @@ export const createSelfView = (THREE, env) => {
         const yaw = Number(seat.yaw) * Math.PI / 180 + Math.PI;
         const head = [seat.position[0], seat.position[1] + SEATED_EYE, seat.position[2]];
         const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0, 'YXZ'));
+        // The floor under the seat, given: left to the avatar's own estimate, a floor kept from an earlier, higher place
+        // (a seat or a dance upstairs) planted the feet above the hips (owner, 2026-11-29: "my feet end up in my face").
+        const floor = Number.isFinite(Number(seat.floor)) ? Number(seat.floor) : null;
         if (avatar.setGround) {
-            avatar.setGround(null);
+            avatar.setGround(floor);
         }
         if (avatar.sit) {
-            avatar.sit({position: seat.position.slice(), yaw: yaw});
+            avatar.sit({position: seat.position.slice(), yaw: yaw, ground: floor === null ? undefined : floor});
             satdown = true;
         }
         avatar.setPose({h: [head[0], head[1], head[2], q.x, q.y, q.z, q.w], l: null, r: null}, '3d');
