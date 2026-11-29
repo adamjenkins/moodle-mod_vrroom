@@ -257,7 +257,7 @@ export const createHands = (THREE, env) => {
     const recompute = () => {
         // A presenter's record naming someone whose hand came down (or who left) is cleared at once, so raising the
         // hand again never gives the floor back without the presenter choosing to.
-        if (presenting() && joined() && qa && qa.from === selfId() && qa.f && (!hasHand(qa.f) || !isHere(qa.f))) {
+        if (staleFloor()) {
             sendMine({f: '', lo: ''});
             return;
         }
@@ -270,19 +270,45 @@ export const createHands = (THREE, env) => {
                 // The own voice is routed by the others' browsers; here only the others' voices are.
                 voice.setFloor(now && now !== selfId() ? now : null);
             }
-            if (now === selfId()) {
-                say(voice && voice.getMicState && voice.getMicState() !== 'on' ? 'floormicoff' : 'floorme');
-            } else if (was && !now) {
-                say('floorover');
-            } else if (now) {
-                say('floorpeer', nameOf(now));
-            }
+            announce(now, was, voice);
         }
         draw();
     };
 
+    /** Whether this presenter's own record gives the floor to someone whose hand came down or who left. */
+    const staleFloor = () => presenting() && joined() && qa && qa.from === selfId() && qa.f
+        && (!hasHand(qa.f) || !isHere(qa.f));
+
+    /**
+     * Say who has the floor now.
+     *
+     * @param {string} now Who has it ('' for nobody).
+     * @param {string} was Who had it.
+     * @param {Object|null} voice The voice.
+     */
+    const announce = (now, was, voice) => {
+        if (now === selfId()) {
+            say(voice && voice.getMicState && voice.getMicState() !== 'on' ? 'floormicoff' : 'floorme');
+        } else if (was && !now) {
+            say('floorover');
+        } else if (now) {
+            say('floorpeer', nameOf(now));
+        }
+    };
+
     /** The button, the presenter's list and the chip as things stand. */
     const draw = () => {
+        drawButton();
+        drawPanel();
+        // Who has the floor.
+        chip.classList.toggle('d-none', !floor);
+        if (floor) {
+            chip.textContent = floor === selfId() ? `🎤 ${str.floorme || ''}` : `🎤 ${nameOf(floor)}`;
+        }
+    };
+
+    /** The raise or lower button and why it is off. */
+    const drawButton = () => {
         const show = mayRaise() || (mine && joined());
         button.classList.toggle('d-none', !show);
         button.textContent = mine ? (str.handlower || 'Lower hand') : `✋ ${str.handraise || 'Raise hand'}`;
@@ -292,6 +318,10 @@ export const createHands = (THREE, env) => {
         button.setAttribute('aria-disabled', off ? 'true' : 'false');
         button.title = off ? (str.handsclosed || '') : '';
         reason.textContent = off ? (str.handsclosed || '') : '';
+    };
+
+    /** The presenter's list and its folded chip. */
+    const drawPanel = () => {
         // The presenter's list: hands in the order they went up. Open by itself while a hand is up; else folded to its
         // chip (none at all in a room with no stage or lectern), or open while the presenter has opened it.
         const up = presenting() ? Array.from(hands.entries()).filter(([peerid]) => isHere(peerid))
@@ -309,11 +339,6 @@ export const createHands = (THREE, env) => {
             list.replaceChildren(...(up.length ? up.map(([peerid]) => row(peerid)) : [empty()]));
             questionsbox.checked = !closed();
             questionstext.textContent = str.handsquestions || '';
-        }
-        // Who has the floor.
-        chip.classList.toggle('d-none', !floor);
-        if (floor) {
-            chip.textContent = floor === selfId() ? `🎤 ${str.floorme || ''}` : `🎤 ${nameOf(floor)}`;
         }
     };
     const empty = () => {
@@ -358,10 +383,12 @@ export const createHands = (THREE, env) => {
         if (action === 'floor') {
             sendMine({f: floor === peerid ? '' : peerid, lo: ''});
         } else if (action === 'lower') {
-            sendMine({f: floor === peerid ? '' : (qa ? qa.f : ''), lo: peerid});
+            const kept = qa ? qa.f : '';
+            sendMine({f: floor === peerid ? '' : kept, lo: peerid});
         } else if (action === 'questions') {
             const close = !closed();
-            sendMine({q: close ? 1 : 0, f: close ? '' : (qa ? qa.f : ''), lo: ''});
+            const kept = qa ? qa.f : '';
+            sendMine({q: close ? 1 : 0, f: close ? '' : kept, lo: ''});
         }
     };
 

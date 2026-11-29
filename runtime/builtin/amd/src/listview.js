@@ -122,17 +122,37 @@ const exhibitContext = (item) => {
         readoutheads: readouts.map((r) => ({title: plainText(r.unit ? `${r.title || r.id} (${r.unit})` : r.title || r.id)})),
         readoutrows: markers.map((m) => ({moment: plainText(m.title || m.id),
             cells: readouts.map((r) => ({value: shown(valueAt(r.table, m.t))}))})),
-        // Its inside (slice 5): how much bigger, and the rides (the list view cannot go in: it says what is there).
-        hasinside: !!inside,
-        insidescale: inside ? Math.round(inside.scale || 1) : 0,
-        insiderides: inside ? (inside.rides || []).map((r) => ({title: plainText(r.title || r.id)})) : [],
-        // Its simulation (slice 7): it runs in the 3D room only; the list says what can be changed, and how far.
-        hassim: !!sim,
-        simparams: sim ? sim.params.map((p) => ({title: plainText(p.title || p.id),
-            range: plainText(`${p.min}–${p.max} ${p.unit || ''}`.trim()), start: plainText(`${p.default} ${p.unit || ''}`.trim())}))
-            : [],
+        ...insideContext(inside),
+        ...simContext(sim),
     };
 };
+
+/**
+ * An exhibit's inside in the list (slice 5): how much bigger, and the rides (the list view cannot go in: it says what
+ * is there).
+ *
+ * @param {Object|null} inside The exhibit's inside.
+ * @returns {Object}
+ */
+const insideContext = (inside) => ({
+    hasinside: !!inside,
+    insidescale: inside ? Math.round(inside.scale || 1) : 0,
+    insiderides: inside ? (inside.rides || []).map((r) => ({title: plainText(r.title || r.id)})) : [],
+});
+
+/**
+ * An exhibit's simulation in the list (slice 7): it runs in the 3D room only; the list says what can be changed, and
+ * how far.
+ *
+ * @param {Object|null} sim The exhibit's simulation.
+ * @returns {Object}
+ */
+const simContext = (sim) => ({
+    hassim: !!sim,
+    simparams: sim ? sim.params.map((p) => ({title: plainText(p.title || p.id),
+        range: plainText(`${p.min}–${p.max} ${p.unit || ''}`.trim()), start: plainText(`${p.default} ${p.unit || ''}`.trim())}))
+        : [],
+});
 
 /**
  * Template context of one item (labels that need strings are filled in later).

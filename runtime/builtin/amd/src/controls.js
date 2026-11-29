@@ -1660,6 +1660,34 @@ export const attach = (camera, canvas, options = {}) => {
     };
 
     /**
+     * A view's front direction [x, z], or null.
+     *
+     * @param {Object} view The view.
+     * @returns {number[]|null}
+     */
+    const viewFront = (view) => (Array.isArray(view.front) && view.front.length >= 2
+        && Number.isFinite(Number(view.front[0])) && Number.isFinite(Number(view.front[1]))
+        ? [Number(view.front[0]), Number(view.front[1])] : null);
+
+    /**
+     * The best distance to see a view from: a thing to be seen whole (span: its lowest and highest point, its half
+     * depth) by a walker whose view stays level (up and down locked) needs to be far enough back that all of it fits.
+     *
+     * @param {Object} view The view.
+     * @param {number} floory The level's height.
+     * @param {number} ideal The distance asked for.
+     * @returns {number}
+     */
+    const viewIdeal = (view, floory, ideal) => {
+        const span = Array.isArray(view.span) && view.span.length >= 3 ? view.span.map(Number) : null;
+        if (!view.tilt || !locky || !span || !span.every(Number.isFinite)) {
+            return ideal;
+        }
+        const eyey = floory + eye;
+        return Math.max(ideal, Math.max(eyey - span[0], span[1] - eyey) / Math.tan(LEVEL_HALF) + span[2]);
+    };
+
+    /**
      * Read a view (see walkToView) into the numbers the planning works with, or null.
      *
      * @param {Object} view The view.
@@ -1679,19 +1707,10 @@ export const attach = (camera, canvas, options = {}) => {
         if (floory === null) {
             floory = walkmesh() ? near : 0;
         }
-        const front = Array.isArray(view.front) && view.front.length >= 2 &&
-            Number.isFinite(Number(view.front[0])) && Number.isFinite(Number(view.front[1]))
-            ? [Number(view.front[0]), Number(view.front[1])] : null;
+        const front = viewFront(view);
         // How far away it is seen well (an exhibit asks for more, to see all of it): VIEW_IDEAL, VIEW_MIN, VIEW_MAX.
         const far = (value, fallback) => (Number(value) > 0 ? Number(value) : fallback);
-        let ideal = far(view.ideal, VIEW_IDEAL);
-        // A thing to be seen whole (span: its lowest and highest point, its half depth) by a walker whose view stays
-        // level (up and down locked): far enough back that all of it fits the level view.
-        const span = Array.isArray(view.span) && view.span.length >= 3 ? view.span.map(Number) : null;
-        if (view.tilt && locky && span && span.every(Number.isFinite)) {
-            const eyey = floory + eye;
-            ideal = Math.max(ideal, Math.max(eyey - span[0], span[1] - eyey) / Math.tan(LEVEL_HALF) + span[2]);
-        }
+        const ideal = viewIdeal(view, floory, far(view.ideal, VIEW_IDEAL));
         const min = Math.min(far(view.min, VIEW_MIN), ideal);
         const max = Math.max(far(view.max, VIEW_MAX), ideal);
         // An exhibit is looked at up or down at the end, not only turned to.
@@ -2456,6 +2475,54 @@ export const attach = (camera, canvas, options = {}) => {
 
     apply();
 
+
+    /**
+     * The clocks of a frame: the navigation grid's idle rebuild, a bump's nudge and an eased turn.
+     *
+     * @param {number} step Seconds.
+     */
+    const tick = (step) => {
+        navclock += step;
+        if (navclock >= NAV_CHECK && walk) {
+            // Start (re)building the navigation grid in idle time when the room or its obstacles changed.
+            navclock = 0;
+            nav.ensure();
+        }
+        if (nudge) {
+            nudge.time += step;
+            if (nudge.time >= BUMP_TIME) {
+                nudge = null;
+            }
+        }
+        if (turning) {
+            turning.time += step;
+            const f = Math.min(1, turning.time / FACE_TIME);
+            yaw = turning.from + (turning.to - turning.from) * f * f * (3 - 2 * f);
+            if (turning.pto !== null && turning.pto !== undefined) {
+                pitch = turning.pfrom + (turning.pto - turning.pfrom) * f * f * (3 - 2 * f);
+            }
+            if (f >= 1) {
+                turning = null;
+            }
+        }
+    };
+
+    /**
+     * A frame while seated: looking about is free (A/D and the arrow keys turn and tilt, as the mouse does); a step
+     * (W, S, Q, E), the stick or a walk asked for stands up first.
+     *
+     * @param {number} step Seconds.
+     */
+    const stepSeated = (step) => {
+        const stepping = ['KeyW', 'KeyS', 'KeyQ', 'KeyE'].some((code) => keys.has(code));
+        const stick = Math.abs(stickinput.y) > 0.1 || Math.abs(stickinput.x) > 0.1;
+        if (stepping || stick || route) {
+            leaveSeat('move');
+        } else {
+            tiltByKeys((keys.has('ArrowUp') ? 1 : 0) - (keys.has('ArrowDown') ? 1 : 0), step);
+        }
+    };
+
     return {
         /**
          * Advance movement by dt seconds.
@@ -2467,29 +2534,7 @@ export const attach = (camera, canvas, options = {}) => {
                 return;
             }
             const step = Math.min(0.1, Math.max(0, dt));
-            navclock += step;
-            if (navclock >= NAV_CHECK && walk) {
-                // Start (re)building the navigation grid in idle time when the room or its obstacles changed.
-                navclock = 0;
-                nav.ensure();
-            }
-            if (nudge) {
-                nudge.time += step;
-                if (nudge.time >= BUMP_TIME) {
-                    nudge = null;
-                }
-            }
-            if (turning) {
-                turning.time += step;
-                const f = Math.min(1, turning.time / FACE_TIME);
-                yaw = turning.from + (turning.to - turning.from) * f * f * (3 - 2 * f);
-                if (turning.pto !== null && turning.pto !== undefined) {
-                    pitch = turning.pfrom + (turning.pto - turning.pfrom) * f * f * (3 - 2 * f);
-                }
-                if (f >= 1) {
-                    turning = null;
-                }
-            }
+            tick(step);
             if (ride) {
                 stepRide(step);
                 apply();
@@ -2503,15 +2548,7 @@ export const attach = (camera, canvas, options = {}) => {
             turnBy(input.turn, step);
             followDevice();
             if (seated) {
-                // Seated: looking about is free (A/D and the arrow keys turn and tilt, as the mouse does); a step
-                // (W, S, Q, E), the stick or a walk asked for stands up first.
-                const stepping = ['KeyW', 'KeyS', 'KeyQ', 'KeyE'].some((code) => keys.has(code));
-                const stick = Math.abs(stickinput.y) > 0.1 || Math.abs(stickinput.x) > 0.1;
-                if (stepping || stick || route) {
-                    leaveSeat('move');
-                } else {
-                    tiltByKeys((keys.has('ArrowUp') ? 1 : 0) - (keys.has('ArrowDown') ? 1 : 0), step);
-                }
+                stepSeated(step);
                 apply();
                 return;
             }

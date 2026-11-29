@@ -1445,6 +1445,36 @@ export const createExhibits = (THREE, env) => {
     };
 
     /**
+     * Without places (no room): walk to the exhibit's viewing spot of before, unless near it already.
+     *
+     * @param {Object} x The exhibit.
+     * @param {number[]} feet [x, y, z].
+     */
+    const approachSpot = (x, feet) => {
+        if (!x.standAt || typeof env.approach !== 'function') {
+            return;
+        }
+        const stand = x.group.localToWorld(x.standAt.clone());
+        if (Math.hypot(feet[0] - stand.x, feet[2] - stand.z) > STEP_UP) {
+            env.approach(viewOf(x));
+        }
+    };
+
+    /**
+     * Whether someone standing on one of an exhibit's places already stays there: anyone does, and a presenter too
+     * unless it is not the presenter's place and that one is free.
+     *
+     * @param {Object} x The exhibit.
+     * @param {number[]} feet [x, y, z].
+     * @param {boolean} presenter Whether this person presents.
+     * @returns {boolean}
+     */
+    const staysOnPlace = (x, feet, presenter) => {
+        const on = x.places.find((p) => Math.hypot(p.x - feet[0], p.z - feet[2]) < ON_PLACE);
+        return !!on && (!presenter || on.row === 'presenter' || !x.places.some((p) => p.row === 'presenter' && !taken(p)));
+    };
+
+    /**
      * Step up to an exhibit: walk to a place of its own, unless standing on one already (or near it with none free).
      * Its presenter's place for a person who presents; the back row for a level view; else the nearest free place in
      * front. Without places (no room), the walk to its viewing spot of before.
@@ -1457,18 +1487,11 @@ export const createExhibits = (THREE, env) => {
             return;
         }
         if (!x.places.length) {
-            if (x.standAt && typeof env.approach === 'function') {
-                const stand = x.group.localToWorld(x.standAt.clone());
-                if (Math.hypot(feet[0] - stand.x, feet[2] - stand.z) > STEP_UP) {
-                    env.approach(viewOf(x));
-                }
-            }
+            approachSpot(x, feet);
             return;
         }
         const presenter = typeof env.isPresenter === 'function' && env.isPresenter();
-        const on = x.places.find((p) => Math.hypot(p.x - feet[0], p.z - feet[2]) < ON_PLACE);
-        // Standing on a place already: stay (a presenter, unless it is not the presenter's and that one is free).
-        if (on && (!presenter || on.row === 'presenter' || !x.places.some((p) => p.row === 'presenter' && !taken(p)))) {
+        if (staysOnPlace(x, feet, presenter)) {
             return;
         }
         const place = choosePlace(x.places.filter((p) => !taken(p)), feet,

@@ -270,31 +270,12 @@ export const createCharacters = (THREE, env) => {
             t.index = resumeIndex(t.points, person.at, person.facing);
             t.until = t.state === STATES.pausing ? nowms + 1000 : 0;
         }
-        const ahead = (q, within) => {
-            const dx = q[0] - person.at[0];
-            const dz = q[2] - person.at[2];
-            const d = Math.hypot(dx, dz);
-            const yaw = person.facing * Math.PI / 180;
-            return d > 0.05 && d <= within && (dx * Math.sin(yaw) + dz * Math.cos(yaw)) / d > 0.5;
-        };
-        const talkedto = open && open.person === person;
-        const infront = t.state !== STATES.walking && everyone().some((q) => ahead(q, STOP_FOR)
-            && Math.abs(q[1] - person.at[1]) < 1.5);
-        // Someone talking to it, or standing just in front of it while it is still: it stays for them, but for at most
-        // STOP_MAX seconds when nobody is talking (someone standing about does not hold it for ever).
-        t.held = talkedto || infront ? (t.held || 0) + dt : 0;
-        if (talkedto || (infront && t.held < STOP_MAX)) {
-            t.state = STATES.still;
-            return;
-        }
-        if (nowms < t.until) {
-            t.state = STATES.pausing;
+        const ahead = (q, within) => inFront(person, q, within);
+        if (holds(person, t, dt, nowms)) {
             return;
         }
         if (!t.path) {
-            const target = t.points[t.index];
-            const found = typeof env.findPath === 'function' ? env.findPath(person.at, target) : null;
-            t.path = found && Array.isArray(found.points) && found.points.length > 1 ? found.points.slice(1) : [target.slice()];
+            t.path = pathTo(person.at, t.points[t.index]);
         }
         if (everyone().some((q) => ahead(q, YIELD))) {
             t.blocked += dt;
@@ -318,16 +299,81 @@ export const createCharacters = (THREE, env) => {
         t.path = moved.points;
         t.state = STATES.walking;
         if (moved.arrived) {
-            t.path = null;
-            if (t.aside) {
-                t.aside = false;
-            } else {
-                t.index = (t.index + 1) % t.points.length;
-                t.until = nowms + t.pause * 1000;
-                t.state = STATES.pausing;
-            }
+            arrive(t, nowms);
         }
         pose(person);
+    };
+
+    /**
+     * Whether a person (or the visitor) stands in front of a character, within a distance.
+     *
+     * @param {Object} person The character.
+     * @param {number[]} q The other's feet [x, y, z].
+     * @param {number} within Metres.
+     * @returns {boolean}
+     */
+    const inFront = (person, q, within) => {
+        const dx = q[0] - person.at[0];
+        const dz = q[2] - person.at[2];
+        const d = Math.hypot(dx, dz);
+        const yaw = person.facing * Math.PI / 180;
+        return d > 0.05 && d <= within && (dx * Math.sin(yaw) + dz * Math.cos(yaw)) / d > 0.5;
+    };
+
+    /**
+     * Whether a patrol stays where it is this frame: someone talking to it, or standing just in front of it while it
+     * is still (for at most STOP_MAX seconds when nobody is talking: someone standing about does not hold it for
+     * ever), or its pause at a point.
+     *
+     * @param {Object} person The character.
+     * @param {Object} t Its patrol.
+     * @param {number} dt Seconds.
+     * @param {number} nowms Milliseconds.
+     * @returns {boolean}
+     */
+    const holds = (person, t, dt, nowms) => {
+        const talkedto = open && open.person === person;
+        const infront = t.state !== STATES.walking && everyone().some((q) => inFront(person, q, STOP_FOR)
+            && Math.abs(q[1] - person.at[1]) < 1.5);
+        t.held = talkedto || infront ? (t.held || 0) + dt : 0;
+        if (talkedto || (infront && t.held < STOP_MAX)) {
+            t.state = STATES.still;
+            return true;
+        }
+        if (nowms < t.until) {
+            t.state = STATES.pausing;
+            return true;
+        }
+        return false;
+    };
+
+    /**
+     * The path from a point to a patrol point, on the walker's paths when there are any, else straight.
+     *
+     * @param {number[]} from [x, y, z].
+     * @param {number[]} target [x, y, z].
+     * @returns {number[][]}
+     */
+    const pathTo = (from, target) => {
+        const found = typeof env.findPath === 'function' ? env.findPath(from, target) : null;
+        return found && Array.isArray(found.points) && found.points.length > 1 ? found.points.slice(1) : [target.slice()];
+    };
+
+    /**
+     * A patrol reached the end of its path: back from a step aside, or at a point, where it pauses.
+     *
+     * @param {Object} t Its patrol.
+     * @param {number} nowms Milliseconds.
+     */
+    const arrive = (t, nowms) => {
+        t.path = null;
+        if (t.aside) {
+            t.aside = false;
+            return;
+        }
+        t.index = (t.index + 1) % t.points.length;
+        t.until = nowms + t.pause * 1000;
+        t.state = STATES.pausing;
     };
 
     /**
@@ -694,8 +740,10 @@ export const createCharacters = (THREE, env) => {
                     const last = person.remote;
                     const span = last ? (now - last.at) / 1000 : 0;
                     const moved = last && span > 0.05 && span < 1 && (last.position[0] !== x || last.position[2] !== z);
-                    const velocity = moved ? [(x - last.position[0]) / span, (y - last.position[1]) / span,
-                        (z - last.position[2]) / span] : (last && st === STATES.walking ? last.velocity : null);
+                    let velocity = last && st === STATES.walking ? last.velocity : null;
+                    if (moved) {
+                        velocity = [(x - last.position[0]) / span, (y - last.position[1]) / span, (z - last.position[2]) / span];
+                    }
                     person.remote = {position: [x, y, z], yaw: yaw, st: st, at: now, velocity: velocity};
                 }
             });

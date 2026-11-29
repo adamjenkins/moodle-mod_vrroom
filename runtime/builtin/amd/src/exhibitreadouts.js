@@ -70,7 +70,12 @@ export const shown = (v) => {
     if (v === null || !Number.isFinite(v)) {
         return '-';
     }
-    const digits = Math.abs(v) >= 100 ? 0 : Math.abs(v) >= 10 ? 1 : 2;
+    let digits = 2;
+    if (Math.abs(v) >= 100) {
+        digits = 0;
+    } else if (Math.abs(v) >= 10) {
+        digits = 1;
+    }
     return String(Number(v.toFixed(digits)));
 };
 
@@ -262,8 +267,8 @@ export const createGauges = (THREE, x, record, room = null) => {
     const isSim = (r) => r.source === 'sim';
     const readouts = (x.ex.readouts || []).map((readout) => Object.assign({}, readout,
         {range: isSim(readout) && Array.isArray(readout.range) ? readout.range : rangeOf(readout.table || [])}));
-    const valueOf = (r, t) => (isSim(r) ? (x.simout && Number.isFinite(x.simout[r.output]) ? x.simout[r.output] : null)
-        : valueAt(r.table, t));
+    const simValue = (r) => (x.simout && Number.isFinite(x.simout[r.output]) ? x.simout[r.output] : null);
+    const valueOf = (r, t) => (isSim(r) ? simValue(r) : valueAt(r.table, t));
     const shownas = readouts.filter((r) => (r.show || []).includes('gauge'));
     const front = record.viewDistance || 1.7;
     let side = 1;

@@ -42,7 +42,7 @@ export const chooseDriver = (o) => {
     const settled = o.now - o.joinedat >= STALE;
     const selfready = !o.hidden && !(o.backat && o.now - o.backat < STALE);
     const candidates = [{peerid: o.self, me: true}].concat((o.peers || []).map((p) => ({peerid: p.peerid,
-        actorsat: Number(p.actorsat) || 0}))).sort((a, b) => (a.peerid < b.peerid ? -1 : (a.peerid > b.peerid ? 1 : 0)));
+        actorsat: Number(p.actorsat) || 0}))).sort((a, b) => (a.peerid > b.peerid) - (a.peerid < b.peerid));
     let fallback = '';
     for (const c of candidates) {
         if (c.me) {

@@ -563,6 +563,7 @@ const followActors = (live, creatures, sceneid) => (live && typeof live.on === '
  */
 const run = (p) => {
     const {root, session, scenes, stage, canvas, renderer, scene3, camera, rig, strings, roomOptions, resume} = p;
+    const config = p.config || {};
     let current = {doc: p.doc, handle: p.handle};
     // Bumped whenever the set of obstacles may have changed (see obstacleMeshes()).
     let obstacleversion = 0;
@@ -1844,8 +1845,9 @@ const run = (p) => {
     };
     controls.setAllowedMovement(movementLimit());
     const flytoggle = stage.querySelector('[data-action="vrroom-fly-toggle"]');
-    const flystate = flytoggle ? flytoggle.querySelector('[data-region="vrroom-fly-state"]') : null;
-    const flyaction = flytoggle ? flytoggle.querySelector('[data-region="vrroom-fly-action"]') : null;
+    const flyPart = (name) => (flytoggle ? flytoggle.querySelector(`[data-region="${name}"]`) : null);
+    const flystate = flyPart('vrroom-fly-state');
+    const flyaction = flyPart('vrroom-fly-action');
     const flypad = region(root, 'vrroom-fly-pad');
     let flyhintshown = false;
     let flyhint = null;
@@ -1964,7 +1966,7 @@ const run = (p) => {
     updateFlyToggle();
 
     // The bar under the room: fullscreen and reversed dragging (the user's preferences).
-    const stagebar = createStagebar(root, controls, (p.config && p.config.look) || {});
+    const stagebar = createStagebar(root, controls, config.look || {});
     // The coached first start (once per user, replayable from "?") and the role-play badges.
     const coach = createCoach(root, session, {
         touch: () => stage.classList.contains('vrroom-touch'),
@@ -2060,7 +2062,6 @@ const run = (p) => {
     });
     // Slide decks on the rooms' screens, paged at their lecterns (screens.js). Alone, anyone pages; in a live room
     // those who may present (mod/vrroom:present, or anyone at the lectern when the activity says so).
-    const config = p.config || {};
     const screens = createScreens(THREE, {
         camera: camera, canvas: canvas, decks: config.decks || {},
         position: () => controls.getPosition(),
@@ -2346,15 +2347,7 @@ const run = (p) => {
         if (!object) {
             return false;
         }
-        if (xrpanels && xrpanels.select(object)) {
-            return true;
-        }
-        if (wrist && wrist.isExit(object)) {
-            xr.exit();
-            return true;
-        }
-        if (xrmode === 'vr' && (slides.select(object) || seats.select(object) || screens.select(object)
-                || exhibits.select(object))) {
+        if (selectOverlay(object)) {
             return true;
         }
         const pad = padOf(object);
@@ -2364,6 +2357,35 @@ const run = (p) => {
             }
             return true;
         }
+        return selectPickable(object);
+    };
+
+    /**
+     * A select on what floats over the room in XR: the panels, the wrist's exit, and in a headset the slides, seats,
+     * screens and exhibits.
+     *
+     * @param {Object} object The object selected.
+     * @returns {boolean} Whether it was used.
+     */
+    const selectOverlay = (object) => {
+        if (xrpanels && xrpanels.select(object)) {
+            return true;
+        }
+        if (wrist && wrist.isExit(object)) {
+            xr.exit();
+            return true;
+        }
+        return xrmode === 'vr' && (slides.select(object) || seats.select(object) || screens.select(object)
+            || exhibits.select(object));
+    };
+
+    /**
+     * A select on a thing of the room: an interactable is used; a zone is entered by a tap in AR.
+     *
+     * @param {Object} object The object selected.
+     * @returns {boolean} Whether it was a thing of the room.
+     */
+    const selectPickable = (object) => {
         const found = current.handle.findPickable(object);
         if (!found) {
             return false;
@@ -3093,8 +3115,8 @@ const run = (p) => {
         home: () => goHome(),
     };
     canvas.focus({preventScroll: true});
-    showIntro(root, session, current.doc, p.config || {}, !!resume, canvas);
-    if (p.config && p.config.preview) {
+    showIntro(root, session, current.doc, config, !!resume, canvas);
+    if (config.preview) {
         showMissingRoom(root, current.doc, strings);
     }
 

@@ -95,6 +95,27 @@ export const listMoves = (layer, moves, seated) => {
 };
 
 /**
+ * The dance moves' labels: the avatar designer's string (local_vravatar, when installed), else this plugin's copy,
+ * else the name made readable.
+ *
+ * @param {Object[]} list The moves ({name, label}).
+ * @returns {Promise<Map>} Name to label.
+ */
+const moveLabels = (list) => {
+    const missing = (text) => typeof text !== 'string' || text === '' || text.indexOf('[[') === 0;
+    const fetch = (keys) => getStrings(keys).catch(() => keys.map(() => ''));
+    const pick = (text, own, name) => {
+        if (!missing(text)) {
+            return text;
+        }
+        return !missing(own) ? own : plainLabel(name);
+    };
+    return Promise.all([fetch(list.map((m) => m.label)),
+        fetch(list.map((m) => ({key: 'dancemove_' + m.name, component: 'vrroomruntime_builtin'})))])
+    .then(([texts, own]) => new Map(list.map((m, k) => [m.name, pick(texts[k], own[k], m.name)])));
+};
+
+/**
  * Create the Dance button and play moves.
  *
  * @param {Object} env {live (or null), root, isXr(), allowed (dancing allowed here: a live room with livedance on, or no
@@ -146,16 +167,9 @@ export const createDance = (env) => {
     const ready = env.loadMotion().then((module) => {
         motion = module;
         // Labels: the avatar designer's (local_vravatar, when installed), else this plugin's copy, else the name.
-        const list = listMoves(layer(), motion.MOVES, false);
-        const missing = (text) => typeof text !== 'string' || text === '' || text.indexOf('[[') === 0;
-        const fetch = (keys) => getStrings(keys).catch(() => keys.map(() => ''));
-        return fetch(list.map((m) => m.label)).then((texts) => fetch(list.map((m) => ({key: 'dancemove_' + m.name,
-            component: 'vrroomruntime_builtin'}))).then((own) => {
-            list.forEach((m, k) => labels.set(m.name, !missing(texts[k]) ? texts[k]
-                : (!missing(own[k]) ? own[k] : plainLabel(m.name))));
-            return null;
-        }));
-    }).then(() => {
+        return moveLabels(listMoves(layer(), motion.MOVES, false));
+    }).then((found) => {
+        found.forEach((label, name) => labels.set(name, label));
         draw();
         return null;
     }).catch((e) => Log.debug(e));
