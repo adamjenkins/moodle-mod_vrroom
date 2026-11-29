@@ -49,6 +49,7 @@
 
 import {get_string as getString} from 'core/str';
 import Log from 'core/log';
+import {SEATED_EYE} from 'vrroomruntime_builtin/seats';
 
 /** @var {number} How near (m) a visitor must come for a character to turn to them. */
 const NEAR = 3;
@@ -60,6 +61,8 @@ const AWAY = 4.5;
 const TURN_AFTER = 1;
 /** @var {number} Height (m) of a standing character's head above its floor. */
 const HEAD = 1.6;
+/** @var {number} Height (m) of a seat above its floor, when the room does not say (a seat with no approach). */
+const SEAT_HEIGHT = 0.45;
 /** @var {number} Radius (m) of a character as an obstacle (a post the walker stops at). */
 export const BODY = 0.3;
 /** @var {number} Walking pace (m/s) of a patrolling character. */
@@ -178,7 +181,8 @@ export const scriptedSource = (dialogue) => {
  *
  * @param {Object} character The character.
  * @param {Object} environment The room's environment (roleplay, seats).
- * @returns {Object} {position: [x, y, z], yaw (degrees, as an item's rotation y), seated: bool}
+ * @returns {Object} {position: [x, y, z], yaw (degrees, as an item's rotation y), seated: bool, floor: y of the floor
+ *     under it (a seat's: its approach's, the floor a visitor walks up to it on)}
  */
 export const placeOf = (character, environment) => {
     const place = character.place || {};
@@ -187,18 +191,41 @@ export const placeOf = (character, environment) => {
     if (spot[0] === 'seat') {
         const seat = (env.seats || []).find((s) => s.name === spot[1]);
         if (seat) {
-            return {position: seat.position.map(Number), yaw: Number(seat.yaw) || 0, seated: true};
+            const p = seat.position.map(Number);
+            const floor = Array.isArray(seat.approach) && Number.isFinite(Number(seat.approach[1]))
+                ? Number(seat.approach[1]) : p[1] - SEAT_HEIGHT;
+            return {position: p, yaw: Number(seat.yaw) || 0, seated: true, floor: floor};
         }
     } else if (spot[0] === 'roleplay') {
         const pair = (env.roleplay || []).find((r) => r.name === spot[1]);
         const side = pair ? pair[spot[2] === 'a' ? 'a' : 'b'] : null;
         if (side && Array.isArray(side.position)) {
-            return {position: side.position.map(Number), yaw: Number(side.yaw) || 0, seated: false};
+            return {position: side.position.map(Number), yaw: Number(side.yaw) || 0, seated: false,
+                floor: Number(side.position[1])};
         }
     }
     const p = Array.isArray(place.position) ? place.position.map(Number) : [0, 0, 0];
-    return {position: p, yaw: Number(place.yaw) || 0, seated: false};
+    return {position: p, yaw: Number(place.yaw) || 0, seated: false, floor: p[1]};
 };
+
+/**
+ * The height of a character's eyes: a seated one's SEATED_EYE above its seat, as a seated visitor's are (seats.js),
+ * a standing one's HEAD above where it stands.
+ *
+ * @param {number[]} at Where it is: the seat's point when seated, else its feet.
+ * @param {boolean} seated Whether it sits on a seat of the room.
+ * @returns {number} y
+ */
+export const eyeOf = (at, seated) => Number(at[1]) + (seated ? SEATED_EYE : HEAD);
+
+/**
+ * The floor under a character now: a seated one's (placeOf's floor), else where its feet are (a walker's changes on
+ * stairs).
+ *
+ * @param {Object} person {at, seated, floor}
+ * @returns {number} y
+ */
+const floorOf = (person) => (person.seated && Number.isFinite(person.floor) ? person.floor : person.at[1]);
 
 /**
  * Create the characters of the current room.
@@ -418,7 +445,7 @@ export const createCharacters = (THREE, env) => {
             return;
         }
         const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, person.facing * Math.PI / 180 + Math.PI, 0, 'YXZ'));
-        const y = person.at[1] + (person.seated ? 0.8 + 0.45 : HEAD);
+        const y = eyeOf(person.at, person.seated);
         person.avatar.setPose({h: [person.at[0], y, person.at[2], q.x, q.y, q.z, q.w], l: null, r: null}, '3d');
     };
 
@@ -556,7 +583,7 @@ export const createCharacters = (THREE, env) => {
                 const points = routine.kind === 'patrol' && Array.isArray(routine.points)
                     ? routine.points.filter((q) => Array.isArray(q) && q.length === 3).map((q) => q.map(Number)) : [];
                 return {data: data, name: String(data.name || ''), at: place.position, yaw: place.yaw, facing: place.yaw,
-                    seated: place.seated, avatar: null, near: 0, key: 'np' + index,
+                    seated: place.seated, floor: place.floor, avatar: null, near: 0, key: 'np' + index,
                     patrol: !place.seated && points.length >= 2 ? {points: points, pause: Math.max(0, Number(routine.pause) || 6),
                         index: 0, path: null, until: 0, blocked: 0, state: STATES.still} : null, remote: null};
             });
@@ -575,7 +602,8 @@ export const createCharacters = (THREE, env) => {
                         person.avatar.setLook({costume: look.costume});
                     }
                     if (person.avatar.setGround) {
-                        person.avatar.setGround(person.at[1]);
+                        // The floor under it: a seated character's feet are on the floor, not on the seat.
+                        person.avatar.setGround(floorOf(person));
                     }
                     if (person.seated && person.avatar.sit) {
                         person.avatar.sit({position: person.at, yaw: person.yaw * Math.PI / 180 + Math.PI});
@@ -608,9 +636,11 @@ export const createCharacters = (THREE, env) => {
                 let best = Infinity;
                 const point = new THREE.Vector3();
                 shown.forEach((p) => {
-                    const top = p.seated ? 1.3 : 1.8;
-                    for (let y = 0.2; y <= top + 1e-6; y += 0.2) {
-                        point.set(p.at[0], p.at[1] + y, p.at[2]);
+                    // Up its body from the floor to just above its eyes.
+                    const floor = floorOf(p);
+                    const top = eyeOf(p.at, p.seated) + 0.2;
+                    for (let y = floor + 0.2; y <= top + 1e-6; y += 0.2) {
+                        point.set(p.at[0], y, p.at[2]);
                         const along = point.clone().sub(raycaster.ray.origin).dot(raycaster.ray.direction);
                         if (along > 0 && along < best && raycaster.ray.distanceToPoint(point) <= BODY + 0.05) {
                             best = along;
@@ -646,7 +676,10 @@ export const createCharacters = (THREE, env) => {
          * @returns {Object[]} [{x, z, r, y0, y1}]
          */
         posts() {
-            return people.map((p) => ({x: p.at[0], z: p.at[2], r: BODY, y0: p.at[1], y1: p.at[1] + 1.8}));
+            return people.map((p) => {
+                const floor = floorOf(p);
+                return {x: p.at[0], z: p.at[2], r: BODY, y0: floor, y1: floor + 1.8};
+            });
         },
 
         /** Close the bubble. */
@@ -714,7 +747,8 @@ export const createCharacters = (THREE, env) => {
                     return;
                 }
                 // Keep the bubble over the head.
-                const head = new THREE.Vector3(open.person.at[0], open.person.at[1] + HEAD + 0.45, open.person.at[2]);
+                const head = new THREE.Vector3(open.person.at[0], eyeOf(open.person.at, open.person.seated) + 0.45,
+                    open.person.at[2]);
                 head.project(env.camera);
                 const rect = env.canvas.getBoundingClientRect();
                 // Measured against what the bubble is positioned in (the stage's positioned box, in fullscreen too).
