@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU General Public License
 # along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 #
-# Builds runtime/builtin/amd/src/three.js: three.js core plus the addons GLTFLoader, OrbitControls,
+# Builds runtime/builtin/amd/src/three-lazy.js: three.js core plus the addons GLTFLoader, OrbitControls,
 # TransformControls and XRHandModelFactory as one ES module, which Moodle's grunt then turns into an
 # AMD module like any other file in amd/src.
 #
@@ -24,7 +24,7 @@
 #
 # Usage: runtime/builtin/tools/build-three.sh
 #   The npm work happens in a temporary directory (mktemp -d under ${TMPDIR:-/tmp}) that is
-#   removed on exit. Nothing is written into the repository except amd/src/three.js.
+#   removed on exit. Nothing is written into the repository except amd/src/three-lazy.js.
 #   After running it, update thirdpartylibs.xml if the version changed, then rebuild amd/build.
 #
 # @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -36,7 +36,7 @@ THREE_VERSION="0.186.1"
 ESBUILD_VERSION="0.28.2"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-OUT="$(cd "${SCRIPT_DIR}/.." && pwd)/amd/src/three.js"
+OUT="$(cd "${SCRIPT_DIR}/.." && pwd)/amd/src/three-lazy.js"
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/vrroom-three-build.XXXXXX")"
 cleanup() {
@@ -67,6 +67,8 @@ LICENSELINE="$(grep -m1 -i 'copyright' "${WORK}/node_modules/three/LICENSE" || t
     echo " * three.js ${THREE_VERSION} bundled as one ES module: core, GLTFLoader, OrbitControls,"
     echo " * TransformControls and XRHandModelFactory."
     echo " *"
+    echo " * Named -lazy so that Moodle leaves it out of core/first.js and loads it only where it is imported."
+    echo " *"
     echo " * GENERATED FILE - do not edit. Rebuild with runtime/builtin/tools/build-three.sh"
     echo " * (esbuild ${ESBUILD_VERSION}, --format=esm --target=es2020)."
     echo " *"
@@ -74,8 +76,8 @@ LICENSELINE="$(grep -m1 -i 'copyright' "${WORK}/node_modules/three/LICENSE" || t
     echo " * https://github.com/mrdoob/three.js"
     echo " */"
     cat "${WORK}/bundle.js"
-} > "${WORK}/three.js"
+} > "${WORK}/three-lazy.js"
 
-mv "${WORK}/three.js" "${OUT}"
+mv "${WORK}/three-lazy.js" "${OUT}"
 echo "Wrote ${OUT}"
 echo "Licence line: ${LICENSELINE}"

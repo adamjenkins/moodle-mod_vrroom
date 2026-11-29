@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <libraries>
   <library>
-    <location>amd/src/three.js</location>
+    <location>amd/src/three-lazy.js</location>
     <name>three.js</name>
     <description>three.js core, GLTFLoader, OrbitControls, TransformControls and XRHandModelFactory, bundled as one ES module.</description>
     <version>0.186.1</version>

@@ -33,8 +33,8 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-import * as THREE from 'vrroomruntime_builtin/three';
-import {GLTFLoader, OrbitControls, TransformControls} from 'vrroomruntime_builtin/three';
+import * as THREE from 'vrroomruntime_builtin/three-lazy';
+import {GLTFLoader, OrbitControls, TransformControls} from 'vrroomruntime_builtin/three-lazy';
 import {buildScene, readTransform} from 'vrroomruntime_builtin/scenebuilder';
 import {boardPlaces, boardsBlocked} from 'vrroomruntime_builtin/exhibitreadouts';
 import {placesFor} from 'vrroomruntime_builtin/exhibitplaces';

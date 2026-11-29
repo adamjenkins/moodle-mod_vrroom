@@ -31,8 +31,8 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-import * as THREE from 'vrroomruntime_builtin/three';
-import {GLTFLoader} from 'vrroomruntime_builtin/three';
+import * as THREE from 'vrroomruntime_builtin/three-lazy';
+import {GLTFLoader} from 'vrroomruntime_builtin/three-lazy';
 import {register as registerMozLightmap} from 'vrroomruntime_builtin/mozlightmap';
 import Log from 'core/log';
 import Pending from 'core/pending';

@@ -57,7 +57,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-import * as THREE from 'vrroomruntime_builtin/three';
+import * as THREE from 'vrroomruntime_builtin/three-lazy';
 import {findSpot, insideBounds} from 'vrroomruntime_builtin/spawn';
 import {WALK_STEP} from 'vrroomruntime_builtin/environment';
 import {createNav} from 'vrroomruntime_builtin/nav';

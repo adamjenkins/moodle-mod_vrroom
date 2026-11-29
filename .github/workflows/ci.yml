@@ -110,7 +110,7 @@ jobs:
           if grep -rnE --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=build \
               --include='*.php' --include='*.js' --include='*.mjs' --include='*.mustache' --include='*.feature' \
               --include='*.xml' --include='*.json' --include='*.scss' --include='*.css' \
-              --exclude=three.js --exclude=mozlightmap.js \
+              --exclude=three-lazy.js --exclude=mozlightmap.js \
               -e '@testme' -e 'TODO' -e '^<<<<<<< ' -e '^>>>>>>> ' .; then
             echo "::error::Development leftovers found (TODO, @testme or merge conflict markers)."
             exit 1
@@ -164,7 +164,7 @@ jobs:
 
       # moodle-plugin-ci grunt covers mod/vrroom's own amd/ only. The bundled built-in run mode
       # (runtime/builtin) has its own AMD modules: lint them by directory (eslint skips the vendored
-      # three.js, declared in thirdpartylibs.xml, and includes the live/ subdirectory), rebuild them
+      # three-lazy.js, declared in thirdpartylibs.xml, and includes the live/ subdirectory), rebuild them
       # with this branch's toolchain, and fail if the committed amd/build differs.
       - name: Grunt (built-in run mode)
         if: ${{ !cancelled() }}

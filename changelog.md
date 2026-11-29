@@ -111,6 +111,12 @@ All notable changes to this plugin are documented here. The format follows
 
 ### Changed
 
+- three.js is the module `vrroomruntime_builtin/three-lazy` (`runtime/builtin/amd/src/three-lazy.js`, built by
+  `tools/build-three.sh`), which Moodle leaves out of `core/first.js` (`lib/classes/requirejs.php`, the `-lazy`
+  rule); `first.js` was about 1.18 MB larger with it. Every importer in mod_vrroom and local_vravatar uses the new
+  name; `vrroomruntime_builtin/three` stays as a 443-byte re-export for other plugins (mod_vrmakerspace 0.2.0).
+- Privacy: the built-in runtime's `livepeers` location has the field `actions` (seat, raised hand, dance move,
+  walk goal).
 - `soundmute` reads "Mute sounds"; a room without `ambient` requests no sound file.
 - The slide's ride lasts 0.5 s per metre of drop plus the approach, 1.5 to 3 s (was 1.2 s).
 - Built-in rooms rebuilt with the room kit's safety checks (2026-11-27): walk meshes cut 0.3 m back from

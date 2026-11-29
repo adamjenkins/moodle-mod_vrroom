@@ -381,6 +381,7 @@ $string['privacy:livepath'] = 'Live room';
 $string['privacy:metadata:iceservers'] = 'If the site administrator has set up STUN or TURN servers, your browser contacts them to make the connection. They learn your IP address, and a TURN server relays your voice and position.';
 $string['privacy:metadata:iceservers:ipaddress'] = 'The IP addresses of your device.';
 $string['privacy:metadata:livepeers'] = 'In a live room the browsers of the participants connect directly to each other, so the other participants receive this data.';
+$string['privacy:metadata:livepeers:actions'] = 'What you do that the others see: the seat you sit on, a raised hand, a dance move and where you are walking to.';
 $string['privacy:metadata:livepeers:appearance'] = 'How your avatar looks, if you designed one, and your profile picture if you chose to show it.';
 $string['privacy:metadata:livepeers:fullname'] = 'Your name, shown above your avatar and in the list of participants.';
 $string['privacy:metadata:livepeers:ipaddress'] = 'The IP addresses of your device.';

@@ -93,6 +93,7 @@ class provider implements
             'voice' => 'privacy:metadata:livepeers:voice',
             'video' => 'privacy:metadata:livepeers:video',
             'appearance' => 'privacy:metadata:livepeers:appearance',
+            'actions' => 'privacy:metadata:livepeers:actions',
         ], 'privacy:metadata:livepeers');
 
         $collection->add_external_location_link('iceservers', [

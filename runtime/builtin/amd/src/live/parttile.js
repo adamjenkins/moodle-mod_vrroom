@@ -39,7 +39,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-import * as THREE from 'vrroomruntime_builtin/three';
+import * as THREE from 'vrroomruntime_builtin/three-lazy';
 import {createAvatar, cleanAppearance, DEFAULT_APPEARANCE, CHOICES, FLAGS, STANDING_HEAD_HEIGHT}
     from 'vrroomruntime_builtin/live/avatarmodel';
 

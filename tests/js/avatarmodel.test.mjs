@@ -515,7 +515,7 @@ globalThis.document = {
     },
 };
 
-const THREE = await import('../../runtime/builtin/amd/src/three.js');
+const THREE = await import('../../runtime/builtin/amd/src/three-lazy.js');
 
 /** Width of the face canvas (px), which tells it from the label and mask canvases. */
 const FACE_CANVAS_WIDTH = 192;

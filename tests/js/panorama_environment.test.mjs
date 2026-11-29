@@ -34,7 +34,7 @@ import {buildPortalMarker, PORTAL_MARKER_RADIUS} from '../../runtime/builtin/amd
 import {layoutKey} from '../../runtime/builtin/amd/src/spawn.js';
 import {placementPosition} from '../../runtime/builtin/amd/src/placement.js';
 
-const THREE = await import('../../runtime/builtin/amd/src/three.js');
+const THREE = await import('../../runtime/builtin/amd/src/three-lazy.js');
 
 const FILE = {area: 'environment', itemid: 1, filepath: '/', filename: 'hall.jpg', url: 'https://example.com/hall.jpg'};
 const VARIANTS = {desktop: 'https://example.com/variants/desktop.jpg', mobile: 'https://example.com/variants/mobile.jpg'};

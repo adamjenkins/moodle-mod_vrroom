@@ -82,7 +82,7 @@ globalThis.document = {
 // The layer reads the clock from window.performance, as in a browser.
 globalThis.window = globalThis;
 
-const THREE = await import('../../runtime/builtin/amd/src/three.js');
+const THREE = await import('../../runtime/builtin/amd/src/three-lazy.js');
 const {createAvatarLayer} = await import('../../runtime/builtin/amd/src/live/avatars.js');
 
 /**
