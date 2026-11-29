@@ -3,9 +3,12 @@
 All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.2.2] - 2026-11-29
 
 ### Fixed
+- Home kitchen (`environments/builtin`, VR EnvRooms, 146ae34): the open front-door leaf lies flat against the front wall;
+  the front_door station place moves from the doorway (3.1, 0, 4.45) to the hall's east wall (4.95, 0, 3.9); the walk
+  floor's cut round the newel is rounder, without the 0.12 x 0.06 m tooth where walkers from the hall stopped.
 - Walker: the unstick rule (`unstick()`): held keys or stick moving the walker less than HELD_PROGRESS (5 cm) for
   HELD_FOR (0.5 s) while it stands off the walk mesh put it back at the last position on the mesh (else the nearest
   mesh floor within NEAR_MESH), with the bump; walking into a wall on the mesh does nothing.
