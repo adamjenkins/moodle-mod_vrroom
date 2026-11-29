@@ -5,7 +5,7 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [0.2.3] - 2026-11-29
 
-Version 2026112904 (2026112903 was a release candidate on the test sites only).
+Version 2026112905 (2026112903 and 2026112904 were release candidates on the test sites only).
 
 ### Fixed
 - Seated avatars (VR Avatar, bec1bc6): the seat blend held at fully seated (it stepped back every other frame, so a
@@ -31,6 +31,11 @@ Version 2026112904 (2026112903 was a release candidate on the test sites only).
   Measured with walkcheck on the committed rooms: the airport's stair-foot clicks 48 failures of 2,750 → 0 of 2,779;
   the kitchen stair foot's stalls 51 → 41 (the rest head-on or in a nook), no traps or pockets. Node
   `walkslide.test.mjs`.
+
+- The screen face (VR Avatar, 5fcfa71, `avatarmodel`, `avatarface`, `avatarhair`): an appearance without a face key is
+  `drawn`; `plate` is a rounded screen of lit coloured glass (the accent when green, teal, cyan, blue, indigo or purple,
+  else teal) in a grey frame in front of the face, with no nose or facial hair on it; the plain look's visor band is
+  pale glass. The first screen face read as blackface (owner, 2026-11-29).
 
 ### Added
 - Points of attention (82dd07b, `characters.js` `attentionOf`): screens, a speaker's head on each stage and at each

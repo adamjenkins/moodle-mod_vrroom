@@ -46,6 +46,10 @@ room first; the other VR room plugins' 0.2.1 releases work with it unchanged.
 - **Avatars are a little more alive**: the eyes move and lead a glance; characters and other people fidget now and then
   (a look at the wrist, folded arms, crossed ankles and the like) and stop smoothly for anything real; not everyone in a
   room glances at a speaker at once. Gestures and moves are smoother at their start and end.
+- **The screen face is a device now**: the first screen face (near black, with white eyes and a white mouth on a human
+  head) read as blackface. An avatar that does not say which face it has is now drawn on the skin, and the screen face is
+  a plain rounded screen of lit coloured glass in a grey frame, standing in front of the face, with the face on it as
+  display graphics.
 - **People look at what matters**: an idle person now and then looks at the room's screen, its stage or its lectern.
 - **Walking slides round corners**: walking at an angle into the edge of the walkable floor, a corner of it or the curve
   round a post now slides you along it instead of stopping you dead; in a narrow nook you stop instead of jiggling.
