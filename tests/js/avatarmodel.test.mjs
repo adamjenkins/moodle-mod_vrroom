@@ -3014,6 +3014,107 @@ test('idle life seated and walking: the knees, feet and hands are where they wer
     assert.equal(wrong.length, 0, wrong.length + ' wrong: ' + wrong.slice(0, 10).join(', '));
 });
 
+test('frame to frame: seated feet planted, seated hands on the lap and every limb on a smooth curve, on every path', () => {
+    // The owner saw the hands and legs of a seated avatar vibrate: the seat's blend stepped a full seat back down every
+    // other frame, so the body swapped between two places 30 times a second. Sampled moments never caught it; this
+    // measures 600 consecutive frames. Every path: a live peer (posed every frame), the designer (posed and updated
+    // every frame), See yourself and a character standing at its place (posed once, then updated) and a character
+    // turning (posed again now and then), seated and standing, at 60 fps and at uneven frame times, idle on and off.
+    // Bounds: seated, the feet move under 0.01 mm a frame and the hands under 0.1 mm; standing, the feet under 0.1 mm;
+    // and no hand, elbow, knee or foot changes speed by more than 5 mm/s from one frame to the next (breathing and the
+    // slow sway change it by far less; the flicker changed it by over 2 m/s).
+    const real = globalThis.performance.now;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    const LIMBS = ['leftelbow', 'rightelbow', 'leftknee', 'rightknee', 'leftankle', 'rightankle'];
+    const where = (a) => {
+        a.group.updateMatrixWorld(true);
+        const out = {};
+        LIMBS.forEach((n) => {
+            out[n] = a.group.getObjectByName(n).getWorldPosition(new THREE.Vector3());
+        });
+        ['left', 'right'].forEach((side) => {
+            out[side + 'hand'] = a.group.getObjectByName(side + 'hand').parent.getWorldPosition(new THREE.Vector3());
+        });
+        return out;
+    };
+    const PATHS = {
+        peer: {every: true, update: false},
+        designer: {every: true, update: true},
+        selfview: {every: false, update: true},
+        character: {every: false, update: true, npc: true},
+        turning: {every: false, update: true, npc: true, change: 90},
+    };
+    const UNEVEN = [16.7, 8.3, 33.3, 16.7, 11.1, 25];
+    const wrong = [];
+    let cases = 0;
+    try {
+        Object.entries(PATHS).forEach(([name, path]) => {
+            [false, true].forEach((seated) => {
+                [false, true].forEach((uneven) => {
+                    [false, true].forEach((idle) => {
+                        at = 1000;
+                        const a = createAvatar(THREE, {...DEFAULT_APPEARANCE}, {seed: 'f-' + name, mode: path.npc ? 'npc' : undefined});
+                        a.setIdle(idle);
+                        a.setGround(0);
+                        const pose = {h: [0, seated ? 1.25 : 1.6, 0, 0, 1, 0, 0], l: null, r: null};
+                        if (seated) {
+                            a.sit({position: [0, 0.45, 0], yaw: Math.PI, ground: 0});
+                        }
+                        a.setPose(pose, '3d');
+                        const frames = [];
+                        const times = [];
+                        for (let i = 0; i < 780; i++) {
+                            at += uneven ? UNEVEN[i % UNEVEN.length] : 16.7;
+                            if (path.every || (path.change && i % path.change === 0)) {
+                                a.setPose(pose, '3d');
+                            }
+                            if (path.update) {
+                                a.update(at);
+                            }
+                            // Three seconds to sit down and settle, then 600 frames.
+                            if (i >= 180) {
+                                frames.push(where(a));
+                                times.push(at);
+                            }
+                        }
+                        a.dispose();
+                        const tag = [name, seated ? 'seated' : 'standing', uneven ? 'uneven' : '60fps', idle ? 'idle' : 'plain'].join('/');
+                        Object.keys(frames[0]).forEach((joint) => {
+                            let step = 0;
+                            let jolt = 0;
+                            for (let i = 1; i < frames.length; i++) {
+                                step = Math.max(step, frames[i][joint].distanceTo(frames[i - 1][joint]));
+                                if (i >= 2) {
+                                    const v1 = frames[i][joint].clone().sub(frames[i - 1][joint]).divideScalar(times[i] - times[i - 1]);
+                                    const v0 = frames[i - 1][joint].clone().sub(frames[i - 2][joint]).divideScalar(times[i - 1] - times[i - 2]);
+                                    jolt = Math.max(jolt, v1.distanceTo(v0) * 1000);
+                                }
+                            }
+                            const foot = joint.endsWith('ankle');
+                            const hand = joint.endsWith('hand');
+                            // A frame at 60 fps; an uneven one can be twice as long.
+                            const scale = uneven ? 2 : 1;
+                            const bound = seated && foot ? 0.00001 : (foot || (seated && hand) ? 0.0001 * scale : Infinity);
+                            if (step > bound) {
+                                wrong.push(tag + ' ' + joint + ' ' + (step * 1000).toFixed(3) + ' mm a frame');
+                            }
+                            if (jolt > 0.005) {
+                                wrong.push(tag + ' ' + joint + ' ' + (jolt * 1000).toFixed(1) + ' mm/s jolt');
+                            }
+                        });
+                        cases++;
+                    });
+                });
+            });
+        });
+    } finally {
+        globalThis.performance.now = real;
+    }
+    assert.equal(cases, 40);
+    assert.equal(wrong.length, 0, wrong.length + ' wrong: ' + wrong.slice(0, 12).join(', '));
+});
+
 test('the party dances: hands on sleeves, outside the head, the hat and the body, every costume, hand and hat', () => {
     // The Macarena (shoulders, behind the head, hips, back pockets), the arm letters (over the head and the hat), the
     // chicken dance (armpits, claps) and the sprinkler (behind the head), held poses sampled on every costume, hand style

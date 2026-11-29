@@ -921,7 +921,10 @@ export const createLowerBody = (THREE, materials) => {
                 }
                 if (seated > 0) {
                     // Seated: the feet on the floor in front of the seat, or hanging under the knees.
-                    const knee = bodyPoint(hip, yaw, [sign * SEAT.apart, 0, -LEG.thigh * SEAT.reach]);
+                    // The feet are planted: measured from the hip without the idle weight shift (breathing and the
+                    // slow sway move the hips, the knees take it up, the feet stay where they are on the floor).
+                    const resthip = bodyPoint(centre, yaw, torsoFrame([hx, hp[1], hz], Number(state.tilt) || 0, lean));
+                    const knee = bodyPoint(resthip, yaw, [sign * SEAT.apart, 0, -LEG.thigh * SEAT.reach]);
                     const floor = (state.seat && Number.isFinite(state.seat.ground) ? state.seat.ground : ground) + LEG.ankle;
                     const low = Math.max(floor, knee[1] - LEG.shin * SEAT.drop);
                     ankle = mix(ankle, [knee[0], low, knee[2]], seated);

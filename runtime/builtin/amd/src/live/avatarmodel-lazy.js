@@ -4298,7 +4298,10 @@ export const createAvatar = (THREE, appearance, options) => {
         const spec = BODIES[bodyshape] || BODIES.capsule;
         // The seat blends in and out.
         const target = seat ? 1 : 0;
-        seatweight = target > seatweight ? Math.min(1, seatweight + dt / SIT_BLEND) : Math.max(0, seatweight - dt / SIT_BLEND);
+        // At the target it stays there (a > here stepped a full seat back down every other frame: the seated body
+        // flickered between two places, 30 times a second at 60 fps).
+        seatweight = target >= seatweight ? Math.min(target, seatweight + dt / SIT_BLEND) :
+            Math.max(target, seatweight - dt / SIT_BLEND);
         if (seat) {
             lastseat = seat;
         }

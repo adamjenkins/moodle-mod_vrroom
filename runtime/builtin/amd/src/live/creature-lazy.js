@@ -1714,7 +1714,8 @@ export const createCreature = (THREE, options = {}) => {
         ['walk', 'trot', 'run'].forEach((g) => {
             const target = g === gait.choice ? 1 : 0;
             const w = gait.weights[g];
-            gait.weights[g] = target > w ? Math.min(1, w + rate) : Math.max(0, w - rate);
+            // At the target it stays there (not a step back down and up again every other frame).
+            gait.weights[g] = target >= w ? Math.min(target, w + rate) : Math.max(target, w - rate);
             const G = GAITS[g];
             const stride = clamp(G.stride + G.grow * (speed - G.speed), G.stride * 0.6, G.stride * 1.4);
             freq += gait.weights[g] * Math.min(4.5, speed * G.duty / stride);
