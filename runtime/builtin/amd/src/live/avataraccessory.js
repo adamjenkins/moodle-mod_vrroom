@@ -246,7 +246,7 @@ const norm = (a) => {
     return [a[0] / l, a[1] / l, a[2] / l];
 };
 /**
- * a + x X + y Y + z Z.
+ * The point a + x X + y Y + z Z.
  *
  * @param {number[]} o
  * @param {number[]} X
@@ -841,6 +841,20 @@ const neckRibbon = (b, T, drop, sharp, w, h, colour, finish = CLOTH) => {
 };
 
 /**
+ * The colour of a scarf end's ring i: a light fringe at the tip, a dark stripe on every third ring.
+ *
+ * @param {number} i Ring, 0 at the knot.
+ * @param {Object} C palette().
+ * @return {Object} Colour.
+ */
+const stripeColour = (i, C) => {
+    if (i >= 8) {
+        return C.fabriclight;
+    }
+    return i % 3 === 0 ? C.fabricdark : C.fabric;
+};
+
+/**
  * The still neckwear (in the torso's frame), and the parts that swing, as builders of their own.
  *
  * @param {Object} b Builder of the torso mesh.
@@ -850,7 +864,6 @@ const neckRibbon = (b, T, drop, sharp, w, h, colour, finish = CLOTH) => {
  * @param {Function} swing (hinge frame, build(b)) adds a part that swings from a hinge.
  */
 // One plain branch per item reads better than a table of small builders.
-// eslint-disable-next-line complexity
 const buildNeck = (b, style, T, C, swing) => {
     const P = T.P;
     const s0 = T.s0;
@@ -922,7 +935,7 @@ const buildNeck = (b, style, T, C, swing) => {
                     ups.push(here.n);
                 }
                 sweep(b, points, ups, (i) => [0.026 + 0.005 * i / 10, 0.0045], {seg: 6,
-                    colour: (i) => (i >= 8 ? C.fabriclight : (i % 3 === 0 ? C.fabricdark : C.fabric)), finish: CLOTH});
+                    colour: (i) => stripeColour(i, C), finish: CLOTH});
             });
         } else {
             // The neckerchief's point down the front.
@@ -1129,7 +1142,7 @@ const lobe = (kit, shape, side) => {
  */
 const buildEarrings = (b, kit, style, shape, C) => {
     const sides = style === 'onestud' || style === 'onehoop' ? [-1] : [-1, 1];
-    const kind = style === 'onestud' ? 'studs' : (style === 'onehoop' ? 'hoops' : style);
+    const kind = {onestud: 'studs', onehoop: 'hoops'}[style] || style;
     sides.forEach((side) => {
         const L = lobe(kit, shape, side);
         const X = [side, 0, 0];
@@ -1233,7 +1246,6 @@ const buildHairFlower = (b, kit, kind, shape, head, C) => {
  * @param {Object} C palette().
  */
 // One plain branch per item reads better than a table of small builders.
-// eslint-disable-next-line complexity
 const buildWrist = (m, style, radius, C) => {
     const R = radius;
     if (style === 'bangle') {
@@ -1567,12 +1579,12 @@ export const buildAccessories = (kit, look, options) => {
                 const w = Math.max(0, Math.min(1, Number(st.gait.weight) || 0));
                 swingangle = -0.16 * w * (0.55 + 0.45 * Math.sin(2 * (Number(st.gait.phase) || 0)));
             }
-            items.forEach((item) => {
-                if (item.kind === 'wrist') {
+            // Each kind's frame; false when its joint is missing and the item folds away.
+            const placers = {
+                wrist: (item) => {
                     const j = st.arms && st.arms[item.side];
                     if (!j || !j.wrist || !j.elbow) {
-                        collapse(item);
-                        return;
+                        return false;
                     }
                     set(scratch, j.wrist[0] - j.elbow[0], j.wrist[1] - j.elbow[1], j.wrist[2] - j.elbow[2]);
                     unit(scratch);
@@ -1580,11 +1592,12 @@ export const buildAccessories = (kit, look, options) => {
                     set(scratch2, out * cy, 0, -out * sy);
                     makeFrame(j.wrist[0] - scratch[0] * WRIST_BACK, j.wrist[1] - scratch[1] * WRIST_BACK,
                         j.wrist[2] - scratch[2] * WRIST_BACK, scratch, scratch2);
-                } else if (item.kind === 'ankle') {
+                    return true;
+                },
+                ankle: (item) => {
                     const j = st.legs && st.legs[item.side];
                     if (!j || !j.ankle || !j.knee) {
-                        collapse(item);
-                        return;
+                        return false;
                     }
                     set(scratch, j.knee[0] - j.ankle[0], j.knee[1] - j.ankle[1], j.knee[2] - j.ankle[2]);
                     unit(scratch);
@@ -1593,14 +1606,15 @@ export const buildAccessories = (kit, look, options) => {
                     set(scratch2, Math.cos(fy), 0, -Math.sin(fy));
                     makeFrame(j.ankle[0] + scratch[0] * ANKLE_UP, j.ankle[1] + scratch[1] * ANKLE_UP,
                         j.ankle[2] + scratch[2] * ANKLE_UP, scratch, scratch2);
-                } else if (item.kind === 'neck') {
+                    return true;
+                },
+                neck: () => {
                     if (!neck) {
                         const upper = options.root.getObjectByName('upperbody');
                         neck = upper ? upper.getObjectByName('neck') : null;
                     }
                     if (!neck || !neck.visible) {
-                        collapse(item);
-                        return;
+                        return false;
                     }
                     const q = neck.quaternion;
                     // The neck tube's axis (its +Y turned by its quaternion).
@@ -1614,15 +1628,24 @@ export const buildAccessories = (kit, look, options) => {
                     set(scratch2, cy, 0, -sy);
                     makeFrame(p.x + scratch[0] * (neckup - half), p.y + scratch[1] * (neckup - half),
                         p.z + scratch[2] * (neckup - half), scratch, scratch2);
-                } else if (item.kind === 'swing') {
+                    return true;
+                },
+                swing: () => {
                     const torso = options.torso;
                     if (!torso || !torso.parent) {
-                        collapse(item);
-                        return;
+                        return false;
                     }
                     torso.updateMatrix();
                     torso.parent.updateMatrix();
                     torsomatrix.multiplyMatrices(torso.parent.matrix, torso.matrix);
+                    return true;
+                },
+            };
+            items.forEach((item) => {
+                const place = placers[item.kind];
+                if (place && !place(item)) {
+                    collapse(item);
+                    return;
                 }
                 write(item, swingangle);
             });

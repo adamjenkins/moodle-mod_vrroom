@@ -632,7 +632,7 @@ const makePen = (ctx, ink, skin = null) => {
 };
 
 /**
- * n points of a star round (x, y): outer radius r, inner ri, the first point up (y down).
+ * The n points of a star round (x, y): outer radius r, inner ri, the first point up (y down).
  *
  * @param {number} x
  * @param {number} y
@@ -1247,7 +1247,8 @@ export const drawFaceTattoos = (ctx, env) => {
         const face = {eyeY: eyeY, noseY: noseY, mouthY: mouthY, chinY: chinY, side: side,
             x: side * 0.047, y: (noseY + mouthY) / 2 + 0.008};
         // The middle the size scales round.
-        const centre = t.at === 'chin' ? [0, (mouthY + chinY) / 2] : t.at === 'fullface' ? [0, noseY] : [face.x, face.y];
+        const centres = {chin: [0, (mouthY + chinY) / 2], fullface: [0, noseY]};
+        const centre = centres[t.at] || [face.x, face.y];
         ctx.save();
         try {
             const ink = mix(t.ink, env.skin || '#c99266', 0.12);

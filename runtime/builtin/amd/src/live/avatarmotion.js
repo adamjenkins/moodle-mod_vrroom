@@ -1402,7 +1402,8 @@ const charleston = (frame, t, end, b) => {
     frame.root.y = (-0.04 - 0.035 * Math.abs(Math.sin(f * Math.PI)) * live) * into;
     frame.lean = (-0.12 * kick / 0.2 + 0.08 * toe) * into;
     // The arms swing against the legs: forward with the back foot, back with the front; hands flat.
-    const swing2 = (count === 1 ? -1 : count === 3 ? 1 : 0);
+    // Counts 1 and 3 swing the arms, opposite ways; counts 0 and 2 hold them still.
+    const swing2 = [0, -1, 0, 1][count] || 0;
     const sw = mixn(0, swing2, smooth(Math.min(1, f / 0.4))) * live;
     [0, 1].forEach((s) => {
         const m = s === 1 ? -1 : 1;
@@ -1436,8 +1437,10 @@ const cancan = (frame, t, end, b) => {
     const kicking = live && k % 2 === 1;
     const kneeing = live && k % 2 === 0;
     const amount = live ? Math.sin(f * Math.PI) * into : 0;
-    const lift = kicking ? 0.58 * amount : kneeing ? 0.4 * amount : 0;
-    const z = kicking ? -0.46 * amount : kneeing ? -0.12 * amount : 0;
+    // The kicking leg goes high and far forward, the knee comes up less, and any other count stays down.
+    const reach = kicking ? [0.58, -0.46] : [0.4 * Number(kneeing), -0.12 * Number(kneeing)];
+    const lift = reach[0] * amount;
+    const z = reach[1] * amount;
     const hop = live ? 0.04 * Math.abs(Math.sin(f * Math.PI)) * into : 0;
     frame.feet = b.home.map((home, i) => {
         if (i === side && live) {

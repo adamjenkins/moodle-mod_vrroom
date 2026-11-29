@@ -3959,6 +3959,36 @@ export const createAvatar = (THREE, appearance, options) => {
     }
 
     /**
+     * How far above the head's centre the name tag goes, and where the top of the head and whatever
+     * is on it (a hat, an outfit) is, for markers over the avatar. The name tag and the speaking ring
+     * stay just above the head (however big it is), a model hat and the outfit.
+     *
+     * @param {Object} grown videoHeadScale(): {scale, lift}.
+     * @param {number} size The head's scale besides the video's (a body costume, the designed head).
+     * @param {boolean} device The outfit is a device (no head, no hat).
+     * @param {number} headscale A body costume's head scale (the model hat ignores the designed head).
+     * @returns {Object} {tag, crown} in metres above the head's centre.
+     */
+    function headMarks(grown, size, device, headscale) {
+        const lift = grown.lift * headscale;
+        let tag = LABEL_HEIGHT + lift + (grown.scale * size - 1) * HEAD_RADIUS;
+        let crown = lift + grown.scale * size * HEAD_RADIUS;
+        if (modelhat && !device) {
+            tag = Math.max(tag, lift + modelhat.top * grown.scale * headscale + LABEL_CLEAR);
+            crown = Math.max(crown, lift + modelhat.top * grown.scale * headscale);
+        }
+        if (builthat && !device) {
+            tag = Math.max(tag, lift + builthat.top * grown.scale * size + LABEL_CLEAR);
+            crown = Math.max(crown, lift + builthat.top * grown.scale * size);
+        }
+        if (outfit) {
+            tag = Math.max(tag, outfit.top + LABEL_CLEAR);
+            crown = Math.max(crown, outfit.top);
+        }
+        return {tag: tag, crown: crown};
+    }
+
+    /**
      * Put the head, body and hands where the last pose says.
      */
     function applyPose() {
@@ -3987,30 +4017,9 @@ export const createAvatar = (THREE, appearance, options) => {
         outfitholder.position.set(h[0], h[1], h[2]);
         outfitholder.rotation.set(outfit && outfit.layout === 'device' ? devicePitch([forward.x, forward.y, forward.z]) : 0,
             yaw, 0);
-        // The name tag and the speaking ring stay just above the head (however big it is), a model
-        // hat and the outfit.
-        let tag = LABEL_HEIGHT + grown.lift * headscale + (grown.scale * headscale * designed - 1) * HEAD_RADIUS;
-        if (modelhat && !device) {
-            tag = Math.max(tag, grown.lift * headscale + modelhat.top * grown.scale * headscale + LABEL_CLEAR);
-        }
-        if (builthat && !device) {
-            tag = Math.max(tag, grown.lift * headscale + builthat.top * grown.scale * headscale * designed + LABEL_CLEAR);
-        }
-        if (outfit) {
-            tag = Math.max(tag, outfit.top + LABEL_CLEAR);
-        }
-        label.position.set(h[0], h[1] + tag, h[2]);
-        // The top of the head and whatever is on it (a hat, an outfit), for markers over the avatar.
-        let crown = grown.lift * headscale + grown.scale * headscale * designed * HEAD_RADIUS;
-        if (builthat && !device) {
-            crown = Math.max(crown, grown.lift * headscale + builthat.top * grown.scale * headscale * designed);
-        }
-        if (modelhat && !device) {
-            crown = Math.max(crown, grown.lift * headscale + modelhat.top * grown.scale * headscale);
-        }
-        if (outfit) {
-            crown = Math.max(crown, outfit.top);
-        }
+        const marks = headMarks(grown, headscale * designed, device, headscale);
+        label.position.set(h[0], h[1] + marks.tag, h[2]);
+        const crown = marks.crown;
         crownpoint = [h[0], h[1] + crown, h[2]];
         ring.position.set(h[0], 0, h[2]);
         ring.position.y = ringAboveLabel();
@@ -4495,7 +4504,10 @@ export const createAvatar = (THREE, appearance, options) => {
          * @returns {string}
          */
         raisedHand() {
-            return raise.on ? (raise.side === 0 ? 'left' : 'right') : '';
+            if (!raise.on) {
+                return '';
+            }
+            return raise.side === 0 ? 'left' : 'right';
         },
 
         /**
