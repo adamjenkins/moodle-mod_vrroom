@@ -2826,6 +2826,194 @@ test('seated, no move reaches the legs: every move at every phase, sat on mid-mo
     assert.equal(wrong.length, 0, wrong.length + ' wrong frames in ' + cases + ' cases: ' + wrong.slice(0, 10).join(', '));
 });
 
+test('idle life: breathing out of step, looking round only while the real head is still, never in a headset', () => {
+    const real = globalThis.performance.now;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    const W = (a, n) => a.group.getObjectByName(n).getWorldPosition(new THREE.Vector3());
+    try {
+        // Eight people standing in a row, posed every frame: their chests do not swell in step.
+        const row = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => createAvatar(THREE, {...DEFAULT_APPEARANCE}, {seed: 'peer-' + i}));
+        const chest = row.map(() => []);
+        for (let i = 0; i < 600; i++) {
+            at += 33;
+            row.forEach((a, k) => {
+                a.setPose({h: [k, 1.6, 0, 0, 0, 0, 1], l: null, r: null}, '3d');
+                chest[k].push(a.group.getObjectByName('torso').scale.x);
+            });
+        }
+        // The moment each one's chest is fullest: spread over the breath, not together.
+        const peaks = chest.map((c) => c.indexOf(Math.max(...c.slice(0, 160))));
+        assert.ok(new Set(peaks.map((p) => Math.round(p / 10))).size >= 6, 'breathing in step: ' + peaks.join(' '));
+        const depth = chest.map((c) => Math.max(...c) - Math.min(...c));
+        assert.ok(depth.every((d) => d > 0.03), 'the breathing is to be seen: ' + depth.map((d) => d.toFixed(3)).join(' '));
+        row.forEach((a) => a.dispose());
+
+        // Idle looking: the head drifts from the pose after the head has kept still, lets go the moment it turns.
+        at = 1000;
+        const a = createAvatar(THREE, {...DEFAULT_APPEARANCE}, {seed: 'looker'});
+        a.setIdle(true);
+        const q = (deg) => new THREE.Quaternion().setFromEuler(new THREE.Euler(0, deg * Math.PI / 180, 0, 'YXZ'));
+        const off = (deg) => {
+            const head = a.group.getObjectByName('head');
+            return head.quaternion.angleTo(q(deg)) * 180 / Math.PI;
+        };
+        let drift = 0;
+        for (let i = 0; i < 400; i++) {
+            at += 33;
+            const p = q(0);
+            a.setPose({h: [0, 1.6, 0, p.x, p.y, p.z, p.w], l: null, r: null}, '3d');
+            if (at > 1000 + 1500) {
+                drift = Math.max(drift, off(0));
+            }
+        }
+        assert.ok(drift > 2, 'the still head looks round: ' + drift.toFixed(1) + '°');
+        at += 33;
+        const turned = q(30);
+        a.setPose({h: [0, 1.6, 0, turned.x, turned.y, turned.z, turned.w], l: null, r: null}, '3d');
+        assert.ok(off(30) < 0.5, 'the real head wins at once: ' + off(30).toFixed(2) + '°');
+        // In a headset, never.
+        let vr = 0;
+        for (let i = 0; i < 300; i++) {
+            at += 33;
+            a.setPose({h: [0, 1.6, 0, turned.x, turned.y, turned.z, turned.w], l: [0.2, 1.1, -0.2, 0, 0, 0, 1],
+                r: [-0.2, 1.1, -0.2, 0, 0, 0, 1]}, 'vr');
+            vr = Math.max(vr, off(30));
+        }
+        assert.ok(vr < 0.5, 'a headset\'s head is never moved: ' + vr.toFixed(2) + '°');
+        a.dispose();
+    } finally {
+        globalThis.performance.now = real;
+    }
+});
+
+test('idle life is idempotent: posed once and updated N times is the same body, head included, as posed every frame', () => {
+    // With idle looking on and normal motion (breathing, the weight shift, the head looking round and glancing): the
+    // same moments give the same body whichever way it was placed.
+    const real = globalThis.performance.now;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    const JOINTS = ['lefthip', 'rightknee', 'leftankle', 'torsobody', 'head', 'leftelbow', 'rightelbow'];
+    const W = (a, n) => a.group.getObjectByName(n).getWorldPosition(new THREE.Vector3());
+    const wrong = [];
+    let cases = 0;
+    try {
+        ['none', 'captain'].forEach((outfit) => {
+            [false, true].forEach((seated) => {
+                [60, 600].forEach((frames) => {
+                    [false, true].forEach((between) => {
+                        at = 1000;
+                        const look = {...DEFAULT_APPEARANCE, outfit: outfit, hat: 'piratehat'};
+                        const pair = [0, 1].map(() => createAvatar(THREE, look, {seed: 'idem'}));
+                        const pose = {h: [0, seated ? 1.26 : 1.6, 0, 0, 1, 0, 0], l: null, r: null};
+                        pair.forEach((a) => {
+                            a.setIdle(true);
+                            a.setGlance([2, 1.5, -2]);
+                            if (seated) {
+                                a.sit({position: [0, 0.46, 0], yaw: Math.PI, ground: 0});
+                            }
+                            a.setPose(pose, '3d');
+                        });
+                        const [subject, reference] = pair;
+                        for (let i = 0; i < frames; i++) {
+                            at += 16.7;
+                            if (between && i === Math.floor(frames / 2)) {
+                                subject.setPose(pose, '3d');
+                            }
+                            reference.setPose(pose, '3d');
+                            reference.update(at);
+                            subject.update(at);
+                        }
+                        subject.group.updateMatrixWorld(true);
+                        reference.group.updateMatrixWorld(true);
+                        const worst = Math.max(...JOINTS.map((n) => W(subject, n).distanceTo(W(reference, n))));
+                        const turn = subject.group.getObjectByName('head').quaternion.angleTo(
+                            reference.group.getObjectByName('head').quaternion);
+                        if (worst > 0.002 || turn > 0.002) {
+                            wrong.push([outfit, seated, frames, between].join('/') + ' ' + worst.toFixed(4) + ' m ' + turn.toFixed(4));
+                        }
+                        cases++;
+                        pair.forEach((a) => a.dispose());
+                    });
+                });
+            });
+        });
+    } finally {
+        globalThis.performance.now = real;
+    }
+    assert.equal(cases, 16);
+    assert.equal(wrong.length, 0, wrong.join(', '));
+});
+
+test('idle life seated and walking: the knees, feet and hands are where they were without it, over a minute', () => {
+    // A seated character (posed once, then updated) and a peer (posed every frame) for a minute with idle looking on,
+    // beside the same with it off: every joint but the head's within 2 mm (breathing is the same in both), the knees
+    // never above the hips, the feet below the knees and above the floor, the hands on the lap. A walking character
+    // (posed every frame along its path): the same.
+    const real = globalThis.performance.now;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    const JOINTS = ['lefthip', 'righthip', 'leftknee', 'rightknee', 'leftankle', 'rightankle', 'leftelbow', 'rightelbow'];
+    const W = (a, n) => a.group.getObjectByName(n).getWorldPosition(new THREE.Vector3());
+    const hands = (a) => ['left', 'right'].map((s) => a.group.getObjectByName(s + 'hand').parent.getWorldPosition(new THREE.Vector3()));
+    const wrong = [];
+    try {
+        ['none', 'captain', 'dress', 'police'].forEach((outfit) => {
+            [['seated once', true, false], ['seated peer', true, true], ['walking', false, true]].forEach(([tag, seated, every]) => {
+                at = 1000;
+                const look = {...DEFAULT_APPEARANCE, outfit: outfit, hat: 'piratehat'};
+                const on = createAvatar(THREE, look, {seed: 'c-' + outfit, mode: 'npc'});
+                const plain = createAvatar(THREE, look, {seed: 'c-' + outfit, mode: 'npc'});
+                on.setIdle(true);
+                plain.setIdle(false);
+                const pose = (i) => (seated ? {h: [0, 0.45 + 0.8, 0, 0, 1, 0, 0], l: null, r: null} :
+                    {h: [0, 1.6, -0.02 * i, 0, 0, 0, 1], l: null, r: null});
+                [on, plain].forEach((a) => {
+                    a.setGround(0);
+                    if (seated) {
+                        a.sit({position: [0, 0.45, 0], yaw: Math.PI, ground: 0});
+                    }
+                    a.setPose(pose(0), '3d');
+                });
+                for (let i = 1; i < 1800; i++) {
+                    at += 33;
+                    [on, plain].forEach((a) => {
+                        if (every) {
+                            a.setPose(pose(i), '3d');
+                        }
+                        a.update(at);
+                    });
+                    if (i % 30) {
+                        continue;
+                    }
+                    on.group.updateMatrixWorld(true);
+                    plain.group.updateMatrixWorld(true);
+                    const worst = Math.max(...JOINTS.map((n) => W(on, n).distanceTo(W(plain, n))),
+                        ...hands(on).map((p, k) => p.distanceTo(hands(plain)[k])));
+                    if (worst > 0.002) {
+                        wrong.push(outfit + '/' + tag + '/' + i + ' moved ' + worst.toFixed(3));
+                    }
+                    if (seated) {
+                        ['left', 'right'].forEach((side) => {
+                            const hip = W(on, side + 'hip');
+                            const knee = W(on, side + 'knee');
+                            const ankle = W(on, side + 'ankle');
+                            if (knee.y > hip.y + 0.05 || ankle.y > knee.y - 0.15 || ankle.y < 0) {
+                                wrong.push(outfit + '/' + tag + '/' + i + ' ' + side + ' leg');
+                            }
+                        });
+                    }
+                }
+                on.dispose();
+                plain.dispose();
+            });
+        });
+    } finally {
+        globalThis.performance.now = real;
+    }
+    assert.equal(wrong.length, 0, wrong.length + ' wrong: ' + wrong.slice(0, 10).join(', '));
+});
+
 test('the party dances: hands on sleeves, outside the head, the hat and the body, every costume, hand and hat', () => {
     // The Macarena (shoulders, behind the head, hips, back pockets), the arm letters (over the head and the hat), the
     // chicken dance (armpits, claps) and the sprinkler (behind the head), held poses sampled on every costume, hand style

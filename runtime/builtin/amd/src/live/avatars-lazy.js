@@ -92,6 +92,15 @@ const SNAP_FLASH = 1;
 /** How often the appearances of the peers are compared with the peer list (ms). */
 const LOOK_REFRESH = 2000;
 
+/** How often (ms) each avatar's idle glance is chosen again (setGlance()). */
+const GLANCE_REFRESH = 300;
+
+/** Someone talking this loud (the voice level, 0..1) and this near (m) draws idle glances. */
+const GLANCE_TALK = Object.freeze({level: 0.12, near: 8});
+
+/** Someone walking this fast (m/s) and this near (m) draws idle glances. */
+const GLANCE_WALK = Object.freeze({speed: 0.4, near: 2.5});
+
 /** Size of the self view (px). */
 const SELF_VIEW_WIDTH = 120;
 
@@ -186,6 +195,11 @@ export const createAvatarLayer = (THREE, options) => {
     const peers = new Map();
     const unsubscribers = [];
     let lookclock = 0;
+    // Idle glances (VR Avatar's idle life): when they were last chosen, the room's points of attention
+    // (setAttention(), from VRRoom), and the own head's last place and speed (others glance at the visitor walking by).
+    let glanceclock = 0;
+    let attention = [];
+    let ownhead = null;
 
     // Raised hands asked for (raise-hand feature, VRRoom): peer id → true, kept for avatars built later; and the
     // own one (no avatar of ours is drawn here: only the state).
@@ -562,6 +576,13 @@ export const createAvatarLayer = (THREE, options) => {
             if (roomroot) {
                 roomroot.add(entry.avatar.object);
             }
+            // Idle life: the head looks round and glances while the person's real head is still.
+            if (typeof entry.avatar.setIdle === 'function') {
+                entry.avatar.setIdle(true);
+            }
+            if (typeof entry.avatar.setAttention === 'function') {
+                entry.avatar.setAttention(attention);
+            }
             refreshVideo(entry);
             if (raised.get(detail.peerid) && typeof entry.avatar.raiseHand === 'function') {
                 entry.avatar.raiseHand(true);
@@ -660,6 +681,56 @@ export const createAvatarLayer = (THREE, options) => {
         lastsenttime = now;
     };
 
+    /**
+     * Give each drawn avatar something to glance at while it is idle: someone who is talking near it, else someone
+     * walking close by (the visitor too), else nothing (it looks round by itself). Computed here, in every browser,
+     * from what each already has: nothing is sent.
+     *
+     * @param {Object|null} v The voice (levels), or null.
+     * @param {number} elapsed Seconds since the last choice (for walking speeds).
+     */
+    const chooseGlances = (v, elapsed) => {
+        const people = [];
+        peers.forEach((entry, peerid) => {
+            if (!entry.avatar || !entry.lastpos || !entry.avatar.object.visible) {
+                entry.glancefrom = null;
+                return;
+            }
+            const before = entry.glancefrom || entry.lastpos;
+            const speed = elapsed > 0 ? Math.hypot(entry.lastpos[0] - before[0], entry.lastpos[2] - before[2]) / elapsed : 0;
+            entry.glancefrom = entry.lastpos.slice();
+            const level = v ? Number(v.getLevel(peerid)) || 0 : 0;
+            people.push({id: peerid, entry: entry, at: entry.lastpos, speed: speed, level: level});
+        });
+        if (ownhead) {
+            people.push({id: null, entry: null, at: ownhead.at, speed: ownhead.speed, level: 0});
+        }
+        people.forEach((me) => {
+            if (!me.entry || typeof me.entry.avatar.setGlance !== 'function') {
+                return;
+            }
+            let best = null;
+            let score = 0;
+            people.forEach((other) => {
+                if (other === me) {
+                    return;
+                }
+                const d = Math.hypot(other.at[0] - me.at[0], other.at[1] - me.at[1], other.at[2] - me.at[2]);
+                let s = 0;
+                if (other.level >= GLANCE_TALK.level && d <= GLANCE_TALK.near) {
+                    s = 2 + other.level - d / 100;
+                } else if (other.speed >= GLANCE_WALK.speed && d <= GLANCE_WALK.near) {
+                    s = 1 - d / 100;
+                }
+                if (s > score) {
+                    score = s;
+                    best = other;
+                }
+            });
+            me.entry.avatar.setGlance(best ? best.at : null);
+        });
+    };
+
     const layer = {
         /**
          * Move every avatar into a (new) room; hide those in another room.
@@ -738,6 +809,9 @@ export const createAvatarLayer = (THREE, options) => {
             try {
                 const own = posesource.sample();
                 if (own) {
+                    const at = own.h.slice(0, 3).map(Number);
+                    const moved = ownhead && step > 0 ? Math.hypot(at[0] - ownhead.at[0], at[2] - ownhead.at[2]) / step : 0;
+                    ownhead = {at: at, speed: moved};
                     sendOwn(own, step, now);
                     if (v) {
                         v.setListenerPose(own.h.slice(0, 3), own.h.slice(3, 7));
@@ -791,6 +865,26 @@ export const createAvatarLayer = (THREE, options) => {
                     entry.avatar.setSpeaking(v.getLevel(peerid));
                 } else {
                     entry.avatar.setSpeaking(0);
+                }
+            });
+            glanceclock += step * 1000;
+            if (glanceclock >= GLANCE_REFRESH) {
+                chooseGlances(v, glanceclock / 1000);
+                glanceclock = 0;
+            }
+        },
+
+        /**
+         * The room's points of attention (a stage, a lectern, a screen), for idle avatars to look at now and then.
+         *
+         * @param {Array[]} points [[x, y, z], ...] (room); [] for none.
+         */
+        setAttention(points) {
+            attention = Array.isArray(points) ? points.filter((p) => Array.isArray(p) && p.length === 3 &&
+                p.every((value) => Number.isFinite(Number(value)))).map((p) => p.map(Number)) : [];
+            peers.forEach((entry) => {
+                if (entry.avatar && typeof entry.avatar.setAttention === 'function') {
+                    entry.avatar.setAttention(attention);
                 }
             });
         },

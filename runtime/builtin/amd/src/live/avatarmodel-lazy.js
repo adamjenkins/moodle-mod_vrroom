@@ -381,6 +381,15 @@ const BODIES = {
 /** How fast a seat is taken and left (s for the whole blend). */
 const SIT_BLEND = 0.3;
 
+/** How long (ms) a person's real head must have kept still before their avatar starts to look around by itself. */
+const HEAD_STILL_MS = 1500;
+
+/** A turn of the real head bigger than this (radians, 2°) counts as the person looking somewhere. */
+const HEAD_STILL_TURN = 2 * Math.PI / 180;
+
+/** How deep idle breathing is (bodyIdle() depth): standing, and seated (where the chest is what moves). */
+const BREATH_DEPTH = Object.freeze({standing: 1.25, seated: 1.8});
+
 /** How much further than standing the head may be from the body's centre (m): the neck's give. */
 const NECK_SLACK = 0.015;
 
@@ -1961,6 +1970,14 @@ export const createAvatar = (THREE, appearance, options) => {
     let armpoles = [null, null];
     // A raised hand (raiseHand()): held up or not, which hand, when that last changed and how far up it was then.
     let raise = {on: false, side: 1, changed: -Infinity, from: 0};
+    // Idle life: the person's own idle clock (breathing out of step with everyone else), when the real head last
+    // turned (idle looking waits until it has been still for HEAD_STILL_MS), the rotation it turned to, a point to
+    // glance at (setGlance()) and the room's points of attention (setAttention()).
+    const iclock = MOTION.idleClock(motionseed);
+    let headmoved = -Infinity;
+    let headanchor = null;
+    let glance = null;
+    let attention = [];
     // The top of the head (with its hat) where the pose put it last, in the group's frame, or null.
     let crownpoint = null;
     let talking = false;
@@ -3629,8 +3646,8 @@ export const createAvatar = (THREE, appearance, options) => {
         if (!floating) {
             const spec = BODIES[bodyshape] || BODIES.capsule;
             const rest = restingHand(lastpose.h, bodyyaw, {drop: bodydrop, radius: spec.radius, length: spec.length},
-                hand.side, reducedMotion() ? NaN : at, {centre: bodycentre, swing: armSwing(gait, hand.side), lap: seatweight,
-                    lean: bodylean});
+                hand.side, reducedMotion() ? NaN : idleTime(at), {centre: bodycentre, swing: armSwing(gait, hand.side),
+                    lap: seatweight, lean: bodylean, depth: breathDepth(), sway: reducedMotion() ? 0 : 1});
             hand.holder.position.set(rest.position[0], rest.position[1], rest.position[2]);
             yawturn.setFromAxisAngle(yaxis, bodyyaw);
             swingturn.setFromAxisAngle(xaxis, rest.swing);
@@ -3652,10 +3669,18 @@ export const createAvatar = (THREE, appearance, options) => {
         const at = now();
         const still = reducedMotion();
         const turn = {yaw: 0, pitch: 0, roll: 0};
-        if (idling && !still) {
-            const idle = MOTION.idleHead(at, motionseed);
-            turn.yaw += idle.yaw;
-            turn.pitch += idle.pitch;
+        const looking = idleLooking(at);
+        if (looking > 0 && !still) {
+            const idle = MOTION.idleHead(idleTime(at), motionseed);
+            turn.yaw += idle.yaw * looking;
+            turn.pitch += idle.pitch * looking;
+            const point = glancePoint(at);
+            if (point && !lookpoint) {
+                const look = MOTION.lookAngles([h[0], h[1], h[2]], yaw, point.at);
+                const w = looking * point.weight;
+                turn.yaw += Math.max(-0.7, Math.min(0.7, look.yaw + look.shoulders)) * w;
+                turn.pitch += Math.max(-0.3, Math.min(0.3, look.pitch)) * w;
+            }
         }
         if (gesture) {
             const frame = MOTION.gestureFrame(gesture.name, at - gesture.start, gesture.options);
@@ -3734,6 +3759,94 @@ export const createAvatar = (THREE, appearance, options) => {
             result.code = 0;
             result.amount = 0;
         }
+    }
+
+    /**
+     * This person's own idle clock (ms): the time at their own pace, so a room does not breathe, sway or fidget in step.
+     *
+     * @param {number} at Now (ms).
+     * @returns {number}
+     */
+    function idleTime(at) {
+        return (at + iclock.offset) * iclock.rate;
+    }
+
+    /**
+     * How deep the breathing is now: deeper seated, half under reduced motion.
+     *
+     * @returns {number}
+     */
+    function breathDepth() {
+        const depth = BREATH_DEPTH.standing + (BREATH_DEPTH.seated - BREATH_DEPTH.standing) * seatweight;
+        return reducedMotion() ? depth / 2 : depth;
+    }
+
+    /**
+     * Note the real head's turn from a new pose: a turn of more than HEAD_STILL_TURN since the last one noted
+     * means the person is looking somewhere, and idle looking lets go at once.
+     *
+     * @param {number[]} h Head pose.
+     */
+    function noteHead(h) {
+        const q = [Number(h[3]) || 0, Number(h[4]) || 0, Number(h[5]) || 0, Number(h[6]) || 1];
+        if (headanchor) {
+            const d = Math.abs(q[0] * headanchor[0] + q[1] * headanchor[1] + q[2] * headanchor[2] + q[3] * headanchor[3]) /
+                (Math.hypot(...q) * Math.hypot(...headanchor) || 1);
+            if (2 * Math.acos(Math.min(1, d)) <= HEAD_STILL_TURN) {
+                return;
+            }
+        }
+        headanchor = q;
+        headmoved = now();
+    }
+
+    /**
+     * How much the avatar looks round by itself now (0..1): only while the real head has kept still, never in a
+     * headset (the tracked head is the person's own), under reduced motion, or while a gesture or a move turns it.
+     *
+     * @param {number} at Now (ms).
+     * @returns {number}
+     */
+    function idleLooking(at) {
+        if (!idling || reducedMotion() || lastmode === 'vr' || lastmode === 'mr' || lastmode === 'ar' || dance || gesture) {
+            return 0;
+        }
+        const k = Math.min(1, Math.max(0, (at - headmoved - HEAD_STILL_MS) / 600));
+        return k * k * (3 - 2 * k);
+    }
+
+    /**
+     * Where the avatar glances now, and how strongly: a point given by setGlance() (someone talking, someone close),
+     * else now and then the nearest point of attention (a stage, a screen), on this person's own clock.
+     *
+     * @param {number} at Now (ms).
+     * @returns {Object|null} {at: [x, y, z], weight (0..1)}
+     */
+    function glancePoint(at) {
+        if (glance) {
+            const k = Math.min(1, Math.max(0, (at - glance.since) / 400));
+            return {at: glance.at, weight: k * k * (3 - 2 * k)};
+        }
+        if (!attention.length) {
+            return null;
+        }
+        const h = lastpose.h;
+        let best = null;
+        let far = 25;
+        attention.forEach((p) => {
+            const d = Math.hypot(p[0] - h[0], p[1] - h[1], p[2] - h[2]);
+            if (d < far) {
+                far = d;
+                best = p;
+            }
+        });
+        if (!best) {
+            return null;
+        }
+        // Six seconds in nine, with a smooth turn there and back.
+        const phase = ((idleTime(at) / 9000) % 1 + 1) % 1;
+        const k = Math.min(1, Math.max(0, Math.min(phase / 0.08, (0.66 - phase) / 0.08)));
+        return k > 0 ? {at: best, weight: k * k * (3 - 2 * k)} : null;
     }
 
     /**
@@ -4086,10 +4199,13 @@ export const createAvatar = (THREE, appearance, options) => {
             return [p.x + offset.x, p.y + offset.y, p.z + offset.z];
         });
         const spec = BODIES[bodyshape] || BODIES.capsule;
-        const idle = reducedMotion() ? NaN : at;
+        // Breathing goes on under reduced motion (at half depth), the weight shift does not.
+        const idle = idleTime(at);
+        const depth = breathDepth();
+        const sway = reducedMotion() ? 0 : 1;
         const tilt = danceframe ? danceframe.tilt * danceframe.weight : 0;
         if (torso) {
-            torso.update(idle, bodylean, tilt);
+            torso.update(idle, bodylean, tilt, depth, sway);
         }
         upperbody.update({
             head: [h[0], h[1], h[2]],
@@ -4100,6 +4216,8 @@ export const createAvatar = (THREE, appearance, options) => {
             gait: gait,
             wrists: wrists,
             now: idle,
+            depth: depth,
+            sway: sway,
             lean: bodylean,
             swing: [armSwing(gait, 0), armSwing(gait, 1)],
             lap: seatweight,
@@ -4114,6 +4232,8 @@ export const createAvatar = (THREE, appearance, options) => {
                 ground: ground === null ? h[1] - STANDING_HEAD_HEIGHT : ground,
                 gait: gait,
                 now: idle,
+                depth: depth,
+                sway: sway,
                 lean: bodylean,
                 seat: seatweight > 0 ? {weight: seatweight, ground: lastseat && Number.isFinite(lastseat.ground) ?
                     lastseat.ground : ground} : null,
@@ -4384,6 +4504,7 @@ export const createAvatar = (THREE, appearance, options) => {
             lastpose = {h: pose.h, l: pose.l || null, r: pose.r || null, g: g, lv: fade(pose.lv), rv: fade(pose.rv)};
             lastmode = typeof mode === 'string' ? mode : '3d';
             posed = true;
+            noteHead(pose.h);
             applyPose();
             applyVideoState(now());
         },
@@ -4591,12 +4712,40 @@ export const createAvatar = (THREE, appearance, options) => {
         },
 
         /**
-         * The idle motion of the head (on by default for a character; breathing and blinking are always on).
+         * Idle looking: the head drifts and glances while the person's real head is still (on by default for a
+         * character; the avatar layer turns it on for the others in a live room; breathing and blinking are always on).
          *
          * @param {boolean} value
          */
         setIdle(value) {
             idling = !!value;
+        },
+
+        /**
+         * Glance at a point while idle (someone who starts talking, someone walking close), or stop (null). It is
+         * weaker than lookAt(): only while the person's real head is still, never in a headset.
+         *
+         * @param {number[]|null} point [x, y, z] (room).
+         */
+        setGlance(point) {
+            if (!Array.isArray(point) || point.length !== 3 || !point.every((v) => Number.isFinite(Number(v)))) {
+                glance = null;
+                return;
+            }
+            const p = point.map(Number);
+            const same = glance && Math.hypot(p[0] - glance.at[0], p[1] - glance.at[1], p[2] - glance.at[2]) < 0.4;
+            glance = {at: p, since: same ? glance.since : now()};
+        },
+
+        /**
+         * The room's points of attention (a stage, a lectern, a screen): an idle avatar now and then looks at the
+         * nearest within 25 m. An empty list for none.
+         *
+         * @param {Array[]} points [[x, y, z], ...] (room).
+         */
+        setAttention(points) {
+            attention = Array.isArray(points) ? points.filter((p) => Array.isArray(p) && p.length === 3 &&
+                p.every((v) => Number.isFinite(Number(v)))).map((p) => p.map(Number)).slice(0, 8) : [];
         },
 
         /**

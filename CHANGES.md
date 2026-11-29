@@ -8,6 +8,13 @@
   landing above it; you land on the nearest floor at that level.
 - **Cats on narrow stairs**: cats meeting on a narrow stair, or going up it together, no longer get caught going back
   and forth. One that cannot get on gives up the stair and goes another way.
+- **See yourself sits you down**: the first time you turn See yourself on after sitting, your avatar now sits in the
+  chair (it used to stand with its legs sunk into the seat until you turned the view off and on). Sitting down also
+  ends a dance at once. Seated characters now sit with their hands on their lap.
+- **Avatars are a little more alive**: everyone breathes at their own pace (more visibly when seated), so a room no
+  longer breathes in unison. In a live room, someone who keeps their head still for a moment looks round a little and
+  glances at whoever starts talking nearby or walks close by. The moment they turn their own head, their avatar shows
+  that again, and in a headset the tracked head is never moved. With reduced motion, avatars only breathe.
 
 ## 0.2.1 (2026-11-29) — ALPHA
 

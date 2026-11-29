@@ -191,19 +191,23 @@ export const GAIT = Object.freeze({
 /**
  * The calm idle motion at a moment, shared by the torso and the limbs so they move together.
  *
- * @param {number} now Time (ms); NaN (reduced motion) for none.
+ * @param {number} now Time (ms), the avatar's own idle clock (each person's runs at their own pace); NaN for none.
+ * @param {number} depth How deep the breathing is (1 the standard; seated deeper).
+ * @param {number} sway How much of the slow weight shift (0 none, under reduced motion).
  * @returns {Object} {rise (m, shoulders up), chest (share, chest wider), tilt (radians about the
  *     body's front-to-back axis, as Object3D.rotation.z of the torso)}
  */
-export const bodyIdle = (now) => {
+export const bodyIdle = (now, depth = 1, sway = 1) => {
     if (!Number.isFinite(now)) {
         return {rise: 0, chest: 0, tilt: 0};
     }
     const b = Math.sin((now / 1000) * (Math.PI * 2 / BREATH.period));
+    const d = Number.isFinite(Number(depth)) ? Number(depth) : 1;
+    const w = Number.isFinite(Number(sway)) ? Number(sway) : 1;
     return {
-        rise: BREATH.rise * b,
-        chest: BREATH.chest * b,
-        tilt: SHIFT.tilt * Math.sin((now / 1000) * (Math.PI * 2 / SHIFT.period)),
+        rise: BREATH.rise * b * d,
+        chest: BREATH.chest * b * d,
+        tilt: SHIFT.tilt * w * Math.sin((now / 1000) * (Math.PI * 2 / SHIFT.period)),
     };
 };
 
@@ -657,7 +661,7 @@ export const createUpperBody = (THREE, materials) => {
             const centre = state.centre || [head[0], head[1] - body.drop, head[2]];
             const half = body.length / 2 + body.radius;
             const thick = limbThickness(body.radius);
-            const idle = bodyIdle(state.now);
+            const idle = bodyIdle(state.now, state.depth, state.sway);
             const tilt = idle.tilt + (Number(state.tilt) || 0);
             const frame = (p) => bodyPoint(centre, yaw, torsoFrame(p, tilt, lean));
             const lap = clamp(Number(state.lap) || 0, 0, 1);
@@ -875,7 +879,8 @@ export const createLowerBody = (THREE, materials) => {
          * @param {Object} state {centre: [x, y, z] the body's centre, yaw, body: {radius, length},
          *     ground (y of the floor, m), gait (stepGait()) or null, now (ms, NaN for no idle
          *     motion), lean (radians), seat: {weight (0..1), ground (floor under the feet, m)} or null,
-         *     tilt (radians, a move's sideways tilt), feet: [left, right] each {at: [x, z] (room), lift (m),
+         *     tilt (radians, a move's sideways tilt), depth and sway (bodyIdle()), feet: [left, right] each
+         *     {at: [x, z] (room), lift (m),
          *     pitch (radians, toe up positive; optional, default 0), weight (0..1)} or null: a foot planted
          *     there (a move's step) instead of under the hip}
          */
@@ -884,7 +889,7 @@ export const createLowerBody = (THREE, materials) => {
             const body = state.body;
             const yaw = Number(state.yaw) || 0;
             const lean = Number(state.lean) || 0;
-            const idle = bodyIdle(state.now);
+            const idle = bodyIdle(state.now, state.depth, state.sway);
             const thick = limbThickness(body.radius);
             const gait = state.gait || null;
             const ground = Number(state.ground) || 0;
@@ -1070,9 +1075,11 @@ export const createTorso = (THREE, shape, materials, options = {}) => {
      * @param {number} now Time (ms); NaN under reduced motion.
      * @param {number} lean Radians (positive: the top forwards).
      * @param {number} tilt Radians sideways, a move's (added to the idle tilt).
+     * @param {number} depth How deep the breathing is (bodyIdle()).
+     * @param {number} sway How much of the weight shift (bodyIdle()).
      */
-    api.update = (now, lean = 0, tilt = 0) => {
-        const idle = bodyIdle(now);
+    api.update = (now, lean = 0, tilt = 0, depth = 1, sway = 1) => {
+        const idle = bodyIdle(now, depth, sway);
         group.rotation.set(-lean, 0, idle.tilt + (Number(tilt) || 0));
         group.scale.set(1 + idle.chest, 1, 1 + idle.chest);
     };

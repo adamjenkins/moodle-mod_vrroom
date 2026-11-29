@@ -1520,6 +1520,17 @@ export const moveFrame = (name, elapsed, body = {}) => {
 };
 
 /**
+ * The pace of a person's own idle clock (breathing and the weight shift): no two people breathe in step.
+ *
+ * @param {number} seed 0..1 (seedOf()).
+ * @returns {Object} {rate (0.88..1.21: a breath every 3.8 to 5.2 s), offset (ms)}
+ */
+export const idleClock = (seed) => {
+    const s = Number(seed) || 0;
+    return {rate: 0.88 + 0.33 * ((s * 7.77) % 1), offset: s * 1000003};
+};
+
+/**
  * The move to play next: one of names, never the one just played (when there is another).
  *
  * @param {string[]} names Moves to choose from.

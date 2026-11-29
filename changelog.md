@@ -15,6 +15,20 @@ All notable changes to this plugin are documented here. The format follows
   measured in space, so two cats on one stair flight see each other; the stall watch measures progress along the path
   (`pathLeft()`), so going back and forth on a narrow stair counts as stalled and the cat re-plans (another refuge or a
   rest). Node tests on a 0.6 m stair flight: head-on, three up together.
+- Avatar builder (`live/avatarmodel-lazy`): `update()` places the body from the last pose whenever no `setPose()` came
+  since the last `update()`, so an avatar posed once (See yourself's, a character at its place) finishes sitting down,
+  standing up, a raised hand and a move; `sit()` ends a standing move at once and a move's feet are ignored once a seat
+  is set. Node tests: See yourself sat and posed once (612 cases), idempotent placing (256), every move at ten phases.
+
+### Added
+- Idle life (VR Avatar): `live/avatarmotion-lazy` `idleClock(seed)` gives each person their own pace for
+  `bodyIdle(now, depth, sway)` (`live/avatarbody-lazy`): breathing deeper seated (BREATH_DEPTH), half depth and no
+  weight shift under reduced motion. Idle looking (`idleHead()`, `setIdle()`, now on for live peers and characters)
+  only after the pose's head has kept still for HEAD_STILL_MS (1.5 s) within 2°, gone at once when it turns, never in
+  vr, mr or ar mode or during a gesture or move. `setGlance(point)` (the avatar layer picks someone talking within 8 m,
+  else someone walking within 2.5 m, every 300 ms, locally) and `setAttention(points)` on the avatar and the layer.
+  Node tests: unsynchronised breathing, the real head and a headset win, idle on equals idle off for every joint but
+  the head over a minute (seated, a peer, walking), idempotent with idle on.
 
 ## [0.2.1] - 2026-11-29
 
