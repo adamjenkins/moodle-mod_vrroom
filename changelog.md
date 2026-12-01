@@ -3,6 +3,22 @@
 All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.2.4] - 2026-12-01
+
+Version 2026120100. The code of 0.2.3, marked beta (owner, 2026-12-01: "for all 6, let's switch them to beta").
+
+### Changed
+- Maturity BETA (was ALPHA) in `version.php` and in the bundled sub-plugins' `version.php`, each at version 2026120100:
+  `vrroomruntime_builtin` 0.2.4, `vrroomtemplate_gallery` 0.2.2, `vrroomtemplate_escape` 0.2.1, `vrroomtemplate_tour`
+  0.2.1, `vrroomtemplate_blank` 0.1.2, `vrroomsim_particles` 0.1.1; their `dependencies` are unchanged. README and
+  `.camp/listing.yml` say beta.
+- `tools/` is `export-ignore` (`.gitattributes`, anchored, so `runtime/builtin/tools/` stays): the off-site checker's
+  `tools/checker/standin.php` defines Moodle's own globals (`PARAM_NOTAGS`, `PARAM_TEXT`, `clean_param()`, `s()`,
+  `get_config()`, `get_string()`, `make_request_directory()`, `core_text`, `core_component`, `coding_exception`) for
+  running without a site, which a Plugins directory review flags as unprefixed names. The checker stays in the
+  repository and in CI (`tests/local/packages/checker_test.php`); `docs/makers-guide.md` section 11 and the README
+  say to run it from a git clone.
+
 ## [0.2.3] - 2026-11-29
 
 Version 2026112905 (2026112903 and 2026112904 were release candidates on the test sites only).

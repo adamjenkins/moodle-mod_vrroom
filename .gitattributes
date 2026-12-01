@@ -5,3 +5,5 @@
 .camp export-ignore
 tests export-ignore
 node_modules export-ignore
+# The off-site package checker defines stand-ins for Moodle's own functions: repository only, never on a site.
+/tools export-ignore

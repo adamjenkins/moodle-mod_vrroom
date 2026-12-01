@@ -76,7 +76,7 @@ objectives and recorded statements under *Reports* and can delete attempts there
 
 ## What is included
 
-The current release is 0.2.3 (ALPHA); `CHANGES.md` lists what it adds and its known gaps. The code includes:
+The current release is 0.2.4 (BETA); `CHANGES.md` lists what it adds and its known gaps. The code includes:
 
 - The activity with scenes, task graph (objectives and rules), attempts, grading and completion.
 - The built-in viewer for desktop and phone browsers, with WebXR for VR headsets (and AR and mixed
@@ -125,8 +125,9 @@ simulation module (sub-plugin type `vrroomsim`, installed at `mod/vrroom/sim/<na
 "Particles in a box" (`vrroomsim_particles`).
 
 To make packages by hand, read the maker's guide, [`docs/makers-guide.md`](docs/makers-guide.md). To check a package
-on your own computer, without a Moodle site, run `php tools/vrpack-check.php <file.vrpack>`: it gives the same
-refusals and warnings as an upload.
+on your own computer, without a Moodle site, run `php tools/vrpack-check.php <file.vrpack>` in a git clone of this
+repository: it gives the same refusals and warnings as an upload. The checker (`tools/`) is left out of the plugin
+package that sites install, since it stands in for a few Moodle functions to run without a site.
 
 ## Live mode
 

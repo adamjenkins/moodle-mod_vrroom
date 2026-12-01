@@ -21,7 +21,7 @@ description: |
 
   No external services: the 3D viewer (three.js) is bundled. Live mode
   connects browsers directly; STUN and TURN servers are used only if an
-  administrator adds them. Moodle 5.2 and 5.3. ALPHA.
+  administrator adds them. Moodle 5.2 and 5.3. BETA.
 labels:
   # Disclosure labels (RFC §4.7):
   #   fully-free | freemium | paid-service | external-account

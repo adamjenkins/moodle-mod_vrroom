@@ -12,8 +12,8 @@ You need:
 - a 3D program that writes glTF binary (`.glb`) files. Blender is free and does.
 - a text editor, for the `package.json` and the texts.
 - something that makes zip files (every computer has one).
-- to check your package before uploading it: PHP 8.2 or later, to run the checker that comes with VR room
-  (`tools/vrpack-check.php`; see "Check your package"). It needs no Moodle site.
+- to check your package before uploading it: PHP 8.2 or later and git, to run VR room's checker
+  (`tools/vrpack-check.php` in VR room's source repository; see "Check your package"). It needs no Moodle site.
 
 Contents:
 1. [Your first package in ten minutes](#1-your-first-package-in-ten-minutes)
@@ -52,7 +52,7 @@ Start from a package that works, the **test pump**, and change it.
    your exhibit shows.
 4. **Zip it again.** Select the *contents* of the folder (not the folder itself) and make a zip. Rename it
    `my-pump-1.0.0.vrpack`.
-5. **Check it:** `php tools/vrpack-check.php my-pump-1.0.0.vrpack` (section 11). It says
+5. **Check it:** `php moodle-mod_vrroom/tools/vrpack-check.php my-pump-1.0.0.vrpack` (section 11). It says
    `can be uploaded`, or lists what to fix.
 6. **Upload it** into an activity (section 12).
 
@@ -455,12 +455,17 @@ with the other people's avatars on top.
 
 ## 11. Check your package
 
-VR room comes with a checker that runs on your own computer, with no Moodle site: `tools/vrpack-check.php` in the
-plugin's folder. It runs VR room's own package reader, so it gives exactly the refusals and warnings an upload gives.
+VR room has a checker that runs on your own computer, with no Moodle site: `tools/vrpack-check.php` in VR room's
+source repository. It runs VR room's own package reader, so it gives exactly the refusals and warnings an upload gives.
+It is not in the plugin package that sites install (nor in the repository's "Download ZIP"), so get it with git:
 
 ```
-php tools/vrpack-check.php my-pump-1.0.0.vrpack
+git clone https://github.com/adamjenkins/moodle-mod_vrroom.git
+php moodle-mod_vrroom/tools/vrpack-check.php my-pump-1.0.0.vrpack
 ```
+
+Check out the tag of the VR room version your site runs (for example `git -C moodle-mod_vrroom checkout v0.2.4`), so the checker gives that
+version's answers.
 
 If all is well:
 
