@@ -3,6 +3,14 @@
 All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+- A twelfth built-in room, **Campsite** (`environments/builtin`, category Outdoors): a riverside camp in a mountain
+  valley with tents, a campfire, a kitchen shelter, a ranger's hut, a first-aid gazebo and a jetty, a footbridge and a
+  ford across the river, and a track up the hill to a lookout; 13 stations and four role-play pairs (camp briefing,
+  ranger, first aid, cooking). Its name, floors and role cards are in `lang/en/vrroom.php`.
+
 ## [0.2.4] - 2026-12-01
 
 Version 2026120100. The code of 0.2.3, marked beta (owner, 2026-12-01: "for all 6, let's switch them to beta").
