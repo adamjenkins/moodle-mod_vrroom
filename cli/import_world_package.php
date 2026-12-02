@@ -31,8 +31,6 @@
 
 define('CLI_SCRIPT', true);
 
-// Where the command was run from: a relative --file is read from there, whatever directory Moodle's set-up leaves.
-$startdir = getcwd();
 require(__DIR__ . '/../../../config.php');
 require_once($CFG->libdir . '/clilib.php');
 
@@ -47,7 +45,10 @@ if ($unrecognised) {
 if (!empty($options['add']) && !empty($options['replace'])) {
     cli_error('--add and --replace cannot both be given');
 }
-if ($options['file'] !== '' && $startdir !== false && !preg_match('~^(/|[A-Za-z]:[\\\\/])~', $options['file'])) {
+// Moodle's set-up moves to this script's directory (lib/setup.php); a relative --file is read from where the command was
+// run (the shell's PWD).
+$startdir = getenv('PWD');
+if ($options['file'] !== '' && $startdir !== false && $startdir !== '' && !preg_match('~^(/|[A-Za-z]:[\\\\/])~', $options['file'])) {
     $options['file'] = $startdir . DIRECTORY_SEPARATOR . $options['file'];
 }
 if ($options['help'] || (int)$options['cmid'] <= 0 || $options['file'] === '' || !is_readable($options['file'])) {

@@ -465,14 +465,6 @@ final class world_test extends \advanced_testcase {
     }
 
     /**
-     * The world with things added to the annex and files carried under files/.
-     *
-     * @param array $items Interactables added to the annex.
-     * @param array $files [files/... path => bytes]
-     * @param callable|null $tasks Gets the task graph and returns it changed.
-     * @return string The .vrpack file.
-     */
-    /**
      * A "press the plate" task on a floor plate (a prop) imports, exports and imports again; a task title with < and >
      * round-trips too.
      */
@@ -508,6 +500,14 @@ final class world_test extends \advanced_testcase {
         $this->assertStringContainsString('Press the plate', $press['title']);
     }
 
+    /**
+     * The world with things added to the annex and files carried under files/.
+     *
+     * @param array $items Interactables added to the annex.
+     * @param array $files [files/... path => bytes]
+     * @param callable|null $tasks Gets the task graph and returns it changed.
+     * @return string The .vrpack file.
+     */
     private function world_with(array $items, array $files = [], ?callable $tasks = null): string {
         return $this->world(
             function (\ZipArchive $zip) use ($files): void {
