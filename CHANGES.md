@@ -25,7 +25,11 @@ Needs Moodle 5.2 or 5.3. Upgrade VR room first, then VR avatar (`local_vravatar`
   other Creative Commons 4.0 licences, All rights reserved), and otherwise the site default, normally "Licence not
   specified". The licence is shown by Moodle's name for it, with the maker's own words beside it when they say
   something else, in the room's credits, the room editor, the room picker, the room library (linked to the licence's
-  page) and the activity's package list. Backup, restore and duplicating an activity keep it. The command-line room export keeps a room's own licence and no longer
+  page) and the activity's package list. Backup, restore and duplicating an activity keep it.
+- **Larger rooms and worlds can be uploaded.** A room's model (`room.glb`) may now be up to 30 MB, like any model in a
+  package (it was 5 MB), its walk and creature floors up to 8 MB (were 1 MB), and an environment picture or room sound
+  up to 10 MB (was 1 MB). The limits on triangles, draw calls, nodes and textures are unchanged. These are ceilings: a
+  room meant for phones on school Wi-Fi should still stay small. The command-line room export keeps a room's own licence and no longer
   turns another licence into CC BY.
 
 ### Known gaps

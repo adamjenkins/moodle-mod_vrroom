@@ -94,8 +94,8 @@ final class environment_registry {
     public const MODEL_NAME = 'room.glb';
     /** @var string[] Accepted file names of a room's preview image. */
     public const PREVIEW_NAMES = ['preview.jpg', 'preview.png', 'preview.webp'];
-    /** @var int Largest room model in bytes (5 MiB, the room standard's budget). */
-    public const MAX_MODEL_BYTES = 5242880;
+    /** @var int Largest room model in bytes: package_limits' one-model ceiling (30 MiB). */
+    public const MAX_MODEL_BYTES = \mod_vrroom\local\packages\package_limits::HARD['glb'];
     /** @var int Longest credit line in characters. */
     public const MAX_CREDIT_LENGTH = 400;
     /** @var string Sky colour of a room without one (indoor). */
@@ -106,8 +106,8 @@ final class environment_registry {
     public const BUILTIN_DIR = 'environments/builtin';
     /** @var string Pattern of a walk mesh file name (a file in the room's own folder). */
     public const WALK_PATTERN = '/^[a-z0-9][a-z0-9_-]{0,39}\.glb$/';
-    /** @var int Largest walk mesh in bytes (1 MiB). */
-    public const MAX_WALK_BYTES = 1048576;
+    /** @var int Largest walk or creature floor in bytes: package_limits' walk ceiling (8 MiB). */
+    public const MAX_WALK_BYTES = \mod_vrroom\local\packages\package_limits::HARD['walk'];
 
     /** @var string[] Optional floor keys a room keeps working without: an error in them leaves the room flat. */
     public const FLOOR_KEYS = ['walk', 'levels', 'links'];
@@ -118,8 +118,8 @@ final class environment_registry {
     public const AMBIENT_PATTERN = '/^[a-z0-9][a-z0-9_-]{0,39}\.(ogg|mp3|wav)$/';
     /** @var string Pattern of an environment map image file name (a file in the room's own folder). */
     public const ENV_PATTERN = '/^[a-z0-9][a-z0-9_-]{0,39}\.(jpg|jpeg|png)$/';
-    /** @var int Largest ambient sound or environment map in bytes (1 MiB). */
-    public const MAX_EXTRA_BYTES = 1048576;
+    /** @var int Largest ambient sound or environment map in bytes: package_limits' picture ceiling (10 MiB). */
+    public const MAX_EXTRA_BYTES = \mod_vrroom\local\packages\package_limits::HARD['image'];
     /** @var float How far in metres an opening view's eye point may lie above bounds.max in y. */
     public const VIEW_EYE_ALLOWANCE = 2.0;
     /** @var float Default ambient sound gain. */

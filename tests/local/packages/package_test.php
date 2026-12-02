@@ -328,6 +328,32 @@ final class package_test extends \advanced_testcase {
         $this->assertSame('No licence stated.', room_exporter::licence_notice(''));
     }
 
+    /**
+     * A room's model is held to the one-model ceiling (30 MiB; it was 5 MiB), its walk floor to 8 MiB and an
+     * environment picture to 10 MiB (were 1 MiB), from package_limits alone (owner, 2026-12-02: "not just rooms,
+     * worlds"): the owner's 160,000-triangle courtyard is about 8.5 MB.
+     */
+    public function test_room_size_ceilings(): void {
+        $this->resetAfterTest();
+        $this->assertSame(package_limits::HARD['glb'], environment_registry::MAX_MODEL_BYTES);
+        $this->assertSame(31457280, environment_registry::MAX_MODEL_BYTES);
+        $this->assertSame(package_limits::HARD['walk'], environment_registry::MAX_WALK_BYTES);
+        $this->assertSame(8388608, environment_registry::MAX_WALK_BYTES);
+        $this->assertSame(package_limits::HARD['image'], environment_registry::MAX_EXTRA_BYTES);
+        $read = package_reader::read($this->cafe(), make_request_directory());
+        $this->assertTrue($read['ok']);
+        $this->assertSame('walk.glb', $read['room']['walk'] ?? null, 'the café package has a walk floor');
+        $sizes = array_map(fn($file) => (int)filesize($file), $read['files']);
+        $check = function (array $changes) use ($read, $sizes): string {
+            $source = new package_file_source('cafe-bar', array_merge($sizes, $changes));
+            return implode('; ', environment_registry::check_package_room('cafe-bar', $read['room'], $source));
+        };
+        $this->assertSame('', $check(['room.glb' => 8_500_000, 'walk.glb' => 6_000_000]));
+        $this->assertSame('', $check(['room.glb' => 31457280, 'walk.glb' => 8388608]));
+        $this->assertStringContainsString('file is larger than 31457280 bytes', $check(['room.glb' => 31457281]));
+        $this->assertStringContainsString('walk is larger than 8388608 bytes', $check(['walk.glb' => 8388609]));
+    }
+
     public function test_external_uri_refused(): void {
         $zip = $this->broken(fn($z) => $z->addFromString('room.glb', self::glb(['asset' => ['version' => '2.0'],
             'buffers' => [['uri' => 'https://example.invalid/room.bin', 'byteLength' => 4]]])));

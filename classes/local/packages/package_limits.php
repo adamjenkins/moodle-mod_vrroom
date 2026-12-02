@@ -35,9 +35,14 @@ final class package_limits {
         'total' => 262144000,
         'ratio' => 100,
         'entries' => 300,
-        // One model (room.glb itself keeps the room standard's 5 MiB, environment_registry::MAX_MODEL_BYTES).
+        // One model, a room's room.glb included (environment_registry::MAX_MODEL_BYTES is this): a ceiling for large
+        // rooms and outdoor worlds, not a recommendation; a room for phones on school Wi-Fi should stay far smaller.
         'glb' => 31457280,
+        // One picture; also a room's environment map or ambient sound (environment_registry::MAX_EXTRA_BYTES).
         'image' => 10485760,
+        // A walk or creature floor (environment_registry::MAX_WALK_BYTES): about 32 bytes a triangle, so some 260,000
+        // triangles, enough for a 100 m maze on several levels.
+        'walk' => 8388608,
         'text' => 262144,
         // What a stand-alone headset draws at frame rate with the avatars on top.
         'triangles' => 1500000,

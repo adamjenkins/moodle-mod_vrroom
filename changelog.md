@@ -50,6 +50,15 @@ Version 2026120200 (the bundled `vrroomruntime_builtin` 0.2.5 too; the other sub
   `package_store::licence_html()`, the Creative Commons ids linked) and the activity's package list names each
   package's licence (`licence_label()`, `licenceallrightsreserved`).
 
+### Changed
+- Room file ceilings (owner, 2026-12-02: "I'm talking about serious, not just rooms, worlds"): `room.glb` is held to
+  `package_limits::HARD['glb']` (30 MiB; `environment_registry::MAX_MODEL_BYTES` was 5 MiB and is now that value),
+  walk and creature floors to the new `package_limits::HARD['walk']` (8 MiB, about 260,000 triangles at the 32 bytes
+  a triangle the built-in walk meshes measure; `MAX_WALK_BYTES` was 1 MiB), and an environment map or ambient sound to
+  `HARD['image']` (10 MiB; `MAX_EXTRA_BYTES` was 1 MiB). One source for each number; the same checks apply to the
+  rooms of installed packs and to restored packages. Triangles, draw calls, nodes and texture budgets are unchanged.
+  The `.vrpack` itself stays at 50 MB (or less where a site sets `packagemaxsize`), which can bind first.
+
 ### Fixed
 - The command-line room export (`cli/export_room_package.php`, `room_exporter`) wrote any licence other than the three
   Creative Commons ones as `CC-BY-4.0`. It now carries the room's licence as it is (`room_exporter::licence_notice()`:

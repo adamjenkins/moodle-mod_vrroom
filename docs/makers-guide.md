@@ -369,7 +369,10 @@ every key in use. The main ones:
 | `view`, `sky`, `lights`, `lightmap`, `env` | How the room is lit and what is outside it |
 
 - **Texts:** the names of places, levels and seat labels are text keys, in `lang/en.json` like any other.
-- **Size:** `room.glb` may be at most 5 MiB.
+- **Size:** `room.glb` may be at most 30 MB, like any model, and `walk.glb` and `floor.glb` at most 8 MB each; an
+  environment picture is a picture (10 MB). These are ceilings for large rooms and outdoor worlds, not targets: a room
+  meant for phones on school Wi-Fi should stay small (the built-in rooms' models are 2 to 11 MB), and the whole
+  `.vrpack` must still fit its own limit (section 9).
 - **Check against a working room:** the checker runs the same checks as a site does on a built-in room, and names the
   key and the problem.
 
@@ -415,15 +418,17 @@ module `particles` draws the gas and the piston inside `sim.box` (section 6.9). 
 
 ## 9. Budgets and limits
 
-The limits keep a room loading in seconds on a phone on school Wi-Fi, and drawing smoothly on a stand-alone headset
-with the other people's avatars on top.
+The limits are ceilings, not targets. The size limits allow large rooms and outdoor worlds; a room meant for phones on
+school Wi-Fi should stay well under them so it loads in seconds. The triangle, draw-call, node and texture limits keep
+a room drawing smoothly on a stand-alone headset with the other people's avatars on top.
 
 | What | Most |
 |---|---|
 | The `.vrpack` file | 50 MB (a site may set less) |
 | Everything unpacked | 250 MB, and no file packed more than 100 times smaller than it is |
 | Files in the package | 300 |
-| One model (`.glb`) | 30 MB (a room's `room.glb`: 5 MiB) |
+| One model (`.glb`), a room's `room.glb` included | 30 MB |
+| A walk or creature floor (`walk.glb`, `floor.glb`) | 8 MB |
 | One picture | 10 MB |
 | One text file | 256 KB |
 | Triangles | 1,500,000 |
