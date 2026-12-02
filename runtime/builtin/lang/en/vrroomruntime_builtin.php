@@ -436,6 +436,7 @@ $string['questionsclosedshort'] = 'questions closed';
 $string['questionsopened'] = 'Questions are open';
 $string['resetroom'] = 'Reset this room\'s puzzle';
 $string['resetroomdone'] = 'The room\'s things, plates and doors are back where they started, for everyone here.';
+$string['resetroompreview'] = 'In a live room the puzzle is reset for everyone, so it is done from Preview: open the activity\'s preview and use this button there.';
 $string['retrynotice'] = 'That is not right yet. You can try again.';
 $string['rolebadge'] = 'Your role: {$a}';
 $string['rolecardclose'] = 'Close the role card';

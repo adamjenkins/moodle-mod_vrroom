@@ -191,6 +191,34 @@ final class handler_test extends \advanced_testcase {
     }
 
     /**
+     * A plate (a physical prop, 0.2.6) pressed down is a known object: its "interacted" is stored; a prop that is not
+     * a plate is not.
+     *
+     * @return void
+     */
+    public function test_plate_prop_is_a_known_object(): void {
+        global $DB;
+        $fx = $this->setup_activity();
+        $row = $DB->get_record('vrroom_scenes', ['vrroomid' => $fx->vrroom->id], '*', IGNORE_MULTIPLE);
+        $scene = json_decode($row->scenejson, true);
+        $scene['props'][] = ['id' => 'tub', 'shape' => 'box', 'position' => [0, 0, 0],
+            'physics' => ['body' => 'fixed', 'plate' => ['weight' => 3, 'opens' => []]]];
+        $scene['props'][] = ['id' => 'shelf', 'shape' => 'box', 'position' => [1, 0, 0]];
+        $DB->set_field('vrroom_scenes', 'scenejson', json_encode($scene), ['id' => $row->id]);
+        [$attempt] = attempt_manager::start_or_resume($fx->cm, $fx->vrroom, (int)$fx->student->id);
+        $this->setUser($fx->student);
+        $iri = fn(string $id) => iri::for_object((int)$fx->cm->id, 'object', $fx->sceneid, $id);
+        $result = handler::create('mod_vrroom')->process_statements([
+            $this->statement($fx->student, 'interacted', $iri('tub'), (int)$attempt->id),
+            $this->statement($fx->student, 'interacted', $iri('shelf'), (int)$attempt->id),
+        ]);
+        $this->assertTrue($result[0]);
+        $this->assertFalse($result[1]);
+        $this->assertTrue($DB->record_exists('vrroom_events', ['attemptid' => $attempt->id, 'verb' => 'interacted',
+            'objectid' => 'tub']));
+    }
+
+    /**
      * Core refuses a statement whose actor is not the current user.
      *
      * @return void

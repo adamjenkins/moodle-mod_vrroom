@@ -665,6 +665,9 @@ export const createCharacters = (THREE, env) => {
         if (typeof env.publish === 'function') {
             env.publish(null);
         }
+        talkers.clear();
+        faces.clear();
+        seengesture.clear();
     };
 
     const personOf = (object) => {
@@ -965,6 +968,46 @@ export const createCharacters = (THREE, env) => {
             } else if (!on && talkers.get(id) === who) {
                 talkers.delete(id);
             }
+        },
+
+        /**
+         * Whether a standing or sitting character of this room has this id (the world's intents name only those).
+         *
+         * @param {string} id
+         * @returns {boolean}
+         */
+        knows: (id) => people.some((q) => q.data.id === id && !q.patrol),
+
+        /**
+         * Where a character stands ([x, y, z] in the room), or null.
+         *
+         * @param {string} id
+         * @returns {number[]|null}
+         */
+        placeOf: (id) => {
+            const person = people.find((q) => q.data.id === id);
+            return person ? person.at.slice(0, 3) : null;
+        },
+
+        /**
+         * Who is talking to a character ('me', a peer id, or '').
+         *
+         * @param {string} id
+         * @returns {string}
+         */
+        talkerOf: (id) => talkers.get(id) || '',
+
+        /**
+         * Forget the talkers who are no longer in the room (the driver's record).
+         *
+         * @param {Set} present The peer ids in the room.
+         */
+        keepTalkers(present) {
+            talkers.forEach((who, id) => {
+                if (who !== 'me' && !present.has(who)) {
+                    talkers.delete(id);
+                }
+            });
         },
 
         /**

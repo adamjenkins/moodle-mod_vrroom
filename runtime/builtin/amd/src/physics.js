@@ -219,6 +219,8 @@ export const createPhysics = (THREE, options = {}) => {
     const people = new Map();
     // Plates pressed so far in this room (a plate's first press records 'interacted').
     const pressedonce = new Set();
+    // Where each physical thing stood when its room was first built (a reset puts it back there).
+    const starts = new WeakMap();
     const tmpq = new THREE.Quaternion();
     const tmpv = new THREE.Vector3();
 
@@ -435,9 +437,10 @@ export const createPhysics = (THREE, options = {}) => {
      *
      * @param {Object} handle The room (scenebuilder handle: items, props, root).
      * @param {Object} doc The scene document.
+     * @param {Object} [how] {restart: true} puts every thing back where it stood when the room was first built.
      * @returns {Promise<boolean>} whether it has physical things
      */
-    const load = (handle, doc) => {
+    const load = (handle, doc, how = {}) => {
         dispose();
         const mine = ++token;
         if (!hasPhysics(doc) || !handle) {
@@ -473,6 +476,13 @@ export const createPhysics = (THREE, options = {}) => {
             handle.root.updateMatrixWorld(true);
             const toLocal = handle.root.matrixWorld.clone().invert();
             things.forEach((t) => {
+                const start = starts.get(t.object);
+                if (!start) {
+                    starts.set(t.object, {p: t.object.position.clone(), q: t.object.quaternion.clone()});
+                } else if (how.restart) {
+                    t.object.position.copy(start.p);
+                    t.object.quaternion.copy(start.q);
+                }
                 t.object.updateMatrixWorld(true);
                 region.union(new THREE.Box3().setFromObject(t.object).applyMatrix4(toLocal));
                 if (t.settings.set) {
@@ -1039,7 +1049,7 @@ export const createPhysics = (THREE, options = {}) => {
                 if (holder && e.holder !== holder) {
                     e.holder = holder;
                     e.body.setBodyType(R.RigidBodyType.KinematicPositionBased, true);
-                } else if (!holder && e.holder && e.holder !== 'me') {
+                } else if (!holder && e.holder) {
                     e.holder = '';
                     e.body.setBodyType(authority ? R.RigidBodyType.Dynamic : R.RigidBodyType.KinematicPositionBased, true);
                 }
@@ -1053,7 +1063,7 @@ export const createPhysics = (THREE, options = {}) => {
          * @returns {Object} {plates: {id: 1}, fills: {key: n}}
          */
         state() {
-            const out = {plates: {}, fills: {}};
+            const out = {plates: Object.create(null), fills: Object.create(null)};
             plates.forEach((p, id) => {
                 if (p.down) {
                     out.plates[id] = 1;
@@ -1076,12 +1086,12 @@ export const createPhysics = (THREE, options = {}) => {
             if (!s || typeof s !== 'object') {
                 return;
             }
-            const down = s.plates && typeof s.plates === 'object' ? s.plates : {};
-            plates.forEach((p, id) => setPlate(id, !!down[id]));
-            const fills = s.fills && typeof s.fills === 'object' ? s.fills : {};
+            const own = (o, key) => (o && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, key) ? o[key] : 0);
+            plates.forEach((p, id) => setPlate(id, !!own(s.plates, id)));
             bodies.forEach((e) => {
-                if (e.settings.container && (fills[e.key] || 0) !== e.fills) {
-                    setFills(e.key, fills[e.key] || 0);
+                const n = Number(own(s.fills, e.key)) || 0;
+                if (e.settings.container && n !== e.fills) {
+                    setFills(e.key, n);
                 }
             });
         },

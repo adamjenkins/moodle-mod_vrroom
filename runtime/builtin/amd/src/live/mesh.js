@@ -47,8 +47,17 @@ const POSE_BUFFER_LIMIT = 16384;
 /** Pose messages accepted per peer per second. */
 const MAX_POSE_PER_SECOND = 30;
 
-/** Most state messages (states and world messages, "world1") accepted from one peer per second. */
+/** Most state messages accepted from one peer per second (before decoding; world messages included). */
 const MAX_STATE_PER_SECOND = 80;
+
+/**
+ * Most world messages ("world1") accepted from one peer per second: their own share, so that a busy world never
+ * crowds out a peer's ordinary state (its room, microphone) and an "aw".
+ */
+const MAX_WORLD_PER_SECOND = 45;
+
+/** Most ordinary states accepted from one peer per second, apart from world messages. */
+const MAX_PLAIN_STATE_PER_SECOND = 35;
 
 /** Local ICE candidates are batched for this long (ms). */
 const CANDIDATE_BATCH_DELAY = 100;
@@ -278,6 +287,8 @@ class Link {
         this.watchdog = null;
         this.posetimes = [];
         this.statetimes = [];
+        this.worldtimes = [];
+        this.plaintimes = [];
         this.pc = new mesh.PeerConnection({iceServers: mesh.iceservers, iceTransportPolicy: 'all'});
         this.channels = {
             pose: this.pc.createDataChannel('pose', CHANNELS.pose),
@@ -720,13 +731,38 @@ class Link {
      * @returns {boolean}
      */
     acceptState(now) {
-        while (this.statetimes.length && now - this.statetimes[0] >= 1000) {
-            this.statetimes.shift();
+        return Link.within(this.statetimes, now, MAX_STATE_PER_SECOND);
+    }
+
+    /**
+     * Whether a decoded state message from this peer may be taken now: world messages and ordinary states each have
+     * their own share of the second.
+     *
+     * @param {number} now Milliseconds.
+     * @param {boolean} world Whether it is a world message.
+     * @returns {boolean}
+     */
+    acceptKind(now, world) {
+        return world ? Link.within(this.worldtimes, now, MAX_WORLD_PER_SECOND)
+            : Link.within(this.plaintimes, now, MAX_PLAIN_STATE_PER_SECOND);
+    }
+
+    /**
+     * Count a message in a one-second window, if the window has room.
+     *
+     * @param {number[]} times The window's times (changed).
+     * @param {number} now Milliseconds.
+     * @param {number} most
+     * @returns {boolean}
+     */
+    static within(times, now, most) {
+        while (times.length && now - times[0] >= 1000) {
+            times.shift();
         }
-        if (this.statetimes.length >= MAX_STATE_PER_SECOND) {
+        if (times.length >= most) {
             return false;
         }
-        this.statetimes.push(now);
+        times.push(now);
         return true;
     }
 
@@ -1381,6 +1417,9 @@ class MeshTransport extends Transport {
         }
         const message = decode(channel, data);
         if (!message) {
+            return;
+        }
+        if (channel === 'state' && !link.acceptKind(Date.now(), message.t === 'w')) {
             return;
         }
         this.emit('message', {peerid: link.peerid, channel: channel, message: message});

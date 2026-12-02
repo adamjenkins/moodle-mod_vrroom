@@ -336,16 +336,21 @@ export const createCarry = (THREE, o) => {
         },
 
         /**
-         * Someone else has the thing this visitor took (the authority's first-grab rule).
+         * The thing this visitor took is someone else's (the authority's first-grab rule), or nobody's (the authority
+         * never had the grab).
          *
          * @param {string} key
-         * @param {string} name Their name.
+         * @param {string} name Their name ('' nobody, or not known).
          */
         lost(key, name) {
             if (held && held.key === key) {
                 held = null;
             }
-            o.say('carrysomeonehas', name);
+            if (name) {
+                o.say('carrysomeonehas', name);
+            } else {
+                o.say('carrydropped');
+            }
         },
 
         /**

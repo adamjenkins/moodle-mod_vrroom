@@ -235,6 +235,8 @@ class LiveController extends Emitter {
         // Shared actors' driver (live/driver): when each peer last sent actors, and this tab's visibility.
         this.actorsat = new Map();
         this.tabhidden = false;
+        // Not ready to drive (live/worldsync: away, or new to the room without its snapshot yet).
+        this.notready = false;
         this.tabbackat = 0;
         this.joinedat = 0;
         this.firstseen = new Map();
@@ -1358,6 +1360,44 @@ class LiveController extends Emitter {
     }
 
     /**
+     * This browser cannot drive now, or can again (live/worldsync: its headset is off, its frames are too slow, or it
+     * is new to the room and has not had the room's state yet). Like a hidden tab: it stops sending the actors it
+     * drives, the shared rule passes it over, and back, it follows for a moment before driving.
+     *
+     * @param {boolean} on
+     */
+    setNotReady(on) {
+        if (this.notready === !!on) {
+            return;
+        }
+        this.notready = !!on;
+        if (on) {
+            this.setActors(null);
+        } else {
+            this.tabbackat = Date.now();
+        }
+    }
+
+    /**
+     * When this browser joined the live room (ms, 0 when not joined).
+     *
+     * @returns {number}
+     */
+    joinedAt() {
+        return this.joined ? this.joinedat || 0 : 0;
+    }
+
+    /**
+     * This browser's kind in the live room: 'attempt' or 'preview', '' when not joined.
+     *
+     * @returns {string}
+     */
+    selfKind() {
+        const self = this.joined && this.transport ? this.transport.getSelf() : null;
+        return self ? String(self.kind || '') : '';
+    }
+
+    /**
      * Whether the transport carries the shared actors ("actors1"; the built-in mesh always does).
      *
      * @returns {boolean}
@@ -1383,7 +1423,8 @@ class LiveController extends Emitter {
             const state = this.peerstates.get(peer.peerid);
             return peer.connected !== false && state && state.sc === sceneid;
         }).map((peer) => ({peerid: peer.peerid, actorsat: this.actorsat.get(peer.peerid) || 0}));
-        return chooseDriver({self: self.peerid, hidden: this.tabhidden, backat: this.tabbackat, peers: peers, now: Date.now(),
+        return chooseDriver({self: self.peerid, hidden: this.tabhidden || this.notready, backat: this.tabbackat, peers: peers,
+            now: Date.now(),
             joinedat: this.joinedat || 0});
     }
 
@@ -1424,13 +1465,23 @@ class LiveController extends Emitter {
      * @returns {number}
      */
     peersIn(sceneid) {
+        return this.peerIdsIn(sceneid).length;
+    }
+
+    /**
+     * The peer ids of the others in a room now.
+     *
+     * @param {string} sceneid
+     * @returns {string[]}
+     */
+    peerIdsIn(sceneid) {
         if (!this.joined || !this.transport) {
-            return 0;
+            return [];
         }
         return this.transport.getPeers().filter((peer) => {
             const state = this.peerstates.get(peer.peerid);
             return peer.connected !== false && state && state.sc === sceneid;
-        }).length;
+        }).map((peer) => peer.peerid);
     }
 
     /**

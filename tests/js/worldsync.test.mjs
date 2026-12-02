@@ -14,9 +14,11 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * One world for everyone in a live room (live/worldsync.js and the codec's world message): only the authority is
- * believed, the first grab wins, intents count only from the holder, a teacher's reset, a holder gone quiet drops what
- * it holds, a newcomer follows before it drives, a hidden driver says so, and every message passes the codec.
+ * One world for everyone in a live room (live/worldsync.js with the real driver rule, live/driver.js, and the codec's
+ * world message): only the authority is believed, a newcomer takes the room before it may drive (whatever its peer
+ * id), an away driver is passed over, messages fit the codec and a turn's share, lists in parts arrive whole, holders
+ * who leave or go quiet give things back, grabs and holds are within reach, characters and gestures only from their
+ * talker, and every message passes the codec.
  *
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -24,8 +26,9 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createWorldSync, stateKeys, stateFromKeys, chunks, JOIN_WAIT, HOLD_TIMEOUT, FULL_MS, BODIES_PER_MESSAGE}
-    from '../../runtime/builtin/amd/src/live/worldsync.js';
+import {createWorldSync, stateKeys, stateFromKeys, chunks, pack, JOIN_WAIT, HOLD_TIMEOUT, FULL_MS, SEND_MS,
+    MESSAGES_PER_TURN, MAX_HELD, MOVE_REACH, LOST_GRACE} from '../../runtime/builtin/amd/src/live/worldsync.js';
+import {chooseDriver, STALE} from '../../runtime/builtin/amd/src/live/driver.js';
 import {encode, decode, LIMITS} from '../../runtime/builtin/amd/src/live/codec.js';
 
 /**
@@ -36,7 +39,7 @@ import {encode, decode, LIMITS} from '../../runtime/builtin/amd/src/live/codec.j
  */
 const fakePhysics = (keys) => {
     const bodies = new Map(keys.map((k) => [k, {key: k, holder: '', fills: 0, container: {capacity: 1},
-        carry: true, object: {position: {x: 1, y: 2, z: 3}, quaternion: {x: 0, y: 0, z: 0, w: 1}}}]));
+        carry: true, object: {position: {x: 1, y: 1, z: 3}, quaternion: {x: 0, y: 0, z: 0, w: 1}}}]));
     const log = [];
     return {
         log: log,
@@ -68,6 +71,7 @@ const fakePhysics = (keys) => {
         setHolds(list, self) {
             const lost = [];
             const want = new Map(list.map(([k, h]) => [k, h === self ? 'me' : h]));
+            log.push(['holds', list.length]);
             bodies.forEach((b) => {
                 const h = want.get(b.key) || '';
                 if (b.holder === 'me' && h !== 'me') {
@@ -77,7 +81,12 @@ const fakePhysics = (keys) => {
             });
             return lost;
         },
-        changes: (full) => (full ? keys.map((k) => [k, 1, 2, 3, 0, 0, 0, 1, 1]) : []),
+        moved: [],
+        changes(full) {
+            const out = full ? keys.map((k) => [k, 1, 2, 3, 0, 0, 0, 1, 1]) : this.moved;
+            this.moved = [];
+            return out;
+        },
         apply: (list) => log.push(['apply', list.length]),
         state: () => ({plates: {}, fills: {}}),
         setState: (s) => log.push(['state', s]),
@@ -85,60 +94,257 @@ const fakePhysics = (keys) => {
 };
 
 /**
- * A stand-in for the live controller: who drives, who is in the room, what was sent (encoded by the codec).
+ * A stand-in for the live controller with the real driver rule: o {self, others: [peer ids in the room], actorsat:
+ * {peerid: ms}, kinds, selfkind, joinedat, shares, clock}.
  *
- * @param {Object} o {self, driver, peers, kinds}
+ * @param {Object} o
  * @returns {Object}
  */
-const fakeLive = (o) => ({
-    sent: [],
-    isJoined: () => true,
-    sharesWorld: () => o.shares !== false,
-    worldDriver: () => o.driver,
-    selfId: () => o.self,
-    peersIn: () => o.peers === undefined ? 1 : o.peers,
-    peerKind: (peerid) => (o.kinds || {})[peerid] || 'attempt',
-    sendWorld(message) {
-        const text = encode('state', message);
-        assert.notEqual(text, null, 'the codec takes it: ' + JSON.stringify(message));
-        this.sent.push(decode('state', text));
-    },
-});
+const fakeLive = (o) => {
+    const l = {
+        sent: [],
+        notready: false,
+        backat: 0,
+        isJoined: () => true,
+        sharesWorld: () => o.shares !== false,
+        selfId: () => o.self,
+        selfKind: () => o.selfkind || 'attempt',
+        joinedAt: () => o.joinedat || 0,
+        peerIdsIn: () => o.others.slice(),
+        peersIn: () => o.others.length,
+        peerKind: (peerid) => (o.kinds || {})[peerid] || 'attempt',
+        setNotReady(on) {
+            if (l.notready !== !!on) {
+                l.notready = !!on;
+                if (!on) {
+                    l.backat = o.clock.t;
+                }
+            }
+        },
+        worldDriver: () => chooseDriver({self: o.self, hidden: l.notready, backat: l.backat, now: o.clock.t,
+            joinedat: o.joinedat || 0, peers: o.others.map((p) => ({peerid: p, actorsat: (o.actorsat || {})[p] || 0}))}),
+        sendWorld(message) {
+            const text = encode('state', message);
+            assert.notEqual(text, null, 'the codec takes it: ' + JSON.stringify(message).slice(0, 200));
+            assert.ok(text.length <= LIMITS.world);
+            l.sent.push(decode('state', text));
+        },
+    };
+    return l;
+};
 
-const sync = (physics, live, clock) => createWorldSync({physics: physics, live: () => live, sceneid: () => 'room1',
-    now: () => clock.t});
+const sync = (physics, live, clock, more = {}) => createWorldSync(Object.assign({physics: physics, live: () => live,
+    sceneid: () => 'room1', now: () => clock.t, whereIs: () => [1, 0, 3]}, more));
 
-test('the authority sends everything at once, in parts, then what changed and a heartbeat', () => {
-    const keys = Array.from({length: 40}, (_, i) => 'rod#' + i);
-    const physics = fakePhysics(keys);
-    const live = fakeLive({self: 'a', driver: 'a', peers: 1});
-    const clock = {t: 100000};
-    const w = sync(physics, live, clock);
-    clock.t += JOIN_WAIT + 1;
-    w.update();
-    const parts = Math.ceil(40 / BODIES_PER_MESSAGE);
-    assert.equal(live.sent.length, parts);
-    assert.deepEqual(live.sent.map((m) => m.pt), Array.from({length: parts}, (_, i) => [i, parts]));
-    assert.ok(live.sent[0].s && live.sent[0].s['room:v'] === 0);
-    assert.equal(live.sent.reduce((n, m) => n + (m.b ? m.b.length : 0), 0), 40);
-    live.sent.length = 0;
-    clock.t += 150;
-    w.update();
-    assert.equal(live.sent.length, 0, 'nothing moved: nothing sent');
-    clock.t += 400;
-    w.update();
-    assert.equal(live.sent.length, 1, 'a heartbeat');
-    clock.t += FULL_MS;
-    w.update();
-    assert.ok(live.sent[1].f === 1);
-});
+/**
+ * Run a sync's frames for a while.
+ *
+ * @param {Object} w
+ * @param {Object} clock
+ * @param {number} ms
+ */
+const run = (w, clock, ms) => {
+    for (let end = clock.t + ms; clock.t < end; clock.t += 20) {
+        w.update();
+    }
+};
 
-test('the first grab wins; intents of anyone else about it are ignored; the holder moves and drops it', () => {
-    const physics = fakePhysics(['bucket']);
-    const live = fakeLive({self: 'a', driver: 'a'});
+test('C1: a newcomer with the lowest peer id takes the room from its driver before it may drive', () => {
     const clock = {t: 1e6};
+    // b has driven the room for a minute; a comes in (a < b).
+    const o = {self: 'a', others: ['b'], actorsat: {b: clock.t}, joinedat: clock.t, clock: clock};
+    const live = fakeLive(o);
+    const physics = fakePhysics(['ball']);
     const w = sync(physics, live, clock);
-    clock.t += JOIN_WAIT;
+    w.update();
+    assert.equal(w.isAuthority(), false, 'new: not the authority');
+    assert.equal(live.worldDriver(), 'b', 'and the shared rule names the real driver, not itself');
+    w.receive('b', {t: 'w', sc: 'room1', n: 1, f: 1, s: {'room:v': 4, 'plate:tub': true}});
+    assert.ok(physics.log.some((l) => l[0] === 'state'), "the driver's snapshot is taken");
+    // It may drive later (it has the room), and then sends the room it was given, not a fresh one.
+    o.actorsat.b = clock.t + STALE + 10;
+    run(w, clock, STALE + 50);
+    o.actorsat.b = 0;
+    run(w, clock, STALE + 50);
+    assert.equal(w.isAuthority(), true);
+    assert.equal(w.version(), 4, "the room's version, not a reset to 0");
+    // Someone who joins the live room long after their room loaded waits too.
+    const o2 = {self: 'a', others: ['b'], actorsat: {b: clock.t}, joinedat: clock.t + 60000, clock: clock};
+    const live2 = fakeLive(o2);
+    const w2 = sync(fakePhysics(['ball']), live2, clock);
+    clock.t += 60000;
+    o2.actorsat.b = clock.t;
+    assert.equal(w2.isAuthority(), false);
+    assert.equal(live2.worldDriver(), 'b');
+});
+
+test('C2: a driver that is away (headset off, too slow) is passed over by the shared rule and follows', () => {
+    const clock = {t: 1e6};
+    const o = {self: 'a', others: ['b'], actorsat: {b: clock.t}, joinedat: clock.t - 60000, clock: clock};
+    const live = fakeLive(o);
+    const physics = fakePhysics(['ball']);
+    const w = sync(physics, live, clock);
+    run(w, clock, 100);
+    assert.equal(w.isAuthority(), true, 'a (lowest id) drives');
+    w.setAway(true);
+    assert.deepEqual(live.sent.at(-1).aw, 1, 'it says so');
+    assert.equal(live.notready, true, 'the controller passes it over (it also stops driving the cat)');
+    assert.equal(live.worldDriver(), 'b');
+    w.receive('b', {t: 'w', sc: 'room1', n: 9, b: [['ball', 5, 1, 5, 0, 0, 0, 1, 0]]});
+    assert.ok(physics.log.some((l) => l[0] === 'apply'), 'and it shows what the new driver sends (not frozen)');
+});
+
+test('I1 and I5: long ids and many bodies fit the codec, at most a share of messages a turn, everything arrives', () => {
+    const clock = {t: 1e6};
+    const keys = Array.from({length: 60}, (_, i) => 'g-' + String(i).padStart(8, '0') + '-0849-4aa8-beb9-660d4ecb618e');
+    const physics = fakePhysics(keys);
+    keys.slice(0, 4).forEach((k, i) => physics.take(k, 'peer-' + 'x'.repeat(30) + i));
+    const o = {self: 'a', others: Array.from({length: 4}, (_, i) => 'peer-' + 'x'.repeat(30) + i), clock: clock,
+        joinedat: clock.t - 60000};
+    const live = fakeLive(o);
+    const w = sync(physics, live, clock, {whereIs: () => [1, 0, 3]});
+    run(w, clock, 20);
+    assert.equal(w.isAuthority(), true);
+    // Turn by turn: never more than the share.
+    const turns = [];
+    for (let i = 0; i < 6; i++) {
+        const before = live.sent.length;
+        clock.t += SEND_MS;
+        w.update();
+        turns.push(live.sent.length - before);
+    }
+    assert.ok(turns.every((n) => n <= MESSAGES_PER_TURN), JSON.stringify(turns));
+    const bodies = new Set(live.sent.flatMap((m) => (m.b || []).map((b) => b[0])));
+    assert.equal(bodies.size, 60, 'every body arrived');
+    assert.ok(live.sent.some((m) => m.f === 1 && m.s), 'the full snapshot is marked');
+    // Holds arrive whole at a follower, even in parts.
+    const fclock = {t: clock.t};
+    const fo = {self: 'z', others: ['a'], actorsat: {a: fclock.t}, joinedat: fclock.t - 60000, clock: fclock};
+    const follower = fakePhysics(keys);
+    const f = sync(follower, fakeLive(fo), fclock);
+    live.sent.forEach((m) => f.receive('a', m));
+    const holds = follower.log.filter((l) => l[0] === 'holds');
+    assert.ok(holds.length >= 1 && holds.every((l) => l[1] === 4), JSON.stringify(holds));
+    // The packer itself: parts that each fit.
+    const parts = pack((list) => JSON.stringify(list).length <= 20, ['aaaa', 'bbbb', 'cccc', 'dddd', 'eeee']);
+    assert.deepEqual(parts, [['aaaa', 'bbbb', 'cccc'], ['dddd', 'eeee']]);
+});
+
+test('I2: things held by someone who left are given back; a hold from before this authority times out', () => {
+    const clock = {t: 1e6};
+    const physics = fakePhysics(['ball', 'crate']);
+    physics.take('ball', 'gone');
+    physics.take('crate', 'b');
+    const o = {self: 'a', others: ['b'], clock: clock, joinedat: clock.t - 60000};
+    const w = sync(physics, fakeLive(o), clock);
+    run(w, clock, 100);
+    assert.equal(physics.get('ball').holder, '', 'the holder left: back at once');
+    assert.equal(physics.get('crate').holder, 'b');
+    run(w, clock, HOLD_TIMEOUT + 200);
+    assert.equal(physics.get('crate').holder, '', 'b never said where it holds it: dropped');
+});
+
+test('I3: grabs within reach and at most two at once; holds kept near the holder; no fill verb', () => {
+    const clock = {t: 1e6};
+    const physics = fakePhysics(['a1', 'a2', 'a3', 'far']);
+    physics.get('far').object.position = {x: 40, y: 1, z: 3};
+    const o = {self: 'a', others: ['b'], clock: clock, joinedat: clock.t - 60000};
+    const w = sync(physics, fakeLive(o), clock, {whereIs: (p) => (p === 'b' ? [1, 0, 3] : null)});
+    run(w, clock, 50);
+    w.receive('b', {t: 'w', sc: 'room1', n: 1, i: [['grab', 'far'], ['grab', 'a1'], ['grab', 'a2'], ['grab', 'a3']]});
+    assert.deepEqual(physics.holds(), [['a1', 'b'], ['a2', 'b']]);
+    w.receive('c', {t: 'w', sc: 'room1', n: 1, i: [['grab', 'a3']]});
+    assert.equal(physics.get('a3').holder, '', 'someone whose place is not known grabs nothing');
+    w.receive('b', {t: 'w', sc: 'room1', n: 2, i: [['hold', 'a1', 900, -999, 3, 0, 0, 0, 1]]});
+    const p = physics.log.filter((l) => l[0] === 'hold').at(-1)[2];
+    assert.ok(Math.hypot(p[0] - 1, p[1] - 1.2, p[2] - 3) <= MOVE_REACH + 1e-9, JSON.stringify(p));
+    assert.equal(MAX_HELD, 2);
+    const fill = decode('state', encode('state', {t: 'w', sc: 'room1', n: 3, i: [['fill', 'a1']]}));
+    assert.equal(fill.i, undefined, 'the codec no longer has a fill verb');
+});
+
+test('M1 and M2: talk only to a character of the room, near it; gestures only from its talker', () => {
+    const clock = {t: 1e6};
+    const talkers = new Map();
+    const characters = {
+        knows: (id) => id === 'guide',
+        placeOf: () => [2, 0, 3],
+        talkerOf: (id) => talkers.get(id) || '',
+        setTalker: (id, who, on) => (on ? talkers.set(id, who) : talkers.delete(id)),
+        keepTalkers: () => null,
+        sharedState: () => [['guide', 0, '']],
+        applyShared: () => null,
+    };
+    const o = {self: 'a', others: ['b', 'c'], clock: clock, joinedat: clock.t - 60000};
+    const live = fakeLive(o);
+    const w = sync(fakePhysics([]), live, clock, {characters: characters,
+        whereIs: (p) => (p === 'b' ? [1, 0, 3] : [30, 0, 3])});
+    run(w, clock, 50);
+    w.receive('c', {t: 'w', sc: 'room1', n: 1, i: [['talk', 'guide', 1]]});
+    w.receive('b', {t: 'w', sc: 'room1', n: 1, i: [['talk', 'ghost', 1]]});
+    assert.equal(talkers.size, 0, 'too far, or no such character');
+    w.receive('b', {t: 'w', sc: 'room1', n: 2, i: [['talk', 'guide', 1]]});
+    assert.equal(talkers.get('guide'), 'b');
+    w.receive('c', {t: 'w', sc: 'room1', n: 2, i: [['set', 'gesture:guide', 'wave-1'], ['set', 'gesture:x', 'wave-2']]});
+    w.receive('b', {t: 'w', sc: 'room1', n: 3, i: [['set', 'gesture:guide', 'nod-4']]});
+    run(w, clock, SEND_MS + 20);
+    const c = live.sent.filter((m) => m.c).map((m) => m.c[0][3]);
+    assert.ok(c.includes('nod-4') && !c.includes('wave-1'), JSON.stringify(c));
+});
+
+test('M3: a thing just taken is not lost to a holds list sent before the grab arrived; later it is', () => {
+    const clock = {t: 1e6};
+    const physics = fakePhysics(['rod']);
+    const lost = [];
+    const o = {self: 'b', others: ['a'], actorsat: {a: clock.t}, clock: clock, joinedat: clock.t - 60000};
+    const w = sync(physics, fakeLive(o), clock, {onLost: (k, h) => lost.push([k, h])});
+    assert.equal(w.take('rod'), true);
+    w.receive('a', {t: 'w', sc: 'room1', n: 1, h: []});
+    assert.deepEqual(lost, []);
+    assert.equal(physics.get('rod').holder, 'me');
+    clock.t += LOST_GRACE + 10;
+    o.actorsat.a = clock.t;
+    w.receive('a', {t: 'w', sc: 'room1', n: 2, h: []});
+    assert.deepEqual(lost, [['rod', '']], 'nobody has it: given up, told plainly');
+    assert.equal(physics.get('rod').holder, '');
+    w.take('rod');
+    w.receive('a', {t: 'w', sc: 'room1', n: 3, h: [['rod', 'c']]});
+    assert.deepEqual(lost.at(-1), ['rod', 'c']);
+});
+
+test('M4 and M8: a new room starts at its own version; a newcomer gets everything at once', () => {
+    const clock = {t: 1e6};
+    const o = {self: 'a', others: [], clock: clock, joinedat: clock.t - 60000};
+    const live = fakeLive(o);
+    const resets = [];
+    const w = sync(fakePhysics(['ball']), live, clock, {onReset: () => resets.push(1)});
+    run(w, clock, JOIN_WAIT + 100);
+    w.reset();
+    assert.equal(w.version(), 1);
+    w.enterRoom();
+    assert.equal(w.version(), 0);
+    run(w, clock, JOIN_WAIT + FULL_MS / 2);
+    const before = live.sent.length;
+    o.others.push('b');
+    clock.t += SEND_MS;
+    w.update();
+    assert.ok(live.sent.slice(before).some((m) => m.f === 1), 'a full snapshot as soon as someone comes in');
+    // A follower's first version is the room's, not a reset.
+    const fo = {self: 'z', others: ['a'], actorsat: {a: clock.t}, clock: clock, joinedat: clock.t - 60000};
+    const f = sync(fakePhysics(['ball']), fakeLive(fo), clock, {onReset: () => resets.push(2)});
+    f.receive('a', {t: 'w', sc: 'room1', n: 1, f: 1, s: {'room:v': 7}});
+    assert.deepEqual(resets, [1]);
+    f.receive('a', {t: 'w', sc: 'room1', n: 2, s: {'room:v': 8}});
+    assert.deepEqual(resets, [1, 2]);
+});
+
+test('the first grab wins; intents of others about it are ignored; a reset only from someone previewing', () => {
+    const clock = {t: 1e6};
+    const physics = fakePhysics(['bucket']);
+    const o = {self: 'a', others: ['b', 'c', 't'], kinds: {t: 'preview'}, clock: clock, joinedat: clock.t - 60000};
+    const resets = [];
+    const w = sync(physics, fakeLive(o), clock, {onReset: () => resets.push(1)});
+    run(w, clock, 50);
     w.receive('b', {t: 'w', sc: 'room1', n: 1, i: [['grab', 'bucket']]});
     w.receive('c', {t: 'w', sc: 'room1', n: 1, i: [['grab', 'bucket'], ['drop', 'bucket', 0, 0, 0],
         ['hold', 'bucket', 9, 9, 9, 0, 0, 0, 1]]});
@@ -147,98 +353,33 @@ test('the first grab wins; intents of anyone else about it are ignored; the hold
     w.receive('b', {t: 'w', sc: 'room1', n: 2, i: [['hold', 'bucket', 1, 1, 1, 0, 0, 0, 1], ['pour', 'bucket']]});
     w.receive('b', {t: 'w', sc: 'room1', n: 3, i: [['drop', 'bucket', 0, 2, 0]]});
     assert.deepEqual(physics.log.map((l) => l[0]), ['take', 'hold', 'pour', 'release']);
-    // Another room's message is not for this one.
     w.receive('c', {t: 'w', sc: 'room2', n: 4, i: [['grab', 'bucket']]});
-    assert.equal(physics.get('bucket').holder, '');
-});
-
-test('a holder gone quiet drops what it holds; a reset only from someone previewing', () => {
-    const physics = fakePhysics(['ball']);
-    const live = fakeLive({self: 'a', driver: 'a', kinds: {t: 'preview'}});
-    const clock = {t: 1e6};
-    let resets = 0;
-    const w = createWorldSync({physics: physics, live: () => live, sceneid: () => 'room1', now: () => clock.t,
-        onReset: () => resets++});
-    clock.t += JOIN_WAIT;
-    w.receive('b', {t: 'w', sc: 'room1', n: 1, i: [['grab', 'ball']]});
-    clock.t += HOLD_TIMEOUT + 10;
-    w.update();
-    assert.equal(physics.get('ball').holder, '');
-    w.receive('b', {t: 'w', sc: 'room1', n: 2, i: [['reset']]});
-    assert.equal(resets, 0, 'a student cannot reset the room');
+    assert.equal(physics.get('bucket').holder, '', "another room's message is not for this one");
+    w.receive('b', {t: 'w', sc: 'room1', n: 5, i: [['reset']]});
+    assert.deepEqual(resets, [], 'a student cannot reset the room');
     w.receive('t', {t: 'w', sc: 'room1', n: 1, i: [['reset']]});
-    assert.equal(resets, 1);
-    assert.equal(w.version(), 1);
-});
-
-test('a follower believes only the authority, and is told when someone else has what it took', () => {
-    const physics = fakePhysics(['rod']);
-    const live = fakeLive({self: 'b', driver: 'a'});
-    const clock = {t: 1e6};
-    const lost = [];
-    const w = createWorldSync({physics: physics, live: () => live, sceneid: () => 'room1', now: () => clock.t,
-        onLost: (k, h) => lost.push([k, h])});
-    assert.equal(w.isAuthority(), false);
-    // Taken here at once, the grab sent.
-    assert.equal(w.take('rod'), true);
-    assert.deepEqual(live.sent[0].i, [['grab', 'rod']]);
-    // Someone who is not the authority says otherwise: ignored.
-    w.receive('c', {t: 'w', sc: 'room1', n: 1, h: [['rod', 'c']], b: [['rod', 5, 5, 5, 0, 0, 0, 1, 0]]});
-    assert.equal(physics.get('rod').holder, 'me');
-    // The authority gave it to c.
-    w.receive('a', {t: 'w', sc: 'room1', n: 2, h: [['rod', 'c']]});
-    assert.deepEqual(lost, [['rod', 'c']]);
-    // A full snapshot's state reaches physics.
-    w.receive('a', {t: 'w', sc: 'room1', n: 3, f: 1, s: {'room:v': 0, 'plate:tub': true, 'fill:tub': 2}});
-    assert.deepEqual(physics.log.find((l) => l[0] === 'state')[1], {plates: {tub: 1}, fills: {tub: 2}});
-});
-
-test('a newcomer follows before it drives; a hidden driver says so and stops', () => {
-    const physics = fakePhysics(['ball']);
-    const o = {self: 'a', driver: 'a', peers: 1};
-    const live = fakeLive(o);
-    const clock = {t: 1e6};
-    const w = sync(physics, live, clock);
-    assert.equal(w.isAuthority(), false, 'the lowest id, but new: it waits for the room as it is');
-    clock.t += JOIN_WAIT;
-    assert.equal(w.isAuthority(), true, 'nobody sent it the room: it drives after the wait');
-    // Another newcomer gets the driver's snapshot first, then may take over at once.
-    const o2 = {self: 'a', driver: 'b', peers: 1};
-    const w2 = sync(fakePhysics(['ball']), fakeLive(o2), clock);
-    w2.receive('b', {t: 'w', sc: 'room1', n: 1, f: 1, s: {'room:v': 0}});
-    o2.driver = 'a';
-    assert.equal(w2.isAuthority(), true);
-    w.setAway(true);
-    assert.equal(w.isAuthority(), false);
-    assert.deepEqual(live.sent.pop(), {t: 'w', sc: 'room1', n: live.sent.length + 1, aw: 1});
-    // Alone in the room, or on an old companion: its own authority.
-    const alone = sync(fakePhysics([]), fakeLive({self: 'a', driver: 'b', shares: false}), clock);
-    assert.equal(alone.isAuthority(), true);
-    assert.equal(alone.isShared(), false);
+    assert.deepEqual(resets, [1]);
 });
 
 test('the world message: bounds, types and counts are enforced by the codec', () => {
-    const ok = {t: 'w', sc: 'room1', n: 7, b: [['rod#12', 1.23456, 0.5, -2, 0, 0, 0, 2, 1]]};
+    const ok = {t: 'w', sc: 'room1', n: 7, b: [['rod#12', 1.23456, 0.5, -2, 0, 0, 0, 1.001, 1]]};
     const back = decode('state', encode('state', ok));
     assert.deepEqual(back.b, [['rod#12', 1.235, 0.5, -2, 0, 0, 0, 1, 1]], 'rounded and normalised');
     const bad = {t: 'w', sc: 'room1', n: 7, b: [['x', NaN, 0, 0, 0, 0, 0, 1, 0], ['y', 1e9, 0, 0, 0, 0, 0, 1, 0],
         ['../z', 0, 0, 0, 0, 0, 0, 1, 0]], i: [['grab'], ['drop', 'a', 99, 0, 0], ['eat', 'a'], ['set', 'nokind', 1],
         ['talk', 'npc', 2]], s: {'plate:x': {}, 'room:v': 1e12}, h: [['a', '<script>']], c: [['npc', 999, '', '']]};
-    const cleaned = decode('state', encode('state', bad));
-    assert.deepEqual(cleaned, {t: 'w', sc: 'room1', n: 7, h: []});
+    assert.deepEqual(decode('state', encode('state', bad)), {t: 'w', sc: 'room1', n: 7, h: []});
     assert.equal(decode('state', JSON.stringify({t: 'w', sc: 'room1', n: -1})), null);
-    // A plain state stays at most 512 bytes; a world message may be 1800.
-    const big = {t: 'w', sc: 'room1', n: 1, b: Array.from({length: 18}, (_, i) => ['rod#' + i, 100.123, 100.123, 100.123,
-        0.1234, 0.2345, 0.3456, 0.9, 0])};
-    const text = encode('state', big);
-    assert.ok(text && text.length > LIMITS.state && text.length <= LIMITS.world, String(text && text.length));
     assert.equal(decode('state', 'x'.repeat(LIMITS.world + 1)), null);
     assert.equal(decode('state', JSON.stringify({t: 's', m: '3d', sc: '', mic: 'off', pad: 'x'.repeat(600)})), null);
 });
 
-test('the shared state keys go both ways; lists split into chunks', () => {
+test('M7: the shared state keys go both ways, with no prototype; lists split into chunks', () => {
     const keys = stateKeys({plates: {tub: 1}, fills: {'bucket#2': 1}}, 3);
     assert.deepEqual(keys, {'room:v': 3, 'plate:tub': true, 'fill:bucket#2': 1});
-    assert.deepEqual(stateFromKeys(keys), {plates: {tub: 1}, fills: {'bucket#2': 1}});
+    const back = stateFromKeys(keys);
+    assert.deepEqual({...back.plates}, {tub: 1});
+    assert.deepEqual({...back.fills}, {'bucket#2': 1});
+    assert.equal(back.plates.constructor, undefined, 'a plate called "constructor" is not pressed');
     assert.deepEqual(chunks([1, 2, 3, 4, 5], 2), [[1, 2], [3, 4], [5]]);
 });

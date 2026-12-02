@@ -2285,7 +2285,7 @@ const run = (p) => {
             p.live.setTabHidden(document.hidden);
         }
         // The room's physics too, at once (a hidden driver would stall everyone's things).
-        worldsync.setAway(document.hidden || slowframes >= SLOW_FRAMES);
+        worldsync.setAway(document.hidden || xrhidden || slowframes >= SLOW_FRAMES);
     };
     document.addEventListener('visibilitychange', onVisibility);
     const publishActors = (who, list) => {
@@ -2391,10 +2391,17 @@ const run = (p) => {
         characters: characters,
         live: () => (p.live && p.live.isJoined() ? p.live : null),
         sceneid: () => sceneid(),
-        onLost: (key, holder) => carry.lost(key, peerName(holder)),
+        // Where another visitor stands, for the authority's reach checks.
+        whereIs: (peerid) => (peerfeet.has(peerid) ? peerfeet.get(peerid).feet : null),
+        onLost: (key, holder) => carry.lost(key, holder ? peerName(holder) : ''),
+        // Reset: everything back where it stood when the room was built, for everyone here (each is told).
         onReset: () => {
             carry.reset();
-            physics.load(current.handle, current.doc).catch((e) => Log.debug(e));
+            physics.load(current.handle, current.doc, {restart: true}).then((on) => {
+                obstacleversion++;
+                return on;
+            }).catch((e) => Log.debug(e));
+            getString('resetroomdone', 'vrroomruntime_builtin').then((text) => announce(root, text)).catch((e) => Log.debug(e));
         },
     });
     const carry = createCarry(THREE, {
@@ -2480,8 +2487,14 @@ const run = (p) => {
     };
     if (resetbutton) {
         resetbutton.addEventListener('click', () => {
-            worldsync.reset();
-            getString('resetroomdone', 'vrroomruntime_builtin').then((text) => announce(root, text)).catch((e) => Log.debug(e));
+            // Carried out by the room's authority: this browser, or (for someone previewing) the one that drives. A
+            // manager inside an attempt in a live room is a visitor like the others: they are told how to do it.
+            if (worldsync.canReset()) {
+                worldsync.reset();
+            } else {
+                getString('resetroompreview', 'vrroomruntime_builtin').then((text) => notify(text, 'info'))
+                    .catch((e) => Log.debug(e));
+            }
         });
     }
     characterPosts = () => characters.posts();

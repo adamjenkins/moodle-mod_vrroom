@@ -244,3 +244,24 @@ test('a follower shows where the authority says and does not simulate', async() 
     assert.ok(at(physics, 'ball').distanceTo(new THREE.Vector3(2, 1, 0)) < 1e-6);
     assert.deepEqual(physics.holds(), [['ball', 'peer-b']]);
 });
+
+test('I4: a reset puts every thing back where it stood when the room was built, sets too', async() => {
+    const r = room({interactables: [{id: 'ball', kind: 'grabbable', shape: 'sphere', size: [0.2, 0.2, 0.2],
+        position: [0, 2, 0], physics: {}}, Object.assign({id: 'rod', size: [0.1, 0.01, 0.01], position: [3, 0.005, 0]},
+        ROD, {physics: {mass: 0.005, calm: true, set: {count: 2, spacing: [0, 0, 0.02]}}})]});
+    const {physics} = await simulate(r);
+    run(physics, 1);
+    physics.take('rod', 'me');
+    physics.hold('rod', [5, 1, 5], [0, 0, 0, 1]);
+    physics.release('rod', {});
+    run(physics, 1);
+    assert.ok(at(physics, 'ball').y < 0.2, 'it fell');
+    // Built again as it is now (entering the room again): things stay where they are.
+    await physics.load(r.handle, r.doc);
+    assert.ok(at(physics, 'ball').y < 0.2);
+    // Reset.
+    await physics.load(r.handle, r.doc, {restart: true});
+    assert.ok(at(physics, 'ball').distanceTo(new THREE.Vector3(0, 2, 0)) < 1e-6, 'the ball is back');
+    assert.ok(at(physics, 'rod').distanceTo(new THREE.Vector3(3, 0.005, 0)) < 1e-6, 'the rod is back');
+    assert.ok(Math.abs(at(physics, 'rod#1').z - 0.02) < 1e-6, 'its copy is laid out from the start again');
+});

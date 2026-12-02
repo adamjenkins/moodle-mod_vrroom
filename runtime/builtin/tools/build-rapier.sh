@@ -65,6 +65,7 @@ npx --no-install esbuild "${WORK}/entry.js" --bundle --format=esm --target=es202
     echo " *"
     echo " * Apache License 2.0. Copyright Sébastien Crozet, Dimforge EURL and the Rapier contributors"
     echo " * https://github.com/dimforge/rapier (JavaScript bindings: rapier.js)"
+    echo " * The licence text: runtime/builtin/thirdparty/rapier/LICENSE.txt"
     echo " */"
     cat "${WORK}/bundle.js"
 } > "${WORK}/rapier-lazy.js"
