@@ -856,6 +856,63 @@ const stripeColour = (i, C) => {
     return i % 3 === 0 ? C.fabricdark : C.fabric;
 };
 
+/** Neckwear hanging on a chain or cord from one hinge: a pendant, a pounamu toki or a bone drop. */
+const PENDANTS = Object.freeze(['pendant', 'pounamu', 'bone']);
+
+/**
+ * A pendant on a chain, or a plain pendant on a dark cord: a pounamu (New Zealand greenstone) toki, the blade of an
+ * adze, or a plain bone drop. Plain forms only: no figure, no carved pattern.
+ *
+ * @param {Object} b Builder of the torso mesh.
+ * @param {string} style One of PENDANTS.
+ * @param {Object} T torsoContext().
+ * @param {Object} C palette().
+ * @param {Function} swing (hinge frame, build(b)) adds a part that swings from a hinge.
+ */
+const buildPendant = (b, style, T, C, swing) => {
+    if (style === 'pendant') {
+        const F = neckChain(b, T, C, T.to(0.72), 2.8, false);
+        swing(F, 0, (m, X, Y, Z) => {
+            const c = at([0, 0, 0], X, Y, Z, 0, -0.018, 0.004);
+            ellipsoid(m, at([0, 0, 0], X, Y, Z, 0, -0.004, 0.002), mul(X, 0.0026), mul(Y, 0.004), mul(Z, 0.0026),
+                C.metal, METAL, 5, 4);
+            prism(m, c, [[0, 0.013], [0.009, 0.0045], [0.011, -0.0045], [0.006, -0.012], [0, -0.016], [-0.006, -0.012],
+                [-0.011, -0.0045], [-0.009, 0.0045]], X, Y, Z, 0.005, C.metal, C.metaldark, METAL);
+            ellipsoid(m, at(c, X, Y, Z, 0, -0.0015, 0.003), mul(X, 0.0065), mul(Y, 0.008), mul(Z, 0.0025), C.fabric, GLOSS, 8, 5);
+        });
+        return;
+    }
+    const F = neckRibbon(b, T, T.to(0.7), 2.6, 0.0016, 0.0016, C.leather, CLOTH);
+    const stone = style === 'pounamu';
+    swing(F, 0, (m, X, Y, Z) => {
+        // The cord's loop through the top of the pendant.
+        sweep(m, circle(10, 0.0045, 0.0042).map(([y, z]) => at([0, 0, 0], X, Y, Z, 0, -0.005 + y, 0.003 + z)),
+            () => X, () => [0.0015, 0.0015], {closed: true, seg: 4, colour: C.leather, finish: CLOTH});
+        if (stone) {
+            // The toki: 5 cm long, narrow at the top and widening to a gently curved blade edge; deep green
+            // with a lighter heart that reads as light inside the stone.
+            const c = at([0, 0, 0], X, Y, Z, 0, -0.035, 0.004);
+            const blade = [[0, 0.026], [0.0068, 0.025], [0.0085, 0.012], [0.0105, -0.008], [0.0122, -0.02],
+                [0.0085, -0.025], [0, -0.0262], [-0.0085, -0.025], [-0.0122, -0.02], [-0.0105, -0.008],
+                [-0.0085, 0.012], [-0.0068, 0.025]];
+            prism(m, c, blade, X, Y, Z, 0.0065, C.rgb('#17633d'), C.rgb('#0d3d24'), STONE);
+            prism(m, at(c, X, Y, Z, 0, -0.003, 0.0034), blade.map(([x, y]) => [x * 0.62, y * 0.7]), X, Y, Z, 0.0006,
+                C.rgb('#2c8a55'), C.rgb('#17633d'), STONE);
+        } else {
+            // A smooth drop of bone, 4.4 cm long, cream with warmer sides.
+            const length = 0.044;
+            const drop = Array.from({length: 18}, (_, k) => {
+                const a = TAU * k / 18;
+                return [0.0105 * Math.sin(a) * (0.35 + 0.65 * Math.sin(a / 2)), length / 2 - length * (1 - Math.cos(a)) / 2];
+            });
+            const c = at([0, 0, 0], X, Y, Z, 0, -0.009 - length / 2, 0.004);
+            prism(m, c, drop, X, Y, Z, 0.0055, C.rgb('#efe6cf'), C.rgb('#d2c3a0'), PEARL);
+            ellipsoid(m, at(c, X, Y, Z, 0, -0.005, 0.0026), mul(X, 0.0068), mul(Y, 0.013), mul(Z, 0.0016),
+                C.rgb('#f6efdc'), PEARL, 8, 5);
+        }
+    });
+};
+
 /**
  * The still neckwear (in the torso's frame), and the parts that swing, as builders of their own.
  *
@@ -969,48 +1026,8 @@ const buildNeck = (b, style, T, C, swing) => {
                     C.metaldark, POLISH);
             });
         }
-    } else if (style === 'pendant') {
-        const F = neckChain(b, T, C, T.to(0.72), 2.8, false);
-        swing(F, 0, (m, X, Y, Z) => {
-            const c = at([0, 0, 0], X, Y, Z, 0, -0.018, 0.004);
-            ellipsoid(m, at([0, 0, 0], X, Y, Z, 0, -0.004, 0.002), mul(X, 0.0026), mul(Y, 0.004), mul(Z, 0.0026),
-                C.metal, METAL, 5, 4);
-            prism(m, c, [[0, 0.013], [0.009, 0.0045], [0.011, -0.0045], [0.006, -0.012], [0, -0.016], [-0.006, -0.012],
-                [-0.011, -0.0045], [-0.009, 0.0045]], X, Y, Z, 0.005, C.metal, C.metaldark, METAL);
-            ellipsoid(m, at(c, X, Y, Z, 0, -0.0015, 0.003), mul(X, 0.0065), mul(Y, 0.008), mul(Z, 0.0025), C.fabric, GLOSS, 8, 5);
-        });
-    } else if (style === 'pounamu' || style === 'bone') {
-        // A plain pendant on a dark cord: a pounamu (New Zealand greenstone) toki, the blade of an adze, or a
-        // plain bone drop. Plain forms only: no figure, no carved pattern.
-        const F = neckRibbon(b, T, T.to(0.7), 2.6, 0.0016, 0.0016, C.leather, CLOTH);
-        const stone = style === 'pounamu';
-        swing(F, 0, (m, X, Y, Z) => {
-            // The cord's loop through the top of the pendant.
-            sweep(m, circle(10, 0.0045, 0.0042).map(([y, z]) => at([0, 0, 0], X, Y, Z, 0, -0.005 + y, 0.003 + z)),
-                () => X, () => [0.0015, 0.0015], {closed: true, seg: 4, colour: C.leather, finish: CLOTH});
-            if (stone) {
-                // The toki: 5 cm long, narrow at the top and widening to a gently curved blade edge; deep green
-                // with a lighter heart that reads as light inside the stone.
-                const c = at([0, 0, 0], X, Y, Z, 0, -0.035, 0.004);
-                const blade = [[0, 0.026], [0.0068, 0.025], [0.0085, 0.012], [0.0105, -0.008], [0.0122, -0.02],
-                    [0.0085, -0.025], [0, -0.0262], [-0.0085, -0.025], [-0.0122, -0.02], [-0.0105, -0.008],
-                    [-0.0085, 0.012], [-0.0068, 0.025]];
-                prism(m, c, blade, X, Y, Z, 0.0065, C.rgb('#17633d'), C.rgb('#0d3d24'), STONE);
-                prism(m, at(c, X, Y, Z, 0, -0.003, 0.0034), blade.map(([x, y]) => [x * 0.62, y * 0.7]), X, Y, Z, 0.0006,
-                    C.rgb('#2c8a55'), C.rgb('#17633d'), STONE);
-            } else {
-                // A smooth drop of bone, 4.4 cm long, cream with warmer sides.
-                const length = 0.044;
-                const drop = Array.from({length: 18}, (_, k) => {
-                    const a = TAU * k / 18;
-                    return [0.0105 * Math.sin(a) * (0.35 + 0.65 * Math.sin(a / 2)), length / 2 - length * (1 - Math.cos(a)) / 2];
-                });
-                const c = at([0, 0, 0], X, Y, Z, 0, -0.009 - length / 2, 0.004);
-                prism(m, c, drop, X, Y, Z, 0.0055, C.rgb('#efe6cf'), C.rgb('#d2c3a0'), PEARL);
-                ellipsoid(m, at(c, X, Y, Z, 0, -0.005, 0.0026), mul(X, 0.0068), mul(Y, 0.013), mul(Z, 0.0016),
-                    C.rgb('#f6efdc'), PEARL, 8, 5);
-            }
-        });
+    } else if (PENDANTS.indexOf(style) >= 0) {
+        buildPendant(b, style, T, C, swing);
     } else if (style === 'pearls') {
         const r = 0.0075;
         const drop = T.to(0.78);
