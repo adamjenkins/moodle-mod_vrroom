@@ -77,6 +77,20 @@ JSON
     }
 
     /**
+     * A room may have any number of objects and stations (0.2.6: no limits beyond safety and format).
+     *
+     * @return void
+     */
+    public function test_any_number_of_objects_and_stations(): void {
+        $scene = self::valid_scene();
+        for ($i = 0; $i < 1200; $i++) {
+            $scene['interactables'][] = ['id' => 'x-' . $i, 'kind' => 'text', 'position' => [0, 0, 0], 'text' => 'x'];
+            $scene['zones'][] = ['id' => 'extra-' . $i, 'center' => [0, 0, 0], 'size' => [1, 1, 1]];
+        }
+        $this->assertSame([], scene_validator::validate($scene));
+    }
+
+    /**
      * The contract's example is valid; so is a model environment.
      */
     public function test_valid(): void {
@@ -177,16 +191,6 @@ JSON
             'question string' => [fn(array &$s) => $s['interactables'][0]['content']['question'] = '1'],
             'textformat not a string' => [fn(array &$s) => $s['interactables'][0]['content']['textformat'] = 1],
             'file path traversal' => [fn(array &$s) => $s['interactables'][1]['file']['filepath'] = '/../'],
-            'too many zones' => [function (array &$s) {
-                for ($i = 0; $i < scene_validator::MAX_ZONES; $i++) {
-                    $s['zones'][] = ['id' => 'extra-' . $i, 'center' => [0, 0, 0], 'size' => [1, 1, 1]];
-                }
-            }],
-            'too many interactables' => [function (array &$s) {
-                for ($i = 0; $i < scene_validator::MAX_INTERACTABLES; $i++) {
-                    $s['interactables'][] = ['id' => 'x-' . $i, 'kind' => 'text', 'position' => [0, 0, 0], 'text' => 'x'];
-                }
-            }],
         ];
     }
 

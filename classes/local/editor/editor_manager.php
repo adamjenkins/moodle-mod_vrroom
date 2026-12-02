@@ -178,8 +178,9 @@ final class editor_manager {
             'courseid' => (int)$cm->course,
             'contextid' => (int)$context->id,
             'viewurl' => (new \moodle_url('/mod/vrroom/view.php', ['id' => $cm->id]))->out(false),
-            'maxinteractables' => scene_validator::MAX_INTERACTABLES,
-            'maxzones' => scene_validator::MAX_ZONES,
+            // Any number of objects and stations (0.2.6); a plugin embedding the editor may set its own most.
+            'maxinteractables' => 0,
+            'maxzones' => 0,
             'maxhints' => graph_validator::MAX_HINTS,
             'maxbytes' => self::get_max_bytes(),
             'panorama' => panorama::limits(),
@@ -994,14 +995,6 @@ final class editor_manager {
                 return get_string('erroreditornospawn', 'mod_vrroom', $room);
             }
             $items = is_array($scene['interactables'] ?? null) ? $scene['interactables'] : [];
-            if (count($items) > scene_validator::MAX_INTERACTABLES) {
-                $a = (object)['room' => $room, 'max' => scene_validator::MAX_INTERACTABLES];
-                return get_string('erroreditortoomanyobjects', 'mod_vrroom', $a);
-            }
-            if (is_array($scene['zones'] ?? null) && count($scene['zones']) > scene_validator::MAX_ZONES) {
-                $a = (object)['room' => $room, 'max' => scene_validator::MAX_ZONES];
-                return get_string('erroreditortoomanyzones', 'mod_vrroom', $a);
-            }
             foreach ($items as $item) {
                 if (!is_array($item) || ($item['kind'] ?? null) !== 'portal') {
                     continue;

@@ -1,0 +1,91 @@
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+/**
+ * Keeps the room's top corners clear of each other (0.2.6): the task pill at the top left and the button bar at the top
+ * right are placed apart, and when the room is too narrow for both on one line (the pill's text is long, or the bar
+ * wraps on a phone), the pill goes below the bar. The carried thing's buttons go below both.
+ *
+ * @module     vrroomruntime_builtin/hudlayout
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+/** @var {number} Pixels between things that would touch. */
+const GAP = 6;
+
+/**
+ * Whether two rectangles overlap across (their left-right spans meet, with the gap).
+ *
+ * @param {DOMRect} a
+ * @param {DOMRect} b
+ * @returns {boolean}
+ */
+export const across = (a, b) => a.width > 0 && b.width > 0 && a.left < b.right + GAP && b.left < a.right + GAP;
+
+/**
+ * Where the pill's top goes: its own top when it is clear of the bar across, else below the bar (both measured from
+ * the stage's top).
+ *
+ * @param {Object} o {pillTop, pill: DOMRect at its own top, bar: DOMRect, stageTop}
+ * @returns {number} pixels from the stage's top
+ */
+export const pillTop = (o) => (across(o.pill, o.bar) ? o.bar.bottom - o.stageTop + GAP : o.pillTop);
+
+/**
+ * Keep the corners clear while the room is shown.
+ *
+ * @param {HTMLElement} stage The room's stage.
+ * @returns {Function} stop
+ */
+export const keepClear = (stage) => {
+    const bar = stage.querySelector('.vrroom-hud-buttons');
+    const corner = stage.querySelector('.vrroom-hud-topleft');
+    const carry = stage.querySelector('[data-region="vrroom-carrybar"]');
+    if (!bar || !corner || typeof window.ResizeObserver !== 'function') {
+        return () => null;
+    }
+    let busy = false;
+    const layout = () => {
+        if (busy) {
+            return;
+        }
+        busy = true;
+        // Measure at its own place first (the stylesheet's), then move it if the bar is in the way.
+        corner.style.top = '';
+        const own = parseFloat(window.getComputedStyle(corner).top) || 0;
+        const stagetop = stage.getBoundingClientRect().top;
+        const barrect = bar.getBoundingClientRect();
+        const top = pillTop({pillTop: own, pill: corner.getBoundingClientRect(), bar: barrect, stageTop: stagetop});
+        if (top !== own) {
+            corner.style.top = top + 'px';
+        }
+        if (carry) {
+            const lowest = Math.max(barrect.bottom, corner.getBoundingClientRect().bottom) - stagetop;
+            carry.style.top = (lowest + GAP) + 'px';
+        }
+        busy = false;
+    };
+    const resize = new window.ResizeObserver(() => window.requestAnimationFrame(layout));
+    [stage, bar, corner].forEach((el) => resize.observe(el));
+    // The pill's text changes with the next task.
+    const text = new window.MutationObserver(() => window.requestAnimationFrame(layout));
+    text.observe(corner, {childList: true, subtree: true, characterData: true});
+    layout();
+    return () => {
+        resize.disconnect();
+        text.disconnect();
+    };
+};

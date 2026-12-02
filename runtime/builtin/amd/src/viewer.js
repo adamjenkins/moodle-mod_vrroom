@@ -62,6 +62,7 @@ import {createCharacters, attentionOf} from 'vrroomruntime_builtin/characters';
 import {createCreatures} from 'vrroomruntime_builtin/creatures';
 import {createPhysics} from 'vrroomruntime_builtin/physics';
 import {createCarry} from 'vrroomruntime_builtin/carry';
+import {keepClear} from 'vrroomruntime_builtin/hudlayout';
 import {createWorldSync} from 'vrroomruntime_builtin/live/worldsync';
 import {stairAt, stairTarget} from 'vrroomruntime_builtin/stairs';
 import {createSelfView} from 'vrroomruntime_builtin/selfview';
@@ -579,6 +580,8 @@ const savedPace = (look) => {
 const run = (p) => {
     const {root, session, scenes, stage, canvas, renderer, scene3, camera, rig, strings, roomOptions, resume} = p;
     const config = p.config || {};
+    // The task pill and the button bar never cover each other, nor the carried thing's buttons them.
+    const stopClear = stage ? keepClear(stage) : () => null;
     let current = {doc: p.doc, handle: p.handle};
     // Bumped whenever the set of obstacles may have changed (see obstacleMeshes()).
     let obstacleversion = 0;
@@ -3544,6 +3547,7 @@ const run = (p) => {
             }
             renderer.setAnimationLoop(null);
             worldoffs.forEach((off) => (typeof off === 'function' ? off() : null));
+            stopClear();
             physics.dispose();
             timer.dispose();
             observer.disconnect();

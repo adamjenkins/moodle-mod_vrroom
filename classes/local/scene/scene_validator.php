@@ -31,9 +31,16 @@ final class scene_validator {
     public const SCHEMA = 'vrroom-scene/1';
     /** @var string Pattern every id in a scene must match. */
     public const ID_PATTERN = '/^[A-Za-z0-9_-]{1,64}$/';
-    /** @var int Most interactables in one scene. */
+    /**
+     * @var int Was the most interactables in one scene; a room may now have any number (0.2.6: no limits beyond
+     *      safety and format). Kept for plugins embedding the editor that set their own most.
+     * @deprecated since 0.2.6
+     */
     public const MAX_INTERACTABLES = 500;
-    /** @var int Most zones in one scene. */
+    /**
+     * @var int Was the most zones in one scene; a room may now have any number (0.2.6).
+     * @deprecated since 0.2.6
+     */
     public const MAX_ZONES = 200;
     /** @var int Longest description (alt text) of a picture, in characters. */
     public const MAX_ALT = 1000;
@@ -261,9 +268,6 @@ final class scene_validator {
             $errors[] = 'zones must be a list';
             $zones = [];
         }
-        if (count($zones) > self::MAX_ZONES) {
-            $errors[] = 'too many zones (at most ' . self::MAX_ZONES . ')';
-        }
         $zoneids = [];
         foreach ($zones as $i => $zone) {
             $where = "zones[{$i}]";
@@ -339,9 +343,6 @@ final class scene_validator {
         if (!is_array($items) || !array_is_list($items)) {
             $errors[] = 'interactables must be a list';
             $items = [];
-        }
-        if (count($items) > self::MAX_INTERACTABLES) {
-            $errors[] = 'too many interactables (at most ' . self::MAX_INTERACTABLES . ')';
         }
         $itemids = [];
         foreach ($items as $item) {
