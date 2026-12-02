@@ -285,7 +285,8 @@ export const motionLookAvailable = () => {
  *
  * Options: bounds {min, max}; eyeHeight (default 1.6); stick (HTMLElement of the virtual stick);
  * rig (THREE.Object3D that holds the camera; optional); onClick(ndc {x, y}) → true when the click
- * hit something (no walking then); onActivate() (Enter); onTouch() (first touch input seen);
+ * hit something (no walking then); onActivate() (Enter); onKey(KeyboardEvent) → true when it used a key the
+ * walker does not (carrying); onTouch() (first touch input seen);
  * invertX, invertY (reverse the drag-to-look direction on that axis); lockY (dragging never tilts);
  * obstacles() → THREE.Mesh[] the walker may not pass through (walls, furniture), or none;
  * posts() → [{x, z, r, y0, y1}] upright round posts the walker stops at (station markers: the walker
@@ -1268,14 +1269,15 @@ export const attach = (camera, canvas, options = {}) => {
      *
      * @returns {string}
      */
-    const getPace = () => (movement !== 'walk' ? 'fly' : (run ? 'run' : 'walk'));
+    const groundPace = () => (run ? 'run' : 'walk');
+    const getPace = () => (movement === 'walk' ? groundPace() : 'fly');
 
     /**
      * The flight a pace of 'fly' means here: through walls when allowed, else with walls; '' when no flight is.
      *
      * @returns {string}
      */
-    const flight = () => (allowed.includes('noclip') ? 'noclip' : (allowed.includes('fly') ? 'fly' : ''));
+    const flight = () => ['noclip', 'fly'].find((state) => allowed.includes(state)) || '';
 
     /**
      * Choose a pace. 'fly' when the activity allows no flight (or walking is off) changes nothing.
@@ -1727,7 +1729,8 @@ export const attach = (camera, canvas, options = {}) => {
             return;
         }
         if (forward !== 0 || right !== 0) {
-            const speed = WALK * (run ? RUN * (shift ? RUNBOOST : 1) : (shift ? 2 : 1));
+            const boost = run ? RUNBOOST : 2;
+            const speed = WALK * (run ? RUN : 1) * (shift ? boost : 1);
             const sin = Math.sin(yaw);
             const cos = Math.cos(yaw);
             const length = Math.max(1, Math.hypot(forward, right));
@@ -2455,6 +2458,33 @@ export const attach = (camera, canvas, options = {}) => {
         }
     };
 
+    /**
+     * The pace keys: G goes round the movement states, R runs (or lands and runs), F flies (or lands).
+     *
+     * @param {KeyboardEvent} e
+     * @returns {boolean} whether the key was one of them
+     */
+    const paceKey = (e) => {
+        if (!walk || (e.repeat && e.code !== 'KeyG')) {
+            return false;
+        }
+        if (e.code === 'KeyG') {
+            const next = nextMovement();
+            if (typeof options.onPaceChosen === 'function') {
+                options.onPaceChosen(next === 'walk' ? groundPace() : 'fly');
+            }
+            setMovement(next);
+        } else if (e.code === 'KeyR') {
+            choosePace(getPace() === 'run' ? 'walk' : 'run');
+        } else if (e.code === 'KeyF') {
+            choosePace(movement === 'walk' ? 'fly' : groundPace());
+        } else {
+            return false;
+        }
+        e.preventDefault();
+        return true;
+    };
+
     // Keyboard (only while the canvas has focus).
     listen(canvas, 'keydown', (e) => {
         if (!enabled || e.altKey || e.ctrlKey || e.metaKey) {
@@ -2470,21 +2500,8 @@ export const attach = (camera, canvas, options = {}) => {
         if (MOVES[e.code] || TURNS[e.code] || (RISES[e.code] && movement !== 'walk')) {
             keys.add(e.code);
             e.preventDefault();
-        } else if (e.code === 'KeyG' && walk) {
-            e.preventDefault();
-            const next = nextMovement();
-            if (typeof options.onPaceChosen === 'function') {
-                options.onPaceChosen(next !== 'walk' ? 'fly' : (run ? 'run' : 'walk'));
-            }
-            setMovement(next);
-        } else if (e.code === 'KeyR' && walk && !e.repeat) {
-            // Run on or off; flying, R lands and runs.
-            e.preventDefault();
-            choosePace(getPace() === 'run' ? 'walk' : 'run');
-        } else if (e.code === 'KeyF' && walk && !e.repeat) {
-            // Fly, or land back at the pace on foot.
-            e.preventDefault();
-            choosePace(movement === 'walk' ? 'fly' : (run ? 'run' : 'walk'));
+        } else if (paceKey(e) || (typeof options.onKey === 'function' && options.onKey(e))) {
+            return;
         } else if (e.code === 'Home') {
             e.preventDefault();
             if (typeof options.onHome === 'function') {

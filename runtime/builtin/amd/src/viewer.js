@@ -557,6 +557,17 @@ const followActors = (live, creatures, sceneid) => (live && typeof live.on === '
 })] : []);
 
 /**
+ * The pace a visitor chose last time (the preference mod_vrroom_movement, in config.look.movement).
+ *
+ * @param {Object} [look] config.look
+ * @returns {string} 'walk', 'run' or 'fly'
+ */
+const savedPace = (look) => {
+    const pace = look && look.movement;
+    return ['walk', 'run', 'fly'].includes(pace) ? pace : 'walk';
+};
+
+/**
  * Run the room: picking, zones, rooms, effects, XR and the frame loop.
  *
  * @param {Object} p Everything prepared by start().
@@ -1875,7 +1886,7 @@ const run = (p) => {
     // The pace the visitor chose (walk, run or fly), kept as their preference mod_vrroom_movement for every VR room: run
     // from the start, and fly again on arriving at a start point (placeAtSpawn) when the activity allows it.
     const PACES = ['walk', 'run', 'fly'];
-    let chosenpace = PACES.includes((config.look || {}).movement) ? config.look.movement : 'walk';
+    let chosenpace = savedPace(config.look);
     /**
      * Remember the visitor's choice of pace (a guest's is kept for this page only).
      *
@@ -2026,9 +2037,12 @@ const run = (p) => {
         }
     };
     // The chosen pace from the start: running at once; flying once the visitor is at a start point.
-    if (chosenpace === 'run') {
-        controls.setPace('run');
-    }
+    const startPace = () => {
+        if (chosenpace === 'run') {
+            controls.setPace('run');
+        }
+    };
+    startPace();
     showMovement(controls.getMovement());
     updateFlyToggle();
 

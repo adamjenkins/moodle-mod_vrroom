@@ -164,11 +164,13 @@ test('landing from flight goes back to running when the visitor ran before', () 
     assert.equal(v.walker.getPace(), 'fly');
     v.press('KeyF');
     assert.equal(v.walker.getPace(), 'run');
-    // R while flying lands and runs.
-    v.press('KeyR');
-    v.press('KeyF');
+    // R while running walks; F flies; R while flying lands and runs.
     v.press('KeyR');
     assert.equal(v.walker.getPace(), 'walk');
+    v.press('KeyF');
+    assert.equal(v.walker.getPace(), 'fly');
+    v.press('KeyR');
+    assert.equal(v.walker.getPace(), 'run');
 });
 
 test('the HUD button goes round walk, run, fly; without flying allowed, round walk and run, and F does nothing', () => {
