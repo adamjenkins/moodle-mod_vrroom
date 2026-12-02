@@ -1243,7 +1243,9 @@ export const createWorldSync = (o) => {
             if (l && typeof l.setSlow === 'function') {
                 l.setSlow(!!on);
             }
-            if (on && drove) {
+            // Said once, when it turns slow, and only with others in the room to take over (not to nobody).
+            const others = l && typeof l.peerIdsIn === 'function' ? l.peerIdsIn(o.sceneid()).length : 0;
+            if (on && drove && others) {
                 send({aw: 1});
             }
         },

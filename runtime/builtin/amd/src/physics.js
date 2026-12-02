@@ -45,8 +45,11 @@
 
 /** @var {number} Fixed simulation step (s). */
 const STEP = 1 / 60;
-/** @var {number} Most simulation steps in one frame (a slow frame does not spiral). */
-const MAX_STEPS = 4;
+/**
+ * @var {number} Most simulation steps in one frame: a slow frame does not spiral, yet a driver at 4 frames a second
+ *     (the longest frame counted, 0.25 s) still keeps the room in real time.
+ */
+const MAX_STEPS = 15;
 /** @var {number} Room geometry within this many metres of the physical things becomes fixed colliders. */
 export const REGION = 4;
 /** @var {number} At most this many more regions of the room are made fixed as things travel (each REGION round). */

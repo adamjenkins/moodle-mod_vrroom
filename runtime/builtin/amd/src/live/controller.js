@@ -240,6 +240,7 @@ class LiveController extends Emitter {
         this.notready = false;
         // Since when this browser's frames are too slow (ms, 0: not slow): it drives only when nobody faster does.
         this.slowsince = 0;
+        this.drovescene = '';
         this.tabbackat = 0;
         this.joinedat = 0;
         this.firstseen = new Map();
@@ -1455,10 +1456,16 @@ class LiveController extends Emitter {
             const state = this.peerstates.get(peer.peerid);
             return peer.connected !== false && state && state.sc === sceneid;
         }).map((peer) => ({peerid: peer.peerid, actorsat: this.actorsat.get(peer.peerid) || 0}));
-        return chooseDriver({self: self.peerid, hidden: this.tabhidden || this.notready, backat: this.tabbackat, peers: peers,
-            now: Date.now(),
-            joinedat: this.joinedat || 0,
-            slowsince: this.slowsince});
+        const driver = chooseDriver({self: self.peerid, hidden: this.tabhidden || this.notready, backat: this.tabbackat,
+            peers: peers, now: Date.now(), joinedat: this.joinedat || 0, slowsince: this.slowsince,
+            driving: this.drovescene === sceneid});
+        // Which room this browser drove at its last choice (a slow driver keeps it while nobody fresher drives).
+        if (driver === self.peerid) {
+            this.drovescene = sceneid;
+        } else if (this.drovescene === sceneid) {
+            this.drovescene = '';
+        }
+        return driver;
     }
 
     /**

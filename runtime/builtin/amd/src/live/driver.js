@@ -35,13 +35,50 @@ export const STALE = 1000;
  */
 export const SLOW_GRACE = 2 * STALE;
 
+/** @var {number} Frames slower than this (ms, averaged) make a browser slow. */
+export const SLOW_ENTER = 200;
+/** @var {number} A slow browser is fast again only when its frames (averaged) are quicker than this (ms). */
+export const SLOW_LEAVE = 120;
+/** @var {number} How long (ms) the average must stay past either bound before the flag changes. */
+export const SLOW_DWELL = 3000;
+
+/**
+ * Whether this browser's frames are too slow to drive a shared room well, without flapping: the frame time is averaged
+ * over about a second; the flag turns on when the average has stayed above SLOW_ENTER for SLOW_DWELL ms, and off only
+ * when it has stayed below SLOW_LEAVE as long (a browser hovering about one bound keeps its flag).
+ *
+ * @returns {Object} {sample(dtms, now): boolean (the flag after this frame), slow(): boolean}
+ */
+export const createSlowMeter = () => {
+    let avg = 0;
+    let slow = false;
+    let since = 0;
+    return {
+        sample(dtms, now) {
+            const d = Math.max(0, Number(dtms) || 0);
+            avg = avg ? avg + (d - avg) * Math.min(1, d / 1000) : d;
+            const past = slow ? avg < SLOW_LEAVE : avg > SLOW_ENTER;
+            if (!past) {
+                since = 0;
+            } else if (!since) {
+                since = now;
+            } else if (now - since >= SLOW_DWELL) {
+                slow = !slow;
+                since = 0;
+            }
+            return slow;
+        },
+        slow: () => slow,
+    };
+};
+
 /**
  * Choose the driver.
  *
  * @param {Object} o {self: this browser's peer id, hidden (its tab is hidden), backat (ms when it came back, 0: never
  *     away), peers: [{peerid, actorsat (ms of its last actor update, 0: none)}] (the others in the room), now (ms),
  *     joinedat (ms when this browser came into the room), slowsince (ms since when its frames are too slow, 0: not
- *     slow)}
+ *     slow), driving (this browser drove the room at the last choice)}
  * @returns {string} The driver's peer id; '' when nobody drives (this tab hidden and nobody else).
  */
 export const chooseDriver = (o) => {
@@ -64,10 +101,13 @@ export const chooseDriver = (o) => {
         // Stale: passed over, but kept in mind when there is nobody else (this tab hidden).
         fallback = fallback || c.peerid;
     }
-    // Too slow, and nobody drives in its place: after SLOW_GRACE ms (time for a faster browser to take over), the
-    // lowest id of those left drives, slow or not, rather than nobody (every browser here too slow: the room would freeze).
+    // Too slow, and nobody drives in its place: the lowest id of those left drives, slow or not, rather than nobody
+    // (every browser here too slow: the room would freeze).
+    // A slow driver keeps the room until someone fresher drives (none of the others is driving: no gap, no hand-over to
+    // nobody); a slow follower waits SLOW_GRACE for one first.
     const alone = !(o.peers || []).length;
-    if (selfready && slow && (alone || o.now - o.slowsince >= SLOW_GRACE) && (!fallback || o.self < fallback)) {
+    const keep = alone || o.driving || o.now - o.slowsince >= SLOW_GRACE;
+    if (selfready && slow && keep && (!fallback || o.self < fallback)) {
         return o.self;
     }
     return fallback;

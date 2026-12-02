@@ -71,6 +71,7 @@ import {layoutKey, spreadOffset} from 'vrroomruntime_builtin/spawn';
 import {region, plainText, announce, showMessage, clearMessage, startScene, showStageNotice, closeStageNotice}
     from 'vrroomruntime_builtin/util';
 import {showLoading, previewUrlOf} from 'vrroomruntime_builtin/loading';
+import {createSlowMeter} from 'vrroomruntime_builtin/live/driver';
 import {configureRenderer, createRenderPipeline} from 'vrroomruntime_builtin/render';
 import {createDirector, startAtView, reducedMotion} from 'vrroomruntime_builtin/arrival';
 import {prime as primeSound, setMuted, isMuted, followMedia, bindSoundButton, playChime, playDoor}
@@ -2452,8 +2453,8 @@ const run = (p) => { // eslint-disable-line complexity
     // The buttons for a carried thing (touch, and the keyboard by Tab).
     carry.bindBar(region(root, 'vrroom-carrybar'));
     // Frames this slow in a row make a driving browser give up driving (its things would crawl for everyone).
-    const SLOW_FRAMES = 20;
-    let slowframes = 0;
+    // Whether this browser's frames are too slow to drive a shared room well (live/driver, with hysteresis).
+    const slowmeter = createSlowMeter();
     let xrhidden = false;
     let oldserversaid = false;
     /**
@@ -2495,9 +2496,8 @@ const run = (p) => { // eslint-disable-line complexity
         }).catch((error) => Log.debug(error));
     };
     const updatePhysics = (dt) => {
-        const wasslow = slowframes >= SLOW_FRAMES;
-        slowframes = dt > 0.2 ? slowframes + 1 : Math.max(0, slowframes - 1);
-        const slow = slowframes >= SLOW_FRAMES;
+        const wasslow = slowmeter.slow();
+        const slow = slowmeter.sample(dt * 1000, performance.now());
         if (slow !== wasslow) {
             worldsync.setSlow(slow);
         }
@@ -3374,6 +3374,7 @@ const run = (p) => { // eslint-disable-line complexity
         creatureCost: () => creatures.cost(),
         // Physical things (0.2.6).
         physics: () => ({active: physics.active(), authority: worldsync.isAuthority(), shared: worldsync.isShared(),
+            slow: slowmeter.slow(),
             version: worldsync.version(), holding: carry.holding(), weights: physics.weights(), state: physics.state(),
             holds: physics.holds(), bodies: physics.keys().map((key) => {
                 const b = physics.get(key);
