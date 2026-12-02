@@ -26,7 +26,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {chooseDriver, STALE} from '../../runtime/builtin/amd/src/live/driver.js';
+import {chooseDriver, STALE, SLOW_GRACE} from '../../runtime/builtin/amd/src/live/driver.js';
 import {resumeIndex} from '../../runtime/builtin/amd/src/characters.js';
 
 const NOW = 100000;
@@ -66,6 +66,25 @@ test('the driver\'s tab goes to the background: it stops driving, and the others
 test('a browser that has just come into the room passes nobody over yet; alone and hidden, nobody drives', () => {
     assert.equal(view('c', [{peerid: 'a', actorsat: 0}], {joinedat: NOW - 200}), 'a');
     assert.equal(view('a', [], {hidden: true}), '');
+});
+
+test('a slow browser lets a faster one drive, and drives itself only when nobody does: a room of slow ones never freezes', () => {
+    const slow = {slowsince: NOW - 100};
+    const longslow = {slowsince: NOW - SLOW_GRACE};
+    // a (lowest) has turned slow and said so (aw: its actorsat 0); b is fast and drives; a follows b.
+    assert.equal(view('b', [{peerid: 'a', actorsat: 0}]), 'b');
+    assert.equal(view('a', [{peerid: 'b', actorsat: NOW - 100}], longslow), 'b');
+    // Within the grace, nobody faster driving yet: a does not take the room back.
+    assert.equal(view('a', [{peerid: 'b', actorsat: 0}], slow), 'b');
+    // Both slow, nobody driving, the grace over: the lowest id drives, the same in both browsers (not both, not none).
+    assert.equal(view('a', [{peerid: 'b', actorsat: 0}], longslow), 'a');
+    assert.equal(view('b', [{peerid: 'a', actorsat: 0}], longslow), 'a');
+    // Then a drives (its updates are fresh): b, slow, keeps following it.
+    assert.equal(view('b', [{peerid: 'a', actorsat: NOW - 100}], longslow), 'a');
+    // Alone and slow: this browser drives at once (nobody to wait for).
+    assert.equal(view('a', [], slow), 'a');
+    // A hidden tab never drives, slow or not.
+    assert.equal(view('a', [{peerid: 'b', actorsat: 0}], Object.assign({hidden: true}, longslow)), 'b');
 });
 
 test('a patrol carries on toward the next point: after the one it stands at, else the one it faces', () => {

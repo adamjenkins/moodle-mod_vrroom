@@ -2300,7 +2300,7 @@ const run = (p) => { // eslint-disable-line complexity
             p.live.setTabHidden(document.hidden);
         }
         // The room's physics too, at once (a hidden driver would stall everyone's things).
-        worldsync.setAway(document.hidden || xrhidden || slowframes >= SLOW_FRAMES);
+        worldsync.setAway(document.hidden || xrhidden);
     };
     document.addEventListener('visibilitychange', onVisibility);
     const publishActors = (who, list) => {
@@ -2499,7 +2499,7 @@ const run = (p) => { // eslint-disable-line complexity
         slowframes = dt > 0.2 ? slowframes + 1 : Math.max(0, slowframes - 1);
         const slow = slowframes >= SLOW_FRAMES;
         if (slow !== wasslow) {
-            worldsync.setAway(document.hidden || xrhidden || slow);
+            worldsync.setSlow(slow);
         }
         if (!physics.active()) {
             // A room without physical things still shares whom its characters face, and its driver (and readiness).
@@ -2521,7 +2521,7 @@ const run = (p) => { // eslint-disable-line complexity
             session.addEventListener('visibilitychange', () => {
                 // A headset taken off (the session hidden) stops driving the room's physics at once.
                 xrhidden = session.visibilityState !== 'visible';
-                worldsync.setAway(document.hidden || xrhidden || slowframes >= SLOW_FRAMES);
+                worldsync.setAway(document.hidden || xrhidden);
             });
         }
     });

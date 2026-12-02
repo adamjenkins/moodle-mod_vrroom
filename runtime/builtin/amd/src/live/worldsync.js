@@ -46,12 +46,14 @@
  * not play it again.
  *
  * This browser is not ready to drive (live controller setNotReady, so the shared driver rule passes it over and it
- * stops driving the room's creatures too) while it is away (its tab hidden, its headset off, its frames too slow) and,
+ * stops driving the room's creatures too) while it is away (its tab hidden, its headset off) and,
  * after it comes into a room or joins the live room, for JOIN_WAIT ms or until the authority's full snapshot has
  * arrived: a newcomer never sends its fresh room over everyone's. While the live room's roster lists someone whose
  * link or first state has not arrived (they may be in this room and drive it), it keeps waiting, up to LINK_WAIT ms,
  * unless it has already driven this room. Alone in the roster (nobody else, or everyone known to be in other rooms) it
  * does not wait at all. A driver that goes away, or to another room, says so (aw) and the others pass it over at once.
+ * A browser whose frames are too slow (setSlow) says so too when it drives, and lets a faster one drive; when nobody
+ * faster is there it drives anyway (live/driver SLOW_GRACE), so a room of slow devices never freezes.
  * Nor is it ready while its room is still loading (its models, and the physics engine for a room with physical things):
  * what the authority sends meanwhile is not taken (there is no world to put it in yet), and the wait starts again once
  * the room has loaded, for the authority's next full snapshot (it sends one every FULL_MS).
@@ -1225,6 +1227,23 @@ export const createWorldSync = (o) => {
             away = !!on;
             ready();
             if (away && !was && drove) {
+                send({aw: 1});
+            }
+        },
+
+        /**
+         * This browser's frames are too slow, or fast enough again: the shared rule lets a faster browser drive
+         * (live/driver), and a driver that turns slow says so (aw) so one takes over at once.
+         *
+         * @param {boolean} on
+         */
+        setSlow(on) {
+            const l = live();
+            const drove = sharing() && isAuthority();
+            if (l && typeof l.setSlow === 'function') {
+                l.setSlow(!!on);
+            }
+            if (on && drove) {
                 send({aw: 1});
             }
         },

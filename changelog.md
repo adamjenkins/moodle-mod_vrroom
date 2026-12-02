@@ -97,6 +97,9 @@ JavaScript; `vrroomruntime_builtin` 2026120201). The release string is unchanged
 - Walking through a portal into a room others are in no longer resets that room: a browser drives a room only once
   it has loaded it (and its physics engine), a snapshot that arrives before is not counted, and a browser that drove
   the room it leaves says so at once. If the physics engine cannot load, the visitor is told and never drives.
+- A room where every visitor's device is too slow no longer freezes: a slow browser lets a faster one drive the room's
+  things, and when nobody faster is there the lowest of those present drives anyway (before, each passed the room to
+  the other and nobody drove).
 - Someone listed in a room whose link never comes up (a network that blocks direct connections) holds a newcomer up
   for at most the link wait once, not on every room change.
 - Things carried or rolled far from where the room's things started land on the floor there; one that falls out of

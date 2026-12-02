@@ -238,6 +238,8 @@ class LiveController extends Emitter {
         this.tabhidden = false;
         // Not ready to drive (live/worldsync: away, or new to the room without its snapshot yet).
         this.notready = false;
+        // Since when this browser's frames are too slow (ms, 0: not slow): it drives only when nobody faster does.
+        this.slowsince = 0;
         this.tabbackat = 0;
         this.joinedat = 0;
         this.firstseen = new Map();
@@ -1396,6 +1398,19 @@ class LiveController extends Emitter {
     }
 
     /**
+     * This browser's frames are too slow (live/worldsync), or fast enough again: a slow browser lets a faster one in
+     * the room drive, and drives itself only when nobody else does (live/driver SLOW_GRACE).
+     *
+     * @param {boolean} on
+     */
+    setSlow(on) {
+        if (!!on === this.slowsince > 0) {
+            return;
+        }
+        this.slowsince = on ? Date.now() : 0;
+    }
+
+    /**
      * When this browser joined the live room (ms, 0 when not joined).
      *
      * @returns {number}
@@ -1442,7 +1457,8 @@ class LiveController extends Emitter {
         }).map((peer) => ({peerid: peer.peerid, actorsat: this.actorsat.get(peer.peerid) || 0}));
         return chooseDriver({self: self.peerid, hidden: this.tabhidden || this.notready, backat: this.tabbackat, peers: peers,
             now: Date.now(),
-            joinedat: this.joinedat || 0});
+            joinedat: this.joinedat || 0,
+            slowsince: this.slowsince});
     }
 
     /**
