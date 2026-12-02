@@ -26,8 +26,8 @@ Feature: A teacher decides whether visitors may fly in a VR room
     And I should see "to fly over the room and through walls"
     And I log out
     When I am on the "Museum walk" "vrroom activity editing" page logged in as "teacher1"
-    Then the field "Visitors may fly, also through walls" matches value "1"
-    And I set the field "Visitors may fly, also through walls" to "0"
+    Then the field "Flying" matches value "1"
+    And I set the field "Flying" to "0"
     And I press "Save and display"
     And I log out
     And I am on the "Museum walk" "vrroom activity" page logged in as "student1"
@@ -35,4 +35,4 @@ Feature: A teacher decides whether visitors may fly in a VR room
     And I should not see "to fly over the room and through walls"
     And I log out
     And I am on the "Museum walk" "vrroom activity editing" page logged in as "teacher1"
-    And the field "Visitors may fly, also through walls" matches value "0"
+    And the field "Flying" matches value "0"
