@@ -651,6 +651,9 @@ final class world_test extends \advanced_testcase {
         $this->resetAfterTest();
         $this->setAdminUser();
         [$vrroom, $context] = $this->activity();
+        // Smaller copies are made only above the site's widths: set them below the photo's.
+        set_config('panodesktopwidth', 1536, 'mod_vrroom');
+        set_config('panomobilewidth', 1024, 'mod_vrroom');
         $png = \mod_vrroom\local\panorama_test_image::make(64, 64, 'png');
         $photo = \mod_vrroom\local\panorama_test_image::make(2048, 1024);
         $zip = $this->world_with(
@@ -942,6 +945,10 @@ final class world_test extends \advanced_testcase {
         [$vrroom, $context] = $this->activity();
         $course = $DB->get_record('course', ['id' => $vrroom->course], '*', MUST_EXIST);
         $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
+        // The world (two rooms with a 2.4 MB model) is over the command line's upload limit (PHP's 2 MB), which the
+        // file picker would apply; a site's own limit is the admin's business, not this form's.
+        assign_capability('moodle/course:ignorefilesizelimits', CAP_ALLOW,
+            $DB->get_field('role', 'id', ['shortname' => 'editingteacher']), $context->id);
         $this->setUser($teacher);
         $submit = function (string $kind) use ($context): array {
             $_POST['sesskey'] = sesskey();
