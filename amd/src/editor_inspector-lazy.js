@@ -569,7 +569,10 @@ const start = (container, model, context, str) => {
         const count = set ? Math.max(1, Math.floor(Number(set.count)) || 1) : 1;
         // At most 99999: a copy is named <id>#<n> when shared, n at most 5 digits (scene_validator::MAX_SET_COUNT).
         const gap = set && Array.isArray(set.spacing) && set.spacing.length === 3 ? num(set.spacing[0], SETGAP) : SETGAP;
-        const advice = setAdvice(count, gap);
+        // The advice weighs the whole step between copies (a set spaced along z has an x gap of 0 and is fine).
+        const step = set && Array.isArray(set.spacing) && set.spacing.length === 3
+            ? Math.hypot(...set.spacing.map((v) => num(v, 0))) : SETGAP;
+        const advice = setAdvice(count, step);
         list.push(Object.assign(number('physics-set-count', str.editorphysicscount, 'physics.set.count', String(count), '1',
             '1', '99999'), advised(advice.count, 'physics-set-count')));
         if (set) {

@@ -59,7 +59,7 @@ import {validate} from 'vrroomruntime_builtin/graph';
 import {clone, createModel, findRef, findScene, getCollection} from 'mod_vrroom/editor_model-lazy';
 import {DEFAULT_FORM, choose, upload, toRef} from 'mod_vrroom/editor_assets-lazy';
 import {PHOTO_EXCLUDED, isPhotoScene, newPhotoScene, placementOf, setPlacement} from 'mod_vrroom/editor_photo-lazy';
-import {boundsOf, forgetIds, graphReferences, idsOfScene, isNetworkError, keepInside, portalsInto, retargetPortals,
+import {boundsOf, forgetIds, graphReferences, idsOfScene, isNetworkError, keepInside, tooLarge, portalsInto, retargetPortals,
     usedAssetItemids} from 'mod_vrroom/editor_layout-lazy';
 import {displayName, init as initInspector} from 'mod_vrroom/editor_inspector-lazy';
 import {init as initOutline} from 'mod_vrroom/editor_outline-lazy';
@@ -1633,9 +1633,8 @@ const start = (root, api, response, strings) => {
     });
 
     /**
-     * Why a save failed, for the teacher: too large for the site (the request is refused before VR room sees it, by
-     * PHP's post_max_size or a lower limit of the web server, with no answer VR room can read), the network, or the
-     * server's own reason.
+     * Why a save failed, for the teacher: too large for the site (larger than PHP's post_max_size, whatever the error
+     * looks like: PHP empties the request, or a web server refuses it first), the network, or the server's own reason.
      *
      * @param {*} error The failure.
      * @param {number} sentbytes The size of what was sent.
@@ -1643,8 +1642,7 @@ const start = (root, api, response, strings) => {
      */
     const saveFailure = (error, sentbytes) => {
         const most = Number(context.info.maxrequest) || 0;
-        const unreadable = isNetworkError(error) || !(error && error.errorcode);
-        if (unreadable && (sentbytes >= most * 0.9 || sentbytes > 1024 * 1024)) {
+        if (tooLarge(sentbytes, most)) {
             return getString('editortoolarge', 'mod_vrroom', {size: displaySize(sentbytes), most: displaySize(most)});
         }
         return isNetworkError(error) ? getString('editornetworkerror', 'mod_vrroom')

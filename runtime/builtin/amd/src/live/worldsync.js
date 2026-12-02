@@ -75,8 +75,11 @@ export const BEAT_MS = 400;
 export const HOLD_MS = 66;
 /** @var {number} A holder silent this long (ms) drops what it holds. */
 export const HOLD_TIMEOUT = 2000;
-/** @var {number} How long (ms) a browser new to a room, or to the live room, follows before it may drive. */
-export const JOIN_WAIT = 2500;
+/**
+ * @var {number} How long (ms) a browser new to a room, or to the live room, follows before it may drive, when others are
+ *     there: two of the authority's full snapshots and a second more, so one late or long snapshot still arrives first.
+ */
+export const JOIN_WAIT = 2 * FULL_MS + 1000;
 /**
  * @var {number} Longest (ms) a newcomer keeps waiting for someone in the roster whose link or state has not arrived
  *     (the built-in mesh re-creates a link that has not connected after this long: its CONNECT_TIMEOUT).

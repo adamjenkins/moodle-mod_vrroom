@@ -27,7 +27,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {
     INSET, WALLSLACK, boundsOf, clampPoint, keepInside, isInside, stationMembers, moveStation, fitToEnvironment,
-    graphReferences, forgetIds, idsOfScene, portalsInto, retargetPortals, usedAssetItemids, isNetworkError,
+    graphReferences, forgetIds, idsOfScene, portalsInto, retargetPortals, usedAssetItemids, isNetworkError, tooLarge,
 } from '../../amd/src/editor_layout-lazy.js';
 
 const GALLERY = {min: [-5.6, 0, -14.6], max: [5.6, 0, 14.6]};
@@ -210,4 +210,16 @@ test('isNetworkError tells a lost connection from a server error', () => {
     assert.equal(isNetworkError({}), true);
     assert.equal(isNetworkError({message: 'The room cannot be saved', errorcode: 'invaliddocument'}), false);
     assert.equal(isNetworkError(new Error('Something else')), false);
+});
+
+test('a save is called too large exactly when it was over the site\'s largest request, never with no limit', () => {
+    const MB = 1024 * 1024;
+    // PHP's post_max_size gives an ordinary error ("Invalid json in request"): the size decides, not the error's shape.
+    assert.equal(tooLarge(9 * MB, 8 * MB), true);
+    assert.equal(tooLarge(8 * MB + 1, 8 * MB), true);
+    assert.equal(tooLarge(8 * MB, 8 * MB), false);
+    assert.equal(tooLarge(2 * MB, 8 * MB), false, 'a failed save under the limit is not a size problem');
+    // post_max_size = 0 is no limit: never "up to 0 kB".
+    assert.equal(tooLarge(50 * MB, 0), false);
+    assert.equal(tooLarge(50 * MB, undefined), false);
 });

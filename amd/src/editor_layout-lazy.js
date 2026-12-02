@@ -466,6 +466,18 @@ export const usedAssetItemids = (doc) => {
 };
 
 /**
+ * Whether a failed save was refused for its size: it was larger than the largest request the site takes (PHP's
+ * post_max_size). PHP then hands VR room an empty request, which fails as an ordinary error ("Invalid json in
+ * request"), or a web server refuses it first with no answer VR room can read: either way the size decides. A limit of
+ * 0 (none) never refuses.
+ *
+ * @param {number} sentbytes The size of what was sent.
+ * @param {number} most The site's largest request in bytes, 0 for no limit.
+ * @returns {boolean}
+ */
+export const tooLarge = (sentbytes, most) => Number(most) > 0 && Number(sentbytes) > Number(most);
+
+/**
  * Whether an error is the browser failing to reach the server (offline, connection dropped).
  *
  * @param {*} error Error or Moodle exception object.

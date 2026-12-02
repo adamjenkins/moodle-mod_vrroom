@@ -3581,6 +3581,8 @@ const run = (p) => { // eslint-disable-line complexity
             if (!xrmode) {
                 lastplaces.set(session, here());
             }
+            // A driver leaving says so, as on a room change, while the live room is still there to tell.
+            worldsync.leaveRoom();
             stopped = true;
             p.setStopped();
             if (xr.mode) {

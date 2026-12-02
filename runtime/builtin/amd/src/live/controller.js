@@ -1370,7 +1370,9 @@ class LiveController extends Emitter {
      * @returns {number} ms
      */
     backAt() {
-        const others = this.transport && this.joined ? this.transport.getPeers().length : 0;
+        // Only someone in this browser's own room can be driving its things: alone in a room, no wait (others
+        // elsewhere in the live room drive their own rooms).
+        const others = this.transport && this.joined ? this.peerIdsIn(this.sceneid).length : 0;
         return others ? Date.now() : 0;
     }
 

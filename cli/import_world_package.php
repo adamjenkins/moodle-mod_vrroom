@@ -61,7 +61,7 @@ if ($options['help'] || (int)$options['cmid'] <= 0 || $options['file'] === '' ||
         . "  --user=N     the user recorded as the rooms' uploader (default: the main administrator)\n";
     exit($options['help'] ? 0 : 1);
 }
-if ((int)$options['user'] > 0 && !$DB->record_exists('user', ['id' => (int)$options['user'], 'deleted' => 0])) {
+if ((int)$options['user'] !== 0 && !$DB->record_exists('user', ['id' => (int)$options['user'], 'deleted' => 0])) {
     cli_error('--user=' . (int)$options['user'] . ' is not a user of this site');
 }
 $result = \mod_vrroom\local\packages\world_cli::import(

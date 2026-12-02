@@ -22,7 +22,7 @@ use mod_vrroom\local\scene\environment_registry;
 use mod_vrroom\local\scene\scene_validator;
 
 /**
- * Read and check an uploaded world package (.vrpack of kind 'world', DESIGN-0.2.6 item 6): several rooms, the links
+ * Read and check an uploaded world package (.vrpack of kind 'world'): several rooms, the links
  * between them, each room's scene document, the files and exhibits those scenes use, and the activity's task graph,
  * much as a Moodle course is backed up to an MBZ.
  *

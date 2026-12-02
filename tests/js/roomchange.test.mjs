@@ -185,7 +185,8 @@ test('C1: a snapshot received before the room has loaded does not count; the nex
     run(s.w, s.o, JOIN_WAIT - 200, true);
     assert.equal(s.live.notready, true, 'the snapshot heard while loading does not count');
     // b's next full snapshot (every FULL_MS) is taken whole.
-    assert.ok(FULL_MS < JOIN_WAIT);
+    // Two full snapshots and a margin fit in the wait, so a late or long one still comes before this browser may drive.
+    assert.ok(JOIN_WAIT >= 2 * FULL_MS + 500);
     s.w.receive('b', {t: 'w', sc: 'room2', n: 3, s: {'room:v': 4, 'plate:tub': true}, h: []});
     s.w.receive('b', {t: 'w', sc: 'room2', n: 4, b: [['ball', 5, 1, 5, 0, 0, 0, 1, 0]], f: 1});
     s.o.actorsat.b = s.o.clock.t;
