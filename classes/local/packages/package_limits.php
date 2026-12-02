@@ -17,56 +17,28 @@
 namespace mod_vrroom\local\packages;
 
 /**
- * The limits a room package is checked against (DESIGN-exhibit-framework-BUILD section 2.6), in one place so the
- * maker's checker (slice 8) can share the numbers.
+ * What a room package is checked against: no limit on what the maker puts in it (owner, 2026-12-02: "if I want to build
+ * a 300 megabyte file, why the hell would you stop me"), only the zip-bomb guard, plus the sizes that load well on a
+ * phone or headset, which the reader reports as advice (warnings) and never refuses.
  *
- * An admin may lower the package size (setting mod_vrroom/packagemaxsize, MB), never raise anything above HARD.
+ * How large an upload may be is Moodle's own setting (Site administration > Security > Site security settings >
+ * Maximum uploaded file size, and the course's), within PHP's upload_max_filesize and post_max_size.
  *
  * @package    mod_vrroom
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 final class package_limits {
-    /** @var array The limits: name => value, with the reason each has. */
-    public const HARD = [
-        // A phone on school Wi-Fi should load a room in seconds; the built-in rooms are 2-11 MB.
-        'zip' => 52428800,
-        // The total unpacked size, and the most any entry may be compressed (zip bombs).
-        'total' => 262144000,
-        'ratio' => 100,
-        'entries' => 300,
-        // One model, a room's room.glb included (environment_registry::MAX_MODEL_BYTES is this): a ceiling for large
-        // rooms and outdoor worlds, not a recommendation; a room for phones on school Wi-Fi should stay far smaller.
-        'glb' => 31457280,
-        // One picture; also a room's environment map or ambient sound (environment_registry::MAX_EXTRA_BYTES).
-        'image' => 10485760,
-        // A walk or creature floor (environment_registry::MAX_WALK_BYTES): about 32 bytes a triangle, so some 260,000
-        // triangles, enough for a 100 m maze on several levels.
-        'walk' => 8388608,
-        'text' => 262144,
-        // What a stand-alone headset draws at frame rate with the avatars on top.
+    /** @var int The most any entry may be compressed: more is how zip bombs are made, and real content never needs it. */
+    public const RATIO = 100;
+
+    /** @var array Advice, never a refusal: past these a model may load slowly or not at all on a phone or headset. */
+    public const ADVICE = [
         'triangles' => 1500000,
         'drawcalls' => 600,
         'nodes' => 5000,
-        // 4096 px works on every WebGL2 device; decoded textures are what runs out on phones and headsets.
+        // 4096 px works on every WebGL2 device; past it some devices show the picture scaled down or not at all.
         'texture' => 4096,
         'texturebytes' => 268435456,
     ];
-
-    /**
-     * One limit, with the admin's lower package size applied.
-     *
-     * @param string $name A key of HARD.
-     * @return int
-     */
-    public static function get(string $name): int {
-        $value = self::HARD[$name];
-        if ($name === 'zip') {
-            $mb = (int)get_config('mod_vrroom', 'packagemaxsize');
-            if ($mb > 0) {
-                $value = min($value, $mb * 1048576);
-            }
-        }
-        return $value;
-    }
 }

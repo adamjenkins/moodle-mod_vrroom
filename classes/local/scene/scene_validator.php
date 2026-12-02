@@ -94,9 +94,6 @@ final class scene_validator {
     /** @var string[] Environment keys a 360° photo room must not carry. */
     public const PANORAMA_FORBIDDEN_KEYS = ['bounds', 'lights', 'shape'];
 
-    /** @var int Most role-play places a room may have (two for each of environment_registry::MAX_ROLEPLAY pairs). */
-    public const MAX_ROLEPLACES = 32;
-
     /**
      * Check a room's own role-play places (roleplaces: the activity's edited copy of its surroundings' role-play
      * spots; absent, the surroundings' own are used). Each is one side of a pair: {id, pair, side (a|b), name (the
@@ -113,8 +110,8 @@ final class scene_validator {
             return;
         }
         $places = $scene['roleplaces'];
-        if (!is_array($places) || !array_is_list($places) || count($places) > self::MAX_ROLEPLACES || ($panorama && $places)) {
-            $errors[] = 'roleplaces must be a list of at most ' . self::MAX_ROLEPLACES . ' places (none in a 360° photo)';
+        if (!is_array($places) || !array_is_list($places) || ($panorama && $places)) {
+            $errors[] = 'roleplaces must be a list of places (none in a 360° photo)';
             return;
         }
         $bounds = $scene['environment']['bounds'] ?? null;
@@ -153,8 +150,8 @@ final class scene_validator {
             }
             foreach (['name', 'prompt'] as $key) {
                 $text = $place[$key] ?? '';
-                if (!is_string($text) || \core_text::strlen($text) > environment_registry::MAX_ROLE_TEXT) {
-                    $errors[] = "{$where}.{$key} must be text of at most " . environment_registry::MAX_ROLE_TEXT . ' characters';
+                if (!is_string($text)) {
+                    $errors[] = "{$where}.{$key} must be text";
                 }
             }
             if (array_key_exists('staff', $place) && !is_bool($place['staff'])) {

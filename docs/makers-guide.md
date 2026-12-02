@@ -8,6 +8,13 @@ A **package** is one file with the extension `.vrpack`. It holds either a **room
 it, read gauges, run a simulation). A package is only data: models, pictures and texts. It never contains code, so
 anyone can make one and a teacher can safely upload one.
 
+**There are no content limits.** What you put in a package is your choice: its size, how many triangles, how many
+levels, stairs, seats and stations, which subjects and ages, which language, whether you give credits, a web address
+or a licence. VR room checks only what keeps a site safe (no paths out of the package, no zip bombs, no code, no
+markup in texts) and what it needs to read the files (the formats below). How large a file a teacher may upload is
+the site's own Moodle setting. Where something may load slowly on a phone or headset, the checker says so as advice
+(section 9); it never refuses for it.
+
 You need:
 - a 3D program that writes glTF binary (`.glb`) files. Blender is free and does.
 - a text editor, for the `package.json` and the texts.
@@ -24,7 +31,7 @@ Contents:
 6. [An exhibit's keys](#6-an-exhibits-keys)
 7. [A room's keys](#7-a-rooms-keys)
 8. [Worked examples: the test pump, the test vessel and the test gas](#8-worked-examples)
-9. [Budgets and limits](#9-budgets-and-limits)
+9. [What loads well on phones and headsets](#9-what-loads-well-on-phones-and-headsets)
 10. [Licences and credits](#10-licences-and-credits)
 11. [Check your package](#11-check-your-package)
 12. [Upload, use and download](#12-upload-use-and-download)
@@ -41,10 +48,10 @@ Start from a package that works, the **test pump**, and change it.
 2. **Unzip it** into a new folder. You get:
    ```
    package.json      what the package is and how the tools apply to it
-   lang/en.json      every text a student sees, in English
-   FACTS.md          the fact sheet for teachers: what it shows, how accurate, what is simplified
+   lang/en.json      every text a student sees (in English here; any language will do)
+   FACTS.md          the fact sheet for teachers: what it shows, how accurate, what is simplified (optional)
    LICENSE           the licence text
-   preview.jpg       the picture teachers choose it by
+   preview.jpg       the picture teachers choose it by (optional; a PNG, preview.png, will do)
    models/pump.glb   the model
    ```
 3. **Make it yours.** In `package.json`, change `"id"` to your own name for it (for example `"my-pump"`) and
@@ -70,11 +77,10 @@ A `.vrpack` file is an ordinary zip file. Its files sit at the top of the zip, o
 | Path | What | Needed |
 |---|---|---|
 | `package.json` | What the package is (sections 3, 6, 7) | always |
-| `lang/en.json` | Every text a student sees, in English | always |
-| `lang/<code>.json` | The same texts in another language (`lang/fr.json`, `lang/ja.json`) | no |
+| `lang/<code>.json` | Every text a student sees, in one language (`lang/en.json`, `lang/ja.json`) | at least one language |
 | `LICENSE` | The licence text (section 10) | when `licence` is given |
-| `preview.jpg` | A picture of it, at most 1280 × 720 | always |
-| `FACTS.md` | The fact sheet: what it shows, to what accuracy, what is simplified | for an exhibit |
+| `preview.jpg` or `preview.png` | A picture of it (1280 × 720 is plenty) | no |
+| `FACTS.md` | The fact sheet: what it shows, to what accuracy, what is simplified | no (teachers find it useful) |
 | `room.glb` | A room's model | for a room |
 | `walk.glb`, `floor.glb` | Where people and creatures can walk in a room | for a room, as its `package.json` says |
 | `models/*.glb` | An exhibit's models (and the inside's) | for an exhibit |
@@ -114,13 +120,13 @@ Rules for every file:
 | `kind` | `"room"` or `"exhibit"` | |
 | `id` | Your name for the package | 1-40 lower-case letters, digits and dashes, starting with a letter |
 | `version` | Its version | `x.y.z`, such as `1.0.0`. Raise it when you change the package |
-| `title` | Its name | a **key** of `lang/en.json`, not the text itself (section 4) |
-| `summary` | One or two sentences on what it is for | a key of `lang/en.json` |
+| `title` | Its name | a **key** of your language file, not the text itself (section 4) |
+| `summary` | One or two sentences on what it is for | a key of your language file |
 | `licence` | The content's licence, as you choose it; leave it out if you state none yet | up to 100 characters, such as `CC-BY-4.0` or `All-rights-reserved` (section 10) |
-| `credits` | Who made it | 1 to 20 makers, each `{"name", "role"}`; a name is plain text, at most 100 characters |
-| `source` | Where the package's files are kept, so people can report problems | an `https://` address |
-| `ages` | Youngest and oldest students it suits | `[youngest, oldest]`, from 3 to 19; default `[5, 19]` |
-| `subjects` | Its subjects | from: biology, physics, chemistry, earth, astronomy, engineering, history, languages, maths, other |
+| `credits` | Who made it; optional | a list of makers, each `{"name", "role"}` in plain text |
+| `source` | Where the package comes from, such as its web address; optional | plain text |
+| `ages` | Youngest and oldest people it suits; optional | `[youngest, oldest]` in whole years |
+| `subjects` | Its subjects; optional | a list of words in plain text, any you like (`"art"`, `"music"`, `"geography"`) |
 | `review` | Who checked its facts, and when | `{"by", "date", "scope"}`, or `{}` for not reviewed yet (it is shown as unreviewed) |
 | `requires` | What it needs | optional; `{"sim": {"particles": "1"}}` names a simulation module and its version (section 6.9) |
 
@@ -128,7 +134,7 @@ Rules for every file:
 
 ## 4. Texts and languages
 
-Every text a student sees lives in `lang/en.json`, not in `package.json`. In `package.json` you write a **key**, and
+Every text a student sees lives in a language file such as `lang/en.json`, not in `package.json`. In `package.json` you write a **key**, and
 the text goes in the language file under that key:
 
 ```json
@@ -142,9 +148,9 @@ the text goes in the language file under that key:
 
 - Keys are lower-case letters, digits and underscores.
 - Texts are plain text. Anything that looks like HTML (`<b>`, `<script>`) is refused.
-- `lang/en.json` is always needed. Add `lang/fr.json` and so on with the same keys for other languages. Each
-  student sees the texts in the language they use Moodle in (or its main language: `fr` for `fr_ca`), and in English
-  where the package has no text for it.
+- Write the texts in any language: `lang/ja.json` alone is fine. Add more files with the same keys for other
+  languages. Each student sees the texts in the language they use Moodle in (or its main language: `fr` for
+  `fr_ca`), else in English, else in the first language the package has.
 
 ---
 
@@ -161,15 +167,13 @@ Models are glTF binary files (`.glb`), in metres, with +Y up.
     compression).
   - KTX2 (Basis) textures: re-export with PNG or JPEG textures (`gltf-transform png in.glb out.glb`, or Blender's glTF
     export with images as "JPEG" or "PNG").
-- **Few custom properties.** A model may carry at most 16 KB of the extra data tools add (Blender's "Custom
-  Properties"). If yours has more, untick "Custom Properties" when exporting.
 - **Names matter.** The parts students point at, cut and take apart are the model's **nodes** (Blender's objects), by
   name. Animations are **clips** (Blender's actions), by name. Give them clear names before exporting.
 - **An exhibit's origin** is the middle of its base, on the floor; its front faces +Z (towards the viewer).
 - **Closed meshes cut cleanly.** A part that can be cut but is not closed (it has open edges) shows gaps when cut.
   That is a warning, not a refusal: close the mesh, or keep that part whole (`cut.keep`).
 
-Sizes and budgets are in section 9.
+What loads well on phones and headsets is in section 9: advice, never a limit.
 
 ---
 
@@ -260,8 +264,8 @@ A readout of the animation is a table of values over the loop's time:
 ]
 ```
 
-- At most 12 readouts. `unit`: at most 16 characters of plain text.
-- `table`: 2 to 200 rows `[seconds, value]`, the seconds rising from 0 to the loop's end. VR room reads between the
+- Any number of readouts. `unit`: plain text.
+- `table`: 2 or more rows `[seconds, value]`, the seconds rising from 0 to the loop's end. VR room reads between the
   rows in a straight line. A clip readout needs the exhibit's `time`.
 - `show`: `"gauge"` (a dial beside the exhibit), `"graph"` (the value over the loop, on the gauge) and/or `"card"`
   (a line of the exhibit's panel).
@@ -283,8 +287,8 @@ A readout of a simulation is in 6.9.
 - `model` and `walk`: the inside's own model and its walk mesh (where people can walk), other models of the package.
 - `scale`: how many times bigger the inside is shown, 1 or more. `entry`: where one arrives, `{position, yaw}` in
   degrees, inside the inside's model.
-- `rides`: at most 8 rides along fixed paths, each 2 to 200 points `[x, y, z]` and a `speed` of 0.1 to 5 metres a
-  second (slow is kinder). A ride can be left at any moment.
+- `rides`: rides along fixed paths, as many as you like, each 2 or more points `[x, y, z]` and a `speed` of 0.1 to 5
+  metres a second (slow is kinder). A ride can be left at any moment.
 - `still`: a seat with no motion, for students who prefer to watch without moving.
 
 ### 6.9 sim: a simulation
@@ -359,7 +363,7 @@ every key in use. The main ones:
 |---|---|
 | `start` | Where a visitor arrives, `{position, yaw}` (degrees), inside `bounds` |
 | `bounds` | The room's box, `{min, max}` in metres |
-| `anchors` | At least 4 places along the walls where stations, pictures and screens can go, each `{position, yaw, name}` |
+| `anchors` | Places along the walls where stations, pictures and screens can go, each `{position, yaw, name}`; as many as you like, or none (a template places as many stations as the room has anchors) |
 | `walk`, `walkclear` | The walk mesh (where people can walk), and how far from walls they keep |
 | `levels` | Floors of a room with stairs |
 | `seats` | Places people can sit, each with where they step up to it (`approach`) |
@@ -368,11 +372,12 @@ every key in use. The main ones:
 | `creatures`, `floor` | Where creatures (the room's cat) can go |
 | `view`, `sky`, `lights`, `lightmap`, `env` | How the room is lit and what is outside it |
 
-- **Texts:** the names of places, levels and seat labels are text keys, in `lang/en.json` like any other.
-- **Size:** `room.glb` may be at most 30 MB, like any model, and `walk.glb` and `floor.glb` at most 8 MB each; an
-  environment picture is a picture (10 MB). These are ceilings for large rooms and outdoor worlds, not targets: a room
-  meant for phones on school Wi-Fi should stay small (the built-in rooms' models are 2 to 11 MB), and the whole
-  `.vrpack` must still fit its own limit (section 9).
+- **Texts:** the names of places, levels and seat labels are text keys, in your language file like any other.
+- **Size and counts:** no limit on the size of `room.glb`, `walk.glb`, `floor.glb` or an environment picture, nor on
+  how many levels, links, stairs, slots, stages or role-play places a room has, nor on a stair's width. Two counts
+  stay, because the live connection between people's browsers carries them in a fixed range: at most 400 seats and 6
+  creatures. A station's zone (`zonesize`) is 1.5 to 3 m, the range the templates lay stations out in. See section 9
+  for what loads well on phones.
 - **Check against a working room:** the checker runs the same checks as a site does on a built-in room, and names the
   key and the problem.
 
@@ -416,29 +421,33 @@ module `particles` draws the gas and the piston inside `sim.box` (section 6.9). 
 
 ---
 
-## 9. Budgets and limits
+## 9. What loads well on phones and headsets
 
-The limits are ceilings, not targets. The size limits allow large rooms and outdoor worlds; a room meant for phones on
-school Wi-Fi should stay well under them so it loads in seconds. The triangle, draw-call, node and texture limits keep
-a room drawing smoothly on a stand-alone headset with the other people's avatars on top.
+None of this is a limit: a package of any size is accepted. It is advice. A room meant for phones on school Wi-Fi
+should stay small so it loads in seconds (the built-in rooms' models are 2 to 11 MB), and a room for stand-alone
+headsets should stay under these so it draws smoothly with the other people's avatars on top. The checker and an
+upload say so, as a warning, when a model is past one of them:
 
-| What | Most |
+| What | Loads well up to |
 |---|---|
-| The `.vrpack` file | 50 MB (a site may set less) |
-| Everything unpacked | 250 MB, and no file packed more than 100 times smaller than it is |
-| Files in the package | 300 |
-| One model (`.glb`), a room's `room.glb` included | 30 MB |
-| A walk or creature floor (`walk.glb`, `floor.glb`) | 8 MB |
-| One picture | 10 MB |
-| One text file | 256 KB |
-| Triangles | 1,500,000 |
+| Triangles in one model | 1,500,000 |
 | Draw calls (meshes × materials) | 600 |
 | Nodes | 5,000 |
-| A texture's side | 4096 pixels |
+| A texture's side | 4096 pixels (past it, some devices show the picture scaled down or not at all) |
 | All textures, decoded | 256 MB |
-| Layers, parts, markers, readouts | 8, 64, 20, 12 |
-| Rows of a readout's table | 200 |
-| Rides, points of a ride | 8, 200 |
+
+How large a file may be uploaded is the site's own setting (Site administration > Security > Site security settings >
+Maximum uploaded file size, and the course's), within the web server's PHP upload limits.
+
+What a package must still be, for safety and so VR room can read it:
+- no file packed more than 100 times smaller than it is (that is how zip bombs are made);
+- a model's JSON part (its scene description, not its geometry or pictures) at most 128 MB, because the server reads
+  it whole;
+- an exhibit has at most 8 layers, 64 parts and 20 time markers, and a loop of at most an hour: the live connection
+  carries these in a fixed range.
+
+On a model over 64 MB the server does not count a cut part's open edges (it would read the whole model into memory);
+the upload says so, and the part may show gaps when cut.
 
 ---
 
@@ -455,10 +464,10 @@ a room drawing smoothly on a stand-alone headset with the other people's avatars
   as you wrote them. VR room never changes what your package says.
 - **Only use what you may.** If your model uses someone else's model, texture or picture, its licence must allow
   yours, and they go in `credits`.
-- **Credits:** list everyone who made it, with what they did: `{"name": "Ana Silva", "role": "model"}`.
+- **Credits:** optional. List whoever made it, with what they did: `{"name": "Ana Silva", "role": "model"}`.
   Teachers see the credits.
-- **Source:** `source` is the address where the package's files are kept, so people can tell you about a problem
-  (an issues page is ideal).
+- **Source:** optional. Where the package comes from, such as the address where its files are kept, so people can
+  tell you about a problem (an issues page is ideal).
 - **Review:** if a teacher or scientist checked the facts, say so in `review`: `{"by": "…", "date": "2026-11-29",
   "scope": "the valves and the pressure values"}`. Unreviewed packages are shown as such.
 
@@ -489,7 +498,7 @@ If not, every problem, with the file and the key it is about:
 ```
 my-pump-1.0.0.vrpack: would be refused
   REFUSED  package.json parts[0].node: must name a node of the model, once (the model has: Cylinder, Piston, ...)
-  REFUSED  FACTS.md: is missing: an exhibit needs its fact sheet (what it shows, for teachers)
+  REFUSED  lang/en.json title: contains HTML (or something that looks like it); texts are shown as plain text, so ...
   WARNING  models/pump.glb Cylinder: is not closed (12 open edges): cut, it shows gaps. ...
 ```
 
@@ -497,8 +506,8 @@ my-pump-1.0.0.vrpack: would be refused
 - **For a script:** `--json` prints the result as JSON.
 - **Exit codes:** 0 when every package can be uploaded, 1 when one would be refused, 2 for wrong use.
 - **Needs:** PHP 8.2 or later with the `zip` and `mbstring` extensions.
-- **Two differences from a site:**
-  - It uses VR room's own size limit; a site may have set a lower one.
+- **Differences from a site:**
+  - A site may limit how large a file may be uploaded (its own Moodle setting); the checker does not.
   - It knows the simulation modules in your copy of VR room, as on a site that installed all of them.
 
 ---

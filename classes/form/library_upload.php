@@ -20,7 +20,6 @@ defined('MOODLE_INTERNAL') || die();
 
 require_once($CFG->libdir . '/formslib.php');
 
-use mod_vrroom\local\packages\package_limits;
 
 /**
  * Upload a room package (.vrpack) to the site library.
@@ -40,7 +39,7 @@ class library_upload extends \moodleform {
             'package',
             get_string('packagefile', 'mod_vrroom'),
             null,
-            ['accepted_types' => '*', 'maxbytes' => package_limits::get('zip')]
+            ['accepted_types' => '*', 'maxbytes' => 0]
         );
         $mform->addHelpButton('package', 'packagefile', 'mod_vrroom');
         // No "required" rule: its legend reads oddly on a one-field page; an empty upload is answered in validation().

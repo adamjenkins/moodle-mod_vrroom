@@ -87,16 +87,18 @@ final class package_store {
         $package = $read['package'];
         // The site licence it is held under; package.json's own statement stays as it is in 'package'.
         $held = licences::resolve($licence, is_string($package['licence'] ?? null) ? $package['licence'] : '');
+        $title = package_reader::text($read['texts'], (string)($package['title'] ?? ''), 'en');
         $row = (object)[
             'vrroomid' => $vrroomid,
             'packageid' => $package['id'],
             'version' => $package['version'],
             'kind' => ($package['kind'] ?? 'room') === 'exhibit' ? 'exhibit' : 'room',
-            'title' => \core_text::substr(trim($read['texts']['en'][$package['title']] ?? $package['id']), 0, 255),
+            'title' => \core_text::substr(trim($title ?? $package['id']), 0, 255),
             'sha256' => hash_file('sha256', $zip),
             'manifest' => json_encode(
                 ['package' => $package, 'room' => $read['room'], 'exhibit' => $read['exhibit'] ?? null,
-                    'texts' => $read['texts'], 'stats' => $read['stats'], 'moodlelicence' => $held],
+                    'texts' => $read['texts'], 'stats' => $read['stats'], 'moodlelicence' => $held,
+                    'preview' => package_reader::preview_name($read['files'])],
                 JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
             ),
             'userid' => $userid,

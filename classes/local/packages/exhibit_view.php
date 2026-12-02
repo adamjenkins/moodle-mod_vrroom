@@ -68,6 +68,8 @@ final class exhibit_view {
             '/mod/vrroom/packagefile.php',
             '/' . $row->id . '/' . substr($row->sha256, 0, 16) . '/' . $path
         )->out(false);
+        // Packages stored before 0.2.5 all have preview.jpg; since then it may be a PNG, or none.
+        $preview = array_key_exists('preview', $data) ? $data['preview'] : 'preview.jpg';
         $time = $exhibit['time'] ?? null;
         $sim = !empty($exhibit['sim']) ? \mod_vrroom\local\sim\registry::describe($exhibit['sim']) : null;
         if ($sim && !$time) {
@@ -83,7 +85,7 @@ final class exhibit_view {
             'summary' => $text($data['package']['summary'] ?? ''),
             'size' => array_map('floatval', $exhibit['size'] ?? [1, 1, 1]),
             'url' => $url($exhibit['model'] ?? 'models/model.glb'),
-            'previewurl' => $url('preview.jpg'),
+            'previewurl' => $preview !== null ? $url($preview) : null,
             'library' => (int)$row->vrroomid === 0,
             'layers' => array_map(fn($l) => ['id' => $l['id'], 'title' => $text($l['title']), 'xray' => !empty($l['xray']),
                 'default' => !empty($l['default'])], $exhibit['layers'] ?? []),
@@ -189,8 +191,6 @@ final class exhibit_view {
             return '';
         }
         $texts = $data['texts'] ?? [];
-        $lang = current_language();
-        $text = $texts[$lang][$key] ?? $texts[explode('_', $lang)[0]][$key] ?? $texts['en'][$key] ?? '';
-        return clean_param((string)$text, PARAM_TEXT);
+        return clean_param((string)(package_reader::text($texts, $key) ?? ''), PARAM_TEXT);
     }
 }

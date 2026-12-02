@@ -119,18 +119,21 @@ final class room_exporter {
         if (isset($raw['env']) && is_string($raw['env']) && is_readable("{$dir}/{$raw['env']}")) {
             $zip->addFile("{$dir}/{$raw['env']}", $raw['env']);
         }
-        $preview = $found['dir'] . '/' . $raw['preview'];
-        if (str_ends_with($preview, '.jpg') && is_readable($preview)) {
-            $zip->addFile($preview, 'preview.jpg');
+        $preview = $found['dir'] . '/' . ($raw['preview'] ?? '');
+        foreach (['.jpg', '.png'] as $type) {
+            if (str_ends_with($preview, $type) && is_readable($preview)) {
+                $zip->addFile($preview, 'preview' . $type);
+            }
         }
         $notice = self::licence_notice($licence);
-        $zip->addFromString('LICENSE', "{$title}\n\n{$raw['credit']}\n\n{$notice}\n");
+        $credit = (string)($raw['credit'] ?? '');
+        $zip->addFromString('LICENSE', $credit !== '' ? "{$title}\n\n{$credit}\n\n{$notice}\n" : "{$title}\n\n{$notice}\n");
         $zip->addFromString('lang/en.json', json_encode($texts, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
-        $source = str_starts_with((string)$raw['source'], 'https://') ? $raw['source'] : 'https://moodle.org/plugins/mod_vrroom';
+        // The room's own credit and source as they are; nothing made up for ages or subjects.
         $package = ['schema' => package_reader::SCHEMA, 'kind' => 'room', 'id' => $room, 'version' => $version,
             'title' => 'title', 'summary' => 'summary', 'licence' => $licence,
-            'credits' => [['name' => \core_text::substr(trim($raw['credit']), 0, 100), 'role' => 'room']],
-            'source' => $source, 'ages' => [5, 19], 'subjects' => ['other'], 'review' => new \stdClass(),
+            'credits' => $credit !== '' ? [['name' => trim($credit), 'role' => 'room']] : [],
+            'source' => (string)($raw['source'] ?? ''), 'review' => new \stdClass(),
             'requires' => ['vrroom' => (string)get_config('mod_vrroom', 'version')], 'room' => $room0];
         $zip->addFromString('package.json', json_encode($package, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
         $zip->close();

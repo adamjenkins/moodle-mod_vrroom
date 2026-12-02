@@ -44,25 +44,51 @@ Version 2026120200 (the bundled `vrroomruntime_builtin` 0.2.5 too; the other sub
   `packagelicencefrompackage`. Uploaded
   packages' rooms are checked with that rule (`check_package_room()`); `environment_registry::LICENCES` still applies
   to the rooms of installed room packs, and now includes `All-rights-reserved` (`CLOSED_LICENCE`).
-  `environment_registry::credit_line()` shows the credit in the viewer's room credits, the room editor and the room
-  picker with "All rights reserved" for `All-rights-reserved` (`creditallrightsreserved`) and with the licence as
-  written for one outside `LICENCES` (`creditlicence`); the room library has a Licence column (`librarylicence`,
-  `package_store::licence_html()`, the Creative Commons ids linked) and the activity's package list names each
-  package's licence (`licence_label()`, `licenceallrightsreserved`).
+  `environment_registry::credit_line()` shows the credit with the site licence's name (`creditlicence`) in the
+  viewer's room credits, the room editor and the room picker; the room library has a Licence column (`librarylicence`,
+  `package_store::licence_html()`, linked to the licence's source) and the activity's package list names each
+  package's licence (`package_store::licence_label()`).
 
-### Changed
-- Room file ceilings (owner, 2026-12-02: "I'm talking about serious, not just rooms, worlds"): `room.glb` is held to
-  `package_limits::HARD['glb']` (30 MiB; `environment_registry::MAX_MODEL_BYTES` was 5 MiB and is now that value),
-  walk and creature floors to the new `package_limits::HARD['walk']` (8 MiB, about 260,000 triangles at the 32 bytes
-  a triangle the built-in walk meshes measure; `MAX_WALK_BYTES` was 1 MiB), and an environment map or ambient sound to
-  `HARD['image']` (10 MiB; `MAX_EXTRA_BYTES` was 1 MiB). One source for each number; the same checks apply to the
-  rooms of installed packs and to restored packages. Triangles, draw calls, nodes and texture budgets are unchanged.
-  The `.vrpack` itself stays at 50 MB (or less where a site sets `packagemaxsize`), which can bind first.
+### Removed
+- Every limit on what a maker puts in a package that was not about safety or reading the files (owner, 2026-12-02:
+  "if I want to build a 300 megabyte file, why the hell would you stop me ... Triangle limit, same deal ... Who asked
+  you to butt in like this? Stop it. Stop it all"):
+  - Sizes: `package_limits::HARD` and `get()` are gone, with the setting `mod_vrroom/packagemaxsize` (and its lang
+    strings): no limit on the `.vrpack`, the unpacked total, the number of files or any one file, and
+    `environment_registry::MAX_MODEL_BYTES`, `MAX_WALK_BYTES` and `MAX_EXTRA_BYTES` are gone. The upload forms pass
+    `maxbytes` 0, so Moodle's own upload limit applies. `package_reader::read()` raises the time limit and memory
+    (`MEMORY_HUGE`) for a large package. Kept: the zip-bomb guard (`package_limits::RATIO`, no entry packed more than
+    100 times), and `glb_inspector::MAX_JSON` raised from 4 to 128 MiB (the JSON chunk is decoded whole in memory).
+    Open edges of a cuttable part are not counted in a model over 64 MiB (`OPEN_EDGES_BYTES`; it reads the model
+    whole); a warning says so.
+  - Budgets: triangles, draw calls, nodes, texture side and decoded texture bytes are advice
+    (`package_limits::ADVICE`), reported as warnings, never refusals; the 16 KiB cap on glTF extras is gone.
+  - package.json: `credits` (was 1-20 makers, names up to 100 characters), `source` (was an https address), `ages`
+    (was within 3-19), `subjects` (was a list of ten words, `package_reader::SUBJECTS`, gone) are optional plain text
+    of any length; `preview.jpg` is optional and may be `preview.png`; `FACTS.md` is optional for an exhibit;
+    `lang/en.json` is not required: texts may be in any language (`package_reader::text()` falls back to the user's
+    language, its base, English, then the first language the package has), with no 2000-character cap. An exhibit's
+    readouts, rides, ride points and table rows have no count cap, and a readout's unit no length cap.
+  - Rooms (`environment_registry::check_room()`, for installed packs and uploaded packages alike): `category` any text
+    (one outside `CATEGORIES` is listed under Other), `credit` and `source` optional text; any number of anchors
+    (was 4-20, or 2 with `small`), levels (8), links (16), slides (8), slots (64), lecterns (8), stages (8), role-play
+    spots (16), stairs (40), stair nodes (30) and perches (8); a stair any width above 0 (was 0.3-6 m; the SIST
+    courtyard's flights are 7.2 and 10 m) and any rise; a slot any size above 0 (was 0.1-20 m); `walkclear` any
+    distance from 0 (was at most 0.5); role-play texts any length (was 400 characters), in the room and in an
+    activity's role-play places, whose cap of 32 (`scene_validator::MAX_ROLEPLACES`, and the room editor's) is gone
+    with the lang string `editorroleplacesfull`.
+  - Kept because code relies on them, each said where it is declared: 400 seats and 6 creatures per room, and an
+    exhibit's 8 layers, 64 parts, 20 markers and hour-long loop (the live state carries them in fixed ranges,
+    `runtime/builtin/amd/src/live/codec.js`); a station zone of 1.5-3 m (`zonesize`; the templates' layouts clamp to
+    it). Format checks stay (names, JSON shape, file types, glTF without external files or undecodable compression,
+    plain text without markup).
+- The room editor's exhibit list shows an empty box for an exhibit with no preview picture.
 
 ### Fixed
 - The command-line room export (`cli/export_room_package.php`, `room_exporter`) wrote any licence other than the three
   Creative Commons ones as `CC-BY-4.0`. It now carries the room's licence as it is (`room_exporter::licence_notice()`:
-  the address of a Creative Commons licence, "All rights reserved", or the licence's name).
+  the address of a Creative Commons licence, "All rights reserved", or the licence's name), and the room's credit and
+  source as they are, with no made-up web address, ages or subjects; a PNG preview goes with it too.
 
 ## [0.2.4] - 2026-12-01
 

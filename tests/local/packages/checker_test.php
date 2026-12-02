@@ -87,7 +87,7 @@ final class checker_test extends \advanced_testcase {
             'part not in the model' => [$pump, function ($zip, &$p) {
                 $p['parts'][0]['node'] = 'Nowhere';
             }],
-            'no fact sheet' => [$pump, function ($zip, &$p) {
+            'no fact sheet (allowed)' => [$pump, function ($zip, &$p) {
                 $zip->deleteName('FACTS.md');
             }],
             'html in a text' => [$pump, function ($zip, &$p) {
@@ -130,7 +130,8 @@ final class checker_test extends \advanced_testcase {
             $this->assertSame($server['warnings'], $checker['warnings'], $name);
             $refused += $server['ok'] ? 0 : 1;
         }
-        // The valid ones pass, the missing module only warns, and every broken one is refused.
-        $this->assertSame(count($cases) - 5, $refused);
+        // The valid ones pass, the missing module only warns, a missing fact sheet is allowed, and every broken one is
+        // refused.
+        $this->assertSame(count($cases) - 6, $refused);
     }
 }

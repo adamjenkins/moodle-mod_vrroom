@@ -25,8 +25,8 @@ namespace mod_vrroom\local\packages;
  *   content from these checks): all data must be in the file's own BIN chunk;
  * - a required extension the viewer cannot decode (Draco, Meshopt, KTX2 and anything not in ALLOWED_EXTENSIONS),
  *   with the fix a maker can apply;
- * - extras larger than MAX_EXTRAS bytes in all.
- * It counts what the limits are about: triangles, draw calls (mesh primitives used by nodes), nodes, animation clips
+ * - a JSON chunk larger than MAX_JSON (PHP decodes it whole).
+ * It counts what the advice on phones and headsets is about (package_limits::ADVICE, never a refusal): triangles, draw calls (mesh primitives used by nodes), nodes, animation clips
  * and keyframes, and each embedded image's size (from its PNG or JPEG header) and its decoded memory.
  *
  * @package    mod_vrroom
@@ -52,11 +52,12 @@ final class glb_inspector {
             . 'out.glb, or Blender glTF export with images as "JPEG" or "PNG").',
     ];
 
-    /** @var int Most bytes of extras in all. */
-    public const MAX_EXTRAS = 16384;
-
-    /** @var int Most bytes of the JSON chunk. */
-    public const MAX_JSON = 4194304;
+    /**
+     * @var int Most bytes of the JSON chunk: PHP decodes it whole in memory (some ten times its size), so a chunk past
+     *     this is refused rather than left to end the upload with a white screen. A model's size is otherwise unlimited:
+     *     its geometry and pictures are in the BIN chunk, which is never read whole.
+     */
+    public const MAX_JSON = 134217728;
 
     /**
      * Inspect a GLB file.
@@ -112,7 +113,6 @@ final class glb_inspector {
             }
             self::check_uris($gltf, $result['errors']);
             self::check_extensions($gltf, $result['errors']);
-            self::check_extras($gltf, $result['errors']);
             self::count($gltf, $result);
             self::images($gltf, $handle, $binat, $binlength, $result);
         } finally {
@@ -234,33 +234,6 @@ final class glb_inspector {
             } else if (!in_array($name, self::ALLOWED_EXTENSIONS, true)) {
                 $errors[] = "requires the glTF extension {$name}, which VR room cannot show";
             }
-        }
-    }
-
-    /**
-     * Refuse more than MAX_EXTRAS bytes of extras (data a tool left in the file; never shown or run).
-     *
-     * @param array $gltf The JSON.
-     * @param string[] $errors Errors, appended to.
-     */
-    private static function check_extras(array $gltf, array &$errors): void {
-        $bytes = 0;
-        $walk = function ($value) use (&$walk, &$bytes): void {
-            if (!is_array($value)) {
-                return;
-            }
-            foreach ($value as $key => $item) {
-                if ($key === 'extras') {
-                    $bytes += strlen((string)json_encode($item));
-                } else {
-                    $walk($item);
-                }
-            }
-        };
-        $walk($gltf);
-        if ($bytes > self::MAX_EXTRAS) {
-            $errors[] = "carries {$bytes} bytes of extras (at most " . self::MAX_EXTRAS . '): remove the custom properties '
-                . 'your tool exported (Blender: untick "Custom Properties")';
         }
     }
 

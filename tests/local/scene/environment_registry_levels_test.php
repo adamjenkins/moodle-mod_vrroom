@@ -180,19 +180,22 @@ final class environment_registry_levels_test extends \advanced_testcase {
     }
 
     /**
-     * A walk mesh larger than MAX_WALK_BYTES is refused.
+     * A walk mesh of any size is kept (owner, 2026-12-02: no size limits), and any number of levels and links.
      */
-    public function test_walk_size_cap(): void {
+    public function test_no_walk_size_or_count_cap(): void {
         $room = self::two_level_room();
         $dir = self::make_pack(['a' => $room]);
-        file_put_contents("{$dir}/rooms/a/walk.glb", str_repeat('x', environment_registry::MAX_WALK_BYTES + 1));
+        file_put_contents("{$dir}/rooms/a/walk.glb", str_repeat('x', 9 * 1048576));
         $result = self::parse($room, $dir);
-        // The room stays, without its walk mesh.
-        $this->assertArrayNotHasKey('walk', $result['rooms']['a']);
-        $this->assertStringContainsString('walk is larger than ' . environment_registry::MAX_WALK_BYTES, $result['errors'][0]);
+        $this->assertSame([], $result['errors']);
+        $this->assertSame('walk.glb', basename($result['rooms']['a']['walk']));
 
-        file_put_contents("{$dir}/rooms/a/walk.glb", str_repeat('x', environment_registry::MAX_WALK_BYTES));
-        $this->assertSame([], self::parse($room, $dir)['errors']);
+        $many = $room;
+        for ($i = 2; $i < 12; $i++) {
+            $many['levels'][] = ['name' => "level_{$i}", 'y' => 0];
+        }
+        $many['links'] = array_fill(0, 20, $room['links'][0]);
+        $this->assertSame([], self::parse($many, $dir)['errors']);
     }
 
     /**
@@ -240,13 +243,6 @@ final class environment_registry_levels_test extends \advanced_testcase {
             'walk not a string' => ['walk must be the file name', $set('walk', true)],
             'walk missing' => ['walk does not exist inside the pack', $set('walk', 'nowhere.glb')],
             'levels not a list' => ['levels must be a list', $set('levels', ['a' => ['name' => 'level_a', 'y' => 0]])],
-            'too many levels' => ['levels must be a list of at most 8', function (array $room): array {
-                $room['levels'] = [];
-                for ($i = 0; $i < 9; $i++) {
-                    $room['levels'][] = ['name' => "level_{$i}", 'y' => 0];
-                }
-                return $room;
-            }],
             'level not an object' => ['levels[0] must be an object', function (array $room): array {
                 $room['levels'][0] = 3;
                 return $room;
@@ -279,18 +275,7 @@ final class environment_registry_levels_test extends \advanced_testcase {
                 $room['levels'][1]['anchors'][0]['position'][1] = 9;
                 return $room;
             }],
-            'too many stations in all' => ['anchors must list 4 to 20 anchors, not 21', function (array $room): array {
-                $room['levels'][1]['anchors'] = [];
-                for ($i = 0; $i < 17; $i++) {
-                    $room['levels'][1]['anchors'][] = ['position' => [-9 + $i, 4, -9 + $i], 'yaw' => 0];
-                }
-                return $room;
-            }],
             'links not a list' => ['links must be a list', $set('links', 'up')],
-            'too many links' => ['links must be a list of at most 16', function (array $room): array {
-                $room['links'] = array_fill(0, 17, $room['links'][0]);
-                return $room;
-            }],
             'link without to' => ['links[0] must have from and to', function (array $room): array {
                 unset($room['links'][0]['to']);
                 return $room;

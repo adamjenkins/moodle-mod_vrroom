@@ -23,15 +23,17 @@ use mod_vrroom\local\sim\registry as sim_registry;
  * Read and check an uploaded VR room package (.vrpack): a zip with package.json, the room's models, texts and
  * pictures (DESIGN-exhibit-framework-BUILD-2026-11-28 sections 2 and 6).
  *
- * Nothing is trusted and nothing is stored here. In order:
- * 1. the container: a real zip, not larger than the limit;
- * 2. its entries, from the central directory only: how many, their names (no path tricks, only known folders),
- *    no links or encryption, allowed types, declared sizes and compression ratios;
+ * Nothing is trusted and nothing is stored here. There is no limit on what a maker puts in a package, its size included
+ * (owner, 2026-12-02): only safety and format are checked, and what may load slowly on phones is advice (warnings).
+ * In order:
+ * 1. the container: a real zip;
+ * 2. its entries, from the central directory only: their names (no path tricks, only known folders), no links or
+ *    encryption, allowed types, compression ratios (zip bombs);
  * 3. extraction, one entry at a time, streamed and counted (a zip that lies about sizes is stopped);
  * 4. each file by its own bytes: GLB (glb_inspector), PNG or JPEG (header only), JSON, Markdown and licence text
  *    (plain, no HTML);
  * 5. package.json: its own keys, then the room through VR room's own room checks (environment_registry), every
- *    text key present in lang/en.json.
+ *    text key present in one of the files in lang/ (any language).
  * Every failure is reported as {file, key, message}, in words a maker can act on; a stage that fails stops the
  * stages after it.
  *
@@ -46,47 +48,34 @@ final class package_reader {
     /** @var string[] Exhibit keys of later slices (none left since simulations came in slice 7). */
     public const LATER_KEYS = [];
 
-    /** @var int Most rides an inside has. */
-    public const MAX_RIDES = 8;
-
-    /** @var int Most points of a ride's path. */
-    public const MAX_PATH = 200;
-
     /** @var float Farthest an inside's point may be from its origin (m). */
     public const INSIDE_REACH = 500.0;
-
-    /** @var int Most readouts an exhibit has (the design's limit: the list view stays readable). */
-    public const MAX_READOUTS = 12;
-
-    /** @var int Most rows of a readout's table. */
-    public const MAX_TABLE = 200;
 
     /** @var string Pattern of a layer or marker id. */
     public const NAME_PATTERN = '/^[a-z0-9][a-z0-9-]{0,39}$/';
 
-    /** @var int Most layers of an exhibit. */
+    /** @var int Most layers of an exhibit: kept, the live state sends the layers shown as an 8-bit mask (codec.js). */
     public const MAX_LAYERS = 8;
 
-    /** @var int Most parts of an exhibit (part indexes travel in the live state). */
+    /** @var int Most parts of an exhibit: kept, part indexes travel in the live state as 0 to 63 (codec.js MAX_PART). */
     public const MAX_PARTS = 64;
 
-    /** @var int Most time markers of an exhibit. */
+    /** @var int Most time markers of an exhibit: kept, the live state sends 0 to 19 (codec.js MAX_MARKER). */
     public const MAX_MARKERS = 20;
+
+    /** @var int Largest model whose cut parts are checked for open edges (glb_inspector::open_edges reads it whole). */
+    public const OPEN_EDGES_BYTES = 67108864;
 
     /** @var string[] Folders a package may have. */
     public const FOLDERS = ['models', 'media', 'lang'];
 
     /** @var string[] Files at the root a package may have, besides its room files. */
-    public const ROOT_FILES = ['package.json', 'preview.jpg', 'room.glb', 'walk.glb', 'floor.glb', 'FACTS.md', 'LICENSE',
-        'CREDITS.md'];
+    public const ROOT_FILES = ['package.json', 'preview.jpg', 'preview.png', 'room.glb', 'walk.glb', 'floor.glb', 'FACTS.md',
+        'LICENSE', 'CREDITS.md'];
 
     /** @var array Allowed extensions => the kind of check. */
     public const TYPES = ['glb' => 'glb', 'jpg' => 'image', 'jpeg' => 'image', 'png' => 'image', 'json' => 'json',
         'md' => 'text'];
-
-    /** @var string[] Subjects a package may list. */
-    public const SUBJECTS = ['biology', 'physics', 'chemistry', 'earth', 'astronomy', 'engineering', 'history',
-        'languages', 'maths', 'other'];
 
     /** @var array Errors so far: [{file, key, message}]. */
     private array $errors = [];
@@ -121,6 +110,9 @@ final class package_reader {
     private function run(string $zip, string $workdir): array {
         $result = ['ok' => false, 'errors' => [], 'warnings' => [], 'package' => [], 'room' => [], 'texts' => [], 'files' => [],
             'stats' => []];
+        // No size limit on a package, so a large one must not run out of time or memory part-way (owner, 2026-12-02).
+        \core_php_time_limit::raise();
+        raise_memory_limit(MEMORY_HUGE);
         $entries = $this->entries($zip);
         if ($this->errors) {
             return ['errors' => $this->errors] + $result;
@@ -152,6 +144,17 @@ final class package_reader {
     }
 
     /**
+     * Note advice: allowed, but worth knowing.
+     *
+     * @param string $file The file it concerns ('' for the package).
+     * @param string $key The key in it, or ''.
+     * @param string $message What to say.
+     */
+    private function advise(string $file, string $key, string $message): void {
+        $this->warnings[] = ['file' => $file, 'key' => $key, 'message' => $message];
+    }
+
+    /**
      * Stages 1 and 2: the container and its central directory.
      *
      * @param string $zip The file.
@@ -159,25 +162,13 @@ final class package_reader {
      */
     private function entries(string $zip): array {
         $size = is_file($zip) ? (int)filesize($zip) : 0;
-        $limit = package_limits::get('zip');
-        if ($size > $limit) {
-            $this->fail('', '', "is {$size} bytes; a package may be at most {$limit} bytes");
-            return [];
-        }
         $archive = new \ZipArchive();
         if ($size === 0 || $archive->open($zip, \ZipArchive::RDONLY) !== true) {
             $this->fail('', '', 'is not a zip file (a .vrpack is an ordinary zip)');
             return [];
         }
         $entries = [];
-        $total = 0;
         $seen = [];
-        if ($archive->numFiles > package_limits::get('entries')) {
-            $this->fail('', '', "holds {$archive->numFiles} files; a package may hold at most "
-                . package_limits::get('entries'));
-            $archive->close();
-            return [];
-        }
         for ($i = 0; $i < $archive->numFiles; $i++) {
             $stat = $archive->statIndex($i, \ZipArchive::FL_UNCHANGED);
             $name = (string)($stat['name'] ?? '');
@@ -210,25 +201,15 @@ final class package_reader {
             }
             $declared = (int)($stat['size'] ?? 0);
             $packed = (int)($stat['comp_size'] ?? 0);
-            $type = self::type_of($name);
-            $limit = package_limits::get($type === 'glb' ? 'glb' : ($type === 'image' ? 'image' : 'text'));
-            if ($declared > $limit) {
-                $article = in_array($type[0] ?? '', ['a', 'e', 'i', 'o', 'u'], true) ? 'an' : 'a';
-                $this->fail($name, '', "is {$declared} bytes unpacked; {$article} {$type} file may be at most {$limit}");
-                continue;
-            }
-            if ($declared > 0 && ($packed === 0 || $declared / $packed > package_limits::get('ratio'))) {
-                $this->fail($name, '', 'is compressed more than ' . package_limits::get('ratio')
+            // No size limit: only the zip-bomb guard (package_limits).
+            if ($declared > 0 && ($packed === 0 || $declared / $packed > package_limits::RATIO)) {
+                $this->fail($name, '', 'is compressed more than ' . package_limits::RATIO
                     . ' times; that is how zip bombs are made, and real content never needs it');
                 continue;
             }
-            $total += $declared;
             $entries[$name] = $declared;
         }
         $archive->close();
-        if ($total > package_limits::get('total')) {
-            $this->fail('', '', "unpacks to {$total} bytes; a package may unpack to at most " . package_limits::get('total'));
-        }
         return $entries;
     }
 
@@ -357,9 +338,10 @@ final class package_reader {
                     $size = image_header::size((string)file_get_contents($file, false, null, 0, 65536));
                     if ($size === null) {
                         $this->fail($name, '', 'is not a PNG or JPEG image (by its contents, whatever its name)');
-                    } else if (max($size['width'], $size['height']) > package_limits::get('texture')) {
-                        $this->fail($name, '', "is {$size['width']} × {$size['height']} pixels; a picture may be at most "
-                            . package_limits::get('texture') . ' pixels on its longer side');
+                    } else if (max($size['width'], $size['height']) > package_limits::ADVICE['texture']) {
+                        $this->advise($name, '', "is {$size['width']} × {$size['height']} pixels; past "
+                            . package_limits::ADVICE['texture'] . ' pixels on its longer side some phones and headsets show '
+                            . 'it scaled down or not at all');
                     }
                     break;
                 case 'json':
@@ -376,7 +358,7 @@ final class package_reader {
     }
 
     /**
-     * A model against the budgets.
+     * A model against what loads well on phones and headsets: advice only, never a refusal (owner, 2026-12-02).
      *
      * @param string $name The file.
      * @param array $stats glb_inspector stats.
@@ -389,15 +371,16 @@ final class package_reader {
             'texturebytes' => [$stats['texturebytes'], 'bytes of decoded textures'],
         ];
         foreach ($checks as $limit => [$value, $what]) {
-            if ($value > package_limits::get($limit)) {
-                $this->fail($name, '', "has {$value} {$what}; a room may have at most " . package_limits::get($limit));
+            if ($value > package_limits::ADVICE[$limit]) {
+                $this->advise($name, '', "has {$value} {$what}; past " . package_limits::ADVICE[$limit]
+                    . ' it may load slowly or not at all on a phone or headset');
             }
         }
         foreach ($stats['images'] as $i => $image) {
-            if (max($image['width'], $image['height']) > package_limits::get('texture')) {
-                $this->fail($name, '', "has a {$image['width']} × {$image['height']} picture; at most "
-                    . package_limits::get('texture') . " pixels on its longer side (scale it down before export). In the file: "
-                    . "images[{$i}]");
+            if (max($image['width'], $image['height']) > package_limits::ADVICE['texture']) {
+                $this->advise($name, '', "has a {$image['width']} × {$image['height']} picture (images[{$i}]); past "
+                    . package_limits::ADVICE['texture'] . ' pixels on its longer side some phones and headsets show it '
+                    . 'scaled down or not at all');
             }
         }
     }
@@ -451,10 +434,10 @@ final class package_reader {
         }
         foreach (['title', 'summary'] as $key) {
             if (
-                !is_string($package[$key] ?? null) || (!isset($texts['en'][$package[$key]])
+                !is_string($package[$key] ?? null) || (!self::has_text($texts, $package[$key])
                     && !isset($this->refusedtexts[$package[$key]]))
             ) {
-                $this->fail('package.json', $key, 'must be a key of lang/en.json (the text itself goes there)');
+                $this->fail('package.json', $key, 'must be a key of a file in lang/ (the text itself goes there)');
             }
         }
         // The licence is the maker's own choice, never held to a list, and may be left out (owner, 2026-12-02): an id
@@ -468,40 +451,48 @@ final class package_reader {
             $this->fail('LICENSE', '', 'is missing: a package that states a licence needs its terms (or a short '
                 . 'statement of them) in LICENSE');
         }
-        $credits = $package['credits'] ?? null;
-        if (!is_array($credits) || !array_is_list($credits) || !$credits || count($credits) > 20) {
-            $this->fail('package.json', 'credits', 'must list 1 to 20 makers as {"name", "role"}');
+        // Who made it, where it lives, what it is for and for whom: the maker's own words, none of them required or held
+        // to a list (owner, 2026-12-02: "Who asked you to butt in like this? Stop it."). Plain text only.
+        $credits = $package['credits'] ?? [];
+        if (!is_array($credits) || !array_is_list($credits)) {
+            $this->fail('package.json', 'credits', 'must be a list of makers as {"name", "role"} (or left out)');
             $credits = [];
         }
         $names = [];
         foreach ($credits as $i => $credit) {
-            if (
-                !is_array($credit) || !is_string($credit['name'] ?? null) || trim($credit['name']) === ''
-                    || \core_text::strlen($credit['name']) > 100 || preg_match('~<~', $credit['name'])
-            ) {
-                $this->fail('package.json', "credits[{$i}].name", 'must be a plain name of 1-100 characters');
+            if (!is_array($credit) || !self::plain($credit['name'] ?? null) || trim($credit['name']) === '') {
+                $this->fail('package.json', "credits[{$i}].name", 'must be a name in plain text');
+                continue;
+            }
+            if (array_key_exists('role', $credit) && !self::plain($credit['role'])) {
+                $this->fail('package.json', "credits[{$i}].role", 'must be plain text');
                 continue;
             }
             $names[] = trim($credit['name']) . (is_string($credit['role'] ?? null) && trim($credit['role']) !== ''
-                ? ' (' . trim(clean_param($credit['role'], PARAM_TEXT)) . ')' : '');
+                ? ' (' . trim($credit['role']) . ')' : '');
         }
-        if (!is_string($package['source'] ?? null) || preg_match('~^https://[^\s<>"]+$~', $package['source']) !== 1) {
-            $this->fail('package.json', 'source', 'must be the https address of the package\'s repository (its issues '
-                . 'page is where people report problems)');
+        if (array_key_exists('source', $package) && !self::plain($package['source'])) {
+            $this->fail('package.json', 'source', 'must be plain text: where the package comes from, such as its web '
+                . 'address (or left out)');
         }
-        $this->list_check($package, 'subjects', self::SUBJECTS);
-        $ages = $package['ages'] ?? [5, 19];
+        $subjects = $package['subjects'] ?? [];
         if (
-            !is_array($ages) || count($ages) !== 2 || !is_int($ages[0]) || !is_int($ages[1]) || $ages[0] < 3
-                || $ages[1] > 19 || $ages[0] > $ages[1]
+            !is_array($subjects) || !array_is_list($subjects)
+                || count(array_filter($subjects, fn($w) => self::plain($w) && trim($w) !== '')) !== count($subjects)
         ) {
-            $this->fail('package.json', 'ages', 'must be [youngest, oldest], from 3 to 19');
+            $this->fail('package.json', 'subjects', 'must be a list of subjects in plain text, any you like (or left out)');
+        }
+        if (array_key_exists('ages', $package)) {
+            $ages = $package['ages'];
+            if (
+                !is_array($ages) || !array_is_list($ages) || count($ages) !== 2 || !is_int($ages[0]) || !is_int($ages[1])
+                    || $ages[0] < 0 || $ages[0] > $ages[1]
+            ) {
+                $this->fail('package.json', 'ages', 'must be [youngest, oldest] in whole years (or left out)');
+            }
         }
         if (array_key_exists('review', $package) && !is_array($package['review'])) {
             $this->fail('package.json', 'review', 'must be an object {by, date, scope} or {}');
-        }
-        if (!isset($files['preview.jpg'])) {
-            $this->fail('preview.jpg', '', 'is missing: a package needs a preview picture (at most 1280 × 720)');
         }
         if ($kind === 'exhibit') {
             return [$package, $this->exhibit($package, $files, $stats, $texts), $texts];
@@ -519,20 +510,25 @@ final class package_reader {
         unset($room['file'], $room['preview'], $room['bytes'], $room['credit'], $room['licence'], $room['source']);
         $room['name'] = 'room_package';
         $room['file'] = "rooms/{$id}/room.glb";
-        $room['preview'] = "rooms/{$id}/preview.jpg";
+        // The preview is optional, a JPEG or a PNG.
+        $previewname = self::preview_name($files);
+        if ($previewname !== null) {
+            $room['preview'] = "rooms/{$id}/{$previewname}";
+        }
         $room['bytes'] = isset($files['room.glb']) ? (int)filesize($files['room.glb']) : 0;
-        $room['credit'] = implode('; ', $names) ?: 'Unknown';
+        $room['credit'] = implode('; ', $names);
         // As the maker wrote it ('' when none is stated): never mapped or defaulted to another licence.
         $licence = $package['licence'] ?? '';
         $room['licence'] = $licence === null ? '' : $licence;
-        $room['source'] = is_string($package['source'] ?? null) ? $package['source'] : 'https://example.org';
+        $room['source'] = is_string($package['source'] ?? null) ? trim($package['source']) : '';
         $source = new package_file_source($id, $files);
         foreach (environment_registry::check_package_room($id, $room, $source) as $error) {
             $this->fail('package.json', 'room', $error);
         }
         foreach ($this->text_keys($room) as $key) {
-            if (!isset($texts['en'][$key]) && !isset($this->refusedtexts[$key])) {
-                $this->fail('lang/en.json', $key, 'is missing: the room names it (a place, a level or a seat label)');
+            if (!self::has_text($texts, $key) && !isset($this->refusedtexts[$key])) {
+                $this->fail('package.json', $key, 'has no text in lang/: the room names it (a place, a level or a seat '
+                    . 'label)');
             }
         }
         return [$package, $room, $texts];
@@ -540,7 +536,7 @@ final class package_reader {
 
     /**
      * An exhibit's own keys (DESIGN-exhibit-framework-BUILD section 2.2): its model, footprint, layers, parts and time.
-     * Node and clip names must be in the model; every title and text a key of lang/en.json. The keys of later slices
+     * Node and clip names must be in the model; every title and text a key in lang/. The keys of later slices
      * (cut, explode, inside, readouts, sim) are refused until VR room shows them.
      *
      * @param array $package package.json
@@ -559,12 +555,9 @@ final class package_reader {
                     : 'is not a key of an exhibit package');
             }
         }
-        if (!isset($files['FACTS.md'])) {
-            $this->fail('FACTS.md', '', 'is missing: an exhibit needs its fact sheet (what it shows, for teachers)');
-        }
         $text = function (string $key, $value) use ($texts): string {
-            if (!is_string($value) || (!isset($texts['en'][$value]) && !isset($this->refusedtexts[$value]))) {
-                $this->fail('package.json', $key, 'must be a key of lang/en.json (the text itself goes there)');
+            if (!is_string($value) || (!self::has_text($texts, $value) && !isset($this->refusedtexts[$value]))) {
+                $this->fail('package.json', $key, 'must be a key of a file in lang/ (the text itself goes there)');
                 return '';
             }
             return $value;
@@ -635,7 +628,12 @@ final class package_reader {
         if (array_key_exists('cut', $package)) {
             $exhibit['cut'] = $this->exhibit_cut($package['cut'], $partnodes, $exhibit['size']);
             // A part that can be cut but is not closed shows gaps when cut: said, not refused.
-            if ($exhibit['cut'] && isset($files[$exhibit['model']])) {
+            // Counting open edges reads the whole model into memory: past OPEN_EDGES_BYTES it is skipped, and said.
+            $toolarge = isset($files[$exhibit['model']]) && filesize($files[$exhibit['model']]) > self::OPEN_EDGES_BYTES;
+            if ($exhibit['cut'] && $toolarge) {
+                $this->advise($exhibit['model'], '', 'is too large for the server to check its cut parts are closed; a part '
+                    . 'that is not closed shows gaps when cut');
+            } else if ($exhibit['cut'] && isset($files[$exhibit['model']])) {
                 $cuttable = array_values(array_diff($partnodes, $exhibit['cut']['keep']));
                 foreach (glb_inspector::open_edges($files[$exhibit['model']], $cuttable) as $node => $open) {
                     if ($open > 0) {
@@ -702,8 +700,8 @@ final class package_reader {
         $entry = $this->inside_place($inside['entry'] ?? null, 'inside.entry');
         $still = array_key_exists('still', $inside) ? $this->inside_place($inside['still'], 'inside.still') : null;
         $rides = $inside['rides'] ?? [];
-        if (!is_array($rides) || !array_is_list($rides) || count($rides) > self::MAX_RIDES) {
-            $this->fail('package.json', 'inside.rides', 'must be a list of at most ' . self::MAX_RIDES . ' rides');
+        if (!is_array($rides) || !array_is_list($rides)) {
+            $this->fail('package.json', 'inside.rides', 'must be a list of rides');
             $rides = [];
         }
         $kept = [];
@@ -715,10 +713,10 @@ final class package_reader {
                 continue;
             }
             $path = $ride['path'] ?? null;
-            $points = is_array($path) && array_is_list($path) && count($path) >= 2 && count($path) <= self::MAX_PATH
+            $points = is_array($path) && array_is_list($path) && count($path) >= 2
                 ? array_map(fn($p) => $this->inside_point($p), $path) : [null];
             if (in_array(null, $points, true)) {
-                $this->fail('package.json', "{$where}.path", 'must be 2 to ' . self::MAX_PATH . ' points [x, y, z] (feet '
+                $this->fail('package.json', "{$where}.path", 'must be 2 or more points [x, y, z] (feet '
                     . 'heights, metres, within ' . (int)self::INSIDE_REACH . ' of the inside\'s origin)');
                 continue;
             }
@@ -864,8 +862,8 @@ final class package_reader {
      * @return array [{id, title, unit, source, table: [[t, v], ...] | output and range, show: [...]}]
      */
     private function exhibit_readouts($readouts, ?array $time, callable $text, ?array $sim = null): array {
-        if (!is_array($readouts) || !array_is_list($readouts) || count($readouts) > self::MAX_READOUTS) {
-            $this->fail('package.json', 'readouts', 'must be a list of at most ' . self::MAX_READOUTS . ' readouts');
+        if (!is_array($readouts) || !array_is_list($readouts)) {
+            $this->fail('package.json', 'readouts', 'must be a list of readouts');
             return [];
         }
         $kept = [];
@@ -894,8 +892,8 @@ final class package_reader {
                 continue;
             }
             $unit = $readout['unit'] ?? '';
-            if (!is_string($unit) || \core_text::strlen($unit) > 16 || $unit !== clean_param($unit, PARAM_NOTAGS)) {
-                $this->fail('package.json', "{$where}.unit", 'must be a short unit, at most 16 characters of plain text');
+            if (!is_string($unit) || $unit !== clean_param($unit, PARAM_NOTAGS)) {
+                $this->fail('package.json', "{$where}.unit", 'must be a unit in plain text');
                 continue;
             }
             $table = $this->readout_table($readout['table'] ?? null, (float)$time['loop'], $where);
@@ -944,8 +942,8 @@ final class package_reader {
             return null;
         }
         $unit = $readout['unit'] ?? '';
-        if (!is_string($unit) || \core_text::strlen($unit) > 16 || $unit !== clean_param($unit, PARAM_NOTAGS)) {
-            $this->fail('package.json', "{$where}.unit", 'must be a short unit, at most 16 characters of plain text');
+        if (!is_string($unit) || $unit !== clean_param($unit, PARAM_NOTAGS)) {
+            $this->fail('package.json', "{$where}.unit", 'must be a unit in plain text');
             return null;
         }
         $show = $readout['show'] ?? ['gauge', 'card'];
@@ -959,7 +957,7 @@ final class package_reader {
     }
 
     /**
-     * A readout's table: 2 to MAX_TABLE rows [t, v], t rising from 0 to the loop's end, v a finite number.
+     * A readout's table: 2 or more rows [t, v], t rising from 0 to the loop's end, v a finite number.
      *
      * @param mixed $table The table.
      * @param float $loop The loop's length (s).
@@ -968,7 +966,7 @@ final class package_reader {
      */
     private function readout_table($table, float $loop, string $where): ?array {
         $number = fn($v) => (is_int($v) || is_float($v)) && is_finite((float)$v) && abs($v) <= 1e9;
-        $ok = is_array($table) && array_is_list($table) && count($table) >= 2 && count($table) <= self::MAX_TABLE;
+        $ok = is_array($table) && array_is_list($table) && count($table) >= 2;
         $rows = [];
         $last = -INF;
         foreach ($ok ? $table : [] as $row) {
@@ -983,7 +981,7 @@ final class package_reader {
             $rows[] = [(float)$row[0], (float)$row[1]];
         }
         if (!$ok) {
-            $this->fail('package.json', "{$where}.table", 'must be 2 to ' . self::MAX_TABLE . ' rows [seconds, value], the '
+            $this->fail('package.json', "{$where}.table", 'must be 2 or more rows [seconds, value], the '
                 . 'seconds rising within the loop (0 to ' . $loop . ')');
             return null;
         }
@@ -1143,23 +1141,6 @@ final class package_reader {
     }
 
     /**
-     * A list key that may only hold words of a vocabulary.
-     *
-     * @param array $package package.json
-     * @param string $key The key.
-     * @param string[] $words Its vocabulary.
-     */
-    private function list_check(array $package, string $key, array $words): void {
-        if (!array_key_exists($key, $package)) {
-            return;
-        }
-        $list = $package[$key];
-        if (!is_array($list) || !array_is_list($list) || array_diff($list, $words)) {
-            $this->fail('package.json', $key, 'must be a list of: ' . implode(', ', $words));
-        }
-    }
-
-    /**
      * The texts of lang/*.json: plain text only, keys as lang string keys.
      *
      * @param array $files [path => extracted file]
@@ -1180,10 +1161,10 @@ final class package_reader {
             foreach ($data as $key => $text) {
                 if (
                     preg_match('/^[a-z0-9_]{1,100}$/', (string)$key) !== 1 || !is_string($text)
-                        || \core_text::strlen($text) > 2000
+                        || !mb_check_encoding($text, 'UTF-8')
                 ) {
                     $this->fail($name, (string)$key, 'must be a key of lower-case letters, digits and underscores '
-                        . 'with a text of at most 2000 characters');
+                        . 'with a text in UTF-8');
                     continue;
                 }
                 if (preg_match('~<\s*[A-Za-z!/?]~', $text) === 1) {
@@ -1194,9 +1175,6 @@ final class package_reader {
                 }
                 $texts[$lang][(string)$key] = $text;
             }
-        }
-        if (!isset($texts['en'])) {
-            $this->fail('lang/en.json', '', 'is missing: every package needs its texts in English at least');
         }
         return $texts;
     }
@@ -1222,5 +1200,70 @@ final class package_reader {
             $named(is_array($level) ? ($level['anchors'] ?? []) : []);
         }
         return array_values(array_unique($keys));
+    }
+
+    /**
+     * Whether a text key has a text in any of the package's languages (English is not required).
+     *
+     * @param array $texts [lang => [key => text]]
+     * @param string $key The key.
+     * @return bool
+     */
+    private static function has_text(array $texts, string $key): bool {
+        foreach ($texts as $strings) {
+            if (isset($strings[$key])) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * A package's text in the user's language, else its base language, else English, else the first language that
+     * has it; null when none has.
+     *
+     * @param array $texts [lang => [key => text]]
+     * @param string $key The key.
+     * @param string|null $lang The language (current_language() when null).
+     * @return string|null
+     */
+    public static function text(array $texts, string $key, ?string $lang = null): ?string {
+        $lang = $lang ?? current_language();
+        $text = $texts[$lang][$key] ?? $texts[explode('_', $lang)[0]][$key] ?? $texts['en'][$key] ?? null;
+        if ($text === null) {
+            foreach ($texts as $strings) {
+                if (isset($strings[$key]) && is_string($strings[$key])) {
+                    return $strings[$key];
+                }
+            }
+        }
+        return $text;
+    }
+
+    /**
+     * The package's preview picture's name, preview.jpg (first) or preview.png, or null when it has none.
+     *
+     * @param array $files [path => file]
+     * @return string|null
+     */
+    public static function preview_name(array $files): ?string {
+        foreach (['preview.jpg', 'preview.png'] as $name) {
+            if (isset($files[$name])) {
+                return $name;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Whether a value is plain text: a UTF-8 string with no markup and no control characters (tabs and line breaks
+     * aside). Any length.
+     *
+     * @param mixed $value The value.
+     * @return bool
+     */
+    private static function plain($value): bool {
+        return is_string($value) && mb_check_encoding($value, 'UTF-8')
+            && preg_match('~[<>]|[^\P{Cc}\t\r\n]~u', $value) !== 1;
     }
 }

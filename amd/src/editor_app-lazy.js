@@ -82,9 +82,6 @@ const PREFIXES = {
     exhibit: 'x',
 };
 
-/** Most role-play places in a room (scene_validator::MAX_ROLEPLACES). */
-const MAX_ROLEPLACES = 32;
-
 /** Interactable kinds. */
 const INTERACTABLES = ['hotspot', 'model', 'image', 'text', 'portal', 'grabbable', 'media', 'exhibit'];
 
@@ -817,7 +814,10 @@ const start = (root, api, response, strings) => {
             radio.checked = i === first;
             radio.disabled = missing(e);
             const img = document.createElement('img');
-            img.src = e.previewurl;
+            // An exhibit may have no preview picture: an empty box of the same size keeps the list in line.
+            if (e.previewurl) {
+                img.src = e.previewurl;
+            }
             img.alt = '';
             img.width = 96;
             img.height = 54;
@@ -881,10 +881,6 @@ const start = (root, api, response, strings) => {
             return;
         }
         const places = Array.isArray(scene.roleplaces) ? scene.roleplaces : [];
-        if (places.length + 2 > MAX_ROLEPLACES) {
-            noteString('editorroleplacesfull', MAX_ROLEPLACES / 2);
-            return;
-        }
         // The first free name pair1, pair2, ...
         const taken = new Set(places.map((p) => p.pair));
         const n = Array.from({length: places.length + 1}, (v, i) => i + 1).find((i) => !taken.has(`pair${i}`));

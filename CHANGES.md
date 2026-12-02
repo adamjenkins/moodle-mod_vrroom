@@ -26,11 +26,17 @@ Needs Moodle 5.2 or 5.3. Upgrade VR room first, then VR avatar (`local_vravatar`
   specified". The licence is shown by Moodle's name for it, with the maker's own words beside it when they say
   something else, in the room's credits, the room editor, the room picker, the room library (linked to the licence's
   page) and the activity's package list. Backup, restore and duplicating an activity keep it.
-- **Larger rooms and worlds can be uploaded.** A room's model (`room.glb`) may now be up to 30 MB, like any model in a
-  package (it was 5 MB), its walk and creature floors up to 8 MB (were 1 MB), and an environment picture or room sound
-  up to 10 MB (was 1 MB). The limits on triangles, draw calls, nodes and textures are unchanged. These are ceilings: a
-  room meant for phones on school Wi-Fi should still stay small. The command-line room export keeps a room's own licence and no longer
-  turns another licence into CC BY.
+- **No more limits on what a maker puts in a package.** VR room no longer refuses a room or exhibit for its size
+  (the 50 MB package limit and every file, triangle, draw-call, node and texture limit are gone), for how many
+  stations, levels, links, stairs, picture places, stages or role-play places a room has, for a stair's width, or for
+  leaving out credits, a web address, subjects, ages, a preview picture, a fact sheet or English texts. Subjects and
+  ages are the maker's own words; texts may be in any language. Only what keeps a site safe (no paths out of the
+  package, no zip bombs, no markup in texts) and what VR room needs to read the files is still checked, plus two
+  counts the live connection carries in a fixed range (400 seats, 6 creatures). How large a file may be uploaded is
+  now the site's own Moodle setting; the "Largest room package" setting is gone. What may load slowly on phones and
+  headsets is still said, as a warning, never a refusal. The maker's guide says which checks remain and why.
+- **The command-line room export** keeps a room's own licence, credit and source as they are; it no longer turns
+  another licence into CC BY or makes up a web address, ages or subjects.
 
 ### Known gaps
 

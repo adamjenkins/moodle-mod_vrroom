@@ -18,7 +18,6 @@ namespace mod_vrroom\form;
 
 use mod_vrroom\local\editor\editor_manager;
 use mod_vrroom\local\packages\package_form;
-use mod_vrroom\local\packages\package_limits;
 use mod_vrroom\local\packages\package_reader;
 use mod_vrroom\local\packages\package_store;
 
@@ -50,7 +49,7 @@ class package_upload extends \core_form\dynamic_form {
             'package',
             get_string('packagefile', 'mod_vrroom'),
             null,
-            ['accepted_types' => '*', 'maxbytes' => package_limits::get('zip')]
+            ['accepted_types' => '*', 'maxbytes' => 0]
         );
         $mform->addHelpButton('package', 'packagefile', 'mod_vrroom');
         $mform->addRule('package', null, 'required', null, 'client');

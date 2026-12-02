@@ -60,7 +60,7 @@ final class package_form {
             $field,
             get_string('packagefile', 'mod_vrroom'),
             null,
-            ['accepted_types' => '*', 'maxbytes' => package_limits::get('zip')]
+            ['accepted_types' => '*', 'maxbytes' => 0]
         );
         $mform->addHelpButton($field, 'packagefile', 'mod_vrroom');
         $mform->hideIf($field, $choicefield, 'neq', self::CHOICE);

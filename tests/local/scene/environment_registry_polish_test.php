@@ -196,14 +196,26 @@ final class environment_registry_polish_test extends \advanced_testcase {
      * @param mixed $value its bad value
      * @param string $expected part of the expected error
      */
+    /**
+     * A room's real dimensions are kept, not capped (owner, 2026-12-02; the SIST courtyard's flights are 7.2 m and 10 m
+     * wide): wide stairs and a large screen.
+     */
+    public function test_real_sizes_kept(): void {
+        $room = self::polished_room();
+        $room['stairs'] = [['name' => 'main', 'foot' => [0, 0, 0], 'head' => [0, 2, -2], 'width' => 10]];
+        $room['slots'][1]['size'] = [30, 12];
+        $dir = self::make_pack($room);
+        $parsed = environment_registry::parse_manifest(file_get_contents("{$dir}/environments.json"), 'testpack', $dir);
+        $this->assertSame([], $parsed['errors']);
+        $this->assertSame(10, $parsed['rooms']['a']['stairs'][0]['width']);
+        $this->assertSame([30, 12], $parsed['rooms']['a']['slots'][1]['size']);
+    }
+
     #[\PHPUnit\Framework\Attributes\DataProvider('bad_provider')]
     public function test_bad_key_dropped(string $key, $value, string $expected): void {
         $room = self::polished_room();
         $room[$key] = $value;
         $dir = self::make_pack($room);
-        if ($expected === 'ambient.src is larger than') {
-            file_put_contents("{$dir}/rooms/a/ambient.ogg", str_repeat('x', environment_registry::MAX_EXTRA_BYTES + 1));
-        }
         $parsed = environment_registry::parse_manifest(file_get_contents("{$dir}/environments.json"), 'testpack', $dir);
         $this->assertArrayHasKey('a', $parsed['rooms']);
         $this->assertArrayNotHasKey($key, $parsed['rooms']['a']);
@@ -237,7 +249,6 @@ final class environment_registry_polish_test extends \advanced_testcase {
             'ambient absolute' => ['ambient', ['src' => '/etc/passwd'], 'ambient.src must be the file name'],
             'ambient wrong type' => ['ambient', ['src' => 'ambient.flac'], 'ambient.src must be the file name'],
             'ambient missing' => ['ambient', ['src' => 'nowhere.ogg'], 'ambient.src does not exist'],
-            'ambient too big' => ['ambient', ['src' => 'ambient.ogg'], 'ambient.src is larger than'],
             'ambient gain' => ['ambient', ['src' => 'ambient.ogg', 'gain' => 2], 'ambient.gain must be a number'],
             'env hdr' => ['env', 'env.hdr', 'env must be the file name'],
             'env colours' => ['env', ['sky' => 'blue', 'ground' => '#000000'], 'env.sky and env.ground'],
@@ -258,11 +269,10 @@ final class environment_registry_polish_test extends \advanced_testcase {
             'slot bad kind' => ['slots', [array_merge($slot, ['kind' => 'poster'])], 'slots[0].kind must be one of'],
             'slot outside' => ['slots', [array_merge($slot, ['position' => [0, 1.6, -50]])], 'slots[0].position is outside'],
             'slot no yaw' => ['slots', [array_diff_key($slot, ['yaw' => 1])], 'slots[0].yaw must be a finite number'],
-            'slot too small' => ['slots', [array_merge($slot, ['size' => [0.05, 1]])], 'slots[0].size must be [width, height]'],
+            'slot no width' => ['slots', [array_merge($slot, ['size' => [0, 1]])], 'slots[0].size must be [width, height]'],
             'slot three sizes' => ['slots', [array_merge($slot, ['size' => [1, 1, 1]])], 'slots[0].size must be [width, height]'],
             'slot bad node' => ['slots', [array_merge($slot, ['node' => 'a node'])], 'slots[0].node must match'],
-            'walkclear negative' => ['walkclear', -0.1, 'walkclear must be 0 to'],
-            'walkclear too big' => ['walkclear', 0.8, 'walkclear must be 0 to'],
+            'walkclear negative' => ['walkclear', -0.1, 'walkclear must be 0 m or more'],
             'stage upside down' => ['stages', [['name' => 'stage', 'min' => [0, 1, 0], 'max' => [1, 0, 1]]],
                 'stages[0] must have min and max'],
             'stage outside' => ['stages', [['name' => 'stage', 'min' => [0, 0, 0], 'max' => [1, 2, 50]]],
@@ -277,7 +287,7 @@ final class environment_registry_polish_test extends \advanced_testcase {
                 'perches' => [['at' => [0, 1, -2], 'from' => [0, 0, 2]]]]], 'creatures[0].perches[0] must be'],
             'stair head below foot' => ['stairs', [['name' => 'main', 'foot' => [0, 1, 0], 'head' => [0, 0, -2], 'width' => 1]],
                 'stairs[0] must have foot and head'],
-            'stair width' => ['stairs', [['name' => 'main', 'foot' => [0, 0, 0], 'head' => [0, 2, -2], 'width' => 9]],
+            'stair width' => ['stairs', [['name' => 'main', 'foot' => [0, 0, 0], 'head' => [0, 2, -2], 'width' => 0]],
                 'stairs[0].width must be'],
             'floor missing' => ['floor', 'floor.glb', 'floor does not exist inside the pack'],
             'seats not a list' => ['seats', ['a' => 1], 'seats must be a list'],

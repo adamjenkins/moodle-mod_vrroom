@@ -193,9 +193,6 @@ final class exhibit_test extends \advanced_testcase {
             'must be a part node with' => function ($zip, &$package) {
                 $package['explode']['parts']['Piston']['dir'] = [0, 0, 0];
             },
-            'fact sheet' => function ($zip, &$package) {
-                $zip->deleteName('FACTS.md');
-            },
             'needs the exhibit\'s sim' => function ($zip, &$package) {
                 $package['readouts'][0]['source'] = 'sim';
             },
@@ -205,7 +202,7 @@ final class exhibit_test extends \advanced_testcase {
             'rows [seconds, value]' => function ($zip, &$package) {
                 $package['readouts'][0]['table'] = [[0, 1], [9, 2]];
             },
-            'a short unit' => function ($zip, &$package) {
+            'a unit in plain text' => function ($zip, &$package) {
                 $package['readouts'][0]['unit'] = '<b>kPa</b>';
             },
             'how it is shown' => function ($zip, &$package) {
@@ -242,7 +239,7 @@ final class exhibit_test extends \advanced_testcase {
             'slow is kinder' => function ($zip, &$package) {
                 $package['inside']['rides'][0]['speed'] = 9;
             },
-            'must be 2 to 200 points' => function ($zip, &$package) {
+            'must be 2 or more points' => function ($zip, &$package) {
                 $package['inside']['rides'][0]['path'] = [[0, 0, 0], [0, 0, 9999]];
             },
             'inside.entry' => function ($zip, &$package) {

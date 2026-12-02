@@ -328,29 +328,68 @@ final class package_test extends \advanced_testcase {
     }
 
     /**
-     * A room's model is held to the one-model ceiling (30 MiB; it was 5 MiB), its walk floor to 8 MiB and an
-     * environment picture to 10 MiB (were 1 MiB), from package_limits alone (owner, 2026-12-02: "not just rooms,
-     * worlds"): the owner's 160,000-triangle courtyard is about 8.5 MB.
+     * No limit on what a maker puts in a package (owner, 2026-12-02: "if I want to build a 300 megabyte file, why the
+     * hell would you stop me ... Stop it all"): no size, no credits, source, subjects, ages, preview or English
+     * required, and any subjects and ages; only plain text is still asked for.
      */
-    public function test_room_size_ceilings(): void {
+    public function test_no_content_limits(): void {
         $this->resetAfterTest();
-        $this->assertSame(package_limits::HARD['glb'], environment_registry::MAX_MODEL_BYTES);
-        $this->assertSame(31457280, environment_registry::MAX_MODEL_BYTES);
-        $this->assertSame(package_limits::HARD['walk'], environment_registry::MAX_WALK_BYTES);
-        $this->assertSame(8388608, environment_registry::MAX_WALK_BYTES);
-        $this->assertSame(package_limits::HARD['image'], environment_registry::MAX_EXTRA_BYTES);
         $read = package_reader::read($this->cafe(), make_request_directory());
         $this->assertTrue($read['ok']);
         $this->assertSame('walk.glb', $read['room']['walk'] ?? null, 'the café package has a walk floor');
         $sizes = array_map(fn($file) => (int)filesize($file), $read['files']);
-        $check = function (array $changes) use ($read, $sizes): string {
-            $source = new package_file_source('cafe-bar', array_merge($sizes, $changes));
-            return implode('; ', environment_registry::check_package_room('cafe-bar', $read['room'], $source));
-        };
-        $this->assertSame('', $check(['room.glb' => 8_500_000, 'walk.glb' => 6_000_000]));
-        $this->assertSame('', $check(['room.glb' => 31457280, 'walk.glb' => 8388608]));
-        $this->assertStringContainsString('file is larger than 31457280 bytes', $check(['room.glb' => 31457281]));
-        $this->assertStringContainsString('walk is larger than 8388608 bytes', $check(['walk.glb' => 8388609]));
+        $source = new package_file_source('cafe-bar', array_merge($sizes, ['room.glb' => 300_000_000, 'walk.glb' => 90_000_000]));
+        $this->assertSame([], environment_registry::check_package_room('cafe-bar', $read['room'], $source));
+
+        // The bare minimum: no credits, source, subjects, ages or preview, its texts in Japanese only.
+        $bare = $this->broken(function (\ZipArchive $z): void {
+            $package = json_decode($z->getFromName('package.json'), true);
+            unset($package['credits'], $package['source'], $package['subjects'], $package['ages']);
+            $z->addFromString('package.json', json_encode($package, JSON_UNESCAPED_SLASHES));
+            $texts = json_decode($z->getFromName('lang/en.json'), true);
+            $texts['title'] = 'カフェ';
+            $z->addFromString('lang/ja.json', json_encode($texts, JSON_UNESCAPED_UNICODE));
+            $z->deleteName('lang/en.json');
+            $z->deleteName('preview.jpg');
+        });
+        $read = package_reader::read($bare, make_request_directory());
+        $this->assertTrue($read['ok'], json_encode($read['errors']));
+        $this->assertSame('', $read['room']['credit']);
+        $this->assertSame('', $read['room']['source']);
+        $this->assertArrayNotHasKey('preview', $read['room']);
+        $this->assertSame(['ja'], array_keys($read['texts']));
+        $this->assertSame('カフェ', package_reader::text($read['texts'], 'title', 'en'));
+        $row = package_store::get(package_store::upload($bare, 0, 2)['id']);
+        $this->assertSame('カフェ', $row->title);
+        $def = environment_registry::get(environment_registry::PACKAGE_PREFIX . $row->id . '/cafe-bar');
+        $this->assertNotNull($def);
+        $this->assertNull($def['previewurl']);
+        $this->assertSame('', $def['credit']);
+
+        // Any subjects, any ages, a source that is not a web address, a PNG preview.
+        $own = $this->broken(function (\ZipArchive $z): void {
+            $package = json_decode($z->getFromName('package.json'), true);
+            $package['subjects'] = ['art', 'music', 'geography'];
+            $package['ages'] = [18, 99];
+            $package['source'] = 'Kept on my own computer';
+            $package['credits'] = array_fill(0, 30, ['name' => str_repeat('Maker ', 40), 'role' => 'model']);
+            $z->addFromString('package.json', json_encode($package, JSON_UNESCAPED_SLASHES));
+            $z->addFromString('preview.png', $z->getFromName('preview.jpg'));
+            $z->deleteName('preview.jpg');
+        });
+        $read = package_reader::read($own, make_request_directory());
+        $this->assertTrue($read['ok'], json_encode($read['errors']));
+        $this->assertSame('rooms/cafe-bar/preview.png', $read['room']['preview']);
+        $this->assertSame('Kept on my own computer', $read['room']['source']);
+
+        // Markup is still refused: it is shown to teachers.
+        $marked = $this->broken(function (\ZipArchive $z): void {
+            $package = json_decode($z->getFromName('package.json'), true);
+            $package['subjects'] = ['<b>art</b>'];
+            $z->addFromString('package.json', json_encode($package, JSON_UNESCAPED_SLASHES));
+        });
+        $this->assertStringContainsString('package.json [subjects]: must be a list of subjects in plain text',
+            $this->refusal($marked));
     }
 
     public function test_external_uri_refused(): void {
@@ -380,11 +419,13 @@ final class package_test extends \advanced_testcase {
         $this->assertStringContainsString('<br>• ', $html);
     }
 
-    public function test_oversized_texture_refused(): void {
-        // Only the header is read: a PNG that says 8192 × 8192.
+    public function test_large_texture_is_advice(): void {
+        // Only the header is read: a PNG that says 8192 × 8192. Allowed, with a word about phones and headsets.
         $png = "\x89PNG\r\n\x1a\n" . pack('N', 13) . 'IHDR' . pack('NN', 8192, 8192) . "\x08\x06\x00\x00\x00" . 'crc!';
         $zip = $this->broken(fn($z) => $z->addFromString('media/poster.png', $png));
-        $this->assertStringContainsString('8192 × 8192 pixels', $this->refusal($zip));
+        $read = package_reader::read($zip, make_request_directory());
+        $this->assertTrue($read['ok'], json_encode($read['errors']));
+        $this->assertStringContainsString('8192 × 8192 pixels', json_encode($read['warnings'], JSON_UNESCAPED_UNICODE));
     }
 
     public function test_html_in_text_refused(): void {

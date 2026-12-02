@@ -107,13 +107,13 @@ final class roleplaces_test extends \advanced_testcase {
         $bad = $scene;
         $bad['roleplaces'][0]['position'] = [40, 0, 0];
         $bad['roleplaces'][1]['side'] = 'c';
-        $bad['roleplaces'][2]['name'] = str_repeat('x', 401);
+        $bad['roleplaces'][2]['name'] = 42;
         unset($bad['roleplaces'][3]);
         $bad['roleplaces'] = array_values($bad['roleplaces']);
         $errors = implode("\n", scene_validator::validate($bad));
         $this->assertStringContainsString('roleplaces[0].position is outside the room', $errors);
         $this->assertStringContainsString('roleplaces[1]: pair must be', $errors);
-        $this->assertStringContainsString('roleplaces[2].name must be text of at most 400', $errors);
+        $this->assertStringContainsString('roleplaces[2].name must be text', $errors);
         $this->assertStringContainsString('pair gate must have both its places', $errors);
     }
 }

@@ -41,7 +41,7 @@ namespace mod_vrroom\local\scene;
  * 'exit', 'sky', 'lights'), so the templates' layout code accepts either unchanged, plus 'key',
  * 'kind', 'name', 'group', 'category', the 'environment' block a scene stores, and the small-room
  * keys 'zonesize' (station zone edge in metres, MIN_ZONE_SIZE to ZONE_SIZE, default ZONE_SIZE) and
- * 'small' (true allows MIN_ANCHORS_SMALL anchors instead of MIN_ANCHORS).
+ * 'small' (a hint for the templates). A room may have any number of anchors, none included.
  *
  * @package    mod_vrroom
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -80,12 +80,6 @@ final class environment_registry {
      */
     public const LICENCES = ['CC0-1.0', 'PD', 'CC-BY-3.0', 'CC-BY-4.0', 'CC-BY-SA-4.0', 'MPL-2.0', 'MIT', 'Apache-2.0',
         self::CLOSED_LICENCE];
-    /** @var int Fewest station anchors of a room. */
-    public const MIN_ANCHORS = 4;
-    /** @var int Fewest station anchors of a small room ('small' => true). */
-    public const MIN_ANCHORS_SMALL = 2;
-    /** @var int Most station anchors of a room. */
-    public const MAX_ANCHORS = 20;
     /** @var float Default and largest gallery zone edge in metres (zones are squares centred half an edge in front). */
     public const ZONE_SIZE = 3.0;
     /** @var float Smallest gallery zone edge in metres a room may declare ('zonesize'). */
@@ -94,10 +88,6 @@ final class environment_registry {
     public const MODEL_NAME = 'room.glb';
     /** @var string[] Accepted file names of a room's preview image. */
     public const PREVIEW_NAMES = ['preview.jpg', 'preview.png', 'preview.webp'];
-    /** @var int Largest room model in bytes: package_limits' one-model ceiling (30 MiB). */
-    public const MAX_MODEL_BYTES = \mod_vrroom\local\packages\package_limits::HARD['glb'];
-    /** @var int Longest credit line in characters. */
-    public const MAX_CREDIT_LENGTH = 400;
     /** @var string Sky colour of a room without one (indoor). */
     public const DEFAULT_SKY = '#20242a';
     /** @var string Pack name of the rooms bundled with mod_vrroom (keys 'vrroom/<room>'). */
@@ -106,8 +96,6 @@ final class environment_registry {
     public const BUILTIN_DIR = 'environments/builtin';
     /** @var string Pattern of a walk mesh file name (a file in the room's own folder). */
     public const WALK_PATTERN = '/^[a-z0-9][a-z0-9_-]{0,39}\.glb$/';
-    /** @var int Largest walk or creature floor in bytes: package_limits' walk ceiling (8 MiB). */
-    public const MAX_WALK_BYTES = \mod_vrroom\local\packages\package_limits::HARD['walk'];
 
     /** @var string[] Optional floor keys a room keeps working without: an error in them leaves the room flat. */
     public const FLOOR_KEYS = ['walk', 'levels', 'links'];
@@ -118,23 +106,13 @@ final class environment_registry {
     public const AMBIENT_PATTERN = '/^[a-z0-9][a-z0-9_-]{0,39}\.(ogg|mp3|wav)$/';
     /** @var string Pattern of an environment map image file name (a file in the room's own folder). */
     public const ENV_PATTERN = '/^[a-z0-9][a-z0-9_-]{0,39}\.(jpg|jpeg|png)$/';
-    /** @var int Largest ambient sound or environment map in bytes: package_limits' picture ceiling (10 MiB). */
-    public const MAX_EXTRA_BYTES = \mod_vrroom\local\packages\package_limits::HARD['image'];
     /** @var float How far in metres an opening view's eye point may lie above bounds.max in y. */
     public const VIEW_EYE_ALLOWANCE = 2.0;
     /** @var float Default ambient sound gain. */
     public const DEFAULT_AMBIENT_GAIN = 0.35;
-    /** @var int Most role-play spots of a room. */
-    public const MAX_ROLEPLAY = 16;
-
-    /** @var int Most slides (a fire station pole) a room may declare. */
-    public const MAX_SLIDES = 8;
 
     /** @var string A slide's name and trigger node name (the node of room.glb that is clicked). */
     public const SLIDE_NAME_PATTERN = '/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/';
-
-    /** @var int Most picture slots a room may declare. */
-    public const MAX_SLOTS = 64;
 
     /** @var string Pattern of a slot's name (what a picture placed in it stores). */
     public const SLOT_NAME_PATTERN = '/^[a-z0-9][a-z0-9_]{0,59}$/';
@@ -142,29 +120,20 @@ final class environment_registry {
     /** @var string[] Kinds of slot: a picture in a frame, one pinned to a board, a projection screen. */
     public const SLOT_KINDS = ['frame', 'board', 'screen'];
 
-    /** @var float[] Smallest and largest edge of a slot in metres. */
-    public const SLOT_EDGE = [0.1, 20.0];
-
-    /** @var int Most seats a room may declare (a lecture hall); a seat's number on the wire is 1 to MAX_SEATS. */
+    /**
+     * @var int Most seats a room may declare: kept, because a seat's number travels on the live wire as 1 to 400
+     *     (runtime/builtin/amd/src/live/codec.js MAX_SEAT, and the companion server's copy of it).
+     */
     public const MAX_SEATS = 400;
 
     /** @var float Farthest a seat's standing point may be from the seat, in plan (m). */
     public const SEAT_REACH = 0.8;
 
-    /** @var int Most lecterns a room may declare. */
-    public const MAX_LECTERNS = 8;
-
-    /** @var int Most flights of stairs a room may declare. */
-    public const MAX_STAIRS = 40;
-
-    /** @var int Most mesh nodes a flight may name (its treads, rails and stringers). */
-    public const MAX_STAIR_NODES = 30;
-
-    /** @var int Most creatures a room may declare. */
+    /**
+     * @var int Most creatures a room may declare: kept, because the runtime starts at most 6
+     *     (runtime/builtin/amd/src/creaturechase.js MAX_CREATURES) and the live wire carries at most 12 actors (codec.js).
+     */
     public const MAX_CREATURES = 6;
-
-    /** @var int Most perches (high points a creature jumps to) per creature. */
-    public const MAX_PERCHES = 8;
 
     /** @var float Farthest (m) across from a perch the floor spot it is jumped up to from may be. */
     public const PERCH_ACROSS = 1.6;
@@ -182,15 +151,8 @@ final class environment_registry {
     public const CREATURE_BEHAVIOUR = ['walk' => [0.1, 2], 'trot' => [0.2, 3], 'run' => [0.5, 6], 'flee' => [0.5, 6],
         'chase' => [0.2, 4]];
 
-    /** @var int Most stages (boxes where a speaker is heard by the whole room) a room may declare. */
-    public const MAX_STAGES = 8;
-
-    /** @var float Most a walk mesh may be declared cut back from the room's geometry ('walkclear', m). */
-    public const MAX_WALKCLEAR = 0.5;
     /** @var string Pattern of a role-play spot name. */
     public const ROLEPLAY_NAME_PATTERN = '/^[a-z0-9][a-z0-9_]{0,59}$/';
-    /** @var int Longest role name or prompt in characters. */
-    public const MAX_ROLE_TEXT = 400;
     /** @var string[] Mime types of the extra room files, by extension. */
     private const EXTRA_TYPES = [
         'ogg' => 'audio/ogg',
@@ -202,10 +164,6 @@ final class environment_registry {
     ];
     /** @var string Pattern of a level's name string key. */
     public const LEVEL_NAME_PATTERN = '/^level_[a-z0-9_]{1,60}$/';
-    /** @var int Most levels of a room. */
-    public const MAX_LEVELS = 8;
-    /** @var int Most teleport links of a room. */
-    public const MAX_LINKS = 16;
     /** @var float How far in metres a start, station or link may lie below bounds.min or above bounds.max in y. */
     public const HEIGHT_TOLERANCE = 0.5;
     /** @var float Height of a gallery zone box in metres: zones whose anchors are this far apart in y never overlap. */
@@ -503,7 +461,7 @@ final class environment_registry {
                 foreach ($info['rooms'] as $room => $raw) {
                     $name = self::room_name($pack, $room, $raw);
                     if (!isset($info['package'])) {
-                        $bycategory[$raw['category']]["{$pack}/{$room}"] = $name;
+                        $bycategory[self::category($raw)]["{$pack}/{$room}"] = $name;
                     } else if ($info['package']['vrroomid'] === 0) {
                         $library["{$pack}/{$room}"] = $name;
                     } else {
@@ -904,8 +862,7 @@ final class environment_registry {
         $packs = self::get_packs();
         if (isset($packs[$pack]['package'])) {
             $texts = $packs[$pack]['package']['texts'];
-            $lang = current_language();
-            $text = $texts[$lang][$key] ?? $texts[explode('_', $lang)[0]][$key] ?? $texts['en'][$key] ?? null;
+            $text = \mod_vrroom\local\packages\package_reader::text($texts, $key);
             return $text === null ? null : clean_param($text, PARAM_TEXT);
         }
         $component = self::component($pack);
@@ -932,8 +889,12 @@ final class environment_registry {
         if (!is_string($room['name'] ?? null) || preg_match(self::NAME_PATTERN, $room['name']) !== 1) {
             $errors[] = 'name must be a lang string key matching ' . self::NAME_PATTERN;
         }
-        if (!in_array($room['category'] ?? null, self::CATEGORIES, true)) {
-            $errors[] = 'category must be one of ' . implode(', ', self::CATEGORIES);
+        // The maker's own words throughout (owner, 2026-12-02): a category, credit and source are optional text, and a
+        // category not in CATEGORIES is listed under "other".
+        foreach (['category', 'credit', 'source'] as $key) {
+            if (array_key_exists($key, $room) && !is_string($room[$key])) {
+                $errors[] = "{$key} must be text";
+            }
         }
         if ($package) {
             if (!self::valid_package_licence($room['licence'] ?? null)) {
@@ -942,13 +903,6 @@ final class environment_registry {
             }
         } else if (!in_array($room['licence'] ?? null, self::LICENCES, true)) {
             $errors[] = 'licence must be one of ' . implode(', ', self::LICENCES);
-        }
-        $credit = $room['credit'] ?? null;
-        if (!is_string($credit) || trim($credit) === '' || \core_text::strlen($credit) > self::MAX_CREDIT_LENGTH) {
-            $errors[] = 'credit must be a text of 1 to ' . self::MAX_CREDIT_LENGTH . ' characters';
-        }
-        if (!is_string($room['source'] ?? null) || preg_match('~^https?://\S+$~', $room['source']) !== 1) {
-            $errors[] = 'source must be an http(s) URL';
         }
         if (!is_int($room['bytes'] ?? null) || $room['bytes'] < 1) {
             $errors[] = 'bytes must be a positive integer';
@@ -961,13 +915,15 @@ final class environment_registry {
             $path = $files->path($file);
             if ($path === null) {
                 $errors[] = 'file does not exist inside the pack';
-            } else if ($files->size($path) > self::MAX_MODEL_BYTES) {
-                $errors[] = 'file is larger than ' . self::MAX_MODEL_BYTES . ' bytes';
             }
         }
         $preview = $room['preview'] ?? null;
         $previewnames = implode('|', array_map('preg_quote', self::PREVIEW_NAMES));
-        if (!is_string($preview) || preg_match('~^rooms/' . preg_quote($id, '~') . '/(' . $previewnames . ')$~', $preview) !== 1) {
+        // An uploaded package's preview is optional.
+        $pattern = '~^rooms/' . preg_quote($id, '~') . '/(' . $previewnames . ')$~';
+        if ($preview === null && $package) {
+            $preview = null;
+        } else if (!is_string($preview) || preg_match($pattern, $preview) !== 1) {
             $errors[] = "preview must be rooms/{$id}/ followed by one of " . implode(', ', self::PREVIEW_NAMES);
         } else if ($files->path($preview) === null) {
             $errors[] = 'preview does not exist inside the pack';
@@ -981,8 +937,6 @@ final class environment_registry {
                 $path = $files->path("rooms/{$id}/{$walk}");
                 if ($path === null) {
                     $errors[] = 'walk does not exist inside the pack';
-                } else if ($files->size($path) > self::MAX_WALK_BYTES) {
-                    $errors[] = 'walk is larger than ' . self::MAX_WALK_BYTES . ' bytes';
                 }
             }
         }
@@ -996,8 +950,6 @@ final class environment_registry {
                 $path = $files->path("rooms/{$id}/{$floor}");
                 if ($path === null) {
                     $errors[] = 'floor does not exist inside the pack';
-                } else if ($files->size($path) > self::MAX_WALK_BYTES) {
-                    $errors[] = 'floor is larger than ' . self::MAX_WALK_BYTES . ' bytes';
                 }
             }
         }
@@ -1025,8 +977,8 @@ final class environment_registry {
             // How far the room's walk mesh is cut back from its own geometry: paths keep only the rest of their
             // clearance from it (nav.js). Only with a walk mesh.
             $cut = $room['walkclear'];
-            if (!self::is_number($cut) || $cut < 0 || $cut > self::MAX_WALKCLEAR || !array_key_exists('walk', $room)) {
-                $errors[] = 'walkclear must be 0 to ' . self::MAX_WALKCLEAR . ' m, in a room with a walk mesh';
+            if (!self::is_number($cut) || $cut < 0 || !array_key_exists('walk', $room)) {
+                $errors[] = 'walkclear must be 0 m or more, in a room with a walk mesh';
             }
         }
 
@@ -1079,6 +1031,7 @@ final class environment_registry {
         $zone = self::ZONE_SIZE;
         if (array_key_exists('zonesize', $room)) {
             $value = $room['zonesize'];
+            // Kept: the templates' layouts clamp a zone to this range (gallery and escape layout::zone_size()).
             if (!self::is_number($value) || $value < self::MIN_ZONE_SIZE || $value > self::ZONE_SIZE) {
                 $errors[] = 'zonesize must be a number from ' . self::MIN_ZONE_SIZE . ' to ' . self::ZONE_SIZE;
             } else {
@@ -1088,16 +1041,11 @@ final class environment_registry {
         if (array_key_exists('small', $room) && !is_bool($room['small'])) {
             $errors[] = 'small must be true or false';
         }
-        $min = !empty($room['small']) && is_bool($room['small']) ? self::MIN_ANCHORS_SMALL : self::MIN_ANCHORS;
 
         $anchors = $room['anchors'] ?? null;
         if (!is_array($anchors) || !array_is_list($anchors)) {
             $errors[] = 'anchors must be a list';
             return;
-        }
-        $count = count($anchors);
-        if ($count < $min || $count > self::MAX_ANCHORS) {
-            $errors[] = 'anchors must list ' . $min . ' to ' . self::MAX_ANCHORS . " anchors, not {$count}";
         }
         $zones = [];
         foreach ($anchors as $i => $anchor) {
@@ -1143,7 +1091,7 @@ final class environment_registry {
     }
 
     /**
-     * Check a room's levels: at most MAX_LEVELS, each a name string key (unique), a floor height, an
+     * Check a room's levels (any number), each a name string key (unique), a floor height, an
      * optional start inside bounds and an optional list of anchors (checked with the station list).
      *
      * @param array $room manifest room
@@ -1154,8 +1102,8 @@ final class environment_registry {
             return;
         }
         $levels = $room['levels'];
-        if (!is_array($levels) || !array_is_list($levels) || count($levels) > self::MAX_LEVELS) {
-            $errors[] = 'levels must be a list of at most ' . self::MAX_LEVELS . ' levels';
+        if (!is_array($levels) || !array_is_list($levels)) {
+            $errors[] = 'levels must be a list';
             return;
         }
         $bounds = $room['bounds'] ?? null;
@@ -1191,7 +1139,7 @@ final class environment_registry {
     }
 
     /**
-     * Check a room's teleport links: at most MAX_LINKS, each a from and a to point inside bounds and a yaw.
+     * Check a room's teleport links (any number), each a from and a to point inside bounds and a yaw.
      *
      * @param array $room manifest room
      * @param string[] $errors errors, appended to
@@ -1201,8 +1149,8 @@ final class environment_registry {
             return;
         }
         $links = $room['links'];
-        if (!is_array($links) || !array_is_list($links) || count($links) > self::MAX_LINKS) {
-            $errors[] = 'links must be a list of at most ' . self::MAX_LINKS . ' links';
+        if (!is_array($links) || !array_is_list($links)) {
+            $errors[] = 'links must be a list';
             return;
         }
         $bounds = $room['bounds'] ?? null;
@@ -1315,7 +1263,7 @@ final class environment_registry {
 
     /**
      * Check a file name of an extra room file (ambient sound, environment map): it matches the pattern
-     * (a plain file name, so no folder and no '..'), exists in rooms/<id>/ and is at most MAX_EXTRA_BYTES.
+     * (a plain file name, so no folder and no '..') and exists in rooms/<id>/, of any size.
      *
      * @param string $id room id
      * @param mixed $name file name from the manifest
@@ -1341,13 +1289,11 @@ final class environment_registry {
         $path = $files->path("rooms/{$id}/{$name}");
         if ($path === null) {
             $errors[] = "{$field} does not exist inside the pack";
-        } else if ($files->size($path) > self::MAX_EXTRA_BYTES) {
-            $errors[] = "{$field} is larger than " . self::MAX_EXTRA_BYTES . ' bytes';
         }
     }
 
     /**
-     * Check a room's slides: at most MAX_SLIDES, each a name, the trigger node's name, the pole's axis
+     * Check a room's slides (any number), each a name, the trigger node's name, the pole's axis
      * [x, z] in plan, and a top and a bottom standing point [x, y, z] inside bounds, the bottom lower.
      *
      * @param array $room manifest room
@@ -1358,8 +1304,8 @@ final class environment_registry {
             return;
         }
         $slides = $room['slides'];
-        if (!is_array($slides) || !array_is_list($slides) || count($slides) > self::MAX_SLIDES) {
-            $errors[] = 'slides must be a list of at most ' . self::MAX_SLIDES . ' slides';
+        if (!is_array($slides) || !array_is_list($slides)) {
+            $errors[] = 'slides must be a list';
             return;
         }
         $bounds = $room['bounds'] ?? null;
@@ -1395,9 +1341,9 @@ final class environment_registry {
     }
 
     /**
-     * Check a room's picture slots: at most MAX_SLOTS, each a unique name, a kind (SLOT_KINDS), the centre of
+     * Check a room's picture slots (any number), each a unique name, a kind (SLOT_KINDS), the centre of
      * the picture's face [x, y, z] inside bounds, a yaw in degrees (the way the picture faces, as an item's
-     * rotation y), a size [width, height] in metres within SLOT_EDGE, and optionally the node of room.glb
+     * rotation y), a size [width, height] in metres (each above 0), and optionally the node of room.glb
      * that holds the room's own picture there (hidden while the slot holds one).
      *
      * @param array $room manifest room
@@ -1408,8 +1354,8 @@ final class environment_registry {
             return;
         }
         $slots = $room['slots'];
-        if (!is_array($slots) || !array_is_list($slots) || count($slots) > self::MAX_SLOTS) {
-            $errors[] = 'slots must be a list of at most ' . self::MAX_SLOTS . ' slots';
+        if (!is_array($slots) || !array_is_list($slots)) {
+            $errors[] = 'slots must be a list';
             return;
         }
         $bounds = $room['bounds'] ?? null;
@@ -1442,10 +1388,9 @@ final class environment_registry {
             $size = $slot['size'] ?? null;
             $oksize = is_array($size) && array_is_list($size) && count($size) === 2
                 && self::is_number($size[0]) && self::is_number($size[1])
-                && min($size) >= self::SLOT_EDGE[0] && max($size) <= self::SLOT_EDGE[1];
+                && min($size) > 0;
             if (!$oksize) {
-                $errors[] = "slots[{$i}].size must be [width, height], each " . self::SLOT_EDGE[0] . ' to '
-                    . self::SLOT_EDGE[1] . ' m';
+                $errors[] = "slots[{$i}].size must be [width, height] in metres, each above 0";
             }
             if (array_key_exists('node', $slot)) {
                 if (!is_string($slot['node']) || preg_match(self::SLIDE_NAME_PATTERN, $slot['node']) !== 1) {
@@ -1520,7 +1465,7 @@ final class environment_registry {
     }
 
     /**
-     * Check a room's lecterns: at most MAX_LECTERNS, each a unique name, the name of one of the room's screen slots
+     * Check a room's lecterns (any number), each a unique name, the name of one of the room's screen slots
      * (kind 'screen'), its position [x, y, z] inside bounds, a yaw in degrees (from the lectern to where its
      * presenter stands) and optionally the room.glb nodes of its next and previous buttons and its monitor.
      *
@@ -1532,8 +1477,8 @@ final class environment_registry {
             return;
         }
         $lecterns = $room['lecterns'];
-        if (!is_array($lecterns) || !array_is_list($lecterns) || count($lecterns) > self::MAX_LECTERNS) {
-            $errors[] = 'lecterns must be a list of at most ' . self::MAX_LECTERNS . ' lecterns';
+        if (!is_array($lecterns) || !array_is_list($lecterns)) {
+            $errors[] = 'lecterns must be a list';
             return;
         }
         $screens = [];
@@ -1584,9 +1529,8 @@ final class environment_registry {
     }
 
     /**
-     * Check a room's flights of stairs: at most MAX_STAIRS, each {name, foot, head, width, nodes}: a unique name, foot
-     * and head inside the bounds with the head at least 0.3 m higher, width 0.3-6 m, and up to MAX_STAIR_NODES node
-     * names (strings of 1-100 characters). A click on a flight takes a visitor all the way up or down it.
+     * Check a room's flights of stairs (any number), each {name, foot, head, width, nodes}: a unique name, foot
+     * and head inside the bounds with the head higher, a width above 0 m, and a list of node names. A click on a flight takes a visitor all the way up or down it.
      *
      * @param array $room manifest room
      * @param string[] $errors errors, appended to
@@ -1596,8 +1540,8 @@ final class environment_registry {
             return;
         }
         $stairs = $room['stairs'];
-        if (!is_array($stairs) || !array_is_list($stairs) || count($stairs) > self::MAX_STAIRS) {
-            $errors[] = 'stairs must be a list of at most ' . self::MAX_STAIRS . ' flights';
+        if (!is_array($stairs) || !array_is_list($stairs)) {
+            $errors[] = 'stairs must be a list';
             return;
         }
         $bounds = $room['bounds'] ?? null;
@@ -1614,29 +1558,28 @@ final class environment_registry {
             $foot = is_array($flight) ? ($flight['foot'] ?? null) : null;
             $head = is_array($flight) ? ($flight['head'] ?? null) : null;
             if (
-                !self::is_vector($foot) || !self::is_vector($head) || $head[1] - $foot[1] < 0.3
+                !self::is_vector($foot) || !self::is_vector($head) || $head[1] <= $foot[1]
                     || ($okbounds && (!self::in_bounds($foot, $bounds) || !self::in_bounds($head, $bounds)))
             ) {
-                $errors[] = "{$where} must have foot and head inside bounds, the head at least 0.3 m higher";
+                $errors[] = "{$where} must have foot and head inside bounds, the head higher";
             }
             $width = is_array($flight) ? ($flight['width'] ?? null) : null;
-            if (!self::is_number($width) || $width < 0.3 || $width > 6) {
-                $errors[] = "{$where}.width must be 0.3 to 6 m";
+            if (!self::is_number($width) || $width <= 0) {
+                $errors[] = "{$where}.width must be a width in metres above 0";
             }
             $nodes = is_array($flight) ? ($flight['nodes'] ?? []) : [];
             if (
-                !is_array($nodes) || !array_is_list($nodes) || count($nodes) > self::MAX_STAIR_NODES
-                    || count(array_filter($nodes, fn($n) => is_string($n) && $n !== '' && strlen($n) <= 100))
-                        !== count($nodes)
+                !is_array($nodes) || !array_is_list($nodes)
+                    || count(array_filter($nodes, fn($n) => is_string($n) && $n !== '')) !== count($nodes)
             ) {
-                $errors[] = "{$where}.nodes must be a list of at most " . self::MAX_STAIR_NODES . ' node names';
+                $errors[] = "{$where}.nodes must be a list of node names";
             }
         }
     }
 
     /**
      * Check a room's creatures: at most MAX_CREATURES, each with a unique name, a kind of CREATURE_KINDS, an optional
-     * coat of CREATURE_COATS, a home and up to MAX_PERCHES perches inside the bounds, an optional body {radius 0.05-0.5,
+     * coat of CREATURE_COATS, a home and any number of perches inside the bounds, an optional body {radius 0.05-0.5,
      * height 0.1-1} and optional behaviour (speeds in CREATURE_BEHAVIOUR's ranges, rest [least, most] seconds 1-600,
      * floors a boolean).
      *
@@ -1678,8 +1621,8 @@ final class environment_registry {
                 $errors[] = "{$where}.home must be a point inside bounds";
             }
             $perches = $creature['perches'] ?? [];
-            if (!is_array($perches) || !array_is_list($perches) || count($perches) > self::MAX_PERCHES) {
-                $errors[] = "{$where}.perches must be a list of at most " . self::MAX_PERCHES . ' perches';
+            if (!is_array($perches) || !array_is_list($perches)) {
+                $errors[] = "{$where}.perches must be a list";
                 $perches = [];
             }
             foreach ($perches as $j => $perch) {
@@ -1783,7 +1726,7 @@ final class environment_registry {
     }
 
     /**
-     * Check a room's stages: at most MAX_STAGES, each a unique name and a box [min, max] (min below max on every axis)
+     * Check a room's stages (any number), each a unique name and a box [min, max] (min below max on every axis)
      * inside the room's bounds. Someone standing in a stage is heard by everyone in a live room (as a PA).
      *
      * @param array $room manifest room
@@ -1794,8 +1737,8 @@ final class environment_registry {
             return;
         }
         $stages = $room['stages'];
-        if (!is_array($stages) || !array_is_list($stages) || count($stages) > self::MAX_STAGES) {
-            $errors[] = 'stages must be a list of at most ' . self::MAX_STAGES . ' stages';
+        if (!is_array($stages) || !array_is_list($stages)) {
+            $errors[] = 'stages must be a list';
             return;
         }
         $bounds = $room['bounds'] ?? null;
@@ -1817,7 +1760,7 @@ final class environment_registry {
     }
 
     /**
-     * Check a room's role-play spots: at most MAX_ROLEPLAY, each a name, two placements a and b inside
+     * Check a room's role-play spots (any number), each a name, two placements a and b inside
      * bounds and optional roles (exactly two, each a name and a prompt).
      *
      * @param array $room manifest room
@@ -1828,14 +1771,13 @@ final class environment_registry {
             return;
         }
         $spots = $room['roleplay'];
-        if (!is_array($spots) || !array_is_list($spots) || count($spots) > self::MAX_ROLEPLAY) {
-            $errors[] = 'roleplay must be a list of at most ' . self::MAX_ROLEPLAY . ' spots';
+        if (!is_array($spots) || !array_is_list($spots)) {
+            $errors[] = 'roleplay must be a list';
             return;
         }
         $bounds = $room['bounds'] ?? null;
         $okbounds = self::is_box($bounds);
-        $istext = fn($value): bool => is_string($value) && trim($value) !== ''
-            && \core_text::strlen($value) <= self::MAX_ROLE_TEXT;
+        $istext = fn($value): bool => is_string($value) && trim($value) !== '';
         foreach ($spots as $i => $spot) {
             if (!is_array($spot) || ($spot !== [] && array_is_list($spot))) {
                 $errors[] = "roleplay[{$i}] must be an object";
@@ -1864,8 +1806,7 @@ final class environment_registry {
             }
             foreach ($roles as $r => $role) {
                 if (!is_array($role) || !$istext($role['name'] ?? null) || !$istext($role['prompt'] ?? null)) {
-                    $errors[] = "roleplay[{$i}].roles[{$r}] must have a name and a prompt of 1 to " . self::MAX_ROLE_TEXT
-                        . ' characters';
+                    $errors[] = "roleplay[{$i}].roles[{$r}] must have a name and a prompt";
                 }
             }
         }
@@ -2222,13 +2163,14 @@ final class environment_registry {
     private static function pack_def(string $pack, string $room, array $raw, string $dir): array {
         $sky = $raw['sky'] ?? self::DEFAULT_SKY;
         $lights = $raw['lights'] ?? [];
-        $previewname = basename($raw['preview']);
+        // The preview is optional (an uploaded package may have none).
+        $previewname = is_string($raw['preview'] ?? null) ? basename($raw['preview']) : null;
         $def = [
             'key' => "{$pack}/{$room}",
             'kind' => 'pack',
             'name' => self::room_name($pack, $room, $raw),
-            'group' => get_string('envcategory_' . $raw['category'], 'mod_vrroom'),
-            'category' => $raw['category'],
+            'group' => get_string('envcategory_' . self::category($raw), 'mod_vrroom'),
+            'category' => self::category($raw),
             'spawn' => $raw['start'],
             'bounds' => $raw['bounds'],
             'anchors' => self::merged_anchors($raw),
@@ -2260,16 +2202,16 @@ final class environment_registry {
                 'max' => array_map('floatval', $st['max'])], $raw['stages'] ?? []),
             'pack' => $pack,
             'room' => $room,
-            'credit' => $raw['credit'],
+            'credit' => (string)($raw['credit'] ?? ''),
             'licence' => $raw['licence'],
             // An uploaded package's site licence (Site administration > Licence); null for a pack room.
             'sitelicence' => is_string($raw['sitelicence'] ?? null) ? $raw['sitelicence'] : null,
-            'source' => $raw['source'],
+            'source' => (string)($raw['source'] ?? ''),
             'lightmap' => !empty($raw['lightmap']),
             'path' => self::inside($dir, $raw['file']),
-            'previewpath' => self::inside($dir, $raw['preview']),
+            'previewpath' => $previewname !== null ? self::inside($dir, $raw['preview']) : null,
             'url' => self::file_url($pack, $room, self::MODEL_NAME)->out(false),
-            'previewurl' => self::file_url($pack, $room, $previewname)->out(false),
+            'previewurl' => $previewname !== null ? self::file_url($pack, $room, $previewname)->out(false) : null,
             'missing' => false,
         ];
         if (isset($raw['exit'])) {
@@ -2436,5 +2378,16 @@ final class environment_registry {
             return json_decode(json_encode($value), true);
         }
         return $value;
+    }
+
+    /**
+     * The category a room is listed under: its own when it is one of CATEGORIES, else "other" (a maker's own word).
+     *
+     * @param array $raw manifest room
+     * @return string
+     */
+    private static function category(array $raw): string {
+        $category = $raw['category'] ?? null;
+        return in_array($category, self::CATEGORIES, true) ? $category : 'other';
     }
 }

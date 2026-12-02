@@ -158,7 +158,7 @@ final class environment_registry_test extends \advanced_testcase {
     }
 
     /**
-     * The fixture's valid rooms parse without errors; room c (three anchors) is reported.
+     * The fixture's valid rooms parse without errors; room c (an anchor outside its bounds) is reported.
      */
     public function test_parse_manifest_fixture(): void {
         $result = environment_registry::parse_manifest(
@@ -168,7 +168,7 @@ final class environment_registry_test extends \advanced_testcase {
         );
         $this->assertSame(['a', 'b', 'd'], array_keys($result['rooms']));
         $this->assertCount(1, $result['errors']);
-        $this->assertStringContainsString('testpack/c: anchors must list 4 to 20 anchors, not 3', $result['errors'][0]);
+        $this->assertStringContainsString('testpack/c: anchors[2] is outside bounds', $result['errors'][0]);
     }
 
     /**
@@ -206,16 +206,8 @@ final class environment_registry_test extends \advanced_testcase {
      */
     public static function room_rule_provider(): array {
         return [
-            'too few anchors' => ['anchors must list 4 to 20', function (array $room): array {
-                array_pop($room['anchors']);
-                return $room;
-            }],
-            'too many anchors' => ['anchors must list 4 to 20', function (array $room): array {
-                $room['anchors'] = [];
-                for ($i = 0; $i < 21; $i++) {
-                    $room['anchors'][] = ['position' => [-9 + ($i % 7) * 3, 0, -9 + intdiv($i, 7) * 3], 'yaw' => 0];
-                }
-                $room['bounds'] = ['min' => [-30, 0, -30], 'max' => [30, 0, 30]];
+            'anchors not a list' => ['anchors must be a list', function (array $room): array {
+                $room['anchors'] = 'four';
                 return $room;
             }],
             'path with ..' => ['file must be rooms/a/room.glb', function (array $room): array {
@@ -243,8 +235,8 @@ final class environment_registry_test extends \advanced_testcase {
                 $room['start']['position'] = [0, 0, 12];
                 return $room;
             }],
-            'bad category' => ['category must be one of', function (array $room): array {
-                $room['category'] = 'space';
+            'category not text' => ['category must be text', function (array $room): array {
+                $room['category'] = ['space'];
                 return $room;
             }],
             'bad licence' => ['licence must be one of', function (array $room): array {
@@ -255,12 +247,12 @@ final class environment_registry_test extends \advanced_testcase {
                 $room['name'] = 'Room A';
                 return $room;
             }],
-            'credit too long' => ['credit must be a text', function (array $room): array {
-                $room['credit'] = str_repeat('x', 401);
+            'credit not text' => ['credit must be text', function (array $room): array {
+                $room['credit'] = 42;
                 return $room;
             }],
-            'bad source' => ['source must be an http(s) URL', function (array $room): array {
-                $room['source'] = 'javascript:alert(1)';
+            'source not text' => ['source must be text', function (array $room): array {
+                $room['source'] = ['https://example.org'];
                 return $room;
             }],
             'bad bytes' => ['bytes must be a positive integer', function (array $room): array {
@@ -376,10 +368,6 @@ final class environment_registry_test extends \advanced_testcase {
         $this->assertSame(['d'], array_keys(self::parse_changed('d', $keep)['rooms']));
 
         $cases = [
-            'without small' => ['anchors must list 4 to 20 anchors, not 2', function (array $room): array {
-                unset($room['small']);
-                return $room;
-            }],
             'zone size 3' => ['the zones of anchors[0] and anchors[1] overlap', function (array $room): array {
                 $room['zonesize'] = 3.0;
                 return $room;
@@ -400,16 +388,31 @@ final class environment_registry_test extends \advanced_testcase {
                 $room['small'] = 'yes';
                 return $room;
             }],
-            'one anchor' => ['anchors must list 2 to 20 anchors, not 1', function (array $room): array {
-                array_pop($room['anchors']);
-                return $room;
-            }],
         ];
         foreach ($cases as $name => [$expected, $change]) {
             $result = self::parse_changed('d', $change);
             $this->assertSame([], $result['rooms'], $name);
             $this->assertStringContainsString($expected, implode("\n", $result['errors']), $name);
         }
+
+        // Any number of anchors, none included (owner, 2026-12-02), with or without 'small'.
+        foreach ([0, 1] as $count) {
+            $result = self::parse_changed('d', function (array $room) use ($count): array {
+                unset($room['small']);
+                $room['anchors'] = array_slice($room['anchors'], 0, $count);
+                return $room;
+            });
+            $this->assertSame([], $result['errors'], "{$count} anchors");
+        }
+        $result = self::parse_changed_room(function (array $room): array {
+            $room['anchors'] = [];
+            for ($i = 0; $i < 30; $i++) {
+                $room['anchors'][] = ['position' => [-27 + ($i % 10) * 6, 0, -27 + intdiv($i, 10) * 6], 'yaw' => 0];
+            }
+            $room['bounds'] = ['min' => [-30, 0, -30], 'max' => [30, 0, 30]];
+            return $room;
+        });
+        $this->assertSame([], $result['errors'], '30 anchors');
 
         // A large room may set a zone size too: room a with 2 m zones and an anchor 2.5 m from another.
         $result = self::parse_changed_room(function (array $room): array {

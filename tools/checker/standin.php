@@ -231,6 +231,31 @@ class coding_exception extends Exception {
 }
 
 /**
+ * Moodle's time limit raiser: the checker runs from the command line, with no time limit.
+ */
+class core_php_time_limit {
+    /**
+     * Raise the time limit (nothing to do here).
+     *
+     * @param int $newlimit Seconds.
+     */
+    public static function raise($newlimit = 0) {
+    }
+}
+
+define('MEMORY_HUGE', -4);
+
+/**
+ * Moodle's memory raiser: the most PHP allows from the command line.
+ *
+ * @param mixed $newlimit The limit.
+ * @return bool
+ */
+function raise_memory_limit($newlimit) {
+    return ini_set('memory_limit', '-1') !== false;
+}
+
+/**
  * Check packages and print what the server would say.
  *
  * @param string[] $args The command line (after the script).

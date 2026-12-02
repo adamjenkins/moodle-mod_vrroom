@@ -49,14 +49,14 @@
       "preview": "rooms/c/preview.jpg",
       "bytes": 1540,
       "licence": "CC0-1.0",
-      "credit": "\"Test room C\" (invalid: three anchors)",
+      "credit": "\"Test room C\" (invalid: an anchor outside its bounds)",
       "source": "https://example.com/rooms/c",
       "start": {"position": [0, 0, 0], "yaw": 0},
       "bounds": {"min": [-10, 0, -10], "max": [10, 0, 10]},
       "anchors": [
         {"position": [-8, 0, 0], "yaw": 90},
         {"position": [8, 0, 0], "yaw": -90},
-        {"position": [0, 0, -8], "yaw": 0}
+        {"position": [0, 0, -12], "yaw": 0}
       ]
     },
     "d": {
