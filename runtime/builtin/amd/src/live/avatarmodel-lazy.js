@@ -125,7 +125,6 @@ import * as WEAR from 'vrroomruntime_builtin/live/avatarheadwear-lazy';
 import * as WARDROBE from 'vrroomruntime_builtin/live/avatarwardrobe-lazy';
 import * as MOTION from 'vrroomruntime_builtin/live/avatarmotion-lazy';
 import * as HANDS from 'vrroomruntime_builtin/live/avatarhands-lazy';
-import * as TATTOO from 'vrroomruntime_builtin/live/avatartattoo-lazy';
 import * as ACC from 'vrroomruntime_builtin/live/avataraccessory-lazy';
 import {torsoRadiusAt, limbThickness, TORSO_DEPTH, WAIST, restPole} from 'vrroomruntime_builtin/live/avatarbody-lazy';
 
@@ -208,7 +207,7 @@ const BASE_CHOICES = Object.freeze({
 
 /** Appearance keys of the face, hair and headwear modules: key → {values, default}. */
 const MODULE_KEYS = Object.freeze(Object.assign({}, FACE.APPEARANCE, HAIR.APPEARANCE, WEAR.APPEARANCE,
-    TATTOO.APPEARANCE, ACC.APPEARANCE));
+    ACC.APPEARANCE));
 
 /**
  * The allowed values of each choice of the appearance document: the first versions' values, the
@@ -777,8 +776,6 @@ export const cleanAppearance = (input) => {
     if (CHOICES.eyewear && (typeof value.eyewear !== 'string' || CHOICES.eyewear.indexOf(value.eyewear) < 0)) {
         clean.eyewear = clean.glasses && CHOICES.eyewear.indexOf('classic') >= 0 ? 'classic' : DEFAULT_APPEARANCE.eyewear;
     }
-    // Tattoos: a placement its design does not allow, or one already covered, empties the slot (live/avatartattoo-lazy).
-    TATTOO.cleanTattoos(clean);
     return clean;
 };
 
@@ -2099,8 +2096,6 @@ export const createAvatar = (THREE, appearance, options) => {
     let builthat = null;
     // The costume made in parts that is worn (avatarwardrobe's dressing) or null.
     let garment = null;
-    // The tattoos on the limbs (live/avatartattoo-lazy's decals) or null.
-    let tattoos = null;
     // The accessories (live/avataraccessory-lazy: neckwear, pins, earrings, bracelets, anklets) or null.
     let accessories = null;
     // Costume URLs that are being loaded by this avatar (so a finished load re-dresses it once).
@@ -2261,10 +2256,6 @@ export const createAvatar = (THREE, appearance, options) => {
             feature: FEATURE, drawn: drawn, inks: inks, skin: faceskin,
             hair: HAIR_COLOURS[style.haircolor] || HAIR_COLOURS.brown, look: style, width: FACE_WIDTH, height: FACE_HEIGHT};
         FACE.drawSkin(ctx, env);
-        if (!outfit) {
-            // Tattoos on the cheeks, the chin or the whole face (live/avatartattoo-lazy), under the features.
-            TATTOO.drawFaceTattoos(ctx, env);
-        }
         // Stubble is 3D when the hair module draws beards; the first version's shadow otherwise.
         if (!FACE.drawStubble(ctx, env) && style.beard === 'stubble' && !(HAIR.APPEARANCE.beard &&
                 HAIR.APPEARANCE.beard.values.indexOf('stubble') >= 0)) {
@@ -3682,9 +3673,6 @@ export const createAvatar = (THREE, appearance, options) => {
                 group.add(garment.cloth.mesh);
             }
         }
-        // Tattoos on the bare skin of the limbs and the neck (live/avatartattoo-lazy), laid each frame in placeArms().
-        tattoos = TATTOO.dressTattoos(kit(), look, {upper: upperbody, lower: lowerbody, skin: skin,
-            thick: limbThickness((BODIES[bodyshape] || BODIES.capsule).radius)}, tattoos);
         // Accessories (live/avataraccessory-lazy), placed each frame after the limbs.
         if (accessories) {
             accessories.remove();
@@ -4697,9 +4685,6 @@ export const createAvatar = (THREE, appearance, options) => {
                     legs: lowerbody.joints,
                     seat: seatweight > 0 && lastseat ? {weight: seatweight, top: lastseat.position[1]} : null});
             }
-        }
-        if (tattoos) {
-            tattoos.update();
         }
     }
 

@@ -44,13 +44,12 @@ import * as HEAD from '../../runtime/builtin/amd/src/live/avatarhead-lazy.js';
 import * as MOTION from '../../runtime/builtin/amd/src/live/avatarmotion-lazy.js';
 import * as WARDROBE from '../../runtime/builtin/amd/src/live/avatarwardrobe-lazy.js';
 import {createCreature} from '../../runtime/builtin/amd/src/live/creature-lazy.js';
-import * as TATTOO from '../../runtime/builtin/amd/src/live/avatartattoo-lazy.js';
 import * as ACC from '../../runtime/builtin/amd/src/live/avataraccessory-lazy.js';
 
 const DELTA = 1e-9;
 
-/** The appearance keys the face, hair, headwear, tattoo and accessory modules add or extend: key → {values, default}. */
-const MODULE_KEYS = {...FACE.APPEARANCE, ...HAIR.APPEARANCE, ...WEAR.APPEARANCE, ...TATTOO.APPEARANCE, ...ACC.APPEARANCE};
+/** The appearance keys the face, hair, headwear and accessory modules add or extend: key → {values, default}. */
+const MODULE_KEYS = {...FACE.APPEARANCE, ...HAIR.APPEARANCE, ...WEAR.APPEARANCE, ...ACC.APPEARANCE};
 
 /** A full, valid appearance that differs from the default everywhere. */
 const FULL = {
@@ -91,7 +90,7 @@ const FULL = {
     hairgrey: 'temples',
     eyewear: 'round',
     eyewearcolor: 'gold',
-    // The accessory and tattoo modules' keys.
+    // The accessory module's keys.
     neckwear: 'pearls',
     chest: 'star',
     earrings: 'hoops',
@@ -102,22 +101,6 @@ const FULL = {
     ankleright: 'bells',
     metal: 'silver',
     fabric: 'teal',
-    tattoo1: 'anchor',
-    tattoo1at: 'forearmleft',
-    tattoo1size: 'large',
-    tattoo1ink: 'navy',
-    tattoo2: 'rose',
-    tattoo2at: 'calfright',
-    tattoo2size: 'small',
-    tattoo2ink: 'red',
-    tattoo3: 'none',
-    tattoo3at: 'forearmright',
-    tattoo3size: 'medium',
-    tattoo3ink: 'black',
-    tattoo4: 'none',
-    tattoo4at: 'forearmright',
-    tattoo4size: 'medium',
-    tattoo4ink: 'black',
 };
 
 /** A design saved before the hair and heads keys existed. */
@@ -392,10 +375,6 @@ test('a design saved before the hair and heads keys existed keeps its look', () 
 test('every value of every choice is kept; values of another key are not', () => {
     Object.keys(CHOICES).forEach((key) => {
         // Except the retired pirate hat, which becomes our pirate tricorne (its own test).
-        // A tattoo slot's keys hold together: alone they are not kept (the tattoo tests).
-        if (/^tattoo[1-4]/.test(key)) {
-            return;
-        }
         CHOICES[key].filter((value) => !(key === 'hat' && value === 'pirate')).forEach((value) => {
             assert.equal(cleanAppearance({schema: SCHEMA, [key]: value})[key], value, key + ' ' + value);
         });
@@ -442,16 +421,11 @@ test('a full document with every key fits well inside the size cap', () => {
     longest.outfit = 'x'.repeat(40);
     const text = JSON.stringify(longest);
     // With the modules' 15 new keys the longest document is about 720 characters (it was under a quarter of the
-    // cap before them); with the accessory and tattoo keys (2026-11-28) about 1350: it still has to leave a third
+    // cap before them); with the accessory and tattoo keys (2026-11-28) about 1350, less since the tattoos went
+    // (2026-12-02): it still has to leave a third
     // of the cap free.
     assert.ok(text.length < APPEARANCE_MAX * 2 / 3, String(text.length));
-    // Kept as it is, but for the tattoo slots, whose longest values do not hold together (emptied).
-    const kept = cleanAppearance(text);
-    Object.keys(longest).filter((key) => /^tattoo[1-4]/.test(key)).forEach((key) => {
-        delete kept[key];
-        delete longest[key];
-    });
-    assert.deepEqual(kept, longest);
+    assert.deepEqual(cleanAppearance(text), longest);
 });
 
 test('long hair styles cover the ears', () => {
@@ -3924,105 +3898,21 @@ test('the party dances: the Macarena ends facing the front where it began; each 
     });
 });
 
-/**
- * A design wearing tattoos: [[design, placement, size?, ink?], ...] in slots 1.. (live/avatartattoo-lazy).
- *
- * @param {Array[]} list Tattoos.
- * @param {Object} extra Other keys.
- * @returns {Object}
- */
-const inked = (list, extra = {}) => {
-    const look = Object.assign({schema: SCHEMA, face: 'drawn', skin: 'medium'}, extra);
-    list.forEach(([design, at, size, ink], i) => {
-        look['tattoo' + (i + 1)] = design;
-        look['tattoo' + (i + 1) + 'at'] = at;
-        look['tattoo' + (i + 1) + 'size'] = size || 'medium';
-        look['tattoo' + (i + 1) + 'ink'] = ink || 'black';
-    });
-    return look;
-};
-
-test('tattoos: old designs clean to none, a placement the design does not allow empties the slot', () => {
-    const old = cleanAppearance({schema: SCHEMA, color: 'red'});
-    for (let n = 1; n <= TATTOO.SLOTS; n++) {
-        assert.equal(old['tattoo' + n], 'none');
-        assert.equal(old['tattoo' + n + 'at'], TATTOO.APPEARANCE['tattoo' + n + 'at'].default);
-    }
-    // Allowed: kept.
-    const kept = cleanAppearance(inked([['anchor', 'upperarmleft', 'large', 'navy'], ['maorichin', 'chin']]));
-    assert.equal(kept.tattoo1, 'anchor');
-    assert.equal(kept.tattoo1size, 'large');
-    assert.equal(kept.tattoo1ink, 'navy');
-    assert.equal(kept.tattoo2, 'maorichin');
-    // A facial design on a limb, a limb design on the face, a band on the shoulder: emptied, with the defaults.
-    const dropped = cleanAppearance(inked([['maoriface', 'forearmright', 'large', 'red'], ['anchor', 'chin'],
-        ['geoband', 'shoulderleft'], ['mehndiarm', 'upperarmleft']]));
-    for (let n = 1; n <= 4; n++) {
-        assert.equal(dropped['tattoo' + n], 'none', 'slot ' + n);
-    }
-    assert.equal(dropped.tattoo1size, 'medium');
-    assert.equal(dropped.tattoo1ink, 'black');
-    // A placement already covered (the full face covers the cheeks and the chin) empties the later slot.
-    const covered = cleanAppearance(inked([['maoriface', 'fullface'], ['star', 'cheekleft'], ['anchor', 'forearmleft'],
-        ['rose', 'forearmleft']]));
-    assert.deepEqual([covered.tattoo1, covered.tattoo2, covered.tattoo3, covered.tattoo4], ['maoriface', 'none', 'anchor', 'none']);
-    // Henna designs are always in henna; unknown values are the defaults.
-    assert.equal(cleanAppearance(inked([['mehndiarm', 'forearmleft', 'small', 'green']])).tattoo1ink, 'henna');
-    assert.equal(cleanAppearance(inked([['word', 'forearmleft']])).tattoo1, 'none');
-});
-
-test('tattoos: the sets are disjoint and cover every design, values are letters, no design is text-like', () => {
-    const generic = TATTOO.TATTOO_SETS.generic;
-    const cultural = TATTOO.TATTOO_SETS.cultural;
-    assert.equal(generic.filter((id) => cultural.indexOf(id) >= 0).length, 0);
-    assert.equal(generic.length + cultural.length, Object.keys(TATTOO.DESIGNS).length);
-    assert.equal(generic.length >= 10 && generic.length <= 12, true);
-    Object.keys(TATTOO.APPEARANCE).forEach((key) => TATTOO.APPEARANCE[key].values.forEach((value) => {
-        assert.equal(/^[a-z]+$/.test(value), true, key + ' ' + value);
-    }));
-    // No words, letters, names, flags or the excluded symbols among the ids.
-    const textlike = /text|word|name|letter|script|initial|love|mom|mum|dad|rune|flag|cross|swastika|crescent|star(of)?david|om$/;
-    Object.keys(TATTOO.DESIGNS).forEach((id) => assert.equal(textlike.test(id), false, id));
-    // Every design allows at least one placement, all of them known; every cultural design has a tradition.
-    Object.keys(TATTOO.DESIGNS).forEach((id) => {
-        const design = TATTOO.DESIGNS[id];
-        assert.equal(design.at.length > 0 && design.at.every((at) => TATTOO.PLACEMENTS.indexOf(at) >= 0), true, id);
-        const traditional = Object.prototype.hasOwnProperty.call(TATTOO.TRADITIONS, design.tradition);
-        assert.equal(design.set === 'generic' || traditional, true, id);
-    });
-    // The appearance keys are in CHOICES (the builder knows them).
-    assert.equal(CHOICES.tattoo4.indexOf('celticknot') >= 0 && CHOICES.tattoo4at.indexOf('fullface') >= 0, true);
-});
-
-test('tattoos: one decal mesh on bare skin, hidden under sleeves; facial ones drawn on the face', () => {
-    const pose = {h: [0, 1.6, 0, 0, 0, 0, 1], l: null, r: null};
-    const bare = build(inked([['anchor', 'upperarmright'], ['geoband', 'calfleft'], ['star', 'cheekleft']], {outfit: 'athlete'}));
+test('tattoos are gone: an old design, or a look from an older client, that names them loads without them', () => {
+    const old = {schema: SCHEMA, color: 'red', tattoo1: 'anchor', tattoo1at: 'forearmleft', tattoo1size: 'large',
+        tattoo1ink: 'navy', tattoo2: 'star', tattoo2at: 'cheekleft'};
+    const clean = cleanAppearance(old);
+    assert.equal(clean.color, 'red');
+    assert.deepEqual(Object.keys(clean).filter((key) => /tattoo/.test(key)), []);
+    assert.deepEqual(Object.keys(CHOICES).filter((key) => /tattoo/.test(key)), []);
+    assert.deepEqual(parseAppearance(JSON.stringify(old)), clean);
+    // It builds as the same design without the tattoo keys.
+    const built = build(old);
     try {
-        bare.avatar.setPose(pose, '3d');
-        const mesh = bare.avatar.group.getObjectByName('tattoos');
-        assert.equal(!!mesh, true);
-        assert.equal(mesh.visible, true);
-        const positions = mesh.geometry.attributes.position.array;
-        assert.equal(positions.some((v) => v !== 0), true);
-        // The face canvas was drawn with more calls than without the cheek star.
-        const plain = build(inked([], {outfit: 'athlete'}));
-        assert.equal(bare.ops.length > plain.ops.length, true);
-        plain.avatar.dispose();
+        assert.equal(built.avatar.group.getObjectByName('tattoos'), undefined);
     } finally {
-        bare.avatar.dispose();
+        built.avatar.dispose();
     }
-    // Long sleeves and trousers (the plain clothes): nothing shows.
-    const covered = build(inked([['anchor', 'upperarmright'], ['geoband', 'calfleft']]));
-    try {
-        covered.avatar.setPose(pose, '3d');
-        assert.equal(covered.avatar.group.getObjectByName('tattoos').visible, false);
-    } finally {
-        covered.avatar.dispose();
-    }
-    // No tattoos: no mesh at all.
-    const none = build(inked([]));
-    assert.equal(none.avatar.group.getObjectByName('tattoos') === undefined, true);
-    none.avatar.dispose();
 });
 
 /** The accessory meshes of an avatar: their triangles and draw calls. */
@@ -4065,6 +3955,18 @@ test('accessories: new keys default to none, an old design loads with none, valu
     poseFrames(plain);
     assert.equal(accessoryCost(plain).draws, 0);
     plain.dispose();
+});
+
+test('accessories: the pounamu and bone pendants are jewellery worn at the neck, a cord on the torso and a swinging part', () => {
+    ['pounamu', 'bone'].forEach((value) => {
+        assert.equal(CHOICES.neckwear.indexOf(value) >= 0, true, value);
+        assert.equal(ACC.APPEARANCE.neckwear.groups[value], 'jewellery', value);
+        assert.equal(cleanAppearance({schema: SCHEMA, neckwear: value}).neckwear, value);
+        const avatar = createAvatar(THREE, design({neckwear: value}), {name: 'Pendant', seed: 'pendant'});
+        poseFrames(avatar);
+        assert.equal(accessoryCost(avatar).draws, 2, value);
+        avatar.dispose();
+    });
 });
 
 test('accessories: every item builds on every body, within its triangle budget, in one draw call per part', () => {
