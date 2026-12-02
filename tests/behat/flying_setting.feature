@@ -20,6 +20,7 @@ Feature: A teacher decides whether visitors may fly in a VR room
       | activity | name        | course | idnumber | stationtitles  |
       | vrroom   | Museum walk | C1     | vrroom1  | Vase\|Portrait |
 
+  @javascript
   Scenario: Flying is on by default, and turning it off is saved and removes flying from the activity page
     Given I am on the "Museum walk" "vrroom activity" page logged in as "student1"
     And I should see "Press R to run."
