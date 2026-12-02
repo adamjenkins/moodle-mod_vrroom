@@ -1632,6 +1632,34 @@ const start = (root, api, response, strings) => {
         }).catch(Notification.exception);
     });
 
+    /**
+     * Why a save failed, for the teacher: too large for the site (the request is refused before VR room sees it, by
+     * PHP's post_max_size or a lower limit of the web server, with no answer VR room can read), the network, or the
+     * server's own reason.
+     *
+     * @param {*} error The failure.
+     * @param {number} sentbytes The size of what was sent.
+     * @returns {Promise<string>}
+     */
+    const saveFailure = (error, sentbytes) => {
+        const most = Number(context.info.maxrequest) || 0;
+        const unreadable = isNetworkError(error) || !(error && error.errorcode);
+        if (unreadable && (sentbytes >= most * 0.9 || sentbytes > 1024 * 1024)) {
+            return getString('editortoolarge', 'mod_vrroom', {size: displaySize(sentbytes), most: displaySize(most)});
+        }
+        return isNetworkError(error) ? getString('editornetworkerror', 'mod_vrroom')
+            : getString('editorsavefailed', 'mod_vrroom', plain(error && error.message));
+    };
+
+    /**
+     * A size in bytes for people (kB or MB).
+     *
+     * @param {number} bytes The size.
+     * @returns {string}
+     */
+    const displaySize = (bytes) => (bytes >= 1024 * 1024 ? (bytes / 1024 / 1024).toFixed(1) + ' MB'
+        : Math.ceil(bytes / 1024) + ' kB');
+
     const save = () => {
         if (saving) {
             return Promise.resolve(false);
@@ -1643,6 +1671,7 @@ const start = (root, api, response, strings) => {
         // The document being sent, once the checks have passed: a failure after that is a failed save.
         let savedoc = null;
         let saved = false;
+        let sentbytes = 0;
         return checkLogic(doc).then((problem) => {
             if (problem) {
                 showTab('tasks');
@@ -1659,6 +1688,7 @@ const start = (root, api, response, strings) => {
                 bindings: doc.bindings,
             };
             savedoc = doc;
+            sentbytes = new Blob([JSON.stringify(payload)]).size;
             return api.save(payload);
         }).then((result) => {
             if (!result) {
@@ -1687,8 +1717,7 @@ const start = (root, api, response, strings) => {
                 Notification.exception(error);
                 return null;
             }
-            const reason = isNetworkError(error) ? getString('editornetworkerror', 'mod_vrroom')
-                : getString('editorsavefailed', 'mod_vrroom', plain(error && error.message));
+            const reason = saveFailure(error, sentbytes);
             // The status line is short; the whole reason (such as what lies outside the room) goes in the note.
             return noteError(reason);
         }).then((text) => {

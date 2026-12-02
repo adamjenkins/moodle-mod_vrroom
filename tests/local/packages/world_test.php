@@ -472,6 +472,42 @@ final class world_test extends \advanced_testcase {
      * @param callable|null $tasks Gets the task graph and returns it changed.
      * @return string The .vrpack file.
      */
+    /**
+     * A "press the plate" task on a floor plate (a prop) imports, exports and imports again; a task title with < and >
+     * round-trips too.
+     */
+    public function test_plate_task_round_trips(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $title = 'Press the plate (x < 5 > 3)';
+        $world = $this->world(null, function (array $scene): array {
+            $scene['props'][] = ['id' => 'door-1', 'name' => 'Door', 'shape' => 'box', 'position' => [2, 1.1, 6],
+                'size' => [1.2, 2.2, 0.15]];
+            $scene['props'][] = ['id' => 'plate-1', 'name' => 'Plate', 'shape' => 'box', 'position' => [2, 0.025, 8.5],
+                'size' => [1, 0.05, 1], 'physics' => ['body' => 'fixed', 'plate' => ['weight' => 70, 'opens' => ['door-1']]]];
+            return $scene;
+        }, function (array $graph) use ($title): array {
+            $graph['objectives'][] = ['id' => 'press', 'type' => 'interact', 'title' => $title, 'target' => 'plate-1'];
+            // A question task's title goes into world.json's notes on export.
+            $graph['objectives'][] = ['id' => 'lt', 'type' => 'answer_question', 'title' => 'Is x < 5?', 'slot' => 2];
+            return $graph;
+        });
+        [$first, $firstcontext] = $this->activity();
+        $result = world_importer::import($world, $first, $firstcontext, 2, true);
+        $this->assertTrue($result['ok'], json_encode($result['errors']));
+
+        $out = make_request_directory() . '/plate.vrpack';
+        $export = world_exporter::export((int)$first->id, $out);
+        $this->assertTrue($export['ok'], $export['message']);
+        [$second, $secondcontext] = $this->activity();
+        $result = world_importer::import($out, $second, $secondcontext, 2, true);
+        $this->assertTrue($result['ok'], json_encode($result['errors']));
+        $graph = instance_manager::get_graph((int)$second->id);
+        $press = array_column($graph['objectives'], null, 'id')['press'];
+        $this->assertSame('plate-1', $press['target']);
+        $this->assertStringContainsString('Press the plate', $press['title']);
+    }
+
     private function world_with(array $items, array $files = [], ?callable $tasks = null): string {
         return $this->world(
             function (\ZipArchive $zip) use ($files): void {

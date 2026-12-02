@@ -294,8 +294,16 @@ final class package_reader {
             $target = $workdir . '/' . str_replace('/', '__', $name);
             $in = $archive->getStream($name);
             $out = fopen($target, 'wb');
+            if ($out === false) {
+                if ($in) {
+                    fclose($in);
+                }
+                $this->fail($name, '', 'could not be unpacked here (the server could not write it; is its disk full?)');
+                continue;
+            }
             $count = 0;
             $toolong = false;
+            $short = false;
             while ($in && !feof($in)) {
                 // A forged entry (its declared size not its real one) makes libzip warn while reading: it is refused
                 // below for its size, so the warning says nothing more.
@@ -308,12 +316,19 @@ final class package_reader {
                     $toolong = true;
                     break;
                 }
-                fwrite($out, $chunk);
+                if (fwrite($out, $chunk) !== strlen($chunk)) {
+                    $short = true;
+                    break;
+                }
             }
             if ($in) {
                 fclose($in);
             }
             fclose($out);
+            if ($short) {
+                $this->fail($name, '', 'could not be unpacked here (the server could not write all of it; is its disk full?)');
+                continue;
+            }
             if ($toolong || $count !== $declared) {
                 $this->fail($name, '', 'unpacks to a different size than the zip says; the package is damaged or forged');
                 continue;

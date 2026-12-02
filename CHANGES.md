@@ -10,9 +10,12 @@ Needs Moodle 5.2 or 5.3. Shared worlds need vrroom-sync with `world1` when rooms
   pace is kept for every VR room. A new setting, Flying ("Visitors may fly, also through walls"), is off for a new
   escape room.
 - **Things that fall, roll, stack and can be pushed**, at true size down to rods 1 cm across.
-- **Carrying**: pick things up, carry them, put them down, drop or throw them, fill a bucket at a tap and pour it.
-  Every action has a key (E, Backspace, P, T).
-- **Plates and doors**: a plate goes down under enough weight (things, water, people) and opens its doors.
+- **Carrying**: pick things up, carry them, turn them about every axis, hold them nearer, further, higher or lower, put
+  them down as held, drop, push or throw them, fill a bucket at a tap and pour it. Every action has a key (X picks up
+  and puts down, Backspace drops, V pushes, P pours, J/L, I/K and U/O turn) and a button on the bar shown while
+  something is held, for touch screens.
+- **Plates and doors**: a plate goes down under enough weight (things, water, people) and opens its doors. A "press the
+  plate" task counts for everyone in the room when the plate goes down.
 - **One world for everyone in a live room**: everyone sees the same things in the same places, who holds what, the same
   doors open, and characters turning to the same person. A teacher can reset a room's puzzle.
 - **Worlds**: a world file holds several linked rooms with their tasks; upload it with the Empty room or in the room

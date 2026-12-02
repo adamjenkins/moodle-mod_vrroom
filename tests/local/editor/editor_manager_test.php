@@ -346,6 +346,37 @@ final class editor_manager_test extends \advanced_testcase {
     }
 
     /**
+     * A "press the plate" task: a floor plate (a prop), the door it opens and an interact objective on the plate save,
+     * and the cross-check takes the plate as an object (it is not something to collect).
+     */
+    public function test_save_plate_task(): void {
+        $fx = $this->setup_activity();
+        $document = $this->load_document($fx);
+        $document['scenes'][0]['props'][] = ['id' => 'door-1', 'name' => 'Door', 'shape' => 'box',
+            'position' => [2, 1.1, 6], 'size' => [1.2, 2.2, 0.15]];
+        $document['scenes'][0]['props'][] = ['id' => 'plate-1', 'name' => 'Plate', 'shape' => 'box',
+            'position' => [2, 0.025, 8.5], 'size' => [1, 0.05, 1],
+            'physics' => ['body' => 'fixed', 'plate' => ['weight' => 70, 'opens' => ['door-1']]]];
+        $document['graph']['objectives'][] = ['id' => 'press', 'type' => 'interact', 'title' => 'Press the plate',
+            'target' => 'plate-1'];
+        $result = $this->save_document($fx, $document);
+        $this->assertTrue($result['graphupdated']);
+        $graph = instance_manager::get_graph($fx->vrroomid);
+        $this->assertSame('plate-1', array_column($graph['objectives'], null, 'id')['press']['target']);
+
+        // A plate is pressed, not collected; a plain block is neither.
+        $scene = ['id' => 'r', 'props' => $document['scenes'][0]['props']];
+        $graph = ['objectives' => [
+            ['id' => 'c', 'type' => 'collect', 'targets' => ['plate-1']],
+            ['id' => 'd', 'type' => 'interact', 'target' => 'door-1'],
+        ]];
+        $this->assertSame([
+            'objectives[0].targets[0] "plate-1" is not an object in any room',
+            'objectives[1].target "door-1" is not an object in any room',
+        ], editor_manager::cross_check([$scene], $graph, []));
+    }
+
+    /**
      * A moved zone is stored and fires scene_updated only; the customised time is kept on later saves.
      */
     public function test_save_moved_zone(): void {

@@ -500,7 +500,14 @@ class mod_vrroom_mod_form extends moodleform_mod {
      */
     protected function define_flying(\MoodleQuickForm $mform, ?string $template): void {
         $mform->addElement('advcheckbox', 'allowfly', get_string('allowfly', 'vrroom'), get_string('allowfly_label', 'vrroom'));
-        $mform->setDefault('allowfly', $template === 'escape' ? 0 : 1);
+        $default = $template === 'escape' ? 0 : 1;
+        $mform->setDefault('allowfly', $default);
+        // The reload that changed the template posts the whole form, and a posted value beats a default: show the new
+        // template's own (an escape room is made with flying off). A later save posts what the teacher then chose.
+        $shown = optional_param('vrroom_formtemplate', '', PARAM_PLUGIN);
+        if (optional_param('vrroom_choosetemplate', '', PARAM_RAW) !== '' && $shown !== '' && $shown !== $template) {
+            $mform->setConstant('allowfly', $default);
+        }
         $mform->addHelpButton('allowfly', 'allowfly', 'vrroom');
         $graphjson = $this->_instance ? (string)($this->current->graphjson ?? '') : '';
         $reasons = movement::graph_reasons($graphjson, (string)$template);

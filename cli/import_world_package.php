@@ -31,6 +31,8 @@
 
 define('CLI_SCRIPT', true);
 
+// Where the command was run from: a relative --file is read from there, whatever directory Moodle's set-up leaves.
+$startdir = getcwd();
 require(__DIR__ . '/../../../config.php');
 require_once($CFG->libdir . '/clilib.php');
 
@@ -45,6 +47,9 @@ if ($unrecognised) {
 if (!empty($options['add']) && !empty($options['replace'])) {
     cli_error('--add and --replace cannot both be given');
 }
+if ($options['file'] !== '' && $startdir !== false && !preg_match('~^(/|[A-Za-z]:[\\\\/])~', $options['file'])) {
+    $options['file'] = $startdir . DIRECTORY_SEPARATOR . $options['file'];
+}
 if ($options['help'] || (int)$options['cmid'] <= 0 || $options['file'] === '' || !is_readable($options['file'])) {
     echo "Import a world package (.vrpack) into an activity.\n\n"
         . "  --cmid=N     the activity's course module id\n"
@@ -53,6 +58,9 @@ if ($options['help'] || (int)$options['cmid'] <= 0 || $options['file'] === '' ||
         . "               world's rooms and tasks after the activity's)\n"
         . "  --user=N     the user recorded as the rooms' uploader (default: the main administrator)\n";
     exit($options['help'] ? 0 : 1);
+}
+if ((int)$options['user'] > 0 && !$DB->record_exists('user', ['id' => (int)$options['user'], 'deleted' => 0])) {
+    cli_error('--user=' . (int)$options['user'] . ' is not a user of this site');
 }
 $result = \mod_vrroom\local\packages\world_cli::import(
     (int)$options['cmid'],

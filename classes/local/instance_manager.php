@@ -82,7 +82,8 @@ final class instance_manager {
         $vrroom->presenters = self::clean_presenters($data->presenters ?? 0);
         $vrroom->stagevoice = empty($data->stagevoice) && isset($data->stagevoice) ? 0 : 1;
         $vrroom->livedance = empty($data->livedance) && isset($data->livedance) ? 0 : 1;
-        $vrroom->allowfly = empty($data->allowfly) && isset($data->allowfly) ? 0 : 1;
+        // Flying: as asked, else the template's default (an escape room walks only).
+        $vrroom->allowfly = isset($data->allowfly) ? (empty($data->allowfly) ? 0 : 1) : ($templatename === 'escape' ? 0 : 1);
         $vrroom->customised = 0;
         $vrroom->timecreated = $now;
         $vrroom->timemodified = $now;

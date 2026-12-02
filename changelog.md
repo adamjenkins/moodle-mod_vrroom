@@ -9,8 +9,7 @@ For 0.2.6. Version 2026120202 (2026120201 added a column; 2026120202 makes sites
 JavaScript; `vrroomruntime_builtin` 2026120201). The release string is unchanged until the release.
 
 ### Added
-- Running and a simpler way to fly (owner, 2026-12-02: "walking is incredibly bloody slow ... toggle it into fly and fly
-  with it in walls ... a run option so that I can just set it to run"). A visitor's pace is walk (2.5 m/s, Shift 5 m/s),
+- Running and a simpler way to fly. A visitor's pace is walk (2.5 m/s, Shift 5 m/s),
   run (5 m/s without holding anything, Shift 7.5 m/s; click-to-walk routes twice as fast) or fly (free movement where
   they look, up and down, through walls when the activity allows that, 5 m/s, Shift 7.5 m/s). R toggles running, F
   toggles flying (landing on the nearest walkable floor, back at the pace on foot), and the HUD's Walk / Run / Fly
@@ -25,8 +24,7 @@ JavaScript; `vrroomruntime_builtin` 2026120201). The release string is unchanged
   (an escape room's door, or a `finish` action in its task graph) the form says so beside the setting. Backed up and
   restored; the graph's own `movement` limit still applies under it.
 
-- Physical things (MAVR's items 1 and 2, owner, 2026-12-02: "it unlocks the game-like tasks and the collaborative
-  puzzles"). A grabbable or a model may have `physics` (`body` dynamic or fixed, `shape` box, sphere or cylinder,
+- Physical things. A grabbable or a model may have `physics` (`body` dynamic or fixed, `shape` box, sphere or cylinder,
   `mass`, `friction`, `bounce`, `calm`, `carry`, `set` {count, spacing} for copies such as rods, `container`
   {capacity, fillmass}, `source` such as water, `plate` {weight, opens}); so may a prop (fixed). Checked by
   `scene_validator::validate_physics()`. The built-in viewer simulates them with Rapier 0.21 (compat build, loaded only
@@ -35,25 +33,24 @@ JavaScript; `vrroomruntime_builtin` 2026120201). The release string is unchanged
   Things fall, roll and stack; people walking into them push them; a plate goes down under the weight on it (bodies,
   water, 70 kg a person) and opens its doors, which rise by their height.
 - Carrying (`carry.js`): a click or tap picks a thing up within reach (1.2 m seated, 3 m standing), a click on a surface
-  puts it down there (calm things square), a click on nothing drops it; E picks up or puts down, Backspace drops,
-  P pours, T turns it a quarter turn; in a headset a squeeze picks it up and letting go throws it. A bucket is filled
-  at a tap and poured into a tub. The controls guide lists E and Backspace in a physical room.
-- One world for everyone in a live room (items 3 to 5, `live/worldsync.js`, feature `world1`): world messages on the
+  puts it down there (calm things square), a click on nothing drops it; X picks up or puts down, Backspace drops,
+  P pours, V pushes; in a headset a squeeze picks it up and letting go throws it. A bucket is filled at a tap and
+  poured into a tub. The controls guide lists the carrying keys in a physical room.
+- One world for everyone in a live room (`live/worldsync.js`, feature `world1`): world messages on the
   state channel (at most 1800 bytes), driven by one browser per room (the one that drives the cat). The first grab
   wins; a newcomer follows for 2.5 s or until the driver's snapshot before it may drive; a driver whose tab is hidden,
   whose headset is off or whose frame rate collapses gives way at once; the room's shared state (plates, fills)
   resets when the room is empty; a teacher has "Reset this room's puzzle" (`canresetroom`). Characters turn to the
   same person for everyone (whoever talks to them, else the nearest within 3 m); what they say stays private. With an
   older companion the room is not shared and says so once.
-  After an independent review: a newcomer (whatever its peer id) and an away browser are passed over by the shared
+  Also: a newcomer (whatever its peer id) and an away browser are passed over by the shared
   driver rule until ready, so a newcomer takes the room before it may drive; at most 3 world messages a turn, packed by
   their encoded size, with holds and state in parts when long; a full snapshot as soon as someone comes in; holds of
   someone who left are given back; grabs within 4 m and at most two at once, holds kept near the holder; talk and
   gestures only for the room's characters, from their talker; no `fill` intent; a reset puts things back where they
   started (`physics.load(..., {restart: true})`) and is announced to everyone when it happens; a manager inside an
   attempt is told to reset from Preview. The mesh gives world messages their own share of a peer's state messages.
-  The built-in mesh now carries world messages (it did not list "world1", so no live room on it shared a world). After
-  a further review: a newcomer waits while someone listed in the room is still linking (at most 20 s) and until the
+  The built-in mesh carries world messages. A newcomer waits while someone listed in the room is still linking (at most 20 s) and until the
   whole snapshot has arrived, which is marked on its last message; a lone visitor does not wait; a holder whose link
   only drops keeps a thing for the hold timeout; a new driver learns who talks to whom; a talker who walks away lets
   the character go; a gesture plays once; a room with characters and nothing physical shares whom they face; 2 world
@@ -69,7 +66,7 @@ JavaScript; `vrroomruntime_builtin` 2026120201). The release string is unchanged
 - The room editor edits physical things (inspector: body, shape, mass, calm, carrying, sets and their spacing, container,
   source, plate weight and the doors it opens; the existing Duplicate copies a whole set) and warns the maker when a
   required task's target is a physical thing, which only the 3D room can do.
-- Worlds (item 6): a world file (`vrroom-package/1`, `kind: world`) holds `rooms/<id>/` each laid out as a room package,
+- Worlds: a world file (`vrroom-package/1`, `kind: world`) holds `rooms/<id>/` each laid out as a room package,
   `scenes/<id>.json`, `graph.json`, `files/<area>/...` (the activity's own models, pictures, sounds and 360° photos),
   `exhibits/pkg<n>/` and `world.json` (start room, rooms, links between them). `world_reader` checks every room and
   exhibit exactly as a package upload, every file as the editor's upload, the scenes and the graph as an editor save.
@@ -78,14 +75,13 @@ JavaScript; `vrroomruntime_builtin` 2026120201). The release string is unchanged
   links are cleared on export and imported unlinked, with a notice; a task naming something left out refuses the import
   and names it. Nothing about people is ever exported. `cli/export_room_package.php --world --cmid=N` writes one;
   `cli/import_world_package.php` reads one (adding its rooms; `--replace` replaces the activity's). Backup and restore
-  needed no change. After an independent review: a zip whose entries overlap (more packed bytes than the file) is
+  needed no change. A zip whose entries overlap (more packed bytes than the file) is
   refused by both readers before anything is unpacked; two rooms with the same id, or one id in two rooms, are refused;
   a world's editor files are within the site's `maxmodelsize`; the import and the editor's save share one check
   (`editor_manager::check_rooms()`); a library exhibit a world names is copied in as the editor does.
 
 ### Changed
-- An activity may have any number of rooms (the cap of 20 is gone; owner, 2026-12-02: no limits beyond safety and
-  format). The room editor's 2 MB document limit is gone too: nothing depended on it (`editor_save` takes
+- An activity may have any number of rooms (the cap of 20 is gone: no limits beyond safety and format). The room editor's 2 MB document limit is gone too: nothing depended on it (`editor_save` takes
   `PARAM_RAW`, the columns are TEXT); the site's own `post_max_size` and database packet size remain. A set of copies
   has at most 99,999 (the copy-key format) and must stay within 1000 m; physical numbers must fit a 32-bit float
   (Rapier). A tour's photo limit is now its own `MAX_PHOTOS` (20).
@@ -96,6 +92,28 @@ JavaScript; `vrroomruntime_builtin` 2026120201). The release string is unchanged
   deprecated, for plugins embedding the editor).
 - The task pill moves below the room's button bar when the two would meet (a long task, a phone), and picking a thing
   up closes the progress panel so the carry bar's buttons are not under it.
+- A "press the plate" task saves: the cross-check of a save, a restore and a world import takes a floor plate as an
+  object a task can name (it is not something to collect).
+- Walking through a portal into a room others are in no longer resets that room: a browser drives a room only once
+  it has loaded it (and its physics engine), a snapshot that arrives before is not counted, and a browser that drove
+  the room it leaves says so at once. If the physics engine cannot load, the visitor is told and never drives.
+- Someone listed in a room whose link never comes up (a network that blocks direct connections) holds a newcomer up
+  for at most the link wait once, not on every room change.
+- Things carried or rolled far from where the room's things started land on the floor there; one that falls out of
+  the room or past the coordinate bound goes back to where it started. An opened door no longer blocks things.
+  A set's copies are built without re-measuring each one (2000 copies in about a tenth of a second), and the room
+  editor advises against more than 2000 copies or a gap of 0. Water meshes are freed with the room.
+- Pouring on a touch screen (a Pour button on the carry bar, shown for a container) and in a headset (tip the
+  container over). A headset grab reaches only as far as the view does. On a phone the carry bar shows icons only,
+  each with its name for screen readers. A plate's Opens list offers only things that are not physical.
+- Carrying messages are shown, not only announced; B or Y in a walking-only activity no longer stores flying as the
+  pace; holding G no longer repeats; leaving the 3D room frees the carry bar's and the reset button's listeners and
+  the physics world.
+- Switching a new activity's template to Escape chain turns Flying off on the form, and an activity made without the
+  setting takes its template's default. An exported world whose names or tasks contain < or > imports again. The
+  editor says plainly when a save is larger than the site accepts. The world import's command line reads a relative
+  --file from where it was run and checks --user; unpacking stops on a write that fails; a mass too small for a
+  32-bit float is refused. The makers' guide has a section on world files.
 - Room editor: a physical thing with the standard settings stays physical after saving (an empty `physics` was
   stored as `[]`, which the editor read as not physical), and a task's "Use an object" list names floor plates, so a
   "press the plate" task can be made.

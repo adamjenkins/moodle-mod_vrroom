@@ -35,6 +35,7 @@ Contents:
 10. [Licences and credits](#10-licences-and-credits)
 11. [Check your package](#11-check-your-package)
 12. [Upload, use and download](#12-upload-use-and-download)
+13. [World files: several linked rooms with their tasks](#13-world-files-several-linked-rooms-with-their-tasks)
 
 ---
 
@@ -529,3 +530,28 @@ my-pump-1.0.0.vrpack: would be refused
 - **A new version:** upload it again with a higher `version`. An activity keeps its own copy of each package it uses
   (a room or exhibit from the library is copied into the activity when it is placed), so a new version in the
   library does not change the activities that already use the old one.
+
+## 13. World files: several linked rooms with their tasks
+
+A world file is a `.vrpack` like a room package, with `"kind": "world"` in its `package.json`. It holds a whole
+activity's world, much as a Moodle course backup holds a course:
+
+- `world.json`: the start room, the rooms (an id and a title each) and the links between them (from a place in one
+  room to a start point in another, with a label). Each link becomes a door (a portal) in the room it leaves.
+- `rooms/<id>/`: each room's surroundings, laid out exactly as a room package (section 7).
+- `scenes/<id>.json`: what stands in each room: stations, objects, physical things, plates and doors, people.
+- `graph.json`: the activity's tasks and rules.
+- `files/` and `exhibits/`: the models, pictures, sounds, 360° photos and exhibits the rooms use.
+
+**Make one** from an activity built in the room editor, on the command line of the Moodle server:
+`php mod/vrroom/cli/export_room_package.php --world --cmid=<the activity's course module id>`.
+
+**Use one**: in a new activity's settings choose the Empty room, then "Upload a room file (.vrpack)" and the world
+file; or, in the room editor, add a world's rooms to the activity's own. On the command line:
+`php mod/vrroom/cli/import_world_package.php --cmid=<id> --file=<world.vrpack>` adds its rooms (`--replace` replaces
+the activity's rooms and tasks).
+
+**What is not carried**: anything about people (no attempts, names or grades), and questions. A task that answers a
+question arrives without its question: choose it again in the room editor (the import says which). Names and notes
+are plain text. Every room, file and exhibit in a world is checked as its own upload would be.
+

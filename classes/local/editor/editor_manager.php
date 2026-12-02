@@ -183,6 +183,8 @@ final class editor_manager {
             'maxzones' => 0,
             'maxhints' => graph_validator::MAX_HINTS,
             'maxbytes' => self::get_max_bytes(),
+            // The largest request PHP takes (post_max_size): a save above it is refused before VR room sees it.
+            'maxrequest' => (int)get_real_size((string)ini_get('post_max_size')),
             'panorama' => panorama::limits(),
             // What this editor offers; another plugin embedding the editor turns parts off.
             'features' => ['logic' => true, 'questions' => true,
@@ -581,6 +583,7 @@ final class editor_manager {
         $zonesbyscene = [];
         $interactables = [];
         $props = [];
+        $plates = [];
         $spawns = [];
         foreach ($scenes as $scene) {
             $sceneid = (string)($scene['id'] ?? '');
@@ -622,6 +625,11 @@ final class editor_manager {
             }
             foreach ($scene['props'] ?? [] as $prop) {
                 $props[(string)$prop['id']] = true;
+                // A floor plate is pressed for everyone present: "press the plate" is an interact objective on its id
+                // (xapi handler: a prop with physics.plate is a known object). Not something to collect.
+                if (is_array($prop['physics'] ?? null) && isset($prop['physics']['plate'])) {
+                    $plates[(string)$prop['id']] = true;
+                }
             }
             foreach ($scene['spawn'] ?? [] as $spawn) {
                 $spawns[(string)$spawn['id']] = true;
@@ -666,7 +674,7 @@ final class editor_manager {
             $type = $objective['type'] ?? null;
             if ($type === 'interact') {
                 $target = (string)($objective['target'] ?? '');
-                if (!isset($interactables[$target])) {
+                if (!isset($interactables[$target]) && !isset($plates[$target])) {
                     $add(
                         "objectives[{$k}].target \"{$target}\" is not an object in any room",
                         'erroreditorobjectivetarget',

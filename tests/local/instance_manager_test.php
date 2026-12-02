@@ -109,6 +109,25 @@ final class instance_manager_test extends \advanced_testcase {
     }
 
     /**
+     * Flying, when the caller does not say: the template's default (an escape room walks only); when it does, as asked.
+     *
+     * @return void
+     */
+    public function test_allowfly_default_from_the_template(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $escape = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id, 'template' => 'escape']);
+        $blank = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id, 'template' => 'blank']);
+        $asked = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id, 'template' => 'escape',
+            'allowfly' => 1]);
+        $this->assertEquals(0, $DB->get_field('vrroom', 'allowfly', ['id' => $escape->id]));
+        $this->assertEquals(1, $DB->get_field('vrroom', 'allowfly', ['id' => $blank->id]));
+        $this->assertEquals(1, $DB->get_field('vrroom', 'allowfly', ['id' => $asked->id]));
+    }
+
+    /**
      * The graph version moves only when the graph changes.
      */
     public function test_graph_version_increments_only_on_change(): void {

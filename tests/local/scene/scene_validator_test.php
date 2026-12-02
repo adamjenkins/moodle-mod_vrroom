@@ -666,6 +666,7 @@ JSON
         $f32 = 'the largest 32-bit float the physics engine computes with';
         return [
             'mass 0' => [['mass' => 0], 'mass must be a number greater than 0'],
+            'mass below the smallest 32-bit float' => [['mass' => 1e-320], 'mass must be a number greater than 0'],
             'bounce 2' => [['bounce' => 2], 'bounce must be a number from 0 to 1'],
             'set.count 0' => [['set' => ['count' => 0]], 'set.count must be a whole number of 1 or more'],
             'physics a list' => [[1, 2], 'physics must be an object'],

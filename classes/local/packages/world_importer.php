@@ -1144,7 +1144,9 @@ final class world_importer {
         try {
             editor_manager::check_rooms($scenes, $context, $before);
         } catch (\moodle_exception $e) {
-            $this->fail('', '', $e->getMessage());
+            // The editor's messages carry names already escaped (s()) for its own HTML; the import's messages are plain
+            // text, escaped once where they are shown (package_form::describe()).
+            $this->fail('', '', html_entity_decode($e->getMessage(), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
         }
         foreach (graph_validator::validate($graph) as $error) {
             $this->fail('graph.json', '', $error);

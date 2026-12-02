@@ -129,11 +129,19 @@ final class world_exporter {
             }
             $zip->addFromString('graph.json', json_encode($graph, instance_manager::JSON_FLAGS | JSON_PRETTY_PRINT));
         }
+        // Names and notes are plain text, as world_reader wants them (a task titled "x < 5" would refuse the import).
+        foreach ($rooms as $i => $room) {
+            $rooms[$i]['title'] = self::plain_text($room['title']) !== '' ? self::plain_text($room['title']) : $room['id'];
+        }
+        foreach ($links as $i => $link) {
+            $links[$i]['label'] = self::plain_text($link['label']);
+        }
+        $notes = array_map([self::class, 'plain_text'], $notes);
         $world = ['start' => $rooms[0]['id'], 'rooms' => $rooms, 'links' => $links, 'notes' => $notes];
         $zip->addFromString('world.json', json_encode($world, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
         // Plain text, as world_reader wants it: no markup, no control characters.
         $title = format_string($vrroom->name, true, ['context' => $context, 'escape' => false]);
-        $title = trim((string)preg_replace('~[<>]|[^\P{Cc}\t\r\n]~u', '', $title));
+        $title = self::plain_text($title);
         $package = ['schema' => package_reader::SCHEMA, 'kind' => world_reader::KIND, 'id' => self::slug($title, 'world'),
             'version' => $version, 'title' => $title !== '' ? $title : 'World',
             'requires' => ['vrroom' => (string)get_config('mod_vrroom', 'version')]];
@@ -143,6 +151,16 @@ final class world_exporter {
             return ['ok' => false, 'message' => "cannot write {$out}", 'notes' => $notes];
         }
         return ['ok' => true, 'message' => "wrote {$out}", 'notes' => $notes];
+    }
+
+    /**
+     * A name or note as plain text, as world_reader wants it: no markup brackets, no control characters.
+     *
+     * @param string $text The text.
+     * @return string
+     */
+    private static function plain_text(string $text): string {
+        return trim((string)preg_replace('~[<>]|[^\P{Cc}\t\r\n]~u', '', $text));
     }
 
     /**

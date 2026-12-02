@@ -55,3 +55,15 @@ Feature: A teacher builds an escape chain
     Then the field "Template" matches value "Escape chain"
     And "escape_title[0]" "field" should exist
     And "gallery_title[0]" "field" should not exist
+
+  Scenario: Switching a new activity to the escape chain turns flying off, and back to the gallery walk turns it on
+    Given I log in as "teacher1"
+    And I am on "Course 1" course homepage with editing mode on
+    When I add a "VR room" to section "1" using the activity chooser
+    Then the field "Visitors may fly, also through walls" matches value "1"
+    When I set the field "Template" to "Escape chain"
+    And I wait until the page is ready
+    Then the field "Visitors may fly, also through walls" matches value "0"
+    When I set the field "Template" to "Gallery walk"
+    And I wait until the page is ready
+    Then the field "Visitors may fly, also through walls" matches value "1"

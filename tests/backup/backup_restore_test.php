@@ -458,6 +458,37 @@ final class backup_restore_test extends \advanced_testcase {
     }
 
     /**
+     * A "press the plate" task survives a backup and restore (the restore's cross-check takes the plate as an object,
+     * so the room is not rebuilt from its template), and so does the flying setting.
+     */
+    public function test_backup_restore_plate_task_and_allowfly(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$course, $vrroom, $cm] = $this->create_setup();
+        $scenes = instance_manager::get_scenes((int)$vrroom->id);
+        $scenes[0]['props'][] = ['id' => 'door-1', 'name' => 'Door', 'shape' => 'box', 'position' => [2, 1.1, 6],
+            'size' => [1.2, 2.2, 0.15]];
+        $scenes[0]['props'][] = ['id' => 'plate-1', 'name' => 'Plate', 'shape' => 'box', 'position' => [2, 0.025, 8.5],
+            'size' => [1, 0.05, 1], 'physics' => ['body' => 'fixed', 'plate' => ['weight' => 70, 'opens' => ['door-1']]]];
+        $row = $DB->get_record('vrroom_scenes', ['vrroomid' => $vrroom->id, 'idnumber' => $scenes[0]['id']], '*', MUST_EXIST);
+        $DB->set_field('vrroom_scenes', 'scenejson', json_encode($scenes[0]), ['id' => $row->id]);
+        $graph = instance_manager::get_graph((int)$vrroom->id);
+        $graph['objectives'][] = ['id' => 'press', 'type' => 'interact', 'title' => 'Press the plate', 'target' => 'plate-1'];
+        $DB->set_field('vrroom', 'graphjson', json_encode($graph), ['id' => $vrroom->id]);
+        $DB->set_field('vrroom_graphs', 'graphjson', json_encode($graph), ['vrroomid' => $vrroom->id]);
+        $DB->set_field('vrroom', 'allowfly', 0, ['id' => $vrroom->id]);
+
+        $newcourseid = $this->backup_and_restore($course, $cm, false);
+        [$new] = $this->get_restored($newcourseid);
+        $this->assertEquals(0, $new->allowfly);
+        $restored = instance_manager::get_graph((int)$new->id);
+        $this->assertSame('plate-1', array_column($restored['objectives'], null, 'id')['press']['target']);
+        $props = array_column(instance_manager::get_scenes((int)$new->id)[0]['props'], null, 'id');
+        $this->assertArrayHasKey('plate-1', $props);
+    }
+
+    /**
      * "Students open rooms", the number of rooms and "Webcams in live rooms" survive a backup and restore;
      * a restore into a site whose run mode runs one room only turns mode 2 into 1.
      */

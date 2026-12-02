@@ -96,6 +96,10 @@ final class scene_validator {
      * computes in 32-bit floats, whose largest finite value is about 3.4e38. A format bound.
      */
     public const MAX_FLOAT32 = 3.4e38;
+    /**
+     * @var float The smallest positive normal 32-bit float: a mass below it is 0 in the physics engine. A format bound.
+     */
+    public const MIN_FLOAT32 = 1.17549435e-38;
     /** @var string[] Prop shapes. */
     public const PROP_SHAPES = ['box', 'cylinder', 'sphere'];
     /** @var string[] Shapes of a grabbable without a model file. */
@@ -512,9 +516,10 @@ final class scene_validator {
         if (array_key_exists('shape', $physics) && !in_array($physics['shape'], self::PHYSICS_SHAPES, true)) {
             $errors[] = "{$where}.shape must be one of " . implode(', ', self::PHYSICS_SHAPES);
         }
-        $float32 = ' (at most ' . self::MAX_FLOAT32 . ', the largest 32-bit float the physics engine computes with)';
-        if (array_key_exists('mass', $physics) && (!self::is_number($physics['mass']) || $physics['mass'] <= 0)) {
-            $errors[] = "{$where}.mass must be a number greater than 0";
+        $float32 = ' (at most 3.4e38, the largest 32-bit float the physics engine computes with)';
+        if (array_key_exists('mass', $physics) && (!self::is_number($physics['mass']) || $physics['mass'] < self::MIN_FLOAT32)) {
+            $errors[] = "{$where}.mass must be a number greater than 0 (at least 1.2e-38, the smallest the physics engine "
+                . 'computes with)';
         } else if (array_key_exists('mass', $physics) && $physics['mass'] > self::MAX_FLOAT32) {
             $errors[] = "{$where}.mass is too large" . $float32;
         }
