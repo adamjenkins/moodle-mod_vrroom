@@ -209,3 +209,31 @@ test('X finds a thing lying on the floor just ahead, even though it is far below
     assert.equal(carry.key({code: 'KeyX', shiftKey: false, repeat: false, preventDefault: () => null}), true);
     assert.deepEqual(taken, ['cyl'], 'the one ahead at the feet, not the nearer one behind');
 });
+
+test('people on a plate built as a unit box scaled to its size are weighed (the room builder makes props so)', async() => {
+    const {PERSON} = await import('../../runtime/builtin/amd/src/physics.js');
+    const root = new THREE.Group();
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
+    plate.scale.set(1.4, 0.05, 1.4);
+    plate.position.set(2, 0.025, -1.5);
+    root.add(plate);
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(40, 0.2, 40), new THREE.MeshBasicMaterial());
+    floor.position.set(0, -0.1, 0);
+    root.add(floor);
+    root.updateMatrixWorld(true);
+    const people = [];
+    const pressed = [];
+    const physics = createPhysics(THREE, {loadEngine: () => RAPIER, staticMeshes: () => [floor], walkmesh: () => false,
+        people: () => people, onPlate: (id, down) => pressed.push([id, down])});
+    const prop = {id: 'plate-two', shape: 'box', size: [1.4, 0.05, 1.4], position: [2, 0.025, -1.5],
+        physics: {body: 'fixed', plate: {weight: 2 * PERSON, opens: []}}};
+    assert.equal(await physics.load({root: root, items: new Map(), props: new Map([['plate-two', {prop: prop, mesh: plate}]])},
+        {id: 'r', props: [prop]}), true);
+    people.push({id: 'me', feet: [2, 0, -1.5], seated: false});
+    run(physics, 0.3);
+    assert.equal(physics.weights()['plate-two'], PERSON, 'one person on it');
+    assert.deepEqual(pressed, [], 'not enough');
+    people.push({id: 'b', feet: [2.4, 0, -1.2], seated: false});
+    run(physics, 0.3);
+    assert.deepEqual(pressed, [['plate-two', true]], 'two people press it');
+});

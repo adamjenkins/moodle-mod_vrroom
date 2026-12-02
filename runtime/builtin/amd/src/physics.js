@@ -561,7 +561,10 @@ export const createPhysics = (THREE, options = {}) => {
         const list = typeof options.people === 'function' ? options.people() || [] : [];
         const e = plate.entry;
         e.object.updateMatrixWorld(true);
-        const inv = e.object.matrixWorld.clone().invert();
+        // Into the plate's frame by its place and turn only: its box (localBox) keeps its own scale, so dividing the
+        // feet by that scale (a unit box scaled to the plate's size) would put everyone far below a thin plate.
+        const inv = new THREE.Matrix4().compose(e.object.getWorldPosition(new THREE.Vector3()),
+            e.object.getWorldQuaternion(new THREE.Quaternion()), new THREE.Vector3(1, 1, 1)).invert();
         return list.filter((person) => {
             if (!person || !Array.isArray(person.feet) || person.seated) {
                 return false;
