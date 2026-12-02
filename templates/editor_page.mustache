@@ -29,7 +29,8 @@
 
     Data attributes required for JS:
     * data-region="vrroom-editor", data-cmid
-    * data-action="vrroom-editor-add" with data-kind (and data-media for audio and video)
+    * data-action="vrroom-editor-add" with data-kind (and data-media for audio and video, data-preset for a physical
+      thing: ball, crate, bucket, rods, tub, floorplate, door, tap)
     * data-action="vrroom-editor-mode" with data-mode
     * data-action="vrroom-editor-undo", "vrroom-editor-redo", "vrroom-editor-save", "vrroom-editor-tab" with data-tab
     * data-action="vrroom-editor-note-close", "vrroom-editor-exit", "vrroom-editor-empty-add"
@@ -37,7 +38,7 @@
       photo-only editor; on a phone only the first two stay, the others (class vrroom-editor-addextra) go into
       data-region="vrroom-editor-addmore", a "More" menu
     * data-label="<string key>" on labels whose text the editor's backend may replace (mod_vrroom/editor_labels)
-    * data-region="vrroom-editor-modes", "vrroom-editor-add-mediahead", "vrroom-editor-done", "vrroom-editor-tabs",
+    * data-region="vrroom-editor-modes", "vrroom-editor-add-mediahead", "vrroom-editor-add-physicalhead", "vrroom-editor-done", "vrroom-editor-tabs",
       "vrroom-editor-photohelp", "vrroom-editor-adddropdown", "vrroom-editor-exit", "vrroom-editor-keyhint",
       "vrroom-editor-requirements", "vrroom-editor-empty", "vrroom-editor-emptytitle", "vrroom-editor-emptytext",
       "vrroom-editor-emptyadd", "vrroom-editor-emptylink"
@@ -77,6 +78,16 @@
                 <li><button type="button" class="dropdown-item" data-action="vrroom-editor-add" data-kind="portal" data-label="editoraddportal">{{#str}}editoraddportal, mod_vrroom{{/str}}</button></li>
                 <li><button type="button" class="dropdown-item" data-action="vrroom-editor-add" data-kind="grabbable">{{#str}}editoraddgrabbable, mod_vrroom{{/str}}</button></li>
                 <li><button type="button" class="dropdown-item" data-action="vrroom-editor-add" data-kind="prop">{{#str}}editoraddprop, mod_vrroom{{/str}}</button></li>
+                <li data-region="vrroom-editor-add-physicalhead"><hr class="dropdown-divider"></li>
+                <li data-region="vrroom-editor-add-physicalhead"><h6 class="dropdown-header">{{#str}}editoraddphysical, mod_vrroom{{/str}}</h6></li>
+                <li><button type="button" class="dropdown-item" data-action="vrroom-editor-add" data-kind="grabbable" data-preset="ball">{{#str}}editoraddball, mod_vrroom{{/str}}</button></li>
+                <li><button type="button" class="dropdown-item" data-action="vrroom-editor-add" data-kind="grabbable" data-preset="crate">{{#str}}editoraddcrate, mod_vrroom{{/str}}</button></li>
+                <li><button type="button" class="dropdown-item" data-action="vrroom-editor-add" data-kind="grabbable" data-preset="bucket">{{#str}}editoraddbucket, mod_vrroom{{/str}}</button></li>
+                <li><button type="button" class="dropdown-item" data-action="vrroom-editor-add" data-kind="grabbable" data-preset="rods">{{#str}}editoraddrods, mod_vrroom{{/str}}</button></li>
+                <li><button type="button" class="dropdown-item" data-action="vrroom-editor-add" data-kind="prop" data-preset="tub">{{#str}}editoraddtub, mod_vrroom{{/str}}</button></li>
+                <li><button type="button" class="dropdown-item" data-action="vrroom-editor-add" data-kind="prop" data-preset="floorplate">{{#str}}editoraddfloorplate, mod_vrroom{{/str}}</button></li>
+                <li><button type="button" class="dropdown-item" data-action="vrroom-editor-add" data-kind="prop" data-preset="door">{{#str}}editoradddoor, mod_vrroom{{/str}}</button></li>
+                <li><button type="button" class="dropdown-item" data-action="vrroom-editor-add" data-kind="prop" data-preset="tap">{{#str}}editoraddtap, mod_vrroom{{/str}}</button></li>
                 <li data-region="vrroom-editor-add-mediahead"><hr class="dropdown-divider"></li>
                 <li data-region="vrroom-editor-add-mediahead"><h6 class="dropdown-header">{{#str}}editoraddmedia, mod_vrroom{{/str}}</h6></li>
                 <li><button type="button" class="dropdown-item" data-action="vrroom-editor-add" data-kind="media" data-media="audio">{{#str}}editormedia_audio, mod_vrroom{{/str}}</button></li>

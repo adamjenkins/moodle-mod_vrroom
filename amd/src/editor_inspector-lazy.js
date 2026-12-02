@@ -63,7 +63,199 @@ const STRINGKEYS = [
     'editorexhibitopenlayer', 'editorexhibitfollow', 'editorexhibittool_cut', 'editorexhibittool_xray',
     'editorexhibittool_readouts', 'editorexhibittool_explode', 'editorexhibitopencut', 'editorexhibitopenexplode',
     'editorexhibitopenxray', 'editorexhibitplinth', 'editorexhibitopenparts', 'editorexhibittool_inside',
+    'editorphysical', 'editorphysicalon', 'editorphysicsbody', 'editorphysicsbody_dynamic', 'editorphysicsbody_fixed',
+    'editorphysicsmass', 'editorphysicsshape', 'editorphysicsshape_item', 'editorphysicscalm', 'editorphysicscarry',
+    'editorphysicscount', 'editorphysicsgap', 'editorphysicscontainer', 'editorphysicscapacity', 'editorphysicsfillmass',
+    'editorphysicssource', 'editorphysicssource_none', 'editorphysicssource_water', 'editorphysicsplate',
+    'editorphysicsplateweight', 'editorphysicsplateopens', 'editorphysicsscenecalm',
 ];
+
+/** Shapes a physical thing's body may take (runtime physics.js settingsOf()). */
+const PHYSICSSHAPES = ['box', 'sphere', 'cylinder'];
+
+/** Gap between the copies of a set when it gives none (physics.js settingsOf()). */
+const SETGAP = 0.1;
+
+/**
+ * Whether a value is a plain object.
+ *
+ * @param {*} value Value.
+ * @returns {boolean}
+ */
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/**
+ * Change one setting of a physical thing, writing only what differs from the default (physics.js settingsOf()), so
+ * the document stays small. Values come from the inspector's fields; anything unusable changes nothing.
+ *
+ * @param {Object} scene Draft scene (its physics.calm is the default of calm).
+ * @param {Object} target Draft item or prop.
+ * @param {string} key The setting: '' (physical or not), body, mass, shape, calm, carry, set.count, set.gap, container,
+ *     container.capacity, container.fillmass, source, plate, plate.weight or plate.opens:<id>.
+ * @param {*} raw Field value (string, or boolean for a checkbox).
+ * @returns {boolean} False when the value is not usable.
+ */
+export const applyPhysics = (scene, target, key, raw) => { // eslint-disable-line complexity
+    if (key === '') {
+        if (raw) {
+            target.physics = isObject(target.physics) ? target.physics : {};
+        } else {
+            delete target.physics;
+        }
+        return true;
+    }
+    if (!isObject(target.physics)) {
+        return false;
+    }
+    const p = target.physics;
+    const text = typeof raw === 'string' ? raw.trim() : raw;
+    const n = Number(text);
+    const blank = text === '';
+    const finite = !blank && typeof text === 'string' && Number.isFinite(n);
+    /**
+     * Set a key of an object, or drop it when the value is the default.
+     *
+     * @param {Object} object Object.
+     * @param {string} name Key.
+     * @param {*} value Value.
+     * @param {*} dflt Default.
+     */
+    const put = (object, name, value, dflt) => {
+        if (value === dflt) {
+            delete object[name];
+        } else {
+            object[name] = value;
+        }
+    };
+    if (key.startsWith('plate.opens:')) {
+        if (!isObject(p.plate)) {
+            return false;
+        }
+        const id = key.slice('plate.opens:'.length);
+        let opens = Array.isArray(p.plate.opens) ? p.plate.opens.filter((o) => typeof o === 'string') : [];
+        opens = raw ? Array.from(new Set(opens.concat([id]))) : opens.filter((o) => o !== id);
+        p.plate.opens = opens;
+        return true;
+    }
+    switch (key) {
+        case 'body':
+            if (text === 'fixed') {
+                p.body = 'fixed';
+                // Only a moving thing is picked up.
+                delete p.carry;
+            } else {
+                delete p.body;
+            }
+            return true;
+        case 'mass':
+            if (blank) {
+                delete p.mass;
+                return true;
+            }
+            if (!finite || n <= 0) {
+                return false;
+            }
+            put(p, 'mass', Math.round(n * 1e6) / 1e6 || n, 1);
+            return true;
+        case 'shape':
+            put(p, 'shape', PHYSICSSHAPES.includes(text) ? text : undefined, undefined);
+            return true;
+        case 'calm':
+            // The default is the room's (scene.physics.calm).
+            put(p, 'calm', !!raw, !!(isObject(scene.physics) && scene.physics.calm === true));
+            return true;
+        case 'carry':
+            put(p, 'carry', !!raw, true);
+            return true;
+        case 'set.count': {
+            if (blank) {
+                delete p.set;
+                return true;
+            }
+            if (!finite || n < 1) {
+                return false;
+            }
+            const count = Math.floor(n);
+            if (count === 1) {
+                delete p.set;
+            } else {
+                p.set = Object.assign({}, isObject(p.set) ? p.set : {}, {count: count});
+            }
+            return true;
+        }
+        case 'set.gap': {
+            if (!isObject(p.set)) {
+                return false;
+            }
+            const spacing = Array.isArray(p.set.spacing) && p.set.spacing.length === 3 ? p.set.spacing.slice() : null;
+            if (blank) {
+                delete p.set.spacing;
+                return true;
+            }
+            if (!finite) {
+                return false;
+            }
+            const gap = Math.round(n * 1e4) / 1e4;
+            if (spacing) {
+                // Any y and z the document has stay.
+                spacing[0] = gap;
+                p.set.spacing = spacing;
+            } else if (gap !== SETGAP) {
+                p.set.spacing = [gap, 0, 0];
+            }
+            return true;
+        }
+        case 'container':
+            if (raw) {
+                p.container = isObject(p.container) ? p.container : {};
+            } else {
+                delete p.container;
+            }
+            return true;
+        case 'container.capacity':
+        case 'container.fillmass': {
+            if (!isObject(p.container)) {
+                return false;
+            }
+            const name = key.split('.')[1];
+            if (blank) {
+                delete p.container[name];
+                return true;
+            }
+            if (!finite || n < (name === 'capacity' ? 1 : 0)) {
+                return false;
+            }
+            if (name === 'capacity') {
+                // One fill is the default of a carried container; a fixed one holds any number.
+                put(p.container, name, Math.floor(n), p.body === 'fixed' ? undefined : 1);
+            } else {
+                put(p.container, name, Math.round(n * 1e4) / 1e4, 1);
+            }
+            return true;
+        }
+        case 'source':
+            if (typeof text === 'string' && /^[a-z][a-z0-9_]*$/.test(text)) {
+                p.source = text;
+            } else {
+                delete p.source;
+            }
+            return true;
+        case 'plate':
+            if (raw) {
+                p.plate = isObject(p.plate) ? p.plate : {weight: 1};
+            } else {
+                delete p.plate;
+            }
+            return true;
+        case 'plate.weight':
+            if (!isObject(p.plate) || !finite || n < 0) {
+                return false;
+            }
+            p.plate.weight = Math.round(n * 1e4) / 1e4;
+            return true;
+    }
+    return false;
+};
 
 /** Core text format strings. */
 const FORMATKEYS = [['formattext', '0'], ['formathtml', '1'], ['formatplain', '2'], ['formatmarkdown', '4']];
@@ -281,6 +473,7 @@ const start = (container, model, context, str) => {
         isselect: ['select', 'selectnull', 'selectint', 'fileref', 'grabsource', 'envsource', 'targetscene'].includes(type),
         ischeckbox: type === 'checkbox',
         iscolour: type === 'colour',
+        isheading: type === 'heading',
     }, extra);
     const idOf = (path) => path.replace(/[^A-Za-z0-9]+/g, '-');
     const textField = (label, path, value) => field(idOf(path), label, path, 'text', {value: value === undefined ? '' : value});
@@ -298,6 +491,84 @@ const start = (container, model, context, str) => {
     const CENTRE = [str.editorcentrex, str.editorcentrey, str.editorcentrez];
     const SIZE = [str.editorsizex, str.editorsizey, str.editorsizez];
     const shapeOptions = (value) => ['box', 'cylinder', 'sphere'].map((s) => option(s, str[`editorshape_${s}`], value === s));
+
+    /**
+     * The Physical section of a grabbable, a model or a prop: whether it is physical, and then how it moves, what it
+     * weighs, its shape, calm, carrying, a set of copies, a container, a source and a plate (physics.js settingsOf()).
+     *
+     * @param {Object} scene The room.
+     * @param {Object} object The item or prop.
+     * @returns {Object[]}
+     */
+    const physicsFields = (scene, object) => { // eslint-disable-line complexity
+        const physical = isObject(object.physics);
+        const list = [field('physics-heading', str.editorphysical, '', 'heading'),
+            field('physics-on', str.editorphysicalon, 'physics', 'physics', {ischeckbox: true, checked: physical})];
+        if (!physical) {
+            return list;
+        }
+        const p = object.physics;
+        const fixed = p.body === 'fixed';
+        const scenecalm = isObject(scene.physics) && scene.physics.calm === true;
+        const check = (id, label, path, checked) => field(id, label, path, 'physics', {ischeckbox: true, checked: checked});
+        const number = (id, label, path, value, step, min) => field(id, label, path, 'physics',
+            {isnumber: true, value: value, step: step, min: min});
+        const select = (id, label, path, options) => field(id, label, path, 'physics', {isselect: true, options: options});
+        list.push(select('physics-body', str.editorphysicsbody, 'physics.body', ['dynamic', 'fixed']
+            .map((b) => option(b, str[`editorphysicsbody_${b}`], (b === 'fixed') === fixed))));
+        if (!fixed) {
+            const mass = Number(p.mass);
+            list.push(number('physics-mass', str.editorphysicsmass, 'physics.mass',
+                String(Number.isFinite(mass) && mass > 0 ? mass : 1), 'any', '0'));
+        }
+        const shapes = [option('', str.editorphysicsshape_item, !PHYSICSSHAPES.includes(p.shape))]
+            .concat(PHYSICSSHAPES.map((s) => option(s, str[`editorshape_${s}`], p.shape === s)));
+        list.push(select('physics-shape', str.editorphysicsshape, 'physics.shape', shapes));
+        list.push(check('physics-calm', str.editorphysicscalm, 'physics.calm', p.calm === undefined ? scenecalm : !!p.calm));
+        if (!fixed) {
+            list.push(check('physics-carry', str.editorphysicscarry, 'physics.carry', p.carry !== false));
+        }
+        const set = isObject(p.set) ? p.set : null;
+        const count = set ? Math.max(1, Math.floor(Number(set.count)) || 1) : 1;
+        list.push(number('physics-set-count', str.editorphysicscount, 'physics.set.count', String(count), '1', '1'));
+        if (set) {
+            const gap = Array.isArray(set.spacing) && set.spacing.length === 3 ? set.spacing[0] : SETGAP;
+            list.push(number('physics-set-gap', str.editorphysicsgap, 'physics.set.gap', num(gap, SETGAP), '0.01'));
+        }
+        const container = isObject(p.container) ? p.container : null;
+        list.push(check('physics-container', str.editorphysicscontainer, 'physics.container', !!container));
+        if (container) {
+            const capacity = Number(container.capacity);
+            list.push(number('physics-container-capacity', str.editorphysicscapacity, 'physics.container.capacity',
+                Number.isInteger(capacity) && capacity >= 1 ? String(capacity) : (fixed ? '' : '1'), '1', '1'));
+            list.push(number('physics-container-fillmass', str.editorphysicsfillmass, 'physics.container.fillmass',
+                num(container.fillmass, 1), '0.1', '0'));
+        }
+        const source = typeof p.source === 'string' ? p.source : '';
+        const sources = [option('', str.editorphysicssource_none, source === ''),
+            option('water', str.editorphysicssource_water, source === 'water')];
+        if (source !== '' && source !== 'water') {
+            // A source word the editor has no name for (a hand-written document) stays.
+            sources.push(option(source, source, true));
+        }
+        list.push(select('physics-source', str.editorphysicssource, 'physics.source', sources));
+        const plate = isObject(p.plate) ? p.plate : null;
+        list.push(check('physics-plate', str.editorphysicsplate, 'physics.plate', !!plate));
+        if (plate) {
+            list.push(number('physics-plate-weight', str.editorphysicsplateweight, 'physics.plate.weight',
+                num(plate.weight, 1), '1', '0'));
+            // Which things it opens: the room's other items and props, by name (a checkbox each).
+            const opens = Array.isArray(plate.opens) ? plate.opens.map(String) : [];
+            const others = (Array.isArray(scene.interactables) ? scene.interactables : [])
+                .concat(Array.isArray(scene.props) ? scene.props : [])
+                .filter((o) => o && o.id && o.id !== object.id);
+            const shown = others.map((o) => ({id: String(o.id), name: displayName(o)}));
+            opens.filter((id) => !shown.some((o) => o.id === id)).forEach((id) => shown.push({id: id, name: id}));
+            shown.forEach((o, i) => list.push(check(`physics-opens-${i}`, str.editorphysicsplateopens.replace('{$a}', o.name),
+                `physics.plate.opens:${o.id}`, opens.includes(o.id))));
+        }
+        return list;
+    };
 
     /**
      * A select of the files of a kind, with an Upload button.
@@ -439,6 +710,9 @@ const start = (container, model, context, str) => {
                 fields.push(field('roleplaces-reset', str.editorroleplacesresethint, '', 'action',
                     {actionname: 'resetroleplaces', actionlabel: str.editorroleplacesreset}));
             }
+            // All the room's physical things calm (rods on a table): physics.js settingsOf().
+            fields.push(field('physics-scenecalm', str.editorphysicsscenecalm, 'physics.calm', 'scenecalm',
+                {ischeckbox: true, checked: isObject(scene.physics) && scene.physics.calm === true}));
             const arscale = scene.xr && scene.xr.arscale !== null && scene.xr.arscale !== undefined ? num(scene.xr.arscale) : '';
             fields.push(field('xr-arscale', str.editorarscale, 'xr.arscale', 'numbernull', {value: arscale, step: '0.01',
                 min: '0.01', max: '1', hint: str.editorarscalehint, hintid: 'vrroom-insp-xr-arscale-hint'}));
@@ -485,6 +759,9 @@ const start = (container, model, context, str) => {
             fields.push(...vectorFields(SIZE, 'size', object.size, [1, 1, 1]));
             fields.push(field('color', str.editorcolour, 'color', 'colour',
                 {value: /^#[0-9a-fA-F]{6}$/.test(object.color || '') ? object.color.toLowerCase() : '#d9d4cc'}));
+            if (!photo) {
+                fields.push(...physicsFields(scene, object));
+            }
             return {heading: kindlabels.prop, fields: fields, candelete: true, canduplicate: true};
         }
 
@@ -591,6 +868,9 @@ const start = (container, model, context, str) => {
             fields.push(field('autoplay', str.editorautoplay, 'autoplay', 'checkbox', {checked: object.autoplay === true}));
         } else if (kind === 'exhibit') {
             fields.push(...exhibitFields(object));
+        }
+        if ((kind === 'grabbable' || kind === 'model') && !photo) {
+            fields.push(...physicsFields(scene, object));
         }
         return {heading: kindlabels[kind] || '', fields: fields, candelete: true, canduplicate: true};
     };
@@ -706,6 +986,18 @@ const start = (container, model, context, str) => {
             }
             case 'checkbox':
                 setPath(target, path, !!raw);
+                return true;
+            case 'physics':
+                return applyPhysics(scene, target, path === 'physics' ? '' : path.slice('physics.'.length), raw);
+            case 'scenecalm':
+                if (raw) {
+                    scene.physics = Object.assign({}, isObject(scene.physics) ? scene.physics : {}, {calm: true});
+                } else if (isObject(scene.physics)) {
+                    delete scene.physics.calm;
+                    if (!Object.keys(scene.physics).length) {
+                        delete scene.physics;
+                    }
+                }
                 return true;
             case 'selectnull':
                 setPath(target, path, raw === '' ? undefined : String(raw));
@@ -877,7 +1169,8 @@ const start = (container, model, context, str) => {
         }
         const path = input.dataset.path;
         const type = input.dataset.type;
-        const raw = ['checkbox', 'exhibitlayer', 'exhibitcut'].includes(type) ? input.checked : input.value;
+        const raw = ['checkbox', 'exhibitlayer', 'exhibitcut', 'scenecalm'].includes(type) || input.type === 'checkbox'
+            ? input.checked : input.value;
         if (type === 'envsource' && raw === 'upload:panorama') {
             // The "Upload a 360° photo" entry of the surroundings list.
             uploadFor(input, 'panorama', 'environment');

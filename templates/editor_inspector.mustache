@@ -30,7 +30,7 @@
     * heading - what is selected
     * fields - list of fields: id, label, path, type, value, step, min, max, checked, isnumber, istext, istextarea,
       isselect, ischeckbox, iscolour, options (value, label, selected), optgroups (label, options), hint, hintid,
-      uploadkind, preview (url, alt, caption, placeholder: a picture of the chosen room, or a placeholder text
+      isheading (a section heading: only its label is shown), uploadkind, preview (url, alt, caption, placeholder: a picture of the chosen room, or a placeholder text
       when url is empty), actionname and actionlabel (a button that does that editor action)
     * canduplicate, candelete - which buttons to show
 
@@ -60,6 +60,10 @@
 <h3 class="h6">{{heading}}</h3>
 <div class="vrroom-editor-fields">
     {{#fields}}
+    {{#isheading}}
+    <h4 class="h6 mt-3 mb-2 border-top pt-2">{{label}}</h4>
+    {{/isheading}}
+    {{^isheading}}
     <div class="mb-2">
         {{#ischeckbox}}
         <div class="form-check">
@@ -129,6 +133,7 @@
                 data-path="{{path}}">{{#str}}editorupload, mod_vrroom{{/str}}</button>
         {{/uploadkind}}
     </div>
+    {{/isheading}}
     {{/fields}}
 </div>
 <div class="d-flex flex-wrap gap-2 mt-3">

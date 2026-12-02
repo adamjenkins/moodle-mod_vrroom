@@ -69,6 +69,14 @@ final class scene_validator {
 
     /** @var string Pattern of an exhibit's package: an uploaded package of this site, pkg<id>. */
     public const PACKAGE_PATTERN = '/^pkg[1-9][0-9]{0,9}$/';
+    /** @var string[] Interactable kinds that may be physical things (0.2.6). */
+    public const PHYSICAL_KINDS = ['model', 'grabbable'];
+    /** @var string[] Body types of a physical thing. */
+    public const PHYSICS_BODIES = ['dynamic', 'fixed'];
+    /** @var string[] Collision shapes of a physical thing. */
+    public const PHYSICS_SHAPES = ['box', 'sphere', 'cylinder'];
+    /** @var string Pattern of what a source gives (a word: water, sand ...). */
+    public const PHYSICS_SOURCE_PATTERN = '/^[a-z][a-z0-9_-]{0,31}$/';
     /** @var string[] Prop shapes. */
     public const PROP_SHAPES = ['box', 'cylinder', 'sphere'];
     /** @var string[] Shapes of a grabbable without a model file. */
@@ -79,8 +87,6 @@ final class scene_validator {
     public const SHAPE_KINDS = ['hall', 'courtyard'];
     /** @var string[] File areas a scene may reference. */
     public const FILE_AREAS = ['models', 'media', 'environment', 'assets'];
-    /** @var int Most rooms (scenes) in one activity. */
-    public const MAX_SCENES = 20;
     /** @var int Longest scene id (vrroom_scenes.idnumber and vrroom_events.sceneid are char(36)). */
     public const MAX_SCENE_ID_LENGTH = 36;
     /** @var float Largest placement yaw magnitude, in degrees. */
@@ -271,6 +277,17 @@ final class scene_validator {
             }
         }
 
+        // Physical things (0.2.6): checked once every id of the scene is known (a plate opens items and props).
+        $physical = [];
+        if (array_key_exists('physics', $scene)) {
+            $physics = $scene['physics'];
+            if (!is_array($physics) || ($physics !== [] && array_is_list($physics))) {
+                $errors[] = 'physics must be an object';
+            } else if (array_key_exists('calm', $physics) && !is_bool($physics['calm'])) {
+                $errors[] = 'physics.calm must be true or false';
+            }
+        }
+
         // Props.
         $props = $scene['props'] ?? [];
         if (!is_array($props) || !array_is_list($props)) {
@@ -299,6 +316,9 @@ final class scene_validator {
             }
             if (array_key_exists('color', $prop) && !self::is_colour($prop['color'])) {
                 $errors[] = "{$where}.color must be a #rrggbb colour";
+            }
+            if (array_key_exists('physics', $prop)) {
+                $physical[] = [$prop['physics'], "{$where}.physics"];
             }
         }
 
@@ -358,6 +378,13 @@ final class scene_validator {
             if (array_key_exists('opens', $item) && $item['opens'] !== null) {
                 if (!is_string($item['opens']) || !isset($itemids[$item['opens']]) || $item['opens'] === ($item['id'] ?? null)) {
                     $errors[] = "{$where}.opens does not name another interactable of this scene";
+                }
+            }
+            if (array_key_exists('physics', $item)) {
+                if (!in_array($kind, self::PHYSICAL_KINDS, true)) {
+                    $errors[] = "{$where}.physics is only for " . implode(', ', self::PHYSICAL_KINDS);
+                } else {
+                    $physical[] = [$item['physics'], "{$where}.physics"];
                 }
             }
             switch ($kind) {
@@ -436,7 +463,108 @@ final class scene_validator {
             self::validate_creatures($scene['creatures'], $errors);
         }
 
+        // The ids a plate may open: the scene's interactables and props.
+        $openable = $itemids;
+        foreach ($props as $prop) {
+            if (is_array($prop) && self::is_id($prop['id'] ?? null)) {
+                $openable[$prop['id']] = true;
+            }
+        }
+        foreach ($physical as [$physics, $where]) {
+            self::validate_physics($physics, $where, $openable, $errors);
+        }
+
         return $errors;
+    }
+
+    /**
+     * Check a physical thing's settings (runtime/builtin physics.js settingsOf()): the format only; no limits beyond what
+     * the numbers must be to mean anything (a mass above 0, a bounce from 0 to 1).
+     *
+     * @param mixed $physics The item's or prop's physics.
+     * @param string $where Where it is, for the messages.
+     * @param array $openable Ids a plate may open => true.
+     * @param array $errors Errors, appended to.
+     */
+    private static function validate_physics($physics, string $where, array $openable, array &$errors): void {
+        if (!is_array($physics) || ($physics !== [] && array_is_list($physics))) {
+            $errors[] = "{$where} must be an object";
+            return;
+        }
+        if (array_key_exists('body', $physics) && !in_array($physics['body'], self::PHYSICS_BODIES, true)) {
+            $errors[] = "{$where}.body must be one of " . implode(', ', self::PHYSICS_BODIES);
+        }
+        if (array_key_exists('shape', $physics) && !in_array($physics['shape'], self::PHYSICS_SHAPES, true)) {
+            $errors[] = "{$where}.shape must be one of " . implode(', ', self::PHYSICS_SHAPES);
+        }
+        if (array_key_exists('mass', $physics) && (!self::is_number($physics['mass']) || $physics['mass'] <= 0)) {
+            $errors[] = "{$where}.mass must be a number greater than 0";
+        }
+        if (array_key_exists('friction', $physics) && (!self::is_number($physics['friction']) || $physics['friction'] < 0)) {
+            $errors[] = "{$where}.friction must be a number of 0 or more";
+        }
+        if (
+            array_key_exists('bounce', $physics)
+                && (!self::is_number($physics['bounce']) || $physics['bounce'] < 0 || $physics['bounce'] > 1)
+        ) {
+            $errors[] = "{$where}.bounce must be a number from 0 to 1";
+        }
+        foreach (['calm', 'carry'] as $key) {
+            if (array_key_exists($key, $physics) && !is_bool($physics[$key])) {
+                $errors[] = "{$where}.{$key} must be true or false";
+            }
+        }
+        if (array_key_exists('set', $physics)) {
+            $set = $physics['set'];
+            if (!is_array($set) || !is_int($set['count'] ?? null) || $set['count'] < 1) {
+                $errors[] = "{$where}.set.count must be a whole number of 1 or more";
+            } else if (array_key_exists('spacing', $set)) {
+                self::check_vector($set['spacing'], "{$where}.set.spacing", $errors);
+            }
+        }
+        if (array_key_exists('container', $physics)) {
+            $container = $physics['container'];
+            if (!is_array($container) || ($container !== [] && array_is_list($container))) {
+                $errors[] = "{$where}.container must be an object";
+            } else {
+                if (array_key_exists('capacity', $container) && (!is_int($container['capacity']) || $container['capacity'] < 1)) {
+                    $errors[] = "{$where}.container.capacity must be a whole number of 1 or more";
+                }
+                if (
+                    array_key_exists('fillmass', $container)
+                        && (!self::is_number($container['fillmass']) || $container['fillmass'] < 0)
+                ) {
+                    $errors[] = "{$where}.container.fillmass must be a number of 0 or more";
+                }
+            }
+        }
+        if (
+            array_key_exists('source', $physics)
+                && (!is_string($physics['source']) || !preg_match(self::PHYSICS_SOURCE_PATTERN, $physics['source']))
+        ) {
+            $errors[] = "{$where}.source must be a word such as water";
+        }
+        if (array_key_exists('plate', $physics)) {
+            $plate = $physics['plate'];
+            if (!is_array($plate) || ($plate !== [] && array_is_list($plate))) {
+                $errors[] = "{$where}.plate must be an object";
+                return;
+            }
+            if (!self::is_number($plate['weight'] ?? null) || $plate['weight'] < 0) {
+                $errors[] = "{$where}.plate.weight must be a number of 0 or more (kg)";
+            }
+            $opens = $plate['opens'] ?? [];
+            if (!is_array($opens) || !array_is_list($opens)) {
+                $errors[] = "{$where}.plate.opens must be a list of ids";
+            } else {
+                foreach ($opens as $id) {
+                    if (!is_string($id) || !isset($openable[$id])) {
+                        $errors[] = "{$where}.plate.opens names no interactable or prop of this scene";
+                        break;
+                    }
+                }
+            }
+        }
     }
 
     /**
@@ -667,8 +795,9 @@ final class scene_validator {
      * @return string[] Errors; [] means valid.
      */
     public static function validate_set(array $scenes): array {
-        if (!array_is_list($scenes) || count($scenes) < 1 || count($scenes) > self::MAX_SCENES) {
-            return ['an activity needs between 1 and ' . self::MAX_SCENES . ' rooms'];
+        // As many rooms as the maker wants (owner, 2026-12-02: no limits beyond safety and format), at least one.
+        if (!array_is_list($scenes) || count($scenes) < 1) {
+            return ['an activity needs at least 1 room'];
         }
 
         $errors = [];

@@ -567,11 +567,11 @@ JSON
             'target' => ['scene' => $second['id'], 'spawn' => 's-cellar']];
         $this->assertSame([], scene_validator::validate_set([$first, $second]));
 
-        $this->assertSame(['an activity needs between 1 and 20 rooms'], scene_validator::validate_set([]));
-        $this->assertSame(
-            ['an activity needs between 1 and 20 rooms'],
-            scene_validator::validate_set(array_fill(0, scene_validator::MAX_SCENES + 1, $second))
-        );
+        $this->assertSame(['an activity needs at least 1 room'], scene_validator::validate_set([]));
+        // No most: 21 rooms (the old cap was 20) are only refused for what is wrong in them (here, repeated ids).
+        $many = scene_validator::validate_set(array_fill(0, 21, $second));
+        $this->assertNotContains('an activity needs at least 1 room', $many);
+        $this->assertStringNotContainsString('between 1 and', implode("\n", $many));
 
         // The portal's room is missing.
         $errors = scene_validator::validate_set([$first]);

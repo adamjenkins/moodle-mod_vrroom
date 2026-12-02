@@ -217,7 +217,8 @@ final class editor_manager_test extends \advanced_testcase {
         $this->assertSame((int)$fx->course->id, $info['courseid']);
         $this->assertSame((int)$fx->context->id, $info['contextid']);
         $this->assertSame(editor_manager::MAX_DOCUMENT_BYTES, $info['maxdocumentbytes']);
-        $this->assertSame(20, $info['maxscenes']);
+        // No cap on rooms: the editor is not told one.
+        $this->assertArrayNotHasKey('maxscenes', $info);
         $this->assertSame(20 * 1048576, $info['maxbytes']);
         $this->assertSame(panorama::limits(), $info['panorama']);
         $this->assertSame(['logic' => true, 'questions' => true, 'packages' => true], $info['features']);
@@ -849,7 +850,7 @@ final class editor_manager_test extends \advanced_testcase {
         // No rooms at all.
         $document = $this->load_document($fx);
         $document['scenes'] = [];
-        $expected = get_string('erroreditorroomcount', 'mod_vrroom', 20);
+        $expected = get_string('erroreditornorooms', 'mod_vrroom');
         $this->assert_save_fails($fx, $document, 'erroreditorinvalid', s($expected));
     }
 

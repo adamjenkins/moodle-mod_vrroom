@@ -148,6 +148,19 @@ const start = (container, model, context, headings, texts) => {
     };
 
     /**
+     * How many copies a physical thing's set lays out (physics.set.count): a set is one item and one row ("Rods × 20"),
+     * however many copies it has.
+     *
+     * @param {Object} object Scene object.
+     * @returns {number} 1 for a thing that is not a set.
+     */
+    const setCount = (object) => {
+        const set = object && object.physics && typeof object.physics === 'object' ? object.physics.set : null;
+        const count = set && typeof set === 'object' ? Math.floor(Number(set.count)) : 1;
+        return Number.isFinite(count) && count > 1 ? count : 1;
+    };
+
+    /**
      * Put readable names on the items of a template context.
      *
      * @param {Object} data From build().
@@ -165,10 +178,14 @@ const start = (container, model, context, headings, texts) => {
         data.groups.forEach((group) => {
             group.items.forEach((item) => {
                 if (item.object) {
-                    work.push(nameOf(item.object, group.heading, item.number).then((name) => {
-                        item.name = name;
-                        return null;
-                    }));
+                    const count = setCount(item.object);
+                    work.push(nameOf(item.object, group.heading, item.number)
+                        .then((name) => (count > 1 ? getString('editorsetcount', 'mod_vrroom', {name: name, count: count})
+                            : name))
+                        .then((name) => {
+                            item.name = name;
+                            return null;
+                        }));
                     delete item.object;
                 }
             });
@@ -187,7 +204,6 @@ const start = (container, model, context, headings, texts) => {
         const active = model.getActiveScene();
         const selection = model.getSelection();
         const index = active ? scenes.findIndex((s) => s.id === active.id) : -1;
-        const maxscenes = Number(context.info.maxscenes) || 20;
         const isSelected = (kind, id) => !!selection && selection.kind === kind && selection.id === id &&
             !!active && selection.scene === active.id;
 
@@ -222,7 +238,8 @@ const start = (container, model, context, headings, texts) => {
         return {
             scenes: scenes.map((scene, i) => ({id: scene.id, object: scene, number: i + 1, active: i === index, start: i === 0,
                 thumburl: photoonly ? thumbnailOf(scene, context.assets) : ''})),
-            canaddscene: scenes.length < maxscenes,
+            // As many rooms as the maker wants; a plugin embedding the editor may set its own most (info.maxscenes).
+            canaddscene: !(Number(context.info.maxscenes) > 0) || scenes.length < Number(context.info.maxscenes),
             // A photo-only editor (backend features.photoonly) offers photo rooms only, as a strip of tiles.
             photoonly: photoonly,
             haspresets: !photoonly && Object.keys(context.presets || {}).length > 0,

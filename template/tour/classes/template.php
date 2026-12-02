@@ -17,7 +17,6 @@
 namespace vrroomtemplate_tour;
 
 use mod_vrroom\local\panorama;
-use mod_vrroom\local\scene\scene_validator;
 use mod_vrroom\local\template\compiled_activity;
 
 /**
@@ -62,8 +61,8 @@ class template extends \mod_vrroom\local\template\base {
     /** @var string[] Photo file types (as panorama::IMAGE_MIMETYPES). */
     public const PHOTO_TYPES = ['.jpg', '.jpeg', '.png', '.webp'];
 
-    /** @var int Most photos (rooms) in one tour: mod_vrroom's scene limit. */
-    public const MAX_PHOTOS = scene_validator::MAX_SCENES;
+    /** @var int Photo rows the tour form offers and accepts (the form's own; mod_vrroom has no room limit). */
+    public const MAX_PHOTOS = 20;
 
     /** @var int Photo groups shown on a new form. */
     public const DEFAULT_PHOTO_REPEATS = 2;

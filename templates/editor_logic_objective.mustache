@@ -22,6 +22,7 @@
 
     Context variables required for this template:
     * uid, index, heading, title, typeoptions, points, required, isfirst, islast
+    * onlyin3d - a required objective whose target is a physical thing: a warning that only the 3D room can do it
     * isvisit + zonegroups; isinteract + targetgroups; iscollect + targetsgroups, count, countmax
     * isquestion + questionoptions, passfraction; issequence + steps, canaddstep
     * aftergroups (options), score, unlockalways
@@ -151,6 +152,11 @@
                     <label class="form-check-label" for="vrroom-logic-{{uid}}-o{{index}}-required">{{#str}}logicrequired, mod_vrroom{{/str}}</label>
                 </div>
             </div>
+            {{#onlyin3d}}
+            <div class="col-12">
+                <p class="alert alert-warning small mb-0" role="note">{{#str}}logiconlyin3d, mod_vrroom{{/str}}</p>
+            </div>
+            {{/onlyin3d}}
 
             <div class="col-12">
                 <fieldset>

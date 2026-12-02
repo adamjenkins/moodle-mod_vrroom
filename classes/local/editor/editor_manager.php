@@ -175,7 +175,6 @@ final class editor_manager {
             'contextid' => (int)$context->id,
             'viewurl' => (new \moodle_url('/mod/vrroom/view.php', ['id' => $cm->id]))->out(false),
             'maxdocumentbytes' => self::MAX_DOCUMENT_BYTES,
-            'maxscenes' => scene_validator::MAX_SCENES,
             'maxinteractables' => scene_validator::MAX_INTERACTABLES,
             'maxzones' => scene_validator::MAX_ZONES,
             'maxhints' => graph_validator::MAX_HINTS,
@@ -519,6 +518,20 @@ final class editor_manager {
         self::prune_assets($context, $scenes);
 
         return [$version, $versionbefore, self::scene_signature((int)$vrroom->id) !== $scenesbefore, $scenes, $customised];
+    }
+
+    /**
+     * The cross-check's problems in full, for a caller that reports them itself (a world import, world_importer):
+     * each with its teacher-facing message (naming the task), its developer English and the missing id when there is one.
+     *
+     * @param array $scenes Valid decoded scene documents.
+     * @param array $graph Valid decoded graph.
+     * @param array|null $bindings Clean bindings, each with 'slot' (null: questions are not checked).
+     * @param \context|null $context Context to format names in.
+     * @return array[] Each ['debug' => string, 'message' => string, 'missing' => string|null]; [] = consistent.
+     */
+    public static function cross_check_details(array $scenes, array $graph, ?array $bindings, ?\context $context = null): array {
+        return self::cross_check_problems($scenes, $graph, $bindings, $context);
     }
 
     /**
@@ -941,8 +954,8 @@ final class editor_manager {
      * @return string|null Plain-text message, or null when none of these is the problem.
      */
     public static function scene_set_problem(array $scenes, \context $context): ?string {
-        if (!array_is_list($scenes) || count($scenes) < 1 || count($scenes) > scene_validator::MAX_SCENES) {
-            return get_string('erroreditorroomcount', 'mod_vrroom', scene_validator::MAX_SCENES);
+        if (!array_is_list($scenes) || count($scenes) < 1) {
+            return get_string('erroreditornorooms', 'mod_vrroom');
         }
         $spawnsbyscene = [];
         foreach ($scenes as $scene) {

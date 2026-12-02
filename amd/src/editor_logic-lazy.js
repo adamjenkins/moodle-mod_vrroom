@@ -415,6 +415,27 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
 
     const bindingFor = (doc, slot) => list(doc.bindings).find((b) => isObject(b) && b.slot === slot) || null;
 
+    /**
+     * Whether an objective's target is a physical thing (or one copy of a set, '<id>#<n>'): it can only be done in the
+     * 3D room, so visitors using the list view cannot complete it.
+     *
+     * @param {Object} doc Document.
+     * @param {Object} o Objective.
+     * @returns {boolean}
+     */
+    const targetsPhysical = (doc, o) => {
+        const physical = new Set();
+        scenesOf(doc).forEach((scene) => {
+            list(scene.interactables).concat(list(scene.props)).forEach((thing) => {
+                if (isObject(thing) && isObject(thing.physics)) {
+                    physical.add(String(thing.id));
+                }
+            });
+        });
+        const ids = list(o.targets).concat(o.target === undefined || o.target === null ? [] : [o.target]);
+        return ids.some((id) => physical.has(String(id).split('#')[0]));
+    };
+
     const objectiveContext = (doc, o, index, count) => { // eslint-disable-line complexity
         const objectives = objectivesOf(doc);
         const type = String(o.type || '');
@@ -435,6 +456,8 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
             typeoptions: TYPES.map((t) => ({value: t, label: str[`logictype_${t}`], selected: t === type})),
             points: Number.isFinite(Number(o.points)) ? Number(o.points) : 0,
             required: o.required === true,
+            // A required task only the 3D room can do: the maker is warned (the list view cannot complete it).
+            onlyin3d: o.required === true && targetsPhysical(doc, o),
             isfirst: index === 0,
             islast: index === count - 1,
             isvisit: type === 'visit_zone',

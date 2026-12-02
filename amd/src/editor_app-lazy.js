@@ -82,6 +82,29 @@ const PREFIXES = {
     exhibit: 'x',
 };
 
+/**
+ * Quick adds of physical things (runtime physics.js): preset => the kind it is (a grabbable or a prop), its name's
+ * lang string, shape, size (m), colour, height of its centre over the floor (m; default half its height) and physics.
+ */
+const PHYSICAL = Object.freeze({
+    ball: {kind: 'grabbable', label: 'editoraddball', shape: 'sphere', size: [0.25, 0.25, 0.25], color: '#d9534f',
+        physics: {}},
+    crate: {kind: 'grabbable', label: 'editoraddcrate', shape: 'box', size: [0.4, 0.4, 0.4], color: '#a47148',
+        physics: {mass: 5}},
+    bucket: {kind: 'grabbable', label: 'editoraddbucket', shape: 'cylinder', size: [0.3, 0.3, 0.3], color: '#8a9aa8',
+        physics: {mass: 1, container: {capacity: 1}}},
+    tub: {kind: 'prop', label: 'editoraddtub', shape: 'cylinder', size: [0.8, 0.5, 0.8], color: '#b0b7bf',
+        physics: {body: 'fixed', container: {}, plate: {weight: 3, opens: []}}},
+    floorplate: {kind: 'prop', label: 'editoraddfloorplate', shape: 'box', size: [1, 0.05, 1], color: '#7a7f87',
+        physics: {body: 'fixed', plate: {weight: 70, opens: []}}},
+    // A door is an ordinary block: a plate opens it (it rises by its own height while the plate is down).
+    door: {kind: 'prop', label: 'editoradddoor', shape: 'box', size: [1.2, 2.2, 0.15], color: '#8b5a2b', physics: null},
+    tap: {kind: 'prop', label: 'editoraddtap', shape: 'cylinder', size: [0.08, 0.25, 0.08], color: '#c0c6cc', height: 1,
+        physics: {body: 'fixed', source: 'water'}},
+    rods: {kind: 'grabbable', label: 'editoraddrods', shape: 'box', size: [0.01, 0.01, 0.1], color: '#e8c547',
+        physics: {mass: 0.005, calm: true, set: {count: 10, spacing: [0.02, 0, 0]}}},
+});
+
 /** Interactable kinds. */
 const INTERACTABLES = ['hotspot', 'model', 'image', 'text', 'portal', 'grabbable', 'media', 'exhibit'];
 
@@ -310,7 +333,7 @@ export const init = ({cmid, rootid, backend}) => {
     const strings = {};
     const stringkeys = ['editorsaving', 'editorsaved', 'editorunsaved', 'editornowebgl', 'editorundo', 'editorredo',
         'editoraddscene', 'editoraddphotoscene', 'editoraddphotofirst', 'editoraddroomfirst']
-        .concat(Object.values(KINDLABELS));
+        .concat(Object.values(KINDLABELS), Object.values(PHYSICAL).map((p) => p.label));
     const api = makeBackend(Number(cmid) || 0, backend);
 
     Promise.all([
@@ -686,12 +709,25 @@ const start = (root, api, response, strings) => {
      * @param {string} id New id.
      * @param {string} name Name.
      * @param {number[]} p Floor position.
-     * @param {Object} extra {asset, media, scene, doc}
+     * @param {Object} extra {asset, media, scene, doc, preset (a PHYSICAL key)}
      * @returns {Object|null}
      */
     const newObject = (kind, id, name, p, extra) => {
         // Heights over the floor p stands on (an upper floor in Walk or the Plan).
         const at = (y) => [p[0], (Number(p[1]) || 0) + y, p[2]];
+        const preset = extra.preset ? PHYSICAL[extra.preset] : null;
+        if (preset) {
+            // A physical thing of the Add menu: a grabbable or a block with its shape, size and physics.
+            const object = {id: id, name: name, shape: preset.shape, position: at(preset.height || preset.size[1] / 2),
+                rotation: [0, 0, 0], size: preset.size.slice(), color: preset.color};
+            if (preset.kind === 'grabbable') {
+                object.kind = 'grabbable';
+            }
+            if (preset.physics) {
+                object.physics = clone(preset.physics);
+            }
+            return object;
+        }
         switch (kind) {
             case 'hotspot':
                 return {id: id, kind: 'hotspot', name: name, position: at(1.3), rotation: [0, 0, 0],
@@ -943,13 +979,18 @@ const start = (root, api, response, strings) => {
      * @param {string} kind Kind.
      * @param {string|undefined} media audio or video for media objects.
      * @param {HTMLElement} trigger The menu item.
+     * @param {string} [presetname] A physical thing of the Add menu (a PHYSICAL key; kind is its kind).
      */
-    const addObject = (kind, media, trigger) => {
+    const addObject = (kind, media, trigger, presetname) => { // eslint-disable-line complexity
         if (kind === 'roleplay') {
             addRolePair();
             return;
         }
         const scene = model.getActiveScene();
+        const preset = presetname && Object.prototype.hasOwnProperty.call(PHYSICAL, presetname) ? PHYSICAL[presetname] : null;
+        if (presetname && (!preset || preset.kind !== kind)) {
+            return;
+        }
         if (!scene || !KINDLABELS[kind] || !kindAllowed(features, kind, media)) {
             return;
         }
@@ -980,13 +1021,16 @@ const start = (root, api, response, strings) => {
             state.asset = asset;
             state.doc = model.getDocument();
             state.current = findScene(state.doc, scene.id);
+            // A physical thing is named after what it is ("Crate 2").
+            const kindlabel = preset ? strings[preset.label] : strings[KINDLABELS[kind]];
             const count = getCollection(clone(state.current), collection)
-                .filter((o) => collection !== 'interactable' || o.kind === kind).length;
+                .filter((o) => (preset ? String(o.name || '').startsWith(kindlabel)
+                    : collection !== 'interactable' || o.kind === kind)).length;
             // An exhibit is named after its package.
             if (kind === 'exhibit' && asset.title) {
                 return asset.title;
             }
-            return getString('editornewname', 'mod_vrroom', {kind: strings[KINDLABELS[kind]], number: count + 1});
+            return getString('editornewname', 'mod_vrroom', {kind: kindlabel, number: count + 1});
         }).then((name) => {
             if (name === null) {
                 return null;
@@ -1000,7 +1044,7 @@ const start = (root, api, response, strings) => {
             const id = model.newId(PREFIXES[kind]);
             const p = view && !photo ? view.getPlacement() : roomCentre();
             const object = newObject(kind, id, state.name, p, {asset: state.asset, media: media === 'video' ? 'video' : 'audio',
-                scene: state.current, doc: state.doc});
+                scene: state.current, doc: state.doc, preset: preset ? presetname : null});
             if (!object) {
                 return null;
             }
@@ -1091,6 +1135,13 @@ const start = (root, api, response, strings) => {
                         delete item.opens;
                     }
                 });
+                // No plate may open what is gone.
+                getCollection(target, 'interactable').concat(getCollection(target, 'prop')).forEach((thing) => {
+                    const plate = thing && thing.physics && thing.physics.plate;
+                    if (plate && Array.isArray(plate.opens)) {
+                        plate.opens = plate.opens.filter((id) => id !== ref.id);
+                    }
+                });
                 forgetIds(draft, new Set([String(ref.id)]));
                 if (ref.kind === 'spawn') {
                     retargeted = retargetPortals(draft, ref.scene, ref.id);
@@ -1129,6 +1180,11 @@ const start = (root, api, response, strings) => {
                 // In a photo room the copy sits a little to the right of the original, at the same distance.
                 const p = placementOf(copy);
                 setPlacement(copy, p.yaw - 10, p.pitch, p.distance);
+            } else if (Array.isArray(copy[key]) && copy[key].length === 3 && copy.physics && copy.physics.set) {
+                // A set (rods) is laid out along x: its copy (physics and set kept) goes in the next row behind it.
+                const depth = Array.isArray(copy.size) ? Number(copy.size[2]) || 0 : 0;
+                const z = Number(copy[key][2]) + Math.max(0.15, depth + 0.05);
+                copy[key] = [copy[key][0], copy[key][1], Math.round(z * 1000) / 1000];
             } else if (Array.isArray(copy[key]) && copy[key].length === 3) {
                 copy[key] = [Math.round((Number(copy[key][0]) + 0.5) * 1000) / 1000, copy[key][1], copy[key][2]];
             }
@@ -1145,6 +1201,18 @@ const start = (root, api, response, strings) => {
             announce(label);
             return null;
         }).catch(Notification.exception);
+    };
+
+    /**
+     * Whether no more rooms may be added: mod_vrroom has no limit; a plugin embedding the editor may set its own
+     * (info.maxscenes, such as a tour assignment's photos).
+     *
+     * @param {Object} doc The document.
+     * @returns {boolean}
+     */
+    const roomsFull = (doc) => {
+        const max = Number(context.info.maxscenes);
+        return Number.isFinite(max) && max > 0 && (doc.scenes || []).length >= max;
     };
 
     /**
@@ -1178,7 +1246,7 @@ const start = (root, api, response, strings) => {
             const sceneid = model.newSceneId();
             const scene = newPhotoScene(sceneid, state.name, model.newId('s'), state.spawnname, toRef(state.asset));
             const added = model.transact(label, (draft) => {
-                if ((draft.scenes || []).length >= (Number(context.info.maxscenes) || 20)) {
+                if (roomsFull(draft)) {
                     return false;
                 }
                 draft.scenes.push(scene);
@@ -1202,7 +1270,7 @@ const start = (root, api, response, strings) => {
      */
     const addScene = (kind, trigger) => {
         const doc = model.getDocument();
-        if ((doc.scenes || []).length >= (Number(context.info.maxscenes) || 20)) {
+        if (roomsFull(doc)) {
             return;
         }
         if (kind === 'photo' || features.photoonly || !Object.keys(context.presets).length) {
@@ -1368,36 +1436,11 @@ const start = (root, api, response, strings) => {
         moveScene: moveScene,
         upload: (kind, returnfocus) => upload(api.form, kind, context.assets, returnfocus),
         // "Upload a room file (.vrpack)": the room is kept as the activity's own; resolves {key, room} or null.
-        uploadPackage: (returnfocus, kind = 'room') => new Promise((resolve) => {
-            const form = new ModalForm({
-                formClass: 'mod_vrroom\\form\\package_upload',
-                args: {cmid: api.cmid, kind: kind},
-                modalConfig: {title: getString(kind === 'exhibit' ? 'editorexhibitupload' : 'packageupload', 'mod_vrroom')},
-                returnFocus: returnfocus,
-            });
-            let done = false;
-            form.addEventListener(form.events.FORM_SUBMITTED, (e) => {
-                done = true;
-                if (e.detail && e.detail.key && e.detail.room) {
-                    context.presets[e.detail.key] = e.detail.room;
-                }
-                if (e.detail && e.detail.exhibit) {
-                    // A new exhibit of this activity: offered from now on.
-                    const list = Array.isArray(context.info.exhibits) ? context.info.exhibits : [];
-                    context.info.exhibits = [e.detail.exhibit].concat(list.filter((x) => x.key !== e.detail.exhibit.key));
-                }
-                resolve(e.detail || null);
-            });
-            form.addEventListener(form.events.FORM_CANCELLED, () => resolve(null));
-            form.show().then(() => {
-                form.modal.getRoot().on('modal:hidden', () => {
-                    if (!done) {
-                        resolve(null);
-                    }
-                });
-                return null;
-            }).catch(Notification.exception);
-        }),
+        // A world file (several rooms) reloads the editor on its rooms: unsaved changes are saved first, and if that
+        // save fails nothing is uploaded.
+        uploadPackage: (returnfocus, kind = 'room') => (kind === 'room' && model.isDirty()
+            ? save().then(() => (model.isDirty() ? null : openPackageUpload(returnfocus, kind)))
+            : openPackageUpload(returnfocus, kind)),
         showMessage: ({key, component}) => {
             getString(key, component).then(showMessage).catch(Notification.exception);
         },
@@ -1519,6 +1562,63 @@ const start = (root, api, response, strings) => {
      *
      * @returns {Promise<boolean>} Whether the document was saved.
      */
+    /**
+     * Upload a room, exhibit or world file in a modal form.
+     *
+     * @param {HTMLElement} returnfocus Where focus goes back to.
+     * @param {string} kind 'room' or 'exhibit'.
+     * @returns {Promise<Object|null>} {key, room}, {exhibit}, or null (cancelled, or a world, which reloads the page).
+     */
+    const openPackageUpload = (returnfocus, kind) => new Promise((resolve) => {
+        const form = new ModalForm({
+            formClass: 'mod_vrroom\\form\\package_upload',
+            args: {cmid: api.cmid, kind: kind},
+            modalConfig: {title: getString(kind === 'exhibit' ? 'editorexhibitupload' : 'packageupload', 'mod_vrroom')},
+            returnFocus: returnfocus,
+        });
+        let done = false;
+        form.addEventListener(form.events.FORM_SUBMITTED, (e) => {
+            done = true;
+            if (e.detail && e.detail.key && e.detail.room) {
+                context.presets[e.detail.key] = e.detail.room;
+            }
+            if (e.detail && e.detail.world) {
+                // A world file: its rooms are now the activity's, and the editor opens again on them.
+                const world = e.detail.world;
+                const go = () => {
+                    window.location.href = world.reload;
+                };
+                const warnings = Array.isArray(world.warnings) ? world.warnings : [];
+                if (warnings.length) {
+                    getString('packageworldadded', 'mod_vrroom').then((title) => Notification.alert(title,
+                        warnings.map((w) => '<p>' + escapeHTML(w) + '</p>').join(''))).then((modal) => {
+                        modal.getRoot().on(ModalEvents.hidden, go);
+                        return null;
+                    }).catch(go);
+                } else {
+                    go();
+                }
+                resolve(null);
+                return;
+            }
+            if (e.detail && e.detail.exhibit) {
+                // A new exhibit of this activity: offered from now on.
+                const list = Array.isArray(context.info.exhibits) ? context.info.exhibits : [];
+                context.info.exhibits = [e.detail.exhibit].concat(list.filter((x) => x.key !== e.detail.exhibit.key));
+            }
+            resolve(e.detail || null);
+        });
+        form.addEventListener(form.events.FORM_CANCELLED, () => resolve(null));
+        form.show().then(() => {
+            form.modal.getRoot().on('modal:hidden', () => {
+                if (!done) {
+                    resolve(null);
+                }
+            });
+            return null;
+        }).catch(Notification.exception);
+    });
+
     const save = () => {
         if (saving) {
             return Promise.resolve(false);
@@ -1620,6 +1720,12 @@ const start = (root, api, response, strings) => {
         const anymedia = media.some((button) => !(button.closest('li') || button).classList.contains('d-none'));
         root.querySelectorAll('[data-region="vrroom-editor-add-mediahead"]').forEach((el) => {
             el.classList.toggle('d-none', !anymedia);
+        });
+        // So do the physical things' heading and divider.
+        const physical = Array.from(root.querySelectorAll('.dropdown-menu [data-action="vrroom-editor-add"][data-preset]'));
+        const anyphysical = physical.some((button) => !(button.closest('li') || button).classList.contains('d-none'));
+        root.querySelectorAll('[data-region="vrroom-editor-add-physicalhead"]').forEach((el) => {
+            el.classList.toggle('d-none', !anyphysical);
         });
         root.querySelectorAll('[data-action="vrroom-editor-mode"]').forEach((button) => {
             button.disabled = !view || photo;
@@ -1860,7 +1966,7 @@ const start = (root, api, response, strings) => {
         switch (button.dataset.action) {
             case 'vrroom-editor-add':
                 e.preventDefault();
-                addObject(button.dataset.kind, button.dataset.media, button);
+                addObject(button.dataset.kind, button.dataset.media, button, button.dataset.preset);
                 break;
             case 'vrroom-editor-mode':
                 if (view) {
