@@ -183,3 +183,29 @@ test('carrying keeps a thing as it lay, turns it with the keys and the bar, and 
     const v = new THREE.Vector3(...released.at(-1).velocity);
     assert.ok(Math.abs(v.length() - PUSH_SPEEDS[0]) < 1e-6 && v.z > 2.9, 'pushed ahead: ' + v.toArray());
 });
+
+test('X finds a thing lying on the floor just ahead, even though it is far below the view', () => {
+    const camera = new THREE.PerspectiveCamera();
+    camera.position.set(-1, 1.6, 8.5);
+    camera.lookAt(-1, 1.6, 0);
+    camera.updateMatrixWorld(true);
+    const object = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.6));
+    object.position.set(-1, 0.15, 7.67);
+    object.updateMatrixWorld(true);
+    const behind = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.3));
+    behind.position.set(-1, 0.15, 9.3);
+    behind.updateMatrixWorld(true);
+    const body = {key: 'cyl', object: object, holder: '', carry: true};
+    const physics = {active: () => true, carryables: () => [behind, object],
+        keyOf: (o) => (o === object ? 'cyl' : 'behind'), get: (k) => (k === 'cyl' ? body : {holder: '', object: behind}),
+        hold: () => null};
+    const taken = [];
+    const sync = {take: (k) => {
+        taken.push(k);
+        body.holder = 'me';
+        return true;
+    }, release: () => null};
+    const carry = createCarry(THREE, {camera: camera, physics: physics, sync: sync, say: () => null});
+    assert.equal(carry.key({code: 'KeyX', shiftKey: false, repeat: false, preventDefault: () => null}), true);
+    assert.deepEqual(taken, ['cyl'], 'the one ahead at the feet, not the nearer one behind');
+});

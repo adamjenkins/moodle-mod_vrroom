@@ -195,7 +195,11 @@ export const createCarry = (THREE, o) => {
             if (d > reach() || d < 1e-3) {
                 return;
             }
-            const angle = to.normalize().angleTo(ahead) * 180 / Math.PI;
+            // Ahead is measured across the floor: a thing at one's feet, ahead, is in view whatever the pitch.
+            const flat = new THREE.Vector3(to.x, 0, to.z);
+            const flatahead = new THREE.Vector3(ahead.x, 0, ahead.z);
+            const angle = flat.lengthSq() < 1e-6 || flatahead.lengthSq() < 1e-6 ? 0
+                : flat.angleTo(flatahead) * 180 / Math.PI;
             const key = o.physics.keyOf(object);
             const body = key ? o.physics.get(key) : null;
             if (angle <= KEY_CONE && d < bestd && body && !body.holder) {
