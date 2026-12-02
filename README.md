@@ -134,8 +134,11 @@ package that sites install, since it stands in for a few Moodle functions to run
 A teacher can turn on **Live mode** in the activity settings (*Live mode* section). Then people
 who are working on the activity at the same time can meet in live rooms of up to six (the teacher
 chooses 2 to 6 per room): they see each other as simple avatars in the 3D room or in VR, AR and MR,
-and can talk to each other. Each person still makes their own attempt and gets their own grade;
-tasks and objects are not shared. There are two kinds of live mode:
+and can talk to each other. Each person still makes their own attempt and gets their own grade. The room itself is
+shared: physical things (who carries what, where it lies), containers' fills, floor plates and the doors they open,
+and whom the room's characters face are the same for everyone in it. A floor plate's task ("press the plate") counts
+for everyone present when it goes down; other tasks (a visit, a question, collecting things) count only for the person
+who did them. There are two kinds of live mode:
 
 - **On, fixed rooms**: the activity has the number of rooms the teacher sets (1 to 20). Students
   choose a room with space from a list that shows how full each room is.
@@ -164,8 +167,8 @@ How it works and what it discloses:
   example coturn's `static-auth-secret`) under *Site administration > Plugins > Activity modules
   > VR room > Built-in viewer*, or turn live mode off for the whole site there.
 - What the others in a live room see of you: your name, your avatar, where you are and look, your voice and camera
-  while they are on, the seat you sit on, a raised hand, a dance move, and where you are walking to (so two people do
-  not take the same standing place). A presenter's slide, exhibit controls and who has the floor are seen by all.
+  while they are on, the seat you sit on, a raised hand, a dance move, where you are walking to (so two people do
+  not take the same standing place), what you pick up, carry, turn, put down or push, and which character you talk to. A presenter's slide, exhibit controls and who has the floor are seen by all.
   None of this is stored.
 - Nothing is recorded: presence rows go when a person leaves or stops responding for 20 seconds,
   connection messages when delivered or after 60 seconds.
@@ -184,6 +187,11 @@ scores. The server replays the attempt's recorded actions through the activity's
 compute objectives and the grade, rejects actions on objectives that are still locked, and grades
 questions only with the question engine. Actions reported by the browser are labelled as such in the
 reports.
+
+In a live room the physical world is simulated by one browser in the room (the driver, chosen by the server's order
+of arrival, not by the browsers) and the others show what it sends. So **a shared puzzle is as trustworthy as the
+browsers in the room**: a modified browser that is the driver can put every floor plate down, and everyone present
+then records the plate's task. Do not use a plate task as the only evidence for a high-stakes grade.
 
 ## Licence
 
