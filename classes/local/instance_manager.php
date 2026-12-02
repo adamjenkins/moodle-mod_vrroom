@@ -366,6 +366,42 @@ final class instance_manager {
     }
 
     /**
+     * Keep a scene's empty physical settings as JSON objects when it is stored: the scene arrives decoded as PHP arrays,
+     * where {} and [] are the same, and a ball's "physical with the standard settings" is {} (the room editor reads []
+     * as not physical).
+     *
+     * @param array $scene The scene.
+     * @return array The scene, with empty physics, container, plate and set as objects.
+     */
+    public static function physics_objects(array $scene): array {
+        $keep = function ($physics) {
+            if (!is_array($physics)) {
+                return $physics;
+            }
+            foreach (['container', 'plate', 'set'] as $key) {
+                if (($physics[$key] ?? null) === []) {
+                    $physics[$key] = new \stdClass();
+                }
+            }
+            return $physics === [] ? new \stdClass() : $physics;
+        };
+        if (array_key_exists('physics', $scene)) {
+            $scene['physics'] = $keep($scene['physics']);
+        }
+        foreach (['interactables', 'props'] as $list) {
+            if (!is_array($scene[$list] ?? null)) {
+                continue;
+            }
+            foreach ($scene[$list] as $i => $thing) {
+                if (is_array($thing) && array_key_exists('physics', $thing)) {
+                    $scene[$list][$i]['physics'] = $keep($thing['physics']);
+                }
+            }
+        }
+        return $scene;
+    }
+
+    /**
      * Persist the scenes, the graph version and the question slots of a compiled activity.
      *
      * Scenes are upserted by (vrroomid, idnumber) and scenes that vanished are deleted. A new graph
@@ -392,7 +428,7 @@ final class instance_manager {
             $row->idnumber = $idnumber;
             $row->name = \core_text::substr((string)$scene['name'], 0, 255);
             $row->sortorder = $sortorder;
-            $row->scenejson = json_encode($scene, self::JSON_FLAGS);
+            $row->scenejson = json_encode(self::physics_objects($scene), self::JSON_FLAGS);
             $row->schemaversion = (string)($scene['schema'] ?? scene_validator::SCHEMA);
             if (isset($row->id)) {
                 $DB->update_record('vrroom_scenes', $row);

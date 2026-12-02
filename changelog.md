@@ -92,6 +92,13 @@ JavaScript; `vrroomruntime_builtin` 2026120201). The release string is unchanged
 - Upgrade: existing escape rooms get `allowfly` 0 unless their graph allowed flying, so they still walk only; every
   other activity gets 1 (flying through walls, as before). Backups from before the setting are restored the same way.
 - The how-to-move lines on the activity page and in the room's controls guide name R and F.
+- A room may have any number of objects and stations (the caps of 500 and 200 are gone; the constants stay,
+  deprecated, for plugins embedding the editor).
+- The task pill moves below the room's button bar when the two would meet (a long task, a phone), and picking a thing
+  up closes the progress panel so the carry bar's buttons are not under it.
+- Room editor: a physical thing with the standard settings stays physical after saving (an empty `physics` was
+  stored as `[]`, which the editor read as not physical), and a task's "Use an object" list names floor plates, so a
+  "press the plate" task can be made.
 
 ## [0.2.5] - 2026-12-02
 

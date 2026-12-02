@@ -358,7 +358,10 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
     // A person is "talk to"; each ending of their conversation is "reach this ending", by the name the teacher gave it.
     // Only the people the room holds (a teacher places them; the room's examples are an offer in the people list).
     const peopleOf = (scene) => (Array.isArray(scene.characters) ? scene.characters : []);
-    const talkablesOf = (scene) => interactablesOf(scene).concat(dialogueTargets(peopleOf(scene))
+    // A floor plate is pressed for everyone in the room ("press the plate", 0.2.6): a prop with a plate.
+    const platesOf = (scene) => list(scene.props).filter((p) => isObject(p) && isObject(p.physics) && isObject(p.physics.plate))
+        .map((p) => ({value: String(p.id), label: String(p.name || p.id)}));
+    const talkablesOf = (scene) => interactablesOf(scene).concat(platesOf(scene), dialogueTargets(peopleOf(scene))
         .map((t) => ({value: t.value, label: t.label})), exhibitTargetsOf(scene));
     const hideablesOf = (scene) => interactablesOf(scene).concat(list(scene.props).filter(isObject)
         .map((p) => ({value: String(p.id), label: String(p.name || p.id)})));

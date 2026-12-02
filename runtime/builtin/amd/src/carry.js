@@ -122,8 +122,18 @@ export const createCarry = (THREE, o) => {
      * Show the bar while something is held in front of the view.
      */
     const showBar = () => {
-        if (bar) {
-            bar.classList.toggle('d-none', !held || !!held.hand);
+        if (!bar) {
+            return;
+        }
+        const shown = !!held && !held.hand;
+        const was = !bar.classList.contains('d-none');
+        bar.classList.toggle('d-none', !shown);
+        // The progress panel (it opens by itself when the last task is done) would cover the bar's buttons: picking
+        // something up closes it, by its own toggle, so the panel's state stays the launcher's.
+        const stage = shown && !was && typeof bar.closest === 'function' ? bar.closest('[data-region="vrroom-stage"]') : null;
+        const toggle = stage ? stage.querySelector('[data-action="vrroom-toggle-progress"][aria-expanded="true"]') : null;
+        if (toggle) {
+            toggle.click();
         }
     };
 

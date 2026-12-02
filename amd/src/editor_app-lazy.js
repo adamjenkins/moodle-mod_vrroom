@@ -502,6 +502,19 @@ const fitStage = (root) => {
  */
 const start = (root, api, response, strings) => {
     const document0 = JSON.parse(response.documentjson);
+    // A room stored before 0.2.6's fix may hold a physical thing's standard settings as [] (PHP's empty {}).
+    (Array.isArray(document0.scenes) ? document0.scenes : []).forEach((scene) => {
+        [].concat(scene && scene.interactables || [], scene && scene.props || []).forEach((thing) => {
+            if (thing && Array.isArray(thing.physics) && !thing.physics.length) {
+                thing.physics = {};
+            }
+            ['container', 'plate', 'set'].forEach((key) => {
+                if (thing && thing.physics && Array.isArray(thing.physics[key]) && !thing.physics[key].length) {
+                    thing.physics[key] = {};
+                }
+            });
+        });
+    });
     const context = {
         assets: JSON.parse(response.assetsjson),
         presets: JSON.parse(response.presetsjson) || {},

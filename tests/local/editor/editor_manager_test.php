@@ -319,6 +319,33 @@ final class editor_manager_test extends \advanced_testcase {
     }
 
     /**
+     * A physical thing with the standard settings ({}) stays physical after a save: PHP decodes {} as [], and the
+     * room editor reads [] as "not physical" (found in the browser, 2026-12-03).
+     */
+    public function test_save_keeps_empty_physics_as_objects(): void {
+        global $DB;
+        $fx = $this->setup_activity();
+        $document = $this->load_document($fx);
+        $document['scenes'][0]['interactables'][] = ['id' => 'g-ball', 'kind' => 'grabbable', 'name' => 'Ball',
+            'position' => [0, 1.5, 9], 'shape' => 'sphere', 'size' => [0.25, 0.25, 0.25], 'physics' => []];
+        $document['scenes'][0]['props'][] = ['id' => 'p-tub', 'name' => 'Tub', 'shape' => 'cylinder',
+            'position' => [1, 0.25, 9], 'size' => [0.8, 0.5, 0.8],
+            'physics' => ['body' => 'fixed', 'container' => [], 'plate' => ['weight' => 3, 'opens' => []]]];
+        $this->save_document($fx, $document);
+
+        $json = $DB->get_field('vrroom_scenes', 'scenejson', ['vrroomid' => $fx->vrroomid,
+            'idnumber' => $document['scenes'][0]['id']]);
+        $scene = json_decode($json, false);
+        $ball = array_values(array_filter($scene->interactables, fn($i) => $i->id === 'g-ball'))[0];
+        $tub = array_values(array_filter($scene->props, fn($p) => $p->id === 'p-tub'))[0];
+        $this->assertInstanceOf(\stdClass::class, $ball->physics);
+        $this->assertInstanceOf(\stdClass::class, $tub->physics->container);
+        // A list stays a list.
+        $this->assertSame([], $tub->physics->plate->opens);
+        $this->assertStringContainsString('"physics":{}', $json);
+    }
+
+    /**
      * A moved zone is stored and fires scene_updated only; the customised time is kept on later saves.
      */
     public function test_save_moved_zone(): void {
