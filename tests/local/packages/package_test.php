@@ -142,7 +142,7 @@ final class package_test extends \advanced_testcase {
      * @param string $shortname The licence.
      * @return string
      */
-    private static function name(string $shortname): string {
+    private static function licence_name(string $shortname): string {
         global $CFG;
         require_once($CFG->libdir . '/licenselib.php');
         return \license_manager::get_licenses()[$shortname]->fullname;
@@ -191,7 +191,7 @@ final class package_test extends \advanced_testcase {
             $this->assertSame($stated, package_store::licence($library));
             $this->assertSame($shortname, package_store::site_licence($library));
             $this->assertSame($shortname, package_store::original($library)->get_license());
-            $this->assertSame(self::name($shortname), package_store::licence_label($library));
+            $this->assertSame(self::licence_name($shortname), package_store::licence_label($library));
             $this->assertStringContainsString('<a href=', package_store::licence_html($library));
 
             $copy = package_store::copy_to_activity($libraryid, (int)$vrroom->id);
@@ -201,7 +201,7 @@ final class package_test extends \advanced_testcase {
             $this->assertSame($shortname, $def['sitelicence']);
             $line = environment_registry::credit_line($def);
             $this->assertSame(get_string('creditlicence', 'mod_vrroom', (object)['credit' => rtrim($def['credit'], '.'),
-                'licence' => self::name($shortname)]), $line);
+                'licence' => self::licence_name($shortname)]), $line);
             $scene = ['environment' => ['type' => 'pack', 'pack' => environment_registry::PACKAGE_PREFIX . $copy,
                 'room' => 'cafe-bar']];
             $this->assertSame([$line], environment_registry::describe_scenes([$scene])['credits']);
@@ -235,7 +235,7 @@ final class package_test extends \advanced_testcase {
     public function test_any_licence_or_none(): void {
         $this->resetAfterTest();
         $this->setAdminUser();
-        $unknown = self::name('unknown');
+        $unknown = self::licence_name('unknown');
         foreach (['GPL-3.0-or-later', 'Free for schools & colleges, © 2026 Ana Silva'] as $stated) {
             $row = package_store::get(package_store::upload($this->licensed($stated, "The terms.\n"), 0, 2)['id']);
             $this->assertSame($stated, package_store::licence($row));
@@ -288,15 +288,14 @@ final class package_test extends \advanced_testcase {
         $closed = $this->licensed('All-rights-reserved', "All rights reserved.\n");
         $row = package_store::get(package_store::upload($closed, 0, 2, null, 'cc-4.0')['id']);
         $this->assertSame('cc-4.0', package_store::site_licence($row));
-        $this->assertSame(get_string('licencestated', 'mod_vrroom', (object)['licence' => self::name('cc-4.0'),
-            'stated' => 'All-rights-reserved']), package_store::licence_label($row));
-        $this->assertStringContainsString(get_string('packagelicencefrompackage', 'mod_vrroom'),
-            \mod_vrroom\local\packages\licences::choices()['']);
+        $stated = (object)['licence' => self::licence_name('cc-4.0'), 'stated' => 'All-rights-reserved'];
+        $this->assertSame(get_string('licencestated', 'mod_vrroom', $stated), package_store::licence_label($row));
+        $this->assertSame(get_string('packagelicencefrompackage', 'mod_vrroom'), licences::choices()['']);
 
         \license_manager::disable('cc-nc-4.0');
         $nc = package_store::get(package_store::upload($this->licensed('CC-BY-NC-4.0', "x\n"), 0, 2, null, 'cc-nc-4.0')['id']);
         $this->assertSame('cc-nc-4.0', package_store::site_licence($nc), 'a disabled choice still names the statement');
-        $this->assertSame(self::name('cc-nc-4.0'), package_store::licence_label($nc));
+        $this->assertSame(self::licence_name('cc-nc-4.0'), package_store::licence_label($nc));
 
         \license_manager::save((object)['shortname' => 'mine', 'fullname' => 'Mine', 'source' => 'https://example.org/mine',
             'version' => 2026120200]);
@@ -308,9 +307,9 @@ final class package_test extends \advanced_testcase {
         \license_manager::reset_license_cache();
         $this->assertSame('Mine 1.0', package_store::licence_label($mine));
         $none = package_store::get(package_store::upload($this->unlicensed('missing', false), 0, 2, null, 'cc-4.0')['id']);
-        $DB->set_field('vrroom_packages', 'manifest', str_replace('"cc-4.0"', '"gone"', $DB->get_field('vrroom_packages',
-            'manifest', ['id' => $none->id])), ['id' => $none->id]);
-        $this->assertSame(self::name('unknown'), package_store::licence_label(package_store::get($none->id)));
+        $manifest = $DB->get_field('vrroom_packages', 'manifest', ['id' => $none->id]);
+        $DB->set_field('vrroom_packages', 'manifest', str_replace('"cc-4.0"', '"gone"', $manifest), ['id' => $none->id]);
+        $this->assertSame(self::licence_name('unknown'), package_store::licence_label(package_store::get($none->id)));
         $def = environment_registry::get(environment_registry::PACKAGE_PREFIX . $mine->id . '/cafe-bar');
         $this->assertStringEndsWith('Licence: Mine 1.0', environment_registry::credit_line($def));
     }

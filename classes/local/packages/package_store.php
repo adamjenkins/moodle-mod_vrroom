@@ -48,8 +48,13 @@ final class package_store {
      * @param string $licence The site licence chosen for it (licences::FROM_PACKAGE: as the package states).
      * @return array {ok, errors: [{file, key, message}], id: the row's id when kept}
      */
-    public static function upload(string $zip, int $vrroomid, int $userid, ?\context $context = null,
-            string $licence = licences::FROM_PACKAGE): array {
+    public static function upload(
+        string $zip,
+        int $vrroomid,
+        int $userid,
+        ?\context $context = null,
+        string $licence = licences::FROM_PACKAGE
+    ): array {
         $work = make_request_directory();
         $read = package_reader::read($zip, $work);
         if (!$read['ok']) {
@@ -70,8 +75,14 @@ final class package_store {
      * @param string $licence The site licence chosen (licences::FROM_PACKAGE: as the package states).
      * @return int The row's id.
      */
-    private static function keep(array $read, string $zip, int $vrroomid, int $userid, ?\context $context,
-            string $licence): int {
+    private static function keep(
+        array $read,
+        string $zip,
+        int $vrroomid,
+        int $userid,
+        ?\context $context,
+        string $licence
+    ): int {
         global $DB;
         $package = $read['package'];
         // The site licence it is held under; package.json's own statement stays as it is in 'package'.
@@ -83,9 +94,11 @@ final class package_store {
             'kind' => ($package['kind'] ?? 'room') === 'exhibit' ? 'exhibit' : 'room',
             'title' => \core_text::substr(trim($read['texts']['en'][$package['title']] ?? $package['id']), 0, 255),
             'sha256' => hash_file('sha256', $zip),
-            'manifest' => json_encode(['package' => $package, 'room' => $read['room'], 'exhibit' => $read['exhibit'] ?? null,
-                'texts' => $read['texts'], 'stats' => $read['stats'], 'moodlelicence' => $held],
-                JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+            'manifest' => json_encode(
+                ['package' => $package, 'room' => $read['room'], 'exhibit' => $read['exhibit'] ?? null,
+                    'texts' => $read['texts'], 'stats' => $read['stats'], 'moodlelicence' => $held],
+                JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
+            ),
             'userid' => $userid,
             'timecreated' => time(),
         ];

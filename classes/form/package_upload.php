@@ -136,8 +136,8 @@ class package_upload extends \core_form\dynamic_form {
         $context = $this->get_context_for_dynamic_submission();
         $cm = get_coursemodule_from_id('vrroom', $context->instanceid, 0, false, MUST_EXIST);
         $zip = $this->draft_file((int)$this->get_data()->package);
-        $result = package_store::upload($zip, (int)$cm->instance, (int)$USER->id, $context,
-            (string)($this->get_data()->licence ?? ''));
+        $licence = (string)($this->get_data()->licence ?? '');
+        $result = package_store::upload($zip, (int)$cm->instance, (int)$USER->id, $context, $licence);
         if (!$result['ok']) {
             throw new \moodle_exception('packagerefused', 'mod_vrroom', '', package_form::describe($result['errors']));
         }
