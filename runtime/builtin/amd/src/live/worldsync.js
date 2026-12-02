@@ -21,27 +21,37 @@
  * One browser per room is the authority: the driver (live/driver.js, as for the cat). It simulates and sends, every
  * SEND_MS, what changed: the shared state, the holds and the characters first, then the bodies that moved, packed by
  * their encoded size (at most LIMITS.world bytes a message) and at most MESSAGES_PER_TURN messages a turn, the rest
- * kept for the next turns (newest positions, oldest first). Every FULL_MS, and at once when someone comes into the
- * room, it sends everything; an empty heartbeat at least every BEAT_MS says it still drives. A list too long for one
- * message (holds, shared state) goes in parts and is taken when the last part arrives.
+ * kept for the next turns (newest positions, oldest first). Every FULL_MS once the last full snapshot has gone, and
+ * at once when someone comes into the room, it sends everything, and marks (f) the message that completes it; an
+ * empty heartbeat at least every BEAT_MS says it still drives. A list too long for one message (holds, shared state)
+ * goes in parts and is taken when the last part arrives; a newer list of the same kind replaces one still waiting, so
+ * at most one of each waits. Bodies are not sent in parts, so their number has no bound here (each message carries
+ * what fits). It runs whether or not the room has physical things (a room with only characters shares whom they face).
  *
  * The others show what it sends and send it intents: grab, hold (while holding, every HOLD_MS), drop, put, pour,
  * talk, set (a gesture) and reset. The first grab the authority receives wins; the grabber shows the thing in hand at
  * once and gives it back with a notice if someone else has it (a holds list sent before the grab arrived does not
- * count for LOST_GRACE ms). A holder silent for HOLD_TIMEOUT ms, or no longer in the room, drops what it holds.
+ * count for LOST_GRACE ms). A holder who left the live room or went to another room drops what it holds at once; one
+ * whose link is only down for a moment, or who is silent, after HOLD_TIMEOUT ms.
  *
  * Everything received comes from other people's browsers: the codec has already rebuilt it from known keys within
  * bounds; here, a message counts only for the room it names, the authority's messages only from the browser that is
  * the authority by the shared rule, an intent about a body only from its holder (or a grab of a free body within
  * GRAB_REACH of the grabber, at most MAX_HELD at a time), a held or put thing at most MOVE_REACH from its holder, a
  * conversation only with a character of the room within TALK_REACH, a gesture only from that character's talker, and
- * a reset only from someone previewing (a teacher). Intents are limited to MAX_INTENTS a second per sender.
+ * a reset only from someone previewing (a teacher). Intents are limited to MAX_INTENTS a second per sender. Reach is
+ * measured from where the sender's own pose says it stands. A talker farther than TALK_LEAVE from the character, or
+ * gone from the room, loses it; a talker sends its talk again when the authority changes (and every FULL_MS), so a
+ * new authority knows who talks to whom. A gesture is sent once, then cleared: a later message or a late joiner does
+ * not play it again.
  *
  * This browser is not ready to drive (live controller setNotReady, so the shared driver rule passes it over and it
  * stops driving the room's creatures too) while it is away (its tab hidden, its headset off, its frames too slow) and,
  * after it comes into a room or joins the live room, for JOIN_WAIT ms or until the authority's full snapshot has
- * arrived: a newcomer never sends its fresh room over everyone's. A driver that goes away says so (aw) and the others
- * pass it over at once.
+ * arrived: a newcomer never sends its fresh room over everyone's. While the live room's roster lists someone whose
+ * link or first state has not arrived (they may be in this room and drive it), it keeps waiting, up to LINK_WAIT ms,
+ * unless it has already driven this room. Alone in the roster (nobody else, or everyone known to be in other rooms) it
+ * does not wait at all. A driver that goes away says so (aw) and the others pass it over at once.
  *
  * Without a live room, or on a transport without "world1" (an older companion), this browser is its own authority.
  *
@@ -64,10 +74,18 @@ export const HOLD_MS = 66;
 export const HOLD_TIMEOUT = 2000;
 /** @var {number} How long (ms) a browser new to a room, or to the live room, follows before it may drive. */
 export const JOIN_WAIT = 2500;
+/**
+ * @var {number} Longest (ms) a newcomer keeps waiting for someone in the roster whose link or state has not arrived
+ *     (the built-in mesh re-creates a link that has not connected after this long: its CONNECT_TIMEOUT).
+ */
+export const LINK_WAIT = 20000;
 /** @var {number} Most intents a second taken from one sender. */
 export const MAX_INTENTS = 60;
-/** @var {number} Most world messages the authority sends a turn (with SEND_MS: 30 a second, a companion's bucket). */
-export const MESSAGES_PER_TURN = 3;
+/**
+ * @var {number} Most world messages the authority sends a turn: with SEND_MS, 20 a second, under a companion's sustained
+ *     30 a second for world messages and the mesh's 45, with room for what is sent outside a turn (aw).
+ */
+export const MESSAGES_PER_TURN = 2;
 /** @var {number} Most things one visitor holds at once (two hands). */
 export const MAX_HELD = 2;
 /** @var {number} How far (m) from a visitor's chest a thing they grab may be. */
@@ -76,6 +94,11 @@ export const GRAB_REACH = 4;
 export const MOVE_REACH = 4;
 /** @var {number} How far (m) from a character a visitor may be to talk to it. */
 export const TALK_REACH = 4;
+/**
+ * @var {number} A talker farther than this (m) from the character loses it (beyond the bubble's own 4.5 m, at which
+ *     the talker's browser ends the talk itself, with room for a pose a moment late).
+ */
+export const TALK_LEAVE = 6;
 /** @var {number} How long (ms) a thing just taken here is kept although the authority's holds do not name it yet. */
 export const LOST_GRACE = 1500;
 /** @var {number} Height (m) of the chest above the feet, where reach is measured from. */
@@ -169,12 +192,13 @@ export const stateFromKeys = (s) => {
 /**
  * Create the world sync of a viewer.
  *
- * Options: physics (physics.js API or null); characters (characters.js API: sharedState(), applyShared(list, self),
- * setTalker(id, who, on), knows(id), placeOf(id), talkerOf(id), keepTalkers(present)); live() → the live controller or
- * null (isJoined(), sharesWorld(), worldDriver(sceneid), selfId(), selfKind(), peerKind(peerid), sendWorld(message),
- * peersIn(sceneid), peerIdsIn(sceneid), joinedAt(), setNotReady(on)); sceneid() → the room; whereIs(peerid) → that
- * visitor's feet [x, y, z] in the room's frame, or null; now() → ms (default Date.now); onLost(key, holder) (a thing
- * this visitor took is someone else's, holder '' nobody's); onReset() (the room was reset: reload its things).
+ * Options: physics (physics.js API or null; a room without physical things has none loaded); characters
+ * (characters.js API: sharedState(), applyShared(list, self), setTalker(id, who, on), knows(id), placeOf(id),
+ * talkerOf(id), keepTalkers(keep)); live() → the live controller or null (isJoined(), sharesWorld(),
+ * worldDriver(sceneid), selfId(), selfKind(), peerKind(peerid), sendWorld(message), peersIn(sceneid),
+ * peerIdsIn(sceneid), unlinkedPeerIdsIn(sceneid), joinedAt(), setNotReady(on)); sceneid() → the room; whereIs(peerid)
+ * → that visitor's feet [x, y, z] in the room's frame, or null; now() → ms (default Date.now); onLost(key, holder) (a
+ * thing this visitor took is someone else's, holder '' nobody's); onReset() (the room was reset: reload its things).
  *
  * @param {Object} o
  * @returns {Object}
@@ -195,11 +219,26 @@ export const createWorldSync = (o) => {
     let lastothers = 0;
     let enteredat = now();
     let snapshotseen = false;
+    // Whether a whole shared state list has arrived since this browser came into the room.
+    let stateseen = false;
+    // When this browser, waiting, last saw someone listed whose link or state had not arrived (ms, 0: never).
+    let lastunlinked = 0;
+    // Whether this browser has driven the room it is in, and the live room's join time (joinedAt) when it did.
+    let drove = false;
+    let drovejoin = 0;
     let away = false;
     let wasauthority = true;
-    // Messages waiting to be sent (fields), and moved bodies waiting (key → newest entry, oldest first).
+    // Messages waiting to be sent ({field, m}: at most one list of each field), and moved bodies waiting (key → newest
+    // entry, oldest first).
     const outbox = [];
     const pending = new Map();
+    // The full snapshot being sent: whether its last message is still to go, and its bodies not yet sent.
+    let fullopen = false;
+    const fullkeys = new Set();
+    // The characters this visitor talks to, and when and to which authority it last said so.
+    const mytalks = new Set();
+    let talkdriver = '';
+    let talksent = 0;
     // Lists arriving in parts: {count, next, items}.
     const parts = {h: null, s: null};
     // Holder's last word (ms) per held body, for bodies others hold (the authority's bookkeeping).
@@ -215,6 +254,26 @@ export const createWorldSync = (o) => {
 
     const live = () => (typeof o.live === 'function' ? o.live() : null);
     const chars = (method) => (o.characters && typeof o.characters[method] === 'function' ? o.characters : null);
+
+    /**
+     * When this browser joined the live room (ms, 0 when not joined).
+     *
+     * @returns {number}
+     */
+    const joinedAt = () => {
+        const l = live();
+        return l && typeof l.joinedAt === 'function' ? Number(l.joinedAt()) || 0 : 0;
+    };
+
+    /**
+     * The others listed in the live room whose link or first state has not arrived (they may be in this room).
+     *
+     * @returns {Set<string>}
+     */
+    const unlinkedIds = () => {
+        const l = live();
+        return new Set(l && typeof l.unlinkedPeerIdsIn === 'function' ? l.unlinkedPeerIdsIn(o.sceneid()) : []);
+    };
 
     /**
      * Whether this browser shares a world with others now.
@@ -233,8 +292,29 @@ export const createWorldSync = (o) => {
      */
     const waiting = () => {
         const l = live();
-        const joined = l && typeof l.joinedAt === 'function' ? Number(l.joinedAt()) || 0 : 0;
-        return !snapshotseen && now() - Math.max(enteredat, joined) < JOIN_WAIT;
+        const joined = joinedAt();
+        if (snapshotseen || !l || (drove && drovejoin === joined)) {
+            return false;
+        }
+        const scene = o.sceneid();
+        const others = typeof l.peerIdsIn === 'function' ? l.peerIdsIn(scene).length : 0;
+        const unlinked = typeof l.unlinkedPeerIdsIn === 'function' ? l.unlinkedPeerIdsIn(scene).length : 0;
+        if (!others && !unlinked) {
+            // Alone: nobody's room to take, so no wait (a lone visitor's things fall at once).
+            return false;
+        }
+        const t = now();
+        if (unlinked) {
+            lastunlinked = t;
+        }
+        const since = t - Math.max(enteredat, joined);
+        if (since < JOIN_WAIT) {
+            return true;
+        }
+        // Someone listed whose link or state has not arrived may be this room's driver: wait for them, and for
+        // JOIN_WAIT after the last one arrived (its full snapshot follows); a snapshot begun (its state has come) is
+        // waited for to its end however many bodies it has; but never past LINK_WAIT.
+        return since < LINK_WAIT && (unlinked > 0 || t - lastunlinked < JOIN_WAIT || stateseen);
     };
 
     /**
@@ -273,7 +353,7 @@ export const createWorldSync = (o) => {
      * @param {Object} fields
      * @returns {boolean}
      */
-    const fits = (fields) => encode('state', Object.assign({t: 'w', sc: o.sceneid(), n: LONGEST_N,
+    const fits = (fields) => encode('state', Object.assign({t: 'w', sc: o.sceneid(), n: LONGEST_N, f: 1,
         pt: [MAX_WORLD_PARTS - 1, MAX_WORLD_PARTS]}, fields)) !== null;
 
     /**
@@ -291,24 +371,32 @@ export const createWorldSync = (o) => {
     };
 
     /**
-     * Queue a list field in as many messages as it needs (with pt when more than one).
+     * Queue a list field in as many messages as it needs (with pt when more than one), in place of a list of the same
+     * field still waiting (each is the whole list, so the newer one is all that counts; a receiver halfway through the
+     * older one starts again at the new part 0). A list that would need more than MAX_WORLD_PARTS parts is cut to
+     * that many (its last entries are left out: about 64,000 holds or state keys, far beyond any room), so every part
+     * sent is valid.
      *
      * @param {string} field 'h', 's' or 'c'
      * @param {Array} list Entries (for 's', [key, value] pairs).
-     * @param {Object} [first] More fields for the first message.
      */
-    const queueList = (field, list, first = {}) => {
+    const queueList = (field, list) => {
         const wrap = (entries) => (field === 's' ? Object.fromEntries(entries) : entries);
-        const packed = pack((entries) => fits(Object.assign({}, first, {[field]: wrap(entries)})), list);
+        const packed = pack((entries) => fits({[field]: wrap(entries)}), list).slice(0, MAX_WORLD_PARTS);
         if (!packed.length) {
             packed.push([]);
         }
+        for (let i = outbox.length - 1; i >= 0; i--) {
+            if (outbox[i].field === field) {
+                outbox.splice(i, 1);
+            }
+        }
         packed.forEach((entries, i) => {
-            const m = Object.assign(i === 0 ? Object.assign({}, first) : {}, {[field]: wrap(entries)});
+            const m = {[field]: wrap(entries)};
             if (packed.length > 1) {
                 m.pt = [i, packed.length];
             }
-            outbox.push(m);
+            outbox.push({field: field, m: m});
         });
     };
 
@@ -338,20 +426,27 @@ export const createWorldSync = (o) => {
     };
 
     /**
-     * Queue everything: the state (marked full), the holds, the characters, and every body.
+     * Queue everything: the state, the holds, the characters, and every body; the message that completes it is marked
+     * full (f), so a newcomer counts the room as had only once all of it has arrived.
      */
     const queueFull = () => {
         const st = o.physics ? stateKeys(o.physics.state(), version) : {'room:v': version};
-        queueList('s', Object.entries(st), {f: 1});
+        queueList('s', Object.entries(st));
         queueList('h', holdsOut());
         const c = charactersOut(true);
         if (c.length) {
             queueList('c', c);
         }
-        (o.physics ? o.physics.changes(true) : []).forEach((b) => pending.set(b[0], b));
+        fullkeys.clear();
+        (o.physics ? o.physics.changes(true) : []).forEach((b) => {
+            pending.set(b[0], b);
+            fullkeys.add(b[0]);
+        });
+        fullopen = true;
         lastholds = JSON.stringify(holdsOut());
         laststate = JSON.stringify(st);
-        lastchars = JSON.stringify(charactersOut(false));
+        // Gestures not sent yet go in the next change (the full snapshot carries none).
+        lastchars = JSON.stringify(c);
     };
 
     /**
@@ -385,7 +480,25 @@ export const createWorldSync = (o) => {
     };
 
     /**
-     * Send up to MESSAGES_PER_TURN messages: queued lists first, then waiting bodies; a heartbeat when nothing else.
+     * The waiting bodies that fit the next message, oldest first: packing stops at the first that does not fit (or at
+     * MAX_WORLD_LIST), so a turn measures a message's worth, not the whole queue.
+     *
+     * @returns {Array[]}
+     */
+    const nextBodies = () => {
+        const out = [];
+        for (const b of pending.values()) {
+            if (out.length >= MAX_WORLD_LIST || !fits({b: out.concat([b])})) {
+                break;
+            }
+            out.push(b);
+        }
+        return out;
+    };
+
+    /**
+     * Send up to MESSAGES_PER_TURN messages: queued lists first, then waiting bodies; the full snapshot's mark (f) on
+     * the message that sends its last body, or alone when it had none; a heartbeat when nothing else.
      *
      * @param {number} t ms
      */
@@ -393,15 +506,38 @@ export const createWorldSync = (o) => {
         let sent = 0;
         while (sent < MESSAGES_PER_TURN) {
             if (outbox.length) {
-                send(outbox.shift());
-            } else if (pending.size) {
-                const first = pack((entries) => fits({b: entries}), Array.from(pending.values()))[0] || [];
-                first.forEach((b) => pending.delete(b[0]));
-                if (!first.length) {
-                    pending.clear();
-                    break;
+                const item = outbox.shift();
+                if (item.field === 'c') {
+                    // A gesture is sent once: the next change and a late joiner do not play it again.
+                    item.m.c.forEach(([k, , , g]) => {
+                        if (g && gestures.get(k) === g) {
+                            gestures.delete(k);
+                        }
+                    });
                 }
-                send({b: first});
+                send(item.m);
+            } else if (fullopen && !fullkeys.size) {
+                fullopen = false;
+                send({f: 1});
+            } else if (pending.size) {
+                const first = nextBodies();
+                if (!first.length) {
+                    // One that does not fit even alone (the codec bounds every entry, so none should): left out.
+                    const key = pending.keys().next().value;
+                    pending.delete(key);
+                    fullkeys.delete(key);
+                    continue;
+                }
+                first.forEach((b) => {
+                    pending.delete(b[0]);
+                    fullkeys.delete(b[0]);
+                });
+                const m = {b: first};
+                if (fullopen && !fullkeys.size) {
+                    fullopen = false;
+                    m.f = 1;
+                }
+                send(m);
             } else {
                 break;
             }
@@ -416,16 +552,25 @@ export const createWorldSync = (o) => {
     };
 
     /**
-     * Holders who left the room give back what they held; holders gone quiet for HOLD_TIMEOUT ms drop it; talkers who
-     * left are forgotten.
+     * Holders who left the live room or went to another room give back what they held at once; holders whose link is
+     * down or who are quiet drop it after HOLD_TIMEOUT ms; talkers who left or walked away are forgotten.
      *
      * @param {number} t ms
      */
     const releaseGone = (t) => {
         const l = live();
         const present = new Set(l && typeof l.peerIdsIn === 'function' ? l.peerIdsIn(o.sceneid()) : []);
+        const unlinked = unlinkedIds();
         if (chars('keepTalkers')) {
-            o.characters.keepTalkers(present);
+            o.characters.keepTalkers((who, id) => {
+                if (!present.has(who)) {
+                    // Gone or in another room; a link down for a moment keeps it (the talker says so again).
+                    return unlinked.has(who);
+                }
+                const chest = chestOf(who);
+                const at = chars('placeOf') ? o.characters.placeOf(id) : null;
+                return !chest || !at || Math.hypot(at[0] - chest[0], at[2] - chest[2]) <= TALK_LEAVE;
+            });
         }
         if (!o.physics) {
             return;
@@ -434,7 +579,7 @@ export const createWorldSync = (o) => {
             if (holder === 'me') {
                 return;
             }
-            if (!present.has(holder)) {
+            if (!present.has(holder) && !unlinked.has(holder)) {
                 heardhold.delete(key);
                 o.physics.release(key, {});
             } else if (!heardhold.has(key)) {
@@ -467,7 +612,8 @@ export const createWorldSync = (o) => {
             lastfull = 0;
         }
         lastothers = others;
-        if (t - lastfull >= FULL_MS) {
+        // A full snapshot at once when asked for (lastfull 0), else every FULL_MS once the last one has gone.
+        if (lastfull === 0 || (t - lastfull >= FULL_MS && !fullopen)) {
             lastfull = t;
             lastsent = t;
             queueFull();
@@ -478,6 +624,25 @@ export const createWorldSync = (o) => {
             return;
         }
         flush(t);
+    };
+
+    /**
+     * A follower talking to characters says so again when the authority changes, and every FULL_MS (a new authority
+     * does not know who talks to whom; the first to say so keeps the character).
+     *
+     * @param {number} t ms
+     */
+    const talkTurn = (t) => {
+        if (!mytalks.size) {
+            return;
+        }
+        const driver = live().worldDriver(o.sceneid());
+        if (driver === talkdriver && t - talksent < FULL_MS) {
+            return;
+        }
+        talkdriver = driver;
+        talksent = t;
+        send({i: Array.from(mytalks).slice(0, MAX_WORLD_LIST).map((id) => ['talk', id, 1])});
     };
 
     /**
@@ -712,8 +877,9 @@ export const createWorldSync = (o) => {
      */
     const applyAuthority = (m) => {
         const self = live() ? live().selfId() : '';
-        if (m.f === 1) {
-            snapshotseen = true;
+        const s = m.s ? whole('s', m) : null;
+        if (s) {
+            stateseen = true;
         }
         if (o.physics) {
             if (m.b) {
@@ -723,13 +889,17 @@ export const createWorldSync = (o) => {
             if (h) {
                 applyHolds(h);
             }
-            const s = m.s ? whole('s', m) : null;
             if (s) {
                 applyState(s);
             }
         }
         if (m.c && chars('applyShared')) {
             o.characters.applyShared(m.c, self);
+        }
+        // The last message of a full snapshot: the room has arrived whole (a full snapshot starts with the state, so
+        // a mark seen without any state is the tail of one that began before this browser could hear it).
+        if (m.f === 1 && stateseen) {
+            snapshotseen = true;
         }
     };
 
@@ -754,6 +924,13 @@ export const createWorldSync = (o) => {
         enterRoom() {
             enteredat = now();
             snapshotseen = false;
+            stateseen = false;
+            drove = false;
+            lastunlinked = 0;
+            fullopen = false;
+            fullkeys.clear();
+            mytalks.clear();
+            talkdriver = '';
             version = 0;
             versionknown = false;
             heardhold.clear();
@@ -779,10 +956,16 @@ export const createWorldSync = (o) => {
                 o.physics.setAuthority(authority);
             }
             if (authority && !wasauthority) {
-                // Just took over: tell everyone everything at once; what the last one was sending is its own.
+                // Just took over: tell everyone everything at once; what the last one was sending is its own. The
+                // characters this visitor talks to are its own from now on.
                 lastfull = 0;
                 outbox.length = 0;
                 pending.clear();
+                fullopen = false;
+                fullkeys.clear();
+                if (chars('setTalker')) {
+                    mytalks.forEach((id) => o.characters.setTalker(id, 'me', true));
+                }
             }
             if (authority && !versionknown) {
                 versionknown = true;
@@ -793,8 +976,12 @@ export const createWorldSync = (o) => {
             }
             const t = now();
             if (authority) {
+                // This browser has driven this room (in this live room): it no longer waits for anyone's link.
+                drove = true;
+                drovejoin = joinedAt();
                 authorityTurn(t);
             } else {
+                talkTurn(t);
                 followerTurn(t);
             }
         },
@@ -895,11 +1082,19 @@ export const createWorldSync = (o) => {
          * @param {boolean} on
          */
         talk(id, on) {
+            if (on) {
+                mytalks.add(id);
+            } else {
+                mytalks.delete(id);
+            }
             if (isAuthority()) {
                 if (chars('setTalker')) {
                     o.characters.setTalker(id, 'me', on);
                 }
             } else {
+                const l = live();
+                talkdriver = l ? l.worldDriver(o.sceneid()) : '';
+                talksent = now();
                 send({i: [['talk', id, on ? 1 : 0]]});
             }
         },
@@ -949,6 +1144,8 @@ export const createWorldSync = (o) => {
             taken.clear();
             outbox.length = 0;
             pending.clear();
+            fullopen = false;
+            fullkeys.clear();
             if (typeof o.onReset === 'function') {
                 o.onReset();
             }

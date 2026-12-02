@@ -265,3 +265,62 @@ test('I4: a reset puts every thing back where it stood when the room was built, 
     assert.ok(at(physics, 'rod').distanceTo(new THREE.Vector3(3, 0.005, 0)) < 1e-6, 'the rod is back');
     assert.ok(Math.abs(at(physics, 'rod#1').z - 0.02) < 1e-6, 'its copy is laid out from the start again');
 });
+
+test('M7: setState with a plate and a container called "constructor" reads only what was sent', async() => {
+    const r = room({
+        interactables: [{id: 'constructor', kind: 'grabbable', shape: 'box', size: [0.3, 0.3, 0.3], position: [3, 0.15, 0],
+            physics: {mass: 1, container: {capacity: 2, fillmass: 1}}}],
+        props: [{id: 'toString', shape: 'box', size: [1, 0.05, 1], position: [0, 0.025, 0],
+            physics: {body: 'fixed', plate: {weight: 3, opens: []}}}],
+    });
+    const {physics, plates} = await simulate(r);
+    physics.setAuthority(false);
+    // Plain objects, as a careless caller would pass: their inherited names are not plates or fills.
+    physics.setState({plates: {}, fills: {}});
+    assert.deepEqual(plates, [], 'no plate pressed by an inherited name');
+    assert.deepEqual(Object.keys(physics.state().plates), []);
+    assert.equal(physics.get('constructor').fills, 0, 'no fills from Object.prototype.constructor');
+    // What was really sent is taken.
+    physics.setState({plates: {toString: 1}, fills: {constructor: 2}});
+    assert.deepEqual(plates, [['toString', true, true]]);
+    assert.equal(physics.get('constructor').fills, 2);
+    physics.setState({plates: {}, fills: {}});
+    assert.deepEqual(plates.at(-1), ['toString', false, false]);
+    assert.equal(physics.get('constructor').fills, 0);
+});
+
+test('I4: a reset with a thing held, a door open and a bucket filled puts all of them back', async() => {
+    const r = room({
+        interactables: [
+            {id: 'crate', kind: 'grabbable', shape: 'box', size: [0.4, 0.4, 0.4], position: [2, 0.2, 0], physics: {mass: 5}},
+            {id: 'bucket', kind: 'grabbable', shape: 'box', size: [0.3, 0.3, 0.3], position: [-2, 0.15, 0],
+                physics: {mass: 1, container: {capacity: 1, fillmass: 1}}},
+            {id: 'ball', kind: 'grabbable', shape: 'sphere', size: [0.2, 0.2, 0.2], position: [0, 0.1, 3], physics: {}},
+        ],
+        props: [{id: 'plate', shape: 'box', size: [1, 0.05, 1], position: [0, 0.025, 0],
+            physics: {body: 'fixed', plate: {weight: 3, opens: ['door']}}},
+        {id: 'door', shape: 'box', size: [1.2, 2.2, 0.15], position: [4, 1.1, -3]}],
+    });
+    const {physics} = await simulate(r);
+    // The crate onto the plate: the door opens.
+    assert.ok(physics.take('crate', 'me'));
+    physics.hold('crate', [0, 0.5, 0], [0, 0, 0, 1]);
+    physics.release('crate', {});
+    run(physics, 2);
+    assert.ok(r.handle.props.get('door').mesh.position.y > 1.1 + 2, 'the door rose');
+    physics.setFills('bucket', 1);
+    // The ball is in someone's hand, far from where it started.
+    assert.ok(physics.take('ball', 'peer-b'));
+    physics.hold('ball', [1, 1.5, 1], [0, 0, 0, 1]);
+    await physics.load(r.handle, r.doc, {restart: true});
+    assert.deepEqual(physics.holds(), [], 'nobody holds anything');
+    assert.ok(at(physics, 'ball').distanceTo(new THREE.Vector3(0, 0.1, 3)) < 1e-6, 'the held ball is back');
+    assert.ok(at(physics, 'crate').distanceTo(new THREE.Vector3(2, 0.2, 0)) < 1e-6, 'the crate is back');
+    assert.ok(Math.abs(r.handle.props.get('door').mesh.position.y - 1.1) < 1e-6, 'the door is shut');
+    assert.equal(physics.get('bucket').fills, 0, 'the bucket is empty');
+    assert.deepEqual({...physics.state().fills}, {});
+    assert.deepEqual(Object.keys(physics.state().plates), [], 'the plate is up');
+    // And it stays that way: the door does not open again by itself.
+    run(physics, 1);
+    assert.ok(Math.abs(r.handle.props.get('door').mesh.position.y - 1.1) < 0.01);
+});

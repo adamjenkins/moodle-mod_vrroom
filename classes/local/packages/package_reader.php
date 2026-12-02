@@ -230,7 +230,7 @@ final class package_reader {
         $segments = explode('/', $name);
         $root = count($segments) === 1;
         if (
-            count($segments) > 2 || preg_match('~^[A-Za-z0-9][A-Za-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)?$~', $name) !== 1
+            count($segments) > 2 || preg_match('~^[A-Za-z0-9][A-Za-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)?\z~', $name) !== 1
                 || str_contains($name, '..')
         ) {
             $this->fail($name, '', 'has a name a package may not use: letters, digits, dots, dashes and '

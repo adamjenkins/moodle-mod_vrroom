@@ -54,10 +54,10 @@ const MAX_STATE_PER_SECOND = 80;
  * Most world messages ("world1") accepted from one peer per second: their own share, so that a busy world never
  * crowds out a peer's ordinary state (its room, microphone) and an "aw".
  */
-const MAX_WORLD_PER_SECOND = 45;
+export const MAX_WORLD_PER_SECOND = 45;
 
 /** Most ordinary states accepted from one peer per second, apart from world messages. */
-const MAX_PLAIN_STATE_PER_SECOND = 35;
+export const MAX_PLAIN_STATE_PER_SECOND = 35;
 
 /** Local ICE candidates are batched for this long (ms). */
 const CANDIDATE_BATCH_DELAY = 100;
@@ -255,9 +255,9 @@ const limitVideo = (sender) => {
 const isFlowing = (track) => !!track && track.readyState === 'live' && !track.muted;
 
 /**
- * One RTCPeerConnection to one remote peer.
+ * One RTCPeerConnection to one remote peer (exported for the tests of its per-peer limits).
  */
-class Link {
+export class Link {
     /**
      * Constructor.
      *
@@ -930,14 +930,15 @@ class MeshTransport extends Transport {
     /**
      * The mesh carries the gestures ("hands1"), the seat ("seats1") and the shared actors ("actors1") of a pose and the
      * slide ("slides1"), the exhibits ("exhibit1"), the raised hands and the floor ("floor1") and the dance ("dance1")
-     * and the walk goal ("goal1") of a state: browsers decode them with the same codec.
+     * and the walk goal ("goal1") of a state, and the shared world ("world1", 0.2.6): browsers decode them with the
+     * same codec.
      *
      * @param {string} name Feature name.
      * @returns {boolean}
      */
     hasFeature(name) {
         return name === 'hands1' || name === 'seats1' || name === 'slides1' || name === 'actors1' || name === 'exhibit1'
-            || name === 'floor1' || name === 'dance1' || name === 'goal1';
+            || name === 'floor1' || name === 'dance1' || name === 'goal1' || name === 'world1';
     }
 
     /**

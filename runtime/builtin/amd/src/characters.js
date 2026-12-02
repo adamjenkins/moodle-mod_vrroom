@@ -998,13 +998,15 @@ export const createCharacters = (THREE, env) => {
         talkerOf: (id) => talkers.get(id) || '',
 
         /**
-         * Forget the talkers who are no longer in the room (the driver's record).
+         * Forget the talkers who left the room or walked away (the driver's record; this visitor's own talk ends when
+         * its bubble closes).
          *
-         * @param {Set} present The peer ids in the room.
+         * @param {Function|Set} keep (who, id) → whether that talker keeps that character, or the peer ids who do
          */
-        keepTalkers(present) {
+        keepTalkers(keep) {
+            const stays = typeof keep === 'function' ? keep : (who) => !!(keep && keep.has(who));
             talkers.forEach((who, id) => {
-                if (who !== 'me' && !present.has(who)) {
+                if (who !== 'me' && !stays(who, id)) {
                     talkers.delete(id);
                 }
             });

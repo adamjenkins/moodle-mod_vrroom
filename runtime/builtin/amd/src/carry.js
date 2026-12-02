@@ -17,12 +17,19 @@
  * Picking things up, carrying them, putting them down, dropping and pouring (0.2.6), for a physical room
  * (physics.js) through the world sync (live/worldsync.js), so that in a live room the authority decides.
  *
- * Mouse and touch: a click or tap on a thing that can be carried, within reach, picks it up; it is held in front of
- * the view; a click or tap on a surface puts it down there (calm things square and flat); a click on nothing drops it.
- * Keyboard: E picks up the nearest carryable thing in view within reach, or puts what is held down on the surface
- * ahead; Backspace drops it where it is; P pours it (a container) into the container below or near it; T turns it a
- * quarter turn. Headset: squeeze on a thing picks it up in that hand; letting go drops it with the hand's speed
- * (throwing). Seated people reach SEATED_REACH from the head without walking.
+ * Mouse and touch: a click or tap on a thing that can be carried, within reach, picks it up as it lies (a cylinder on
+ * its side stays on its side); it is held in front of the view, turning with it; a click or tap on a surface puts it
+ * down there as it is held (calm things to the nearest square orientation); a click on nothing drops it, with the
+ * speed the view gave it (a quick flick throws). A right-button or Shift drag turns it freely; the wheel holds it
+ * nearer or further, Shift and the wheel higher or lower. While something is held a bar of buttons does all of this
+ * (touch, and the keyboard by Tab).
+ * Keyboard: X picks up the nearest carryable thing in view within reach, or puts what is held down on the surface
+ * ahead; Backspace drops it; V pushes it away (Shift: harder); P pours it (a container) into the container below or
+ * near it; J and L turn it left and right, I and K tilt it away and back, U and O roll it left and right, by TURN_STEP
+ * (Shift: a right angle); Comma and Period hold it nearer and further, Y and H higher and
+ * lower. Headset: squeeze on a thing picks it up in that hand as it lies, and it turns with the hand;
+ * letting go drops it with the hand's speed (throwing). Seated people reach SEATED_REACH from the head without
+ * walking.
  *
  * @module     vrroomruntime_builtin/carry
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -39,8 +46,58 @@ const HOLD_AHEAD = 0.7;
 const HOLD_BELOW = 0.25;
 /** @var {number} Within this angle (degrees) of the view's centre, E finds a thing. */
 const KEY_CONE = 30;
-/** @var {number} How far (m) ahead E puts a thing down. */
+/** @var {number} How far (m) ahead X puts a thing down. */
 const PUT_AHEAD = 0.9;
+/** @var {number} Degrees a turn key turns a held thing (Shift: 90). */
+export const TURN_STEP = 15;
+/** @var {number} Nearest (m) a held thing is held in front of the view. */
+export const HOLD_NEAREST = 0.35;
+/** @var {number} How far (m) a held thing may be raised or lowered from where it is held. */
+export const LIFT_MOST = 1;
+/** @var {number} Metres a wheel notch (100) or a key moves a held thing nearer, further, up or down. */
+const HOLD_STEP = 0.1;
+/** @var {number} Radians a pixel of a turning drag turns a held thing. */
+const DRAG_TURN = 0.01;
+/** @var {number[]} Speeds (m/s) of a push (V) and a hard push (Shift+V). */
+export const PUSH_SPEEDS = [3, 6];
+/** @var {number} Fastest (m/s) a thing is let go with. */
+const MOST_SPEED = 20;
+
+/** @var {Object} The turns: the axis in the held frame (+Z ahead, +Y up) and the sign of a step. */
+export const TURNS = {
+    turnleft: [[0, 1, 0], 1], turnright: [[0, 1, 0], -1],
+    tiltaway: [[1, 0, 0], 1], tiltback: [[1, 0, 0], -1],
+    rollright: [[0, 0, 1], 1], rollleft: [[0, 0, 1], -1],
+};
+
+/** @var {Object} Keys that turn a held thing. */
+const TURN_KEYS = {KeyJ: 'turnleft', KeyL: 'turnright', KeyI: 'tiltaway', KeyK: 'tiltback', KeyU: 'rollleft',
+    KeyO: 'rollright'};
+
+/**
+ * Turn a held orientation (in the frame that turns with the view or the hand) about one of that frame's axes.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} rel THREE.Quaternion, changed.
+ * @param {string} turn A key of TURNS.
+ * @param {number} degrees How far.
+ * @returns {Object} rel
+ */
+export const turnHeld = (THREE, rel, turn, degrees) => {
+    const [axis, sign] = TURNS[turn];
+    const by = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(...axis), sign * degrees * Math.PI / 180);
+    return rel.premultiply(by).normalize();
+};
+
+/**
+ * The frame a thing is held in front of the view: turned with the view about the up axis only, +Z ahead.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} ahead THREE.Vector3 the view's direction.
+ * @returns {Object} THREE.Quaternion
+ */
+export const viewFrame = (THREE, ahead) => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0),
+    Math.atan2(ahead.x, ahead.z));
 
 /**
  * Create the carrying.
@@ -55,9 +112,34 @@ const PUT_AHEAD = 0.9;
  */
 export const createCarry = (THREE, o) => {
     const raycaster = new THREE.Raycaster();
-    // What this visitor holds: {key, hand: null (the view) or a controller, turn (quarter turns), last ([p, t] for a
-    // headset throw's speed), velocity}.
+    // What this visitor holds: {key, hand: null (the view) or a controller, rel (its orientation in the frame of the
+    // view or the hand), ahead and lift (m, in front of the view), last ([p, t] for its speed), velocity}.
     let held = null;
+    // The bar of buttons shown while something is held in front of the view.
+    let bar = null;
+
+    /**
+     * Show the bar while something is held in front of the view.
+     */
+    const showBar = () => {
+        if (bar) {
+            bar.classList.toggle('d-none', !held || !!held.hand);
+        }
+    };
+
+    /**
+     * The world orientation of the frame a thing is held in: the hand's, or the view's turned about up.
+     *
+     * @param {Object|null} hand
+     * @returns {Object} THREE.Quaternion
+     */
+    const frameOf = (hand) => {
+        if (hand) {
+            hand.updateMatrixWorld(true);
+            return hand.getWorldQuaternion(new THREE.Quaternion());
+        }
+        return viewFrame(THREE, o.camera.getWorldDirection(new THREE.Vector3()));
+    };
 
     /**
      * A world point in the room's frame.
@@ -67,6 +149,19 @@ export const createCarry = (THREE, o) => {
      */
     const local = (v) => (typeof o.root === 'function' && o.root() ? o.root().worldToLocal(v) : v);
 
+    /**
+     * A world direction or speed in the room's frame (positions given to physics are in it).
+     *
+     * @param {Object} v THREE.Vector3, changed.
+     * @param {boolean} [unit] Make it of length 1.
+     * @returns {Object} v
+     */
+    const localDirection = (v, unit = true) => {
+        if (typeof o.root === 'function' && o.root()) {
+            v.applyQuaternion(o.root().getWorldQuaternion(new THREE.Quaternion()).invert());
+        }
+        return unit ? v.normalize() : v;
+    };
     const reach = () => (typeof o.seated === 'function' && o.seated() ? SEATED_REACH : REACH);
     const physical = () => !!(o.physics && o.physics.active());
 
@@ -169,7 +264,12 @@ export const createCarry = (THREE, o) => {
             o.say('carryheld');
             return false;
         }
-        held = {key: key, hand: hand, turn: 0, last: null, velocity: [0, 0, 0]};
+        // Held as it lies: its orientation now, in the frame of the view or the hand.
+        const body = o.physics.get(key);
+        const now = body && body.object ? body.object.getWorldQuaternion(new THREE.Quaternion()) : new THREE.Quaternion();
+        held = {key: key, hand: hand, rel: frameOf(hand).invert().multiply(now).normalize(), ahead: HOLD_AHEAD, lift: 0,
+            last: null, velocity: [0, 0, 0]};
+        showBar();
         o.say('carrytaken');
         return true;
     };
@@ -214,16 +314,143 @@ export const createCarry = (THREE, o) => {
         },
 
         /**
-         * A key: E, Backspace, P, T.
+         * Turn what is held in front of the view about one of its frame's axes.
+         *
+         * @param {string} turn A key of TURNS.
+         * @param {number} degrees
+         */
+        turn(turn, degrees) {
+            if (held && !held.hand && TURNS[turn]) {
+                turnHeld(THREE, held.rel, turn, degrees);
+            }
+        },
+
+        /**
+         * A turning drag (right button, or Shift): across turns about up, along tilts.
+         *
+         * @param {number} dx Pixels right.
+         * @param {number} dy Pixels down.
+         * @returns {boolean} whether something was held to turn
+         */
+        dragTurn(dx, dy) {
+            if (!held || held.hand) {
+                return false;
+            }
+            turnHeld(THREE, held.rel, 'turnright', dx * DRAG_TURN * 180 / Math.PI);
+            turnHeld(THREE, held.rel, 'tiltback', dy * DRAG_TURN * 180 / Math.PI);
+            return true;
+        },
+
+        /**
+         * Whether something is held in front of the view (drags turn it, the wheel moves it).
+         *
+         * @returns {boolean}
+         */
+        holdingInView: () => !!held && !held.hand && physical(),
+
+        /**
+         * Hold it nearer or further, higher or lower.
+         *
+         * @param {number} further Steps further (negative: nearer).
+         * @param {number} up Steps up (negative: down).
+         */
+        move(further, up) {
+            if (!held || held.hand) {
+                return;
+            }
+            held.ahead = Math.max(HOLD_NEAREST, Math.min(reach(), held.ahead + further * HOLD_STEP));
+            held.lift = Math.max(-LIFT_MOST, Math.min(LIFT_MOST, held.lift + up * HOLD_STEP));
+        },
+
+        /**
+         * The wheel while something is held: nearer or further (Shift: lower or higher).
+         *
+         * @param {WheelEvent} e
+         * @returns {boolean} whether it was used
+         */
+        wheel(e) {
+            if (!api.holdingInView()) {
+                return false;
+            }
+            const steps = Math.max(-3, Math.min(3, -(Number(e.deltaY) || 0) / 100));
+            if (e.shiftKey) {
+                api.move(0, steps);
+            } else {
+                api.move(steps, 0);
+            }
+            return true;
+        },
+
+        /**
+         * Push what is held away from the view: let go of it with speed (a cylinder on its side rolls).
+         *
+         * @param {boolean} hard
+         */
+        push(hard = false) {
+            if (!held) {
+                return;
+            }
+            const ahead = o.camera.getWorldDirection(new THREE.Vector3());
+            const speed = PUSH_SPEEDS[hard ? 1 : 0];
+            const key = held.key;
+            held = null;
+            showBar();
+            o.sync.release(key, {velocity: localDirection(ahead).multiplyScalar(speed).toArray()});
+            o.say('carrypushed');
+        },
+
+        /**
+         * The bar of buttons for what is held (a [data-carry] button per action), for touch and the keyboard.
+         *
+         * @param {Element|null} element
+         */
+        bindBar(element) {
+            bar = element;
+            if (!bar) {
+                return;
+            }
+            bar.addEventListener('click', (e) => {
+                const button = e.target.closest('[data-carry]');
+                if (!button || !held) {
+                    return;
+                }
+                const what = button.dataset.carry;
+                if (TURNS[what]) {
+                    api.turn(what, TURN_STEP);
+                } else if (what === 'nearer' || what === 'further') {
+                    api.move(what === 'further' ? 1 : -1, 0);
+                } else if (what === 'up' || what === 'down') {
+                    api.move(0, what === 'up' ? 1 : -1);
+                } else if (what === 'push') {
+                    api.push(false);
+                } else if (what === 'put') {
+                    api.key({code: 'KeyX', repeat: false, preventDefault: () => null});
+                } else if (what === 'drop') {
+                    api.drop();
+                }
+            });
+            showBar();
+        },
+
+        /**
+         * A key: X, Backspace, P, V, the turn keys and the hold keys (T is the live room's push-to-talk).
          *
          * @param {KeyboardEvent} e
          * @returns {boolean} whether carrying used it
          */
         key(e) {
-            if (!physical() || e.repeat) {
+            if (!physical()) {
                 return false;
             }
-            if (e.code === 'KeyE') {
+            if (held && !held.hand && TURN_KEYS[e.code]) {
+                api.turn(TURN_KEYS[e.code], e.shiftKey ? 90 : TURN_STEP);
+            } else if (held && !held.hand && ['Comma', 'Period', 'KeyY', 'KeyH'].includes(e.code)) {
+                // Not Page Up and Page Down: at a lectern they turn the slides.
+                api.move(e.code === 'Period' ? 1 : (e.code === 'Comma' ? -1 : 0),
+                    e.code === 'KeyY' ? 1 : (e.code === 'KeyH' ? -1 : 0));
+            } else if (e.repeat) {
+                return false;
+            } else if (e.code === 'KeyX') {
                 if (held) {
                     // On the surface ahead and below.
                     const eye = o.camera.getWorldPosition(new THREE.Vector3());
@@ -249,8 +476,8 @@ export const createCarry = (THREE, o) => {
                 api.drop();
             } else if (e.code === 'KeyP' && held) {
                 api.pour();
-            } else if (e.code === 'KeyT' && held) {
-                held.turn = (held.turn + 1) % 4;
+            } else if (e.code === 'KeyV' && held) {
+                api.push(e.shiftKey);
             } else {
                 return false;
             }
@@ -286,8 +513,9 @@ export const createCarry = (THREE, o) => {
         letGo(controller) {
             if (held && held.hand === controller) {
                 const key = held.key;
-                const v = held.velocity;
+                const v = localDirection(new THREE.Vector3(...held.velocity), false).toArray();
                 held = null;
+                showBar();
                 o.sync.release(key, {velocity: v});
             }
         },
@@ -303,6 +531,7 @@ export const createCarry = (THREE, o) => {
             }
             const key = held.key;
             held = null;
+            showBar();
             o.sync.release(key, {put: point});
             o.say('carryput');
         },
@@ -315,8 +544,11 @@ export const createCarry = (THREE, o) => {
                 return;
             }
             const key = held.key;
+            // With the speed the view gave it: a quick flick throws.
+            const v = localDirection(new THREE.Vector3(...held.velocity), false).toArray();
             held = null;
-            o.sync.release(key, {});
+            showBar();
+            o.sync.release(key, {velocity: v});
             o.say('carrydropped');
         },
 
@@ -345,6 +577,7 @@ export const createCarry = (THREE, o) => {
         lost(key, name) {
             if (held && held.key === key) {
                 held = null;
+                showBar();
             }
             if (name) {
                 o.say('carrysomeonehas', name);
@@ -363,30 +596,28 @@ export const createCarry = (THREE, o) => {
             const body = o.physics.get(held.key);
             if (!body || body.holder !== 'me') {
                 held = null;
+                showBar();
                 return;
             }
             const p = new THREE.Vector3();
-            const q = new THREE.Quaternion();
             if (held.hand) {
                 held.hand.updateMatrixWorld(true);
                 held.hand.getWorldPosition(p);
-                held.hand.getWorldQuaternion(q);
-                // The hand's speed, for a throw.
-                const t = performance.now();
-                if (held.last && t > held.last[1]) {
-                    const s = (t - held.last[1]) / 1000;
-                    held.velocity = [(p.x - held.last[0].x) / s, (p.y - held.last[0].y) / s, (p.z - held.last[0].z) / s]
-                        .map((v) => Math.max(-20, Math.min(20, v)));
-                }
-                held.last = [p.clone(), t];
             } else {
                 const eye = o.camera.getWorldPosition(new THREE.Vector3());
                 const ahead = o.camera.getWorldDirection(new THREE.Vector3());
-                p.copy(eye).addScaledVector(ahead, HOLD_AHEAD).y -= HOLD_BELOW;
-                // Upright, turned with the view and by the visitor's quarter turns.
-                const yaw = Math.atan2(ahead.x, ahead.z) + held.turn * Math.PI / 2;
-                q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+                p.copy(eye).addScaledVector(ahead, held.ahead).y += held.lift - HOLD_BELOW;
             }
+            // Turned as the person chose, in the frame of the view or the hand (a hand turns it one to one).
+            const q = frameOf(held.hand).multiply(held.rel).normalize();
+            // Its speed (world, m/s), for a throw or a flick.
+            const t = performance.now();
+            if (held.last && t > held.last[1]) {
+                const s = Math.max(0.008, (t - held.last[1]) / 1000);
+                held.velocity = [(p.x - held.last[0].x) / s, (p.y - held.last[0].y) / s, (p.z - held.last[0].z) / s]
+                    .map((v) => Math.max(-MOST_SPEED, Math.min(MOST_SPEED, v)));
+            }
+            held.last = [p.clone(), t];
             local(p);
             if (typeof o.root === 'function' && o.root()) {
                 q.premultiply(o.root().getWorldQuaternion(new THREE.Quaternion()).invert());
@@ -399,6 +630,7 @@ export const createCarry = (THREE, o) => {
          */
         reset() {
             held = null;
+            showBar();
         },
     };
     return api;

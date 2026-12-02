@@ -1764,8 +1764,12 @@ const run = (p) => {
     const showStairHint = stairHint(stage, canvas);
     const controls = attach(camera, canvas, {
         obstacles: obstacleMeshes,
-        // E, Backspace, P and T carry things (carry.js).
+        // X, Backspace, P, V, the turn and hold keys carry things (carry.js); only on the canvas, never in a field.
         onKey: (e) => carry.key(e),
+        // While a thing is held: a right-button or Shift drag turns it, the wheel holds it nearer or further.
+        holding: () => carry.holdingInView(),
+        onDragTurn: (dx, dy) => carry.dragTurn(dx, dy),
+        onWheel: (e) => carry.wheel(e),
         posts: stationPosts,
         // A pack room's walk mesh already cut back from the room's own geometry ('walkclear').
         walkclear: () => Number((current.doc.environment || {}).walkclear) || 0,
@@ -2428,6 +2432,8 @@ const run = (p) => {
             return true;
         },
     });
+    // The buttons for a carried thing (touch, and the keyboard by Tab).
+    carry.bindBar(region(root, 'vrroom-carrybar'));
     // Frames this slow in a row make a driving browser give up driving (its things would crawl for everyone).
     const SLOW_FRAMES = 20;
     let slowframes = 0;
@@ -2455,6 +2461,8 @@ const run = (p) => {
             worldsync.setAway(document.hidden || xrhidden || slow);
         }
         if (!physics.active()) {
+            // A room without physical things still shares whom its characters face, and its driver (and readiness).
+            worldsync.update();
             return;
         }
         if (!oldserversaid && p.live && p.live.isJoined() && !p.live.sharesWorld()) {
@@ -3326,8 +3334,9 @@ const run = (p) => {
             holds: physics.holds(), bodies: physics.keys().map((key) => {
                 const b = physics.get(key);
                 const at = b.object.position;
+                const q = b.object.quaternion;
                 return {key: key, at: [at.x, at.y, at.z].map((v) => Math.round(v * 1000) / 1000), holder: b.holder,
-                    fills: b.fills};
+                    fills: b.fills, q: [q.x, q.y, q.z, q.w].map((v) => Math.round(v * 10000) / 10000)};
             })}),
         carryTake: (key) => carry.take(key),
         carryPut: (point) => carry.put(point),

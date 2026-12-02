@@ -227,6 +227,29 @@ html.vrroom-noscroll body {
     touch-action: none;
 }
 
+/* The buttons for a carried thing (0.2.6): along the top, under the toolbar, so they never cover the thing, which is
+   held below the middle of the view; they wrap on a narrow screen. */
+.vrroom-carrybar {
+    position: absolute;
+    top: 4.25rem;
+    left: 50%;
+    transform: translateX(-50%);
+    max-width: calc(100% - 1rem);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.25rem;
+    padding: 0.25rem;
+    border-radius: 0.5rem;
+    background-color: rgba(0, 0, 0, 0.35);
+    pointer-events: auto;
+    z-index: 5;
+}
+
+.vrroom-carrybar.d-none {
+    display: none;
+}
+
 .vrroom-touch .vrroom-stick {
     display: block;
 }

@@ -52,6 +52,19 @@ JavaScript; `vrroomruntime_builtin` 2026120201). The release string is unchanged
   gestures only for the room's characters, from their talker; no `fill` intent; a reset puts things back where they
   started (`physics.load(..., {restart: true})`) and is announced to everyone when it happens; a manager inside an
   attempt is told to reset from Preview. The mesh gives world messages their own share of a peer's state messages.
+  The built-in mesh now carries world messages (it did not list "world1", so no live room on it shared a world). After
+  a further review: a newcomer waits while someone listed in the room is still linking (at most 20 s) and until the
+  whole snapshot has arrived, which is marked on its last message; a lone visitor does not wait; a holder whose link
+  only drops keeps a thing for the hold timeout; a new driver learns who talks to whom; a talker who walks away lets
+  the character go; a gesture plays once; a room with characters and nothing physical shares whom they face; 2 world
+  messages a turn (20 a second).
+- Carrying: a thing is picked up as it lies and held as it was turned; J and L turn it, I and K tilt it, U and O roll it
+  (15°, Shift 90°), a right-button or Shift drag turns it freely, the wheel or Comma and Period hold it nearer or
+  further, Shift and the wheel or Y and H higher or lower, V pushes or throws it (Shift harder), and a quick look round
+  as it is dropped throws it. While something is held, a bar of named buttons does the same on touch and by Tab. Put
+  down, a thing keeps the orientation it was held in (a cylinder on its side rolls); a calm one goes to the nearest
+  square orientation. In a headset the thing turns with the hand from how it was grabbed. Pick up and put down is X
+  (E is stepping sideways and never reached carrying).
 - The list view says that a plate is done in the 3D room only, and offers no button for it.
 - The room editor edits physical things (inspector: body, shape, mass, calm, carrying, sets and their spacing, container,
   source, plate weight and the doors it opens; the existing Duplicate copies a whole set) and warns the maker when a

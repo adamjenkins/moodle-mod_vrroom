@@ -286,7 +286,9 @@ export const motionLookAvailable = () => {
  * Options: bounds {min, max}; eyeHeight (default 1.6); stick (HTMLElement of the virtual stick);
  * rig (THREE.Object3D that holds the camera; optional); onClick(ndc {x, y}) → true when the click
  * hit something (no walking then); onActivate() (Enter); onKey(KeyboardEvent) → true when it used a key the
- * walker does not (carrying); onTouch() (first touch input seen);
+ * walker does not (carrying); holding() → whether something is carried in front of the view (a right-button or
+ * Shift drag then calls onDragTurn(dx, dy) instead of looking); onWheel(WheelEvent) → true when it used the wheel
+ * (carrying); onTouch() (first touch input seen);
  * invertX, invertY (reverse the drag-to-look direction on that axis); lockY (dragging never tilts);
  * obstacles() → THREE.Mesh[] the walker may not pass through (walls, furniture), or none;
  * posts() → [{x, z, r, y0, y1}] upright round posts the walker stops at (station markers: the walker
@@ -2541,13 +2543,16 @@ export const attach = (camera, canvas, options = {}) => {
                 return;
             }
         }
-        if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') {
+        // While something is carried, a right-button or Shift drag turns it (options.holding, options.onDragTurn).
+        const holding = typeof options.holding === 'function' && options.holding();
+        const spin = holding && e.pointerType === 'mouse' && (e.button === 2 || (e.button === 0 && e.shiftKey));
+        if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse' && !spin) {
             return;
         }
         if (drag || pinch) {
             return;
         }
-        drag = {id: e.pointerId, x: e.clientX, y: e.clientY, lastx: e.clientX, lasty: e.clientY, moved: 0};
+        drag = {id: e.pointerId, x: e.clientX, y: e.clientY, lastx: e.clientX, lasty: e.clientY, moved: 0, spin: spin};
         try {
             canvas.setPointerCapture(e.pointerId);
         } catch (err) {
@@ -2582,6 +2587,13 @@ export const attach = (camera, canvas, options = {}) => {
         drag.lastx = e.clientX;
         drag.lasty = e.clientY;
         drag.moved = Math.max(drag.moved, Math.hypot(e.clientX - drag.x, e.clientY - drag.y));
+        if (drag.spin) {
+            // Turning what is carried, not the view.
+            if (typeof options.onDragTurn === 'function') {
+                options.onDragTurn(dx, dy);
+            }
+            return;
+        }
         if (drag.moved >= CLICK) {
             turning = null;
             if (route) {
@@ -2608,7 +2620,7 @@ export const attach = (camera, canvas, options = {}) => {
         if (!drag || e.pointerId !== drag.id) {
             return;
         }
-        const click = !cancelled && drag.moved < CLICK;
+        const click = !cancelled && drag.moved < CLICK && !drag.spin;
         drag = null;
         if (!click) {
             return;
@@ -2631,8 +2643,20 @@ export const attach = (camera, canvas, options = {}) => {
     });
     listen(canvas, 'pointercancel', (e) => endDrag(e, true));
 
-    // The wheel zooms while walking is off (it scrolls the page otherwise).
+    // While something is carried, no menu on a right-button drag (it turns the thing).
+    listen(canvas, 'contextmenu', (e) => {
+        if (enabled && typeof options.holding === 'function' && options.holding()) {
+            e.preventDefault();
+        }
+    });
+
+    // The wheel holds a carried thing nearer or further (options.onWheel); it zooms while walking is off (it scrolls
+    // the page otherwise).
     listen(canvas, 'wheel', (e) => {
+        if (enabled && typeof options.onWheel === 'function' && options.onWheel(e)) {
+            e.preventDefault();
+            return;
+        }
         if (!enabled || walk || !options.onZoom) {
             return;
         }

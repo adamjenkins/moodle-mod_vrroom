@@ -100,6 +100,21 @@
             <span class="vrroom-stairhint vrroom-glass d-none" data-region="vrroom-stairhint" aria-hidden="true"></span>
             <button type="button" class="vrroom-nextarrow vrroom-glass d-none" data-action="vrroom-turn-next" data-region="vrroom-nextarrow"><span class="vrroom-nextarrow-chevron" data-region="vrroom-nextarrow-chevron" aria-hidden="true"><svg class="vrroom-icon" aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span><span class="vrroom-nextarrow-name" data-region="vrroom-nextarrow-name" aria-hidden="true"></span></button>
             <div class="vrroom-stick" data-region="vrroom-stick" aria-hidden="true"><span class="vrroom-stick-knob" data-region="vrroom-stick-knob"></span></div>
+            <div class="vrroom-carrybar d-none" data-region="vrroom-carrybar" role="toolbar" aria-label="{{#str}}carrybar, vrroomruntime_builtin{{/str}}">
+                <button type="button" class="btn btn-sm btn-light" data-carry="turnleft">{{#str}}carrybarturnleft, vrroomruntime_builtin{{/str}}</button>
+                <button type="button" class="btn btn-sm btn-light" data-carry="turnright">{{#str}}carrybarturnright, vrroomruntime_builtin{{/str}}</button>
+                <button type="button" class="btn btn-sm btn-light" data-carry="tiltaway">{{#str}}carrybartiltaway, vrroomruntime_builtin{{/str}}</button>
+                <button type="button" class="btn btn-sm btn-light" data-carry="tiltback">{{#str}}carrybartiltback, vrroomruntime_builtin{{/str}}</button>
+                <button type="button" class="btn btn-sm btn-light" data-carry="rollleft">{{#str}}carrybarrollleft, vrroomruntime_builtin{{/str}}</button>
+                <button type="button" class="btn btn-sm btn-light" data-carry="rollright">{{#str}}carrybarrollright, vrroomruntime_builtin{{/str}}</button>
+                <button type="button" class="btn btn-sm btn-light" data-carry="nearer">{{#str}}carrybarnearer, vrroomruntime_builtin{{/str}}</button>
+                <button type="button" class="btn btn-sm btn-light" data-carry="further">{{#str}}carrybarfurther, vrroomruntime_builtin{{/str}}</button>
+                <button type="button" class="btn btn-sm btn-light" data-carry="up">{{#str}}carrybarup, vrroomruntime_builtin{{/str}}</button>
+                <button type="button" class="btn btn-sm btn-light" data-carry="down">{{#str}}carrybardown, vrroomruntime_builtin{{/str}}</button>
+                <button type="button" class="btn btn-sm btn-light" data-carry="push">{{#str}}carrybarpush, vrroomruntime_builtin{{/str}}</button>
+                <button type="button" class="btn btn-sm btn-light" data-carry="put">{{#str}}carrybarput, vrroomruntime_builtin{{/str}}</button>
+                <button type="button" class="btn btn-sm btn-light" data-carry="drop">{{#str}}carrybardrop, vrroomruntime_builtin{{/str}}</button>
+            </div>
             <div class="d-flex gap-2 position-absolute bottom-0 start-50 translate-middle-x mb-3 vrroom-standup">
                 <button type="button" class="btn btn-light shadow d-none" data-action="vrroom-stand-up">{{#str}}seatstandup, vrroomruntime_builtin{{/str}}</button>
                 <button type="button" class="btn btn-light shadow d-none" data-action="vrroom-see-yourself" aria-pressed="false">{{#str}}seatseeyourself, vrroomruntime_builtin{{/str}}</button>
@@ -300,8 +315,13 @@
                     <li><span class="vrroom-guide-keys"><kbd>Q</kbd> <kbd>E</kbd></span> {{#str}}guidekeysstep, vrroomruntime_builtin{{/str}}</li>
                     <li><span class="vrroom-guide-keys"><kbd>R</kbd></span> {{#str}}guidekeysrun, vrroomruntime_builtin{{/str}}</li>
                     <li data-guide-fly><span class="vrroom-guide-keys"><kbd>F</kbd></span> {{#str}}guidekeysflyland, vrroomruntime_builtin{{/str}}</li>
-                    <li data-guide-carry class="d-none"><span class="vrroom-guide-keys"><kbd>E</kbd></span> {{#str}}guidekeyscarry, vrroomruntime_builtin{{/str}}</li>
+                    <li data-guide-carry class="d-none"><span class="vrroom-guide-keys"><kbd>X</kbd></span> {{#str}}guidekeyscarry, vrroomruntime_builtin{{/str}}</li>
+                    <li data-guide-carry class="d-none"><span class="vrroom-guide-keys"><kbd>J</kbd> <kbd>L</kbd> <kbd>I</kbd> <kbd>K</kbd> <kbd>U</kbd> <kbd>O</kbd></span> {{#str}}guidekeysholdturn, vrroomruntime_builtin{{/str}}</li>
+                    <li data-guide-carry class="d-none"><span class="vrroom-guide-keys"><kbd>,</kbd> <kbd>.</kbd> <kbd>Y</kbd> <kbd>H</kbd></span> {{#str}}guidekeysholdmove, vrroomruntime_builtin{{/str}}</li>
+                    <li data-guide-carry class="d-none"><span class="vrroom-guide-keys"><kbd>V</kbd></span> {{#str}}guidekeyspush, vrroomruntime_builtin{{/str}}</li>
+                    <li data-guide-carry class="d-none"><span class="vrroom-guide-keys"><kbd>P</kbd></span> {{#str}}guidekeyspour, vrroomruntime_builtin{{/str}}</li>
                     <li data-guide-carry class="d-none"><span class="vrroom-guide-keys"><kbd>Backspace</kbd></span> {{#str}}guidekeysdrop, vrroomruntime_builtin{{/str}}</li>
+                    <li data-guide-carry class="d-none">{{#str}}guidedragturn, vrroomruntime_builtin{{/str}}</li>
                     <li data-guide-fly><span class="vrroom-guide-keys"><kbd>G</kbd></span> {{#str}}guidekeysfly, vrroomruntime_builtin{{/str}}</li>
                     <li data-guide-fly><span class="vrroom-guide-keys"><kbd>Space</kbd> <kbd>C</kbd></span> {{#str}}guidekeysrise, vrroomruntime_builtin{{/str}}</li>
                     <li><span class="vrroom-guide-keys"><kbd>Home</kbd></span> {{#str}}guidekeyshome, vrroomruntime_builtin{{/str}}</li>
@@ -317,6 +337,7 @@
                     <li>{{#str}}guidepanoramadrag, vrroomruntime_builtin{{/str}}</li>
                     <li>{{#str}}guidetapfloor, vrroomruntime_builtin{{/str}}</li>
                     <li>{{#str}}guidetapopen, vrroomruntime_builtin{{/str}}</li>
+                    <li class="d-none" data-guide-carry>{{#str}}guidecarrytap, vrroomruntime_builtin{{/str}}</li>
                     <li class="d-none" data-guide-slide>{{#str}}guideslidetap, vrroomruntime_builtin{{/str}}</li>
                     <li class="d-none" data-guide-seat>{{#str}}guideseattap, vrroomruntime_builtin{{/str}}</li>
                 </ul>

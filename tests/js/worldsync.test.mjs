@@ -27,7 +27,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createWorldSync, stateKeys, stateFromKeys, chunks, pack, JOIN_WAIT, HOLD_TIMEOUT, FULL_MS, SEND_MS,
-    MESSAGES_PER_TURN, MAX_HELD, MOVE_REACH, LOST_GRACE} from '../../runtime/builtin/amd/src/live/worldsync.js';
+    MESSAGES_PER_TURN, MAX_HELD, MOVE_REACH, LOST_GRACE, LINK_WAIT, TALK_LEAVE}
+    from '../../runtime/builtin/amd/src/live/worldsync.js';
 import {chooseDriver, STALE} from '../../runtime/builtin/amd/src/live/driver.js';
 import {encode, decode, LIMITS} from '../../runtime/builtin/amd/src/live/codec.js';
 
@@ -94,8 +95,9 @@ const fakePhysics = (keys) => {
 };
 
 /**
- * A stand-in for the live controller with the real driver rule: o {self, others: [peer ids in the room], actorsat:
- * {peerid: ms}, kinds, selfkind, joinedat, shares, clock}.
+ * A stand-in for the live controller with the real driver rule: o {self, others: [peer ids in the room], unlinked:
+ * [peer ids listed whose link or state has not arrived], actorsat: {peerid: ms}, kinds, selfkind, joinedat, shares,
+ * clock}. Like the controller, back from not ready it follows for a moment only when someone else is listed.
  *
  * @param {Object} o
  * @returns {Object}
@@ -111,13 +113,14 @@ const fakeLive = (o) => {
         selfKind: () => o.selfkind || 'attempt',
         joinedAt: () => o.joinedat || 0,
         peerIdsIn: () => o.others.slice(),
+        unlinkedPeerIdsIn: () => (o.unlinked || []).slice(),
         peersIn: () => o.others.length,
         peerKind: (peerid) => (o.kinds || {})[peerid] || 'attempt',
         setNotReady(on) {
             if (l.notready !== !!on) {
                 l.notready = !!on;
                 if (!on) {
-                    l.backat = o.clock.t;
+                    l.backat = o.others.length || (o.unlinked || []).length ? o.clock.t : 0;
                 }
             }
         },
@@ -224,7 +227,11 @@ test('I1 and I5: long ids and many bodies fit the codec, at most a share of mess
     assert.ok(turns.every((n) => n <= MESSAGES_PER_TURN), JSON.stringify(turns));
     const bodies = new Set(live.sent.flatMap((m) => (m.b || []).map((b) => b[0])));
     assert.equal(bodies.size, 60, 'every body arrived');
-    assert.ok(live.sent.some((m) => m.f === 1 && m.s), 'the full snapshot is marked');
+    // B: the full snapshot is marked on its last message, the one with its last body.
+    const last = live.sent.findIndex((m) => m.f === 1);
+    assert.ok(last >= 0 && Array.isArray(live.sent[last].b), 'the full snapshot is marked');
+    assert.equal(new Set(live.sent.slice(0, last + 1).flatMap((m) => (m.b || []).map((b) => b[0]))).size, 60,
+        'every body before the mark');
     // Holds arrive whole at a follower, even in parts.
     const fclock = {t: clock.t};
     const fo = {self: 'z', others: ['a'], actorsat: {a: fclock.t}, joinedat: fclock.t - 60000, clock: fclock};
@@ -336,7 +343,12 @@ test('M4 and M8: a new room starts at its own version; a newcomer gets everythin
     o.others.push('b');
     clock.t += SEND_MS;
     w.update();
-    assert.ok(live.sent.slice(before).some((m) => m.f === 1), 'a full snapshot as soon as someone comes in');
+    assert.ok(live.sent.slice(before).some((m) => m.s), 'a full snapshot starts as soon as someone comes in');
+    for (let i = 0; i < 3; i++) {
+        clock.t += SEND_MS;
+        w.update();
+    }
+    assert.ok(live.sent.slice(before).some((m) => m.f === 1), 'and is marked complete once its body has gone');
     // A follower's first version is the room's, not a reset.
     const fo = {self: 'z', others: ['a'], actorsat: {a: clock.t}, clock: clock, joinedat: clock.t - 60000};
     const f = sync(fakePhysics(['ball']), fakeLive(fo), clock, {onReset: () => resets.push(2)});
@@ -390,4 +402,279 @@ test('M7: the shared state keys go both ways, with no prototype; lists split int
     assert.deepEqual({...back.fills}, {'bucket#2': 1});
     assert.equal(back.plates.constructor, undefined, 'a plate called "constructor" is not pressed');
     assert.deepEqual(chunks([1, 2, 3, 4, 5], 2), [[1, 2], [3, 4], [5]]);
+});
+
+test('the built-in mesh carries world messages, so a live room on it shares one world', async() => {
+    const {createMeshTransport} = await import('../../runtime/builtin/amd/src/live/mesh.js');
+    const mesh = createMeshTransport({}, {});
+    assert.equal(mesh.hasFeature('world1'), true);
+});
+
+/**
+ * A stand-in for characters.js: one character, 'guide', at [2, 0, 3], with the driver's talker record (keepTalkers as
+ * the real one: a predicate or a set) and what a follower was told.
+ *
+ * @param {Array[]} [shared] sharedState()
+ * @returns {Object}
+ */
+const fakeCharacters = (shared = [['guide', 0, '']]) => {
+    const talkers = new Map();
+    const applied = [];
+    return {
+        talkers: talkers,
+        applied: applied,
+        knows: (id) => id === 'guide',
+        placeOf: () => [2, 0, 3],
+        talkerOf: (id) => talkers.get(id) || '',
+        setTalker(id, who, on) {
+            if (on && !talkers.has(id)) {
+                talkers.set(id, who);
+            } else if (!on && talkers.get(id) === who) {
+                talkers.delete(id);
+            }
+        },
+        keepTalkers(keep) {
+            const stays = typeof keep === 'function' ? keep : (who) => keep.has(who);
+            talkers.forEach((who, id) => {
+                if (who !== 'me' && !stays(who, id)) {
+                    talkers.delete(id);
+                }
+            });
+        },
+        sharedState: () => shared,
+        applyShared: (list, self) => applied.push([list, self]),
+    };
+};
+
+test('A: a newcomer keeps waiting while the roster lists someone whose link has not arrived, up to LINK_WAIT', () => {
+    const clock = {t: 1e6};
+    // b drives the room, but its link to the newcomer a (a < b) takes longer than the join wait.
+    const o = {self: 'a', others: [], unlinked: ['b'], joinedat: clock.t, clock: clock};
+    const live = fakeLive(o);
+    const w = sync(fakePhysics(['ball']), live, clock);
+    run(w, clock, JOIN_WAIT + STALE + 500);
+    assert.equal(w.isAuthority(), false, 'b may be the driver: a does not drive its fresh room');
+    assert.equal(live.notready, true);
+    // The link and b's state arrive, then its full snapshot.
+    o.unlinked = [];
+    o.others = ['b'];
+    o.actorsat = {b: clock.t};
+    w.receive('b', {t: 'w', sc: 'room1', n: 1, s: {'room:v': 5}, h: []});
+    w.update();
+    assert.equal(live.notready, true, 'the state alone is not the whole room');
+    w.receive('b', {t: 'w', sc: 'room1', n: 2, b: [['ball', 1, 1, 1, 0, 0, 0, 1, 0]], f: 1});
+    w.update();
+    assert.equal(live.notready, false, 'the room has arrived whole');
+    o.actorsat.b = 0;
+    run(w, clock, STALE + 100);
+    assert.equal(w.isAuthority(), true);
+    assert.equal(w.version(), 5, "it drives the room it was given, at the room's version");
+    // A link that never comes: the wait ends after LINK_WAIT.
+    const o2 = {self: 'a', others: [], unlinked: ['b'], joinedat: clock.t, clock: clock};
+    const live2 = fakeLive(o2);
+    const w2 = sync(fakePhysics(['ball']), live2, clock);
+    run(w2, clock, LINK_WAIT - 100);
+    assert.equal(w2.isAuthority(), false);
+    run(w2, clock, 200 + STALE + 100);
+    assert.equal(w2.isAuthority(), true, 'bounded by the mesh link timeout');
+    // Once it has driven this room, someone new in the roster does not make it wait again.
+    o2.unlinked = ['c'];
+    w2.update();
+    assert.equal(w2.isAuthority(), true, 'a browser that drove the room is exempt');
+    assert.equal(live2.notready, false);
+});
+
+test('B: a newcomer counts the room as had only on the mark of the last message of a full snapshot', () => {
+    const clock = {t: 1e6};
+    const keys = Array.from({length: 200}, (_, i) => 'g-' + String(i).padStart(8, '0') + '-0849-4aa8-beb9-660d4ecb618e');
+    const o = {self: 'a', others: ['z'], clock: clock, joinedat: clock.t - 60000};
+    const live = fakeLive(o);
+    const w = sync(fakePhysics(keys), live, clock);
+    settle(w, clock);
+    for (let i = 0; i < 12; i++) {
+        clock.t += SEND_MS;
+        w.update();
+    }
+    const last = live.sent.findIndex((m) => m.f === 1);
+    assert.ok(last > 2, 'the mark comes after the state, the holds and many bodies');
+    const snapshot = live.sent.slice(0, last + 1);
+    assert.equal(new Set(snapshot.flatMap((m) => (m.b || []).map((b) => b[0]))).size, 200);
+    // The follower: not ready through every message before the mark, ready with it.
+    const fclock = {t: clock.t};
+    const fo = {self: 'z', others: ['a'], actorsat: {a: fclock.t}, joinedat: fclock.t, clock: fclock};
+    const flive = fakeLive(fo);
+    const f = sync(fakePhysics(keys), flive, fclock);
+    f.update();
+    snapshot.slice(0, -1).forEach((m) => {
+        f.receive('a', m);
+        f.update();
+        assert.equal(flive.notready, true);
+    });
+    f.receive('a', snapshot.at(-1));
+    f.update();
+    assert.equal(flive.notready, false);
+    // A mark heard without the state before it (the tail of a snapshot begun before this browser could hear it).
+    const g = fakeLive(Object.assign({}, fo, {self: 'y'}));
+    const gs = sync(fakePhysics(keys), g, fclock);
+    gs.update();
+    gs.receive('a', snapshot.at(-1));
+    gs.update();
+    assert.equal(g.notready, true);
+});
+
+test('C: a live room with characters and no physical things shares whom they face', () => {
+    const clock = {t: 1e6};
+    const o = {self: 'a', others: ['z'], clock: clock, joinedat: clock.t - 60000};
+    const live = fakeLive(o);
+    // No physics at all (a room without physical things), and the driver's characters face it.
+    const w = sync(null, live, clock, {characters: fakeCharacters([['guide', 30, 'me']])});
+    settle(w, clock);
+    assert.equal(w.isAuthority(), true);
+    for (let i = 0; i < 4; i++) {
+        clock.t += SEND_MS;
+        w.update();
+    }
+    const c = live.sent.filter((m) => m.c);
+    assert.ok(c.length >= 1, 'the driver sends the characters');
+    assert.deepEqual(c[0].c, [['guide', 30, 'a', '']], "'me' goes out as the driver's peer id");
+    assert.ok(live.sent.some((m) => m.f === 1), 'its full snapshot is complete with no bodies');
+    // The follower (with a physics that has no bodies loaded) takes it, and is ready after it.
+    const fclock = {t: clock.t};
+    const fo = {self: 'z', others: ['a'], actorsat: {a: fclock.t}, joinedat: fclock.t, clock: fclock};
+    const flive = fakeLive(fo);
+    const characters = fakeCharacters();
+    const f = sync(fakePhysics([]), flive, fclock, {characters: characters});
+    f.update();
+    live.sent.forEach((m) => f.receive('a', m));
+    f.update();
+    assert.deepEqual(characters.applied[0], [[['guide', 30, 'a', '']], 'z']);
+    assert.equal(flive.notready, false);
+});
+
+test('D: a holder whose link is down keeps the thing for HOLD_TIMEOUT; one in another room gives it back at once', () => {
+    const clock = {t: 1e6};
+    const physics = fakePhysics(['ball', 'crate']);
+    const o = {self: 'a', others: ['b', 'c'], clock: clock, joinedat: clock.t - 60000};
+    const w = sync(physics, fakeLive(o), clock);
+    settle(w, clock);
+    assert.equal(w.isAuthority(), true);
+    // c's link goes down for a moment while it holds the crate; the ball's holder is in another room.
+    physics.take('crate', 'c');
+    physics.take('ball', 'elsewhere');
+    o.others = ['b'];
+    o.unlinked = ['c'];
+    clock.t += SEND_MS;
+    w.update();
+    assert.equal(physics.get('ball').holder, '', 'in another room (not listed here): back at once');
+    assert.equal(physics.get('crate').holder, 'c', 'a link down for a moment: kept');
+    run(w, clock, HOLD_TIMEOUT + 200);
+    assert.equal(physics.get('crate').holder, '', 'still silent after HOLD_TIMEOUT: dropped');
+});
+
+test('F: a talker says so again when the authority changes, and a new authority takes its own talk', () => {
+    const clock = {t: 1e6};
+    const o = {self: 'z', others: ['a', 'b'], actorsat: {a: clock.t, b: clock.t}, clock: clock, joinedat: clock.t - 60000};
+    const live = fakeLive(o);
+    const characters = fakeCharacters();
+    const w = sync(fakePhysics([]), live, clock, {characters: characters});
+    w.update();
+    w.talk('guide', true);
+    const talks = () => live.sent.filter((m) => (m.i || []).some((i) => i[0] === 'talk' && i[1] === 'guide' && i[2] === 1));
+    assert.equal(talks().length, 1);
+    clock.t += 100;
+    o.actorsat.b = clock.t;
+    w.update();
+    assert.equal(talks().length, 1, 'same authority: not again at once');
+    // a goes quiet: b is the authority now, and is told.
+    clock.t += STALE + 10;
+    o.actorsat.b = clock.t;
+    assert.equal(live.worldDriver(), 'b');
+    w.update();
+    assert.equal(talks().length, 2);
+    // This browser itself takes over: its own talk is the record's.
+    o.others = [];
+    o.unlinked = [];
+    run(w, clock, STALE + 100);
+    assert.equal(w.isAuthority(), true);
+    assert.equal(characters.talkerOf('guide'), 'me');
+});
+
+test('01 M2: a talker who walks away or leaves loses the character; one whose link is down keeps it', () => {
+    const clock = {t: 1e6};
+    const characters = fakeCharacters();
+    let bfeet = [1, 0, 3];
+    const o = {self: 'a', others: ['b'], unlinked: [], clock: clock, joinedat: clock.t - 60000};
+    const w = sync(fakePhysics([]), fakeLive(o), clock, {characters: characters, whereIs: (p) => (p === 'b' ? bfeet : null)});
+    settle(w, clock);
+    w.receive('b', {t: 'w', sc: 'room1', n: 1, i: [['talk', 'guide', 1]]});
+    assert.equal(characters.talkerOf('guide'), 'b');
+    // Within TALK_LEAVE: kept.
+    bfeet = [2 + TALK_LEAVE - 0.5, 0, 3];
+    clock.t += SEND_MS;
+    w.update();
+    assert.equal(characters.talkerOf('guide'), 'b');
+    // Walked away: lost.
+    bfeet = [2 + TALK_LEAVE + 1, 0, 3];
+    clock.t += SEND_MS;
+    w.update();
+    assert.equal(characters.talkerOf('guide'), '');
+    // Back near, talking again; the link drops for a moment: kept; gone from the roster: lost.
+    bfeet = [1, 0, 3];
+    w.receive('b', {t: 'w', sc: 'room1', n: 2, i: [['talk', 'guide', 1]]});
+    o.others = [];
+    o.unlinked = ['b'];
+    clock.t += SEND_MS;
+    w.update();
+    assert.equal(characters.talkerOf('guide'), 'b');
+    o.unlinked = [];
+    clock.t += SEND_MS;
+    w.update();
+    assert.equal(characters.talkerOf('guide'), '');
+});
+
+test('a gesture is sent once: not again in the next change, nor in a full snapshot for a late joiner', () => {
+    const clock = {t: 1e6};
+    const characters = fakeCharacters();
+    const o = {self: 'a', others: ['b'], clock: clock, joinedat: clock.t - 60000};
+    const live = fakeLive(o);
+    const w = sync(fakePhysics([]), live, clock, {characters: characters, whereIs: () => [1, 0, 3]});
+    settle(w, clock);
+    w.receive('b', {t: 'w', sc: 'room1', n: 1, i: [['talk', 'guide', 1]]});
+    w.receive('b', {t: 'w', sc: 'room1', n: 2, i: [['set', 'gesture:guide', 'nod-4']]});
+    run(w, clock, FULL_MS * 2);
+    const nods = live.sent.filter((m) => (m.c || []).some((c) => c[3] === 'nod-4'));
+    assert.equal(nods.length, 1, JSON.stringify(live.sent.filter((m) => m.c)));
+    assert.ok(live.sent.filter((m) => m.c).at(-1).c.every((c) => c[3] === ''));
+});
+
+test('G: alone in the live room, a visitor drives its room at once', () => {
+    const clock = {t: 1e6};
+    const o = {self: 'z', others: [], unlinked: [], clock: clock, joinedat: clock.t};
+    const live = fakeLive(o);
+    const w = sync(fakePhysics(['ball']), live, clock);
+    w.enterRoom();
+    w.update();
+    assert.equal(w.isAuthority(), true, 'no join wait');
+    assert.equal(live.notready, false);
+    assert.equal(live.worldDriver(), 'z', 'and no moment of following');
+});
+
+test('I5: the mesh takes world messages and ordinary states in their own shares, above what a driver sends', async() => {
+    const {Link, MAX_WORLD_PER_SECOND, MAX_PLAIN_STATE_PER_SECOND} =
+        await import('../../runtime/builtin/amd/src/live/mesh.js');
+    const link = {worldtimes: [], plaintimes: []};
+    const accept = (now, world) => Link.prototype.acceptKind.call(link, now, world);
+    let worlds = 0;
+    for (let i = 0; i < 100; i++) {
+        worlds += accept(1000 + i, true) ? 1 : 0;
+    }
+    assert.equal(worlds, MAX_WORLD_PER_SECOND, 'a flood of world messages is cut at its share');
+    let plain = 0;
+    for (let i = 0; i < 100; i++) {
+        plain += accept(1100 + i, false) ? 1 : 0;
+    }
+    assert.equal(plain, MAX_PLAIN_STATE_PER_SECOND, 'ordinary states still get theirs');
+    assert.equal(accept(2100, true), true, 'a second later the share is back');
+    // A driver stays under both the mesh's share and a companion's sustained 30 a second.
+    assert.ok(MESSAGES_PER_TURN * 1000 / SEND_MS < Math.min(MAX_WORLD_PER_SECOND, 30));
 });

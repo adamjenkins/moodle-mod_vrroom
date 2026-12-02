@@ -137,14 +137,15 @@ export const settingsOf = (thing, scene = {}) => {
 };
 
 /**
- * The rotation nearest to q that is upright and turned a whole number of right angles about the up axis, when q is
- * within SNAP_DEGREES of it (lying on a side counts as square too); else null.
+ * The square rotation nearest to q (one of the 24 that map the axes onto the axes: upright, on a side or on end,
+ * turned a whole number of right angles), when q is within `within` degrees of it; else null.
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object} q THREE.Quaternion
+ * @param {number} [within] Degrees (SNAP_DEGREES; 180 always snaps).
  * @returns {Object|null} THREE.Quaternion
  */
-export const snapSquare = (THREE, q) => {
+export const snapSquare = (THREE, q, within = SNAP_DEGREES) => {
     // Every rotation that maps the axes onto the axes (24 of them): the one nearest q.
     const axes = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
     let best = null;
@@ -169,8 +170,7 @@ export const snapSquare = (THREE, q) => {
     });
     // The angle between q and the best square rotation, about any axis.
     const angle = 2 * Math.acos(Math.min(1, bestdot)) * 180 / Math.PI;
-    if (angle > SNAP_DEGREES) {
-        // Square about the up axis only: keep the tilt as it is is not calm; turn it to the nearest right angle.
+    if (angle > within) {
         return null;
     }
     return best.dot(q) < 0 ? best.set(-best.x, -best.y, -best.z, -best.w) : best;
@@ -903,14 +903,9 @@ export const createPhysics = (THREE, options = {}) => {
             e.holder = '';
             const q = e.object.quaternion.clone();
             if (e.settings.calm) {
-                const square = snapSquare(THREE, q);
-                if (square) {
-                    q.copy(square);
-                } else {
-                    // Calm things are at least set upright about the up axis.
-                    const euler = new THREE.Euler().setFromQuaternion(q, 'YXZ');
-                    q.setFromEuler(new THREE.Euler(0, Math.round(euler.y / (Math.PI / 2)) * (Math.PI / 2), 0, 'YXZ'));
-                }
+                // Calm things (rods) go to the nearest square orientation: stood on end or laid flat, whichever is
+                // nearer to how they were held. Other things keep the orientation they were held in exactly.
+                q.copy(snapSquare(THREE, q, 180));
             }
             const p = e.object.position.clone();
             if (Array.isArray(how.put) && how.put.length === 3) {

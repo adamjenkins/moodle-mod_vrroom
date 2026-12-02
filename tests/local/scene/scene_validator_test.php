@@ -670,6 +670,8 @@ JSON
             'set.count above the copy-key bound' => [['set' => ['count' => 100000, 'spacing' => [0, 0, 0]]],
                 'copy-key format\'s bound'],
             'last copy beyond 1000 m' => [['set' => ['count' => 2000, 'spacing' => [1, 0, 0]]], 'coordinate bound'],
+            // p-1 stands at x -4.5: copy 996 (the last of 997) at -1000.5.
+            'last copy just beyond 1000 m' => [['set' => ['count' => 997, 'spacing' => [-1, 0, 0]]], 'coordinate bound'],
             'mass beyond a 32-bit float' => [['mass' => 1e39], 'mass is too large'],
             'friction beyond a 32-bit float' => [['friction' => 1e39], $f32],
             'fillmass beyond a 32-bit float' => [['container' => ['fillmass' => 1e39]], 'fillmass is too large'],
@@ -702,6 +704,16 @@ JSON
             'set' => ['count' => 99999, 'spacing' => [0.01, 0, 0]], 'container' => ['capacity' => 3, 'fillmass' => 2]];
         $scene['props'][] = ['id' => 'p-2', 'shape' => 'box', 'position' => [0, 0, 0], 'size' => [1, 0.1, 1],
             'physics' => ['body' => 'fixed', 'plate' => ['weight' => 2, 'opens' => ['p-1']]]];
+        $this->assertSame([], scene_validator::validate($scene));
+    }
+
+    /**
+     * A set is measured to its last copy, at spacing x (count - 1): p-1 at x -4.5 with 996 copies 1 m apart ends at
+     * -999.5, within the bound (spacing x count would have put it at -1000.5 and refused it).
+     */
+    public function test_physics_set_measured_to_its_last_copy(): void {
+        $scene = self::valid_scene();
+        $scene['props'][0]['physics'] = ['set' => ['count' => 996, 'spacing' => [-1, 0, 0]]];
         $this->assertSame([], scene_validator::validate($scene));
     }
 }

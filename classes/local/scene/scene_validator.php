@@ -541,12 +541,12 @@ final class scene_validator {
                 $errors[] = "{$where}.set.count must be at most " . self::MAX_SET_COUNT . ' (the copies are named <id>#1 to '
                     . '<id>#' . self::MAX_SET_COUNT . ' when shared: the copy-key format\'s bound)';
             } else if (!array_key_exists('spacing', $set) || self::check_vector($set['spacing'], "{$where}.set.spacing", $errors)) {
-                // The set reaches position + spacing x count (physics.js: its copies stand up to spacing x (count - 1),
-                // and the physics region is grown to spacing x count), which must be where positions can be shared.
+                // The last copy stands at position + spacing x (count - 1) (physics.js: copy n at spacing x n, n from 1
+                // to count - 1), which must be where positions can be shared.
                 $spacing = $set['spacing'] ?? [0.1, 0, 0];
                 $from = is_array($position) && array_is_list($position) && count($position) === 3 ? $position : [0, 0, 0];
                 foreach ([0, 1, 2] as $axis) {
-                    $last = (float)($from[$axis] ?? 0) + (float)$spacing[$axis] * $set['count'];
+                    $last = (float)($from[$axis] ?? 0) + (float)$spacing[$axis] * ($set['count'] - 1);
                     if (abs($last) > self::MAX_COORDINATE) {
                         $errors[] = "{$where}.set: its last copy is more than " . self::MAX_COORDINATE . ' m from the '
                             . 'centre (the coordinate bound of shared positions): use fewer copies or less spacing';

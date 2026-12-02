@@ -1343,7 +1343,8 @@ class LiveController extends Emitter {
 
     /**
      * This tab went to the background or came back: hidden, it stops sending the actors it drives (they freeze when a
-     * tab stops drawing) so that the next browser takes over; back, it follows for a moment before driving again.
+     * tab stops drawing) so that the next browser takes over; back, it follows for a moment before driving again
+     * (alone in the live room, it drives again at once).
      *
      * @param {boolean} hidden Whether the tab is hidden.
      */
@@ -1355,14 +1356,25 @@ class LiveController extends Emitter {
         if (hidden) {
             this.setActors(null);
         } else {
-            this.tabbackat = Date.now();
+            this.tabbackat = this.backAt();
         }
+    }
+
+    /**
+     * When this browser counts as back for the driver rule: now, or 0 (no moment of following) when nobody else is
+     * listed in the live room, so a lone visitor's room does not stop for it.
+     *
+     * @returns {number} ms
+     */
+    backAt() {
+        const others = this.transport && this.joined ? this.transport.getPeers().length : 0;
+        return others ? Date.now() : 0;
     }
 
     /**
      * This browser cannot drive now, or can again (live/worldsync: its headset is off, its frames are too slow, or it
      * is new to the room and has not had the room's state yet). Like a hidden tab: it stops sending the actors it
-     * drives, the shared rule passes it over, and back, it follows for a moment before driving.
+     * drives, the shared rule passes it over, and back, it follows for a moment before driving (not when alone).
      *
      * @param {boolean} on
      */
@@ -1374,7 +1386,7 @@ class LiveController extends Emitter {
         if (on) {
             this.setActors(null);
         } else {
-            this.tabbackat = Date.now();
+            this.tabbackat = this.backAt();
         }
     }
 
@@ -1481,6 +1493,26 @@ class LiveController extends Emitter {
         return this.transport.getPeers().filter((peer) => {
             const state = this.peerstates.get(peer.peerid);
             return peer.connected !== false && state && state.sc === sceneid;
+        }).map((peer) => peer.peerid);
+    }
+
+    /**
+     * The peer ids of the others listed in the live room whose link, or first state, has not arrived yet, unless their
+     * last state put them in another room: they may be in this one (live/worldsync waits for them before it drives,
+     * and keeps what they hold while their link is down for a moment). The built-in mesh lists a person as soon as
+     * the server's roster does, unconnected until their link is up.
+     *
+     * @param {string} sceneid
+     * @returns {string[]}
+     */
+    unlinkedPeerIdsIn(sceneid) {
+        if (!this.joined || !this.transport) {
+            return [];
+        }
+        return this.transport.getPeers().filter((peer) => {
+            const state = this.peerstates.get(peer.peerid);
+            const linked = peer.connected !== false && !!state;
+            return !linked && (!state || state.sc === sceneid);
         }).map((peer) => peer.peerid);
     }
 
