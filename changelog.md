@@ -3,9 +3,21 @@
 All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.2.5] - 2026-12-02
+
+Version 2026120200 (the bundled `vrroomruntime_builtin` 0.2.5 too; the other sub-plugins are unchanged).
+
+### Removed
+- Avatar tattoos, completely (owner, 2026-12-02, after consulting on cultural grounds: "let's lose the tattoos from VR
+  avatar completely"): the `avatartattoo` module of the built-in viewer is gone, with both its sets (the general
+  designs and the traditional cultural ones). The appearance keys `tattoo1` to `tattoo4` (with their `at`, `size` and
+  `ink`) are no longer allowed, so `cleanAppearance()` drops them like any unknown key: a saved look, or one sent by an
+  older client in a live room, that names them is drawn without them, with no error.
 
 ### Added
+- Two neckwear choices for avatars, in the jewellery group: `pounamu`, a plain pounamu (New Zealand greenstone) toki,
+  an adze-blade shape in a deep green with a satin finish, and `bone`, a plain bone drop, each on a dark cord. Plain
+  forms only: no figure and no carved pattern. `local_vravatar` 0.2.4 offers them in its designer.
 - A twelfth built-in room, **Campsite** (`environments/builtin`, category Outdoors): a riverside camp in a mountain
   valley with tents, a campfire, a kitchen shelter, a ranger's hut, a first-aid gazebo and a jetty, a footbridge and a
   ford across the river, and a track up the hill to a lookout; 13 stations and four role-play pairs (camp briefing,

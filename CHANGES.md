@@ -1,22 +1,26 @@
 # Changes
 
-## 0.2.4 (2026-12-01) — BETA
+## 0.2.5 (2026-12-02) — BETA
 
-VR room is now beta: the code of 0.2.3, marked beta, with the off-site package checker moved out of the package.
-Needs Moodle 5.2 or 5.3. Upgrade VR room first; the other VR room plugins' current releases work with it unchanged.
+Needs Moodle 5.2 or 5.3. Upgrade VR room first, then VR avatar (`local_vravatar` 0.2.4 needs this release).
 
 ### New and changed
 
-- **Maturity: beta**, for VR room and its bundled parts (the built-in viewer, the templates and "Particles in a box").
-- **The package checker is no longer in the plugin package**: `tools/vrpack-check.php`, which checks a room or exhibit
-  package on your own computer, is now only in VR room's source repository (get it with `git clone`; the maker's guide
-  says how). It stands in for a few of Moodle's own functions to run without a site, which a plugin installed on a site
-  should not carry. Nothing on a site used it.
+- **Avatar tattoos are gone.** After consultation on cultural grounds they have been removed completely. Avatars that
+  had tattoos keep the rest of their look.
+- **Two new pendants for avatars:** a pounamu (New Zealand greenstone) toki and a plain bone pendant, each on a cord,
+  in plain forms with no carving. VR avatar 0.2.4 offers them.
+- **A new built-in room, Campsite** (under Outdoors): a riverside camp in a mountain valley, with tents, a campfire, a
+  kitchen shelter, a ranger's hut, a first-aid gazebo and a jetty, a footbridge and a ford across the river, and a track
+  up the hill to a lookout. It has 13 places for stations and four role-play pairs (camp briefing, ranger, first aid,
+  cooking).
 
 ### Known gaps
 
-- **0.2.3's changes have not been tried in a headset yet.** They were tested in desktop browsers (and phone-size
-  views); headset testing started with 0.2.1.
+- **0.2.3's to 0.2.5's changes have not been tried in a headset yet.** They were tested in desktop browsers (and
+  phone-size views); headset testing started with 0.2.1.
+- **A person's conversation bubble can cover the left end of the room's toolbar** (seen at one desktop size); to be
+  fixed in a later release.
 - **Voice through the companion service at lecture size is unproved.** Live rooms through the companion were tested with
   two or three people, not tens.
 - **On Moodle 5.2, live rooms have had no testing with several people;** the testing was on 5.3.
@@ -37,5 +41,4 @@ Needs Moodle 5.2 or 5.3. Upgrade VR room first; the other VR room plugins' curre
   people in a live room, were not yet seen in a real room.
 - **A room holds at most 20 people (characters)**, so a big audience is 20 at most.
 
-For what 0.2.3 changed (seated avatars, one person a seat, smoother walking and the release check's security fixes),
-see `changelog.md`.
+For what earlier releases changed, see `changelog.md`.

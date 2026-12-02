@@ -464,7 +464,7 @@ git clone https://github.com/adamjenkins/moodle-mod_vrroom.git
 php moodle-mod_vrroom/tools/vrpack-check.php my-pump-1.0.0.vrpack
 ```
 
-Check out the tag of the VR room version your site runs (for example `git -C moodle-mod_vrroom checkout v0.2.4`), so the checker gives that
+Check out the tag of the VR room version your site runs (for example `git -C moodle-mod_vrroom checkout v0.2.5`), so the checker gives that
 version's answers.
 
 If all is well:
