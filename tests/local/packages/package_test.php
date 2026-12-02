@@ -139,7 +139,7 @@ final class package_test extends \advanced_testcase {
      * A maker may keep every right to an uploaded room (owner, 2026-12-02): the package is read with a short LICENSE
      * statement, kept in an activity, the site library and a duplicate of the activity, and wherever its credit is
      * shown (the viewer's credits, the room editor, the room picker, the library and the activity's package list) it
-     * says "All rights reserved". A licence that is neither that nor one of the three Creative Commons ones is refused.
+     * says "All rights reserved".
      */
     public function test_all_rights_reserved_package(): void {
         $this->resetAfterTest();
@@ -180,18 +180,47 @@ final class package_test extends \advanced_testcase {
         $opendef = environment_registry::get(environment_registry::PACKAGE_PREFIX . $open->id . '/cafe-bar');
         $this->assertSame($opendef['credit'], environment_registry::credit_line($opendef));
 
-        foreach (['CC-BY-NC-4.0', 'all rights reserved', 'Proprietary', ''] as $unknown) {
-            $this->assertStringContainsString(
-                'package.json [licence]: must be one of CC0-1.0, CC-BY-4.0, CC-BY-SA-4.0, All-rights-reserved',
-                $this->refusal($this->licensed($unknown, "All rights reserved.\n"))
-            );
-        }
+        $this->assertSame('CC0-1.0', package_store::licence($open));
+        $this->assertStringContainsString('https://creativecommons.org/publicdomain/zero/1.0/',
+            package_store::licence_html($open));
     }
 
     /**
-     * The command-line export keeps a room's licence: all rights reserved stays so, the three Creative Commons
-     * licences are named with their address, and a licence a package cannot carry is not exported (it was written as
-     * CC-BY-4.0 before).
+     * A package's licence is its maker's statement, not one of a list (owner, 2026-12-02: "respect the freedoms of
+     * people who are running the software"): an id VR room does not know, or the maker's own words, is accepted, kept
+     * as written and shown as written (escaped); only an empty, over-long, control-character or markup value is
+     * refused.
+     */
+    public function test_any_licence_the_maker_states(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        foreach (['CC-BY-NC-4.0', 'GPL-3.0-or-later', 'Free for schools & colleges, © 2026 Ana Silva'] as $licence) {
+            $zip = $this->licensed($licence, "The terms.\n");
+            $read = package_reader::read($zip, make_request_directory());
+            $this->assertTrue($read['ok'], $licence . ': ' . json_encode($read['errors']));
+            $this->assertSame($licence, $read['room']['licence']);
+            $row = package_store::get(package_store::upload($zip, 0, 2)['id']);
+            $this->assertSame($licence, package_store::licence_label($row));
+            $this->assertSame(s($licence), package_store::licence_html($row));
+            $def = environment_registry::get(environment_registry::PACKAGE_PREFIX . $row->id . '/cafe-bar');
+            $this->assertSame($licence, $def['licence']);
+            $this->assertSame(
+                get_string('creditlicence', 'mod_vrroom', (object)['credit' => rtrim($def['credit'], '.'), 'licence' => $licence]),
+                environment_registry::credit_line($def)
+            );
+        }
+        foreach (['', ' CC-BY-4.0', str_repeat('x', 101), "CC\x07BY", '<b>mine</b>'] as $bad) {
+            $this->assertStringContainsString(
+                'package.json [licence]: must name the package\'s licence',
+                $this->refusal($this->licensed($bad, "The terms.\n"))
+            );
+        }
+        $this->assertTrue(environment_registry::valid_package_licence(str_repeat('é', 100)));
+    }
+
+    /**
+     * The command-line export keeps a room's licence as it is (any other licence was written as CC-BY-4.0 before):
+     * all rights reserved stays so, a licence VR room knows gets its address, any other is named as written.
      */
     public function test_export_keeps_the_licence(): void {
         $this->assertStringStartsWith('All rights reserved', room_exporter::licence_notice('All-rights-reserved'));
@@ -199,9 +228,7 @@ final class package_test extends \advanced_testcase {
             'Licensed under CC-BY-SA-4.0: https://creativecommons.org/licenses/by-sa/4.0/',
             room_exporter::licence_notice('CC-BY-SA-4.0')
         );
-        foreach (['MIT', 'PD', 'CC-BY-3.0', ''] as $other) {
-            $this->assertNull(room_exporter::licence_notice($other));
-        }
+        $this->assertSame('Licensed under MIT.', room_exporter::licence_notice('MIT'));
     }
 
     public function test_external_uri_refused(): void {

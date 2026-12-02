@@ -637,10 +637,9 @@ class mod_vrroom_mod_form extends moodleform_mod {
             return;
         }
         $items = array_map(function ($row) {
-            // A package whose maker keeps every right says so beside its version.
-            $closed = package_store::licence($row) === \mod_vrroom\local\scene\environment_registry::CLOSED_LICENCE;
-            $title = format_string($row->title) . ' (' . s($row->version)
-                . ($closed ? '; ' . s(package_store::licence_label($row)) : '') . ')';
+            // Its licence beside its version, as its maker gave it.
+            $licence = package_store::licence_label($row);
+            $title = format_string($row->title) . ' (' . s($row->version) . ($licence !== '' ? '; ' . s($licence) : '') . ')';
             return html_writer::tag('li', $title . ' ' . html_writer::link(
                 package_store::download_url($row),
                 get_string('packagedownload', 'vrroom'),

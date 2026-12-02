@@ -119,7 +119,8 @@ if (!$rows) {
             . ': ' . format_string($row->title)]
         );
         $table->data[] = [format_string($row->title), s($row->packageid), s($row->version),
-            s(package_store::licence_label($row)), userdate($row->timecreated, get_string('strftimedatetimeshort', 'langconfig')), $download . $button];
+            package_store::licence_html($row), userdate($row->timecreated, get_string('strftimedatetimeshort', 'langconfig')),
+            $download . $button];
     }
     echo html_writer::table($table);
 }

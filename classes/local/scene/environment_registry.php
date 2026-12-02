@@ -62,9 +62,22 @@ final class environment_registry {
     public const NAME_PATTERN = '/^room_[a-z0-9_]{1,60}$/';
     /** @var string[] Room categories, in the order the choice lists show them. */
     public const CATEGORIES = ['learning', 'culture', 'work', 'home', 'historic', 'outdoors', 'scifi', 'other'];
-    /** @var string A room whose maker keeps every right: used where it is put, never handed on as open content. */
+    /** @var string The licence id for a room whose maker keeps every right; shown as "All rights reserved". */
     public const CLOSED_LICENCE = 'All-rights-reserved';
-    /** @var string[] Licences a room may carry. */
+    /** @var array Licence ids shown with their address: id => address. */
+    public const LICENCE_URLS = [
+        'CC0-1.0' => 'https://creativecommons.org/publicdomain/zero/1.0/',
+        'CC-BY-3.0' => 'https://creativecommons.org/licenses/by/3.0/',
+        'CC-BY-4.0' => 'https://creativecommons.org/licenses/by/4.0/',
+        'CC-BY-SA-4.0' => 'https://creativecommons.org/licenses/by-sa/4.0/',
+    ];
+    /** @var int Longest licence an uploaded package may state, in characters. */
+    public const MAX_LICENCE_LENGTH = 100;
+    /**
+     * @var string[] Licences a room of an installed room pack may carry (what was checked for the rooms shipped in
+     * packs). An uploaded package's licence is not held to this list: it is its maker's own statement
+     * (valid_package_licence()).
+     */
     public const LICENCES = ['CC0-1.0', 'PD', 'CC-BY-3.0', 'CC-BY-4.0', 'CC-BY-SA-4.0', 'MPL-2.0', 'MIT', 'Apache-2.0',
         self::CLOSED_LICENCE];
     /** @var int Fewest station anchors of a room. */
@@ -406,12 +419,32 @@ final class environment_registry {
      * @return string plain text, '' when the room has no credit
      */
     public static function credit_line(array $def): string {
-        $credit = rtrim(trim((string)($def['credit'] ?? '')), '.');
-        if (($def['licence'] ?? null) !== self::CLOSED_LICENCE) {
+        $licence = trim((string)($def['licence'] ?? ''));
+        $credit = trim((string)($def['credit'] ?? ''));
+        if ($licence === self::CLOSED_LICENCE) {
+            return $credit === '' ? get_string('licenceallrightsreserved', 'mod_vrroom')
+                : get_string('creditallrightsreserved', 'mod_vrroom', rtrim($credit, '.'));
+        }
+        if ($licence === '' || in_array($licence, self::LICENCES, true)) {
+            // The rooms shipped in packs name their licence in the credit line already.
             return $credit;
         }
-        return $credit === '' ? get_string('licenceallrightsreserved', 'mod_vrroom')
-            : get_string('creditallrightsreserved', 'mod_vrroom', $credit);
+        // An uploaded package's own licence, as its maker wrote it.
+        return get_string('creditlicence', 'mod_vrroom', (object)['credit' => rtrim($credit, '.'), 'licence' => $licence]);
+    }
+
+    /**
+     * Whether a licence is one an uploaded package may state: its maker's own words (an id such as CC-BY-NC-4.0, or a
+     * phrase), 1 to MAX_LICENCE_LENGTH characters of plain text with no control characters and no markup. It is not
+     * held to a list: a maker licenses their work as they choose.
+     *
+     * @param mixed $licence The value of package.json's licence.
+     * @return bool
+     */
+    public static function valid_package_licence($licence): bool {
+        return is_string($licence) && trim($licence) === $licence && $licence !== ''
+            && mb_check_encoding($licence, 'UTF-8') && \core_text::strlen($licence) <= self::MAX_LICENCE_LENGTH
+            && preg_match('~[\p{Cc}<>]~u', $licence) === 0;
     }
 
     /**
@@ -786,7 +819,7 @@ final class environment_registry {
      * @return string[] errors
      */
     public static function check_package_room(string $id, array $room, file_source $files): array {
-        return self::check_room($id, $room, $files);
+        return self::check_room($id, $room, $files, true);
     }
 
     /**
@@ -884,9 +917,10 @@ final class environment_registry {
      * @param string $id room id
      * @param mixed $room room value
      * @param file_source $files where the pack's files are
+     * @param bool $package an uploaded package's room: its licence is its maker's statement, not one of LICENCES
      * @return string[] errors, [] when valid
      */
-    private static function check_room(string $id, $room, file_source $files): array {
+    private static function check_room(string $id, $room, file_source $files, bool $package = false): array {
         if (preg_match(self::ROOM_PATTERN, $id) !== 1) {
             return ['room id must match ' . self::ROOM_PATTERN];
         }
@@ -900,7 +934,12 @@ final class environment_registry {
         if (!in_array($room['category'] ?? null, self::CATEGORIES, true)) {
             $errors[] = 'category must be one of ' . implode(', ', self::CATEGORIES);
         }
-        if (!in_array($room['licence'] ?? null, self::LICENCES, true)) {
+        if ($package) {
+            if (!self::valid_package_licence($room['licence'] ?? null)) {
+                $errors[] = 'licence must be the maker\'s own statement: 1 to ' . self::MAX_LICENCE_LENGTH
+                    . ' characters of plain text';
+            }
+        } else if (!in_array($room['licence'] ?? null, self::LICENCES, true)) {
             $errors[] = 'licence must be one of ' . implode(', ', self::LICENCES);
         }
         $credit = $room['credit'] ?? null;

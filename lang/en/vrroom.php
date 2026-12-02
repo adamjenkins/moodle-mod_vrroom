@@ -50,6 +50,7 @@ $string['completiondetail:objectives'] = 'Complete all required objectives';
 $string['completionobjectives'] = 'Complete all required objectives';
 $string['completionobjectives_help'] = 'The activity is complete when the student finishes an attempt in which every required objective was completed.';
 $string['creditallrightsreserved'] = '{$a}. All rights reserved.';
+$string['creditlicence'] = '{$a->credit}. Licence: {$a->licence}';
 $string['customisednotice'] = 'This room has been changed in the room editor, so the template\'s settings are not shown here.';
 $string['deckbadupload'] = 'That is not a slide deck this screen can take.';
 $string['deckfiles'] = 'Slides';

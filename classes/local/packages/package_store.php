@@ -197,16 +197,29 @@ final class package_store {
     }
 
     /**
-     * A package's licence for people to read: "All rights reserved" (in the user's language) for a closed package,
-     * otherwise its licence id.
+     * A package's licence for people to read: "All rights reserved" (in the user's language) for All-rights-reserved,
+     * otherwise the licence exactly as its maker wrote it.
      *
      * @param \stdClass $row The package.
-     * @return string plain text
+     * @return string plain text (escape it)
      */
     public static function licence_label(\stdClass $row): string {
         $licence = self::licence($row);
         return $licence === environment_registry::CLOSED_LICENCE ? get_string('licenceallrightsreserved', 'mod_vrroom')
             : $licence;
+    }
+
+    /**
+     * A package's licence as HTML: its label, linked to the licence's address when VR room knows it (CC0, CC BY,
+     * CC BY-SA).
+     *
+     * @param \stdClass $row The package.
+     * @return string HTML
+     */
+    public static function licence_html(\stdClass $row): string {
+        $url = environment_registry::LICENCE_URLS[self::licence($row)] ?? null;
+        $label = s(self::licence_label($row));
+        return $url ? \html_writer::link($url, $label) : $label;
     }
 
     /**

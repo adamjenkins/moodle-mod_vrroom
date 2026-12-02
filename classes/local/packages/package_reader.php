@@ -84,12 +84,6 @@ final class package_reader {
     public const TYPES = ['glb' => 'glb', 'jpg' => 'image', 'jpeg' => 'image', 'png' => 'image', 'json' => 'json',
         'md' => 'text'];
 
-    /**
-     * @var string[] Licences a package may carry: three Creative Commons licences, or all rights reserved (the maker's
-     * own content, used where it is uploaded; its LICENSE file may then be a short statement).
-     */
-    public const LICENCES = ['CC0-1.0', 'CC-BY-4.0', 'CC-BY-SA-4.0', environment_registry::CLOSED_LICENCE];
-
     /** @var string[] Subjects a package may list. */
     public const SUBJECTS = ['biology', 'physics', 'chemistry', 'earth', 'astronomy', 'engineering', 'history',
         'languages', 'maths', 'other'];
@@ -463,12 +457,16 @@ final class package_reader {
                 $this->fail('package.json', $key, 'must be a key of lang/en.json (the text itself goes there)');
             }
         }
-        if (!in_array($package['licence'] ?? null, self::LICENCES, true)) {
-            $this->fail('package.json', 'licence', 'must be one of ' . implode(', ', self::LICENCES));
+        // The licence is the maker's own choice, never held to a list (owner, 2026-12-02): an id such as CC-BY-4.0 or
+        // All-rights-reserved, or their own words; its terms are in LICENSE.
+        if (!environment_registry::valid_package_licence($package['licence'] ?? null)) {
+            $this->fail('package.json', 'licence', 'must name the package\'s licence, as you choose it: 1 to '
+                . environment_registry::MAX_LICENCE_LENGTH . ' characters of plain text, such as CC-BY-4.0 or '
+                . environment_registry::CLOSED_LICENCE);
         }
         if (!isset($files['LICENSE'])) {
-            $this->fail('LICENSE', '', 'is missing: the licence text (or, for all rights reserved, a short statement '
-                . 'of it) must be in the package');
+            $this->fail('LICENSE', '', 'is missing: the licence\'s terms (or a short statement of them) must be in the '
+                . 'package');
         }
         $credits = $package['credits'] ?? null;
         if (!is_array($credits) || !array_is_list($credits) || !$credits || count($credits) > 20) {
@@ -524,8 +522,8 @@ final class package_reader {
         $room['preview'] = "rooms/{$id}/preview.jpg";
         $room['bytes'] = isset($files['room.glb']) ? (int)filesize($files['room.glb']) : 0;
         $room['credit'] = implode('; ', $names) ?: 'Unknown';
-        $room['licence'] = in_array($package['licence'] ?? null, environment_registry::LICENCES, true)
-            ? $package['licence'] : 'CC-BY-4.0';
+        // As the maker wrote it: never mapped or defaulted to another licence.
+        $room['licence'] = $package['licence'] ?? null;
         $room['source'] = is_string($package['source'] ?? null) ? $package['source'] : 'https://example.org';
         $source = new package_file_source($id, $files);
         foreach (environment_registry::check_package_room($id, $room, $source) as $error) {

@@ -23,33 +23,26 @@ use mod_vrroom\local\scene\environment_registry;
  * and creature floors, preview and environment picture, its texts from the pack's lang strings, a licence notice,
  * and package.json with the room's manifest keys. A room sound is left out (packages hold no audio).
  *
- * The package carries the room's own licence: a room marked all rights reserved stays so (package.json and LICENSE say
- * it), and a room under a licence a package cannot carry is not exported rather than given another licence.
+ * The package carries the room's own licence as it is, never another one: package.json names it and LICENSE states it
+ * (with the address of a licence VR room knows, or "All rights reserved").
  *
  * @package    mod_vrroom
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 final class room_exporter {
-    /** @var array Licence notices: SPDX id => address. */
-    private const LICENCE_URLS = [
-        'CC0-1.0' => 'https://creativecommons.org/publicdomain/zero/1.0/',
-        'CC-BY-4.0' => 'https://creativecommons.org/licenses/by/4.0/',
-        'CC-BY-SA-4.0' => 'https://creativecommons.org/licenses/by-sa/4.0/',
-    ];
-
     /**
-     * The licence line of an exported package's LICENSE file, or null for a licence a package cannot carry (the room
-     * is then not exported: it is never given another licence).
+     * The licence line of an exported package's LICENSE file: the room's licence as it is.
      *
      * @param string $licence The room's licence.
-     * @return string|null
+     * @return string
      */
-    public static function licence_notice(string $licence): ?string {
+    public static function licence_notice(string $licence): string {
         if ($licence === environment_registry::CLOSED_LICENCE) {
             return 'All rights reserved by its makers. It is not licensed for others to copy or share.';
         }
-        return isset(self::LICENCE_URLS[$licence]) ? "Licensed under {$licence}: " . self::LICENCE_URLS[$licence] : null;
+        $url = environment_registry::LICENCE_URLS[$licence] ?? null;
+        return "Licensed under {$licence}" . ($url ? ": {$url}" : '.');
     }
 
     /**
@@ -68,10 +61,6 @@ final class room_exporter {
         }
         $raw = $found['raw'];
         $licence = (string)($raw['licence'] ?? '');
-        if (self::licence_notice($licence) === null) {
-            return ['ok' => false, 'message' => "{$pack}/{$room} is licensed {$licence}, which a package cannot carry "
-                . '(' . implode(', ', package_reader::LICENCES) . '): not exported'];
-        }
         $dir = $found['dir'] . '/' . dirname($raw['file']);
         $strings = get_string_manager();
         $text = fn($key) => $strings->string_exists($key, $found['component'])
