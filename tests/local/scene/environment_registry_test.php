@@ -356,7 +356,7 @@ final class environment_registry_test extends \advanced_testcase {
 
         // A damaged snapshot is not used.
         $broken = json_decode(json_encode($snapshot), true);
-        $broken['anchors'] = [];
+        $broken['bounds'] = ['min' => [0, 0, 0]];
         $this->assertNull(environment_registry::resolve('testpack/a', $broken));
     }
 
@@ -447,10 +447,10 @@ final class environment_registry_test extends \advanced_testcase {
         $this->assertTrue($missing['small']);
         $this->assertSame($snapshot, environment_registry::snapshot($missing));
 
-        // The same snapshot without its small flag is not a valid layout.
+        // The same snapshot without its small flag is still a valid layout: any number of anchors is (0.2.5).
         $unflagged = json_decode(json_encode($snapshot), true);
         unset($unflagged['small']);
-        $this->assertNull(environment_registry::resolve('testpack/d', $unflagged));
+        $this->assertNotNull(environment_registry::resolve('testpack/d', $unflagged));
 
         $resolved = environment_registry::resolve('testpack/a', $old);
         $this->assertNotNull($resolved);

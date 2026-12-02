@@ -26,8 +26,9 @@ namespace mod_vrroom\local\packages;
  * - a required extension the viewer cannot decode (Draco, Meshopt, KTX2 and anything not in ALLOWED_EXTENSIONS),
  *   with the fix a maker can apply;
  * - a JSON chunk larger than MAX_JSON (PHP decodes it whole).
- * It counts what the advice on phones and headsets is about (package_limits::ADVICE, never a refusal): triangles, draw calls (mesh primitives used by nodes), nodes, animation clips
- * and keyframes, and each embedded image's size (from its PNG or JPEG header) and its decoded memory.
+ * It counts what the advice on phones and headsets is about (package_limits::ADVICE, never a refusal): triangles,
+ * draw calls (mesh primitives used by nodes), nodes, animation clips and keyframes, and each embedded image's size
+ * (from its PNG or JPEG header) and its decoded memory.
  *
  * @package    mod_vrroom
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>

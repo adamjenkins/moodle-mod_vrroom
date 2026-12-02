@@ -80,6 +80,18 @@ final class environment_registry {
      */
     public const LICENCES = ['CC0-1.0', 'PD', 'CC-BY-3.0', 'CC-BY-4.0', 'CC-BY-SA-4.0', 'MPL-2.0', 'MIT', 'Apache-2.0',
         self::CLOSED_LICENCE];
+    /**
+     * @var int Anchors a room is expected to have for the templates' station layouts, 2 when 'small': not enforced since
+     *     0.2.5 (a room may have any number, none included); kept for room packs' own tests (vrroomenv_rooms).
+     */
+    public const MIN_ANCHORS = 4;
+
+    /** @var int See MIN_ANCHORS: the expectation for a room marked 'small'. Not enforced. */
+    public const MIN_ANCHORS_SMALL = 2;
+
+    /** @var int What room packs' own tests take as a room's usual most anchors. Not enforced since 0.2.5. */
+    public const MAX_ANCHORS = 20;
+
     /** @var float Default and largest gallery zone edge in metres (zones are squares centred half an edge in front). */
     public const ZONE_SIZE = 3.0;
     /** @var float Smallest gallery zone edge in metres a room may declare ('zonesize'). */
@@ -1530,7 +1542,8 @@ final class environment_registry {
 
     /**
      * Check a room's flights of stairs (any number), each {name, foot, head, width, nodes}: a unique name, foot
-     * and head inside the bounds with the head higher, a width above 0 m, and a list of node names. A click on a flight takes a visitor all the way up or down it.
+     * and head inside the bounds with the head higher, a width above 0 m, and a list of node names. A click on a flight
+     * takes a visitor all the way up or down it.
      *
      * @param array $room manifest room
      * @param string[] $errors errors, appended to

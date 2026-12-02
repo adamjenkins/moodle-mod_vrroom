@@ -388,8 +388,10 @@ final class package_test extends \advanced_testcase {
             $package['subjects'] = ['<b>art</b>'];
             $z->addFromString('package.json', json_encode($package, JSON_UNESCAPED_SLASHES));
         });
-        $this->assertStringContainsString('package.json [subjects]: must be a list of subjects in plain text',
-            $this->refusal($marked));
+        $this->assertStringContainsString(
+            'package.json [subjects]: must be a list of subjects in plain text',
+            $this->refusal($marked)
+        );
     }
 
     public function test_external_uri_refused(): void {
