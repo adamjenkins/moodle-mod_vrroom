@@ -30,6 +30,7 @@ import Ajax from 'core/ajax';
 import Notification from 'core/notification';
 import Pending from 'core/pending';
 import {chooseDriver} from 'vrroomruntime_builtin/live/driver';
+import {unlinkedIn} from 'vrroomruntime_builtin/live/worldsync';
 import {getStrings} from 'core/str';
 import {Emitter} from 'vrroomruntime_builtin/live/transport';
 import {createMeshTransport} from 'vrroomruntime_builtin/live/mesh';
@@ -1322,10 +1323,12 @@ class LiveController extends Emitter {
             this.emit('pose', {peerid: peerid, pose: message});
         } else if (detail.channel === 'state' && message.t === 'w') {
             // A world message ("world1"): never the sender's state. The driver's own messages show it still drives;
-            // aw says it stopped (hidden, headset off, too slow), so it is passed over at once.
+            // aw says it stopped (hidden, headset off, too slow, gone to another room), so it is passed over at once. Only
+            // a message for the room its sender is in counts (one for a room it has left says nothing about the next).
+            const state = this.peerstates.get(peerid);
             if (message.aw === 1) {
                 this.actorsat.set(peerid, 0);
-            } else if (!message.i) {
+            } else if (!message.i && (!state || state.sc === message.sc)) {
                 this.actorsat.set(peerid, Date.now());
             }
             this.emit('world', {peerid: peerid, message: message});
@@ -1500,7 +1503,8 @@ class LiveController extends Emitter {
      * The peer ids of the others listed in the live room whose link, or first state, has not arrived yet, unless their
      * last state put them in another room: they may be in this one (live/worldsync waits for them before it drives,
      * and keeps what they hold while their link is down for a moment). The built-in mesh lists a person as soon as
-     * the server's roster does, unconnected until their link is up.
+     * the server's roster does, unconnected until their link is up; one whose link has never come up is not counted
+     * once listed for LINK_WAIT (live/worldsync unlinkedIn).
      *
      * @param {string} sceneid
      * @returns {string[]}
@@ -1509,11 +1513,9 @@ class LiveController extends Emitter {
         if (!this.joined || !this.transport) {
             return [];
         }
-        return this.transport.getPeers().filter((peer) => {
-            const state = this.peerstates.get(peer.peerid);
-            const linked = peer.connected !== false && !!state;
-            return !linked && (!state || state.sc === sceneid);
-        }).map((peer) => peer.peerid);
+        const now = Date.now();
+        return this.transport.getPeers().filter((peer) => unlinkedIn(peer, this.peerstates.get(peer.peerid) || null,
+            this.firstseen.get(peer.peerid) || 0, sceneid, now)).map((peer) => peer.peerid);
     }
 
     /**

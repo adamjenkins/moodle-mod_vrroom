@@ -85,6 +85,9 @@ const EYE = 1.6;
 /** How long the "locked" message stays (ms). */
 const MESSAGE_TIME = 4000;
 
+/** The carrying notices shown as well as said (carry.js say()): what a sighted visitor would otherwise not know. */
+const SHOWN_CARRY = ['carryheld', 'carrysomeonehas', 'carrynothing', 'carryempty', 'carryspilt'];
+
 /** How often the wrist panel is refreshed (s). */
 const WRIST_INTERVAL = 0.5;
 
@@ -1211,8 +1214,11 @@ const run = (p) => { // eslint-disable-line complexity
                 // Move the avatars out before the old room releases everything under it.
                 avatars.setRoom(handle.root, doc.id);
             }
+            leaveWorld();
             current.handle.dispose();
             current = {doc: doc, handle: handle};
+            // The new room's world: nothing of the old one, and not ready to drive until the new room has loaded.
+            worldsync.enterRoom();
             approaching = null;
             followRoomMedia(handle);
             refreshObstaclesWhenLoaded(handle);
@@ -2038,8 +2044,10 @@ const run = (p) => { // eslint-disable-line complexity
     const vrFlyToggle = () => {
         if (controls.getMovement() === 'walk') {
             const allowed = controls.getAllowedMovement();
-            rememberPace('fly');
-            controls.setMovement(allowed.includes('noclip') ? 'noclip' : 'fly', false);
+            // Remembered only when it took off (a walking-only activity keeps the visitor walking, and their choice).
+            if (controls.setMovement(allowed.includes('noclip') ? 'noclip' : 'fly', false) !== 'walk') {
+                rememberPace('fly');
+            }
             return;
         }
         // Landing in a headset: back to the pace on foot the visitor had (running is kept for the screen).
@@ -2338,6 +2346,9 @@ const run = (p) => { // eslint-disable-line complexity
     // Physical things (0.2.6, physics.js): the engine loads only for a room that has some. In a live room that
     // shares a world, one browser simulates and the others follow (live/worldsync); carry.js picks things up.
     const peerfeet = new Map();
+    // Whether the room shown has loaded: its models and its physics (or it has none). Until then this browser does not
+    // drive the room's world nor take what its authority sends (live/worldsync loaded()).
+    let roomloaded = false;
     const worldoffs = p.live && typeof p.live.on === 'function' ? [
         p.live.on('pose', ({peerid, pose}) => {
             if (pose && Array.isArray(pose.h) && pose.sc === sceneid()) {
@@ -2400,6 +2411,7 @@ const run = (p) => { // eslint-disable-line complexity
         sceneid: () => sceneid(),
         // Where another visitor stands, for the authority's reach checks.
         whereIs: (peerid) => (peerfeet.has(peerid) ? peerfeet.get(peerid).feet : null),
+        loaded: () => roomloaded,
         onLost: (key, holder) => carry.lost(key, holder ? peerName(holder) : ''),
         // Reset: everything back where it stood when the room was built, for everyone here (each is told).
         onReset: () => {
@@ -2418,8 +2430,10 @@ const run = (p) => { // eslint-disable-line complexity
         root: () => current.handle.root,
         seated: () => seats.current() > 0,
         surfaces: () => obstacleMeshes().concat(physics.objects()),
-        say: (key, a) => getString(key, 'vrroomruntime_builtin', a).then((text) => announce(root, text))
-            .catch((e) => Log.debug(e)),
+        // Said to screen readers; what a sighted visitor would otherwise miss is shown too (someone else has it, nothing
+        // to pick up or pour, spilt).
+        say: (key, a) => getString(key, 'vrroomruntime_builtin', a).then((text) => (SHOWN_CARRY.includes(key)
+            ? notify(text, 'info') : announce(root, text))).catch((e) => Log.debug(e)),
         // The first pick-up of a thing counts as using it (a "pick up the bucket" task); a locked one stays put.
         onTake: (key) => {
             const id = key.split('#')[0];
@@ -2442,19 +2456,43 @@ const run = (p) => { // eslint-disable-line complexity
     let slowframes = 0;
     let xrhidden = false;
     let oldserversaid = false;
+    /**
+     * Leave the room's world before the room changes (sceneid() still the room left): a browser that drove it says so
+     * at once, nothing stays held, and the old room's physics is freed (a load still on its way is dropped).
+     */
+    const leaveWorld = () => {
+        worldsync.leaveRoom();
+        carry.reset();
+        physics.dispose();
+        roomloaded = false;
+        showResetRoom();
+    };
     const startPhysics = (handle) => {
-        if (handle !== current.handle) {
+        if (stopped || handle !== current.handle) {
             return;
         }
         carry.reset();
         worldsync.enterRoom();
         physics.load(handle, current.doc).then((on) => {
+            if (stopped || handle !== current.handle) {
+                return false;
+            }
             if (on) {
                 obstacleversion++;
             }
+            roomloaded = true;
             showResetRoom();
             return on;
-        }).catch((e) => Log.debug(e));
+        }).catch((e) => {
+            Log.debug(e);
+            // The engine did not load: this browser shows the room without its physics and never drives it.
+            return !stopped && handle === current.handle ? getString('physicsfailed', 'vrroomruntime_builtin') : null;
+        }).then((text) => {
+            if (typeof text === 'string') {
+                notify(text, 'warning');
+            }
+            return null;
+        }).catch((error) => Log.debug(error));
     };
     const updatePhysics = (dt) => {
         const wasslow = slowframes >= SLOW_FRAMES;
@@ -2496,17 +2534,20 @@ const run = (p) => { // eslint-disable-line complexity
             resetbutton.classList.toggle('d-none', !(config.canresetroom && physics.active()));
         }
     };
+    /**
+     * The reset button: carried out by the room's authority, this browser or (for someone previewing) the one that
+     * drives. A manager inside an attempt in a live room is a visitor like the others: they are told how to do it.
+     */
+    const onResetRoom = () => {
+        if (worldsync.canReset()) {
+            worldsync.reset();
+        } else {
+            getString('resetroompreview', 'vrroomruntime_builtin').then((text) => notify(text, 'info'))
+                .catch((e) => Log.debug(e));
+        }
+    };
     if (resetbutton) {
-        resetbutton.addEventListener('click', () => {
-            // Carried out by the room's authority: this browser, or (for someone previewing) the one that drives. A
-            // manager inside an attempt in a live room is a visitor like the others: they are told how to do it.
-            if (worldsync.canReset()) {
-                worldsync.reset();
-            } else {
-                getString('resetroompreview', 'vrroomruntime_builtin').then((text) => notify(text, 'info'))
-                    .catch((e) => Log.debug(e));
-            }
-        });
+        resetbutton.addEventListener('click', onResetRoom);
     }
     characterPosts = () => characters.posts();
     characterSeats = () => characters.seats();
@@ -3548,7 +3589,13 @@ const run = (p) => { // eslint-disable-line complexity
             renderer.setAnimationLoop(null);
             worldoffs.forEach((off) => (typeof off === 'function' ? off() : null));
             stopClear();
-            physics.dispose();
+            if (resetbutton) {
+                resetbutton.removeEventListener('click', onResetRoom);
+            }
+            // The carry bar's listener (the bar outlives this run), and the physics for good (a load still waiting for
+            // the engine builds nothing).
+            carry.dispose();
+            physics.close();
             timer.dispose();
             observer.disconnect();
             guide.dispose();

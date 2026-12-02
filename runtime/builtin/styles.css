@@ -251,6 +251,40 @@ html.vrroom-noscroll body {
     display: none;
 }
 
+.vrroom-carrybar .vrroom-carrybtn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+}
+
+/* On a phone the bar is compact: icons only, each named for screen readers by its hidden name (and its title), in at
+   most two short rows, so that it covers little of the view and every action stays a tap away. */
+@media (max-width: 575.98px), (pointer: coarse) and (max-height: 500px) {
+    .vrroom-carrybar {
+        gap: 0.125rem;
+        padding: 0.125rem;
+    }
+
+    .vrroom-carrybar .vrroom-carrybtn {
+        justify-content: center;
+        min-width: 2.25rem;
+        min-height: 2.25rem;
+        padding: 0.25rem;
+    }
+
+    .vrroom-carrybar .vrroom-carrybtn-name {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+    }
+}
+
 .vrroom-touch .vrroom-stick {
     display: block;
 }

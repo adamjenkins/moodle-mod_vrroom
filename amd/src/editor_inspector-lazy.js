@@ -67,7 +67,8 @@ const STRINGKEYS = [
     'editorphysicsmass', 'editorphysicsshape', 'editorphysicsshape_item', 'editorphysicscalm', 'editorphysicscarry',
     'editorphysicscount', 'editorphysicsgap', 'editorphysicscontainer', 'editorphysicscapacity', 'editorphysicsfillmass',
     'editorphysicssource', 'editorphysicssource_none', 'editorphysicssource_water', 'editorphysicsplate',
-    'editorphysicsplateweight', 'editorphysicsplateopens', 'editorphysicsscenecalm',
+    'editorphysicsplateweight', 'editorphysicsplateopens', 'editorphysicsscenecalm', 'editorphysicscountlarge',
+    'editorphysicsgapzero',
 ];
 
 /** Shapes a physical thing's body may take (runtime physics.js settingsOf()). */
@@ -75,6 +76,40 @@ const PHYSICSSHAPES = ['box', 'sphere', 'cylinder'];
 
 /** Gap between the copies of a set when it gives none (physics.js settingsOf()). */
 const SETGAP = 0.1;
+
+/** A set of more copies than this is advised against (each is a body: building and sharing them is slow). */
+export const LARGESET = 2000;
+
+/**
+ * Advice on a set of copies: the lang string (mod_vrroom) for its count and for its gap, or '' for none.
+ *
+ * @param {number} count How many copies.
+ * @param {number} gap The gap (m) between them.
+ * @returns {Object} {count: string, gap: string}
+ */
+export const setAdvice = (count, gap) => ({
+    count: Number(count) > LARGESET ? 'editorphysicscountlarge' : '',
+    gap: Number(count) > 1 && Number(gap) <= 0 ? 'editorphysicsgapzero' : '',
+});
+
+/**
+ * The things a plate may open, by id and name: the room's items and props other than the plate that are not physical
+ * (a door or a plain prop rises; a ball or a rod is moved by the physics, not raised), and any id it already opens.
+ *
+ * @param {Object} scene The room.
+ * @param {Object} plate The item or prop that is the plate.
+ * @returns {Object[]} [{id, name}]
+ */
+export const plateTargets = (scene, plate) => {
+    const opens = isObject(plate.physics) && isObject(plate.physics.plate) && Array.isArray(plate.physics.plate.opens)
+        ? plate.physics.plate.opens.map(String) : [];
+    const shown = (Array.isArray(scene.interactables) ? scene.interactables : [])
+        .concat(Array.isArray(scene.props) ? scene.props : [])
+        .filter((o) => o && o.id && o.id !== plate.id && !isObject(o.physics))
+        .map((o) => ({id: String(o.id), name: displayName(o)}));
+    opens.filter((id) => !shown.some((o) => o.id === id)).forEach((id) => shown.push({id: id, name: id}));
+    return shown;
+};
 
 /**
  * Whether a value is a plain object.
@@ -514,6 +549,8 @@ const start = (container, model, context, str) => {
         const number = (id, label, path, value, step, min, max) => field(id, label, path, 'physics',
             {isnumber: true, value: value, step: step, min: min, max: max});
         const select = (id, label, path, options) => field(id, label, path, 'physics', {isselect: true, options: options});
+        // A field's advice (setAdvice()) as its hint, which the field is described by.
+        const advised = (key, id) => (key ? {hint: str[key], hintid: `vrroom-insp-${id}-hint`} : {});
         list.push(select('physics-body', str.editorphysicsbody, 'physics.body', ['dynamic', 'fixed']
             .map((b) => option(b, str[`editorphysicsbody_${b}`], (b === 'fixed') === fixed))));
         if (!fixed) {
@@ -531,10 +568,13 @@ const start = (container, model, context, str) => {
         const set = isObject(p.set) ? p.set : null;
         const count = set ? Math.max(1, Math.floor(Number(set.count)) || 1) : 1;
         // At most 99999: a copy is named <id>#<n> when shared, n at most 5 digits (scene_validator::MAX_SET_COUNT).
-        list.push(number('physics-set-count', str.editorphysicscount, 'physics.set.count', String(count), '1', '1', '99999'));
+        const gap = set && Array.isArray(set.spacing) && set.spacing.length === 3 ? num(set.spacing[0], SETGAP) : SETGAP;
+        const advice = setAdvice(count, gap);
+        list.push(Object.assign(number('physics-set-count', str.editorphysicscount, 'physics.set.count', String(count), '1',
+            '1', '99999'), advised(advice.count, 'physics-set-count')));
         if (set) {
-            const gap = Array.isArray(set.spacing) && set.spacing.length === 3 ? set.spacing[0] : SETGAP;
-            list.push(number('physics-set-gap', str.editorphysicsgap, 'physics.set.gap', num(gap, SETGAP), '0.01'));
+            list.push(Object.assign(number('physics-set-gap', str.editorphysicsgap, 'physics.set.gap', gap, '0.01'),
+                advised(advice.gap, 'physics-set-gap')));
         }
         const container = isObject(p.container) ? p.container : null;
         list.push(check('physics-container', str.editorphysicscontainer, 'physics.container', !!container));
@@ -560,15 +600,12 @@ const start = (container, model, context, str) => {
         if (plate) {
             list.push(number('physics-plate-weight', str.editorphysicsplateweight, 'physics.plate.weight',
                 num(plate.weight, 1), '1', '0'));
-            // Which things it opens: the room's other items and props, by name (a checkbox each).
+            // Which things it opens: the room's other items and props that are not physical, by name (a checkbox each).
             const opens = Array.isArray(plate.opens) ? plate.opens.map(String) : [];
-            const others = (Array.isArray(scene.interactables) ? scene.interactables : [])
-                .concat(Array.isArray(scene.props) ? scene.props : [])
-                .filter((o) => o && o.id && o.id !== object.id);
-            const shown = others.map((o) => ({id: String(o.id), name: displayName(o)}));
-            opens.filter((id) => !shown.some((o) => o.id === id)).forEach((id) => shown.push({id: id, name: id}));
-            shown.forEach((o, i) => list.push(check(`physics-opens-${i}`, str.editorphysicsplateopens.replace('{$a}', o.name),
-                `physics.plate.opens:${o.id}`, opens.includes(o.id))));
+            // A function replacement: a name's '$&' or '$1' stays as written.
+            plateTargets(scene, object).forEach((o, i) => list.push(check(`physics-opens-${i}`,
+                str.editorphysicsplateopens.replace('{$a}', () => o.name), `physics.plate.opens:${o.id}`,
+                opens.includes(o.id))));
         }
         return list;
     };

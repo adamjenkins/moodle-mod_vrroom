@@ -2467,7 +2467,15 @@ export const attach = (camera, canvas, options = {}) => {
      * @returns {boolean} whether the key was one of them
      */
     const paceKey = (e) => {
-        if (!walk || (e.repeat && e.code !== 'KeyG')) {
+        if (!walk) {
+            return false;
+        }
+        if (e.repeat) {
+            // Held down: one change per press (each is remembered as a preference, a call to the server).
+            if (e.code === 'KeyG') {
+                e.preventDefault();
+                return true;
+            }
             return false;
         }
         if (e.code === 'KeyG') {

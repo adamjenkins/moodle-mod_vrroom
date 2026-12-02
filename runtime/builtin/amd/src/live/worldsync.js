@@ -51,7 +51,10 @@
  * arrived: a newcomer never sends its fresh room over everyone's. While the live room's roster lists someone whose
  * link or first state has not arrived (they may be in this room and drive it), it keeps waiting, up to LINK_WAIT ms,
  * unless it has already driven this room. Alone in the roster (nobody else, or everyone known to be in other rooms) it
- * does not wait at all. A driver that goes away says so (aw) and the others pass it over at once.
+ * does not wait at all. A driver that goes away, or to another room, says so (aw) and the others pass it over at once.
+ * Nor is it ready while its room is still loading (its models, and the physics engine for a room with physical things):
+ * what the authority sends meanwhile is not taken (there is no world to put it in yet), and the wait starts again once
+ * the room has loaded, for the authority's next full snapshot (it sends one every FULL_MS).
  *
  * Without a live room, or on a transport without "world1" (an older companion), this browser is its own authority.
  *
@@ -105,6 +108,29 @@ export const LOST_GRACE = 1500;
 const CHEST = 1.2;
 /** @var {number} A sequence number as long as any, to measure a message before it is sent. */
 const LONGEST_N = 2147483646;
+
+/**
+ * Whether a peer listed in the live room counts as someone whose link or first state has not arrived and who may be in
+ * a room (live controller unlinkedPeerIdsIn): not when linked with a state, nor when its last state put it in another
+ * room; one never linked at all (no state ever) stops counting once listed for LINK_WAIT ms (a link blocked on a
+ * school network would otherwise hold every room entry for LINK_WAIT).
+ *
+ * @param {Object} peer Transport peer {peerid, connected}.
+ * @param {Object|null} state Its last state, or null when none has arrived.
+ * @param {number} firstseen When it was first listed (ms, 0 when not known).
+ * @param {string} sceneid The room.
+ * @param {number} t Now (ms).
+ * @returns {boolean}
+ */
+export const unlinkedIn = (peer, state, firstseen, sceneid, t) => {
+    if (peer.connected !== false && state) {
+        return false;
+    }
+    if (state) {
+        return state.sc === sceneid;
+    }
+    return !(firstseen > 0) || t - firstseen < LINK_WAIT;
+};
 
 /**
  * Split a list into chunks.
@@ -198,7 +224,9 @@ export const stateFromKeys = (s) => {
  * worldDriver(sceneid), selfId(), selfKind(), peerKind(peerid), sendWorld(message), peersIn(sceneid),
  * peerIdsIn(sceneid), unlinkedPeerIdsIn(sceneid), joinedAt(), setNotReady(on)); sceneid() → the room; whereIs(peerid)
  * → that visitor's feet [x, y, z] in the room's frame, or null; now() → ms (default Date.now); onLost(key, holder) (a
- * thing this visitor took is someone else's, holder '' nobody's); onReset() (the room was reset: reload its things).
+ * thing this visitor took is someone else's, holder '' nobody's); onReset() (the room was reset: reload its things);
+ * loaded() → whether the room this browser is in has loaded (its models and, with physical things, its physics; absent:
+ * always).
  *
  * @param {Object} o
  * @returns {Object}
@@ -228,6 +256,9 @@ export const createWorldSync = (o) => {
     let drovejoin = 0;
     let away = false;
     let wasauthority = true;
+    // Whether this browser has seen its room loaded since it came into it (the wait starts again when it has).
+    const hasloaded = typeof o.loaded === 'function';
+    let loadedseen = !hasloaded;
     // Messages waiting to be sent ({field, m}: at most one list of each field), and moved bodies waiting (key → newest
     // entry, oldest first).
     const outbox = [];
@@ -253,6 +284,7 @@ export const createWorldSync = (o) => {
     const gestures = new Map();
 
     const live = () => (typeof o.live === 'function' ? o.live() : null);
+    const loaded = () => !hasloaded || !!o.loaded();
     const chars = (method) => (o.characters && typeof o.characters[method] === 'function' ? o.characters : null);
 
     /**
@@ -292,8 +324,21 @@ export const createWorldSync = (o) => {
      */
     const waiting = () => {
         const l = live();
+        if (!l) {
+            return false;
+        }
+        if (!loaded()) {
+            // Still loading: nothing to drive, and nothing taken from the authority yet.
+            loadedseen = false;
+            return true;
+        }
+        if (!loadedseen) {
+            // Just loaded: the wait for the room starts now (a load may take longer than any wait).
+            loadedseen = true;
+            enteredat = now();
+        }
         const joined = joinedAt();
-        if (snapshotseen || !l || (drove && drovejoin === joined)) {
+        if (snapshotseen || (drove && drovejoin === joined)) {
             return false;
         }
         const scene = o.sceneid();
@@ -877,11 +922,13 @@ export const createWorldSync = (o) => {
      */
     const applyAuthority = (m) => {
         const self = live() ? live().selfId() : '';
-        const s = m.s ? whole('s', m) : null;
+        // A room still loading has no world to put it in: the authority's next full snapshot is awaited instead.
+        const isloaded = loaded();
+        const s = m.s && isloaded ? whole('s', m) : null;
         if (s) {
             stateseen = true;
         }
-        if (o.physics) {
+        if (o.physics && isloaded) {
             if (m.b) {
                 o.physics.apply(m.b);
             }
@@ -898,7 +945,7 @@ export const createWorldSync = (o) => {
         }
         // The last message of a full snapshot: the room has arrived whole (a full snapshot starts with the state, so
         // a mark seen without any state is the tail of one that began before this browser could hear it).
-        if (m.f === 1 && stateseen) {
+        if (m.f === 1 && stateseen && isloaded) {
             snapshotseen = true;
         }
     };
@@ -919,10 +966,22 @@ export const createWorldSync = (o) => {
         isShared: sharing,
 
         /**
-         * A new room: follow for a moment if others are there.
+         * Leaving the room for another: a browser that drove it says so (aw, for the room it leaves), so the others
+         * there pass it over at once, and those in the next room do not wait for it as a driver. Before the room
+         * changes (sceneid() still the one left).
+         */
+        leaveRoom() {
+            if (sharing() && wasauthority && isAuthority()) {
+                send({aw: 1});
+            }
+        },
+
+        /**
+         * A new room: follow for a moment if others are there (and not before the room has loaded).
          */
         enterRoom() {
             enteredat = now();
+            loadedseen = !hasloaded;
             snapshotseen = false;
             stateseen = false;
             drove = false;

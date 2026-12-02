@@ -24,12 +24,13 @@
  * nearer or further, Shift and the wheel higher or lower. While something is held a bar of buttons does all of this
  * (touch, and the keyboard by Tab).
  * Keyboard: X picks up the nearest carryable thing in view within reach, or puts what is held down on the surface
- * ahead; Backspace drops it; V pushes it away (Shift: harder); P pours it (a container) into the container below or
- * near it; J and L turn it left and right, I and K tilt it away and back, U and O roll it left and right, by TURN_STEP
+ * ahead; Backspace drops it; V pushes it away (Shift: harder); P (or the bar's Pour, shown for a container) pours it
+ * into the container below or near it; J and L turn it left and right, I and K tilt it away and back, U and O roll it
+ * left and right, by TURN_STEP
  * (Shift: a right angle); Comma and Period hold it nearer and further, Y and H higher and
  * lower. Headset: squeeze on a thing picks it up in that hand as it lies, and it turns with the hand;
- * letting go drops it with the hand's speed (throwing). Seated people reach SEATED_REACH from the head without
- * walking.
+ * letting go drops it with the hand's speed (throwing); tilting a held container past POUR_TILT pours it. A hand
+ * reaches as far as the view does (REACH from the head, SEATED_REACH seated, without walking).
  *
  * @module     vrroomruntime_builtin/carry
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -62,6 +63,10 @@ const DRAG_TURN = 0.01;
 export const PUSH_SPEEDS = [3, 6];
 /** @var {number} Fastest (m/s) a thing is let go with. */
 const MOST_SPEED = 20;
+/** @var {number} Tilting a held container further than this (degrees from upright) pours it. */
+export const POUR_TILT = 100;
+/** @var {number} A tilted container pours again only after it has come back within this (degrees from upright). */
+const POUR_REARM = 60;
 
 /** @var {Object} The turns: the axis in the held frame (+Z ahead, +Y up) and the sign of a step. */
 export const TURNS = {
@@ -100,6 +105,18 @@ export const viewFrame = (THREE, ahead) => new THREE.Quaternion().setFromAxisAng
     Math.atan2(ahead.x, ahead.z));
 
 /**
+ * How far (degrees) a held orientation is tilted from upright: the angle between its up axis and the world's.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} q THREE.Quaternion, its world orientation.
+ * @returns {number}
+ */
+export const tiltOf = (THREE, q) => {
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
+    return Math.acos(Math.max(-1, Math.min(1, up.y))) * 180 / Math.PI;
+};
+
+/**
  * Create the carrying.
  *
  * Options: camera; physics (physics.js API); sync (worldsync API); seated() → bool; surfaces() → Object3D[] a put-down
@@ -128,6 +145,11 @@ export const createCarry = (THREE, o) => {
         const shown = !!held && !held.hand;
         const was = !bar.classList.contains('d-none');
         bar.classList.toggle('d-none', !shown);
+        // Pour only for a container.
+        const pour = typeof bar.querySelector === 'function' ? bar.querySelector('[data-carry="pour"]') : null;
+        if (pour) {
+            pour.classList.toggle('d-none', !(shown && isContainer(held.key)));
+        }
         // The progress panel (it opens by itself when the last task is done) would cover the bar's buttons: picking
         // something up closes it, by its own toggle, so the panel's state stays the launcher's.
         const stage = shown && !was && typeof bar.closest === 'function' ? bar.closest('[data-region="vrroom-stage"]') : null;
@@ -174,6 +196,28 @@ export const createCarry = (THREE, o) => {
     };
     const reach = () => (typeof o.seated === 'function' && o.seated() ? SEATED_REACH : REACH);
     const physical = () => !!(o.physics && o.physics.active());
+
+    /**
+     * Whether a thing is a container (it can be poured).
+     *
+     * @param {string} key
+     * @returns {boolean}
+     */
+    const isContainer = (key) => {
+        const body = o.physics && typeof o.physics.get === 'function' ? o.physics.get(key) : null;
+        return !!(body && body.container);
+    };
+
+    /**
+     * Whether a thing is within reach of the head (its nearest point; a headset's ray reaches much further).
+     *
+     * @param {Object} object Its Object3D.
+     * @returns {boolean}
+     */
+    const withinReach = (object) => {
+        const eye = o.camera.getWorldPosition(new THREE.Vector3());
+        return new THREE.Box3().setFromObject(object).distanceToPoint(eye) <= reach();
+    };
 
     /**
      * The carryable thing under a point of the view, within reach, or null.
@@ -281,11 +325,66 @@ export const createCarry = (THREE, o) => {
         // Held as it lies: its orientation now, in the frame of the view or the hand.
         const body = o.physics.get(key);
         const now = body && body.object ? body.object.getWorldQuaternion(new THREE.Quaternion()) : new THREE.Quaternion();
+        // Picked up already tipped over, it pours only once it has been upright and tilted again.
         held = {key: key, hand: hand, rel: frameOf(hand).invert().multiply(now).normalize(), ahead: HOLD_AHEAD, lift: 0,
-            last: null, velocity: [0, 0, 0]};
+            last: null, velocity: [0, 0, 0], tipped: tiltOf(THREE, now) > POUR_REARM};
         showBar();
         o.say('carrytaken');
         return true;
+    };
+
+    /**
+     * A held container tilted past POUR_TILT pours, once until it is brought back within POUR_REARM (a headset's way
+     * to pour; turning it over with the keys or the bar does the same).
+     *
+     * @param {Object} q THREE.Quaternion, its world orientation.
+     */
+    const tiltPour = (q) => {
+        if (!isContainer(held.key)) {
+            return;
+        }
+        const tilt = tiltOf(THREE, q);
+        if (held.tipped) {
+            held.tipped = tilt > POUR_REARM;
+        } else if (tilt > POUR_TILT) {
+            held.tipped = true;
+            // Only with something in it: an empty bucket waved about says nothing.
+            if ((o.physics.get(held.key) || {}).fills > 0) {
+                api.pour();
+            }
+        }
+    };
+
+    /**
+     * A click on the bar: the action of its [data-carry] button.
+     *
+     * @param {Event} e
+     */
+    const onBarClick = (e) => {
+        const button = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-carry]') : null;
+        if (!button || !held) {
+            return;
+        }
+        const what = button.dataset.carry;
+        if (TURNS[what]) {
+            api.turn(what, TURN_STEP);
+        } else if (what === 'nearer' || what === 'further') {
+            api.move(what === 'further' ? 1 : -1, 0);
+        } else if (what === 'up' || what === 'down') {
+            api.move(0, what === 'up' ? 1 : -1);
+        } else if (BAR_ACTIONS[what]) {
+            BAR_ACTIONS[what]();
+        }
+    };
+
+    /**
+     * Take the click listener off the bar.
+     */
+    const unbindBar = () => {
+        if (bar) {
+            bar.removeEventListener('click', onBarClick);
+        }
+        bar = null;
     };
 
     const api = {
@@ -419,31 +518,22 @@ export const createCarry = (THREE, o) => {
          * @param {Element|null} element
          */
         bindBar(element) {
+            unbindBar();
             bar = element;
             if (!bar) {
                 return;
             }
-            bar.addEventListener('click', (e) => {
-                const button = e.target.closest('[data-carry]');
-                if (!button || !held) {
-                    return;
-                }
-                const what = button.dataset.carry;
-                if (TURNS[what]) {
-                    api.turn(what, TURN_STEP);
-                } else if (what === 'nearer' || what === 'further') {
-                    api.move(what === 'further' ? 1 : -1, 0);
-                } else if (what === 'up' || what === 'down') {
-                    api.move(0, what === 'up' ? 1 : -1);
-                } else if (what === 'push') {
-                    api.push(false);
-                } else if (what === 'put') {
-                    api.key({code: 'KeyX', repeat: false, preventDefault: () => null});
-                } else if (what === 'drop') {
-                    api.drop();
-                }
-            });
+            bar.addEventListener('click', onBarClick);
             showBar();
+        },
+
+        /**
+         * Stop: let go of the bar (its listener) and forget what is held. The viewer calls it when it stops.
+         */
+        dispose() {
+            held = null;
+            showBar();
+            unbindBar();
         },
 
         /**
@@ -514,6 +604,11 @@ export const createCarry = (THREE, o) => {
             const body = key ? o.physics.get(key) : null;
             if (!body || !body.carry) {
                 return false;
+            }
+            // The ray reaches across the room; a hand reaches as far as the view does.
+            if (!withinReach(body.object || object)) {
+                o.say('carrynothing');
+                return true;
             }
             take(key, controller);
             return true;
@@ -636,6 +731,7 @@ export const createCarry = (THREE, o) => {
             if (typeof o.root === 'function' && o.root()) {
                 q.premultiply(o.root().getWorldQuaternion(new THREE.Quaternion()).invert());
             }
+            tiltPour(q);
             o.physics.hold(held.key, [p.x, p.y, p.z], [q.x, q.y, q.z, q.w]);
         },
 
@@ -646,6 +742,14 @@ export const createCarry = (THREE, o) => {
             held = null;
             showBar();
         },
+    };
+
+    /** @var {Object} The bar's buttons that are one call each. */
+    const BAR_ACTIONS = {
+        push: () => api.push(false),
+        put: () => api.key({code: 'KeyX', repeat: false, preventDefault: () => null}),
+        drop: () => api.drop(),
+        pour: () => api.pour(),
     };
     return api;
 };

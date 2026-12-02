@@ -28,8 +28,11 @@
  * while it is down)}. A scene's `physics: {calm: true}` makes all its things calm.
  *
  * The engine (Rapier, rapier-lazy.js) loads only for a room with physical things. The room itself is fixed: the
- * triangles of its own meshes within REGION metres of the physical things, and a floor at y = 0 when it has no walk
- * mesh. People are kinematic capsules that push what they walk into. Positions are in the room's frame (its root's).
+ * triangles of its own meshes within REGION metres of the physical things (and of any place a thing is carried or
+ * rolls to later), and a floor at y = 0 when it has no walk mesh. The doors a plate opens are not part of the fixed
+ * room: they are moving bodies of their own. A thing that falls FALL metres below the room's lowest point, or goes
+ * past BOUND, goes back to where it stood when the room was built. People are kinematic capsules that push what they
+ * walk into. Positions are in the room's frame (its root's).
  *
  * Authority: one browser simulates (setAuthority(true): alone always, in a live room the driver, live/driver.js); the
  * others show the bodies where the authority says (apply()), eased over FOLLOW seconds. Bodies that sleep are not sent
@@ -46,6 +49,14 @@ const STEP = 1 / 60;
 const MAX_STEPS = 4;
 /** @var {number} Room geometry within this many metres of the physical things becomes fixed colliders. */
 export const REGION = 4;
+/** @var {number} At most this many more regions of the room are made fixed as things travel (each REGION round). */
+const MAX_REGIONS = 48;
+/** @var {number} A thing this close (m) to the edge of the fixed regions gets the room round it made fixed too. */
+const EDGE = 1;
+/** @var {number} A thing this far (m) below the room's lowest point goes back to where it started. */
+export const FALL = 50;
+/** @var {number} A thing past this (m) on any axis goes back to where it started (the codec's LIMITS.maxcoord). */
+export const BOUND = 1000;
 /** @var {number} Weight of a person standing on a plate (kg). */
 export const PERSON = 70;
 /** @var {number} Seconds a follower takes to ease a body to where the authority says. */
@@ -207,6 +218,11 @@ export const createPhysics = (THREE, options = {}) => {
     let authority = true;
     let acc = 0;
     let token = 0;
+    // Closed for good (the viewer stopped): load() builds nothing.
+    let closed = false;
+    // The fixed room so far: {toLocal (world to room frame), skip (objects that are not fixed room: opened doors),
+    // regions (THREE.Box3[] whose triangles are colliders), floor (the room's lowest y)}.
+    let frame = null;
     // Bodies by key: {key, id (the item or prop id), object (Object3D), settings, body (Rapier), collider, halves,
     // offset (the collider's centre in the object's frame), target ({p, q} a follower eases to), sent ({p, q}),
     // holder (who holds it: '' none), fills, water (the level's mesh)}.
@@ -311,10 +327,13 @@ export const createPhysics = (THREE, options = {}) => {
      * @param {string} id The item or prop id.
      * @param {Object} object Its Object3D (in world space: the room's root is not moved).
      * @param {Object} s settings
+     * @param {Object} [known] {box: its THREE.Box3 when already known (a set's copies share the first's), home: {p, q}
+     *     where it stood when the room was built (default: where it is)}
      */
-    const addBody = (key, id, object, s) => {
+    const addBody = (key, id, object, s, known = {}) => {
         object.updateMatrixWorld(true);
-        const box = localBox(object);
+        const box = known.box ? known.box.clone() : localBox(object);
+        const home = known.home || {p: object.position.clone(), q: object.quaternion.clone()};
         const p = object.position;
         const q = object.quaternion;
         const desc = (s.body === 'fixed' ? R.RigidBodyDesc.fixed() : R.RigidBodyDesc.dynamic())
@@ -330,7 +349,7 @@ export const createPhysics = (THREE, options = {}) => {
         }
         const collider = world.createCollider(cdesc, body);
         const entry = {key: key, id: id, object: object, settings: s, body: body, collider: collider, box: box,
-            target: null, sent: null, holder: '', fills: 0, water: null};
+            home: home, target: null, sent: null, holder: '', fills: 0, water: null};
         object.userData.vrroomBody = key;
         bodies.set(key, entry);
         byCollider.set(collider.handle, entry);
@@ -345,7 +364,7 @@ export const createPhysics = (THREE, options = {}) => {
      * @param {Object} s settings
      */
     const addPlate = (id, object, s) => {
-        addBody(id, id, object, s);
+        addBody(id, id, object, s, {home: starts.get(object)});
         const entry = bodies.get(id);
         const box = entry.box;
         const size = box.getSize(new THREE.Vector3());
@@ -358,39 +377,77 @@ export const createPhysics = (THREE, options = {}) => {
     };
 
     /**
-     * Gather the room's fixed triangles near the physical things.
+     * Whether an object is one of these or inside one of them.
      *
-     * @param {Object} region THREE.Box3
-     * @param {Object} toLocal THREE.Matrix4 from the world to the room root's frame
+     * @param {Object} object Object3D
+     * @param {Set} set Object3D
+     * @returns {boolean}
      */
-    const addRoom = (region, toLocal) => {
-        const meshes = typeof options.staticMeshes === 'function' ? options.staticMeshes() || [] : [];
+    const inside = (object, set) => {
+        for (let o = object; o; o = o.parent) {
+            if (set.has(o)) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    /**
+     * The room's fixed meshes: what the viewer lists, less the doors plates open (they move: addDoor).
+     *
+     * @returns {Object[]} THREE.Mesh[]
+     */
+    const roomMeshes = () => (typeof options.staticMeshes === 'function' ? options.staticMeshes() || [] : [])
+        .filter((mesh) => mesh && mesh.isMesh && mesh.geometry && mesh.geometry.attributes
+            && mesh.geometry.attributes.position && !inside(mesh, frame.skip));
+
+    /**
+     * The room's lowest point (its frame), for the safety net.
+     *
+     * @param {Object[]} meshes THREE.Mesh[]
+     * @param {boolean} plane Whether the room has the floor at y = 0.
+     * @param {number} fallback When the room has no meshes and no floor.
+     * @returns {number}
+     */
+    const lowestOf = (meshes, plane, fallback) => {
+        let low = plane ? 0 : Infinity;
+        meshes.forEach((mesh) => {
+            mesh.updateMatrixWorld(true);
+            low = Math.min(low, new THREE.Box3().setFromObject(mesh).applyMatrix4(frame.toLocal).min.y);
+        });
+        return Number.isFinite(low) ? low : fallback;
+    };
+
+    /**
+     * Make the room's triangles in a region fixed colliders (those not already made fixed by an earlier region).
+     *
+     * @param {Object} region THREE.Box3 in the room's frame
+     * @param {Object[]} [list] The room's meshes (roomMeshes()), when already gathered.
+     */
+    const addRoom = (region, list) => {
+        const meshes = list || roomMeshes();
+        const before = frame.regions.slice();
+        frame.regions.push(region.clone());
         const a = new THREE.Vector3();
         const b = new THREE.Vector3();
         const c = new THREE.Vector3();
         const tri = new THREE.Box3();
         meshes.forEach((mesh) => {
-            if (!mesh || !mesh.isMesh || !mesh.geometry || !mesh.geometry.attributes || !mesh.geometry.attributes.position) {
-                return;
-            }
             mesh.updateMatrixWorld(true);
-            if (!new THREE.Box3().setFromObject(mesh).applyMatrix4(toLocal).intersectsBox(region)) {
+            if (!new THREE.Box3().setFromObject(mesh).applyMatrix4(frame.toLocal).intersectsBox(region)) {
                 return;
             }
-            const m = mesh.matrixWorld.clone().premultiply(toLocal);
+            const m = mesh.matrixWorld.clone().premultiply(frame.toLocal);
             const pos = mesh.geometry.attributes.position;
             const index = mesh.geometry.index;
             const count = index ? index.count : pos.count;
             const vertices = [];
             for (let i = 0; i + 2 < count; i += 3) {
-                const ia = index ? index.getX(i) : i;
-                const ib = index ? index.getX(i + 1) : i + 1;
-                const ic = index ? index.getX(i + 2) : i + 2;
-                a.fromBufferAttribute(pos, ia).applyMatrix4(m);
-                b.fromBufferAttribute(pos, ib).applyMatrix4(m);
-                c.fromBufferAttribute(pos, ic).applyMatrix4(m);
+                a.fromBufferAttribute(pos, index ? index.getX(i) : i).applyMatrix4(m);
+                b.fromBufferAttribute(pos, index ? index.getX(i + 1) : i + 1).applyMatrix4(m);
+                c.fromBufferAttribute(pos, index ? index.getX(i + 2) : i + 2).applyMatrix4(m);
                 tri.makeEmpty().expandByPoint(a).expandByPoint(b).expandByPoint(c);
-                if (tri.intersectsBox(region)) {
+                if (tri.intersectsBox(region) && !before.some((r) => tri.intersectsBox(r))) {
                     vertices.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
                 }
             }
@@ -403,11 +460,75 @@ export const createPhysics = (THREE, options = {}) => {
             });
             world.createCollider(R.ColliderDesc.trimesh(new Float32Array(vertices), indices).setFriction(0.8));
         });
-        const walk = typeof options.walkmesh === 'function' && options.walkmesh();
-        if (!walk) {
-            // A floor at y = 0 under a room without a walk mesh.
-            world.createCollider(R.ColliderDesc.cuboid(500, 0.05, 500).setTranslation(0, -0.05, 0).setFriction(0.8));
-        }
+    };
+
+    /**
+     * Whether a point lies well inside the room made fixed so far (EDGE metres from the edge of a region).
+     *
+     * @param {Object} t {x, y, z}
+     * @returns {boolean}
+     */
+    const covered = (t) => frame.regions.some((r) => t.x >= r.min.x + EDGE && t.x <= r.max.x - EDGE
+        && t.y >= r.min.y + EDGE && t.y <= r.max.y - EDGE && t.z >= r.min.z + EDGE && t.z <= r.max.z - EDGE);
+
+    /**
+     * A body back where it stood when the room was built, still.
+     *
+     * @param {Object} e The body's entry.
+     */
+    const sendHome = (e) => {
+        const p = e.home.p;
+        const q = e.home.q;
+        e.object.position.copy(p);
+        e.object.quaternion.copy(q);
+        e.object.updateMatrixWorld(true);
+        e.body.setTranslation({x: p.x, y: p.y, z: p.z}, true);
+        e.body.setRotation({x: q.x, y: q.y, z: q.z, w: q.w}, true);
+        e.body.setLinvel({x: 0, y: 0, z: 0}, true);
+        e.body.setAngvel({x: 0, y: 0, z: 0}, true);
+        e.target = null;
+        e.sent = null;
+    };
+
+    /**
+     * Before a step (the authority): a moving thing far below the room or past BOUND goes home; one near the edge of
+     * the fixed room gets the room round it made fixed (it was carried, thrown or rolled there).
+     */
+    const keepInRoom = () => {
+        bodies.forEach((e) => {
+            if (e.settings.body === 'fixed' || e.holder || !e.body.isEnabled() || e.body.isSleeping()) {
+                return;
+            }
+            const t = e.body.translation();
+            const lost = ![t.x, t.y, t.z].every((v) => Number.isFinite(v) && Math.abs(v) <= BOUND)
+                || t.y < frame.floor - FALL;
+            if (lost) {
+                sendHome(e);
+            } else if (frame.regions.length < MAX_REGIONS + 1 && t.y >= frame.floor - REGION && !covered(t)) {
+                addRoom(new THREE.Box3(new THREE.Vector3(t.x - REGION, t.y - REGION, t.z - REGION),
+                    new THREE.Vector3(t.x + REGION, t.y + REGION, t.z + REGION)));
+            }
+        });
+    };
+
+    /**
+     * The objects the plates open (doors): moving bodies, not fixed room.
+     *
+     * @param {Object} handle The room.
+     * @param {Object[]} things [{settings}]
+     * @returns {Set} Object3D
+     */
+    const openedBy = (handle, things) => {
+        const out = new Set();
+        things.forEach((t) => (t.settings.plate ? t.settings.plate.opens : []).forEach((id) => {
+            const rec = handle.items && handle.items.get(id);
+            const prop = handle.props && handle.props.get(id);
+            const object = rec ? rec.group : (prop && prop.mesh);
+            if (object) {
+                out.add(object);
+            }
+        }));
+        return out;
     };
 
     /**
@@ -443,7 +564,7 @@ export const createPhysics = (THREE, options = {}) => {
     const load = (handle, doc, how = {}) => {
         dispose();
         const mine = ++token;
-        if (!hasPhysics(doc) || !handle) {
+        if (closed || !hasPhysics(doc) || !handle) {
             return Promise.resolve(false);
         }
         return Promise.resolve(options.loadEngine()).then((engine) => {
@@ -492,7 +613,7 @@ export const createPhysics = (THREE, options = {}) => {
                 }
             });
             region.expandByScalar(REGION);
-            addRoom(region, toLocal);
+            buildRoom(handle, things, region, toLocal);
             things.forEach((t) => {
                 if (t.settings.plate) {
                     addPlate(t.id, t.object, t.settings);
@@ -503,24 +624,64 @@ export const createPhysics = (THREE, options = {}) => {
                         addDoor(id, rec ? rec.group : propmesh);
                     });
                 } else {
-                    addBody(t.id, t.id, t.object, t.settings);
+                    addBody(t.id, t.id, t.object, t.settings, {home: starts.get(t.object)});
                 }
                 if (t.settings.source) {
                     sources.push({id: t.id, object: t.object, kind: t.settings.source});
                 }
                 if (t.settings.set) {
-                    for (let n = 1; n < t.settings.set.count; n++) {
-                        const copy = t.object.clone(true);
-                        copy.position.add(new THREE.Vector3(...t.settings.set.spacing).multiplyScalar(n));
-                        copy.name = t.object.name + '#' + n;
-                        (t.object.parent || handle.root).add(copy);
-                        copy.userData.vrroomCopy = true;
-                        addBody(t.id + '#' + n, t.id, copy, t.settings);
-                    }
+                    addCopies(t, handle);
                 }
             });
             return true;
         });
+    };
+
+    /**
+     * The fixed room round the physical things at the start (and the floor at y = 0 without a walk mesh).
+     *
+     * @param {Object} handle The room.
+     * @param {Object[]} things [{id, object, settings}]
+     * @param {Object} region THREE.Box3 round the things, in the room's frame
+     * @param {Object} toLocal THREE.Matrix4 from the world to the room root's frame
+     */
+    const buildRoom = (handle, things, region, toLocal) => {
+        const plane = !(typeof options.walkmesh === 'function' && options.walkmesh());
+        frame = {toLocal: toLocal, skip: openedBy(handle, things), regions: [], floor: 0};
+        const meshes = roomMeshes();
+        frame.floor = lowestOf(meshes, plane, region.min.y);
+        addRoom(region, meshes);
+        if (plane) {
+            // A floor at y = 0 under a room without a walk mesh.
+            world.createCollider(R.ColliderDesc.cuboid(500, 0.05, 500).setTranslation(0, -0.05, 0).setFriction(0.8));
+        }
+    };
+
+    /**
+     * A set's copies, each its own body, laid out from the first by the set's spacing. They share the first's box
+     * (measured once: measuring each copy took it out of its parent and back, slower with every copy).
+     *
+     * @param {Object} t {id, object, settings}
+     * @param {Object} handle The room.
+     */
+    const addCopies = (t, handle) => {
+        const first = bodies.get(t.id);
+        const start = starts.get(t.object);
+        const step = new THREE.Vector3(...t.settings.set.spacing);
+        const parent = t.object.parent || handle.root;
+        for (let n = 1; n < t.settings.set.count; n++) {
+            const copy = t.object.clone(true);
+            // Not the first's water: each copy shows its own.
+            const water = [];
+            copy.traverse((node) => (node.userData.vrroomWater ? water.push(node) : null));
+            water.forEach((node) => node.parent.remove(node));
+            copy.position.add(step.clone().multiplyScalar(n));
+            copy.name = t.object.name + '#' + n;
+            parent.add(copy);
+            copy.userData.vrroomCopy = true;
+            const home = {p: start.p.clone().add(step.clone().multiplyScalar(n)), q: start.q.clone()};
+            addBody(t.id + '#' + n, t.id, copy, t.settings, {box: first.box, home: home});
+        }
     };
 
     /**
@@ -763,6 +924,7 @@ export const createPhysics = (THREE, options = {}) => {
             moveDoors(d);
             if (authority) {
                 placePeople();
+                keepInRoom();
                 acc += d;
                 let n = 0;
                 while (acc >= STEP && n < MAX_STEPS) {
@@ -1129,6 +1291,41 @@ export const createPhysics = (THREE, options = {}) => {
          * Free the engine's world and remove the copies of sets.
          */
         dispose: () => dispose(),
+
+        /**
+         * Free everything for good (the viewer stopped): a load() after this, or one still waiting for the engine,
+         * builds nothing.
+         */
+        close() {
+            closed = true;
+            dispose();
+        },
+    };
+
+    /**
+     * Take objects out of their parents, one pass over each parent's children (removing them one by one searches
+     * the children for each: slow for a large set).
+     *
+     * @param {Object[]} list Object3D
+     */
+    const removeAll = (list) => {
+        const byParent = new Map();
+        list.forEach((o) => {
+            if (o.parent) {
+                if (!byParent.has(o.parent)) {
+                    byParent.set(o.parent, new Set());
+                }
+                byParent.get(o.parent).add(o);
+            }
+        });
+        byParent.forEach((set, parent) => {
+            parent.children = parent.children.filter((c) => !set.has(c));
+            set.forEach((o) => {
+                o.parent = null;
+                o.dispatchEvent({type: 'removed'});
+                parent.dispatchEvent({type: 'childremoved', child: o});
+            });
+        });
     };
 
     /**
@@ -1136,14 +1333,20 @@ export const createPhysics = (THREE, options = {}) => {
      */
     function dispose() {
         token++;
+        const copies = [];
         bodies.forEach((e) => {
-            if (e.water && e.water.parent) {
-                e.water.parent.remove(e.water);
+            if (e.water) {
+                if (e.water.parent) {
+                    e.water.parent.remove(e.water);
+                }
+                e.water.geometry.dispose();
+                e.water.material.dispose();
             }
-            if (e.object.userData.vrroomCopy && e.object.parent) {
-                e.object.parent.remove(e.object);
+            if (e.object.userData.vrroomCopy) {
+                copies.push(e.object);
             }
         });
+        removeAll(copies);
         doors.forEach((d) => {
             d.object.position.copy(d.base);
         });
@@ -1158,6 +1361,7 @@ export const createPhysics = (THREE, options = {}) => {
             world.free();
         }
         world = null;
+        frame = null;
         acc = 0;
     }
 
