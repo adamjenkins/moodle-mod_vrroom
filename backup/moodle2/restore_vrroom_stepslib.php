@@ -722,8 +722,8 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
                 }
             }
             if ($changed) {
-                $DB->set_field('vrroom_scenes', 'scenejson', json_encode(\mod_vrroom\local\instance_manager::physics_objects($scene)),
-                    ['id' => $row->id]);
+                $json = json_encode(\mod_vrroom\local\instance_manager::physics_objects($scene));
+                $DB->set_field('vrroom_scenes', 'scenejson', $json, ['id' => $row->id]);
             }
         }
         $config = json_decode((string)$vrroom->templateconfig, true);
