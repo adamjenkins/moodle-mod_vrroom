@@ -350,8 +350,14 @@ final class world_test extends \advanced_testcase {
         $statue = array_column($annex['interactables'], null, 'id')['statue'];
         $ref = $statue['file'];
         $this->assertSame(\mod_vrroom\local\editor\editor_manager::ASSET_AREA, $ref['area']);
-        $file = get_file_storage()->get_file($context->id, 'mod_vrroom', $ref['area'], $ref['itemid'], $ref['filepath'],
-            $ref['filename']);
+        $file = get_file_storage()->get_file(
+            $context->id,
+            'mod_vrroom',
+            $ref['area'],
+            $ref['itemid'],
+            $ref['filepath'],
+            $ref['filename']
+        );
         $this->assertNotFalse($file);
         $this->assertTrue(\mod_vrroom\local\editor\editor_manager::is_glb($file));
         return $ref;
@@ -395,8 +401,14 @@ final class world_test extends \advanced_testcase {
         $this->assertStringContainsString('glTF', $errors['files/assets/7/cube.glb']);
         // Nothing kept: no package, no editor file.
         $this->assertSame($packages, $DB->count_records('vrroom_packages'));
-        $this->assertSame([], get_file_storage()->get_area_files($context->id, 'mod_vrroom',
-            \mod_vrroom\local\editor\editor_manager::ASSET_AREA, false, 'id', false));
+        $this->assertSame([], get_file_storage()->get_area_files(
+            $context->id,
+            'mod_vrroom',
+            \mod_vrroom\local\editor\editor_manager::ASSET_AREA,
+            false,
+            'id',
+            false
+        ));
     }
 
     public function test_cleared_question_notice(): void {
@@ -706,8 +718,10 @@ final class world_test extends \advanced_testcase {
             'file' => self::ref(77, 'map.png')]]);
         $result = world_importer::import($zip, $vrroom, $context, 2, true);
         $this->assertFalse($result['ok']);
-        $this->assertStringContainsString('names a file the world does not hold (it goes at files/assets/77/map.png)',
-            implode("\n", array_column($result['errors'], 'message')));
+        $this->assertStringContainsString(
+            'names a file the world does not hold (it goes at files/assets/77/map.png)',
+            implode("\n", array_column($result['errors'], 'message'))
+        );
     }
 
     /**
@@ -853,8 +867,10 @@ final class world_test extends \advanced_testcase {
         $this->assertTrue($archive->open($out));
         for ($i = 0; $i < $archive->numFiles; $i++) {
             $name = (string)$archive->getNameIndex($i);
-            $this->assertMatchesRegularExpression('~^(rooms/|scenes/|files/|exhibits/|package\.json$|world\.json$|graph\.json$)~',
-                $name);
+            $this->assertMatchesRegularExpression(
+                '~^(rooms/|scenes/|files/|exhibits/|package\.json$|world\.json$|graph\.json$)~',
+                $name
+            );
             $bytes = (string)$archive->getFromIndex($i);
             foreach (['zxqstudent', 'zxq.student@example.com', 'Zxqfirst', 'Zxqlast', '"userid"'] as $person) {
                 $this->assertStringNotContainsString($person, $bytes, "{$name} holds {$person}");
@@ -947,8 +963,12 @@ final class world_test extends \advanced_testcase {
         $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
         // The world (two rooms with a 2.4 MB model) is over the command line's upload limit (PHP's 2 MB), which the
         // file picker would apply; a site's own limit is the admin's business, not this form's.
-        assign_capability('moodle/course:ignorefilesizelimits', CAP_ALLOW,
-            $DB->get_field('role', 'id', ['shortname' => 'editingteacher']), $context->id);
+        assign_capability(
+            'moodle/course:ignorefilesizelimits',
+            CAP_ALLOW,
+            $DB->get_field('role', 'id', ['shortname' => 'editingteacher']),
+            $context->id
+        );
         $this->setUser($teacher);
         $submit = function (string $kind) use ($context): array {
             $_POST['sesskey'] = sesskey();

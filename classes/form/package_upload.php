@@ -163,8 +163,10 @@ class package_upload extends \core_form\dynamic_form {
             }
             return ['world' => [
                 'scenes' => array_values($imported['scenes']),
-                'warnings' => array_map(fn($w) => ($w['file'] !== '' ? $w['file'] . ': ' : '') . $w['message'],
-                    $imported['warnings']),
+                'warnings' => array_map(
+                    fn($w) => ($w['file'] !== '' ? $w['file'] . ': ' : '') . $w['message'],
+                    $imported['warnings']
+                ),
                 'reload' => (new \moodle_url('/mod/vrroom/edit.php', ['id' => $cm->id]))->out(false),
             ]];
         }

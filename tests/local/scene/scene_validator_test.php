@@ -674,7 +674,7 @@ JSON
             'set.count above the copy-key bound' => [['set' => ['count' => 100000, 'spacing' => [0, 0, 0]]],
                 'copy-key format\'s bound'],
             'last copy beyond 1000 m' => [['set' => ['count' => 2000, 'spacing' => [1, 0, 0]]], 'coordinate bound'],
-            // p-1 stands at x -4.5: copy 996 (the last of 997) at -1000.5.
+            // Prop p-1 stands at x -4.5: copy 996 (the last of 997) at -1000.5.
             'last copy just beyond 1000 m' => [['set' => ['count' => 997, 'spacing' => [-1, 0, 0]]], 'coordinate bound'],
             'mass beyond a 32-bit float' => [['mass' => 1e39], 'mass is too large'],
             'friction beyond a 32-bit float' => [['friction' => 1e39], $f32],

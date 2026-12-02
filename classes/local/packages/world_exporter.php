@@ -220,8 +220,14 @@ final class world_exporter {
             if ($zip->locateName($path) !== false) {
                 continue;
             }
-            $file = is_int($ref['itemid'] ?? null) ? $fs->get_file($context->id, 'mod_vrroom', (string)$ref['area'],
-                $ref['itemid'], (string)$ref['filepath'], (string)$ref['filename']) : false;
+            $file = is_int($ref['itemid'] ?? null) ? $fs->get_file(
+                $context->id,
+                'mod_vrroom',
+                (string)$ref['area'],
+                $ref['itemid'],
+                (string)$ref['filepath'],
+                (string)$ref['filename']
+            ) : false;
             if (!$file || $file->is_directory()) {
                 $missing[] = $path;
                 continue;

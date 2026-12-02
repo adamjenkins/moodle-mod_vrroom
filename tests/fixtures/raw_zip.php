@@ -14,7 +14,6 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
-
 namespace mod_vrroom\local\packages;
 
 /**
@@ -41,15 +40,45 @@ final class raw_zip {
         $offsets = [];
         foreach ($locals as $i => [$name, $bytes]) {
             $offsets[$i] = strlen($body);
-            $body .= pack('VvvvvvVVVvv', 0x04034b50, 20, 0, 0, 0, 0x21, crc32($bytes), strlen($bytes), strlen($bytes),
-                strlen($name), 0) . $name . $bytes;
+            $body .= pack(
+                'VvvvvvVVVvv',
+                0x04034b50,
+                20,
+                0,
+                0,
+                0,
+                0x21,
+                crc32($bytes),
+                strlen($bytes),
+                strlen($bytes),
+                strlen($name),
+                0
+            ) . $name . $bytes;
         }
         $central = $central ?? array_map(fn($i) => [$locals[$i][0], $i, null], array_keys($locals));
         $directory = '';
         foreach ($central as [$name, $index, $declared]) {
             $bytes = $locals[$index][1];
-            $directory .= pack('VvvvvvvVVVvvvvvVV', 0x02014b50, 20 | (3 << 8), 20, 0, 0, 0, 0x21, crc32($bytes),
-                strlen($bytes), $declared ?? strlen($bytes), strlen($name), 0, 0, 0, 0, 0100644 << 16, $offsets[$index])
+            $directory .= pack(
+                'VvvvvvvVVVvvvvvVV',
+                0x02014b50,
+                20 | (3 << 8),
+                20,
+                0,
+                0,
+                0,
+                0x21,
+                crc32($bytes),
+                strlen($bytes),
+                $declared ?? strlen($bytes),
+                strlen($name),
+                0,
+                0,
+                0,
+                0,
+                0100644 << 16,
+                $offsets[$index]
+            )
                 . $name;
         }
         $end = pack('VvvvvVVv', 0x06054b50, 0, 0, count($central), count($central), strlen($directory), strlen($body), 0);

@@ -666,8 +666,14 @@ final class world_importer {
         if (isset($this->filemap[$path])) {
             return $this->filemap[$path];
         }
-        $here = is_int($ref['itemid']) && get_file_storage()->file_exists($context->id, 'mod_vrroom', (string)$ref['area'],
-            $ref['itemid'], (string)$ref['filepath'], (string)$ref['filename']);
+        $here = is_int($ref['itemid']) && get_file_storage()->file_exists(
+            $context->id,
+            'mod_vrroom',
+            (string)$ref['area'],
+            $ref['itemid'],
+            (string)$ref['filepath'],
+            (string)$ref['filename']
+        );
         if ($here) {
             return $ref;
         }
@@ -872,7 +878,7 @@ final class world_importer {
         } else {
             $spawnid = $this->renamed[$to][$arrive] ?? $arrive;
             if (!in_array($spawnid, array_column($spawns, 'id'), true)) {
-                // "start": the room's first start point.
+                // The start point "start": the room's first.
                 $spawnid = (string)($spawns[0]['id'] ?? '');
             }
         }

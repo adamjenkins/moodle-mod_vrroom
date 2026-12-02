@@ -35,7 +35,7 @@ require(__DIR__ . '/../../../config.php');
 require_once($CFG->libdir . '/clilib.php');
 
 [$options, $unrecognised] = cli_get_params(
-    // --add is the default now, still taken so that older commands keep working.
+    // The option --add is the default now, still taken so that older commands keep working.
     ['cmid' => 0, 'file' => '', 'replace' => false, 'add' => false, 'user' => 0, 'help' => false],
     ['h' => 'help']
 );
