@@ -114,10 +114,13 @@ final class world_test extends \advanced_testcase {
             'rules' => [],
         ];
         $zip->addFromString('graph.json', json_encode($tasks ? $tasks($graph) : $graph));
-        if ($change) {
-            $change($zip);
-        }
         $zip->close();
+        if ($change) {
+            // Changed on the saved file: libzip before 1.10 cannot read back an entry added in the same session.
+            $this->assertTrue($zip->open($out));
+            $change($zip);
+            $zip->close();
+        }
         return $out;
     }
 
@@ -293,6 +296,7 @@ final class world_test extends \advanced_testcase {
         $this->assertStringContainsString('must be the id of one of the world\'s rooms', $refusal($this->world(
             function (\ZipArchive $zip): void {
                 $world = json_decode($zip->getFromName('world.json'), true);
+                $this->assertIsArray($world);
                 $world['links'][0]['to'] = 'nowhere';
                 $zip->addFromString('world.json', json_encode($world));
             }
