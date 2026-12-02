@@ -901,7 +901,7 @@ final class environment_registry {
         if (!is_string($room['name'] ?? null) || preg_match(self::NAME_PATTERN, $room['name']) !== 1) {
             $errors[] = 'name must be a lang string key matching ' . self::NAME_PATTERN;
         }
-        // The maker's own words throughout (owner, 2026-12-02): a category, credit and source are optional text, and a
+        // The maker's own words throughout: a category, credit and source are optional text, and a
         // category not in CATEGORIES is listed under "other".
         foreach (['category', 'credit', 'source'] as $key) {
             if (array_key_exists($key, $room) && !is_string($room[$key])) {

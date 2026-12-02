@@ -285,8 +285,9 @@ final class restore_tampered_test extends \advanced_testcase {
         // The room was rebuilt from its template: one valid room and a valid current graph.
         $this->assert_room_valid($new);
         $this->assertSame(1, $DB->count_records('vrroom_scenes', ['vrroomid' => $new->id]));
-        // Any number of objects (0.2.6): a room of 501 is restored like any other.
-        $this->assertTrue($DB->record_exists('vrroom_scenes', ['vrroomid' => $new->id, 'idnumber' => 'overlimit']));
+        // No tampered room survives the rebuild (a room of 501 objects is no longer refused for its size, 0.2.6, but
+        // it goes with the rest of the set).
+        $this->assertFalse($DB->record_exists('vrroom_scenes', ['vrroomid' => $new->id, 'idnumber' => 'overlimit']));
         foreach ($DB->get_records('vrroom_graphs', ['vrroomid' => $new->id]) as $row) {
             $this->assertSame([], graph_validator::validate(json_decode($row->graphjson, true)));
         }

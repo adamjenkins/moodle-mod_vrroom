@@ -26,13 +26,13 @@ use mod_vrroom\local\scene\scene_validator;
 use mod_vrroom\local\template\compiled_activity;
 
 /**
- * Make a world package (world_reader) part of an activity: one activity with one scene per room (decision 10).
+ * Make a world package (world_reader) part of an activity: one activity with one scene per room.
  *
  * Each room with files becomes one of the activity's own room packages (package_store, as an uploaded room file does)
  * and one scene in that room; each link of world.json becomes a portal standing at its "at" in the room it leaves,
  * leading to its "arrive" in the room it leads to. A room's scene document, when the world has one, is that room's
  * scene (its props, physical things, plates, doors, characters, zones); the world's task graph, when it has one,
- * becomes the activity's (decision 14). The editor files the scenes use (files/) become the activity's own editor
+ * becomes the activity's. The editor files the scenes use (files/) become the activity's own editor
  * files, each checked as the room editor's upload checks it, and the scenes' references point at them; the exhibits
  * they place (exhibits/) become the activity's own exhibit packages.
  *

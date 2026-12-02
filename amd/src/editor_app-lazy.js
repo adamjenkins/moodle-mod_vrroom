@@ -725,7 +725,7 @@ const start = (root, api, response, strings) => {
      * @param {Object} extra {asset, media, scene, doc, preset (a PHYSICAL key)}
      * @returns {Object|null}
      */
-    const newObject = (kind, id, name, p, extra) => {
+    const newObject = (kind, id, name, p, extra) => { // eslint-disable-line complexity
         // Heights over the floor p stands on (an upper floor in Walk or the Plan).
         const at = (y) => [p[0], (Number(p[1]) || 0) + y, p[2]];
         const preset = extra.preset ? PHYSICAL[extra.preset] : null;
@@ -994,7 +994,7 @@ const start = (root, api, response, strings) => {
      * @param {HTMLElement} trigger The menu item.
      * @param {string} [presetname] A physical thing of the Add menu (a PHYSICAL key; kind is its kind).
      */
-    const addObject = (kind, media, trigger, presetname) => { // eslint-disable-line complexity
+    const addObject = (kind, media, trigger, presetname) => {
         if (kind === 'roleplay') {
             addRolePair();
             return;

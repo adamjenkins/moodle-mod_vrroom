@@ -24,7 +24,7 @@ use mod_vrroom\local\scene\scene_validator;
 /**
  * Read and check an uploaded world package (.vrpack of kind 'world', DESIGN-0.2.6 item 6): several rooms, the links
  * between them, each room's scene document, the files and exhibits those scenes use, and the activity's task graph,
- * "sort of like how a Moodle course is backed up to an MBZ" (decisions 10 and 14).
+ * much as a Moodle course is backed up to an MBZ.
  *
  * The format (vrroom-package/1, kind 'world'):
  * - package.json: {schema: vrroom-package/1, kind: 'world', id, version, title?, summary?, licence?, source?};
@@ -71,7 +71,7 @@ final class world_reader {
     public const ROOT_FILES = ['package.json', 'world.json', 'graph.json', 'LICENSE', 'CREDITS.md', 'FACTS.md', 'preview.jpg',
         'preview.png'];
 
-    /** @var string[] Keys an answer-question objective may carry that name a question: never carried (decision 14). */
+    /** @var string[] Keys an answer-question objective may carry that name a question: never carried. */
     public const QUESTION_KEYS = ['question', 'questionid', 'questionbankentryid', 'qbeid', 'questionversion'];
 
     /** @var array Errors so far: [{file, key, message}]. */
@@ -128,7 +128,7 @@ final class world_reader {
     private function run(string $zip, string $workdir): array {
         $result = ['ok' => false, 'errors' => [], 'warnings' => [], 'package' => [], 'world' => [], 'rooms' => [],
             'scenes' => [], 'graph' => null, 'cleared' => [], 'files' => [], 'exhibits' => []];
-        // No limit on a world's size, so a large one must not run out of time or memory part-way (owner, 2026-12-02).
+        // No limit on a world's size, so a large one must not run out of time or memory part-way.
         \core_php_time_limit::raise();
         raise_memory_limit(MEMORY_HUGE);
         $entries = $this->entries($zip);
@@ -860,7 +860,7 @@ final class world_reader {
 
     /**
      * Clear the question links of a graph's answer-question objectives (QUESTION_KEYS): questions are never carried
-     * (decision 14).
+     * (a question belongs to a course's question bank, not to the world).
      *
      * @param array $graph The graph.
      * @return array [the graph, titles of the objectives cleared]

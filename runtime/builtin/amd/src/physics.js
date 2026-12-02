@@ -104,12 +104,12 @@ const num = (v, fallback) => (Number.isFinite(Number(v)) && v !== null && v !== 
  * @param {Object} scene The scene's physics ({calm}).
  * @returns {Object}
  */
-export const settingsOf = (thing, scene = {}) => {
+export const settingsOf = (thing, scene = {}) => { // eslint-disable-line complexity
     const p = thing.physics || {};
     const body = p.body === 'fixed' ? 'fixed' : 'dynamic';
     const calm = p.calm === undefined ? !!(scene && scene.calm) : !!p.calm;
-    const shape = ['box', 'sphere', 'cylinder'].includes(p.shape) ? p.shape
-        : (['box', 'sphere', 'cylinder'].includes(thing.shape) && !thing.file ? thing.shape : 'box');
+    const own = ['box', 'sphere', 'cylinder'].includes(thing.shape) && !thing.file ? thing.shape : 'box';
+    const shape = ['box', 'sphere', 'cylinder'].includes(p.shape) ? p.shape : own;
     const set = p.set && typeof p.set === 'object' ? {count: Math.max(1, Math.floor(num(p.set.count, 1))),
         spacing: Array.isArray(p.set.spacing) && p.set.spacing.length === 3 ? p.set.spacing.map((v) => num(v, 0))
             : [0.1, 0, 0]} : null;
@@ -499,7 +499,8 @@ export const createPhysics = (THREE, options = {}) => {
                     t.settings.plate.opens.forEach((id) => {
                         const rec = handle.items && handle.items.get(id);
                         const prop = handle.props && handle.props.get(id);
-                        addDoor(id, rec ? rec.group : (prop ? prop.mesh : null));
+                        const propmesh = prop ? prop.mesh : null;
+                        addDoor(id, rec ? rec.group : propmesh);
                     });
                 } else {
                     addBody(t.id, t.id, t.object, t.settings);

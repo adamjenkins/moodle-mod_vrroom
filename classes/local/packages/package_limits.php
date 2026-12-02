@@ -17,9 +17,9 @@
 namespace mod_vrroom\local\packages;
 
 /**
- * What a room package is checked against: no limit on what the maker puts in it (owner, 2026-12-02: "if I want to build
- * a 300 megabyte file, why the hell would you stop me"), only the zip-bomb guard, plus the sizes that load well on a
- * phone or headset, which the reader reports as advice (warnings) and never refuses.
+ * What a room package is checked against: no limit on what the maker puts in it, however large, only the zip-bomb
+ * guard, plus the sizes that load well on a phone or headset, which the reader reports as advice (warnings) and never
+ * refuses.
  *
  * How large an upload may be is Moodle's own setting (Site administration > Security > Site security settings >
  * Maximum uploaded file size, and the course's), within PHP's upload_max_filesize and post_max_size.

@@ -540,8 +540,10 @@ const start = (container, model, context, str) => {
         list.push(check('physics-container', str.editorphysicscontainer, 'physics.container', !!container));
         if (container) {
             const capacity = Number(container.capacity);
+            // A fixed container (a tub) holds any number; a carried one (a bucket) one by default.
+            const nocapacity = fixed ? '' : '1';
             list.push(number('physics-container-capacity', str.editorphysicscapacity, 'physics.container.capacity',
-                Number.isInteger(capacity) && capacity >= 1 ? String(capacity) : (fixed ? '' : '1'), '1', '1'));
+                Number.isInteger(capacity) && capacity >= 1 ? String(capacity) : nocapacity, '1', '1'));
             list.push(number('physics-container-fillmass', str.editorphysicsfillmass, 'physics.container.fillmass',
                 num(container.fillmass, 1), '0.1', '0'));
         }

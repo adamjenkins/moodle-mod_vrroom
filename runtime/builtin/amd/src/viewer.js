@@ -577,7 +577,7 @@ const savedPace = (look) => {
  * @param {Object} p Everything prepared by start().
  * @returns {Object} {stop()}
  */
-const run = (p) => {
+const run = (p) => { // eslint-disable-line complexity
     const {root, session, scenes, stage, canvas, renderer, scene3, camera, rig, strings, roomOptions, resume} = p;
     const config = p.config || {};
     // The task pill and the button bar never cover each other, nor the carried thing's buttons them.

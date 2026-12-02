@@ -23,8 +23,8 @@ use mod_vrroom\local\sim\registry as sim_registry;
  * Read and check an uploaded VR room package (.vrpack): a zip with package.json, the room's models, texts and
  * pictures (DESIGN-exhibit-framework-BUILD-2026-11-28 sections 2 and 6).
  *
- * Nothing is trusted and nothing is stored here. There is no limit on what a maker puts in a package, its size included
- * (owner, 2026-12-02): only safety and format are checked, and what may load slowly on phones is advice (warnings).
+ * Nothing is trusted and nothing is stored here. There is no limit on what a maker puts in a package, its size included:
+ * only safety and format are checked, and what may load slowly on phones is advice (warnings).
  * In order:
  * 1. the container: a real zip;
  * 2. its entries, from the central directory only: their names (no path tricks, only known folders), no links or
@@ -110,7 +110,7 @@ final class package_reader {
     private function run(string $zip, string $workdir): array {
         $result = ['ok' => false, 'errors' => [], 'warnings' => [], 'package' => [], 'room' => [], 'texts' => [], 'files' => [],
             'stats' => []];
-        // No size limit on a package, so a large one must not run out of time or memory part-way (owner, 2026-12-02).
+        // No size limit on a package, so a large one must not run out of time or memory part-way.
         \core_php_time_limit::raise();
         raise_memory_limit(MEMORY_HUGE);
         $entries = $this->entries($zip);
@@ -366,7 +366,7 @@ final class package_reader {
     }
 
     /**
-     * A model against what loads well on phones and headsets: advice only, never a refusal (owner, 2026-12-02).
+     * A model against what loads well on phones and headsets: advice only, never a refusal.
      *
      * @param string $name The file.
      * @param array $stats glb_inspector stats.
@@ -448,7 +448,7 @@ final class package_reader {
                 $this->fail('package.json', $key, 'must be a key of a file in lang/ (the text itself goes there)');
             }
         }
-        // The licence is the maker's own choice, never held to a list, and may be left out (owner, 2026-12-02): an id
+        // The licence is the maker's own choice, never held to a list, and may be left out: an id
         // such as CC-BY-4.0 or All-rights-reserved, or their own words, with its terms in LICENSE; or none stated yet.
         $licence = $package['licence'] ?? null;
         if (!environment_registry::valid_package_licence($licence)) {
@@ -460,7 +460,7 @@ final class package_reader {
                 . 'statement of them) in LICENSE');
         }
         // Who made it, where it lives, what it is for and for whom: the maker's own words, none of them required or held
-        // to a list (owner, 2026-12-02: "Who asked you to butt in like this? Stop it."). Plain text only.
+        // to a list. Plain text only.
         $credits = $package['credits'] ?? [];
         if (!is_array($credits) || !array_is_list($credits)) {
             $this->fail('package.json', 'credits', 'must be a list of makers as {"name", "role"} (or left out)');

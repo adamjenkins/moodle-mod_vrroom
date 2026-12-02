@@ -460,8 +460,8 @@ export const createCarry = (THREE, o) => {
                 api.turn(TURN_KEYS[e.code], e.shiftKey ? 90 : TURN_STEP);
             } else if (held && !held.hand && ['Comma', 'Period', 'KeyY', 'KeyH'].includes(e.code)) {
                 // Not Page Up and Page Down: at a lectern they turn the slides.
-                api.move(e.code === 'Period' ? 1 : (e.code === 'Comma' ? -1 : 0),
-                    e.code === 'KeyY' ? 1 : (e.code === 'KeyH' ? -1 : 0));
+                const along = {Period: [1, 0], Comma: [-1, 0], KeyY: [0, 1], KeyH: [0, -1]}[e.code];
+                api.move(along[0], along[1]);
             } else if (e.repeat) {
                 return false;
             } else if (e.code === 'KeyX') {

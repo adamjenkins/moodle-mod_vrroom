@@ -833,7 +833,7 @@ final class scene_validator {
      * @return string[] Errors; [] means valid.
      */
     public static function validate_set(array $scenes): array {
-        // As many rooms as the maker wants (owner, 2026-12-02: no limits beyond safety and format), at least one.
+        // As many rooms as the maker wants (no limits beyond safety and format), at least one.
         if (!array_is_list($scenes) || count($scenes) < 1) {
             return ['an activity needs at least 1 room'];
         }
