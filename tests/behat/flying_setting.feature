@@ -29,6 +29,7 @@ Feature: A teacher decides whether visitors may fly in a VR room
     Then the field "Flying" matches value "1"
     And I set the field "Flying" to "0"
     And I press "Save and display"
+    And I should not see "Save and return to course"
     And I log out
     And I am on the "Museum walk" "vrroom activity" page logged in as "student1"
     And I should see "Press R to run."
