@@ -149,6 +149,14 @@ const run = (w, clock, ms) => {
     }
 };
 
+/**
+ * Let a sync become ready and drive: the join wait, then the driver rule's moment of following.
+ *
+ * @param {Object} w
+ * @param {Object} clock
+ */
+const settle = (w, clock) => run(w, clock, JOIN_WAIT + STALE + 100);
+
 test('C1: a newcomer with the lowest peer id takes the room from its driver before it may drive', () => {
     const clock = {t: 1e6};
     // b has driven the room for a minute; a comes in (a < b).
@@ -184,7 +192,7 @@ test('C2: a driver that is away (headset off, too slow) is passed over by the sh
     const live = fakeLive(o);
     const physics = fakePhysics(['ball']);
     const w = sync(physics, live, clock);
-    run(w, clock, 100);
+    settle(w, clock);
     assert.equal(w.isAuthority(), true, 'a (lowest id) drives');
     w.setAway(true);
     assert.deepEqual(live.sent.at(-1).aw, 1, 'it says so');
@@ -203,7 +211,7 @@ test('I1 and I5: long ids and many bodies fit the codec, at most a share of mess
         joinedat: clock.t - 60000};
     const live = fakeLive(o);
     const w = sync(physics, live, clock, {whereIs: () => [1, 0, 3]});
-    run(w, clock, 20);
+    settle(w, clock);
     assert.equal(w.isAuthority(), true);
     // Turn by turn: never more than the share.
     const turns = [];
@@ -227,7 +235,7 @@ test('I1 and I5: long ids and many bodies fit the codec, at most a share of mess
     assert.ok(holds.length >= 1 && holds.every((l) => l[1] === 4), JSON.stringify(holds));
     // The packer itself: parts that each fit.
     const parts = pack((list) => JSON.stringify(list).length <= 20, ['aaaa', 'bbbb', 'cccc', 'dddd', 'eeee']);
-    assert.deepEqual(parts, [['aaaa', 'bbbb', 'cccc'], ['dddd', 'eeee']]);
+    assert.deepEqual(parts, [['aaaa', 'bbbb'], ['cccc', 'dddd'], ['eeee']]);
 });
 
 test('I2: things held by someone who left are given back; a hold from before this authority times out', () => {
@@ -237,7 +245,7 @@ test('I2: things held by someone who left are given back; a hold from before thi
     physics.take('crate', 'b');
     const o = {self: 'a', others: ['b'], clock: clock, joinedat: clock.t - 60000};
     const w = sync(physics, fakeLive(o), clock);
-    run(w, clock, 100);
+    settle(w, clock);
     assert.equal(physics.get('ball').holder, '', 'the holder left: back at once');
     assert.equal(physics.get('crate').holder, 'b');
     run(w, clock, HOLD_TIMEOUT + 200);
@@ -250,7 +258,7 @@ test('I3: grabs within reach and at most two at once; holds kept near the holder
     physics.get('far').object.position = {x: 40, y: 1, z: 3};
     const o = {self: 'a', others: ['b'], clock: clock, joinedat: clock.t - 60000};
     const w = sync(physics, fakeLive(o), clock, {whereIs: (p) => (p === 'b' ? [1, 0, 3] : null)});
-    run(w, clock, 50);
+    settle(w, clock);
     w.receive('b', {t: 'w', sc: 'room1', n: 1, i: [['grab', 'far'], ['grab', 'a1'], ['grab', 'a2'], ['grab', 'a3']]});
     assert.deepEqual(physics.holds(), [['a1', 'b'], ['a2', 'b']]);
     w.receive('c', {t: 'w', sc: 'room1', n: 1, i: [['grab', 'a3']]});
@@ -279,7 +287,7 @@ test('M1 and M2: talk only to a character of the room, near it; gestures only fr
     const live = fakeLive(o);
     const w = sync(fakePhysics([]), live, clock, {characters: characters,
         whereIs: (p) => (p === 'b' ? [1, 0, 3] : [30, 0, 3])});
-    run(w, clock, 50);
+    settle(w, clock);
     w.receive('c', {t: 'w', sc: 'room1', n: 1, i: [['talk', 'guide', 1]]});
     w.receive('b', {t: 'w', sc: 'room1', n: 1, i: [['talk', 'ghost', 1]]});
     assert.equal(talkers.size, 0, 'too far, or no such character');
@@ -318,7 +326,7 @@ test('M4 and M8: a new room starts at its own version; a newcomer gets everythin
     const live = fakeLive(o);
     const resets = [];
     const w = sync(fakePhysics(['ball']), live, clock, {onReset: () => resets.push(1)});
-    run(w, clock, JOIN_WAIT + 100);
+    settle(w, clock);
     w.reset();
     assert.equal(w.version(), 1);
     w.enterRoom();
@@ -344,7 +352,7 @@ test('the first grab wins; intents of others about it are ignored; a reset only 
     const o = {self: 'a', others: ['b', 'c', 't'], kinds: {t: 'preview'}, clock: clock, joinedat: clock.t - 60000};
     const resets = [];
     const w = sync(physics, fakeLive(o), clock, {onReset: () => resets.push(1)});
-    run(w, clock, 50);
+    settle(w, clock);
     w.receive('b', {t: 'w', sc: 'room1', n: 1, i: [['grab', 'bucket']]});
     w.receive('c', {t: 'w', sc: 'room1', n: 1, i: [['grab', 'bucket'], ['drop', 'bucket', 0, 0, 0],
         ['hold', 'bucket', 9, 9, 9, 0, 0, 0, 1]]});

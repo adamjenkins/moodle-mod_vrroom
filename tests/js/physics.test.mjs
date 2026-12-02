@@ -196,7 +196,7 @@ test('a bucket is filled at the tap, poured into the tub, and the water in the t
     }
     run(physics, 0.2);
     assert.equal(physics.get('tub').fills, 3);
-    assert.deepEqual(physics.state().fills, {tub: 3});
+    assert.deepEqual({...physics.state().fills}, {tub: 3});
     assert.deepEqual(plates, [['tub', true, true]]);
     // Nothing in it: nothing to pour.
     assert.equal(physics.pour('bucket'), null);
