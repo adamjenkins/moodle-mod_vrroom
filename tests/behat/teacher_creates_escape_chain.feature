@@ -60,10 +60,10 @@ Feature: A teacher builds an escape chain
     Given I log in as "teacher1"
     And I am on "Course 1" course homepage with editing mode on
     When I add a "VR room" to section "1" using the activity chooser
-    Then the field "Visitors may fly, also through walls" matches value "1"
+    Then the field "Flying" matches value "1"
     When I set the field "Template" to "Escape chain"
     And I wait until the page is ready
-    Then the field "Visitors may fly, also through walls" matches value "0"
+    Then the field "Flying" matches value "0"
     When I set the field "Template" to "Gallery walk"
     And I wait until the page is ready
-    Then the field "Visitors may fly, also through walls" matches value "1"
+    Then the field "Flying" matches value "1"
