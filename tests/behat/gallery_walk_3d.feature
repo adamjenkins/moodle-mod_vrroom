@@ -43,6 +43,9 @@ Feature: A student completes a gallery walk in the 3D room
     And I click on "Finish attempt" "button" in the "[data-region='vrroom-progress']" "css_element"
     And I click on "[data-action='save']" "css_element" in the ".modal-dialog" "css_element"
     And I should see "Grade: 100 / 100" in the "[data-region='vrroom-finishcard']" "css_element"
+    And I reload the page
+    And I should see "Your attempts"
+    And I should see "100.00"
     And the "Complete all required objectives" completion condition of "Museum walk" is displayed as "done"
 
   Scenario: Clicking a station object opens its panel
