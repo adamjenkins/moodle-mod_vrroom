@@ -29,8 +29,19 @@ Version 2026120200 (the bundled `vrroomruntime_builtin` 0.2.5 too; the other sub
   package format was added) is gone: package.json's `licence` is optional (missing, null or '' means none stated) or
   any plain text of up to 100 characters (`environment_registry::valid_package_licence()`), kept and shown as
   written, never mapped to another licence (the reader used to default the room's licence to `CC-BY-4.0`). `LICENSE`
-  is required only when a licence is stated; a package with none shows "No licence stated" (`licencenone`,
-  `creditnolicence`). No feature depends on the licence. Uploaded
+  is required only when a licence is stated. No feature depends on the licence.
+- Package licences are Moodle licences (owner, 2026-12-02: "Moodle itself has built-in licensing managers ... That's
+  what we should be using for it"). New `local\packages\licences` over core's `license_manager`: the upload forms
+  (`form\package_upload`, the room editor's; `form\library_upload`; `package_form::add_field()`, the templates'
+  settings) offer "As the package states" and the site's active licences; `package_store::upload()` takes the choice
+  and keeps the site licence it resolves to (an active choice; else the core licence the statement names,
+  `licences::MAP`; else `$CFG->sitedefaultlicense`) in the manifest (`moodlelicence`) and on every stored file of the
+  package (`files.license`, so core refuses to delete a custom licence in use and backup carries it). No schema
+  change. Packages stored before have no `moodlelicence` and are read the same way (`licences::held()`), so nothing
+  needs migrating. Display goes through `licences::label()` (core's name, `licencestated` beside a statement it does
+  not name; a licence deleted from the site falls back to the statement or "Licence not specified"); the restore of an
+  exhibit keeps `moodlelicence` when it reads the manifest again. Lang strings `licencestated`, `packagelicence`,
+  `packagelicencefrompackage`. Uploaded
   packages' rooms are checked with that rule (`check_package_room()`); `environment_registry::LICENCES` still applies
   to the rooms of installed room packs, and now includes `All-rights-reserved` (`CLOSED_LICENCE`).
   `environment_registry::credit_line()` shows the credit in the viewer's room credits, the room editor and the room

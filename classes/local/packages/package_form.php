@@ -64,6 +64,8 @@ final class package_form {
         );
         $mform->addHelpButton($field, 'packagefile', 'mod_vrroom');
         $mform->hideIf($field, $choicefield, 'neq', self::CHOICE);
+        licences::add_field($mform, $field . '_licence');
+        $mform->hideIf($field . '_licence', $choicefield, 'neq', self::CHOICE);
     }
 
     /**
@@ -156,7 +158,8 @@ final class package_form {
             if ($zip === null) {
                 throw new \moodle_exception('packagemissing', 'mod_vrroom');
             }
-            $result = package_store::upload($zip, $vrroomid, (int)$USER->id, $context);
+            $licence = $formdata->{$field . '_licence'} ?? licences::FROM_PACKAGE;
+            $result = package_store::upload($zip, $vrroomid, (int)$USER->id, $context, is_string($licence) ? $licence : '');
             if (!$result['ok']) {
                 throw new \moodle_exception('packagerefused', 'mod_vrroom', '', self::describe($result['errors']));
             }

@@ -412,31 +412,21 @@ final class environment_registry {
     }
 
     /**
-     * A room's credit as people see it: the credit line, and for a room whose maker keeps every right, that it is all
-     * rights reserved (in the viewer's credits, the room editor and the room picker).
+     * A room's credit as people see it (the viewer's credits, the room editor, the room picker). An uploaded package's
+     * room adds its licence: Moodle's name for the site licence it is held under, with its maker's statement beside it
+     * when that says something else (licences::label()). A pack room's credit line names its licence already.
      *
      * @param array $def a definition from get(), get_pack_room() or resolve()
      * @return string plain text, '' when the room has no credit
      */
     public static function credit_line(array $def): string {
-        $licence = trim((string)($def['licence'] ?? ''));
         $credit = trim((string)($def['credit'] ?? ''));
-        if ($licence === self::CLOSED_LICENCE) {
-            return $credit === '' ? get_string('licenceallrightsreserved', 'mod_vrroom')
-                : get_string('creditallrightsreserved', 'mod_vrroom', rtrim($credit, '.'));
-        }
-        if ($licence === '') {
-            // An uploaded package whose maker has stated no licence (yet) says so; never one filled in.
-            $package = str_starts_with((string)($def['pack'] ?? ''), self::PACKAGE_PREFIX);
-            return !$package ? $credit : ($credit === '' ? get_string('licencenone', 'mod_vrroom')
-                : get_string('creditnolicence', 'mod_vrroom', rtrim($credit, '.')));
-        }
-        if (in_array($licence, self::LICENCES, true)) {
-            // The rooms shipped in packs name their licence in the credit line already.
+        if (!is_string($def['sitelicence'] ?? null)) {
             return $credit;
         }
-        // An uploaded package's own licence, as its maker wrote it.
-        return get_string('creditlicence', 'mod_vrroom', (object)['credit' => rtrim($credit, '.'), 'licence' => $licence]);
+        $licence = \mod_vrroom\local\packages\licences::label($def['sitelicence'], (string)($def['licence'] ?? ''));
+        return $credit === '' ? $licence
+            : get_string('creditlicence', 'mod_vrroom', (object)['credit' => rtrim($credit, '.'), 'licence' => $licence]);
     }
 
     /**
@@ -850,6 +840,7 @@ final class environment_registry {
             if (!is_array($room)) {
                 continue;
             }
+            $room['sitelicence'] = \mod_vrroom\local\packages\licences::held($row->data);
             $packs[self::PACKAGE_PREFIX . $row->id] = ['dir' => '', 'rooms' => [$row->packageid => $room], 'errors' => [],
                 'package' => ['id' => (int)$row->id, 'vrroomid' => (int)$row->vrroomid, 'sha256' => $row->sha256,
                     'texts' => $row->data['texts'] ?? [], 'title' => (string)($row->data['package']['title'] ?? 'title')]];
@@ -2271,6 +2262,8 @@ final class environment_registry {
             'room' => $room,
             'credit' => $raw['credit'],
             'licence' => $raw['licence'],
+            // An uploaded package's site licence (Site administration > Licence); null for a pack room.
+            'sitelicence' => is_string($raw['sitelicence'] ?? null) ? $raw['sitelicence'] : null,
             'source' => $raw['source'],
             'lightmap' => !empty($raw['lightmap']),
             'path' => self::inside($dir, $raw['file']),

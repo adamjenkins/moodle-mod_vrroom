@@ -45,15 +45,17 @@ final class package_store {
      * @param int $vrroomid The activity, or 0 for the site library.
      * @param int $userid Who uploads it.
      * @param \context|null $context The activity's context (needed while the activity is being created), or null.
+     * @param string $licence The site licence chosen for it (licences::FROM_PACKAGE: as the package states).
      * @return array {ok, errors: [{file, key, message}], id: the row's id when kept}
      */
-    public static function upload(string $zip, int $vrroomid, int $userid, ?\context $context = null): array {
+    public static function upload(string $zip, int $vrroomid, int $userid, ?\context $context = null,
+            string $licence = licences::FROM_PACKAGE): array {
         $work = make_request_directory();
         $read = package_reader::read($zip, $work);
         if (!$read['ok']) {
             return ['ok' => false, 'errors' => $read['errors'], 'id' => 0];
         }
-        $id = self::keep($read, $zip, $vrroomid, $userid, $context);
+        $id = self::keep($read, $zip, $vrroomid, $userid, $context, $licence);
         return ['ok' => true, 'errors' => [], 'id' => $id];
     }
 
@@ -65,11 +67,15 @@ final class package_store {
      * @param int $vrroomid The activity, or 0.
      * @param int $userid Who uploads it.
      * @param \context|null $context The activity's context, or null to look it up.
+     * @param string $licence The site licence chosen (licences::FROM_PACKAGE: as the package states).
      * @return int The row's id.
      */
-    private static function keep(array $read, string $zip, int $vrroomid, int $userid, ?\context $context): int {
+    private static function keep(array $read, string $zip, int $vrroomid, int $userid, ?\context $context,
+            string $licence): int {
         global $DB;
         $package = $read['package'];
+        // The site licence it is held under; package.json's own statement stays as it is in 'package'.
+        $held = licences::resolve($licence, is_string($package['licence'] ?? null) ? $package['licence'] : '');
         $row = (object)[
             'vrroomid' => $vrroomid,
             'packageid' => $package['id'],
@@ -78,7 +84,8 @@ final class package_store {
             'title' => \core_text::substr(trim($read['texts']['en'][$package['title']] ?? $package['id']), 0, 255),
             'sha256' => hash_file('sha256', $zip),
             'manifest' => json_encode(['package' => $package, 'room' => $read['room'], 'exhibit' => $read['exhibit'] ?? null,
-                'texts' => $read['texts'], 'stats' => $read['stats']], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+                'texts' => $read['texts'], 'stats' => $read['stats'], 'moodlelicence' => $held],
+                JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
             'userid' => $userid,
             'timecreated' => time(),
         ];
@@ -89,11 +96,11 @@ final class package_store {
             $dir = dirname($path);
             $fs->create_file_from_pathname(['contextid' => $place->id, 'component' => 'mod_vrroom', 'filearea' => $area,
                 'itemid' => $row->id, 'filepath' => $dir === '.' ? '/' : '/' . $dir . '/', 'filename' => basename($path),
-                'userid' => $userid], $file);
+                'userid' => $userid, 'license' => $held], $file);
         }
         $fs->create_file_from_pathname(['contextid' => $place->id, 'component' => 'mod_vrroom', 'filearea' => $area,
             'itemid' => $row->id, 'filepath' => '/_package/', 'filename' => "{$package['id']}-{$package['version']}.vrpack",
-            'userid' => $userid], $zip);
+            'userid' => $userid, 'license' => $held], $zip);
         environment_registry::reset_caches();
         return (int)$row->id;
     }
@@ -184,45 +191,58 @@ final class package_store {
     }
 
     /**
-     * A package's licence as package.json declares it (a row from list() or get()).
+     * A package's decoded manifest (a row from list() has none: it is read).
      *
      * @param \stdClass $row The package.
-     * @return string The licence id, such as CC-BY-4.0 or All-rights-reserved; '' when unknown.
+     * @return array
      */
-    public static function licence(\stdClass $row): string {
+    private static function data(\stdClass $row): array {
         global $DB;
         $data = $row->data ?? json_decode((string)$DB->get_field('vrroom_packages', 'manifest', ['id' => $row->id]), true);
-        $licence = is_array($data) ? ($data['package']['licence'] ?? '') : '';
-        return is_string($licence) ? $licence : '';
+        return is_array($data) ? $data : [];
     }
 
     /**
-     * A package's licence for people to read: "All rights reserved" (in the user's language) for All-rights-reserved,
-     * "No licence stated" when its maker gave none, otherwise the licence exactly as its maker wrote it.
+     * What a package's package.json states as its licence, unchanged.
+     *
+     * @param \stdClass $row The package.
+     * @return string The statement; '' when its maker stated none.
+     */
+    public static function licence(\stdClass $row): string {
+        return licences::stated(self::data($row));
+    }
+
+    /**
+     * The site licence a package is held under (Site administration > Licence).
+     *
+     * @param \stdClass $row The package.
+     * @return string The licence's short name.
+     */
+    public static function site_licence(\stdClass $row): string {
+        return licences::held(self::data($row));
+    }
+
+    /**
+     * A package's licence for people to read: Moodle's name for its site licence, with the maker's statement beside it
+     * when that says something else.
      *
      * @param \stdClass $row The package.
      * @return string plain text (escape it)
      */
     public static function licence_label(\stdClass $row): string {
-        $licence = self::licence($row);
-        if ($licence === '') {
-            return get_string('licencenone', 'mod_vrroom');
-        }
-        return $licence === environment_registry::CLOSED_LICENCE ? get_string('licenceallrightsreserved', 'mod_vrroom')
-            : $licence;
+        $data = self::data($row);
+        return licences::label(licences::held($data), licences::stated($data));
     }
 
     /**
-     * A package's licence as HTML: its label, linked to the licence's address when VR room knows it (CC0, CC BY,
-     * CC BY-SA).
+     * A package's licence as HTML: its label, linked to the licence's page.
      *
      * @param \stdClass $row The package.
      * @return string HTML
      */
     public static function licence_html(\stdClass $row): string {
-        $url = environment_registry::LICENCE_URLS[self::licence($row)] ?? null;
-        $label = s(self::licence_label($row));
-        return $url ? \html_writer::link($url, $label) : $label;
+        $data = self::data($row);
+        return licences::html(licences::held($data), licences::stated($data));
     }
 
     /**

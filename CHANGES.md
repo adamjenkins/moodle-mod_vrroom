@@ -18,11 +18,14 @@ Needs Moodle 5.2 or 5.3. Upgrade VR room first, then VR avatar (`local_vravatar`
   only three Creative Commons licences for a package, which wrongly made makers give their own work away. A package's
   licence is now the maker's own statement: an id such as `CC-BY-NC-4.0`, `All-rights-reserved`, or their own words,
   with the terms in its `LICENSE` file. A maker may also leave the licence out for now; the package then needs no
-  `LICENSE` file and shows "No licence stated". Nothing a package can do depends on its licence.
-  `All-rights-reserved` is shown as "All rights reserved" beside the credit, the three
-  Creative Commons ids are linked to their pages in the room library, and any other licence is shown exactly as written,
-  in the room's credits, the room editor, the room picker, the room library and the activity's package list. Backup,
-  restore and duplicating an activity keep it. The command-line room export keeps a room's own licence and no longer
+  `LICENSE` file. Nothing a package can do depends on its licence, and the package itself is never changed.
+- **Package licences use Moodle's licence manager** (Site administration > Licence). Whoever uploads a room or exhibit
+  (in the room editor, the activity's settings or the site's room library) picks one of the site's licences; the
+  default, "As the package states", picks the site licence the package names (CC0, CC BY, CC BY-SA, CC BY-NC and the
+  other Creative Commons 4.0 licences, All rights reserved), and otherwise the site default, normally "Licence not
+  specified". The licence is shown by Moodle's name for it, with the maker's own words beside it when they say
+  something else, in the room's credits, the room editor, the room picker, the room library (linked to the licence's
+  page) and the activity's package list. Backup, restore and duplicating an activity keep it. The command-line room export keeps a room's own licence and no longer
   turns another licence into CC BY.
 
 ### Known gaps

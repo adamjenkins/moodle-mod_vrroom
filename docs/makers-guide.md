@@ -441,12 +441,13 @@ with the other people's avatars on top.
 
 - **Licence:** a package carries whatever licence you, its maker, choose, or none yet. Write it in `licence` as an id
   or in your own words (up to 100 characters of plain text), and put its terms in the file `LICENSE`. If you do not
-  want to choose a licence now, leave `licence` out (or empty): the package is accepted, needs no `LICENSE` file, works
-  like any other, and VR room shows "No licence stated". VR room shows some licences
-  in a friendlier way: `CC0-1.0`, `CC-BY-4.0` and `CC-BY-SA-4.0` are linked to their Creative Commons pages, and
-  `All-rights-reserved` (you keep every right; a short statement in `LICENSE` is enough, such as "© 2026 Ana Silva.
-  All rights reserved.") is shown as "All rights reserved" beside the credit. Any other licence, such as
-  `CC-BY-NC-4.0`, is shown exactly as you wrote it.
+  want to choose a licence now, leave `licence` out (or empty): the package is accepted, needs no `LICENSE` file and
+  works like any other. On a Moodle site the package is held under one of the site's own licences (Site
+  administration > Licence > Licence manager), chosen by whoever uploads it. The default, "As the package states",
+  picks the site licence your `licence` names: `CC0-1.0` (Public domain), `All-rights-reserved`, `CC-BY-4.0`,
+  `CC-BY-SA-4.0`, `CC-BY-NC-4.0`, `CC-BY-ND-4.0`, `CC-BY-NC-SA-4.0` or `CC-BY-NC-ND-4.0`. Any other licence, or none,
+  is held under the site's default (normally "Licence not specified"), and your own words are shown beside it exactly
+  as you wrote them. VR room never changes what your package says.
 - **Only use what you may.** If your model uses someone else's model, texture or picture, its licence must allow
   yours, and they go in `credits`.
 - **Credits:** list everyone who made it, with what they did: `{"name": "Ana Silva", "role": "model"}`.

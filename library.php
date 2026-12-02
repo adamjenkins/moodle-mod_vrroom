@@ -66,7 +66,7 @@ if ($data = $form->get_data()) {
     if ($file) {
         $zip = make_request_directory() . '/upload.vrpack';
         $file->copy_content_to($zip);
-        $result = package_store::upload($zip, 0, (int)$USER->id);
+        $result = package_store::upload($zip, 0, (int)$USER->id, null, (string)($data->licence ?? ''));
         if ($result['ok']) {
             redirect(
                 $url,

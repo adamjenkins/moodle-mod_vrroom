@@ -32,6 +32,7 @@ use mod_vrroom\local\scene\environment_registry;
 #[\PHPUnit\Framework\Attributes\CoversClass(glb_inspector::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(room_exporter::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(package_form::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(licences::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(\mod_vrroom\privacy\provider::class)]
 final class package_test extends \advanced_testcase {
     /**
@@ -136,78 +137,131 @@ final class package_test extends \advanced_testcase {
     }
 
     /**
-     * A maker may keep every right to an uploaded room (owner, 2026-12-02): the package is read with a short LICENSE
-     * statement, kept in an activity, the site library and a duplicate of the activity, and wherever its credit is
-     * shown (the viewer's credits, the room editor, the room picker, the library and the activity's package list) it
-     * says "All rights reserved".
+     * Moodle's name for a site licence.
+     *
+     * @param string $shortname The licence.
+     * @return string
      */
-    public function test_all_rights_reserved_package(): void {
-        $this->resetAfterTest();
-        $this->setAdminUser();
-        $closed = $this->licensed('All-rights-reserved', "The courtyard\n\nAll rights reserved.\n");
-        $read = package_reader::read($closed, make_request_directory());
-        $this->assertTrue($read['ok'], json_encode($read['errors']));
-        $this->assertSame('All-rights-reserved', $read['room']['licence']);
-
-        $course = $this->getDataGenerator()->create_course(['summary' => '']);
-        $vrroom = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id]);
-        $libraryid = package_store::upload($closed, 0, 2)['id'];
-        $this->assertSame('All rights reserved', package_store::licence_label(package_store::list(0)[0]));
-        $copy = package_store::copy_to_activity($libraryid, (int)$vrroom->id);
-        $this->assertSame('All-rights-reserved', package_store::licence(package_store::get($copy)));
-        $key = environment_registry::PACKAGE_PREFIX . $copy . '/cafe-bar';
-        $def = environment_registry::get($key);
-        $this->assertNotNull($def);
-        $this->assertSame('All-rights-reserved', $def['licence']);
-        $line = environment_registry::credit_line($def);
-        $this->assertStringEndsWith('. All rights reserved.', $line);
-        $this->assertStringStartsWith(rtrim($def['credit'], '.'), $line);
-        $scene = ['environment' => ['type' => 'pack', 'pack' => environment_registry::PACKAGE_PREFIX . $copy,
-            'room' => 'cafe-bar']];
-        $this->assertSame([$line], environment_registry::describe_scenes([$scene])['credits']);
-        $map = \mod_vrroom\form\environment_preview::build_map(['x' => [$key => 'Café']]);
-        $this->assertSame(get_string('envpreviewcredit', 'mod_vrroom', $line), $map[$key]['credit']);
-
-        // A duplicate (backup and restore) keeps the package and its licence.
-        $newcm = \core_courseformat\formatactions::cm($course->id)->duplicate((int)$vrroom->cmid);
-        $restored = package_store::list((int)$newcm->instance);
-        $this->assertCount(1, $restored);
-        $this->assertSame('All-rights-reserved', package_store::licence($restored[0]));
-
-        // An open package's label is its licence id, and its credit has no notice.
-        $open = package_store::get(package_store::upload($this->cafe(), 0, 2)['id']);
-        $this->assertSame('CC0-1.0', package_store::licence_label($open));
-        $opendef = environment_registry::get(environment_registry::PACKAGE_PREFIX . $open->id . '/cafe-bar');
-        $this->assertSame($opendef['credit'], environment_registry::credit_line($opendef));
-
-        $this->assertSame('CC0-1.0', package_store::licence($open));
-        $this->assertStringContainsString('https://creativecommons.org/publicdomain/zero/1.0/',
-            package_store::licence_html($open));
+    private static function name(string $shortname): string {
+        global $CFG;
+        require_once($CFG->libdir . '/licenselib.php');
+        return \license_manager::get_licenses()[$shortname]->fullname;
     }
 
     /**
-     * A package's licence is its maker's statement, not one of a list (owner, 2026-12-02: "respect the freedoms of
-     * people who are running the software"): an id VR room does not know, or the maker's own words, is accepted, kept
-     * as written and shown as written (escaped); only an empty, over-long, control-character or markup value is
-     * refused.
+     * A copy of the café package without a licence: no key, null or '', with or without a LICENSE file.
+     *
+     * @param string $how missing, null or empty
+     * @param bool $withfile Whether LICENSE stays.
+     * @return string The .vrpack file.
      */
-    public function test_any_licence_the_maker_states(): void {
+    private function unlicensed(string $how, bool $withfile): string {
+        return $this->broken(function (\ZipArchive $z) use ($how, $withfile): void {
+            $package = json_decode($z->getFromName('package.json'), true);
+            unset($package['licence']);
+            if ($how !== 'missing') {
+                $package['licence'] = $how === 'null' ? null : '';
+            }
+            $z->addFromString('package.json', json_encode($package, JSON_UNESCAPED_SLASHES));
+            if (!$withfile) {
+                $z->deleteName('LICENSE');
+            }
+        });
+    }
+
+    /**
+     * A package's licence is a Moodle licence (owner, 2026-12-02: "Moodle itself has built-in licensing managers ...
+     * That's what we should be using for it"), chosen at upload "as the package states" by default: All-rights-reserved
+     * is held as core's allrightsreserved, CC0-1.0 as public, CC-BY-NC-4.0 as cc-nc-4.0; it is kept on the package's
+     * files and its manifest, carried by a library copy and by a duplicate (backup and restore), and shown by Moodle's
+     * name in the viewer's credits, the room editor, the room picker and the room library (linked to its page).
+     */
+    public function test_licence_is_a_moodle_licence(): void {
         $this->resetAfterTest();
         $this->setAdminUser();
-        foreach (['CC-BY-NC-4.0', 'GPL-3.0-or-later', 'Free for schools & colleges, © 2026 Ana Silva'] as $licence) {
-            $zip = $this->licensed($licence, "The terms.\n");
-            $read = package_reader::read($zip, make_request_directory());
-            $this->assertTrue($read['ok'], $licence . ': ' . json_encode($read['errors']));
-            $this->assertSame($licence, $read['room']['licence']);
-            $row = package_store::get(package_store::upload($zip, 0, 2)['id']);
-            $this->assertSame($licence, package_store::licence_label($row));
-            $this->assertSame(s($licence), package_store::licence_html($row));
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $vrroom = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id]);
+        $expected = ['All-rights-reserved' => 'allrightsreserved', 'CC0-1.0' => 'public', 'CC-BY-NC-4.0' => 'cc-nc-4.0',
+            'cc-by-sa-4.0' => 'cc-sa-4.0'];
+        foreach ($expected as $stated => $shortname) {
+            $read = package_reader::read($this->licensed($stated, "The terms.\n"), make_request_directory());
+            $this->assertTrue($read['ok'], $stated . ': ' . json_encode($read['errors']));
+            $libraryid = package_store::upload($this->licensed($stated, "The terms.\n"), 0, 2)['id'];
+            $library = package_store::get($libraryid);
+            $this->assertSame($stated, package_store::licence($library));
+            $this->assertSame($shortname, package_store::site_licence($library));
+            $this->assertSame($shortname, package_store::original($library)->get_license());
+            $this->assertSame(self::name($shortname), package_store::licence_label($library));
+            $this->assertStringContainsString('<a href=', package_store::licence_html($library));
+
+            $copy = package_store::copy_to_activity($libraryid, (int)$vrroom->id);
+            $this->assertSame($shortname, package_store::site_licence(package_store::get($copy)));
+            $key = environment_registry::PACKAGE_PREFIX . $copy . '/cafe-bar';
+            $def = environment_registry::get($key);
+            $this->assertSame($shortname, $def['sitelicence']);
+            $line = environment_registry::credit_line($def);
+            $this->assertSame(get_string('creditlicence', 'mod_vrroom', (object)['credit' => rtrim($def['credit'], '.'),
+                'licence' => self::name($shortname)]), $line);
+            $scene = ['environment' => ['type' => 'pack', 'pack' => environment_registry::PACKAGE_PREFIX . $copy,
+                'room' => 'cafe-bar']];
+            $this->assertSame([$line], environment_registry::describe_scenes([$scene])['credits']);
+            $map = \mod_vrroom\form\environment_preview::build_map(['x' => [$key => 'Café']]);
+            $this->assertSame(get_string('envpreviewcredit', 'mod_vrroom', $line), $map[$key]['credit']);
+        }
+
+        // A duplicate of the activity (backup and restore) keeps each package's site licence and the maker's statement.
+        $newcm = \core_courseformat\formatactions::cm($course->id)->duplicate((int)$vrroom->cmid);
+        $restored = package_store::list((int)$newcm->instance);
+        $this->assertCount(count($expected), $restored);
+        foreach ($restored as $row) {
+            $this->assertSame($expected[package_store::licence($row)], package_store::site_licence($row));
+            $this->assertSame($expected[package_store::licence($row)], package_store::original(package_store::get($row->id))
+                ->get_license());
+        }
+
+        // A pack room shows its own credit line, which names its licence already.
+        $builtin = environment_registry::get('vrroom/cafe-bar');
+        $this->assertNull($builtin['sitelicence']);
+        $this->assertSame($builtin['credit'], environment_registry::credit_line($builtin));
+    }
+
+    /**
+     * Nothing is refused over a licence and the maker's statement is never changed (owner, 2026-12-02: "respect the
+     * freedoms of people who are running the software"; "even if the user just says, I don't feel like setting a
+     * license right now, that's allowed"): a statement the site has no licence for is held under the site default and
+     * shown beside it, as written; none (no key, null, '', with or without LICENSE) is the site default, "Licence not
+     * specified". Only a value that is not plain text (control characters, markup, too long, not a string) is refused.
+     */
+    public function test_any_licence_or_none(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $unknown = self::name('unknown');
+        foreach (['GPL-3.0-or-later', 'Free for schools & colleges, © 2026 Ana Silva'] as $stated) {
+            $row = package_store::get(package_store::upload($this->licensed($stated, "The terms.\n"), 0, 2)['id']);
+            $this->assertSame($stated, package_store::licence($row));
+            $this->assertSame('unknown', package_store::site_licence($row));
+            $label = get_string('licencestated', 'mod_vrroom', (object)['licence' => $unknown, 'stated' => $stated]);
+            $this->assertSame($label, package_store::licence_label($row));
+            $this->assertStringContainsString(s($stated), package_store::licence_html($row));
             $def = environment_registry::get(environment_registry::PACKAGE_PREFIX . $row->id . '/cafe-bar');
-            $this->assertSame($licence, $def['licence']);
-            $this->assertSame(
-                get_string('creditlicence', 'mod_vrroom', (object)['credit' => rtrim($def['credit'], '.'), 'licence' => $licence]),
-                environment_registry::credit_line($def)
-            );
+            $this->assertSame($stated, $def['licence']);
+            $this->assertStringEndsWith('Licence: ' . $label, environment_registry::credit_line($def));
+        }
+        foreach (['missing', 'null', 'empty'] as $how) {
+            foreach ([true, false] as $withfile) {
+                $what = "{$how}, " . ($withfile ? 'with' : 'without') . ' LICENSE';
+                $zip = $this->unlicensed($how, $withfile);
+                $read = package_reader::read($zip, make_request_directory());
+                $this->assertTrue($read['ok'], $what . ': ' . json_encode($read['errors']));
+                $this->assertSame('', $read['room']['licence'], $what);
+                $row = package_store::get(package_store::upload($zip, 0, 2)['id']);
+                $this->assertSame('', package_store::licence($row), $what);
+                $this->assertSame('unknown', package_store::site_licence($row), $what);
+                $this->assertSame($unknown, package_store::licence_label($row), $what);
+                $def = environment_registry::get(environment_registry::PACKAGE_PREFIX . $row->id . '/cafe-bar');
+                $this->assertNotNull($def, $what);
+                $this->assertStringEndsWith('Licence: ' . $unknown, environment_registry::credit_line($def), $what);
+            }
         }
         foreach ([' CC-BY-4.0', str_repeat('x', 101), "CC\x07BY", '<b>mine</b>', 5, ['CC0-1.0']] as $bad) {
             $this->assertStringContainsString(
@@ -222,50 +276,47 @@ final class package_test extends \advanced_testcase {
     }
 
     /**
-     * A maker may state no licence yet (owner, 2026-12-02: "even if the user just says, I don't feel like setting a
-     * license right now, that's allowed"): no licence key, null or '' is accepted, with or without a LICENSE file; the
-     * package works as any other and shows "No licence stated", never a licence filled in.
+     * The licence chosen at upload is the one held (an inactive choice falls back to the statement); a licence the
+     * site later disables keeps its name, and one gone from the site (a restore elsewhere, a direct delete) falls back
+     * to the maker's statement or "Licence not specified", never an error.
      */
-    public function test_no_licence_stated(): void {
+    public function test_chosen_disabled_and_deleted_licences(): void {
+        global $CFG, $DB;
+        require_once($CFG->libdir . '/licenselib.php');
         $this->resetAfterTest();
         $this->setAdminUser();
-        $course = $this->getDataGenerator()->create_course(['summary' => '']);
-        $vrroom = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id]);
-        foreach (['missing', 'null', 'empty'] as $how) {
-            foreach ([true, false] as $withfile) {
-                $zip = $this->broken(function (\ZipArchive $z) use ($how, $withfile): void {
-                    $package = json_decode($z->getFromName('package.json'), true);
-                    unset($package['licence']);
-                    if ($how !== 'missing') {
-                        $package['licence'] = $how === 'null' ? null : '';
-                    }
-                    $z->addFromString('package.json', json_encode($package, JSON_UNESCAPED_SLASHES));
-                    if (!$withfile) {
-                        $z->deleteName('LICENSE');
-                    }
-                });
-                $label = "{$how}, " . ($withfile ? 'with' : 'without') . ' LICENSE';
-                $read = package_reader::read($zip, make_request_directory());
-                $this->assertTrue($read['ok'], $label . ': ' . json_encode($read['errors']));
-                $this->assertSame('', $read['room']['licence'], $label);
-                $libraryid = package_store::upload($zip, 0, 2)['id'];
-                $row = package_store::get($libraryid);
-                $this->assertSame('No licence stated', package_store::licence_label($row), $label);
-                $this->assertSame('No licence stated', package_store::licence_html($row), $label);
-                $copy = package_store::copy_to_activity($libraryid, (int)$vrroom->id);
-                $def = environment_registry::get(environment_registry::PACKAGE_PREFIX . $copy . '/cafe-bar');
-                $this->assertNotNull($def, $label);
-                $this->assertSame('', $def['licence'], $label);
-                $this->assertSame(rtrim($def['credit'], '.') . '. No licence stated.', environment_registry::credit_line($def),
-                    $label);
-            }
-        }
-        $this->assertSame('No licence stated.', room_exporter::licence_notice(''));
+        $closed = $this->licensed('All-rights-reserved', "All rights reserved.\n");
+        $row = package_store::get(package_store::upload($closed, 0, 2, null, 'cc-4.0')['id']);
+        $this->assertSame('cc-4.0', package_store::site_licence($row));
+        $this->assertSame(get_string('licencestated', 'mod_vrroom', (object)['licence' => self::name('cc-4.0'),
+            'stated' => 'All-rights-reserved']), package_store::licence_label($row));
+        $this->assertStringContainsString(get_string('packagelicencefrompackage', 'mod_vrroom'),
+            \mod_vrroom\local\packages\licences::choices()['']);
+
+        \license_manager::disable('cc-nc-4.0');
+        $nc = package_store::get(package_store::upload($this->licensed('CC-BY-NC-4.0', "x\n"), 0, 2, null, 'cc-nc-4.0')['id']);
+        $this->assertSame('cc-nc-4.0', package_store::site_licence($nc), 'a disabled choice still names the statement');
+        $this->assertSame(self::name('cc-nc-4.0'), package_store::licence_label($nc));
+
+        \license_manager::save((object)['shortname' => 'mine', 'fullname' => 'Mine', 'source' => 'https://example.org/mine',
+            'version' => 2026120200]);
+        \license_manager::enable('mine');
+        $mine = package_store::get(package_store::upload($this->licensed('Mine 1.0', "x\n"), 0, 2, null, 'mine')['id']);
+        $this->assertSame('mine', package_store::site_licence($mine));
+        $this->assertSame('Mine (the package says: Mine 1.0)', package_store::licence_label($mine));
+        $DB->delete_records('license', ['shortname' => 'mine']);
+        \license_manager::reset_license_cache();
+        $this->assertSame('Mine 1.0', package_store::licence_label($mine));
+        $none = package_store::get(package_store::upload($this->unlicensed('missing', false), 0, 2, null, 'cc-4.0')['id']);
+        $DB->set_field('vrroom_packages', 'manifest', str_replace('"cc-4.0"', '"gone"', $DB->get_field('vrroom_packages',
+            'manifest', ['id' => $none->id])), ['id' => $none->id]);
+        $this->assertSame(self::name('unknown'), package_store::licence_label(package_store::get($none->id)));
+        $def = environment_registry::get(environment_registry::PACKAGE_PREFIX . $mine->id . '/cafe-bar');
+        $this->assertStringEndsWith('Licence: Mine 1.0', environment_registry::credit_line($def));
     }
 
     /**
-     * The command-line export keeps a room's licence as it is (any other licence was written as CC-BY-4.0 before):
-     * all rights reserved stays so, a licence VR room knows gets its address, any other is named as written.
+     * The command-line export carries a room's licence as it is (any other licence was written as CC-BY-4.0 before).
      */
     public function test_export_keeps_the_licence(): void {
         $this->assertStringStartsWith('All rights reserved', room_exporter::licence_notice('All-rights-reserved'));
@@ -274,6 +325,7 @@ final class package_test extends \advanced_testcase {
             room_exporter::licence_notice('CC-BY-SA-4.0')
         );
         $this->assertSame('Licensed under MIT.', room_exporter::licence_notice('MIT'));
+        $this->assertSame('No licence stated.', room_exporter::licence_notice(''));
     }
 
     public function test_external_uri_refused(): void {

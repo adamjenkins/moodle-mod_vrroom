@@ -660,9 +660,12 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
         if (!$read['ok'] || empty($read['exhibit'])) {
             return array_map(fn($e) => $e['file'] . ': ' . $e['message'], $read['errors']) ?: ['not an exhibit'];
         }
+        // The site licence chosen when it was uploaded stays (the package's own statement is read again with it).
+        $held = json_decode((string)$row->manifest, true)['moodlelicence'] ?? null;
         $DB->set_field('vrroom_packages', 'manifest', json_encode(
             ['package' => $read['package'], 'room' => [],
-            'exhibit' => $read['exhibit'], 'texts' => $read['texts'], 'stats' => $read['stats']],
+            'exhibit' => $read['exhibit'], 'texts' => $read['texts'], 'stats' => $read['stats']]
+                + (is_string($held) && $held !== '' ? ['moodlelicence' => $held] : []),
             JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
         ), ['id' => $row->id]);
         return [];

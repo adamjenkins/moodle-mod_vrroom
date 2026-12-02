@@ -44,6 +44,7 @@ class library_upload extends \moodleform {
         );
         $mform->addHelpButton('package', 'packagefile', 'mod_vrroom');
         // No "required" rule: its legend reads oddly on a one-field page; an empty upload is answered in validation().
+        \mod_vrroom\local\packages\licences::add_field($mform, 'licence');
         $this->add_action_buttons(false, get_string('libraryadd', 'mod_vrroom'));
     }
 
