@@ -65,6 +65,31 @@ final class package_store {
     }
 
     /**
+     * Keep a package already read and checked (a room of a world package, world_reader): its row and its files.
+     *
+     * @param array $read package_reader::read()'s result, ok.
+     * @param string $zip The package file that was read.
+     * @param int $vrroomid The activity, or 0 for the site library.
+     * @param int $userid Who uploads it.
+     * @param \context|null $context The activity's context (needed while the activity is being created), or null.
+     * @param string $licence The site licence chosen for it (licences::FROM_PACKAGE: as the package states).
+     * @return int The row's id.
+     */
+    public static function keep_checked(
+        array $read,
+        string $zip,
+        int $vrroomid,
+        int $userid,
+        ?\context $context = null,
+        string $licence = licences::FROM_PACKAGE
+    ): int {
+        if (empty($read['ok'])) {
+            throw new \coding_exception('Only a package that passed its checks can be kept');
+        }
+        return self::keep($read, $zip, $vrroomid, $userid, $context, $licence);
+    }
+
+    /**
      * Keep a checked package: its row and its files.
      *
      * @param array $read package_reader::read()'s result (ok).

@@ -1,5 +1,23 @@
 # Changes
 
+## 0.2.6 (not yet released)
+
+Needs Moodle 5.2 or 5.3. Shared worlds need vrroom-sync with `world1` when rooms run on the companion.
+
+### New and changed
+
+- **Run and fly.** R toggles running, F toggles flying, and the HUD's Walk / Run / Fly button goes round the three; the
+  pace is kept for every VR room. A new setting, Flying ("Visitors may fly, also through walls"), is off for a new
+  escape room.
+- **Things that fall, roll, stack and can be pushed**, at true size down to rods 1 cm across.
+- **Carrying**: pick things up, carry them, put them down, drop or throw them, fill a bucket at a tap and pour it.
+  Every action has a key (E, Backspace, P, T).
+- **Plates and doors**: a plate goes down under enough weight (things, water, people) and opens its doors.
+- **One world for everyone in a live room**: everyone sees the same things in the same places, who holds what, the same
+  doors open, and characters turning to the same person. A teacher can reset a room's puzzle.
+- **Worlds**: a world file holds several linked rooms with their tasks; upload it with the Empty room or in the room
+  editor, and export an activity as one with `cli/export_room_package.php --world`.
+
 ## 0.2.5 (2026-12-02) — BETA
 
 Needs Moodle 5.2 or 5.3. Upgrade VR room first, then VR avatar (`local_vravatar` 0.2.4 needs this release).

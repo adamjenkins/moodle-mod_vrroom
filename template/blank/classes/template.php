@@ -119,7 +119,8 @@ class template extends \mod_vrroom\local\template\base {
         $environment = $data['blank_environment'] ?? self::DEFAULT_ENVIRONMENT;
         if ($environment === package_form::CHOICE) {
             $errors = [];
-            package_form::validate($data, 'blank_package', 'blank_environment', $errors);
+            // An empty room may also start from a world package (several rooms): it becomes the activity's rooms.
+            package_form::validate($data, 'blank_package', 'blank_environment', $errors, true);
             return $errors;
         }
         $stored = $this->editinginstance !== null ? self::load_stored_config($this->editinginstance) : null;

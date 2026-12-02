@@ -20,6 +20,8 @@ use mod_vrroom\local\editor\editor_manager;
 use mod_vrroom\local\packages\package_form;
 use mod_vrroom\local\packages\package_reader;
 use mod_vrroom\local\packages\package_store;
+use mod_vrroom\local\packages\world_importer;
+use mod_vrroom\local\packages\world_reader;
 
 /**
  * "Upload a room file" in the room editor's Surroundings, and "Upload an exhibit file" in its Add > Exhibit: a package
@@ -28,7 +30,9 @@ use mod_vrroom\local\packages\package_store;
  * The form's validation reads the package and lists every reason a refused one has (a room where an exhibit is wanted,
  * or the other way round, too); on success it returns, for a room, its key and its description for the editor
  * (editor_manager::client_room()), which then makes it the current room's surroundings, and for an exhibit its
- * description (editor_manager::client_exhibit()), which the editor then places.
+ * description (editor_manager::client_exhibit()), which the editor then places. A world package (several rooms,
+ * world_reader) uploaded as a room file adds its rooms to the activity (world_importer, add mode) and returns
+ * {world: {scenes, warnings, reload}}: the editor must then load the activity again.
  *
  * @package    mod_vrroom
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -68,6 +72,18 @@ class package_upload extends \core_form\dynamic_form {
         $zip = $this->draft_file((int)($data['package'] ?? 0));
         if ($zip === null) {
             $errors['package'] = get_string('packagemissing', 'mod_vrroom');
+            return $errors;
+        }
+        if (world_reader::is_world($zip)) {
+            // A world (several rooms) is added to the activity's rooms; it is not an exhibit.
+            if ($this->kind() !== 'room') {
+                $errors['package'] = get_string('packageisworld', 'mod_vrroom');
+                return $errors;
+            }
+            $read = world_reader::read($zip, make_request_directory());
+            if (!$read['ok']) {
+                $errors['package'] = package_form::describe($read['errors']);
+            }
             return $errors;
         }
         $read = package_reader::read($zip, make_request_directory());
@@ -128,14 +144,30 @@ class package_upload extends \core_form\dynamic_form {
     /**
      * Keep the package as the activity's own copy.
      *
-     * @return array {key, room: the editor's description of it} for a room; {exhibit: its description} for an exhibit
+     * @return array {key, room: the editor's description of it} for a room; {exhibit: its description} for an exhibit;
+     *     {world: {scenes: the new scene ids, warnings: what was left out, reload: the editor's address}} for a world
      */
     public function process_dynamic_submission() {
-        global $USER;
+        global $DB, $USER;
         $context = $this->get_context_for_dynamic_submission();
         $cm = get_coursemodule_from_id('vrroom', $context->instanceid, 0, false, MUST_EXIST);
         $zip = $this->draft_file((int)$this->get_data()->package);
         $licence = (string)($this->get_data()->licence ?? '');
+        if ($zip !== null && $this->kind() === 'room' && world_reader::is_world($zip)) {
+            // A world: its rooms are added after the activity's, as scenes with their portals and tasks. The editor
+            // then loads the activity again (its document is out of date: a save from it would be refused).
+            $vrroom = $DB->get_record('vrroom', ['id' => $cm->instance], '*', MUST_EXIST);
+            $imported = world_importer::import($zip, $vrroom, $context, (int)$USER->id, false, $licence);
+            if (!$imported['ok']) {
+                throw new \moodle_exception('packagerefused', 'mod_vrroom', '', package_form::describe($imported['errors']));
+            }
+            return ['world' => [
+                'scenes' => array_values($imported['scenes']),
+                'warnings' => array_map(fn($w) => ($w['file'] !== '' ? $w['file'] . ': ' : '') . $w['message'],
+                    $imported['warnings']),
+                'reload' => (new \moodle_url('/mod/vrroom/edit.php', ['id' => $cm->id]))->out(false),
+            ]];
+        }
         $result = package_store::upload($zip, (int)$cm->instance, (int)$USER->id, $context, $licence);
         if (!$result['ok']) {
             throw new \moodle_exception('packagerefused', 'mod_vrroom', '', package_form::describe($result['errors']));

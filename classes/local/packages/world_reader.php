@@ -1,0 +1,884 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace mod_vrroom\local\packages;
+
+use mod_vrroom\local\editor\editor_manager;
+use mod_vrroom\local\graph\graph_validator;
+use mod_vrroom\local\scene\environment_registry;
+use mod_vrroom\local\scene\scene_validator;
+
+/**
+ * Read and check an uploaded world package (.vrpack of kind 'world', DESIGN-0.2.6 item 6): several rooms, the links
+ * between them, each room's scene document, the files and exhibits those scenes use, and the activity's task graph,
+ * "sort of like how a Moodle course is backed up to an MBZ" (decisions 10 and 14).
+ *
+ * The format (vrroom-package/1, kind 'world'):
+ * - package.json: {schema: vrroom-package/1, kind: 'world', id, version, title?, summary?, licence?, source?};
+ * - world.json: {start: room id, rooms: [{id, title}], links: [{from: room id, at: [x, y, z], to: room id,
+ *   arrive: start point id, "start" or [x, y, z], label?, id?, yaw?}], notes?: [text]}. A link with an id that names a
+ *   portal of its room's scene document is that portal (not added twice);
+ * - rooms/<room id>/...: each room laid out exactly as a room package (package.json, room.glb, lang/, models/, ...).
+ *   A room may leave it out only when its scene document stands it in a built-in hall, an installed room, or a model
+ *   or 360° photo carried under files/;
+ * - scenes/<room id>.json (optional): that room's whole scene document (vrroom-scene/1: props, physical things,
+ *   plates, doors, characters, zones, portals);
+ * - files/<area>/<item id><file path><file name> (as the scene documents' file references {area, itemid, filepath,
+ *   filename} name them): the activity's own editor files the scenes use (models, pictures, sounds, videos, 360°
+ *   photos). Imported, each gets the room editor's own upload checks and becomes one of the activity's editor files;
+ * - exhibits/pkg<n>/...: each exhibit the scenes place (as {kind: 'exhibit', package: 'pkg<n>'}), laid out exactly as
+ *   an exhibit package;
+ * - graph.json (optional): the activity's task graph (vrroom-graph/1).
+ *
+ * What a world never carries:
+ * - nothing about people, ever: no attempts, statements, grades, question answers, live sessions, nor who made or
+ *   uploaded anything (the importing site records its own uploader);
+ * - no questions: an answer-question task keeps its slot with its question link cleared, and nothing is ever created
+ *   in a question bank.
+ * Licence fields travel as they are, including none: each room's and exhibit's package.json and LICENSE are carried
+ * unchanged, and the world's own licence is never added to or mapped.
+ *
+ * Nothing is trusted and nothing is stored here. As for a room package (package_reader), there is no limit on how many
+ * rooms or files or how large: only safety and format are checked. The world's entries are checked from the central
+ * directory (names, links, encryption, compression ratios), extracted one at a time, streamed and counted; each room's
+ * and exhibit's files are then packed again on their own (stored, not compressed) and read by package_reader, so they
+ * get every check a package gets. Models the scenes use are checked as glTF here (the importer gives every file the
+ * editor's own checks on the stored copy). Scene documents and the graph are checked with scene_validator and
+ * graph_validator.
+ *
+ * @package    mod_vrroom
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+final class world_reader {
+    /** @var string package.json's kind for a world. */
+    public const KIND = 'world';
+
+    /** @var string[] Files at the root a world may have. */
+    public const ROOT_FILES = ['package.json', 'world.json', 'graph.json', 'LICENSE', 'CREDITS.md', 'FACTS.md', 'preview.jpg',
+        'preview.png'];
+
+    /** @var string[] Keys an answer-question objective may carry that name a question: never carried (decision 14). */
+    public const QUESTION_KEYS = ['question', 'questionid', 'questionbankentryid', 'qbeid', 'questionversion'];
+
+    /** @var array Errors so far: [{file, key, message}]. */
+    private array $errors = [];
+
+    /** @var array Advice so far: [{file, key, message}]. */
+    private array $warnings = [];
+
+    /**
+     * Whether a zip is a world package: it has world.json at its root (a room package never has).
+     *
+     * Only the central directory is looked at; the world's checks are read()'s.
+     *
+     * @param string $zip The file.
+     * @return bool
+     */
+    public static function is_world(string $zip): bool {
+        if (!is_file($zip) || filesize($zip) === 0) {
+            return false;
+        }
+        $archive = new \ZipArchive();
+        if ($archive->open($zip, \ZipArchive::RDONLY) !== true) {
+            return false;
+        }
+        $found = $archive->locateName('world.json') !== false;
+        $archive->close();
+        return $found;
+    }
+
+    /**
+     * Read and check a world package.
+     *
+     * @param string $zip The uploaded file.
+     * @param string $workdir An empty directory to extract into (make_request_directory()).
+     * @return array {ok: bool, errors: [{file, key, message}], warnings: [{file, key, message}], package: array,
+     *     world: array (world.json, checked), rooms: [room id => {read: package_reader::read() result, zip: the room
+     *     packed on its own} or null for a room carried only by its scene document], scenes: [room id => scene document],
+     *     graph: array|null, cleared: string[] (titles of the objectives whose question link was cleared),
+     *     files: [files/... path => extracted file] (those the scenes use), exhibits: [pkg<n> => {read, zip}] (those the
+     *     scenes place)}
+     */
+    public static function read(string $zip, string $workdir): array {
+        $reader = new self();
+        return $reader->run($zip, $workdir);
+    }
+
+    /**
+     * The checks, in order.
+     *
+     * @param string $zip The uploaded file.
+     * @param string $workdir Where to extract.
+     * @return array See read().
+     */
+    private function run(string $zip, string $workdir): array {
+        $result = ['ok' => false, 'errors' => [], 'warnings' => [], 'package' => [], 'world' => [], 'rooms' => [],
+            'scenes' => [], 'graph' => null, 'cleared' => [], 'files' => [], 'exhibits' => []];
+        // No limit on a world's size, so a large one must not run out of time or memory part-way (owner, 2026-12-02).
+        \core_php_time_limit::raise();
+        raise_memory_limit(MEMORY_HUGE);
+        $entries = $this->entries($zip);
+        if ($this->errors) {
+            return ['errors' => $this->errors] + $result;
+        }
+        $files = $this->extract($zip, $entries, $workdir);
+        if ($this->errors) {
+            return ['errors' => $this->errors] + $result;
+        }
+        $package = $this->package($files);
+        $world = $this->world($files);
+        if ($this->errors) {
+            return ['errors' => $this->errors, 'warnings' => $this->warnings] + $result;
+        }
+        $roomids = array_column($world['rooms'], 'id');
+        // Every folder and scene document belongs to a room of world.json.
+        $roomfiles = [];
+        $scenefiles = [];
+        $editorfiles = [];
+        $exhibitfiles = [];
+        foreach ($files as $name => $file) {
+            $segments = explode('/', $name);
+            if ($segments[0] === 'files') {
+                $editorfiles[$name] = $file;
+            } else if ($segments[0] === 'exhibits') {
+                $exhibitfiles[$segments[1]][implode('/', array_slice($segments, 2))] = $file;
+            } else if ($segments[0] === 'rooms') {
+                if (!in_array($segments[1], $roomids, true)) {
+                    $this->fail($name, '', 'is in the folder of a room world.json does not list');
+                    continue;
+                }
+                $roomfiles[$segments[1]][implode('/', array_slice($segments, 2))] = $file;
+            } else if ($segments[0] === 'scenes') {
+                $roomid = substr($segments[1], 0, -strlen('.json'));
+                if (!in_array($roomid, $roomids, true)) {
+                    $this->fail($name, '', 'is the scene of a room world.json does not list');
+                    continue;
+                }
+                $scenefiles[$roomid] = $file;
+            }
+        }
+        $scenes = [];
+        foreach ($scenefiles as $roomid => $file) {
+            $scene = $this->scene($roomid, $file);
+            if ($scene !== null) {
+                $scenes[$roomid] = $scene;
+            }
+        }
+        $rooms = [];
+        foreach ($roomids as $n => $roomid) {
+            $rooms[$roomid] = $this->room($roomid, $roomfiles[$roomid] ?? [], $scenes[$roomid] ?? null, $workdir, $n);
+        }
+        $used = $this->editor_files($scenes, $editorfiles);
+        $exhibits = [];
+        $placed = self::placed_exhibits($scenes);
+        $n = 0;
+        foreach ($exhibitfiles as $key => $contents) {
+            if (!isset($placed[$key])) {
+                $this->warnings[] = ['file' => "exhibits/{$key}/", 'key' => '', 'message' => 'is placed in no room: left out'];
+                continue;
+            }
+            $exhibit = $this->package_folder("exhibits/{$key}/", $contents, $workdir, 'exhibit-' . $n++, 'exhibit');
+            if ($exhibit !== null) {
+                $exhibits[$key] = $exhibit;
+            }
+        }
+        $graph = null;
+        $cleared = [];
+        if (isset($files['graph.json'])) {
+            [$graph, $cleared] = $this->graph($files['graph.json']);
+        }
+        $this->links($world, $scenes);
+        return ['ok' => !$this->errors, 'errors' => $this->errors, 'warnings' => $this->warnings, 'package' => $package,
+            'world' => $world, 'rooms' => $rooms, 'scenes' => $scenes, 'graph' => $graph, 'cleared' => $cleared,
+            'files' => $used, 'exhibits' => $exhibits];
+    }
+
+    /**
+     * Note a failure.
+     *
+     * @param string $file The file in the world ('' for the world itself).
+     * @param string $key The key or entry concerned ('' when none).
+     * @param string $message What is wrong.
+     */
+    private function fail(string $file, string $key, string $message): void {
+        $this->errors[] = ['file' => $file, 'key' => $key, 'message' => $message];
+    }
+
+    /**
+     * The world's entries, from the central directory: names, links, encryption, compression.
+     *
+     * @param string $zip The file.
+     * @return array [path => declared size]
+     */
+    private function entries(string $zip): array {
+        $size = is_file($zip) ? (int)filesize($zip) : 0;
+        $archive = new \ZipArchive();
+        if ($size === 0 || $archive->open($zip, \ZipArchive::RDONLY) !== true) {
+            $this->fail('', '', 'is not a zip file (a .vrpack is an ordinary zip)');
+            return [];
+        }
+        $entries = [];
+        $seen = [];
+        for ($i = 0; $i < $archive->numFiles; $i++) {
+            $stat = $archive->statIndex($i, \ZipArchive::FL_UNCHANGED);
+            $name = (string)($stat['name'] ?? '');
+            if ($name === '' || str_ends_with($name, '/')) {
+                if (!$this->good_folder(rtrim($name, '/'))) {
+                    $this->fail($name, '', 'is a folder a world may not have (only rooms/<room id>/ and its folders, and '
+                        . 'scenes/)');
+                }
+                continue;
+            }
+            if (!$this->good_name($name)) {
+                continue;
+            }
+            $lower = \core_text::strtolower($name);
+            if (isset($seen[$lower])) {
+                $this->fail($name, '', 'is in the world twice (names are compared without case)');
+                continue;
+            }
+            $seen[$lower] = true;
+            if (
+                $archive->getExternalAttributesIndex($i, $opsys, $attr) && $opsys === \ZipArchive::OPSYS_UNIX
+                    && (($attr >> 16) & 0170000) === 0120000
+            ) {
+                $this->fail($name, '', 'is a symbolic link; a world holds only plain files');
+                continue;
+            }
+            if (($stat['encryption_method'] ?? 0) !== 0) {
+                $this->fail($name, '', 'is encrypted; a world may not be');
+                continue;
+            }
+            $declared = (int)($stat['size'] ?? 0);
+            $packed = (int)($stat['comp_size'] ?? 0);
+            if ($declared > 0 && ($packed === 0 || $declared / $packed > package_limits::RATIO)) {
+                $this->fail($name, '', 'is compressed more than ' . package_limits::RATIO
+                    . ' times; that is how zip bombs are made, and real content never needs it');
+                continue;
+            }
+            $entries[$name] = $declared;
+        }
+        $archive->close();
+        return $entries;
+    }
+
+    /**
+     * Whether a folder entry is one a world may have: rooms/, rooms/<room id>/ and the folders under it, scenes/,
+     * files/ and its folders, exhibits/pkg<n>/ and the folders under it.
+     *
+     * @param string $name The folder's name, without its last slash.
+     * @return bool
+     */
+    private function good_folder(string $name): bool {
+        if (in_array($name, ['rooms', 'scenes', 'files', 'exhibits'], true)) {
+            return true;
+        }
+        if (str_starts_with($name, 'files/')) {
+            return self::good_file_path($name . '/x', true);
+        }
+        if (preg_match('~^exhibits/pkg[1-9][0-9]{0,9}(/[a-z0-9][a-z0-9._-]*)?$~', $name) === 1) {
+            return !str_contains($name, '..');
+        }
+        return preg_match('~^rooms/[a-z0-9][a-z0-9-]{0,39}(/[a-z0-9][a-z0-9._-]*)?$~', $name) === 1
+            && !str_contains($name, '..');
+    }
+
+    /**
+     * Whether an entry's name is one a world may have: a root file of ROOT_FILES, scenes/<room id>.json, a file of
+     * rooms/<room id>/ or exhibits/pkg<n>/ named as in a package (package_reader checks their own names once each is
+     * packed alone), or an editor file files/<area>/<item id>/...
+     *
+     * @param string $name The entry's name.
+     * @return bool
+     */
+    private function good_name(string $name): bool {
+        $segments = explode('/', $name);
+        if (str_contains($name, '..') || str_contains($name, '\\')) {
+            $this->fail($name, '', 'has a name a world may not use: no ".." and no backslashes');
+            return false;
+        }
+        if (count($segments) === 1) {
+            if (!in_array($name, self::ROOT_FILES, true)) {
+                $this->fail($name, '', 'is not a file a world may have at its root (' . implode(', ', self::ROOT_FILES)
+                    . '); each room goes in rooms/<room id>/');
+                return false;
+            }
+            return true;
+        }
+        if ($segments[0] === 'files') {
+            if (!self::good_file_path($name, false)) {
+                $this->fail($name, '', 'must be files/<area>/<item id>/<file name> (area one of '
+                    . implode(', ', editor_manager::AREAS) . '), each part a plain file name');
+                return false;
+            }
+            return true;
+        }
+        if ($segments[0] === 'exhibits') {
+            $exhibit = '~^exhibits/pkg[1-9][0-9]{0,9}/[A-Za-z0-9][A-Za-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)?$~';
+            if (preg_match($exhibit, $name) !== 1) {
+                $this->fail($name, '', 'must be exhibits/pkg<number>/ then the exhibit\'s own files (as in an exhibit '
+                    . 'package)');
+                return false;
+            }
+            return true;
+        }
+        if ($segments[0] === 'scenes') {
+            if (count($segments) !== 2 || preg_match('/^[a-z0-9][a-z0-9-]{0,39}\.json$/', $segments[1]) !== 1) {
+                $this->fail($name, '', 'must be scenes/<room id>.json');
+                return false;
+            }
+            return true;
+        }
+        $room = '~^rooms/[a-z0-9][a-z0-9-]{0,39}/[A-Za-z0-9][A-Za-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)?$~';
+        if ($segments[0] !== 'rooms' || preg_match($room, $name) !== 1) {
+            $this->fail($name, '', 'has a name a world may not use: rooms/<room id>/ then the room\'s own files (letters, '
+                . 'digits, dots, dashes and underscores, at most one folder deep), scenes/<room id>.json, or a root file');
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * Extract each entry, streamed, counting the real bytes; stop at the declared size.
+     *
+     * @param string $zip The file.
+     * @param array $entries [path => declared size]
+     * @param string $workdir Where to put them.
+     * @return array [path => extracted file]
+     */
+    private function extract(string $zip, array $entries, string $workdir): array {
+        $archive = new \ZipArchive();
+        if ($archive->open($zip, \ZipArchive::RDONLY) !== true) {
+            $this->fail('', '', 'could not be opened again to unpack it');
+            return [];
+        }
+        $files = [];
+        $n = 0;
+        foreach ($entries as $name => $declared) {
+            // Never written by its zip name: a numbered name of our own.
+            $target = $workdir . '/entry-' . $n++;
+            $in = $archive->getStream($name);
+            $out = fopen($target, 'wb');
+            $count = 0;
+            $toolong = false;
+            while ($in && !feof($in)) {
+                $chunk = fread($in, 65536);
+                if ($chunk === false) {
+                    break;
+                }
+                $count += strlen($chunk);
+                if ($count > $declared) {
+                    $toolong = true;
+                    break;
+                }
+                fwrite($out, $chunk);
+            }
+            if ($in) {
+                fclose($in);
+            }
+            fclose($out);
+            if ($toolong || $count !== $declared) {
+                $this->fail($name, '', 'unpacks to a different size than the zip says; the world is damaged or forged');
+                continue;
+            }
+            $files[$name] = $target;
+        }
+        $archive->close();
+        return $files;
+    }
+
+    /**
+     * A JSON file of the world, decoded.
+     *
+     * @param string $name Its name in the world.
+     * @param string $file The extracted file.
+     * @return array|null The object, or null (failed).
+     */
+    private function json(string $name, string $file): ?array {
+        $data = json_decode((string)file_get_contents($file), true, 64);
+        if (!is_array($data) || ($data !== [] && array_is_list($data))) {
+            $this->fail($name, '', 'is not a JSON object (or is nested deeper than 64 levels)');
+            return null;
+        }
+        return $data;
+    }
+
+    /**
+     * package.json: the world's own keys.
+     *
+     * @param array $files [path => extracted file]
+     * @return array package.json
+     */
+    private function package(array $files): array {
+        if (!isset($files['package.json'])) {
+            $this->fail('package.json', '', 'is missing: every package needs one');
+            return [];
+        }
+        $package = $this->json('package.json', $files['package.json']);
+        if ($package === null) {
+            return [];
+        }
+        if (($package['schema'] ?? null) !== package_reader::SCHEMA) {
+            $this->fail('package.json', 'schema', 'must be "' . package_reader::SCHEMA . '"');
+        }
+        if (($package['kind'] ?? null) !== self::KIND) {
+            $this->fail('package.json', 'kind', 'must be "world" for a package with world.json');
+        }
+        $id = $package['id'] ?? null;
+        if (!is_string($id) || preg_match(environment_registry::ROOM_PATTERN, $id) !== 1) {
+            $this->fail('package.json', 'id', 'must be 1-40 lower-case letters, digits and dashes, starting with a letter '
+                . 'or digit');
+        }
+        if (!is_string($package['version'] ?? null) || preg_match('/^\d{1,4}\.\d{1,4}\.\d{1,4}$/', $package['version']) !== 1) {
+            $this->fail('package.json', 'version', 'must be x.y.z, such as 1.0.0');
+        }
+        foreach (['title', 'summary', 'source'] as $key) {
+            if (array_key_exists($key, $package) && !self::plain($package[$key])) {
+                $this->fail('package.json', $key, 'must be plain text (or left out)');
+            }
+        }
+        if (array_key_exists('licence', $package) && !environment_registry::valid_package_licence($package['licence'])) {
+            $this->fail('package.json', 'licence', 'must be the world\'s licence as you choose it, up to '
+                . environment_registry::MAX_LICENCE_LENGTH . ' characters of plain text, or left out');
+        }
+        return $package;
+    }
+
+    /**
+     * world.json: the rooms, the start room and the links' shapes (which rooms they join is checked here; where they
+     * arrive, once the scene documents are read: links()).
+     *
+     * @param array $files [path => extracted file]
+     * @return array world.json, checked: {start, rooms: [{id, title}], links: [...], notes: [text]}
+     */
+    private function world(array $files): array {
+        $world = ['start' => '', 'rooms' => [], 'links' => [], 'notes' => []];
+        if (!isset($files['world.json'])) {
+            $this->fail('world.json', '', 'is missing: a world lists its rooms and links there');
+            return $world;
+        }
+        $data = $this->json('world.json', $files['world.json']);
+        if ($data === null) {
+            return $world;
+        }
+        $rooms = $data['rooms'] ?? null;
+        if (!is_array($rooms) || !array_is_list($rooms) || !$rooms) {
+            $this->fail('world.json', 'rooms', 'must list the world\'s rooms, at least one: [{"id", "title"}]');
+            return $world;
+        }
+        $ids = [];
+        foreach ($rooms as $i => $room) {
+            $id = is_array($room) ? ($room['id'] ?? null) : null;
+            if (!is_string($id) || preg_match(environment_registry::ROOM_PATTERN, $id) !== 1 || isset($ids[$id])) {
+                $this->fail('world.json', "rooms[{$i}].id", 'must be a new room id: 1-40 lower-case letters, digits and '
+                    . 'dashes, starting with a letter or digit');
+                continue;
+            }
+            $title = $room['title'] ?? $id;
+            if (!self::plain($title) || trim($title) === '') {
+                $this->fail('world.json', "rooms[{$i}].title", 'must be the room\'s name in plain text');
+                $title = $id;
+            }
+            $ids[$id] = true;
+            $world['rooms'][] = ['id' => $id, 'title' => trim($title)];
+        }
+        $start = $data['start'] ?? ($world['rooms'][0]['id'] ?? '');
+        if (!is_string($start) || !isset($ids[$start])) {
+            $this->fail('world.json', 'start', 'must be the id of one of the world\'s rooms (where visitors start)');
+        } else {
+            $world['start'] = $start;
+        }
+        $links = $data['links'] ?? [];
+        if (!is_array($links) || !array_is_list($links)) {
+            $this->fail('world.json', 'links', 'must be a list of links [{"from", "at", "to", "arrive", "label"}]');
+            $links = [];
+        }
+        $linkids = [];
+        foreach ($links as $i => $link) {
+            $where = "links[{$i}]";
+            if (!is_array($link) || array_is_list($link)) {
+                $this->fail('world.json', $where, 'must be an object {"from", "at", "to", "arrive", "label"}');
+                continue;
+            }
+            $ok = true;
+            foreach (['from', 'to'] as $key) {
+                if (!is_string($link[$key] ?? null) || !isset($ids[$link[$key]])) {
+                    $this->fail('world.json', "{$where}.{$key}", 'must be the id of one of the world\'s rooms');
+                    $ok = false;
+                }
+            }
+            if (!self::point($link['at'] ?? null)) {
+                $this->fail('world.json', "{$where}.at", 'must be where the way through stands in the room it leaves: '
+                    . '[x, y, z] in metres');
+                $ok = false;
+            }
+            $arrive = $link['arrive'] ?? 'start';
+            if (!self::point($arrive) && (!is_string($arrive) || preg_match(scene_validator::ID_PATTERN, $arrive) !== 1)) {
+                $this->fail('world.json', "{$where}.arrive", 'must be a start point of the room it leads to (its id, or '
+                    . '"start" for the room\'s first), or [x, y, z] in metres');
+                $ok = false;
+            }
+            $label = $link['label'] ?? '';
+            if (!self::plain($label)) {
+                $this->fail('world.json', "{$where}.label", 'must be plain text (or left out)');
+                $ok = false;
+            }
+            $id = $link['id'] ?? null;
+            if ($id !== null && (!is_string($id) || preg_match(scene_validator::ID_PATTERN, $id) !== 1 || isset($linkids[$id]))) {
+                $this->fail('world.json', "{$where}.id", 'must be a new id of letters, digits, _ and - (or left out)');
+                $ok = false;
+            }
+            if (!$ok) {
+                continue;
+            }
+            if ($id !== null) {
+                $linkids[$id] = true;
+            }
+            $kept = ['from' => $link['from'], 'at' => array_map('floatval', $link['at']), 'to' => $link['to'],
+                'arrive' => is_string($arrive) ? $arrive : array_map('floatval', $arrive), 'label' => trim((string)$label)];
+            if ($id !== null) {
+                $kept['id'] = $id;
+            }
+            if (array_key_exists('yaw', $link)) {
+                $yaw = $link['yaw'];
+                if ((!is_int($yaw) && !is_float($yaw)) || !is_finite((float)$yaw)) {
+                    $this->fail('world.json', "{$where}.yaw", 'must be the way through\'s turn in degrees (or left out)');
+                    continue;
+                }
+                $kept['yaw'] = (float)$yaw;
+            }
+            $world['links'][] = $kept;
+        }
+        $notes = $data['notes'] ?? [];
+        if (!is_array($notes) || !array_is_list($notes) || array_filter($notes, fn($n) => !self::plain($n))) {
+            $this->fail('world.json', 'notes', 'must be a list of notes in plain text (or left out)');
+        } else {
+            $world['notes'] = $notes;
+        }
+        return $world;
+    }
+
+    /**
+     * A room's scene document: a vrroom-scene/1 document valid on its own (scene_validator::validate()). How it sits
+     * with the other rooms (unique ids, where its portals lead) is settled when the world is imported.
+     *
+     * @param string $roomid The room.
+     * @param string $file The extracted scenes/<room id>.json.
+     * @return array|null The scene, or null (failed).
+     */
+    private function scene(string $roomid, string $file): ?array {
+        $name = "scenes/{$roomid}.json";
+        $scene = $this->json($name, $file);
+        if ($scene === null) {
+            return null;
+        }
+        $errors = scene_validator::validate($scene);
+        foreach ($errors as $error) {
+            $this->fail($name, '', $error);
+        }
+        return $errors ? null : $scene;
+    }
+
+    /**
+     * A room: its files packed on their own as a room package and read by package_reader (every check a room package
+     * gets). A room may have no files only when its scene document gives it surroundings of its own (a preset, an
+     * installed pack's room, or a model or 360° photo under files/).
+     *
+     * @param string $roomid The room.
+     * @param array $files [path in the room => extracted file]
+     * @param array|null $scene Its scene document, if the world has one.
+     * @param string $workdir The world's work directory.
+     * @param int $n The room's number (for the names of its work files).
+     * @return array|null {read, zip}, or null for a room without files
+     */
+    private function room(string $roomid, array $files, ?array $scene, string $workdir, int $n): ?array {
+        $prefix = "rooms/{$roomid}/";
+        if (!$files) {
+            $environment = $scene['environment'] ?? null;
+            $type = is_array($environment) ? ($environment['type'] ?? null) : null;
+            $pack = is_array($environment) ? (string)($environment['pack'] ?? '') : '';
+            // A built-in hall, an installed room, or a model or 360° photo carried under files/.
+            $own = in_array($type, ['preset', 'model', 'panorama'], true)
+                || ($type === 'pack' && !str_starts_with($pack, environment_registry::PACKAGE_PREFIX));
+            if (!$own) {
+                $this->fail($prefix, '', 'is missing: each room of a world is laid out there as a room package (only a '
+                    . 'room whose scene document stands it in a built-in hall, an installed room, or a model or 360° '
+                    . 'photo under files/ may leave it out)');
+            }
+            return null;
+        }
+        return $this->package_folder($prefix, $files, $workdir, 'room-' . $n, 'room');
+    }
+
+    /**
+     * A folder of the world laid out as a package (a room or an exhibit), packed again on its own and read by
+     * package_reader: every check a package of that kind gets, its errors named by their place in the world.
+     *
+     * @param string $prefix The folder, ending in /.
+     * @param array $files [path in the folder => extracted file]
+     * @param string $workdir The world's work directory.
+     * @param string $name A name for its work files.
+     * @param string $kind 'room' or 'exhibit': what it must be.
+     * @return array|null {read, zip}, or null (failed)
+     */
+    private function package_folder(string $prefix, array $files, string $workdir, string $name, string $kind): ?array {
+        $packed = "{$workdir}/{$name}.vrpack";
+        $archive = new \ZipArchive();
+        if ($archive->open($packed, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) !== true) {
+            $this->fail($prefix, '', 'could not be packed on its own to check it');
+            return null;
+        }
+        foreach ($files as $path => $file) {
+            $archive->addFile($file, $path);
+            // Stored, not compressed: the bytes were checked as they came out of the world, and this is quicker.
+            $archive->setCompressionName($path, \ZipArchive::CM_STORE);
+        }
+        $archive->close();
+        $work = "{$workdir}/{$name}";
+        check_dir_exists($work);
+        $read = package_reader::read($packed, $work);
+        foreach ($read['errors'] as $error) {
+            $this->fail($prefix . $error['file'], $error['key'], $error['message']);
+        }
+        foreach ($read['warnings'] ?? [] as $warning) {
+            $this->warnings[] = ['file' => $prefix . $warning['file'], 'key' => $warning['key'],
+                'message' => $warning['message']];
+        }
+        $isexhibit = !empty($read['exhibit']);
+        if ($read['ok'] && $isexhibit !== ($kind === 'exhibit')) {
+            $this->fail($prefix . 'package.json', 'kind', $kind === 'room'
+                ? 'must be "room": a world\'s rooms are rooms, not exhibits'
+                : 'must be "exhibit": exhibits/ holds the exhibits the rooms place');
+            return null;
+        }
+        return $read['ok'] ? ['read' => $read, 'zip' => $packed] : null;
+    }
+
+    /**
+     * The task graph: questions are never carried, so each answer-question objective loses whatever names its question
+     * (its slot stays, for the teacher to choose a question for); then graph_validator::validate().
+     *
+     * @param string $file The extracted graph.json.
+     * @return array [graph or null (failed), titles of the objectives whose question link was cleared]
+     */
+    private function graph(string $file): array {
+        $graph = $this->json('graph.json', $file);
+        if ($graph === null) {
+            return [null, []];
+        }
+        [$graph, $cleared] = self::clear_questions($graph);
+        // An empty "unlock" means no condition (as the room editor stores it).
+        foreach (is_array($graph['objectives'] ?? null) ? $graph['objectives'] : [] as $i => $objective) {
+            if (is_array($objective) && array_key_exists('unlock', $objective) && $objective['unlock'] === []) {
+                unset($graph['objectives'][$i]['unlock']);
+            }
+        }
+        $errors = graph_validator::validate($graph);
+        foreach ($errors as $error) {
+            $this->fail('graph.json', '', $error);
+        }
+        return [$errors ? null : $graph, $cleared];
+    }
+
+    /**
+     * The world path of a scene's file reference: files/<area>/<item id><file path><file name>.
+     *
+     * @param array $ref {area, itemid, filepath, filename}
+     * @return string
+     */
+    public static function file_path(array $ref): string {
+        return 'files/' . $ref['area'] . '/' . (int)$ref['itemid'] . $ref['filepath'] . $ref['filename'];
+    }
+
+    /**
+     * Whether a name is a safe editor file path: files/<area>/<item id>/ then plain file names (no "..", no control
+     * characters, no slashes inside a part).
+     *
+     * @param string $name The entry's name.
+     * @param bool $folder Whether it is a folder (then it may stop after the area or the item id).
+     * @return bool
+     */
+    private static function good_file_path(string $name, bool $folder): bool {
+        $segments = explode('/', $name);
+        if ($folder) {
+            array_pop($segments);
+        }
+        if (($segments[0] ?? '') !== 'files' || !in_array($segments[1] ?? '', editor_manager::AREAS, true)) {
+            return false;
+        }
+        if (isset($segments[2]) && preg_match('/^(0|[1-9][0-9]{0,9})$/', $segments[2]) !== 1) {
+            return false;
+        }
+        if (!$folder && count($segments) < 4) {
+            return false;
+        }
+        foreach (array_slice($segments, 3) as $part) {
+            if (
+                $part === '' || $part === '.' || $part === '..' || clean_param($part, PARAM_FILE) !== $part
+                    || preg_match('~[^\P{Cc}]~u', $part) === 1
+            ) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * The editor files the scene documents use: each must be in the world (or it is named, for the importer to find
+     * in the activity itself); a model is checked as glTF here. Files no scene uses are left out, and said.
+     *
+     * @param array $scenes [room id => scene document]
+     * @param array $files [files/... path => extracted file]
+     * @return array [files/... path => extracted file] the scenes use
+     */
+    private function editor_files(array $scenes, array $files): array {
+        $used = [];
+        foreach ($scenes as $roomid => $scene) {
+            $models = [];
+            foreach (editor_manager::model_refs([$scene]) as $ref) {
+                $models[self::file_path($ref)] = true;
+            }
+            foreach (editor_manager::file_refs([$scene]) as $ref) {
+                $path = self::file_path($ref);
+                if (!isset($files[$path])) {
+                    // Perhaps the activity's own (a world added to the activity it came from): the importer looks.
+                    continue;
+                }
+                if (isset($models[$path]) && !isset($used[$path])) {
+                    foreach (self::glb_errors($files[$path]) as $error) {
+                        $this->fail($path, '', $error);
+                    }
+                }
+                $used[$path] = $files[$path];
+            }
+        }
+        foreach (array_keys(array_diff_key($files, $used)) as $path) {
+            $this->warnings[] = ['file' => $path, 'key' => '', 'message' => 'is used by no room: left out'];
+        }
+        return $used;
+    }
+
+    /**
+     * What makes a model unusable, as the room editor's upload sees it (editor_manager::is_glb(): a binary glTF 2.0
+     * file, then glb_inspector's checks).
+     *
+     * @param string $file The extracted file.
+     * @return string[] errors
+     */
+    private static function glb_errors(string $file): array {
+        $size = (int)filesize($file);
+        $header = $size >= 12 ? (string)file_get_contents($file, false, null, 0, 12) : '';
+        $values = strlen($header) === 12 ? unpack('a4magic/Vversion/Vlength', $header) : null;
+        $glb = $values && $values['magic'] === 'glTF' && $values['version'] === 2 && $values['length'] >= 12
+            && $values['length'] <= $size;
+        if (!$glb) {
+            return ['is not a binary glTF 2.0 model (.glb)'];
+        }
+        return glb_inspector::inspect($file)['errors'];
+    }
+
+    /**
+     * The exhibits the scene documents place: their package names (pkg<n>).
+     *
+     * @param array $scenes [room id => scene document]
+     * @return array [pkg<n> => true]
+     */
+    public static function placed_exhibits(array $scenes): array {
+        $placed = [];
+        foreach ($scenes as $scene) {
+            foreach (is_array($scene['interactables'] ?? null) ? $scene['interactables'] : [] as $item) {
+                if (is_array($item) && ($item['kind'] ?? null) === 'exhibit' && is_string($item['package'] ?? null)) {
+                    $placed[$item['package']] = true;
+                }
+            }
+        }
+        return $placed;
+    }
+
+    /**
+     * Clear the question links of a graph's answer-question objectives (QUESTION_KEYS): questions are never carried
+     * (decision 14).
+     *
+     * @param array $graph The graph.
+     * @return array [the graph, titles of the objectives cleared]
+     */
+    public static function clear_questions(array $graph): array {
+        $cleared = [];
+        foreach (is_array($graph['objectives'] ?? null) ? $graph['objectives'] : [] as $i => $objective) {
+            if (!is_array($objective) || ($objective['type'] ?? null) !== 'answer_question') {
+                continue;
+            }
+            foreach (self::QUESTION_KEYS as $key) {
+                unset($graph['objectives'][$i][$key]);
+            }
+            $cleared[] = is_string($objective['title'] ?? null) && $objective['title'] !== '' ? $objective['title']
+                : (string)($objective['id'] ?? '');
+        }
+        return [$graph, $cleared];
+    }
+
+    /**
+     * Where each link arrives: a start point of the room it leads to (when that room has a scene document; "start"
+     * means its first), or a point.
+     *
+     * @param array $world world.json, checked.
+     * @param array $scenes [room id => scene document]
+     */
+    private function links(array $world, array $scenes): void {
+        foreach ($world['links'] as $i => $link) {
+            if (!is_string($link['arrive']) || $link['arrive'] === 'start') {
+                continue;
+            }
+            $scene = $scenes[$link['to']] ?? null;
+            $spawns = $scene ? array_column(array_filter($scene['spawn'] ?? [], 'is_array'), 'id') : [];
+            if (!in_array($link['arrive'], $spawns, true)) {
+                $this->fail('world.json', "links[{$i}].arrive", 'must be a start point of room ' . $link['to']
+                    . ' in its scene document, "start", or [x, y, z]');
+            }
+        }
+    }
+
+    /**
+     * Whether a value is a point [x, y, z] of finite numbers.
+     *
+     * @param mixed $value The value.
+     * @return bool
+     */
+    public static function point($value): bool {
+        if (!is_array($value) || !array_is_list($value) || count($value) !== 3) {
+            return false;
+        }
+        foreach ($value as $v) {
+            if ((!is_int($v) && !is_float($v)) || !is_finite((float)$v)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Whether a value is plain text: a UTF-8 string with no markup and no control characters (tabs and line breaks
+     * aside). Any length.
+     *
+     * @param mixed $value The value.
+     * @return bool
+     */
+    private static function plain($value): bool {
+        return is_string($value) && mb_check_encoding($value, 'UTF-8')
+            && preg_match('~[<>]|[^\P{Cc}\t\r\n]~u', $value) !== 1;
+    }
+}

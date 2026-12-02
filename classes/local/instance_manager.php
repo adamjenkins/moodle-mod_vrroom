@@ -106,6 +106,8 @@ final class instance_manager {
             $compiled = $template->compile($config, $context);
             self::validate_compiled($compiled);
             self::apply_compiled($vrroom, $context, $compiled);
+            // A world package uploaded on the form becomes the activity's rooms and tasks (package_form::save()).
+            \mod_vrroom\local\packages\package_form::import_world($data, $vrroom, $context);
 
             $vrroom->coursemodule = $data->coursemodule;
             $vrroom->cmidnumber = $data->cmidnumber ?? '';
@@ -283,6 +285,8 @@ final class instance_manager {
                 $compiled = $template->compile($config, $context);
                 self::validate_compiled($compiled);
                 self::apply_compiled($vrroom, $context, $compiled);
+                // A world package uploaded on the form becomes the activity's rooms and tasks (package_form::save()).
+                \mod_vrroom\local\packages\package_form::import_world($data, $vrroom, $context);
             }
 
             $vrroom->coursemodule = $cmid;

@@ -24,7 +24,43 @@ For 0.2.6. Version 2026120201 (a new column; the release string is unchanged unt
   (an escape room's door, or a `finish` action in its task graph) the form says so beside the setting. Backed up and
   restored; the graph's own `movement` limit still applies under it.
 
+- Physical things (MAVR's items 1 and 2, owner, 2026-12-02: "it unlocks the game-like tasks and the collaborative
+  puzzles"). A grabbable or a model may have `physics` (`body` dynamic or fixed, `shape` box, sphere or cylinder,
+  `mass`, `friction`, `bounce`, `calm`, `carry`, `set` {count, spacing} for copies such as rods, `container`
+  {capacity, fillmass}, `source` such as water, `plate` {weight, opens}); so may a prop (fixed). Checked by
+  `scene_validator::validate_physics()`. The built-in viewer simulates them with Rapier 0.21 (compat build, loaded only
+  in a room that has physical things, `rapier-lazy.js`, `thirdpartylibs.xml`), tuned for small bodies so that a
+  1 x 1 x 10 cm rod rests, stands on end and three stack without creeping or sinking (`tests/js/physics.test.mjs`).
+  Things fall, roll and stack; people walking into them push them; a plate goes down under the weight on it (bodies,
+  water, 70 kg a person) and opens its doors, which rise by their height.
+- Carrying (`carry.js`): a click or tap picks a thing up within reach (1.2 m seated, 3 m standing), a click on a surface
+  puts it down there (calm things square), a click on nothing drops it; E picks up or puts down, Backspace drops,
+  P pours, T turns it a quarter turn; in a headset a squeeze picks it up and letting go throws it. A bucket is filled
+  at a tap and poured into a tub. The controls guide lists E and Backspace in a physical room.
+- One world for everyone in a live room (items 3 to 5, `live/worldsync.js`, feature `world1`): world messages on the
+  state channel (at most 1800 bytes), driven by one browser per room (the one that drives the cat). The first grab
+  wins; a newcomer follows for 2.5 s or until the driver's snapshot before it may drive; a driver whose tab is hidden,
+  whose headset is off or whose frame rate collapses gives way at once; the room's shared state (plates, fills)
+  resets when the room is empty; a teacher has "Reset this room's puzzle" (`canresetroom`). Characters turn to the
+  same person for everyone (whoever talks to them, else the nearest within 3 m); what they say stays private. With an
+  older companion the room is not shared and says so once.
+- The list view says that a plate is done in the 3D room only, and offers no button for it.
+- The room editor edits physical things (inspector: body, shape, mass, calm, carrying, sets and their spacing, container,
+  source, plate weight and the doors it opens; the existing Duplicate copies a whole set) and warns the maker when a
+  required task's target is a physical thing, which only the 3D room can do.
+- Worlds (item 6): a world file (`vrroom-package/1`, `kind: world`) holds `rooms/<id>/` each laid out as a room package,
+  `scenes/<id>.json`, `graph.json`, `files/<area>/...` (the activity's own models, pictures, sounds and 360° photos),
+  `exhibits/pkg<n>/` and `world.json` (start room, rooms, links between them). `world_reader` checks every room and
+  exhibit exactly as a package upload, every file as the editor's upload, the scenes and the graph as an editor save.
+  `world_importer` replaces the activity's rooms (refused once students have attempts) or adds them in the room editor,
+  under the editor's lock, renaming clashing ids and everything that points at them; links become portals. Question
+  links are cleared on export and imported unlinked, with a notice; a task naming something left out refuses the import
+  and names it. Nothing about people is ever exported. `cli/export_room_package.php --world --cmid=N` writes one;
+  `cli/import_world_package.php` reads one. Backup and restore needed no change.
+
 ### Changed
+- An activity may have any number of rooms (the cap of 20 is gone; owner, 2026-12-02: no limits beyond safety and
+  format). A tour's photo limit is now its own `MAX_PHOTOS` (20).
 - Upgrade: existing escape rooms get `allowfly` 0 unless their graph allowed flying, so they still walk only; every
   other activity gets 1 (flying through walls, as before). Backups from before the setting are restored the same way.
 - The how-to-move lines on the activity page and in the room's controls guide name R and F.

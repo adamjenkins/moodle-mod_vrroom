@@ -25,6 +25,8 @@ use mod_vrroom\local\scene\environment_registry;
  * The form's validation reads the package (package_reader) and shows every reason a refused one has. Saving keeps it
  * as the activity's own copy and puts its room in the form's room choice, before the template builds the room; a
  * room chosen from the site library is copied into the activity the same way (the activity pins its own copy).
+ * Where the template accepts one (the empty room), a world package (several rooms, world_reader) may be uploaded
+ * instead: it becomes the activity's rooms and tasks once the template has built its room (import_world()).
  *
  * @package    mod_vrroom
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -75,15 +77,28 @@ final class package_form {
      * @param string $field The file field.
      * @param string $choicefield The room list.
      * @param array $errors The form's errors, added to.
-     * @return int|null How many stations the package's room has (its anchors), or null when it was refused.
+     * @param bool $worlds Whether a world package (several rooms, world_reader) is accepted: it then becomes the
+     *     activity's rooms once the template has built its room (save(), instance_manager).
+     * @return int|null How many stations the package's room has (its anchors), or null when it was refused or is a world.
      */
-    public static function validate(array $data, string $field, string $choicefield, array &$errors): ?int {
+    public static function validate(array $data, string $field, string $choicefield, array &$errors, bool $worlds = false): ?int {
         if (($data[$choicefield] ?? null) !== self::CHOICE) {
             return null;
         }
         $zip = self::draft_file((int)($data[$field] ?? 0));
         if ($zip === null) {
             $errors[$field] = get_string('packagemissing', 'mod_vrroom');
+            return null;
+        }
+        if (world_reader::is_world($zip)) {
+            if (!$worlds) {
+                $errors[$field] = get_string('packageworldnothere', 'mod_vrroom');
+                return null;
+            }
+            $world = world_reader::read($zip, make_request_directory());
+            if (!$world['ok']) {
+                $errors[$field] = self::describe($world['errors']);
+            }
             return null;
         }
         $read = package_reader::read($zip, make_request_directory());
@@ -159,6 +174,13 @@ final class package_form {
                 throw new \moodle_exception('packagemissing', 'mod_vrroom');
             }
             $licence = $formdata->{$field . '_licence'} ?? licences::FROM_PACKAGE;
+            if (world_reader::is_world($zip)) {
+                // A world becomes the activity's rooms after the template has built its own (instance_manager calls
+                // import_world()); the template builds its default room meanwhile.
+                $formdata->vrroom_worldfile = $zip;
+                $formdata->vrroom_worldlicence = is_string($licence) ? $licence : '';
+                return;
+            }
             $result = package_store::upload($zip, $vrroomid, (int)$USER->id, $context, is_string($licence) ? $licence : '');
             if (!$result['ok']) {
                 throw new \moodle_exception('packagerefused', 'mod_vrroom', '', self::describe($result['errors']));
@@ -173,6 +195,32 @@ final class package_form {
                 $context
             )));
         }
+    }
+
+    /**
+     * Make an uploaded world package (save() kept its file) the activity's rooms and tasks, once the template has built
+     * its own room: called by instance_manager after the template's room is stored. Nothing happens for any other upload.
+     *
+     * @param \stdClass $formdata The form's data.
+     * @param \stdClass $vrroom The activity's row.
+     * @param \context_module $context The activity.
+     * @throws \moodle_exception packagerefused (the whole save fails)
+     */
+    public static function import_world(\stdClass $formdata, \stdClass $vrroom, \context_module $context): void {
+        global $USER;
+        $zip = $formdata->vrroom_worldfile ?? null;
+        if (!is_string($zip) || $zip === '') {
+            return;
+        }
+        // Only the file save() copied out of the draft area, in this request's own directory.
+        $mine = realpath(get_request_storage_directory());
+        $real = realpath($zip);
+        if ($mine === false || $real === false || !str_starts_with($real, $mine . DIRECTORY_SEPARATOR)) {
+            throw new \moodle_exception('packagemissing', 'mod_vrroom');
+        }
+        $licence = (string)($formdata->vrroom_worldlicence ?? licences::FROM_PACKAGE);
+        world_importer::import_or_throw($zip, $vrroom, $context, (int)$USER->id, true, $licence);
+        unset($formdata->vrroom_worldfile, $formdata->vrroom_worldlicence);
     }
 
     /**

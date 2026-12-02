@@ -58,9 +58,33 @@ final class room_exporter {
      * @return array {ok: bool, message: string}
      */
     public static function export(string $pack, string $room, string $out, string $version = '1.0.0'): array {
+        if (!environment_registry::raw_pack_room($pack, $room)) {
+            return ['ok' => false, 'message' => "no installed room {$pack}/{$room}"];
+        }
+        $zip = new \ZipArchive();
+        if ($zip->open($out, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) !== true) {
+            return ['ok' => false, 'message' => "cannot write {$out}"];
+        }
+        self::add_room($zip, '', $pack, $room, $version);
+        $zip->close();
+        return ['ok' => true, 'message' => "wrote {$out}"];
+    }
+
+    /**
+     * Add a pack room's package contents to an open zip, under a folder (a world package's rooms/<room id>/) or at its
+     * root (a room package).
+     *
+     * @param \ZipArchive $zip The zip being written (the files are read when it is closed).
+     * @param string $prefix '' or a folder ending in /.
+     * @param string $pack The pack ('vrroom' for the built-in rooms).
+     * @param string $room The room id.
+     * @param string $version The package's version.
+     * @return bool False when the room is not installed.
+     */
+    public static function add_room(\ZipArchive $zip, string $prefix, string $pack, string $room, string $version = '1.0.0'): bool {
         $found = environment_registry::raw_pack_room($pack, $room);
         if (!$found) {
-            return ['ok' => false, 'message' => "no installed room {$pack}/{$room}"];
+            return false;
         }
         $raw = $found['raw'];
         $licence = (string)($raw['licence'] ?? '');
@@ -105,38 +129,34 @@ final class room_exporter {
             }
             unset($level);
         }
-        $zip = new \ZipArchive();
-        if ($zip->open($out, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) !== true) {
-            return ['ok' => false, 'message' => "cannot write {$out}"];
-        }
-        $zip->addFile($found['dir'] . '/' . $raw['file'], 'room.glb');
+        $zip->addFile($found['dir'] . '/' . $raw['file'], $prefix . 'room.glb');
         foreach (['walk' => 'walk.glb', 'floor' => 'floor.glb'] as $key => $name) {
             if (isset($raw[$key]) && is_readable("{$dir}/{$raw[$key]}")) {
-                $zip->addFile("{$dir}/{$raw[$key]}", $name);
+                $zip->addFile("{$dir}/{$raw[$key]}", $prefix . $name);
                 $room0[$key] = $name;
             }
         }
         if (isset($raw['env']) && is_string($raw['env']) && is_readable("{$dir}/{$raw['env']}")) {
-            $zip->addFile("{$dir}/{$raw['env']}", $raw['env']);
+            $zip->addFile("{$dir}/{$raw['env']}", $prefix . $raw['env']);
         }
         $preview = $found['dir'] . '/' . ($raw['preview'] ?? '');
         foreach (['.jpg', '.png'] as $type) {
             if (str_ends_with($preview, $type) && is_readable($preview)) {
-                $zip->addFile($preview, 'preview' . $type);
+                $zip->addFile($preview, $prefix . 'preview' . $type);
             }
         }
         $notice = self::licence_notice($licence);
         $credit = (string)($raw['credit'] ?? '');
-        $zip->addFromString('LICENSE', $credit !== '' ? "{$title}\n\n{$credit}\n\n{$notice}\n" : "{$title}\n\n{$notice}\n");
-        $zip->addFromString('lang/en.json', json_encode($texts, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+        $licencetext = $credit !== '' ? "{$title}\n\n{$credit}\n\n{$notice}\n" : "{$title}\n\n{$notice}\n";
+        $zip->addFromString($prefix . 'LICENSE', $licencetext);
+        $zip->addFromString($prefix . 'lang/en.json', json_encode($texts, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
         // The room's own credit and source as they are; nothing made up for ages or subjects.
         $package = ['schema' => package_reader::SCHEMA, 'kind' => 'room', 'id' => $room, 'version' => $version,
             'title' => 'title', 'summary' => 'summary', 'licence' => $licence,
             'credits' => $credit !== '' ? [['name' => trim($credit), 'role' => 'room']] : [],
             'source' => (string)($raw['source'] ?? ''), 'review' => new \stdClass(),
             'requires' => ['vrroom' => (string)get_config('mod_vrroom', 'version')], 'room' => $room0];
-        $zip->addFromString('package.json', json_encode($package, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
-        $zip->close();
-        return ['ok' => true, 'message' => "wrote {$out}"];
+        $zip->addFromString($prefix . 'package.json', json_encode($package, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+        return true;
     }
 }

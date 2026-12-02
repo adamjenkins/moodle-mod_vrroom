@@ -15,9 +15,11 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Export an installed room (a built-in one, or a room pack's) as a room package (.vrpack).
+ * Export an installed room (a built-in one, or a room pack's) as a room package (.vrpack), or, with --world, an
+ * activity's rooms, scenes, task graph and portals as one world package (questions are not carried).
  *
  * Usage: php mod/vrroom/cli/export_room_package.php --room=vrroom/cafe-bar --out=/tmp/cafe-bar.vrpack [--version=1.0.0]
+ *        php mod/vrroom/cli/export_room_package.php --world --cmid=12 --out=/tmp/world.vrpack [--version=1.0.0]
  *
  * @package    mod_vrroom
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -30,15 +32,28 @@ require(__DIR__ . '/../../../config.php');
 require_once($CFG->libdir . '/clilib.php');
 
 [$options, $unrecognised] = cli_get_params(
-    ['room' => '', 'out' => '', 'version' => '1.0.0', 'help' => false],
+    ['room' => '', 'world' => false, 'cmid' => 0, 'out' => '', 'version' => '1.0.0', 'help' => false],
     ['h' => 'help']
 );
-if ($options['help'] || !str_contains($options['room'], '/') || $options['out'] === '') {
-    echo "Export an installed room as a room package (.vrpack).\n\n"
+$world = !empty($options['world']);
+$usable = $world ? (int)$options['cmid'] > 0 : str_contains($options['room'], '/');
+if ($options['help'] || !$usable || $options['out'] === '') {
+    echo "Export an installed room as a room package (.vrpack), or an activity as a world package.\n\n"
         . "  --room=PACK/ROOM   the room, such as vrroom/cafe-bar\n"
+        . "  --world            export an activity's rooms, scenes, tasks and portals as one world file\n"
+        . "  --cmid=N           with --world: the activity's course module id\n"
         . "  --out=FILE         the .vrpack file to write\n"
         . "  --version=X.Y.Z    the package's version (default 1.0.0)\n";
     exit($options['help'] ? 0 : 1);
+}
+if ($world) {
+    $cm = get_coursemodule_from_id('vrroom', (int)$options['cmid'], 0, false, MUST_EXIST);
+    $result = \mod_vrroom\local\packages\world_exporter::export((int)$cm->instance, $options['out'], $options['version']);
+    cli_writeln($result['message']);
+    foreach ($result['notes'] as $note) {
+        cli_writeln('Note: ' . $note);
+    }
+    exit($result['ok'] ? 0 : 1);
 }
 [$pack, $room] = explode('/', $options['room'], 2);
 $result = \mod_vrroom\local\packages\room_exporter::export($pack, $room, $options['out'], $options['version']);
