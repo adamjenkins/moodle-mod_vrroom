@@ -47,6 +47,9 @@ const POSE_BUFFER_LIMIT = 16384;
 /** Pose messages accepted per peer per second. */
 const MAX_POSE_PER_SECOND = 30;
 
+/** Most state messages (states and world messages, "world1") accepted from one peer per second. */
+const MAX_STATE_PER_SECOND = 80;
+
 /** Local ICE candidates are batched for this long (ms). */
 const CANDIDATE_BATCH_DELAY = 100;
 
@@ -274,6 +277,7 @@ class Link {
         this.candidatetimer = null;
         this.watchdog = null;
         this.posetimes = [];
+        this.statetimes = [];
         this.pc = new mesh.PeerConnection({iceServers: mesh.iceservers, iceTransportPolicy: 'all'});
         this.channels = {
             pose: this.pc.createDataChannel('pose', CHANNELS.pose),
@@ -707,6 +711,23 @@ class Link {
             Log.debug(error);
             return false;
         }
+    }
+
+    /**
+     * Whether another state message from this peer may be accepted now (a flood is dropped).
+     *
+     * @param {number} now Milliseconds.
+     * @returns {boolean}
+     */
+    acceptState(now) {
+        while (this.statetimes.length && now - this.statetimes[0] >= 1000) {
+            this.statetimes.shift();
+        }
+        if (this.statetimes.length >= MAX_STATE_PER_SECOND) {
+            return false;
+        }
+        this.statetimes.push(now);
+        return true;
     }
 
     /**
@@ -1353,6 +1374,9 @@ class MeshTransport extends Transport {
             return;
         }
         if (channel === 'pose' && !link.acceptPose(Date.now())) {
+            return;
+        }
+        if (channel === 'state' && !link.acceptState(Date.now())) {
             return;
         }
         const message = decode(channel, data);

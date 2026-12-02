@@ -1,0 +1,1156 @@
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+/**
+ * Physical things in a room (0.2.6): things that fall, roll, stack, are pushed, picked up, carried, put down, filled
+ * and poured, plates that a weight presses down and the doors they open.
+ *
+ * A scene's item of kind 'grabbable' or 'model', or a prop, is physical when it has `physics` (scene_validator):
+ * {body: 'dynamic' (default) | 'fixed', mass (kg, default 1), shape: 'box' | 'sphere' | 'cylinder' (default: the
+ * item's own shape, else a box round its model), friction, bounce, calm (true: high friction, strong damping, settles
+ * fast, and is put down square and flat: rods on a table), carry (default true for a dynamic body), set: {count,
+ * spacing: [x, y, z]} (count copies in a row, each its own body, keys '<id>#<n>'), container: {capacity (fills,
+ * default 1 when carried, else unlimited), fillmass (kg per fill, default 1)}, source: 'water' (touching it fills a
+ * held container), plate: {weight (kg), opens: [item or prop ids]} (pressed down while what rests on it weighs at least
+ * `weight`: bodies, their fills and people standing on it, PERSON kg each; the items it opens rise by their own height
+ * while it is down)}. A scene's `physics: {calm: true}` makes all its things calm.
+ *
+ * The engine (Rapier, rapier-lazy.js) loads only for a room with physical things. The room itself is fixed: the
+ * triangles of its own meshes within REGION metres of the physical things, and a floor at y = 0 when it has no walk
+ * mesh. People are kinematic capsules that push what they walk into. Positions are in the room's frame (its root's).
+ *
+ * Authority: one browser simulates (setAuthority(true): alone always, in a live room the driver, live/driver.js); the
+ * others show the bodies where the authority says (apply()), eased over FOLLOW seconds. Bodies that sleep are not sent
+ * again until a full snapshot (changes(true)). A held body moves where its holder puts it (hold()).
+ *
+ * @module     vrroomruntime_builtin/physics
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+/** @var {number} Fixed simulation step (s). */
+const STEP = 1 / 60;
+/** @var {number} Most simulation steps in one frame (a slow frame does not spiral). */
+const MAX_STEPS = 4;
+/** @var {number} Room geometry within this many metres of the physical things becomes fixed colliders. */
+export const REGION = 4;
+/** @var {number} Weight of a person standing on a plate (kg). */
+export const PERSON = 70;
+/** @var {number} Seconds a follower takes to ease a body to where the authority says. */
+const FOLLOW = 0.1;
+/** @var {number} A body that moved less than this (m) or turned less than this (quaternion distance) is not sent. */
+const MOVED = 0.002;
+const TURNED = 0.002;
+/** @var {number} Within this many degrees of square, a calm thing put down is snapped square. */
+export const SNAP_DEGREES = 12;
+/** @var {number} Seconds a door takes to open or close. */
+const DOOR_TIME = 0.6;
+/** @var {Object} Calm bodies: friction, damping. */
+const CALM = Object.freeze({friction: 1.4, linear: 2.5, angular: 6});
+/** @var {number} A held container's centre within this distance (m) of a source fills it. */
+const SOURCE_REACH = 0.4;
+/** @var {number} A pour reaches a container within this horizontal distance (m) below the held one. */
+export const POUR_REACH = 1.5;
+/**
+ * @var {Object} The engine set up for small things (1 cm rods) as well as buckets: Rapier's length unit (its default
+ * tolerances are for metres), solver iterations and each collider's contact skin. Measured 2026-12-02 (node, Rapier
+ * 0.21): with the defaults the third of three stacked 1 x 1 x 10 cm rods sank 2.4 mm into the one below; with these,
+ * a lying rod, a standing rod and a stack of three rest within 0.5 mm of true and sleep (tests/js/physics.test.mjs).
+ */
+export const TUNING = Object.freeze({lengthUnit: 0.1, iterations: 8, skin: 0.0005});
+/** @var {string} Colour of water. */
+const WATER = 0x3b82c4;
+
+/**
+ * Whether a scene has physical things.
+ *
+ * @param {Object} doc A scene document.
+ * @returns {boolean}
+ */
+export const hasPhysics = (doc) => {
+    if (!doc || typeof doc !== 'object') {
+        return false;
+    }
+    const physical = (x) => x && typeof x === 'object' && x.physics && typeof x.physics === 'object';
+    return (Array.isArray(doc.interactables) && doc.interactables.some(physical))
+        || (Array.isArray(doc.props) && doc.props.some(physical));
+};
+
+/**
+ * A number, or a default when it is not a finite number.
+ *
+ * @param {*} v
+ * @param {number} fallback
+ * @returns {number}
+ */
+const num = (v, fallback) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(v) : fallback);
+
+/**
+ * The physical settings of an item or prop, with every default filled in.
+ *
+ * @param {Object} thing An item or prop.
+ * @param {Object} scene The scene's physics ({calm}).
+ * @returns {Object}
+ */
+export const settingsOf = (thing, scene = {}) => {
+    const p = thing.physics || {};
+    const body = p.body === 'fixed' ? 'fixed' : 'dynamic';
+    const calm = p.calm === undefined ? !!(scene && scene.calm) : !!p.calm;
+    const shape = ['box', 'sphere', 'cylinder'].includes(p.shape) ? p.shape
+        : (['box', 'sphere', 'cylinder'].includes(thing.shape) && !thing.file ? thing.shape : 'box');
+    const set = p.set && typeof p.set === 'object' ? {count: Math.max(1, Math.floor(num(p.set.count, 1))),
+        spacing: Array.isArray(p.set.spacing) && p.set.spacing.length === 3 ? p.set.spacing.map((v) => num(v, 0))
+            : [0.1, 0, 0]} : null;
+    const container = p.container && typeof p.container === 'object' ? {
+        capacity: Math.max(1, Math.floor(num(p.container.capacity, body === 'fixed' ? 1e6 : 1))),
+        fillmass: Math.max(0, num(p.container.fillmass, 1)),
+    } : null;
+    const plate = p.plate && typeof p.plate === 'object' ? {
+        weight: Math.max(0, num(p.plate.weight, 1)),
+        opens: Array.isArray(p.plate.opens) ? p.plate.opens.filter((id) => typeof id === 'string') : [],
+    } : null;
+    return {
+        body: body,
+        mass: Math.max(0.001, num(p.mass, 1)),
+        shape: shape,
+        friction: Math.max(0, num(p.friction, calm ? CALM.friction : 0.6)),
+        bounce: Math.min(1, Math.max(0, num(p.bounce, calm ? 0 : 0.2))),
+        calm: calm,
+        carry: body === 'dynamic' && p.carry !== false,
+        set: set,
+        container: container,
+        source: typeof p.source === 'string' && p.source ? p.source : null,
+        plate: plate,
+    };
+};
+
+/**
+ * The rotation nearest to q that is upright and turned a whole number of right angles about the up axis, when q is
+ * within SNAP_DEGREES of it (lying on a side counts as square too); else null.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} q THREE.Quaternion
+ * @returns {Object|null} THREE.Quaternion
+ */
+export const snapSquare = (THREE, q) => {
+    // Every rotation that maps the axes onto the axes (24 of them): the one nearest q.
+    const axes = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+    let best = null;
+    let bestdot = -1;
+    const m = new THREE.Matrix4();
+    axes.forEach((x) => {
+        axes.forEach((y) => {
+            if (x[0] * y[0] + x[1] * y[1] + x[2] * y[2] !== 0) {
+                return;
+            }
+            const vx = new THREE.Vector3(...x);
+            const vy = new THREE.Vector3(...y);
+            const vz = new THREE.Vector3().crossVectors(vx, vy);
+            m.makeBasis(vx, vy, vz);
+            const candidate = new THREE.Quaternion().setFromRotationMatrix(m);
+            const dot = Math.abs(candidate.dot(q));
+            if (dot > bestdot) {
+                bestdot = dot;
+                best = candidate;
+            }
+        });
+    });
+    // The angle between q and the best square rotation, about any axis.
+    const angle = 2 * Math.acos(Math.min(1, bestdot)) * 180 / Math.PI;
+    if (angle > SNAP_DEGREES) {
+        // Square about the up axis only: keep the tilt as it is is not calm; turn it to the nearest right angle.
+        return null;
+    }
+    return best.dot(q) < 0 ? best.set(-best.x, -best.y, -best.z, -best.w) : best;
+};
+
+/**
+ * Total weight on a plate.
+ *
+ * @param {Object[]} on [{mass, fills, fillmass}] bodies resting on it
+ * @param {number} people How many people stand on it.
+ * @param {number} ownfills Fills poured into the plate itself (a tub).
+ * @param {number} ownfillmass Mass of one of its fills.
+ * @returns {number} kg
+ */
+export const plateWeight = (on, people, ownfills = 0, ownfillmass = 1) => on.reduce((sum, b) => sum + Number(b.mass || 0)
+    + Number(b.fills || 0) * Number(b.fillmass || 0), 0) + people * PERSON + ownfills * ownfillmass;
+
+/**
+ * Create the physics of the current room.
+ *
+ * Options: loadEngine() → Promise of the Rapier namespace (rapier-lazy's default export); staticMeshes() → the room's
+ * meshes (THREE.Mesh[]) that are not physical things; walkmesh() → whether the room has a walk mesh; people() → [{id,
+ * feet: [x, y, z], seated}] (the visitor and, live, the others); onPlate(id, down, first) (a plate went down or up;
+ * first: the first time in this room); onMoved() (doors moved: the obstacles changed); onPour(from, to) (a pour, for
+ * its stream).
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} options Options.
+ * @returns {Object} the API (see the returned object)
+ */
+export const createPhysics = (THREE, options = {}) => {
+    let R = null;
+    let world = null;
+    let authority = true;
+    let acc = 0;
+    let token = 0;
+    // Bodies by key: {key, id (the item or prop id), object (Object3D), settings, body (Rapier), collider, halves,
+    // offset (the collider's centre in the object's frame), target ({p, q} a follower eases to), sent ({p, q}),
+    // holder (who holds it: '' none), fills, water (the level's mesh)}.
+    const bodies = new Map();
+    const byCollider = new Map();
+    // Fixed things that are not bodies: plates (their sensor), sources, doors.
+    const plates = new Map();
+    const sources = [];
+    const doors = new Map();
+    const people = new Map();
+    // Plates pressed so far in this room (a plate's first press records 'interacted').
+    const pressedonce = new Set();
+    const tmpq = new THREE.Quaternion();
+    const tmpv = new THREE.Vector3();
+
+    /**
+     * Where an object's geometry lies in its own frame (position and rotation ignored, scale kept).
+     *
+     * @param {Object} object Object3D
+     * @returns {Object} THREE.Box3
+     */
+    const localBox = (object) => {
+        const p = object.position.clone();
+        const q = object.quaternion.clone();
+        const parent = object.parent;
+        if (parent) {
+            parent.remove(object);
+        }
+        object.position.set(0, 0, 0);
+        object.quaternion.identity();
+        object.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(object);
+        object.position.copy(p);
+        object.quaternion.copy(q);
+        if (parent) {
+            parent.add(object);
+        }
+        object.updateMatrixWorld(true);
+        if (box.isEmpty()) {
+            box.set(new THREE.Vector3(-0.1, -0.1, -0.1), new THREE.Vector3(0.1, 0.1, 0.1));
+        }
+        return box;
+    };
+
+    /**
+     * The collider of a body's shape.
+     *
+     * @param {Object} s settings
+     * @param {Object} box THREE.Box3 in the object's frame
+     * @returns {Object} Rapier ColliderDesc
+     */
+    const colliderDesc = (s, box) => {
+        const size = box.getSize(new THREE.Vector3());
+        const centre = box.getCenter(new THREE.Vector3());
+        let desc;
+        if (s.shape === 'sphere') {
+            desc = R.ColliderDesc.ball(Math.max(0.005, Math.max(size.x, size.y, size.z) / 2));
+        } else if (s.shape === 'cylinder') {
+            desc = R.ColliderDesc.cylinder(Math.max(0.005, size.y / 2), Math.max(0.005, Math.max(size.x, size.z) / 2));
+        } else {
+            desc = R.ColliderDesc.cuboid(Math.max(0.003, size.x / 2), Math.max(0.003, size.y / 2), Math.max(0.003, size.z / 2));
+        }
+        return desc.setTranslation(centre.x, centre.y, centre.z).setFriction(s.friction).setRestitution(s.bounce)
+            .setContactSkin(TUNING.skin);
+    };
+
+    /**
+     * The water inside a container: a short cylinder whose height follows its fills.
+     *
+     * @param {Object} entry The body or plate entry.
+     */
+    const showWater = (entry) => {
+        const c = entry.settings.container;
+        if (!c) {
+            return;
+        }
+        const fraction = Math.min(1, (entry.fills || 0) / Math.min(c.capacity, 12));
+        if (!entry.water) {
+            const box = entry.box;
+            const size = box.getSize(new THREE.Vector3());
+            const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 1, 24),
+                new THREE.MeshStandardMaterial({color: WATER, transparent: true, opacity: 0.8, roughness: 0.2}));
+            mesh.name = 'vrroom-water';
+            mesh.userData.vrroomWater = true;
+            mesh.scale.set(Math.min(size.x, size.z) * 0.84, 1, Math.min(size.x, size.z) * 0.84);
+            entry.water = mesh;
+            entry.object.add(mesh);
+        }
+        const box = entry.box;
+        const height = Math.max(0.001, (box.max.y - box.min.y) * 0.8 * fraction);
+        entry.water.visible = fraction > 0;
+        entry.water.scale.y = height;
+        entry.water.position.set((box.min.x + box.max.x) / 2, box.min.y + 0.02 + height / 2, (box.min.z + box.max.z) / 2);
+    };
+
+    /**
+     * Add one body.
+     *
+     * @param {string} key Its key.
+     * @param {string} id The item or prop id.
+     * @param {Object} object Its Object3D (in world space: the room's root is not moved).
+     * @param {Object} s settings
+     */
+    const addBody = (key, id, object, s) => {
+        object.updateMatrixWorld(true);
+        const box = localBox(object);
+        const p = object.position;
+        const q = object.quaternion;
+        const desc = (s.body === 'fixed' ? R.RigidBodyDesc.fixed() : R.RigidBodyDesc.dynamic())
+            .setTranslation(p.x, p.y, p.z).setRotation({x: q.x, y: q.y, z: q.z, w: q.w}).setCanSleep(true);
+        if (s.body !== 'fixed') {
+            desc.setLinearDamping(s.calm ? CALM.linear : 0.05).setAngularDamping(s.calm ? CALM.angular : 0.1)
+                .setCcdEnabled(true);
+        }
+        const body = world.createRigidBody(desc);
+        const cdesc = colliderDesc(s, box);
+        if (s.body !== 'fixed') {
+            cdesc.setMass(s.mass);
+        }
+        const collider = world.createCollider(cdesc, body);
+        const entry = {key: key, id: id, object: object, settings: s, body: body, collider: collider, box: box,
+            target: null, sent: null, holder: '', fills: 0, water: null};
+        object.userData.vrroomBody = key;
+        bodies.set(key, entry);
+        byCollider.set(collider.handle, entry);
+        showWater(entry);
+    };
+
+    /**
+     * A plate: a fixed body (a tub or a floor plate) with a sensor over and in it.
+     *
+     * @param {string} id
+     * @param {Object} object
+     * @param {Object} s settings
+     */
+    const addPlate = (id, object, s) => {
+        addBody(id, id, object, s);
+        const entry = bodies.get(id);
+        const box = entry.box;
+        const size = box.getSize(new THREE.Vector3());
+        const centre = box.getCenter(new THREE.Vector3());
+        const top = Math.max(box.max.y, box.min.y + 0.3) + 0.05;
+        const sdesc = R.ColliderDesc.cuboid(Math.max(0.01, size.x * 0.48), (top - box.min.y) / 2, Math.max(0.01, size.z * 0.48))
+            .setTranslation(centre.x, (top + box.min.y) / 2, centre.z).setSensor(true);
+        const sensor = world.createCollider(sdesc, entry.body);
+        plates.set(id, {entry: entry, sensor: sensor, down: false, weight: 0});
+    };
+
+    /**
+     * Gather the room's fixed triangles near the physical things.
+     *
+     * @param {Object} region THREE.Box3
+     * @param {Object} toLocal THREE.Matrix4 from the world to the room root's frame
+     */
+    const addRoom = (region, toLocal) => {
+        const meshes = typeof options.staticMeshes === 'function' ? options.staticMeshes() || [] : [];
+        const a = new THREE.Vector3();
+        const b = new THREE.Vector3();
+        const c = new THREE.Vector3();
+        const tri = new THREE.Box3();
+        meshes.forEach((mesh) => {
+            if (!mesh || !mesh.isMesh || !mesh.geometry || !mesh.geometry.attributes || !mesh.geometry.attributes.position) {
+                return;
+            }
+            mesh.updateMatrixWorld(true);
+            if (!new THREE.Box3().setFromObject(mesh).applyMatrix4(toLocal).intersectsBox(region)) {
+                return;
+            }
+            const m = mesh.matrixWorld.clone().premultiply(toLocal);
+            const pos = mesh.geometry.attributes.position;
+            const index = mesh.geometry.index;
+            const count = index ? index.count : pos.count;
+            const vertices = [];
+            for (let i = 0; i + 2 < count; i += 3) {
+                const ia = index ? index.getX(i) : i;
+                const ib = index ? index.getX(i + 1) : i + 1;
+                const ic = index ? index.getX(i + 2) : i + 2;
+                a.fromBufferAttribute(pos, ia).applyMatrix4(m);
+                b.fromBufferAttribute(pos, ib).applyMatrix4(m);
+                c.fromBufferAttribute(pos, ic).applyMatrix4(m);
+                tri.makeEmpty().expandByPoint(a).expandByPoint(b).expandByPoint(c);
+                if (tri.intersectsBox(region)) {
+                    vertices.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+                }
+            }
+            if (!vertices.length) {
+                return;
+            }
+            const indices = new Uint32Array(vertices.length / 3);
+            indices.forEach((_, i) => {
+                indices[i] = i;
+            });
+            world.createCollider(R.ColliderDesc.trimesh(new Float32Array(vertices), indices).setFriction(0.8));
+        });
+        const walk = typeof options.walkmesh === 'function' && options.walkmesh();
+        if (!walk) {
+            // A floor at y = 0 under a room without a walk mesh.
+            world.createCollider(R.ColliderDesc.cuboid(500, 0.05, 500).setTranslation(0, -0.05, 0).setFriction(0.8));
+        }
+    };
+
+    /**
+     * A door some plate opens: it rises by its own height while open.
+     *
+     * @param {string} id
+     * @param {Object} object
+     */
+    const addDoor = (id, object) => {
+        if (doors.has(id) || !object) {
+            return;
+        }
+        object.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(object);
+        const height = Math.max(0.1, box.max.y - box.min.y) + 0.05;
+        const p = object.position;
+        const q = object.quaternion;
+        const body = world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(p.x, p.y, p.z)
+            .setRotation({x: q.x, y: q.y, z: q.z, w: q.w}));
+        const lb = localBox(object);
+        world.createCollider(colliderDesc({shape: 'box', friction: 0.6, bounce: 0}, lb), body);
+        doors.set(id, {id: id, object: object, body: body, base: p.clone(), height: height, open: 0, want: 0});
+    };
+
+    /**
+     * Build the room's physics.
+     *
+     * @param {Object} handle The room (scenebuilder handle: items, props, root).
+     * @param {Object} doc The scene document.
+     * @returns {Promise<boolean>} whether it has physical things
+     */
+    const load = (handle, doc) => {
+        dispose();
+        const mine = ++token;
+        if (!hasPhysics(doc) || !handle) {
+            return Promise.resolve(false);
+        }
+        return Promise.resolve(options.loadEngine()).then((engine) => {
+            R = engine;
+            return typeof R.init === 'function' ? R.init() : undefined;
+        }).then(() => {
+            if (mine !== token) {
+                return false;
+            }
+            world = new R.World({x: 0, y: -9.81, z: 0});
+            world.timestep = STEP;
+            world.lengthUnit = TUNING.lengthUnit;
+            world.numSolverIterations = TUNING.iterations;
+            const scene = doc.physics && typeof doc.physics === 'object' ? doc.physics : {};
+            const region = new THREE.Box3();
+            const things = [];
+            (doc.interactables || []).forEach((item) => {
+                const record = item && item.physics && handle.items ? handle.items.get(item.id) : null;
+                if (record && record.group) {
+                    things.push({id: item.id, object: record.group, settings: settingsOf(item, scene)});
+                }
+            });
+            (doc.props || []).forEach((prop) => {
+                const record = prop && prop.physics && handle.props ? handle.props.get(prop.id) : null;
+                if (record && record.mesh) {
+                    things.push({id: prop.id, object: record.mesh, settings: settingsOf(prop, scene)});
+                }
+            });
+            // Everything is in the room's own frame (its root moves in AR).
+            handle.root.updateMatrixWorld(true);
+            const toLocal = handle.root.matrixWorld.clone().invert();
+            things.forEach((t) => {
+                t.object.updateMatrixWorld(true);
+                region.union(new THREE.Box3().setFromObject(t.object).applyMatrix4(toLocal));
+                if (t.settings.set) {
+                    const far = t.object.position.clone().add(new THREE.Vector3(...t.settings.set.spacing)
+                        .multiplyScalar(t.settings.set.count));
+                    region.expandByPoint(far);
+                }
+            });
+            region.expandByScalar(REGION);
+            addRoom(region, toLocal);
+            things.forEach((t) => {
+                if (t.settings.plate) {
+                    addPlate(t.id, t.object, t.settings);
+                    t.settings.plate.opens.forEach((id) => {
+                        const rec = handle.items && handle.items.get(id);
+                        const prop = handle.props && handle.props.get(id);
+                        addDoor(id, rec ? rec.group : (prop ? prop.mesh : null));
+                    });
+                } else {
+                    addBody(t.id, t.id, t.object, t.settings);
+                }
+                if (t.settings.source) {
+                    sources.push({id: t.id, object: t.object, kind: t.settings.source});
+                }
+                if (t.settings.set) {
+                    for (let n = 1; n < t.settings.set.count; n++) {
+                        const copy = t.object.clone(true);
+                        copy.position.add(new THREE.Vector3(...t.settings.set.spacing).multiplyScalar(n));
+                        copy.name = t.object.name + '#' + n;
+                        (t.object.parent || handle.root).add(copy);
+                        copy.userData.vrroomCopy = true;
+                        addBody(t.id + '#' + n, t.id, copy, t.settings);
+                    }
+                }
+            });
+            return true;
+        });
+    };
+
+    /**
+     * Keep one kinematic capsule per person (the authority's world only), so people push things.
+     */
+    const placePeople = () => {
+        const list = typeof options.people === 'function' ? options.people() || [] : [];
+        const seen = new Set();
+        list.forEach((person) => {
+            if (!person || !Array.isArray(person.feet)) {
+                return;
+            }
+            seen.add(person.id);
+            let body = people.get(person.id);
+            if (!body) {
+                body = world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased());
+                world.createCollider(R.ColliderDesc.capsule(0.55, 0.25).setTranslation(0, 0.85, 0), body);
+                people.set(person.id, body);
+            }
+            // A seated person reaches over the table: their body does not sweep it.
+            body.setEnabled(!person.seated);
+            body.setNextKinematicTranslation({x: person.feet[0], y: person.feet[1], z: person.feet[2]});
+        });
+        people.forEach((body, id) => {
+            if (!seen.has(id)) {
+                world.removeRigidBody(body);
+                people.delete(id);
+            }
+        });
+    };
+
+    /**
+     * Who stands on a plate.
+     *
+     * @param {Object} plate
+     * @returns {number}
+     */
+    const peopleOn = (plate) => {
+        const list = typeof options.people === 'function' ? options.people() || [] : [];
+        const e = plate.entry;
+        e.object.updateMatrixWorld(true);
+        const inv = e.object.matrixWorld.clone().invert();
+        return list.filter((person) => {
+            if (!person || !Array.isArray(person.feet) || person.seated) {
+                return false;
+            }
+            const local = new THREE.Vector3(...person.feet).applyMatrix4(inv);
+            return local.x >= e.box.min.x && local.x <= e.box.max.x && local.z >= e.box.min.z && local.z <= e.box.max.z
+                && local.y >= e.box.min.y - 0.2 && local.y <= e.box.max.y + 0.5;
+        }).length;
+    };
+
+    /**
+     * Weigh every plate and press or release it (the authority only).
+     */
+    const weighPlates = () => {
+        plates.forEach((plate, id) => {
+            const on = [];
+            world.intersectionPairsWith(plate.sensor, (other) => {
+                const entry = byCollider.get(other.handle);
+                if (entry && entry !== plate.entry && !entry.holder && entry.settings.body !== 'fixed') {
+                    on.push({mass: entry.settings.mass, fills: entry.fills,
+                        fillmass: entry.settings.container ? entry.settings.container.fillmass : 0});
+                }
+            });
+            const own = plate.entry.settings.container;
+            plate.weight = plateWeight(on, peopleOn(plate), plate.entry.fills, own ? own.fillmass : 0);
+            const need = plate.entry.settings.plate.weight;
+            // A little give either way, so a weight right at the edge does not flicker.
+            const down = plate.down ? plate.weight >= need * 0.95 : plate.weight >= need;
+            if (down !== plate.down) {
+                setPlate(id, down);
+            }
+        });
+    };
+
+    /**
+     * A plate goes down or up: its doors follow, and onPlate is told.
+     *
+     * @param {string} id
+     * @param {boolean} down
+     */
+    const setPlate = (id, down) => {
+        const plate = plates.get(id);
+        if (!plate || plate.down === down) {
+            return;
+        }
+        plate.down = down;
+        const first = down && !pressedonce.has(id);
+        if (down) {
+            pressedonce.add(id);
+        }
+        plate.entry.settings.plate.opens.forEach((door) => {
+            if (doors.has(door)) {
+                doors.get(door).want = isOpened(door) ? 1 : 0;
+            }
+        });
+        if (typeof options.onPlate === 'function') {
+            options.onPlate(id, down, first);
+        }
+    };
+
+    /**
+     * Whether any pressed plate opens a door.
+     *
+     * @param {string} door
+     * @returns {boolean}
+     */
+    const isOpened = (door) => Array.from(plates.values()).some((p) => p.down && p.entry.settings.plate.opens.includes(door));
+
+    /**
+     * Move the doors towards open or closed.
+     *
+     * @param {number} dt
+     */
+    const moveDoors = (dt) => {
+        let moved = false;
+        doors.forEach((d) => {
+            if (d.open === d.want) {
+                return;
+            }
+            const step = dt / DOOR_TIME;
+            d.open = d.want > d.open ? Math.min(d.want, d.open + step) : Math.max(d.want, d.open - step);
+            const eased = d.open * d.open * (3 - 2 * d.open);
+            d.object.position.set(d.base.x, d.base.y + d.height * eased, d.base.z);
+            d.object.updateMatrixWorld(true);
+            d.body.setNextKinematicTranslation({x: d.base.x, y: d.base.y + d.height * eased, z: d.base.z});
+            moved = true;
+        });
+        if (moved && typeof options.onMoved === 'function') {
+            options.onMoved();
+        }
+    };
+
+    /**
+     * Fill a held container that touches a source.
+     */
+    const fillFromSources = () => {
+        if (!sources.length) {
+            return;
+        }
+        bodies.forEach((entry) => {
+            const c = entry.settings.container;
+            if (!c || !entry.holder || entry.fills >= c.capacity) {
+                return;
+            }
+            entry.object.getWorldPosition(tmpv);
+            const touching = sources.some((src) => {
+                src.object.updateMatrixWorld(true);
+                return new THREE.Box3().setFromObject(src.object).expandByScalar(SOURCE_REACH).containsPoint(tmpv);
+            });
+            if (touching) {
+                setFills(entry.key, c.capacity);
+            }
+        });
+    };
+
+    /**
+     * Set a container's fills (its level and its weight).
+     *
+     * @param {string} key
+     * @param {number} fills
+     */
+    const setFills = (key, fills) => {
+        const entry = bodies.get(key);
+        if (!entry || !entry.settings.container) {
+            return;
+        }
+        entry.fills = Math.max(0, Math.min(entry.settings.container.capacity, Math.round(fills)));
+        if (entry.settings.body !== 'fixed' && typeof entry.body.setAdditionalMass === 'function') {
+            entry.body.setAdditionalMass(entry.fills * entry.settings.container.fillmass, true);
+        }
+        showWater(entry);
+    };
+
+    /**
+     * Ease followed bodies to where the authority says, and draw every body where it is.
+     *
+     * @param {number} dt
+     */
+    const drawBodies = (dt) => {
+        const k = authority ? 1 : 1 - Math.exp(-dt / FOLLOW);
+        bodies.forEach((entry) => {
+            if (entry.settings.body === 'fixed') {
+                return;
+            }
+            const visible = entry.object.visible !== false;
+            if (entry.body.isEnabled() !== visible) {
+                entry.body.setEnabled(visible);
+            }
+            if (!authority && entry.target && !entry.holder) {
+                entry.object.position.lerp(tmpv.set(...entry.target.p), k);
+                entry.object.quaternion.slerp(tmpq.set(...entry.target.q), k);
+                entry.body.setTranslation({x: entry.object.position.x, y: entry.object.position.y,
+                    z: entry.object.position.z}, false);
+                entry.body.setRotation({x: entry.object.quaternion.x, y: entry.object.quaternion.y,
+                    z: entry.object.quaternion.z, w: entry.object.quaternion.w}, false);
+            } else if (!entry.holder) {
+                const t = entry.body.translation();
+                const r = entry.body.rotation();
+                entry.object.position.set(t.x, t.y, t.z);
+                entry.object.quaternion.set(r.x, r.y, r.z, r.w);
+            }
+            entry.object.updateMatrixWorld(true);
+        });
+    };
+
+    const api = {
+        /**
+         * Build the physics of a room (after its models have loaded).
+         *
+         * @param {Object} handle
+         * @param {Object} doc
+         * @returns {Promise<boolean>}
+         */
+        load: load,
+
+        /**
+         * Whether the room has physics running.
+         *
+         * @returns {boolean}
+         */
+        active() {
+            return !!world;
+        },
+
+        /**
+         * Simulate (the authority) or follow, then draw.
+         *
+         * @param {number} dt Seconds.
+         */
+        step(dt) {
+            if (!world) {
+                return;
+            }
+            const d = Math.min(0.25, Math.max(0, Number(dt) || 0));
+            moveDoors(d);
+            if (authority) {
+                placePeople();
+                acc += d;
+                let n = 0;
+                while (acc >= STEP && n < MAX_STEPS) {
+                    world.step();
+                    acc -= STEP;
+                    n++;
+                }
+                if (n === MAX_STEPS) {
+                    acc = 0;
+                }
+                weighPlates();
+                fillFromSources();
+            }
+            drawBodies(d);
+        },
+
+        /**
+         * Simulate here (alone, or the live room's driver) or follow the authority.
+         *
+         * @param {boolean} on
+         */
+        setAuthority(on) {
+            const was = authority;
+            authority = !!on;
+            if (!world || was === authority) {
+                return;
+            }
+            bodies.forEach((entry) => {
+                if (entry.settings.body === 'fixed' || entry.holder) {
+                    return;
+                }
+                const type = authority ? R.RigidBodyType.Dynamic : R.RigidBodyType.KinematicPositionBased;
+                entry.body.setBodyType(type, true);
+                entry.target = null;
+            });
+        },
+
+        /**
+         * Whether this browser simulates.
+         *
+         * @returns {boolean}
+         */
+        isAuthority() {
+            return authority;
+        },
+
+        /**
+         * The body an object belongs to (a picked mesh's ancestors).
+         *
+         * @param {Object} object3d
+         * @returns {string|null} its key
+         */
+        keyOf(object3d) {
+            let o = object3d;
+            while (o) {
+                if (o.userData && typeof o.userData.vrroomBody === 'string' && bodies.has(o.userData.vrroomBody)) {
+                    return o.userData.vrroomBody;
+                }
+                o = o.parent;
+            }
+            return null;
+        },
+
+        /**
+         * Every body's object (surfaces to put things on).
+         *
+         * @returns {Object[]}
+         */
+        objects() {
+            return Array.from(bodies.values()).map((e) => e.object);
+        },
+
+        /**
+         * The objects that can be picked up (for the pointer's ray).
+         *
+         * @returns {Object[]} Object3D[]
+         */
+        carryables() {
+            return Array.from(bodies.values()).filter((e) => e.settings.carry && e.object.visible !== false).map((e) => e.object);
+        },
+
+        /**
+         * A body's state.
+         *
+         * @param {string} key
+         * @returns {Object|null} {key, id, object, holder, fills, container, calm, carry}
+         */
+        get(key) {
+            const e = bodies.get(key);
+            return e ? {key: e.key, id: e.id, object: e.object, holder: e.holder, fills: e.fills,
+                container: e.settings.container, calm: e.settings.calm, carry: e.settings.carry, box: e.box} : null;
+        },
+
+        /**
+         * Someone takes a body (it stops falling and follows hold()).
+         *
+         * @param {string} key
+         * @param {string} who The holder ('me' for this visitor, else a peer id).
+         * @returns {boolean} whether it is now theirs
+         */
+        take(key, who) {
+            const e = bodies.get(key);
+            if (!e || !e.settings.carry || (e.holder && e.holder !== who)) {
+                return false;
+            }
+            e.holder = String(who);
+            e.body.setBodyType(R.RigidBodyType.KinematicPositionBased, true);
+            return true;
+        },
+
+        /**
+         * Move a held body (its holder's hand or the point in front of the view).
+         *
+         * @param {string} key
+         * @param {number[]} p [x, y, z]
+         * @param {number[]} q [x, y, z, w]
+         */
+        hold(key, p, q) {
+            const e = bodies.get(key);
+            if (!e || !e.holder) {
+                return;
+            }
+            e.object.position.set(p[0], p[1], p[2]);
+            e.object.quaternion.set(q[0], q[1], q[2], q[3]).normalize();
+            e.object.updateMatrixWorld(true);
+            e.body.setNextKinematicTranslation({x: p[0], y: p[1], z: p[2]});
+            e.body.setNextKinematicRotation({x: e.object.quaternion.x, y: e.object.quaternion.y,
+                z: e.object.quaternion.z, w: e.object.quaternion.w});
+        },
+
+        /**
+         * Let go of a body: it falls (with the hand's velocity), or is put down at a point on a surface.
+         *
+         * @param {string} key
+         * @param {Object} [how] {velocity: [x, y, z], put: [x, y, z] a surface point to set it on}
+         */
+        release(key, how = {}) {
+            const e = bodies.get(key);
+            if (!e || !e.holder) {
+                return;
+            }
+            e.holder = '';
+            const q = e.object.quaternion.clone();
+            if (e.settings.calm) {
+                const square = snapSquare(THREE, q);
+                if (square) {
+                    q.copy(square);
+                } else {
+                    // Calm things are at least set upright about the up axis.
+                    const euler = new THREE.Euler().setFromQuaternion(q, 'YXZ');
+                    q.setFromEuler(new THREE.Euler(0, Math.round(euler.y / (Math.PI / 2)) * (Math.PI / 2), 0, 'YXZ'));
+                }
+            }
+            const p = e.object.position.clone();
+            if (Array.isArray(how.put) && how.put.length === 3) {
+                // The lowest point of its box, turned as it will rest, goes on the surface.
+                const corners = [];
+                [e.box.min.x, e.box.max.x].forEach((x) => [e.box.min.y, e.box.max.y].forEach((y) => [e.box.min.z, e.box.max.z]
+                    .forEach((z) => corners.push(new THREE.Vector3(x, y, z).applyQuaternion(q)))));
+                const low = Math.min(...corners.map((c) => c.y));
+                p.set(how.put[0], how.put[1] - low + 0.002, how.put[2]);
+            }
+            e.object.position.copy(p);
+            e.object.quaternion.copy(q);
+            e.body.setTranslation({x: p.x, y: p.y, z: p.z}, true);
+            e.body.setRotation({x: q.x, y: q.y, z: q.z, w: q.w}, true);
+            if (authority) {
+                e.body.setBodyType(R.RigidBodyType.Dynamic, true);
+                const v = Array.isArray(how.velocity) ? how.velocity : [0, 0, 0];
+                e.body.setLinvel({x: num(v[0], 0), y: num(v[1], 0), z: num(v[2], 0)}, true);
+                e.body.setAngvel({x: 0, y: 0, z: 0}, true);
+            }
+            e.target = {p: [p.x, p.y, p.z], q: [q.x, q.y, q.z, q.w]};
+            e.sent = null;
+        },
+
+        /**
+         * Pour a held container's fills into the container below it within POUR_REACH (or onto the floor).
+         *
+         * @param {string} key
+         * @returns {string|null} the container poured into, '' onto the floor, null when there was nothing to pour
+         */
+        pour(key) {
+            const from = bodies.get(key);
+            if (!from || !from.settings.container || from.fills <= 0) {
+                return null;
+            }
+            from.object.getWorldPosition(tmpv);
+            let best = null;
+            let bestd = POUR_REACH;
+            bodies.forEach((e) => {
+                if (e === from || !e.settings.container) {
+                    return;
+                }
+                const at = e.object.getWorldPosition(new THREE.Vector3());
+                const d = Math.hypot(at.x - tmpv.x, at.z - tmpv.z);
+                if (d <= bestd && at.y < tmpv.y + 0.2) {
+                    best = e;
+                    bestd = d;
+                }
+            });
+            const n = from.fills;
+            setFills(from.key, 0);
+            if (best) {
+                setFills(best.key, best.fills + n);
+            }
+            if (typeof options.onPour === 'function') {
+                options.onPour(from.key, best ? best.key : '');
+            }
+            return best ? best.key : '';
+        },
+
+        /**
+         * The bodies to send: those that moved since last sent (all of them when full), with their holders.
+         *
+         * @param {boolean} full
+         * @returns {Array[]} [[k, x, y, z, qx, qy, qz, qw, sl]]
+         */
+        changes(full) {
+            const out = [];
+            bodies.forEach((e) => {
+                if (e.settings.body === 'fixed') {
+                    return;
+                }
+                const p = e.object.position;
+                const q = e.object.quaternion;
+                const sleeping = !e.holder && authority && e.body.isSleeping();
+                const moved = !e.sent || Math.hypot(p.x - e.sent.p[0], p.y - e.sent.p[1], p.z - e.sent.p[2]) > MOVED
+                    || 1 - Math.abs(q.x * e.sent.q[0] + q.y * e.sent.q[1] + q.z * e.sent.q[2] + q.w * e.sent.q[3]) > TURNED;
+                if (full || moved) {
+                    out.push([e.key, p.x, p.y, p.z, q.x, q.y, q.z, q.w, sleeping ? 1 : 0]);
+                    e.sent = {p: [p.x, p.y, p.z], q: [q.x, q.y, q.z, q.w]};
+                }
+            });
+            return out;
+        },
+
+        /**
+         * Where the authority says bodies are (a follower eases them there; a held one stays with its holder).
+         *
+         * @param {Array[]} list [[k, x, y, z, qx, qy, qz, qw, sl]]
+         */
+        apply(list) {
+            (Array.isArray(list) ? list : []).forEach((b) => {
+                const e = bodies.get(b[0]);
+                if (!e || e.settings.body === 'fixed' || e.holder === 'me') {
+                    return;
+                }
+                e.target = {p: [b[1], b[2], b[3]], q: [b[4], b[5], b[6], b[7]]};
+                if (e.holder && !authority) {
+                    // Someone else holds it: show it where they say at once.
+                    e.object.position.set(b[1], b[2], b[3]);
+                    e.object.quaternion.set(b[4], b[5], b[6], b[7]);
+                }
+            });
+        },
+
+        /**
+         * Who holds what: [[key, holder]] for every held body (others are free).
+         *
+         * @returns {Array[]}
+         */
+        holds() {
+            const out = [];
+            bodies.forEach((e) => {
+                if (e.holder) {
+                    out.push([e.key, e.holder]);
+                }
+            });
+            return out;
+        },
+
+        /**
+         * Set who holds what (from the authority): a body this visitor held and now someone else holds is given up.
+         *
+         * @param {Array[]} list [[key, holder]]
+         * @param {string} self This visitor's peer id (their own holds read as 'me').
+         * @returns {string[]} keys this visitor lost
+         */
+        setHolds(list, self) {
+            const want = new Map((Array.isArray(list) ? list : []).map((h) => [h[0], h[1] === self ? 'me' : h[1]]));
+            const lost = [];
+            bodies.forEach((e) => {
+                const holder = want.get(e.key) || '';
+                if (e.holder === 'me' && holder !== 'me') {
+                    lost.push(e.key);
+                }
+                if (holder && e.holder !== holder) {
+                    e.holder = holder;
+                    e.body.setBodyType(R.RigidBodyType.KinematicPositionBased, true);
+                } else if (!holder && e.holder && e.holder !== 'me') {
+                    e.holder = '';
+                    e.body.setBodyType(authority ? R.RigidBodyType.Dynamic : R.RigidBodyType.KinematicPositionBased, true);
+                }
+            });
+            return lost;
+        },
+
+        /**
+         * The room's shared physical state: plates down, fills.
+         *
+         * @returns {Object} {plates: {id: 1}, fills: {key: n}}
+         */
+        state() {
+            const out = {plates: {}, fills: {}};
+            plates.forEach((p, id) => {
+                if (p.down) {
+                    out.plates[id] = 1;
+                }
+            });
+            bodies.forEach((e) => {
+                if (e.settings.container && e.fills) {
+                    out.fills[e.key] = e.fills;
+                }
+            });
+            return out;
+        },
+
+        /**
+         * Take the authority's shared physical state.
+         *
+         * @param {Object} s {plates, fills}
+         */
+        setState(s) {
+            if (!s || typeof s !== 'object') {
+                return;
+            }
+            const down = s.plates && typeof s.plates === 'object' ? s.plates : {};
+            plates.forEach((p, id) => setPlate(id, !!down[id]));
+            const fills = s.fills && typeof s.fills === 'object' ? s.fills : {};
+            bodies.forEach((e) => {
+                if (e.settings.container && (fills[e.key] || 0) !== e.fills) {
+                    setFills(e.key, fills[e.key] || 0);
+                }
+            });
+        },
+
+        /**
+         * Set a container's fills (an intent from its holder or the state).
+         *
+         * @param {string} key
+         * @param {number} n
+         */
+        setFills: setFills,
+
+        /**
+         * The weight on each plate now (for tests and the editor's preview).
+         *
+         * @returns {Object} {id: kg}
+         */
+        weights() {
+            const out = {};
+            plates.forEach((p, id) => {
+                out[id] = p.weight;
+            });
+            return out;
+        },
+
+        /**
+         * Every body's key.
+         *
+         * @returns {string[]}
+         */
+        keys() {
+            return Array.from(bodies.keys());
+        },
+
+        /**
+         * Free the engine's world and remove the copies of sets.
+         */
+        dispose: () => dispose(),
+    };
+
+    /**
+     * Free everything.
+     */
+    function dispose() {
+        token++;
+        bodies.forEach((e) => {
+            if (e.water && e.water.parent) {
+                e.water.parent.remove(e.water);
+            }
+            if (e.object.userData.vrroomCopy && e.object.parent) {
+                e.object.parent.remove(e.object);
+            }
+        });
+        doors.forEach((d) => {
+            d.object.position.copy(d.base);
+        });
+        bodies.clear();
+        byCollider.clear();
+        plates.clear();
+        doors.clear();
+        people.clear();
+        sources.length = 0;
+        pressedonce.clear();
+        if (world) {
+            world.free();
+        }
+        world = null;
+        acc = 0;
+    }
+
+    return api;
+};

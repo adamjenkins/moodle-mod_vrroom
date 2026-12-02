@@ -23,4 +23,16 @@
       <copyright>Hubs Foundation and Mozilla contributors (no copyright line in the source file)</copyright>
     </copyrights>
   </library>
+  <library>
+    <location>amd/src/rapier-lazy.js</location>
+    <name>Rapier (rapier3d-compat)</name>
+    <description>Rapier 3D physics engine with its WebAssembly inlined, bundled as one ES module; loaded only by rooms with physical things.</description>
+    <version>0.21.0</version>
+    <license>Apache</license>
+    <licenseversion>2.0</licenseversion>
+    <repository>https://github.com/dimforge/rapier.js</repository>
+    <copyrights>
+      <copyright>Sébastien Crozet, Dimforge EURL and the Rapier contributors</copyright>
+    </copyrights>
+  </library>
 </libraries>

@@ -32,7 +32,7 @@
     imageurl, alt (a picture's description, else its title), ismodel, isaudio, isvideo, mediaurl,
     exhibit (null, or an exhibit's summary, parts: [{title, text}], hasmoments, moments: [{title}], hasreadouts,
         readoutheads: [{title}], readoutrows: [{moment, cells: [{value}]}], hasinside, insidescale, insiderides: [{title}]),
-    portaltext (plain text), uselabel (plain text,
+    portaltext (plain text), only3d (plain text: a task done only in the 3D room), uselabel (plain text,
     empty when the item has no use button), hidden, slot, contentmedia (a hotspot's pictures, audio
     and video: list of {url, alt, isimage, isaudio, isvideo}); others also roomlabel.
     hasscreens, screens: the slides on the rooms' screens: screen (slot name), title, pages (n, count, url).
@@ -109,7 +109,7 @@
                             {{#isaudio}}<audio controls preload="none" src="{{mediaurl}}" aria-label="{{title}}" data-region="vrroom-media" data-item="{{id}}" data-scene="{{sceneid}}"></audio>{{/isaudio}}
                             {{#isvideo}}<video controls preload="none" class="w-100" src="{{mediaurl}}" aria-label="{{title}}" data-region="vrroom-media" data-item="{{id}}" data-scene="{{sceneid}}"></video>{{/isvideo}}
                             {{#portaltext}}<p>{{portaltext}}</p>{{/portaltext}}
-                            {{#uselabel}}<button type="button" class="btn btn-outline-primary btn-sm" data-action="vrroom-use-item" data-item="{{id}}" data-scene="{{sceneid}}">{{uselabel}}</button>{{/uselabel}}
+                            {{#uselabel}}<button type="button" class="btn btn-outline-primary btn-sm" data-action="vrroom-use-item" data-item="{{id}}" data-scene="{{sceneid}}">{{uselabel}}</button>{{/uselabel}}{{#only3d}}<p class="small mb-0">{{only3d}}</p>{{/only3d}}
                         </div>
                         {{/items}}
                         {{#slots}}<div data-region="vrroom-question" data-slot="{{slot}}"></div>{{/slots}}
@@ -131,7 +131,7 @@
                 </div>
                 <div class="d-flex flex-wrap gap-2 mt-2">
                     <button type="button" class="btn btn-secondary btn-sm" data-action="vrroom-open-item" data-item="{{id}}" aria-expanded="false" aria-controls="vrroom-item-body-{{id}}" aria-describedby="vrroom-item-{{id}}">{{#str}}openstation, vrroomruntime_builtin{{/str}}</button>
-                    {{#uselabel}}<button type="button" class="btn btn-outline-primary btn-sm" data-action="vrroom-use-item" data-item="{{id}}" data-scene="{{sceneid}}">{{uselabel}}</button>{{/uselabel}}
+                    {{#uselabel}}<button type="button" class="btn btn-outline-primary btn-sm" data-action="vrroom-use-item" data-item="{{id}}" data-scene="{{sceneid}}">{{uselabel}}</button>{{/uselabel}}{{#only3d}}<p class="small mb-0">{{only3d}}</p>{{/only3d}}
                 </div>
                 {{#portaltext}}<p class="mt-2 mb-0">{{portaltext}}</p>{{/portaltext}}
                 <div class="mt-2" id="vrroom-item-body-{{id}}" data-region="vrroom-item-body" hidden>

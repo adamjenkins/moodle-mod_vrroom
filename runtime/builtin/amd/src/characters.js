@@ -42,6 +42,12 @@
  * places until the driver's next pose (at most a second), then where they are. Standing and sitting characters are
  * the same in every browser without sending anything.
  *
+ * One state for everyone (0.2.6, "world1"): in a live room that shares a world (env.shared() true), the driving
+ * browser decides whom each standing or sitting character faces: the person talking to it (the first to start), else
+ * the nearest within NEAR, else nobody, and sends it with the gesture of its last line (live/worldsync); every browser
+ * turns the character to that same person. The dialogue itself stays private: the others see the character turn to
+ * the person talking and make its gestures, never its lines or the replies.
+ *
  * @module     vrroomruntime_builtin/characters
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -314,6 +320,61 @@ export const createCharacters = (THREE, env) => {
 
     const feet = () => (env.position ? env.position() : [0, 0, 0]);
     let postsat = 0;
+    // Shared facing (live "world1"): who talks to each character (the driver's record: id → 'me' or a peer id), and
+    // what the driver says each faces (id → 'me', a peer id or ''), with the last gesture seen.
+    const talkers = new Map();
+    const faces = new Map();
+    const seengesture = new Map();
+
+    /**
+     * Whether characters face one person for everyone now.
+     *
+     * @returns {boolean}
+     */
+    const sharedFacing = () => typeof env.shared === 'function' && env.shared();
+
+    /**
+     * Where someone's feet are: 'me' this visitor, else a peer (env.where), or null.
+     *
+     * @param {string} who
+     * @returns {number[]|null}
+     */
+    const whereIs = (who) => {
+        if (!who) {
+            return null;
+        }
+        if (who === 'me') {
+            return feet();
+        }
+        return typeof env.where === 'function' ? env.where(who) : null;
+    };
+
+    /**
+     * The driver's choice of whom a character faces: its talker, else the nearest person within NEAR, else nobody.
+     *
+     * @param {Object} person
+     * @returns {string} 'me', a peer id or ''
+     */
+    const chooseFace = (person) => {
+        const talker = talkers.get(person.data.id);
+        if (talker && whereIs(talker)) {
+            return talker;
+        }
+        const everyone = [{id: 'me', feet: feet()}].concat(typeof env.everyone === 'function' ? env.everyone() || [] : []);
+        let best = '';
+        let bestd = NEAR;
+        everyone.forEach((who) => {
+            if (!who || !Array.isArray(who.feet)) {
+                return;
+            }
+            const d = Math.hypot(who.feet[0] - person.at[0], who.feet[2] - person.at[2]);
+            if (d <= bestd && Math.abs(who.feet[1] - person.at[1]) < 1.5) {
+                best = who.id;
+                bestd = d;
+            }
+        });
+        return best;
+    };
 
     /**
      * Everyone's feet in the room (the visitor's first).
@@ -493,6 +554,9 @@ export const createCharacters = (THREE, env) => {
         if (open && open.person.avatar && open.person.avatar.setTalking) {
             open.person.avatar.setTalking(false);
         }
+        if (open && typeof env.onTalk === 'function') {
+            env.onTalk(open.person.data.id, false);
+        }
         open = null;
         bubble.classList.add('d-none');
         if (env.canvas) {
@@ -532,6 +596,10 @@ export const createCharacters = (THREE, env) => {
         if (person.avatar) {
             if (turn.gesture && person.avatar.gesture) {
                 person.avatar.gesture(turn.gesture, {});
+                if (typeof env.onGesture === 'function') {
+                    // The others see the gesture (not the line); the numbered word comes back from the driver.
+                    seengesture.set(person.data.id, env.onGesture(person.data.id, turn.gesture));
+                }
             }
             if (person.avatar.setTalking) {
                 person.avatar.setTalking(true);
@@ -547,7 +615,13 @@ export const createCharacters = (THREE, env) => {
         if (open && open.person === person) {
             return;
         }
+        if (open && typeof env.onTalk === 'function') {
+            env.onTalk(open.person.data.id, false);
+        }
         open = {person: person, source: scriptedSource(person.data.dialogue)};
+        if (typeof env.onTalk === 'function') {
+            env.onTalk(person.data.id, true);
+        }
         if (env.record) {
             env.record(person.data.id);
         }
@@ -771,15 +845,25 @@ export const createCharacters = (THREE, env) => {
                     person.avatar.update(nowms);
                     return;
                 }
-                const d = distance(person);
-                if (d <= NEAR && Math.abs(p[1] - person.at[1]) < 1.5) {
+                // Whom it faces: in a shared world, the person the driver chose; else this visitor when near.
+                let target = null;
+                if (sharedFacing()) {
+                    const face = driving ? chooseFace(person) : (faces.get(person.data.id) || '');
+                    if (driving) {
+                        faces.set(person.data.id, face);
+                    }
+                    target = whereIs(face);
+                } else if (distance(person) <= NEAR && Math.abs(p[1] - person.at[1]) < 1.5) {
+                    target = p;
+                }
+                if (target) {
                     person.near += dt;
                     if (person.avatar.lookAt) {
-                        person.avatar.lookAt([p[0], p[1] + HEAD, p[2]]);
+                        person.avatar.lookAt([target[0], target[1] + HEAD, target[2]]);
                     }
                     if (person.near >= TURN_AFTER && !person.seated) {
-                        // The body turns to the visitor, at most 90° a second.
-                        const want = Math.atan2(p[0] - person.at[0], p[2] - person.at[2]) * 180 / Math.PI;
+                        // The body turns to that person, at most 90° a second.
+                        const want = Math.atan2(target[0] - person.at[0], target[2] - person.at[2]) * 180 / Math.PI;
                         let delta = ((want - person.facing + 540) % 360) - 180;
                         delta = Math.max(-90 * dt, Math.min(90 * dt, delta));
                         if (Math.abs(delta) > 0.01) {
@@ -836,6 +920,59 @@ export const createCharacters = (THREE, env) => {
                 }
             });
         },
+
+        /**
+         * The driver's shared state of the standing and sitting characters (live "world1").
+         *
+         * @returns {Array[]} [[id, yaw, face ('me', a peer id or '')]]
+         */
+        sharedState: () => people.filter((q) => !q.patrol).map((q) => [q.data.id,
+            Math.round(((q.facing % 360) + 540) % 360 - 180), faces.get(q.data.id) || '']),
+
+        /**
+         * Whom the driver says each character faces, and its gestures (a follower).
+         *
+         * @param {Array[]} list [[id, yaw, face (peer id or ''), gesture ('' or 'word-n')]]
+         * @param {string} self This visitor's peer id.
+         */
+        applyShared(list, self) {
+            (Array.isArray(list) ? list : []).forEach(([id, , face, gesture]) => {
+                const person = people.find((q) => q.data.id === id && !q.patrol);
+                if (!person) {
+                    return;
+                }
+                faces.set(id, face && face === self ? 'me' : face);
+                if (gesture && seengesture.get(id) !== gesture) {
+                    seengesture.set(id, gesture);
+                    const word = gesture.replace(/-[0-9]+$/, '');
+                    if (person.avatar && person.avatar.gesture && word) {
+                        person.avatar.gesture(word, {});
+                    }
+                }
+            });
+        },
+
+        /**
+         * Someone starts or stops talking to a character (the driver's record; the first to start keeps it).
+         *
+         * @param {string} id
+         * @param {string} who 'me' or a peer id
+         * @param {boolean} on
+         */
+        setTalker(id, who, on) {
+            if (on && !talkers.has(id)) {
+                talkers.set(id, who);
+            } else if (!on && talkers.get(id) === who) {
+                talkers.delete(id);
+            }
+        },
+
+        /**
+         * Whom each character faces now (tests).
+         *
+         * @returns {Object} {id: 'me' | peer id | ''}
+         */
+        faces: () => Object.fromEntries(people.filter((q) => !q.patrol).map((q) => [q.data.id, faces.get(q.data.id) || ''])),
 
         /**
          * The seats characters sit on: a seat's name → the character's name (no visitor may sit there).

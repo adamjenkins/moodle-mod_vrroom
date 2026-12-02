@@ -153,6 +153,8 @@ final class config_builder {
             'canpresent' => has_capability('mod/vrroom:present', $context, $user),
             // Whether visitors may fly (also through walls); running is always allowed.
             'allowfly' => (int)!empty($vrroom->allowfly ?? 1),
+            // Whether this person may put a room's things, plates and doors back to the start for everyone (0.2.6).
+            'canresetroom' => has_capability('mod/vrroom:manage', $context, $user),
             // The activity's template (the viewer's default movement depended on it before allowfly).
             'template' => (string)($vrroom->template ?? ''),
             // The finish card in the room: the escape time counts from the attempt's start, the grade is

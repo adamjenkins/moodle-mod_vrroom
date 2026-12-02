@@ -60,6 +60,9 @@ import {createExhibits, insideSceneId, insideEventId} from 'vrroomruntime_builti
 import {createInside} from 'vrroomruntime_builtin/exhibitinside';
 import {createCharacters, attentionOf} from 'vrroomruntime_builtin/characters';
 import {createCreatures} from 'vrroomruntime_builtin/creatures';
+import {createPhysics} from 'vrroomruntime_builtin/physics';
+import {createCarry} from 'vrroomruntime_builtin/carry';
+import {createWorldSync} from 'vrroomruntime_builtin/live/worldsync';
 import {stairAt, stairTarget} from 'vrroomruntime_builtin/stairs';
 import {createSelfView} from 'vrroomruntime_builtin/selfview';
 import {createStations} from 'vrroomruntime_builtin/stations';
@@ -584,6 +587,7 @@ const run = (p) => {
             obstacleversion++;
             // Declared further down; this runs after the room has started.
             recheckSpawn(handle);
+            startPhysics(handle);
             return undefined;
         }).catch(() => {
             obstacleversion++;
@@ -1332,9 +1336,15 @@ const run = (p) => {
         if (handle.environment && !handle.environment.panorama) {
             add(handle.environment.group);
         }
-        handle.props.forEach((record) => add(record.mesh));
+        // Things that fall and are pushed (physics.js) are no walls: the walker's body pushes them instead.
+        const moves = (thing) => !!(thing && thing.physics && thing.physics.body !== 'fixed');
+        handle.props.forEach((record) => {
+            if (!moves(record.prop)) {
+                add(record.mesh);
+            }
+        });
         handle.items.forEach((record) => {
-            if (record.kind === 'model') {
+            if (record.kind === 'model' && !moves(record.item)) {
                 add(record.group);
             }
         });
@@ -1754,6 +1764,8 @@ const run = (p) => {
     const showStairHint = stairHint(stage, canvas);
     const controls = attach(camera, canvas, {
         obstacles: obstacleMeshes,
+        // E, Backspace, P and T carry things (carry.js).
+        onKey: (e) => carry.key(e),
         posts: stationPosts,
         // A pack room's walk mesh already cut back from the room's own geometry ('walkclear').
         walkclear: () => Number((current.doc.environment || {}).walkclear) || 0,
@@ -1776,6 +1788,10 @@ const run = (p) => {
                 .catch((e) => Log.debug(e));
         },
         onClick: (ndc) => {
+            // Picking up, putting down (physics): before the room's things, so a carried thing goes where clicked.
+            if (carry.click(ndc)) {
+                return true;
+            }
             if ((hands && hands.click(ndc)) || slides.click(ndc) || screens.click(ndc) || exhibits.click(ndc)
                     || characters.click(ndc)) {
                 return true;
@@ -2268,6 +2284,8 @@ const run = (p) => {
         if (p.live && typeof p.live.setTabHidden === 'function') {
             p.live.setTabHidden(document.hidden);
         }
+        // The room's physics too, at once (a hidden driver would stall everyone's things).
+        worldsync.setAway(document.hidden || slowframes >= SLOW_FRAMES);
     };
     document.addEventListener('visibilitychange', onVisibility);
     const publishActors = (who, list) => {
@@ -2294,6 +2312,12 @@ const run = (p) => {
         findPath: (from, to) => controls.findPathBetween(from, to),
         drives: () => !p.live || !p.live.isJoined() || p.live.drivesActors(sceneid()),
         publish: (actors) => publishActors('characters', actors),
+        // One state for everyone (live "world1"): whom each faces and its gestures; the lines stay private.
+        shared: () => worldsync.isShared(),
+        where: (peerid) => (peerfeet.get(peerid) || {}).feet || null,
+        everyone: () => Array.from(peerfeet.entries()).map(([id, f]) => ({id: id, feet: f.feet})),
+        onTalk: (id, on) => worldsync.talk(id, on),
+        onGesture: (id, gesture) => worldsync.gesture(id, gesture),
         people: () => [controls.getPosition()].concat(avatars
             ? avatars.getPeerPositions3D().map((pos) => [pos[0], pos[1] - EYE, pos[2]]) : []),
         // A seat this visitor or a live peer sits on when the room loads: a character meant for it stands beside it.
@@ -2303,6 +2327,163 @@ const run = (p) => {
                 || !!(avatars && avatars.getPeerSeats && new Set(avatars.getPeerSeats()).has(n)));
         },
     });
+
+    // Physical things (0.2.6, physics.js): the engine loads only for a room that has some. In a live room that
+    // shares a world, one browser simulates and the others follow (live/worldsync); carry.js picks things up.
+    const peerfeet = new Map();
+    const worldoffs = p.live && typeof p.live.on === 'function' ? [
+        p.live.on('pose', ({peerid, pose}) => {
+            if (pose && Array.isArray(pose.h) && pose.sc === sceneid()) {
+                peerfeet.set(peerid, {feet: [pose.h[0], pose.h[1] - EYE, pose.h[2]], seated: !!pose.s});
+            } else {
+                peerfeet.delete(peerid);
+            }
+        }),
+        p.live.on('peerleft', ({peerid}) => peerfeet.delete(peerid)),
+        p.live.on('world', ({peerid, message}) => worldsync.receive(peerid, message)),
+    ] : [];
+    const peerName = (peerid) => {
+        const peer = p.live ? (p.live.getPeers() || []).find((x) => x.peerid === peerid) : null;
+        return peer && peer.name ? peer.name : '';
+    };
+    const physics = createPhysics(THREE, {
+        loadEngine: () => new Promise((resolve, reject) => {
+            window.require(['vrroomruntime_builtin/rapier-lazy'], (module) => resolve(module.default || module), reject);
+        }),
+        // The room itself, and what a teacher placed that does not move.
+        staticMeshes: () => {
+            const list = [];
+            const add = (object) => {
+                if (object) {
+                    object.traverse((node) => {
+                        if (node.isMesh && !node.userData.vrroomWater) {
+                            list.push(node);
+                        }
+                    });
+                }
+            };
+            const handle = current.handle;
+            if (handle.environment && !handle.environment.panorama) {
+                add(handle.environment.group);
+            }
+            handle.props.forEach((record) => (record.prop && record.prop.physics ? null : add(record.mesh)));
+            handle.items.forEach((record) => (record.kind === 'model' && !(record.item && record.item.physics)
+                ? add(record.group) : null));
+            return list;
+        },
+        walkmesh: () => !!(current.handle.environment && current.handle.environment.walk),
+        people: () => [{id: 'me', feet: controls.getPosition(), seated: seats.current() > 0}]
+            .concat(Array.from(peerfeet.entries()).map(([id, f]) => ({id: id, feet: f.feet, seated: f.seated}))),
+        // A plate pressed down for the first time in this room counts as using it (a task "put weight on the tub"),
+        // for everyone in the room at that moment.
+        onPlate: (id, down, first) => {
+            if (down && first) {
+                session.record('interacted', 'object', id, sceneid());
+                playDoor();
+            }
+        },
+        onMoved: () => {
+            obstacleversion++;
+        },
+    });
+    const worldsync = createWorldSync({
+        physics: physics,
+        characters: characters,
+        live: () => (p.live && p.live.isJoined() ? p.live : null),
+        sceneid: () => sceneid(),
+        onLost: (key, holder) => carry.lost(key, peerName(holder)),
+        onReset: () => {
+            carry.reset();
+            physics.load(current.handle, current.doc).catch((e) => Log.debug(e));
+        },
+    });
+    const carry = createCarry(THREE, {
+        camera: camera,
+        physics: physics,
+        sync: worldsync,
+        root: () => current.handle.root,
+        seated: () => seats.current() > 0,
+        surfaces: () => obstacleMeshes().concat(physics.objects()),
+        say: (key, a) => getString(key, 'vrroomruntime_builtin', a).then((text) => announce(root, text))
+            .catch((e) => Log.debug(e)),
+        // The first pick-up of a thing counts as using it (a "pick up the bucket" task); a locked one stays put.
+        onTake: (key) => {
+            const id = key.split('#')[0];
+            if (grabbed.has(id)) {
+                return true;
+            }
+            const status = session.record('interacted', 'object', id, sceneid());
+            if (status === 'locked') {
+                showLocked();
+                return false;
+            }
+            grabbed.add(id);
+            return true;
+        },
+    });
+    // Frames this slow in a row make a driving browser give up driving (its things would crawl for everyone).
+    const SLOW_FRAMES = 20;
+    let slowframes = 0;
+    let xrhidden = false;
+    let oldserversaid = false;
+    const startPhysics = (handle) => {
+        if (handle !== current.handle) {
+            return;
+        }
+        carry.reset();
+        worldsync.enterRoom();
+        physics.load(handle, current.doc).then((on) => {
+            if (on) {
+                obstacleversion++;
+            }
+            showResetRoom();
+            return on;
+        }).catch((e) => Log.debug(e));
+    };
+    const updatePhysics = (dt) => {
+        const wasslow = slowframes >= SLOW_FRAMES;
+        slowframes = dt > 0.2 ? slowframes + 1 : Math.max(0, slowframes - 1);
+        const slow = slowframes >= SLOW_FRAMES;
+        if (slow !== wasslow) {
+            worldsync.setAway(document.hidden || xrhidden || slow);
+        }
+        if (!physics.active()) {
+            return;
+        }
+        if (!oldserversaid && p.live && p.live.isJoined() && !p.live.sharesWorld()) {
+            // An older companion cannot carry world messages: each visitor runs the room's things alone.
+            oldserversaid = true;
+            getString('worldnotshared', 'vrroomruntime_builtin').then((text) => notify(text, 'info')).catch((e) => Log.debug(e));
+        }
+        carry.update();
+        worldsync.update();
+        physics.step(dt);
+    };
+    renderer.xr.addEventListener('sessionstart', () => {
+        const session = renderer.xr.getSession();
+        if (session) {
+            session.addEventListener('visibilitychange', () => {
+                // A headset taken off (the session hidden) stops driving the room's physics at once.
+                xrhidden = session.visibilityState !== 'visible';
+                worldsync.setAway(document.hidden || xrhidden || slowframes >= SLOW_FRAMES);
+            });
+        }
+    });
+    // A teacher's "Reset this room's puzzle": things, plates, doors and fills back to the start, for everyone.
+    const resetbutton = root.querySelector('[data-action="vrroom-resetroom"]');
+    const showResetRoom = () => {
+        // The carrying keys in the key guide, for a room with physical things.
+        root.querySelectorAll('[data-guide-carry]').forEach((row) => row.classList.toggle('d-none', !physics.active()));
+        if (resetbutton) {
+            resetbutton.classList.toggle('d-none', !(config.canresetroom && physics.active()));
+        }
+    };
+    if (resetbutton) {
+        resetbutton.addEventListener('click', () => {
+            worldsync.reset();
+            getString('resetroomdone', 'vrroomruntime_builtin').then((text) => announce(root, text)).catch((e) => Log.debug(e));
+        });
+    }
     characterPosts = () => characters.posts();
     characterSeats = () => characters.seats();
     // Creatures (creatures.js): the cat's body code loads only for a room that has one.
@@ -2522,7 +2703,8 @@ const run = (p) => {
                 // Not the room model: testing every triangle of it each frame drops frames in a headset
                 // (FLICKER-2026-11-23). It stops the ray on select only (getBlockers).
                 const envgroup = current.handle.environment ? current.handle.environment.group : null;
-                return targets.concat(current.handle.pickTargets().filter((target) => target !== envgroup));
+                return targets.concat(current.handle.pickTargets().filter((target) => target !== envgroup))
+                    .concat(physics.carryables());
             },
             getBlockers: () => {
                 const env = current.handle.environment;
@@ -2561,6 +2743,9 @@ const run = (p) => {
                 return status !== 'closed';
             },
             onGrabEnd: () => undefined,
+            // A physical thing is carried by the room's physics (carry.js), thrown with the hand's speed.
+            onCarry: (object, controller) => carry.grab(object, controller),
+            onLetGo: (controller) => carry.letGo(controller),
             onConnect: (handedness, grip) => {
                 if (handedness === 'left' && wrist && (xrmode === 'vr' || xrmode === 'mr')) {
                     grip.add(wrist.object);
@@ -3045,6 +3230,7 @@ const run = (p) => {
         checkApproach();
         spreadIfJoined(dt);
         current.handle.update(dt, timer.getElapsed());
+        updatePhysics(dt);
         if (!xrmode && typeof current.handle.declutter === 'function') {
             current.handle.declutter(camera, dt, canvas.clientHeight);
         }
@@ -3121,6 +3307,21 @@ const run = (p) => {
         creatureGo: (name, where) => creatures.goTo(name, where),
         creaturePath: (from, to) => creatures.path(from, to),
         creatureCost: () => creatures.cost(),
+        // Physical things (0.2.6).
+        physics: () => ({active: physics.active(), authority: worldsync.isAuthority(), shared: worldsync.isShared(),
+            version: worldsync.version(), holding: carry.holding(), weights: physics.weights(), state: physics.state(),
+            holds: physics.holds(), bodies: physics.keys().map((key) => {
+                const b = physics.get(key);
+                const at = b.object.position;
+                return {key: key, at: [at.x, at.y, at.z].map((v) => Math.round(v * 1000) / 1000), holder: b.holder,
+                    fills: b.fills};
+            })}),
+        carryTake: (key) => carry.take(key),
+        carryPut: (point) => carry.put(point),
+        carryDrop: () => carry.drop(),
+        carryPour: () => carry.pour(),
+        resetRoom: () => worldsync.reset(),
+        faces: () => characters.faces(),
         drivesCreatures: () => !p.live || !p.live.isJoined() || p.live.drivesActors(sceneid()),
         liveInfo: () => (p.live ? {joined: p.live.isJoined(), scene: sceneid(), driver: p.live.actorDriver(sceneid()),
             peers: p.live.getPeers().map((peer) => ({id: peer.peerid, connected: peer.connected,
@@ -3320,6 +3521,8 @@ const run = (p) => {
                 xr.exit();
             }
             renderer.setAnimationLoop(null);
+            worldoffs.forEach((off) => (typeof off === 'function' ? off() : null));
+            physics.dispose();
             timer.dispose();
             observer.disconnect();
             guide.dispose();

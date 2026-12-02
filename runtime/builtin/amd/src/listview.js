@@ -167,7 +167,9 @@ const itemContext = (item, scene, hidden, usable) => {
     const content = item.content || {};
     const slot = questionSlot(item, content);
     const mediaurl = fileUrl(item, 'media');
-    const usebutton = item.kind === 'grabbable' || usable.has(String(item.id));
+    // A plate (physics, 0.2.6) is pressed by weight in the 3D room only: the list says so and offers no button.
+    const plate = !!(item.physics && item.physics.plate);
+    const usebutton = !plate && (item.kind === 'grabbable' || usable.has(String(item.id)));
     const title = plainText(item.kind === 'hotspot' ? (content.title || item.name) : item.name);
     return {
         id: item.id,
@@ -190,6 +192,8 @@ const itemContext = (item, scene, hidden, usable) => {
         portaltext: '',
         usebutton: usebutton,
         uselabel: '',
+        isplate: plate,
+        only3d: '',
         hidden: hidden.has(item.id),
         slot: slot,
     };
@@ -210,6 +214,10 @@ const fillLabels = (items, scenenames) => {
             requests.push({key: item.kind === 'grabbable' ? 'pickup' : 'useitem', component: 'vrroomruntime_builtin',
                 param: item.name || item.title});
             targets.push([item, 'uselabel']);
+        }
+        if (item.isplate) {
+            requests.push({key: 'listonly3d', component: 'vrroomruntime_builtin'});
+            targets.push([item, 'only3d']);
         }
         if (item.portaltarget && scenenames.has(item.portaltarget)) {
             requests.push({key: 'leadsto', component: 'vrroomruntime_builtin', param: scenenames.get(item.portaltarget)});

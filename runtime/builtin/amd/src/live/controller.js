@@ -1318,6 +1318,15 @@ class LiveController extends Emitter {
                 this.actorsat.set(peerid, Date.now());
             }
             this.emit('pose', {peerid: peerid, pose: message});
+        } else if (detail.channel === 'state' && message.t === 'w') {
+            // A world message ("world1"): never the sender's state. The driver's own messages show it still drives;
+            // aw says it stopped (hidden, headset off, too slow), so it is passed over at once.
+            if (message.aw === 1) {
+                this.actorsat.set(peerid, 0);
+            } else if (!message.i) {
+                this.actorsat.set(peerid, Date.now());
+            }
+            this.emit('world', {peerid: peerid, message: message});
         } else if (detail.channel === 'state') {
             const previous = this.peerstates.get(peerid);
             this.peerstates.set(peerid, message);
@@ -1376,6 +1385,64 @@ class LiveController extends Emitter {
         }).map((peer) => ({peerid: peer.peerid, actorsat: this.actorsat.get(peer.peerid) || 0}));
         return chooseDriver({self: self.peerid, hidden: this.tabhidden, backat: this.tabbackat, peers: peers, now: Date.now(),
             joinedat: this.joinedat || 0});
+    }
+
+    /**
+     * Whether the transport carries world messages ("world1"; the built-in mesh always does, a companion from 0.2.6).
+     *
+     * @returns {boolean}
+     */
+    sharesWorld() {
+        return !!this.transport && (typeof this.transport.hasFeature !== 'function' || this.transport.hasFeature('world1'));
+    }
+
+    /**
+     * Who is the authority of a room's world: the same browser that drives its actors.
+     *
+     * @param {string} sceneid
+     * @returns {string}
+     */
+    worldDriver(sceneid) {
+        return this.actorDriver(sceneid);
+    }
+
+    /**
+     * A peer's kind: 'attempt' or 'preview' (someone who may manage the activity, previewing), '' unknown.
+     *
+     * @param {string} peerid
+     * @returns {string}
+     */
+    peerKind(peerid) {
+        const peer = this.transport ? this.transport.getPeers().find((p) => p.peerid === peerid) : null;
+        return peer ? String(peer.kind || '') : '';
+    }
+
+    /**
+     * How many others are in a room now.
+     *
+     * @param {string} sceneid
+     * @returns {number}
+     */
+    peersIn(sceneid) {
+        if (!this.joined || !this.transport) {
+            return 0;
+        }
+        return this.transport.getPeers().filter((peer) => {
+            const state = this.peerstates.get(peer.peerid);
+            return peer.connected !== false && state && state.sc === sceneid;
+        }).length;
+    }
+
+    /**
+     * Send a world message to everyone (only where the transport carries them: an older companion would count it as
+     * malformed).
+     *
+     * @param {Object} message {t: 'w', ...} (live/codec)
+     */
+    sendWorld(message) {
+        if (this.joined && this.transport && this.sharesWorld()) {
+            this.transport.broadcast('state', message);
+        }
     }
 
     /**
