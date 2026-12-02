@@ -123,11 +123,11 @@ final class package_test extends \advanced_testcase {
     /**
      * A copy of the café package under another licence, with the given LICENSE text.
      *
-     * @param string $licence package.json's licence.
+     * @param mixed $licence package.json's licence (any JSON value, to test refusals).
      * @param string $text The LICENSE file.
      * @return string The .vrpack file.
      */
-    private function licensed(string $licence, string $text): string {
+    private function licensed(mixed $licence, string $text): string {
         return $this->broken(function (\ZipArchive $z) use ($licence, $text): void {
             $package = json_decode($z->getFromName('package.json'), true);
             $package['licence'] = $licence;
