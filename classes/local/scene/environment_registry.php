@@ -62,8 +62,11 @@ final class environment_registry {
     public const NAME_PATTERN = '/^room_[a-z0-9_]{1,60}$/';
     /** @var string[] Room categories, in the order the choice lists show them. */
     public const CATEGORIES = ['learning', 'culture', 'work', 'home', 'historic', 'outdoors', 'scifi', 'other'];
+    /** @var string A room whose maker keeps every right: used where it is put, never handed on as open content. */
+    public const CLOSED_LICENCE = 'All-rights-reserved';
     /** @var string[] Licences a room may carry. */
-    public const LICENCES = ['CC0-1.0', 'PD', 'CC-BY-3.0', 'CC-BY-4.0', 'CC-BY-SA-4.0', 'MPL-2.0', 'MIT', 'Apache-2.0'];
+    public const LICENCES = ['CC0-1.0', 'PD', 'CC-BY-3.0', 'CC-BY-4.0', 'CC-BY-SA-4.0', 'MPL-2.0', 'MIT', 'Apache-2.0',
+        self::CLOSED_LICENCE];
     /** @var int Fewest station anchors of a room. */
     public const MIN_ANCHORS = 4;
     /** @var int Fewest station anchors of a small room ('small' => true). */
@@ -396,6 +399,22 @@ final class environment_registry {
     }
 
     /**
+     * A room's credit as people see it: the credit line, and for a room whose maker keeps every right, that it is all
+     * rights reserved (in the viewer's credits, the room editor and the room picker).
+     *
+     * @param array $def a definition from get(), get_pack_room() or resolve()
+     * @return string plain text, '' when the room has no credit
+     */
+    public static function credit_line(array $def): string {
+        $credit = rtrim(trim((string)($def['credit'] ?? '')), '.');
+        if (($def['licence'] ?? null) !== self::CLOSED_LICENCE) {
+            return $credit;
+        }
+        return $credit === '' ? get_string('licenceallrightsreserved', 'mod_vrroom')
+            : get_string('creditallrightsreserved', 'mod_vrroom', $credit);
+    }
+
+    /**
      * URL of an environment's preview image, for the settings forms and the room editor.
      *
      * A pack room's preview is served by envfile.php; a preset's is pix/environments/<id>.jpg of
@@ -595,8 +614,8 @@ final class environment_registry {
             $def = self::get_pack_room($pack, $room);
             if ($def === null) {
                 $missing["{$pack}/{$room}"] = "{$pack}/{$room}";
-            } else if ($def['credit'] !== '') {
-                $credits[$def['credit']] = $def['credit'];
+            } else if (($line = self::credit_line($def)) !== '') {
+                $credits[$line] = $line;
             }
         }
         return ['credits' => array_values($credits), 'missing' => array_values($missing)];

@@ -120,7 +120,7 @@ final class environment_preview {
                     continue;
                 }
                 $url = environment_registry::preview_url($def);
-                $credit = (string)($def['credit'] ?? '');
+                $credit = environment_registry::credit_line($def);
                 $map[$key] = [
                     'name' => (string)$def['name'],
                     'url' => $url,

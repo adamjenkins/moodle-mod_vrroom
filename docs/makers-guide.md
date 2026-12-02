@@ -116,7 +116,7 @@ Rules for every file:
 | `version` | Its version | `x.y.z`, such as `1.0.0`. Raise it when you change the package |
 | `title` | Its name | a **key** of `lang/en.json`, not the text itself (section 4) |
 | `summary` | One or two sentences on what it is for | a key of `lang/en.json` |
-| `licence` | The content's licence | `CC0-1.0`, `CC-BY-4.0` or `CC-BY-SA-4.0` (section 10) |
+| `licence` | The content's licence | `CC0-1.0`, `CC-BY-4.0`, `CC-BY-SA-4.0` or `All-rights-reserved` (section 10) |
 | `credits` | Who made it | 1 to 20 makers, each `{"name", "role"}`; a name is plain text, at most 100 characters |
 | `source` | Where the package's files are kept, so people can report problems | an `https://` address |
 | `ages` | Youngest and oldest students it suits | `[youngest, oldest]`, from 3 to 19; default `[5, 19]` |
@@ -439,9 +439,12 @@ with the other people's avatars on top.
 
 ## 10. Licences and credits
 
-- **Licence:** a package's content carries one licence: `CC0-1.0` (public domain), `CC-BY-4.0` (others may reuse it
-  if they credit you) or `CC-BY-SA-4.0` (the same, and changed versions keep the licence). Put the licence's text, or
-  its name and address, in the file `LICENSE`.
+- **Licence:** a package's content carries one licence. You choose it; VR room does not ask you to give your work
+  away. `All-rights-reserved` keeps every right: the room or exhibit is used where it is uploaded, and VR room shows
+  "All rights reserved" beside its credit. Or share it under `CC0-1.0` (public domain), `CC-BY-4.0` (others may reuse
+  it if they credit you) or `CC-BY-SA-4.0` (the same, and changed versions keep the licence). Put the licence's text, or
+  its name and address, in the file `LICENSE`; for `All-rights-reserved` a short statement is enough, such as
+  "© 2026 Ana Silva. All rights reserved.".
 - **Only use what you may.** If your model uses someone else's model, texture or picture, its licence must allow
   yours, and they go in `credits`.
 - **Credits:** list everyone who made it, with what they did: `{"name": "Ana Silva", "role": "model"}`.

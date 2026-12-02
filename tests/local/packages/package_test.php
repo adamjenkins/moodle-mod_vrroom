@@ -119,6 +119,91 @@ final class package_test extends \advanced_testcase {
         $this->assertGreaterThan(0, $read['stats']['room.glb']['triangles']);
     }
 
+    /**
+     * A copy of the café package under another licence, with the given LICENSE text.
+     *
+     * @param string $licence package.json's licence.
+     * @param string $text The LICENSE file.
+     * @return string The .vrpack file.
+     */
+    private function licensed(string $licence, string $text): string {
+        return $this->broken(function (\ZipArchive $z) use ($licence, $text): void {
+            $package = json_decode($z->getFromName('package.json'), true);
+            $package['licence'] = $licence;
+            $z->addFromString('package.json', json_encode($package, JSON_UNESCAPED_SLASHES));
+            $z->addFromString('LICENSE', $text);
+        });
+    }
+
+    /**
+     * A maker may keep every right to an uploaded room (owner, 2026-12-02): the package is read with a short LICENSE
+     * statement, kept in an activity, the site library and a duplicate of the activity, and wherever its credit is
+     * shown (the viewer's credits, the room editor, the room picker, the library and the activity's package list) it
+     * says "All rights reserved". A licence that is neither that nor one of the three Creative Commons ones is refused.
+     */
+    public function test_all_rights_reserved_package(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $closed = $this->licensed('All-rights-reserved', "The courtyard\n\nAll rights reserved.\n");
+        $read = package_reader::read($closed, make_request_directory());
+        $this->assertTrue($read['ok'], json_encode($read['errors']));
+        $this->assertSame('All-rights-reserved', $read['room']['licence']);
+
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $vrroom = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id]);
+        $libraryid = package_store::upload($closed, 0, 2)['id'];
+        $this->assertSame('All rights reserved', package_store::licence_label(package_store::list(0)[0]));
+        $copy = package_store::copy_to_activity($libraryid, (int)$vrroom->id);
+        $this->assertSame('All-rights-reserved', package_store::licence(package_store::get($copy)));
+        $key = environment_registry::PACKAGE_PREFIX . $copy . '/cafe-bar';
+        $def = environment_registry::get($key);
+        $this->assertNotNull($def);
+        $this->assertSame('All-rights-reserved', $def['licence']);
+        $line = environment_registry::credit_line($def);
+        $this->assertStringEndsWith('. All rights reserved.', $line);
+        $this->assertStringStartsWith(rtrim($def['credit'], '.'), $line);
+        $scene = ['environment' => ['type' => 'pack', 'pack' => environment_registry::PACKAGE_PREFIX . $copy,
+            'room' => 'cafe-bar']];
+        $this->assertSame([$line], environment_registry::describe_scenes([$scene])['credits']);
+        $map = \mod_vrroom\form\environment_preview::build_map(['x' => [$key => 'Café']]);
+        $this->assertSame(get_string('envpreviewcredit', 'mod_vrroom', $line), $map[$key]['credit']);
+
+        // A duplicate (backup and restore) keeps the package and its licence.
+        $newcm = \core_courseformat\formatactions::cm($course->id)->duplicate((int)$vrroom->cmid);
+        $restored = package_store::list((int)$newcm->instance);
+        $this->assertCount(1, $restored);
+        $this->assertSame('All-rights-reserved', package_store::licence($restored[0]));
+
+        // An open package's label is its licence id, and its credit has no notice.
+        $open = package_store::get(package_store::upload($this->cafe(), 0, 2)['id']);
+        $this->assertSame('CC0-1.0', package_store::licence_label($open));
+        $opendef = environment_registry::get(environment_registry::PACKAGE_PREFIX . $open->id . '/cafe-bar');
+        $this->assertSame($opendef['credit'], environment_registry::credit_line($opendef));
+
+        foreach (['CC-BY-NC-4.0', 'all rights reserved', 'Proprietary', ''] as $unknown) {
+            $this->assertStringContainsString(
+                'package.json [licence]: must be one of CC0-1.0, CC-BY-4.0, CC-BY-SA-4.0, All-rights-reserved',
+                $this->refusal($this->licensed($unknown, "All rights reserved.\n"))
+            );
+        }
+    }
+
+    /**
+     * The command-line export keeps a room's licence: all rights reserved stays so, the three Creative Commons
+     * licences are named with their address, and a licence a package cannot carry is not exported (it was written as
+     * CC-BY-4.0 before).
+     */
+    public function test_export_keeps_the_licence(): void {
+        $this->assertStringStartsWith('All rights reserved', room_exporter::licence_notice('All-rights-reserved'));
+        $this->assertSame(
+            'Licensed under CC-BY-SA-4.0: https://creativecommons.org/licenses/by-sa/4.0/',
+            room_exporter::licence_notice('CC-BY-SA-4.0')
+        );
+        foreach (['MIT', 'PD', 'CC-BY-3.0', ''] as $other) {
+            $this->assertNull(room_exporter::licence_notice($other));
+        }
+    }
+
     public function test_external_uri_refused(): void {
         $zip = $this->broken(fn($z) => $z->addFromString('room.glb', self::glb(['asset' => ['version' => '2.0'],
             'buffers' => [['uri' => 'https://example.invalid/room.bin', 'byteLength' => 4]]])));

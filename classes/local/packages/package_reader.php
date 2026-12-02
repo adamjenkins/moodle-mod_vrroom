@@ -84,8 +84,11 @@ final class package_reader {
     public const TYPES = ['glb' => 'glb', 'jpg' => 'image', 'jpeg' => 'image', 'png' => 'image', 'json' => 'json',
         'md' => 'text'];
 
-    /** @var string[] Licences a package may carry (the room standard's, and share-alike). */
-    public const LICENCES = ['CC0-1.0', 'CC-BY-4.0', 'CC-BY-SA-4.0'];
+    /**
+     * @var string[] Licences a package may carry: three Creative Commons licences, or all rights reserved (the maker's
+     * own content, used where it is uploaded; its LICENSE file may then be a short statement).
+     */
+    public const LICENCES = ['CC0-1.0', 'CC-BY-4.0', 'CC-BY-SA-4.0', environment_registry::CLOSED_LICENCE];
 
     /** @var string[] Subjects a package may list. */
     public const SUBJECTS = ['biology', 'physics', 'chemistry', 'earth', 'astronomy', 'engineering', 'history',
@@ -464,7 +467,8 @@ final class package_reader {
             $this->fail('package.json', 'licence', 'must be one of ' . implode(', ', self::LICENCES));
         }
         if (!isset($files['LICENSE'])) {
-            $this->fail('LICENSE', '', 'is missing: the licence text must be in the package');
+            $this->fail('LICENSE', '', 'is missing: the licence text (or, for all rights reserved, a short statement '
+                . 'of it) must be in the package');
         }
         $credits = $package['credits'] ?? null;
         if (!is_array($credits) || !array_is_list($credits) || !$credits || count($credits) > 20) {

@@ -99,7 +99,8 @@ if (!$rows) {
 } else {
     $table = new html_table();
     $table->head = [get_string('librarytitle', 'mod_vrroom'), get_string('libraryid', 'mod_vrroom'),
-        get_string('libraryversion', 'mod_vrroom'), get_string('libraryadded_when', 'mod_vrroom'), ''];
+        get_string('libraryversion', 'mod_vrroom'), get_string('librarylicence', 'mod_vrroom'),
+        get_string('libraryadded_when', 'mod_vrroom'), ''];
     $table->attributes['class'] = 'generaltable';
     foreach ($rows as $row) {
         $remove = new moodle_url($url, ['delete' => $row->id, 'sesskey' => sesskey()]);
@@ -118,7 +119,7 @@ if (!$rows) {
             . ': ' . format_string($row->title)]
         );
         $table->data[] = [format_string($row->title), s($row->packageid), s($row->version),
-            userdate($row->timecreated, get_string('strftimedatetimeshort', 'langconfig')), $download . $button];
+            s(package_store::licence_label($row)), userdate($row->timecreated, get_string('strftimedatetimeshort', 'langconfig')), $download . $button];
     }
     echo html_writer::table($table);
 }

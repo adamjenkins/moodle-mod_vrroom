@@ -419,7 +419,7 @@ final class scene_formatter {
         }
         $environment['url'] = $def['url'];
         $environment['roomname'] = $def['name'];
-        $environment['credit'] = $def['credit'];
+        $environment['credit'] = environment_registry::credit_line($def);
         // The picture shown blurred behind the loading bar while the room downloads.
         $environment['previewurl'] = environment_registry::preview_url($def);
         if (!empty($def['walkurl'])) {

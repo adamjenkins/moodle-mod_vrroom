@@ -14,6 +14,13 @@ Needs Moodle 5.2 or 5.3. Upgrade VR room first, then VR avatar (`local_vravatar`
   kitchen shelter, a ranger's hut, a first-aid gazebo and a jetty, a footbridge and a ford across the river, and a track
   up the hill to a lookout. It has 13 places for stations and four role-play pairs (camp briefing, ranger, first aid,
   cooking).
+- **An uploaded room or exhibit may now be marked "All rights reserved".** Before, VR room accepted only three Creative
+  Commons licences for a package, which wrongly asked makers to give their own work away. A package's licence can now
+  be `All-rights-reserved`, with a short statement in its `LICENSE` file. Such a package is used where it is uploaded
+  (an activity, or the site's room library), and its credit says "All rights reserved" wherever it is shown: the room's
+  credits, the room editor, the room picker, the room library and the activity's package list. Backup, restore and
+  duplicating an activity keep it. The command-line room export keeps a room's own licence and no longer turns another
+  licence into CC BY.
 
 ### Known gaps
 

@@ -23,6 +23,9 @@ use mod_vrroom\local\scene\environment_registry;
  * and creature floors, preview and environment picture, its texts from the pack's lang strings, a licence notice,
  * and package.json with the room's manifest keys. A room sound is left out (packages hold no audio).
  *
+ * The package carries the room's own licence: a room marked all rights reserved stays so (package.json and LICENSE say
+ * it), and a room under a licence a package cannot carry is not exported rather than given another licence.
+ *
  * @package    mod_vrroom
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -34,6 +37,20 @@ final class room_exporter {
         'CC-BY-4.0' => 'https://creativecommons.org/licenses/by/4.0/',
         'CC-BY-SA-4.0' => 'https://creativecommons.org/licenses/by-sa/4.0/',
     ];
+
+    /**
+     * The licence line of an exported package's LICENSE file, or null for a licence a package cannot carry (the room
+     * is then not exported: it is never given another licence).
+     *
+     * @param string $licence The room's licence.
+     * @return string|null
+     */
+    public static function licence_notice(string $licence): ?string {
+        if ($licence === environment_registry::CLOSED_LICENCE) {
+            return 'All rights reserved by its makers. It is not licensed for others to copy or share.';
+        }
+        return isset(self::LICENCE_URLS[$licence]) ? "Licensed under {$licence}: " . self::LICENCE_URLS[$licence] : null;
+    }
 
     /**
      * Write a pack room as a package.
@@ -50,6 +67,11 @@ final class room_exporter {
             return ['ok' => false, 'message' => "no installed room {$pack}/{$room}"];
         }
         $raw = $found['raw'];
+        $licence = (string)($raw['licence'] ?? '');
+        if (self::licence_notice($licence) === null) {
+            return ['ok' => false, 'message' => "{$pack}/{$room} is licensed {$licence}, which a package cannot carry "
+                . '(' . implode(', ', package_reader::LICENCES) . '): not exported'];
+        }
         $dir = $found['dir'] . '/' . dirname($raw['file']);
         $strings = get_string_manager();
         $text = fn($key) => $strings->string_exists($key, $found['component'])
@@ -109,9 +131,8 @@ final class room_exporter {
         if (str_ends_with($preview, '.jpg') && is_readable($preview)) {
             $zip->addFile($preview, 'preview.jpg');
         }
-        $licence = isset(self::LICENCE_URLS[$raw['licence']]) ? $raw['licence'] : 'CC-BY-4.0';
-        $zip->addFromString('LICENSE', "{$title}\n\n{$raw['credit']}\n\nLicensed under {$licence}: "
-            . self::LICENCE_URLS[$licence] . "\n");
+        $notice = self::licence_notice($licence);
+        $zip->addFromString('LICENSE', "{$title}\n\n{$raw['credit']}\n\n{$notice}\n");
         $zip->addFromString('lang/en.json', json_encode($texts, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
         $source = str_starts_with((string)$raw['source'], 'https://') ? $raw['source'] : 'https://moodle.org/plugins/mod_vrroom';
         $package = ['schema' => package_reader::SCHEMA, 'kind' => 'room', 'id' => $room, 'version' => $version,

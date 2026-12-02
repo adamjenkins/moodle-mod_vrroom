@@ -22,6 +22,19 @@ Version 2026120200 (the bundled `vrroomruntime_builtin` 0.2.5 too; the other sub
   valley with tents, a campfire, a kitchen shelter, a ranger's hut, a first-aid gazebo and a jetty, a footbridge and a
   ford across the river, and a track up the hill to a lookout; 13 stations and four role-play pairs (camp briefing,
   ranger, first aid, cooking). Its name, floors and role cards are in `lang/en/vrroom.php`.
+- A package (`.vrpack`) may be marked all rights reserved (owner, 2026-12-02: "It's going to be all rights reserved";
+  "This is a serious mistake"): `package_reader::LICENCES` accepts `All-rights-reserved`
+  (`environment_registry::CLOSED_LICENCE`, also a licence a room pack's room may carry) beside `CC0-1.0`, `CC-BY-4.0`
+  and `CC-BY-SA-4.0`, which were wrongly the only ones accepted since the package format was added. `LICENSE` is still
+  required and may be a short statement. `environment_registry::credit_line()` adds "All rights reserved" (lang
+  strings `creditallrightsreserved`, `licenceallrightsreserved`) to the credit in the viewer's room credits, the room
+  editor and the room picker; the room library has a Licence column (`librarylicence`) and the activity's package list
+  names a closed package's licence (`package_store::licence()`, `licence_label()`).
+
+### Fixed
+- The command-line room export (`cli/export_room_package.php`, `room_exporter`) wrote any licence other than the three
+  Creative Commons ones as `CC-BY-4.0`. It now keeps the room's licence (an all-rights-reserved room's `LICENSE` says
+  so) and refuses a room whose licence a package cannot carry (`room_exporter::licence_notice()`).
 
 ## [0.2.4] - 2026-12-01
 

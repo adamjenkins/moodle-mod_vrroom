@@ -184,6 +184,32 @@ final class package_store {
     }
 
     /**
+     * A package's licence as package.json declares it (a row from list() or get()).
+     *
+     * @param \stdClass $row The package.
+     * @return string The licence id, such as CC-BY-4.0 or All-rights-reserved; '' when unknown.
+     */
+    public static function licence(\stdClass $row): string {
+        global $DB;
+        $data = $row->data ?? json_decode((string)$DB->get_field('vrroom_packages', 'manifest', ['id' => $row->id]), true);
+        $licence = is_array($data) ? ($data['package']['licence'] ?? '') : '';
+        return is_string($licence) ? $licence : '';
+    }
+
+    /**
+     * A package's licence for people to read: "All rights reserved" (in the user's language) for a closed package,
+     * otherwise its licence id.
+     *
+     * @param \stdClass $row The package.
+     * @return string plain text
+     */
+    public static function licence_label(\stdClass $row): string {
+        $licence = self::licence($row);
+        return $licence === environment_registry::CLOSED_LICENCE ? get_string('licenceallrightsreserved', 'mod_vrroom')
+            : $licence;
+    }
+
+    /**
      * The exhibit packages an activity may place: its own, and the site library's.
      *
      * @param int $vrroomid The activity.

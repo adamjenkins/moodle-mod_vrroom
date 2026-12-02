@@ -1426,8 +1426,8 @@ final class editor_manager {
             'stairs' => $def['stairs'] ?? [],
             'walkclear' => (float)($def['walkclear'] ?? 0),
             'previewurl' => $def['previewurl'],
-            'credit' => $def['credit'],
-            'creditlabel' => get_string('editorenvironmentcredit', 'mod_vrroom', $def['credit']),
+            'credit' => environment_registry::credit_line($def),
+            'creditlabel' => get_string('editorenvironmentcredit', 'mod_vrroom', environment_registry::credit_line($def)),
             'slots' => $def['slots'] ?? [],
             // Places a character can stand or sit: the room's role-play sides and seats.
             'spots' => self::character_spots($def),
