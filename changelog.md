@@ -3,6 +3,32 @@
 All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+For 0.2.6. Version 2026120201 (a new column; the release string is unchanged until the release).
+
+### Added
+- Running and a simpler way to fly (owner, 2026-12-02: "walking is incredibly bloody slow ... toggle it into fly and fly
+  with it in walls ... a run option so that I can just set it to run"). A visitor's pace is walk (2.5 m/s, Shift 5 m/s),
+  run (5 m/s without holding anything, Shift 7.5 m/s; click-to-walk routes twice as fast) or fly (free movement where
+  they look, up and down, through walls when the activity allows that, 5 m/s, Shift 7.5 m/s). R toggles running, F
+  toggles flying (landing on the nearest walkable floor, back at the pace on foot), and the HUD's Walk / Run / Fly
+  button goes round the three, on a touch screen too; G still goes round walk, fly with walls and fly through walls.
+  In a headset B or Y flies or lands as before, now at 5 m/s, and pressing a stick in flies 1.5 times as fast.
+- The pace is the user preference `mod_vrroom_movement` (walk, run or fly), kept for every VR room: a visitor who
+  chose run runs from the start, and one who chose fly takes off on arriving at a start point once the opening sweep is
+  over (where the activity allows flying; elsewhere they walk). Only the visitor's own choices are stored, not a
+  landing at a start point. The privacy provider declares and exports it.
+- "Visitors may fly, also through walls" (`allowfly`, Flying in the activity's settings), on by default and off by
+  default for a new escape room. With it off visitors walk and run only. When the activity has a time limit or an exit
+  (an escape room's door, or a `finish` action in its task graph) the form says so beside the setting. Backed up and
+  restored; the graph's own `movement` limit still applies under it.
+
+### Changed
+- Upgrade: existing escape rooms get `allowfly` 0 unless their graph allowed flying, so they still walk only; every
+  other activity gets 1 (flying through walls, as before). Backups from before the setting are restored the same way.
+- The how-to-move lines on the activity page and in the room's controls guide name R and F.
+
 ## [0.2.5] - 2026-12-02
 
 Version 2026120200 (the bundled `vrroomruntime_builtin` 0.2.5 too; the other sub-plugins are unchanged).

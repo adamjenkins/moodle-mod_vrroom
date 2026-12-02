@@ -151,7 +151,9 @@ final class config_builder {
             // Whether people may dance for the others to see (live rooms; alone one always may).
             'livedance' => (int)!empty($vrroom->livedance ?? 1),
             'canpresent' => has_capability('mod/vrroom:present', $context, $user),
-            // The activity's template: the viewer's default movement depends on it (escape rooms walk only).
+            // Whether visitors may fly (also through walls); running is always allowed.
+            'allowfly' => (int)!empty($vrroom->allowfly ?? 1),
+            // The activity's template (the viewer's default movement depended on it before allowfly).
             'template' => (string)($vrroom->template ?? ''),
             // The finish card in the room: the escape time counts from the attempt's start, the grade is
             // the score times the activity's maximum grade, and "Back to the course page" goes here.

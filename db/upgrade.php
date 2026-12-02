@@ -166,5 +166,23 @@ function xmldb_vrroom_upgrade(int $oldversion): bool {
         upgrade_mod_savepoint(true, 2026112900, 'vrroom');
     }
 
+    if ($oldversion < 2026120201) {
+        // Visitors may fly (on by default). Escape rooms walked only unless their graph said otherwise, so they keep that.
+        $table = new xmldb_table('vrroom');
+        $field = new xmldb_field('allowfly', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '1', 'livedance');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        $rs = $DB->get_recordset('vrroom', ['template' => 'escape'], '', 'id, graphjson');
+        foreach ($rs as $escape) {
+            $graph = json_decode((string)$escape->graphjson, true);
+            if (!is_array($graph) || !in_array($graph['movement'] ?? null, ['fly', 'noclip'], true)) {
+                $DB->set_field('vrroom', 'allowfly', 0, ['id' => $escape->id]);
+            }
+        }
+        $rs->close();
+        upgrade_mod_savepoint(true, 2026120201, 'vrroom');
+    }
+
     return true;
 }

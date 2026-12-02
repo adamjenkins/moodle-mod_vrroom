@@ -37,6 +37,7 @@ import {register as registerMozLightmap} from 'vrroomruntime_builtin/mozlightmap
 import Log from 'core/log';
 import Pending from 'core/pending';
 import {getString, getStrings} from 'core/str';
+import {setUserPreference} from 'core_user/repository';
 import {buildScene, DEG} from 'vrroomruntime_builtin/scenebuilder';
 import {attach} from 'vrroomruntime_builtin/controls';
 import {createGuide, placeOf as placeOfObjective, stationView, viewNear} from 'vrroomruntime_builtin/guide3d';
@@ -1079,6 +1080,8 @@ const run = (p) => {
     };
 
     // Put the player (or, in mixed reality, the room) at a start point of the current room.
+    // Back to the visitor's chosen pace after arriving at a start point (set once the controls exist).
+    let resumePace = null;
     const placeAtSpawn = (spawnid) => {
         if (xrmode === 'vr' && xrinput) {
             const spot = safeSpawn(spawnid);
@@ -1099,6 +1102,9 @@ const run = (p) => {
             controls.teleport(spot.position, spot.yaw);
             rememberSpawn(spawnid, null);
             markAtStart(spawnid);
+            if (resumePace) {
+                resumePace();
+            }
         }
     };
 
@@ -1802,7 +1808,8 @@ const run = (p) => {
         onTouch: () => stage.classList.add('vrroom-touch'),
         onZoom: (factor) => zoomBy(factor),
         onHome: () => goHome(),
-        onMovement: (state) => showMovement(state),
+        onMovement: (state, pace) => showMovement(state, pace),
+        onPaceChosen: (pace) => rememberPace(pace),
         flyUp: stage.querySelector('[data-action="vrroom-fly-up"]'),
         flyDown: stage.querySelector('[data-action="vrroom-fly-down"]'),
     });
@@ -1844,20 +1851,49 @@ const run = (p) => {
         }
     };
 
-    // Movement: walk, fly, fly through walls (no-clip). The activity's graph may set the most it allows
-    // ('movement': 'walk' | 'fly' | 'noclip'); without it escape rooms walk only and every other room allows all three.
+    // Movement: walk, fly, fly through walls (no-clip). The activity's "Visitors may fly" (allowfly 0: walking only), then
+    // its graph may set the most it allows ('movement': 'walk' | 'fly' | 'noclip'); without either, escape rooms walk only
+    // (a config from before allowfly) and every other room allows all three.
     const movementLimit = () => {
         const graph = p.config && p.config.graph && typeof p.config.graph === 'object' ? p.config.graph : {};
         const states = ['walk', 'fly', 'noclip'];
+        if (p.config && p.config.allowfly !== undefined && Number(p.config.allowfly) === 0) {
+            return 'walk';
+        }
         if (states.includes(graph.movement)) {
             return graph.movement;
         }
         if (p.config && states.includes(p.config.movement)) {
             return p.config.movement;
         }
+        if (p.config && p.config.allowfly !== undefined) {
+            return 'noclip';
+        }
         return p.config && p.config.template === 'escape' ? 'walk' : 'noclip';
     };
     controls.setAllowedMovement(movementLimit());
+    // The pace the visitor chose (walk, run or fly), kept as their preference mod_vrroom_movement for every VR room: run
+    // from the start, and fly again on arriving at a start point (placeAtSpawn) when the activity allows it.
+    const PACES = ['walk', 'run', 'fly'];
+    let chosenpace = PACES.includes((config.look || {}).movement) ? config.look.movement : 'walk';
+    /**
+     * Remember the visitor's choice of pace (a guest's is kept for this page only).
+     *
+     * @param {string} pace 'walk', 'run' or 'fly'.
+     */
+    const rememberPace = (pace) => {
+        if (!PACES.includes(pace) || pace === chosenpace) {
+            return;
+        }
+        chosenpace = pace;
+        Promise.resolve(setUserPreference('mod_vrroom_movement', pace)).catch((error) => Log.debug(error));
+    };
+    /** After arriving at a start point on the screen: back to the chosen pace (taking off again for fly). */
+    resumePace = () => {
+        if (!isPanorama() && controls.getPace() !== chosenpace) {
+            controls.setPace(chosenpace);
+        }
+    };
     const flytoggle = stage.querySelector('[data-action="vrroom-fly-toggle"]');
     const flyPart = (name) => (flytoggle ? flytoggle.querySelector(`[data-region="${name}"]`) : null);
     const flystate = flyPart('vrroom-fly-state');
@@ -1865,19 +1901,22 @@ const run = (p) => {
     const flypad = region(root, 'vrroom-fly-pad');
     let flyhintshown = false;
     let flyhint = null;
-    const STATEWORDS = {walk: 'movewalk', fly: 'movefly', noclip: 'movenoclip'};
-    const ACTIONWORDS = {walk: 'movetowalk', fly: 'movetofly', noclip: 'movetonoclip'};
+    const STATEWORDS = {walk: 'movewalk', run: 'moverun', fly: 'movefly', noclip: 'movenoclip'};
+    const ACTIONWORDS = {walk: 'movetowalk', run: 'movetorun', fly: 'movetofly', noclip: 'movetonoclip'};
     /**
-     * The first switch to flying in this page: a short tip in the stage (keys, or the touch buttons).
+     * The first switch to flying in this page: a short tip in the stage (keys, or the touch buttons), and how to land
+     * when flying through walls.
+     *
+     * @param {string} state 'fly' or 'noclip'.
      */
-    const showFlyHint = () => {
+    const showFlyHint = (state) => {
         if (flyhintshown) {
             return;
         }
         flyhintshown = true;
         const touch = stage.classList.contains('vrroom-touch');
         const lines = [touch ? 'flyhinttouch' : 'flyhintdesktop'];
-        if (controls.getAllowedMovement().includes('noclip')) {
+        if (state === 'noclip') {
             lines.push(touch ? 'flyhintmoretouch' : 'flyhintmore');
         }
         lines.push('flyhintclose');
@@ -1890,28 +1929,35 @@ const run = (p) => {
         }).catch((error) => Log.debug(error));
     };
     /**
-     * Show the movement state: the HUD button (the state's word; its accessible name says what a
-     * press does), the touch up and down buttons, and root's data-vrroom-movement (for peers and tests).
+     * Show the movement state and the pace: the HUD button (the pace's word, or "Fly through walls"; its accessible name
+     * says what a press does), the touch up and down buttons, and root's data-vrroom-movement and data-vrroom-pace (for
+     * peers and tests).
      *
      * @param {string} state 'walk', 'fly' or 'noclip'.
+     * @param {string} [pace] 'walk', 'run' or 'fly'.
      */
-    const showMovement = (state) => {
+    const showMovement = (state, pace = controls.getPace()) => {
         root.dataset.vrroomMovement = state;
+        root.dataset.vrroomPace = pace;
         const flying = state !== 'walk';
+        // The word and picture: the state while flying, else the pace on foot.
+        const shown = flying ? state : pace;
         if (flypad) {
             flypad.classList.toggle('d-none', !flying || !stage.classList.contains('vrroom-touch'));
         }
         if (flytoggle) {
             // The state's picture: a walking figure, wings, or wings with a dashed wall (through walls).
             flytoggle.querySelectorAll('[data-movement-icon]').forEach((icon) => {
-                icon.classList.toggle('d-none', icon.dataset.movementIcon !== state);
+                icon.classList.toggle('d-none', icon.dataset.movementIcon !== shown);
             });
             flytoggle.setAttribute('aria-pressed', flying ? 'true' : 'false');
-            getString(STATEWORDS[state] || 'movewalk', 'vrroomruntime_builtin').then((word) => {
+            getString(STATEWORDS[shown] || 'movewalk', 'vrroomruntime_builtin').then((word) => {
                 if (flystate) {
                     flystate.textContent = word;
                 }
-                return getString(ACTIONWORDS[controls.nextMovement()] || 'movetowalk', 'vrroomruntime_builtin');
+                const next = controls.nextPace();
+                const flight = controls.getAllowedMovement().includes('noclip') ? 'noclip' : 'fly';
+                return getString(ACTIONWORDS[next === 'fly' ? flight : next] || 'movetowalk', 'vrroomruntime_builtin');
             }).then((action) => {
                 if (flyaction) {
                     flyaction.textContent = action;
@@ -1920,21 +1966,21 @@ const run = (p) => {
             }).catch((error) => Log.debug(error));
         }
         if (flying) {
-            showFlyHint();
+            showFlyHint(state);
         } else if (flyhint) {
             flyhint.close();
             flyhint = null;
         }
     };
-    // The toggle shows in walkable rooms whose activity allows flying.
+    // The pace button shows in every walkable room: walk and run always, fly when the activity allows it.
     const updateFlyToggle = () => {
         if (flytoggle) {
-            flytoggle.classList.toggle('d-none', isPanorama() || controls.getAllowedMovement().length < 2);
+            flytoggle.classList.toggle('d-none', isPanorama());
         }
     };
     if (flytoggle) {
         flytoggle.addEventListener('click', () => {
-            controls.cycleMovement();
+            controls.cyclePace();
             canvas.focus({preventScroll: true});
         });
     }
@@ -1958,10 +2004,13 @@ const run = (p) => {
     const vrFlyToggle = () => {
         if (controls.getMovement() === 'walk') {
             const allowed = controls.getAllowedMovement();
+            rememberPace('fly');
             controls.setMovement(allowed.includes('noclip') ? 'noclip' : 'fly', false);
             return;
         }
+        // Landing in a headset: back to the pace on foot the visitor had (running is kept for the screen).
         controls.setMovement('walk', false);
+        rememberPace(controls.getPace());
         const head = camera.getWorldPosition(new THREE.Vector3());
         const walkapi = currentWalk();
         let level = 0;
@@ -1976,6 +2025,10 @@ const run = (p) => {
             goHome();
         }
     };
+    // The chosen pace from the start: running at once; flying once the visitor is at a start point.
+    if (chosenpace === 'run') {
+        controls.setPace('run');
+    }
     showMovement(controls.getMovement());
     updateFlyToggle();
 
@@ -2303,6 +2356,18 @@ const run = (p) => {
     applyState();
     placeFirst(resume);
     director.arrive();
+    // A visitor who chose to fly takes off once the opening sweep (if any) is over.
+    const flyWhenSettled = () => {
+        if (stopped || chosenpace !== 'fly') {
+            return;
+        }
+        if (typeof director.isSweeping === 'function' && director.isSweeping()) {
+            setTimeout(flyWhenSettled, 200);
+            return;
+        }
+        resumePace();
+    };
+    flyWhenSettled();
 
     // Where zones are tested from: the walking position, or the head in VR and mixed reality (null: no zones now).
     // Flying too: the point is the flier's feet (the eye less 1.6 m; in VR the rig's floor under the head).

@@ -152,6 +152,14 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
         $data->stagevoice = (int)!empty($data->stagevoice ?? 1);
         // Dancing: backups made before the setting existed get it on (the default).
         $data->livedance = (int)!empty($data->livedance ?? 1);
+        // Flying: backups made before the setting existed keep how they moved (escape rooms walked only).
+        if (isset($data->allowfly)) {
+            $data->allowfly = (int)!empty($data->allowfly);
+        } else {
+            $graph = json_decode((string)($data->graphjson ?? ''), true);
+            $graphflies = is_array($graph) && in_array($graph['movement'] ?? null, ['fly', 'noclip'], true);
+            $data->allowfly = (int)(($data->template ?? '') !== 'escape' || $graphflies);
+        }
 
         $newitemid = $DB->insert_record('vrroom', $data);
         $this->apply_activity_instance($newitemid);

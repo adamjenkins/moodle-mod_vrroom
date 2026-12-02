@@ -30,6 +30,7 @@
         <FIELD NAME="presenters" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Who may change the slides on a room's screen in a live room: 0 those with mod/vrroom:present, 1 also anyone standing at the lectern."/>
         <FIELD NAME="stagevoice" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="1" SEQUENCE="false" COMMENT="In a live room, whether someone standing on one of the room's stages is heard by everyone in the room (1) or only nearby, like anywhere else (0)."/>
         <FIELD NAME="livedance" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="1" SEQUENCE="false" COMMENT="In a live room, whether people may dance (their avatar's moves) for the others to see (1) or not (0)."/>
+        <FIELD NAME="allowfly" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="1" SEQUENCE="false" COMMENT="Whether visitors may fly, also through walls (1), or walk and run only (0)."/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
       </FIELDS>

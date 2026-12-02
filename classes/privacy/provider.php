@@ -25,6 +25,7 @@ use core_privacy\local\request\transform;
 use core_privacy\local\request\userlist;
 use core_privacy\local\request\writer;
 use mod_vrroom\local\attempt\event_store;
+use mod_vrroom\local\launch\scene_formatter;
 use mod_vrroom\local\questions\usage;
 
 /**
@@ -45,7 +46,8 @@ class provider implements
     \core_privacy\local\request\plugin\provider,
     \core_privacy\local\request\user_preference_provider {
     /** @var string[] The user preferences VR room stores. */
-    private const PREFERENCES = ['mod_vrroom_controlsseen', 'mod_vrroom_invertx', 'mod_vrroom_inverty', 'mod_vrroom_locky'];
+    private const PREFERENCES = ['mod_vrroom_controlsseen', 'mod_vrroom_invertx', 'mod_vrroom_inverty', 'mod_vrroom_locky',
+        'mod_vrroom_movement'];
 
     /** @var string This component. */
     private const COMPONENT = 'mod_vrroom';
@@ -191,7 +193,7 @@ class provider implements
     }
 
     /**
-     * Export the user's VR room preferences (reversed and locked dragging, controls guide dismissed).
+     * Export the user's VR room preferences (reversed and locked dragging, controls guide dismissed, the chosen pace).
      *
      * @param int $userid the user
      * @return void
@@ -203,7 +205,8 @@ class provider implements
                 writer::export_user_preference(
                     self::COMPONENT,
                     $name,
-                    transform::yesno((bool)$value),
+                    $name === 'mod_vrroom_movement' ? get_string('pace_' . scene_formatter::pace((string)$value), self::COMPONENT)
+                        : transform::yesno((bool)$value),
                     get_string('privacy:metadata:preference:' . $name, self::COMPONENT)
                 );
             }

@@ -224,11 +224,8 @@ if ($envdef !== null) {
 }
 
 // How to move, beside its picture: the stairs of a room with more than one floor, and flying when
-// the activity allows it (the graph's "movement"; escape rooms walk only unless it says otherwise).
-$movegraph = json_decode((string)($vrroom->graphjson ?? ''), true);
-$movement = is_array($movegraph) && in_array($movegraph['movement'] ?? null, ['walk', 'fly', 'noclip'], true)
-    ? $movegraph['movement'] : ((string)($vrroom->template ?? '') === 'escape' ? 'walk' : 'noclip');
-$canfly = $movement !== 'walk';
+// the activity allows it ("Visitors may fly", then the graph's "movement").
+$canfly = \mod_vrroom\local\movement::most($vrroom) !== 'walk';
 $multilevel = $envdef !== null && !empty($envdef['walkurl']) && is_array($envdef['levels'] ?? null)
     && count($envdef['levels']) > 1;
 $howtomoreline = '';

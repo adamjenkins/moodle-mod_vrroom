@@ -512,6 +512,40 @@ final class instance_manager_test extends \advanced_testcase {
     }
 
     /**
+     * "Visitors may fly" is on by default, saved as 0 or 1 on update, and kept by an update without it.
+     */
+    public function test_allowfly_saved(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $module = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id, 'stationtitles' => 'Vase']);
+        $vrroom = $DB->get_record('vrroom', ['id' => $module->id], '*', MUST_EXIST);
+        $this->assertEquals(1, $vrroom->allowfly);
+        $this->assertSame('noclip', movement::most($vrroom));
+
+        $cm = get_coursemodule_from_instance('vrroom', $vrroom->id, $course->id, false, MUST_EXIST);
+        $data = self::form_data_for_update($vrroom, $cm);
+        $data->allowfly = '0';
+        instance_manager::update_instance($data);
+        $vrroom = $DB->get_record('vrroom', ['id' => $vrroom->id], '*', MUST_EXIST);
+        $this->assertEquals(0, $vrroom->allowfly);
+        $this->assertSame('walk', movement::most($vrroom));
+
+        // Without the field (an update from elsewhere) the stored value stays.
+        $data = self::form_data_for_update($vrroom, $cm);
+        unset($data->allowfly);
+        instance_manager::update_instance($data);
+        $this->assertEquals(0, $DB->get_field('vrroom', 'allowfly', ['id' => $vrroom->id]));
+
+        // Turned on again.
+        $data = self::form_data_for_update($DB->get_record('vrroom', ['id' => $vrroom->id], '*', MUST_EXIST), $cm);
+        $data->allowfly = '1';
+        instance_manager::update_instance($data);
+        $this->assertEquals(1, $DB->get_field('vrroom', 'allowfly', ['id' => $vrroom->id]));
+    }
+
+    /**
      * "Stage microphone" is on by default, saved as 0 or 1 on update, and kept by an update without the live fields.
      */
     public function test_stage_voice_saved(): void {

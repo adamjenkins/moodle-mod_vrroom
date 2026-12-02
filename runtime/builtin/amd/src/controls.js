@@ -39,6 +39,13 @@
  * Leaving flight settles the walker onto the walkable surface below (the walk mesh, else y = 0) at
  * a spot a person fits, else onHome. The position is always the feet (eye height below the eye).
  *
+ * The pace (0.2.6) is what a visitor chooses: 'walk' (WALK m/s, Shift doubles it), 'run' (always RUN times as fast,
+ * Shift adds RUNBOOST; click-to-walk routes go twice as fast) or 'fly' (the most flight the activity allows: through
+ * walls when it allows that, else with walls). R toggles running (landing first when flying), F toggles flying (back
+ * to the pace on foot it left), and the HUD button goes round walk, run, fly (cyclePace). onMovement(state, pace)
+ * is told of every change; onPaceChosen(pace) only of the visitor's own choices (keys, the HUD button), so the viewer
+ * remembers those as the user's preference and not a landing at a start point.
+ *
  * Click-to-walk follows a route: the navigation grid (nav.js) finds a path round the furniture, up
  * and down the stairs a walk mesh covers, and the walker follows its turning points at a speed that
  * grows gently with the path's length (ROUTE_SPEED to ROUTE_FAST over ROUTE_LONG metres; Shift doubles
@@ -147,9 +154,15 @@ const NEAR_MESH = 1;
 /** @var {string[]} Movement states, in G's cycle order. */
 const MOVEMENTS = ['walk', 'fly', 'noclip'];
 /** @var {number} Flying speed (m/s); Shift multiplies it by FLYBOOST (stays under the live snap speed of 8 m/s). */
-const FLY = 4;
+const FLY = 5;
 /** @var {number} Shift's flying speed factor. */
-const FLYBOOST = 1.75;
+const FLYBOOST = 1.5;
+/** @var {number} Running: walking speed times this (5 m/s), with or without Shift. */
+const RUN = 2;
+/** @var {number} Shift while running: a further factor (7.5 m/s, under the live snap speed of 8 m/s). */
+const RUNBOOST = 1.5;
+/** @var {string[]} The paces a visitor chooses from, in the HUD button's order. */
+const PACES = ['walk', 'run', 'fly'];
 /** @var {number} How far no-clip flight may leave the room's bounds on x and z (m). */
 const NOCLIP_GROW = 50;
 /** @var {number[]} Lowest and highest feet height of no-clip flight (m). */
@@ -277,11 +290,12 @@ export const motionLookAvailable = () => {
  * obstacles() → THREE.Mesh[] the walker may not pass through (walls, furniture), or none;
  * posts() → [{x, z, r, y0, y1}] upright round posts the walker stops at (station markers: the walker
  * stops RADIUS beyond r from the centre, so in front of the station), or none;
+ * onPaceChosen(pace) (the visitor chose a pace: R, F, G or cyclePace());
  * onZoom(factor) (wheel or pinch while walking is off: multiply the field of view by factor);
  * walkmesh() → the current room's walk API or null (flat floor at y = 0); onJump([x, y, z], yaw|null)
  * (a click on a walk-mesh floor that cannot be walked to: the caller fades and calls teleport, facing
  * yaw degrees when given; without it the walker is moved at once); onHome() (Home, or nowhere to land
- * after flight: back to the start); onMovement(state) (the movement state changed); flyUp, flyDown
+ * after flight: back to the start); onMovement(state, pace) (the movement state or the pace changed); flyUp, flyDown
  * (HTMLElements: touch buttons that fly up and down while flying); retarget([x, y, z]) → a view (see
  * walkToView) when a clicked floor point is at a station, so the walk ends at its viewing spot, or null;
  * walkclear() → metres the room's walk mesh is already cut back from its own geometry (paths then keep only the
@@ -294,7 +308,8 @@ export const motionLookAvailable = () => {
  *     getPosition(), getYaw(), setBounds(bounds), setInvert(x, y), setLockY(locked), setEnabled(enabled),
  *     setWalk(on), setPitchLimit(degrees), setMotionLook(on) → Promise<boolean>, isMotionLook(),
  *     walkToGoal(position, opts), walkToView(view, opts), inView(view), findViewPath(view), findPath(position, opts),
- *     floorAt(x, z, nearY), getRoute(), stopWalk(), click(ndc) (tests), detach()}
+ *     floorAt(x, z, nearY), getRoute(), stopWalk(), getPace(), setPace(pace), cyclePace(), nextPace(), click(ndc) (tests),
+ *     detach()}
  */
 export const attach = (camera, canvas, options = {}) => {
     const eye = Number.isFinite(options.eyeHeight) ? options.eyeHeight : 1.6;
@@ -375,6 +390,8 @@ export const attach = (camera, canvas, options = {}) => {
     // Movement state, the states allowed, the touch up/down input and a running settle after flight.
     let movement = 'walk';
     let allowed = MOVEMENTS.slice();
+    // Running (the pace on foot): kept while flying, so landing goes back to it.
+    let run = false;
     let flyrise = 0;
     let settle = null;
     // Paths round the furniture (made lazily, in idle time, per room).
@@ -1235,10 +1252,80 @@ export const attach = (camera, canvas, options = {}) => {
         if (next === 'walk' && was !== 'walk' && landing && enabled) {
             land();
         }
-        if (typeof options.onMovement === 'function') {
-            options.onMovement(movement);
-        }
+        tell();
         return movement;
+    };
+
+    /** Tell options.onMovement the state and the pace. */
+    const tell = () => {
+        if (typeof options.onMovement === 'function') {
+            options.onMovement(movement, getPace());
+        }
+    };
+
+    /**
+     * The pace: 'fly' while flying, else 'run' or 'walk'.
+     *
+     * @returns {string}
+     */
+    const getPace = () => (movement !== 'walk' ? 'fly' : (run ? 'run' : 'walk'));
+
+    /**
+     * The flight a pace of 'fly' means here: through walls when allowed, else with walls; '' when no flight is.
+     *
+     * @returns {string}
+     */
+    const flight = () => (allowed.includes('noclip') ? 'noclip' : (allowed.includes('fly') ? 'fly' : ''));
+
+    /**
+     * Choose a pace. 'fly' when the activity allows no flight (or walking is off) changes nothing.
+     *
+     * @param {string} pace 'walk', 'run' or 'fly'.
+     * @returns {string} the pace now
+     */
+    const setPace = (pace) => {
+        if (pace === 'fly') {
+            if (flight() && walk && movement === 'walk') {
+                setMovement(flight());
+            }
+            return getPace();
+        }
+        if (!PACES.includes(pace)) {
+            return getPace();
+        }
+        const changed = run !== (pace === 'run');
+        run = pace === 'run';
+        if (movement !== 'walk') {
+            setMovement('walk');
+        } else if (changed) {
+            tell();
+        }
+        return getPace();
+    };
+
+    /**
+     * The visitor chooses a pace (a key, the HUD button): options.onPaceChosen(pace) is told first, so a landing that
+     * finds no floor and goes back to the start point already knows the new choice; a 'fly' the activity does not
+     * allow is not told.
+     *
+     * @param {string} pace 'walk', 'run' or 'fly'.
+     * @returns {string} the pace now
+     */
+    const choosePace = (pace) => {
+        if ((pace !== 'fly' || (flight() && walk)) && typeof options.onPaceChosen === 'function') {
+            options.onPaceChosen(pace);
+        }
+        return setPace(pace);
+    };
+
+    /**
+     * The pace after this one in the HUD button's round (fly only when the activity allows it).
+     *
+     * @returns {string}
+     */
+    const nextPace = () => {
+        const list = PACES.filter((p) => p !== 'fly' || (flight() && walk));
+        return list[(list.indexOf(getPace()) + 1) % list.length] || 'walk';
     };
 
     /**
@@ -1526,7 +1613,7 @@ export const attach = (camera, canvas, options = {}) => {
         }
         const remaining = distance + route.after[route.index];
         const ease = Math.min(1, 0.35 + route.time / ROUTE_RAMP) * Math.min(1, 0.3 + remaining / ROUTE_SLOW);
-        const move = route.speed * (shift ? 2 : 1) * ease * step;
+        const move = route.speed * (shift || run ? 2 : 1) * ease * step;
         const reach = Math.min(distance, move);
         if (distance <= 0) {
             endRoute();
@@ -1640,7 +1727,7 @@ export const attach = (camera, canvas, options = {}) => {
             return;
         }
         if (forward !== 0 || right !== 0) {
-            const speed = WALK * (shift ? 2 : 1);
+            const speed = WALK * (run ? RUN * (shift ? RUNBOOST : 1) : (shift ? 2 : 1));
             const sin = Math.sin(yaw);
             const cos = Math.cos(yaw);
             const length = Math.max(1, Math.hypot(forward, right));
@@ -2385,7 +2472,19 @@ export const attach = (camera, canvas, options = {}) => {
             e.preventDefault();
         } else if (e.code === 'KeyG' && walk) {
             e.preventDefault();
-            setMovement(nextMovement());
+            const next = nextMovement();
+            if (typeof options.onPaceChosen === 'function') {
+                options.onPaceChosen(next !== 'walk' ? 'fly' : (run ? 'run' : 'walk'));
+            }
+            setMovement(next);
+        } else if (e.code === 'KeyR' && walk && !e.repeat) {
+            // Run on or off; flying, R lands and runs.
+            e.preventDefault();
+            choosePace(getPace() === 'run' ? 'walk' : 'run');
+        } else if (e.code === 'KeyF' && walk && !e.repeat) {
+            // Fly, or land back at the pace on foot.
+            e.preventDefault();
+            choosePace(movement === 'walk' ? 'fly' : (run ? 'run' : 'walk'));
         } else if (e.code === 'Home') {
             e.preventDefault();
             if (typeof options.onHome === 'function') {
@@ -3379,12 +3478,51 @@ export const attach = (camera, canvas, options = {}) => {
         },
 
         /**
-         * Go to the next allowed state (what G and the HUD button do).
+         * Go to the next allowed state (what G does).
          *
          * @returns {string} the state now
          */
         cycleMovement() {
             return setMovement(nextMovement());
+        },
+
+        /**
+         * The pace: 'walk', 'run' or 'fly'.
+         *
+         * @returns {string}
+         */
+        getPace() {
+            return getPace();
+        },
+
+        /**
+         * Choose a pace (see setPace): 'fly' takes off with the most flight the activity allows, 'walk' and 'run'
+         * land first when flying.
+         *
+         * @param {string} pace 'walk', 'run' or 'fly'.
+         * @returns {string} the pace now
+         */
+        setPace(pace) {
+            return setPace(pace);
+        },
+
+        /**
+         * Go to the next pace (what the HUD button does): walk, run, fly (when allowed), walk; the visitor's choice
+         * (options.onPaceChosen).
+         *
+         * @returns {string} the pace now
+         */
+        cyclePace() {
+            return choosePace(nextPace());
+        },
+
+        /**
+         * The pace the next cyclePace() goes to.
+         *
+         * @returns {string}
+         */
+        nextPace() {
+            return nextPace();
         },
 
         /**

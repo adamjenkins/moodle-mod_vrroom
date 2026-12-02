@@ -82,7 +82,13 @@ const FLOORSMOOTH = 0.12;
 const FLY_BUTTON = 5;
 
 /** Flying speed in VR (m/s), as controls.js. */
-const FLY_SPEED = 4;
+const FLY_SPEED = 5;
+
+/** The xr-standard thumbstick press: held while flying, it flies FLY_BOOST times as fast (Shift on a keyboard). */
+const STICK_BUTTON = 3;
+
+/** The thumbstick press's flying speed factor, as controls.js FLYBOOST. */
+const FLY_BOOST = 1.5;
 
 /** Thumbstick deflection under which a stick does not fly. */
 const STICK_DEAD = 0.15;
@@ -336,7 +342,8 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
 
     /**
      * Fly with the sticks: the left one along the left controller's pointing direction (and sideways),
-     * the right one's y up and down. Kept inside the flight box (see controls.js); no collisions.
+     * the right one's y up and down; pressing a stick in flies faster. Kept inside the flight box (see controls.js);
+     * no collisions.
      *
      * @param {Object} entry Controller entry.
      * @param {Object} gamepad Its Gamepad (xr-standard: thumbstick axes 2 and 3).
@@ -346,7 +353,8 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
     const flyStick = (entry, gamepad, left, dt) => {
         const x = Math.abs(gamepad.axes[2]) > STICK_DEAD ? gamepad.axes[2] : 0;
         const y = Math.abs(gamepad.axes[3]) > STICK_DEAD ? gamepad.axes[3] : 0;
-        const step = FLY_SPEED * Math.min(0.1, Math.max(0, dt));
+        const press = gamepad.buttons && gamepad.buttons.length > STICK_BUTTON ? gamepad.buttons[STICK_BUTTON] : null;
+        const step = FLY_SPEED * (press && press.pressed ? FLY_BOOST : 1) * Math.min(0.1, Math.max(0, dt));
         if (left) {
             if (!x && !y) {
                 return;

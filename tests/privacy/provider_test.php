@@ -121,14 +121,15 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
     }
 
     /**
-     * Metadata lists the tables, both subsystem links, the three drag preferences and the controls guide one.
+     * Metadata lists the tables, both subsystem links, the three drag preferences, the controls guide one and the pace.
      */
     public function test_get_metadata(): void {
         $collection = provider::get_metadata(new collection('mod_vrroom'));
         $names = array_map(fn($item) => $item->get_name(), $collection->get_collection());
         $this->assertEqualsCanonicalizing(['vrroom_attempts', 'vrroom_events', 'vrroom_decks', 'vrroom_packages',
             'core_question', 'core_xapi',
-            'mod_vrroom_controlsseen', 'mod_vrroom_invertx', 'mod_vrroom_inverty', 'mod_vrroom_locky'], $names);
+            'mod_vrroom_controlsseen', 'mod_vrroom_invertx', 'mod_vrroom_inverty', 'mod_vrroom_locky',
+            'mod_vrroom_movement'], $names);
 
         $fields = [];
         foreach ($collection->get_collection() as $item) {
@@ -157,13 +158,14 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
     }
 
     /**
-     * Only the drag preferences the user has set are exported, as yes/no.
+     * Only the preferences the user has set are exported: the drag ones as yes/no, the pace as its word.
      */
     public function test_export_user_preferences(): void {
         $student = $this->students[1];
         set_user_preference('mod_vrroom_invertx', 1, $student);
         set_user_preference('mod_vrroom_inverty', 0, $student);
         set_user_preference('mod_vrroom_locky', 1, $student);
+        set_user_preference('mod_vrroom_movement', 'run', $student);
         set_user_preference('mod_vrroom_invertx', 1, $this->students[2]);
 
         provider::export_user_preferences((int)$student->id);
@@ -171,6 +173,8 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $this->assertSame(get_string('yes'), $prefs->mod_vrroom_invertx->value);
         $this->assertSame(get_string('no'), $prefs->mod_vrroom_inverty->value);
         $this->assertSame(get_string('yes'), $prefs->mod_vrroom_locky->value);
+        // The pace is exported as its word, not as yes or no.
+        $this->assertSame(get_string('pace_run', 'mod_vrroom'), $prefs->mod_vrroom_movement->value);
         $this->assertSame(
             get_string('privacy:metadata:preference:mod_vrroom_invertx', 'mod_vrroom'),
             $prefs->mod_vrroom_invertx->description

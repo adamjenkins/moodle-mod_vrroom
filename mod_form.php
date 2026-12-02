@@ -29,6 +29,7 @@ require_once($CFG->dirroot . '/course/moodleform_mod.php');
 use mod_vrroom\local\grading\grader;
 use mod_vrroom\local\instance_manager;
 use mod_vrroom\local\live_settings;
+use mod_vrroom\local\movement;
 use mod_vrroom\local\packages\package_store;
 use mod_vrroom\local\questions\mode;
 use mod_vrroom\local\runtime\preflight;
@@ -165,6 +166,9 @@ class mod_vrroom_mod_form extends moodleform_mod {
 
         // This activity's own room and exhibit files, to download as they were uploaded.
         $this->add_package_downloads($mform);
+
+        // Flying (also through walls); running is always allowed.
+        $this->define_flying($mform, $name);
 
         // Live mode.
         $this->define_live_mode($mform);
@@ -484,6 +488,28 @@ class mod_vrroom_mod_form extends moodleform_mod {
             $errors['liverooms'] = get_string('errorliveroomsfixed', 'vrroom', live_settings::MAX_ROOMS);
         }
         return $errors;
+    }
+
+    /**
+     * "Visitors may fly", on by default (off for an escape room, which always has an exit), with a note when the
+     * activity's graph has a time limit or an exit a visitor could fly to through the walls.
+     *
+     * @param \MoodleQuickForm $mform The form.
+     * @param string|null $template The template shown.
+     * @return void
+     */
+    protected function define_flying(\MoodleQuickForm $mform, ?string $template): void {
+        $mform->addElement('advcheckbox', 'allowfly', get_string('allowfly', 'vrroom'), get_string('allowfly_label', 'vrroom'));
+        $mform->setDefault('allowfly', $template === 'escape' ? 0 : 1);
+        $mform->addHelpButton('allowfly', 'allowfly', 'vrroom');
+        $graphjson = $this->_instance ? (string)($this->current->graphjson ?? '') : '';
+        $reasons = movement::graph_reasons($graphjson, (string)$template);
+        if ($reasons) {
+            $mform->addElement('static', 'allowflywarning', '', \html_writer::div(
+                s(get_string('allowflywarning_' . implode('', $reasons), 'vrroom')),
+                'alert alert-warning mb-0'
+            ));
+        }
     }
 
     /**

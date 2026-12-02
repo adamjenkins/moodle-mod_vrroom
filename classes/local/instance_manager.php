@@ -82,6 +82,7 @@ final class instance_manager {
         $vrroom->presenters = self::clean_presenters($data->presenters ?? 0);
         $vrroom->stagevoice = empty($data->stagevoice) && isset($data->stagevoice) ? 0 : 1;
         $vrroom->livedance = empty($data->livedance) && isset($data->livedance) ? 0 : 1;
+        $vrroom->allowfly = empty($data->allowfly) && isset($data->allowfly) ? 0 : 1;
         $vrroom->customised = 0;
         $vrroom->timecreated = $now;
         $vrroom->timemodified = $now;
@@ -235,6 +236,10 @@ final class instance_manager {
             );
             $vrroom->livevideo = live_settings::clean_video($vrroom->livevideo ?? live_settings::DEFAULT_VIDEO);
         }
+        if (property_exists($data, 'allowfly')) {
+            $vrroom->allowfly = (int)!empty($data->allowfly);
+        }
+        $vrroom->allowfly = (int)!empty($vrroom->allowfly ?? 1);
         $vrroom->timemodified = time();
 
         $cmid = $data->coursemodule
@@ -264,6 +269,7 @@ final class instance_manager {
                     'presenters' => self::clean_presenters($vrroom->presenters ?? 0),
                     'stagevoice' => (int)!empty($vrroom->stagevoice ?? 1),
                     'livedance' => (int)!empty($vrroom->livedance ?? 1),
+                    'allowfly' => $vrroom->allowfly,
                     'timemodified' => $vrroom->timemodified,
                 ]);
             } else {
