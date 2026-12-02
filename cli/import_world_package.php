@@ -16,12 +16,13 @@
 
 /**
  * Import a world package (.vrpack of kind 'world') into an activity: one scene per room, a portal at each link, the
- * rooms' scene documents and the task graph when the world carries them (questions are not carried).
+ * rooms' scene documents, editor files and exhibits, and the task graph when the world carries them (questions are not
+ * carried).
  *
- * Usage: php mod/vrroom/cli/import_world_package.php --cmid=12 --file=/tmp/world.vrpack [--add] [--user=2]
+ * Usage: php mod/vrroom/cli/import_world_package.php --cmid=12 --file=/tmp/world.vrpack [--replace] [--user=2]
  *
- * By default the activity's rooms and tasks become the world's (refused once students have attempts); with --add the
- * world's rooms and tasks are added after the activity's.
+ * By default the world's rooms and tasks are added after the activity's. With --replace the activity's rooms, tasks
+ * and question links are discarded and become the world's (refused once students have attempts).
  *
  * @package    mod_vrroom
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -34,42 +35,32 @@ require(__DIR__ . '/../../../config.php');
 require_once($CFG->libdir . '/clilib.php');
 
 [$options, $unrecognised] = cli_get_params(
-    ['cmid' => 0, 'file' => '', 'add' => false, 'user' => 0, 'help' => false],
+    // --add is the default now, still taken so that older commands keep working.
+    ['cmid' => 0, 'file' => '', 'replace' => false, 'add' => false, 'user' => 0, 'help' => false],
     ['h' => 'help']
 );
+if ($unrecognised) {
+    cli_error('Unknown option: ' . implode(', ', $unrecognised) . ' (the world is added by default; --replace replaces)');
+}
+if (!empty($options['add']) && !empty($options['replace'])) {
+    cli_error('--add and --replace cannot both be given');
+}
 if ($options['help'] || (int)$options['cmid'] <= 0 || $options['file'] === '' || !is_readable($options['file'])) {
     echo "Import a world package (.vrpack) into an activity.\n\n"
         . "  --cmid=N     the activity's course module id\n"
         . "  --file=FILE  the world package\n"
-        . "  --add        add the world's rooms and tasks after the activity's (default: replace them)\n"
+        . "  --replace    discard the activity's rooms, tasks and question links and use the world's (default: add the\n"
+        . "               world's rooms and tasks after the activity's)\n"
         . "  --user=N     the user recorded as the rooms' uploader (default: the main administrator)\n";
     exit($options['help'] ? 0 : 1);
 }
-$cm = get_coursemodule_from_id('vrroom', (int)$options['cmid'], 0, false, MUST_EXIST);
-$vrroom = $DB->get_record('vrroom', ['id' => $cm->instance], '*', MUST_EXIST);
-$context = context_module::instance($cm->id);
-$userid = (int)$options['user'] ?: (int)get_admin()->id;
-$result = \mod_vrroom\local\packages\world_importer::import(
+$result = \mod_vrroom\local\packages\world_cli::import(
+    (int)$options['cmid'],
     $options['file'],
-    $vrroom,
-    $context,
-    $userid,
-    empty($options['add'])
+    !empty($options['replace']),
+    (int)$options['user'] ?: (int)get_admin()->id
 );
-foreach ($result['errors'] as $error) {
-    cli_writeln('Refused: ' . ($error['file'] !== '' ? $error['file'] : 'the package')
-        . ($error['key'] !== '' ? " [{$error['key']}]" : '') . ': ' . $error['message']);
+foreach ($result['lines'] as $line) {
+    cli_writeln($line);
 }
-foreach ($result['warnings'] as $warning) {
-    cli_writeln('Note: ' . ($warning['file'] !== '' ? $warning['file'] : 'the package')
-        . ($warning['key'] !== '' ? " [{$warning['key']}]" : '') . ': ' . $warning['message']);
-}
-if (!$result['ok']) {
-    exit(1);
-}
-if (empty($options['add'])) {
-    // The rooms the world replaced: only what the activity uses is kept (and backed up).
-    \mod_vrroom\local\packages\package_store::remove_unused((int)$vrroom->id);
-}
-cli_writeln('Imported ' . count($result['scenes']) . ' rooms: ' . implode(', ', array_keys($result['scenes'])));
-exit(0);
+exit($result['code']);

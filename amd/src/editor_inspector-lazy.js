@@ -172,7 +172,7 @@ export const applyPhysics = (scene, target, key, raw) => { // eslint-disable-lin
                 delete p.set;
                 return true;
             }
-            if (!finite || n < 1) {
+            if (!finite || n < 1 || n > 99999) {
                 return false;
             }
             const count = Math.floor(n);
@@ -511,8 +511,8 @@ const start = (container, model, context, str) => {
         const fixed = p.body === 'fixed';
         const scenecalm = isObject(scene.physics) && scene.physics.calm === true;
         const check = (id, label, path, checked) => field(id, label, path, 'physics', {ischeckbox: true, checked: checked});
-        const number = (id, label, path, value, step, min) => field(id, label, path, 'physics',
-            {isnumber: true, value: value, step: step, min: min});
+        const number = (id, label, path, value, step, min, max) => field(id, label, path, 'physics',
+            {isnumber: true, value: value, step: step, min: min, max: max});
         const select = (id, label, path, options) => field(id, label, path, 'physics', {isselect: true, options: options});
         list.push(select('physics-body', str.editorphysicsbody, 'physics.body', ['dynamic', 'fixed']
             .map((b) => option(b, str[`editorphysicsbody_${b}`], (b === 'fixed') === fixed))));
@@ -530,7 +530,8 @@ const start = (container, model, context, str) => {
         }
         const set = isObject(p.set) ? p.set : null;
         const count = set ? Math.max(1, Math.floor(Number(set.count)) || 1) : 1;
-        list.push(number('physics-set-count', str.editorphysicscount, 'physics.set.count', String(count), '1', '1'));
+        // At most 99999: a copy is named <id>#<n> when shared, n at most 5 digits (scene_validator::MAX_SET_COUNT).
+        list.push(number('physics-set-count', str.editorphysicscount, 'physics.set.count', String(count), '1', '1', '99999'));
         if (set) {
             const gap = Array.isArray(set.spacing) && set.spacing.length === 3 ? set.spacing[0] : SETGAP;
             list.push(number('physics-set-gap', str.editorphysicsgap, 'physics.set.gap', num(gap, SETGAP), '0.01'));

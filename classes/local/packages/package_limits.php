@@ -41,4 +41,26 @@ final class package_limits {
         'texture' => 4096,
         'texturebytes' => 268435456,
     ];
+
+    /**
+     * Whether a zip's entries overlap: the packed sizes of its entries add up to more than the file itself. Honest
+     * entries each have their own bytes, so they never do; a central directory that points many names at one packed
+     * entry does, and then every name unpacks the same bytes again (a zip bomb that the ratio of each entry misses).
+     * A safety check, not a limit on content.
+     *
+     * @param \ZipArchive $archive The open zip.
+     * @param int $size The zip file's size in bytes.
+     * @return bool
+     */
+    public static function overlapping(\ZipArchive $archive, int $size): bool {
+        $packed = 0;
+        for ($i = 0; $i < $archive->numFiles; $i++) {
+            $stat = $archive->statIndex($i, \ZipArchive::FL_UNCHANGED);
+            $packed += is_array($stat) ? max(0, (int)($stat['comp_size'] ?? 0)) : 0;
+            if ($packed > $size) {
+                return true;
+            }
+        }
+        return false;
+    }
 }

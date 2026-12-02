@@ -216,9 +216,9 @@ final class editor_manager_test extends \advanced_testcase {
         $this->assertSame((int)$fx->cm->id, $info['cmid']);
         $this->assertSame((int)$fx->course->id, $info['courseid']);
         $this->assertSame((int)$fx->context->id, $info['contextid']);
-        $this->assertSame(editor_manager::MAX_DOCUMENT_BYTES, $info['maxdocumentbytes']);
-        // No cap on rooms: the editor is not told one.
+        // No cap on rooms or on the document's size: the editor is not told one.
         $this->assertArrayNotHasKey('maxscenes', $info);
+        $this->assertArrayNotHasKey('maxdocumentbytes', $info);
         $this->assertSame(20 * 1048576, $info['maxbytes']);
         $this->assertSame(panorama::limits(), $info['panorama']);
         $this->assertSame(['logic' => true, 'questions' => true, 'packages' => true], $info['features']);
@@ -405,17 +405,18 @@ final class editor_manager_test extends \advanced_testcase {
     }
 
     /**
-     * Oversized documents, broken JSON and wrong schemas are refused.
+     * Broken JSON and wrong schemas are refused; a document past the old 2 MB bound is not refused for its size (the
+     * save has no size limit of its own: blank space around a bad document still gets the shape refusal, not a size one).
      */
     public function test_too_large_and_bad_json(): void {
         $fx = $this->setup_activity();
         $vrroom = $this->vrroom($fx);
 
         try {
-            editor_manager::save($fx->cm, $fx->context, $vrroom, str_repeat(' ', editor_manager::MAX_DOCUMENT_BYTES + 1));
-            $this->fail('An oversized document was accepted.');
+            editor_manager::save($fx->cm, $fx->context, $vrroom, str_repeat(' ', 2097153) . '[]');
+            $this->fail('A bad document was accepted.');
         } catch (\moodle_exception $e) {
-            $this->assertSame('erroreditortoolarge', $e->errorcode);
+            $this->assertSame('erroreditorinvalid', $e->errorcode);
         }
         foreach (['not json', '[]', '{"schema": "vrroom-editdoc/2"}', '"text"'] as $json) {
             try {
@@ -441,7 +442,7 @@ final class editor_manager_test extends \advanced_testcase {
 
         $broken = $document;
         $broken['scenes'] = [];
-        $this->assert_save_fails($fx, $broken, 'erroreditorinvalid', 'between 1 and 20 rooms');
+        $this->assert_save_fails($fx, $broken, 'erroreditorinvalid', 'at least 1 room');
 
         $broken = $document;
         $second = self::second_room($first, '1f5e7c2a-9b3d-4e8f-a1c6-5d2e0b7f3a99', 's-cellar');

@@ -40,8 +40,9 @@ use mod_vrroom\local\template\compiled_activity;
  * place already used (by the activity, or by an earlier room of the world) is renamed, and everything that names it
  * (portals, plates, doors, the task graph) follows. Questions are never carried: an answer-question objective keeps its
  * slot with no question chosen (one notice lists those tasks), and nothing is ever created in a question bank. A file
- * a scene names that neither the world nor the activity holds refuses the import; an exhibit neither holds is left out
- * with a notice, and refuses the import only when a task depends on it; a task naming anything else that is missing
+ * a scene names that neither the world nor the activity holds refuses the import; an exhibit the world does not carry
+ * is the activity's own, or a site library exhibit copied into the activity (as the room editor does), or else it is
+ * left out with a notice, and refuses the import only when a task depends on it; a task naming anything else that is missing
  * refuses the import, naming the task and the thing (check()).
  *
  * Two ways in: replace (the activity's rooms and tasks become the world's: a new activity, refused once students have
@@ -101,8 +102,11 @@ final class world_importer {
     /** @var array The world's editor files kept: [files/... path => the stored copy's file reference]. */
     private array $filemap = [];
 
-    /** @var int[] Item ids of the editor files kept (removed again when the import fails). */
-    private array $storeditems = [];
+    /** @var \stored_file[] The editor files kept, with their smaller copies (removed again when the import fails). */
+    private array $storedfiles = [];
+
+    /** @var int[] Exhibit packages copied from the site library for this import (removed again when it fails). */
+    private array $copies = [];
 
     /** @var array Exhibits left out (placed in a room, not in the world): [item id => its name]. */
     private array $leftout = [];
@@ -248,7 +252,8 @@ final class world_importer {
                 $all = array_merge($existing, $scenes);
                 // 3. Checked whole, as the room editor checks a save.
                 if (!$this->errors) {
-                    $this->check($all, $graph, $bindings, $context, $read['graph'] !== null ? $read['cleared'] : []);
+                    $before = instance_manager::get_scenes((int)$fresh->id);
+                    $this->check($all, $graph, $bindings, $context, self::question_tasks($read['graph']), $before);
                 }
                 if ($this->errors) {
                     $this->forget($stored, $context);
@@ -347,10 +352,17 @@ final class world_importer {
             $fs->delete_area_files($context->id, 'mod_vrroom', package_store::ACTIVITY_AREA, $id);
             $DB->delete_records('vrroom_packages', ['id' => $id]);
         }
-        foreach ($this->storeditems as $itemid) {
-            $fs->delete_area_files($context->id, 'mod_vrroom', editor_manager::ASSET_AREA, $itemid);
+        foreach ($this->copies as $id) {
+            $fs->delete_area_files($context->id, 'mod_vrroom', package_store::ACTIVITY_AREA, $id);
+            $DB->delete_records('vrroom_packages', ['id' => $id]);
         }
-        if ($stored) {
+        // Only the files this import stored: an item id is never emptied whole, so that a room editor upload that
+        // happened meanwhile is never touched.
+        foreach ($this->storedfiles as $file) {
+            panorama::delete_variants($file);
+            $file->delete();
+        }
+        if ($stored || $this->copies) {
             environment_registry::reset_caches();
         }
     }
@@ -566,7 +578,6 @@ final class world_importer {
             }
         }
         $fs = get_file_storage();
-        $itemid = editor_manager::next_asset_itemid($context);
         foreach ($read['files'] as $path => $file) {
             $filename = basename($path);
             $kind = isset($panoramas[$path]) ? 'panorama' : editor_manager::asset_kind($filename);
@@ -576,10 +587,15 @@ final class world_importer {
                     . '360° photos of the editor\'s types)');
                 continue;
             }
-            $stored = $fs->create_file_from_pathname(['contextid' => $context->id, 'component' => 'mod_vrroom',
-                'filearea' => editor_manager::ASSET_AREA, 'itemid' => $itemid, 'filepath' => '/', 'filename' => $filename,
-                'userid' => $userid], $file);
-            $this->storeditems[] = $itemid;
+            // The site's own limit for the room editor's files (Maximum model file size; a 360° photo's own, checked
+            // by panorama::check()), as for an upload in the editor.
+            if ($kind !== 'panorama' && (int)filesize($file) > editor_manager::get_max_bytes()) {
+                $max = display_size(editor_manager::get_max_bytes());
+                $this->fail($path, '', get_string('worldfiletoolarge', 'mod_vrroom', $max));
+                continue;
+            }
+            $stored = $this->store_file($context, $filename, $file, $userid);
+            $itemid = (int)$stored->get_itemid();
             $problem = null;
             if (isset($models[$path]) || $kind === 'model') {
                 if (!editor_manager::is_glb($stored)) {
@@ -596,12 +612,40 @@ final class world_importer {
             }
             if ($problem !== null) {
                 $this->fail($path, '', $problem);
-                $itemid++;
                 continue;
             }
             $this->filemap[$path] = ['area' => editor_manager::ASSET_AREA, 'itemid' => $itemid, 'filepath' => '/',
                 'filename' => $filename];
-            $itemid++;
+        }
+    }
+
+    /**
+     * Store one editor file under an item id of its own. The room editor's uploads do not take the editor lock, so the
+     * next item id is read again for each file, and a file that finds another beside it (an upload that took the same
+     * id meanwhile) moves on to the next id: an item id holds one upload.
+     *
+     * @param \context_module $context The activity's context.
+     * @param string $filename The file's name.
+     * @param string $file The extracted file.
+     * @param int $userid Who uploads it.
+     * @return \stored_file
+     */
+    private function store_file(\context_module $context, string $filename, string $file, int $userid): \stored_file {
+        $fs = get_file_storage();
+        $itemid = editor_manager::next_asset_itemid($context);
+        while (true) {
+            $record = ['contextid' => $context->id, 'component' => 'mod_vrroom', 'filearea' => editor_manager::ASSET_AREA,
+                'itemid' => $itemid, 'filepath' => '/', 'filename' => $filename, 'userid' => $userid];
+            if (!$fs->file_exists($context->id, 'mod_vrroom', editor_manager::ASSET_AREA, $itemid, '/', $filename)) {
+                $stored = $fs->create_file_from_pathname($record, $file);
+                $others = $fs->get_area_files($context->id, 'mod_vrroom', editor_manager::ASSET_AREA, $itemid, 'id', false);
+                if (count($others) === 1) {
+                    $this->storedfiles[] = $stored;
+                    return $stored;
+                }
+                $stored->delete();
+            }
+            $itemid = max($itemid + 1, editor_manager::next_asset_itemid($context));
         }
     }
 
@@ -658,13 +702,19 @@ final class world_importer {
                 if (isset($this->exhibitmap[$package])) {
                     $item['package'] = $this->exhibitmap[$package];
                 } else {
-                    $row = preg_match(scene_validator::PACKAGE_PATTERN, $package)
-                        ? package_store::get((int)substr($package, strlen(environment_registry::PACKAGE_PREFIX))) : null;
-                    if (!$row || (int)$row->vrroomid !== $vrroomid || $row->kind !== 'exhibit') {
+                    // As the room editor does: the activity's own exhibit, or one of the site library, copied into the
+                    // activity (editor_manager::pin_library_rooms()).
+                    $row = exhibit_view::package_of($package, $vrroomid);
+                    if (!$row) {
                         $name = is_string($item['name'] ?? null) && trim($item['name']) !== '' ? trim($item['name']) : $id;
                         $this->leftout[$id] = $name;
                         $this->advise($where, $id, get_string('worldexhibitleftout', 'mod_vrroom', $name));
                         continue;
+                    }
+                    if ((int)$row->vrroomid === 0) {
+                        $copy = $this->library_copy((int)$row->id, $vrroomid, $context);
+                        $this->exhibitmap[$package] = environment_registry::PACKAGE_PREFIX . $copy;
+                        $item['package'] = $this->exhibitmap[$package];
                     }
                 }
             }
@@ -688,6 +738,25 @@ final class world_importer {
             $scene['interactables'] = $kept;
         }
         return $scene;
+    }
+
+    /**
+     * The activity's copy of a site library exhibit (package_store::copy_to_activity(), as a room editor save makes it),
+     * noted for removal when the import fails unless the activity had it already.
+     *
+     * @param int $libraryid The library package.
+     * @param int $vrroomid The activity.
+     * @param \context_module $context The activity's context.
+     * @return int The copy's package id.
+     */
+    private function library_copy(int $libraryid, int $vrroomid, \context_module $context): int {
+        global $DB;
+        $before = $DB->get_fieldset_select('vrroom_packages', 'id', 'vrroomid = ?', [$vrroomid]);
+        $copy = package_store::copy_to_activity($libraryid, $vrroomid, $context);
+        if (!in_array($copy, array_map('intval', $before), true)) {
+            $this->copies[] = $copy;
+        }
+        return $copy;
     }
 
     /**
@@ -879,12 +948,19 @@ final class world_importer {
         if (isset($this->global[$id])) {
             return $this->global[$id];
         }
-        foreach ($this->global as $old => $new) {
-            if (str_starts_with($id, $old . '-')) {
-                return $new . substr($id, strlen($old));
+        // A real id of the world kept as it was ("lamp-shade" beside a renamed "lamp") is that thing, not a part.
+        if (isset($this->keptworld[$id])) {
+            return $id;
+        }
+        // An exhibit part or dialogue ending '<id>-<name>': the longest renamed id it starts with.
+        $best = null;
+        foreach (array_keys($this->global) as $old) {
+            $old = (string)$old;
+            if (str_starts_with($id, $old . '-') && ($best === null || strlen($old) > strlen($best))) {
+                $best = $old;
             }
         }
-        return $id;
+        return $best === null ? $id : $this->global[$best] . substr($id, strlen($best));
     }
 
     /**
@@ -1017,23 +1093,52 @@ final class world_importer {
     }
 
     /**
-     * Check the activity's rooms and tasks as they will be, as the room editor checks a save: every room, the set,
+     * The titles of a world's answer-question tasks: each needs its question chosen in the room editor (a world carries
+     * none, so each is imported with no question).
+     *
+     * @param array|null $graph The world's graph.
+     * @return string[]
+     */
+    private static function question_tasks(?array $graph): array {
+        $titles = [];
+        foreach (is_array($graph['objectives'] ?? null) ? $graph['objectives'] : [] as $objective) {
+            if (is_array($objective) && ($objective['type'] ?? null) === 'answer_question') {
+                $titles[] = is_string($objective['title'] ?? null) && $objective['title'] !== '' ? $objective['title']
+                    : (string)($objective['id'] ?? '');
+            }
+        }
+        return $titles;
+    }
+
+    /**
+     * Check the activity's rooms and tasks as they will be, with the room editor's own save checks
+     * (editor_manager::check_rooms(): the rooms, their files, text formats, start points and zones inside their room),
      * the graph, and that the tasks name only what the rooms hold. For an import:
      * - a task that names something left out or missing refuses the whole import, naming the task and the thing
      *   (worldmissing; worldmissingexhibit when it is an exhibit the world did not carry);
-     * - an answer-question task whose question link was cleared is no refusal: it is imported with no question, and
-     *   one notice lists every such task (worldquestionscleared);
+     * - an answer-question task is no refusal: it is imported with no question, and one notice lists every such task
+     *   (worldquestionscleared);
      * - an exhibit left out is a notice only (carried()), unless a task depends on it.
      *
      * @param array $scenes Every room of the activity.
      * @param array $graph The activity's graph.
      * @param array $bindings The activity's questions.
      * @param \context_module $context The activity's context.
-     * @param string[] $cleared Titles of the world's tasks whose question link was cleared.
+     * @param string[] $questiontasks Titles of the world's answer-question tasks.
+     * @param array $before The activity's rooms as stored before the import.
      */
-    private function check(array $scenes, array $graph, array $bindings, \context_module $context, array $cleared = []): void {
-        foreach (scene_validator::validate_set($scenes) as $error) {
-            $this->fail('', '', $error);
+    private function check(
+        array $scenes,
+        array $graph,
+        array $bindings,
+        \context_module $context,
+        array $questiontasks,
+        array $before
+    ): void {
+        try {
+            editor_manager::check_rooms($scenes, $context, $before);
+        } catch (\moodle_exception $e) {
+            $this->fail('', '', $e->getMessage());
         }
         foreach (graph_validator::validate($graph) as $error) {
             $this->fail('graph.json', '', $error);
@@ -1065,10 +1170,10 @@ final class world_importer {
                 : (is_string($missing) ? get_string('worldmissing', 'mod_vrroom', $missing) : '');
             $this->fail('graph.json', is_string($missing) ? $missing : '', trim($problem['message'] . ' ' . $why));
         }
-        if (!$this->errors && $cleared) {
+        if (!$this->errors && $questiontasks) {
             $this->advise('graph.json', '', get_string('worldquestionscleared', 'mod_vrroom', implode(', ', array_map(
                 fn($title) => '"' . $title . '"',
-                $cleared
+                $questiontasks
             ))));
         }
     }

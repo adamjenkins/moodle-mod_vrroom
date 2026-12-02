@@ -178,6 +178,7 @@ final class world_reader {
                 $scenes[$roomid] = $scene;
             }
         }
+        $this->unique_ids($scenes);
         $rooms = [];
         foreach ($roomids as $n => $roomid) {
             $rooms[$roomid] = $this->room($roomid, $roomfiles[$roomid] ?? [], $scenes[$roomid] ?? null, $workdir, $n);
@@ -229,6 +230,12 @@ final class world_reader {
         $archive = new \ZipArchive();
         if ($size === 0 || $archive->open($zip, \ZipArchive::RDONLY) !== true) {
             $this->fail('', '', 'is not a zip file (a .vrpack is an ordinary zip)');
+            return [];
+        }
+        if (package_limits::overlapping($archive, $size)) {
+            $archive->close();
+            $this->fail('', '', 'has entries that share their packed bytes (they add up to more than the file itself); '
+                . 'that is how zip bombs are made, and a real world never needs it');
             return [];
         }
         $entries = [];
@@ -290,10 +297,10 @@ final class world_reader {
         if (str_starts_with($name, 'files/')) {
             return self::good_file_path($name . '/x', true);
         }
-        if (preg_match('~^exhibits/pkg[1-9][0-9]{0,9}(/[a-z0-9][a-z0-9._-]*)?$~', $name) === 1) {
+        if (preg_match('~^exhibits/pkg[1-9][0-9]{0,9}(/[a-z0-9][a-z0-9._-]*)?\z~', $name) === 1) {
             return !str_contains($name, '..');
         }
-        return preg_match('~^rooms/[a-z0-9][a-z0-9-]{0,39}(/[a-z0-9][a-z0-9._-]*)?$~', $name) === 1
+        return preg_match('~^rooms/[a-z0-9][a-z0-9-]{0,39}(/[a-z0-9][a-z0-9._-]*)?\z~', $name) === 1
             && !str_contains($name, '..');
     }
 
@@ -328,7 +335,7 @@ final class world_reader {
             return true;
         }
         if ($segments[0] === 'exhibits') {
-            $exhibit = '~^exhibits/pkg[1-9][0-9]{0,9}/[A-Za-z0-9][A-Za-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)?$~';
+            $exhibit = '~^exhibits/pkg[1-9][0-9]{0,9}/[A-Za-z0-9][A-Za-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)?\z~';
             if (preg_match($exhibit, $name) !== 1) {
                 $this->fail($name, '', 'must be exhibits/pkg<number>/ then the exhibit\'s own files (as in an exhibit '
                     . 'package)');
@@ -337,13 +344,13 @@ final class world_reader {
             return true;
         }
         if ($segments[0] === 'scenes') {
-            if (count($segments) !== 2 || preg_match('/^[a-z0-9][a-z0-9-]{0,39}\.json$/', $segments[1]) !== 1) {
+            if (count($segments) !== 2 || preg_match('/^[a-z0-9][a-z0-9-]{0,39}\.json\z/', $segments[1]) !== 1) {
                 $this->fail($name, '', 'must be scenes/<room id>.json');
                 return false;
             }
             return true;
         }
-        $room = '~^rooms/[a-z0-9][a-z0-9-]{0,39}/[A-Za-z0-9][A-Za-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)?$~';
+        $room = '~^rooms/[a-z0-9][a-z0-9-]{0,39}/[A-Za-z0-9][A-Za-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)?\z~';
         if ($segments[0] !== 'rooms' || preg_match($room, $name) !== 1) {
             $this->fail($name, '', 'has a name a world may not use: rooms/<room id>/ then the room\'s own files (letters, '
                 . 'digits, dots, dashes and underscores, at most one folder deep), scenes/<room id>.json, or a root file');
@@ -376,7 +383,9 @@ final class world_reader {
             $count = 0;
             $toolong = false;
             while ($in && !feof($in)) {
-                $chunk = fread($in, 65536);
+                // A forged entry (its declared size not its real one) makes libzip warn while reading: it is refused
+                // below for its size, so the warning says nothing more.
+                $chunk = @fread($in, 65536);
                 if ($chunk === false) {
                     break;
                 }
@@ -594,6 +603,46 @@ final class world_reader {
     }
 
     /**
+     * Refuse two scene documents with the same scene id, or an id (start point, zone, prop or object) used in two rooms:
+     * what the tasks, portals and plates name would go to one of them without a word. An activity's rooms never share
+     * them (scene_validator::validate_set()), so a world made from one never does.
+     *
+     * @param array $scenes [room id => scene document]
+     */
+    private function unique_ids(array $scenes): void {
+        $sceneof = [];
+        $owner = [];
+        foreach ($scenes as $roomid => $scene) {
+            $name = "scenes/{$roomid}.json";
+            $sceneid = $scene['id'] ?? null;
+            if (is_string($sceneid)) {
+                if (isset($sceneof[$sceneid])) {
+                    $this->fail($name, 'id', "has the scene id \"{$sceneid}\" of scenes/{$sceneof[$sceneid]}.json too: "
+                        . 'each room\'s scene id must be its own');
+                } else {
+                    $sceneof[$sceneid] = $roomid;
+                }
+            }
+            foreach (['spawn', 'zones', 'props', 'interactables'] as $list) {
+                $seen = [];
+                foreach (is_array($scene[$list] ?? null) ? $scene[$list] : [] as $object) {
+                    $id = is_array($object) ? ($object['id'] ?? null) : null;
+                    if (!is_string($id) || isset($seen[$id])) {
+                        continue;
+                    }
+                    $seen[$id] = true;
+                    if (isset($owner[$id]) && $owner[$id] !== $roomid) {
+                        $this->fail($name, $list, "uses the id \"{$id}\", which scenes/{$owner[$id]}.json uses too: an id "
+                            . 'names one thing in one room');
+                    } else {
+                        $owner[$id] = $roomid;
+                    }
+                }
+            }
+        }
+    }
+
+    /**
      * A room: its files packed on their own as a room package and read by package_reader (every check a room package
      * gets). A room may have no files only when its scene document gives it surroundings of its own (a preset, an
      * installed pack's room, or a model or 360° photo under files/).
@@ -720,7 +769,7 @@ final class world_reader {
         if (($segments[0] ?? '') !== 'files' || !in_array($segments[1] ?? '', editor_manager::AREAS, true)) {
             return false;
         }
-        if (isset($segments[2]) && preg_match('/^(0|[1-9][0-9]{0,9})$/', $segments[2]) !== 1) {
+        if (isset($segments[2]) && preg_match('/^(0|[1-9][0-9]{0,9})\z/', $segments[2]) !== 1) {
             return false;
         }
         if (!$folder && count($segments) < 4) {
@@ -822,8 +871,14 @@ final class world_reader {
             if (!is_array($objective) || ($objective['type'] ?? null) !== 'answer_question') {
                 continue;
             }
+            $carried = false;
             foreach (self::QUESTION_KEYS as $key) {
+                $carried = $carried || array_key_exists($key, $objective);
                 unset($graph['objectives'][$i][$key]);
+            }
+            if (!$carried) {
+                // It named no question: nothing was cleared (it needs a question chosen all the same, as any new task).
+                continue;
             }
             $cleared[] = is_string($objective['title'] ?? null) && $objective['title'] !== '' ? $objective['title']
                 : (string)($objective['id'] ?? '');

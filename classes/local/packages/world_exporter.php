@@ -81,7 +81,7 @@ final class world_exporter {
             $used[$roomid] = true;
             $roomof[(string)$scene['id']] = $roomid;
             $rooms[] = ['id' => $roomid, 'title' => (string)$scene['name']];
-            $note = self::add_surroundings($zip, "rooms/{$roomid}/", $scene, $work, $version);
+            $note = self::add_surroundings($zip, "rooms/{$roomid}/", $scene, $work, $version, $vrroomid);
             if ($note !== null) {
                 $notes[] = $note;
                 $scene = self::in_hall($scene);
@@ -90,7 +90,7 @@ final class world_exporter {
             foreach (self::add_files($zip, $scene, $context, $work) as $missing) {
                 $notes[] = "Room {$roomid} ({$scene['name']}) names a file the activity no longer has: {$missing}";
             }
-            foreach (self::add_exhibits($zip, $scene, $work, $exhibits) as $id => $name) {
+            foreach (self::add_exhibits($zip, $scene, $work, $exhibits, $vrroomid) as $id => $name) {
                 $notes[] = "Exhibit \"{$name}\" ({$id}) in room {$roomid} is not in the world: its exhibit file is missing "
                     . 'from the activity, so it is left out where the world is imported.';
             }
@@ -115,8 +115,15 @@ final class world_exporter {
         }
         $graph = json_decode((string)$vrroom->graphjson, true);
         if (is_array($graph) && $graph !== []) {
-            [$graph, $cleared] = world_reader::clear_questions($graph);
-            foreach ($cleared as $title) {
+            // The activity's questions are its bindings (vrroom_slots), never in the graph; every answer-question task
+            // needs its question chosen again where the world is imported.
+            [$graph] = world_reader::clear_questions($graph);
+            foreach (is_array($graph['objectives'] ?? null) ? $graph['objectives'] : [] as $objective) {
+                if (!is_array($objective) || ($objective['type'] ?? null) !== 'answer_question') {
+                    continue;
+                }
+                $title = is_string($objective['title'] ?? null) && $objective['title'] !== '' ? $objective['title']
+                    : (string)($objective['id'] ?? '');
                 $notes[] = "The task \"{$title}\" answers a question: questions are not carried, so choose its question "
                     . 'again in the room editor after importing.';
             }
@@ -233,9 +240,10 @@ final class world_exporter {
      * @param array $scene The scene.
      * @param string $work A directory for the files copied out of the file pool.
      * @param array $done Exhibits written so far: [pkg<n> => true], added to.
-     * @return array The exhibits left out (their package is gone): [item id => name].
+     * @param int $vrroomid The activity (only its own exhibits and the site library's are written).
+     * @return array The exhibits left out (their package is gone, or is not the activity's): [item id => name].
      */
-    private static function add_exhibits(\ZipArchive $zip, array $scene, string $work, array &$done): array {
+    private static function add_exhibits(\ZipArchive $zip, array $scene, string $work, array &$done, int $vrroomid): array {
         $leftout = [];
         foreach (is_array($scene['interactables'] ?? null) ? $scene['interactables'] : [] as $item) {
             if (($item['kind'] ?? null) !== 'exhibit') {
@@ -245,9 +253,8 @@ final class world_exporter {
             if (isset($done[$package])) {
                 continue;
             }
-            $row = preg_match(\mod_vrroom\local\scene\scene_validator::PACKAGE_PATTERN, $package)
-                ? package_store::get((int)substr($package, strlen(environment_registry::PACKAGE_PREFIX))) : null;
-            if (!$row || $row->kind !== 'exhibit') {
+            $row = exhibit_view::package_of($package, $vrroomid);
+            if (!$row) {
                 $leftout[(string)($item['id'] ?? '')] = (string)($item['name'] ?? $package);
                 continue;
             }
@@ -286,6 +293,7 @@ final class world_exporter {
      * @param array $scene The scene.
      * @param string $work A directory for the files copied out of the file pool.
      * @param string $version The world's version (an exported installed room takes it).
+     * @param int $vrroomid The activity (only its own room files and the site library's are written).
      * @return string|null A note when the room cannot be carried.
      */
     private static function add_surroundings(
@@ -293,7 +301,8 @@ final class world_exporter {
         string $prefix,
         array $scene,
         string $work,
-        string $version
+        string $version,
+        int $vrroomid
     ): ?string {
         $environment = is_array($scene['environment'] ?? null) ? $scene['environment'] : [];
         $type = $environment['type'] ?? null;
@@ -306,7 +315,7 @@ final class world_exporter {
         $room = (string)($environment['room'] ?? '');
         if (str_starts_with($pack, environment_registry::PACKAGE_PREFIX)) {
             $row = package_store::get((int)substr($pack, strlen(environment_registry::PACKAGE_PREFIX)));
-            if (!$row || $row->kind !== 'room') {
+            if (!$row || $row->kind !== 'room' || !in_array((int)$row->vrroomid, [$vrroomid, 0], true)) {
                 return "Room {$name}'s room file is missing from the activity; it is written in a built-in hall";
             }
             self::add_package_files($zip, $row, $prefix, $work);

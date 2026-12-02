@@ -25,7 +25,7 @@
 defined('MOODLE_INTERNAL') || die();
 
 $plugin->component = 'vrroomruntime_builtin';
-$plugin->version = 2026120200;
+$plugin->version = 2026120201;
 $plugin->release = '0.2.5';
 $plugin->maturity = MATURITY_BETA;
 $plugin->requires = 2026042000;

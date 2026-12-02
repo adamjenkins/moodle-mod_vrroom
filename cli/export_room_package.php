@@ -47,13 +47,11 @@ if ($options['help'] || !$usable || $options['out'] === '') {
     exit($options['help'] ? 0 : 1);
 }
 if ($world) {
-    $cm = get_coursemodule_from_id('vrroom', (int)$options['cmid'], 0, false, MUST_EXIST);
-    $result = \mod_vrroom\local\packages\world_exporter::export((int)$cm->instance, $options['out'], $options['version']);
-    cli_writeln($result['message']);
-    foreach ($result['notes'] as $note) {
-        cli_writeln('Note: ' . $note);
+    $result = \mod_vrroom\local\packages\world_cli::export((int)$options['cmid'], $options['out'], $options['version']);
+    foreach ($result['lines'] as $line) {
+        cli_writeln($line);
     }
-    exit($result['ok'] ? 0 : 1);
+    exit($result['code']);
 }
 [$pack, $room] = explode('/', $options['room'], 2);
 $result = \mod_vrroom\local\packages\room_exporter::export($pack, $room, $options['out'], $options['version']);

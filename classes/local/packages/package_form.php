@@ -95,6 +95,13 @@ final class package_form {
                 $errors[$field] = get_string('packageworldnothere', 'mod_vrroom');
                 return null;
             }
+            // A world replaces the activity's rooms and tasks: never once students have attempts (said here, in the
+            // form, rather than as an error page when it is saved).
+            $vrroomid = (int)($data['instance'] ?? 0);
+            if ($vrroomid > 0 && \mod_vrroom\local\instance_manager::has_attempts($vrroomid)) {
+                $errors[$field] = get_string('worldhasattempts', 'mod_vrroom');
+                return null;
+            }
             $world = world_reader::read($zip, make_request_directory());
             if (!$world['ok']) {
                 $errors[$field] = self::describe($world['errors']);

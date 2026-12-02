@@ -650,4 +650,58 @@ JSON
         $this->assertFalse(scene_validator::inside_bounds([0, 0], $bounds));
         $this->assertFalse(scene_validator::inside_bounds([0, 0, INF], $bounds));
     }
+
+    /**
+     * A physical thing's settings (I3, I2): what is refused, each by its own message, and the format's own bounds (a set
+     * of at most 99,999 copies, its last copy within 1000 m, numbers within a 32-bit float). The prop p-1 stands at
+     * [-4.5, 0.5, 9].
+     *
+     * @return array
+     */
+    public static function physics_provider(): array {
+        $f32 = 'the largest 32-bit float the physics engine computes with';
+        return [
+            'mass 0' => [['mass' => 0], 'mass must be a number greater than 0'],
+            'bounce 2' => [['bounce' => 2], 'bounce must be a number from 0 to 1'],
+            'set.count 0' => [['set' => ['count' => 0]], 'set.count must be a whole number of 1 or more'],
+            'physics a list' => [[1, 2], 'physics must be an object'],
+            'plate opens a missing id' => [['body' => 'fixed', 'plate' => ['weight' => 1, 'opens' => ['nowhere']]],
+                'plate.opens names no interactable or prop of this scene'],
+            'set.count above the copy-key bound' => [['set' => ['count' => 100000, 'spacing' => [0, 0, 0]]],
+                'copy-key format\'s bound'],
+            'last copy beyond 1000 m' => [['set' => ['count' => 2000, 'spacing' => [1, 0, 0]]], 'coordinate bound'],
+            'mass beyond a 32-bit float' => [['mass' => 1e39], 'mass is too large'],
+            'friction beyond a 32-bit float' => [['friction' => 1e39], $f32],
+            'fillmass beyond a 32-bit float' => [['container' => ['fillmass' => 1e39]], 'fillmass is too large'],
+            'plate weight beyond a 32-bit float' => [['body' => 'fixed', 'plate' => ['weight' => 1e39, 'opens' => []]],
+                'plate.weight is too large'],
+        ];
+    }
+
+    /**
+     * Each refused physical setting is refused with its message.
+     *
+     * @param array $physics The prop's physics.
+     * @param string $message What the refusal says.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('physics_provider')]
+    public function test_physics_refused(array $physics, string $message): void {
+        $scene = self::valid_scene();
+        $scene['props'][0]['physics'] = $physics;
+        $errors = implode("\n", scene_validator::validate($scene));
+        $this->assertStringContainsString($message, $errors);
+    }
+
+    /**
+     * Settings within the bounds are valid: 99,999 copies whose last stands within 1000 m, a plate opening a prop, a
+     * container, numbers up to a 32-bit float's largest.
+     */
+    public function test_physics_valid(): void {
+        $scene = self::valid_scene();
+        $scene['props'][0]['physics'] = ['body' => 'dynamic', 'mass' => 3.4e38, 'friction' => 0.5, 'bounce' => 1,
+            'set' => ['count' => 99999, 'spacing' => [0.01, 0, 0]], 'container' => ['capacity' => 3, 'fillmass' => 2]];
+        $scene['props'][] = ['id' => 'p-2', 'shape' => 'box', 'position' => [0, 0, 0], 'size' => [1, 0.1, 1],
+            'physics' => ['body' => 'fixed', 'plate' => ['weight' => 2, 'opens' => ['p-1']]]];
+        $this->assertSame([], scene_validator::validate($scene));
+    }
 }

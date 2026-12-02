@@ -167,6 +167,12 @@ final class package_reader {
             $this->fail('', '', 'is not a zip file (a .vrpack is an ordinary zip)');
             return [];
         }
+        if (package_limits::overlapping($archive, $size)) {
+            $archive->close();
+            $this->fail('', '', 'has entries that share their packed bytes (they add up to more than the file itself); '
+                . 'that is how zip bombs are made, and a real package never needs it');
+            return [];
+        }
         $entries = [];
         $seen = [];
         for ($i = 0; $i < $archive->numFiles; $i++) {
@@ -291,7 +297,9 @@ final class package_reader {
             $count = 0;
             $toolong = false;
             while ($in && !feof($in)) {
-                $chunk = fread($in, 65536);
+                // A forged entry (its declared size not its real one) makes libzip warn while reading: it is refused
+                // below for its size, so the warning says nothing more.
+                $chunk = @fread($in, 65536);
                 if ($chunk === false) {
                     break;
                 }

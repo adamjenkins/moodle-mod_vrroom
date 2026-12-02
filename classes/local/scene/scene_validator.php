@@ -77,6 +77,18 @@ final class scene_validator {
     public const PHYSICS_SHAPES = ['box', 'sphere', 'cylinder'];
     /** @var string Pattern of what a source gives (a word: water, sand ...). */
     public const PHYSICS_SOURCE_PATTERN = '/^[a-z][a-z0-9_-]{0,31}$/';
+    /**
+     * @var int Most things in a set: a copy is named <id>#<n> on the wire, n at most 5 digits (runtime/builtin
+     * live/codec.js BODY_KEY), so a larger set could not be shared. A format bound, not a limit on content.
+     */
+    public const MAX_SET_COUNT = 99999;
+    /** @var float The coordinate bound in metres: positions beyond it are not shared (live/codec.js LIMITS.maxcoord). */
+    public const MAX_COORDINATE = 1000.0;
+    /**
+     * @var float The largest number a physical setting may be: the physics engine (Rapier 0.21, rapier3d-compat)
+     * computes in 32-bit floats, whose largest finite value is about 3.4e38. A format bound.
+     */
+    public const MAX_FLOAT32 = 3.4e38;
     /** @var string[] Prop shapes. */
     public const PROP_SHAPES = ['box', 'cylinder', 'sphere'];
     /** @var string[] Shapes of a grabbable without a model file. */
@@ -318,7 +330,7 @@ final class scene_validator {
                 $errors[] = "{$where}.color must be a #rrggbb colour";
             }
             if (array_key_exists('physics', $prop)) {
-                $physical[] = [$prop['physics'], "{$where}.physics"];
+                $physical[] = [$prop['physics'], "{$where}.physics", $prop['position'] ?? null];
             }
         }
 
@@ -384,7 +396,7 @@ final class scene_validator {
                 if (!in_array($kind, self::PHYSICAL_KINDS, true)) {
                     $errors[] = "{$where}.physics is only for " . implode(', ', self::PHYSICAL_KINDS);
                 } else {
-                    $physical[] = [$item['physics'], "{$where}.physics"];
+                    $physical[] = [$item['physics'], "{$where}.physics", $item['position'] ?? null];
                 }
             }
             switch ($kind) {
@@ -470,8 +482,8 @@ final class scene_validator {
                 $openable[$prop['id']] = true;
             }
         }
-        foreach ($physical as [$physics, $where]) {
-            self::validate_physics($physics, $where, $openable, $errors);
+        foreach ($physical as [$physics, $where, $position]) {
+            self::validate_physics($physics, $where, $openable, $errors, $position);
         }
 
         return $errors;
@@ -479,14 +491,16 @@ final class scene_validator {
 
     /**
      * Check a physical thing's settings (runtime/builtin physics.js settingsOf()): the format only; no limits beyond what
-     * the numbers must be to mean anything (a mass above 0, a bounce from 0 to 1).
+     * the numbers must be to mean anything (a mass above 0, a bounce from 0 to 1) and the format's own bounds (a 32-bit
+     * float for the engine, MAX_SET_COUNT copies in a set, every copy within MAX_COORDINATE).
      *
      * @param mixed $physics The item's or prop's physics.
      * @param string $where Where it is, for the messages.
      * @param array $openable Ids a plate may open => true.
      * @param array $errors Errors, appended to.
+     * @param mixed $position The thing's position (where a set's first copy stands).
      */
-    private static function validate_physics($physics, string $where, array $openable, array &$errors): void {
+    private static function validate_physics($physics, string $where, array $openable, array &$errors, $position = null): void {
         if (!is_array($physics) || ($physics !== [] && array_is_list($physics))) {
             $errors[] = "{$where} must be an object";
             return;
@@ -497,11 +511,16 @@ final class scene_validator {
         if (array_key_exists('shape', $physics) && !in_array($physics['shape'], self::PHYSICS_SHAPES, true)) {
             $errors[] = "{$where}.shape must be one of " . implode(', ', self::PHYSICS_SHAPES);
         }
+        $float32 = ' (at most ' . self::MAX_FLOAT32 . ', the largest 32-bit float the physics engine computes with)';
         if (array_key_exists('mass', $physics) && (!self::is_number($physics['mass']) || $physics['mass'] <= 0)) {
             $errors[] = "{$where}.mass must be a number greater than 0";
+        } else if (array_key_exists('mass', $physics) && $physics['mass'] > self::MAX_FLOAT32) {
+            $errors[] = "{$where}.mass is too large" . $float32;
         }
         if (array_key_exists('friction', $physics) && (!self::is_number($physics['friction']) || $physics['friction'] < 0)) {
             $errors[] = "{$where}.friction must be a number of 0 or more";
+        } else if (array_key_exists('friction', $physics) && $physics['friction'] > self::MAX_FLOAT32) {
+            $errors[] = "{$where}.friction is too large" . $float32;
         }
         if (
             array_key_exists('bounce', $physics)
@@ -516,10 +535,24 @@ final class scene_validator {
         }
         if (array_key_exists('set', $physics)) {
             $set = $physics['set'];
-            if (!is_array($set) || !is_int($set['count'] ?? null) || $set['count'] < 1) {
+            if (!is_array($set) || ($set !== [] && array_is_list($set)) || !is_int($set['count'] ?? null) || $set['count'] < 1) {
                 $errors[] = "{$where}.set.count must be a whole number of 1 or more";
-            } else if (array_key_exists('spacing', $set)) {
-                self::check_vector($set['spacing'], "{$where}.set.spacing", $errors);
+            } else if ($set['count'] > self::MAX_SET_COUNT) {
+                $errors[] = "{$where}.set.count must be at most " . self::MAX_SET_COUNT . ' (the copies are named <id>#1 to '
+                    . '<id>#' . self::MAX_SET_COUNT . ' when shared: the copy-key format\'s bound)';
+            } else if (!array_key_exists('spacing', $set) || self::check_vector($set['spacing'], "{$where}.set.spacing", $errors)) {
+                // The set reaches position + spacing x count (physics.js: its copies stand up to spacing x (count - 1),
+                // and the physics region is grown to spacing x count), which must be where positions can be shared.
+                $spacing = $set['spacing'] ?? [0.1, 0, 0];
+                $from = is_array($position) && array_is_list($position) && count($position) === 3 ? $position : [0, 0, 0];
+                foreach ([0, 1, 2] as $axis) {
+                    $last = (float)($from[$axis] ?? 0) + (float)$spacing[$axis] * $set['count'];
+                    if (abs($last) > self::MAX_COORDINATE) {
+                        $errors[] = "{$where}.set: its last copy is more than " . self::MAX_COORDINATE . ' m from the '
+                            . 'centre (the coordinate bound of shared positions): use fewer copies or less spacing';
+                        break;
+                    }
+                }
             }
         }
         if (array_key_exists('container', $physics)) {
@@ -535,6 +568,8 @@ final class scene_validator {
                         && (!self::is_number($container['fillmass']) || $container['fillmass'] < 0)
                 ) {
                     $errors[] = "{$where}.container.fillmass must be a number of 0 or more";
+                } else if (array_key_exists('fillmass', $container) && $container['fillmass'] > self::MAX_FLOAT32) {
+                    $errors[] = "{$where}.container.fillmass is too large" . $float32;
                 }
             }
         }
@@ -552,6 +587,8 @@ final class scene_validator {
             }
             if (!self::is_number($plate['weight'] ?? null) || $plate['weight'] < 0) {
                 $errors[] = "{$where}.plate.weight must be a number of 0 or more (kg)";
+            } else if ($plate['weight'] > self::MAX_FLOAT32) {
+                $errors[] = "{$where}.plate.weight is too large" . $float32;
             }
             $opens = $plate['opens'] ?? [];
             if (!is_array($opens) || !array_is_list($opens)) {

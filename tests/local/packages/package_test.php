@@ -444,6 +444,37 @@ final class package_test extends \advanced_testcase {
         $this->assertStringContainsString('compressed more than', $this->refusal($zip));
     }
 
+    /**
+     * A zip bomb by overlap (I1): fifty central directory names pointing at one stored entry. Each entry's ratio is 1, so
+     * only the sum of the packed sizes (more than the file itself) shows it; nothing is unpacked.
+     */
+    public function test_overlapping_entries_refused(): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/mod/vrroom/tests/fixtures/raw_zip.php');
+        $zip = make_request_directory() . '/overlap.vrpack';
+        raw_zip::overlapping($zip, array_map(fn($n) => "media/copy{$n}.jpg", range(1, 50)));
+        $this->assertLessThan(50 * 4096, filesize($zip));
+        $work = make_request_directory();
+        $read = package_reader::read($zip, $work);
+        $this->assertFalse($read['ok']);
+        $this->assertStringContainsString('share their packed bytes', $this->refusal($zip));
+        $this->assertSame([], array_diff(scandir($work), ['.', '..']));
+    }
+
+    /**
+     * Two entries of the same name, and an entry whose declared size is not its real one (written byte by byte: ZipArchive
+     * makes neither), are refused.
+     */
+    public function test_duplicate_and_forged_size_refused(): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/mod/vrroom/tests/fixtures/raw_zip.php');
+        $zip = make_request_directory() . '/twice.vrpack';
+        raw_zip::write($zip, [['package.json', '{}'], ['package.json', '{}']]);
+        $this->assertStringContainsString('is in the package twice', $this->refusal($zip));
+        raw_zip::write($zip, [['package.json', '{"a":1}']], [['package.json', 0, 20]]);
+        $this->assertStringContainsString('unpacks to a different size', $this->refusal($zip));
+    }
+
     public function test_compressed_glb_refused_with_fix(): void {
         $path = make_request_directory() . '/draco.glb';
         file_put_contents($path, self::glb(['asset' => ['version' => '2.0'],

@@ -5,7 +5,8 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
-For 0.2.6. Version 2026120201 (a new column; the release string is unchanged until the release).
+For 0.2.6. Version 2026120202 (2026120201 added a column; 2026120202 makes sites pick up the new strings and
+JavaScript; `vrroomruntime_builtin` 2026120201). The release string is unchanged until the release.
 
 ### Added
 - Running and a simpler way to fly (owner, 2026-12-02: "walking is incredibly bloody slow ... toggle it into fly and fly
@@ -44,6 +45,13 @@ For 0.2.6. Version 2026120201 (a new column; the release string is unchanged unt
   resets when the room is empty; a teacher has "Reset this room's puzzle" (`canresetroom`). Characters turn to the
   same person for everyone (whoever talks to them, else the nearest within 3 m); what they say stays private. With an
   older companion the room is not shared and says so once.
+  After an independent review: a newcomer (whatever its peer id) and an away browser are passed over by the shared
+  driver rule until ready, so a newcomer takes the room before it may drive; at most 3 world messages a turn, packed by
+  their encoded size, with holds and state in parts when long; a full snapshot as soon as someone comes in; holds of
+  someone who left are given back; grabs within 4 m and at most two at once, holds kept near the holder; talk and
+  gestures only for the room's characters, from their talker; no `fill` intent; a reset puts things back where they
+  started (`physics.load(..., {restart: true})`) and is announced to everyone when it happens; a manager inside an
+  attempt is told to reset from Preview. The mesh gives world messages their own share of a peer's state messages.
 - The list view says that a plate is done in the 3D room only, and offers no button for it.
 - The room editor edits physical things (inspector: body, shape, mass, calm, carrying, sets and their spacing, container,
   source, plate weight and the doors it opens; the existing Duplicate copies a whole set) and warns the maker when a
@@ -56,11 +64,18 @@ For 0.2.6. Version 2026120201 (a new column; the release string is unchanged unt
   under the editor's lock, renaming clashing ids and everything that points at them; links become portals. Question
   links are cleared on export and imported unlinked, with a notice; a task naming something left out refuses the import
   and names it. Nothing about people is ever exported. `cli/export_room_package.php --world --cmid=N` writes one;
-  `cli/import_world_package.php` reads one. Backup and restore needed no change.
+  `cli/import_world_package.php` reads one (adding its rooms; `--replace` replaces the activity's). Backup and restore
+  needed no change. After an independent review: a zip whose entries overlap (more packed bytes than the file) is
+  refused by both readers before anything is unpacked; two rooms with the same id, or one id in two rooms, are refused;
+  a world's editor files are within the site's `maxmodelsize`; the import and the editor's save share one check
+  (`editor_manager::check_rooms()`); a library exhibit a world names is copied in as the editor does.
 
 ### Changed
 - An activity may have any number of rooms (the cap of 20 is gone; owner, 2026-12-02: no limits beyond safety and
-  format). A tour's photo limit is now its own `MAX_PHOTOS` (20).
+  format). The room editor's 2 MB document limit is gone too: nothing depended on it (`editor_save` takes
+  `PARAM_RAW`, the columns are TEXT); the site's own `post_max_size` and database packet size remain. A set of copies
+  has at most 99,999 (the copy-key format) and must stay within 1000 m; physical numbers must fit a 32-bit float
+  (Rapier). A tour's photo limit is now its own `MAX_PHOTOS` (20).
 - Upgrade: existing escape rooms get `allowfly` 0 unless their graph allowed flying, so they still walk only; every
   other activity gets 1 (flying through walls, as before). Backups from before the setting are restored the same way.
 - The how-to-move lines on the activity page and in the room's controls guide name R and F.

@@ -43,7 +43,11 @@ final class editor_manager {
     /** @var string Schema of the editor document. */
     public const DOC_SCHEMA = 'vrroom-editdoc/1';
 
-    /** @var int Largest editor document the save accepts, in bytes. */
+    /**
+     * @var int No longer used by mod_vrroom: the save has no size limit of its own (save()). Kept only because
+     * assignsubmission_vrtour still reads it for its own saves; remove it once that plugin no longer does.
+     * @deprecated since 0.2.6
+     */
     public const MAX_DOCUMENT_BYTES = 2097152;
 
     /** @var string File area of the files uploaded in the editor. */
@@ -174,7 +178,6 @@ final class editor_manager {
             'courseid' => (int)$cm->course,
             'contextid' => (int)$context->id,
             'viewurl' => (new \moodle_url('/mod/vrroom/view.php', ['id' => $cm->id]))->out(false),
-            'maxdocumentbytes' => self::MAX_DOCUMENT_BYTES,
             'maxinteractables' => scene_validator::MAX_INTERACTABLES,
             'maxzones' => scene_validator::MAX_ZONES,
             'maxhints' => graph_validator::MAX_HINTS,
@@ -251,16 +254,14 @@ final class editor_manager {
      * @param string $documentjson The vrroom-editdoc/1 document from the editor.
      * @return array ['revision' => string, 'graphversion' => int, 'scenesupdated' => bool, 'graphupdated' => bool,
      *     'customised' => int]
-     * @throws \moodle_exception erroreditortoolarge, erroreditorinvalid, erroreditorconflict, erroreditorasset,
+     * @throws \moodle_exception erroreditorinvalid, erroreditorconflict, erroreditorasset,
      *     erroreditorbadglb, erroreditorpanorama, errorquestionduplicate
      */
     public static function save(\cm_info $cm, \context_module $context, \stdClass $vrroom, string $documentjson): array {
         global $DB;
 
-        // 1. Size and shape.
-        if (strlen($documentjson) > self::MAX_DOCUMENT_BYTES) {
-            throw new \moodle_exception('erroreditortoolarge', 'mod_vrroom');
-        }
+        // 1. Shape. No size limit of its own: the request's size is the site's (PHP's post_max_size), and the rooms and
+        // the graph are stored in TEXT columns (LONGTEXT on MySQL and MariaDB, unbounded TEXT on PostgreSQL).
         try {
             $document = json_decode($documentjson, true, 64, JSON_THROW_ON_ERROR);
         } catch (\JsonException $e) {
@@ -323,34 +324,18 @@ final class editor_manager {
     }
 
     /**
-     * The part of save() that runs under the activity's lock: the revision check, validation and the write.
+     * Check rooms as the room editor's save stores them, for every path that stores rooms (the save, a world import):
+     * the set and each room (scene_validator), every file a room names is one of the activity's files, models are
+     * binary glTF 2.0 (is_glb()), 360° photos pass panorama::check(), information texts are in a known text format, and
+     * start points and zones are inside their room (check_bounds()). One function, so that an import and the editor
+     * always agree. No limit on how many rooms or how large: those are the site's (its upload and request limits).
      *
-     * @param \cm_info $cm The course module.
-     * @param \context_module $context The module context.
-     * @param \stdClass $vrroom The vrroom row, freshly read.
-     * @param array $document The decoded document (schema already checked).
-     * @return array [graph version after, graph version before, whether the rooms changed, saved scenes, customised time]
-     * @throws \moodle_exception As save().
+     * @param array $scenes The rooms, decoded (runtime keys stripped).
+     * @param \context_module $context The activity's context (where the files are).
+     * @param array $stored The rooms as stored before (a start point or zone already outside stays allowed).
+     * @throws \moodle_exception erroreditorinvalid, erroreditorasset, erroreditorbadglb
      */
-    private static function validate_and_store(\cm_info $cm, \context_module $context, \stdClass $vrroom, array $document): array {
-        global $DB;
-
-        // 2. Nobody saved since this document was loaded.
-        $revisionbefore = self::revision($vrroom, $context);
-        if (!is_string($document['revision'] ?? null) || !hash_equals($revisionbefore, $document['revision'])) {
-            throw new \moodle_exception('erroreditorconflict', 'mod_vrroom');
-        }
-
-        // 3. Rooms.
-        $scenes = $document['scenes'] ?? null;
-        if (!is_array($scenes) || !array_is_list($scenes)) {
-            throw new \moodle_exception('erroreditorinvalid', 'mod_vrroom', '', 'scenes must be a list');
-        }
-        foreach ($scenes as $i => $scene) {
-            if (is_array($scene)) {
-                $scenes[$i] = self::store_roleplaces(self::strip_runtime_keys($scene));
-            }
-        }
+    public static function check_rooms(array $scenes, \context_module $context, array $stored): void {
         $errors = scene_validator::validate_set($scenes);
         if ($errors) {
             $teacher = self::scene_set_problem($scenes, $context);
@@ -434,8 +419,40 @@ final class editor_manager {
                 }
             }
         }
-        $stored = instance_manager::get_scenes((int)$vrroom->id);
         self::check_bounds($scenes, $stored, $context);
+    }
+
+    /**
+     * The part of save() that runs under the activity's lock: the revision check, validation and the write.
+     *
+     * @param \cm_info $cm The course module.
+     * @param \context_module $context The module context.
+     * @param \stdClass $vrroom The vrroom row, freshly read.
+     * @param array $document The decoded document (schema already checked).
+     * @return array [graph version after, graph version before, whether the rooms changed, saved scenes, customised time]
+     * @throws \moodle_exception As save().
+     */
+    private static function validate_and_store(\cm_info $cm, \context_module $context, \stdClass $vrroom, array $document): array {
+        global $DB;
+
+        // 2. Nobody saved since this document was loaded.
+        $revisionbefore = self::revision($vrroom, $context);
+        if (!is_string($document['revision'] ?? null) || !hash_equals($revisionbefore, $document['revision'])) {
+            throw new \moodle_exception('erroreditorconflict', 'mod_vrroom');
+        }
+
+        // 3. Rooms.
+        $scenes = $document['scenes'] ?? null;
+        if (!is_array($scenes) || !array_is_list($scenes)) {
+            throw new \moodle_exception('erroreditorinvalid', 'mod_vrroom', '', 'scenes must be a list');
+        }
+        foreach ($scenes as $i => $scene) {
+            if (is_array($scene)) {
+                $scenes[$i] = self::store_roleplaces(self::strip_runtime_keys($scene));
+            }
+        }
+        $stored = instance_manager::get_scenes((int)$vrroom->id);
+        self::check_rooms($scenes, $context, $stored);
 
         // 4. Tasks.
         $graph = $document['graph'] ?? null;

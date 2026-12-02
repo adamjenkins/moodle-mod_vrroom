@@ -319,6 +319,7 @@ final class world_test extends \advanced_testcase {
         $this->assertSame(get_string('worldhasattempts', 'mod_vrroom'), $result['errors'][0]['message']);
         $this->assertSame($packages, $DB->count_records('vrroom_packages'));
     }
+
     /**
      * The annex with a 3D model the room editor would have uploaded, its file carried at files/assets/7/cube.glb.
      *
@@ -409,9 +410,12 @@ final class world_test extends \advanced_testcase {
     }
 
     public function test_task_naming_missing_object_refused(): void {
+        global $DB;
         $this->resetAfterTest();
         $this->setAdminUser();
         [$vrroom, $context] = $this->activity();
+        $packages = $DB->count_records('vrroom_packages');
+        $scenes = instance_manager::get_scenes((int)$vrroom->id);
         $zip = $this->world(null, null, function (array $graph): array {
             $graph['objectives'][] = ['id' => 'touch-ghost', 'type' => 'interact', 'title' => 'Touch the ghost',
                 'target' => 'ghost'];
@@ -423,5 +427,543 @@ final class world_test extends \advanced_testcase {
         // The task by its name, and the missing thing by its id.
         $this->assertStringContainsString('Touch the ghost', $messages);
         $this->assertStringContainsString(get_string('worldmissing', 'mod_vrroom', 'ghost'), $messages);
+        // The rooms the import had kept are removed again, and the activity is as it was.
+        $this->assertSame($packages, $DB->count_records('vrroom_packages'));
+        $this->assertSame($scenes, instance_manager::get_scenes((int)$vrroom->id));
+    }
+
+    /**
+     * Load the test fixtures written byte by byte.
+     */
+    private static function raw_zips(): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/mod/vrroom/tests/fixtures/raw_zip.php');
+    }
+
+    /**
+     * Why world_reader refuses a file: each error as "file [key]: message".
+     *
+     * @param string $zip The file.
+     * @return string
+     */
+    private function refusal(string $zip): string {
+        $read = world_reader::read($zip, make_request_directory());
+        $this->assertFalse($read['ok']);
+        return implode("\n", array_map(fn($e) => "{$e['file']} [{$e['key']}]: {$e['message']}", $read['errors']));
+    }
+
+    /**
+     * The world with things added to the annex and files carried under files/.
+     *
+     * @param array $items Interactables added to the annex.
+     * @param array $files [files/... path => bytes]
+     * @param callable|null $tasks Gets the task graph and returns it changed.
+     * @return string The .vrpack file.
+     */
+    private function world_with(array $items, array $files = [], ?callable $tasks = null): string {
+        return $this->world(
+            function (\ZipArchive $zip) use ($files): void {
+                foreach ($files as $path => $bytes) {
+                    $zip->addFromString($path, $bytes);
+                }
+            },
+            function (array $scene) use ($items): array {
+                $scene['interactables'] = array_merge($scene['interactables'], $items);
+                return $scene;
+            },
+            $tasks
+        );
+    }
+
+    /**
+     * A file reference of the assets area.
+     *
+     * @param int $itemid The item id.
+     * @param string $filename The file's name.
+     * @return array
+     */
+    private static function ref(int $itemid, string $filename): array {
+        return ['area' => 'assets', 'itemid' => $itemid, 'filepath' => '/', 'filename' => $filename];
+    }
+
+    /**
+     * Copy the test pump's files into a world under a folder.
+     *
+     * @param \ZipArchive $zip The world.
+     * @param string $prefix The folder, ending in /.
+     */
+    private function add_pump(\ZipArchive $zip, string $prefix): void {
+        $pump = new \ZipArchive();
+        $this->assertTrue($pump->open(__DIR__ . '/../../fixtures/test-pump-0.3.0.vrpack'));
+        for ($i = 0; $i < $pump->numFiles; $i++) {
+            $name = (string)$pump->getNameIndex($i);
+            if (!str_ends_with($name, '/')) {
+                $zip->addFromString($prefix . $name, $pump->getFromIndex($i));
+            }
+        }
+        $pump->close();
+    }
+
+    /**
+     * Put a file in a new draft area of the current user.
+     *
+     * @param string $file The file to put there.
+     * @param string $filename Its name.
+     * @return int The draft item id.
+     */
+    private static function draft(string $file, string $filename = 'world.vrpack'): int {
+        global $CFG, $USER;
+        require_once($CFG->libdir . '/filelib.php');
+        $draftid = file_get_unused_draft_itemid();
+        get_file_storage()->create_file_from_pathname(['contextid' => \context_user::instance($USER->id)->id,
+            'component' => 'user', 'filearea' => 'draft', 'itemid' => $draftid, 'filepath' => '/',
+            'filename' => $filename], $file);
+        return $draftid;
+    }
+
+    /**
+     * An exhibit placed in the annex (the scene's minimal exhibit item).
+     *
+     * @param string $package The package it names (pkg<n>).
+     * @return array
+     */
+    private static function pump_item(string $package): array {
+        return ['id' => 'pump', 'kind' => 'exhibit', 'name' => 'Pump', 'position' => self::start(), 'package' => $package];
+    }
+
+    /**
+     * A zip bomb by overlap (I1): fifty names in the central directory, one stored entry. Each entry's ratio is 1, so
+     * only the sum of the packed sizes (more than the file itself) shows it; nothing is unpacked.
+     */
+    public function test_overlapping_entries_refused(): void {
+        $this->resetAfterTest();
+        self::raw_zips();
+        $zip = make_request_directory() . '/overlap.vrpack';
+        raw_zip::overlapping($zip, array_map(fn($n) => "rooms/cafe/copy{$n}.json", range(1, 50)));
+        $work = make_request_directory();
+        $read = world_reader::read($zip, $work);
+        $this->assertFalse($read['ok']);
+        $this->assertStringContainsString('share their packed bytes', $read['errors'][0]['message']);
+        $this->assertSame([], array_diff(scandir($work), ['.', '..']));
+    }
+
+    /**
+     * Every zip check of a world (I3): a symbolic link, an encrypted entry, two entries of one name, names that differ
+     * only in case, a backslash, an absolute path, an entry compressed more than 100 times, a forged size.
+     */
+    public function test_zip_checks(): void {
+        $this->resetAfterTest();
+        self::raw_zips();
+        $this->assertStringContainsString('is a symbolic link', $this->refusal($this->world(function (\ZipArchive $zip): void {
+            $zip->addFromString('rooms/cafe/link', 'room.glb');
+            $zip->setExternalAttributesName('rooms/cafe/link', \ZipArchive::OPSYS_UNIX, 0120777 << 16);
+        })));
+        if (defined('ZipArchive::EM_AES_256')) {
+            $this->assertStringContainsString('is encrypted', $this->refusal($this->world(function (\ZipArchive $zip): void {
+                $zip->setPassword('secret');
+                $zip->setEncryptionName('world.json', \ZipArchive::EM_AES_256);
+            })));
+        }
+        $this->assertStringContainsString('compressed more than', $this->refusal($this->world(
+            fn(\ZipArchive $zip) => $zip->addFromString('rooms/cafe/media/zeros.jpg', str_repeat("\0", 5 * 1024 * 1024))
+        )));
+        $raw = make_request_directory() . '/raw.vrpack';
+        $cases = [
+            'is in the world twice' => [['world.json', '{}'], ['world.json', '{}']],
+            'names are compared without case' => [['rooms/cafe/LICENSE', 'x'], ['rooms/cafe/License', 'x']],
+            'no backslashes' => [['rooms\\cafe\\room.glb', 'x']],
+            'has a name a world may not use' => [['/rooms/cafe/room.glb', 'x']],
+        ];
+        foreach ($cases as $message => $entries) {
+            raw_zip::write($raw, $entries);
+            $this->assertStringContainsString($message, $this->refusal($raw), $message);
+        }
+        raw_zip::write($raw, [['world.json', '{"a":1}']], [['world.json', 0, 20]]);
+        $this->assertStringContainsString('unpacks to a different size', $this->refusal($raw));
+    }
+
+    /**
+     * A scene document or a graph that is not valid refuses the world, named by its file.
+     */
+    public function test_invalid_scene_or_graph_refused(): void {
+        $this->resetAfterTest();
+        $refusal = $this->refusal($this->world(null, function (array $scene): array {
+            $scene['props'][0]['physics']['mass'] = 0;
+            return $scene;
+        }));
+        $this->assertStringContainsString('scenes/annex.json', $refusal);
+        $this->assertStringContainsString('mass must be a number greater than 0', $refusal);
+        $refusal = $this->refusal($this->world(null, null, function (array $graph): array {
+            $graph['objectives'][] = ['id' => 'fly', 'type' => 'fly_to_the_moon', 'title' => 'Fly'];
+            return $graph;
+        }));
+        $this->assertStringContainsString('graph.json', $refusal);
+    }
+
+    /**
+     * Two scene documents with one scene id, or an id used in two rooms, are refused naming both (M2): before, the
+     * second was renamed and what the tasks named went silently to the first.
+     */
+    public function test_shared_ids_refused(): void {
+        $this->resetAfterTest();
+        $refusal = $this->refusal($this->world(function (\ZipArchive $zip): void {
+            $zip->addFromString('scenes/cafe.json', json_encode(['id' => 'annex-scene', 'name' => 'Café',
+                'spawn' => [['id' => 'cafe-door', 'position' => self::start(), 'yaw' => 0]], 'zones' => [], 'props' => [],
+                'interactables' => []] + self::annex_scene()));
+        }));
+        $this->assertStringContainsString('has the scene id "annex-scene" of scenes/', $refusal);
+        $refusal = $this->refusal($this->world(function (\ZipArchive $zip): void {
+            $zip->addFromString('scenes/cafe.json', json_encode(['id' => 'cafe-scene', 'name' => 'Café',
+                'spawn' => [['id' => 'cafe-door', 'position' => self::start(), 'yaw' => 0]], 'props' => [],
+                'interactables' => []] + self::annex_scene()));
+        }));
+        $this->assertStringContainsString('uses the id "counter", which scenes/', $refusal);
+    }
+
+    /**
+     * In add mode, a kept id that starts with a renamed one ("lamp-shade" beside "lamp", renamed "lamp-2") is still that
+     * thing for the tasks (M1): before, it became "lamp-2-shade" and the import was refused.
+     */
+    public function test_kept_id_beside_renamed_prefix(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$vrroom, $context] = $this->activity();
+        $lamp = ['id' => 'lamp', 'kind' => 'hotspot', 'name' => 'Lamp', 'position' => self::start()];
+        $this->assertTrue(world_importer::import($this->world_with([$lamp]), $vrroom, $context, 2, true)['ok']);
+        $shade = ['id' => 'lamp-shade', 'kind' => 'hotspot', 'name' => 'Shade', 'position' => self::start()];
+        $result = world_importer::import($this->world_with([$lamp, $shade], [], function (array $graph): array {
+            $graph['objectives'][] = ['id' => 'touch-shade', 'type' => 'interact', 'title' => 'Touch the shade',
+                'target' => 'lamp-shade'];
+            return $graph;
+        }), $vrroom, $context, 2, false);
+        $this->assertTrue($result['ok'], json_encode($result['errors']));
+        $objectives = array_column(instance_manager::get_graph((int)$vrroom->id)['objectives'], null, 'id');
+        $this->assertSame('lamp-shade', $objectives['touch-shade']['target']);
+    }
+
+    /**
+     * Pictures, sounds and a 360° photo room carried under files/ (I3): each stored as one of the activity's editor files
+     * and checked as the editor's upload checks it; the photo gets its smaller copies.
+     */
+    public function test_pictures_sounds_and_photo_room(): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/mod/vrroom/tests/fixtures/panorama_test_image.php');
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$vrroom, $context] = $this->activity();
+        $png = \mod_vrroom\local\panorama_test_image::make(64, 64, 'png');
+        $photo = \mod_vrroom\local\panorama_test_image::make(2048, 1024);
+        $zip = $this->world_with(
+            [
+                ['id' => 'map', 'kind' => 'image', 'name' => 'Map', 'position' => self::start(), 'file' => self::ref(8, 'map.png')],
+                ['id' => 'tape', 'kind' => 'media', 'name' => 'Tape', 'position' => self::start(), 'media' => 'audio',
+                    'file' => self::ref(9, 'tape.mp3')],
+            ],
+            ['files/assets/8/map.png' => $png, 'files/assets/9/tape.mp3' => 'ID3 not checked', 'files/assets/10/yard.jpg' => $photo]
+        );
+        // A third room, the yard: a 360° photo carried under files/, with no room folder.
+        $with = make_request_directory() . '/yard.vrpack';
+        copy($zip, $with);
+        $archive = new \ZipArchive();
+        $this->assertTrue($archive->open($with));
+        $world = json_decode($archive->getFromName('world.json'), true);
+        $world['rooms'][] = ['id' => 'yard', 'title' => 'Yard'];
+        $archive->addFromString('world.json', json_encode($world));
+        $archive->addFromString('scenes/yard.json', json_encode(['schema' => 'vrroom-scene/1', 'id' => 'yard-scene',
+            'name' => 'Yard', 'environment' => ['type' => 'panorama', 'file' => self::ref(10, 'yard.jpg')],
+            'spawn' => [['id' => 'yard-centre', 'position' => [0, 0, 0], 'yaw' => 0]], 'zones' => [], 'props' => [],
+            'interactables' => []]));
+        $archive->close();
+        $result = world_importer::import($with, $vrroom, $context, 2, true);
+        $this->assertTrue($result['ok'], json_encode($result['errors']));
+        $scenes = instance_manager::get_scenes((int)$vrroom->id);
+        $this->assertCount(3, $scenes);
+        $fs = get_file_storage();
+        $items = array_column($scenes[1]['interactables'], null, 'id');
+        foreach (['map' => $png, 'tape' => 'ID3 not checked'] as $id => $bytes) {
+            $ref = $items[$id]['file'];
+            $this->assertSame('assets', $ref['area']);
+            $file = $fs->get_file($context->id, 'mod_vrroom', 'assets', $ref['itemid'], '/', $ref['filename']);
+            $this->assertSame($bytes, $file->get_content());
+        }
+        $yard = $scenes[2]['environment']['file'];
+        $file = $fs->get_file($context->id, 'mod_vrroom', 'assets', $yard['itemid'], '/', 'yard.jpg');
+        $this->assertSame($photo, $file->get_content());
+        $this->assertTrue(\mod_vrroom\local\panorama::has_variants($file));
+    }
+
+    /**
+     * A file a scene names that neither the world nor the activity holds refuses the import, naming where it goes.
+     */
+    public function test_file_not_in_world_refused(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$vrroom, $context] = $this->activity();
+        $zip = $this->world_with([['id' => 'map', 'kind' => 'image', 'name' => 'Map', 'position' => self::start(),
+            'file' => self::ref(77, 'map.png')]]);
+        $result = world_importer::import($zip, $vrroom, $context, 2, true);
+        $this->assertFalse($result['ok']);
+        $this->assertStringContainsString('names a file the world does not hold (it goes at files/assets/77/map.png)',
+            implode("\n", array_column($result['errors'], 'message')));
+    }
+
+    /**
+     * A world's editor files are held to the site's own limit for them (Maximum model file size, M3).
+     */
+    public function test_editor_files_within_site_limit(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        set_config('maxmodelsize', 1, 'mod_vrroom');
+        [$vrroom, $context] = $this->activity();
+        $zip = $this->world_with(
+            [['id' => 'tape', 'kind' => 'media', 'name' => 'Tape', 'position' => self::start(), 'media' => 'audio',
+                'file' => self::ref(9, 'tape.mp3')]],
+            ['files/assets/9/tape.mp3' => random_bytes(1048577)]
+        );
+        $result = world_importer::import($zip, $vrroom, $context, 2, true);
+        $this->assertFalse($result['ok']);
+        $errors = array_column($result['errors'], 'message', 'file');
+        $this->assertSame(get_string('worldfiletoolarge', 'mod_vrroom', display_size(1048576)), $errors['files/assets/9/tape.mp3']);
+    }
+
+    /**
+     * What the room editor's save refuses, an import refuses too (I4): a text format the editor does not know, and a
+     * model of the activity's own files that is not a model.
+     */
+    public function test_import_checked_as_editor_save(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$vrroom, $context] = $this->activity();
+        $zip = $this->world_with([['id' => 'note', 'kind' => 'hotspot', 'name' => 'Note', 'position' => self::start(),
+            'content' => ['title' => 'Note', 'text' => 'Hello', 'textformat' => '9']]]);
+        $result = world_importer::import($zip, $vrroom, $context, 2, true);
+        $this->assertFalse($result['ok']);
+        $this->assertStringContainsString('textformat is not a known text format', $result['errors'][0]['message']);
+
+        get_file_storage()->create_file_from_string(['contextid' => $context->id, 'component' => 'mod_vrroom',
+            'filearea' => 'assets', 'itemid' => 1, 'filepath' => '/', 'filename' => 'fake.glb'], 'not a model');
+        $zip = $this->world_with([['id' => 'statue', 'kind' => 'model', 'name' => 'Statue', 'position' => self::start(),
+            'rotation' => [0, 0, 0], 'scale' => [1, 1, 1], 'fit' => 1, 'file' => self::ref(1, 'fake.glb')]]);
+        $result = world_importer::import($zip, $vrroom, $context, 2, true);
+        $this->assertFalse($result['ok']);
+        $this->assertSame(get_string('erroreditorbadglb', 'mod_vrroom', 'fake.glb'), $result['errors'][0]['message']);
+    }
+
+    /**
+     * An exhibit carried both ways: kept as the importing activity's own exhibit package and the item pointed at it,
+     * written by the export at exhibits/pkg<n>/, and kept again by another activity.
+     */
+    public function test_exhibit_carried_both_ways(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $pumpof = function (\stdClass $vrroom): \stdClass {
+            $annex = instance_manager::get_scenes((int)$vrroom->id)[1];
+            $item = array_column($annex['interactables'], null, 'id')['pump'];
+            $row = package_store::get((int)substr($item['package'], 3));
+            $this->assertSame((int)$vrroom->id, (int)$row->vrroomid);
+            $this->assertSame('exhibit', $row->kind);
+            return $row;
+        };
+        [$first, $firstcontext] = $this->activity();
+        $zip = $this->world(fn(\ZipArchive $zip) => $this->add_pump($zip, 'exhibits/pkg5/'), function (array $scene): array {
+            $scene['interactables'][] = self::pump_item('pkg5');
+            return $scene;
+        });
+        $result = world_importer::import($zip, $first, $firstcontext, 2, true);
+        $this->assertTrue($result['ok'], json_encode($result['errors']));
+        $row = $pumpof($first);
+
+        $out = make_request_directory() . '/pump.vrpack';
+        $export = world_exporter::export((int)$first->id, $out);
+        $this->assertTrue($export['ok']);
+        $archive = new \ZipArchive();
+        $this->assertTrue($archive->open($out));
+        $this->assertNotFalse($archive->locateName("exhibits/pkg{$row->id}/models/pump.glb"));
+        $archive->close();
+        [$second, $secondcontext] = $this->activity();
+        $result = world_importer::import($out, $second, $secondcontext, 2, true);
+        $this->assertTrue($result['ok'], json_encode($result['errors']));
+        $this->assertNotEquals($row->id, $pumpof($second)->id);
+        $this->assertSame(2, $DB->count_records('vrroom_packages', ['kind' => 'exhibit']));
+    }
+
+    /**
+     * An exhibit neither carried nor the activity's is left out with a notice; a task that depends on it refuses the
+     * import, naming it. One of the site library is copied into the activity, as the room editor does (M7).
+     */
+    public function test_exhibit_left_out_or_from_library(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$vrroom, $context] = $this->activity();
+        $result = world_importer::import($this->world_with([self::pump_item('pkg999999')]), $vrroom, $context, 2, true);
+        $this->assertTrue($result['ok'], json_encode($result['errors']));
+        $notice = get_string('worldexhibitleftout', 'mod_vrroom', 'Pump');
+        $this->assertContains($notice, array_column($result['warnings'], 'message'));
+
+        $result = world_importer::import($this->world_with([self::pump_item('pkg999999')], [], function (array $graph): array {
+            $graph['objectives'][] = ['id' => 'use-pump', 'type' => 'interact', 'title' => 'Use the pump', 'target' => 'pump'];
+            return $graph;
+        }), $vrroom, $context, 2, false);
+        $this->assertFalse($result['ok']);
+        $messages = implode("\n", array_column($result['errors'], 'message'));
+        $this->assertStringContainsString('Use the pump', $messages);
+        $this->assertStringContainsString(get_string('worldmissingexhibit', 'mod_vrroom', 'Pump'), $messages);
+
+        $library = package_store::upload(__DIR__ . '/../../fixtures/test-pump-0.3.0.vrpack', 0, 2)['id'];
+        [$other, $othercontext] = $this->activity();
+        $zip = $this->world_with([self::pump_item('pkg' . $library)]);
+        $result = world_importer::import($zip, $other, $othercontext, 2, true);
+        $this->assertTrue($result['ok'], json_encode($result['errors']));
+        $item = array_column(instance_manager::get_scenes((int)$other->id)[1]['interactables'], null, 'id')['pump'];
+        $this->assertNotSame('pkg' . $library, $item['package']);
+        $this->assertSame((int)$other->id, (int)package_store::get((int)substr($item['package'], 3))->vrroomid);
+    }
+
+    /**
+     * Only answer-question tasks that named a question are listed as cleared (N6).
+     */
+    public function test_cleared_lists_only_tasks_with_a_question(): void {
+        [, $cleared] = world_reader::clear_questions(['objectives' => [
+            ['id' => 'a', 'type' => 'answer_question', 'title' => 'Named one', 'slot' => 1, 'questionbankentryid' => 5],
+            ['id' => 'b', 'type' => 'answer_question', 'title' => 'Named none', 'slot' => 2],
+        ]]);
+        $this->assertSame(['Named one'], $cleared);
+    }
+
+    /**
+     * An export holds nothing about people: no attempt, no user id, nobody's name or address.
+     */
+    public function test_export_holds_no_user_data(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$vrroom, $context] = $this->activity();
+        $this->assertTrue(world_importer::import($this->world(), $vrroom, $context, 2, true)['ok']);
+        $student = $this->getDataGenerator()->create_user(['username' => 'zxqstudent', 'email' => 'zxq.student@example.com',
+            'firstname' => 'Zxqfirst', 'lastname' => 'Zxqlast']);
+        $DB->insert_record('vrroom_attempts', (object)['vrroomid' => $vrroom->id, 'userid' => $student->id, 'attempt' => 1,
+            'state' => 'inprogress', 'uniqueid' => 987655, 'timestart' => time(), 'timemodified' => time()]);
+        $out = make_request_directory() . '/people.vrpack';
+        $this->assertTrue(world_exporter::export((int)$vrroom->id, $out)['ok']);
+        $archive = new \ZipArchive();
+        $this->assertTrue($archive->open($out));
+        for ($i = 0; $i < $archive->numFiles; $i++) {
+            $name = (string)$archive->getNameIndex($i);
+            $this->assertMatchesRegularExpression('~^(rooms/|scenes/|files/|exhibits/|package\.json$|world\.json$|graph\.json$)~',
+                $name);
+            $bytes = (string)$archive->getFromIndex($i);
+            foreach (['zxqstudent', 'zxq.student@example.com', 'Zxqfirst', 'Zxqlast', '"userid"'] as $person) {
+                $this->assertStringNotContainsString($person, $bytes, "{$name} holds {$person}");
+            }
+        }
+        $archive->close();
+    }
+
+    /**
+     * The command-line scripts (M6): a world is added by default; replacing must be asked for; a refusal exits 1.
+     */
+    public function test_command_line(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$vrroom] = $this->activity();
+        $cmid = (int)get_coursemodule_from_instance('vrroom', $vrroom->id, 0, false, MUST_EXIST)->id;
+        $result = world_cli::import($cmid, $this->world(), false, 2);
+        $this->assertSame(0, $result['code'], implode("\n", $result['lines']));
+        $this->assertStringContainsString('Added 2 rooms', end($result['lines']));
+        $this->assertCount(3, instance_manager::get_scenes((int)$vrroom->id));
+
+        $out = make_request_directory() . '/cli.vrpack';
+        $export = world_cli::export($cmid, $out);
+        $this->assertSame(0, $export['code']);
+        $this->assertTrue(world_reader::is_world($out));
+
+        $result = world_cli::import($cmid, $this->world(), true, 2);
+        $this->assertSame(0, $result['code'], implode("\n", $result['lines']));
+        $this->assertCount(2, instance_manager::get_scenes((int)$vrroom->id));
+
+        $result = world_cli::import($cmid, $this->world(fn(\ZipArchive $zip) => $zip->deleteName('rooms/annex/room.glb')), true, 2);
+        $this->assertSame(1, $result['code']);
+        $this->assertStringStartsWith('Refused: ', $result['lines'][0]);
+    }
+
+    /**
+     * A NEW activity made from a world on the activity form (the Empty room, a world file in the draft area), through
+     * add_moduleinfo() and add_instance(): its rooms and tasks are the world's.
+     */
+    public function test_new_activity_from_world_on_the_form(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $module = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id, 'template' => 'blank',
+            'blank_environment' => package_form::CHOICE, 'blank_package' => self::draft($this->world()),
+            'blank_package_licence' => licences::FROM_PACKAGE]);
+        $vrroom = $DB->get_record('vrroom', ['id' => $module->id], '*', MUST_EXIST);
+        $this->assert_world($vrroom, \context_module::instance($module->cmid));
+    }
+
+    /**
+     * An activity's rooms replaced by a world on the activity form, through update_moduleinfo(); and the form says so,
+     * in its validation, once students have attempts (M4), instead of failing as an error page.
+     */
+    public function test_activity_form_update_with_world(): void {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/course/modlib.php');
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $module = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id, 'template' => 'blank']);
+        $cm = get_coursemodule_from_id('vrroom', $module->cmid, 0, false, MUST_EXIST);
+        [$cm, , , $data] = get_moduleinfo_data($cm, $course);
+        $data->blank_environment = package_form::CHOICE;
+        $data->blank_package = self::draft($this->world());
+        $data->blank_package_licence = licences::FROM_PACKAGE;
+        update_moduleinfo($cm, $data, $course);
+        $vrroom = $DB->get_record('vrroom', ['id' => $module->id], '*', MUST_EXIST);
+        $this->assert_world($vrroom, \context_module::instance($module->cmid));
+
+        $DB->insert_record('vrroom_attempts', (object)['vrroomid' => $vrroom->id, 'userid' => 2, 'attempt' => 1,
+            'state' => 'inprogress', 'uniqueid' => 987656, 'timestart' => time(), 'timemodified' => time()]);
+        $errors = [];
+        package_form::validate(['instance' => $vrroom->id, 'blank_environment' => package_form::CHOICE,
+            'blank_package' => self::draft($this->world())], 'blank_package', 'blank_environment', $errors, true);
+        $this->assertSame(get_string('worldhasattempts', 'mod_vrroom'), $errors['blank_package']);
+    }
+
+    /**
+     * The room editor's upload form takes a world as a room file and adds its rooms; it refuses one as an exhibit file,
+     * and refuses a teacher who may not upload room files.
+     */
+    public function test_package_upload_form(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$vrroom, $context] = $this->activity();
+        $course = $DB->get_record('course', ['id' => $vrroom->course], '*', MUST_EXIST);
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
+        $this->setUser($teacher);
+        $submit = function (string $kind) use ($context): array {
+            $_POST['sesskey'] = sesskey();
+            return \core_form\external\dynamic_form::execute(\mod_vrroom\form\package_upload::class, http_build_query([
+                'cmid' => $context->instanceid, 'kind' => $kind, 'package' => self::draft($this->world()), 'licence' => '',
+                'sesskey' => sesskey(), '_qf__mod_vrroom_form_package_upload' => 1], '', '&'));
+        };
+        $result = $submit('room');
+        $this->assertTrue($result['submitted']);
+        $world = json_decode($result['data'], true)['world'];
+        $this->assertCount(2, $world['scenes']);
+        $this->assertCount(3, instance_manager::get_scenes((int)$vrroom->id));
+
+        $result = $submit('exhibit');
+        $this->assertFalse($result['submitted']);
+        $this->assertCount(3, instance_manager::get_scenes((int)$vrroom->id));
+
+        $role = $DB->get_field('role', 'id', ['shortname' => 'editingteacher']);
+        assign_capability('mod/vrroom:uploadpackage', CAP_PROHIBIT, $role, $context->id, true);
+        accesslib_clear_all_caches_for_unit_testing();
+        $this->assertFalse(has_capability('mod/vrroom:uploadpackage', $context));
+        $this->expectException(\required_capability_exception::class);
+        $submit('room');
     }
 }
