@@ -265,14 +265,16 @@ const at = (o, X, Y, Z, x, y, z) => [o[0] + X[0] * x + Y[0] * y + Z[0] * z, o[1]
 /**
  * The finishes (columns of the finish texture): [roughness, metalness]. POLISH is the jewellery meant to be seen
  * (chunky chain, medallion, cuff, hoops): smoother and less metallic than METAL, so its own colour shows brighter in
- * rooms without an environment map and its highlights are sharp.
+ * rooms without an environment map and its highlights are sharp. STONE is a satin polish (the pounamu): a gloss
+ * finish mirrored a bright room off its flat face and turned the deep green pale grey.
  */
-const FINISHES = Object.freeze([[0.85, 0], [0.32, 0.04], [0.26, 0.62], [0.2, 0.12], [0.14, 0.38]]);
+const FINISHES = Object.freeze([[0.85, 0], [0.32, 0.04], [0.26, 0.62], [0.2, 0.12], [0.14, 0.38], [0.58, 0]]);
 const CLOTH = 0;
 const GLOSS = 1;
 const METAL = 2;
 const PEARL = 3;
 const POLISH = 4;
+const STONE = 5;
 
 /**
  * A new geometry builder.
@@ -993,9 +995,9 @@ const buildNeck = (b, style, T, C, swing) => {
                 const blade = [[0, 0.026], [0.0068, 0.025], [0.0085, 0.012], [0.0105, -0.008], [0.0122, -0.02],
                     [0.0085, -0.025], [0, -0.0262], [-0.0085, -0.025], [-0.0122, -0.02], [-0.0105, -0.008],
                     [-0.0085, 0.012], [-0.0068, 0.025]];
-                prism(m, c, blade, X, Y, Z, 0.0065, C.rgb('#1f6e45'), C.rgb('#123f27'), GLOSS);
+                prism(m, c, blade, X, Y, Z, 0.0065, C.rgb('#17633d'), C.rgb('#0d3d24'), STONE);
                 prism(m, at(c, X, Y, Z, 0, -0.003, 0.0034), blade.map(([x, y]) => [x * 0.62, y * 0.7]), X, Y, Z, 0.0006,
-                    C.rgb('#3f9a66'), C.rgb('#1f6e45'), GLOSS);
+                    C.rgb('#2c8a55'), C.rgb('#17633d'), STONE);
             } else {
                 // A smooth drop of bone, 4.4 cm long, cream with warmer sides.
                 const length = 0.044;
