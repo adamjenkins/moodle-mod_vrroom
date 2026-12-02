@@ -24,10 +24,13 @@ Version 2026120200 (the bundled `vrroomruntime_builtin` 0.2.5 too; the other sub
   ranger, first aid, cooking). Its name, floors and role cards are in `lang/en/vrroom.php`.
 - A package (`.vrpack`) carries whatever licence its maker chooses (owner, 2026-12-02: "It's going to be all rights
   reserved"; "This is a serious mistake"; "It's my own personal preference to respect the freedoms of people who are
-  running the software"). `package_reader::LICENCES` (`CC0-1.0`, `CC-BY-4.0`, `CC-BY-SA-4.0`, the only licences
-  accepted since the package format was added) is gone: package.json's `licence` is any plain text of 1 to 100
-  characters (`environment_registry::valid_package_licence()`), kept and shown as written, never mapped to another
-  licence (the reader used to default the room's licence to `CC-BY-4.0`). `LICENSE` is still required. Uploaded
+  running the software"; "even if the user just says, I don't feel like setting a license right now, that's
+  allowed"). `package_reader::LICENCES` (`CC0-1.0`, `CC-BY-4.0`, `CC-BY-SA-4.0`, the only licences accepted since the
+  package format was added) is gone: package.json's `licence` is optional (missing, null or '' means none stated) or
+  any plain text of up to 100 characters (`environment_registry::valid_package_licence()`), kept and shown as
+  written, never mapped to another licence (the reader used to default the room's licence to `CC-BY-4.0`). `LICENSE`
+  is required only when a licence is stated; a package with none shows "No licence stated" (`licencenone`,
+  `creditnolicence`). No feature depends on the licence. Uploaded
   packages' rooms are checked with that rule (`check_package_room()`); `environment_registry::LICENCES` still applies
   to the rooms of installed room packs, and now includes `All-rights-reserved` (`CLOSED_LICENCE`).
   `environment_registry::credit_line()` shows the credit in the viewer's room credits, the room editor and the room

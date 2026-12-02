@@ -14,10 +14,12 @@ Needs Moodle 5.2 or 5.3. Upgrade VR room first, then VR avatar (`local_vravatar`
   kitchen shelter, a ranger's hut, a first-aid gazebo and a jetty, a footbridge and a ford across the river, and a track
   up the hill to a lookout. It has 13 places for stations and four role-play pairs (camp briefing, ranger, first aid,
   cooking).
-- **An uploaded room or exhibit carries whatever licence its maker chooses.** Before, VR room accepted only three
-  Creative Commons licences for a package, which wrongly made makers give their own work away. A package's licence is
-  now the maker's own statement: an id such as `CC-BY-NC-4.0`, `All-rights-reserved`, or their own words, with the
-  terms in its `LICENSE` file. `All-rights-reserved` is shown as "All rights reserved" beside the credit, the three
+- **An uploaded room or exhibit carries whatever licence its maker chooses, or none yet.** Before, VR room accepted
+  only three Creative Commons licences for a package, which wrongly made makers give their own work away. A package's
+  licence is now the maker's own statement: an id such as `CC-BY-NC-4.0`, `All-rights-reserved`, or their own words,
+  with the terms in its `LICENSE` file. A maker may also leave the licence out for now; the package then needs no
+  `LICENSE` file and shows "No licence stated". Nothing a package can do depends on its licence.
+  `All-rights-reserved` is shown as "All rights reserved" beside the credit, the three
   Creative Commons ids are linked to their pages in the room library, and any other licence is shown exactly as written,
   in the room's credits, the room editor, the room picker, the room library and the activity's package list. Backup,
   restore and duplicating an activity keep it. The command-line room export keeps a room's own licence and no longer

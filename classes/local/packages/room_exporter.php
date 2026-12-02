@@ -38,6 +38,9 @@ final class room_exporter {
      * @return string
      */
     public static function licence_notice(string $licence): string {
+        if ($licence === '') {
+            return 'No licence stated.';
+        }
         if ($licence === environment_registry::CLOSED_LICENCE) {
             return 'All rights reserved by its makers. It is not licensed for others to copy or share.';
         }

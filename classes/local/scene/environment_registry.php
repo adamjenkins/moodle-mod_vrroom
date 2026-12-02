@@ -425,7 +425,13 @@ final class environment_registry {
             return $credit === '' ? get_string('licenceallrightsreserved', 'mod_vrroom')
                 : get_string('creditallrightsreserved', 'mod_vrroom', rtrim($credit, '.'));
         }
-        if ($licence === '' || in_array($licence, self::LICENCES, true)) {
+        if ($licence === '') {
+            // An uploaded package whose maker has stated no licence (yet) says so; never one filled in.
+            $package = str_starts_with((string)($def['pack'] ?? ''), self::PACKAGE_PREFIX);
+            return !$package ? $credit : ($credit === '' ? get_string('licencenone', 'mod_vrroom')
+                : get_string('creditnolicence', 'mod_vrroom', rtrim($credit, '.')));
+        }
+        if (in_array($licence, self::LICENCES, true)) {
             // The rooms shipped in packs name their licence in the credit line already.
             return $credit;
         }
@@ -434,15 +440,19 @@ final class environment_registry {
     }
 
     /**
-     * Whether a licence is one an uploaded package may state: its maker's own words (an id such as CC-BY-NC-4.0, or a
-     * phrase), 1 to MAX_LICENCE_LENGTH characters of plain text with no control characters and no markup. It is not
-     * held to a list: a maker licenses their work as they choose.
+     * Whether a licence is one an uploaded package may state: none (missing, null or '': the maker has not stated one,
+     * which is allowed), or its maker's own words (an id such as CC-BY-NC-4.0, or a phrase), 1 to MAX_LICENCE_LENGTH
+     * characters of plain text with no control characters and no markup. It is not held to a list: a maker licenses
+     * their work as they choose, or not yet.
      *
      * @param mixed $licence The value of package.json's licence.
      * @return bool
      */
     public static function valid_package_licence($licence): bool {
-        return is_string($licence) && trim($licence) === $licence && $licence !== ''
+        if ($licence === null || $licence === '') {
+            return true;
+        }
+        return is_string($licence) && trim($licence) === $licence
             && mb_check_encoding($licence, 'UTF-8') && \core_text::strlen($licence) <= self::MAX_LICENCE_LENGTH
             && preg_match('~[\p{Cc}<>]~u', $licence) === 0;
     }
@@ -936,7 +946,7 @@ final class environment_registry {
         }
         if ($package) {
             if (!self::valid_package_licence($room['licence'] ?? null)) {
-                $errors[] = 'licence must be the maker\'s own statement: 1 to ' . self::MAX_LICENCE_LENGTH
+                $errors[] = 'licence must be the maker\'s own statement (or none): up to ' . self::MAX_LICENCE_LENGTH
                     . ' characters of plain text';
             }
         } else if (!in_array($room['licence'] ?? null, self::LICENCES, true)) {

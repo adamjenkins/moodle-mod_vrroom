@@ -198,13 +198,16 @@ final class package_store {
 
     /**
      * A package's licence for people to read: "All rights reserved" (in the user's language) for All-rights-reserved,
-     * otherwise the licence exactly as its maker wrote it.
+     * "No licence stated" when its maker gave none, otherwise the licence exactly as its maker wrote it.
      *
      * @param \stdClass $row The package.
      * @return string plain text (escape it)
      */
     public static function licence_label(\stdClass $row): string {
         $licence = self::licence($row);
+        if ($licence === '') {
+            return get_string('licencenone', 'mod_vrroom');
+        }
         return $licence === environment_registry::CLOSED_LICENCE ? get_string('licenceallrightsreserved', 'mod_vrroom')
             : $licence;
     }

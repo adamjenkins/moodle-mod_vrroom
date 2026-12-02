@@ -209,13 +209,58 @@ final class package_test extends \advanced_testcase {
                 environment_registry::credit_line($def)
             );
         }
-        foreach (['', ' CC-BY-4.0', str_repeat('x', 101), "CC\x07BY", '<b>mine</b>'] as $bad) {
+        foreach ([' CC-BY-4.0', str_repeat('x', 101), "CC\x07BY", '<b>mine</b>', 5, ['CC0-1.0']] as $bad) {
             $this->assertStringContainsString(
-                'package.json [licence]: must name the package\'s licence',
+                'package.json [licence]: must be the package\'s licence as you choose it',
                 $this->refusal($this->licensed($bad, "The terms.\n"))
             );
         }
         $this->assertTrue(environment_registry::valid_package_licence(str_repeat('é', 100)));
+        // A stated licence still needs its terms in LICENSE.
+        $nofile = $this->broken(fn($z) => $z->deleteName('LICENSE'));
+        $this->assertStringContainsString('LICENSE []: is missing', $this->refusal($nofile));
+    }
+
+    /**
+     * A maker may state no licence yet (owner, 2026-12-02: "even if the user just says, I don't feel like setting a
+     * license right now, that's allowed"): no licence key, null or '' is accepted, with or without a LICENSE file; the
+     * package works as any other and shows "No licence stated", never a licence filled in.
+     */
+    public function test_no_licence_stated(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $vrroom = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id]);
+        foreach (['missing', 'null', 'empty'] as $how) {
+            foreach ([true, false] as $withfile) {
+                $zip = $this->broken(function (\ZipArchive $z) use ($how, $withfile): void {
+                    $package = json_decode($z->getFromName('package.json'), true);
+                    unset($package['licence']);
+                    if ($how !== 'missing') {
+                        $package['licence'] = $how === 'null' ? null : '';
+                    }
+                    $z->addFromString('package.json', json_encode($package, JSON_UNESCAPED_SLASHES));
+                    if (!$withfile) {
+                        $z->deleteName('LICENSE');
+                    }
+                });
+                $label = "{$how}, " . ($withfile ? 'with' : 'without') . ' LICENSE';
+                $read = package_reader::read($zip, make_request_directory());
+                $this->assertTrue($read['ok'], $label . ': ' . json_encode($read['errors']));
+                $this->assertSame('', $read['room']['licence'], $label);
+                $libraryid = package_store::upload($zip, 0, 2)['id'];
+                $row = package_store::get($libraryid);
+                $this->assertSame('No licence stated', package_store::licence_label($row), $label);
+                $this->assertSame('No licence stated', package_store::licence_html($row), $label);
+                $copy = package_store::copy_to_activity($libraryid, (int)$vrroom->id);
+                $def = environment_registry::get(environment_registry::PACKAGE_PREFIX . $copy . '/cafe-bar');
+                $this->assertNotNull($def, $label);
+                $this->assertSame('', $def['licence'], $label);
+                $this->assertSame(rtrim($def['credit'], '.') . '. No licence stated.', environment_registry::credit_line($def),
+                    $label);
+            }
+        }
+        $this->assertSame('No licence stated.', room_exporter::licence_notice(''));
     }
 
     /**

@@ -639,7 +639,7 @@ class mod_vrroom_mod_form extends moodleform_mod {
         $items = array_map(function ($row) {
             // Its licence beside its version, as its maker gave it.
             $licence = package_store::licence_label($row);
-            $title = format_string($row->title) . ' (' . s($row->version) . ($licence !== '' ? '; ' . s($licence) : '') . ')';
+            $title = format_string($row->title) . ' (' . s($row->version) . '; ' . s($licence) . ')';
             return html_writer::tag('li', $title . ' ' . html_writer::link(
                 package_store::download_url($row),
                 get_string('packagedownload', 'vrroom'),

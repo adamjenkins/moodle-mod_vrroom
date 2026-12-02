@@ -457,16 +457,16 @@ final class package_reader {
                 $this->fail('package.json', $key, 'must be a key of lang/en.json (the text itself goes there)');
             }
         }
-        // The licence is the maker's own choice, never held to a list (owner, 2026-12-02): an id such as CC-BY-4.0 or
-        // All-rights-reserved, or their own words; its terms are in LICENSE.
-        if (!environment_registry::valid_package_licence($package['licence'] ?? null)) {
-            $this->fail('package.json', 'licence', 'must name the package\'s licence, as you choose it: 1 to '
-                . environment_registry::MAX_LICENCE_LENGTH . ' characters of plain text, such as CC-BY-4.0 or '
-                . environment_registry::CLOSED_LICENCE);
-        }
-        if (!isset($files['LICENSE'])) {
-            $this->fail('LICENSE', '', 'is missing: the licence\'s terms (or a short statement of them) must be in the '
-                . 'package');
+        // The licence is the maker's own choice, never held to a list, and may be left out (owner, 2026-12-02): an id
+        // such as CC-BY-4.0 or All-rights-reserved, or their own words, with its terms in LICENSE; or none stated yet.
+        $licence = $package['licence'] ?? null;
+        if (!environment_registry::valid_package_licence($licence)) {
+            $this->fail('package.json', 'licence', 'must be the package\'s licence as you choose it, up to '
+                . environment_registry::MAX_LICENCE_LENGTH . ' characters of plain text such as CC-BY-4.0 or '
+                . environment_registry::CLOSED_LICENCE . ', or left out when you state none');
+        } else if (is_string($licence) && $licence !== '' && !isset($files['LICENSE'])) {
+            $this->fail('LICENSE', '', 'is missing: a package that states a licence needs its terms (or a short '
+                . 'statement of them) in LICENSE');
         }
         $credits = $package['credits'] ?? null;
         if (!is_array($credits) || !array_is_list($credits) || !$credits || count($credits) > 20) {
@@ -522,8 +522,9 @@ final class package_reader {
         $room['preview'] = "rooms/{$id}/preview.jpg";
         $room['bytes'] = isset($files['room.glb']) ? (int)filesize($files['room.glb']) : 0;
         $room['credit'] = implode('; ', $names) ?: 'Unknown';
-        // As the maker wrote it: never mapped or defaulted to another licence.
-        $room['licence'] = $package['licence'] ?? null;
+        // As the maker wrote it ('' when none is stated): never mapped or defaulted to another licence.
+        $licence = $package['licence'] ?? '';
+        $room['licence'] = $licence === null ? '' : $licence;
         $room['source'] = is_string($package['source'] ?? null) ? $package['source'] : 'https://example.org';
         $source = new package_file_source($id, $files);
         foreach (environment_registry::check_package_room($id, $room, $source) as $error) {

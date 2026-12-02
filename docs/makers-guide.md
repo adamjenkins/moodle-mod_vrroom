@@ -72,7 +72,7 @@ A `.vrpack` file is an ordinary zip file. Its files sit at the top of the zip, o
 | `package.json` | What the package is (sections 3, 6, 7) | always |
 | `lang/en.json` | Every text a student sees, in English | always |
 | `lang/<code>.json` | The same texts in another language (`lang/fr.json`, `lang/ja.json`) | no |
-| `LICENSE` | The licence text (section 10) | always |
+| `LICENSE` | The licence text (section 10) | when `licence` is given |
 | `preview.jpg` | A picture of it, at most 1280 × 720 | always |
 | `FACTS.md` | The fact sheet: what it shows, to what accuracy, what is simplified | for an exhibit |
 | `room.glb` | A room's model | for a room |
@@ -116,7 +116,7 @@ Rules for every file:
 | `version` | Its version | `x.y.z`, such as `1.0.0`. Raise it when you change the package |
 | `title` | Its name | a **key** of `lang/en.json`, not the text itself (section 4) |
 | `summary` | One or two sentences on what it is for | a key of `lang/en.json` |
-| `licence` | The content's licence, as you choose it | 1 to 100 characters, such as `CC-BY-4.0` or `All-rights-reserved` (section 10) |
+| `licence` | The content's licence, as you choose it; leave it out if you state none yet | up to 100 characters, such as `CC-BY-4.0` or `All-rights-reserved` (section 10) |
 | `credits` | Who made it | 1 to 20 makers, each `{"name", "role"}`; a name is plain text, at most 100 characters |
 | `source` | Where the package's files are kept, so people can report problems | an `https://` address |
 | `ages` | Youngest and oldest students it suits | `[youngest, oldest]`, from 3 to 19; default `[5, 19]` |
@@ -439,8 +439,10 @@ with the other people's avatars on top.
 
 ## 10. Licences and credits
 
-- **Licence:** a package carries whatever licence you, its maker, choose. Write it in `licence` as an id or in your
-  own words (1 to 100 characters of plain text), and put its terms in the file `LICENSE`. VR room shows some licences
+- **Licence:** a package carries whatever licence you, its maker, choose, or none yet. Write it in `licence` as an id
+  or in your own words (up to 100 characters of plain text), and put its terms in the file `LICENSE`. If you do not
+  want to choose a licence now, leave `licence` out (or empty): the package is accepted, needs no `LICENSE` file, works
+  like any other, and VR room shows "No licence stated". VR room shows some licences
   in a friendlier way: `CC0-1.0`, `CC-BY-4.0` and `CC-BY-SA-4.0` are linked to their Creative Commons pages, and
   `All-rights-reserved` (you keep every right; a short statement in `LICENSE` is enough, such as "© 2026 Ana Silva.
   All rights reserved.") is shown as "All rights reserved" beside the credit. Any other licence, such as
