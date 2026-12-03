@@ -743,7 +743,8 @@ test('skin tones colour the head and hands; match uses the body colour', () => {
     ['skull', 'lefthand', 'righthand', 'neck'].forEach((name) => {
         assert.equal(avatar.group.getObjectByName(name).material.color.getHex(), colour(SKIN_TONES.deep), name);
     });
-    const sleeve = avatar.group.getObjectByName('leftupperarm').material.color;
+    // The arm is one swept mesh (avatarbody createSweep()): its material slot 1 is the upper arm's.
+    const sleeve = avatar.group.getObjectByName('leftarm').material[1].color;
     assert.ok(Math.abs(sleeve.getHSL({}).h - hue(COLOURS.teal)) < 0.02, 'the sleeves are in the body colour');
     avatar.dispose();
     ({avatar} = build(design({color: 'teal'})));
@@ -1903,8 +1904,14 @@ test('every hand style is a low-poly mesh with the three shapes', () => {
     assert.equal(handGeometry(THREE, 'sphere', 0), handGeometry(THREE, 'natural', 0), 'the round hands are natural hands');
     assert.equal(handGeometry(THREE, 'mitten', 1), handGeometry(THREE, 'natural', 1), 'the mittens are natural hands');
     assert.equal(handGeometry(THREE, 'nonsense', 1), handGeometry(THREE, HANDS.HAND_DEFAULT, 1), 'unknown styles: the default');
-    // 30 people in a room: two hands each, within a small budget.
-    assert.ok(HAND_STYLES.every((style) => handTriangles(style) * 60 <= 30000));
+    // 30 people in a room: two hands each, within a small budget (most of them far: the plainer mesh, HAND_LOD).
+    assert.ok(HAND_STYLES.every((style) => handTriangles(style, true) * 60 <= 30000));
+    HAND_STYLES.forEach((style) => {
+        const near = handGeometry(THREE, style, 1);
+        const far = handGeometry(THREE, style, 1, true);
+        assert.equal(far.morphAttributes.position.length, near.morphAttributes.position.length, style);
+        assert.ok(handTriangles(style, true) <= handTriangles(style), style);
+    });
 });
 
 test('saved designs with a retired hand style wear its replacement; the others keep their hands', () => {
@@ -2613,7 +2620,8 @@ test('see yourself: sat and posed once, then only updated, the legs sit on the s
                                 wrong.push(tag + ' ' + side + ' ankle at ' + ankle.y.toFixed(2));
                             }
                         });
-                        const parts = ['thigh', 'knee', 'shin', 'ankle', 'shoeupper'].flatMap((n) => ['left' + n, 'right' + n])
+                        // The drawn leg is one swept mesh per side (avatarbody createSweep()), and the shoe.
+                        const parts = ['leg', 'shoeupper'].flatMap((n) => ['left' + n, 'right' + n])
                             .map((n) => a.group.getObjectByName(n));
                         parts.filter((m) => !shown(m)).forEach((m) => wrong.push(tag + ' ' + m.name + ' hidden'));
                         const head = new THREE.Vector3(0, SEAT + 0.8, 0);
@@ -4409,6 +4417,111 @@ test('holding in See yourself: posed once and only updated, the hands reach for 
         a.setHeldObjects([]);
         frames(a, 30);
         assert.ok(H(a, 'right').distanceTo(resting) < 0.08, 'let go on []');
+        a.dispose();
+    } finally {
+        globalThis.performance.now = real;
+    }
+});
+
+test('smoother limbs: one swept mesh per arm and leg, the joints rounded, the wrist bending into the hand', () => {
+    // The owner (2026-12-03): "make them a bit smoother, especially at joints ... the wrist joint in particular is
+    // particularly bad". The arms and legs were tubes and balls; each is now one mesh swept along the bones.
+    const real = globalThis.performance.now;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    try {
+        const a = createAvatar(THREE, {...DEFAULT_APPEARANCE}, {seed: 'smooth'});
+        // A hand out in front, bent up at the wrist (the back of the hand towards the face).
+        const up = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 1.0);
+        const pose = {h: [0, 1.6, 0, 0, 0, 0, 1], l: null, r: [0.2, 1.2, -0.45, up.x, up.y, up.z, up.w]};
+        for (let i = 0; i < 60; i++) {
+            at += 16.7;
+            a.setPose(pose, 'vr');
+        }
+        a.group.updateMatrixWorld(true);
+        ['leftarm', 'rightarm', 'leftleg', 'rightleg'].forEach((name) => {
+            const mesh = a.group.getObjectByName(name);
+            assert.ok(mesh && mesh.isMesh, name);
+            // Parts in the same material are drawn together: the plain clothes need at most three draws per limb.
+            assert.ok(mesh.geometry.groups.length >= 1 && mesh.geometry.groups.length <= 3, `${name}: ${mesh.geometry.groups.length}`);
+            const box = new THREE.Box3().setFromBufferAttribute(mesh.geometry.getAttribute('position'));
+            assert.ok(box.getSize(new THREE.Vector3()).length() > 0.4, `${name} is placed`);
+            assert.ok(mesh.geometry.boundingSphere.containsPoint(box.getCenter(new THREE.Vector3())), `${name}: its bounds follow it`);
+        });
+        // The old joints are still there to follow (not drawn).
+        ['leftshoulder', 'rightelbow', 'rightcuff', 'leftknee', 'rightankle'].forEach((name) => {
+            const o = a.group.getObjectByName(name);
+            assert.ok(o && !o.isMesh, name);
+        });
+        // The wrist ends inside the palm: its last open ring is within 2 cm of the hand's own wrist end.
+        const arm = a.group.getObjectByName('rightarm');
+        const holder = a.group.getObjectByName('righthand').parent;
+        const end = HANDS.handWristEnd('natural');
+        const inside = new THREE.Vector3(0, end.y, end.z).applyQuaternion(holder.quaternion).add(holder.position);
+        const pos = arm.geometry.getAttribute('position');
+        const sides = pos.count / 21;
+        const ring = new THREE.Vector3();
+        for (let k = 0; k < sides - 1; k++) {
+            ring.add(new THREE.Vector3().fromBufferAttribute(pos, 19 * sides + k));
+        }
+        ring.divideScalar(sides - 1);
+        assert.ok(ring.distanceTo(inside) < 0.02, 'wrist into the palm ' + ring.distanceTo(inside).toFixed(3));
+        // The hand's material on the wrist.
+        const hand = a.group.getObjectByName('righthand');
+        assert.equal(arm.material[5], Array.isArray(hand.material) ? hand.material[0] : hand.material);
+        // Far from the camera: the plainer meshes, and back near.
+        const far = new THREE.PerspectiveCamera();
+        far.position.set(0, 1.5, 30);
+        far.updateMatrixWorld(true);
+        arm.onBeforeRender(null, null, far);
+        hand.onBeforeRender(null, null, far);
+        at += 16.7;
+        a.setPose(pose, 'vr');
+        assert.equal(arm.geometry.getAttribute('position').count, 21 * 9, 'the far arm has 8 sides');
+        assert.equal(hand.geometry, handGeometry(THREE, 'natural', 1, true), 'the far hand');
+        far.position.set(0, 1.5, 1);
+        far.updateMatrixWorld(true);
+        arm.onBeforeRender(null, null, far);
+        hand.onBeforeRender(null, null, far);
+        at += 16.7;
+        a.setPose(pose, 'vr');
+        assert.equal(arm.geometry.getAttribute('position').count, 21 * 17, 'near again: 16 sides');
+        assert.equal(hand.geometry, handGeometry(THREE, 'natural', 1), 'the near hand');
+        // A costume's parts keep their own materials on the swept arm.
+        a.setAppearance({...DEFAULT_APPEARANCE, outfit: 'police'});
+        at += 16.7;
+        a.setPose(pose, 'vr');
+        const police = a.group.getObjectByName('rightarm');
+        assert.ok(police.material.length === 6 && police.geometry.groups.length >= 1);
+        a.dispose();
+    } finally {
+        globalThis.performance.now = real;
+    }
+});
+
+test('holding: the thing lies in the closed fingers, not at the fingertips', () => {
+    // MAVR (2026-12-03): the hand stopped 9 cm short of a thin rod and read as pointing.
+    const real = globalThis.performance.now;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    try {
+        const a = createAvatar(THREE, {...DEFAULT_APPEARANCE}, {seed: 'rod'});
+        a.setGround(0);
+        a.sit({position: [0, 0.47, 0.1], yaw: 0, ground: 0});
+        const pose = {h: [0, 1.27, 0.05, 0, 0, 0, 1], l: null, r: null};
+        const rod = [0.14, 0.8, -0.3];
+        a.setHolding([null, rod]);
+        for (let i = 0; i < 60; i++) {
+            at += 16.7;
+            a.setPose(pose, '3d');
+        }
+        a.group.updateMatrixWorld(true);
+        const holder = a.group.getObjectByName('righthand').parent;
+        const grip = new THREE.Vector3(...HOLD.palm).applyQuaternion(holder.quaternion).add(holder.position);
+        assert.ok(grip.distanceTo(new THREE.Vector3(...rod)) < 0.02, 'in the fingers ' + grip.distanceTo(new THREE.Vector3(...rod)).toFixed(3));
+        // The fingers point on and down over it (not up, not straight at it from the shoulder).
+        const fingers = new THREE.Vector3(0, 0, -1).applyQuaternion(holder.quaternion);
+        assert.ok(fingers.y < -0.3 && fingers.z < 0, 'over the thing ' + fingers.toArray().map((v) => v.toFixed(2)));
         a.dispose();
     } finally {
         globalThis.performance.now = real;

@@ -23,12 +23,15 @@
  * the open hand of a wave) and its three morph targets (HAND_SHAPES) are the point (the index
  * straight, the others in a fist, the thumb over them), the grip (a fist) and the pinch (index and
  * thumb tips together). So a hand is one draw call (two with parts in the accent colour) and a
- * gesture only sets weights. The left hand is the right one mirrored.
+ * gesture only sets weights. The left hand is the right one mirrored. Far from the camera (HAND_LOD) a
+ * smooth style changes to a plainer mesh with the same shapes (handGeometry() far).
  *
  * Styles:
- * - natural: a palm sized to the forearm, tapering into the wrist, four slender fingers of slightly
- *   different lengths with two joints each, and a thumb set low on the side of the palm. Stylised
- *   to match the avatar (smooth, few sides), not anatomical. The default.
+ * - natural: a palm sized to the forearm, squarish in section with rounded edges (a superellipse),
+ *   tapering into the wrist, four fingers of slightly different lengths with two joints each, each
+ *   bone a little narrower between its knuckles, and a thumb set low on the side of the palm on a full
+ *   ball of the thumb. At rest the fingers curl a little more from the index to the little finger.
+ *   Stylised to match the avatar, not anatomical. The default.
  * - cartoon: three fingers and a thumb, a little oversized, round tips and clear gaps between them.
  * - glove: the natural hand, a little fuller, with a neat cuff in the accent colour over the wrist.
  * - robot: a square palm, three square segmented fingers and a wrist joint in the accent colour.
@@ -49,14 +52,20 @@ export const HAND_DEFAULT = 'natural';
 /** Retired hand styles → the style a saved design that chose one now wears. */
 export const HAND_FALLBACK = Object.freeze({sphere: 'natural', mitten: 'natural'});
 
-/** Most triangles of one hand of any style. */
-export const HAND_TRIANGLES_MAX = 460;
+/** Most triangles of one hand of any style (near the camera; HAND_LOD). */
+export const HAND_TRIANGLES_MAX = 1100;
+
+/** Distances (m) from the camera where a hand changes to its plainer mesh (handGeometry() far), and back. */
+export const HAND_LOD = Object.freeze({far: 5, near: 4.2});
 
 /** Morph target index of each shape of a hand mesh (the base shape is the relaxed open hand). */
 export const HAND_SHAPES = Object.freeze({point: 0, grip: 1, pinch: 2});
 
 /** The wrist in the grip frame (m): where the arm meets the hand, and where a bracelet sits. */
 const WRIST = Object.freeze([0, 0.016, 0.06]);
+
+/** How far into the palm the arm's wrist goes on (grip frame z, m; handWristEnd()). */
+const WRIST_END = 0.032;
 
 /**
  * Vector helpers on [x, y, z] arrays.
@@ -99,16 +108,21 @@ const addTube = (out, group, rings, sides, ends = {}) => {
     const frames = rings.map((r) => {
         const d = v3.norm(r.d);
         const u = v3.norm(v3.sub(r.u, v3.scale(d, v3.dot(r.u, d))));
-        return {c: r.c, d: d, u: u, v: v3.cross(d, u), rx: r.rx, ry: r.ry};
+        return {c: r.c, d: d, u: u, v: v3.cross(d, u), rx: r.rx, ry: r.ry, sq: r.sq || 2};
     });
+    // A ring is an ellipse, or squarer with sq over 2 (a superellipse: |x / rx|^sq + |y / ry|^sq = 1), as a palm is.
     const ring = (f, rx, ry, centre, normal) => {
         const first = out.positions.length / 3;
+        const e = 2 / f.sq;
         for (let k = 0; k < sides; k++) {
             const a = (Math.PI * 2 * k) / sides;
-            const c = Math.cos(a);
-            const s = Math.sin(a);
+            const ca = Math.cos(a);
+            const sa = Math.sin(a);
+            const c = Math.sign(ca) * Math.pow(Math.abs(ca), e);
+            const s = Math.sign(sa) * Math.pow(Math.abs(sa), e);
             const p = v3.add(centre, v3.add(v3.scale(f.u, c * rx), v3.scale(f.v, s * ry)));
-            const m = normal || v3.norm(v3.add(v3.scale(f.u, c / rx), v3.scale(f.v, s / ry)));
+            const m = normal || v3.norm(v3.add(v3.scale(f.u, Math.sign(ca) * Math.pow(Math.abs(ca), 2 - e) / rx),
+                v3.scale(f.v, Math.sign(sa) * Math.pow(Math.abs(sa), 2 - e) / ry)));
             out.positions.push(p[0], p[1], p[2]);
             out.normals.push(m[0], m[1], m[2]);
         }
@@ -200,6 +214,16 @@ const addDigit = (out, group, digit, angles) => {
         ringAt(points[2], dirs[1], dirs[2], r[3]),
         {c: points[3], d: dirs[2], u: axis, rx: r[4], ry: r[4] * flat},
     ];
+    if (digit.waist) {
+        // Each bone a little narrower between its joints than at them (the knuckles show).
+        [3, 2, 1].forEach((i) => {
+            const a = rings[i];
+            const b = rings[i + 1];
+            const w = digit.waist;
+            rings.splice(i + 1, 0, {c: v3.scale(v3.add(a.c, b.c), 0.5), d: dirs[i - 1], u: axis, rx: (a.rx + b.rx) / 2 * w,
+                ry: (a.ry + b.ry) / 2 * w});
+        });
+    }
     addTube(out, group, rings, digit.sides, {dome: r[4] * (digit.tip || 1)});
 };
 
@@ -208,10 +232,10 @@ const addDigit = (out, group, digit, angles) => {
  * curls a little more from the index to the little finger.
  */
 const CURLS = Object.freeze({
-    open: {index: [0.1, 0.14, 0.08], middle: [0.13, 0.17, 0.1], ring: [0.17, 0.21, 0.12], little: [0.22, 0.25, 0.14]},
-    point: {index: [0.04, 0.03, 0.02], middle: [1.45, 1.95, 1.0], ring: [1.45, 1.95, 1.0], little: [1.45, 1.9, 1.0]},
-    grip: {index: [1.4, 1.95, 1.0], middle: [1.45, 1.95, 1.0], ring: [1.45, 1.95, 1.0], little: [1.45, 1.9, 1.0]},
-    pinch: {index: [0.9, 0.8, 0.4], middle: [0.45, 0.5, 0.3], ring: [0.5, 0.55, 0.3], little: [0.55, 0.6, 0.3]},
+    open: {index: [0.14, 0.22, 0.12], middle: [0.2, 0.28, 0.15], ring: [0.27, 0.33, 0.18], little: [0.34, 0.38, 0.2]},
+    point: {index: [0.04, 0.03, 0.02], middle: [1.45, 1.85, 1.0], ring: [1.45, 1.85, 1.0], little: [1.45, 1.8, 1.0]},
+    grip: {index: [1.4, 1.85, 1.0], middle: [1.45, 1.85, 1.0], ring: [1.45, 1.85, 1.0], little: [1.45, 1.8, 1.0]},
+    pinch: {index: [0.9, 0.8, 0.4], middle: [0.5, 0.55, 0.32], ring: [0.58, 0.6, 0.33], little: [0.66, 0.66, 0.35]},
 });
 
 /** How much the fingers fan out in each shape (share of each finger's splay). */
@@ -236,22 +260,23 @@ const THUMBS = Object.freeze({
  * accent colour at the wrist [z, rx, ry] rings, or none.
  */
 const SMOOTH = Object.freeze({
-    natural: {scale: 1, palmsides: 8, sides: 6, flat: 0.88, tip: 1.05,
-        palm: [[0.085, 0.024, 0.018, 0], [0.056, 0.0265, 0.0175, 0], [0.024, 0.035, 0.0166, -0.002], [-0.016, 0.0388, 0.0145, 0],
-            [-0.03, 0.0345, 0.0108, 0.001]],
+    natural: {scale: 1, palmsides: 14, sides: 8, flat: 0.88, tip: 1.05, sq: 2.6, waist: 0.93,
+        palm: [[0.066, 0.0228, 0.0168, 0], [0.05, 0.027, 0.0172, 0], [0.03, 0.0335, 0.0174, -0.001],
+            [0.008, 0.0385, 0.0164, -0.002],
+            [-0.014, 0.0395, 0.015, -0.001], [-0.028, 0.0368, 0.0124, 0.0005], [-0.034, 0.031, 0.0096, 0.001]],
         fingers: [
-            {x: -0.0265, z: -0.028, curl: 'index', lengths: [0.031, 0.02, 0.016], radii: [0.009, 0.0087, 0.0081, 0.0074, 0.0066],
+            {x: -0.0265, z: -0.028, curl: 'index', lengths: [0.031, 0.02, 0.016], radii: [0.0092, 0.0094, 0.0084, 0.0076, 0.0068],
                 splay: -0.05},
-            {x: -0.0088, z: -0.0305, curl: 'middle', lengths: [0.035, 0.022, 0.017], radii: [0.0093, 0.009, 0.0083, 0.0076, 0.0068],
+            {x: -0.0088, z: -0.0305, curl: 'middle', lengths: [0.035, 0.022, 0.017], radii: [0.0095, 0.0097, 0.0086, 0.0078, 0.007],
                 splay: 0},
-            {x: 0.0088, z: -0.0295, curl: 'ring', lengths: [0.032, 0.021, 0.016], radii: [0.0089, 0.0085, 0.0079, 0.0072, 0.0064],
+            {x: 0.0088, z: -0.0295, curl: 'ring', lengths: [0.032, 0.021, 0.016], radii: [0.009, 0.0092, 0.0082, 0.0074, 0.0066],
                 splay: 0.05},
-            {x: 0.0255, z: -0.024, curl: 'little', lengths: [0.025, 0.016, 0.014], radii: [0.008, 0.0076, 0.007, 0.0064, 0.0057],
+            {x: 0.0255, z: -0.024, curl: 'little', lengths: [0.025, 0.016, 0.014], radii: [0.0081, 0.0082, 0.0073, 0.0066, 0.0059],
                 splay: 0.12},
         ],
-        thumb: {base: [-0.016, 0.002, 0.048], lengths: [0.036, 0.026, 0.021], radii: [0.0135, 0.0118, 0.0098, 0.0091, 0.0082]}},
-    cartoon: {scale: 1.1, palmsides: 8, sides: 7, flat: 0.95, tip: 1.45,
-        palm: [[0.085, 0.024, 0.019, 0], [0.058, 0.027, 0.0195, 0], [0.03, 0.038, 0.0205, -0.001], [-0.004, 0.0415, 0.019, 0],
+        thumb: {base: [-0.017, -0.002, 0.046], lengths: [0.036, 0.026, 0.021], radii: [0.0175, 0.0145, 0.0112, 0.01, 0.009]}},
+    cartoon: {scale: 1.1, palmsides: 14, sides: 10, flat: 0.95, tip: 1.45, sq: 2.3, waist: 0.97,
+        palm: [[0.066, 0.0232, 0.018, 0], [0.058, 0.027, 0.0195, 0], [0.03, 0.038, 0.0205, -0.001], [-0.004, 0.0415, 0.019, 0],
             [-0.018, 0.0375, 0.0145, 0]],
         fingers: [
             {x: -0.026, z: -0.013, curl: 'index', lengths: [0.024, 0.016, 0.011], radii: [0.011, 0.011, 0.0106, 0.0101, 0.0097],
@@ -262,44 +287,53 @@ const SMOOTH = Object.freeze({
                 splay: 0.16},
         ],
         thumb: {base: [-0.016, 0.002, 0.048], lengths: [0.03, 0.019, 0.013], radii: [0.015, 0.013, 0.0118, 0.0112, 0.0107]}},
-    glove: {scale: 1, palmsides: 8, sides: 6, flat: 0.9, tip: 0.8, accent: true,
-        palm: [[0.085, 0.026, 0.0195, 0], [0.056, 0.028, 0.0185, 0], [0.024, 0.0362, 0.0174, -0.002], [-0.016, 0.0398, 0.0152, 0],
-            [-0.03, 0.0355, 0.0115, 0.001]],
+    glove: {scale: 1, palmsides: 14, sides: 8, flat: 0.9, tip: 0.8, accent: true, sq: 2.6, waist: 0.95,
+        palm: [[0.066, 0.0248, 0.0185, 0], [0.05, 0.0285, 0.0186, 0], [0.03, 0.035, 0.0186, -0.001],
+            [0.008, 0.0398, 0.0176, -0.002],
+            [-0.014, 0.0408, 0.0162, -0.001], [-0.028, 0.038, 0.0134, 0.0005], [-0.034, 0.0322, 0.0104, 0.001]],
         fingers: [
-            {x: -0.027, z: -0.028, curl: 'index', lengths: [0.031, 0.02, 0.016], radii: [0.0097, 0.0094, 0.0089, 0.0083, 0.0077],
+            {x: -0.027, z: -0.028, curl: 'index', lengths: [0.031, 0.02, 0.016], radii: [0.0099, 0.0099, 0.0091, 0.0085, 0.0078],
                 splay: -0.05},
-            {x: -0.009, z: -0.0305, curl: 'middle', lengths: [0.035, 0.022, 0.017], radii: [0.01, 0.0097, 0.0091, 0.0085, 0.0079],
+            {x: -0.009, z: -0.0305, curl: 'middle', lengths: [0.035, 0.022, 0.017], radii: [0.0102, 0.0102, 0.0093, 0.0087, 0.008],
                 splay: 0},
-            {x: 0.009, z: -0.0295, curl: 'ring', lengths: [0.032, 0.021, 0.016], radii: [0.0096, 0.0092, 0.0087, 0.0081, 0.0075],
+            {x: 0.009, z: -0.0295, curl: 'ring', lengths: [0.032, 0.021, 0.016], radii: [0.0097, 0.0097, 0.0089, 0.0083, 0.0076],
                 splay: 0.05},
-            {x: 0.026, z: -0.024, curl: 'little', lengths: [0.025, 0.016, 0.014], radii: [0.0087, 0.0083, 0.0078, 0.0072, 0.0067],
+            {x: 0.026, z: -0.024, curl: 'little', lengths: [0.025, 0.016, 0.014], radii: [0.0088, 0.0088, 0.008, 0.0074, 0.0068],
                 splay: 0.12},
         ],
-        thumb: {base: [-0.016, 0.002, 0.048], lengths: [0.036, 0.026, 0.021], radii: [0.0142, 0.0125, 0.0106, 0.0099, 0.0091]},
+        thumb: {base: [-0.017, -0.002, 0.046], lengths: [0.036, 0.026, 0.021], radii: [0.0172, 0.0142, 0.0114, 0.0104, 0.0094]},
         // A short cuff over the wrist, a little wider than the forearm's sleeve end, flaring slightly.
-        cuff: [[0.098, 0.036, 0.031], [0.072, 0.034, 0.028], [0.05, 0.031, 0.024]]},
+        cuff: [[0.08, 0.036, 0.031], [0.063, 0.034, 0.028], [0.046, 0.031, 0.024]]},
 });
+
+/** The plainer mesh of a smooth style far from the camera (handGeometry() far): fewer sides, no knuckle waists. */
+const FAR_DETAIL = Object.freeze({palmsides: 8, sides: 6});
 
 /**
  * The vertices of one shape of a smooth style.
  *
  * @param {Object} spec SMOOTH entry.
  * @param {string} shape 'open', 'point', 'grip' or 'pinch'.
+ * @param {boolean} far The plainer mesh (FAR_DETAIL).
  * @returns {Object} {positions, normals, indices: [hand, accent]}
  */
-const smoothShape = (spec, shape) => {
+const smoothShape = (spec, shape, far = false) => {
+    const palmsides = far ? FAR_DETAIL.palmsides : spec.palmsides;
+    const sides = far ? FAR_DETAIL.sides : spec.sides;
+    const waist = far ? 0 : spec.waist;
+    const sq = far ? 2.2 : spec.sq;
     const out = {positions: [], normals: [], indices: [[], []]};
     const curls = CURLS[shape] || CURLS.open;
     const fan = FAN[shape] === undefined ? 1 : FAN[shape];
     const y = WRIST[1];
     // The palm: from inside the sleeve, the wrist narrowing into the forearm, to the knuckles.
-    addTube(out, 0, spec.palm.map(([z, rx, ry, dx]) => ({c: [dx, y, z], d: [0, 0, -1], u: [1, 0, 0], rx: rx, ry: ry})),
-        spec.palmsides, {endcap: true});
+    addTube(out, 0, spec.palm.map(([z, rx, ry, dx]) => ({c: [dx, y, z], d: [0, 0, -1], u: [1, 0, 0], rx: rx, ry: ry, sq: sq})),
+        palmsides, {endcap: true});
     spec.fingers.forEach((finger) => {
         const dir = v3.norm(v3.rotate([0, 0, -1], [0, 1, 0], -finger.splay * fan));
         addDigit(out, 0, {base: [finger.x * 0.9, y - 0.001, finger.z + 0.014], knuckle: [finger.x, y - 0.001, finger.z], dir: dir,
-            towards: [0, -1, 0], lengths: finger.lengths, radii: finger.radii, flat: spec.flat, sides: spec.sides, tip: spec.tip},
-            curls[finger.curl]);
+            towards: [0, -1, 0], lengths: finger.lengths, radii: finger.radii, flat: spec.flat, sides: sides, tip: spec.tip,
+            waist: waist}, curls[finger.curl]);
     });
     const pose = THUMBS[shape] || THUMBS.open;
     const thumb = spec.thumb;
@@ -309,11 +343,11 @@ const smoothShape = (spec, shape) => {
     const knuckle = v3.add(thumb.base, v3.scale(v3.norm(v3.rotate(dir, v3.norm(v3.cross(dir, pose.towards)), angles[0])), 0.012));
     const thumbdir = v3.norm(v3.rotate(dir, v3.norm(v3.cross(dir, pose.towards)), angles[0]));
     addDigit(out, 0, {base: thumb.base, knuckle: knuckle, dir: thumbdir,
-        towards: pose.towards, lengths: thumb.lengths, radii: thumb.radii, flat: 0.9, sides: spec.sides, tip: spec.tip},
+        towards: pose.towards, lengths: thumb.lengths, radii: thumb.radii, flat: 0.9, sides: sides, tip: spec.tip, waist: waist},
         [0, angles[1], angles[2]]);
     if (spec.cuff) {
         addTube(out, 1, spec.cuff.map(([z, rx, ry]) => ({c: [0, y, z], d: [0, 0, -1], u: [1, 0, 0], rx: rx, ry: ry})),
-            spec.palmsides, {cap: true, endcap: true});
+            palmsides, {cap: true, endcap: true});
     }
     for (let i = 0; i < out.positions.length; i++) {
         out.positions[i] *= spec.scale;
@@ -500,21 +534,23 @@ export const knownHandStyle = (style) => {
  *
  * @param {string} style A HAND_STYLES value (another is drawn as knownHandStyle() says).
  * @param {string} shape 'open', 'point', 'grip' or 'pinch'.
+ * @param {boolean} far The plainer mesh for far from the camera (the same for the faceted styles).
  * @returns {Object} {positions: number[], normals: number[], indices: number[][]} ([hand, accent])
  */
-export const handShapeData = (style, shape) => {
+export const handShapeData = (style, shape, far = false) => {
     const known = knownHandStyle(style);
-    return SMOOTH[known] ? smoothShape(SMOOTH[known], shape) : facetedShape(FACETED[known], shape);
+    return SMOOTH[known] ? smoothShape(SMOOTH[known], shape, far) : facetedShape(FACETED[known], shape);
 };
 
 /**
  * Triangles of one hand of a style.
  *
  * @param {string} style A HAND_STYLES value.
+ * @param {boolean} far The plainer mesh for far from the camera.
  * @returns {number}
  */
-export const handTriangles = (style) => {
-    const data = handShapeData(style, 'open');
+export const handTriangles = (style, far = false) => {
+    const data = handShapeData(style, 'open', far);
     return (data.indices[0].length + data.indices[1].length) / 3;
 };
 
@@ -551,6 +587,33 @@ export const handWrist = (style) => {
         {centre: [0, 0.016, 0.068], direction: [0, 0, 1], rx: 0.03, ry: 0.024};
 };
 
+/**
+ * Where the arm's wrist ends inside the palm of a hand style (avatarbody createUpperBody() hands), in the grip frame:
+ * a ring a little inside the palm's own, so the skin of the wrist runs on into the hand with no edge.
+ *
+ * @param {string} style Hand style.
+ * @returns {Object} {y, z, rx, ry} (m, the right hand; the same for the left)
+ */
+export const handWristEnd = (style) => {
+    const known = knownHandStyle(style);
+    const spec = SMOOTH[known];
+    if (!spec) {
+        // Inside the robot's wrist joint, or the paw's palm.
+        return {y: WRIST[1], z: 0.05, rx: 0.026, ry: 0.018};
+    }
+    const z = WRIST_END;
+    const rings = spec.palm;
+    let i = 1;
+    while (i < rings.length - 1 && rings[i][0] > z) {
+        i++;
+    }
+    const [z0, rx0, ry0] = rings[i - 1];
+    const [z1, rx1, ry1] = rings[i];
+    const t = Math.min(1, Math.max(0, (z0 - z) / Math.max(1e-6, z0 - z1)));
+    return {y: WRIST[1] * spec.scale, z: z * spec.scale, rx: (rx0 + (rx1 - rx0) * t) * 0.88 * spec.scale,
+        ry: (ry0 + (ry1 - ry0) * t) * 0.86 * spec.scale};
+};
+
 /** Shared hand geometries: "style:side" → BufferGeometry (never disposed: a few small ones). */
 const handgeometries = new Map();
 
@@ -561,11 +624,13 @@ const handgeometries = new Map();
  * @param {Object} THREE three.js namespace.
  * @param {string} style Hand style.
  * @param {number} side 0 left, 1 right.
+ * @param {boolean} far The plainer mesh for far from the camera (HAND_LOD; the same for the faceted styles).
  * @returns {Object} THREE.BufferGeometry
  */
-export const handGeometry = (THREE, style, side) => {
+export const handGeometry = (THREE, style, side, far = false) => {
     const known = knownHandStyle(style);
-    const key = known + ':' + (side === 0 ? 'l' : 'r');
+    const plain = far && !!SMOOTH[known];
+    const key = known + ':' + (side === 0 ? 'l' : 'r') + (plain ? ':far' : '');
     let geometry = handgeometries.get(key);
     if (geometry) {
         return geometry;
@@ -590,7 +655,7 @@ export const handGeometry = (THREE, style, side) => {
         }
         return swapped;
     };
-    const base = handShapeData(known, 'open');
+    const base = handShapeData(known, 'open', plain);
     geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', flat(base.positions));
     geometry.setAttribute('normal', flat(base.normals));
@@ -602,7 +667,7 @@ export const handGeometry = (THREE, style, side) => {
         geometry.addGroup(hand.length, accent.length, 1);
     }
     const targets = Object.keys(HAND_SHAPES).sort((a, b) => HAND_SHAPES[a] - HAND_SHAPES[b])
-        .map((shape) => handShapeData(known, shape));
+        .map((shape) => handShapeData(known, shape, plain));
     geometry.morphAttributes.position = targets.map((t) => flat(t.positions));
     geometry.morphAttributes.normal = targets.map((t) => flat(t.normals));
     geometry.computeBoundingSphere();

@@ -30,6 +30,12 @@
  *   short person in a headset) the knees bend;
  * - feet: a shoe under each ankle, turned with the body.
  *
+ * Each arm and each leg is one mesh swept along its bones every frame (createSweep(), armRings(), legRings()): a round
+ * cap at the shoulder or the hip, an outline along the limb (a biceps, a forearm flattening towards the wrist, a calf),
+ * the elbow and the knee rounded through their bend, the forearm taking the wrist's roll, and the wrist bending on into
+ * the hand's palm. So there are no seams or balls at the joints. Far away (LIMB_LOD) a limb has fewer sides and is swept
+ * every other frame; a limb not drawn in the last frame is not swept (only its bounds move).
+ *
  * Steps (stepGait()): the receiving side has only the head's synced position over time, so the gait
  * is worked out from it. The horizontal speed, smoothed, starts the walk above GAIT.start and stops
  * it below GAIT.stop (hysteresis: a drift, a turn of the head or a lean does not step), and the walk
@@ -60,9 +66,11 @@
 /**
  * Version of this module's interface: 1 the arms and neck, 2 adds createTorso(), 3 adds the idle
  * motion (bodyIdle(), torso.update(now)), 4 adds the legs (createLowerBody(), stepGait(), armSwing()),
- * sitting, the torso with hips (options profile and rings, torsoRadiusAt()) and per-part materials.
+ * sitting, the torso with hips (options profile and rings, torsoRadiusAt()) and per-part materials, 5 the
+ * swept arms and legs (createSweep(), one mesh per limb: "leftarm", "rightleg"...; the parts' old names are
+ * empty objects at the joints) and the wrist bending into the hand (upper body state hands).
  */
-export const AVATAR_BODY_API = 4;
+export const AVATAR_BODY_API = 5;
 
 /** Arm sizes (m): the same length on every body shape; their thickness follows the body's width. */
 const ARM = Object.freeze({
@@ -180,7 +188,7 @@ export const TORSO = Object.freeze([
 export const TORSO_DEPTH = 0.82;
 
 /** Lathe segments round the torso. */
-const TORSO_SEGMENTS = 28;
+const TORSO_SEGMENTS = 36;
 
 /** Where the top (the body colour) meets the hips (the legwear), in half body heights: the belt. */
 export const WAIST = -0.3;
@@ -566,6 +574,479 @@ export const lapPoint = (body) => {
 };
 
 /**
+ * Sides round a swept limb (createSweep()): near the camera, and beyond LIMB_LOD.far metres (it comes back to the near
+ * mesh inside LIMB_LOD.near, so it does not flicker at the edge).
+ */
+export const LIMB_SIDES = Object.freeze({near: 16, far: 8});
+
+/** Distances (m) from the camera where a limb changes to the far mesh, and back (createSweep()). */
+export const LIMB_LOD = Object.freeze({far: 7, near: 6});
+
+/**
+ * The shape of the swept arm (m, before limbThickness): the shoulder's round cap, the upper arm's outline from the
+ * shoulder to above the elbow, how far either side of the elbow and the wrist the bend is rounded, the forearm's outline
+ * from below the elbow to the cuff, and the wrist (across the palm, and from its back to the palm side).
+ */
+const ARM_SHAPE = Object.freeze({
+    cap: 0.054,
+    upper: [[0, 0.054], [0.3, 0.05], [0.65, 0.047], [1, 0.044]],
+    elbow: 0.05,
+    elbowmid: 0.0445,
+    fore: [[0, 0.045], [0.3, 0.0435], [0.65, 0.038], [1, 0.0335]],
+    wristbend: 0.012,
+    cuff: [0.031, 0.03],
+    wrist: [0.029, 0.0225],
+    // Wider across the palm than through it, the more towards the wrist: [share along the forearm, rx / r] and ry / r.
+    flatx: [[0, 1], [0.5, 1.05], [1, 1.12]],
+    flaty: [[0, 1], [0.5, 0.95], [1, 0.86]],
+});
+
+/**
+ * The shape of the swept leg (m, before limbThickness): the hip's round cap, the thigh's outline, how far either side
+ * of the knee its bend is rounded and its radius there, and how far into the shoe the leg goes on below the ankle.
+ */
+const LEG_SHAPE = Object.freeze({
+    cap: 0.086,
+    thigh: [[0, 0.088], [0.35, 0.08], [0.7, 0.07], [1, 0.0635]],
+    knee: 0.07,
+    kneemid: 0.0615,
+    below: 0.022,
+});
+
+/**
+ * Points along a two-bone limb with its middle joint rounded: a quadratic curve from f before the joint to f after it,
+ * the joint its control point.
+ *
+ * @param {number[]} a Before the joint.
+ * @param {number[]} joint The joint.
+ * @param {number[]} b After the joint.
+ * @param {number} t 0..1 along the curve.
+ * @returns {number[]}
+ */
+const bend = (a, joint, b, t) => {
+    const s = 1 - t;
+    return [s * s * a[0] + 2 * s * t * joint[0] + t * t * b[0], s * s * a[1] + 2 * s * t * joint[1] + t * t * b[1],
+        s * s * a[2] + 2 * s * t * joint[2] + t * t * b[2]];
+};
+
+/**
+ * A radius from an outline [[share, radius], ...] at a share along it (linear between the points).
+ *
+ * @param {number[][]} outline Sorted by share, 0 to 1.
+ * @param {number} s Share.
+ * @returns {number}
+ */
+const outlineAt = (outline, s) => {
+    for (let i = 1; i < outline.length; i++) {
+        if (s <= outline[i][0]) {
+            const [s0, r0] = outline[i - 1];
+            const [s1, r1] = outline[i];
+            return r0 + (r1 - r0) * (s - s0) / Math.max(1e-6, s1 - s0);
+        }
+    }
+    return outline[outline.length - 1][1];
+};
+
+/**
+ * A rotation of a vector about a unit axis (Rodrigues).
+ *
+ * @param {number[]} v Vector.
+ * @param {number[]} axis Unit axis.
+ * @param {number} angle Radians.
+ * @returns {number[]}
+ */
+const turnAbout = (v, axis, angle) => {
+    const c = Math.cos(angle);
+    const s = Math.sin(angle);
+    const d = dot(axis, v) * (1 - c);
+    return [v[0] * c + (axis[1] * v[2] - axis[2] * v[1]) * s + axis[0] * d,
+        v[1] * c + (axis[2] * v[0] - axis[0] * v[2]) * s + axis[1] * d,
+        v[2] * c + (axis[0] * v[1] - axis[1] * v[0]) * s + axis[2] * d];
+};
+
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+
+/**
+ * The frames of a limb's rings: each ring's direction along the limb (from its neighbours) and a side direction carried
+ * along it without turning (parallel transport) from a reference, then the twist (twist.angle at the last ring, none at
+ * twist.from, growing along the way): so a bend never wrings the tube, and the forearm takes the wrist's roll.
+ *
+ * @param {Object[]} rings Rings with c (centre); t and u are set.
+ * @param {number[]} reference A direction across the first ring (any length, not along the limb).
+ * @param {Object|null} twist {from (ring index), to (a unit direction the last ring's u should face, either way)} or null.
+ */
+const ringFrames = (rings, reference, twist) => {
+    const n = rings.length;
+    for (let i = 0; i < n; i++) {
+        const a = rings[Math.max(0, i - 1)].c;
+        const b = rings[Math.min(n - 1, i + 1)].c;
+        let t = sub(b, a);
+        if (length(t) < 1e-7) {
+            t = i > 0 ? rings[i - 1].t : [0, -1, 0];
+        }
+        rings[i].t = unit(t);
+    }
+    let u = sub(reference, scale(rings[0].t, dot(reference, rings[0].t)));
+    if (length(u) < 1e-6) {
+        u = Math.abs(rings[0].t[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+        u = sub(u, scale(rings[0].t, dot(u, rings[0].t)));
+    }
+    u = unit(u);
+    rings.forEach((ring) => {
+        u = unit(sub(u, scale(ring.t, dot(u, ring.t))));
+        ring.u = u;
+    });
+    if (!twist || !twist.to) {
+        return;
+    }
+    // The roll that turns the last ring's side onto the wanted one, the shorter way round (an ellipse looks the same
+    // turned half a turn).
+    const last = rings[n - 1];
+    const want = sub(twist.to, scale(last.t, dot(twist.to, last.t)));
+    if (length(want) < 1e-6) {
+        return;
+    }
+    const w = unit(want);
+    let angle = Math.atan2(dot(cross(last.u, w), last.t), dot(last.u, w));
+    if (angle > Math.PI / 2) {
+        angle -= Math.PI;
+    } else if (angle < -Math.PI / 2) {
+        angle += Math.PI;
+    }
+    const span = Math.max(1, n - 1 - twist.from);
+    for (let i = twist.from + 1; i < n; i++) {
+        const share = Math.min(1, (i - twist.from) / span);
+        rings[i].u = turnAbout(rings[i].u, rings[i].t, angle * share);
+    }
+};
+
+/**
+ * One limb as a single mesh, swept along its rings again each frame: no seams at the joints, the bends rounded, any
+ * outline along it. The mesh has one material slot per part (the segments of the limb between rings), and parts in
+ * the same material next to each other are drawn together. Far from the camera (LIMB_LOD) it changes to a mesh with
+ * fewer sides; its bounding sphere follows the limb, so it is culled where it is.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {string} name The mesh's name.
+ * @param {number[]} parts Per segment (one fewer than the rings), its material slot.
+ * @param {number} slots How many material slots.
+ * @returns {Object} {mesh, geometries, setMaterials(list), due(), bound(points, pad), set(rings), dispose()}
+ */
+export const createSweep = (THREE, name, parts, slots) => {
+    const count = parts.length + 1;
+    const build = (sides) => {
+        const geometry = new THREE.BufferGeometry();
+        const verts = count * (sides + 1);
+        const position = new THREE.BufferAttribute(new Float32Array(verts * 3), 3);
+        const normal = new THREE.BufferAttribute(new Float32Array(verts * 3), 3);
+        position.setUsage(THREE.DynamicDrawUsage);
+        normal.setUsage(THREE.DynamicDrawUsage);
+        const uv = new Float32Array(verts * 2);
+        const index = [];
+        for (let i = 0; i < count; i++) {
+            for (let k = 0; k <= sides; k++) {
+                uv[(i * (sides + 1) + k) * 2] = k / sides;
+                uv[(i * (sides + 1) + k) * 2 + 1] = i / (count - 1);
+                if (i < count - 1 && k < sides) {
+                    const a = i * (sides + 1) + k;
+                    const c = a + sides + 1;
+                    index.push(a, a + 1, c, a + 1, c + 1, c);
+                }
+            }
+        }
+        geometry.setAttribute('position', position);
+        geometry.setAttribute('normal', normal);
+        geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+        geometry.setIndex(index);
+        geometry.boundingSphere = new THREE.Sphere();
+        geometry.boundingBox = new THREE.Box3();
+        return {geometry: geometry, sides: sides, cos: [], sin: []};
+    };
+    const near = build(LIMB_SIDES.near);
+    const far = build(LIMB_SIDES.far);
+    [near, far].forEach((g) => {
+        for (let k = 0; k <= g.sides; k++) {
+            g.cos.push(Math.cos(k / g.sides * Math.PI * 2));
+            g.sin.push(Math.sin(k / g.sides * Math.PI * 2));
+        }
+    });
+    const mesh = new THREE.Mesh(near.geometry, []);
+    mesh.name = name;
+    mesh.castShadow = false;
+    let current = near;
+    let distance = 0;
+    // Whether it was drawn since the last sweep (and ever: with no renderer, as in a test, every sweep is made), and a
+    // frame count: far away, it is swept every other frame.
+    let drawn = false;
+    let everdrawn = false;
+    let tick = 0;
+    const seen = new THREE.Vector3();
+    const eye = new THREE.Vector3();
+    mesh.onBeforeRender = (renderer, scene, camera) => {
+        seen.copy(current.geometry.boundingSphere.center).applyMatrix4(mesh.matrixWorld);
+        distance = seen.distanceTo(eye.setFromMatrixPosition(camera.matrixWorld));
+        drawn = true;
+        everdrawn = true;
+    };
+    let materials = [];
+
+    /**
+     * Draw the segments: runs of the same material as one group each.
+     *
+     * @param {Object} g Built geometry.
+     */
+    const group = (g) => {
+        g.geometry.clearGroups();
+        const per = g.sides * 6;
+        let start = 0;
+        for (let i = 1; i <= parts.length; i++) {
+            if (i === parts.length || materials[parts[i]] !== materials[parts[start]]) {
+                g.geometry.addGroup(start * per, (i - start) * per, parts[start]);
+                start = i;
+            }
+        }
+    };
+
+    return {
+        /** @type {Object} THREE.Mesh (room coordinates). */
+        mesh: mesh,
+
+        /** @type {Object[]} The two geometries, near and far (for counting). */
+        geometries: [near.geometry, far.geometry],
+
+        /**
+         * Use these materials, one per slot.
+         *
+         * @param {Object[]} list MeshStandardMaterial per slot.
+         */
+        setMaterials(list) {
+            const changed = list.length !== materials.length || list.some((m, i) => m !== materials[i]);
+            if (!changed) {
+                return;
+            }
+            materials = list.slice(0, slots);
+            mesh.material = materials;
+            group(near);
+            group(far);
+        },
+
+        /**
+         * Whether the limb is to be swept this frame (call once a frame, then set() if so, else bound()): not when it
+         * was not drawn last frame (behind the viewer, culled), nor on every other frame far away. Also picks the near
+         * or far mesh.
+         *
+         * @returns {boolean}
+         */
+        due() {
+            const previous = current;
+            if (distance > LIMB_LOD.far) {
+                current = far;
+            } else if (distance < LIMB_LOD.near) {
+                current = near;
+            }
+            mesh.geometry = current.geometry;
+            tick++;
+            const skip = previous === current && everdrawn && (!drawn || (current === far && tick % 2 === 1));
+            drawn = false;
+            return !skip;
+        },
+
+        /**
+         * Move only the limb's bounds (a frame it is not swept), so the cull sees where it is.
+         *
+         * @param {number[][]} points Points along the limb [x, y, z].
+         * @param {number} pad How far the surface is from them at most (m).
+         */
+        bound(points, pad) {
+            const box = current.geometry.boundingBox.makeEmpty();
+            points.forEach((c) => {
+                box.expandByPoint(seen.set(c[0] - pad, c[1] - pad, c[2] - pad));
+                box.expandByPoint(seen.set(c[0] + pad, c[1] + pad, c[2] + pad));
+            });
+            box.getBoundingSphere(current.geometry.boundingSphere);
+        },
+
+        /**
+         * Sweep the limb through these rings (after due()).
+         *
+         * @param {Object[]} rings Per ring {c, t, u: [x, y, z] (centre, unit direction along the limb, unit direction
+         *     across it), rx (along u), ry (along t × u)}; as many as parts + 1.
+         */
+        set(rings) {
+            const g = current;
+            const box = g.geometry.boundingBox.makeEmpty();
+            const sides = g.sides;
+            const p = g.geometry.attributes.position.array;
+            const nm = g.geometry.attributes.normal.array;
+            let o = 0;
+            for (let i = 0; i < count; i++) {
+                const ring = rings[i];
+                const c = ring.c;
+                const t = ring.t;
+                const u = ring.u;
+                const v0 = t[1] * u[2] - t[2] * u[1];
+                const v1 = t[2] * u[0] - t[0] * u[2];
+                const v2 = t[0] * u[1] - t[1] * u[0];
+                const rx = ring.rx;
+                const ry = ring.ry;
+                // How fast the radius changes along the limb (from the neighbours), so the normals lean with it.
+                const a = rings[i > 0 ? i - 1 : 0];
+                const b = rings[i < count - 1 ? i + 1 : count - 1];
+                const ds = Math.hypot(b.c[0] - a.c[0], b.c[1] - a.c[1], b.c[2] - a.c[2]);
+                const slope = ds > 1e-6 ? clamp((b.rx + b.ry - a.rx - a.ry) / 2 / ds, -8, 8) : 0;
+                const ex = ry || 1;
+                const ey = rx || 1;
+                for (let k = 0; k <= sides; k++) {
+                    const cs = g.cos[k];
+                    const sn = g.sin[k];
+                    const px = cs * rx;
+                    const py = sn * ry;
+                    p[o] = c[0] + u[0] * px + v0 * py;
+                    p[o + 1] = c[1] + u[1] * px + v1 * py;
+                    p[o + 2] = c[2] + u[2] * px + v2 * py;
+                    // The ellipse's normal in its plane, leaning back along the limb where it widens.
+                    const na = cs * ex;
+                    const nb = sn * ey;
+                    const l = Math.sqrt(na * na + nb * nb) || 1;
+                    const nx = (u[0] * na + v0 * nb) / l - t[0] * slope;
+                    const ny = (u[1] * na + v1 * nb) / l - t[1] * slope;
+                    const nz = (u[2] * na + v2 * nb) / l - t[2] * slope;
+                    const nl = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+                    nm[o] = nx / nl;
+                    nm[o + 1] = ny / nl;
+                    nm[o + 2] = nz / nl;
+                    o += 3;
+                }
+                const r = rx > ry ? rx : ry;
+                box.expandByPoint(seen.set(c[0] - r, c[1] - r, c[2] - r));
+                box.expandByPoint(seen.set(c[0] + r, c[1] + r, c[2] + r));
+            }
+            box.getBoundingSphere(g.geometry.boundingSphere);
+            g.geometry.attributes.position.needsUpdate = true;
+            g.geometry.attributes.normal.needsUpdate = true;
+        },
+
+        /** Free the geometries. */
+        dispose() {
+            near.geometry.dispose();
+            far.geometry.dispose();
+        },
+    };
+};
+
+/**
+ * The rings of a swept arm: the shoulder's cap, the upper arm, the rounded elbow, the forearm, the cuff and the wrist
+ * bending into the hand. Its segments' material slots are ARM_PARTS.
+ *
+ * @param {Object} arm {shoulder, elbow, wrist: [x, y, z], thick (limbThickness), stretch (solveArm()), forward: the
+ *     body's forward direction, hand: {centre (where the wrist ends inside the palm), along (into the hand), across
+ *     (across the palm), rx, ry} or null}
+ * @returns {Object[]} Rings for createSweep().set().
+ */
+export const armRings = (arm) => {
+    const k = arm.thick;
+    const {shoulder, elbow, wrist} = arm;
+    const rings = [];
+    const ring = (c, rx, ry = rx) => rings.push({c: c, rx: rx, ry: ry});
+    const du = unit(sub(elbow, shoulder));
+    const dv = unit(sub(wrist, elbow));
+    const lu = length(sub(elbow, shoulder));
+    const lv = length(sub(wrist, elbow));
+    const f = Math.min(ARM_SHAPE.elbow * k, lu * 0.3, lv * 0.3);
+    const p0 = sub(elbow, scale(du, f));
+    const p2 = add(elbow, scale(dv, f));
+    // The cap: half a ball round the shoulder joint.
+    const cap = ARM_SHAPE.cap * k;
+    [90, 66, 44, 22].forEach((deg) => {
+        const a = deg * Math.PI / 180;
+        ring(sub(shoulder, scale(du, cap * Math.sin(a))), cap * Math.cos(a));
+    });
+    ARM_SHAPE.upper.forEach(([s, r]) => ring(mix(shoulder, p0, s), r * k));
+    [0.25, 0.5, 0.75].forEach((t) => {
+        const r = t === 0.5 ? ARM_SHAPE.elbowmid : ARM_SHAPE.upper[3][1] + (ARM_SHAPE.fore[0][1] - ARM_SHAPE.upper[3][1]) * t;
+        ring(bend(p0, elbow, p2, t), r * k);
+    });
+    const thin = k / Math.sqrt(arm.stretch || 1);
+    const hand = arm.hand;
+    const into = hand ? hand.along : dv;
+    const g = Math.min(ARM_SHAPE.wristbend * k, lv * 0.1);
+    const cuffstart = sub(wrist, scale(dv, ARM.cufflength));
+    const flat = (s) => [outlineAt(ARM_SHAPE.flatx, s), outlineAt(ARM_SHAPE.flaty, s)];
+    // The forearm, from below the elbow to the cuff, flattening towards the wrist.
+    const forelength = Math.max(1e-6, length(sub(cuffstart, p2)));
+    ARM_SHAPE.fore.forEach(([s, r]) => {
+        const at = mix(p2, cuffstart, s);
+        const share = length(sub(at, p2)) / (forelength + ARM.cufflength);
+        const [fx, fy] = flat(share);
+        ring(at, r * thin * fx, r * thin * fy);
+    });
+    // The cuff to the wrist, and the wrist bending round into the hand.
+    const [cx, cy] = flat(0.93);
+    ring(sub(wrist, scale(dv, ARM.cufflength * 0.55)), ARM_SHAPE.cuff[0] * k * cx, ARM_SHAPE.cuff[0] * k * cy);
+    const q0 = sub(wrist, scale(dv, g));
+    const q2 = add(wrist, scale(into, g));
+    ring(q0, ARM_SHAPE.cuff[1] * k * cx, ARM_SHAPE.cuff[1] * k * cy);
+    ring(bend(q0, wrist, q2, 0.5), ARM_SHAPE.wrist[0] * k, ARM_SHAPE.wrist[1] * k);
+    ring(q2, ARM_SHAPE.wrist[0] * k * 0.97, ARM_SHAPE.wrist[1] * k * 0.88);
+    if (hand) {
+        ring(hand.centre, hand.rx, hand.ry);
+        ring(add(hand.centre, scale(into, 0.004)), 0);
+    } else {
+        ring(add(q2, scale(into, 0.01)), ARM_SHAPE.wrist[0] * k * 0.7, ARM_SHAPE.wrist[1] * k * 0.7);
+        ring(add(q2, scale(into, 0.016)), 0);
+    }
+    // The forearm's rings take the wrist's roll, none at the elbow, all of it at the hand.
+    ringFrames(rings, arm.forward, {from: 11, to: hand ? hand.across : null});
+    return rings;
+};
+
+/** The material slot of each segment of a swept arm: 0 shoulder, 1 upper, 2 elbow, 3 fore, 4 cuff, 5 wrist. */
+export const ARM_PARTS = Object.freeze([0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5]);
+
+/**
+ * The rings of a swept leg: the hip's cap, the thigh, the rounded knee, the shin with its calf, and on below the ankle
+ * into the shoe. Its segments' material slots are LEG_PARTS.
+ *
+ * @param {Object} leg {hip, knee, ankle: [x, y, z], thick (limbThickness), forward: the body's forward direction}
+ * @returns {Object[]} Rings for createSweep().set().
+ */
+export const legRings = (leg) => {
+    const k = leg.thick;
+    const {hip, knee, ankle} = leg;
+    const rings = [];
+    const ring = (c, r) => rings.push({c: c, rx: r, ry: r});
+    const du = unit(sub(knee, hip));
+    const dv = unit(sub(ankle, knee));
+    const lu = length(sub(knee, hip));
+    const lv = length(sub(ankle, knee));
+    const f = Math.min(LEG_SHAPE.knee * k, lu * 0.3, lv * 0.3);
+    const p0 = sub(knee, scale(du, f));
+    const p2 = add(knee, scale(dv, f));
+    const cap = LEG_SHAPE.cap * k;
+    [90, 62, 34].forEach((deg) => {
+        const a = deg * Math.PI / 180;
+        ring(sub(hip, scale(du, cap * Math.sin(a))), cap * Math.cos(a));
+    });
+    LEG_SHAPE.thigh.forEach(([s, r]) => ring(mix(hip, p0, s), r * k));
+    [0.25, 0.5, 0.75].forEach((t) => {
+        const r = t === 0.5 ? LEG_SHAPE.kneemid : LEG_SHAPE.thigh[3][1] + (LEG.shinradius - LEG_SHAPE.thigh[3][1]) * t;
+        ring(bend(p0, knee, p2, t), r * k);
+    });
+    // The shin, from the end of the knee's bend to the ankle, in the calf's outline (CALF, by the distance from the knee).
+    [0, 0.15, 0.35, 0.6, 0.82, 1].forEach((share) => {
+        const at = mix(p2, ankle, share);
+        ring(at, outlineAt(CALF, length(sub(at, knee)) / Math.max(1e-6, lv)) * LEG.shinradius * k);
+    });
+    ring(add(ankle, scale(dv, LEG_SHAPE.below)), LEG.shinend * k * 0.9);
+    ring(add(ankle, scale(dv, LEG_SHAPE.below + 0.006)), 0);
+    ringFrames(rings, leg.forward, null);
+    return rings;
+};
+
+/** The material slot of each segment of a swept leg: 0 hip, 1 thigh, 2 knee, 3 shin, 4 ankle. */
+export const LEG_PARTS = Object.freeze([0, 0, 0, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 3, 4, 4]);
+
+/**
  * Create the upper body of one avatar: the neck and two arms.
  *
  * @param {Object} THREE three.js namespace.
@@ -582,10 +1063,8 @@ export const createUpperBody = (THREE, materials) => {
         geometries.push(geometry);
         return geometry;
     };
-    // Unit pieces, sized per frame: open tubes along +Y (length 1, centred) and balls (radius 1).
-    const tube = keep(new THREE.CylinderGeometry(1, 1, 1, 12, 1, true));
-    const ball = keep(new THREE.SphereGeometry(1, 14, 10));
-    const cufftube = keep(new THREE.CylinderGeometry(1, 1, 1, 12, 1, false));
+    // The neck: an open unit tube along +Y (length 1, centred), sized per frame. The arms are swept (createSweep()).
+    const tube = keep(new THREE.CylinderGeometry(1, 1, 1, 18, 1, true));
 
     let mats = {};
     const mesh = (geometry, name) => {
@@ -597,26 +1076,37 @@ export const createUpperBody = (THREE, materials) => {
     };
 
     const neck = mesh(tube, 'neck');
+    // Where each part of the arm is (empty objects, not drawn: the bones as the ball-and-tube arms had them, for
+    // whatever follows a joint), and the arm itself, one swept mesh.
+    const marker = (name) => {
+        const m = new THREE.Object3D();
+        m.name = name;
+        group.add(m);
+        return m;
+    };
     const arms = [0, 1].map((side) => {
         const n = side === 0 ? 'left' : 'right';
+        const sweep = createSweep(THREE, n + 'arm', ARM_PARTS, 6);
+        group.add(sweep.mesh);
         return {
             side: side,
-            shoulder: mesh(ball, n + 'shoulder'),
-            upper: mesh(tube, n + 'upperarm'),
-            elbow: mesh(ball, n + 'elbow'),
-            fore: mesh(tube, n + 'forearm'),
-            cuff: mesh(cufftube, n + 'cuff'),
+            shoulder: marker(n + 'shoulder'),
+            upper: marker(n + 'upperarm'),
+            elbow: marker(n + 'elbow'),
+            fore: marker(n + 'forearm'),
+            cuff: marker(n + 'cuff'),
+            sweep: sweep,
+            // The hand's material, for the wrist where it bends into the hand (null: the cuff's).
+            wrist: null,
         };
     });
 
     const apply = () => {
         neck.material = mats.neck || mats.skin;
         arms.forEach((arm) => {
-            arm.shoulder.material = mats.shoulder || mats.upper || mats.sleeve;
-            arm.upper.material = mats.upper || mats.sleeve;
-            arm.elbow.material = mats.elbow || mats.fore || mats.sleeve;
-            arm.fore.material = mats.fore || mats.sleeve;
-            arm.cuff.material = mats.cuff || mats.accent;
+            const cuff = mats.cuff || mats.accent;
+            arm.sweep.setMaterials([mats.shoulder || mats.upper || mats.sleeve, mats.upper || mats.sleeve,
+                mats.elbow || mats.fore || mats.sleeve, mats.fore || mats.sleeve, cuff, arm.wrist || cuff]);
         });
     };
     const setMaterials = (next) => {
@@ -665,6 +1155,34 @@ export const createUpperBody = (THREE, materials) => {
         piece.visible = true;
     };
 
+    /**
+     * Sweep an arm's mesh through its solved joints, the wrist bending into the hand it reaches (a hand out of reach: the
+     * arm ends in its cuff).
+     *
+     * @param {Object} arm Arm entry.
+     * @param {number[]} shoulder [x, y, z].
+     * @param {number[]} wrist Where the wrist was wanted.
+     * @param {Object} solved solveArm()'s result.
+     * @param {number} thick limbThickness().
+     * @param {number} yaw The body's yaw.
+     * @param {Object|null} given The hand (update() state hands) or null.
+     */
+    const sweepArm = (arm, shoulder, wrist, solved, thick, yaw, given) => {
+        const hand = given && length(sub(solved.wrist, wrist)) <= 0.01 ? given : null;
+        const wristmaterial = hand ? hand.material || null : null;
+        if (wristmaterial !== arm.wrist) {
+            arm.wrist = wristmaterial;
+            apply();
+        }
+        if (arm.sweep.due()) {
+            arm.sweep.set(armRings({shoulder: shoulder, elbow: solved.elbow, wrist: solved.wrist, thick: thick,
+                stretch: solved.stretch, forward: bodyPoint([0, 0, 0], yaw, [0, 0, -1]), hand: hand}));
+        } else {
+            arm.sweep.bound(hand ? [shoulder, solved.elbow, solved.wrist, hand.centre] : [shoulder, solved.elbow, solved.wrist],
+                ARM_SHAPE.cap * thick);
+        }
+    };
+
     // The last solved joints, for clothing that follows the arms.
     const joints = [{}, {}];
 
@@ -690,7 +1208,9 @@ export const createUpperBody = (THREE, materials) => {
          *     each [x, y, z] or null, now (ms, NaN for no idle motion), lean (radians, into the walk),
          *     swing: [left, right] forward offsets of hanging arms (m), lap (0..1: hanging hands go
          *     to the lap, seated), tilt (radians, a move's sideways tilt added to the idle one), poles:
-         *     [left, right] each [x, y, z] in the body's frame (where the elbow points) or null}
+         *     [left, right] each [x, y, z] in the body's frame (where the elbow points) or null, hands: [left,
+         *     right] each {centre (where the wrist ends inside the palm), along (unit, into the hand), across (unit,
+         *     across the palm), rx, ry (m), material (the hand's)} or null: the wrist bends into that hand (optional)}
          */
         update(state) {
             const head = state.head;
@@ -729,6 +1249,7 @@ export const createUpperBody = (THREE, materials) => {
                 }
                 const solved = solveArm(shoulder, wrist, ARM.upper, ARM.fore, pole);
                 const stretch = solved.stretch;
+                sweepArm(arm, shoulder, wrist, solved, thick, yaw, state.hands ? state.hands[arm.side] || null : null);
                 place(arm.shoulder, shoulder, ARM.shoulderradius * thick);
                 lay(arm.upper, shoulder, solved.elbow, ARM.upperradius * thick);
                 place(arm.elbow, solved.elbow, ARM.elbowradius * thick);
@@ -755,6 +1276,7 @@ export const createUpperBody = (THREE, materials) => {
             group.removeFromParent();
             geometries.forEach((geometry) => geometry.dispose());
             geometries.length = 0;
+            arms.forEach((arm) => arm.sweep.dispose());
         },
     };
 };
@@ -771,12 +1293,15 @@ export const shoeGeometry = (THREE, size = SHOE) => {
     const groundy = -LEG.ankle;
     const back = size.length - size.toe;
     const middle = -(size.toe - back) / 2;
-    const upper = new THREE.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.5);
+    const upper = new THREE.SphereGeometry(1, 24, 10, 0, Math.PI * 2, 0, Math.PI * 0.5);
     upper.scale(size.width, size.height, size.length / 2);
     upper.translate(0, groundy + size.sole, middle);
-    const collar = new THREE.CylinderGeometry(size.width * 0.8, size.width * 0.9, size.height * 0.8, 12, 1, true);
+    const collar = new THREE.CylinderGeometry(size.width * 0.8, size.width * 0.9, size.height * 0.8, 18, 1, true);
     collar.translate(0, groundy + size.sole + size.height * 0.5, back * 0.1);
-    const sole = new THREE.CylinderGeometry(1, 1, size.sole, 16, 1, false);
+    // The sole: its edge rounded into the tread below (not a flat slab seen from below), closed top and bottom.
+    const h = size.sole / 2;
+    const sole = new THREE.LatheGeometry([[0, -h], [0.86, -h], [0.95, -h * 0.82], [1, -h * 0.4], [1, h * 0.6], [0.96, h],
+        [0, h]].map(([r, y]) => new THREE.Vector2(r, y)), 24);
     sole.scale(size.width * 1.1, 1, size.length / 2 * 1.04);
     sole.translate(0, groundy + size.sole / 2, middle);
     return {upper: upper, collar: collar, sole: sole};
@@ -840,12 +1365,7 @@ export const createLowerBody = (THREE, materials) => {
         geometries.push(geometry);
         return geometry;
     };
-    // Tapered unit tubes (radius 1 at the top, the end's share at the bottom), sized per frame.
-    const thightube = keep(new THREE.CylinderGeometry(1, LEG.thighend / LEG.thighradius, 1, 12, 1, true));
-    // The shin with a calf: a lathe from the ankle (y -0.5) to the knee (y 0.5), radius 1 at the knee.
-    const shintube = keep(new THREE.LatheGeometry(CALF.slice().reverse().map(([h, r]) => new THREE.Vector2(r, 0.5 - h)), 12));
-    const ball = keep(new THREE.SphereGeometry(1, 14, 10));
-    // A trouser hem: a short flared tube from above the ankle down over the top of the shoe.
+    // The legs are swept (createSweep()). A trouser hem: a short flared tube from above the ankle down over the top of the shoe.
     const hemtube = keep(new THREE.CylinderGeometry(1, 1.35, 1, 14, 1, true));
     const defaultshoe = shoeGeometry(THREE);
     Object.values(defaultshoe).forEach(keep);
@@ -858,18 +1378,28 @@ export const createLowerBody = (THREE, materials) => {
         parent.add(m);
         return m;
     };
+    // Where each part of the leg is (empty objects, not drawn, for whatever follows a joint).
+    const marker = (name) => {
+        const m = new THREE.Object3D();
+        m.name = name;
+        group.add(m);
+        return m;
+    };
     const legs = [0, 1].map((side) => {
         const n = side === 0 ? 'left' : 'right';
         const foot = new THREE.Group();
         foot.name = n + 'foot';
         group.add(foot);
+        const sweep = createSweep(THREE, n + 'leg', LEG_PARTS, 5);
+        group.add(sweep.mesh);
         return {
             side: side,
-            hip: mesh(ball, n + 'hip'),
-            thigh: mesh(thightube, n + 'thigh'),
-            knee: mesh(ball, n + 'knee'),
-            shin: mesh(shintube, n + 'shin'),
-            ankle: mesh(ball, n + 'ankle'),
+            sweep: sweep,
+            hip: marker(n + 'hip'),
+            thigh: marker(n + 'thigh'),
+            knee: marker(n + 'knee'),
+            shin: marker(n + 'shin'),
+            ankle: marker(n + 'ankle'),
             hem: mesh(hemtube, n + 'hem'),
             foot: foot,
             shoe: {
@@ -882,11 +1412,8 @@ export const createLowerBody = (THREE, materials) => {
 
     const apply = () => {
         legs.forEach((leg) => {
-            leg.hip.material = mats.hip || mats.thigh || mats.legs;
-            leg.thigh.material = mats.thigh || mats.legs;
-            leg.knee.material = mats.knee || mats.shin || mats.legs;
-            leg.shin.material = mats.shin || mats.legs;
-            leg.ankle.material = mats.ankle || mats.shin || mats.legs;
+            leg.sweep.setMaterials([mats.hip || mats.thigh || mats.legs, mats.thigh || mats.legs,
+                mats.knee || mats.shin || mats.legs, mats.shin || mats.legs, mats.ankle || mats.shin || mats.legs]);
             leg.hem.material = mats.hem || mats.shin || mats.legs;
             leg.hem.visible = !!mats.hem;
             leg.shoe.upper.material = mats.shoe;
@@ -1018,6 +1545,12 @@ export const createLowerBody = (THREE, materials) => {
                 lay(leg.thigh, hip, solved.elbow, LEG.thighradius * thick);
                 place(leg.knee, solved.elbow, LEG.kneeradius * thick);
                 lay(leg.shin, solved.elbow, solved.wrist, LEG.shinradius * thick);
+                if (leg.sweep.due()) {
+                    leg.sweep.set(legRings({hip: hip, knee: solved.elbow, ankle: solved.wrist, thick: thick,
+                        forward: bodyPoint([0, 0, 0], yaw, [0, 0, -1])}));
+                } else {
+                    leg.sweep.bound([hip, solved.elbow, solved.wrist], LEG_SHAPE.cap * thick);
+                }
                 leg.hem.visible = !!mats.hem;
                 place(leg.ankle, solved.wrist, LEG.shinend * thick * 1.02);
                 if (mats.hem) {
@@ -1048,6 +1581,7 @@ export const createLowerBody = (THREE, materials) => {
             group.removeFromParent();
             geometries.forEach((geometry) => geometry.dispose());
             geometries.length = 0;
+            legs.forEach((leg) => leg.sweep.dispose());
         },
     };
 };

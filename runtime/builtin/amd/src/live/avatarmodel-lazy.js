@@ -1644,10 +1644,12 @@ const FLY_ARMS_BACK = 0.1;
 
 /**
  * Holding things (setHolding()): how long a hand takes to reach for a thing or let it go (s), how far the wrist stays
- * back from the point held (m, the hand is beyond it), the share of the arm's full length it may use (never quite
- * straight: no stretch, no snap at the limit) and how far the fingers close round it (grip, 0..1).
+ * back from the point held (m, the hand is beyond it; holdWrist()), the share of the arm's full length it may use (never
+ * quite straight: no stretch, no snap at the limit), how far the fingers close round it (grip, 0..1), where the thing
+ * sits in the closed hand (in the grip frame: palm side, under the middle of the fingers; m) and how far the fingers
+ * point down from level, the hand coming over the thing (radians).
  */
-export const HOLD = Object.freeze({blend: 0.2, back: 0.09, reach: 0.96, grip: 0.65});
+export const HOLD = Object.freeze({blend: 0.2, back: 0.09, reach: 0.96, grip: 0.82, palm: [0, -0.03, -0.022], tilt: 0.6});
 
 /**
  * Where the wrist goes to hold a point: on the line from the shoulder to the point, HOLD.back short of it, and never
@@ -3867,6 +3869,14 @@ export const createAvatar = (THREE, appearance, options) => {
             }
             const mesh = new THREE.Mesh(handGeometry(THREE, known, hand.side), materiallist);
             mesh.name = hand.side === 0 ? 'lefthand' : 'righthand';
+            // Far from the camera, the plainer mesh (HAND_LOD): the distance is taken as it is drawn.
+            hand.near = mesh.geometry;
+            hand.far = handGeometry(THREE, known, hand.side, true);
+            hand.distance = 0;
+            mesh.onBeforeRender = (renderer, scene, camera) => {
+                lodeye.setFromMatrixPosition(camera.matrixWorld);
+                hand.distance = lodeye.distanceTo(lodspot.setFromMatrixPosition(mesh.matrixWorld));
+            };
             if (mesh.morphTargetInfluences) {
                 mesh.morphTargetInfluences.fill(0);
             }
@@ -3893,6 +3903,16 @@ export const createAvatar = (THREE, appearance, options) => {
         hand.shared.forEach((material) => releaseHandMaterial(material));
         hand.shared = [];
     }
+
+    // Scratch values for holding (holdTarget(), reachHand()).
+    const holdturn = new THREE.Quaternion();
+    const holdfacing = new THREE.Vector3();
+    const holdpalm = new THREE.Vector3();
+    const minusz = new THREE.Vector3(0, 0, -1);
+
+    // Scratch vectors for a hand's distance from the camera (dressHands()).
+    const lodeye = new THREE.Vector3();
+    const lodspot = new THREE.Vector3();
 
     // Resting hands: these two rotations hang a hand at the side (fingers down, the back outwards,
     // the thumb forwards) in the body's frame, before its yaw.
@@ -3934,6 +3954,11 @@ export const createAvatar = (THREE, appearance, options) => {
             return;
         }
         hand.mesh.scale.setScalar(placed.scale);
+        if (hand.distance > HANDS.HAND_LOD.far && hand.mesh.geometry !== hand.far) {
+            hand.mesh.geometry = hand.far;
+        } else if (hand.distance < HANDS.HAND_LOD.near && hand.mesh.geometry !== hand.near) {
+            hand.mesh.geometry = hand.near;
+        }
         shapeHand(hand, placed.code, placed.amount, dt > 0 && !fresh ? 1 - Math.exp(-dt / HAND_BLEND) : 1);
         handRayAndPulse(hand, immersive, placed.code, placed.amount, visibility, at, dt);
     }
@@ -4430,7 +4455,11 @@ export const createAvatar = (THREE, appearance, options) => {
             handturn.multiply(new THREE.Quaternion().setFromAxisAngle(yaxis, target.twist));
         }
         handturn.multiply(swingturn);
-        if ((target.point || target.aim) && !target.up) {
+        if (target.facing) {
+            // Holding: the fingers along the given direction (body frame), the back of the hand up.
+            const f = target.facing;
+            handturn.copy(yawturn).multiply(holdturn.setFromUnitVectors(minusz, holdfacing.set(f[0], f[1], f[2])));
+        } else if ((target.point || target.aim) && !target.up) {
             // A point aims the index finger along the arm, from the shoulder through the wrist (the back
             // of the hand up), so it reads from the side as well as from the front.
             const sp = shoulderPoint(BODIES[bodyshape] || BODIES.capsule, 0);
@@ -4526,8 +4555,26 @@ export const createAvatar = (THREE, appearance, options) => {
         const spec = BODIES[bodyshape] || BODIES.capsule;
         const sp = shoulderPoint(spec, 0);
         const shoulder = torsoFrame([(side === 1 ? 1 : -1) * Math.abs(sp[0]), sp[1], sp[2]], 0, bodylean);
-        const held = holdWrist(shoulder, toBody(point), armReach());
-        return {wrist: held.wrist, aim: true, grip: HOLD.grip, pole: [(side === 1 ? 1 : -1) * 0.5, -1, 0.3]};
+        const p = toBody(point);
+        // The hand comes over the thing, the fingers pointing on from the shoulder and down, so the thing lies in the
+        // closed fingers (HOLD.palm), not at their tips.
+        let ax = p[0] - shoulder[0];
+        let az = p[2] - shoulder[2];
+        const flat = Math.hypot(ax, az);
+        [ax, az] = flat > 1e-6 ? [ax / flat, az / flat] : [0, -1];
+        const facing = [ax * Math.cos(HOLD.tilt), -Math.sin(HOLD.tilt), az * Math.cos(HOLD.tilt)];
+        holdturn.setFromUnitVectors(minusz, holdfacing.set(facing[0], facing[1], facing[2]));
+        const wristreach = handWrist({style: 'natural', holder: {quaternion: holdturn}}, false);
+        const into = holdpalm.set(HOLD.palm[0], HOLD.palm[1], HOLD.palm[2]).applyQuaternion(holdturn).sub(wristreach);
+        let wrist = [p[0] - into.x, p[1] - into.y, p[2] - into.z];
+        // Out of reach: on the line from the shoulder to there, at the arm's length (as holdWrist()).
+        const d = [wrist[0] - shoulder[0], wrist[1] - shoulder[1], wrist[2] - shoulder[2]];
+        const far = Math.hypot(d[0], d[1], d[2]);
+        const most = armReach() * HOLD.reach;
+        if (far > most) {
+            wrist = shoulder.map((v, i) => v + d[i] / far * most);
+        }
+        return {wrist: wrist, facing: facing, grip: HOLD.grip, pole: [(side === 1 ? 1 : -1) * 0.5, -1, 0.3]};
     }
 
     /**
@@ -4784,6 +4831,27 @@ export const createAvatar = (THREE, appearance, options) => {
     }
 
     /**
+     * Where the arm's wrist ends inside a hand's palm (avatarbody createUpperBody() hands), so it bends into the hand.
+     *
+     * @param {Object} hand Hand entry (its holder placed).
+     * @returns {Object|null} {centre, along, across, rx, ry, material} (room), or null for a hidden hand.
+     */
+    function wristEnd(hand) {
+        if (!hand.holder.visible || !hand.mesh) {
+            return null;
+        }
+        const end = HANDS.handWristEnd(hand.style);
+        const size = hand.mesh.scale.x || 1;
+        const q = hand.holder.quaternion;
+        const centre = new THREE.Vector3(0, end.y * size, end.z * size).applyQuaternion(q).add(hand.holder.position);
+        const along = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
+        const across = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
+        const material = Array.isArray(hand.mesh.material) ? hand.mesh.material[0] : hand.mesh.material;
+        return {centre: centre.toArray(), along: along.toArray(), across: across.toArray(), rx: end.rx * size,
+            ry: end.ry * size, material: material};
+    }
+
+    /**
      * Reach the arms to the hands just placed: a tracked hand's wrist is behind the hand along its
      * grip, a resting hand's wrist is just above it, a hidden hand lets the arm hang.
      *
@@ -4816,6 +4884,7 @@ export const createAvatar = (THREE, appearance, options) => {
             const p = hand.holder.position;
             return [p.x + offset.x, p.y + offset.y, p.z + offset.z];
         });
+        const handends = hands.map((hand) => wristEnd(hand));
         const spec = BODIES[bodyshape] || BODIES.capsule;
         // Breathing goes on under reduced motion (at half depth), the weight shift does not.
         const idle = idleTime(at);
@@ -4834,6 +4903,7 @@ export const createAvatar = (THREE, appearance, options) => {
             centre: bodycentre,
             gait: gait,
             wrists: wrists,
+            hands: handends,
             now: idle,
             depth: depth,
             sway: sway,
