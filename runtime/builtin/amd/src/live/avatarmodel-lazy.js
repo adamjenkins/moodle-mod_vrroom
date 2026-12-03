@@ -1670,6 +1670,55 @@ export const holdWrist = (shoulder, point, reach) => {
     return {wrist: shoulder.map((v, i) => v + aim[i] * at), aim: aim, reached: want <= most};
 };
 
+/**
+ * Held things (avatars-lazy setHeld(), setHeldObjects()): at most this many per person (two hands), and a thing
+ * wider than wide (m, across) is held in both hands, each on one side of it, at most most (m) from its middle.
+ */
+export const HELD = Object.freeze({max: 2, wide: 0.4, most: 0.35});
+
+/**
+ * Which hand holds what, and where: one thing in the hand on its side (the right when it is in the middle), a wide one
+ * in both hands on its two sides, two things one in each hand (the one further left in the left hand).
+ *
+ * @param {Object[]} items [{at: [x, y, z] (room), half (m: half its width when held in both hands, else 0)}].
+ * @param {number[]} head [x, y, z] the holder's head (room).
+ * @param {number} yaw The holder's yaw (radians, as Object3D.rotation.y; they look along -Z).
+ * @returns {Array} [left, right]: each [x, y, z] (room) or null.
+ */
+export const holdPoints = (items, head, yaw) => {
+    const right = [Math.cos(yaw), 0, -Math.sin(yaw)];
+    const side = (p) => (p[0] - head[0]) * right[0] + (p[2] - head[2]) * right[2];
+    const list = (Array.isArray(items) ? items : []).filter((item) => item && Array.isArray(item.at)).slice(0, HELD.max);
+    if (list.length === 2) {
+        const [a, b] = side(list[0].at) <= side(list[1].at) ? list : [list[1], list[0]];
+        return [a.at.slice(), b.at.slice()];
+    }
+    if (list.length === 1) {
+        const p = list[0].at;
+        const half = Number(list[0].half) || 0;
+        if (half > 0) {
+            return [[p[0] - right[0] * half, p[1], p[2] - right[2] * half], [p[0] + right[0] * half, p[1], p[2] + right[2] * half]];
+        }
+        return side(p) < -0.05 ? [p.slice(), null] : [null, p.slice()];
+    }
+    return [null, null];
+};
+
+/**
+ * Held objects as the reach needs them: at most HELD.max with a world position, each with half its width when it is
+ * held in both hands (wider than HELD.wide across, read once from its bounding box), else 0.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object[]} list [{object: THREE.Object3D, key?}]
+ * @returns {Object[]} [{key, object, half}]
+ */
+export const heldItems = (THREE, list) => (Array.isArray(list) ? list : []).filter((item) => item && item.object &&
+    typeof item.object.getWorldPosition === 'function').slice(0, HELD.max).map((item) => {
+    const size = new THREE.Box3().setFromObject(item.object).getSize(new THREE.Vector3());
+    const across = Math.max(Number.isFinite(size.x) ? size.x : 0, Number.isFinite(size.z) ? size.z : 0);
+    return {key: String(item.key || ''), object: item.object, half: across > HELD.wide ? Math.min(HELD.most, across / 2) : 0};
+});
+
 /** How long a gesture takes to blend in (s, time constant). */
 const HAND_BLEND = 0.06;
 
@@ -1862,7 +1911,7 @@ const rayGeometry = (THREE, which) => {
  * @param {Object} options {name, pictureurl, seed, assets, loader, onError}
  * @returns {Object} Avatar {group, object (the same group), setPose(pose, mode), setName(name),
  *     setSpeaking(level), setMicState(state), setAppearance(appearance, pictureurl, assets),
- *     setVideo(video|null), setGround(y), setFlying(on), setHolding([left, right]), update(nowms),
+ *     setVideo(video|null), setGround(y), setFlying(on), setHolding([left, right]), setHeldObjects(list), update(nowms),
  *     whenDressed() → Promise, dispose()}
  */
 export const createAvatar = (THREE, appearance, options) => {
@@ -2129,6 +2178,10 @@ export const createAvatar = (THREE, appearance, options) => {
     // Things held (setHolding()): per hand the room point it holds (or null), the last one (a hand letting go goes back
     // from there) and the blend 0..1.
     const holds = [0, 1].map(() => ({point: null, last: null, weight: 0}));
+    // Held objects read each frame (setHeldObjects(): See yourself), [{key, object, half}]; empty when the hands are
+    // given points instead (setHolding(): the live layer).
+    let heldobjects = [];
+    const heldat = new THREE.Vector3();
     // A raised hand (raiseHand()): held up or not, which hand, when that last changed and how far up it was then.
     let raise = {on: false, side: 1, changed: -Infinity, from: 0};
     // Idle life: the person's own idle clock (breathing out of step with everyone else), the fidget being done
@@ -4425,6 +4478,43 @@ export const createAvatar = (THREE, appearance, options) => {
     }
 
     /**
+     * Where the held objects (setHeldObjects()) are now, in the avatar's room, for the hands to reach for; an object
+     * taken out of the room is dropped.
+     *
+     * @param {number[]} h Head pose.
+     */
+    function holdObjects(h) {
+        if (!heldobjects.length) {
+            return;
+        }
+        heldobjects = heldobjects.filter((item) => item.object.parent);
+        const room = group.parent;
+        const items = room ? heldobjects.map((item) => {
+            item.object.getWorldPosition(heldat);
+            room.worldToLocal(heldat);
+            return {at: [heldat.x, heldat.y, heldat.z], half: item.half};
+        }) : [];
+        setHoldPoints(holdPoints(items, h, bodyyaw));
+    }
+
+    /**
+     * Give each hand its point to hold, or none.
+     *
+     * @param {Array} points [left, right]: each [x, y, z] (room) or null.
+     */
+    function setHoldPoints(points) {
+        const list = Array.isArray(points) ? points : [];
+        holds.forEach((hold, side) => {
+            const p = list[side];
+            const ok = Array.isArray(p) && p.length === 3 && p.every((v) => Number.isFinite(Number(v)));
+            hold.point = ok ? p.map(Number) : null;
+            if (ok) {
+                hold.last = hold.point;
+            }
+        });
+    }
+
+    /**
      * A hand's frame for holding a room point: the wrist on the line from the shoulder (holdWrist()), the fingers
      * along it, the fingers closed a little round the thing, the elbow down and out.
      *
@@ -4670,6 +4760,7 @@ export const createAvatar = (THREE, appearance, options) => {
         const at = now();
         const dt = handclock === null ? 0 : Math.min(0.5, Math.max(0, (at - handclock) / 1000));
         handclock = at;
+        holdObjects(h);
         hands.forEach((hand) => placeHand(hand, immersive, at, dt));
         placeArms(h, grown.scale * headscale * designed, immersive, at);
         if (accessories) {
@@ -5130,15 +5221,22 @@ export const createAvatar = (THREE, appearance, options) => {
          * @param {Array} points [left, right]: each [x, y, z] (room) or null.
          */
         setHolding(points) {
-            const list = Array.isArray(points) ? points : [];
-            holds.forEach((hold, side) => {
-                const p = list[side];
-                const ok = Array.isArray(p) && p.length === 3 && p.every((v) => Number.isFinite(Number(v)));
-                hold.point = ok ? p.map(Number) : null;
-                if (ok) {
-                    hold.last = hold.point;
-                }
-            });
+            heldobjects = [];
+            setHoldPoints(points);
+        },
+
+        /**
+         * Hold these objects (See yourself: the own held things), read where they are every frame: the hands chosen
+         * as for anyone (holdPoints()), both on a thing wider than HELD.wide. Call again when an object is replaced;
+         * one taken out of the room is dropped; [] lets go. Not kept after dispose().
+         *
+         * @param {Object[]} list Up to HELD.max {object: THREE.Object3D (in the room), key?}.
+         */
+        setHeldObjects(list) {
+            heldobjects = heldItems(THREE, list);
+            if (!heldobjects.length) {
+                setHoldPoints([null, null]);
+            }
         },
 
         /** @returns {boolean} Whether the avatar was told it flies (setFlying()). */
@@ -5591,6 +5689,7 @@ export const createAvatar = (THREE, appearance, options) => {
                 return;
             }
             disposed = true;
+            heldobjects = [];
             picturetoken++;
             pendingvideo = null;
             releaseVideo();

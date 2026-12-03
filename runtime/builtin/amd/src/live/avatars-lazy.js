@@ -47,8 +47,8 @@
 import Log from 'core/log';
 import {createInterpolator} from 'vrroomruntime_builtin/live/interpolation';
 import {createPoseSource} from 'vrroomruntime_builtin/live/posesource';
-import {createAvatar, parseAppearance, parseAssets, cleanPictureUrl, hasLiveVideo, FADE_MS, COLOURS, hueOf,
-    STANDING_HEAD_HEIGHT} from 'vrroomruntime_builtin/live/avatarmodel-lazy';
+import {HELD, holdPoints, heldItems, createAvatar, parseAppearance, parseAssets, cleanPictureUrl, hasLiveVideo, FADE_MS,
+    COLOURS, hueOf, STANDING_HEAD_HEIGHT} from 'vrroomruntime_builtin/live/avatarmodel-lazy';
 import {createSpawnFlash, prefersReducedMotion, timeline as flashTimeline} from 'vrroomruntime_builtin/live/spawnflash';
 import {ringPose} from 'vrroomruntime_builtin/live/ring';
 import {MOVES} from 'vrroomruntime_builtin/live/avatarmotion-lazy';
@@ -114,39 +114,8 @@ export const aloftAt = (floorAt, head, walkfloor) => {
     return {aloft: aloft, near: null, below: aloft && head[1] > FLIGHT.high ? 0 : null, found: false};
 };
 
-/**
- * Held things (setHeld()): at most this many per person (two hands), and a thing wider than wide (m, across) is held
- * in both hands, each on one side of it, at most most (m) from its middle.
- */
-export const HELD = Object.freeze({max: 2, wide: 0.4, most: 0.35});
-
-/**
- * Which hand holds what, and where: one thing in the hand on its side (the right when it is in the middle), a wide one
- * in both hands on its two sides, two things one in each hand (the one further left in the left hand).
- *
- * @param {Object[]} items [{at: [x, y, z] (room), half (m: half its width when held in both hands, else 0)}].
- * @param {number[]} head [x, y, z] the holder's head (room).
- * @param {number} yaw The holder's yaw (radians, as Object3D.rotation.y; they look along -Z).
- * @returns {Array} [left, right]: each [x, y, z] (room) or null.
- */
-export const holdPoints = (items, head, yaw) => {
-    const right = [Math.cos(yaw), 0, -Math.sin(yaw)];
-    const side = (p) => (p[0] - head[0]) * right[0] + (p[2] - head[2]) * right[2];
-    const list = (Array.isArray(items) ? items : []).filter((item) => item && Array.isArray(item.at)).slice(0, HELD.max);
-    if (list.length === 2) {
-        const [a, b] = side(list[0].at) <= side(list[1].at) ? list : [list[1], list[0]];
-        return [a.at.slice(), b.at.slice()];
-    }
-    if (list.length === 1) {
-        const p = list[0].at;
-        const half = Number(list[0].half) || 0;
-        if (half > 0) {
-            return [[p[0] - right[0] * half, p[1], p[2] - right[2] * half], [p[0] + right[0] * half, p[1], p[2] + right[2] * half]];
-        }
-        return side(p) < -0.05 ? [p.slice(), null] : [null, p.slice()];
-    }
-    return [null, null];
-};
+// The hands' choice is the model's (See yourself uses it too); named here as well for the layer's callers.
+export {HELD, holdPoints};
 
 /**
  * Take off or land once aloft (or not) has lasted FLIGHT.dwell.
@@ -1418,13 +1387,7 @@ export const createAvatarLayer = (THREE, options) => {
             if (disposed || typeof peerid !== 'string' || !peerid) {
                 return;
             }
-            const items = (Array.isArray(list) ? list : []).filter((item) => item && item.object &&
-                typeof item.object.getWorldPosition === 'function').slice(0, HELD.max).map((item) => {
-                const size = new THREE.Box3().setFromObject(item.object).getSize(new THREE.Vector3());
-                const across = Math.max(Number.isFinite(size.x) ? size.x : 0, Number.isFinite(size.z) ? size.z : 0);
-                return {key: String(item.key || ''), object: item.object,
-                    half: across > HELD.wide ? Math.min(HELD.most, across / 2) : 0};
-            });
+            const items = heldItems(THREE, list);
             if (items.length) {
                 held.set(peerid, items);
             } else {

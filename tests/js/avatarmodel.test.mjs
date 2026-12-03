@@ -4361,3 +4361,56 @@ test('holding seated at a table: the hand reaches things 0.4 to 0.7 m ahead; out
     }
     assert.equal(wrong.length, 0, wrong.slice(0, 10).join(', '));
 });
+
+test('holding in See yourself: posed once and only updated, the hands reach for held objects, both for a wide one, and let go', () => {
+    const real = globalThis.performance.now;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    const room = new THREE.Group();
+    room.position.set(5, 0, -3);
+    const H = (a, side) => a.group.getObjectByName(side + 'hand').parent.getWorldPosition(new THREE.Vector3());
+    const frames = (a, n) => {
+        for (let i = 0; i < n; i++) {
+            at += 16.7;
+            a.update(at);
+        }
+        a.group.updateMatrixWorld(true);
+    };
+    try {
+        const a = createAvatar(THREE, {...DEFAULT_APPEARANCE}, {seed: 'self'});
+        room.add(a.group);
+        a.setGround(0);
+        a.setPose({h: [0, 1.6, 0, 0, 0, 0, 1], l: null, r: null}, '3d');
+        frames(a, 30);
+        const resting = H(a, 'right');
+        // A cup held in front and a little to the right (room coordinates; the room is moved in the world).
+        const cup = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, 0.08));
+        cup.position.set(0.15, 1.15, -0.45);
+        room.add(cup);
+        a.setHeldObjects([{key: 'cup', object: cup}]);
+        frames(a, 30);
+        const want = cup.getWorldPosition(new THREE.Vector3());
+        assert.ok(H(a, 'right').distanceTo(want) < 0.12, 'reached ' + H(a, 'right').distanceTo(want).toFixed(3));
+        // It moves: the hand follows it, read every frame.
+        cup.position.set(0.25, 1.0, -0.4);
+        frames(a, 20);
+        assert.ok(H(a, 'right').distanceTo(cup.getWorldPosition(new THREE.Vector3())) < 0.12, 'followed');
+        // Taken out of the room: let go.
+        room.remove(cup);
+        frames(a, 30);
+        assert.ok(H(a, 'right').distanceTo(resting) < 0.08, 'let go when removed');
+        // A wide board: both hands on its sides; [] lets go.
+        const board = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.03, 0.3));
+        board.position.set(0, 1.05, -0.45);
+        room.add(board);
+        a.setHeldObjects([{key: 'board', object: board}]);
+        frames(a, 30);
+        assert.ok(H(a, 'left').x < 5 - 0.15 && H(a, 'right').x > 5 + 0.15, 'both hands');
+        a.setHeldObjects([]);
+        frames(a, 30);
+        assert.ok(H(a, 'right').distanceTo(resting) < 0.08, 'let go on []');
+        a.dispose();
+    } finally {
+        globalThis.performance.now = real;
+    }
+});
