@@ -280,6 +280,10 @@ const NOSE_SPECS = Object.freeze({
         up: -0.4},
     roman: {len: 0.036, w: 0.009, bw: 0.005, proj: 0.0138, bridge: 0.0072, tip: 0.18, scoop: 0.7, hook: 0.0018},
     bulb: {len: 0.029, w: 0.0108, bw: 0.0045, proj: 0.0138, bridge: 0.0035, tip: 0.24, scoop: 1.2, bulb: 0.55},
+    // The first versions' noses (a small ball, a round ball, a cone), shaped as noses of about their size.
+    small: {len: 0.019, w: 0.0078, bw: 0.0038, proj: 0.0078, bridge: 0.0014, tip: 0.32, scoop: 1.6, up: 0.15, bulb: 0.2},
+    round: {len: 0.022, w: 0.0098, bw: 0.0044, proj: 0.0096, bridge: 0.0016, tip: 0.32, scoop: 1.6, bulb: 0.45},
+    pointed: {len: 0.027, w: 0.0074, bw: 0.0038, proj: 0.0135, bridge: 0.0028, tip: 0.24, scoop: 1.4, up: 0.1},
 });
 
 /** Lowest point of a 3D nose of the new shapes below the nose height (m): the first layout's -0.0135 at -0.006. */
@@ -316,6 +320,8 @@ const HEAD_CHIN = 0.108;
  * fuller lobe) and tip (a pointed top).
  */
 const EAR_SPECS = Object.freeze({
+    // The first versions' ears: small and lying against the head, now with a rim and a bowl.
+    classic: {h: 0.022, d: 0.016, t: 0.0068, out: 0.12, cup: 0.85},
     round: {h: 0.022, d: 0.018, t: 0.007, out: 0.2, cup: 0.8},
     small: {h: 0.017, d: 0.014, t: 0.0065, out: 0.15, cup: 0.75},
     large: {h: 0.029, d: 0.023, t: 0.0085, out: 0.25, cup: 0.85},
@@ -1015,6 +1021,253 @@ const drawShapedEye = (ctx, env, e, side, c) => {
     ctx.restore();
 };
 
+/** First versions' eyes drawn as they were on the skin too (the cartoon group); the others are drawn with lids. */
+const CARTOON_EYES = Object.freeze(['dots', 'beads']);
+
+/** Iris sizes of the first versions' eye shapes when drawn with lids on the skin (px). */
+const OLD_IRIS = Object.freeze({round: 8, almond: 7, sleepy: 6.5});
+
+/**
+ * Colours of an eye drawn on the skin: the white (warmed by the skin), its shade under the lid, the lash line, the
+ * crease and the lower lid (shades of the skin, never black), the inner corner.
+ *
+ * @param {Object} env FaceEnv.
+ * @param {Object} c palette().
+ * @returns {Object}
+ */
+const eyeInks = (env, c) => {
+    const white = mix('#fbf8f3', c.skin, 0.1);
+    const lash = mix('#1b1311', HAIR_HEX[pick(env, 'browcolor')] || env.hair || '#3b2a20', 0.15);
+    return {
+        white: white,
+        shade: mix(white, c.skin, 0.55),
+        lash: lash,
+        fold: mix(c.skin, '#2b1a12', lightness(c.skin) > 0.45 ? 0.2 : 0.28),
+        lower: mix(c.skin, '#2b1a12', lightness(c.skin) > 0.45 ? 0.26 : 0.34),
+        corner: mix(c.skin, '#c8706c', 0.45),
+    };
+};
+
+/**
+ * An iris drawn on the skin: a dark rim, the colour lighter towards the middle in opaque rings, fibres, the pupil and
+ * two highlights (the larger up towards the light, on the same side for both eyes).
+ *
+ * @param {CanvasRenderingContext2D} ctx Context.
+ * @param {number} x Centre x.
+ * @param {number} y Centre y.
+ * @param {number} r Radius.
+ * @param {string} colour Iris colour ('' for the classic dark brown).
+ * @param {number} side Mirror of the frame.
+ * @param {Object} e Eye spec (shine, sparkle).
+ */
+const drawRealIris = (ctx, x, y, r, colour, side, e) => {
+    const base = colour || '#4a2e22';
+    const steps = [[1, mix(base, '#000000', 0.55)], [0.9, mix(base, '#000000', 0.25)], [0.75, base],
+        [0.55, mix(base, '#ffffff', 0.12)]];
+    steps.forEach(([k, fill]) => {
+        ctx.fillStyle = fill;
+        ctx.beginPath();
+        ctx.arc(x, y, r * k, 0, Math.PI * 2);
+        ctx.fill();
+    });
+    // Fibres from the pupil out.
+    ctx.strokeStyle = mix(base, '#ffffff', 0.28);
+    ctx.lineWidth = Math.max(0.5, r * 0.07);
+    ctx.beginPath();
+    for (let i = 0; i < 14; i++) {
+        const a = i * Math.PI * 2 / 14 + 0.2;
+        ctx.moveTo(x + Math.cos(a) * r * 0.48, y + Math.sin(a) * r * 0.48);
+        ctx.lineTo(x + Math.cos(a) * r * 0.82, y + Math.sin(a) * r * 0.82);
+    }
+    ctx.stroke();
+    ctx.fillStyle = '#120d0c';
+    ctx.beginPath();
+    ctx.arc(x, y, r * 0.42, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.ellipse(x + side * r * 0.36, y - r * 0.38, e.shine || Math.max(1.4, r * 0.27), (e.shine || Math.max(1.4, r * 0.27)) * 0.85,
+        0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = mix('#ffffff', base, 0.25);
+    ctx.beginPath();
+    ctx.arc(x - side * r * 0.34, y + r * 0.36, Math.max(0.7, r * (e.sparkle ? 0.15 : 0.1)), 0, Math.PI * 2);
+    ctx.fill();
+};
+
+/**
+ * The lash line of an upper lid drawn on the skin: a band along the lid, thin at the inner corner and thickest
+ * towards the outer one, ending in a small flick past it.
+ *
+ * @param {CanvasRenderingContext2D} ctx Context.
+ * @param {Function} at Point of the lid at t (0 inner, 1 outer).
+ * @param {number} width Thickest width (px).
+ */
+const lashLine = (ctx, at, width) => {
+    const n = 18;
+    const top = [];
+    const bottom = [];
+    for (let i = 0; i <= n; i++) {
+        const t = i / n;
+        const [x, y] = at(t);
+        const w = width * (0.25 + 0.75 * Math.pow(Math.sin(Math.PI * Math.min(1, t * 0.62 + 0.12)), 0.8));
+        top.push([x, y - w * 0.75]);
+        bottom.push([x, y + w * 0.25]);
+    }
+    const [ex, ey] = at(1);
+    ctx.beginPath();
+    ctx.moveTo(bottom[0][0], bottom[0][1]);
+    top.forEach(([x, y]) => ctx.lineTo(x, y));
+    // The flick: out and a little up past the outer corner.
+    ctx.lineTo(ex + width * 0.9, ey - width * 1.0);
+    for (let i = n; i >= 0; i--) {
+        ctx.lineTo(bottom[i][0], bottom[i][1]);
+    }
+    ctx.closePath();
+    ctx.fill();
+};
+
+/**
+ * Draw one eye on the skin with lids: the white shaded under the upper lid, an iris that looks where the person looks,
+ * the lash line, the crease and the lower lid in shades of the skin, a pink inner corner.
+ *
+ * @param {CanvasRenderingContext2D} ctx Context (in the eye frame).
+ * @param {Object} env FaceEnv.
+ * @param {Object} e Eye spec.
+ * @param {number} side -1 left, 1 right.
+ * @param {Object} c palette().
+ */
+const drawLidEye = (ctx, env, e, side, c) => {
+    const k = eyeInks(env, c);
+    const colour = irisColour(env, side);
+    const cutY = e.cut ? -e.up * 1.0 * (1 - e.cut) : null;
+    ctx.save();
+    eyeOpening(ctx, e);
+    ctx.save();
+    ctx.clip();
+    if (cutY !== null) {
+        ctx.beginPath();
+        ctx.moveTo(-e.w - 2, cutY + 2.5);
+        ctx.quadraticCurveTo(0, cutY - 1.5, e.w + 2, cutY + 1);
+        ctx.lineTo(e.w + 2, 40);
+        ctx.lineTo(-e.w - 2, 40);
+        ctx.closePath();
+        ctx.clip();
+    }
+    ctx.fillStyle = k.white;
+    ctx.fillRect(-e.w - 2, -40, e.w * 2 + 4, 80);
+    // The corners a little darker.
+    ctx.fillStyle = mix(k.white, c.skin, 0.3);
+    [-1, 1].forEach((end) => {
+        ctx.beginPath();
+        ctx.ellipse(end * e.w, 0.5, e.w * 0.22, e.up, 0, 0, Math.PI * 2);
+        ctx.fill();
+    });
+    // eslint-disable-next-line no-nested-ternary
+    const irisY = e.low < 0 ? -e.up * 0.35 : (e.cut ? -e.up * 0.05 + 1 : -e.up * 0.12 + 0.5);
+    const [gx, gy] = gazeOf(env);
+    const ix = gx * side * Math.max(0, e.w - e.iris) * 0.7;
+    const iy = irisY + gy * e.up * 0.3;
+    drawRealIris(ctx, ix, iy, e.iris, colour, side, e);
+    // The shadow of the upper lid across the white and the iris.
+    const lid = () => {
+        ctx.beginPath();
+        if (cutY !== null) {
+            ctx.moveTo(-e.w - 2, cutY + 2.5);
+            ctx.quadraticCurveTo(0, cutY - 1.5, e.w + 2, cutY + 1);
+        } else {
+            upperLid(ctx, e, 0);
+        }
+    };
+    ctx.lineWidth = Math.max(2.2, e.up * 0.55);
+    ctx.strokeStyle = k.shade;
+    lid();
+    ctx.stroke();
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(ix, iy, e.iris, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.strokeStyle = mix(colour || '#4a2e22', '#000000', 0.45);
+    lid();
+    ctx.stroke();
+    ctx.restore();
+    // The inner corner.
+    ctx.fillStyle = k.corner;
+    ctx.beginPath();
+    ctx.ellipse(-e.w + 1.6, 0.6, 1.8, 1.4, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    // The lower lid: a thin line in a shade of the skin, fading out before the inner corner.
+    ctx.strokeStyle = k.lower;
+    ctx.lineWidth = Math.max(0.9, (e.lower || 1.4) * 0.75);
+    ctx.beginPath();
+    for (let i = 0; i <= 12; i++) {
+        const [x, y] = lowerPoint(e, 0.15 + 0.85 * i / 12);
+        if (i === 0) {
+            ctx.moveTo(x, y + 0.4);
+        } else {
+            ctx.lineTo(x, y + 0.4);
+        }
+    }
+    ctx.stroke();
+    // The crease, the hood and the fold: shades of the skin.
+    ctx.strokeStyle = k.fold;
+    if (e.crease) {
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        const p = (e.peak || 0) * e.w;
+        const top = (cutY !== null ? Math.max(-cutY, 3) : e.up * 1.33) + e.crease;
+        ctx.moveTo(-e.w * 0.7, -e.up * 0.55 - e.crease * 0.5);
+        ctx.bezierCurveTo(-e.w * 0.3 + p, -top - 1, e.w * 0.55 + p, -top - 0.5, e.w * 1.04, -e.crease * 0.25);
+        ctx.stroke();
+    }
+    if (e.hood) {
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(-e.w * 0.55, -e.up * 1.05 - 3);
+        ctx.bezierCurveTo(0, -e.up * 1.3 - 3, e.w * 0.85, -e.up * 0.9 - 1, e.w * 1.12, 1.5);
+        ctx.stroke();
+    }
+    if (e.deep) {
+        ctx.lineWidth = 3.4;
+        ctx.beginPath();
+        ctx.moveTo(-e.w * 0.95, -e.up * 1.0);
+        ctx.bezierCurveTo(-e.w * 0.45, -e.up * 2.05, e.w * 0.55, -e.up * 2.05, e.w * 1.12, -e.up * 0.75);
+        ctx.stroke();
+    }
+    // The lash line along the lid's edge (or the heavy lid's).
+    ctx.fillStyle = k.lash;
+    ctx.strokeStyle = k.lash;
+    const width = Math.max(1.8, e.lid * 0.85);
+    if (cutY !== null) {
+        lashLine(ctx, (t) => {
+            const x = -e.w + 2 * e.w * t;
+            return [x, cutY + 1 + (1 - Math.pow(Math.abs(t - 0.5) * 2, 2)) * -1.2 + Math.pow(Math.abs(t - 0.5) * 2, 3) *
+                (-cutY - 1)];
+        }, width);
+    } else {
+        lashLine(ctx, (t) => upperPoint(e, t), width);
+    }
+    if (e.fold) {
+        ctx.strokeStyle = k.fold;
+        ctx.lineWidth = e.lid * 0.6;
+        ctx.beginPath();
+        ctx.moveTo(-e.w - 1.2, 1.2);
+        ctx.quadraticCurveTo(-e.w * 0.9, -e.up * 0.9, -e.w * 0.35, -e.up * 1.12);
+        ctx.stroke();
+        ctx.strokeStyle = k.lash;
+    }
+    if (e.lash) {
+        drawLashes(ctx, (t) => upperPoint(e, t), e.lash, 5, -1);
+    }
+    if (e.lowlash) {
+        drawLashes(ctx, (t) => lowerPoint(e, t), e.lowlash, 3.2, 1);
+    }
+    ctx.restore();
+};
+
 /**
  * Draw the eyes open.
  *
@@ -1031,7 +1284,11 @@ export const drawEyes = (ctx, env) => {
         if (m) {
             inEye(ctx, env, centre, e.tilt, () => drawShadow(ctx, e, m));
         }
-        if (OLD_EYES[style]) {
+        if (env.drawn && CARTOON_EYES.indexOf(style) < 0) {
+            // On the skin: with lids, the first versions' round, almond and sleepy eyes too.
+            const lidded = OLD_EYES[style] ? Object.assign({}, e, {iris: OLD_IRIS[style] || 7, lower: 1.4}) : e;
+            inEye(ctx, env, centre, lidded.tilt, () => drawLidEye(ctx, env, lidded, centre[2], c));
+        } else if (OLD_EYES[style]) {
             drawOldEye(ctx, env, style, centre, c);
         } else {
             inEye(ctx, env, centre, e.tilt, () => drawShapedEye(ctx, env, e, centre[2], c));
@@ -1061,11 +1318,14 @@ export const drawClosedEyes = (ctx, env) => {
             if (m) {
                 drawShadow(ctx, e, m);
             }
-            ctx.strokeStyle = c.ink;
+            const lidded = env.drawn && CARTOON_EYES.indexOf(style) < 0;
+            ctx.strokeStyle = lidded ? eyeInks(env, c).lash : c.ink;
             ctx.lineCap = 'round';
-            // Today's blink for the first versions' eyes; the shape's own width for the others.
-            const w = old ? 13 : e.w;
-            ctx.lineWidth = old ? 4 : Math.max(3.4, e.lid);
+            // Today's blink for the first versions' eyes; the shape's own width for the others; on the skin a lash
+            // line as thin as the open eye's.
+            const w = old && !lidded ? 13 : e.w;
+            // eslint-disable-next-line no-nested-ternary
+            ctx.lineWidth = lidded ? Math.max(1.8, e.lid * 0.85) : (old ? 4 : Math.max(3.4, e.lid));
             ctx.beginPath();
             ctx.moveTo(-w, 0);
             ctx.quadraticCurveTo(0, 6, w, 0);
@@ -1178,6 +1438,56 @@ const fillBand = (ctx, points, square) => {
     }
 };
 
+/** The first versions' brows as shapes, for drawing them with hairs on the skin (same place and width). */
+const OLD_BROW_SPECS = Object.freeze({
+    thin: {inner: [-13, -19], peak: [0, -20], outer: [14, -21], t: [3.2, 3, 2.2]},
+    thick: {inner: [-13, -19], peak: [0, -20], outer: [14, -21], t: [7.4, 7, 5.2]},
+    arched: {inner: [-13, -17], peak: [1, -22], outer: [14, -16], t: [4.8, 4.5, 3]},
+});
+
+/**
+ * A brow on the skin: a soft base a little wider than the brow in a mix of its colour and the skin, the brow in its
+ * colour, then hairs along it (brushed up at the inner end, lying out along the rest), so the edge is soft and the brow
+ * has texture.
+ *
+ * @param {CanvasRenderingContext2D} ctx Context (eye frame).
+ * @param {Array} points browPoints().
+ * @param {string} colour Brow colour.
+ * @param {string} skin Skin colour.
+ * @param {boolean} square Square ends.
+ */
+const hairBrow = (ctx, points, colour, skin, square) => {
+    ctx.fillStyle = mix(colour, skin, 0.55);
+    fillBand(ctx, points.map((p) => [p[0], p[1], p[2] + 1.6, p[3]]), square);
+    ctx.fillStyle = mix(colour, skin, 0.2);
+    fillBand(ctx, points.map((p) => [p[0], p[1], p[2] * 0.8, p[3]]), square);
+    ctx.strokeStyle = colour;
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 0.85;
+    ctx.beginPath();
+    for (let i = 0; i < points.length - 1; i++) {
+        const [x0, y0, w0, t0] = points[i];
+        const [x1, y1] = points[i + 1];
+        const dx = x1 - x0;
+        const dy = y1 - y0;
+        const d = Math.hypot(dx, dy) || 1;
+        // Up at the inner end, turning to lie along the brow.
+        const up = Math.max(0, 1 - t0 * 4) * 0.7;
+        const hx = (dx / d) * (1 - up) + 0.25 * up;
+        const hy = (dy / d) * (1 - up) - 1 * up;
+        const hl = Math.hypot(hx, hy) || 1;
+        for (let j = 0; j < 3; j++) {
+            const off = (j - 1) * w0 * 0.3;
+            const sx = x0 + (-dy / d) * off + dx * j / 3;
+            const sy = y0 + (dx / d) * off + dy * j / 3 + w0 * 0.15;
+            const len = Math.max(1.4, w0 * 0.55);
+            ctx.moveTo(sx, sy);
+            ctx.lineTo(sx + hx / hl * len, sy + hy / hl * len);
+        }
+    }
+    ctx.stroke();
+};
+
 /**
  * Draw the brows.
  *
@@ -1196,6 +1506,17 @@ export const drawBrows = (ctx, env) => {
     ctx.fillStyle = colour;
     ctx.lineCap = 'round';
     const centres = eyeCentres(env);
+    const plain = BROW_SPECS[style] && !BROW_SPECS[style].hairs && !BROW_SPECS[style].dash && !BROW_SPECS[style].gap;
+    if (env.drawn && (OLD_BROW_SPECS[style] || plain)) {
+        // On the skin: with a soft edge and hairs.
+        const b = OLD_BROW_SPECS[style] || BROW_SPECS[style];
+        const points = browPoints(b, 16);
+        centres.forEach((centre) => inEye(ctx, env, centre, 0, () => hairBrow(ctx, points, colour, c.skin, !!b.square)));
+        if (style === 'joined') {
+            drawJoin(ctx, env, centres, b, colour);
+        }
+        return true;
+    }
     if (OLD_BROWS[style]) {
         // The first versions' brows, in the same place and width.
         centres.forEach((centre) => inEye(ctx, env, centre, 0, () => {
@@ -1248,19 +1569,33 @@ export const drawBrows = (ctx, env) => {
         }
     }));
     if (style === 'joined') {
-        // A light bridge between the inner ends, across the top of the nose.
-        const s = env.feature.eye * unit(env);
-        const [lx, ly] = centres[0];
-        const [rx] = centres[1];
-        const ix = -b.inner[0] * s;
-        const y = ly + b.inner[1] * s;
-        ctx.lineWidth = b.t[0] * s * 0.32;
-        ctx.beginPath();
-        ctx.moveTo(lx + ix, y);
-        ctx.quadraticCurveTo((lx + rx) / 2, y + 1.5 * s, rx - ix, y);
-        ctx.stroke();
+        drawJoin(ctx, env, centres, b, colour);
     }
     return true;
+};
+
+/**
+ * The light bridge of joined brows between the inner ends, across the top of the nose.
+ *
+ * @param {CanvasRenderingContext2D} ctx Context.
+ * @param {Object} env FaceEnv.
+ * @param {Array} centres eyeCentres().
+ * @param {Object} b BROW_SPECS entry.
+ * @param {string} colour Brow colour.
+ */
+const drawJoin = (ctx, env, centres, b, colour) => {
+    const s = env.feature.eye * unit(env);
+    const [lx, ly] = centres[0];
+    const [rx] = centres[1];
+    const ix = -b.inner[0] * s;
+    const y = ly + b.inner[1] * s;
+    ctx.strokeStyle = colour;
+    ctx.lineCap = 'round';
+    ctx.lineWidth = b.t[0] * s * 0.32;
+    ctx.beginPath();
+    ctx.moveTo(lx + ix, y);
+    ctx.quadraticCurveTo((lx + rx) / 2, y + 1.5 * s, rx - ix, y);
+    ctx.stroke();
 };
 
 /**
@@ -1307,9 +1642,9 @@ export const drawNose = (ctx, env) => {
             ctx.arc(0, 0, 8, Math.PI * 0.1, Math.PI * 0.9);
             break;
         case 'pointed':
-            ctx.moveTo(-2, -14);
-            ctx.lineTo(7, 4);
-            ctx.lineTo(-3, 5);
+            // Shaped as a nose now (buildFeatures3D()): the line under it as a straight nose's.
+            ctx.moveTo(-6, 2);
+            ctx.quadraticCurveTo(0, 6.5, 6, 2);
             break;
         case 'button':
             ctx.arc(0, 1, 4.5, Math.PI * 0.15, Math.PI * 0.85);
@@ -1573,6 +1908,13 @@ export const drawMouth = (ctx, env, open) => {
     if (!lip && (gloss || spec.kind === 'lips') && env.drawn) {
         lip = mix(c.skin, '#9c3f4a', lightness(c.skin) > 0.45 ? 0.38 : 0.3);
     }
+    // On the skin every mouth has lips (in a natural shade of the skin unless a colour is chosen), drawn with a line
+    // of the lips' colour rather than black; the cat's mouth stays a line.
+    let natural = false;
+    if (!lip && env.drawn && style !== 'cat') {
+        lip = mix(c.skin, '#9c3f4a', lightness(c.skin) > 0.45 ? 0.26 : 0.22);
+        natural = true;
+    }
     const [mx, my] = env.px(0, env.mouthY);
     const s = env.feature.mouth * unit(env);
     ctx.save();
@@ -1684,8 +2026,12 @@ export const drawMouth = (ctx, env, open) => {
     } else {
         const line = mouthLine(style);
         if (lip) {
+            // eslint-disable-next-line no-nested-ternary
+            const top = style === 'thin' ? (natural ? 2.2 : 3) : (natural ? 3.6 : 4.6);
+            // eslint-disable-next-line no-nested-ternary
+            const bottom = style === 'thin' ? (natural ? 3 : 4) : (natural ? 5 : 6.5);
             ctx.fillStyle = lip;
-            fillLipsRound(ctx, line, style === 'thin' ? 3 : 4.6, style === 'thin' ? 4 : 6.5);
+            fillLipsRound(ctx, line, top, bottom);
         }
         if (spec.tongue) {
             ctx.fillStyle = '#e46b7b';
@@ -1703,7 +2049,8 @@ export const drawMouth = (ctx, env, open) => {
             ctx.stroke();
         }
         ctx.strokeStyle = linecolour;
-        ctx.lineWidth = lip ? 2.6 : ({smile: 6, tongue: 6, wide: 6, soft: 5.5, thin: 3.4, cat: 4.5}[style] || 5);
+        // eslint-disable-next-line no-nested-ternary
+        ctx.lineWidth = lip ? (natural ? 2.2 : 2.6) : ({smile: 6, tongue: 6, wide: 6, soft: 5.5, thin: 3.4, cat: 4.5}[style] || 5);
         strokeLine(ctx, line);
         if (style === 'wide' || style === 'smirk') {
             // Small marks at the corners (both, or the raised one).
@@ -1750,6 +2097,51 @@ const blushSpot = (ctx, x, y, rx, ry, base, colour, strength) => {
         ctx.ellipse(x, y, rx * size, ry * size, 0, 0, Math.PI * 2);
         ctx.fill();
     });
+};
+
+/**
+ * A soft spot of shade on the skin in many opaque steps, so its edge does not show (the face drawn on the skin is lit
+ * as the head is, so a step of the skin's own colour matches the skin round it).
+ *
+ * @param {CanvasRenderingContext2D} ctx Context.
+ * @param {number} x Centre x.
+ * @param {number} y Centre y.
+ * @param {number} rx Half width.
+ * @param {number} ry Half height.
+ * @param {string} base Skin colour.
+ * @param {string} colour Shade colour.
+ * @param {number} strength Share of the shade in the middle (0..1).
+ */
+const softSpot = (ctx, x, y, rx, ry, base, colour, strength) => {
+    for (let i = 0; i < 8; i++) {
+        const size = 1 - i * 0.09;
+        ctx.fillStyle = mix(base, colour, strength * (i + 1) / 8);
+        ctx.beginPath();
+        ctx.ellipse(x, y, rx * size, ry * size, 0, 0, Math.PI * 2);
+        ctx.fill();
+    }
+};
+
+/**
+ * Subtle shading of a face drawn on the skin: the eyes sit in soft sockets, the nose and the lower lip cast soft
+ * shadows.
+ *
+ * @param {CanvasRenderingContext2D} ctx Face canvas context.
+ * @param {Object} env FaceEnv.
+ * @param {Object} c palette().
+ */
+const drawShading = (ctx, env, c) => {
+    const shade = mix(c.skin, '#2b1a12', 0.6);
+    const s = env.feature.eye * unit(env);
+    eyeCentres(env).forEach(([x, y]) => softSpot(ctx, x, y - 2 * s, 21 * s, 14 * s, c.skin, shade, 0.12));
+    if (pick(env, 'nose') !== 'none') {
+        const n = env.feature.nose * unit(env);
+        const [nx, ny] = env.px(0, env.noseY);
+        softSpot(ctx, nx, ny + 8 * n, 11 * n, 4.5 * n, c.skin, shade, 0.2);
+    }
+    const m = env.feature.mouth * unit(env);
+    const [mx, my] = env.px(0, env.mouthY);
+    softSpot(ctx, mx, my + 13 * m, 13 * m, 4 * m, c.skin, shade, 0.12);
 };
 
 /**
@@ -2104,6 +2496,7 @@ export const drawSkin = (ctx, env) => {
         ctx.globalAlpha = 0.12;
         ctx.fillRect(0, 0, env.width, env.height);
         ctx.globalAlpha = 1;
+        drawShading(ctx, env, c);
     }
     drawCheeks(ctx, env, c);
     drawFreckles(ctx, env, c);
@@ -2157,7 +2550,7 @@ const smooth = (edge0, edge1, value) => {
  * @returns {Object} THREE.BufferGeometry
  */
 const noseGeometry = (THREE, n) => {
-    const geometry = new THREE.SphereGeometry(1, 14, 12);
+    const geometry = new THREE.SphereGeometry(1, 18, 14);
     const position = geometry.attributes.position;
     for (let i = 0; i < position.count; i++) {
         const sx = position.getX(i);
@@ -2177,7 +2570,12 @@ const noseGeometry = (THREE, n) => {
         const proj = (n.bridge + (n.proj - n.bridge) * Math.pow(1 - along, n.scoop || 1)) * bulb +
             (n.hook || 0) * Math.exp(-Math.pow((t - 0.6) / 0.14, 2));
         const width = (n.w + (n.bw - n.w) * smooth(n.tip, 0.9, t)) * bulb;
-        const x = cx * width * round;
+        // The wings of the nostrils swell at the sides of the lower part (not at the front), with a soft crease above
+        // them where they meet the bridge.
+        const side = 1 - Math.max(0, -cz);
+        const wing = 0.42 * Math.exp(-Math.pow((t - n.tip * 0.75) / 0.11, 2)) * side;
+        const crease = 0.14 * Math.exp(-Math.pow((t - n.tip - 0.17) / 0.05, 2)) * side;
+        const x = cx * width * round * (1 + wing - crease);
         const z = cz < 0 ? cz * proj * round : cz * 0.016 * round;
         // The tip turned up (or down): the front of the lower part lifts.
         const lift = (n.up || 0) * 0.006 * Math.max(0, -cz) * (1 - smooth(n.tip, 0.7, t)) * round;
@@ -2197,7 +2595,7 @@ const noseGeometry = (THREE, n) => {
  * @returns {Object} THREE.BufferGeometry
  */
 const earGeometry = (THREE, e) => {
-    const geometry = new THREE.SphereGeometry(1, 12, 10);
+    const geometry = new THREE.SphereGeometry(1, 16, 12);
     const position = geometry.attributes.position;
     const cos = Math.cos(e.out);
     const sin = Math.sin(e.out);
@@ -2218,7 +2616,10 @@ const earGeometry = (THREE, e) => {
         const z0 = sz * e.d * (1 + lobe * 0.2 + tip * 0.5);
         // The outer side is hollow in the middle (the bowl of the ear), the rim stands.
         const hollow = sx > 0 ? (e.cup || 0) * Math.max(0, 1 - r * r * 1.25) : 0;
-        const x0 = sx * e.t * (1 - hollow * 1.4);
+        // The rim (helix) rolled round the top and back and the ridge inside it (antihelix) stand out of the bowl.
+        const rim = sx > 0 ? 0.55 * Math.exp(-Math.pow((r - 0.9) / 0.08, 2)) * (0.4 + 0.6 * Math.max(0, uy * 0.7 + uz * 0.7)) : 0;
+        const ridge = sx > 0 ? 0.6 * Math.exp(-Math.pow((r - 0.56) / 0.09, 2)) * Math.max(0, uy + 0.25) : 0;
+        const x0 = sx * e.t * (1 - hollow * 1.6 + rim + ridge);
         const zp = z0 - pivot;
         position.setXYZ(i, x0 * cos - zp * sin, y, x0 * sin + zp * cos + pivot);
     }
@@ -2252,30 +2653,24 @@ export const buildFeatures3D = (kit, look, shape, options) => {
         let geometry;
         let y = noseY;
         let out = 0.004;
-        if (nosestyle === 'pointed') {
-            // The first versions' noses, as they were.
-            geometry = new THREE.ConeGeometry(0.0075, 0.018, 8);
-            geometry.rotateX(-Math.PI / 2);
-            out = 0.009;
-        } else if (nosestyle === 'round') {
-            geometry = new THREE.SphereGeometry(0.0095, 10, 8);
-            geometry.scale(1, 0.95, 0.8);
-            out = 0.005;
-        } else if (nosestyle === 'small') {
-            geometry = new THREE.SphereGeometry(0.0075, 8, 6);
-            geometry.scale(1, 0.85, 1);
-        } else {
+        if (NOSE_SPECS[nosestyle]) {
+            // Every nose shaped as a nose (the first versions' small, round and pointed ones too, at about their size).
             geometry = noseGeometry(THREE, NOSE_SPECS[nosestyle]);
             y = noseY + NOSE_BOTTOM;
             out = 0.002;
+        } else {
+            geometry = new THREE.SphereGeometry(0.0075, 8, 6);
+            geometry.scale(1, 0.85, 1);
         }
         // On the face screen where it is at the nose's height (it is bent back towards the chin).
         const bend = typeof kit.screenBend === 'function' ? kit.screenBend(shape, noseY) : 1;
         out += kit.screenFrame(shape).c * bend;
         // The skin tone, lit softly (it glows a little in its own colour), so a nose reads as skin,
         // not as a dark ball.
-        const material = kit.bm(new THREE.MeshStandardMaterial({color: skin.color.clone(), emissive: skin.color.clone(),
-            emissiveIntensity: 0.35, roughness: 0.9, metalness: 0}));
+        const glow = skin.emissive ? {emissive: skin.emissive.clone(), emissiveIntensity: (skin.emissiveIntensity || 0) + 0.08} :
+            {emissive: skin.color.clone(), emissiveIntensity: 0.12};
+        const material = kit.bm(new THREE.MeshStandardMaterial(Object.assign({color: skin.color.clone(), roughness: 0.8,
+            metalness: 0}, glow)));
         nose = new THREE.Mesh(kit.bg(geometry), material);
         nose.name = 'nose';
         nose.position.set(0, y, -out);
@@ -2291,7 +2686,7 @@ export const buildFeatures3D = (kit, look, shape, options) => {
         const earshape = pick(env, 'earshape');
         ears = new THREE.Group();
         ears.name = 'ears';
-        if (earshape === 'classic' || !EAR_SPECS[earshape]) {
+        if (!EAR_SPECS[earshape]) {
             // The default ears: a small flattened oval lying against the side of the head (80 triangles
             // each, 160 for the pair, one draw call when merged).
             const parts = [-1, 1].map((side) => {

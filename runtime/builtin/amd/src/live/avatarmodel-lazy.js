@@ -432,6 +432,9 @@ const BREATH_DEPTH = Object.freeze({standing: 1.25, seated: 2.6});
 /** How much further than standing the head may be from the body's centre (m): the neck's give. */
 const NECK_SLACK = 0.015;
 
+/** Seated with no headset, how much shorter than standing the neck may be (m): never less, in every way of sitting. */
+const NECK_GIVE = 0.012;
+
 /**
  * A table in front of a seat that a seated hand can rest on (sit()): its near edge at most this far in front of the seat's
  * point (m), its top this much above the seat at least and at most (m).
@@ -2058,6 +2061,10 @@ export const createAvatar = (THREE, appearance, options) => {
     const facecanvas = makeCanvas(FACE_WIDTH, FACE_HEIGHT);
     const facetexture = keep(textures, srgb(new THREE.CanvasTexture(facecanvas)));
     const facematerial = keep(materials, new THREE.MeshBasicMaterial({map: facetexture, alphaTest: 0.5, toneMapped: false}));
+    // A face drawn on the skin is lit as the skin is (the same roughness and glow), so its skin-coloured parts and the
+    // shading under the features match the head round them; the screen and the profile picture stay unlit.
+    const facelit = keep(materials, new THREE.MeshStandardMaterial({map: facetexture, alphaTest: 0.5, roughness: 0.75,
+        metalness: 0, emissive: new THREE.Color(0xffffff), emissiveMap: facetexture, emissiveIntensity: 0.12}));
     const facescreen = new THREE.Mesh(undefined, facematerial);
     facescreen.name = 'facescreen';
 
@@ -2513,6 +2520,14 @@ export const createAvatar = (THREE, appearance, options) => {
                 showOnScreen(ctx, screen);
             }
         }
+        const lit = drawn && !picture;
+        if (lit) {
+            // The skin's glow (skinMaterial()): its tone mixed with SKIN_GLOW, stronger on lighter skin.
+            facelit.emissiveIntensity = 0.04 + 0.18 * lightness(faceskin);
+        }
+        if (facescreen.material !== (lit ? facelit : facematerial)) {
+            facescreen.material = lit ? facelit : facematerial;
+        }
         facetexture.needsUpdate = true;
     };
 
@@ -2588,6 +2603,12 @@ export const createAvatar = (THREE, appearance, options) => {
             mouthshown = open;
             mouthdrawnat = at;
             redraw = true;
+            // A beard's chin goes down with the jaw (its morph target, avatarhair buildBeard()).
+            [beardface, beardlower].forEach((part) => {
+                if (part && part.morphTargetInfluences && part.morphTargetInfluences.length) {
+                    part.morphTargetInfluences[0] = open;
+                }
+            });
         }
         if (redraw) {
             drawFace();
@@ -5020,8 +5041,10 @@ export const createAvatar = (THREE, appearance, options) => {
 
     /**
      * Seated with no headset, the head goes with the trunk of the way of sitting (its lean and tilt, and a weight shift
-     * while watching themselves): turned round the seat's point, so the neck keeps its length and the spine leans after
-     * it. In a headset the real head is where it is.
+     * while watching themselves): turned round the seat's point, so the spine leans after it; and it is never lower
+     * than where the neck keeps its length (at most NECK_GIVE shorter than standing) over the leaning trunk, so a head
+     * given low (a seated camera) or a lean does not sink it into the shoulders. In a headset the real head is where
+     * it is.
      *
      * @param {number[]} h Head pose.
      * @returns {number[]} The head pose to place.
@@ -5035,9 +5058,6 @@ export const createAvatar = (THREE, appearance, options) => {
         const w = seatweight * seatweight * (3 - 2 * seatweight);
         const lean = postureValue((p) => p.lean) * w;
         const tilt = trunkTilt() * w;
-        if (!lean && !tilt) {
-            return h;
-        }
         // In the seat's frame: x to the right, y up, z back.
         const c = Math.cos(sitting.yaw);
         const sn = Math.sin(sitting.yaw);
@@ -5045,8 +5065,15 @@ export const createAvatar = (THREE, appearance, options) => {
         const dx = h[0] - pivot[0];
         const dz = h[2] - pivot[2];
         const x = dx * c - dz * sn;
-        const y = h[1] - pivot[1];
+        // The lowest head over the seat that keeps the neck: the trunk turns round the seat's point as the head does
+        // (placeBody()), so the head is the seat's lift and the body's drop over it, whatever the lean.
+        const floor = seatLift(BODIES[bodyshape] || BODIES.capsule) + bodydrop - NECK_GIVE;
+        const given = h[1] - pivot[1];
+        const y = given + Math.max(0, floor - given) * w;
         const z = dx * sn + dz * c;
+        if (!lean && !tilt && y === given) {
+            return h;
+        }
         // Leaning forwards (+) brings the head forwards (-z) and down; tilting (+) moves it as the torso's tilt does.
         const y1 = y * Math.cos(lean) + z * Math.sin(lean);
         const z1 = z * Math.cos(lean) - y * Math.sin(lean);

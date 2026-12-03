@@ -1739,7 +1739,7 @@ export const SEAT_POSTURES = Object.freeze([
     {name: 'hip', wide: true, lean: 0, tilt: -0.13, roll: -0.08, look: -0.1, nod: 0, cross: 0,
         legs: [{apart: 0.02, foot: 0.15, toe: 0.12}, {apart: 0.04, foot: -0.14, toe: 0.25}],
         hands: [{on: 'thigh', along: 0.6, out: 0.01, turn: 0.3, roll: 0.15, curl: 0.4, spread: 0},
-            {on: 'seat', out: 0.16, back: 0.04, turn: -0.35, curl: 0, spread: 0.3}]},
+            {on: 'seat', out: 0.2, back: 0.02, turn: -1.1, curl: 0, spread: 0.45}]},
     {name: 'table', table: true, lean: 0.14, tilt: 0.03, roll: 0.03, look: 0, nod: 0.03, cross: 0,
         legs: [{apart: 0.04, foot: 0.06, toe: 0.2}, {apart: 0.05, foot: -0.1, toe: 0.25}],
         hands: [{on: 'thigh', along: 0.6, out: 0.01, turn: 0.3, roll: 0.15, curl: 0.4, spread: 0},

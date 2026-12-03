@@ -29,7 +29,9 @@
  *   greys the hair, long hair clears the body shape worn and cropped hair fades into the skin.
  * - buildBeard(kit, style, shape, {material, skin, look}) → {face: Object3D|null (on the face,
  *   hidden while the profile picture or the webcam shows), lower: Object3D|null (round the jaw,
- *   hidden while the webcam shows)}, or null to let avatarmodel draw it its first way.
+ *   hidden while the webcam shows)}, or null to let avatarmodel draw it its first way. Each mesh has one morph target,
+ *   the jaw: avatarmodel sets its influence to how open the mouth is drawn (0..1), so the chin of a beard goes down
+ *   and back with it (JAW_DROP).
  * kit: see avatarmodel's kit() (THREE, bg, bm, headPiece, headPoint, headExtent, screenFrame,
  * placeGeometry, turnTo, mergeGeometries, gridGeometry, hairFall, shellScale, earCutBottom, consts).
  *
@@ -1624,6 +1626,9 @@ export const buildHair = (kit, style, shape, options) => {
    runs out to the skin at the edges (soft edges), the columns are shaded as strands, the lower edge
    may end in pointed tufts and, for full beards, turns under to the skin (a rounded, closed edge). */
 
+/** How far the chin of a beard drops as the mouth opens fully (m, buildBeard()'s jaw morph). */
+export const JAW_DROP = 0.007;
+
 /** How far one unit of x is in units of v. */
 const X_TO_V = PI / 2;
 
@@ -1715,12 +1720,12 @@ const region = (spec) => Object.assign({front: false, x0: 0, cols: 20, rows: 10,
 
 /** The facial hair styles: id → {parts, hang (m: a long beard falls this far), stubble (mix of the colour)}. */
 const BEARDS = {
-    stubble: {stubble: 0.3, parts: [region({x1: EAR_X, top: curve([[0, -0.11], [0.2, -0.11], [0.45, -0.06], [0.6, -0.02],
-        [0.74, 0.05], [0.84, 0.18], [1, 0.22]]), bottom: (x) => jawCurve(x) + 0.03, t: () => 0.0004, soft: [0.1, 0.12, 0.08],
-    cols: 26, rows: 12})]},
-    heavystubble: {stubble: 0.55, parts: [region({x1: EAR_X, top: curve([[0, -0.1], [0.2, -0.1], [0.45, -0.06],
+    stubble: {stubble: 0.62, parts: [region({x1: EAR_X, top: curve([[0, -0.11], [0.2, -0.11], [0.45, -0.06], [0.6, -0.02],
+        [0.74, 0.05], [0.84, 0.18], [1, 0.22]]), bottom: (x) => jawCurve(x) + 0.03, t: () => 0.0004, soft: [0.22, 0.12, 0.1],
+    cols: 28, rows: 12})]},
+    heavystubble: {stubble: 0.88, parts: [region({x1: EAR_X, top: curve([[0, -0.1], [0.2, -0.1], [0.45, -0.06],
         [0.6, -0.02], [0.74, 0.06], [0.84, 0.2], [1, 0.24]]), bottom: (x) => jawCurve(x) - 0.01, t: () => 0.0009,
-    soft: [0.07, 0.06, 0.06], cols: 26, rows: 12})]},
+    soft: [0.15, 0.08, 0.08], cols: 28, rows: 12})]},
     moustache: {parts: [classicMoustache(1.1)]},
     pencil: {parts: [moustache(() => -0.19, () => 0.012, 0.15, () => 0.0018, {gap: 0.025, dip: 0, cols: 12, rows: 3})]},
     chevron: {parts: [moustache((x) => -0.152 - 0.02 * x / 0.18, () => 0.058, 0.18, (x) => 0.0085 - 0.003 * x / 0.18,
@@ -1735,9 +1740,11 @@ const BEARDS = {
         cols: 4, rows: 12})]},
     soulpatch: {parts: [region({front: true, x1: 0.055, top: () => -0.32, bottom: (x) => -0.46 + 1.8 * x,
         t: () => 0.003, soft: [0.012, 0.02, 0.02], fade: 0.01, cols: 8, rows: 4})]},
-    goatee: {parts: [classicMoustache(1), region({x1: 0.18, top: (x) => -0.315 + 0.03 * (x / 0.18) ** 2,
-        bottom: (x) => jawCurve(x) - 0.04 + 0.16 * (x / 0.18) ** 2.5, t: beardThickness(0.006, 0.015),
-        soft: [0.03, 0.02, 0.05], fade: 0.06, tufts: 0.03, count: 12, close: true, cols: 14, rows: 12})]},
+    // The chin beard: from under the lip round the chin, widest at the mouth corners, full in the middle, its lower
+    // edge turned under the chin; with a moustache.
+    goatee: {parts: [classicMoustache(1), region({x1: 0.21, top: curve([[0, -0.315], [0.12, -0.31], [0.18, -0.28],
+        [0.21, -0.24]]), bottom: (x) => jawCurve(x) + 0.01 + 0.3 * (x / 0.21) ** 2.2, t: beardThickness(0.006, 0.013),
+        soft: [0.03, 0.02, 0.06], fade: 0.06, tufts: 0.01, count: 16, close: true, cols: 18, rows: 12})]},
     vandyke: {parts: [
         moustache((x) => -0.155 + 0.06 * smooth(0.1, 0.24, x) ** 1.5, (x) => 0.04 * (1 - 0.55 * x / 0.24), 0.24,
             () => 0.0055, {dip: 0.016, cols: 16}),
@@ -1760,10 +1767,10 @@ const BEARDS = {
         t: beardThickness(0.005, 0.011), soft: [0.035, 0.02, 0.05], fade: 0.05, tufts: 0.015, count: 8, close: true,
         cols: 24, rows: 9})]},
     full: {parts: [classicMoustache(1.15), region({x1: EAR_X, top: cheekCurve, bottom: (x) => jawCurve(x) - 0.035,
-        t: beardThickness(0.008, 0.021), soft: [0.11, 0.02, 0.06], fade: 0.16, tufts: 0.055, count: 6, close: true,
+        t: beardThickness(0.008, 0.021), soft: [0.11, 0.02, 0.06], fade: 0.16, tufts: 0.03, count: 10, close: true,
         cols: 26, rows: 9})]},
     'long': {hang: 0.075, parts: [classicMoustache(1.2), region({x1: EAR_X, top: cheekCurve, bottom: (x) => jawCurve(x) - 0.035,
-        t: beardThickness(0.009, 0.024), soft: [0.11, 0.02, 0.06], fade: 0.16, tufts: 0.07, count: 5, close: true,
+        t: beardThickness(0.009, 0.024), soft: [0.11, 0.02, 0.06], fade: 0.16, tufts: 0.045, count: 8, close: true,
         cols: 26, rows: 9})]},
 };
 
@@ -1906,6 +1913,24 @@ const layoutWarp = (kit, shape) => {
 };
 
 /**
+ * The material of facial hair, coloured per vertex. Stubble is mostly skin: lit as the skin is (its roughness and
+ * glow), so where it thins out it is the skin's colour.
+ *
+ * @param {Object} kit The avatarmodel kit.
+ * @param {Object} spec BEARDS entry.
+ * @param {Object} options buildBeard()'s options ({skin} the skin's material).
+ * @returns {Object} THREE.MeshStandardMaterial
+ */
+const beardMaterial = (kit, spec, options) => {
+    const THREE = kit.THREE;
+    const skinmat = options && options.skin && options.skin.isMaterial ? options.skin : null;
+    const glow = spec.stubble && skinmat && skinmat.emissive ? {emissive: skinmat.emissive.clone(),
+        emissiveIntensity: skinmat.emissiveIntensity || 0, roughness: skinmat.roughness || 0.75} : {roughness: 0.92};
+    return kit.bm(new THREE.MeshStandardMaterial(Object.assign({color: 0xffffff, vertexColors: true, metalness: 0,
+        side: THREE.DoubleSide}, glow)));
+};
+
+/**
  * Build facial hair: the parts on the face (moustaches, the patch under the lip) and round the jaw.
  *
  * On the drawn face everything lies on the skin under the face drawing, its edges fading into the
@@ -1987,7 +2012,7 @@ export const buildBeard = (kit, style, shape, options) => {
         if (choice === 'greying') {
             c.lerp(grey, hash(seed * 7.7) > 0.5 ? 0.78 : 0.3 + 0.3 * f);
         }
-        return c.multiplyScalar((0.74 + 0.4 * strand) * (1 - 0.18 * smooth(0.6, 1, f)));
+        return c.multiplyScalar((0.84 + 0.24 * strand) * (1 - 0.18 * smooth(0.6, 1, f)));
     };
     const lowerparts = [];
     const faceparts = [];
@@ -2031,14 +2056,17 @@ export const buildBeard = (kit, style, shape, options) => {
                         let tint;
                         if (spec.stubble) {
                             lift = part.t(x, v) * edge;
-                            const speck = 0.75 + 0.5 * hash(seed * 1.91);
-                            tint = skin.clone().lerp(colour, spec.stubble * smooth(0, 0.8, edge) * speck);
+                            const speck = 0.86 + 0.28 * hash(seed * 1.91);
+                            // Denser on the chin and over the lip than on the upper cheeks.
+                            const dense = 0.6 + 0.4 * Math.max(smooth(-0.3, -0.65, v), smooth(0.25, 0.1, x) * smooth(-0.32,
+                                -0.2, v));
+                            tint = skin.clone().lerp(colour, sat(spec.stubble * smooth(0, 1, edge) * speck * dense));
                             if (choice === 'greying' && hash(seed * 3.3) > 0.5) {
                                 tint.lerp(grey, 0.5 * edge);
                             }
                         } else {
                             // Strand clumps stand out a little; the edge runs out to the skin.
-                            lift = part.t(x, v) * Math.pow(edge, 0.6) * (0.85 + 0.3 * strand) * (fit && fit.lift ? fit.lift : 1);
+                            lift = part.t(x, v) * Math.pow(edge, 0.6) * (0.92 + 0.16 * strand) * (fit && fit.lift ? fit.lift : 1);
                             tint = hairAt(strand, f, seed);
                             // A soft boundary: towards the top edge the hair thins into the skin, strand by strand.
                             const mix = smooth(0, part.fade, top - v) * (0.35 + 0.65 * smooth(0, 0.5, edge)) *
@@ -2075,8 +2103,26 @@ export const buildBeard = (kit, style, shape, options) => {
         });
     });
     fit = null;
-    const material = kit.bm(new THREE.MeshStandardMaterial({color: 0xffffff, vertexColors: true, roughness: 0.92,
-        metalness: 0, side: THREE.DoubleSide}));
+    const material = beardMaterial(kit, spec, options);
+    const mouthY = (kit.consts && kit.consts.MOUTH_Y !== undefined) ? kit.consts.MOUTH_Y : -0.022;
+    /**
+     * The jaw (JAW_DROP): one morph target that moves what is under the mouth down and a little back as the mouth opens
+     * (avatarmodel sets its influence to how open the mouth is drawn), nothing above the mouth or towards the ears.
+     *
+     * @param {Object} geometry THREE.BufferGeometry (head frame).
+     */
+    const jaw = (geometry) => {
+        const position = geometry.attributes.position;
+        const delta = new Float32Array(position.count * 3);
+        for (let i = 0; i < position.count; i++) {
+            const w = smooth(mouthY - 0.008, mouthY - 0.03, position.getY(i)) * (1 - smooth(0.035, 0.075,
+                Math.abs(position.getX(i))));
+            delta[i * 3 + 1] = -JAW_DROP * w;
+            delta[i * 3 + 2] = 0.3 * JAW_DROP * w;
+        }
+        geometry.morphAttributes.position = [new THREE.Float32BufferAttribute(delta, 3)];
+        geometry.morphTargetsRelative = true;
+    };
     /**
      * One mesh of the parts, or null.
      *
@@ -2088,7 +2134,9 @@ export const buildBeard = (kit, style, shape, options) => {
         if (!list.length) {
             return null;
         }
-        const made = new THREE.Mesh(kit.bg(mergeColoured(THREE, list)), material);
+        const geometry = mergeColoured(THREE, list);
+        jaw(geometry);
+        const made = new THREE.Mesh(kit.bg(geometry), material);
         made.name = name;
         return made;
     };

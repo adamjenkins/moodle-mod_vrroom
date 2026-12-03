@@ -928,16 +928,17 @@ test('ears show with hair that leaves them free, cheaply, in every ear shape', (
         const {avatar} = build(design({hair, ears: true}));
         const ears = avatar.group.getObjectByName('ears');
         assert.ok(ears, hair);
-        // The classic ears: a small flat oval each side, in one or two meshes, cheaply (face/NOTES.md: 160 triangles).
+        // The classic ears: a shaped ear each side (rim, hollow; faces 2026-12-03), in one or two meshes, cheaply
+        // (704 triangles for both).
         assert.ok(ears.children.length >= 1 && ears.children.length <= 2, hair);
-        assert.ok(triangles(ears) <= 200, hair);
+        assert.ok(triangles(ears) <= 720, `${hair}: ${triangles(ears)} triangles`);
         avatar.dispose();
     });
     CHOICES.earshape.forEach((earshape) => {
         const {avatar} = build(design({hair: 'short', ears: true, earshape}));
         const ears = avatar.group.getObjectByName('ears');
-        // The face module's ear shapes are both ears in one merged mesh of 432 triangles (face/NOTES.md).
-        assert.ok(ears && triangles(ears) > 0 && triangles(ears) <= 450, `${earshape}: ${ears && triangles(ears)} triangles`);
+        // The face module's ear shapes are both ears in one merged mesh of 704 triangles (faces 2026-12-03).
+        assert.ok(ears && triangles(ears) > 0 && triangles(ears) <= 720, `${earshape}: ${ears && triangles(ears)} triangles`);
         assert.ok(drawCalls(ears) <= 2, earshape);
         avatar.dispose();
     });
@@ -964,8 +965,8 @@ test('every nose stands in front of the face screen; beards are small and in the
             const part = avatar.group.getObjectByName('nose');
             const box = new THREE.Box3().setFromPoints(headVertices(avatar, part));
             assert.ok(box.min.z < screen.min.z, `${head} ${nose}: in front of the screen`);
-            // The face module's noses are one reshaped sphere of 308 triangles (face/NOTES.md).
-            assert.ok(triangles(part) <= 320, `${head} ${nose}: ${triangles(part)} triangles`);
+            // The noses are one reshaped sphere of 468 triangles (nostril wings; faces 2026-12-03).
+            assert.ok(triangles(part) <= 480, `${head} ${nose}: ${triangles(part)} triangles`);
             assert.equal(drawCalls(part), 1, `${head} ${nose}`);
             avatar.dispose();
         });
@@ -1295,10 +1296,12 @@ test('light skin stays warm, the nose is small and in the skin tone, no hair or 
         const {avatar} = build(design({nose, skin: 'medium'}));
         const part = avatar.group.getObjectByName('nose');
         const size = new THREE.Box3().setFromPoints(headVertices(avatar, part)).getSize(new THREE.Vector3());
-        // The first versions' three noses stay small (2 cm); the face module's shapes are life-size noses, the
-        // biggest (bulb, broad) under 4 cm, still well inside the eyes (0.08 m apart).
-        const most = ['small', 'round', 'pointed'].includes(nose) ? 0.02 : 0.04;
-        assert.ok(Math.max(size.x, size.y, size.z) <= most, `${nose}: small`);
+        // Since the faces round (2026-12-03) every nose has form, the first versions' three too: the small ones
+        // (small, pointed) stay under 3.3 cm, the others are life-size noses, the biggest (bulb, broad) under 5 cm,
+        // still well inside the eyes (0.08 m apart).
+        const most = ['small', 'pointed'].includes(nose) ? 0.033 : 0.05;
+        const big = Math.max(size.x, size.y, size.z);
+        assert.ok(big <= most, `${nose}: small: ${big.toFixed(4)}`);
         assert.equal(part.material.color.getHex(), new THREE.Color(SKIN_TONES.medium).getHex(), `${nose}: skin tone`);
         assert.ok(part.material.emissiveIntensity > 0, `${nose}: soft shading`);
         avatar.dispose();
@@ -5013,4 +5016,69 @@ test('seated at ease, round 2: watching themselves, a person changes how they si
     // Not watching themselves: the long holds, as before.
     assert.equal(MOTION.seatPostureAt(seed, open + 12000, {table: true}, false).to,
         MOTION.seatPostureAt(seed, open, {table: true}, false).to);
+});
+
+test('seated, the neck shows in every way of sitting: the head never sinks into the shoulders', () => {
+    // MAVR Moodle (2026-12-03): "Necks vanish when the trunk slumps or leans ... Keep some neck in every way of sitting."
+    // A seated camera gives the head low (1.25 m over the floor); standing, the head is 0.237 m over the shoulders.
+    const real = globalThis.performance.now;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    try {
+        MOTION.SEAT_POSTURES.forEach((p) => {
+            ['capsule', 'broad'].forEach((body) => {
+                const a = createAvatar(THREE, {...DEFAULT_APPEARANCE, body: body}, {seed: 'neck'});
+                a.setGround(0);
+                a.sit({position: [0, 0.45, 0], yaw: Math.PI, ground: 0, back: true, wide: true, way: p.name,
+                    table: {top: 0.75, near: 0.3}});
+                const pose = {h: [0, 1.25, 0, 0, 1, 0, 0], l: null, r: null};
+                for (let i = 0; i < 200; i++) {
+                    at += 16.7;
+                    a.setPose(pose, '3d');
+                }
+                a.group.updateMatrixWorld(true);
+                const W = (n) => a.group.getObjectByName(n).getWorldPosition(new THREE.Vector3());
+                const shoulders = W('leftshoulder').add(W('rightshoulder')).multiplyScalar(0.5);
+                const over = W('head').y - shoulders.y;
+                assert.ok(over > 0.19, `${p.name}, ${body}: the head ${over.toFixed(3)} m over the shoulders`);
+                a.dispose();
+            });
+        });
+    } finally {
+        globalThis.performance.now = real;
+    }
+});
+
+test('faces: the drawn face is lit as the head is, and a beard on the chin drops with the open mouth', () => {
+    const lit = createAvatar(THREE, {...DEFAULT_APPEARANCE, face: 'drawn', picture: false, beard: 'goatee'}, {seed: 'f'});
+    const screen = lit.group.getObjectByName('facescreen');
+    assert.ok(screen.material.isMeshStandardMaterial, 'the drawn face takes the room\'s light: ' + screen.material.type);
+    const chin = lit.group.getObjectByName('beardlower') || lit.group.getObjectByName('beardface');
+    assert.ok(chin && chin.morphTargetInfluences && chin.morphTargetInfluences.length, 'the beard has a jaw');
+    const real = globalThis.performance.now;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    try {
+        lit.setSpeaking(1);
+        const pose = {h: [0, 1.6, 0, 0, 0, 0, 1], l: null, r: null};
+        let most = 0;
+        // The face is animated as it is drawn (onBeforeRender); no renderer here.
+        for (let i = 0; i < 120; i++) {
+            at += 16.7;
+            lit.setPose(pose, '3d');
+            screen.onBeforeRender();
+            most = Math.max(most, chin.morphTargetInfluences[0]);
+        }
+        assert.ok(most > 0.3, 'talking, the chin goes down: ' + most.toFixed(2));
+        lit.setSpeaking(0);
+        for (let i = 0; i < 120; i++) {
+            at += 16.7;
+            lit.setPose(pose, '3d');
+            screen.onBeforeRender();
+        }
+        assert.ok(chin.morphTargetInfluences[0] < 0.05, 'quiet, it closes: ' + chin.morphTargetInfluences[0].toFixed(2));
+    } finally {
+        globalThis.performance.now = real;
+        lit.dispose();
+    }
 });
