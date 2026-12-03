@@ -65,6 +65,50 @@ const CLEAR = 0.5;
 /** @var {number} Ring step and farthest ring (m) of the search for a free standing point. */
 const RING = [0.25, 3];
 
+/** @var {number[]} Where a table in front of a seat is looked for (m, along the way the seated person faces): first, step, last. */
+const TABLE_AHEAD = [0.15, 0.05, 0.6];
+
+/** @var {number[]} How far (m) from the facing line a table is also looked for, either side. */
+const TABLE_SIDES = [0, -0.12, 0.12];
+
+/** @var {number[]} How high (m) above the seat's surface a table top may be: lowest, highest. */
+const TABLE_RISE = [0.1, 0.5];
+
+/**
+ * The table in front of a seat, for a seated hand to rest on: the nearest distance along the facing (TABLE_AHEAD) at
+ * which a surface TABLE_RISE above the seat is found, there and one step further (not a thin rail or an armrest's
+ * end), on the facing line or beside it.
+ *
+ * @param {Object} seat {position, yaw (degrees; 0 faces +z)}.
+ * @param {Function} topAt (x, z, fromY) => the y of the first surface below fromY there, or null.
+ * @returns {Object|null} {top (m, room y), near (m, from the seat's point to the near edge, along the facing)}, or null.
+ */
+export const tableAhead = (seat, topAt) => {
+    const yaw = Number(seat.yaw) * Math.PI / 180;
+    const ahead = [Math.sin(yaw), Math.cos(yaw)];
+    const side = [ahead[1], -ahead[0]];
+    const low = seat.position[1] + TABLE_RISE[0];
+    const high = seat.position[1] + TABLE_RISE[1];
+    const surfaceAt = (along) => {
+        for (const off of TABLE_SIDES) {
+            const y = topAt(seat.position[0] + ahead[0] * along + side[0] * off,
+                seat.position[2] + ahead[1] * along + side[1] * off, high + 0.05);
+            if (y !== null && y >= low && y <= high) {
+                return y;
+            }
+        }
+        return null;
+    };
+    const [first, step, last] = TABLE_AHEAD;
+    for (let along = first; along <= last + 1e-9; along += step) {
+        const top = surfaceAt(along);
+        if (top !== null && surfaceAt(along + step) !== null) {
+            return {top: top, near: Math.round(along * 1000) / 1000};
+        }
+    }
+    return null;
+};
+
 /**
  * A free floor point near a wanted one: the wanted point itself when it is on the floor and nobody stands
  * within CLEAR of it, else the first such point on rings of RING[0] outwards, up to RING[1].
@@ -203,6 +247,7 @@ export const createSeats = (THREE, env) => {
     let seats = [];
     let nodes = [];
     let roomroot = null;
+    let tables = [];
     let pending = -1;
     let mine = 0;
     const strings = {};
@@ -410,6 +455,46 @@ export const createSeats = (THREE, env) => {
         return best;
     };
 
+    /**
+     * The y of the first visible surface of the room below a point, or null.
+     *
+     * @param {number} x
+     * @param {number} z
+     * @param {number} fromY
+     * @returns {number|null}
+     */
+    const topAt = (x, z, fromY) => {
+        raycaster.set(new THREE.Vector3(x, fromY, z), new THREE.Vector3(0, -1, 0));
+        raycaster.far = 1;
+        const shown = (o) => {
+            for (let p = o; p; p = p.parent) {
+                if (p.visible === false) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        const hit = raycaster.intersectObject(roomroot, true).find((h) => shown(h.object));
+        raycaster.far = Infinity;
+        return hit ? hit.point.y : null;
+    };
+
+    /**
+     * A seat's table (tableAhead()), looked for once per room, when first asked.
+     *
+     * @param {number} i The seat's index.
+     * @returns {Object|null}
+     */
+    const tableOf = (i) => {
+        if (tables[i] === undefined) {
+            if (roomroot) {
+                roomroot.updateMatrixWorld(true);
+            }
+            tables[i] = roomroot ? tableAhead(seats[i], topAt) : null;
+        }
+        return tables[i];
+    };
+
     return {
         /**
          * Take this room's seats (none in a photo room).
@@ -425,6 +510,7 @@ export const createSeats = (THREE, env) => {
             seats = root && source ? source.seats.filter((s) => s && Array.isArray(s.position) && Array.isArray(s.approach))
                 .map((s) => Object.assign({}, s, {yaw: Number(s.yaw) || 0})) : [];
             nodes = seats.map((s) => (s.trigger ? findNode(root, String(s.trigger)) : null));
+            tables = [];
             (env.helpLines || []).forEach((line) => line.classList.toggle('d-none', !seats.length));
         },
 
@@ -487,14 +573,23 @@ export const createSeats = (THREE, env) => {
 
         /**
          * A seat by its number, for drawing a seated person: {position, yaw, floor (the y of the floor its feet rest on:
-         * its approach's, where one stands to sit)}, or null.
+         * its approach's, where one stands to sit), table? ({top, near}: a table in front within reach, tableAhead())},
+         * or null.
          *
          * @param {number} number 1..seats.
          * @returns {Object|null}
          */
         seatOf(number) {
             const seat = seats[number - 1];
-            return seat ? {position: seat.position.slice(), yaw: seat.yaw, floor: Number(seat.approach[1])} : null;
+            if (!seat) {
+                return null;
+            }
+            const out = {position: seat.position.slice(), yaw: seat.yaw, floor: Number(seat.approach[1])};
+            const table = tableOf(number - 1);
+            if (table) {
+                out.table = Object.assign({}, table);
+            }
+            return out;
         },
 
         /**

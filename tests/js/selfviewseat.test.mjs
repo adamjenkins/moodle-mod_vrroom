@@ -140,3 +140,84 @@ test('See yourself hands the own avatar what the visitor holds, again when it ch
     view.update(5);
     assert.deepEqual(told, [[], [rod], [rebuilt], []]);
 });
+
+/**
+ * A room with a box of the given size, its middle at the given point.
+ *
+ * @param {number[]} size [w, h, d].
+ * @param {number[]} at [x, y, z].
+ * @param {Object} [room] The group to add to.
+ * @returns {Object} The group.
+ */
+const withBox = (size, at, room = new THREE.Group()) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(size[0], size[1], size[2]), new THREE.MeshBasicMaterial());
+    mesh.position.set(at[0], at[1], at[2]);
+    room.add(mesh);
+    return room;
+};
+
+const seatsIn = (room, list) => {
+    const seats = createSeats(THREE, {controls: {}, camera: new THREE.PerspectiveCamera(), eye: 1.6, isXr: () => false,
+        jump: noop, announce: null, walk: () => null, people: () => [], taken: () => new Set()});
+    seats.setRoom(room, {seats: list});
+    return seats;
+};
+
+test('a table in front of a seat is found: its top and its near edge along the facing, within reach only', () => {
+    // A 0.75 m table whose near edge is 0.35 m in front of a chair facing +z (yaw 0), one 0.9 m away, one behind.
+    const room = withBox([1.2, 0.04, 0.8], [0, 0.73, 0.75]);
+    withBox([1.2, 0.04, 0.8], [5, 0.73, 1.3], room);
+    withBox([1.2, 0.04, 0.8], [-5, 0.73, -0.75], room);
+    // A table facing a chair turned to +x (yaw 90): near edge 0.3 m away.
+    withBox([0.8, 0.04, 1.2], [10.7, 0.73, 0], room);
+    // A bar at 1.05 m in front of a 0.78 m stool facing -z (yaw 180), edge 0.2 m away.
+    withBox([2, 0.05, 0.5], [20, 1.03, -0.45], room);
+    // Only a thin rail 0.3 m ahead (no second step): no table.
+    withBox([1.2, 0.03, 0.02], [30, 0.7, 0.3], room);
+    // The table hidden: no table.
+    withBox([1.2, 0.04, 0.8], [40, 0.73, 0.75], room).children.at(-1).visible = false;
+    const seats = seatsIn(room, [
+        {name: 'a', position: [0, 0.45, 0], yaw: 0, approach: [0, 0, -0.5]},
+        {name: 'far', position: [5, 0.45, 0], yaw: 0, approach: [5, 0, -0.5]},
+        {name: 'behind', position: [-5, 0.45, 0], yaw: 0, approach: [-5, 0, -0.5]},
+        {name: 'side', position: [10, 0.45, 0], yaw: 90, approach: [9.5, 0, 0]},
+        {name: 'bar', position: [20, 0.78, 0], yaw: 180, approach: [20, 0, 0.5]},
+        {name: 'rail', position: [30, 0.45, 0], yaw: 0, approach: [30, 0, -0.5]},
+        {name: 'hidden', position: [40, 0.45, 0], yaw: 0, approach: [40, 0, -0.5]}]);
+    const a = seats.seatOf(1).table;
+    assert.ok(Math.abs(a.top - 0.75) < 1e-6, 'top');
+    assert.ok(a.near >= 0.35 && a.near <= 0.4, `near ${a.near}`);
+    assert.equal(seats.seatOf(2).table, undefined, 'too far');
+    assert.equal(seats.seatOf(3).table, undefined, 'behind');
+    const side = seats.seatOf(4).table;
+    assert.ok(side && side.near >= 0.3 && side.near <= 0.35, 'turned seat');
+    const bar = seats.seatOf(5).table;
+    assert.ok(bar && Math.abs(bar.top - 1.055) < 1e-6 && bar.near >= 0.2 && bar.near <= 0.25, 'bar');
+    assert.equal(seats.seatOf(6).table, undefined, 'a rail');
+    assert.equal(seats.seatOf(7).table, undefined, 'hidden');
+});
+
+test('See yourself sits the own avatar at its table, gives it idle life and lets the layer watch it', async() => {
+    const watched = [];
+    const idle = [];
+    const avatar = Object.assign(recorder(), {setIdle: (on) => idle.push(on)});
+    const element = {addEventListener: noop, removeEventListener: noop, classList: {toggle: noop}, setAttribute: noop};
+    const layer = {watchSelf: (a) => watched.push(a)};
+    const view = createSelfView(THREE, {camera: new THREE.PerspectiveCamera(), canvas: element, stage: null, button: null,
+        scene: {add: noop}, seatOf: () => ({position: [0, 0.45, 0], yaw: 0, floor: 0, table: {top: 0.75, near: 0.35}}),
+        look: () => ({yaw: 0, pitch: 0}), obstacles: () => [], isXr: () => false,
+        loadModel: () => Promise.resolve({createAvatar: () => avatar}), selflook: {}, name: 'Me', avatars: () => layer});
+    view.setSeated(true);
+    view.toggle();
+    await wait();
+    assert.deepEqual(avatar.calls.find((c) => c[0] === 'sit')[1].table, {top: 0.75, near: 0.35});
+    assert.deepEqual(idle, [true]);
+    assert.deepEqual(watched, [avatar]);
+    view.dispose();
+    assert.deepEqual(watched, [avatar, null], 'unwatched before it goes');
+    // No layer (not live), or an avatar without these calls: nothing breaks.
+    const plain = viewOn({position: [0, 0.45, 0], yaw: 0, floor: 0});
+    await wait();
+    assert.equal(plain.avatar.calls.find((c) => c[0] === 'sit')[1].table, undefined);
+    plain.view.dispose();
+});

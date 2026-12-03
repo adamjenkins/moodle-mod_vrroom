@@ -9,6 +9,12 @@ For 0.2.6. Version 2026120202 (2026120201 added a column; 2026120202 makes sites
 JavaScript; `vrroomruntime_builtin` 2026120201). The release string is unchanged until the release.
 
 ### Added
+- Seated life (asked by the avatar plugin): `seats.js` `seatOf()` gives a seat's table (`table: {top, near}`) when a
+  visible surface 0.1-0.5 m above the seat lies 0.15-0.6 m in front of it, along the way the seated person faces
+  (looked for once per seat, by short downward rays), and See yourself passes it to the own avatar's `sit()`; the own
+  avatar gets idle life (`setIdle(true)`) and the live avatar layer chooses its glances (`watchSelf()`, unwatched
+  before it goes). Each is used only when the avatar side has it. Node tests: tables ahead, beside, too far, behind,
+  a bar, a rail, hidden; the self view's table, idle and watching.
 - Running and a simpler way to fly. A visitor's pace is walk (2.5 m/s, Shift 5 m/s),
   run (5 m/s without holding anything, Shift 7.5 m/s; click-to-walk routes twice as fast) or fly (free movement where
   they look, up and down, through walls when the activity allows that, 5 m/s, Shift 7.5 m/s). R toggles running, F

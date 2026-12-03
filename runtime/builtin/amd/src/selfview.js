@@ -60,11 +60,13 @@ const DANCER_DISTANCE = 3;
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object} env {camera (the visitor's own), canvas, stage, scene (where the avatar goes), button, seatOf() (the
- *     seat sat on: {position, yaw, floor} or null), look() → {yaw, pitch} (the visitor's own look), obstacles() (meshes),
+ *     seat sat on: {position, yaw, floor, table?} or null; the table goes to sit()), look() → {yaw, pitch} (the
+ *     visitor's own look), obstacles() (meshes),
  *     selflook {appearance, picture, assets}, name, isXr(), loadModel() → Promise of live/avatarmodel-lazy, announce(text),
  *     strings {on, off}, standing() → {position [x, y, z] of the feet, yaw (radians, the look's)} or null, flying() →
  *     whether the visitor flies (the own avatar flies with them when standing: setFlying, VR Avatar's), held() →
- *     [{key, object}] what the visitor holds (the own avatar's hands reach for it: setHeldObjects, VR Avatar's)}
+ *     [{key, object}] what the visitor holds (the own avatar's hands reach for it: setHeldObjects, VR Avatar's),
+ *     avatars() → the live avatar layer or null (it chooses the own avatar's glances: watchSelf, VR Avatar's)}
  * @returns {Object} {active(), camera(), setSeated(seated), toggle(), dance(name), stopDance(), moves(), dancing(),
  *     update(nowms), dispose()}
  */
@@ -99,6 +101,31 @@ export const createSelfView = (THREE, env) => {
         env.button.setAttribute('aria-pressed', on ? 'true' : 'false');
     };
 
+    /**
+     * The live avatar layer, when it can watch the own avatar's glances (watchSelf), else null.
+     *
+     * @returns {Object|null}
+     */
+    const layerOf = () => {
+        const layer = typeof env.avatars === 'function' ? env.avatars() : null;
+        return layer && typeof layer.watchSelf === 'function' ? layer : null;
+    };
+
+    /**
+     * Take the own avatar away: the layer stops watching it first.
+     */
+    const dropAvatar = () => {
+        const layer = layerOf();
+        if (layer) {
+            layer.watchSelf(null);
+        }
+        if (avatar.group.parent) {
+            avatar.group.parent.remove(avatar.group);
+        }
+        avatar.dispose();
+        avatar = null;
+    };
+
     /** The own avatar, made once and kept (its look does not change while seated). */
     const ensureAvatar = () => {
         if (avatar || loading) {
@@ -122,6 +149,14 @@ export const createSelfView = (THREE, env) => {
                 seed: 'self', assets: assets || undefined});
             avatar.group.visible = false;
             env.scene.add(avatar.group);
+            // Idle life, and the layer chooses where it glances, as for everyone else (VR Avatar, 2026-12-03).
+            if (typeof avatar.setIdle === 'function') {
+                avatar.setIdle(true);
+            }
+            const layer = layerOf();
+            if (layer) {
+                layer.watchSelf(avatar);
+            }
             loading = null;
             return avatar;
         });
@@ -143,7 +178,8 @@ export const createSelfView = (THREE, env) => {
             avatar.setGround(floor);
         }
         if (avatar.sit) {
-            avatar.sit({position: seat.position.slice(), yaw: yaw, ground: floor === null ? undefined : floor});
+            avatar.sit({position: seat.position.slice(), yaw: yaw, ground: floor === null ? undefined : floor,
+                table: seat.table});
             satdown = true;
         }
         avatar.setPose({h: [head[0], head[1], head[2], q.x, q.y, q.z, q.w], l: null, r: null}, '3d');
@@ -305,11 +341,7 @@ export const createSelfView = (THREE, env) => {
             }
             endDance();
             if (!seated && satdown && avatar && !on) {
-                if (avatar.group.parent) {
-                    avatar.group.parent.remove(avatar.group);
-                }
-                avatar.dispose();
-                avatar = null;
+                dropAvatar();
                 satdown = false;
             }
             return ensureAvatar().then(() => {
@@ -418,11 +450,7 @@ export const createSelfView = (THREE, env) => {
                 env.button.classList.add('d-none');
             }
             if (avatar) {
-                if (avatar.group.parent) {
-                    avatar.group.parent.remove(avatar.group);
-                }
-                avatar.dispose();
-                avatar = null;
+                dropAvatar();
             }
         },
     };
