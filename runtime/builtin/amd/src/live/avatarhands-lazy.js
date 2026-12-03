@@ -147,6 +147,25 @@ const addTube = (out, group, rings, sides, ends = {}) => {
         return out.positions.length / 3 - 1;
     };
     const starts = frames.map((f) => ring(f, f.rx, f.ry, f.c, null));
+    // Where the tube widens or narrows along its length (the ball of the thumb, a tapering finger), its normals lean back
+    // along it, as on a cone, so the taper is shaded round instead of in facets.
+    frames.forEach((f, i) => {
+        const a = frames[Math.max(0, i - 1)];
+        const b = frames[Math.min(frames.length - 1, i + 1)];
+        const ds = Math.hypot(b.c[0] - a.c[0], b.c[1] - a.c[1], b.c[2] - a.c[2]);
+        const slope = ds > 1e-6 ? Math.max(-3, Math.min(3, (b.rx + b.ry - a.rx - a.ry) / 2 / ds)) : 0;
+        if (!slope) {
+            return;
+        }
+        for (let k = 0; k < sides; k++) {
+            const j = (starts[i] + k) * 3;
+            const m = v3.norm([out.normals[j] - f.d[0] * slope, out.normals[j + 1] - f.d[1] * slope,
+                out.normals[j + 2] - f.d[2] * slope]);
+            out.normals[j] = m[0];
+            out.normals[j + 1] = m[1];
+            out.normals[j + 2] = m[2];
+        }
+    });
     for (let i = 1; i < starts.length; i++) {
         join(starts[i - 1], starts[i]);
     }
@@ -262,7 +281,7 @@ const FAN = Object.freeze({open: 0.9, point: 0.2, grip: 0.1, pinch: 0.6, spread:
 const THUMBS = Object.freeze({
     open: {dir: [-0.34, -0.06, -0.94], towards: [0.92, -0.2, 0.1], angles: [0, 0.2, 0.26]},
     point: {dir: [-0.26, -0.28, -0.93], towards: [0.98, -0.17, 0.14], angles: [0, 0.5, 0.75]},
-    grip: {dir: [-0.26, -0.34, -0.9], towards: [0.96, -0.12, 0.25], angles: [0.12, 0.85, 0.7]},
+    grip: {dir: [-0.32, -0.22, -0.92], towards: [1, 0.05, 0.15], angles: [0.05, 1.15, 0.55]},
     pinch: {dir: [-0.3, -0.26, -0.92], towards: [0.63, -0.54, 0.56], angles: [0, 0.27, 0.6]},
     spread: {dir: [-0.72, -0.12, -0.68], towards: [0.6, -0.3, -0.3], angles: [0, 0.08, 0.12]},
 });
@@ -277,7 +296,7 @@ const THUMBS = Object.freeze({
  * [z, rx, ry] rings, or none.
  */
 const SMOOTH = Object.freeze({
-    natural: {scale: 1, palmsides: 20, sides: 10, flat: 0.86, tip: 1.05, sq: 2.6, arch: 2.0, waist: 0.93,
+    natural: {scale: 1, palmsides: 20, sides: 10, thumbsides: 14, flat: 0.86, tip: 1.05, sq: 2.6, arch: 2.0, waist: 0.93,
         palm: [[0.066, 0.0275, 0.0195, 0, -0.001], [0.052, 0.0305, 0.0196, -0.001, -0.0018],
             [0.034, 0.0342, 0.0189, -0.002, -0.003], [0.012, 0.0384, 0.0176, -0.002, -0.0018],
             [-0.01, 0.0398, 0.0158, -0.001, -0.0008], [-0.024, 0.0386, 0.0138, 0, 0], [-0.032, 0.0352, 0.0112, 0.0005, 0.0005],
@@ -293,7 +312,7 @@ const SMOOTH = Object.freeze({
                 splay: 0.12},
         ],
         thumb: {base: [-0.012, 0.006, 0.06], lengths: [0.032, 0.027, 0.021], radii: [0.009, 0.0155, 0.0118, 0.0104, 0.0091]}},
-    cartoon: {scale: 1.1, palmsides: 20, sides: 12, flat: 0.95, tip: 1.45, sq: 2.4, arch: 2.0, waist: 0.97,
+    cartoon: {scale: 1.1, palmsides: 20, sides: 12, thumbsides: 14, flat: 0.95, tip: 1.45, sq: 2.4, arch: 2.0, waist: 0.97,
         palm: [[0.066, 0.0275, 0.0195, 0, -0.001], [0.058, 0.029, 0.0198, 0, -0.0015], [0.03, 0.038, 0.0205, -0.001, -0.002],
             [-0.004, 0.0415, 0.019, 0, -0.0005], [-0.016, 0.037, 0.0145, 0, 0], [-0.021, 0.029, 0.009, 0, 0.0005]],
         fingers: [
@@ -305,7 +324,8 @@ const SMOOTH = Object.freeze({
                 splay: 0.16},
         ],
         thumb: {base: [-0.012, 0.006, 0.058], lengths: [0.028, 0.019, 0.013], radii: [0.009, 0.0152, 0.0122, 0.0114, 0.0107]}},
-    glove: {scale: 1, palmsides: 20, sides: 10, flat: 0.88, tip: 0.85, accent: true, sq: 2.6, arch: 2.05, waist: 0.95,
+    glove: {scale: 1, palmsides: 20, sides: 10, thumbsides: 12, flat: 0.88, tip: 0.85, accent: true, sq: 2.6, arch: 2.05,
+        waist: 0.95,
         palm: [[0.066, 0.0285, 0.02, 0, -0.001], [0.052, 0.031, 0.0203, -0.001, -0.0018],
             [0.034, 0.0352, 0.0197, -0.002, -0.0028], [0.012, 0.0396, 0.0186, -0.002, -0.0017],
             [-0.01, 0.041, 0.0168, -0.001, -0.0008], [-0.024, 0.0398, 0.0148, 0, 0], [-0.032, 0.0364, 0.0122, 0.0005, 0.0005],
@@ -329,6 +349,64 @@ const SMOOTH = Object.freeze({
 const FAR_DETAIL = Object.freeze({palmsides: 10, sides: 6});
 
 /**
+ * A smooth style's palm as a field (grip frame, right hand, before the style's scale): at a point, the palm's normal
+ * there and how much of it to take: all of it inside the palm, none from band metres outside it, smoothly between; none
+ * beyond the palm's ends. So a finger, the thumb or the arm's wrist running into the palm is shaded as the palm is where
+ * they meet, and the join shows no crease.
+ *
+ * @param {Object} spec SMOOTH entry.
+ * @param {number} band How far out the blend fades (m).
+ * @returns {Function} (x, y, z, out) => share 0..1, the normal written to out.
+ */
+const palmField = (spec, band) => {
+    const rings = spec.palm;
+    const sq = spec.sq;
+    const arch = spec.arch || sq;
+    return (x, y, z, out) => {
+        if (z > rings[0][0] || z < rings[rings.length - 1][0]) {
+            return 0;
+        }
+        let i = 1;
+        while (i < rings.length - 1 && rings[i][0] > z) {
+            i++;
+        }
+        const [z0, rx0, ry0, dx0, dy0] = rings[i - 1];
+        const [z1, rx1, ry1, dx1, dy1] = rings[i];
+        const t = Math.min(1, Math.max(0, (z0 - z) / Math.max(1e-6, z0 - z1)));
+        const rx = rx0 + (rx1 - rx0) * t;
+        const ry = ry0 + (ry1 - ry0) * t;
+        const px = x - ((dx0 || 0) + ((dx1 || 0) - (dx0 || 0)) * t);
+        const py = y - WRIST[1] - ((dy0 || 0) + ((dy1 || 0) - (dy0 || 0)) * t);
+        const e = py > 0 ? arch : sq;
+        const ax = Math.abs(px / rx);
+        const ay = Math.abs(py / ry);
+        const g = Math.pow(Math.pow(ax, sq) + Math.pow(ay, e), 1 / Math.max(sq, e));
+        const outside = (g - 1) * Math.min(rx, ry);
+        // Out of reach, or deep inside the palm (not seen): left as it is.
+        if (outside >= band || outside < -band) {
+            return 0;
+        }
+        const nx = Math.sign(px) * sq * Math.pow(ax, sq - 1) / rx;
+        const ny = Math.sign(py) * e * Math.pow(ay, e - 1) / ry;
+        const l = Math.hypot(nx, ny);
+        if (l < 1e-9) {
+            return 0;
+        }
+        out[0] = nx / l;
+        out[1] = ny / l;
+        out[2] = 0;
+        const s = Math.min(1, Math.max(0, 1 - outside / band));
+        return s * s * (3 - 2 * s);
+    };
+};
+
+/** How far from the palm a finger's or the thumb's root takes the palm's shading (m; palmField()). */
+const ROOT_BLEND = 0.006;
+
+/** How far from the palm the arm's wrist takes the palm's shading (m; palmSurface()). */
+const WRIST_BLEND = 0.008;
+
+/**
  * The vertices of one shape of a smooth style.
  *
  * @param {Object} spec SMOOTH entry.
@@ -348,6 +426,7 @@ const smoothShape = (spec, shape, far = false) => {
     // The palm: from inside the sleeve, the wrist narrowing into the forearm, to the knuckles.
     addTube(out, 0, spec.palm.map(([z, rx, ry, dx, dy]) => ({c: [dx, y + (dy || 0), z], d: [0, 0, -1], u: [1, 0, 0], rx: rx,
         ry: ry, sq: sq, arch: far ? sq : spec.arch || sq})), palmsides, {dome: 0.005});
+    const palmend = out.positions.length;
     spec.fingers.forEach((finger) => {
         const dir = v3.norm(v3.rotate([0, 0, -1], [0, 1, 0], -finger.splay * fan));
         // The knuckles as high as the back of the hand runs on to them (the palm's pads stand below the fingers).
@@ -364,9 +443,24 @@ const smoothShape = (spec, shape, far = false) => {
     const knuckle = v3.add(thumb.base, v3.scale(v3.norm(v3.rotate(dir, v3.norm(v3.cross(dir, pose.towards)), angles[0])), 0.012));
     const thumbdir = v3.norm(v3.rotate(dir, v3.norm(v3.cross(dir, pose.towards)), angles[0]));
     addDigit(out, 0, {base: thumb.base, knuckle: knuckle, dir: thumbdir,
-        towards: pose.towards, lengths: thumb.lengths, radii: thumb.radii, flat: 0.9, sides: sides, tip: spec.tip, waist: waist,
-        simple: far, closed: !far},
+        towards: pose.towards, lengths: thumb.lengths, radii: thumb.radii, flat: 0.9, sides: far ? sides : spec.thumbsides || sides,
+        tip: spec.tip, waist: waist, simple: far, closed: !far},
         [0, angles[1], angles[2]]);
+    // The fingers' and the thumb's roots shaded as the palm where they run into it.
+    if (!far) {
+        const field = palmField(spec, ROOT_BLEND);
+        const n = [0, 0, 0];
+        for (let j = palmend; j < out.positions.length; j += 3) {
+            const w = field(out.positions[j], out.positions[j + 1], out.positions[j + 2], n);
+            if (w > 0) {
+                const m = v3.norm([out.normals[j] * (1 - w) + n[0] * w, out.normals[j + 1] * (1 - w) + n[1] * w,
+                    out.normals[j + 2] * (1 - w) + n[2] * w]);
+                out.normals[j] = m[0];
+                out.normals[j + 1] = m[1];
+                out.normals[j + 2] = m[2];
+            }
+        }
+    }
     if (spec.cuff) {
         addTube(out, 1, spec.cuff.map(([z, rx, ry]) => ({c: [0, y, z], d: [0, 0, -1], u: [1, 0, 0], rx: rx, ry: ry})),
             palmsides, {cap: true, endcap: true});
@@ -637,6 +731,24 @@ export const handWristEnd = (style) => {
     const dy = (dy0 || 0) + ((dy1 || 0) - (dy0 || 0)) * t;
     return {y: (WRIST[1] + dy) * spec.scale, z: z * spec.scale, rx: (rx0 + (rx1 - rx0) * t) * 0.9 * spec.scale,
         ry: (ry0 + (ry1 - ry0) * t) * 0.88 * spec.scale};
+};
+
+/**
+ * A hand style's palm as a field for the arm's wrist (avatarbody createSweep() blends), in the grip frame of the right
+ * hand at the style's size: at a point, the palm's normal and how much of it to take. Null for a style with no smooth
+ * palm (robot, paw).
+ *
+ * @param {string} style Hand style.
+ * @returns {Function|null} (x, y, z, out) => share 0..1, the normal written to out.
+ */
+export const palmSurface = (style) => {
+    const spec = SMOOTH[knownHandStyle(style)];
+    if (!spec) {
+        return null;
+    }
+    const field = palmField(spec, WRIST_BLEND);
+    const k = spec.scale;
+    return (x, y, z, out) => field(x / k, y / k, z / k, out);
 };
 
 /** Shared hand geometries: "style:side" → BufferGeometry (never disposed: a few small ones). */

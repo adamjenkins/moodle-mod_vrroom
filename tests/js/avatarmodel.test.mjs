@@ -35,7 +35,8 @@ import {SCHEMA, COLOURS, HAIR_COLOURS, SKIN_TONES, CHOICES, FLAGS, DEFAULT_APPEA
     handTriangles, handGeometry, handHasCuff, gestureWeights, showsRay, restingHand, hatCover, faceHeights,
     RETIRED_OUTFITS, npcLook, FLY, flightLean, HOLD, holdWrist,
 } from '../../runtime/builtin/amd/src/live/avatarmodel-lazy.js';
-import {shoulderPoint, armDrop, armReach, flyingAnkle, FLY_LEGS, LEG, ARM_PARTS, LIMB_SIDES, shoulderLift}
+import {shoulderPoint, armDrop, armReach, flyingAnkle, FLY_LEGS, LEG, ARM_PARTS, LIMB_SIDES, shoulderLift, torsoRadiusAt,
+    TORSO_DEPTH}
     from '../../runtime/builtin/amd/src/live/avatarbody-lazy.js';
 import * as HANDS from '../../runtime/builtin/amd/src/live/avatarhands-lazy.js';
 import * as FACE from '../../runtime/builtin/amd/src/live/avatarface-lazy.js';
@@ -4602,6 +4603,90 @@ test('fingers during a wave: spread while it plays, relaxed after', () => {
     } finally {
         globalThis.performance.now = real;
     }
+});
+
+test('shoulders: each arm grows out of a root inside the torso, so no end of it shows, in every pose', () => {
+    // MAVR (2026-12-03, round 3): "one continuous surface from chest to upper arm in every pose ... I cannot find where the
+    // arm starts". The arm's first rings (its root) lie inside the torso standing, with a hand raised, and seated.
+    const real = globalThis.performance.now;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    const shape = {radius: 0.18, length: 0.34};
+    try {
+        const cases = [['standing', () => null], ['raised', (a) => a.raiseHand(true, {side: 'right'})],
+            ['seated', (a) => a.sit({position: [0, 0.46, 0], yaw: 0})]];
+        cases.forEach(([name, setup]) => {
+            at = 1000;
+            const a = createAvatar(THREE, {...DEFAULT_APPEARANCE, body: 'capsule'}, {seed: 'root'});
+            const pose = {h: [0, name === 'seated' ? 1.28 : 1.6, 0, 0, 0, 0, 1], l: null, r: null};
+            a.setGround(0);
+            a.setPose(pose, '3d');
+            setup(a);
+            for (let i = 0; i < 90; i++) {
+                at += 16.7;
+                a.setPose(pose, '3d');
+            }
+            a.group.updateMatrixWorld(true);
+            const torso = a.group.getObjectByName('torso');
+            ['leftarm', 'rightarm'].forEach((arm) => {
+                const mesh = a.group.getObjectByName(arm);
+                const pos = mesh.geometry.getAttribute('position');
+                const sides = pos.count / (ARM_PARTS.length + 1);
+                // The first two rings: the closed end and the root.
+                for (let v = 0; v < sides * 2; v++) {
+                    const p = torso.worldToLocal(new THREE.Vector3().fromBufferAttribute(pos, v).applyMatrix4(mesh.matrixWorld));
+                    const r = torsoRadiusAt(shape, p.y);
+                    const g = r > 0 ? Math.hypot(p.x / r, p.z / (r * TORSO_DEPTH)) : Infinity;
+                    assert.ok(g < 1, `${name} ${arm} vertex ${v}: ${g.toFixed(2)} of the torso's radius`);
+                }
+            });
+            a.dispose();
+        });
+    } finally {
+        globalThis.performance.now = real;
+    }
+});
+
+test('seated, a resting hand lies on the thigh, palm down, the fingers forwards', () => {
+    // MAVR (2026-12-03, round 3): "A resting hand lies on the thigh or the table edge, palm down, fingers relaxed".
+    const real = globalThis.performance.now;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    try {
+        const a = createAvatar(THREE, {...DEFAULT_APPEARANCE}, {seed: 'lap'});
+        a.setGround(0);
+        a.sit({position: [0, 0.46, 0], yaw: 0});
+        const pose = {h: [0, 1.28, 0, 0, 0, 0, 1], l: null, r: null};
+        for (let i = 0; i < 90; i++) {
+            at += 16.7;
+            a.setPose(pose, '3d');
+        }
+        a.group.updateMatrixWorld(true);
+        ['left', 'right'].forEach((side) => {
+            const holder = a.group.getObjectByName(side + 'hand').parent;
+            const back = new THREE.Vector3(0, 1, 0).applyQuaternion(holder.quaternion);
+            const fingers = new THREE.Vector3(0, 0, -1).applyQuaternion(holder.quaternion);
+            assert.ok(back.y > 0.85, `${side}: the back of the hand up (${back.y.toFixed(2)})`);
+            assert.ok(Math.abs(fingers.y) < 0.3, `${side}: the fingers along the thigh (${fingers.y.toFixed(2)})`);
+            assert.ok(holder.position.y > 0.5 && holder.position.y < 0.75, `${side}: on the lap (${holder.position.y.toFixed(2)})`);
+        });
+        a.dispose();
+    } finally {
+        globalThis.performance.now = real;
+    }
+});
+
+test('the palm as a surface: the arm\'s wrist and the fingers take its shading where they meet it', () => {
+    const out = [0, 0, 0];
+    const natural = HANDS.palmSurface('natural');
+    assert.ok(natural(0, 0.016 + 0.0195 - 0.002, 0.04, out) > 0.9, 'at the back of the hand: nearly all of it');
+    assert.equal(natural(0, 0.016, 0.01, out), 0, 'deep inside (not seen): none');
+    assert.ok(Math.abs(Math.hypot(...out) - 1) < 1e-6, 'a unit normal');
+    assert.equal(natural(0, 0.08, 0.01, out), 0, 'well above the back of the hand: none');
+    assert.equal(natural(0, 0.016, 0.2, out), 0, 'beyond the wrist: none');
+    assert.ok(natural(0, 0.016 + 0.0195 + 0.002, 0.04, out) > 0, 'just outside the back: some');
+    assert.ok(out[1] > 0.9, 'the back of the hand faces up');
+    assert.equal(HANDS.palmSurface('robot'), null);
 });
 
 test('holding: the thing lies in the closed fingers, not at the fingertips', () => {

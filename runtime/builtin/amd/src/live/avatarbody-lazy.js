@@ -622,11 +622,18 @@ const ARM_SHAPE = Object.freeze({
     // The wrist's skin (the narrowest of the forearm, narrower than the hand): across the palm and from its back to the
     // palm side, inside the sleeve, at the bend and where it meets the hand.
     wrist: [0.0262, 0.0182],
-    // A raised arm's shoulder: how far up and in it lifts (m, the collar bone), and how much of the cap's depth goes. The
-    // cap is a shallow dome (its depth over its radius), so it meets the slope of the shoulders instead of standing on it.
+    // A raised arm's shoulder: how far up and in it lifts (m, the collar bone).
     lift: [0.028, 0.024],
-    liftcap: 0.5,
-    capdepth: 0.6,
+    // The arm's root inside the torso, so no end of it shows: how far from the shoulder joint (m), how much of the way
+    // down rather than in, its radius (a share of the cap's), and how far along the upper arm the shoulder's bend runs.
+    root: 0.07,
+    rootdown: 0.45,
+    rootsize: 0.62,
+    rootbend: 0.06,
+    // Where the arm takes the torso's shading (its normals), so the join shows no crease: from inside the torso out to
+    // this far from its surface (m), and over which of the arm's rings.
+    blend: 0.035,
+    blendrings: 7,
     // Wider across the palm than through it, the more towards the wrist: [share along the forearm, rx / r] and ry / r.
     flatx: [[0, 1], [0.5, 1.05], [1, 1.12]],
     flaty: [[0, 1], [0.5, 0.95], [1, 0.86]],
@@ -753,6 +760,37 @@ const ringFrames = (rings, reference, twist) => {
     for (let i = twist.from + 1; i < n; i++) {
         const share = Math.min(1, (i - twist.from) / span);
         rings[i].u = turnAbout(rings[i].u, rings[i].t, angle * share);
+    }
+};
+
+/** Scratch for blendNormal(). */
+const blended = [0, 0, 0];
+
+/**
+ * Turn a swept vertex's normal towards the surface it runs into (createSweep() set() blends).
+ *
+ * @param {Object[]} blends As set()'s.
+ * @param {number} ring The vertex's ring.
+ * @param {Float32Array} p Positions.
+ * @param {Float32Array} nm Normals (changed).
+ * @param {number} o The vertex's offset.
+ */
+const blendNormal = (blends, ring, p, nm, o) => {
+    for (let b = 0; b < blends.length; b++) {
+        const blend = blends[b];
+        if (ring < blend.from || ring > blend.to) {
+            continue;
+        }
+        const w = blend.at(p[o], p[o + 1], p[o + 2], blended);
+        if (w > 0) {
+            const x = nm[o] * (1 - w) + blended[0] * w;
+            const y = nm[o + 1] * (1 - w) + blended[1] * w;
+            const z = nm[o + 2] * (1 - w) + blended[2] * w;
+            const l = Math.sqrt(x * x + y * y + z * z) || 1;
+            nm[o] = x / l;
+            nm[o + 1] = y / l;
+            nm[o + 2] = z / l;
+        }
     }
 };
 
@@ -908,8 +946,11 @@ export const createSweep = (THREE, name, parts, slots, sides = LIMB_SIDES) => {
          *
          * @param {Object[]} rings Per ring {c, t, u: [x, y, z] (centre, unit direction along the limb, unit direction
          *     across it), rx (along u), ry (along t × u)}; as many as parts + 1.
+         * @param {Object[]} blends Where the limb runs into another surface, so the join shows no crease: per entry
+         *     {from, to (ring indices, inclusive), at(x, y, z, out): the share (0..1) of that surface's normal to take
+         *     at a point, written to out [x, y, z]} (optional).
          */
-        set(rings) {
+        set(rings, blends = null) {
             const g = current;
             const box = g.geometry.boundingBox.makeEmpty();
             const sides = g.sides;
@@ -952,6 +993,9 @@ export const createSweep = (THREE, name, parts, slots, sides = LIMB_SIDES) => {
                     nm[o] = nx / nl;
                     nm[o + 1] = ny / nl;
                     nm[o + 2] = nz / nl;
+                    if (blends && g === near) {
+                        blendNormal(blends, i, p, nm, o);
+                    }
                     o += 3;
                 }
                 const r = rx > ry ? rx : ry;
@@ -972,11 +1016,12 @@ export const createSweep = (THREE, name, parts, slots, sides = LIMB_SIDES) => {
 };
 
 /**
- * The rings of a swept arm: the shoulder's cap, the upper arm, the rounded elbow, the forearm, the cuff and the wrist
- * bending into the hand. Its segments' material slots are ARM_PARTS.
+ * The rings of a swept arm: its root inside the torso bending round the shoulder joint, the upper arm, the rounded
+ * elbow, the forearm, the cuff and the wrist bending into the hand. Its segments' material slots are ARM_PARTS.
  *
  * @param {Object} arm {shoulder, elbow, wrist: [x, y, z], thick (limbThickness), stretch (solveArm()), forward: the
- *     body's forward direction, hand: {centre (where the wrist ends inside the palm), along (into the hand), across
+ *     body's forward direction, inward: from the shoulder towards the body's middle, up: the body's up (unit), hand:
+ *     {centre (where the wrist ends inside the palm), along (into the hand), across
  *     (across the palm), rx, ry} or null}
  * @returns {Object[]} Rings for createSweep().set().
  */
@@ -992,16 +1037,22 @@ export const armRings = (arm) => {
     const f = Math.min(ARM_SHAPE.elbow * k, lu * 0.3, lv * 0.3);
     const p0 = sub(elbow, scale(du, f));
     const p2 = add(elbow, scale(dv, f));
-    // The cap: half a ball round the shoulder joint, shallower on a raised arm (it would hang under the armpit).
+    // No cap: the arm grows out of a root inside the torso (in towards its middle and down), bending round the shoulder
+    // joint (the deltoid over it, the armpit under it) into the upper arm, so no end of it shows in any pose.
     const cap = ARM_SHAPE.cap * k;
-    const depth = cap * ARM_SHAPE.capdepth * (1 - ARM_SHAPE.liftcap * clamp(Number(arm.lift) || 0, 0, 1));
-    [90, 66, 44, 22].forEach((deg) => {
-        const a = deg * Math.PI / 180;
-        ring(sub(shoulder, scale(du, depth * Math.sin(a))), cap * Math.cos(a));
-    });
+    const inward = arm.inward ? unit(add(unit(arm.inward), scale(arm.up || [0, 1, 0], -ARM_SHAPE.rootdown))) :
+        scale(du, -1);
+    const root = add(shoulder, scale(inward, ARM_SHAPE.root * k));
+    const fs = Math.min(ARM_SHAPE.rootbend * k, lu * 0.3);
+    const b0 = add(shoulder, scale(du, fs));
+    const rootsize = cap * ARM_SHAPE.rootsize;
+    ring(add(root, scale(inward, 0.004)), 0);
+    ring(root, rootsize);
+    ring(bend(root, shoulder, b0, 0.45), cap * 0.94);
+    ring(bend(root, shoulder, b0, 0.78), cap * 0.99);
     // A stretched arm is thinner all along (not only the forearm: that left a step at the elbow).
     const thin = k / Math.sqrt(arm.stretch || 1);
-    ARM_SHAPE.upper.forEach(([s, r]) => ring(mix(shoulder, p0, s), r * (s === 0 ? k : thin)));
+    ARM_SHAPE.upper.forEach(([s, r]) => ring(mix(b0, p0, s), r * (s === 0 ? k : thin)));
     [0.25, 0.5, 0.75].forEach((t) => {
         const r = t === 0.5 ? ARM_SHAPE.elbowmid : ARM_SHAPE.upper[3][1] + (ARM_SHAPE.fore[0][1] - ARM_SHAPE.upper[3][1]) * t;
         ring(bend(p0, elbow, p2, t), r * thin);
@@ -1136,6 +1187,105 @@ export const shoulderLift = (shoulder, elbow, up) => {
     return t * t * (3 - 2 * t);
 };
 
+/** Samples of the torso's outline over its height (torsoTable()). */
+const TORSO_TABLE = 128;
+
+/** The torso's outline sampled per body shape: "radius:length" → {half, r: radii, slope: dr/dy}. */
+const torsotables = new Map();
+
+/**
+ * The torso's radius and its slope sampled over its height (cached per body shape), for torsoField().
+ *
+ * @param {Object} body {radius, length} (m).
+ * @returns {Object} {half (m), r: number[] (TORSO_TABLE + 1, m), slope: number[] (per sample, dr/dy)}
+ */
+const torsoTable = (body) => {
+    const key = body.radius + ':' + body.length;
+    let table = torsotables.get(key);
+    if (!table) {
+        const half = body.length / 2 + body.radius;
+        const step = 2 * half / TORSO_TABLE;
+        const r = [];
+        for (let i = 0; i <= TORSO_TABLE; i++) {
+            r.push(torsoRadiusAt(body, -half + i * step));
+        }
+        const slope = r.map((v, i) => (r[Math.min(TORSO_TABLE, i + 1)] - r[Math.max(0, i - 1)]) /
+            (step * (Math.min(TORSO_TABLE, i + 1) - Math.max(0, i - 1))));
+        table = {half: half, r: r, slope: slope};
+        torsotables.set(key, table);
+    }
+    return table;
+};
+
+/**
+ * The torso's surface as a field for createSweep() blends: at a point (room), its normal there and how much of it to
+ * take (all of it at the surface, none from band metres outside it, smoothly between; none deep inside, where nothing
+ * is seen).
+ *
+ * @param {Object} body {radius, length} (m).
+ * @param {number[]} centre The body's centre [x, y, z].
+ * @param {number} yaw The body's yaw.
+ * @param {number} tilt Sideways (radians, as torsoFrame()).
+ * @param {number} lean Into the walk (radians, as torsoFrame()).
+ * @param {number} band How far out from the surface the blend fades (m).
+ * @returns {Function} (x, y, z, out) => share 0..1, the normal written to out.
+ */
+export const torsoField = (body, centre, yaw, tilt, lean, band) => {
+    const table = torsoTable(body);
+    const cy = Math.cos(yaw);
+    const sy = Math.sin(yaw);
+    const ct = Math.cos(tilt);
+    const st = Math.sin(tilt);
+    const cl = Math.cos(-lean);
+    const sl = Math.sin(-lean);
+    return (x, y, z, out) => {
+        // Into the torso's frame: the yaw, then the lean and the tilt undone.
+        const dx = x - centre[0];
+        const dy = y - centre[1];
+        const dz = z - centre[2];
+        const bx = dx * cy - dz * sy;
+        const bz = dx * sy + dz * cy;
+        const y1 = dy * cl + bz * sl;
+        const lz = -dy * sl + bz * cl;
+        const lx = bx * ct + y1 * st;
+        const ly = -bx * st + y1 * ct;
+        const f = (ly / table.half + 1) / 2 * TORSO_TABLE;
+        if (f < 0 || f >= TORSO_TABLE) {
+            return 0;
+        }
+        const i = Math.floor(f);
+        const r = table.r[i] + (table.r[i + 1] - table.r[i]) * (f - i);
+        if (r < 1e-4) {
+            return 0;
+        }
+        const rz = r * TORSO_DEPTH;
+        const g = Math.sqrt((lx / r) * (lx / r) + (lz / rz) * (lz / rz));
+        const outside = (g - 1) * Math.min(r, rz);
+        // Out of reach, or deep inside the torso (not seen): left as it is.
+        if (outside >= band || outside < -band) {
+            return 0;
+        }
+        const slope = table.slope[i];
+        // The gradient of (x / r)² + (z / (r D))² with r = r(y).
+        let nx = lx / (r * r);
+        let ny = -((lx * lx) / (r * r * r) + (lz * lz) / (rz * rz * r)) * slope;
+        let nz = lz / (rz * rz);
+        // Back out of the torso's frame (tilt, lean, yaw).
+        const tx = nx * ct - ny * st;
+        const ty = nx * st + ny * ct;
+        ny = ty * cl - nz * sl;
+        nz = ty * sl + nz * cl;
+        nx = tx * cy + nz * sy;
+        nz = -tx * sy + nz * cy;
+        const l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+        out[0] = nx / l;
+        out[1] = ny / l;
+        out[2] = nz / l;
+        const t = clamp(1 - outside / band, 0, 1);
+        return t * t * (3 - 2 * t);
+    };
+};
+
 /**
  * Create the upper body of one avatar: the neck and two arms.
  *
@@ -1257,9 +1407,10 @@ export const createUpperBody = (THREE, materials) => {
      * @param {number} thick limbThickness().
      * @param {number} yaw The body's yaw.
      * @param {Object|null} given The hand (update() state hands) or null.
-     * @param {number} lift How far the shoulder is lifted (0..1, shoulderLift()).
+     * @param {Object} frame {inward, up: [x, y, z] (the shoulder's way in to the body's middle, the body's up), torso: a
+     *     torsoField()}.
      */
-    const sweepArm = (arm, shoulder, wrist, solved, thick, yaw, given, lift) => {
+    const sweepArm = (arm, shoulder, wrist, solved, thick, yaw, given, frame) => {
         const hand = given && length(sub(solved.wrist, wrist)) <= 0.01 ? given : null;
         const wristmaterial = hand ? hand.material || null : null;
         if (wristmaterial !== arm.wrist) {
@@ -1267,9 +1418,14 @@ export const createUpperBody = (THREE, materials) => {
             apply();
         }
         if (arm.sweep.due()) {
+            // The shoulder takes the torso's shading, and the wrist the palm's where the hand gives its surface.
+            const blends = [{from: 1, to: ARM_SHAPE.blendrings, at: frame.torso}];
+            if (hand && typeof hand.surface === 'function') {
+                blends.push({from: ARM_PARTS.length - 4, to: ARM_PARTS.length - 1, at: hand.surface});
+            }
             arm.sweep.set(armRings({shoulder: shoulder, elbow: solved.elbow, wrist: solved.wrist, thick: thick,
-                stretch: solved.stretch, forward: bodyPoint([0, 0, 0], yaw, [0, 0, -1]), hand: hand, lift: lift,
-                lip: (mats.cuff || mats.accent) !== mats.skin}));
+                stretch: solved.stretch, forward: bodyPoint([0, 0, 0], yaw, [0, 0, -1]), hand: hand, inward: frame.inward,
+                up: frame.up, lip: (mats.cuff || mats.accent) !== mats.skin}), blends);
         } else {
             arm.sweep.bound(hand ? [shoulder, solved.elbow, solved.wrist, hand.centre] : [shoulder, solved.elbow, solved.wrist],
                 ARM_SHAPE.cap * thick);
@@ -1319,6 +1475,7 @@ export const createUpperBody = (THREE, materials) => {
             const tilt = idle.tilt + (Number(state.tilt) || 0);
             const frame = (p) => bodyPoint(centre, yaw, torsoFrame(p, tilt, lean));
             const lap = clamp(Number(state.lap) || 0, 0, 1);
+            const torso = torsoField(body, centre, yaw, tilt, lean, ARM_SHAPE.blend * thick);
 
             // Neck: from inside the head down into the top of the body.
             const headradius = Number(state.headradius) || 0.15;
@@ -1344,9 +1501,10 @@ export const createUpperBody = (THREE, materials) => {
                 }
                 // A raised upper arm lifts its shoulder up and in (the collar bone), so the arm still rises from the torso.
                 let solved = solveArm(shoulder, wrist, ARM.upper, ARM.fore, pole);
-                const lift = shoulderLift(shoulder, solved.elbow, sub(frame([0, 1, 0]), frame([0, 0, 0])));
+                const bodyup = sub(frame([0, 1, 0]), frame([0, 0, 0]));
+                const inward = sub(frame([0, sp[1], 0]), shoulder);
+                const lift = shoulderLift(shoulder, solved.elbow, bodyup);
                 if (lift > 0) {
-                    const inward = sub(frame([0, sp[1], 0]), shoulder);
                     const across = length(inward);
                     shoulder = add(shoulder, add(scale(sub(frame([0, 1, 0]), frame([0, 0, 0])), ARM_SHAPE.lift[0] * thick * lift),
                         across > 1e-6 ? scale(inward, ARM_SHAPE.lift[1] * thick * lift / across) : [0, 0, 0]));
@@ -1358,7 +1516,7 @@ export const createUpperBody = (THREE, materials) => {
                     // The caller may turn the hand about the wrist now the elbow is known (its wrist limits).
                     hand = state.limit(arm.side, solved.elbow) || hand;
                 }
-                sweepArm(arm, shoulder, wrist, solved, thick, yaw, hand, lift);
+                sweepArm(arm, shoulder, wrist, solved, thick, yaw, hand, {inward: inward, up: bodyup, torso: torso});
                 place(arm.shoulder, shoulder, ARM.shoulderradius * thick);
                 lay(arm.upper, shoulder, solved.elbow, ARM.upperradius * thick);
                 place(arm.elbow, solved.elbow, ARM.elbowradius * thick);

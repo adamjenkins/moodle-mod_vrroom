@@ -116,7 +116,7 @@
  */
 
 import {createUpperBody, createLowerBody, createTorso, newGait, stepGait, armSwing, walkLean, shoulderPoint,
-    lapPoint, armDrop, armReach, seatLift, bodyPoint, torsoFrame, bodyIdle, footStep, hipPoint, LEG}
+    armDrop, armReach, seatLift, bodyPoint, torsoFrame, bodyIdle, footStep, hipPoint, LEG}
     from 'vrroomruntime_builtin/live/avatarbody-lazy';
 import * as HEAD from 'vrroomruntime_builtin/live/avatarhead-lazy';
 import * as FACE from 'vrroomruntime_builtin/live/avatarface-lazy';
@@ -1651,6 +1651,13 @@ const DESIGNED_HEAD = 1.1;
 /** The soft shadow under an avatar: radius (m) and darkness (0..1). */
 const BLOB = Object.freeze({radius: 0.42, opacity: 0.32});
 
+/**
+ * A seated resting hand on the thigh (restingHand(), positionHand()): its pitch (radians, the fingers down the thigh),
+ * turn in (radians about up), roll (the thumb side a little up), and where it lies: how far forwards along the thigh (a
+ * share of its length) and above the thigh's top (m, the palm's half thickness).
+ */
+const LAP_HAND = Object.freeze({pitch: -0.12, turn: 0.28, roll: 0.12, along: 0.6, above: 0.018});
+
 /** How far a flier's resting hands drift back along the body (m, as a walk's swing). */
 const FLY_ARMS_BACK = 0.1;
 
@@ -1808,17 +1815,15 @@ export const restingHand = (head, yaw, body, side, at, extra = {}) => {
     const idle = bodyIdle(at);
     const sp = shoulderPoint(body, idle.rise);
     const lap = Math.min(1, Math.max(0, Number(extra.lap) || 0));
-    const lp = lapPoint(body);
     const forward = (Number(extra.swing) || 0) + Math.sin(swing) * 0.05;
-    // The wrist: hanging beside the body, or on the lap; the hand hangs just below it.
-    const wrist = [
-        sign * (Math.abs(sp[0]) + 0.075) * (1 - lap) + sign * -lp[0] * lap,
-        (sp[1] - armDrop()) * (1 - lap) + (lp[1] + 0.04) * lap,
-        (-0.02 - forward) * (1 - lap) + (lp[2] + 0.06) * lap,
-    ];
-    const local = torsoFrame([wrist[0], wrist[1] - 0.05 * (1 - lap * 0.6), wrist[2] - 0.03 * lap], idle.tilt,
-        Number(extra.lean) || 0);
-    return {position: bodyPoint(centre, yaw, local), yaw: yaw, swing: swing + lap * 1.1};
+    // Hanging beside the body (the hand just below the wrist), or lying on the thigh, palm down (the middle of the hand
+    // over the thigh's top, along it).
+    const hip = hipPoint(body);
+    const hang = [sign * (Math.abs(sp[0]) + 0.075), sp[1] - armDrop() - 0.05, -0.02 - forward];
+    const rest = [sign * -hip[0], hip[1] + LEG.thighradius * limbThickness(body.radius) + LAP_HAND.above,
+        -LEG.thigh * LAP_HAND.along];
+    const local = torsoFrame(hang.map((v, i) => v + (rest[i] - v) * lap), idle.tilt, Number(extra.lean) || 0);
+    return {position: bodyPoint(centre, yaw, local), yaw: yaw, swing: swing * (1 - lap)};
 };
 
 /** Shared hand materials: key → {material, users}. */
@@ -3936,6 +3941,9 @@ export const createAvatar = (THREE, appearance, options) => {
     // the thumb forwards) in the body's frame, before its yaw.
     const restturn = [-1, 1].map((sign) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
         new THREE.Vector3(0, 0, sign), new THREE.Vector3(sign, 0, 0), new THREE.Vector3(0, 1, 0))));
+    // A hand lying on the lap: the back up, the fingers forwards and a little down the thigh, turned a little inwards.
+    const lapturn = [-1, 1].map((sign) => new THREE.Quaternion().setFromEuler(new THREE.Euler(LAP_HAND.pitch,
+        sign * LAP_HAND.turn, -sign * LAP_HAND.roll, 'YXZ')));
     const handturn = new THREE.Quaternion();
     const swingturn = new THREE.Quaternion();
     const yawturn = new THREE.Quaternion();
@@ -4021,7 +4029,12 @@ export const createAvatar = (THREE, appearance, options) => {
             hand.holder.position.set(rest.position[0], rest.position[1], rest.position[2]);
             yawturn.setFromAxisAngle(yaxis, bodyyaw);
             swingturn.setFromAxisAngle(xaxis, rest.swing);
-            handturn.copy(yawturn).multiply(swingturn).multiply(restturn[hand.side]);
+            handturn.copy(swingturn).multiply(restturn[hand.side]);
+            if (seatweight > 0) {
+                // Seated, the hand lies on the thigh: palm down, the fingers forwards along it, a little turned in.
+                handturn.slerp(lapturn[hand.side], Math.min(1, seatweight));
+            }
+            handturn.premultiply(yawturn);
             hand.holder.quaternion.copy(handturn);
             result.shown = true;
             gestureHand(hand, at, result);
@@ -4931,7 +4944,8 @@ export const createAvatar = (THREE, appearance, options) => {
      * Where the arm's wrist ends inside a hand's palm (avatarbody createUpperBody() hands), so it bends into the hand.
      *
      * @param {Object} hand Hand entry (its holder placed).
-     * @returns {Object|null} {centre, along, across, rx, ry, material} (room), or null for a hidden hand.
+     * @returns {Object|null} {centre, along, across, rx, ry, material, surface: the palm's field in room coordinates (for
+     *     the arm's wrist to take its shading), or null}, or null for a hidden hand.
      */
     function wristEnd(hand) {
         if (!hand.holder.visible || !hand.mesh) {
@@ -4944,8 +4958,31 @@ export const createAvatar = (THREE, appearance, options) => {
         const along = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
         const across = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
         const material = Array.isArray(hand.mesh.material) ? hand.mesh.material[0] : hand.mesh.material;
+        const field = HANDS.palmSurface(hand.style);
+        let surface = null;
+        if (field) {
+            // Into the hand's grip frame (the left hand is the right one mirrored), and its normal back out.
+            const mirror = hand.side === 0 ? -1 : 1;
+            const position = hand.holder.position.clone();
+            const turn = q.clone();
+            const back = q.clone().invert();
+            const local = new THREE.Vector3();
+            const normal = new THREE.Vector3();
+            const n = [0, 0, 0];
+            surface = (x, y, z, out) => {
+                local.set(x, y, z).sub(position).applyQuaternion(back).divideScalar(size);
+                const w = field(local.x * mirror, local.y, local.z, n);
+                if (w > 0) {
+                    normal.set(n[0] * mirror, n[1], n[2]).applyQuaternion(turn);
+                    out[0] = normal.x;
+                    out[1] = normal.y;
+                    out[2] = normal.z;
+                }
+                return w;
+            };
+        }
         return {centre: centre.toArray(), along: along.toArray(), across: across.toArray(), rx: end.rx * size,
-            ry: end.ry * size, material: material};
+            ry: end.ry * size, material: material, surface: surface};
     }
 
     /**

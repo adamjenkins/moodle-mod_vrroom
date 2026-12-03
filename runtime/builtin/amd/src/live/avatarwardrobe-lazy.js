@@ -89,8 +89,11 @@ export const GROUPS = Object.freeze({
 /** Size of a torso texture (px): round the body by up it. */
 const TEX = Object.freeze({width: 512, height: 512});
 
-/** Hanging cloth: segments round and rings down. */
-const CLOTH = Object.freeze({segments: 28, rings: 7});
+/**
+ * Hanging cloth: segments round and rings down; the longest that is a shirt's hem (m), and how much shorter a hem
+ * bunches when seated.
+ */
+const CLOTH = Object.freeze({segments: 28, rings: 7, hem: 0.16, bunch: 0.5});
 
 /** Room left between the cloth and a leg (m). */
 const CLOTH_GAP = 0.014;
@@ -562,6 +565,12 @@ const cloth = (kit, colour, map = null, extra = {}) => kit.bm(new kit.THREE.Mesh
     side: kit.THREE.DoubleSide}, extra)));
 
 /**
+ * How thick hanging cloth takes the legs to be (m before limbThickness, at the hip and the knee, and the share less at
+ * the knee and the ankle): the swept legs at their fullest.
+ */
+const LEG_FILL = Object.freeze({thigh: 0.1, thightaper: 0.34, shin: 0.072, shintaper: 0.3});
+
+/**
  * Hanging cloth (a skirt, a kilt, a coat's tails) from the waist: a ring of columns, each as long
  * as the cloth. A column goes from the waist straight to the outermost part of the legs in its
  * direction (the knee of a stride, the knees and thighs when seated) and hangs straight down from
@@ -638,17 +647,22 @@ const hangingCloth = (kit, material, spec) => {
                 const hip = local(leg.hip);
                 const knee = local(leg.knee);
                 const ankle = local(leg.ankle);
-                for (let k = 0; k <= 4; k++) {
-                    const f = k / 4;
+                // As thick as the swept legs at their fullest (avatarbody LEG_SHAPE: the thigh deeper than wide near the
+                // hip, the calf), so no thigh shows through.
+                for (let k = 0; k <= 6; k++) {
+                    const f = k / 6;
                     samples.push([hip[0] + (knee[0] - hip[0]) * f, hip[1] + (knee[1] - hip[1]) * f,
-                        hip[2] + (knee[2] - hip[2]) * f, 0.078 * state.thick * (1 - 0.25 * f)]);
+                        hip[2] + (knee[2] - hip[2]) * f, LEG_FILL.thigh * state.thick * (1 - LEG_FILL.thightaper * f)]);
                     if (k > 0) {
                         samples.push([knee[0] + (ankle[0] - knee[0]) * f, knee[1] + (ankle[1] - knee[1]) * f,
-                            knee[2] + (ankle[2] - knee[2]) * f, 0.058 * state.thick * (1 - 0.25 * f)]);
+                            knee[2] + (ankle[2] - knee[2]) * f, LEG_FILL.shin * state.thick * (1 - LEG_FILL.shintaper * f)]);
                     }
                 }
             });
             const open = (spec.opening || 0) * (1 + 1.6 * seated);
+            // A shirt's hem bunches on the lap when seated (it would stand out over the thighs like a brim); skirts and
+            // coats keep their length to drape over the knees.
+            const length = spec.length <= CLOTH.hem ? spec.length * (1 - CLOTH.bunch * seated) : spec.length;
             for (let i = 0; i < columns; i++) {
                 // Angle 0 is the front (-Z), growing towards the avatar's left; the opening is left out.
                 const angle = spec.arc ? spec.arc[0] + (spec.arc[1] - spec.arc[0]) * i / segments :
@@ -673,7 +687,7 @@ const hangingCloth = (kit, material, spec) => {
                 const across = reach > r0 + 0.01 ? Math.hypot(reach - r0, top - lap) : 0;
                 for (let r = 0; r <= rings; r++) {
                     const f = r / rings;
-                    const d = spec.length * f;
+                    const d = length * f;
                     let radius;
                     let y;
                     if (across > 0 && d <= across) {
@@ -683,8 +697,10 @@ const hangingCloth = (kit, material, spec) => {
                         radius = across ? reach : r0;
                         y = (across ? lap : top) - (d - across);
                     }
-                    // Its own flare and pleats, and never inside the hips.
-                    radius = Math.max(radius, (r0 + spec.flare * Math.pow(f, 0.85)) * pleat);
+                    // Its own flare and pleats, fading out where the cloth lies out over a leg (a seated shirt's hem would
+                    // stand out from the lap like a brim), and never inside the hips.
+                    const over = across > 0 ? Math.min(1, d / across) : 0;
+                    radius = Math.max(radius, (r0 + spec.flare * Math.pow(f, 0.85) * (1 - over)) * pleat);
                     if (state.body.radiusAt) {
                         radius = Math.max(radius, state.body.radiusAt(y) * flat + 0.006 + (spec.gap || 0));
                     }
