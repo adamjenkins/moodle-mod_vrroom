@@ -116,7 +116,7 @@
  */
 
 import {createUpperBody, createLowerBody, createTorso, newGait, stepGait, armSwing, walkLean, shoulderPoint,
-    lapPoint, armDrop, seatLift, bodyPoint, torsoFrame, bodyIdle, footStep, hipPoint, LEG}
+    lapPoint, armDrop, armReach, seatLift, bodyPoint, torsoFrame, bodyIdle, footStep, hipPoint, LEG}
     from 'vrroomruntime_builtin/live/avatarbody-lazy';
 import * as HEAD from 'vrroomruntime_builtin/live/avatarhead-lazy';
 import * as FACE from 'vrroomruntime_builtin/live/avatarface-lazy';
@@ -437,6 +437,33 @@ const SIT_LEAN = 0.35;
 
 /** How fast the estimated floor follows a moving head (s). */
 const GROUND_FOLLOW = 0.25;
+
+/**
+ * Flying (setFlying()): how long the pose takes to blend in and out (s), the most the body leans into the flight
+ * forwards (25 degrees) and back, how far it leans per m/s of forward flight, how far it banks into a sideways flight
+ * (per m/s, and at most), and the time constant that smooths both (s).
+ */
+export const FLY = Object.freeze({blend: 0.3, leanmax: 25 * Math.PI / 180, leanback: 8 * Math.PI / 180, leanper: 0.11,
+    bankper: 0.05, bankmax: 12 * Math.PI / 180, smooth: 0.25});
+
+/**
+ * The lean and bank of a flier's body from the head's velocity: forwards along the body's facing leans the top
+ * forwards, backwards a little back, sideways banks into the turn.
+ *
+ * @param {number} vx Head velocity x (m/s, room).
+ * @param {number} vz Head velocity z (m/s, room).
+ * @param {number} yaw Body yaw (radians, as Object3D.rotation.y; the body looks along -Z).
+ * @returns {Object} {lean (radians, positive: the top forwards), bank (radians, as rotation.z)}
+ */
+export const flightLean = (vx, vz, yaw) => {
+    const c = Math.cos(yaw);
+    const s = Math.sin(yaw);
+    const x = (Number(vx) || 0) * c - (Number(vz) || 0) * s;
+    const z = (Number(vx) || 0) * s + (Number(vz) || 0) * c;
+    const lean = Math.max(-FLY.leanback, Math.min(FLY.leanmax, -z * FLY.leanper));
+    const bank = Math.max(-FLY.bankmax, Math.min(FLY.bankmax, -x * FLY.bankper));
+    return {lean: lean, bank: bank};
+};
 
 /** Gap between the bottom of the head and the top of the body (m). */
 const NECK = 0.05;
@@ -1612,6 +1639,37 @@ const DESIGNED_HEAD = 1.1;
 /** The soft shadow under an avatar: radius (m) and darkness (0..1). */
 const BLOB = Object.freeze({radius: 0.42, opacity: 0.32});
 
+/** How far a flier's resting hands drift back along the body (m, as a walk's swing). */
+const FLY_ARMS_BACK = 0.1;
+
+/**
+ * Holding things (setHolding()): how long a hand takes to reach for a thing or let it go (s), how far the wrist stays
+ * back from the point held (m, the hand is beyond it), the share of the arm's full length it may use (never quite
+ * straight: no stretch, no snap at the limit) and how far the fingers close round it (grip, 0..1).
+ */
+export const HOLD = Object.freeze({blend: 0.2, back: 0.09, reach: 0.96, grip: 0.65});
+
+/**
+ * Where the wrist goes to hold a point: on the line from the shoulder to the point, HOLD.back short of it, and never
+ * further from the shoulder than the arm reaches (HOLD.reach of it): a thing out of reach has the arm pointing at it,
+ * straight.
+ *
+ * @param {number[]} shoulder [x, y, z].
+ * @param {number[]} point [x, y, z] the point held (the same frame).
+ * @param {number} reach The arm's full length, shoulder to wrist (m).
+ * @returns {Object} {wrist: [x, y, z], aim: [x, y, z] unit from the shoulder to the point, reached (the point is in
+ *     reach)}
+ */
+export const holdWrist = (shoulder, point, reach) => {
+    const d = [point[0] - shoulder[0], point[1] - shoulder[1], point[2] - shoulder[2]];
+    const far = Math.hypot(d[0], d[1], d[2]);
+    const aim = far > 1e-6 ? d.map((v) => v / far) : [0, 0, -1];
+    const most = reach * HOLD.reach;
+    const want = Math.max(0, far - HOLD.back);
+    const at = Math.min(most, want);
+    return {wrist: shoulder.map((v, i) => v + aim[i] * at), aim: aim, reached: want <= most};
+};
+
 /** How long a gesture takes to blend in (s, time constant). */
 const HAND_BLEND = 0.06;
 
@@ -1804,7 +1862,8 @@ const rayGeometry = (THREE, which) => {
  * @param {Object} options {name, pictureurl, seed, assets, loader, onError}
  * @returns {Object} Avatar {group, object (the same group), setPose(pose, mode), setName(name),
  *     setSpeaking(level), setMicState(state), setAppearance(appearance, pictureurl, assets),
- *     setVideo(video|null), update(nowms), whenDressed() → Promise, dispose()}
+ *     setVideo(video|null), setGround(y), setFlying(on), setHolding([left, right]), update(nowms),
+ *     whenDressed() → Promise, dispose()}
  */
 export const createAvatar = (THREE, appearance, options) => {
     const opts = options || {};
@@ -2051,6 +2110,11 @@ export const createAvatar = (THREE, appearance, options) => {
     let bodyyaw = 0;
     let bodylean = 0;
     let limbclock = null;
+    // Flying (setFlying()): asked for or not, the blend 0..1 and the smoothed lean and bank of the flight.
+    let flying = false;
+    let flyweight = 0;
+    let flylean = 0;
+    let flybank = 0;
     // A scripted character (mode 'npc'): no webcam, no picture; its gesture {name, start, options},
     // talking, idle motion and the point it looks at.
     const npc = opts.mode === 'npc';
@@ -2062,6 +2126,9 @@ export const createAvatar = (THREE, appearance, options) => {
     let danceframe = null;
     let dancehome = null;
     let armpoles = [null, null];
+    // Things held (setHolding()): per hand the room point it holds (or null), the last one (a hand letting go goes back
+    // from there) and the blend 0..1.
+    const holds = [0, 1].map(() => ({point: null, last: null, weight: 0}));
     // A raised hand (raiseHand()): held up or not, which hand, when that last changed and how far up it was then.
     let raise = {on: false, side: 1, changed: -Infinity, from: 0};
     // Idle life: the person's own idle clock (breathing out of step with everyone else), the fidget being done
@@ -3798,6 +3865,11 @@ export const createAvatar = (THREE, appearance, options) => {
      */
     function placeHand(hand, immersive, at, dt) {
         const key = hand.side === 0 ? 'l' : 'r';
+        const hold = holds[hand.side];
+        // A hand reaches for a thing held over HOLD.blend, and lets go as long; never while a move plays.
+        const holding = hold.point && !dance ? 1 : 0;
+        hold.weight = holding >= hold.weight ? Math.min(holding, hold.weight + dt / HOLD.blend) :
+            Math.max(holding, hold.weight - dt / HOLD.blend);
         const visibility = Math.min(1, Math.max(0, Number(lastpose[key + 'v'])));
         const placed = positionHand(hand, immersive, at, lastpose[key], visibility);
         // A hand that just appeared, or moved between resting and tracked, takes its shape at once.
@@ -3846,7 +3918,8 @@ export const createAvatar = (THREE, appearance, options) => {
         if (!floating) {
             const spec = BODIES[bodyshape] || BODIES.capsule;
             const rest = restingHand(lastpose.h, bodyyaw, {drop: bodydrop, radius: spec.radius, length: spec.length},
-                hand.side, reducedMotion() ? NaN : idleTime(at), {centre: bodycentre, swing: armSwing(gait, hand.side),
+                hand.side, reducedMotion() ? NaN : idleTime(at), {centre: bodycentre,
+                    swing: armSwing(gait, hand.side) - FLY_ARMS_BACK * flyBlend(),
                     lap: seatweight, lean: bodylean, depth: breathDepth(), sway: reducedMotion() ? 0 : 1});
             hand.holder.position.set(rest.position[0], rest.position[1], rest.position[2]);
             yawturn.setFromAxisAngle(yaxis, bodyyaw);
@@ -4003,6 +4076,10 @@ export const createAvatar = (THREE, appearance, options) => {
         const {target, weight, arc} = handTarget(hand, at);
         if (target && weight > 0) {
             reachHand(hand, target, weight, result, arc);
+        }
+        const hold = holds[hand.side];
+        if (hold.weight > 0 && hold.last) {
+            reachHand(hand, holdTarget(hand.side, hold.last), hold.weight * hold.weight * (3 - 2 * hold.weight), result);
         }
         if (raised > 0 && hand.side === raise.side) {
             // A raised hand goes over whatever else that arm was doing (a gesture, talking), held until lowered.
@@ -4300,7 +4377,7 @@ export const createAvatar = (THREE, appearance, options) => {
             handturn.multiply(new THREE.Quaternion().setFromAxisAngle(yaxis, target.twist));
         }
         handturn.multiply(swingturn);
-        if (target.point && !target.up) {
+        if ((target.point || target.aim) && !target.up) {
             // A point aims the index finger along the arm, from the shoulder through the wrist (the back
             // of the hand up), so it reads from the side as well as from the front.
             const sp = shoulderPoint(BODIES[bodyshape] || BODIES.capsule, 0);
@@ -4345,6 +4422,22 @@ export const createAvatar = (THREE, appearance, options) => {
             result.code = GESTURE_CODES.grip;
             result.amount = target.grip * weight;
         }
+    }
+
+    /**
+     * A hand's frame for holding a room point: the wrist on the line from the shoulder (holdWrist()), the fingers
+     * along it, the fingers closed a little round the thing, the elbow down and out.
+     *
+     * @param {number} side 0 left, 1 right.
+     * @param {number[]} point [x, y, z] (room).
+     * @returns {Object} A target for reachHand().
+     */
+    function holdTarget(side, point) {
+        const spec = BODIES[bodyshape] || BODIES.capsule;
+        const sp = shoulderPoint(spec, 0);
+        const shoulder = torsoFrame([(side === 1 ? 1 : -1) * Math.abs(sp[0]), sp[1], sp[2]], 0, bodylean);
+        const held = holdWrist(shoulder, toBody(point), armReach());
+        return {wrist: held.wrist, aim: true, grip: HOLD.grip, pole: [(side === 1 ? 1 : -1) * 0.5, -1, 0.3]};
     }
 
     /**
@@ -4552,8 +4645,7 @@ export const createAvatar = (THREE, appearance, options) => {
         head.position.set(h[0], h[1] + grown.lift * headscale, h[2]);
         const designed = look && !outfit ? DESIGNED_HEAD : 1;
         head.scale.setScalar(grown.scale * headscale * designed);
-        // The shadow lies on the floor a standing person's eye height below the head.
-        blob.position.set(h[0], (ground === null ? h[1] - STANDING_HEAD_HEIGHT : ground) + 0.01, h[2]);
+        placeShadow(h);
         quaternion.set(h[3], h[4], h[5], h[6]).normalize();
         head.quaternion.copy(quaternion);
         forward.set(0, 0, -1).applyQuaternion(quaternion);
@@ -4639,7 +4731,7 @@ export const createAvatar = (THREE, appearance, options) => {
         const depth = breathDepth();
         const sway = reducedMotion() ? 0 : 1;
         const shifts = bodyShifts();
-        const tilt = shifts.tilt;
+        const tilt = shifts.tilt + flybank * flyBlend();
         if (torso) {
             torso.update(idle, bodylean, tilt, depth, sway);
         }
@@ -4665,7 +4757,8 @@ export const createAvatar = (THREE, appearance, options) => {
                 centre: bodycentre,
                 yaw: bodyyaw,
                 body: spec,
-                ground: ground === null ? h[1] - STANDING_HEAD_HEIGHT : ground,
+                // A flier's legs hang from the hips (fly): the floor far below would pull them straight down.
+                ground: ground === null || flyweight > 0 ? h[1] - STANDING_HEAD_HEIGHT : ground,
                 gait: gait,
                 now: idle,
                 depth: depth,
@@ -4674,9 +4767,10 @@ export const createAvatar = (THREE, appearance, options) => {
                 lean: bodylean,
                 seat: seatweight > 0 ? {weight: seatweight, ground: lastseat ? seatFloor(lastseat) : ground} : null,
                 tilt: tilt,
-                planttilt: shifts.planttilt,
+                planttilt: shifts.planttilt + flybank * flyBlend(),
                 plantlean: bodylean - shifts.idlelean,
                 feet: danceFeet(),
+                fly: flyBlend(),
             });
             if (garment && garment.cloth) {
                 garment.cloth.update({centre: bodycentre, yaw: bodyyaw, thick: limbThickness(spec.radius),
@@ -4686,6 +4780,28 @@ export const createAvatar = (THREE, appearance, options) => {
                     seat: seatweight > 0 && lastseat ? {weight: seatweight, top: lastseat.position[1]} : null});
             }
         }
+    }
+
+    /**
+     * The shadow lies on the floor a standing person's eye height below the head; under a flier, on the floor the room
+     * gives (fainter the higher they are), or nowhere when the room gives none.
+     *
+     * @param {number[]} h Head pose.
+     */
+    function placeShadow(h) {
+        blob.position.set(h[0], (ground === null ? h[1] - STANDING_HEAD_HEIGHT : ground) + 0.01, h[2]);
+        const aloft = flyweight > 0 && ground !== null ? Math.max(0, h[1] - STANDING_HEAD_HEIGHT - ground) : 0;
+        blob.visible = !!blobtexture && !(flyweight > 0.5 && givenground === null);
+        blob.material.opacity = BLOB.opacity * Math.max(0.35, 1 - aloft / 12);
+    }
+
+    /**
+     * The flight's blend now, eased (0 on foot, 1 flying).
+     *
+     * @returns {number}
+     */
+    function flyBlend() {
+        return flyweight * flyweight * (3 - 2 * flyweight);
     }
 
     /**
@@ -4740,6 +4856,10 @@ export const createAvatar = (THREE, appearance, options) => {
         if (seat) {
             lastseat = seat;
         }
+        // Flying blends in and out over FLY.blend; never while seated or while a move plays.
+        const flytarget = flying && !seat && !dance && walkdemo === 0 ? 1 : 0;
+        flyweight = flytarget >= flyweight ? Math.min(flytarget, flyweight + dt / FLY.blend) :
+            Math.max(flytarget, flyweight - dt / FLY.blend);
         if (walkdemo > 0) {
             // The designer's walk in place: the gait runs as if the head moved forwards at walkdemo m/s.
             const c = Math.cos(yaw);
@@ -4748,7 +4868,8 @@ export const createAvatar = (THREE, appearance, options) => {
             stepGait(gait, [raw[0] - s * travelled, raw[1], raw[2] - c * travelled], yaw, at, false);
         } else {
             // Measured from the real head: a move's sway or jump is not a walk.
-            stepGait(gait, [raw[0], raw[1], raw[2]], yaw, at, reducedMotion() || seatweight > 0);
+            // A flier takes no steps (the gait is still measured: the lean follows it).
+            stepGait(gait, [raw[0], raw[1], raw[2]], yaw, at, reducedMotion() || seatweight > 0 || flytarget > 0);
         }
         // The floor: the room's, or a standing head's height below the head. A head that moves
         // carries the estimate with it (stairs, ramps); a head that stays and goes down (crouching)
@@ -4806,6 +4927,22 @@ export const createAvatar = (THREE, appearance, options) => {
             bodyyaw = yaw;
             if (danceframe) {
                 bodylean += danceframe.lean * danceframe.weight;
+            }
+            if (flyweight > 0) {
+                // Into the flight: the body leans along the head's motion and banks into a sideways one, pivoting
+                // under the neck (the head stays where it is; the hips swing back and up).
+                const want = flightLean(gait.vx, gait.vz, yaw);
+                const k = dt > 0 ? 1 - Math.exp(-dt / FLY.smooth) : 0;
+                flylean += (want.lean - flylean) * k;
+                flybank += (want.bank - flybank) * k;
+                const w = flyBlend();
+                const lean = flylean * w;
+                const half = spec.length / 2 + spec.radius;
+                bodylean += lean;
+                bodycentre = bodyPoint(bodycentre, yaw, [0, half * (1 - Math.cos(lean)), half * Math.sin(lean)]);
+            } else {
+                flylean = 0;
+                flybank = 0;
             }
         }
         if (idleframe) {
@@ -4971,6 +5108,42 @@ export const createAvatar = (THREE, appearance, options) => {
          */
         setGround(y) {
             givenground = Number.isFinite(y) ? Number(y) : null;
+        },
+
+        /**
+         * Fly, or land: no steps, the legs hanging together and trailing a little, the body leaning along the head's
+         * motion (FLY), blended over FLY.blend; no effect while seated or while a move plays. The floor given by
+         * setGround() while flying is the one far below (the shadow lies on it); none hides the shadow.
+         *
+         * @param {boolean} on
+         */
+        setFlying(on) {
+            flying = !!on;
+        },
+
+        /**
+         * Hold things: each hand reaches for the room point given for it (a held thing, or one side of a wide one),
+         * the fingers closed a little; null lets that hand go. Blended over HOLD.blend; a hand never stretches past
+         * the arm's length (the arm points at a thing out of reach). Not for tracked hands (a headset's hands are
+         * where they are), and not while a move plays (the hands come back to the things after it).
+         *
+         * @param {Array} points [left, right]: each [x, y, z] (room) or null.
+         */
+        setHolding(points) {
+            const list = Array.isArray(points) ? points : [];
+            holds.forEach((hold, side) => {
+                const p = list[side];
+                const ok = Array.isArray(p) && p.length === 3 && p.every((v) => Number.isFinite(Number(v)));
+                hold.point = ok ? p.map(Number) : null;
+                if (ok) {
+                    hold.last = hold.point;
+                }
+            });
+        },
+
+        /** @returns {boolean} Whether the avatar was told it flies (setFlying()). */
+        isFlying() {
+            return flying;
         },
 
         /**

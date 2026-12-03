@@ -71,6 +71,103 @@ const HIDE_AFTER = 3000;
 /** How often the floor under a peer is looked up (ms). */
 const FLOOR_MS = 200;
 
+/**
+ * Flying peers (no wire change: told from where the head is). A peer whose feet (a standing head's height below the
+ * head) are more than gap metres above the floor under them, or who has no floor under them in a room with a walk
+ * mesh, is aloft; in a room where no walk floor has been found, aloft is the head above high or below low (a flat
+ * floor at y 0). Aloft (or not) must last dwell ms before the avatar takes off (or lands). The floor below a flier is
+ * looked for in steps of 2 m down to depth metres under the feet.
+ */
+export const FLIGHT = Object.freeze({gap: 0.7, high: 2.3, low: -0.2, dwell: 300, depth: 60});
+
+/**
+ * Whether a person is aloft now, and the floor under them.
+ *
+ * @param {Function|null} floorAt (x, z, nearY) → the walk floor within 1 m of nearY, or null (none, or no walk mesh).
+ * @param {number[]} head [x, y, z] (room).
+ * @param {boolean} walkfloor A walk floor has been found in this room (it has a walk mesh).
+ * @returns {Object} {aloft, near (the floor at the feet, or null), below (the floor under a flier, or null),
+ *     found (a walk floor was found)}
+ */
+export const aloftAt = (floorAt, head, walkfloor) => {
+    const feet = head[1] - STANDING_HEAD_HEIGHT;
+    const lookup = (y) => {
+        const floor = typeof floorAt === 'function' ? floorAt(head[0], head[2], y) : null;
+        return Number.isFinite(floor) ? Number(floor) : null;
+    };
+    const near = lookup(feet);
+    if (near !== null) {
+        return {aloft: feet - near > FLIGHT.gap, near: near, below: near, found: true};
+    }
+    // Nothing at the feet: look further down (each look covers 1 m above and below).
+    for (let y = feet - 2; y >= feet - FLIGHT.depth; y -= 2) {
+        const below = lookup(y);
+        if (below !== null && below < feet) {
+            return {aloft: true, near: null, below: below, found: true};
+        }
+    }
+    if (walkfloor) {
+        // A room with a walk mesh, and none under them: over a gap, outside the walls or in a wall.
+        return {aloft: true, near: null, below: null, found: false};
+    }
+    const aloft = head[1] > FLIGHT.high || head[1] < FLIGHT.low;
+    return {aloft: aloft, near: null, below: aloft && head[1] > FLIGHT.high ? 0 : null, found: false};
+};
+
+/**
+ * Held things (setHeld()): at most this many per person (two hands), and a thing wider than wide (m, across) is held
+ * in both hands, each on one side of it, at most most (m) from its middle.
+ */
+export const HELD = Object.freeze({max: 2, wide: 0.4, most: 0.35});
+
+/**
+ * Which hand holds what, and where: one thing in the hand on its side (the right when it is in the middle), a wide one
+ * in both hands on its two sides, two things one in each hand (the one further left in the left hand).
+ *
+ * @param {Object[]} items [{at: [x, y, z] (room), half (m: half its width when held in both hands, else 0)}].
+ * @param {number[]} head [x, y, z] the holder's head (room).
+ * @param {number} yaw The holder's yaw (radians, as Object3D.rotation.y; they look along -Z).
+ * @returns {Array} [left, right]: each [x, y, z] (room) or null.
+ */
+export const holdPoints = (items, head, yaw) => {
+    const right = [Math.cos(yaw), 0, -Math.sin(yaw)];
+    const side = (p) => (p[0] - head[0]) * right[0] + (p[2] - head[2]) * right[2];
+    const list = (Array.isArray(items) ? items : []).filter((item) => item && Array.isArray(item.at)).slice(0, HELD.max);
+    if (list.length === 2) {
+        const [a, b] = side(list[0].at) <= side(list[1].at) ? list : [list[1], list[0]];
+        return [a.at.slice(), b.at.slice()];
+    }
+    if (list.length === 1) {
+        const p = list[0].at;
+        const half = Number(list[0].half) || 0;
+        if (half > 0) {
+            return [[p[0] - right[0] * half, p[1], p[2] - right[2] * half], [p[0] + right[0] * half, p[1], p[2] + right[2] * half]];
+        }
+        return side(p) < -0.05 ? [p.slice(), null] : [null, p.slice()];
+    }
+    return [null, null];
+};
+
+/**
+ * Take off or land once aloft (or not) has lasted FLIGHT.dwell.
+ *
+ * @param {Object} state {flying, since (ms when the other state was first seen, 0: none)} (changed).
+ * @param {boolean} aloft Aloft now.
+ * @param {number} now ms.
+ * @returns {boolean} Flying.
+ */
+export const stepFlight = (state, aloft, now) => {
+    if (aloft === state.flying) {
+        state.since = 0;
+    } else if (!state.since) {
+        state.since = now;
+    } else if (now - state.since >= FLIGHT.dwell) {
+        state.flying = aloft;
+        state.since = 0;
+    }
+    return state.flying;
+};
+
 /** Interpolation delay (ms). */
 const DELAY = 120;
 
@@ -203,7 +300,7 @@ const gesturesChanged = (a, b) => {
  * @param {Object} THREE three.js namespace.
  * @param {Object} options Options.
  * @returns {Object} AvatarLayer {setRoom(roomroot, sceneid), setMode(mode), update(dt, nowms), getPeerPositions(),
- *     getPeerPositions3D(), setVideo(peerid, stream), setLocalVideo(stream), dispose()}
+ *     getPeerPositions3D(), setVideo(peerid, stream), setLocalVideo(stream), setHeld(peerid, list), dispose()}
  */
 export const createAvatarLayer = (THREE, options) => {
     const live = options.live;
@@ -240,6 +337,15 @@ export const createAvatarLayer = (THREE, options) => {
     // Idle glances (VR Avatar's idle life): when they were last chosen, the room's points of attention
     // (setAttention(), from VRRoom), and the own head's last place and speed (others glance at the visitor walking by).
     let glanceclock = 0;
+    // A walk floor has been found in the current room (it has a walk mesh): aloftAt().
+    let walkfloor = false;
+    // Things held (setHeld(), VRRoom): peer id → [{key, object (THREE.Object3D, VRRoom's), half}]. Never kept past
+    // setHeld(peerid, []), the peer leaving, setRoom() or dispose().
+    const held = new Map();
+    const heldat = new THREE.Vector3();
+    const heldturn = new THREE.Quaternion();
+    const heldfront = new THREE.Vector3();
+    const NOTHING = Object.freeze([null, null]);
     let attention = [];
     let ownhead = null;
 
@@ -548,6 +654,45 @@ export const createAvatarLayer = (THREE, options) => {
         }
     };
 
+    /**
+     * Reach for what a person holds (setHeld()): read where each thing is now (room coordinates), drop one taken out
+     * of the room, and hand the points to the avatar.
+     *
+     * @param {Object} entry The peer's entry.
+     * @param {string} peerid
+     * @param {Object} pose Their pose drawn now.
+     */
+    const holdThings = (entry, peerid, pose) => {
+        if (typeof entry.avatar.setHolding !== 'function') {
+            return;
+        }
+        let list = held.get(peerid) || [];
+        if (list.some((item) => !item.object.parent)) {
+            // Taken out of the room (freed, reset): dropped, even if no setHeld(peerid, []) came.
+            list = list.filter((item) => item.object.parent);
+            if (list.length) {
+                held.set(peerid, list);
+            } else {
+                held.delete(peerid);
+            }
+        }
+        const parent = entry.avatar.object.parent;
+        if (!list.length || !parent) {
+            entry.avatar.setHolding(NOTHING);
+            return;
+        }
+        const items = list.map((item) => {
+            item.object.getWorldPosition(heldat);
+            parent.worldToLocal(heldat);
+            return {at: [heldat.x, heldat.y, heldat.z], half: item.half};
+        });
+        const h = pose.h;
+        heldturn.set(Number(h[3]) || 0, Number(h[4]) || 0, Number(h[5]) || 0, Number(h[6]) || 1).normalize();
+        heldfront.set(0, 0, -1).applyQuaternion(heldturn);
+        const yaw = Math.atan2(-heldfront.x, -heldfront.z);
+        entry.avatar.setHolding(holdPoints(items, [Number(h[0]) || 0, Number(h[1]) || 0, Number(h[2]) || 0], yaw));
+    };
+
     const removePeer = (peerid) => {
         const entry = peers.get(peerid);
         if (!entry) {
@@ -559,6 +704,7 @@ export const createAvatarLayer = (THREE, options) => {
             entry.avatar.dispose();
         }
         peers.delete(peerid);
+        held.delete(peerid);
     };
 
     const removeAll = () => {
@@ -802,6 +948,9 @@ export const createAvatarLayer = (THREE, options) => {
             }
             roomroot = root || null;
             sceneid = typeof id === 'string' ? id : '';
+            // Whether this room has a walk mesh is learnt again (aloftAt()); the old room's things are VRRoom's to free.
+            walkfloor = false;
+            held.clear();
             peers.forEach((entry) => {
                 if (!entry.avatar) {
                     return;
@@ -909,13 +1058,22 @@ export const createAvatarLayer = (THREE, options) => {
                 entry.lastpos = [Number(pose.h[0]) || 0, Number(pose.h[1]) || 0, Number(pose.h[2]) || 0];
                 // The floor under them (the room's walk mesh), looked up at most every FLOOR_MS, so their
                 // feet stand on it whatever their height; without it the avatar estimates it from the head.
-                if (floorAt && typeof entry.avatar.setGround === 'function' && !(now - (entry.floorat || -Infinity) < FLOOR_MS)) {
+                // A flier (aloft for FLIGHT.dwell, not seated, not in a photo room) flies: the floor given is the one far
+                // below, for their shadow.
+                if (typeof entry.avatar.setGround === 'function' && !(now - (entry.floorat || -Infinity) < FLOOR_MS)) {
                     entry.floorat = now;
-                    const floor = floorAt(entry.lastpos[0], entry.lastpos[2], entry.lastpos[1] - STANDING_HEAD_HEIGHT);
-                    entry.avatar.setGround(Number.isFinite(floor) ? floor : null);
+                    const where = aloftAt(floorAt, entry.lastpos, walkfloor);
+                    walkfloor = walkfloor || where.found;
+                    entry.flight = entry.flight || {flying: false, since: 0};
+                    const flies = stepFlight(entry.flight, where.aloft && !(entry.seat > 0) && !ringed(), now);
+                    entry.avatar.setGround(flies ? where.below : where.near);
+                    if (typeof entry.avatar.setFlying === 'function') {
+                        entry.avatar.setFlying(flies);
+                    }
                 }
                 sitOrStand(entry);
                 entry.avatar.setPose(pose, entry.mode);
+                holdThings(entry, peerid, pose);
                 stepFlash(entry, now);
                 entry.avatar.setMicState(entry.mic);
                 if (v) {
@@ -1246,6 +1404,34 @@ export const createAvatarLayer = (THREE, options) => {
             play(element);
         },
 
+        /**
+         * What a person holds (VRRoom's carrying): their avatar's hands reach for it (avatarmodel setHolding()), in
+         * both hands when it is wider than HELD.wide. The objects are read each frame and never kept after
+         * setHeld(peerid, []), the peer leaving, setRoom() or dispose(). VRRoom calls it again when a thing's object
+         * is replaced.
+         *
+         * @param {string} peerid
+         * @param {Object[]} list Up to HELD.max {key: string, object: THREE.Object3D (in the room), hand: 'left' |
+         *     'right' | null (not used yet: the side is chosen from where it is)}; [] for none.
+         */
+        setHeld(peerid, list) {
+            if (disposed || typeof peerid !== 'string' || !peerid) {
+                return;
+            }
+            const items = (Array.isArray(list) ? list : []).filter((item) => item && item.object &&
+                typeof item.object.getWorldPosition === 'function').slice(0, HELD.max).map((item) => {
+                const size = new THREE.Box3().setFromObject(item.object).getSize(new THREE.Vector3());
+                const across = Math.max(Number.isFinite(size.x) ? size.x : 0, Number.isFinite(size.z) ? size.z : 0);
+                return {key: String(item.key || ''), object: item.object,
+                    half: across > HELD.wide ? Math.min(HELD.most, across / 2) : 0};
+            });
+            if (items.length) {
+                held.set(peerid, items);
+            } else {
+                held.delete(peerid);
+            }
+        },
+
         /** Remove every avatar and stop listening. */
         dispose() {
             if (disposed) {
@@ -1257,6 +1443,7 @@ export const createAvatarLayer = (THREE, options) => {
             removeAll();
             raised.clear();
             moving.clear();
+            held.clear();
             disposed = true;
             unsubscribers.forEach((unsubscribe) => {
                 try {

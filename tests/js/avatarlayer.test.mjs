@@ -83,7 +83,7 @@ globalThis.document = {
 globalThis.window = globalThis;
 
 const THREE = await import('../../runtime/builtin/amd/src/three-lazy.js');
-const {createAvatarLayer, glanceChoice} = await import('../../runtime/builtin/amd/src/live/avatars-lazy.js');
+const {createAvatarLayer, glanceChoice, aloftAt, stepFlight, FLIGHT, holdPoints, HELD} = await import('../../runtime/builtin/amd/src/live/avatars-lazy.js');
 
 /**
  * A stand-in live controller: events by type, one peer, joined.
@@ -329,6 +329,122 @@ test('glances: not everyone at once (each person by their own chance and wait), 
         assert.ok(Math.max(...times) - Math.min(...times) >= 1000, 'spread: ' + times.join(' '));
         const most = Math.max(...seen.map((v, k) => v - (k ? seen[k - 1] : 0)));
         assert.ok(most <= Math.ceil(turned.size / 2), 'at most half in a quarter second: ' + seen.join(' '));
+    } finally {
+        globalThis.performance.now = real;
+        layer.dispose();
+    }
+});
+
+test('flying peers: aloft over a walk floor, over none, in a flat room; taking off and landing wait FLIGHT.dwell', () => {
+    // A walk mesh with a floor at 0 everywhere and a gallery at 4 m over x > 10 (floorAt: nearest within 1 m).
+    const floors = (x) => (x > 10 ? [0, 4] : [0]);
+    const floorAt = (x, z, near) => {
+        const best = floors(x).reduce((b, y) => (b === null || Math.abs(y - near) < Math.abs(b - near) ? y : b), null);
+        return Math.abs(best - near) <= 1 ? best : null;
+    };
+    // Standing, and a tall person in a headset: on the floor.
+    assert.deepEqual(aloftAt(floorAt, [0, 1.6, 0], false), {aloft: false, near: 0, below: 0, found: true});
+    assert.equal(aloftAt(floorAt, [0, 2.0, 0], false).aloft, false);
+    // Hovering 0.9 m up: the floor is near, but they are aloft.
+    assert.equal(aloftAt(floorAt, [0, 2.5, 0], true).aloft, true);
+    // High up: aloft, the floor found below for the shadow; over the gallery, the gallery.
+    assert.deepEqual(aloftAt(floorAt, [0, 12.3, 0], false), {aloft: true, near: null, below: 0, found: true});
+    assert.equal(aloftAt(floorAt, [12, 9, 0], true).below, 4);
+    // Standing on the gallery: not aloft.
+    assert.equal(aloftAt(floorAt, [12, 5.6, 0], true).aloft, false);
+    // Over no floor at all (outside the walls): aloft once the room is known to have a walk floor.
+    const none = () => null;
+    assert.deepEqual(aloftAt(none, [0, 1.6, 0], true), {aloft: true, near: null, below: null, found: false});
+    // A flat room (no walk mesh, no floor ever found): by the head's height, the floor at 0 under a flier.
+    assert.equal(aloftAt(none, [0, 1.6, 0], false).aloft, false);
+    assert.deepEqual(aloftAt(none, [0, FLIGHT.high + 0.1, 0], false), {aloft: true, near: null, below: 0, found: false});
+    assert.deepEqual(aloftAt(none, [0, FLIGHT.low - 0.1, 0], false), {aloft: true, near: null, below: null, found: false});
+    assert.equal(aloftAt(null, [0, 6, 0], false).aloft, true);
+    // Dwell: a blip shorter than FLIGHT.dwell changes nothing; a steady state does, both ways.
+    const state = {flying: false, since: 0};
+    assert.equal(stepFlight(state, true, 1000), false);
+    assert.equal(stepFlight(state, false, 1200), false);
+    assert.equal(stepFlight(state, true, 1400), false);
+    assert.equal(stepFlight(state, true, 1400 + FLIGHT.dwell - 1), false);
+    assert.equal(stepFlight(state, true, 1400 + FLIGHT.dwell), true);
+    assert.equal(stepFlight(state, false, 3000), true);
+    assert.equal(stepFlight(state, false, 3000 + FLIGHT.dwell), false);
+});
+
+test('holding: which hand takes what, a wide thing in both, setHeld reaches the hand and lets go; dropped when taken out of the room', () => {
+    // Facing -Z (yaw 0): +X is the right.
+    assert.deepEqual(holdPoints([{at: [0.3, 1, -0.5], half: 0}], [0, 1.6, 0], 0), [null, [0.3, 1, -0.5]]);
+    assert.deepEqual(holdPoints([{at: [-0.3, 1, -0.5], half: 0}], [0, 1.6, 0], 0), [[-0.3, 1, -0.5], null]);
+    // In the middle: the right hand.
+    assert.deepEqual(holdPoints([{at: [0, 1, -0.5], half: 0}], [0, 1.6, 0], 0), [null, [0, 1, -0.5]]);
+    // Facing +Z (half a turn), the same thing at +X is on the left.
+    assert.equal(holdPoints([{at: [0.3, 1, 0.5], half: 0}], [0, 1.6, 0], Math.PI)[1], null);
+    // Wide: both hands, one on each side.
+    const wide = holdPoints([{at: [0, 1, -0.5], half: 0.3}], [0, 1.6, 0], 0);
+    assert.ok(Math.abs(wide[0][0] + 0.3) < 1e-9 && Math.abs(wide[1][0] - 0.3) < 1e-9);
+    // Two: the one further left in the left hand, whatever the order given; a third is ignored.
+    const two = holdPoints([{at: [0.2, 1, -0.5], half: 0}, {at: [-0.1, 1, -0.5], half: 0}, {at: [9, 9, 9], half: 0}],
+        [0, 1.6, 0], 0);
+    assert.deepEqual(two, [[-0.1, 1, -0.5], [0.2, 1, -0.5]]);
+    assert.deepEqual(holdPoints([], [0, 1.6, 0], 0), [null, null]);
+    assert.deepEqual(holdPoints(null, [0, 1.6, 0], 0), [null, null]);
+    assert.equal(HELD.max, 2);
+
+    const real = globalThis.performance.now;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    const peers = [{peerid: 'p1', name: 'Ana', appearance: '', picture: '', assets: ''}];
+    const live = fakeLive(peers);
+    const root = new THREE.Group();
+    const layer = createAvatarLayer(THREE, {live: live, camera: new THREE.PerspectiveCamera(), getRoomRoot: () => root,
+        getSceneId: () => 'room1'});
+    try {
+        let q = 0;
+        const step = (ms) => {
+            for (let t = 0; t < ms; t += 33) {
+                at += 33;
+                live.handlers.pose({peerid: 'p1', pose: {q: ++q, ts: at, h: [0, 1.6, 0, 0, 0, 0, 1], l: null, r: null,
+                    sc: 'room1', m: '3d'}});
+                layer.update(0.033, at);
+            }
+        };
+        step(1000);
+        const avatar = root.children.find((o) => o.visible);
+        const hand = () => avatar.getObjectByName('righthand').parent.getWorldPosition(new THREE.Vector3());
+        const resting = hand();
+        // A small thing in front, a little to the right, held at chest height.
+        const thing = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1));
+        thing.position.set(0.15, 1.1, -0.45);
+        root.add(thing);
+        layer.setHeld('p1', [{key: 'cup', object: thing, hand: null}]);
+        step(600);
+        assert.ok(hand().distanceTo(thing.position) < 0.12, 'reached: ' + hand().distanceTo(thing.position).toFixed(3));
+        assert.ok(avatar.getObjectByName('lefthand').parent.getWorldPosition(new THREE.Vector3()).y < 1.1, 'left hand rests');
+        // Taken out of the room without a setHeld(): the hand goes back.
+        root.remove(thing);
+        step(600);
+        assert.ok(hand().distanceTo(resting) < 0.08, 'let go: ' + hand().distanceTo(resting).toFixed(3));
+        // A wide tray: both hands.
+        const tray = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.04, 0.4));
+        tray.position.set(0, 1.0, -0.45);
+        root.add(tray);
+        layer.setHeld('p1', [{key: 'tray', object: tray, hand: null}]);
+        step(600);
+        const left = avatar.getObjectByName('lefthand').parent.getWorldPosition(new THREE.Vector3());
+        assert.ok(left.x < -0.15 && hand().x > 0.15 && Math.abs(left.y - 1.0) < 0.12, 'both hands on the sides');
+        // setRoom forgets it; so does setHeld([]) and the peer leaving (nothing kept).
+        layer.setHeld('p1', []);
+        step(600);
+        assert.ok(hand().distanceTo(resting) < 0.08, 'put down');
+        layer.setHeld('p1', [{key: 'tray', object: tray, hand: null}]);
+        layer.setRoom(root, 'room1');
+        step(600);
+        assert.ok(hand().distanceTo(resting) < 0.08, 'forgotten on setRoom');
+        // Bad input changes nothing.
+        layer.setHeld('', [{object: tray}]);
+        layer.setHeld('p1', [{key: 'x', object: {}}]);
+        layer.setHeld('p1', 'tray');
+        step(100);
     } finally {
         globalThis.performance.now = real;
         layer.dispose();

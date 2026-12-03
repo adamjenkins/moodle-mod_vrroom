@@ -101,6 +101,27 @@ const FOOT_BACK = 0.02;
 /** How far each foot turns outwards (radians). */
 const TOE_OUT = 0.13;
 
+/**
+ * A flier's legs (createLowerBody() fly): how far each trails back from straight down along the torso (radians; the
+ * two a little apart, so they do not move as one), how much of the leg's length the hip-to-ankle line keeps (a soft
+ * knee), how close together the feet hang (share of the hips' width) and how far the toes point beyond square to the shin
+ * (radians).
+ */
+export const FLY_LEGS = Object.freeze({trail: [0.22, 0.34], reach: [0.97, 0.93], together: 0.45, point: 0.55});
+
+/**
+ * Where a flier's ankle hangs, in the torso's frame: below its hip, trailing back.
+ *
+ * @param {number[]} hip [x, y, z] the hip joint in the torso's frame.
+ * @param {number} side 0 left, 1 right.
+ * @returns {number[]} [x, y, z] in the torso's frame.
+ */
+export const flyingAnkle = (hip, side) => {
+    const trail = FLY_LEGS.trail[side];
+    const reach = (LEG.thigh + LEG.shin) * FLY_LEGS.reach[side];
+    return [hip[0] * FLY_LEGS.together, hip[1] - reach * Math.cos(trail), hip[2] + reach * Math.sin(trail)];
+};
+
 /** Shoe sizes (m): half width, height of the upper, length, how far the toe is ahead of the ankle, sole thickness. */
 export const SHOE = Object.freeze({width: 0.05, height: 0.068, length: 0.25, toe: 0.175, sole: 0.022});
 
@@ -527,6 +548,13 @@ export const seatLift = (body) => (body.length / 2 + body.radius) * 0.97;
 export const armDrop = () => (ARM.upper + ARM.fore) * 0.93;
 
 /**
+ * The longest an arm reaches, shoulder to wrist (m): the upper arm and the forearm in a line.
+ *
+ * @returns {number}
+ */
+export const armReach = () => ARM.upper + ARM.fore;
+
+/**
  * Where a resting hand lies on the lap when seated, in the torso's frame (left; x is mirrored).
  *
  * @param {Object} body {radius, length} (m).
@@ -935,7 +963,8 @@ export const createLowerBody = (THREE, materials) => {
          *     the seated feet follow; optional, all of them), depth and sway (bodyIdle()), cross (0..1, crossed
          *     ankles when seated), feet: [left, right] each {at: [x, z] (room), lift (m),
          *     pitch (radians, toe up positive; optional, default 0), weight (0..1)} or null: a foot planted
-         *     there (a move's step) instead of under the hip}
+         *     there (a move's step) instead of under the hip, fly (0..1, optional): the legs hang from the hips
+         *     together, trailing back, the toes pointing (flyingAnkle())}
          */
         update(state) {
             const centre = state.centre;
@@ -947,6 +976,7 @@ export const createLowerBody = (THREE, materials) => {
             const gait = state.gait || null;
             const ground = Number(state.ground) || 0;
             const seated = state.seat ? clamp(Number(state.seat.weight) || 0, 0, 1) : 0;
+            const fly = seated ? 0 : clamp(Number(state.fly) || 0, 0, 1);
             const hp = hipPoint(body);
             legs.forEach((leg) => {
                 const sign = leg.side === 0 ? -1 : 1;
@@ -974,6 +1004,13 @@ export const createLowerBody = (THREE, materials) => {
                 }
                 if (seated > 0) {
                     ankle = mix(ankle, seatedFoot(state, leg.side, [hx, hp[1], hz], ground), seated);
+                }
+                if (fly > 0) {
+                    const tilted = idle.tilt + (Number(state.tilt) || 0);
+                    ankle = mix(ankle, bodyPoint(centre, yaw, torsoFrame(flyingAnkle([hx, hp[1], hz], leg.side), tilted, lean)),
+                        fly);
+                    // The foot points on along the shin (which trails back by the leg's trail and the body's lean).
+                    footpitch = footpitch * (1 - fly) - (FLY_LEGS.point + FLY_LEGS.trail[leg.side] + lean) * fly;
                 }
                 const kpole = bodyPoint([0, 0, 0], yaw, [sign * -KNEE_POLE[0], seated * 0.6, KNEE_POLE[2]]);
                 const solved = solveArm(hip, ankle, LEG.thigh, LEG.shin, kpole, 1);

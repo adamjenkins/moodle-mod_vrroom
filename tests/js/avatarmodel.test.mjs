@@ -33,9 +33,9 @@ import {SCHEMA, COLOURS, HAIR_COLOURS, SKIN_TONES, CHOICES, FLAGS, DEFAULT_APPEA
     selectTintMaterials, fitScreen, devicePitch, lightPulse, shellScale, earCutBottom, loadCostume, clearCostumes,
     STUBBLE_STOPS, stubbleBand, MODEL_HATS, ASSET_NAMES, COSTUME_SCHEMA, HAND_STYLES, HAND_TRIANGLES_MAX, HAND_SHAPES,
     handTriangles, handGeometry, handHasCuff, gestureWeights, showsRay, restingHand, hatCover, faceHeights,
-    RETIRED_OUTFITS, npcLook,
+    RETIRED_OUTFITS, npcLook, FLY, flightLean, HOLD, holdWrist,
 } from '../../runtime/builtin/amd/src/live/avatarmodel-lazy.js';
-import {shoulderPoint, armDrop} from '../../runtime/builtin/amd/src/live/avatarbody-lazy.js';
+import {shoulderPoint, armDrop, armReach, flyingAnkle, FLY_LEGS, LEG} from '../../runtime/builtin/amd/src/live/avatarbody-lazy.js';
 import * as HANDS from '../../runtime/builtin/amd/src/live/avatarhands-lazy.js';
 import * as FACE from '../../runtime/builtin/amd/src/live/avatarface-lazy.js';
 import * as HAIR from '../../runtime/builtin/amd/src/live/avatarhair-lazy.js';
@@ -4143,5 +4143,221 @@ test('every moustache sits between the nose base and the mouth line, on every he
             });
         });
     });
+    assert.equal(wrong.length, 0, wrong.slice(0, 10).join(', '));
+});
+
+test('flying: the lean follows the flight along the body, banks sideways, and is clamped', () => {
+    // Facing -Z (yaw 0): flying forwards leans the top forwards, as far as FLY.leanmax; backwards a little back.
+    assert.ok(Math.abs(flightLean(0, -2, 0).lean - 2 * FLY.leanper) < 1e-9);
+    assert.equal(flightLean(0, -20, 0).lean, FLY.leanmax);
+    assert.equal(flightLean(0, 20, 0).lean, -FLY.leanback);
+    assert.ok(flightLean(0, 0, 0).lean === 0);
+    // Turned half round (facing +Z), the same room velocity is backwards.
+    assert.equal(flightLean(0, -20, Math.PI).lean, -FLY.leanback);
+    // Sideways to the right (+X facing -Z) banks the top to the right (rotation.z negative), clamped.
+    assert.ok(flightLean(2, 0, 0).bank < 0);
+    assert.equal(flightLean(-50, 0, 0).bank, FLY.bankmax);
+    assert.ok(flightLean(NaN, undefined, 0).lean === 0);
+    // The legs: each ankle below and behind its hip, nearer the middle, within the leg's length.
+    [0, 1].forEach((side) => {
+        const hip = [side ? 0.09 : -0.09, -0.3, 0];
+        const ankle = flyingAnkle(hip, side);
+        assert.ok(ankle[1] < hip[1] - 0.6 && ankle[2] > hip[2] + 0.1, JSON.stringify(ankle));
+        assert.ok(Math.abs(ankle[0]) < Math.abs(hip[0]));
+        assert.ok(Math.hypot(ankle[1] - hip[1], ankle[2] - hip[2]) <= LEG.thigh + LEG.shin);
+        assert.ok(FLY_LEGS.trail[side] > 0);
+    });
+});
+
+test('flying: no steps, the legs trail together, the body leans, the shadow lies on the floor far below; seated or in a move nothing', () => {
+    const real = globalThis.performance.now;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    const W = (a, n) => a.group.getObjectByName(n).getWorldPosition(new THREE.Vector3());
+    // Facing -Z (identity), flying forwards along -Z at 5 m/s (the flying speed), 6 m up over a floor at 0.
+    const pose = (x, y, z) => ({h: [x, y, z, 0, 0, 0, 1], l: null, r: null});
+    // Where the flier is along z (carried on from one call to the next: a jump back would be a teleport).
+    let z = 0;
+    const fly = (a, ms, speed, y = 6) => {
+        const end = at + ms;
+        while (at < end) {
+            at += 16.7;
+            z -= speed * 0.0167;
+            a.setPose(pose(0, y, z), '3d');
+            a.update(at);
+        }
+        a.group.updateMatrixWorld(true);
+        return z;
+    };
+    const legs = (a) => ['left', 'right'].map((side) => ({hip: W(a, side + 'hip'), ankle: W(a, side + 'ankle')}));
+    try {
+        const a = createAvatar(THREE, {...DEFAULT_APPEARANCE}, {seed: 'flier'});
+        a.setGround(0);
+        a.setFlying(true);
+        assert.equal(a.isFlying(), true);
+        fly(a, 2000, 5);
+        const first = legs(a);
+        first.forEach(({hip, ankle}) => {
+            // Behind (+Z) and below the hip, nowhere near the floor 6 m down.
+            assert.ok(ankle.z > hip.z + 0.15, 'trailing ' + ankle.z.toFixed(2) + ' ' + hip.z.toFixed(2));
+            assert.ok(ankle.y < hip.y && ankle.y > 3, 'hanging ' + ankle.y.toFixed(2));
+        });
+        // Together: the ankles closer than the hips.
+        assert.ok(Math.abs(first[0].ankle.x - first[1].ankle.x) < Math.abs(first[0].hip.x - first[1].hip.x));
+        // Leaning into the flight: the hips behind the head (the head is at z of the pose; the body pivots under it).
+        const headz = a.group.getObjectByName('shadow').getWorldPosition(new THREE.Vector3()).z;
+        const hipz = (first[0].hip.z + first[1].hip.z) / 2;
+        assert.ok(hipz - headz > 0.15, 'lean ' + (hipz - headz).toFixed(2));
+        // No walk: over a further second the ankles keep their place under the body (a gait would swing them).
+        const spread = [];
+        for (let i = 0; i < 30; i++) {
+            fly(a, 33, 5);
+            const l = legs(a);
+            spread.push(l[0].ankle.z - l[0].hip.z);
+        }
+        assert.ok(Math.max(...spread) - Math.min(...spread) < 0.02, 'steps ' + spread.map((v) => v.toFixed(3)).join(' '));
+        // The shadow on the floor given, fainter than on foot.
+        const shadow = a.group.getObjectByName('shadow');
+        assert.ok(shadow.visible && Math.abs(shadow.getWorldPosition(new THREE.Vector3()).y - 0.01) < 1e-6);
+        assert.ok(shadow.material.opacity < 0.32);
+        // No floor given while flying: no shadow.
+        a.setGround(null);
+        fly(a, 100, 5);
+        assert.equal(shadow.visible, false);
+        // Landing: on foot again over about FLY.blend, the feet on the floor.
+        a.setGround(0);
+        a.setFlying(false);
+        fly(a, 1500, 0, 1.6);
+        legs(a).forEach(({ankle}) => assert.ok(Math.abs(ankle.y - LEG.ankle) < 0.03, 'landed ' + ankle.y.toFixed(3)));
+        assert.equal(shadow.visible, true);
+        // Seated: setFlying changes nothing.
+        const b = createAvatar(THREE, {...DEFAULT_APPEARANCE}, {seed: 'sitter'});
+        const c = createAvatar(THREE, {...DEFAULT_APPEARANCE}, {seed: 'sitter'});
+        [b, c].forEach((x) => {
+            x.setGround(0);
+            x.sit({position: [0, 0.47, 0], yaw: 0, ground: 0});
+        });
+        b.setFlying(true);
+        [b, c].forEach((x) => {
+            for (let i = 0; i < 60; i++) {
+                at += 16.7;
+                x.setPose(pose(0, 1.27, 0), '3d');
+                x.update(at);
+            }
+            x.group.updateMatrixWorld(true);
+        });
+        legs(b).forEach((l, i) => assert.ok(l.ankle.distanceTo(legs(c)[i].ankle) < 1e-6, 'seated flier'));
+        // A move playing: no flight while it plays (the same legs as a twin not told to fly).
+        const d = createAvatar(THREE, {...DEFAULT_APPEARANCE}, {seed: 'dancer'});
+        const e = createAvatar(THREE, {...DEFAULT_APPEARANCE}, {seed: 'dancer'});
+        const start = at;
+        [d, e].forEach((x) => {
+            at = start;
+            x.setGround(0);
+            x.setPose(pose(0, 1.6, 0), '3d');
+            x.update(at);
+            x.move(x.moves()[0]);
+            if (x === d) {
+                x.setFlying(true);
+            }
+            for (let i = 0; i < 20; i++) {
+                at += 16.7;
+                x.setPose(pose(0, 1.6, 0), '3d');
+                x.update(at);
+            }
+            x.group.updateMatrixWorld(true);
+        });
+        legs(d).forEach((l, i) => assert.ok(l.ankle.distanceTo(legs(e)[i].ankle) < 1e-6, 'dancer flew'));
+        [a, b, c, d, e].forEach((x) => x.dispose());
+    } finally {
+        globalThis.performance.now = real;
+    }
+});
+
+test('holding seated at a table: the hand reaches things 0.4 to 0.7 m ahead; out of reach the arm points, never stretches or snaps', () => {
+    // holdWrist: in reach, the wrist HOLD.back short of the point; out of reach, at the arm's length along the line.
+    const near = holdWrist([0, 0, 0], [0, 0, -0.4], 0.5);
+    assert.ok(near.reached && Math.abs(near.wrist[2] + 0.4 - HOLD.back) < 1e-9);
+    const far = holdWrist([0, 0, 0], [0, -3, -4], 0.5);
+    assert.ok(!far.reached && Math.abs(Math.hypot(...far.wrist) - 0.5 * HOLD.reach) < 1e-9);
+    assert.ok(Math.abs(far.aim[1] + 0.6) < 1e-9 && Math.abs(far.aim[2] + 0.8) < 1e-9);
+    assert.deepEqual(holdWrist([1, 1, 1], [1, 1, 1], 0.5).aim, [0, 0, -1]);
+
+    const real = globalThis.performance.now;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    const W = (a, n) => a.group.getObjectByName(n).getWorldPosition(new THREE.Vector3());
+    // The hand's holder (the hand's own place; its mesh is inside it).
+    const H = (a) => a.group.getObjectByName('righthand').parent.getWorldPosition(new THREE.Vector3());
+    // Seated facing -Z on a chair (seat top 0.47), a table top at 0.75 in front.
+    const pose = {h: [0, 1.27, 0.05, 0, 0, 0, 1], l: null, r: null};
+    const frames = (a, n, each) => {
+        for (let i = 0; i < n; i++) {
+            at += 16.7;
+            if (each) {
+                each(i);
+            }
+            a.setPose(pose, '3d');
+            a.update(at);
+        }
+        a.group.updateMatrixWorld(true);
+    };
+    const reach = armReach();
+    const wrong = [];
+    try {
+        const a = createAvatar(THREE, {...DEFAULT_APPEARANCE}, {seed: 'table'});
+        a.setGround(0);
+        a.sit({position: [0, 0.47, 0.1], yaw: 0, ground: 0});
+        frames(a, 90);
+        [0.4, 0.5, 0.6, 0.7].forEach((ahead) => {
+            const thing = [0.12, 0.8, 0.05 - ahead];
+            a.setHolding([null, thing]);
+            frames(a, 30);
+            const hand = H(a);
+            const shoulder = W(a, 'rightshoulder');
+            const gap = hand.distanceTo(new THREE.Vector3(...thing));
+            const arm = W(a, 'rightelbow').distanceTo(shoulder);
+            // The hand at the thing (within 12 cm: the hand's own size) or, past the arm's length, as near as it goes.
+            if (shoulder.distanceTo(new THREE.Vector3(...thing)) < reach * HOLD.reach && gap > 0.12) {
+                wrong.push(ahead + ' m: hand ' + gap.toFixed(3) + ' m off');
+            }
+            if (!(arm > 0.2 && arm < 0.3)) {
+                wrong.push(ahead + ' m: upper arm ' + arm.toFixed(3));
+            }
+        });
+        // Out of reach, slid away across the table and beyond: every frame the wrist within the arm's length of the
+        // shoulder (no stretch) and the hand moving at most 3 cm a frame (no snap).
+        let last = H(a);
+        frames(a, 120, (i) => {
+            a.setHolding([null, [0.12, 0.8, 0.05 - 0.5 - i * 0.02]]);
+            a.group.updateMatrixWorld(true);
+            const hand = H(a);
+            if (i > 30 && hand.distanceTo(last) > 0.03) {
+                wrong.push('snapped going ' + hand.distanceTo(last).toFixed(3) + ' at ' + i);
+            }
+            last = hand;
+        });
+        frames(a, 120, (i) => {
+            a.setHolding([null, [0.12, 0.8, -2.85 + i * 0.02]]);
+            a.group.updateMatrixWorld(true);
+            const hand = H(a);
+            // The hand is beyond the wrist by its own wrist offset (under 10 cm).
+            const span = hand.distanceTo(W(a, 'rightshoulder'));
+            if (span > reach + 0.1) {
+                wrong.push('stretched ' + span.toFixed(3));
+            }
+            if (hand.distanceTo(last) > 0.03) {
+                wrong.push('snapped ' + hand.distanceTo(last).toFixed(3) + ' at ' + i);
+            }
+            last = hand;
+        });
+        // Let go: back on the lap; a setFlying or a stand later leaves nothing behind.
+        a.setHolding([null, null]);
+        frames(a, 30);
+        assert.ok(H(a).y < 0.75, 'back on the lap ' + H(a).y.toFixed(2));
+        a.dispose();
+    } finally {
+        globalThis.performance.now = real;
+    }
     assert.equal(wrong.length, 0, wrong.slice(0, 10).join(', '));
 });
