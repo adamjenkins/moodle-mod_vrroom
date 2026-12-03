@@ -2144,6 +2144,9 @@ const run = (p) => { // eslint-disable-line complexity
         announce: (text) => announce(root, text),
         strings: selfstrings,
         standing: () => ({position: controls.getPosition(), yaw: controls.getLook().yaw}),
+        flying: () => controls.getMovement() !== 'walk',
+        held: () => physics.holds().filter(([, holder]) => holder === 'me').map(([key]) => physics.get(key))
+            .filter((b) => b && b.object).map((b) => ({key: b.key, object: b.object})),
         loadModel: () => new Promise((resolve, reject) => {
             window.require(['vrroomruntime_builtin/live/avatarmodel-lazy'], resolve, reject);
         }),

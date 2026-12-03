@@ -276,7 +276,9 @@ final class world_test extends \advanced_testcase {
         $this->assertTrue(world_importer::import($this->world(), $first, $firstcontext, 2, true)['ok']);
         $row = array_values($DB->get_records('vrroom_scenes', ['vrroomid' => $first->id], 'sortorder, id'))[0];
         $scene = json_decode($row->scenejson, true);
-        $scene['environment'] = ['type' => 'pack', 'pack' => 'rooms', 'room' => 'town-square'];
+        // As the editor saves a room pack's room: with its bounds.
+        $scene['environment'] = ['type' => 'pack', 'pack' => 'rooms', 'room' => 'town-square', 'sky' => '#9cc9ef',
+            'lights' => [], 'bounds' => ['min' => [-11.6, 0, -11.6], 'max' => [11.6, 0, 10.4]]];
         $DB->set_field('vrroom_scenes', 'scenejson', json_encode($scene), ['id' => $row->id]);
 
         $out = make_request_directory() . '/town.vrpack';

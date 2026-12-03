@@ -499,8 +499,8 @@ final class package_test extends \advanced_testcase {
 
     public function test_webp_pictures_read(): void {
         // Lossless (VP8L), and lossy (VP8) and extended (VP8X) headers.
-        $this->assertSame(['width' => 300, 'height' => 17, 'mime' => 'image/webp'],
-            image_header::size(self::webp_head(300, 17)));
+        $lossless = ['width' => 300, 'height' => 17, 'mime' => 'image/webp'];
+        $this->assertSame($lossless, image_header::size(self::webp_head(300, 17)));
         $vp8 = 'RIFF' . pack('V', 30) . 'WEBP' . 'VP8 ' . pack('V', 18) . "\0\0\0" . "\x9d\x01\x2a" . pack('vv', 640, 480);
         $this->assertSame(['width' => 640, 'height' => 480, 'mime' => 'image/webp'], image_header::size($vp8));
         $vp8x = 'RIFF' . pack('V', 30) . 'WEBP' . 'VP8X' . pack('V', 10) . "\0\0\0\0"
@@ -543,8 +543,8 @@ final class package_test extends \advanced_testcase {
         // textures) is written as a package that the package reader takes: an export never writes what its import
         // refuses.
         $this->resetAfterTest();
-        $rooms = array_filter(array_keys(environment_registry::get_all()),
-            fn($key) => str_contains($key, '/') && !str_starts_with($key, environment_registry::PACKAGE_PREFIX));
+        $installed = fn($key) => str_contains($key, '/') && !str_starts_with($key, environment_registry::PACKAGE_PREFIX);
+        $rooms = array_filter(array_keys(environment_registry::get_all()), $installed);
         $this->assertNotEmpty($rooms);
         foreach ($rooms as $key) {
             [$pack, $room] = explode('/', $key, 2);

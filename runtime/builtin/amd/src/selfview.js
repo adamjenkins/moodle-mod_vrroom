@@ -62,7 +62,9 @@ const DANCER_DISTANCE = 3;
  * @param {Object} env {camera (the visitor's own), canvas, stage, scene (where the avatar goes), button, seatOf() (the
  *     seat sat on: {position, yaw, floor} or null), look() → {yaw, pitch} (the visitor's own look), obstacles() (meshes),
  *     selflook {appearance, picture, assets}, name, isXr(), loadModel() → Promise of live/avatarmodel-lazy, announce(text),
- *     strings {on, off}, standing() → {position [x, y, z] of the feet, yaw (radians, the look's)} or null}
+ *     strings {on, off}, standing() → {position [x, y, z] of the feet, yaw (radians, the look's)} or null, flying() →
+ *     whether the visitor flies (the own avatar flies with them when standing: setFlying, VR Avatar's), held() →
+ *     [{key, object}] what the visitor holds (the own avatar's hands reach for it: setHeldObjects, VR Avatar's)}
  * @returns {Object} {active(), camera(), setSeated(seated), toggle(), dance(name), stopDance(), moves(), dancing(),
  *     update(nowms), dispose()}
  */
@@ -80,6 +82,10 @@ export const createSelfView = (THREE, env) => {
     // Whether the avatar was put in a chair: it blends out of it over a moment, and a move started meanwhile counts as
     // seated (the wave only), so a standing dance starts from a fresh one.
     let satdown = false;
+    // Whether the own avatar was last told it flies (null: not told yet).
+    let flew = null;
+    // What the own avatar was last told it holds: [{key, object}] (null: not told yet).
+    let toldheld = null;
 
     const setButton = () => {
         // The outside view hides the reticle (it would sit on the back of one's own head).
@@ -155,6 +161,26 @@ export const createSelfView = (THREE, env) => {
         }
         if (opened) {
             stop(true);
+        }
+    };
+
+    /**
+     * Tell the own avatar, when it changed, whether it flies (only standing) and what the visitor holds.
+     *
+     * @param {boolean} standing The avatar stands (a dance), not seated.
+     */
+    const tellAvatar = (standing) => {
+        const flies = standing && typeof env.flying === 'function' && !!env.flying();
+        if (flies !== flew && typeof avatar.setFlying === 'function') {
+            avatar.setFlying(flies);
+            flew = flies;
+        }
+        const held = typeof env.held === 'function' ? env.held().slice(0, 2) : [];
+        const same = toldheld && toldheld.length === held.length
+            && held.every((h, i) => toldheld[i].key === h.key && toldheld[i].object === h.object);
+        if (!same && typeof avatar.setHeldObjects === 'function') {
+            avatar.setHeldObjects(held);
+            toldheld = held;
         }
     };
 
@@ -356,6 +382,7 @@ export const createSelfView = (THREE, env) => {
                 if (standing) {
                     placeStanding();
                 }
+                tellAvatar(!!standing);
                 avatar.update(nowms);
             }
             const look = env.look();

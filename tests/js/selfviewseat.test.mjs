@@ -84,3 +84,59 @@ test('a seat\'s floor is its approach\'s height (seats.js seatOf)', () => {
     assert.equal(seats.seatOf(2).floor, 2.8);
     assert.equal(seats.seatOf(3), null);
 });
+
+test('See yourself tells the own avatar it flies only while it stands aloft (a dance in the air), once per change', async() => {
+    const told = [];
+    let flying = true;
+    const avatar = Object.assign(recorder(), {setFlying: (on) => told.push(on), move: () => 60000, stopMove: noop});
+    const element = {addEventListener: noop, removeEventListener: noop, classList: {toggle: noop}, setAttribute: noop};
+    let seat = {position: [0, 0.47, 0], yaw: 0, floor: 0};
+    const view = createSelfView(THREE, {camera: new THREE.PerspectiveCamera(), canvas: element, stage: null, button: null,
+        scene: {add: noop}, seatOf: () => seat, look: () => ({yaw: 0, pitch: 0}), obstacles: () => [], isXr: () => false,
+        loadModel: () => Promise.resolve({createAvatar: () => avatar}), selflook: {}, name: 'Me',
+        standing: () => ({position: [0, 5, 0], yaw: 0}), flying: () => flying});
+    // Seated: never flying, whatever the movement mode.
+    view.setSeated(true);
+    view.toggle();
+    await wait();
+    view.update(1);
+    view.update(2);
+    assert.deepEqual(told, [false]);
+    // Standing, dancing in the air while flying: told once; landing: told once more.
+    view.toggle();
+    view.setSeated(false);
+    seat = null;
+    await view.dance('wave');
+    view.update(3);
+    view.update(4);
+    assert.deepEqual(told, [false, true]);
+    flying = false;
+    view.update(5);
+    assert.deepEqual(told, [false, true, false]);
+    view.stopDance();
+});
+
+test('See yourself hands the own avatar what the visitor holds, again when it changes or its object is replaced', async() => {
+    const told = [];
+    const rod = {name: 'rod'};
+    let held = [];
+    const avatar = Object.assign(recorder(), {setHeldObjects: (list) => told.push(list.map((h) => h.object))});
+    const element = {addEventListener: noop, removeEventListener: noop, classList: {toggle: noop}, setAttribute: noop};
+    const view = createSelfView(THREE, {camera: new THREE.PerspectiveCamera(), canvas: element, stage: null, button: null,
+        scene: {add: noop}, seatOf: () => ({position: [0, 0.47, 0], yaw: 0, floor: 0}), look: () => ({yaw: 0, pitch: 0}),
+        obstacles: () => [], isXr: () => false, loadModel: () => Promise.resolve({createAvatar: () => avatar}),
+        selflook: {}, name: 'Me', held: () => held});
+    view.setSeated(true);
+    view.toggle();
+    await wait();
+    view.update(1);
+    held = [{key: 'rod-1', object: rod}];
+    view.update(2);
+    view.update(3);
+    const rebuilt = {name: 'rod rebuilt'};
+    held = [{key: 'rod-1', object: rebuilt}];
+    view.update(4);
+    held = [];
+    view.update(5);
+    assert.deepEqual(told, [[], [rod], [rebuilt], []]);
+});
