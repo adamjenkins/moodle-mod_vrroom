@@ -1636,12 +1636,12 @@ const X_TO_V = PI / 2;
 const jawCurve = curve([[0, -0.86], [0.3, -0.84], [0.6, -0.76], [0.85, -0.62], [1.05, -0.48]]);
 
 /** The cheek line of a full beard, x → v: under the lower lip, up past the mouth corners to the sideburns. */
-const cheekCurve = curve([[0, -0.305], [0.1, -0.3], [0.17, -0.27], [0.23, -0.2], [0.32, -0.14], [0.46, -0.08],
+const cheekCurve = curve([[0, -0.285], [0.1, -0.285], [0.17, -0.27], [0.23, -0.2], [0.32, -0.14], [0.46, -0.08],
     [0.6, -0.02], [0.74, 0.06], [0.84, 0.2], [1, 0.25]]);
 
-/** The cheek line of a trimmed (boxed) beard: lower and straighter on the cheeks. */
-const cheekLowCurve = curve([[0, -0.305], [0.1, -0.3], [0.17, -0.27], [0.23, -0.21], [0.34, -0.18], [0.5, -0.15],
-    [0.66, -0.1], [0.78, 0.0], [0.86, 0.2], [1, 0.25]]);
+/** The cheek line of a trimmed (boxed) beard: low on the cheeks, near the jaw, rising in front of the ear. */
+const cheekLowCurve = curve([[0, -0.285], [0.1, -0.285], [0.17, -0.28], [0.23, -0.26], [0.34, -0.27], [0.5, -0.26],
+    [0.66, -0.21], [0.78, -0.1], [0.86, 0.1], [1, 0.25]]);
 
 /** Where beards that reach the ears end (x), in front of the ear. */
 const EAR_X = 0.96;
@@ -1672,7 +1672,9 @@ const tuftAt = (x, depth, count) => {
  * @param {Function} hh x → half height.
  * @param {number} x1 Half width.
  * @param {Function} t (x, v) → thickness (m).
- * @param {Object} extra {gap (no hair under the nose, x), tufts (depth, v), count, dip, cols, rows}
+ * @param {Object} extra {gap (no hair under the nose, x), tufts (depth, v), count, dip, cols, rows, body (only the
+ *     part over the mouth is fitted into the band, never on the mouth; the ends hang down beside it, and it keeps most of
+ *     its thickness)}
  * @returns {Object} Part.
  */
 const moustache = (vc, hh, x1, t, extra = {}) => {
@@ -1680,6 +1682,7 @@ const moustache = (vc, hh, x1, t, extra = {}) => {
     const dip = extra.dip === undefined ? 0.012 : extra.dip;
     return {
         moustache: true,
+        body: !!extra.body,
         front: true, x0: extra.gap || 0, x1: x1, cols: extra.cols || 14, rows: extra.rows || 4,
         top: (x) => vc(x) + hh(x) * round(x) - dip * smooth(0.05, 0, x),
         bottom: (x) => vc(x) - hh(x) * round(x),
@@ -1698,13 +1701,24 @@ const classicMoustache = (scale = 1) => moustache((x) => -0.152 - 0.035 * (x / 0
     (x) => 0.0055 * scale * (1 - 0.45 * x / 0.17), {tufts: 0.012 * scale, count: 16});
 
 /**
+ * A moustache whose ends come down round the mouth corners, to join a beard.
+ *
+ * @param {number} scale Size.
+ * @returns {Object} Part.
+ */
+const joinedMoustache = (scale = 1) => moustache((x) => -0.152 - 0.03 * (x / 0.24) ** 2 - 0.12 * smooth(0.15, 0.24, x),
+    (x) => (0.046 - 0.012 * (x / 0.24) ** 2 + 0.03 * smooth(0.15, 0.24, x)) * scale, 0.24,
+    (x) => 0.0055 * scale * (1 - 0.35 * x / 0.24), {tufts: 0.01 * scale, count: 16, cols: 16, rows: 5, body: true});
+
+/**
  * Beard thickness: thin on the cheeks, thick at the chin.
  *
  * @param {number} cheek Thickness on the cheeks (m).
  * @param {number} chin Thickness at the chin (m).
  * @returns {Function} (x, v) → m
  */
-const beardThickness = (cheek, chin) => (x, v) => cheek + (chin - cheek) * smooth(-0.3, -0.78, v) * (1 - 0.55 * Math.min(1, x));
+const beardThickness = (cheek, chin) => (x, v) => (cheek + (chin - cheek) * smooth(-0.3, -0.78, v) * (1 - 0.55 *
+    Math.min(1, x))) * (1 - 0.45 * smooth(0.55, 1, x));
 
 /**
  * A part round the jaw (or, with front, on the face): a strip from x0 to x1 on both sides (one strip
@@ -1718,15 +1732,67 @@ const beardThickness = (cheek, chin) => (x, v) => cheek + (chin - cheek) * smoot
 const region = (spec) => Object.assign({front: false, x0: 0, cols: 20, rows: 10, tufts: 0, count: 9,
     soft: [0.06, 0.02, 0.04], fade: 0.12}, spec);
 
+/** Rows of a beard's border (region border). */
+const BORDER_ROWS = 3;
+
+/**
+ * An uneven line along a beard's top edge: -1..1, smooth, the same on both sides of the face.
+ *
+ * @param {number} X Across (signed).
+ * @returns {number}
+ */
+const ragged = (X) => {
+    const x = Math.abs(X);
+    return 0.5 * Math.sin(x * 17.3 + 1.1) + 0.3 * Math.sin(x * 41.7 + 2.3) + 0.2 * Math.sin(x * 83.1 + 0.7);
+};
+
+/**
+ * Stubble's colour at a point: the skin with the hair mixed in by k, and the shadow of the roots, which is what shows
+ * on light skin (light or grey hair on light skin would hardly show by colour alone).
+ *
+ * @param {Object} skin THREE.Color of the skin.
+ * @param {Object} colour THREE.Color of the hair.
+ * @param {number} k 0..1 how much hair.
+ * @param {number} [shadow] How much of the roots' shadow (1 for stubble).
+ * @returns {Object} THREE.Color
+ */
+const stubbleTint = (skin, colour, k, shadow = 1) => {
+    const light = 0.2126 * skin.r + 0.7152 * skin.g + 0.0722 * skin.b;
+    const near = 1 - Math.min(1, Math.abs(light - (0.2126 * colour.r + 0.7152 * colour.g + 0.0722 * colour.b)) * 2.5);
+    return skin.clone().lerp(colour, k).multiplyScalar(1 - shadow * k * (0.12 + 0.2 * near) * smooth(0.25, 0.6, light));
+};
+
+/**
+ * A beard's border above its top line: growth thinning out to the skin, as stubble does, so the beard has no hard
+ * edge on the cheek.
+ *
+ * @param {Object} skin THREE.Color of the skin.
+ * @param {Object} colour THREE.Color of the hair.
+ * @param {number} k 0 (the skin) .. 1 (where the hair starts).
+ * @param {number} speck 0..1 random.
+ * @returns {Object} THREE.Color
+ */
+const beardBorder = (skin, colour, k, speck) => stubbleTint(skin, colour, sat(k * (0.7 + 0.5 * speck)) * 0.85, 0.35);
+
+/**
+ * A beard's border: this deep on the cheeks (v), rising in front of the ear to meet the sideburn of the hair.
+ *
+ * @param {number} depth On the cheeks (v).
+ * @returns {Function} x → v
+ */
+const sideburnBorder = (depth) => (x) => depth + 0.16 * smooth(0.78, 0.94, x);
+
 /** The facial hair styles: id → {parts, hang (m: a long beard falls this far), stubble (mix of the colour)}. */
 const BEARDS = {
-    stubble: {stubble: 0.62, parts: [region({x1: EAR_X, top: curve([[0, -0.11], [0.2, -0.11], [0.45, -0.06], [0.6, -0.02],
+    stubble: {stubble: 0.72, parts: [region({x1: EAR_X, top: curve([[0, -0.11], [0.2, -0.11], [0.45, -0.06], [0.6, -0.02],
         [0.74, 0.05], [0.84, 0.18], [1, 0.22]]), bottom: (x) => jawCurve(x) + 0.03, t: () => 0.0004, soft: [0.22, 0.12, 0.1],
     cols: 28, rows: 12})]},
     heavystubble: {stubble: 0.88, parts: [region({x1: EAR_X, top: curve([[0, -0.1], [0.2, -0.1], [0.45, -0.06],
         [0.6, -0.02], [0.74, 0.06], [0.84, 0.2], [1, 0.24]]), bottom: (x) => jawCurve(x) - 0.01, t: () => 0.0009,
     soft: [0.15, 0.08, 0.08], cols: 28, rows: 12})]},
-    moustache: {parts: [classicMoustache(1.1)]},
+    moustache: {parts: [moustache((x) => -0.152 - 0.03 * (x / 0.22) ** 2 - 0.06 * smooth(0.15, 0.22, x),
+        (x) => 0.05 - 0.014 * (x / 0.22) ** 2, 0.22, (x) => 0.008 * (1 - 0.4 * x / 0.22), {tufts: 0.014, count: 18, rows: 5,
+        cols: 16, body: true})]},
     pencil: {parts: [moustache(() => -0.19, () => 0.012, 0.15, () => 0.0018, {gap: 0.025, dip: 0, cols: 12, rows: 3})]},
     chevron: {parts: [moustache((x) => -0.152 - 0.02 * x / 0.18, () => 0.058, 0.18, (x) => 0.0085 - 0.003 * x / 0.18,
         {tufts: 0.018, count: 18})]},
@@ -1742,9 +1808,10 @@ const BEARDS = {
         t: () => 0.003, soft: [0.012, 0.02, 0.02], fade: 0.01, cols: 8, rows: 4})]},
     // The chin beard: from under the lip round the chin, widest at the mouth corners, full in the middle, its lower
     // edge turned under the chin; with a moustache.
-    goatee: {parts: [classicMoustache(1), region({x1: 0.21, top: curve([[0, -0.315], [0.12, -0.31], [0.18, -0.28],
-        [0.21, -0.24]]), bottom: (x) => jawCurve(x) + 0.01 + 0.3 * (x / 0.21) ** 2.2, t: beardThickness(0.006, 0.013),
-        soft: [0.03, 0.02, 0.06], fade: 0.06, tufts: 0.01, count: 16, close: true, cols: 18, rows: 12})]},
+    goatee: {parts: [joinedMoustache(1), region({x1: 0.23,
+        top: curve([[0, -0.3], [0.12, -0.295], [0.18, -0.27], [0.23, -0.24]]),
+        bottom: (x) => jawCurve(x) + 0.03 + 0.22 * (x / 0.23) ** 2.2, t: beardThickness(0.004, 0.0065),
+        soft: [0.03, 0.08, 0.12], fade: 0.04, border: () => 0.025, jag: 0.006, cols: 14, rows: 9})]},
     vandyke: {parts: [
         moustache((x) => -0.155 + 0.06 * smooth(0.1, 0.24, x) ** 1.5, (x) => 0.04 * (1 - 0.55 * x / 0.24), 0.24,
             () => 0.0055, {dip: 0.016, cols: 16}),
@@ -1763,15 +1830,18 @@ const BEARDS = {
         top: curve([[0.38, -0.16], [0.5, -0.1], [0.62, -0.04], [0.75, 0.05], [0.85, 0.22], [1, 0.26]]),
         bottom: (x) => jawCurve(x) - 0.02 + 0.3 * smooth(0.56, 0.38, x), t: beardThickness(0.0035, 0.007),
         soft: [0.08, 0.03, 0.08], fade: 0.1, tufts: 0.03, count: 9, close: true, cols: 12, rows: 12})]},
-    boxed: {parts: [classicMoustache(1), region({x1: EAR_X, top: cheekLowCurve, bottom: (x) => jawCurve(x) - 0.025,
-        t: beardThickness(0.005, 0.011), soft: [0.035, 0.02, 0.05], fade: 0.05, tufts: 0.015, count: 8, close: true,
-        cols: 24, rows: 9})]},
-    full: {parts: [classicMoustache(1.15), region({x1: EAR_X, top: cheekCurve, bottom: (x) => jawCurve(x) - 0.035,
-        t: beardThickness(0.008, 0.021), soft: [0.11, 0.02, 0.06], fade: 0.16, tufts: 0.03, count: 10, close: true,
-        cols: 26, rows: 9})]},
-    'long': {hang: 0.075, parts: [classicMoustache(1.2), region({x1: EAR_X, top: cheekCurve, bottom: (x) => jawCurve(x) - 0.035,
-        t: beardThickness(0.009, 0.024), soft: [0.11, 0.02, 0.06], fade: 0.16, tufts: 0.045, count: 8, close: true,
-        cols: 26, rows: 9})]},
+    // Short and trimmed: a neat, low cheek line with a narrow border, a tidy neck line, close to the jaw.
+    boxed: {parts: [joinedMoustache(1), region({x1: EAR_X, top: cheekLowCurve,
+        bottom: (x) => jawCurve(x) - 0.012 + 0.16 * smooth(0.45, 0.95, x), t: beardThickness(0.0035, 0.0065),
+        soft: [0.03, 0.02, 0.05], fade: 0.04, border: sideburnBorder(0.035), jag: 0.006, close: true, cols: 20, rows: 7})]},
+    // Longer and fuller: up the cheeks to a soft, uneven line, past the jaw, thinning towards its edges.
+    full: {parts: [joinedMoustache(1.15), region({x1: EAR_X, top: cheekCurve,
+        bottom: (x) => jawCurve(x) - 0.05 + 0.12 * smooth(0.45, 0.95, x), t: beardThickness(0.0055, 0.016),
+        soft: [0.12, 0.02, 0.06], fade: 0.12, border: sideburnBorder(0.08), jag: 0.025, tufts: 0.03, count: 10, close: true,
+        cols: 22, rows: 8})]},
+    'long': {hang: 0.075, parts: [joinedMoustache(1.2), region({x1: EAR_X, top: cheekCurve,
+        bottom: (x) => jawCurve(x) - 0.04, t: beardThickness(0.006, 0.02), soft: [0.12, 0.02, 0.06], fade: 0.12,
+        border: sideburnBorder(0.08), jag: 0.025, tufts: 0.045, count: 8, close: true, cols: 22, rows: 8})]},
 };
 
 /**
@@ -1794,6 +1864,11 @@ const MOUTH_HALF = 0.0025;
 const MOUSTACHE_CLEAR = 0.001;
 /** How far across the face (x) the middle of a moustache reaches: the part under the nose. */
 const MOUSTACHE_MIDDLE = 0.12;
+/**
+ * How far across the face (x) the widest drawn mouth reaches (about 0.026 m: avatarface teeth mouth, 23 px at a mouth
+ * scale of 1.4): beside it a moustache's ends may hang lower.
+ */
+const MOUSTACHE_MOUTH = 0.15;
 /** The thinnest a moustache is made to fit (m). */
 const MOUSTACHE_MIN = 0.0025;
 
@@ -1838,7 +1913,9 @@ const moustacheFit = (kit, shape, warp, part) => {
         if (x <= MOUSTACHE_MIDDLE) {
             top = Math.max(top, yOf(warp(x, part.top(x))));
         }
-        bottom = Math.min(bottom, yOf(warp(x, part.bottom(x) - (part.tufts || 0))));
+        if (!part.body || x <= MOUSTACHE_MOUTH) {
+            bottom = Math.min(bottom, yOf(warp(x, part.bottom(x) - (part.tufts || 0))));
+        }
     }
     // The hair stands off the skin along the head's radius (place()): on the lower face that also moves it
     // down, so the band is set where the skin must be for the hair to land inside it.
@@ -1851,12 +1928,17 @@ const moustacheFit = (kit, shape, warp, part) => {
     // The edges barely stand off (the top edge sits on the skin); the thickest hair, at the bottom, most.
     let high = (C.NOSE_Y - NOSE_BASE - MOUSTACHE_CLEAR) / (1 + 0.0012 / radius);
     // A moustache made smaller is made thinner in the same measure (it stands off, and so drops, less).
-    let low = (C.MOUTH_Y + MOUTH_HALF + MOUSTACHE_CLEAR) / (1 + (0.0012 + thick) / radius);
+    const floor = C.MOUTH_Y + MOUTH_HALF + MOUSTACHE_CLEAR;
+    let low = floor / (1 + (0.0012 + thick) / radius);
     const first = Math.min(1, (high - low) / Math.max(1e-6, top - bottom));
-    low = (C.MOUTH_Y + MOUTH_HALF + MOUSTACHE_CLEAR) / (1 + (0.0012 + thick * first) / radius);
+    // A moustache with body keeps most of its thickness (fitted.lift), and stands off (and drops) that much more.
+    let lift = part.body ? Math.max(0.8, first) : first;
+    low = floor / (1 + (0.0012 + thick * lift) / radius);
     if (high - low < MOUSTACHE_MIN) {
         // Nose and mouth too close for the clearances (a compact layout): a thin moustache between them.
         const centre = (C.NOSE_Y - NOSE_BASE + C.MOUTH_Y + MOUTH_HALF) / 2;
+        // As thin as any other there: no room for body.
+        lift = first;
         high = centre + MOUSTACHE_MIN / 2;
         low = centre - MOUSTACHE_MIN / 2;
     }
@@ -1867,7 +1949,7 @@ const moustacheFit = (kit, shape, warp, part) => {
     const middle = (high + low) / 2;
     const from = (top + bottom) / 2;
     const fitted = (v) => vOf(middle + (yOf(v) - from) * k);
-    fitted.lift = Math.min(1, first);
+    fitted.lift = Math.min(1, lift);
     return fitted;
 };
 
@@ -2012,7 +2094,30 @@ export const buildBeard = (kit, style, shape, options) => {
         if (choice === 'greying') {
             c.lerp(grey, hash(seed * 7.7) > 0.5 ? 0.78 : 0.3 + 0.3 * f);
         }
-        return c.multiplyScalar((0.84 + 0.24 * strand) * (1 - 0.18 * smooth(0.6, 1, f)));
+        return c.multiplyScalar((0.9 + 0.45 * strand) * (0.92 + 0.16 * hash(seed * 1.37)) * (1 - 0.14 * smooth(0.6, 1, f)));
+    };
+    /**
+     * The border rows of one column of a part (region border): growth above the top line thinning out to the skin.
+     *
+     * @param {Object} part The part.
+     * @param {number} X Across (signed).
+     * @param {number} top The hair's top line here (v).
+     * @param {number} random 0..1 for this column.
+     * @param {Function} speck Row → 0..1.
+     * @param {number[][]} column Points (added to).
+     * @param {number[]} colours Colours (added to).
+     */
+    const borderColumn = (part, X, top, random, speck, column, colours) => {
+        const x = Math.abs(X);
+        const rise = part.border(x) * (0.75 + 0.5 * random);
+        const sides = smooth(0, part.soft[2], (part.x1 - x) * X_TO_V) *
+            (part.x0 > 0 ? smooth(0, part.soft[2], (x - part.x0) * X_TO_V) : 1);
+        for (let r = 0; r < BORDER_ROWS; r++) {
+            const v = top + rise * (1 - r / BORDER_ROWS);
+            const tint = beardBorder(skin, colour, sides * Math.pow(r / BORDER_ROWS, 1.3), speck(r));
+            column.push(place(skinAt(X, v), v, x, 0.0005 * r / BORDER_ROWS));
+            colours.push(tint.r, tint.g, tint.b);
+        }
     };
     const lowerparts = [];
     const faceparts = [];
@@ -2030,7 +2135,9 @@ export const buildBeard = (kit, style, shape, options) => {
                 const cols = side ? part.cols : 2 * part.cols;
                 const rows = part.rows;
                 const close = part.close;
-                const height = rows + 1 + (close ? 1 : 0);
+                // The border: rows of growth above the hair's top line, thinning out to the skin (beardBorder()).
+                const brows = part.border ? BORDER_ROWS : 0;
+                const height = brows + rows + 1 + Number(!!close);
                 const positions = [];
                 const colours = [];
                 const index = [];
@@ -2040,10 +2147,14 @@ export const buildBeard = (kit, style, shape, options) => {
                     const X = side ? side * (x0 + (x1 - x0) * c / cols) : -x1 + 2 * x1 * c / cols;
                     const x = Math.abs(X);
                     const xs = Math.min(x, part.x1);
-                    const top = part.top(Math.max(xs, part.x0));
+                    const top = part.top(Math.max(xs, part.x0)) + (part.jag ? part.jag * ragged(X) : 0);
                     const bottom = Math.min(top, part.bottom(Math.max(xs, part.x0)) - tuftAt(X, part.tufts, part.count));
                     const strand = hash(c * 1.37 + n * 11 + side * 3.1);
                     const column = [];
+                    if (brows) {
+                        borderColumn(part, X, top, hash(c * 2.71 + side + 0.3), (r) => hash(c * 13 + r * 5 + n), column,
+                            colours);
+                    }
                     for (let r = 0; r <= rows; r++) {
                         const f = r / rows;
                         const v = top + (bottom - top) * f;
@@ -2060,17 +2171,19 @@ export const buildBeard = (kit, style, shape, options) => {
                             // Denser on the chin and over the lip than on the upper cheeks.
                             const dense = 0.6 + 0.4 * Math.max(smooth(-0.3, -0.65, v), smooth(0.25, 0.1, x) * smooth(-0.32,
                                 -0.2, v));
-                            tint = skin.clone().lerp(colour, sat(spec.stubble * smooth(0, 1, edge) * speck * dense));
+                            tint = stubbleTint(skin, colour, sat(spec.stubble * smooth(0, 1, edge) * speck * dense));
                             if (choice === 'greying' && hash(seed * 3.3) > 0.5) {
                                 tint.lerp(grey, 0.5 * edge);
                             }
                         } else {
                             // Strand clumps stand out a little; the edge runs out to the skin.
-                            lift = part.t(x, v) * Math.pow(edge, 0.6) * (0.92 + 0.16 * strand) * (fit && fit.lift ? fit.lift : 1);
+                            lift = part.t(x, v) * Math.pow(edge, 0.6) * (0.8 + 0.4 * strand) * (fit && fit.lift ? fit.lift : 1);
                             tint = hairAt(strand, f, seed);
-                            // A soft boundary: towards the top edge the hair thins into the skin, strand by strand.
-                            const mix = smooth(0, part.fade, top - v) * (0.35 + 0.65 * smooth(0, 0.5, edge)) *
-                                (0.75 + 0.5 * hash(seed * 0.73));
+                            // A soft boundary: towards the top edge the hair thins into the skin, strand by strand
+                            // (from the border's last row, when it has one).
+                            const mix = Math.max(part.border ? 0.72 + 0.28 * smooth(0, part.fade, top - v) : part.ink || 0,
+                                smooth(0, part.fade,
+                                top - v) * (0.35 + 0.65 * smooth(0, 0.5, edge)) * (0.75 + 0.5 * hash(seed * 0.73)));
                             tint = skin.clone().multiplyScalar(0.96).lerp(tint, sat(mix));
                         }
                         const p = place(skinAt(X, v), v, x, lift);

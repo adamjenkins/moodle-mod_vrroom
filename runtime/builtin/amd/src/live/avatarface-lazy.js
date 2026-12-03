@@ -2122,6 +2122,14 @@ const softSpot = (ctx, x, y, rx, ry, base, colour, strength) => {
     }
 };
 
+/** Facial hair (avatarhair BEARDS) that grows between the nose and the mouth. */
+const BEARD_OVER_LIP = Object.freeze(['stubble', 'heavystubble', 'moustache', 'pencil', 'chevron', 'handlebar', 'walrus',
+    'horseshoe', 'goatee', 'vandyke', 'circle', 'boxed', 'full', 'long']);
+
+/** Facial hair that grows under the lower lip. */
+const BEARD_UNDER_LIP = Object.freeze(['stubble', 'heavystubble', 'soulpatch', 'goatee', 'vandyke', 'circle', 'boxed',
+    'full', 'long']);
+
 /**
  * Subtle shading of a face drawn on the skin: the eyes sit in soft sockets, the nose and the lower lip cast soft
  * shadows.
@@ -2134,14 +2142,18 @@ const drawShading = (ctx, env, c) => {
     const shade = mix(c.skin, '#2b1a12', 0.6);
     const s = env.feature.eye * unit(env);
     eyeCentres(env).forEach(([x, y]) => softSpot(ctx, x, y - 2 * s, 21 * s, 14 * s, c.skin, shade, 0.12));
-    if (pick(env, 'nose') !== 'none') {
+    // The face is drawn in front of the facial hair and the spots are opaque: none where the hair grows.
+    const beard = env.look && env.look.beard;
+    if (pick(env, 'nose') !== 'none' && BEARD_OVER_LIP.indexOf(beard) < 0) {
         const n = env.feature.nose * unit(env);
         const [nx, ny] = env.px(0, env.noseY);
         softSpot(ctx, nx, ny + 8 * n, 11 * n, 4.5 * n, c.skin, shade, 0.2);
     }
-    const m = env.feature.mouth * unit(env);
-    const [mx, my] = env.px(0, env.mouthY);
-    softSpot(ctx, mx, my + 13 * m, 13 * m, 4 * m, c.skin, shade, 0.12);
+    if (BEARD_UNDER_LIP.indexOf(beard) < 0) {
+        const m = env.feature.mouth * unit(env);
+        const [mx, my] = env.px(0, env.mouthY);
+        softSpot(ctx, mx, my + 13 * m, 13 * m, 4 * m, c.skin, shade, 0.12);
+    }
 };
 
 /**
@@ -2295,9 +2307,6 @@ const drawLines = (ctx, env, c) => {
     const [, ny] = env.px(0, env.noseY);
     const [, my] = env.px(0, env.mouthY);
     const eye = env.feature.eye * k;
-    // Deeper than the other skin lines, so the lines still read at a few metres.
-    ctx.strokeStyle = env.drawn ? mix(c.skin, '#1e100a', lightness(c.skin) > 0.45 ? 0.45 : 0.55) : c.shade;
-    ctx.lineWidth = (spec.width + 1.1) * k;
     ctx.lineCap = 'round';
     ctx.beginPath();
     spec.parts.forEach((part) => {
@@ -2334,6 +2343,19 @@ const drawLines = (ctx, env, c) => {
             }
         });
     });
+    if (env.drawn) {
+        // On the shaded face a line is a soft fold: a broad shade of the skin, then a narrower, deeper core (still
+        // reading at a few metres), never a drawn stroke.
+        const dark = lightness(c.skin) > 0.45 ? 1 : 1.2;
+        [[spec.width + 3.2, 0.12], [spec.width + 1.6, 0.22], [spec.width * 0.6 + 0.6, 0.34]].forEach(([w, depth]) => {
+            ctx.strokeStyle = mix(c.skin, '#1e100a', depth * dark);
+            ctx.lineWidth = w * k;
+            ctx.stroke();
+        });
+        return;
+    }
+    ctx.strokeStyle = c.shade;
+    ctx.lineWidth = (spec.width + 1.1) * k;
     ctx.stroke();
 };
 

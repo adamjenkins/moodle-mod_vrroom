@@ -4179,12 +4179,19 @@ test('accessories: bracelets and anklets ride the joints through a walk, and not
     }
 });
 
+/**
+ * Half the width of the widest drawn mouth (m), computed: avatarface MOUTH_SPECS teeth w 23 px times avatarmodel
+ * FEATURE.mouth 1.4, at FACE_WIDTH 192 px for SCREEN_WIDTH 0.15 m, is 0.025 m; with half its line, 0.026 m.
+ */
+const MOUTH_HALF_WIDTH = 0.026;
+
 test('every moustache sits between the nose base and the mouth line, on every head shape, layout and face style', () => {
     // The owner's bug (2026-11-28): after the face rebalance the moustaches sat on the mouth. Measured on the
     // facial hair's red vertices (a red beard, so the skin it fades into does not count; the face screen carries no
     // facial hair, so only the drawn face is measured):
-    // across the nose's width the top stays under the nose base; across the whole width the bottom stays
-    // above the mouth line's top (half a millimetre allowed at a drooping end).
+    // across the nose's width the top stays under the nose base; across the mouth's width the bottom stays
+    // above the mouth line's top (half a millimetre allowed). Beside the mouth a moustache's ends may come down round
+    // its corners into a beard (MAVR Moodle, faces round 2, 2026-12-03): they are not on the mouth.
     const wrong = [];
     const heads = CHOICES.head;
     const layouts = CHOICES.facelayout;
@@ -4205,7 +4212,9 @@ test('every moustache sits between the nose base and the mouth line, on every he
                         if (!(col.getX(i) > 0.15 && col.getY(i) < 0.45 * col.getX(i)) || y > -0.02) {
                             continue;
                         }
-                        bottom = Math.min(bottom, y);
+                        if (Math.abs(pos.getX(i)) < MOUTH_HALF_WIDTH) {
+                            bottom = Math.min(bottom, y);
+                        }
                         if (Math.abs(pos.getX(i)) < 0.025) {
                             top = Math.max(top, y);
                         }
@@ -5081,4 +5090,22 @@ test('faces: the drawn face is lit as the head is, and a beard on the chin drops
         globalThis.performance.now = real;
         lit.dispose();
     }
+});
+
+test('faces round 2: a full beard grows higher up the cheek than a boxed one, and a moustache alone has body', () => {
+    // MAVR Moodle (2026-12-03): "Boxed and full are nearly the same picture ... give the moustache-only style some body".
+    const top = (beard) => {
+        const {avatar} = build(design({beard, face: 'drawn', skin: 'light'}));
+        const box = new THREE.Box3().setFromPoints(headVertices(avatar, avatar.group.getObjectByName('beardlower')));
+        avatar.dispose();
+        return box.max.y;
+    };
+    const full = top('full');
+    const boxed = top('boxed');
+    assert.ok(full > boxed + 0.003, `full ${full.toFixed(4)} against boxed ${boxed.toFixed(4)}`);
+    const {avatar} = build(design({beard: 'moustache', face: 'drawn'}));
+    const size = new THREE.Box3().setFromPoints(headVertices(avatar, avatar.group.getObjectByName('beardface')))
+        .getSize(new THREE.Vector3());
+    assert.ok(size.y >= 0.008, 'the moustache is ' + size.y.toFixed(4) + ' m tall');
+    avatar.dispose();
 });
