@@ -36,7 +36,7 @@ import {SCHEMA, COLOURS, HAIR_COLOURS, SKIN_TONES, CHOICES, FLAGS, DEFAULT_APPEA
     RETIRED_OUTFITS, npcLook, FLY, flightLean, HOLD, holdWrist,
 } from '../../runtime/builtin/amd/src/live/avatarmodel-lazy.js';
 import {shoulderPoint, armDrop, armReach, flyingAnkle, FLY_LEGS, LEG, ARM_PARTS, LIMB_SIDES, shoulderLift, torsoRadiusAt,
-    TORSO_DEPTH}
+    TORSO_DEPTH, armRings}
     from '../../runtime/builtin/amd/src/live/avatarbody-lazy.js';
 import * as HANDS from '../../runtime/builtin/amd/src/live/avatarhands-lazy.js';
 import * as FACE from '../../runtime/builtin/amd/src/live/avatarface-lazy.js';
@@ -4645,6 +4645,21 @@ test('shoulders: each arm grows out of a root inside the torso, so no end of it 
     } finally {
         globalThis.performance.now = real;
     }
+});
+
+test('a hanging arm\'s shoulder bend follows the shoulder\'s slope down, with no shelf standing on it', () => {
+    // MAVR (2026-12-03, round 4): seated, arms forward, "a sharp triangular point sticks up and out of the shoulder line"
+    // where the arm root meets the torso's top. The bend stood up to 3 cm over the shoulder joint as a flat shelf.
+    const arm = (elbow, wrist) => armRings({shoulder: [0.2, 1.4, 0], elbow: elbow, wrist: wrist, thick: 1, stretch: 1,
+        forward: [0, 0, 1], inward: [-1, 0, 0], up: [0, 1, 0], hand: null});
+    const hanging = arm([0.21, 1.12, 0.02], [0.22, 0.87, 0.05]);
+    const raised = arm([0.24, 1.68, 0], [0.26, 1.94, 0]);
+    // The rings round the bend: after the closed end and the root.
+    const bend = (rings) => rings.slice(2, 5);
+    const over = Math.max(...bend(hanging).map((r) => r.c[1] + Math.max(r.rx, r.ry))) - 1.4;
+    assert.ok(over < 0.02, `the bend's top ${(over * 100).toFixed(1)} cm over the shoulder joint`);
+    // Only as the arm hangs: raised, the bend keeps its height (and the shoulder its round top).
+    bend(raised).forEach((r, i) => assert.ok(r.c[1] > bend(hanging)[i].c[1], `ring ${i + 2} lowered only when hanging`));
 });
 
 test('seated, a resting hand lies on the thigh, palm down, the fingers forwards', () => {

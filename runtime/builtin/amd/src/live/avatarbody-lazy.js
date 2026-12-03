@@ -609,7 +609,7 @@ export const LIMB_LOD = Object.freeze({far: 7, near: 6});
  */
 const ARM_SHAPE = Object.freeze({
     cap: 0.054,
-    upper: [[0, 0.054], [0.3, 0.05], [0.65, 0.047], [1, 0.044]],
+    upper: [[0, 0.054], [0.5, 0.0485], [1, 0.044]],
     elbow: 0.05,
     elbowmid: 0.0445,
     fore: [[0, 0.045], [0.3, 0.0435], [0.65, 0.039], [1, 0.0345]],
@@ -630,6 +630,12 @@ const ARM_SHAPE = Object.freeze({
     rootdown: 0.45,
     rootsize: 0.62,
     rootbend: 0.06,
+    // The rings round the shoulder's bend: how far along it, their radius (a share of the cap's), and how much of drop
+    // lowers them.
+    bend: [[0.3, 0.78, 0.6], [0.6, 0.92, 1], [0.85, 0.99, 0.4]],
+    // With the arm hanging, how far the bend lowers (m), so the deltoid follows the shoulder's slope down rather than
+    // standing on it as a shelf with a corner at its end (seen from a seated person's eyes).
+    drop: 0.02,
     // Where the arm takes the torso's shading (its normals), so the join shows no crease: from inside the torso out to
     // this far from its surface (m), and over which of the arm's rings.
     blend: 0.035,
@@ -638,6 +644,9 @@ const ARM_SHAPE = Object.freeze({
     flatx: [[0, 1], [0.5, 1.05], [1, 1.12]],
     flaty: [[0, 1], [0.5, 0.95], [1, 0.86]],
 });
+
+/** The upper arm's radius at the elbow end (m, before thickness). */
+const UPPER_END = ARM_SHAPE.upper[ARM_SHAPE.upper.length - 1][1];
 
 /**
  * The shape of the swept leg (m, before limbThickness): the hip's round cap, the thigh's outline, how far either side
@@ -1048,13 +1057,15 @@ export const armRings = (arm) => {
     const rootsize = cap * ARM_SHAPE.rootsize;
     ring(add(root, scale(inward, 0.004)), 0);
     ring(root, rootsize);
-    ring(bend(root, shoulder, b0, 0.45), cap * 0.94);
-    ring(bend(root, shoulder, b0, 0.78), cap * 0.99);
+    // Three rings round the bend (two left a corner in the shoulder's outline), lower as the arm hangs.
+    const up = arm.up || [0, 1, 0];
+    const drop = ARM_SHAPE.drop * k * Math.max(0, -(du[0] * up[0] + du[1] * up[1] + du[2] * up[2]));
+    ARM_SHAPE.bend.forEach(([t, r, w]) => ring(add(bend(root, shoulder, b0, t), scale(up, -drop * w)), cap * r));
     // A stretched arm is thinner all along (not only the forearm: that left a step at the elbow).
     const thin = k / Math.sqrt(arm.stretch || 1);
     ARM_SHAPE.upper.forEach(([s, r]) => ring(mix(b0, p0, s), r * (s === 0 ? k : thin)));
     [0.25, 0.5, 0.75].forEach((t) => {
-        const r = t === 0.5 ? ARM_SHAPE.elbowmid : ARM_SHAPE.upper[3][1] + (ARM_SHAPE.fore[0][1] - ARM_SHAPE.upper[3][1]) * t;
+        const r = t === 0.5 ? ARM_SHAPE.elbowmid : UPPER_END + (ARM_SHAPE.fore[0][1] - UPPER_END) * t;
         ring(bend(p0, elbow, p2, t), r * thin);
     });
     const hand = arm.hand;

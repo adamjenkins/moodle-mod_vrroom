@@ -566,9 +566,9 @@ const cloth = (kit, colour, map = null, extra = {}) => kit.bm(new kit.THREE.Mesh
 
 /**
  * How thick hanging cloth takes the legs to be (m before limbThickness, at the hip and the knee, and the share less at
- * the knee and the ankle): the swept legs at their fullest.
+ * the knee and the ankle), [standing, seated]: seated, the swept legs at their fullest.
  */
-const LEG_FILL = Object.freeze({thigh: 0.1, thightaper: 0.34, shin: 0.072, shintaper: 0.3});
+const LEG_FILL = Object.freeze({thigh: [0.078, 0.1], thightaper: [0.25, 0.34], shin: [0.058, 0.072], shintaper: [0.25, 0.3]});
 
 /**
  * Hanging cloth (a skirt, a kilt, a coat's tails) from the waist: a ring of columns, each as long
@@ -647,15 +647,21 @@ const hangingCloth = (kit, material, spec) => {
                 const hip = local(leg.hip);
                 const knee = local(leg.knee);
                 const ankle = local(leg.ankle);
-                // As thick as the swept legs at their fullest (avatarbody LEG_SHAPE: the thigh deeper than wide near the
-                // hip, the calf), so no thigh shows through.
+                // Seated, as thick as the swept legs at their fullest (avatarbody LEG_SHAPE: the thigh deeper than wide
+                // near the hip, the calf), so no thigh shows through; standing, slimmer, so a hem lies on the hips
+                // rather than standing out round them.
+                const fill = (pair) => pair[0] + (pair[1] - pair[0]) * seated;
+                const thigh = fill(LEG_FILL.thigh);
+                const thightaper = fill(LEG_FILL.thightaper);
+                const shin = fill(LEG_FILL.shin);
+                const shintaper = fill(LEG_FILL.shintaper);
                 for (let k = 0; k <= 6; k++) {
                     const f = k / 6;
                     samples.push([hip[0] + (knee[0] - hip[0]) * f, hip[1] + (knee[1] - hip[1]) * f,
-                        hip[2] + (knee[2] - hip[2]) * f, LEG_FILL.thigh * state.thick * (1 - LEG_FILL.thightaper * f)]);
+                        hip[2] + (knee[2] - hip[2]) * f, thigh * state.thick * (1 - thightaper * f)]);
                     if (k > 0) {
                         samples.push([knee[0] + (ankle[0] - knee[0]) * f, knee[1] + (ankle[1] - knee[1]) * f,
-                            knee[2] + (ankle[2] - knee[2]) * f, LEG_FILL.shin * state.thick * (1 - LEG_FILL.shintaper * f)]);
+                            knee[2] + (ankle[2] - knee[2]) * f, shin * state.thick * (1 - shintaper * f)]);
                     }
                 }
             });
