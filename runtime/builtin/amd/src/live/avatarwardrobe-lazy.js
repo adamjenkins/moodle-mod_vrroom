@@ -1224,9 +1224,15 @@ const footwear = (kit, spec) => {
     const ground = -FOOT.ankle;
     const back = length - FOOT.toe * (spec.length || 1);
     const middle = -(FOOT.toe * (spec.length || 1) - back) / 2;
-    const upper = new THREE.SphereGeometry(1, 16, 8, 0, TAU, 0, Math.PI * 0.5);
-    upper.scale(width, height, length / 2);
-    upper.translate(0, ground + sole, middle);
+    // On the plain shoe's last (avatarbody lastGeometry(), through the kit), or a rounded dome without it.
+    let upper;
+    if (typeof kit.lastGeometry === 'function') {
+        upper = kit.lastGeometry({width: width, height: height, length: length}, ground + sole, back);
+    } else {
+        upper = new THREE.SphereGeometry(1, 16, 8, 0, TAU, 0, Math.PI * 0.5);
+        upper.scale(width, height, length / 2);
+        upper.translate(0, ground + sole, middle);
+    }
     const collarheight = spec.collar || height * 0.8;
     const collar = new THREE.CylinderGeometry(width * (spec.collar ? 0.92 : 0.8), width * 0.92, collarheight, 12, 1, true);
     collar.translate(0, ground + sole + collarheight / 2 + (spec.collar ? 0.004 : height * 0.1), back * 0.1);

@@ -35,7 +35,8 @@ import {SCHEMA, COLOURS, HAIR_COLOURS, SKIN_TONES, CHOICES, FLAGS, DEFAULT_APPEA
     handTriangles, handGeometry, handHasCuff, gestureWeights, showsRay, restingHand, hatCover, faceHeights,
     RETIRED_OUTFITS, npcLook, FLY, flightLean, HOLD, holdWrist,
 } from '../../runtime/builtin/amd/src/live/avatarmodel-lazy.js';
-import {shoulderPoint, armDrop, armReach, flyingAnkle, FLY_LEGS, LEG} from '../../runtime/builtin/amd/src/live/avatarbody-lazy.js';
+import {shoulderPoint, armDrop, armReach, flyingAnkle, FLY_LEGS, LEG, ARM_PARTS, LIMB_SIDES, shoulderLift}
+    from '../../runtime/builtin/amd/src/live/avatarbody-lazy.js';
 import * as HANDS from '../../runtime/builtin/amd/src/live/avatarhands-lazy.js';
 import * as FACE from '../../runtime/builtin/amd/src/live/avatarface-lazy.js';
 import * as HAIR from '../../runtime/builtin/amd/src/live/avatarhair-lazy.js';
@@ -4459,10 +4460,12 @@ test('smoother limbs: one swept mesh per arm and leg, the joints rounded, the wr
         const end = HANDS.handWristEnd('natural');
         const inside = new THREE.Vector3(0, end.y, end.z).applyQuaternion(holder.quaternion).add(holder.position);
         const pos = arm.geometry.getAttribute('position');
-        const sides = pos.count / 21;
+        // The rings: one per part boundary; the last but one is the hand ring, the last closes the end.
+        const rings = ARM_PARTS.length + 1;
+        const sides = pos.count / rings;
         const ring = new THREE.Vector3();
         for (let k = 0; k < sides - 1; k++) {
-            ring.add(new THREE.Vector3().fromBufferAttribute(pos, 19 * sides + k));
+            ring.add(new THREE.Vector3().fromBufferAttribute(pos, (rings - 2) * sides + k));
         }
         ring.divideScalar(sides - 1);
         assert.ok(ring.distanceTo(inside) < 0.02, 'wrist into the palm ' + ring.distanceTo(inside).toFixed(3));
@@ -4477,7 +4480,7 @@ test('smoother limbs: one swept mesh per arm and leg, the joints rounded, the wr
         hand.onBeforeRender(null, null, far);
         at += 16.7;
         a.setPose(pose, 'vr');
-        assert.equal(arm.geometry.getAttribute('position').count, 21 * 9, 'the far arm has 8 sides');
+        assert.equal(arm.geometry.getAttribute('position').count, rings * (LIMB_SIDES.far + 1), 'the far arm has fewer sides');
         assert.equal(hand.geometry, handGeometry(THREE, 'natural', 1, true), 'the far hand');
         far.position.set(0, 1.5, 1);
         far.updateMatrixWorld(true);
@@ -4485,7 +4488,7 @@ test('smoother limbs: one swept mesh per arm and leg, the joints rounded, the wr
         hand.onBeforeRender(null, null, far);
         at += 16.7;
         a.setPose(pose, 'vr');
-        assert.equal(arm.geometry.getAttribute('position').count, 21 * 17, 'near again: 16 sides');
+        assert.equal(arm.geometry.getAttribute('position').count, rings * (LIMB_SIDES.near + 1), 'near again');
         assert.equal(hand.geometry, handGeometry(THREE, 'natural', 1), 'the near hand');
         // A costume's parts keep their own materials on the swept arm.
         a.setAppearance({...DEFAULT_APPEARANCE, outfit: 'police'});
@@ -4493,6 +4496,108 @@ test('smoother limbs: one swept mesh per arm and leg, the joints rounded, the wr
         a.setPose(pose, 'vr');
         const police = a.group.getObjectByName('rightarm');
         assert.ok(police.material.length === 6 && police.geometry.groups.length >= 1);
+        a.dispose();
+    } finally {
+        globalThis.performance.now = real;
+    }
+});
+
+/**
+ * A hand's wrist angles: the forearm (elbow to wrist) in the hand's own frame, as degrees of flex (towards the palm,
+ * + ) or extension (-), and of sideways bend.
+ *
+ * @param {Object} a The avatar.
+ * @param {string} side 'left' or 'right'.
+ * @returns {Object} {flex, side}
+ */
+const wristAngles = (a, side) => {
+    const holder = a.group.getObjectByName(side + 'hand').parent;
+    const elbow = a.group.getObjectByName(side + 'elbow').position;
+    const wrist = new THREE.Vector3(0, 0, 0.05).applyQuaternion(holder.quaternion).add(holder.position);
+    const f = wrist.clone().sub(elbow).normalize().applyQuaternion(holder.quaternion.clone().invert());
+    return {flex: Math.atan2(f.y, -f.z) * 180 / Math.PI, side: Math.atan2(f.x, -f.z) * 180 / Math.PI};
+};
+
+test('wrist limits: dances keep the wrist within 70° of bend and 30° sideways; a tracked hand is left alone', () => {
+    // MAVR (2026-12-03, round 2): "if any frame goes past about 70° flex or extension, or 30° sideways, clamp generated
+    // poses (never a tracked headset hand)". The robot dance folded the hand right back (180°) before.
+    const real = globalThis.performance.now;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    try {
+        ['robot', 'charleston', 'letters', 'macarena'].forEach((name) => {
+            at = 1000;
+            const a = createAvatar(THREE, {...DEFAULT_APPEARANCE}, {seed: 'wrist'});
+            const pose = {h: [0, 1.6, 0, 0, 0, 0, 1], l: null, r: null};
+            a.setGround(0);
+            a.setPose(pose, '3d');
+            const length = a.move(name);
+            assert.ok(length > 0, name);
+            for (let t = 0; t <= length; t += 33) {
+                at = 1000 + t;
+                a.setPose(pose, '3d');
+                ['left', 'right'].forEach((side) => {
+                    const w = wristAngles(a, side);
+                    assert.ok(Math.abs(w.flex) <= 71, `${name} ${side} @${t}: bend ${w.flex.toFixed(0)}`);
+                    assert.ok(Math.abs(w.side) <= 31, `${name} ${side} @${t}: sideways ${w.side.toFixed(0)}`);
+                });
+            }
+            a.dispose();
+        });
+        // A headset's hand bent far back stays where the controller puts it.
+        at = 1000;
+        const a = createAvatar(THREE, {...DEFAULT_APPEARANCE}, {seed: 'tracked'});
+        const back = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 1.9);
+        const pose = {h: [0, 1.6, 0, 0, 0, 0, 1], l: null, r: [0.2, 1.2, -0.45, back.x, back.y, back.z, back.w]};
+        for (let i = 0; i < 60; i++) {
+            at += 16.7;
+            a.setPose(pose, 'vr');
+        }
+        a.group.updateMatrixWorld(true);
+        assert.ok(Math.abs(wristAngles(a, 'right').flex) > 80, 'tracked: ' + wristAngles(a, 'right').flex.toFixed(0));
+        a.dispose();
+    } finally {
+        globalThis.performance.now = real;
+    }
+});
+
+test('shoulder lift: the collar bone rises only with the upper arm raised', () => {
+    const up = [0, 1, 0];
+    const shoulder = [0.2, 1.4, 0];
+    assert.equal(shoulderLift(shoulder, [0.22, 1.12, 0], up), 0, 'arm down');
+    assert.equal(shoulderLift(shoulder, [0.48, 1.4, 0], up), 0, 'arm level');
+    assert.equal(shoulderLift(shoulder, [0.2, 1.68, 0], up), 1, 'arm straight up');
+    const half = shoulderLift(shoulder, [0.4, 1.6, 0], up);
+    assert.ok(half > 0 && half < 1, 'part way: ' + half);
+    assert.equal(shoulderLift(shoulder, shoulder, up), 0, 'no length');
+});
+
+test('fingers during a wave: spread while it plays, relaxed after', () => {
+    // MAVR (2026-12-03, round 2): fingers "spread on a wave"; a fourth morph target, spread.
+    const real = globalThis.performance.now;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    try {
+        assert.equal(HAND_SHAPES.spread, 3);
+        const a = createAvatar(THREE, {...DEFAULT_APPEARANCE}, {seed: 'spread'});
+        const pose = {h: [0, 1.6, 0, 0, 0, 0, 1], l: null, r: null};
+        a.setPose(pose, '3d');
+        const length = a.move('wave');
+        assert.ok(length > 0);
+        let most = 0;
+        for (let t = 0; t <= length; t += 33) {
+            at = 1000 + t;
+            a.setPose(pose, '3d');
+            const hand = a.group.getObjectByName('righthand');
+            most = Math.max(most, hand.morphTargetInfluences[HAND_SHAPES.spread]);
+        }
+        assert.ok(most > 0.3, 'spread while waving: ' + most.toFixed(2));
+        for (let t = 0; t < 3000; t += 33) {
+            at += 33;
+            a.setPose(pose, '3d');
+        }
+        const after = a.group.getObjectByName('righthand').morphTargetInfluences[HAND_SHAPES.spread];
+        assert.ok(after < 0.05, 'relaxed after: ' + after.toFixed(2));
         a.dispose();
     } finally {
         globalThis.performance.now = real;

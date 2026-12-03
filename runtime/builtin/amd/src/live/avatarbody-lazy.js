@@ -101,7 +101,7 @@ export const LEG = Object.freeze({
 });
 
 /** The shin's outline (a calf): [height from the knee down in shin lengths, radius in shin radii]. */
-const CALF = Object.freeze([[0, 1.0], [0.12, 1.06], [0.3, 1.08], [0.55, 0.9], [0.8, 0.72], [1, 0.67]]);
+const CALF = Object.freeze([[0, 1.0], [0.12, 1.05], [0.3, 1.07], [0.55, 0.9], [0.8, 0.66], [1, 0.6]]);
 
 /** How far behind the hip each standing ankle is (m). */
 const FOOT_BACK = 0.02;
@@ -132,6 +132,17 @@ export const flyingAnkle = (hip, side) => {
 
 /** Shoe sizes (m): half width, height of the upper, length, how far the toe is ahead of the ankle, sole thickness. */
 export const SHOE = Object.freeze({width: 0.05, height: 0.068, length: 0.25, toe: 0.175, sole: 0.022});
+
+/**
+ * The last a plain shoe is made on (lastGeometry()), from the heel (0) to the toe (1): half widths and heights in the
+ * shoe's (outlineAt()), and where the heel and the toe begin to round off.
+ */
+const LAST = Object.freeze({
+    width: [[0, 0.66], [0.2, 0.78], [0.45, 0.9], [0.66, 1.0], [0.82, 0.92], [1, 0.7]],
+    height: [[0, 0.9], [0.18, 1.0], [0.36, 0.98], [0.55, 0.72], [0.75, 0.5], [1, 0.42]],
+    heel: 0.14,
+    toe: 0.8,
+});
 
 /** The width of the capsule body, the body the limb thicknesses are for (m). */
 const CAPSULE_RADIUS = 0.18;
@@ -166,7 +177,9 @@ export const restPole = (side) => {
 const KNEE_POLE = Object.freeze([-0.12, 0, -1]);
 
 /** Neck: radius and how far it reaches into the head and the body (m). */
-const NECK = Object.freeze({radius: 0.056, overlap: 0.03});
+const NECK = Object.freeze({radius: 0.056, overlap: 0.03,
+    // Its outline, a unit tube from its foot (y -0.5, inside the body) to its top: [radius in neck radii, y].
+    flare: [[1.24, -0.5], [1.17, -0.4], [1.08, -0.28], [1.02, -0.16], [1.0, -0.04], [1.0, 0.5]]});
 
 /**
  * Seated: how far forwards the feet stand from the hips (in thigh lengths), how far apart (m, added
@@ -176,19 +189,23 @@ export const SEAT = Object.freeze({reach: 0.95, apart: 0.02, drop: 0.96});
 
 /**
  * The torso's outline, bottom to top, for the lathe: [radius in body radii, height in half body
- * heights from the body's centre]. A rounded seat between the legs, hips, a narrower waist, a chest,
- * shoulders wider than the waist and a rounded top round the neck.
+ * heights from the body's centre]. A seat rounded in under the hips (the thighs come out from under
+ * it), the hips at the widest (between the waist and the hips no wider than before, so shirt hems
+ * still cover them), a narrower waist, a chest, shoulders wider than the waist and a slope from the
+ * shoulders up to the neck (the trapezius) rather than a dome. Above 0.93 it is as it was, so collars
+ * and ties sit where they did.
  */
 export const TORSO = Object.freeze([
-    [0, -0.99], [0.62, -0.985], [0.86, -0.95], [0.95, -0.84], [0.96, -0.62], [0.91, -0.38], [0.84, -0.16],
-    [0.86, 0.06], [0.94, 0.3], [1.0, 0.5], [1.01, 0.64], [0.92, 0.78], [0.7, 0.9], [0.42, 0.975], [0, 1.0],
+    [0, -0.99], [0.4, -0.982], [0.66, -0.958], [0.84, -0.91], [0.94, -0.83], [0.965, -0.7], [0.948, -0.56],
+    [0.905, -0.4], [0.84, -0.2], [0.83, -0.06], [0.88, 0.1], [0.95, 0.3], [1.0, 0.5], [1.015, 0.62], [0.99, 0.72],
+    [0.91, 0.81], [0.78, 0.872], [0.63, 0.922], [0.5, 0.955], [0.42, 0.975], [0.22, 0.993], [0, 1.0],
 ]);
 
 /** The torso is a little flatter front to back than side to side. */
 export const TORSO_DEPTH = 0.82;
 
 /** Lathe segments round the torso. */
-const TORSO_SEGMENTS = 36;
+const TORSO_SEGMENTS = 40;
 
 /** Where the top (the body colour) meets the hips (the legwear), in half body heights: the belt. */
 export const WAIST = -0.3;
@@ -574,10 +591,13 @@ export const lapPoint = (body) => {
 };
 
 /**
- * Sides round a swept limb (createSweep()): near the camera, and beyond LIMB_LOD.far metres (it comes back to the near
- * mesh inside LIMB_LOD.near, so it does not flicker at the edge).
+ * Sides round a swept arm (createSweep()): near the camera, and beyond LIMB_LOD.far metres (it comes back to the near
+ * mesh inside LIMB_LOD.near, so it does not flicker at the edge). A leg is wider, so it has more (LEG_SIDES).
  */
-export const LIMB_SIDES = Object.freeze({near: 16, far: 8});
+export const LIMB_SIDES = Object.freeze({near: 20, far: 8});
+
+/** Sides round a swept leg, near and far (as LIMB_SIDES). */
+export const LEG_SIDES = Object.freeze({near: 24, far: 10});
 
 /** Distances (m) from the camera where a limb changes to the far mesh, and back (createSweep()). */
 export const LIMB_LOD = Object.freeze({far: 7, near: 6});
@@ -592,10 +612,21 @@ const ARM_SHAPE = Object.freeze({
     upper: [[0, 0.054], [0.3, 0.05], [0.65, 0.047], [1, 0.044]],
     elbow: 0.05,
     elbowmid: 0.0445,
-    fore: [[0, 0.045], [0.3, 0.0435], [0.65, 0.038], [1, 0.0335]],
+    fore: [[0, 0.045], [0.3, 0.0435], [0.65, 0.039], [1, 0.0345]],
     wristbend: 0.012,
-    cuff: [0.031, 0.03],
-    wrist: [0.029, 0.0225],
+    // The sleeve's end: its band, and the edge standing off the wrist (radius before flattening, m), how far before the
+    // wrist it ends, and how thick its edge is.
+    cuff: [0.0335, 0.034],
+    sleeveend: 0.02,
+    edge: 0.0025,
+    // The wrist's skin (the narrowest of the forearm, narrower than the hand): across the palm and from its back to the
+    // palm side, inside the sleeve, at the bend and where it meets the hand.
+    wrist: [0.0262, 0.0182],
+    // A raised arm's shoulder: how far up and in it lifts (m, the collar bone), and how much of the cap's depth goes. The
+    // cap is a shallow dome (its depth over its radius), so it meets the slope of the shoulders instead of standing on it.
+    lift: [0.028, 0.024],
+    liftcap: 0.5,
+    capdepth: 0.6,
     // Wider across the palm than through it, the more towards the wrist: [share along the forearm, rx / r] and ry / r.
     flatx: [[0, 1], [0.5, 1.05], [1, 1.12]],
     flaty: [[0, 1], [0.5, 0.95], [1, 0.86]],
@@ -607,10 +638,15 @@ const ARM_SHAPE = Object.freeze({
  */
 const LEG_SHAPE = Object.freeze({
     cap: 0.086,
-    thigh: [[0, 0.088], [0.35, 0.08], [0.7, 0.07], [1, 0.0635]],
+    thigh: [[0, 0.09], [0.35, 0.082], [0.7, 0.07], [1, 0.061]],
     knee: 0.07,
-    kneemid: 0.0615,
+    kneemid: 0.0585,
     below: 0.022,
+    // Front to back over side to side along the shin (the calf deeper than wide, the ankle wider than deep), and how far
+    // the calf's ring sits behind the bone (in radii): [share down the shin, depth, back].
+    shin: [[0, 1.02, 0], [0.15, 1.1, 0.1], [0.35, 1.14, 0.14], [0.6, 1.0, 0.08], [0.82, 0.86, 0.02], [1, 0.82, 0]],
+    // The thigh a little deeper than wide near the hip, and its ring a little forward (the front of the thigh).
+    thighdepth: [[0, 1.06, -0.04], [0.5, 1.04, -0.03], [1, 0.96, 0]],
 });
 
 /**
@@ -730,9 +766,10 @@ const ringFrames = (rings, reference, twist) => {
  * @param {string} name The mesh's name.
  * @param {number[]} parts Per segment (one fewer than the rings), its material slot.
  * @param {number} slots How many material slots.
+ * @param {Object} sides {near, far}: sides round the limb near and far (LIMB_SIDES, LEG_SIDES).
  * @returns {Object} {mesh, geometries, setMaterials(list), due(), bound(points, pad), set(rings), dispose()}
  */
-export const createSweep = (THREE, name, parts, slots) => {
+export const createSweep = (THREE, name, parts, slots, sides = LIMB_SIDES) => {
     const count = parts.length + 1;
     const build = (sides) => {
         const geometry = new THREE.BufferGeometry();
@@ -762,8 +799,8 @@ export const createSweep = (THREE, name, parts, slots) => {
         geometry.boundingBox = new THREE.Box3();
         return {geometry: geometry, sides: sides, cos: [], sin: []};
     };
-    const near = build(LIMB_SIDES.near);
-    const far = build(LIMB_SIDES.far);
+    const near = build(sides.near);
+    const far = build(sides.far);
     [near, far].forEach((g) => {
         for (let k = 0; k <= g.sides; k++) {
             g.cos.push(Math.cos(k / g.sides * Math.PI * 2));
@@ -955,18 +992,20 @@ export const armRings = (arm) => {
     const f = Math.min(ARM_SHAPE.elbow * k, lu * 0.3, lv * 0.3);
     const p0 = sub(elbow, scale(du, f));
     const p2 = add(elbow, scale(dv, f));
-    // The cap: half a ball round the shoulder joint.
+    // The cap: half a ball round the shoulder joint, shallower on a raised arm (it would hang under the armpit).
     const cap = ARM_SHAPE.cap * k;
+    const depth = cap * ARM_SHAPE.capdepth * (1 - ARM_SHAPE.liftcap * clamp(Number(arm.lift) || 0, 0, 1));
     [90, 66, 44, 22].forEach((deg) => {
         const a = deg * Math.PI / 180;
-        ring(sub(shoulder, scale(du, cap * Math.sin(a))), cap * Math.cos(a));
+        ring(sub(shoulder, scale(du, depth * Math.sin(a))), cap * Math.cos(a));
     });
-    ARM_SHAPE.upper.forEach(([s, r]) => ring(mix(shoulder, p0, s), r * k));
+    // A stretched arm is thinner all along (not only the forearm: that left a step at the elbow).
+    const thin = k / Math.sqrt(arm.stretch || 1);
+    ARM_SHAPE.upper.forEach(([s, r]) => ring(mix(shoulder, p0, s), r * (s === 0 ? k : thin)));
     [0.25, 0.5, 0.75].forEach((t) => {
         const r = t === 0.5 ? ARM_SHAPE.elbowmid : ARM_SHAPE.upper[3][1] + (ARM_SHAPE.fore[0][1] - ARM_SHAPE.upper[3][1]) * t;
-        ring(bend(p0, elbow, p2, t), r * k);
+        ring(bend(p0, elbow, p2, t), r * thin);
     });
-    const thin = k / Math.sqrt(arm.stretch || 1);
     const hand = arm.hand;
     const into = hand ? hand.along : dv;
     const g = Math.min(ARM_SHAPE.wristbend * k, lv * 0.1);
@@ -980,14 +1019,27 @@ export const armRings = (arm) => {
         const [fx, fy] = flat(share);
         ring(at, r * thin * fx, r * thin * fy);
     });
-    // The cuff to the wrist, and the wrist bending round into the hand.
+    // The sleeve's end: its band, then an edge with a thickness standing off the wrist (no edge where the cuff is bare
+    // skin, as a short sleeve's), then the narrow wrist bending round into the hand.
     const [cx, cy] = flat(0.93);
-    ring(sub(wrist, scale(dv, ARM.cufflength * 0.55)), ARM_SHAPE.cuff[0] * k * cx, ARM_SHAPE.cuff[0] * k * cy);
+    const [wx, wy] = ARM_SHAPE.wrist;
+    const end = sub(wrist, scale(dv, ARM_SHAPE.sleeveend));
+    if (arm.lip === false) {
+        // A bare forearm below a shorter sleeve: the sleeve ends where the forearm does (its edge, the step in to the
+        // skin), and the skin narrows on to the wrist.
+        ring(add(cuffstart, scale(dv, ARM_SHAPE.edge * 0.6)), wx * k * 1.2 * cx / 1.12, wy * k * 1.2 * cy / 0.86);
+        ring(sub(wrist, scale(dv, ARM.cufflength * 0.6)), wx * k * 1.14, wy * k * 1.12);
+        ring(end, wx * k * 1.06, wy * k * 1.04);
+    } else {
+        ring(sub(wrist, scale(dv, ARM.cufflength * 0.55)), ARM_SHAPE.cuff[0] * k * cx, ARM_SHAPE.cuff[0] * k * cy);
+        ring(end, ARM_SHAPE.cuff[1] * k * cx, ARM_SHAPE.cuff[1] * k * cy);
+        ring(add(end, scale(dv, ARM_SHAPE.edge)), wx * k * 1.02, wy * k * 1.02);
+    }
     const q0 = sub(wrist, scale(dv, g));
     const q2 = add(wrist, scale(into, g));
-    ring(q0, ARM_SHAPE.cuff[1] * k * cx, ARM_SHAPE.cuff[1] * k * cy);
-    ring(bend(q0, wrist, q2, 0.5), ARM_SHAPE.wrist[0] * k, ARM_SHAPE.wrist[1] * k);
-    ring(q2, ARM_SHAPE.wrist[0] * k * 0.97, ARM_SHAPE.wrist[1] * k * 0.88);
+    ring(q0, wx * k, wy * k);
+    ring(bend(q0, wrist, q2, 0.5), wx * k * 1.01, wy * k * 0.98);
+    ring(q2, wx * k * 1.04, wy * k * 0.93);
     if (hand) {
         ring(hand.centre, hand.rx, hand.ry);
         ring(add(hand.centre, scale(into, 0.004)), 0);
@@ -1000,8 +1052,11 @@ export const armRings = (arm) => {
     return rings;
 };
 
-/** The material slot of each segment of a swept arm: 0 shoulder, 1 upper, 2 elbow, 3 fore, 4 cuff, 5 wrist. */
-export const ARM_PARTS = Object.freeze([0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5]);
+/**
+ * The material slot of each segment of a swept arm: 0 shoulder, 1 upper, 2 elbow, 3 fore, 4 cuff (the sleeve's band
+ * and its edge), 5 wrist (the skin from under the sleeve into the hand).
+ */
+export const ARM_PARTS = Object.freeze([0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5, 5, 5]);
 
 /**
  * The rings of a swept leg: the hip's cap, the thigh, the rounded knee, the shin with its calf, and on below the ankle
@@ -1023,28 +1078,63 @@ export const legRings = (leg) => {
     const p0 = sub(knee, scale(du, f));
     const p2 = add(knee, scale(dv, f));
     const cap = LEG_SHAPE.cap * k;
+    // [ring, depth, how far back] for shaping after the frames are known.
+    const shaped = [];
     [90, 62, 34].forEach((deg) => {
         const a = deg * Math.PI / 180;
         ring(sub(hip, scale(du, cap * Math.sin(a))), cap * Math.cos(a));
     });
-    LEG_SHAPE.thigh.forEach(([s, r]) => ring(mix(hip, p0, s), r * k));
+    LEG_SHAPE.thigh.forEach(([s, r]) => {
+        ring(mix(hip, p0, s), r * k);
+        shaped.push([rings.length - 1, outlineAt(LEG_SHAPE.thighdepth.map(([a, d]) => [a, d]), s),
+            outlineAt(LEG_SHAPE.thighdepth.map(([a, , b]) => [a, b]), s)]);
+    });
     [0.25, 0.5, 0.75].forEach((t) => {
         const r = t === 0.5 ? LEG_SHAPE.kneemid : LEG_SHAPE.thigh[3][1] + (LEG.shinradius - LEG_SHAPE.thigh[3][1]) * t;
         ring(bend(p0, knee, p2, t), r * k);
     });
-    // The shin, from the end of the knee's bend to the ankle, in the calf's outline (CALF, by the distance from the knee).
+    // The shin, from the end of the knee's bend to the ankle, in the calf's outline (CALF, by the distance from the knee):
+    // the calf deeper than wide and behind the bone, the ankle slim.
     [0, 0.15, 0.35, 0.6, 0.82, 1].forEach((share) => {
         const at = mix(p2, ankle, share);
         ring(at, outlineAt(CALF, length(sub(at, knee)) / Math.max(1e-6, lv)) * LEG.shinradius * k);
+        shaped.push([rings.length - 1, outlineAt(LEG_SHAPE.shin.map(([a, d]) => [a, d]), share),
+            outlineAt(LEG_SHAPE.shin.map(([a, , b]) => [a, b]), share)]);
     });
     ring(add(ankle, scale(dv, LEG_SHAPE.below)), LEG.shinend * k * 0.9);
     ring(add(ankle, scale(dv, LEG_SHAPE.below + 0.006)), 0);
     ringFrames(rings, leg.forward, null);
+    // The u axis faces forwards: rx is the depth (front to back); a ring with back > 0 moves behind the bone.
+    shaped.forEach(([i, depth, back]) => {
+        const r = rings[i];
+        const along = r.rx;
+        r.c = sub(r.c, scale(r.u, back * along));
+        r.rx = along * depth;
+    });
     return rings;
 };
 
 /** The material slot of each segment of a swept leg: 0 hip, 1 thigh, 2 knee, 3 shin, 4 ankle. */
 export const LEG_PARTS = Object.freeze([0, 0, 0, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 3, 4, 4]);
+
+/**
+ * How far a shoulder lifts (the collar bone) for where its upper arm points: none with the upper arm level or below,
+ * all of it with the upper arm straight up.
+ *
+ * @param {number[]} shoulder [x, y, z].
+ * @param {number[]} elbow [x, y, z] (solved without the lift).
+ * @param {number[]} up The body's up (unit).
+ * @returns {number} 0..1
+ */
+export const shoulderLift = (shoulder, elbow, up) => {
+    const toward = sub(elbow, shoulder);
+    const l = length(toward);
+    if (l < 1e-6) {
+        return 0;
+    }
+    const t = clamp((dot(toward, up) / l - 0.2) / 0.7, 0, 1);
+    return t * t * (3 - 2 * t);
+};
 
 /**
  * Create the upper body of one avatar: the neck and two arms.
@@ -1063,8 +1153,9 @@ export const createUpperBody = (THREE, materials) => {
         geometries.push(geometry);
         return geometry;
     };
-    // The neck: an open unit tube along +Y (length 1, centred), sized per frame. The arms are swept (createSweep()).
-    const tube = keep(new THREE.CylinderGeometry(1, 1, 1, 18, 1, true));
+    // The neck: an open unit tube along +Y (length 1, centred), sized per frame, flaring at its foot into the slope of the
+    // shoulders. The arms are swept (createSweep()).
+    const tube = keep(new THREE.LatheGeometry(NECK.flare.map(([r, y]) => new THREE.Vector2(r, y)), 20));
 
     let mats = {};
     const mesh = (geometry, name) => {
@@ -1166,8 +1257,9 @@ export const createUpperBody = (THREE, materials) => {
      * @param {number} thick limbThickness().
      * @param {number} yaw The body's yaw.
      * @param {Object|null} given The hand (update() state hands) or null.
+     * @param {number} lift How far the shoulder is lifted (0..1, shoulderLift()).
      */
-    const sweepArm = (arm, shoulder, wrist, solved, thick, yaw, given) => {
+    const sweepArm = (arm, shoulder, wrist, solved, thick, yaw, given, lift) => {
         const hand = given && length(sub(solved.wrist, wrist)) <= 0.01 ? given : null;
         const wristmaterial = hand ? hand.material || null : null;
         if (wristmaterial !== arm.wrist) {
@@ -1176,7 +1268,8 @@ export const createUpperBody = (THREE, materials) => {
         }
         if (arm.sweep.due()) {
             arm.sweep.set(armRings({shoulder: shoulder, elbow: solved.elbow, wrist: solved.wrist, thick: thick,
-                stretch: solved.stretch, forward: bodyPoint([0, 0, 0], yaw, [0, 0, -1]), hand: hand}));
+                stretch: solved.stretch, forward: bodyPoint([0, 0, 0], yaw, [0, 0, -1]), hand: hand, lift: lift,
+                lip: (mats.cuff || mats.accent) !== mats.skin}));
         } else {
             arm.sweep.bound(hand ? [shoulder, solved.elbow, solved.wrist, hand.centre] : [shoulder, solved.elbow, solved.wrist],
                 ARM_SHAPE.cap * thick);
@@ -1210,7 +1303,9 @@ export const createUpperBody = (THREE, materials) => {
          *     to the lap, seated), tilt (radians, a move's sideways tilt added to the idle one), poles:
          *     [left, right] each [x, y, z] in the body's frame (where the elbow points) or null, hands: [left,
          *     right] each {centre (where the wrist ends inside the palm), along (unit, into the hand), across (unit,
-         *     across the palm), rx, ry (m), material (the hand's)} or null: the wrist bends into that hand (optional)}
+         *     across the palm), rx, ry (m), material (the hand's)} or null: the wrist bends into that hand (optional),
+         *     limit: (side, elbow) => that hand turned about its wrist, or null as it is (optional: once the elbow is
+         *     solved, the caller may keep the wrist's bend within limits)}
          */
         update(state) {
             const head = state.head;
@@ -1234,7 +1329,7 @@ export const createUpperBody = (THREE, materials) => {
                 const sign = arm.side === 0 ? -1 : 1;
                 const sp = shoulderPoint(body, idle.rise);
                 const turn = walkTwist(state.gait || null) * (1 - lap);
-                const shoulder = frame([sign * -sp[0] * Math.cos(turn), sp[1], sign * sp[0] * Math.sin(turn)]);
+                let shoulder = frame([sign * -sp[0] * Math.cos(turn), sp[1], sign * sp[0] * Math.sin(turn)]);
                 const given = state.poles ? state.poles[arm.side] : null;
                 const local = Array.isArray(given) && given.length === 3 ? given : restPole(arm.side);
                 const pole = sub(bodyPoint([0, 0, 0], yaw, local), [0, 0, 0]);
@@ -1247,9 +1342,23 @@ export const createUpperBody = (THREE, materials) => {
                     wrist = frame(mix([sign * (Math.abs(sp[0]) + 0.075), sp[1] - armDrop(), -0.02 - forward],
                         [sign * -lp[0], lp[1] + 0.04, lp[2] + 0.06], lap));
                 }
-                const solved = solveArm(shoulder, wrist, ARM.upper, ARM.fore, pole);
+                // A raised upper arm lifts its shoulder up and in (the collar bone), so the arm still rises from the torso.
+                let solved = solveArm(shoulder, wrist, ARM.upper, ARM.fore, pole);
+                const lift = shoulderLift(shoulder, solved.elbow, sub(frame([0, 1, 0]), frame([0, 0, 0])));
+                if (lift > 0) {
+                    const inward = sub(frame([0, sp[1], 0]), shoulder);
+                    const across = length(inward);
+                    shoulder = add(shoulder, add(scale(sub(frame([0, 1, 0]), frame([0, 0, 0])), ARM_SHAPE.lift[0] * thick * lift),
+                        across > 1e-6 ? scale(inward, ARM_SHAPE.lift[1] * thick * lift / across) : [0, 0, 0]));
+                    solved = solveArm(shoulder, wrist, ARM.upper, ARM.fore, pole);
+                }
                 const stretch = solved.stretch;
-                sweepArm(arm, shoulder, wrist, solved, thick, yaw, state.hands ? state.hands[arm.side] || null : null);
+                let hand = state.hands ? state.hands[arm.side] || null : null;
+                if (hand && typeof state.limit === 'function') {
+                    // The caller may turn the hand about the wrist now the elbow is known (its wrist limits).
+                    hand = state.limit(arm.side, solved.elbow) || hand;
+                }
+                sweepArm(arm, shoulder, wrist, solved, thick, yaw, hand, lift);
                 place(arm.shoulder, shoulder, ARM.shoulderradius * thick);
                 lay(arm.upper, shoulder, solved.elbow, ARM.upperradius * thick);
                 place(arm.elbow, solved.elbow, ARM.elbowradius * thick);
@@ -1282,6 +1391,55 @@ export const createUpperBody = (THREE, materials) => {
 };
 
 /**
+ * A shoe's upper on a last: from the heel to the toe, narrow at the heel, widest across the ball of the foot, a rounded
+ * toe; high round the ankle, the instep sloping down to a low toe box; its sides nearly upright. Open below (on the sole).
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} size {width, height, length, toe} (m), as SHOE.
+ * @param {number} base Height of its bottom (the top of the sole).
+ * @param {number} back How far the heel is behind the ankle (m).
+ * @returns {Object} THREE.BufferGeometry
+ */
+export const lastGeometry = (THREE, size, base, back) => {
+    const along = 18;
+    const round = 14;
+    const positions = [];
+    const index = [];
+    for (let i = 0; i <= along; i++) {
+        const u = i / along;
+        const z = back - u * size.length;
+        // The plan (half width) and the height along the foot; both close round at the heel and the toe.
+        const w = outlineAt(LAST.width, u);
+        const h = outlineAt(LAST.height, u);
+        let end = 1;
+        if (u < LAST.heel) {
+            end = Math.sqrt(Math.max(0, 1 - Math.pow((LAST.heel - u) / LAST.heel, 2)));
+        } else if (u > LAST.toe) {
+            end = Math.sqrt(Math.max(0, 1 - Math.pow((u - LAST.toe) / (1 - LAST.toe), 2)));
+        }
+        for (let k = 0; k <= round; k++) {
+            const a = Math.PI * k / round;
+            const c = Math.cos(a);
+            const sn = Math.sin(a);
+            // Squarer than an ellipse: upright sides, a flatter top.
+            const x = Math.sign(c) * Math.pow(Math.abs(c), 0.7) * w * size.width * end;
+            const y = Math.pow(sn, 0.8) * h * size.height * (0.35 + 0.65 * end);
+            positions.push(x, base + y, z);
+            if (i < along && k < round) {
+                const p = i * (round + 1) + k;
+                const q = p + round + 1;
+                index.push(p, q, p + 1, p + 1, q, q + 1);
+            }
+        }
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setIndex(index);
+    geometry.computeVertexNormals();
+    return geometry;
+};
+
+/**
  * A shoe as geometries, in the foot's frame: the ankle at the origin, the sole at y = -LEG.ankle,
  * the toe towards -Z. A rounded upper and a heel collar over a sole a little wider and longer.
  *
@@ -1293,9 +1451,7 @@ export const shoeGeometry = (THREE, size = SHOE) => {
     const groundy = -LEG.ankle;
     const back = size.length - size.toe;
     const middle = -(size.toe - back) / 2;
-    const upper = new THREE.SphereGeometry(1, 24, 10, 0, Math.PI * 2, 0, Math.PI * 0.5);
-    upper.scale(size.width, size.height, size.length / 2);
-    upper.translate(0, groundy + size.sole, middle);
+    const upper = lastGeometry(THREE, size, groundy + size.sole, back);
     const collar = new THREE.CylinderGeometry(size.width * 0.8, size.width * 0.9, size.height * 0.8, 18, 1, true);
     collar.translate(0, groundy + size.sole + size.height * 0.5, back * 0.1);
     // The sole: its edge rounded into the tread below (not a flat slab seen from below), closed top and bottom.
@@ -1390,7 +1546,7 @@ export const createLowerBody = (THREE, materials) => {
         const foot = new THREE.Group();
         foot.name = n + 'foot';
         group.add(foot);
-        const sweep = createSweep(THREE, n + 'leg', LEG_PARTS, 5);
+        const sweep = createSweep(THREE, n + 'leg', LEG_PARTS, 5, LEG_SIDES);
         group.add(sweep.mesh);
         return {
             side: side,

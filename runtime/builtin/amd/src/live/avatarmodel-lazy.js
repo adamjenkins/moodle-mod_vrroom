@@ -126,7 +126,7 @@ import * as WARDROBE from 'vrroomruntime_builtin/live/avatarwardrobe-lazy';
 import * as MOTION from 'vrroomruntime_builtin/live/avatarmotion-lazy';
 import * as HANDS from 'vrroomruntime_builtin/live/avatarhands-lazy';
 import * as ACC from 'vrroomruntime_builtin/live/avataraccessory-lazy';
-import {torsoRadiusAt, limbThickness, TORSO_DEPTH, WAIST, restPole} from 'vrroomruntime_builtin/live/avatarbody-lazy';
+import {torsoRadiusAt, limbThickness, TORSO_DEPTH, WAIST, restPole, lastGeometry} from 'vrroomruntime_builtin/live/avatarbody-lazy';
 
 /** Schema name of the appearance document. */
 export const SCHEMA = 'vrroom-avatar/1';
@@ -1630,6 +1630,18 @@ export const HAND_SHAPES = HANDS.HAND_SHAPES;
 /** Gesture codes of a pose's g (as live/codec.js GESTURES; this module has no imports). */
 const GESTURE_CODES = Object.freeze({open: 0, point: 1, grip: 2, pinch: 3});
 
+/**
+ * Fingers in a move or a gesture (handLife()): the grip's weight at rest and per m/s of the hand's speed, the most, the
+ * fastest speed counted (m/s), how fast the speed is followed (s), and the spread of a wave.
+ */
+const FINGER_LIFE = Object.freeze({rest: 0.06, perspeed: 0.14, most: 0.32, top: 3, ease: 0.15, spread: 0.85});
+
+/**
+ * How far a wrist may bend in a pose made here (a move, a gesture, a fidget, holding; never a tracked hand): towards the
+ * palm or the back of the hand, and sideways (radians).
+ */
+const WRIST_LIMIT = Object.freeze({flex: 70 * Math.PI / 180, side: 30 * Math.PI / 180});
+
 /** Size of the styled hands relative to life size (a little over: they are seen across a room, but arms reach them). */
 const HAND_SCALE = 1.0;
 
@@ -2007,9 +2019,9 @@ export const createAvatar = (THREE, appearance, options) => {
         pulse.visible = false;
         holder.add(pulse);
         // Mesh, its shared materials, the morph weights shown, ray opacity, last amount, pulse start.
-        return {side: side, holder: holder, mesh: null, shared: [], style: 'sphere', weights: [0, 0, 0], ray: ray,
+        return {side: side, holder: holder, mesh: null, shared: [], style: 'sphere', weights: [0, 0, 0, 0], ray: ray,
             raymaterial: raymaterial, rayopacity: 0, pulse: pulse, pulsematerial: pulsematerial, amount: 0, pulsestart: null,
-            immersive: false};
+            immersive: false, last: null, speed: 0, wristfold: 0};
     });
     let handclock = null;
 
@@ -2914,6 +2926,7 @@ export const createAvatar = (THREE, appearance, options) => {
         bt: (texture) => keep(built.textures, texture),
         hairCoversEars: hairCoversEars,
         torsoRadius: (y) => torsoRadiusAt(BODIES[bodyshape] || BODIES.capsule, y),
+        lastGeometry: (size, base, back) => lastGeometry(THREE, size, base, back),
         mixHex: mixHex, rgba: rgba, colours: COLOURS, haircolours: HAIR_COLOURS, skintones: SKIN_TONES,
         consts: Object.assign({HEAD_RADIUS: HEAD_RADIUS, HEAD_HALF: HEAD_HALF, EYE_X: EYE_X, EYE_Y: EYE_Y, NOSE_Y: NOSE_Y,
             MOUSTACHE_Y: MOUSTACHE_Y, MOUTH_Y: MOUTH_Y, SCREEN_WIDTH: SCREEN_WIDTH, SCREEN_HEIGHT: SCREEN_HEIGHT,
@@ -3884,7 +3897,7 @@ export const createAvatar = (THREE, appearance, options) => {
             hand.mesh = mesh;
             hand.shared = shared;
             hand.style = known;
-            hand.weights = [0, 0, 0];
+            hand.weights = [0, 0, 0, 0];
             hand.raymaterial.color.set(mixHex(accenthex, '#ffffff', 0.6));
             hand.pulsematerial.color.set(mixHex(accenthex, '#ffffff', 0.4));
         });
@@ -3908,6 +3921,11 @@ export const createAvatar = (THREE, appearance, options) => {
     const holdturn = new THREE.Quaternion();
     const holdfacing = new THREE.Vector3();
     const holdpalm = new THREE.Vector3();
+    // Scratch for limitWrist().
+    const limitwrist = new THREE.Vector3();
+    const limitfore = new THREE.Vector3();
+    const limitwant = new THREE.Vector3();
+    const limitturn = new THREE.Quaternion();
     const minusz = new THREE.Vector3(0, 0, -1);
 
     // Scratch vectors for a hand's distance from the camera (dressHands()).
@@ -3959,7 +3977,8 @@ export const createAvatar = (THREE, appearance, options) => {
         } else if (hand.distance < HANDS.HAND_LOD.near && hand.mesh.geometry !== hand.near) {
             hand.mesh.geometry = hand.near;
         }
-        shapeHand(hand, placed.code, placed.amount, dt > 0 && !fresh ? 1 - Math.exp(-dt / HAND_BLEND) : 1);
+        shapeHand(hand, placed.code, placed.amount, dt > 0 && !fresh ? 1 - Math.exp(-dt / HAND_BLEND) : 1,
+            handLife(hand, immersive, dt));
         handRayAndPulse(hand, immersive, placed.code, placed.amount, visibility, at, dt);
     }
 
@@ -4605,15 +4624,43 @@ export const createAvatar = (THREE, appearance, options) => {
     }
 
     /**
+     * The fingers of a hand that is not tracked, while a move or a gesture plays: they curl a little more the faster the
+     * hand goes (they trail), and spread on a wave. Tracked hands, still hands and reduced motion: none.
+     *
+     * @param {Object} hand Hand entry (its holder placed this frame).
+     * @param {boolean} immersive The peer is in VR, MR or AR.
+     * @param {number} dt Seconds since the hands were last placed.
+     * @returns {Object} {curl (the grip's weight, 0..1), spread (0..1)}
+     */
+    function handLife(hand, immersive, dt) {
+        const p = hand.holder.position;
+        const speed = hand.last && dt > 0 ? Math.min(FINGER_LIFE.top, p.distanceTo(hand.last) / dt) : 0;
+        hand.last = (hand.last || new THREE.Vector3()).copy(p);
+        hand.speed += (speed - hand.speed) * (dt > 0 ? 1 - Math.exp(-dt / FINGER_LIFE.ease) : 1);
+        if (immersive || reducedMotion() || (!dance && !gesture)) {
+            return {curl: 0, spread: 0};
+        }
+        const waving = (gesture && gesture.name === 'wave') || (dance && dance.name === 'wave');
+        return {curl: waving ? 0 : Math.min(FINGER_LIFE.most, FINGER_LIFE.rest + hand.speed * FINGER_LIFE.perspeed),
+            spread: waving ? FINGER_LIFE.spread : 0};
+    }
+
+    /**
      * Blend the hand's shape towards the gesture's.
      *
      * @param {Object} hand Hand entry.
      * @param {number} code Gesture code.
      * @param {number} amount Gesture amount.
      * @param {number} blend Share of the way to go this frame (1: at once).
+     * @param {Object|null} life handLife(): the curl and spread of a moving hand, or null.
      */
-    function shapeHand(hand, code, amount, blend) {
-        const target = gestureWeights(code, amount);
+    function shapeHand(hand, code, amount, blend, life = null) {
+        const target = gestureWeights(code, amount).concat([0]);
+        if (life && code === GESTURE_CODES.open) {
+            // A moving hand that is not tracked: the fingers curl a little with its speed, and spread on a wave.
+            target[1] = Math.max(target[1], life.curl);
+            target[3] = life.spread;
+        }
         hand.weights = hand.weights.map((w, i) => w + (target[i] - w) * blend);
         if (hand.mesh.morphTargetInfluences) {
             hand.weights.forEach((w, i) => {
@@ -4831,6 +4878,56 @@ export const createAvatar = (THREE, appearance, options) => {
     }
 
     /**
+     * Keep a hand posed here (a move, a gesture, a fidget, holding) within how far a wrist bends (WRIST_LIMIT), against
+     * its forearm as just solved: the hand turns about its wrist, which stays where it was, so the arm still reaches the
+     * same point. A tracked hand is the person's own and is never changed (the caller does not ask for one).
+     *
+     * @param {Object} hand Hand entry (its holder placed).
+     * @param {number[]} elbow The arm's elbow this frame [x, y, z] (room).
+     * @returns {boolean} Whether the hand was turned.
+     */
+    function limitWrist(hand, elbow) {
+        if (!hand.holder.visible || !hand.mesh) {
+            return false;
+        }
+        const q = hand.holder.quaternion;
+        const wrist = limitwrist.copy(hand.holder.position).add(handWrist(hand, false));
+        limitfore.set(wrist.x - elbow[0], wrist.y - elbow[1], wrist.z - elbow[2]);
+        if (limitfore.lengthSq() < 1e-8) {
+            return false;
+        }
+        // The forearm in the hand's frame: straight on, it runs along the fingers (-Z); bent towards the palm, it comes
+        // up out of the back (+Y).
+        limitfore.normalize().applyQuaternion(limitturn.copy(q).invert());
+        let ahead = -limitfore.z;
+        let up = limitfore.y;
+        if (ahead < 0.05) {
+            // Folded back past a right angle: which way is unclear. Keep the way it was held at the limit last frame (so
+            // a fold that wavers about straight back does not flip the hand from one limit to the other), else a wrist
+            // folds towards the palm.
+            ahead = 0.05;
+            if (hand.wristfold) {
+                up = hand.wristfold * Math.max(Math.abs(up), 0.3);
+            } else if (Math.abs(up) < 0.3 && Math.abs(limitfore.x) < 0.3) {
+                up = 1;
+            }
+        }
+        const flex = Math.atan2(up, ahead);
+        const side = Math.atan2(limitfore.x, ahead);
+        const bentflex = Math.max(-WRIST_LIMIT.flex, Math.min(WRIST_LIMIT.flex, flex));
+        const bentside = Math.max(-WRIST_LIMIT.side, Math.min(WRIST_LIMIT.side, side));
+        hand.wristfold = bentflex === flex ? 0 : Math.sign(bentflex);
+        if (bentflex === flex && bentside === side) {
+            return false;
+        }
+        limitwant.set(Math.tan(bentside), Math.tan(bentflex), -1).normalize();
+        // Turn the hand so the forearm lies at the limit in its frame: q' = q * (want → forearm).
+        q.multiply(limitturn.setFromUnitVectors(limitwant, limitfore));
+        hand.holder.position.copy(wrist).sub(handWrist(hand, false));
+        return true;
+    }
+
+    /**
      * Where the arm's wrist ends inside a hand's palm (avatarbody createUpperBody() hands), so it bends into the hand.
      *
      * @param {Object} hand Hand entry (its holder placed).
@@ -4912,6 +5009,8 @@ export const createAvatar = (THREE, appearance, options) => {
             lap: seatweight,
             tilt: tilt,
             poles: armpoles,
+            // A hand posed here bends at its wrist only so far, against the elbow just solved (never a tracked hand).
+            limit: immersive ? null : (side, elbow) => (limitWrist(hands[side], elbow) ? wristEnd(hands[side]) : null),
         });
         if (lowerbody) {
             lowerbody.update({
