@@ -28,19 +28,22 @@ namespace mod_vrroom\local\packages;
  * - a JSON chunk larger than MAX_JSON (PHP decodes it whole).
  * It counts what the advice on phones and headsets is about (package_limits::ADVICE, never a refusal): triangles,
  * draw calls (mesh primitives used by nodes), nodes, animation clips and keyframes, and each embedded image's size
- * (from its PNG or JPEG header) and its decoded memory.
+ * (from its PNG, JPEG or WebP header) and its decoded memory.
  *
  * @package    mod_vrroom
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 final class glb_inspector {
-    /** @var string[] Extensions a GLB may require: the ones three.js r186 reads without a decoder. */
+    /**
+     * @var string[] Extensions a GLB may require: the ones three.js r186's GLTFLoader reads without a decoder (WebP
+     *     textures are decoded by the browser, as any picture).
+     */
     public const ALLOWED_EXTENSIONS = [
         'KHR_materials_clearcoat', 'KHR_materials_dispersion', 'KHR_materials_emissive_strength', 'KHR_materials_ior',
         'KHR_materials_iridescence', 'KHR_materials_sheen', 'KHR_materials_specular', 'KHR_materials_transmission',
         'KHR_materials_unlit', 'KHR_materials_volume', 'KHR_materials_anisotropy', 'KHR_texture_transform',
-        'KHR_mesh_quantization', 'KHR_lights_punctual',
+        'KHR_mesh_quantization', 'KHR_lights_punctual', 'EXT_texture_webp',
     ];
 
     /** @var array Compressed formats the viewer has no decoder for: extension => how to export without it. */
@@ -277,7 +280,7 @@ final class glb_inspector {
     }
 
     /**
-     * The embedded images' sizes from their PNG or JPEG headers, and the memory they take decoded (RGBA, with mips).
+     * The embedded images' sizes from their PNG, JPEG or WebP headers, and the memory they take decoded (RGBA, with mips).
      *
      * @param array $gltf The JSON.
      * @param resource $handle The open file.
@@ -302,7 +305,7 @@ final class glb_inspector {
             $head = (string)fread($handle, min($length, 65536));
             $size = image_header::size($head);
             if ($size === null) {
-                $result['errors'][] = "has a picture that is not a PNG or JPEG image. In the file: images[{$i}]";
+                $result['errors'][] = "has a picture that is not a PNG, JPEG or WebP image. In the file: images[{$i}]";
                 continue;
             }
             $result['stats']['images'][] = $size;

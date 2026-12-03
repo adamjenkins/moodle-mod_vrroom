@@ -124,6 +124,12 @@ JavaScript; `vrroomruntime_builtin` 2026120201). The release string is unchanged
   stored as `[]`, which the editor read as not physical), and a task's "Use an object" list names floor plates, so a
   "press the plate" task can be made.
 
+### Fixed
+
+- Models with WebP textures (glTF `EXT_texture_webp`, which the viewer always showed) are accepted in room and world
+  packages and model uploads, and WebP pictures in room packages: a world that walks through a bundled room with WebP
+  textures (such as the Town square of the rooms pack) no longer exports as a file its own import refuses.
+
 ## [0.2.5] - 2026-12-02
 
 Version 2026120200 (the bundled `vrroomruntime_builtin` 0.2.5 too; the other sub-plugins are unchanged).

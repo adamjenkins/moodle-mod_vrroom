@@ -30,6 +30,7 @@ use mod_vrroom\local\scene\environment_registry;
 #[\PHPUnit\Framework\Attributes\CoversClass(package_reader::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(package_store::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(glb_inspector::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(image_header::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(room_exporter::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(package_form::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(licences::class)]
@@ -482,6 +483,76 @@ final class package_test extends \advanced_testcase {
         $errors = glb_inspector::inspect($path)['errors'];
         $this->assertCount(1, $errors);
         $this->assertStringContainsString('re-export without it', $errors[0]);
+    }
+
+    /**
+     * The first bytes of a lossless WebP (VP8L) image of a size: its header, as image_header reads it.
+     *
+     * @param int $width
+     * @param int $height
+     * @return string
+     */
+    public static function webp_head(int $width, int $height): string {
+        $chunk = "\x2f" . pack('V', ($width - 1) | (($height - 1) << 14)) . str_repeat("\0", 11);
+        return 'RIFF' . pack('V', 4 + 8 + strlen($chunk)) . 'WEBP' . 'VP8L' . pack('V', strlen($chunk)) . $chunk;
+    }
+
+    public function test_webp_pictures_read(): void {
+        // Lossless (VP8L), and lossy (VP8) and extended (VP8X) headers.
+        $this->assertSame(['width' => 300, 'height' => 17, 'mime' => 'image/webp'],
+            image_header::size(self::webp_head(300, 17)));
+        $vp8 = 'RIFF' . pack('V', 30) . 'WEBP' . 'VP8 ' . pack('V', 18) . "\0\0\0" . "\x9d\x01\x2a" . pack('vv', 640, 480);
+        $this->assertSame(['width' => 640, 'height' => 480, 'mime' => 'image/webp'], image_header::size($vp8));
+        $vp8x = 'RIFF' . pack('V', 30) . 'WEBP' . 'VP8X' . pack('V', 10) . "\0\0\0\0"
+            . substr(pack('V', 4095), 0, 3) . substr(pack('V', 2047), 0, 3);
+        $this->assertSame(['width' => 4096, 'height' => 2048, 'mime' => 'image/webp'], image_header::size($vp8x));
+        $this->assertNull(image_header::size('RIFF' . pack('V', 30) . 'WEBP' . 'ALPH' . str_repeat("\0", 20)));
+        // A real one, where PHP can write WebP.
+        if (function_exists('imagewebp')) {
+            $image = imagecreatetruecolor(33, 21);
+            ob_start();
+            imagewebp($image);
+            $this->assertSame(['width' => 33, 'height' => 21, 'mime' => 'image/webp'], image_header::size((string)ob_get_clean()));
+        }
+    }
+
+    public function test_webp_textures_accepted(): void {
+        // A model whose picture is WebP and which requires EXT_texture_webp: three.js reads it with the browser's own
+        // decoder, as the bundled rooms of vrroomenv_rooms do.
+        $webp = self::webp_head(64, 32);
+        $bin = $webp . str_repeat("\0", (4 - strlen($webp) % 4) % 4);
+        $json = json_encode(['asset' => ['version' => '2.0'], 'extensionsUsed' => ['EXT_texture_webp'],
+            'extensionsRequired' => ['EXT_texture_webp'], 'buffers' => [['byteLength' => strlen($bin)]],
+            'bufferViews' => [['buffer' => 0, 'byteOffset' => 0, 'byteLength' => strlen($webp)]],
+            'images' => [['bufferView' => 0, 'mimeType' => 'image/webp']]]);
+        $json .= str_repeat(' ', (4 - strlen($json) % 4) % 4);
+        $path = make_request_directory() . '/webp.glb';
+        file_put_contents($path, pack('a4VV', 'glTF', 2, 28 + strlen($json) + strlen($bin))
+            . pack('VV', strlen($json), 0x4E4F534A) . $json . pack('VV', strlen($bin), 0x004E4942) . $bin);
+        $inspected = glb_inspector::inspect($path);
+        $this->assertSame([], $inspected['errors']);
+        $this->assertSame([['width' => 64, 'height' => 32, 'mime' => 'image/webp']], $inspected['stats']['images']);
+        // Anything else that is not a picture is still refused.
+        $other = make_request_directory() . '/gif.glb';
+        file_put_contents($other, str_replace($webp, str_pad('GIF89a', strlen($webp), "\0"), (string)file_get_contents($path)));
+        $this->assertStringContainsString('not a PNG, JPEG or WebP image', implode("\n", glb_inspector::inspect($other)['errors']));
+    }
+
+    public function test_every_installed_room_exports_as_its_import_reads(): void {
+        // Every bundled room on the site (mod_vrroom's and any room pack's, such as vrroomenv_rooms with WebP
+        // textures) is written as a package that the package reader takes: an export never writes what its import
+        // refuses.
+        $this->resetAfterTest();
+        $rooms = array_filter(array_keys(environment_registry::get_all()),
+            fn($key) => str_contains($key, '/') && !str_starts_with($key, environment_registry::PACKAGE_PREFIX));
+        $this->assertNotEmpty($rooms);
+        foreach ($rooms as $key) {
+            [$pack, $room] = explode('/', $key, 2);
+            $out = make_request_directory() . '/room.vrpack';
+            $this->assertTrue(room_exporter::export($pack, $room, $out)['ok'], $key);
+            $read = package_reader::read($out, make_request_directory());
+            $this->assertTrue($read['ok'], $key . ': ' . json_encode($read['errors']));
+        }
     }
 
     public function test_store_library_copy_and_room(): void {

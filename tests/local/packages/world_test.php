@@ -263,6 +263,69 @@ final class world_test extends \advanced_testcase {
         $this->assert_world($second, $secondcontext);
     }
 
+    public function test_world_with_a_pack_room_round_trips(): void {
+        global $DB;
+        // A world whose room is a room pack's (vrroomenv_rooms's Town square: a model with WebP textures) exports as
+        // a file its own import takes, into another activity.
+        if (!environment_registry::raw_pack_room('rooms', 'town-square')) {
+            $this->markTestSkipped('vrroomenv_rooms is not installed');
+        }
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$first, $firstcontext] = $this->activity();
+        $this->assertTrue(world_importer::import($this->world(), $first, $firstcontext, 2, true)['ok']);
+        $row = array_values($DB->get_records('vrroom_scenes', ['vrroomid' => $first->id], 'sortorder, id'))[0];
+        $scene = json_decode($row->scenejson, true);
+        $scene['environment'] = ['type' => 'pack', 'pack' => 'rooms', 'room' => 'town-square'];
+        $DB->set_field('vrroom_scenes', 'scenejson', json_encode($scene), ['id' => $row->id]);
+
+        $out = make_request_directory() . '/town.vrpack';
+        $export = world_exporter::export((int)$first->id, $out);
+        $this->assertTrue($export['ok'], $export['message']);
+        $read = world_reader::read($out, make_request_directory());
+        $this->assertTrue($read['ok'], json_encode($read['errors']));
+        [$second, $secondcontext] = $this->activity();
+        $result = world_importer::import($out, $second, $secondcontext, 2, true);
+        $this->assertTrue($result['ok'], json_encode($result['errors']));
+        $this->assertCount(2, instance_manager::get_scenes((int)$second->id));
+    }
+
+    public function test_webp_model_in_a_world_reads(): void {
+        // The same without the room pack: the café's model given a WebP picture that it requires (EXT_texture_webp).
+        $this->resetAfterTest();
+        $read = world_reader::read($this->world(function (\ZipArchive $zip): void {
+            $zip->addFromString('rooms/annex/room.glb', self::with_webp((string)$zip->getFromName('rooms/annex/room.glb')));
+        }), make_request_directory());
+        $this->assertTrue($read['ok'], json_encode($read['errors']));
+    }
+
+    /**
+     * A GLB with one more picture, a WebP one, which it requires (EXT_texture_webp). Read and written as arrays, so
+     * empty JSON objects become lists: fine for the readers, which never draw it.
+     *
+     * @param string $glb The model's bytes (a JSON chunk, then a BIN chunk).
+     * @return string The changed model.
+     */
+    private static function with_webp(string $glb): string {
+        $jsonlength = unpack('V', substr($glb, 12, 4))[1];
+        $gltf = json_decode(substr($glb, 20, $jsonlength), true);
+        $binat = 20 + $jsonlength;
+        $bin = substr($glb, $binat + 8, unpack('V', substr($glb, $binat, 4))[1]);
+        $chunk = "\x2f" . pack('V', 127 | (63 << 14)) . str_repeat("\0", 11);
+        $webp = 'RIFF' . pack('V', 4 + 8 + strlen($chunk)) . 'WEBP' . 'VP8L' . pack('V', strlen($chunk)) . $chunk;
+        $gltf['bufferViews'][] = ['buffer' => 0, 'byteOffset' => strlen($bin), 'byteLength' => strlen($webp)];
+        $gltf['images'][] = ['bufferView' => count($gltf['bufferViews']) - 1, 'mimeType' => 'image/webp'];
+        foreach (['extensionsUsed', 'extensionsRequired'] as $list) {
+            $gltf[$list] = array_values(array_unique(array_merge($gltf[$list] ?? [], ['EXT_texture_webp'])));
+        }
+        $bin .= $webp . str_repeat("\0", (4 - strlen($webp) % 4) % 4);
+        $gltf['buffers'][0]['byteLength'] = strlen($bin);
+        $json = json_encode($gltf, JSON_UNESCAPED_SLASHES);
+        $json .= str_repeat(' ', (4 - strlen($json) % 4) % 4);
+        return pack('a4VV', 'glTF', 2, 28 + strlen($json) + strlen($bin)) . pack('VV', strlen($json), 0x4E4F534A) . $json
+            . pack('VV', strlen($bin), 0x004E4942) . $bin;
+    }
+
     public function test_added_world_gets_new_ids(): void {
         $this->resetAfterTest();
         $this->setAdminUser();

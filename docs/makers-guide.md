@@ -168,6 +168,8 @@ Models are glTF binary files (`.glb`), in metres, with +Y up.
     compression).
   - KTX2 (Basis) textures: re-export with PNG or JPEG textures (`gltf-transform png in.glb out.glb`, or Blender's glTF
     export with images as "JPEG" or "PNG").
+- **Textures are PNG, JPEG or WebP.** WebP textures (`EXT_texture_webp`, e.g. `gltf-transform webp in.glb out.glb`)
+  are smaller to download and are shown as they are.
 - **Names matter.** The parts students point at, cut and take apart are the model's **nodes** (Blender's objects), by
   name. Animations are **clips** (Blender's actions), by name. Give them clear names before exporting.
 - **An exhibit's origin** is the middle of its base, on the floor; its front faces +Z (towards the viewer).

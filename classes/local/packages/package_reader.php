@@ -30,7 +30,7 @@ use mod_vrroom\local\sim\registry as sim_registry;
  * 2. its entries, from the central directory only: their names (no path tricks, only known folders), no links or
  *    encryption, allowed types, compression ratios (zip bombs);
  * 3. extraction, one entry at a time, streamed and counted (a zip that lies about sizes is stopped);
- * 4. each file by its own bytes: GLB (glb_inspector), PNG or JPEG (header only), JSON, Markdown and licence text
+ * 4. each file by its own bytes: GLB (glb_inspector), PNG, JPEG or WebP (header only), JSON, Markdown and licence text
  *    (plain, no HTML);
  * 5. package.json: its own keys, then the room through VR room's own room checks (environment_registry), every
  *    text key present in one of the files in lang/ (any language).
@@ -74,8 +74,8 @@ final class package_reader {
         'LICENSE', 'CREDITS.md'];
 
     /** @var array Allowed extensions => the kind of check. */
-    public const TYPES = ['glb' => 'glb', 'jpg' => 'image', 'jpeg' => 'image', 'png' => 'image', 'json' => 'json',
-        'md' => 'text'];
+    public const TYPES = ['glb' => 'glb', 'jpg' => 'image', 'jpeg' => 'image', 'png' => 'image', 'webp' => 'image',
+        'json' => 'json', 'md' => 'text'];
 
     /** @var array Errors so far: [{file, key, message}]. */
     private array $errors = [];
@@ -360,7 +360,7 @@ final class package_reader {
                 case 'image':
                     $size = image_header::size((string)file_get_contents($file, false, null, 0, 65536));
                     if ($size === null) {
-                        $this->fail($name, '', 'is not a PNG or JPEG image (by its contents, whatever its name)');
+                        $this->fail($name, '', 'is not a PNG, JPEG or WebP image (by its contents, whatever its name)');
                     } else if (max($size['width'], $size['height']) > package_limits::ADVICE['texture']) {
                         $this->advise($name, '', "is {$size['width']} × {$size['height']} pixels; past "
                             . package_limits::ADVICE['texture'] . ' pixels on its longer side some phones and headsets show '
