@@ -80,7 +80,7 @@ test('a seat\'s floor is its approach\'s height (seats.js seatOf)', () => {
     seats.setRoom(new THREE.Group(), {seats: [
         {name: 'chairs_1', position: [-3, 0.47, 1.2], yaw: 90, approach: [-2.4, 0, 1.2]},
         {name: 'window_seat_2', position: [3.55, 3.3, -4.2], yaw: 0, approach: [3.55, 2.8, -3.6]}]});
-    assert.deepEqual(seats.seatOf(1), {position: [-3, 0.47, 1.2], yaw: 90, floor: 0});
+    assert.deepEqual(seats.seatOf(1), {position: [-3, 0.47, 1.2], yaw: 90, floor: 0, back: false, wide: false});
     assert.equal(seats.seatOf(2).floor, 2.8);
     assert.equal(seats.seatOf(3), null);
 });
@@ -204,13 +204,15 @@ test('See yourself sits the own avatar at its table, gives it idle life and lets
     const element = {addEventListener: noop, removeEventListener: noop, classList: {toggle: noop}, setAttribute: noop};
     const layer = {watchSelf: (a) => watched.push(a)};
     const view = createSelfView(THREE, {camera: new THREE.PerspectiveCamera(), canvas: element, stage: null, button: null,
-        scene: {add: noop}, seatOf: () => ({position: [0, 0.45, 0], yaw: 0, floor: 0, table: {top: 0.75, near: 0.35}}),
+        scene: {add: noop}, seatOf: () => ({position: [0, 0.45, 0], yaw: 0, floor: 0, table: {top: 0.75, near: 0.35},
+            back: true, wide: false}),
         look: () => ({yaw: 0, pitch: 0}), obstacles: () => [], isXr: () => false,
         loadModel: () => Promise.resolve({createAvatar: () => avatar}), selflook: {}, name: 'Me', avatars: () => layer});
     view.setSeated(true);
     view.toggle();
     await wait();
-    assert.deepEqual(avatar.calls.find((c) => c[0] === 'sit')[1].table, {top: 0.75, near: 0.35});
+    const sat = avatar.calls.find((c) => c[0] === 'sit')[1];
+    assert.deepEqual([sat.table, sat.back, sat.wide], [{top: 0.75, near: 0.35}, true, false]);
     assert.deepEqual(idle, [true]);
     assert.deepEqual(watched, [avatar]);
     view.dispose();
@@ -220,4 +222,39 @@ test('See yourself sits the own avatar at its table, gives it idle life and lets
     await wait();
     assert.equal(plain.avatar.calls.find((c) => c[0] === 'sit')[1].table, undefined);
     plain.view.dispose();
+});
+
+test('a seat\'s backrest and a wide seat are found; a chair\'s arms, a post or a wall far behind are not', () => {
+    // A chair facing +z: seat top at 0.45 (0.45 wide), backrest 0.1 m behind rising to 0.9.
+    const room = withBox([0.45, 0.04, 0.45], [0, 0.43, 0]);
+    withBox([0.45, 0.45, 0.03], [0, 0.675, -0.12], room);
+    // A bench 1.6 m long, no back.
+    withBox([1.6, 0.04, 0.4], [5, 0.43, 0], room);
+    // An armchair: a 0.5 m seat with arms 0.2 m higher at either side, a back.
+    withBox([0.5, 0.04, 0.5], [10, 0.43, 0], room);
+    withBox([0.1, 0.25, 0.5], [9.7, 0.55, 0], room);
+    withBox([0.1, 0.25, 0.5], [10.3, 0.55, 0], room);
+    withBox([0.7, 0.5, 0.05], [10, 0.7, -0.2], room);
+    // A stool with a single thin post behind, and a stool by a wall 0.6 m behind.
+    withBox([0.35, 0.04, 0.35], [15, 0.43, 0], room);
+    withBox([0.03, 0.6, 0.03], [15, 0.7, -0.15], room);
+    withBox([0.35, 0.04, 0.35], [20, 0.43, 0], room);
+    withBox([2, 2, 0.1], [20, 1, -0.65], room);
+    // A sofa turned to face +x (yaw 90): 1.8 m long, its back 0.25 m behind.
+    withBox([0.6, 0.04, 1.8], [25, 0.43, 0], room);
+    withBox([0.1, 0.5, 1.8], [24.75, 0.7, 0], room);
+    const seats = seatsIn(room, [
+        {name: 'chair', position: [0, 0.45, 0], yaw: 0, approach: [0, 0, 0.6]},
+        {name: 'bench', position: [5, 0.45, 0], yaw: 0, approach: [5, 0, 0.6]},
+        {name: 'armchair', position: [10, 0.45, 0], yaw: 0, approach: [10, 0, 0.6]},
+        {name: 'post', position: [15, 0.45, 0], yaw: 0, approach: [15, 0, 0.6]},
+        {name: 'wall', position: [20, 0.45, 0], yaw: 0, approach: [20, 0, 0.6]},
+        {name: 'sofa', position: [25, 0.45, 0], yaw: 90, approach: [25.6, 0, 0]}]);
+    const shape = (n) => [seats.seatOf(n).back, seats.seatOf(n).wide];
+    assert.deepEqual(shape(1), [true, false], 'chair');
+    assert.deepEqual(shape(2), [false, true], 'bench');
+    assert.deepEqual(shape(3), [true, false], 'armchair');
+    assert.deepEqual(shape(4), [false, false], 'a post');
+    assert.deepEqual(shape(5), [false, false], 'a wall far behind');
+    assert.deepEqual(shape(6), [true, true], 'sofa');
 });
