@@ -4881,3 +4881,136 @@ test('seated at ease: the chest turns a little after the head, the legs keep the
         globalThis.performance.now = real;
     }
 });
+
+test('seated at ease, round 2: the ways fit the seat, and differ in the trunk, the legs and the feet', () => {
+    // MAVR Moodle (2026-12-03): "Everyone is still bolt upright and square ... Legs and feet barely vary".
+    const names = Array.from({length: 40}, (v, i) => 'w' + i);
+    const seen = (place) => new Set(names.flatMap((n) => [0, 90000, 180000, 270000].map((t) =>
+        MOTION.seatPostureAt(MOTION.seedOf(n), t, place, false).to.name)));
+    const plain = seen({});
+    assert.ok(!plain.has('back') && !plain.has('hip') && !plain.has('table'), 'no backrest, wide seat or table: ' + [...plain]);
+    assert.ok(seen({back: true}).has('back'), 'with a backrest, leaning back');
+    assert.ok(seen({wide: true}).has('hip'), 'on a wide seat, a hand on it');
+    assert.ok(plain.size >= 5, 'at least five ways on a plain seat: ' + [...plain]);
+    const real = globalThis.performance.now;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    try {
+        const measure = (way) => {
+            const a = createAvatar(THREE, {...DEFAULT_APPEARANCE}, {seed: 'r2'});
+            a.setGround(0);
+            a.sit({position: [0, 0.46, 0], yaw: 0, ground: 0, back: true, wide: true, way: way,
+                table: {top: 0.74, near: 0.3}});
+            const pose = {h: [0, 1.26, 0, 0, 0, 0, 1], l: null, r: null};
+            for (let i = 0; i < 120; i++) {
+                at += 16.7;
+                a.setPose(pose, '3d');
+            }
+            a.group.updateMatrixWorld(true);
+            const W = (n) => a.group.getObjectByName(n).getWorldPosition(new THREE.Vector3());
+            const hand = (sd) => a.group.getObjectByName(sd + 'hand').parent.getWorldPosition(new THREE.Vector3());
+            const out = {ls: W('leftshoulder'), rs: W('rightshoulder'), lh: W('lefthip'), rh: W('righthip'),
+                lk: W('leftknee'), rk: W('rightknee'), la: W('leftankle'), ra: W('rightankle'), lhand: hand('left'),
+                rhand: hand('right')};
+            // The trunk's lean: the shoulders' middle ahead (-z) of the hips' middle, over the trunk's height.
+            const top = out.ls.clone().add(out.rs).multiplyScalar(0.5);
+            const bottom = out.lh.clone().add(out.rh).multiplyScalar(0.5);
+            out.lean = Math.atan2(bottom.z - top.z, top.y - bottom.y);
+            a.dispose();
+            return out;
+        };
+        const m = {};
+        MOTION.SEAT_POSTURES.forEach((p) => {
+            m[p.name] = measure(p.name);
+        });
+        assert.ok(m.back.lean < m.settled.lean - 0.2, 'leaning back: ' + m.back.lean.toFixed(2) + ' against ' +
+            m.settled.lean.toFixed(2));
+        assert.ok(m.forearms.lean > m.settled.lean + 0.15, 'leaning forwards: ' + m.forearms.lean.toFixed(2));
+        // Weight on one hip: that shoulder lower, and the hand beside it on the seat (palm down on the seat's top).
+        assert.ok(m.hip.rs.y < m.hip.ls.y - 0.02, 'one shoulder lower: ' + (m.hip.ls.y - m.hip.rs.y).toFixed(3));
+        assert.ok(Math.abs(m.hip.rhand.y - 0.46) < 0.04 && m.hip.rhand.x > m.hip.rh.x + 0.1,
+            'a hand on the seat beside the hip: ' + m.hip.rhand.toArray().map((v) => v.toFixed(2)));
+        // A leg stretched out, a foot tucked back, crossed ankles.
+        assert.ok(m.stretch.ra.z < m.stretch.la.z - 0.3, 'one leg stretched out: ' + (m.stretch.la.z - m.stretch.ra.z).toFixed(2));
+        assert.ok(m.together.la.z > m.together.lk.z + 0.05, 'a foot tucked back behind its knee: ' +
+            (m.together.la.z - m.together.lk.z).toFixed(2));
+        // Facing -Z the right is +X: the left ankle over on the right of the middle, against the right one.
+        assert.ok(m.knee.la.x > (m.knee.lh.x + m.knee.rh.x) / 2 + 0.02 && Math.abs(m.knee.la.x - m.knee.ra.x) < 0.08,
+            'the ankles crossed: ' + m.knee.la.x.toFixed(2) + ', ' + m.knee.ra.x.toFixed(2));
+        assert.ok(m.forearms.rk.x - m.forearms.lk.x > m.together.rk.x - m.together.lk.x + 0.05, 'the knees wide apart: ' +
+            (m.forearms.rk.x - m.forearms.lk.x).toFixed(2) + ' against ' + (m.together.rk.x - m.together.lk.x).toFixed(2));
+        // Both hands on the table top.
+        ['lhand', 'rhand'].forEach((k) => assert.ok(Math.abs(m.tableboth[k].y - 0.76) < 0.03 && m.tableboth[k].z < -0.3,
+            'tableboth: ' + k + ' on the table ' + m.tableboth[k].toArray().map((v) => v.toFixed(2))));
+    } finally {
+        globalThis.performance.now = real;
+    }
+});
+
+test('seated at ease, round 2: a skirt, a robe or a long coat spans the knees in every way of sitting', () => {
+    // MAVR Moodle (2026-12-03): the dress split between the knees once the feet were set forwards.
+    const real = globalThis.performance.now;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    const wrong = [];
+    try {
+        ['dress', 'skirt', 'qipao', 'sari', 'yukata', 'wizard', 'detective', 'wintercoat'].forEach((outfit) => {
+            MOTION.SEAT_POSTURES.filter((p) => !p.table).forEach((p) => {
+                const a = createAvatar(THREE, {...DEFAULT_APPEARANCE, outfit: outfit}, {seed: 'cl'});
+                a.setGround(0);
+                a.sit({position: [0, 0.46, 0], yaw: 0, ground: 0, back: true, wide: true, way: p.name});
+                const pose = {h: [0, 1.26, 0, 0, 0, 0, 1], l: null, r: null};
+                for (let i = 0; i < 90; i++) {
+                    at += 16.7;
+                    a.setPose(pose, '3d');
+                }
+                a.group.updateMatrixWorld(true);
+                const W = (n) => a.group.getObjectByName(n).getWorldPosition(new THREE.Vector3());
+                const lk = W('leftknee');
+                const rk = W('rightknee');
+                const knees = (lk.y + rk.y) / 2;
+                const cloth = a.group.getObjectByName('costumecloth');
+                if (!cloth) {
+                    return;
+                }
+                // From in front, between the knees and over each: the cloth comes first, never a leg.
+                [(lk.x + rk.x) / 2, lk.x, rk.x].forEach((x) => {
+                    const ray = new THREE.Raycaster(new THREE.Vector3(x, knees + 0.02, -2), new THREE.Vector3(0, 0, 1));
+                    const hits = ray.intersectObject(a.group, true).filter((h) => h.object.visible && h.object.isMesh &&
+                        h.object.name !== 'label' && h.object.name !== 'ring');
+                    if (hits.length && hits[0].object.name !== 'costumecloth' && !/hand|finger|thumb/.test(hits[0].object.name)) {
+                        wrong.push(outfit + '/' + p.name + ' at x ' + x.toFixed(2) + ': ' + hits[0].object.name);
+                    }
+                });
+                a.dispose();
+            });
+        });
+        assert.deepEqual(wrong, []);
+    } finally {
+        globalThis.performance.now = real;
+    }
+});
+
+test('seated at ease, round 2: watching themselves, a person changes how they sit within seconds and moves a little', () => {
+    // MAVR Moodle (2026-12-03): "In See yourself, shorten the first hold ... and add small in-posture moves".
+    const seed = MOTION.seedOf('self');
+    const open = 50000;
+    const first = MOTION.seatPostureAt(seed, open, {table: true}, false, open).to;
+    assert.ok(first.table, 'at a table, first a way with a hand on it');
+    let changed = null;
+    for (let t = open; t < open + 30000 && changed === null; t += 100) {
+        if (MOTION.seatPostureAt(seed, t, {table: true}, false, open).to !== first) {
+            changed = t - open;
+        }
+    }
+    assert.ok(changed !== null && changed >= 8000 && changed <= 12000, 'the first change after ' + changed + ' ms');
+    let moved = 0;
+    for (let t = open; t < open + 8000; t += 50) {
+        const s = MOTION.seatSettleAt(seed, t);
+        moved = Math.max(moved, s.lift, Math.abs(s.tilt) * 0.5, s.tap * 0.05);
+    }
+    assert.ok(moved >= 0.02, 'something moves within 8 s: ' + moved.toFixed(3));
+    // Not watching themselves: the long holds, as before.
+    assert.equal(MOTION.seatPostureAt(seed, open + 12000, {table: true}, false).to,
+        MOTION.seatPostureAt(seed, open, {table: true}, false).to);
+});

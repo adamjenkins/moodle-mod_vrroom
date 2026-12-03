@@ -705,9 +705,11 @@ export const createAvatarLayer = (THREE, options) => {
         if (place && Array.isArray(place.position) && place.position.length === 3) {
             // The seat's yaw is in degrees, as an item's rotation (0 faces +Z); the avatar's is in
             // radians and 0 looks along -Z: half a turn more.
-            // A table in front of the seat ({top, near}, VRRoom's seatOf()): a seated hand may rest on it.
+            // A table in front of the seat ({top, near}, VRRoom's seatOf()): a seated hand may rest on it; a backrest
+            // to lean back against, and a wide seat for a hand beside the hips (back, wide).
             entry.avatar.sit({position: place.position, yaw: (Number(place.yaw) || 0) * Math.PI / 180 + Math.PI,
-                table: place.table && typeof place.table === 'object' ? place.table : undefined});
+                table: place.table && typeof place.table === 'object' ? place.table : undefined, back: place.back === true,
+                wide: place.wide === true});
             entry.seated = seat;
         } else {
             entry.avatar.stand();
@@ -1435,17 +1437,26 @@ export const createAvatarLayer = (THREE, options) => {
         /**
          * The own avatar of See yourself (selfview.js, VRRoom's), or null when it goes: its idle glances are chosen with
          * everyone else's (someone talking, raising a hand, walking by or picking something up near it), never at the
-         * visitor themselves.
+         * visitor themselves. It is told it is watching itself (setSelfView()): seated, it settles sooner and moves a
+         * little within each way of sitting.
          *
          * @param {Object|null} avatar An avatarmodel avatar, or null.
          */
         watchSelf(avatar) {
             if (selfentry && selfentry.avatar && selfentry.avatar !== avatar && typeof selfentry.avatar.setGlance === 'function') {
                 selfentry.avatar.setGlance(null);
+                if (typeof selfentry.avatar.setSelfView === 'function') {
+                    selfentry.avatar.setSelfView(false);
+                }
             }
+            const fresh = !selfentry || selfentry.avatar !== avatar;
             selfentry = !disposed && avatar && typeof avatar.setGlance === 'function' ? {avatar: avatar, glancing: null} : null;
             if (selfentry && typeof avatar.setAttention === 'function') {
                 avatar.setAttention(attention);
+            }
+            // Watching themselves: they settle sooner and move a little within a way of sitting.
+            if (selfentry && fresh && typeof avatar.setSelfView === 'function') {
+                avatar.setSelfView(true);
             }
         },
 

@@ -1689,81 +1689,193 @@ export const idleClock = (seed) => {
 };
 
 /**
- * How a person sits at ease (owner, 2026-12-03: "not just rigid, sitting, facing forwards"). Each is one way of
- * sitting:
- * - recline (radians, the back leaning back; the hips slide forwards so the neck stays under the head);
- * - roll (radians, the head a little to one side);
- * - legs [left, right], each {apart (m, the knee further out), foot (m, the ankle in front of the knee; negative: tucked
- *   back), toe (radians, turned out)};
- * - hands [left, right], each one of:
+ * How a person sits at ease (owner, 2026-12-03: "not just rigid, sitting, facing forwards"; MAVR Moodle's round 2: the
+ * trunk, the legs and the hands differ visibly at 4 m). Each is one way of sitting:
+ * - lean (radians, the trunk round the hips: + forwards, a slump or the forearms on the thighs; - back against a
+ *   backrest), tilt (radians, sideways: + the weight on the left hip, the left shoulder lower); with no headset the
+ *   head goes with the trunk (in a headset the real head is where it is, and the trunk follows it as ever);
+ * - roll, look, nod (radians): where the head rests, a little to one side (roll), turned (look, + to the left) and
+ *   bowed (nod, + down);
+ * - cross (0..1): the ankles crossed, the left over the right;
+ * - legs [left, right], each {apart (m, the knee further out), foot (m, the ankle in front of the knee: a leg stretched
+ *   out; negative: tucked back under the seat), toe (radians, turned out)};
+ * - hands [left, right], each one of these, with curl (0..1, the fingers loosely curled) and spread (0..1, laid out
+ *   flat):
  *   - {on: 'thigh', along (share of the thigh from the hip), out (m), turn, roll (radians, fingers turned in, palm
  *     tipped out)};
- *   - {on: 'middle', along, above (m), turn}: the hands loosely together on the lap;
+ *   - {on: 'middle', along, above (m), x (m across, + to the hand's own side), turn}: the hands together on the lap,
+ *     one over the other's wrist;
+ *   - {on: 'seat', out (m beside the hip), back (m behind it), turn}: palm down on the seat beside the hip; only on a
+ *     wide seat;
  *   - {on: 'table', x (m from the middle), in (m beyond the near edge), turn}: only with a table.
- * Those with table: true are only for a seat with a table in front of it.
+ * Those with table: true are only for a seat with a table in front of it, back: true only with a backrest, wide: true
+ * only on a seat wide enough for a hand beside the hips (a bench, a sofa).
  */
 export const SEAT_POSTURES = Object.freeze([
-    {name: 'settled', recline: 0.17, roll: 0.08,
-        legs: [{apart: 0.02, foot: 0.1, toe: 0.1}, {apart: 0.05, foot: -0.03, toe: 0.22}],
-        hands: [{on: 'thigh', along: 0.5, out: 0.01, turn: 0.32, roll: 0.15},
-            {on: 'thigh', along: 0.74, out: 0.02, turn: 0.2, roll: 0.1}]},
-    {name: 'together', recline: 0.12, roll: -0.06,
-        legs: [{apart: 0, foot: 0.05, toe: 0.05}, {apart: 0.01, foot: 0.08, toe: 0.12}],
-        hands: [{on: 'middle', along: 0.42, above: 0, turn: 0.95}, {on: 'middle', along: 0.5, above: 0.024, turn: 0.85}]},
-    {name: 'knee', recline: 0.06, roll: 0.07,
-        legs: [{apart: 0.03, foot: -0.07, toe: 0.08}, {apart: 0.05, foot: 0.17, toe: 0.28}],
-        hands: [{on: 'thigh', along: 0.9, out: 0, turn: 0.25, roll: 0.1},
-            {on: 'thigh', along: 0.6, out: 0.02, turn: 0.3, roll: 0.15}]},
-    {name: 'open', recline: 0.22, roll: -0.08,
-        legs: [{apart: 0.07, foot: 0.14, toe: 0.22}, {apart: 0.08, foot: 0.08, toe: 0.26}],
-        hands: [{on: 'thigh', along: 0.72, out: 0.03, turn: 0.12, roll: 0.2},
-            {on: 'thigh', along: 0.56, out: 0.03, turn: 0.2, roll: 0.2}]},
-    {name: 'table', table: true, recline: -0.12, roll: 0.03,
-        legs: [{apart: 0.02, foot: 0.06, toe: 0.1}, {apart: 0.04, foot: 0.02, toe: 0.2}],
-        hands: [{on: 'thigh', along: 0.6, out: 0.01, turn: 0.3, roll: 0.15}, {on: 'table', x: 0.16, 'in': 0.04, turn: 0.45}]},
-    {name: 'tableboth', table: true, recline: -0.15, roll: -0.03,
-        legs: [{apart: 0.03, foot: 0.1, toe: 0.15}, {apart: 0.03, foot: 0.04, toe: 0.15}],
-        hands: [{on: 'table', x: 0.14, 'in': 0.03, turn: 0.75}, {on: 'table', x: 0.1, 'in': 0.07, turn: 0.8}]},
+    {name: 'settled', lean: 0.05, tilt: 0.05, roll: 0.08, look: 0.07, nod: 0, cross: 0,
+        legs: [{apart: 0.06, foot: 0.09, toe: 0.3}, {apart: 0.08, foot: 0.02, toe: 0.36}],
+        hands: [{on: 'thigh', along: 0.5, out: 0.01, turn: 0.32, roll: 0.15, curl: 0.45, spread: 0},
+            {on: 'thigh', along: 0.72, out: 0.02, turn: 0.2, roll: 0.1, curl: 0.35, spread: 0}]},
+    {name: 'together', lean: 0.12, tilt: -0.03, roll: -0.06, look: 0, nod: 0.1, cross: 0,
+        legs: [{apart: 0, foot: -0.2, toe: 0.05}, {apart: 0.02, foot: 0.1, toe: 0.15}],
+        hands: [{on: 'middle', along: 0.5, above: 0, x: 0.01, turn: 0.95, curl: 0.3, spread: 0},
+            {on: 'middle', along: 0.4, above: 0.03, x: 0.03, turn: 1.15, curl: 0.15, spread: 0.2}]},
+    {name: 'knee', lean: 0.07, tilt: -0.08, roll: 0.05, look: -0.08, nod: 0.02, cross: 1,
+        legs: [{apart: 0.02, foot: 0.16, toe: 0.08}, {apart: 0.03, foot: 0.18, toe: 0.2}],
+        hands: [{on: 'thigh', along: 0.92, out: 0, turn: 0.25, roll: 0.1, curl: 0, spread: 0.35},
+            {on: 'thigh', along: 0.6, out: 0.02, turn: 0.3, roll: 0.15, curl: 0.5, spread: 0}]},
+    {name: 'forearms', lean: 0.3, tilt: 0, roll: 0, look: 0.05, nod: 0.12, cross: 0,
+        legs: [{apart: 0.09, foot: 0.05, toe: 0.35}, {apart: 0.1, foot: 0.02, toe: 0.32}],
+        hands: [{on: 'middle', along: 0.95, above: -0.01, x: 0.02, turn: 0.9, curl: 0.5, spread: 0},
+            {on: 'middle', along: 0.9, above: 0.02, x: 0.04, turn: 1.1, curl: 0.4, spread: 0}]},
+    {name: 'stretch', lean: 0.02, tilt: 0.07, roll: 0.07, look: 0.1, nod: -0.03, cross: 0,
+        legs: [{apart: 0.03, foot: -0.12, toe: 0.12}, {apart: 0.06, foot: 0.24, toe: 0.3}],
+        hands: [{on: 'thigh', along: 0.55, out: 0.02, turn: 0.3, roll: 0.15, curl: 0.2, spread: 0.2},
+            {on: 'thigh', along: 0.45, out: 0.02, turn: 0.25, roll: 0.15, curl: 0.4, spread: 0}]},
+    {name: 'back', back: true, lean: -0.3, tilt: 0.03, roll: 0.1, look: 0, nod: -0.06, cross: 1,
+        legs: [{apart: 0.03, foot: 0.2, toe: 0.15}, {apart: 0.04, foot: 0.18, toe: 0.25}],
+        hands: [{on: 'thigh', along: 0.45, out: 0.01, turn: 0.35, roll: 0.15, curl: 0.4, spread: 0},
+            {on: 'thigh', along: 0.6, out: 0.02, turn: 0.25, roll: 0.1, curl: 0.15, spread: 0.25}]},
+    {name: 'hip', wide: true, lean: 0, tilt: -0.13, roll: -0.08, look: -0.1, nod: 0, cross: 0,
+        legs: [{apart: 0.02, foot: 0.15, toe: 0.12}, {apart: 0.04, foot: -0.14, toe: 0.25}],
+        hands: [{on: 'thigh', along: 0.6, out: 0.01, turn: 0.3, roll: 0.15, curl: 0.4, spread: 0},
+            {on: 'seat', out: 0.16, back: 0.04, turn: -0.35, curl: 0, spread: 0.3}]},
+    {name: 'table', table: true, lean: 0.14, tilt: 0.03, roll: 0.03, look: 0, nod: 0.03, cross: 0,
+        legs: [{apart: 0.04, foot: 0.06, toe: 0.2}, {apart: 0.05, foot: -0.1, toe: 0.25}],
+        hands: [{on: 'thigh', along: 0.6, out: 0.01, turn: 0.3, roll: 0.15, curl: 0.4, spread: 0},
+            {on: 'table', x: 0.16, 'in': 0.06, turn: 0.45, curl: 0.15, spread: 0.2}]},
+    {name: 'tableboth', table: true, lean: 0.26, tilt: -0.02, roll: -0.03, look: 0.04, nod: 0.05, cross: 1,
+        legs: [{apart: 0.03, foot: 0.12, toe: 0.15}, {apart: 0.03, foot: 0.1, toe: 0.15}],
+        hands: [{on: 'table', x: 0.13, 'in': 0.08, turn: 0.75, curl: 0.3, spread: 0},
+            {on: 'table', x: 0.09, 'in': 0.12, turn: 0.8, curl: 0.15, spread: 0.2}]},
 ]);
 
 /** How long a person keeps one way of sitting (ms, the shortest and the longest), and how long a change takes. */
 const SEAT_HOLD = Object.freeze({min: 35000, max: 70000, change: 2600});
 
 /**
- * The way a person sits now (SEAT_POSTURES): a pure function of the person, the idle time and whether there is a table,
- * so every browser shows the same and placing the body any number of times gives the same. Each person keeps one for
- * their own while (SEAT_HOLD), then eases into another; when still (reduced motion, or no idle life) they keep their
- * own one.
+ * Watching themselves (See yourself), a person settles sooner and more often: the first way of sitting kept only 8 to
+ * 12 s from opening it (MAVR Moodle: "nothing else happens in the time a person looks at themselves"), then each 15 to
+ * 25 s.
+ */
+const SELF_HOLD = Object.freeze({first: [8000, 12000], min: 15000, max: 25000});
+
+/**
+ * The ways of sitting a seat allows: those needing a table, a backrest or a wide seat only with one; with a table its
+ * two count four times (a hand on the table is the most natural there), with a backrest leaning back counts twice.
+ *
+ * @param {Object|boolean} place {table, back, wide} (booleans), or a boolean: whether there is a table.
+ * @returns {Object[]} SEAT_POSTURES entries, some more than once.
+ */
+const seatWays = (place) => {
+    const at = typeof place === 'object' && place !== null ? place : {table: !!place};
+    const fits = (p) => (!p.table || at.table) && (!p.back || at.back) && (!p.wide || at.wide);
+    const list = SEAT_POSTURES.filter(fits);
+    if (at.table) {
+        SEAT_POSTURES.filter((p) => p.table).forEach((p) => list.push(p, p, p));
+    }
+    if (at.back) {
+        SEAT_POSTURES.filter((p) => p.back && fits(p)).forEach((p) => list.push(p));
+    }
+    return list;
+};
+
+/**
+ * The way a person sits now (SEAT_POSTURES): a pure function of the person, the idle time and the seat, so every
+ * browser shows the same and placing the body any number of times gives the same. Each person keeps one for their own
+ * while (SEAT_HOLD), then eases into another; when still (reduced motion, or no idle life) they keep their own one.
+ * Watching themselves (self: the idle time See yourself opened at) they change sooner and more often (SELF_HOLD).
  *
  * @param {number} seed 0..1 (seedOf()).
  * @param {number} now The idle time (ms), NaN for none.
- * @param {boolean} table There is a table in front of the seat.
+ * @param {Object|boolean} place {table, back, wide}, or whether there is a table (seatWays()).
  * @param {boolean} still Never change.
+ * @param {number} self The idle time (ms) See yourself opened at; NaN (the default) when not watching themselves.
  * @returns {Object} {from, to (SEAT_POSTURES entries), k (0..1 from from to to, eased)}
  */
-export const seatPostureAt = (seed, now, table, still) => {
+export const seatPostureAt = (seed, now, place, still, self = NaN) => {
     const s = Number(seed) || 0;
-    // With a table, its two ways count three times: a hand on the table is the most natural there.
-    const list = SEAT_POSTURES.filter((p) => !p.table || table);
-    if (table) {
-        SEAT_POSTURES.filter((p) => p.table).forEach((p) => list.push(p, p));
-    }
+    const list = seatWays(place);
     const pick = (slot) => list[Math.floor(hash01(slot + 0.25, s * 1000 + 29) * list.length) % list.length];
     if (still || !Number.isFinite(now)) {
         const one = pick(0);
         return {from: one, to: one, k: 1};
     }
-    const hold = SEAT_HOLD.min + (SEAT_HOLD.max - SEAT_HOLD.min) * ((s * 13.37) % 1);
-    const slot = Math.floor(now / hold);
     // Never the same twice in a row: the next one along instead.
     const at = (n) => {
         const p = pick(n);
         return p === pick(n - 1) ? list[(list.indexOf(p) + 1) % list.length] : p;
     };
+    const ease = (t) => t * t * t * (t * (t * 6 - 15) + 10);
+    if (Number.isFinite(self) && now >= self) {
+        // Their own way first, for a short while (at a table one with a hand on it, where they see their hands); then
+        // shorter holds of the ways that follow it.
+        const tableways = list.filter((p) => p.table);
+        const opening = tableways.length ? tableways[Math.floor(hash01(0.25, s * 1000 + 31) * tableways.length) %
+            tableways.length] : pick(0);
+        const first = SELF_HOLD.first[0] + (SELF_HOLD.first[1] - SELF_HOLD.first[0]) * ((s * 3.71) % 1);
+        const since = now - self;
+        if (since < first) {
+            return {from: opening, to: opening, k: 1};
+        }
+        const hold = SELF_HOLD.min + (SELF_HOLD.max - SELF_HOLD.min) * ((s * 5.17) % 1);
+        const slot = Math.floor((since - first) / hold);
+        // The first change always changes (the next one along if it would be the same).
+        const own = (n) => {
+            if (n < 0) {
+                return opening;
+            }
+            if (tableways.length) {
+                // At a table, from one table way to the other: the hands stay in view.
+                return tableways[(tableways.indexOf(opening) + n + 1) % tableways.length];
+            }
+            const p = at(n + 1000);
+            return n === 0 && p === opening ? list[(list.indexOf(p) + 1) % list.length] : p;
+        };
+        const to = own(slot);
+        const from = own(slot - 1);
+        return {from: from, to: to, k: ease(Math.min(1, Math.max(0, (since - first - slot * hold) / SEAT_HOLD.change)))};
+    }
+    const hold = SEAT_HOLD.min + (SEAT_HOLD.max - SEAT_HOLD.min) * ((s * 13.37) % 1);
+    const slot = Math.floor(now / hold);
     const to = at(slot);
     const from = at(slot - 1);
     const t = Math.min(1, Math.max(0, (now - slot * hold) / SEAT_HOLD.change));
-    return {from: from, to: to, k: t * t * t * (t * (t * 6 - 15) + 10)};
+    return {from: from, to: to, k: ease(t)};
+};
+
+/**
+ * Small moves within a way of sitting while watching themselves (See yourself), so something happens in the seconds a
+ * person looks: every 3.5 to 6 s one of a hand lifting and settling, a finger tap, a weight shift. A pure function of
+ * the person and the idle time.
+ *
+ * @param {number} seed 0..1 (seedOf()).
+ * @param {number} now The idle time (ms), NaN for none.
+ * @returns {Object} {side (0 left, 1 right), lift (m, the hand up), tap (0..1, the fingers curling), tilt (radians,
+ *     sideways)}
+ */
+export const seatSettleAt = (seed, now) => {
+    const none = {side: 0, lift: 0, tap: 0, tilt: 0};
+    if (!Number.isFinite(now)) {
+        return none;
+    }
+    const s = Number(seed) || 0;
+    const slotms = 3500 + 2500 * ((s * 2.93) % 1);
+    const slot = Math.floor(now / slotms);
+    const t = now - slot * slotms;
+    const kind = hash01(slot + 0.61, s * 1000 + 41);
+    const side = hash01(slot + 0.83, s * 1000 + 43) < 0.5 ? 0 : 1;
+    // Up and down again, eased.
+    const bump = (ms) => (t < ms ? Math.pow(Math.sin(Math.PI * t / ms), 2) : 0);
+    if (kind < 0.4) {
+        return {side: side, lift: 0.05 * bump(1600), tap: 0.25 * bump(1600), tilt: 0};
+    }
+    if (kind < 0.7) {
+        // Three taps of the fingers.
+        const tap = t < 1500 ? Math.pow(Math.sin(Math.PI * t / 500), 2) : 0;
+        return {side: side, lift: 0.006 * tap, tap: 0.6 * tap, tilt: 0};
+    }
+    return {side: side, lift: 0, tap: 0, tilt: (side === 0 ? -1 : 1) * 0.05 * bump(2400)};
 };
 
 /**

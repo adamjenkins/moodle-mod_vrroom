@@ -571,6 +571,26 @@ const cloth = (kit, colour, map = null, extra = {}) => kit.bm(new kit.THREE.Mesh
 const LEG_FILL = Object.freeze({thigh: [0.078, 0.1], thightaper: [0.25, 0.34], shin: [0.058, 0.072], shintaper: [0.25, 0.3]});
 
 /**
+ * How far out the legs reach in one direction between two heights (hangingCloth()), with the cloth's gap.
+ *
+ * @param {number[][]} samples Leg samples [x, y, z, radius, ...] in the body's frame.
+ * @param {number} top The upper height (m, not included).
+ * @param {number} bottom The lower height (m).
+ * @param {number} dx The direction's x.
+ * @param {number} dz The direction's z.
+ * @returns {number} m (0 if no sample lies there).
+ */
+const legsOut = (samples, top, bottom, dx, dz) => {
+    let out = 0;
+    samples.forEach(([sx, sy, sz, sr]) => {
+        if (sy < top && sy >= bottom) {
+            out = Math.max(out, sx * dx + sz * dz + sr + CLOTH_GAP);
+        }
+    });
+    return out;
+};
+
+/**
  * Hanging cloth (a skirt, a kilt, a coat's tails) from the waist: a ring of columns, each as long
  * as the cloth. A column goes from the waist straight to the outermost part of the legs in its
  * direction (the knee of a stride, the knees and thighs when seated) and hangs straight down from
@@ -633,7 +653,7 @@ const hangingCloth = (kit, material, spec) => {
             const top = spec.top * half;
             const seated = state.seat ? state.seat.weight : 0;
             const seattop = state.seat ? state.seat.top - centre[1] : -Infinity;
-            // Leg samples in the body's frame: [x, y, z, radius].
+            // Leg samples in the body's frame: [x, y, z, radius, 1 on a thigh or 0 on a shin].
             const samples = [];
             (state.legs || []).forEach((leg) => {
                 if (!leg || !leg.hip || !leg.knee || !leg.ankle) {
@@ -658,10 +678,10 @@ const hangingCloth = (kit, material, spec) => {
                 for (let k = 0; k <= 6; k++) {
                     const f = k / 6;
                     samples.push([hip[0] + (knee[0] - hip[0]) * f, hip[1] + (knee[1] - hip[1]) * f,
-                        hip[2] + (knee[2] - hip[2]) * f, thigh * state.thick * (1 - thightaper * f)]);
+                        hip[2] + (knee[2] - hip[2]) * f, thigh * state.thick * (1 - thightaper * f), 1]);
                     if (k > 0) {
                         samples.push([knee[0] + (ankle[0] - knee[0]) * f, knee[1] + (ankle[1] - knee[1]) * f,
-                            knee[2] + (ankle[2] - knee[2]) * f, shin * state.thick * (1 - shintaper * f)]);
+                            knee[2] + (ankle[2] - knee[2]) * f, shin * state.thick * (1 - shintaper * f), 0]);
                     }
                 }
             });
@@ -680,12 +700,14 @@ const hangingCloth = (kit, material, spec) => {
                 const flat = 1 / Math.sqrt(dx * dx + (dz / state.body.depth) * (dz / state.body.depth));
                 const r0 = (spec.hug && state.body.radiusAt ? state.body.radiusAt(top) + 0.008 :
                     state.body.waistradius) * flat + (spec.gap || 0);
-                // The outermost part of the legs in this direction, and its top.
+                // The outermost part of the legs in this direction, and its top. Seated, of the thighs only: a foot
+                // set forwards would draw the lap down to the ankles and open it between the knees (the cloth spans
+                // the knees and hangs over the shins below them).
                 let reach = 0;
                 let lap = top;
-                samples.forEach(([sx, sy, sz, sr]) => {
+                samples.forEach(([sx, sy, sz, sr, onthigh]) => {
                     const out = sx * dx + sz * dz + sr + CLOTH_GAP;
-                    if (out > reach && sy < top) {
+                    if (out > reach && sy < top && (onthigh || seated === 0)) {
                         reach = out;
                         lap = sy + sr + CLOTH_GAP;
                     }
@@ -702,6 +724,12 @@ const hangingCloth = (kit, material, spec) => {
                     } else {
                         radius = across ? reach : r0;
                         y = (across ? lap : top) - (d - across);
+                        if (seated > 0) {
+                            // Hanging from the lap, outside any part of the legs between it and here (a shin going
+                            // forwards, crossed or stretched out), and down to the next ring (the cloth runs straight
+                            // between rings, so a shin between two would come through).
+                            radius = Math.max(radius, legsOut(samples, lap, y - length / rings, dx, dz));
+                        }
                     }
                     // Its own flare and pleats, fading out where the cloth lies out over a leg (a seated shirt's hem would
                     // stand out from the lap like a brim), and never inside the hips.

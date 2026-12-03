@@ -1690,7 +1690,7 @@ const seatedFoot = (state, side, at, ground) => {
     const knee = seatedKnee(hip, yaw, side, leg);
     const floor = (state.seat && Number.isFinite(state.seat.ground) ? state.seat.ground : ground) + LEG.ankle;
     // The way of sitting puts the ankle in front of the knee (a leg stretched out) or behind it (tucked back).
-    const ahead = bodyPoint(knee, yaw, [0, 0, -clamp(leg ? Number(leg.foot) || 0 : 0, -0.12, 0.2)]);
+    const ahead = bodyPoint(knee, yaw, [0, 0, -clamp(leg ? Number(leg.foot) || 0 : 0, -0.25, 0.35)]);
     // Never above the knee: whatever floor is passed (one at the seat or above it planted the feet in the face), the
     // foot stays a little below the knee, and the shin hangs from it.
     const foot = [ahead[0], Math.min(knee[1] - FOOT_UNDER_KNEE, Math.max(floor, knee[1] - LEG.shin * SEAT.drop)), ahead[2]];
