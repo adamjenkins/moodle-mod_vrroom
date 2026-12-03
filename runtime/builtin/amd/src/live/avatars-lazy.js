@@ -168,6 +168,12 @@ const GLANCE_TALK = Object.freeze({level: 0.12, near: 8});
 const GLANCE_WALK = Object.freeze({speed: 0.4, near: 2.5});
 
 /**
+ * Something just happening near by draws idle glances for a while (ms) after it began, from this near (m): a hand raised,
+ * a thing picked up.
+ */
+const GLANCE_NEW = Object.freeze({raise: 4000, raisenear: 8, pick: 3000, picknear: 3});
+
+/**
  * Not everyone glances at once: the chance that one person glances at a new talker (close by, falling with distance, at
  * least floor) or walker, the shortest and longest wait before they do (ms), and how long someone who did not look
  * waits before deciding again while it goes on (ms).
@@ -322,6 +328,11 @@ export const createAvatarLayer = (THREE, options) => {
     // own one (no avatar of ours is drawn here: only the state).
     const raised = new Map();
     let ownraised = false;
+    // When a hand went up and when a thing was picked up (clockNow()), peer id → ms, for idle glances; and the
+    // own avatar of See yourself (watchSelf(): {avatar, glancing}) or null.
+    const raisedat = new Map();
+    const pickedat = new Map();
+    let selfentry = null;
     // Moves being played (dance button, VRRoom): peer id → {name, start (local clock)}, for an avatar built while
     // it is still on; and the own one (state only).
     const moving = new Map();
@@ -694,7 +705,9 @@ export const createAvatarLayer = (THREE, options) => {
         if (place && Array.isArray(place.position) && place.position.length === 3) {
             // The seat's yaw is in degrees, as an item's rotation (0 faces +Z); the avatar's is in
             // radians and 0 looks along -Z: half a turn more.
-            entry.avatar.sit({position: place.position, yaw: (Number(place.yaw) || 0) * Math.PI / 180 + Math.PI});
+            // A table in front of the seat ({top, near}, VRRoom's seatOf()): a seated hand may rest on it.
+            entry.avatar.sit({position: place.position, yaw: (Number(place.yaw) || 0) * Math.PI / 180 + Math.PI,
+                table: place.table && typeof place.table === 'object' ? place.table : undefined});
             entry.seated = seat;
         } else {
             entry.avatar.stand();
@@ -862,10 +875,19 @@ export const createAvatarLayer = (THREE, options) => {
             const speed = elapsed > 0 ? Math.hypot(entry.lastpos[0] - before[0], entry.lastpos[2] - before[2]) / elapsed : 0;
             entry.glancefrom = entry.lastpos.slice();
             const level = v ? Number(v.getLevel(peerid)) || 0 : 0;
-            people.push({id: peerid, entry: entry, at: entry.lastpos, speed: speed, level: level});
+            people.push({id: peerid, entry: entry, at: entry.lastpos, speed: speed, level: level,
+                raised: now - (raisedat.has(peerid) ? raisedat.get(peerid) : -Infinity) < GLANCE_NEW.raise,
+                picked: now - (pickedat.has(peerid) ? pickedat.get(peerid) : -Infinity) < GLANCE_NEW.pick});
         });
         if (ownhead) {
-            people.push({id: null, entry: null, at: ownhead.at, speed: ownhead.speed, level: 0});
+            people.push({id: null, entry: null, at: ownhead.at, speed: ownhead.speed, level: 0,
+                raised: ownraised && now - (raisedat.has('') ? raisedat.get('') : -Infinity) < GLANCE_NEW.raise, picked: false});
+            if (selfentry && selfentry.avatar) {
+                // See yourself: the own avatar, sitting where the visitor is, glances like everyone else (never at
+                // the visitor, who is itself).
+                people.push({id: '', entry: selfentry, at: ownhead.at, speed: 0, level: 0, raised: false, picked: false,
+                    self: true});
+            }
         }
         people.forEach((me) => {
             if (!me.entry || typeof me.entry.avatar.setGlance !== 'function') {
@@ -875,15 +897,19 @@ export const createAvatarLayer = (THREE, options) => {
             let score = 0;
             let far = 0;
             people.forEach((other) => {
-                if (other === me) {
+                if (other === me || other.self || (me.self && other.id === null)) {
                     return;
                 }
                 const d = Math.hypot(other.at[0] - me.at[0], other.at[1] - me.at[1], other.at[2] - me.at[2]);
                 let s = 0;
                 if (other.level >= GLANCE_TALK.level && d <= GLANCE_TALK.near) {
                     s = 2 + other.level - d / 100;
+                } else if (other.raised && d <= GLANCE_NEW.raisenear) {
+                    s = 1.5 - d / 100;
                 } else if (other.speed >= GLANCE_WALK.speed && d <= GLANCE_WALK.near) {
                     s = 1 - d / 100;
+                } else if (other.picked && d <= GLANCE_NEW.picknear) {
+                    s = 0.8 - d / 100;
                 }
                 if (s > score) {
                     score = s;
@@ -1165,6 +1191,9 @@ export const createAvatarLayer = (THREE, options) => {
             }
             const up = !!on;
             if (peerid === null || peerid === undefined || peerid === 'self') {
+                if (up && !ownraised) {
+                    raisedat.set('', clockNow());
+                }
                 ownraised = up;
                 return;
             }
@@ -1172,9 +1201,13 @@ export const createAvatarLayer = (THREE, options) => {
                 return;
             }
             if (up) {
+                if (!raised.has(peerid)) {
+                    raisedat.set(peerid, clockNow());
+                }
                 raised.set(peerid, true);
             } else {
                 raised.delete(peerid);
+                raisedat.delete(peerid);
             }
             const entry = peers.get(peerid);
             if (entry && entry.avatar && typeof entry.avatar.raiseHand === 'function') {
@@ -1389,9 +1422,30 @@ export const createAvatarLayer = (THREE, options) => {
             }
             const items = heldItems(THREE, list);
             if (items.length) {
+                if (!held.has(peerid)) {
+                    pickedat.set(peerid, clockNow());
+                }
                 held.set(peerid, items);
             } else {
                 held.delete(peerid);
+                pickedat.delete(peerid);
+            }
+        },
+
+        /**
+         * The own avatar of See yourself (selfview.js, VRRoom's), or null when it goes: its idle glances are chosen with
+         * everyone else's (someone talking, raising a hand, walking by or picking something up near it), never at the
+         * visitor themselves.
+         *
+         * @param {Object|null} avatar An avatarmodel avatar, or null.
+         */
+        watchSelf(avatar) {
+            if (selfentry && selfentry.avatar && selfentry.avatar !== avatar && typeof selfentry.avatar.setGlance === 'function') {
+                selfentry.avatar.setGlance(null);
+            }
+            selfentry = !disposed && avatar && typeof avatar.setGlance === 'function' ? {avatar: avatar, glancing: null} : null;
+            if (selfentry && typeof avatar.setAttention === 'function') {
+                avatar.setAttention(attention);
             }
         },
 
@@ -1407,6 +1461,9 @@ export const createAvatarLayer = (THREE, options) => {
             raised.clear();
             moving.clear();
             held.clear();
+            raisedat.clear();
+            pickedat.clear();
+            selfentry = null;
             disposed = true;
             unsubscribers.forEach((unsubscribe) => {
                 try {

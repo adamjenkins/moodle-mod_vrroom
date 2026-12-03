@@ -116,7 +116,7 @@
  */
 
 import {createUpperBody, createLowerBody, createTorso, newGait, stepGait, armSwing, walkLean, shoulderPoint,
-    armDrop, armReach, seatLift, bodyPoint, torsoFrame, bodyIdle, footStep, hipPoint, LEG}
+    armDrop, armReach, seatLift, bodyPoint, torsoFrame, bodyIdle, footStep, hipPoint, seatedKnee, LEG}
     from 'vrroomruntime_builtin/live/avatarbody-lazy';
 import * as HEAD from 'vrroomruntime_builtin/live/avatarhead-lazy';
 import * as FACE from 'vrroomruntime_builtin/live/avatarface-lazy';
@@ -431,6 +431,22 @@ const BREATH_DEPTH = Object.freeze({standing: 1.25, seated: 1.8});
 
 /** How much further than standing the head may be from the body's centre (m): the neck's give. */
 const NECK_SLACK = 0.015;
+
+/**
+ * A table in front of a seat that a seated hand can rest on (sit()): its near edge at most this far in front of the seat's
+ * point (m), its top this much above the seat at least and at most (m).
+ */
+const TABLE_REACH = Object.freeze({near: 0.6, low: 0.1, high: 0.5});
+
+/**
+ * A seated hand's wrist lies at most this share of the arm's reach from its shoulder (lapPlace()), on the lap and on a
+ * table, so the elbow stays bent (a straight arm's elbow stops dead as the shoulder breathes): a breath is about 1 cm.
+ * The hand's middle is about LAP_REACH.wrist (m) further on than its wrist.
+ */
+const LAP_REACH = Object.freeze({lap: 0.9, table: 0.96, wrist: 0.05});
+
+/** The most a seated chest turns after the head (radians), the share of the head's turn it takes, and how slowly (s). */
+const CHEST_TURN = Object.freeze({most: 0.32, share: 0.35, ease: 0.4});
 
 /** The most the seated spine leans towards the head, forwards or back (radians). */
 const SIT_LEAN = 0.35;
@@ -1804,7 +1820,8 @@ export const showsRay = (code, amount) => code === GESTURE_CODES.point || Number
  * @param {number} side 0 left, 1 right.
  * @param {number} at Time (ms) for the sway; NaN for none.
  * @param {Object} extra {centre ([x, y, z] the body's centre, default below the head), swing (m
- *     forwards, the walk), lap (0..1, seated), lean (radians)}
+ *     forwards, the walk), lap (0..1, seated), lean (radians), onlap ([x, y, z] room: where the seated hand lies, the
+ *     way of sitting's; optional, default on the thigh)}
  * @returns {Object} {position: [x, y, z], yaw, swing (radians about the body's x axis)}
  */
 export const restingHand = (head, yaw, body, side, at, extra = {}) => {
@@ -1822,6 +1839,10 @@ export const restingHand = (head, yaw, body, side, at, extra = {}) => {
     const hang = [sign * (Math.abs(sp[0]) + 0.075), sp[1] - armDrop() - 0.05, -0.02 - forward];
     const rest = [sign * -hip[0], hip[1] + LEG.thighradius * limbThickness(body.radius) + LAP_HAND.above,
         -LEG.thigh * LAP_HAND.along];
+    if (Array.isArray(extra.onlap) && extra.onlap.length === 3) {
+        const hung = bodyPoint(centre, yaw, torsoFrame(hang, idle.tilt, Number(extra.lean) || 0));
+        return {position: hung.map((v, i) => v + (extra.onlap[i] - v) * lap), yaw: yaw, swing: swing * (1 - lap)};
+    }
     const local = torsoFrame(hang.map((v, i) => v + (rest[i] - v) * lap), idle.tilt, Number(extra.lean) || 0);
     return {position: bodyPoint(centre, yaw, local), yaw: yaw, swing: swing * (1 - lap)};
 };
@@ -2169,13 +2190,22 @@ export const createAvatar = (THREE, appearance, options) => {
     let ground = null;
     // Where the head was at the last placement (a jump restarts the floor estimate).
     let lasthead = null;
-    // Seated: {position [x, y, z] (the seat's top, where the hips rest), yaw, ground} or null, and the blend 0..1.
+    // Seated: {position [x, y, z] (the seat's top, where the hips rest), yaw, ground, table ({top, near} or null)} or
+    // null, and the blend 0..1.
     let seat = null;
     let lastseat = null;
     let seatweight = 0;
-    // Where the body's centre was placed last, and its yaw (the torso and the limbs share them).
+    // The way of sitting now (MOTION.seatPostureAt(): {from, to, k}), set at each placement.
+    let posture = null;
+    // Where the body's centre was placed last, and its yaw (the torso and the arms share them); seated, the legs keep
+    // the seat's way (legyaw) while the chest turns a little after the head.
     let bodycentre = [0, STANDING_HEAD_HEIGHT - 0.6, 0];
     let bodyyaw = 0;
+    let legyaw = 0;
+    // How far the head turned by itself this frame (idle looking, a glance; radians): seated, the chest follows it too.
+    let headextra = 0;
+    // The seated chest's turn after the head (radians), eased (CHEST_TURN.ease) so a look turns it gently.
+    let chestturn = 0;
     let bodylean = 0;
     let limbclock = null;
     // Flying (setFlying()): asked for or not, the blend 0..1 and the smoothed lean and bank of the flight.
@@ -4022,17 +4052,20 @@ export const createAvatar = (THREE, appearance, options) => {
         }
         if (!floating) {
             const spec = BODIES[bodyshape] || BODIES.capsule;
+            const onlap = seatweight > 0 && posture ? lapHand(hand.side) : null;
             const rest = restingHand(lastpose.h, bodyyaw, {drop: bodydrop, radius: spec.radius, length: spec.length},
                 hand.side, reducedMotion() ? NaN : idleTime(at), {centre: bodycentre,
                     swing: armSwing(gait, hand.side) - FLY_ARMS_BACK * flyBlend(),
-                    lap: seatweight, lean: bodylean, depth: breathDepth(), sway: reducedMotion() ? 0 : 1});
+                    lap: seatweight, lean: bodylean, depth: breathDepth(), sway: reducedMotion() ? 0 : 1,
+                    onlap: onlap ? onlap.position : null});
             hand.holder.position.set(rest.position[0], rest.position[1], rest.position[2]);
             yawturn.setFromAxisAngle(yaxis, bodyyaw);
             swingturn.setFromAxisAngle(xaxis, rest.swing);
             handturn.copy(swingturn).multiply(restturn[hand.side]);
             if (seatweight > 0) {
-                // Seated, the hand lies on the thigh: palm down, the fingers forwards along it, a little turned in.
-                handturn.slerp(lapturn[hand.side], Math.min(1, seatweight));
+                // Seated, the hand lies where the way of sitting puts it (on the thigh, the knee, the other hand or
+                // the table), palm down; turned with the legs, not the chest.
+                handturn.slerp(onlap ? onlap.turn : lapturn[hand.side], Math.min(1, seatweight));
             }
             handturn.premultiply(yawturn);
             hand.holder.quaternion.copy(handturn);
@@ -4040,6 +4073,114 @@ export const createAvatar = (THREE, appearance, options) => {
             gestureHand(hand, at, result);
         }
         return result;
+    }
+
+    const lapturns = [new THREE.Quaternion(), new THREE.Quaternion()];
+    const lapeuler = new THREE.Euler(0, 0, 0, 'YXZ');
+    const lapother = new THREE.Quaternion();
+
+    /**
+     * Where one way of sitting (MOTION.SEAT_POSTURES) puts a seated hand: on the thigh (from the hip towards the knee),
+     * with the other hand on the lap, or on the table; and its turn in the chest's frame (palm down).
+     *
+     * @param {Object} p A way of sitting.
+     * @param {number} side 0 left, 1 right.
+     * @param {Object} out THREE.Quaternion for the turn.
+     * @returns {Object} {position [x, y, z] (room), on (where)}
+     */
+    function lapPlace(p, side, out) {
+        const sign = side === 0 ? -1 : 1;
+        const spec = BODIES[bodyshape] || BODIES.capsule;
+        const body = {radius: spec.radius, length: spec.length};
+        const hp = hipPoint(body);
+        const thick = limbThickness(spec.radius);
+        // The thighs as the planted feet see them: without the idle lean of a fidget.
+        const lean = bodylean - (idleframe ? idleframe.lean * idleframe.weight : 0);
+        const hipAt = (sd) => bodyPoint(bodycentre, legyaw, torsoFrame([(sd === 0 ? 1 : -1) * hp[0], hp[1], 0], 0, lean));
+        // Never further than the arm reaches without straightening (a straight arm's elbow stops dead as the shoulder
+        // breathes): along a line (from + dir t), the furthest t up to the one asked for within LAP_REACH of the shoulder.
+        // Measured from the shoulder with the chest turned either way as far as it goes, so a look does not slide the
+        // hand.
+        const sp = shoulderPoint(body, 0);
+        const shoulders = [-CHEST_TURN.most, CHEST_TURN.most].map((turn) =>
+            bodyPoint(bodycentre, legyaw + turn, torsoFrame([-sign * sp[0], sp[1], 0], 0, bodylean)));
+        const spot = p.hands[side];
+        const most = armReach() * (spot.on === 'table' ? LAP_REACH.table : LAP_REACH.lap) + LAP_REACH.wrist;
+        const within = (from, dir, t) => {
+            const far = (k) => Math.max(...shoulders.map((sh) => Math.hypot(from[0] + dir[0] * k - sh[0],
+                from[1] + dir[1] * k - sh[1], from[2] + dir[2] * k - sh[2])));
+            if (far(t) <= most) {
+                return t;
+            }
+            // Back along the line to where it comes within reach (where even its start is out of reach, as asked).
+            let lo = Math.min(0, t);
+            let hi = t;
+            if (far(lo) > most) {
+                return t;
+            }
+            for (let i = 0; i < 24; i++) {
+                const mid = (lo + hi) / 2;
+                if (far(mid) <= most) {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            return lo;
+        };
+        let at;
+        let pitch = LAP_HAND.pitch;
+        let roll = Number(spot.roll) || 0;
+        if (spot.on === 'table' && lastseat && lastseat.table) {
+            const t = lastseat.table;
+            const near = bodyPoint(lastseat.position, legyaw, [sign * spot.x, 0, -t.near]);
+            const ahead = bodyPoint([0, 0, 0], legyaw, [0, 0, -1]);
+            const k = within([near[0], t.top + 0.022, near[2]], ahead, Number(spot.in) || 0);
+            at = [near[0] + ahead[0] * k, t.top + 0.022, near[2] + ahead[2] * k];
+            pitch = 0;
+        } else if (spot.on === 'middle') {
+            const hips = [hipAt(0), hipAt(1)];
+            const knees = hips.map((hip, sd) => seatedKnee(hip, legyaw, sd, p.legs[sd]));
+            const lift = bodyPoint([(hips[0][0] + hips[1][0]) / 2, (hips[0][1] + hips[1][1]) / 2,
+                (hips[0][2] + hips[1][2]) / 2], legyaw, [sign * 0.035, LEG.thighradius * thick * 0.85 + LAP_HAND.above +
+                (Number(spot.above) || 0), 0]);
+            const dir = [0, 1, 2].map((i) => (knees[0][i] + knees[1][i] - hips[0][i] - hips[1][i]) / 2);
+            const along = within(lift, dir, Number(spot.along) || 0.5);
+            at = [0, 1, 2].map((i) => lift[i] + dir[i] * along);
+            pitch = -0.04;
+            roll = 0.05;
+        } else {
+            const hip = hipAt(side);
+            const knee = seatedKnee(hip, legyaw, side, p.legs[side]);
+            const top = bodyPoint(hip, legyaw, [sign * (Number(spot.out) || 0), LEG.thighradius * thick + LAP_HAND.above, 0]);
+            const dir = [knee[0] - hip[0], knee[1] - hip[1], knee[2] - hip[2]];
+            const along = within(top, dir, Number(spot.along) || 0.6);
+            at = [0, 1, 2].map((i) => top[i] + dir[i] * along);
+        }
+        lapeuler.set(pitch, sign * (Number(spot.turn) || 0), -sign * roll, 'YXZ');
+        // Turned with the legs: in the chest's frame (which turns after the head), the legs' yaw less the chest's.
+        out.setFromAxisAngle(yaxis, legyaw - bodyyaw).multiply(lapother.setFromEuler(lapeuler));
+        return {position: at, on: spot.on === 'table' && !(lastseat && lastseat.table) ? 'thigh' : spot.on};
+    }
+
+    /**
+     * Where a seated hand lies now: the way of sitting's place, eased from the last one to this one; a hand going to or
+     * from the table goes up over its edge.
+     *
+     * @param {number} side 0 left, 1 right.
+     * @returns {Object} {position [x, y, z], turn (THREE.Quaternion)}
+     */
+    function lapHand(side) {
+        if (posture.k >= 1 || posture.from === posture.to) {
+            return {position: lapPlace(posture.to, side, lapturns[0]).position, turn: lapturns[0]};
+        }
+        const a = lapPlace(posture.from, side, lapturns[0]);
+        const b = lapPlace(posture.to, side, lapturns[1]);
+        const k = posture.k;
+        const over = a.on !== b.on && (a.on === 'table' || b.on === 'table') ? Math.sin(Math.PI * k) * 0.12 : 0;
+        return {position: [a.position[0] + (b.position[0] - a.position[0]) * k,
+            a.position[1] + (b.position[1] - a.position[1]) * k + over, a.position[2] + (b.position[2] - a.position[2]) * k],
+        turn: lapturns[0].slerp(lapturns[1], k)};
     }
 
     /**
@@ -4054,16 +4195,23 @@ export const createAvatar = (THREE, appearance, options) => {
         const turn = {yaw: 0, pitch: 0, roll: 0};
         const looking = idleLooking(at);
         if (looking > 0 && !still) {
-            const idle = MOTION.idleHead(idleTime(at), motionseed);
-            turn.yaw += idle.yaw * looking;
-            turn.pitch += idle.pitch * looking;
+            // Looking round by itself, less while glancing at something (it looks at that instead).
             const point = glancePoint(at, 400);
+            const free = 1 - (point && !lookpoint ? point.weight : 0);
+            const idle = MOTION.idleHead(idleTime(at), motionseed);
+            turn.yaw += idle.yaw * looking * free;
+            turn.pitch += idle.pitch * looking * free;
             if (point && !lookpoint) {
                 const look = MOTION.lookAngles([h[0], h[1], h[2]], yaw, point.at);
                 const w = looking * point.weight;
                 turn.yaw += Math.max(-0.7, Math.min(0.7, look.yaw + look.shoulders)) * w;
-                turn.pitch += Math.max(-0.3, Math.min(0.3, look.pitch)) * w;
+                turn.pitch += Math.max(-0.4, Math.min(0.3, look.pitch)) * w;
             }
+        }
+        headextra = turn.yaw;
+        if (seatweight > 0 && lastmode !== 'vr' && lastmode !== 'mr' && lastmode !== 'ar') {
+            // At ease in a chair the head rests a little to one side (the way of sitting's).
+            turn.roll += postureValue((p) => p.roll) * seatweight;
         }
         if (idleframe) {
             turn.yaw += idleframe.head.yaw * idleframe.weight;
@@ -4276,6 +4424,15 @@ export const createAvatar = (THREE, appearance, options) => {
             const k = Math.min(1, Math.max(0, (at - glance.since) / ramp));
             return {at: glance.at, weight: k * k * (3 - 2 * k)};
         }
+        const held = holds.find((hold) => hold.point && hold.weight > 0.5);
+        if (held) {
+            // Now and then a look at what the hand holds: three seconds in eleven, with a smooth turn there and back.
+            const phase = ((idleTime(at) / 11000 + motionseed) % 1 + 1) % 1;
+            const k = Math.min(1, Math.max(0, Math.min(phase / 0.07, (0.27 - phase) / 0.07)));
+            if (k > 0) {
+                return {at: held.point, weight: k * k * (3 - 2 * k)};
+            }
+        }
         if (!attention.length) {
             return null;
         }
@@ -4391,6 +4548,20 @@ export const createAvatar = (THREE, appearance, options) => {
             floor = givenground;
         }
         return Math.max(top - SEAT_DEEP, Math.min(top - SEAT_CLEAR, floor));
+    }
+
+    /**
+     * A number of the way of sitting now (MOTION.SEAT_POSTURES), eased from the last one to this one; 0 standing.
+     *
+     * @param {Function} get The number from one way of sitting.
+     * @returns {number}
+     */
+    function postureValue(get) {
+        if (!posture) {
+            return 0;
+        }
+        const a = Number(get(posture.from)) || 0;
+        return a + ((Number(get(posture.to)) || 0) - a) * posture.k;
     }
 
     /**
@@ -4835,6 +5006,10 @@ export const createAvatar = (THREE, appearance, options) => {
         const raw = lastpose.h;
         const h = dancedHead(raw);
         idleframe = idleFidget(now());
+        // The way of sitting: changing now and then with idle life on; a person's own one, kept, without it.
+        const sitting = seat || lastseat;
+        posture = sitting ? MOTION.seatPostureAt(motionseed, idleTime(now()), !!sitting.table, !idling || reducedMotion()) :
+            null;
         // A device has no head to grow (its screen is big already); a body costume scales the head.
         const device = !!outfit && outfit.layout !== 'body';
         const grown = device ? {scale: 1, lift: 0} : videoHeadScale(headgrow);
@@ -5052,7 +5227,8 @@ export const createAvatar = (THREE, appearance, options) => {
         if (lowerbody) {
             lowerbody.update({
                 centre: bodycentre,
-                yaw: bodyyaw,
+                // Seated, the legs keep the seat's way while the chest turns after the head.
+                yaw: legyaw,
                 body: spec,
                 // A flier's legs hang from the hips (fly): the floor far below would pull them straight down.
                 ground: ground === null || flyweight > 0 ? h[1] - STANDING_HEAD_HEIGHT : ground,
@@ -5062,7 +5238,9 @@ export const createAvatar = (THREE, appearance, options) => {
                 sway: sway,
                 cross: shifts.cross,
                 lean: bodylean,
-                seat: seatweight > 0 ? {weight: seatweight, ground: lastseat ? seatFloor(lastseat) : ground} : null,
+                seat: seatweight > 0 ? {weight: seatweight, ground: lastseat ? seatFloor(lastseat) : ground,
+                    legs: [0, 1].map((side) => ({apart: postureValue((p) => p.legs[side].apart),
+                        foot: postureValue((p) => p.legs[side].foot), toe: postureValue((p) => p.legs[side].toe)}))} : null,
                 tilt: tilt,
                 planttilt: shifts.planttilt + flybank * flyBlend(),
                 plantlean: bodylean - shifts.idlelean,
@@ -5070,7 +5248,7 @@ export const createAvatar = (THREE, appearance, options) => {
                 fly: flyBlend(),
             });
             if (garment && garment.cloth) {
-                garment.cloth.update({centre: bodycentre, yaw: bodyyaw, thick: limbThickness(spec.radius),
+                garment.cloth.update({centre: bodycentre, yaw: legyaw, thick: limbThickness(spec.radius),
                     body: {radius: spec.radius, length: spec.length, depth: TORSO_DEPTH, radiusAt: (y) => torsoRadiusAt(spec, y),
                         waistradius: torsoRadiusAt(spec, WAIST * (spec.length / 2 + spec.radius)) + 0.006},
                     legs: lowerbody.joints,
@@ -5198,9 +5376,16 @@ export const createAvatar = (THREE, appearance, options) => {
             const w = seatweight * seatweight * (3 - 2 * seatweight);
             let turn = lastseat.yaw - yaw;
             turn = Math.atan2(Math.sin(turn), Math.cos(turn));
-            bodyyaw = yaw + turn * w;
+            // The legs keep the seat's way; the chest turns a little after the head (a person looking aside turns
+            // their shoulders too), never far.
+            legyaw = yaw + turn * w;
+            const chest = Math.max(-CHEST_TURN.most, Math.min(CHEST_TURN.most, (headextra - turn) * CHEST_TURN.share));
+            chestturn = dt > 0 ? chestturn + (chest - chestturn) * (1 - Math.exp(-dt / CHEST_TURN.ease)) : chest;
+            bodyyaw = legyaw + chestturn * w;
             // The hips stay on the seat; the spine leans from them towards the real head (a person
             // leaning forwards or back, taller or shorter), as far as SIT_LEAN, and the neck takes the rest.
+            // At ease, the back leans back a little more (the way of sitting's recline) and the hips slide forwards
+            // just as far as keeps the top of the back under the head.
             const seatpoint = lastseat.position;
             const lift = seatLift(spec);
             const c = Math.cos(lastseat.yaw);
@@ -5209,9 +5394,12 @@ export const createAvatar = (THREE, appearance, options) => {
             const dz = h[2] - seatpoint[2];
             // How far the head is in front of the seat (the seated person looks along -Z of the seat's yaw).
             const ahead = -(dx * s + dz * c);
-            const lean = Math.max(-SIT_LEAN, Math.min(SIT_LEAN, Math.atan2(ahead, Math.max(0.2, h[1] - seatpoint[1]))));
-            const sat = [seatpoint[0] - s * Math.sin(lean) * lift, seatpoint[1] + Math.cos(lean) * lift,
-                seatpoint[2] - c * Math.sin(lean) * lift];
+            const recline = postureValue((p) => p.recline);
+            const lean = Math.max(-SIT_LEAN, Math.min(SIT_LEAN, Math.atan2(ahead, Math.max(0.2, h[1] - seatpoint[1])) -
+                recline));
+            const slide = (lift + spec.length / 2 + spec.radius) * Math.sin(recline);
+            const sat = [seatpoint[0] - s * (Math.sin(lean) * lift + slide), seatpoint[1] + Math.cos(lean) * lift,
+                seatpoint[2] - c * (Math.sin(lean) * lift + slide)];
             bodycentre = [standing[0] + (sat[0] - standing[0]) * w, standing[1] + (sat[1] - standing[1]) * w,
                 standing[2] + (sat[2] - standing[2]) * w];
             bodylean = lean * w;
@@ -5222,6 +5410,8 @@ export const createAvatar = (THREE, appearance, options) => {
             bodycentre = [standing[0], standing[1] - stanceDrop(spec, standing[1] - (ground === null ?
                 h[1] - STANDING_HEAD_HEIGHT : ground)), standing[2]];
             bodyyaw = yaw;
+            legyaw = yaw;
+            chestturn = 0;
             if (danceframe) {
                 bodylean += danceframe.lean * danceframe.weight;
             }
@@ -5457,15 +5647,21 @@ export const createAvatar = (THREE, appearance, options) => {
          *
          * @param {Object} where {position: [x, y, z] the seat's top under the hips, yaw (radians, the
          *     way the seated person faces, as Object3D.rotation.y), ground (floor height, m; default
-         *     the floor under the person)}
+         *     the floor under the person), table ({top (m, the table top's height), near (m, how far its near edge
+         *     is in front of the seat's point)}: a hand may rest on it; optional)}
          */
         sit(where) {
             if (!where || !Array.isArray(where.position) || where.position.length !== 3 ||
                     !where.position.every((v) => Number.isFinite(Number(v)))) {
                 return;
             }
+            const table = where.table && Number.isFinite(Number(where.table.top)) && Number.isFinite(Number(where.table.near)) &&
+                Number(where.table.near) >= 0 && Number(where.table.near) <= TABLE_REACH.near &&
+                Number(where.table.top) - where.position[1] >= TABLE_REACH.low &&
+                Number(where.table.top) - where.position[1] <= TABLE_REACH.high ?
+                {top: Number(where.table.top), near: Number(where.table.near)} : null;
             seat = {position: where.position.map(Number), yaw: Number(where.yaw) || 0,
-                ground: Number.isFinite(where.ground) ? Number(where.ground) : null};
+                ground: Number.isFinite(where.ground) ? Number(where.ground) : null, table: table};
             if (givenground === null) {
                 // The floor estimated from the head belongs to where the person was before (an upstairs seat, a
                 // dance on a landing): it is never lowered while seated, so the feet were planted up there and the

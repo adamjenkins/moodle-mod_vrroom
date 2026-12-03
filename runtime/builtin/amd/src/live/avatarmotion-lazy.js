@@ -148,8 +148,26 @@ export const talkFrame = (now, seed = 0) => {
 };
 
 /**
- * The idle head: small, slow, never in step with another character's (each seed has its own rhythm),
- * a glance aside now and then.
+ * Looking round while idle (idleHead()): the time cut into slots of 6 to 10 s (by the person), each holding at most one
+ * look: how long turning there, staying and coming back take (ms, the stay from the shortest to the longest), and the
+ * kinds of look with their share of the slots, turn (radians: yaw least and most, to either side; pitch).
+ * Owner, 2026-12-03: "it should, you know, look around a little bit"; the earlier 20° glance to one side, always the
+ * same, did not show at room distance.
+ */
+const LOOK_ROUND = Object.freeze({
+    slot: [6000, 10000],
+    turn: 650, stay: [1200, 3000], back: 900,
+    kinds: Object.freeze([
+        {share: 0.42, yaw: [0.3, 0.65], pitch: [-0.06, 0.08]},
+        {share: 0.14, yaw: [0, 0.2], pitch: [-0.38, -0.25]},
+        {share: 0.12, yaw: [0.15, 0.35], pitch: [0.08, 0.16]},
+    ]),
+});
+
+/**
+ * The idle head: small, slow, never in step with another person's (each seed has its own rhythm), and now and then a
+ * real look: aside to either side, down (at the lap or the table) or up and away, held a moment and back
+ * (LOOK_ROUND). A pure function of the time and the person, so every browser shows the same.
  *
  * @param {number} now ms.
  * @param {number} seed 0..1.
@@ -159,13 +177,40 @@ export const idleHead = (now, seed = 0) => {
     const s = now / 1000;
     const a = 0.7 + 0.5 * seed;
     const b = 1.3 + 0.7 * ((seed * 7.31) % 1);
-    // A glance: about once every 7-11 s, a short turn to one side and back.
-    const period = 7 + 4 * seed;
-    const into = ((s + seed * 31) % period) / period;
-    const glance = into < 0.12 ? Math.sin(into / 0.12 * Math.PI) * (seed > 0.5 ? 0.35 : -0.35) : 0;
+    const slot = LOOK_ROUND.slot[0] + (LOOK_ROUND.slot[1] - LOOK_ROUND.slot[0]) * seed;
+    const t = now + seed * 31000;
+    const n = Math.floor(t / slot);
+    const into = t - n * slot;
+    const pick = hash01(n + 0.5, seed * 1000 + 41);
+    let look = null;
+    let from = 0;
+    for (const kind of LOOK_ROUND.kinds) {
+        if (pick >= from && pick < from + kind.share) {
+            look = kind;
+        }
+        from += kind.share;
+    }
+    let yaw = 0;
+    let pitch = 0;
+    if (look) {
+        const r = (k) => hash01(n + k, seed * 1000 + 43);
+        const stay = LOOK_ROUND.stay[0] + (LOOK_ROUND.stay[1] - LOOK_ROUND.stay[0]) * r(0.1);
+        // Starting somewhere in the first part of the slot, and back before it ends.
+        const start = (slot - LOOK_ROUND.turn - stay - LOOK_ROUND.back) * 0.6 * r(0.2);
+        const e = into - start;
+        const ease = (x) => {
+            const k = Math.min(1, Math.max(0, x));
+            return k * k * (3 - 2 * k);
+        };
+        const w = e < LOOK_ROUND.turn ? ease(e / LOOK_ROUND.turn) :
+            ease(1 - (e - LOOK_ROUND.turn - stay) / LOOK_ROUND.back);
+        const side = r(0.3) < 0.5 ? -1 : 1;
+        yaw = side * (look.yaw[0] + (look.yaw[1] - look.yaw[0]) * r(0.4)) * w;
+        pitch = (look.pitch[0] + (look.pitch[1] - look.pitch[0]) * r(0.5)) * w;
+    }
     return {
-        yaw: 0.05 * Math.sin(s * 0.31 * a + seed * 6) + 0.03 * Math.sin(s * 0.73 * b) + glance,
-        pitch: 0.03 * Math.sin(s * 0.41 * b + seed * 4) - 0.02,
+        yaw: 0.05 * Math.sin(s * 0.31 * a + seed * 6) + 0.03 * Math.sin(s * 0.73 * b) + yaw,
+        pitch: 0.03 * Math.sin(s * 0.41 * b + seed * 4) - 0.02 + pitch,
     };
 };
 
@@ -1641,6 +1686,84 @@ export const idleEyes = (now, seed = 0) => {
 export const idleClock = (seed) => {
     const s = Number(seed) || 0;
     return {rate: 0.88 + 0.33 * ((s * 7.77) % 1), offset: s * 1000003};
+};
+
+/**
+ * How a person sits at ease (owner, 2026-12-03: "not just rigid, sitting, facing forwards"). Each is one way of
+ * sitting:
+ * - recline (radians, the back leaning back; the hips slide forwards so the neck stays under the head);
+ * - roll (radians, the head a little to one side);
+ * - legs [left, right], each {apart (m, the knee further out), foot (m, the ankle in front of the knee; negative: tucked
+ *   back), toe (radians, turned out)};
+ * - hands [left, right], each one of:
+ *   - {on: 'thigh', along (share of the thigh from the hip), out (m), turn, roll (radians, fingers turned in, palm
+ *     tipped out)};
+ *   - {on: 'middle', along, above (m), turn}: the hands loosely together on the lap;
+ *   - {on: 'table', x (m from the middle), in (m beyond the near edge), turn}: only with a table.
+ * Those with table: true are only for a seat with a table in front of it.
+ */
+export const SEAT_POSTURES = Object.freeze([
+    {name: 'settled', recline: 0.17, roll: 0.08,
+        legs: [{apart: 0.02, foot: 0.1, toe: 0.1}, {apart: 0.05, foot: -0.03, toe: 0.22}],
+        hands: [{on: 'thigh', along: 0.5, out: 0.01, turn: 0.32, roll: 0.15},
+            {on: 'thigh', along: 0.74, out: 0.02, turn: 0.2, roll: 0.1}]},
+    {name: 'together', recline: 0.12, roll: -0.06,
+        legs: [{apart: 0, foot: 0.05, toe: 0.05}, {apart: 0.01, foot: 0.08, toe: 0.12}],
+        hands: [{on: 'middle', along: 0.42, above: 0, turn: 0.95}, {on: 'middle', along: 0.5, above: 0.024, turn: 0.85}]},
+    {name: 'knee', recline: 0.06, roll: 0.07,
+        legs: [{apart: 0.03, foot: -0.07, toe: 0.08}, {apart: 0.05, foot: 0.17, toe: 0.28}],
+        hands: [{on: 'thigh', along: 0.9, out: 0, turn: 0.25, roll: 0.1},
+            {on: 'thigh', along: 0.6, out: 0.02, turn: 0.3, roll: 0.15}]},
+    {name: 'open', recline: 0.22, roll: -0.08,
+        legs: [{apart: 0.07, foot: 0.14, toe: 0.22}, {apart: 0.08, foot: 0.08, toe: 0.26}],
+        hands: [{on: 'thigh', along: 0.72, out: 0.03, turn: 0.12, roll: 0.2},
+            {on: 'thigh', along: 0.56, out: 0.03, turn: 0.2, roll: 0.2}]},
+    {name: 'table', table: true, recline: -0.12, roll: 0.03,
+        legs: [{apart: 0.02, foot: 0.06, toe: 0.1}, {apart: 0.04, foot: 0.02, toe: 0.2}],
+        hands: [{on: 'thigh', along: 0.6, out: 0.01, turn: 0.3, roll: 0.15}, {on: 'table', x: 0.16, 'in': 0.04, turn: 0.45}]},
+    {name: 'tableboth', table: true, recline: -0.15, roll: -0.03,
+        legs: [{apart: 0.03, foot: 0.1, toe: 0.15}, {apart: 0.03, foot: 0.04, toe: 0.15}],
+        hands: [{on: 'table', x: 0.14, 'in': 0.03, turn: 0.75}, {on: 'table', x: 0.1, 'in': 0.07, turn: 0.8}]},
+]);
+
+/** How long a person keeps one way of sitting (ms, the shortest and the longest), and how long a change takes. */
+const SEAT_HOLD = Object.freeze({min: 35000, max: 70000, change: 2600});
+
+/**
+ * The way a person sits now (SEAT_POSTURES): a pure function of the person, the idle time and whether there is a table,
+ * so every browser shows the same and placing the body any number of times gives the same. Each person keeps one for
+ * their own while (SEAT_HOLD), then eases into another; when still (reduced motion, or no idle life) they keep their
+ * own one.
+ *
+ * @param {number} seed 0..1 (seedOf()).
+ * @param {number} now The idle time (ms), NaN for none.
+ * @param {boolean} table There is a table in front of the seat.
+ * @param {boolean} still Never change.
+ * @returns {Object} {from, to (SEAT_POSTURES entries), k (0..1 from from to to, eased)}
+ */
+export const seatPostureAt = (seed, now, table, still) => {
+    const s = Number(seed) || 0;
+    // With a table, its two ways count three times: a hand on the table is the most natural there.
+    const list = SEAT_POSTURES.filter((p) => !p.table || table);
+    if (table) {
+        SEAT_POSTURES.filter((p) => p.table).forEach((p) => list.push(p, p));
+    }
+    const pick = (slot) => list[Math.floor(hash01(slot + 0.25, s * 1000 + 29) * list.length) % list.length];
+    if (still || !Number.isFinite(now)) {
+        const one = pick(0);
+        return {from: one, to: one, k: 1};
+    }
+    const hold = SEAT_HOLD.min + (SEAT_HOLD.max - SEAT_HOLD.min) * ((s * 13.37) % 1);
+    const slot = Math.floor(now / hold);
+    // Never the same twice in a row: the next one along instead.
+    const at = (n) => {
+        const p = pick(n);
+        return p === pick(n - 1) ? list[(list.indexOf(p) + 1) % list.length] : p;
+    };
+    const to = at(slot);
+    const from = at(slot - 1);
+    const t = Math.min(1, Math.max(0, (now - slot * hold) / SEAT_HOLD.change));
+    return {from: from, to: to, k: t * t * t * (t * (t * 6 - 15) + 10)};
 };
 
 /**

@@ -1642,6 +1642,34 @@ const FOOT_UNDER_KNEE = LEG.shin * 0.8;
 const CROSS = Object.freeze({left: Object.freeze([0.17, 0.035, -0.06]), right: Object.freeze([-0.03, 0, 0.03])});
 
 /**
+ * Where a seated knee is, for placing the foot under it and a hand on the thigh: forwards from the hip, level, a little
+ * out; a way of sitting (leg) puts it further out (apart, m).
+ *
+ * @param {number[]} hip The hip [x, y, z] (room).
+ * @param {number} yaw The legs' yaw (radians).
+ * @param {number} side 0 left, 1 right.
+ * @param {Object|null} leg {apart} or null.
+ * @returns {number[]} [x, y, z]
+ */
+export const seatedKnee = (hip, yaw, side, leg = null) => {
+    const sign = side === 0 ? -1 : 1;
+    const apart = SEAT.apart + clamp(leg ? Number(leg.apart) || 0 : 0, -0.03, 0.1);
+    return bodyPoint(hip, yaw, [sign * apart, 0, -LEG.thigh * SEAT.reach]);
+};
+
+/**
+ * How far a seated foot turns its toe out, from the way of sitting (state.seat.legs), in radians.
+ *
+ * @param {object} state The lower body's state.
+ * @param {number} side 0 left, 1 right.
+ * @returns {number}
+ */
+const seatedToe = (state, side) => {
+    const legs = state.seat && Array.isArray(state.seat.legs) ? state.seat.legs : null;
+    return legs && legs[side] ? clamp(Number(legs[side].toe) || 0, 0, 0.4) : 0;
+};
+
+/**
  * Where a seated foot's ankle is: on the floor in front of the seat, or hanging under the knee from a high stool. The
  * feet are planted: measured from the hip without the idle weight shift and without a fidget's shift in the chair
  * (planttilt, plantlean), so breathing, the slow sway and a shuffle move the hips and the knees take it up. With crossed
@@ -1654,16 +1682,18 @@ const CROSS = Object.freeze({left: Object.freeze([0.17, 0.035, -0.06]), right: O
  * @returns {number[]} [x, y, z]
  */
 const seatedFoot = (state, side, at, ground) => {
-    const sign = side === 0 ? -1 : 1;
     const yaw = Number(state.yaw) || 0;
     const tilt = state.planttilt === undefined ? Number(state.tilt) || 0 : Number(state.planttilt) || 0;
     const lean = state.plantlean === undefined ? Number(state.lean) || 0 : Number(state.plantlean) || 0;
     const hip = bodyPoint(state.centre, yaw, torsoFrame(at, tilt, lean));
-    const knee = bodyPoint(hip, yaw, [sign * SEAT.apart, 0, -LEG.thigh * SEAT.reach]);
+    const leg = state.seat && Array.isArray(state.seat.legs) ? state.seat.legs[side] : null;
+    const knee = seatedKnee(hip, yaw, side, leg);
     const floor = (state.seat && Number.isFinite(state.seat.ground) ? state.seat.ground : ground) + LEG.ankle;
+    // The way of sitting puts the ankle in front of the knee (a leg stretched out) or behind it (tucked back).
+    const ahead = bodyPoint(knee, yaw, [0, 0, -clamp(leg ? Number(leg.foot) || 0 : 0, -0.12, 0.2)]);
     // Never above the knee: whatever floor is passed (one at the seat or above it planted the feet in the face), the
     // foot stays a little below the knee, and the shin hangs from it.
-    const foot = [knee[0], Math.min(knee[1] - FOOT_UNDER_KNEE, Math.max(floor, knee[1] - LEG.shin * SEAT.drop)), knee[2]];
+    const foot = [ahead[0], Math.min(knee[1] - FOOT_UNDER_KNEE, Math.max(floor, knee[1] - LEG.shin * SEAT.drop)), ahead[2]];
     const cross = clamp(Number(state.cross) || 0, 0, 1);
     if (!cross) {
         return foot;
@@ -1810,7 +1840,8 @@ export const createLowerBody = (THREE, materials) => {
          *
          * @param {Object} state {centre: [x, y, z] the body's centre, yaw, body: {radius, length},
          *     ground (y of the floor, m), gait (stepGait()) or null, now (ms, NaN for no idle
-         *     motion), lean (radians), seat: {weight (0..1), ground (floor under the feet, m)} or null,
+         *     motion), lean (radians), seat: {weight (0..1), ground (floor under the feet, m), legs (optional: [left, right]
+         *     each {apart, foot, toe}, a way of sitting: seatedKnee(), seatedFoot())} or null,
          *     tilt (radians, a move's sideways tilt), planttilt and plantlean (radians, the parts of tilt and lean
          *     the seated feet follow; optional, all of them), depth and sway (bodyIdle()), cross (0..1, crossed
          *     ankles when seated), feet: [left, right] each {at: [x, z] (room), lift (m),
@@ -1887,7 +1918,9 @@ export const createLowerBody = (THREE, materials) => {
                 // The shoe hangs from the ankle (a foot below the reach floats with it), turned with
                 // the body, the toe lifting at the heel strike and the heel at the push-off.
                 leg.foot.position.set(solved.wrist[0], solved.wrist[1], solved.wrist[2]);
-                leg.foot.rotation.set(footpitch, yaw + (leg.side === 0 ? TOE_OUT : -TOE_OUT) * (1 - seated * 0.5), 0, 'YXZ');
+                // Seated, a way of sitting may turn a toe further out.
+                const toe = TOE_OUT * (1 - seated * 0.5) + seatedToe(state, leg.side) * seated;
+                leg.foot.rotation.set(footpitch, yaw + (leg.side === 0 ? toe : -toe), 0, 'YXZ');
                 joints[leg.side] = {hip: hip, knee: solved.elbow, ankle: solved.wrist, yaw: yaw, pitch: footpitch};
             });
         },

@@ -2887,6 +2887,52 @@ test('seated, no move reaches the legs: every move at every phase, sat on mid-mo
  * @param {number} to ms.
  * @returns {boolean}
  */
+/**
+ * Whether a seated person sits in their own way all through a stretch of the page clock (ms): the one kept without idle
+ * life, not changing (MOTION.seatPostureAt() on their idle clock). With idle life on, the way changes now and then on
+ * purpose (owner, 2026-12-03: seated avatars "more relaxed ... more organic"); a comparison with idle life off holds only
+ * then.
+ *
+ * @param {string} seedtext
+ * @param {number} from ms
+ * @param {number} to ms
+ * @param {boolean} table A table in front.
+ * @returns {boolean}
+ */
+const ownWayOfSitting = (seedtext, from, to, table = false) => {
+    const seed = MOTION.seedOf(seedtext);
+    const clock = MOTION.idleClock(seed);
+    const own = MOTION.seatPostureAt(seed, 0, table, true).to;
+    for (let t = from; t <= to; t += 100) {
+        const p = MOTION.seatPostureAt(seed, (t + clock.offset) * clock.rate, table, false);
+        if (p.k < 1 || p.to !== own) {
+            return false;
+        }
+    }
+    return true;
+};
+
+/**
+ * Whether a seated person keeps one way of sitting all through a stretch of the page clock (ms), with idle life on.
+ *
+ * @param {string} seedtext
+ * @param {number} from ms
+ * @param {number} to ms
+ * @returns {boolean}
+ */
+const steadyWayOfSitting = (seedtext, from, to) => {
+    const seed = MOTION.seedOf(seedtext);
+    const clock = MOTION.idleClock(seed);
+    const first = MOTION.seatPostureAt(seed, (from + clock.offset) * clock.rate, false, false).to;
+    for (let t = from; t <= to; t += 100) {
+        const p = MOTION.seatPostureAt(seed, (t + clock.offset) * clock.rate, false, false);
+        if (p.k < 1 || p.to !== first) {
+            return false;
+        }
+    }
+    return true;
+};
+
 const fidgetIn = (seedtext, ctx, from, to) => {
     const seed = MOTION.seedOf(seedtext);
     const clock = MOTION.idleClock(seed);
@@ -3038,7 +3084,9 @@ test('idle life seated and walking: the knees, feet and hands are where they wer
     // A seated character (posed once, then updated) and a peer (posed every frame) for a minute with idle looking on,
     // beside the same with it off: every joint but the head's within 2 mm (breathing is the same in both), the knees
     // never above the hips, the feet below the knees and above the floor, the hands on the lap. A walking character
-    // (posed every frame along its path): the same.
+    // (posed every frame along its path): the same. Seated, idle life also changes the way of sitting now and then and
+    // turns the chest a little with a look (2026-12-03): compared only while the person sits their own way, and the
+    // elbows (which turn with the chest) left out there.
     const real = globalThis.performance.now;
     let at = 1000;
     globalThis.performance.now = () => at;
@@ -3073,14 +3121,17 @@ test('idle life seated and walking: the knees, feet and hands are where they wer
                         a.update(at);
                     });
                     // Fidgets move the hands and feet on purpose (their own test): compared away from them.
-                    if (i % 30 || (seated && fidgetIn('c-' + outfit, {seated: true}, at - 1500, at))) {
+                    if (i % 30 || (seated && (fidgetIn('c-' + outfit, {seated: true}, at - 1500, at) ||
+                            !ownWayOfSitting('c-' + outfit, at - 3000, at)))) {
                         continue;
                     }
                     on.group.updateMatrixWorld(true);
                     plain.group.updateMatrixWorld(true);
-                    const worst = Math.max(...JOINTS.map((n) => W(on, n).distanceTo(W(plain, n))),
+                    const compared = seated ? JOINTS.filter((n) => !n.endsWith('elbow')) : JOINTS;
+                    const worst = Math.max(...compared.map((n) => W(on, n).distanceTo(W(plain, n))),
                         ...hands(on).map((p, k) => p.distanceTo(hands(plain)[k])));
-                    if (worst > 0.002) {
+                    // Seated, the hands follow the chest's lean with a look a few mm (2026-12-03).
+                    if (worst > (seated ? 0.005 : 0.002)) {
                         wrong.push(outfit + '/' + tag + '/' + i + ' moved ' + worst.toFixed(3));
                     }
                     if (seated) {
@@ -3145,8 +3196,9 @@ test('frame to frame: seated feet planted, seated hands on the lap and every lim
                     [false, true].forEach((idle) => {
                         // A window with breathing only: fidgets (when idle) have their own test.
                         at = 1000;
-                        while (idle && fidgetIn('f-' + name, {seated: seated, hat: false, glasses: wearsGlasses(DEFAULT_APPEARANCE)},
-                            at, at + 780 * 34)) {
+                        // And one way of sitting all through (a change of it moves the feet and hands on purpose).
+                        while (idle && (fidgetIn('f-' + name, {seated: seated, hat: false, glasses: wearsGlasses(DEFAULT_APPEARANCE)},
+                            at, at + 780 * 34) || (seated && !steadyWayOfSitting('f-' + name, at, at + 780 * 34)))) {
                             at += 2000;
                         }
                         const a = createAvatar(THREE, {...DEFAULT_APPEARANCE}, {seed: 'f-' + name, mode: path.npc ? 'npc' : undefined});
@@ -3190,11 +3242,15 @@ test('frame to frame: seated feet planted, seated hands on the lap and every lim
                             const hand = joint.endsWith('hand');
                             // A frame at 60 fps; an uneven one can be twice as long.
                             const scale = uneven ? 2 : 1;
-                            const bound = seated && foot ? 0.00001 : (foot || (seated && hand) ? 0.0001 * scale : Infinity);
+                            // Seated with idle life, the chest turns gently after a look (2026-12-03), and the arms
+                            // with it: a little more, still far below the flicker's 2 m/s.
+                            const turns = seated && idle;
+                            const bound = seated && foot ? 0.00001 : (foot || (seated && hand) ? (turns ? 0.0003 : 0.0001) * scale :
+                                Infinity);
                             if (step > bound) {
                                 wrong.push(tag + ' ' + joint + ' ' + (step * 1000).toFixed(3) + ' mm a frame');
                             }
-                            if (jolt > 0.005) {
+                            if (jolt > (turns ? 0.01 : 0.005)) {
                                 wrong.push(tag + ' ' + joint + ' ' + (jolt * 1000).toFixed(1) + ' mm/s jolt');
                             }
                         });
@@ -3249,9 +3305,11 @@ test('fidgets: every one happens, moves smoothly frame to frame (no flicker), st
                 const clock = MOTION.idleClock(seed);
                 for (let t = 4000; t < 120000 && !found; t += 250) {
                     const f = MOTION.fidgetAt(seed, (t + clock.offset) * clock.rate, ctx);
-                    if (f && f.name === name) {
+                    const start = f ? f.start / clock.rate - clock.offset : 0;
+                    // Seated, while sitting their own way (as the twin without idle life does).
+                    if (f && f.name === name && (!seated || ownWayOfSitting(seedtext, start - 3600, start + spec.duration / clock.rate + 600))) {
                         // Back to its start on the page clock.
-                        found = {seedtext: seedtext, start: f.start / clock.rate - clock.offset, duration: spec.duration / clock.rate};
+                        found = {seedtext: seedtext, start: start, duration: spec.duration / clock.rate};
                     }
                 }
             }
@@ -3737,6 +3795,11 @@ test('the eyes: they lead a glance and take up what the head does not turn, rest
         // A glance far to the left (+X is the avatar's left when it faces -Z? measured from the head's turn): the eyes get
         // there within 0.2 s, before the head has turned, and stay turned to the end where the head stops at its limit.
         const head = () => new THREE.Euler().setFromQuaternion(a.group.getObjectByName('head').quaternion, 'YXZ').y;
+        // From a moment the head is not looking round by itself (its looks go up to 0.65 rad aside since 2026-12-03).
+        const clock = MOTION.idleClock(MOTION.seedOf('eyes'));
+        for (let k = 0; k < 200 && Math.abs(MOTION.idleHead((at + clock.offset) * clock.rate, MOTION.seedOf('eyes')).yaw) > 0.08; k++) {
+            run(100);
+        }
         const before = head();
         a.setGlance([-3, 1.6, -1]);
         const lead = run(200);
@@ -4728,6 +4791,92 @@ test('holding: the thing lies in the closed fingers, not at the fingertips', () 
         const fingers = new THREE.Vector3(0, 0, -1).applyQuaternion(holder.quaternion);
         assert.ok(fingers.y < -0.3 && fingers.z < 0, 'over the thing ' + fingers.toArray().map((v) => v.toFixed(2)));
         a.dispose();
+    } finally {
+        globalThis.performance.now = real;
+    }
+});
+
+test('seated at ease: people sit in different ways, keep one a while and ease into the next; a table adds its own', () => {
+    // Owner (2026-12-03): "It should look a little bit more relaxed ... more organic, not just rigid".
+    const names = ['ana', 'ben', 'chie', 'dev', 'emi', 'farid', 'gus', 'hana'];
+    const ways = new Set(names.map((n) => MOTION.seatPostureAt(MOTION.seedOf(n), 5000, false, false).to.name));
+    assert.ok(ways.size >= 3, 'eight people on a bench sit in at least three ways: ' + [...ways].join(', '));
+    names.forEach((n) => {
+        const seed = MOTION.seedOf(n);
+        // Without a table, never a hand on it; still (no idle life) always the same one.
+        for (let t = 0; t < 600000; t += 997) {
+            const p = MOTION.seatPostureAt(seed, t, false, false);
+            assert.ok(!p.from.table && !p.to.table, n + ': no table way without a table');
+            assert.ok(p.k >= 0 && p.k <= 1);
+        }
+        const still = MOTION.seatPostureAt(seed, 1000, false, true).to;
+        assert.equal(MOTION.seatPostureAt(seed, 500000, false, true).to, still, n + ': kept without idle life');
+        // A change takes seconds, eased at both ends; the way held at least 35 s.
+        let changes = 0;
+        let last = MOTION.seatPostureAt(seed, 0, true, false).to;
+        let lastat = 0;
+        for (let t = 0; t < 400000; t += 250) {
+            const p = MOTION.seatPostureAt(seed, t, true, false);
+            if (p.to !== last) {
+                assert.ok(t - lastat >= 35000 || lastat === 0, n + ': held ' + (t - lastat) + ' ms');
+                assert.ok(p.k < 0.05, n + ': a change starts gently');
+                changes++;
+                last = p.to;
+                lastat = t;
+            }
+        }
+        assert.ok(changes >= 4, n + ': changes now and then (' + changes + ')');
+    });
+    const tables = names.filter((n) => MOTION.seatPostureAt(MOTION.seedOf(n), 5000, true, false).to.table).length;
+    assert.ok(tables >= 3, 'at a table, a hand on it is common: ' + tables + ' of 8');
+});
+
+test('seated at ease: the chest turns a little after the head, the legs keep the seat; a hand rests on the table top', () => {
+    const real = globalThis.performance.now;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    try {
+        // A person whose way of sitting at this moment has a hand on the table.
+        const name = Array.from({length: 400}, (v, i) => 'tb' + i).find((n) => {
+            const seed = MOTION.seedOf(n);
+            const c = MOTION.idleClock(seed);
+            const p = MOTION.seatPostureAt(seed, (2500 + c.offset) * c.rate, true, false);
+            return p.k === 1 && p.to.name === 'table';
+        });
+        assert.ok(name, 'someone sits with a hand on the table');
+        const a = createAvatar(THREE, {...DEFAULT_APPEARANCE}, {seed: name});
+        a.setIdle(true);
+        a.setGround(0);
+        a.sit({position: [0, 0.46, 0], yaw: 0, table: {top: 0.74, near: 0.3}});
+        // Looking 60° to the left.
+        const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 3);
+        const pose = {h: [0, 1.26, 0, q.x, q.y, q.z, q.w], l: null, r: null};
+        while (at < 2500) {
+            at += 16.7;
+            a.setPose(pose, '3d');
+        }
+        a.group.updateMatrixWorld(true);
+        const right = a.group.getObjectByName('righthand').parent.position;
+        assert.ok(Math.abs(right.y - 0.76) < 0.03, 'the right hand lies on the table top (' + right.y.toFixed(3) + ')');
+        assert.ok(right.z < -0.3, 'beyond its near edge (' + right.z.toFixed(2) + ')');
+        const left = a.group.getObjectByName('lefthand').parent.position;
+        assert.ok(left.y > 0.5 && left.y < 0.72, 'the left hand on the lap (' + left.y.toFixed(2) + ')');
+        const torso = a.group.getObjectByName('body');
+        const chest = torso ? torso.rotation.y : NaN;
+        assert.ok(chest > 0.15 && chest <= 0.33, 'the chest turns after the head, a little (' + chest.toFixed(2) + ')');
+        a.dispose();
+        // Leaning back: the top of the back stays under the head, the hips slide forwards (no stretched neck).
+        const b = createAvatar(THREE, {...DEFAULT_APPEARANCE}, {seed: 'ana'});
+        b.setGround(0);
+        b.sit({position: [0, 0.46, 0], yaw: 0});
+        const front = {h: [0, 1.26, 0, 0, 0, 0, 1], l: null, r: null};
+        for (let i = 0; i < 60; i++) {
+            at += 16.7;
+            b.setPose(front, '3d');
+        }
+        const sat = b.group.getObjectByName('body');
+        assert.ok(sat && sat.position.y < 0.9, 'still seated (' + (sat ? sat.position.y.toFixed(2) : '?') + ')');
+        b.dispose();
     } finally {
         globalThis.performance.now = real;
     }
