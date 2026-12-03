@@ -55,6 +55,8 @@ JavaScript; `vrroomruntime_builtin` 2026120201). The release string is unchanged
   only drops keeps a thing for the hold timeout; a new driver learns who talks to whom; a talker who walks away lets
   the character go; a gesture plays once; a room with characters and nothing physical shares whom they face; 2 world
   messages a turn (20 a second).
+- Others' avatars are told what each visitor holds (`avatars.setHeld`, agreed with the avatar runtime), so an avatar
+  that supports it reaches for the things its visitor carries; again after a reset or a room change.
 - Carrying: a thing is picked up as it lies and held as it was turned; J and L turn it, I and K tilt it, U and O roll it
   (15°, Shift 90°), a right-button or Shift drag turns it freely, the wheel or Comma and Period hold it nearer or
   further, Shift and the wheel or Y and H higher or lower, V pushes or throws it (Shift harder), and a quick look round

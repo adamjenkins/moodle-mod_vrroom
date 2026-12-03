@@ -138,6 +138,45 @@ export const unlinkedIn = (peer, state, firstseen, sceneid, t) => {
 };
 
 /**
+ * Who holds what, per other visitor, for their avatars: the visitors whose list changed since the last call (another
+ * thing, or the same key with a new Object3D after a reset or a rebuild), and [] for those who now hold nothing.
+ *
+ * @param {Map} told Peer id → [{key, object}] as last told; updated in place.
+ * @param {Array[]} holds [[key, holder]] (physics.holds(); 'me' and '' are left out).
+ * @param {Function} objectOf key → the thing's Object3D, or null.
+ * @returns {Array[]} [[peerid, [{key, object, hand}]]], at most MAX_HELD each, by key; hand is null (not sent).
+ */
+export const heldChanges = (told, holds, objectOf) => {
+    const now = new Map();
+    holds.slice().sort((a, b) => String(a[0]).localeCompare(String(b[0]))).forEach(([key, holder]) => {
+        const object = holder && holder !== 'me' ? objectOf(key) : null;
+        if (!object) {
+            return;
+        }
+        const list = now.get(holder) || [];
+        if (list.length < MAX_HELD) {
+            list.push({key: key, object: object, hand: null});
+        }
+        now.set(holder, list);
+    });
+    const out = [];
+    now.forEach((list, peer) => {
+        const was = told.get(peer) || [];
+        if (was.length !== list.length || list.some((h, i) => was[i].key !== h.key || was[i].object !== h.object)) {
+            out.push([peer, list]);
+        }
+    });
+    told.forEach((was, peer) => {
+        if (!now.has(peer) && was.length) {
+            out.push([peer, []]);
+        }
+    });
+    told.clear();
+    now.forEach((list, peer) => told.set(peer, list));
+    return out;
+};
+
+/**
  * Split a list into chunks.
  *
  * @param {Array} list
@@ -229,7 +268,8 @@ export const stateFromKeys = (s) => {
  * worldDriver(sceneid), selfId(), selfKind(), peerKind(peerid), sendWorld(message), peersIn(sceneid),
  * peerIdsIn(sceneid), unlinkedPeerIdsIn(sceneid), joinedAt(), setNotReady(on)); sceneid() → the room; whereIs(peerid)
  * → that visitor's feet [x, y, z] in the room's frame, or null; now() → ms (default Date.now); onLost(key, holder) (a
- * thing this visitor took is someone else's, holder '' nobody's); onReset() (the room was reset: reload its things);
+ * thing this visitor took is someone else's, holder '' nobody's); onHeld(peerid, [{key, object, hand}]) (what another
+ * visitor holds changed, [] for nothing: heldChanges); onReset() (the room was reset: reload its things);
  * loaded() → whether the room this browser is in has loaded (its models and, with physical things, its physics; absent:
  * always).
  *
@@ -247,6 +287,8 @@ export const createWorldSync = (o) => {
     let lastbeat = 0;
     let lastholdsent = 0;
     let lastholds = '';
+    // What the avatars were last told each other visitor holds (heldChanges).
+    const toldheld = new Map();
     let laststate = '';
     let lastchars = '';
     let lastothers = 0;
@@ -1012,12 +1054,25 @@ export const createWorldSync = (o) => {
         },
 
         /**
+         * Tell onHeld everything again at the next update (the avatars were rebuilt or moved to another room).
+         */
+        resendHeld() {
+            toldheld.clear();
+        },
+
+        /**
          * Every frame.
          */
         update() {
             const authority = isAuthority();
             if (o.physics) {
                 o.physics.setAuthority(authority);
+            }
+            if (o.physics && typeof o.onHeld === 'function') {
+                heldChanges(toldheld, o.physics.holds(), (key) => {
+                    const b = o.physics.get(key);
+                    return b ? b.object : null;
+                }).forEach(([peer, list]) => o.onHeld(peer, list));
             }
             if (authority && !wasauthority) {
                 // Just took over: tell everyone everything at once; what the last one was sending is its own. The

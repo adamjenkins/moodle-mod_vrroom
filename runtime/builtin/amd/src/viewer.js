@@ -696,6 +696,7 @@ const run = (p) => { // eslint-disable-line complexity
             }
             avatars = module.createAvatarLayer(THREE, avatarOptions(p.live));
             avatars.setRoom(current.handle.root, current.doc.id);
+            worldsync.resendHeld();
             avatars.setMode(xrmode || '3d');
             setAttention();
         });
@@ -1214,6 +1215,7 @@ const run = (p) => { // eslint-disable-line complexity
             if (avatars) {
                 // Move the avatars out before the old room releases everything under it.
                 avatars.setRoom(handle.root, doc.id);
+                worldsync.resendHeld();
             }
             leaveWorld();
             current.handle.dispose();
@@ -2405,6 +2407,8 @@ const run = (p) => { // eslint-disable-line complexity
             obstacleversion++;
         },
     });
+    // What the avatars were told each visitor holds (peer id → keys), for the test hook.
+    const heldtold = new Map();
     const worldsync = createWorldSync({
         physics: physics,
         characters: characters,
@@ -2414,6 +2418,13 @@ const run = (p) => { // eslint-disable-line complexity
         whereIs: (peerid) => (peerfeet.has(peerid) ? peerfeet.get(peerid).feet : null),
         loaded: () => roomloaded,
         onLost: (key, holder) => carry.lost(key, holder ? peerName(holder) : ''),
+        // What another visitor holds, for their avatar's arms (VR Avatar's half, when the layer has it).
+        onHeld: (peerid, list) => {
+            heldtold.set(peerid, list.map((h) => h.key));
+            if (avatars && typeof avatars.setHeld === 'function') {
+                avatars.setHeld(peerid, list);
+            }
+        },
         // Reset: everything back where it stood when the room was built, for everyone here (each is told).
         onReset: () => {
             carry.reset();
@@ -3384,6 +3395,12 @@ const run = (p) => { // eslint-disable-line complexity
                     fills: b.fills, q: [q.x, q.y, q.z, q.w].map((v) => Math.round(v * 10000) / 10000)};
             })}),
         carryTake: (key) => carry.take(key),
+        // A test path no visitor can reach: a second thing held at once (the shared world allows two, MAX_HELD; the
+        // carrying here holds one), left where it lies.
+        holdSecond: (key) => worldsync.take(key),
+        releaseSecond: (key) => worldsync.release(key, {}),
+        heldTold: () => Object.fromEntries(Array.from(heldtold.entries())),
+        avatarHeldSupported: () => !!(avatars && typeof avatars.setHeld === 'function'),
         carryPut: (point) => carry.put(point),
         carryDrop: () => carry.drop(),
         carryPour: () => carry.pour(),
