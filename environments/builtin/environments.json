@@ -698,6 +698,7 @@
     "raked-lecture-hall": {
       "name": "room_raked_lecture_hall",
       "category": "learning",
+      "audience": true,
       "file": "rooms/raked-lecture-hall/room.glb",
       "preview": "rooms/raked-lecture-hall/preview.jpg",
       "bytes": 2301252,

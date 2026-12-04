@@ -628,7 +628,8 @@ export const createSeats = (THREE, env) => {
         /**
          * A seat by its number, for drawing a seated person: {position, yaw, floor (the y of the floor its feet rest on:
          * its approach's, where one stands to sit), table? ({top, near}: a table in front within reach, tableAhead()),
-         * back, wide (a backrest; a bench's or sofa's top beside it: seatShape())}, or null.
+         * back, wide (a backrest; a bench's or sofa's top beside it: seatShape()), audience (audience seating, a lecture
+         * hall's or theatre's: the manifest's, resolved per seat by environment_registry def_seats())}, or null.
          *
          * @param {number} number 1..seats.
          * @returns {Object|null}
@@ -640,7 +641,7 @@ export const createSeats = (THREE, env) => {
             }
             const shape = shapeOf(number - 1);
             const out = {position: seat.position.slice(), yaw: seat.yaw, floor: Number(seat.approach[1]), back: shape.back,
-                wide: shape.wide};
+                wide: shape.wide, audience: seat.audience === true};
             if (shape.table) {
                 out.table = Object.assign({}, shape.table);
             }

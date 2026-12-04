@@ -80,7 +80,8 @@ test('a seat\'s floor is its approach\'s height (seats.js seatOf)', () => {
     seats.setRoom(new THREE.Group(), {seats: [
         {name: 'chairs_1', position: [-3, 0.47, 1.2], yaw: 90, approach: [-2.4, 0, 1.2]},
         {name: 'window_seat_2', position: [3.55, 3.3, -4.2], yaw: 0, approach: [3.55, 2.8, -3.6]}]});
-    assert.deepEqual(seats.seatOf(1), {position: [-3, 0.47, 1.2], yaw: 90, floor: 0, back: false, wide: false});
+    assert.deepEqual(seats.seatOf(1), {position: [-3, 0.47, 1.2], yaw: 90, floor: 0, back: false, wide: false,
+        audience: false});
     assert.equal(seats.seatOf(2).floor, 2.8);
     assert.equal(seats.seatOf(3), null);
 });
@@ -205,14 +206,14 @@ test('See yourself sits the own avatar at its table, gives it idle life and lets
     const layer = {watchSelf: (a) => watched.push(a)};
     const view = createSelfView(THREE, {camera: new THREE.PerspectiveCamera(), canvas: element, stage: null, button: null,
         scene: {add: noop}, seatOf: () => ({position: [0, 0.45, 0], yaw: 0, floor: 0, table: {top: 0.75, near: 0.35},
-            back: true, wide: false}),
+            back: true, wide: false, audience: true}),
         look: () => ({yaw: 0, pitch: 0}), obstacles: () => [], isXr: () => false,
         loadModel: () => Promise.resolve({createAvatar: () => avatar}), selflook: {}, name: 'Me', avatars: () => layer});
     view.setSeated(true);
     view.toggle();
     await wait();
     const sat = avatar.calls.find((c) => c[0] === 'sit')[1];
-    assert.deepEqual([sat.table, sat.back, sat.wide], [{top: 0.75, near: 0.35}, true, false]);
+    assert.deepEqual([sat.table, sat.back, sat.wide, sat.audience], [{top: 0.75, near: 0.35}, true, false, true]);
     assert.deepEqual(idle, [true]);
     assert.deepEqual(watched, [avatar]);
     view.dispose();
@@ -257,4 +258,12 @@ test('a seat\'s backrest and a wide seat are found; a chair\'s arms, a post or a
     assert.deepEqual(shape(4), [false, false], 'a post');
     assert.deepEqual(shape(5), [false, false], 'a wall far behind');
     assert.deepEqual(shape(6), [true, true], 'sofa');
+});
+
+test('audience seating reaches seatOf as given per seat (resolved on the server), else false', () => {
+    const seats = seatsIn(new THREE.Group(), [
+        {name: 'row1_1', position: [0, 0.45, 0], yaw: 0, approach: [0, 0, -0.5], audience: true},
+        {name: 'row1_2', position: [1, 0.45, 0], yaw: 0, approach: [1, 0, -0.5], audience: false},
+        {name: 'stool', position: [2, 0.45, 0], yaw: 0, approach: [2, 0, -0.5]}]);
+    assert.deepEqual([1, 2, 3].map((n) => seats.seatOf(n).audience), [true, false, false]);
 });

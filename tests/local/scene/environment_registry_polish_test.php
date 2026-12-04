@@ -131,7 +131,7 @@ final class environment_registry_polish_test extends \advanced_testcase {
             'size' => [1.6, 1.2], 'node' => 'frame-1-picture'], $def['slots'][0]);
         $this->assertNull($def['slots'][1]['node']);
         $this->assertSame(['name' => 'row1_seat1', 'position' => [-1.0, 0.45, 2.0], 'yaw' => 180.0,
-            'approach' => [-1.0, 0.0, 2.6], 'trigger' => 'chair-1', 'staff' => false], $def['seats'][0]);
+            'approach' => [-1.0, 0.0, 2.6], 'trigger' => 'chair-1', 'staff' => false, 'audience' => false], $def['seats'][0]);
         $this->assertNull($def['seats'][1]['trigger']);
         // No walk mesh, no cut-back.
         $this->assertSame(0.0, $def['walkclear']);
@@ -174,6 +174,27 @@ final class environment_registry_polish_test extends \advanced_testcase {
         $parsed = environment_registry::parse_manifest(file_get_contents("{$dir}/environments.json"), 'testpack', $dir);
         $this->assertArrayHasKey('a', $parsed['rooms']);
         $this->assertArrayNotHasKey('seats', $parsed['rooms']['a']);
+    }
+
+    /**
+     * Audience seating: a room's audience flag reaches each of its seats, and a seat's own flag wins either way.
+     */
+    public function test_audience_seats(): void {
+        $room = self::polished_room();
+        $room['audience'] = true;
+        $room['seats'][1]['audience'] = false;
+        $dir = self::make_pack($room);
+        $parsed = environment_registry::parse_manifest(file_get_contents("{$dir}/environments.json"), 'testpack', $dir);
+        $this->assertSame([], $parsed['errors']);
+        environment_registry::phpunit_set_packs(['testpack' => $dir]);
+        $def = environment_registry::get('testpack/a');
+        $this->assertSame([true, false], array_column($def['seats'], 'audience'));
+
+        unset($room['audience']);
+        $room['seats'][1]['audience'] = true;
+        $dir = self::make_pack($room);
+        environment_registry::phpunit_set_packs(['testpack' => $dir]);
+        $this->assertSame([false, true], array_column(environment_registry::get('testpack/a')['seats'], 'audience'));
     }
 
     /**
@@ -298,6 +319,8 @@ final class environment_registry_polish_test extends \advanced_testcase {
             'seat no yaw' => ['seats', [array_diff_key($seat, ['yaw' => 1])], 'seats[0].yaw must be a finite number'],
             'seat bad trigger' => ['seats', [array_merge($seat, ['trigger' => 'a chair'])], 'seats[0].trigger must match'],
             'seat bad staff' => ['seats', [array_merge($seat, ['staff' => 'yes'])], 'seats[0].staff must be true or false'],
+            'seat bad audience' => ['seats', [array_merge($seat, ['audience' => 1])], 'seats[0].audience must be true or false'],
+            'audience not a boolean' => ['audience', 'yes', 'audience must be true or false'],
             'roleplay bad staff' => ['roleplay', [array_merge($spot, ['a' => ['position' => [2, 0, 2], 'yaw' => 0, 'staff' => 1]])],
                 'roleplay[0].a.staff must be true or false'],
             'roleplay not a list' => ['roleplay', ['a' => $spot], 'roleplay must be a list'],

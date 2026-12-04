@@ -370,6 +370,7 @@ every key in use. The main ones:
 | `walk`, `walkclear` | The walk mesh (where people can walk), and how far from walls they keep |
 | `levels` | Floors of a room with stairs |
 | `seats` | Places people can sit, each with where they step up to it (`approach`) |
+| `audience` | `true` for audience seating (a lecture hall, a theatre): people seated there never do what an audience shouldn't, such as checking a phone; a seat's own `audience` overrides the room's |
 | `slots` | Places for pictures; `lecterns`, `slides` and `stages` for presentations |
 | `roleplay` | Places for role-play roles |
 | `creatures`, `floor` | Where creatures (the room's cat) can go |

@@ -113,7 +113,7 @@ final class environment_registry {
     public const FLOOR_KEYS = ['walk', 'levels', 'links'];
     /** @var string[] Every optional key a room keeps working without: a bad one is dropped, never the room. */
     public const OPTIONAL_KEYS = ['walk', 'levels', 'links', 'view', 'ambient', 'env', 'roleplay', 'slides', 'slots', 'seats',
-        'lecterns', 'walkclear', 'stages', 'creatures', 'floor', 'stairs'];
+        'lecterns', 'walkclear', 'stages', 'creatures', 'floor', 'stairs', 'audience'];
     /** @var string Pattern of an ambient sound file name (a file in the room's own folder). */
     public const AMBIENT_PATTERN = '/^[a-z0-9][a-z0-9_-]{0,39}\.(ogg|mp3|wav)$/';
     /** @var string Pattern of an environment map image file name (a file in the room's own folder). */
@@ -1003,6 +1003,10 @@ final class environment_registry {
         if (array_key_exists('lightmap', $room) && !is_bool($room['lightmap'])) {
             $errors[] = 'lightmap must be true or false';
         }
+        // Audience seating (a lecture hall, a theatre): people seated there don't do what an audience shouldn't.
+        if (array_key_exists('audience', $room) && !is_bool($room['audience'])) {
+            $errors[] = 'audience must be true or false';
+        }
         if (array_key_exists('stats', $room) && !is_array($room['stats'])) {
             $errors[] = 'stats must be an object';
         }
@@ -1473,6 +1477,9 @@ final class environment_registry {
             if (array_key_exists('staff', $seat) && !is_bool($seat['staff'])) {
                 $errors[] = "seats[{$i}].staff must be true or false";
             }
+            if (array_key_exists('audience', $seat) && !is_bool($seat['audience'])) {
+                $errors[] = "seats[{$i}].audience must be true or false";
+            }
         }
     }
 
@@ -1933,7 +1940,8 @@ final class environment_registry {
      * index plus 1).
      *
      * @param array $raw manifest room
-     * @return array list of ['name', 'position' => [x, y, z], 'yaw', 'approach' => [x, y, z], 'trigger' => string|null]
+     * @return array list of ['name', 'position' => [x, y, z], 'yaw', 'approach' => [x, y, z], 'trigger' => string|null,
+     *     'staff' => bool, 'audience' => bool (the seat's own, else the room's, else false)]
      */
     private static function def_seats(array $raw): array {
         $seats = [];
@@ -1946,6 +1954,8 @@ final class environment_registry {
                 'trigger' => $seat['trigger'] ?? null,
                 // A place for a character (behind a counter), not offered to visitors.
                 'staff' => !empty($seat['staff']),
+                // Audience seating: the seat's own flag, else the room's.
+                'audience' => (bool)($seat['audience'] ?? $raw['audience'] ?? false),
             ];
         }
         return $seats;
