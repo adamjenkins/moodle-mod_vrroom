@@ -706,10 +706,11 @@ export const createAvatarLayer = (THREE, options) => {
             // The seat's yaw is in degrees, as an item's rotation (0 faces +Z); the avatar's is in
             // radians and 0 looks along -Z: half a turn more.
             // A table in front of the seat ({top, near}, VRRoom's seatOf()): a seated hand may rest on it; a backrest
-            // to lean back against, and a wide seat for a hand beside the hips (back, wide).
+            // to lean back against, and a wide seat for a hand beside the hips (back, wide); audience seating (a
+            // lecture hall's, a theatre's: no phone checking there).
             entry.avatar.sit({position: place.position, yaw: (Number(place.yaw) || 0) * Math.PI / 180 + Math.PI,
                 table: place.table && typeof place.table === 'object' ? place.table : undefined, back: place.back === true,
-                wide: place.wide === true});
+                wide: place.wide === true, audience: place.audience === true});
             entry.seated = seat;
         } else {
             entry.avatar.stand();

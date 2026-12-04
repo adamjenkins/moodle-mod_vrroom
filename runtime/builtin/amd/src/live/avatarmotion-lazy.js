@@ -1567,7 +1567,8 @@ export const moveFrame = (name, elapsed, body = {}) => {
 
 /**
  * Small things people do while idle (an avatar no one is moving): name → {duration (ms), seated, standing (whether it
- * is done in a chair, standing), needs ('hat' or 'glasses': only when worn)}.
+ * is done in a chair, standing), needs ('hat' or 'glasses': only when worn), not ('audience': never there, the fidget
+ * context's flag)}.
  */
 export const FIDGETS = Object.freeze({
     wrist: Object.freeze({duration: 2400, seated: true, standing: true}),
@@ -1580,6 +1581,8 @@ export const FIDGETS = Object.freeze({
     settle: Object.freeze({duration: 1800, seated: true}),
     ankles: Object.freeze({duration: 7000, seated: true}),
     elbow: Object.freeze({duration: 5000, seated: true}),
+    // Checking a phone (owner, 2026-12-04): seated only, and never in audience seating (a lecture hall, a theatre).
+    phone: Object.freeze({duration: 6400, seated: true, not: 'audience'}),
 });
 
 /** How much of the arm's length a fidget's hand reaches out at most (the elbow always a little bent). */
@@ -1627,7 +1630,7 @@ const hash01 = (a, b) => {
  *
  * @param {number} seed 0..1 (seedOf()).
  * @param {number} now Time (ms).
- * @param {Object} ctx {seated, hat, glasses} (booleans).
+ * @param {Object} ctx {seated, hat, glasses, audience (seated in audience seating)} (booleans).
  * @returns {Object|null} {name, start (ms)}
  */
 export const fidgetAt = (seed, now, ctx = {}) => {
@@ -1636,7 +1639,7 @@ export const fidgetAt = (seed, now, ctx = {}) => {
     }
     const names = Object.keys(FIDGETS).filter((n) => {
         const f = FIDGETS[n];
-        return (ctx.seated ? f.seated : f.standing) && (!f.needs || !!ctx[f.needs]);
+        return (ctx.seated ? f.seated : f.standing) && (!f.needs || !!ctx[f.needs]) && !(f.not && ctx[f.not]);
     });
     if (!names.length) {
         return null;
@@ -1879,18 +1882,56 @@ export const seatSettleAt = (seed, now) => {
 };
 
 /**
+ * Where the phone is looked at, the right wrist (m): x across, y below the head's centre, z in front of the torso's
+ * surface (the torso's radius more): in front of the chest, a little inwards, on every body.
+ */
+const PHONE_VIEW = Object.freeze({x: 0.07, below: 0.48, ahead: 0.11});
+
+/**
+ * The phone fidget: the right hand to the trouser pocket, the phone out (frame.phone), up in front of the chest with the
+ * palm turned to the face, the head bowed to it, a thumb scrolling for three seconds, and back to the pocket.
+ *
+ * @param {Object} frame The frame (changed).
+ * @param {number} t Seconds since it started.
+ * @param {number} end Its length (s).
+ * @param {Object} b {sh, hipx, head, r, hat, seatlean (the way of sitting's lean, radians, - back)}
+ */
+const phoneCheck = (frame, t, end, b) => {
+    const pocket = [b.hipx + 0.05, -0.22, -0.12];
+    // Leaning back (against a backrest), the person sits up most of the way to look (frame.lean), the phone a little
+    // higher and the head bowed further for the rest.
+    const back = Math.max(0, -(Number(b.seatlean) || 0));
+    const view = [PHONE_VIEW.x, b.head[1] - PHONE_VIEW.below + 0.25 * back, -(b.r + PHONE_VIEW.ahead)];
+    // 0 at the pocket, 1 where it is looked at; up between 0.9 and 1.8 s, down from end - 1.5 s.
+    const up = ramp(t, 0.9, 1.8) * (1 - ramp(t, end - 1.5, end - 0.7));
+    const wrist = pocket.map((v, i) => v + (view[i] - v) * up);
+    // The thumb scrolls: the fingers close a little and open, the wrist rocks; a little lower in the second half.
+    const scroll = up * Math.pow(Math.sin(Math.PI * Math.max(0, t - 1.8) / 0.7), 2);
+    wrist[1] -= 0.015 * ramp(t, 3.2, 3.6) * up;
+    // The fingers down into the pocket, then up and forwards with the palm (and the screen) to the face.
+    const facing = [-0.2 * up, -0.85 + 1.75 * up, -0.45 - 0.1 * up];
+    frame.hands[1] = reachTo(1, wrist, [1, -0.6, 0.5 - 0.3 * up], {facing: facing, palm: Math.PI * up,
+        grip: 0.35 + 0.15 * scroll});
+    frame.head.pitch = -0.12 * ramp(t, 0.2, 0.8) * (1 - up) - (0.45 + 0.4 * back) * up;
+    frame.head.yaw = 0.06 * up;
+    frame.lean = (0.03 + 0.7 * back) * up;
+    frame.phone = t > 0.75 && t < end - 0.75 ? 1 : 0;
+};
+
+/**
  * One fidget's frame, in the shape of moveFrame()'s (no root and no steps), plus cross: crossed ankles (0..1).
  *
  * @param {string} name A FIDGETS name.
  * @param {number} elapsed ms since it started.
- * @param {Object} body As moveFrame()'s.
- * @returns {Object} {weight, tilt, lean, head, hands (each also arc: 1 to go round the shoulder on the way), cross}
+ * @param {Object} body As moveFrame()'s, plus seatlean (the way of sitting's lean now, radians; - back).
+ * @returns {Object} {weight, tilt, lean, head, hands (each also arc: 1 to go round the shoulder on the way), cross, phone
+ *     (0..1: a phone shows in the right hand at 1)}
  */
 export const fidgetFrame = (name, elapsed, body = {}) => {
     const spec = Object.prototype.hasOwnProperty.call(FIDGETS, name) ? FIDGETS[name] : null;
     const duration = spec ? spec.duration : 0;
     const frame = {weight: fidgetWeight(elapsed, duration), tilt: 0, lean: 0, head: {yaw: 0, pitch: 0, roll: 0},
-        hands: [null, null], cross: 0};
+        hands: [null, null], cross: 0, phone: 0};
     if (!frame.weight) {
         return frame;
     }
@@ -1898,7 +1939,7 @@ export const fidgetFrame = (name, elapsed, body = {}) => {
     const end = duration / 1000;
     const sh = body.shoulder || [0.15, 0.28, 0];
     const b = {sh: sh, hipx: Math.abs(body.hipx || 0.085), head: body.head || [0, 0.52, 0],
-        r: Number(body.radius) || 0.18, hat: body.hat || null};
+        r: Number(body.radius) || 0.18, hat: body.hat || null, seatlean: body.seatlean};
     // How far into the fidget's held part (0 at the ends): it eases in and out inside the blend.
     const hold = ramp(t, 0.15, 0.55) * (1 - ramp(t, end - 0.55, end - 0.15));
     if (name === 'wrist') {
@@ -1948,15 +1989,28 @@ export const fidgetFrame = (name, elapsed, body = {}) => {
         frame.tilt = 0.06 * hold;
         frame.hands[0] = reachTo(0, [0.26, -0.12, -0.12], [1, -0.2, 0.6], {grip: 0.2});
         frame.head.roll = 0.04 * hold;
+    } else if (name === 'phone') {
+        phoneCheck(frame, t, end, b);
     }
-    // Never a straight arm: at full stretch the elbow stopped dead in one frame (and sprang out again). A hand that goes
-    // up by the head goes round the shoulder on its way (arc), not through it.
+    frame.hands = fidgetHands(frame.hands, name, sh);
+    return frame;
+};
+
+/**
+ * A fidget's hands kept within reach, never a straight arm (at full stretch the elbow stopped dead in one frame and
+ * sprang out again); a hand that goes up by the head goes round the shoulder on its way (arc), not through it.
+ *
+ * @param {Array} hands [left, right], each null or a hand.
+ * @param {string} name The fidget.
+ * @param {number[]} sh Right shoulder.
+ * @returns {Array}
+ */
+const fidgetHands = (hands, name, sh) => {
     const round = ['scratch', 'hat', 'glasses', 'stretch'].includes(name) ? 1 : 0;
-    frame.hands = frame.hands.map((hand, side) => {
+    return hands.map((hand, side) => {
         const kept = withinReach(hand, side, sh, FIDGET_REACH);
         return kept ? Object.assign({}, kept, {arc: round}) : kept;
     });
-    return frame;
 };
 
 /**

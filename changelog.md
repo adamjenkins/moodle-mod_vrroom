@@ -9,6 +9,12 @@ For 0.2.6. Version 2026120202 (2026120201 added a column; 2026120202 makes sites
 JavaScript; `vrroomruntime_builtin` 2026120201). The release string is unchanged until the release.
 
 ### Added
+- Seated idle fidget `phone` (avatarmotion `FIDGETS`, 6.4 s): the right hand takes a phone from the trouser pocket and
+  holds it up in front of the chest, palm and screen to the face, the head bowed, the thumb scrolling; leaning back
+  against a backrest the person sits up to look. The phone (avatarmodel `makePhone()`, a dark slab with a lit screen,
+  made in code) shows in the right hand only while it is out. Never with `sit({audience: true})`: peers get the seat's
+  `audience` in `avatars-lazy.js` `sitOrStand()` as See yourself does, so no one checks a phone in audience seating.
+  Node test: seated only, never in audience seating, the phone only while it is out.
 - Seated life (asked by the avatar plugin): `seats.js` `seatOf()` gives a seat's table (`table: {top, near}`) when a
   visible surface 0.1-0.5 m above the seat lies 0.15-0.6 m in front of it, along the way the seated person faces
   (looked for once per seat, by short downward rays), and whether it has a backrest (`back`: something within 0.3 m

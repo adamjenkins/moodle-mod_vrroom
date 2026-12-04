@@ -3401,7 +3401,7 @@ test('fidgets: every one happens, moves smoothly frame to frame (no flicker), st
                             }
                         }
                     });
-                    if (spec.duration && ['wrist', 'scratch', 'hat', 'glasses', 'fold', 'stretch', 'elbow'].includes(name) && reach < 0.04) {
+                    if (spec.duration && ['wrist', 'scratch', 'hat', 'glasses', 'fold', 'stretch', 'elbow', 'phone'].includes(name) && reach < 0.04) {
                         wrong.push(tag + ' hands stayed put (' + reach.toFixed(3) + ' m)');
                     }
                     if (name === 'ankles') {
@@ -5108,4 +5108,59 @@ test('faces round 2: a full beard grows higher up the cheek than a boxed one, an
         .getSize(new THREE.Vector3());
     assert.ok(size.y >= 0.008, 'the moustache is ' + size.y.toFixed(4) + ' m tall');
     avatar.dispose();
+});
+
+test('the phone fidget: seated only, never in audience seating, with a phone in the hand only while it is out', () => {
+    // Owner (2026-12-04): "Add to the fidgeting of sitting characters the avatar checking their phone. The checking their
+    // phone behaviour should not happen when the avatar is seated in a lecture hall/theatre etc."
+    const names = (ctx) => {
+        const seen = new Set();
+        for (let k = 0; k < 60; k++) {
+            const seed = MOTION.seedOf('ph-' + k);
+            for (let t = 0; t < 600000; t += 500) {
+                const f = MOTION.fidgetAt(seed, t, ctx);
+                if (f) {
+                    seen.add(f.name);
+                }
+            }
+        }
+        return seen;
+    };
+    assert.ok(names({seated: true}).has('phone'), 'seated in an ordinary seat, someone checks their phone');
+    assert.ok(!names({seated: true, audience: true}).has('phone'), 'audience seating: no phone');
+    assert.ok(!names({seated: false}).has('phone'), 'standing: no phone');
+    assert.ok(names({seated: true, audience: true}).has('ankles'), 'audience seating keeps the other seated fidgets');
+
+    // Through the avatar: seated with audience: true the phone never shows; in an ordinary seat it shows while the
+    // fidget has it out, in the right hand, and is hidden again after.
+    const real = globalThis.performance.now;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    try {
+        const shown = (audience) => {
+            let count = 0;
+            let frames = 0;
+            for (let k = 0; k < 6 && !count; k++) {
+                const a = createAvatar(THREE, DEFAULT_APPEARANCE, {seed: 'ph-' + k});
+                a.setIdle(true);
+                a.sit({position: [0, 0.45, 0], yaw: 0, audience: audience});
+                const phone = a.group.getObjectByName('phone');
+                assert.ok(phone && phone.parent.name === 'righthandholder', 'the phone is in the right hand');
+                for (at = 1000; at < 241000; at += 100) {
+                    a.setPose({h: [0, 1.2, 0, 0, 1, 0, 0], l: null, r: null}, '3d');
+                    a.update(at);
+                    frames++;
+                    count += phone.visible && phone.parent.visible ? 1 : 0;
+                }
+                a.dispose();
+            }
+            return {count, frames};
+        };
+        const ordinary = shown(false);
+        assert.ok(ordinary.count > 20, 'the phone showed in ' + ordinary.count + ' of ' + ordinary.frames + ' frames');
+        const audience = shown(true);
+        assert.equal(audience.count, 0, 'audience seating: the phone showed in ' + audience.count + ' frames');
+    } finally {
+        globalThis.performance.now = real;
+    }
 });

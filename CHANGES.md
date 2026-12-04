@@ -20,6 +20,9 @@ Needs Moodle 5.2 or 5.3. Shared worlds need vrroom-sync with `world1` when rooms
   doors open, and characters turning to the same person. A teacher can reset a room's puzzle.
 - **Worlds**: a world file holds several linked rooms with their tasks; upload it with the Empty room or in the room
   editor, and export an activity as one with `cli/export_room_package.php --world`.
+- **Checking a phone**: a seated avatar left idle now and then takes a phone from a pocket, looks at it for a few
+  seconds and puts it away. Never in audience seating: a lecture hall, a theatre or any room or seat its manifest marks
+  `audience`.
 - **The Dance menu says why** it offers only the wave (sitting down: "Sitting down, you can only wave. Stand up for
   the other moves.") or nothing (a hand raised, too soon after the last move), in a line at its top that screen readers
   also say; a refused move keeps the menu open with the reason. After standing up from a seat with See yourself on, the

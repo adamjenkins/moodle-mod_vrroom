@@ -1960,6 +1960,43 @@ const rayGeometry = (THREE, which) => {
  *     setVideo(video|null), setGround(y), setFlying(on), setHolding([left, right]), setHeldObjects(list), update(nowms),
  *     whenDressed() → Promise, dispose()}
  */
+/**
+ * The phone of the phone fidget (MOTION.FIDGETS.phone), m: a dark slab with a lit screen on its palm side, lying in the
+ * hand's palm along the fingers (a hand holder's frame: the fingers along -Z, the palm to -Y; HOLD.palm).
+ */
+const PHONE = Object.freeze({width: 0.068, length: 0.142, depth: 0.009, at: [0, -0.03, -0.03], border: 0.004});
+
+/**
+ * Make the phone: two meshes in a group, hidden until the fidget shows it; made in code, no model and no texture.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object[]} geometries Kept for dispose() (added to).
+ * @param {Object[]} materials Kept for dispose() (added to).
+ * @returns {Object} THREE.Group named 'phone'.
+ */
+const makePhone = (THREE, geometries, materials) => {
+    const phone = new THREE.Group();
+    phone.name = 'phone';
+    phone.visible = false;
+    phone.position.set(PHONE.at[0], PHONE.at[1], PHONE.at[2]);
+    const slabgeometry = new THREE.BoxGeometry(PHONE.width, PHONE.depth, PHONE.length);
+    const slabmaterial = new THREE.MeshStandardMaterial({color: 0x1d2026, roughness: 0.35, metalness: 0.2});
+    const slab = new THREE.Mesh(slabgeometry, slabmaterial);
+    slab.name = 'phonebody';
+    phone.add(slab);
+    // The screen on the palm side (-Y), facing away from the palm: towards the face when the palm is turned up to it.
+    const screengeometry = new THREE.PlaneGeometry(PHONE.width - 2 * PHONE.border, PHONE.length - 3 * PHONE.border)
+        .rotateX(Math.PI / 2);
+    const screenmaterial = new THREE.MeshBasicMaterial({color: 0x9cc3e6, toneMapped: false});
+    const screen = new THREE.Mesh(screengeometry, screenmaterial);
+    screen.name = 'phonescreen';
+    screen.position.set(0, -PHONE.depth / 2 - 0.0006, 0);
+    phone.add(screen);
+    geometries.push(slabgeometry, screengeometry);
+    materials.push(slabmaterial, screenmaterial);
+    return phone;
+};
+
 export const createAvatar = (THREE, appearance, options) => {
     const opts = options || {};
     const seed = String(opts.seed || opts.peerid || '');
@@ -2050,8 +2087,13 @@ export const createAvatar = (THREE, appearance, options) => {
         pulse.position.set(0, 0, -HAND_RAY.start - HAND_RAY.length);
         pulse.visible = false;
         holder.add(pulse);
+        // The phone of the phone fidget, in the right hand's palm (shown by gestureHand()).
+        const phone = side === 1 ? makePhone(THREE, geometries, materials) : null;
+        if (phone) {
+            holder.add(phone);
+        }
         // Mesh, its shared materials, the morph weights shown, ray opacity, last amount, pulse start.
-        return {side: side, holder: holder, mesh: null, shared: [], style: 'sphere', weights: [0, 0, 0, 0], ray: ray,
+        return {side: side, holder: holder, phone: phone, mesh: null, shared: [], style: 'sphere', weights: [0, 0, 0, 0], ray: ray,
             raymaterial: raymaterial, rayopacity: 0, pulse: pulse, pulsematerial: pulsematerial, amount: 0, pulsestart: null,
             immersive: false, last: null, speed: 0, wristfold: 0};
     });
@@ -4028,6 +4070,10 @@ export const createAvatar = (THREE, appearance, options) => {
         hold.weight = holding >= hold.weight ? Math.min(holding, hold.weight + dt / HOLD.blend) :
             Math.max(holding, hold.weight - dt / HOLD.blend);
         const visibility = Math.min(1, Math.max(0, Number(lastpose[key + 'v'])));
+        if (hand.phone) {
+            // Hidden unless gestureHand() shows it this frame (never on a tracked hand).
+            hand.phone.visible = false;
+        }
         const placed = positionHand(hand, immersive, at, lastpose[key], visibility);
         // A hand that just appeared, or moved between resting and tracked, takes its shape at once.
         const fresh = !hand.holder.visible || hand.immersive !== immersive;
@@ -4460,6 +4506,12 @@ export const createAvatar = (THREE, appearance, options) => {
             reachHand(hand, target, weight, result, arc);
         }
         const hold = holds[hand.side];
+        if (hand.phone) {
+            // The phone shows while the phone fidget has it out and the hand is mostly there; never in a hand holding
+            // something or raised.
+            hand.phone.visible = !!idleframe && target === idleframe.hands[hand.side] && idleframe.phone * weight > 0.5 &&
+                !(hold.weight > 0) && !(raised > 0);
+        }
         if (hold.weight > 0 && hold.last) {
             reachHand(hand, holdTarget(hand.side, hold.last), hold.weight * hold.weight * (3 - 2 * hold.weight), result);
         }
@@ -4646,13 +4698,13 @@ export const createAvatar = (THREE, appearance, options) => {
     }
 
     /**
-     * What the fidgets may use: seated or standing, a hat, glasses.
+     * What the fidgets may use: seated or standing, a hat, glasses, and whether the seat is audience seating.
      *
-     * @returns {Object} {seated, hat, glasses}
+     * @returns {Object} {seated, hat, glasses, audience}
      */
     function fidgetContext() {
         const glasses = !!look && ((look.eyewear && look.eyewear !== 'none') || look.glasses === true);
-        return {seated: !!seat, hat: !!(builthat || modelhat), glasses: glasses};
+        return {seated: !!seat, hat: !!(builthat || modelhat), glasses: glasses, audience: !!(seat && seat.audience)};
     }
 
     /**
@@ -4724,7 +4776,8 @@ export const createAvatar = (THREE, appearance, options) => {
             max: builthat.box.max.map((v, i) => v * grown.scale + (i === 1 ? bodydrop + grown.lift : 0)),
         } : null;
         const frame = MOTION.fidgetFrame(pick.name, t - pick.start, {shoulder: [-sp[0], sp[1], 0], hipx: hipPoint(spec)[0],
-            head: [0, bodydrop + grown.lift, 0], radius: spec.radius, hat: hatbox});
+            head: [0, bodydrop + grown.lift, 0], radius: spec.radius, hat: hatbox,
+            seatlean: postureValue((p) => p.lean)});
         return frame.weight > 0 ? frame : null;
     }
 
@@ -4760,6 +4813,21 @@ export const createAvatar = (THREE, appearance, options) => {
     }
 
     /**
+     * Turn handturn for a target with facing: the fingers along the given direction (body frame), the back of the hand
+     * up (holding), then turned over about the fingers by target.palm (radians: the palm up to the face, a phone in it).
+     *
+     * @param {Object} hand Hand entry.
+     * @param {Object} target {facing, palm}
+     */
+    function facingTurn(hand, target) {
+        const f = target.facing;
+        handturn.copy(yawturn).multiply(holdturn.setFromUnitVectors(minusz, holdfacing.set(f[0], f[1], f[2])));
+        if (target.palm) {
+            handturn.multiply(holdturn.setFromAxisAngle(zaxis, (hand.side === 1 ? 1 : -1) * target.palm));
+        }
+    }
+
+    /**
      * Blend a hand (placed at rest or by an earlier target) towards a frame's hand.
      *
      * @param {Object} hand Hand entry.
@@ -4786,9 +4854,7 @@ export const createAvatar = (THREE, appearance, options) => {
         }
         handturn.multiply(swingturn);
         if (target.facing) {
-            // Holding: the fingers along the given direction (body frame), the back of the hand up.
-            const f = target.facing;
-            handturn.copy(yawturn).multiply(holdturn.setFromUnitVectors(minusz, holdfacing.set(f[0], f[1], f[2])));
+            facingTurn(hand, target);
         } else if ((target.point || target.aim) && !target.up) {
             // A point aims the index finger along the arm, from the shoulder through the wrist (the back
             // of the hand up), so it reads from the side as well as from the front.
@@ -5850,7 +5916,8 @@ export const createAvatar = (THREE, appearance, options) => {
          *     way the seated person faces, as Object3D.rotation.y), ground (floor height, m; default
          *     the floor under the person), table ({top (m, the table top's height), near (m, how far its near edge
          *     is in front of the seat's point)}: a hand may rest on it; optional), back (a backrest to lean back
-         *     against; optional), wide (room on the seat beside the hips for a hand: a bench, a sofa; optional), way
+         *     against; optional), wide (room on the seat beside the hips for a hand: a bench, a sofa; optional),
+         *     audience (audience seating, a lecture hall's or a theatre's: no phone fidget there; optional), way
          *     (a MOTION.SEAT_POSTURES name: always sit that way, for previews and tests; optional)}
          */
         sit(where) {
@@ -5866,7 +5933,7 @@ export const createAvatar = (THREE, appearance, options) => {
             const way = typeof where.way === 'string' ? MOTION.SEAT_POSTURES.find((p) => p.name === where.way) || null : null;
             seat = {position: where.position.map(Number), yaw: Number(where.yaw) || 0,
                 ground: Number.isFinite(where.ground) ? Number(where.ground) : null, table: table, back: !!where.back,
-                wide: !!where.wide, way: way};
+                wide: !!where.wide, audience: where.audience === true, way: way};
             if (givenground === null) {
                 // The floor estimated from the head belongs to where the person was before (an upstairs seat, a
                 // dance on a landing): it is never lowered while seated, so the feet were planted up there and the
