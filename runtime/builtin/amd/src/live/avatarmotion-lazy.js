@@ -1889,14 +1889,50 @@ export const seatSettleAt = (seed, now) => {
 };
 
 /**
+ * Where a pocket watch is read, the right wrist (m, as PHONE_VIEW): in front of the chest, higher than the phone.
+ */
+const WATCH_VIEW = Object.freeze({x: 0.06, below: 0.42, ahead: 0.1});
+
+/**
+ * The phone fidget in a tailcoat (body.prop 'watch'): the right hand to the waistcoat pocket at the waist, a pocket
+ * watch out (frame.watch), held up in the palm at chest height, the head bowed to read it, a shorter look than the
+ * phone's (no scrolling: one small tilt of the hand to the light), and back to the pocket; at rest for the end of the
+ * slot, which is the phone's, so every browser keeps the same schedule.
+ *
+ * @param {Object} frame The frame (changed).
+ * @param {number} t Seconds since it started.
+ * @param {number} end Its length (s).
+ * @param {Object} b As phoneCheck().
+ */
+const watchCheck = (frame, t, end, b) => {
+    // The waistcoat pocket: on the right of the front, at the waist.
+    const pocket = [0.07, -0.06, -(b.r + 0.03)];
+    const back = Math.max(0, -(Number(b.seatlean) || 0));
+    const view = [WATCH_VIEW.x, b.head[1] - WATCH_VIEW.below + 0.25 * back, -(b.r + WATCH_VIEW.ahead)];
+    // Out between 0.8 and 1.5 s, read until 3.4 s, back in the pocket by 4.1 s.
+    const done = Math.min(end - 0.7, 4.1);
+    const up = ramp(t, 0.8, 1.5) * (1 - ramp(t, done - 0.7, done));
+    const wrist = pocket.map((v, i) => v + (view[i] - v) * up);
+    const tip = up * bump(t, 2.1, 2.9);
+    // The fingers into the pocket, then the palm up under the watch, turned a little towards the face.
+    const facing = [-0.25 * up, -0.6 + 0.85 * up + 0.08 * tip, -0.8 + 0.1 * up];
+    frame.hands[1] = reachTo(1, wrist, [1, -0.6, 0.5 - 0.3 * up], {facing: facing, palm: 2.6 * up, grip: 0.3});
+    frame.head.pitch = -0.1 * ramp(t, 0.2, 0.7) * (1 - up) - (0.5 + 0.4 * back) * up;
+    frame.head.yaw = 0.04 * up;
+    frame.lean = (0.04 + 0.7 * back) * up;
+    frame.watch = t > 0.7 && t < done - 0.1 ? 1 : 0;
+};
+
+/**
  * Where the phone is looked at, the right wrist (m): x across, y below the head's centre, z in front of the torso's
  * surface (the torso's radius more): in front of the chest, a little inwards, on every body.
  */
 const PHONE_VIEW = Object.freeze({x: 0.07, below: 0.48, ahead: 0.11});
 
 /**
- * The phone fidget: the right hand to the trouser pocket, the phone out (frame.phone), up in front of the chest with the
- * palm turned to the face, the head bowed to it, a thumb scrolling for three seconds, and back to the pocket.
+ * The phone fidget (in a tailcoat, watchCheck() instead): the right hand to the trouser pocket, the phone out
+ * (frame.phone), up in front of the chest with the palm turned to the face, the head bowed to it, a thumb scrolling for
+ * three seconds, and back to the pocket.
  *
  * @param {Object} frame The frame (changed).
  * @param {number} t Seconds since it started.
@@ -1904,6 +1940,10 @@ const PHONE_VIEW = Object.freeze({x: 0.07, below: 0.48, ahead: 0.11});
  * @param {Object} b {sh, hipx, head, r, hat, seatlean (the way of sitting's lean, radians, - back)}
  */
 const phoneCheck = (frame, t, end, b) => {
+    if (b.prop === 'watch') {
+        watchCheck(frame, t, end, b);
+        return;
+    }
     const pocket = [b.hipx + 0.05, -0.22, -0.12];
     // Leaning back (against a backrest), the person sits up most of the way to look (frame.lean), the phone a little
     // higher and the head bowed further for the rest.
@@ -1930,15 +1970,16 @@ const phoneCheck = (frame, t, end, b) => {
  *
  * @param {string} name A FIDGETS name.
  * @param {number} elapsed ms since it started.
- * @param {Object} body As moveFrame()'s, plus seatlean (the way of sitting's lean now, radians; - back).
+ * @param {Object} body As moveFrame()'s, plus seatlean (the way of sitting's lean now, radians; - back) and prop
+ *     ('watch': the phone fidget takes out a pocket watch instead, worn with a tailcoat).
  * @returns {Object} {weight, tilt, lean, head, hands (each also arc: 1 to go round the shoulder on the way), cross, phone
- *     (0..1: a phone shows in the right hand at 1)}
+ *     (0..1: a phone shows in the right hand at 1), watch (0..1: a pocket watch shows in the right hand at 1)}
  */
 export const fidgetFrame = (name, elapsed, body = {}) => {
     const spec = Object.prototype.hasOwnProperty.call(FIDGETS, name) ? FIDGETS[name] : null;
     const duration = spec ? spec.duration : 0;
     const frame = {weight: fidgetWeight(elapsed, duration), tilt: 0, lean: 0, head: {yaw: 0, pitch: 0, roll: 0},
-        hands: [null, null], cross: 0, phone: 0};
+        hands: [null, null], cross: 0, phone: 0, watch: 0};
     if (!frame.weight) {
         return frame;
     }
@@ -1946,7 +1987,7 @@ export const fidgetFrame = (name, elapsed, body = {}) => {
     const end = duration / 1000;
     const sh = body.shoulder || [0.15, 0.28, 0];
     const b = {sh: sh, hipx: Math.abs(body.hipx || 0.085), head: body.head || [0, 0.52, 0],
-        r: Number(body.radius) || 0.18, hat: body.hat || null, seatlean: body.seatlean};
+        r: Number(body.radius) || 0.18, hat: body.hat || null, seatlean: body.seatlean, prop: body.prop};
     // How far into the fidget's held part (0 at the ends): it eases in and out inside the blend.
     const hold = ramp(t, 0.15, 0.55) * (1 - ramp(t, end - 0.55, end - 0.15));
     if (name === 'wrist') {

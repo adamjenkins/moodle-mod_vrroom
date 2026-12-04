@@ -2002,6 +2002,143 @@ const makePhone = (THREE, geometries, materials) => {
     return phone;
 };
 
+/**
+ * The pocket watch the phone fidget takes out in a tailcoat (MOTION watchCheck()), m: a round brass case with a pale
+ * dial, lying in the palm with its dial away from it (-Y) and its bow towards the wrist (+Z), where the chain hangs from;
+ * a chain from the bow to the waistcoat's middle (chain: its radius, and how long it is, for its sag).
+ */
+/** The outfit (WARDROBE) with which the phone fidget takes out a pocket watch: the owner's "coat tails costume". */
+const WATCH_OUTFIT = 'tailcoat';
+
+const WATCH = Object.freeze({radius: 0.021, depth: 0.008, dial: 0.0175, at: [0, -0.04, -0.035], bow: 0.0045,
+    chain: {radius: 0.0016, length: 0.34, points: 14, sides: 6, anchor: [-0.015, -0.03]}});
+
+/**
+ * Make the pocket watch: a case, a dial, two hands and the bow, in a group hidden until the fidget shows it; made in
+ * code, no model and no texture.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object[]} geometries Kept for dispose() (added to).
+ * @param {Object[]} materials Kept for dispose() (added to).
+ * @returns {Object} {watch: THREE.Group named 'watch', brass: its case's material (the chain's too)}
+ */
+const makeWatch = (THREE, geometries, materials) => {
+    const watch = new THREE.Group();
+    watch.name = 'watch';
+    watch.visible = false;
+    watch.position.set(WATCH.at[0], WATCH.at[1], WATCH.at[2]);
+    const brass = new THREE.MeshStandardMaterial({color: 0xc9a14a, roughness: 0.32, metalness: 0.85});
+    const dialmaterial = new THREE.MeshStandardMaterial({color: 0xf3eee0, roughness: 0.55, metalness: 0});
+    const ink = new THREE.MeshBasicMaterial({color: 0x24201c});
+    const casegeometry = new THREE.CylinderGeometry(WATCH.radius, WATCH.radius, WATCH.depth, 28);
+    const dialgeometry = new THREE.CircleGeometry(WATCH.dial, 28).rotateX(Math.PI / 2);
+    const handgeometry = new THREE.PlaneGeometry(0.0016, 1).rotateX(Math.PI / 2).translate(0, 0, -0.5);
+    const bowgeometry = new THREE.TorusGeometry(WATCH.bow, 0.0012, 6, 14);
+    const crowngeometry = new THREE.CylinderGeometry(0.0025, 0.0025, 0.004, 10).rotateX(Math.PI / 2);
+    const add = (geometry, material, name, at) => {
+        const m = new THREE.Mesh(geometry, material);
+        m.name = name;
+        m.position.set(at[0], at[1], at[2]);
+        watch.add(m);
+        return m;
+    };
+    add(casegeometry, brass, 'watchcase', [0, 0, 0]);
+    add(dialgeometry, dialmaterial, 'watchdial', [0, -WATCH.depth / 2 - 0.0004, 0]);
+    // Ten past ten: the hour hand short, the minute hand long, on the dial (-Z is twelve, away from the wrist).
+    [[0.009, -0.5], [0.014, 1.05]].forEach(([length, turn], i) => {
+        const hand = add(handgeometry, ink, 'watchhand' + i, [0, -WATCH.depth / 2 - 0.0008, 0]);
+        hand.scale.set(1, 1, length);
+        hand.rotation.y = turn;
+    });
+    add(crowngeometry, brass, 'watchcrown', [0, 0, WATCH.radius + 0.002]);
+    const bow = add(bowgeometry, brass, 'watchbow', [0, 0, WATCH.radius + 0.004 + WATCH.bow]);
+    bow.rotation.y = Math.PI / 2;
+    geometries.push(casegeometry, dialgeometry, handgeometry, bowgeometry, crowngeometry);
+    materials.push(brass, dialmaterial, ink);
+    return {watch: watch, brass: brass};
+};
+
+/**
+ * The watch's chain: a thin tube of fixed size whose points are written each frame (placeChain()), sagging from the
+ * waistcoat to the watch's bow.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} material The watch's brass.
+ * @param {Object[]} geometries Kept for dispose() (added to).
+ * @returns {Object} THREE.Mesh named 'watchchain', hidden.
+ */
+const makeChain = (THREE, material, geometries) => {
+    const n = WATCH.chain.points;
+    const k = WATCH.chain.sides;
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * k * 3), 3));
+    geometry.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(n * k * 3), 3));
+    const index = [];
+    for (let i = 0; i + 1 < n; i++) {
+        for (let j = 0; j < k; j++) {
+            const a = i * k + j;
+            const b = (i + 1) * k + j;
+            const c = i * k + (j + 1) % k;
+            const d = (i + 1) * k + (j + 1) % k;
+            index.push(a, c, b, c, d, b);
+        }
+    }
+    geometry.setIndex(index);
+    geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1);
+    geometries.push(geometry);
+    const chain = new THREE.Mesh(geometry, material);
+    chain.name = 'watchchain';
+    chain.visible = false;
+    chain.frustumCulled = false;
+    return chain;
+};
+
+/**
+ * Lay the chain from a to b (the avatar group's frame), sagging as a chain WATCH.chain.length long would.
+ *
+ * @param {Object} chain makeChain()'s mesh.
+ * @param {number[]} a [x, y, z] at the waistcoat.
+ * @param {number[]} b [x, y, z] at the bow.
+ */
+const placeChain = (chain, a, b) => {
+    const n = WATCH.chain.points;
+    const k = WATCH.chain.sides;
+    const r = WATCH.chain.radius;
+    const d = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+    const sag = Math.sqrt(Math.max(0, WATCH.chain.length * WATCH.chain.length - d * d)) * 0.45;
+    const pos = chain.geometry.attributes.position;
+    const nor = chain.geometry.attributes.normal;
+    const point = (t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - sag * 4 * t * (1 - t),
+        a[2] + (b[2] - a[2]) * t];
+    for (let i = 0; i < n; i++) {
+        const t = i / (n - 1);
+        const p = point(t);
+        const q = point(Math.min(1, t + 0.01));
+        const o = point(Math.max(0, t - 0.01));
+        let along = [q[0] - o[0], q[1] - o[1], q[2] - o[2]];
+        const l = Math.hypot(...along) || 1;
+        along = along.map((v) => v / l);
+        // Two directions across the chain.
+        let u = Math.abs(along[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+        const dot = u[0] * along[0] + u[1] * along[1] + u[2] * along[2];
+        u = [u[0] - along[0] * dot, u[1] - along[1] * dot, u[2] - along[2] * dot];
+        const ul = Math.hypot(...u) || 1;
+        u = u.map((v) => v / ul);
+        const w = [along[1] * u[2] - along[2] * u[1], along[2] * u[0] - along[0] * u[2], along[0] * u[1] - along[1] * u[0]];
+        for (let j = 0; j < k; j++) {
+            const ang = 2 * Math.PI * j / k;
+            const out = [0, 1, 2].map((m) => u[m] * Math.cos(ang) + w[m] * Math.sin(ang));
+            pos.setXYZ(i * k + j, p[0] + out[0] * r, p[1] + out[1] * r, p[2] + out[2] * r);
+            nor.setXYZ(i * k + j, out[0], out[1], out[2]);
+        }
+    }
+    pos.needsUpdate = true;
+    nor.needsUpdate = true;
+    const s = chain.geometry.boundingSphere;
+    s.center.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - sag / 2, (a[2] + b[2]) / 2);
+    s.radius = d / 2 + sag + 0.01;
+};
+
 export const createAvatar = (THREE, appearance, options) => {
     const opts = options || {};
     const seed = String(opts.seed || opts.peerid || '');
@@ -2092,13 +2229,20 @@ export const createAvatar = (THREE, appearance, options) => {
         pulse.position.set(0, 0, -HAND_RAY.start - HAND_RAY.length);
         pulse.visible = false;
         holder.add(pulse);
-        // The phone of the phone fidget, in the right hand's palm (shown by gestureHand()).
+        // The phone of the phone fidget, in the right hand's palm (shown by gestureHand()); in a tailcoat, a pocket watch
+        // instead, its chain to the waistcoat (placed by placeWatchChain()).
         const phone = side === 1 ? makePhone(THREE, geometries, materials) : null;
+        const pocketwatch = side === 1 ? makeWatch(THREE, geometries, materials) : null;
+        let chain = null;
         if (phone) {
             holder.add(phone);
+            holder.add(pocketwatch.watch);
+            chain = makeChain(THREE, pocketwatch.brass, geometries);
+            group.add(chain);
         }
         // Mesh, its shared materials, the morph weights shown, ray opacity, last amount, pulse start.
-        return {side: side, holder: holder, phone: phone, mesh: null, shared: [], style: 'sphere', weights: [0, 0, 0, 0], ray: ray,
+        return {side: side, holder: holder, phone: phone, watch: pocketwatch ? pocketwatch.watch : null, chain: chain,
+            mesh: null, shared: [], style: 'sphere', weights: [0, 0, 0, 0], ray: ray,
             raymaterial: raymaterial, rayopacity: 0, pulse: pulse, pulsematerial: pulsematerial, amount: 0, pulsestart: null,
             immersive: false, last: null, speed: 0, wristfold: 0};
     });
@@ -4078,6 +4222,8 @@ export const createAvatar = (THREE, appearance, options) => {
         if (hand.phone) {
             // Hidden unless gestureHand() shows it this frame (never on a tracked hand).
             hand.phone.visible = false;
+            hand.watch.visible = false;
+            hand.chain.visible = false;
         }
         const placed = positionHand(hand, immersive, at, lastpose[key], visibility);
         // A hand that just appeared, or moved between resting and tracked, takes its shape at once.
@@ -4153,6 +4299,24 @@ export const createAvatar = (THREE, appearance, options) => {
             gestureHand(hand, at, result);
         }
         return result;
+    }
+
+    // Scratch: the watch's bow (placeWatchChain()).
+    const chainbow = new THREE.Vector3();
+
+    /**
+     * Lay the pocket watch's chain from the waistcoat (WATCH.chain.anchor, on the right of its buttons at the waist) to
+     * the watch's bow in the hand.
+     *
+     * @param {Object} hand The right hand's entry.
+     */
+    function placeWatchChain(hand) {
+        const spec = BODIES[bodyshape] || BODIES.capsule;
+        const anchor = bodyPoint(bodycentre, legyaw, torsoFrame([WATCH.chain.anchor[0], WATCH.chain.anchor[1],
+            -spec.radius * TORSO_DEPTH - 0.004], 0, bodylean));
+        hand.holder.updateMatrix();
+        chainbow.set(0, 0, WATCH.radius + 0.004 + WATCH.bow).add(hand.watch.position).applyMatrix4(hand.holder.matrix);
+        placeChain(hand.chain, anchor, [chainbow.x, chainbow.y, chainbow.z]);
     }
 
     /**
@@ -4514,8 +4678,14 @@ export const createAvatar = (THREE, appearance, options) => {
         if (hand.phone) {
             // The phone shows while the phone fidget has it out and the hand is mostly there; never in a hand holding
             // something or raised.
-            hand.phone.visible = !!idleframe && target === idleframe.hands[hand.side] && idleframe.phone * weight > 0.5 &&
-                !(hold.weight > 0) && !(raised > 0);
+            const free = !!idleframe && target === idleframe.hands[hand.side] && !(hold.weight > 0) && !(raised > 0);
+            hand.phone.visible = free && idleframe.phone * weight > 0.5;
+            // In a tailcoat the fidget takes out a pocket watch instead (fidgetFrameAt() asks for it).
+            hand.watch.visible = free && idleframe.watch * weight > 0.5;
+            hand.chain.visible = hand.watch.visible && hand.holder.visible;
+            if (hand.chain.visible) {
+                placeWatchChain(hand);
+            }
         }
         if (hold.weight > 0 && hold.last) {
             reachHand(hand, holdTarget(hand.side, hold.last), hold.weight * hold.weight * (3 - 2 * hold.weight), result);
@@ -4782,7 +4952,7 @@ export const createAvatar = (THREE, appearance, options) => {
         } : null;
         const frame = MOTION.fidgetFrame(pick.name, t - pick.start, {shoulder: [-sp[0], sp[1], 0], hipx: hipPoint(spec)[0],
             head: [0, bodydrop + grown.lift, 0], radius: spec.radius, hat: hatbox,
-            seatlean: postureValue((p) => p.lean)});
+            seatlean: postureValue((p) => p.lean), prop: look && look.outfit === WATCH_OUTFIT ? 'watch' : 'phone'});
         return frame.weight > 0 ? frame : null;
     }
 

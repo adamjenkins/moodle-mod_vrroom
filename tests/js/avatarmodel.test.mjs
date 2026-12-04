@@ -891,7 +891,9 @@ test('the face is drawn on the skin unless a design chose the screen, and the sc
     const plain = createAvatar(THREE, null, {seed: 'p'});
     const visors = [];
     plain.group.traverse((o) => {
-        if (o.isMesh && o.geometry && o.geometry.type === 'CylinderGeometry' && o.material && o.material.color) {
+        // (Not the pocket watch's brass case and crown, in the right hand, hidden.)
+        if (o.isMesh && o.geometry && o.geometry.type === 'CylinderGeometry' && o.material && o.material.color &&
+                !o.name.startsWith('watch')) {
             visors.push(o.material.color.getHSL({}, THREE.SRGBColorSpace).l);
         }
     });
@@ -5238,6 +5240,78 @@ test('the phone fidget: seated only, never in audience seating, with a phone in 
         assert.ok(ordinary.count > 20, 'the phone showed in ' + ordinary.count + ' of ' + ordinary.frames + ' frames');
         const audience = shown(true);
         assert.equal(audience.count, 0, 'audience seating: the phone showed in ' + audience.count + ' frames');
+    } finally {
+        globalThis.performance.now = real;
+    }
+});
+
+test('the fob watch: in a tailcoat the phone fidget takes out a pocket watch, never the phone; otherwise never the watch',
+    () => {
+    // Owner (2026-12-04): "If the avatar is wearing the coat tails costume, swap out the mobile phone for a pocket watch
+    // (fob wwatch)."
+    // The motion alone: the same slot, the watch at chest height in front, the head bowed, and a shorter look.
+    const body = {head: [0, 0.52, 0], radius: 0.16, hipx: 0.085};
+    let phoneout = 0;
+    let watchout = 0;
+    for (let t = 0; t < MOTION.FIDGETS.phone.duration; t += 50) {
+        const phone = MOTION.fidgetFrame('phone', t, body);
+        const watch = MOTION.fidgetFrame('phone', t, {...body, prop: 'watch'});
+        assert.equal(phone.watch, 0, 'no watch in the phone check');
+        assert.equal(watch.phone, 0, 'no phone in the watch check');
+        phoneout += phone.phone ? 1 : 0;
+        watchout += watch.watch ? 1 : 0;
+        if (t === 2500) {
+            const wrist = watch.hands[1].wrist;
+            assert.ok(watch.head.pitch < -0.4, 'the head bowed to read it: ' + watch.head.pitch);
+            assert.ok(wrist[1] > 0.05 && wrist[1] > phone.hands[1].wrist[1] && wrist[2] < -0.2,
+                'held up in front of the chest, higher than the phone: ' + wrist);
+        }
+    }
+    assert.ok(watchout > 20 && watchout < phoneout, 'a shorter look than the phone: ' + watchout + ' < ' + phoneout);
+
+    // Through the avatar, seated, the same seeds: in a tailcoat the watch and its chain show and never the phone; in
+    // anything else the phone and never the watch; in audience seating neither.
+    const real = globalThis.performance.now;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    try {
+        const shown = (outfit, audience) => {
+            const count = {phone: 0, watch: 0, chain: 0};
+            for (let k = 0; k < 6; k++) {
+                const a = createAvatar(THREE, {...DEFAULT_APPEARANCE, outfit: outfit}, {seed: 'ph-' + k});
+                a.setIdle(true);
+                a.sit({position: [0, 0.45, 0], yaw: 0, audience: audience});
+                const phone = a.group.getObjectByName('phone');
+                const watch = a.group.getObjectByName('watch');
+                const chain = a.group.getObjectByName('watchchain');
+                assert.ok(watch && watch.parent.name === 'righthandholder', 'the watch is in the right hand');
+                for (at = 1000; at < 241000; at += 100) {
+                    a.setPose({h: [0, 1.2, 0, 0, 1, 0, 0], l: null, r: null}, '3d');
+                    a.update(at);
+                    count.phone += phone.visible && phone.parent.visible ? 1 : 0;
+                    count.watch += watch.visible && watch.parent.visible ? 1 : 0;
+                    count.chain += chain.visible ? 1 : 0;
+                    if (chain.visible) {
+                        const pos = chain.geometry.attributes.position;
+                        assert.ok(Number.isFinite(pos.getX(0)) && Number.isFinite(pos.getY(pos.count - 1)),
+                            'the chain is laid');
+                    }
+                }
+                a.dispose();
+            }
+            return count;
+        };
+        const tails = shown('tailcoat', false);
+        assert.ok(tails.watch > 20, 'tailcoat: the watch showed in ' + tails.watch + ' frames');
+        assert.equal(tails.phone, 0, 'tailcoat: never the phone');
+        assert.equal(tails.chain, tails.watch, 'the chain shows with the watch');
+        ['none', 'suit', 'waiter'].forEach((outfit) => {
+            const other = shown(outfit, false);
+            assert.ok(other.phone > 20, outfit + ': the phone showed in ' + other.phone + ' frames');
+            assert.equal(other.watch + other.chain, 0, outfit + ': never the watch');
+        });
+        const audience = shown('tailcoat', true);
+        assert.equal(audience.phone + audience.watch + audience.chain, 0, 'audience seating: neither');
     } finally {
         globalThis.performance.now = real;
     }

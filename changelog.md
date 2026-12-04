@@ -9,6 +9,16 @@ For 0.2.6. Version 2026120202 (2026120201 added a column; 2026120202 makes sites
 JavaScript; `vrroomruntime_builtin` 2026120201). The release string is unchanged until the release.
 
 ### Added
+- Fob watch (owner, 2026-12-04: "If the avatar is wearing the coat tails costume, swap out the mobile phone for a
+  pocket watch"): with the `tailcoat` outfit (avatarmodel `WATCH_OUTFIT`) the `phone` fidget, in the same slot from the
+  same seed, runs avatarmotion `watchCheck()` (`fidgetFrame()` body `prop: 'watch'`, frame `watch`): the right hand to
+  the waistcoat pocket at the waist, the watch up in the palm at chest height (`WATCH_VIEW`, higher than the phone), the
+  head bowed, one tilt and no scrolling, back in the pocket by 4.1 s of the 6.4. The watch (`makeWatch()`: a brass case,
+  crown and bow, a pale dial with two hands) and its chain (`makeChain()`/`placeChain()`, a thin brass tube sagging
+  from the waistcoat to the bow, laid each frame) are made in code; they show under the phone's rules (seated, not in
+  audience seating, not on a tracked, holding or raised hand). Only the Tailcoat costume, not Suit or Waiter. Node test:
+  tailcoat shows the watch and chain and never the phone; none, suit and waiter the phone and never the watch;
+  audience seating neither.
 - Seated idle fidget `phone` (avatarmotion `FIDGETS`, 6.4 s): the right hand takes a phone from the trouser pocket and
   holds it up in front of the chest, palm and screen to the face, the head bowed, the thumb scrolling; leaning back
   against a backrest the person sits up to look. The phone (avatarmodel `makePhone()`, a dark slab with a lit screen,
