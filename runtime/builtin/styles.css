@@ -2215,6 +2215,20 @@ html.vrroom-noscroll body {
     border-radius: 0.75rem;
 }
 
+/* Why the menu offers fewer moves, or none: a line across its top. */
+.vrroom-stage .vrroom-dancenote {
+    flex: 1 0 100%;
+    margin: 0;
+    font-size: 0.875rem;
+}
+
+.vrroom-stage .vrroom-dancemoves {
+    display: flex;
+    flex: 1 0 100%;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+}
+
 /* The presenter's raised hands folded to a chip while no hand is up (top left, where the list opens). */
 .vrroom-handschip {
     position: absolute;

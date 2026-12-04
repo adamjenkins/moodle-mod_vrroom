@@ -126,6 +126,17 @@ export const createSelfView = (THREE, env) => {
         avatar = null;
     };
 
+    /**
+     * The visitor has stood up since the own avatar was put in a chair (and the view is off): drop it, so a standing
+     * dance, or the list of standing moves, starts from a fresh one and not from one still in the chair.
+     */
+    const unseat = () => {
+        if (!seated && satdown && avatar && !on) {
+            dropAvatar();
+            satdown = false;
+        }
+    };
+
     /** The own avatar, made once and kept (its look does not change while seated). */
     const ensureAvatar = () => {
         if (avatar || loading) {
@@ -340,10 +351,7 @@ export const createSelfView = (THREE, env) => {
                 return Promise.resolve(0);
             }
             endDance();
-            if (!seated && satdown && avatar && !on) {
-                dropAvatar();
-                satdown = false;
-            }
+            unseat();
             return ensureAvatar().then(() => {
                 const stand = seated ? null : env.standing();
                 if (!seated && !stand) {
@@ -390,7 +398,11 @@ export const createSelfView = (THREE, env) => {
          *
          * @returns {Promise<string[]>}
          */
-        moves: () => ensureAvatar().then(() => (avatar && avatar.moves ? avatar.moves() : [])),
+        moves: () => {
+            // Stood up since it was put in a chair: a fresh one, or the chair's wave alone would be offered standing.
+            unseat();
+            return ensureAvatar().then(() => (avatar && avatar.moves ? avatar.moves() : []));
+        },
 
         /**
          * Place the outside camera: round the seated head at the visitor's look, kept out of walls.

@@ -136,6 +136,15 @@ JavaScript; `vrroomruntime_builtin` 2026120201). The release string is unchanged
   "press the plate" task can be made.
 
 ### Fixed
+- The Dance menu said nothing about why it offered only the wave, or why a move was refused. `dance.js`: a line at
+  the menu's top (`menuNote()`, read by screen readers through `aria-describedby` and said aloud) for seated
+  (`dancenoteseated`: "Sitting down, you can only wave. Stand up for the other moves."; `dancenoteseatedsome`), a
+  hand raised (`dancehand`, and no moves), too soon after the last (`dancewait`) and none (`dancenone`); a refused
+  choice or a move that cannot play (`dancecannot`) keeps or reopens the menu with the reason, where before these
+  were only said to screen readers. The moves sit in their own `role="menu"` list under the line.
+- After sitting with See yourself on and standing up, the Dance menu offered only the wave: `selfview.js` `moves()`
+  read the own avatar still in its chair. It now starts from a fresh one, as a standing dance already did (`unseat()`).
+  Node tests: the menu's reasons; the stood-up avatar's moves.
 
 - Models with WebP textures (glTF `EXT_texture_webp`, which the viewer always showed) are accepted in room and world
   packages and model uploads, and WebP pictures in room packages: a world that walks through a bundled room with WebP

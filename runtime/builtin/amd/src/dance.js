@@ -24,7 +24,9 @@
  *
  * One move at a time: choosing again while dancing stops it (the button reads Stop dancing). A move ends at its end,
  * or when the person walks off, sits down or stands up, raises a hand, or leaves; the next one may start COOLDOWN ms
- * after. Seated, only the moves that can be played seated (the wave). Others' moves arriving faster than PEER_GAP
+ * after. Seated, only the moves that can be played seated (the wave). The menu says in a line at its top why it offers
+ * fewer moves, or none (seated, a hand raised, too soon after the last, none here: menuNote()), and a refused choice
+ * keeps it open with the reason; the line is also said aloud. Others' moves arriving faster than PEER_GAP
  * apart are not played. With the activity's "Dancing" off (livedance 0), a live room has no Dance button and plays no
  * one's moves. With reduced motion asked for, others' moves are not played (one's own, chosen, still is). Not in a
  * headset (no button there yet); the list view has none.
@@ -134,6 +136,30 @@ export const buttonState = (dancing, strings) => ({
 });
 
 /**
+ * Why the menu offers fewer moves than the whole list, or none: the key of the line it shows at its top (this plugin's
+ * strings), or '' when it offers them all.
+ *
+ * @param {Object} now {seated (sitting), handup (a hand raised), waiting (too soon after the last move), names (the
+ *     moves it offers), all (how many there are in all)}.
+ * @returns {string}
+ */
+export const menuNote = (now) => {
+    if (now.handup) {
+        return 'dancehand';
+    }
+    if (now.waiting) {
+        return 'dancewait';
+    }
+    if (!now.names.length) {
+        return 'dancenone';
+    }
+    if (now.seated && now.names.length < now.all) {
+        return now.names.length === 1 && now.names[0] === 'wave' ? 'dancenoteseated' : 'dancenoteseatedsome';
+    }
+    return '';
+};
+
+/**
  * Create the Dance button and play moves.
  *
  * @param {Object} env {live (or null), root, isXr(), allowed (dancing allowed here: a live room with livedance on, or no
@@ -165,10 +191,19 @@ export const createDance = (env) => {
     const buttonName = document.createElement('span');
     buttonName.className = 'visually-hidden';
     button.appendChild(buttonName);
+    // The menu: a line saying why it offers fewer moves (or none), then the moves.
     const menu = document.createElement('div');
     menu.className = 'vrroom-dancemenu vrroom-glass d-none';
-    menu.setAttribute('role', 'menu');
-    menu.id = `vrroom-dancemenu-${Math.random().toString(36).slice(2, 8)}`;
+    const uid = Math.random().toString(36).slice(2, 8);
+    menu.id = `vrroom-dancemenu-${uid}`;
+    const note = document.createElement('p');
+    note.className = 'vrroom-dancenote d-none';
+    note.id = `vrroom-dancenote-${uid}`;
+    note.tabIndex = -1;
+    const list = document.createElement('div');
+    list.className = 'vrroom-dancemoves';
+    list.setAttribute('role', 'menu');
+    menu.append(note, list);
     button.setAttribute('aria-controls', menu.id);
     const sound = env.root.querySelector('.vrroom-hud-buttons [data-action="vrroom-sound-toggle"]');
     const toolbar = env.root.querySelector('.vrroom-hud-buttons');
@@ -184,7 +219,7 @@ export const createDance = (env) => {
         {key: 'dancemenu', component: 'vrroomruntime_builtin'}]).then(([dance, stop, title]) => {
         strings.dance = dance;
         strings.stop = stop;
-        menu.setAttribute('aria-label', title);
+        list.setAttribute('aria-label', title);
         draw();
         return null;
     }).catch((e) => Log.debug(e));
@@ -234,11 +269,51 @@ export const createDance = (env) => {
         }
     };
 
-    /** Open the menu with the moves that can be played here now. */
-    const openMenu = () => {
+    /**
+     * Show the menu's line (and say it), or hide it.
+     *
+     * @param {string} key A string of this plugin, or '' for none.
+     */
+    const setNote = (key) => {
+        note.classList.toggle('d-none', !key);
+        if (!key) {
+            note.textContent = '';
+            list.removeAttribute('aria-describedby');
+            return;
+        }
+        list.setAttribute('aria-describedby', note.id);
+        getString(key, 'vrroomruntime_builtin').then((text) => {
+            note.textContent = text;
+            env.announce(text);
+            return null;
+        }).catch((e) => Log.debug(e));
+    };
+
+    /**
+     * Why a move cannot start now: a string key, or '' when it can.
+     *
+     * @returns {string}
+     */
+    const refusal = () => {
+        if (env.handUp()) {
+            return 'dancehand';
+        }
+        return Date.now() < readyat ? 'dancewait' : '';
+    };
+
+    /**
+     * Open the menu with the moves that can be played here now, and a line saying why when that is fewer than all.
+     *
+     * @param {string} [why] A reason to show instead (a move just refused).
+     */
+    const openMenu = (why) => {
         env.selfview.moves().then((can) => {
-            const list = listMoves(layer(), motion.MOVES, env.seated()).filter((m) => env.seated() || can.indexOf(m.name) >= 0);
-            menu.replaceChildren(...list.map((m) => {
+            const seated = env.seated();
+            const handup = env.handUp();
+            const all = listMoves(layer(), motion.MOVES, false).length;
+            const offered = handup ? [] : listMoves(layer(), motion.MOVES, seated)
+                .filter((m) => seated || can.indexOf(m.name) >= 0);
+            list.replaceChildren(...offered.map((m) => {
                 const item = document.createElement('button');
                 item.type = 'button';
                 item.className = 'btn btn-light btn-sm';
@@ -247,12 +322,12 @@ export const createDance = (env) => {
                 item.textContent = labelOf(m.name);
                 return item;
             }));
+            setNote(why || menuNote({seated: seated, handup: handup, waiting: Date.now() < readyat,
+                names: offered.map((m) => m.name), all: all}));
             menu.classList.remove('d-none');
             button.setAttribute('aria-expanded', 'true');
-            const first = menu.querySelector('[role="menuitem"]');
-            if (first) {
-                first.focus();
-            }
+            const first = list.querySelector('[role="menuitem"]');
+            (first || note).focus();
             return null;
         }).catch((e) => Log.debug(e));
     };
@@ -291,19 +366,16 @@ export const createDance = (env) => {
         if (!motion || !Object.prototype.hasOwnProperty.call(motion.MOVES, name) || !env.allowed || env.isXr()) {
             return;
         }
-        if (env.handUp()) {
-            say('dancehand');
-            return;
-        }
-        if (Date.now() < readyat) {
-            say('dancewait');
+        const why = refusal();
+        if (why) {
+            openMenu(why);
             return;
         }
         stop(true);
         readyat = 0;
         env.selfview.dance(name).then((length) => {
             if (!length) {
-                say('dancecannot');
+                openMenu('dancecannot');
                 return null;
             }
             const now = Date.now();
@@ -333,10 +405,17 @@ export const createDance = (env) => {
     });
     menu.addEventListener('click', (e) => {
         const item = e.target.closest('[data-move]');
-        if (item) {
-            closeMenu(true);
-            start(item.dataset.move);
+        if (!item) {
+            return;
         }
+        const why = refusal();
+        if (why) {
+            // Refused: the menu stays open and says why.
+            setNote(why);
+            return;
+        }
+        closeMenu(true);
+        start(item.dataset.move);
     });
     // A press anywhere else closes the moves, as it does the toolbar's other popovers (they share the corner).
     const onOutside = (e) => {
@@ -346,11 +425,13 @@ export const createDance = (env) => {
     };
     document.addEventListener('pointerdown', onOutside, true);
     menu.addEventListener('keydown', (e) => {
-        const items = Array.from(menu.querySelectorAll('[role="menuitem"]'));
+        const items = Array.from(list.querySelectorAll('[role="menuitem"]'));
         const at = items.indexOf(document.activeElement);
         if (e.key === 'Escape') {
             e.preventDefault();
             closeMenu(true);
+        } else if (!items.length) {
+            return;
         } else if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
             e.preventDefault();
             items[(at + 1) % items.length].focus();
@@ -439,7 +520,8 @@ export const createDance = (env) => {
         /**
          * Where things stand (for tests).
          *
-         * @returns {Object} {button, mine, peers: {peerid: move playing}, moves: [names], ready (the next may start)}
+         * @returns {Object} {button, mine, peers: {peerid: move playing}, moves: [names], ready (the next may start), menu
+         *     (the labels it offers), note (its line, or '')}
          */
         state: () => {
             const l = layer();
@@ -449,7 +531,8 @@ export const createDance = (env) => {
             });
             return {button: !button.classList.contains('d-none'), mine: mine ? mine.name : '', peers: playing,
                 moves: motion ? listMoves(layer(), motion.MOVES, env.seated()).map((m) => m.name) : [],
-                ready: Date.now() >= readyat, menu: Array.from(menu.querySelectorAll('[data-move]')).map((b) => b.textContent)};
+                ready: Date.now() >= readyat, menu: Array.from(menu.querySelectorAll('[data-move]')).map((b) => b.textContent),
+                note: note.classList.contains('d-none') ? '' : note.textContent};
         },
 
         /**

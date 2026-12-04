@@ -26,7 +26,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {listMoves, shouldPlay, plainLabel, buttonState, PEER_GAP} from '../../runtime/builtin/amd/src/dance.js';
+import {listMoves, shouldPlay, plainLabel, buttonState, menuNote, PEER_GAP} from '../../runtime/builtin/amd/src/dance.js';
 import {MOVES} from '../../runtime/builtin/amd/src/live/avatarmotion-lazy.js';
 import {encode, decode} from '../../runtime/builtin/amd/src/live/codec.js';
 
@@ -75,4 +75,22 @@ test('the toolbar button: "Dance" opening the moves, "Stop dancing" and pressed 
     assert.deepEqual(buttonState(true, strings), {label: 'Stop dancing', pressed: true, haspopup: false});
     // Before the strings load the button has no name yet, never "undefined".
     assert.equal(buttonState(false, {}).label, '');
+});
+
+test('the menu says why it offers fewer moves, or none: seated, a hand raised, too soon, none; nothing when it has all', () => {
+    const all = Object.keys(MOVES).length;
+    const seated = listMoves(null, MOVES, true).map((m) => m.name);
+    const now = (o) => Object.assign({seated: false, handup: false, waiting: false, names: Object.keys(MOVES), all: all}, o);
+    assert.equal(menuNote(now({seated: true, names: seated})), 'dancenoteseated', 'seated: only the wave');
+    assert.equal(menuNote(now({seated: true, names: ['wave', 'nod']})), 'dancenoteseatedsome');
+    assert.equal(menuNote(now({seated: true})), '', 'seated with every move: nothing to explain');
+    assert.equal(menuNote(now({})), '');
+    assert.equal(menuNote(now({names: Object.keys(MOVES).filter((n) => n !== 'hattip')})), '', 'no hat: not explained');
+    assert.equal(menuNote(now({handup: true, names: []})), 'dancehand', 'a hand raised comes first');
+    assert.equal(menuNote(now({handup: true, waiting: true, names: []})), 'dancehand');
+    assert.equal(menuNote(now({waiting: true})), 'dancewait');
+    assert.equal(menuNote(now({names: []})), 'dancenone');
+    const lang = readFileSync(new URL('../../runtime/builtin/lang/en/vrroomruntime_builtin.php', import.meta.url), 'utf8');
+    ['dancenoteseated', 'dancenoteseatedsome', 'dancehand', 'dancewait', 'dancenone', 'dancecannot'].forEach((key) =>
+        assert.match(lang, new RegExp(`\\$string\\['${key}'\\]`), key));
 });

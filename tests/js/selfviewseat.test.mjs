@@ -267,3 +267,32 @@ test('audience seating reaches seatOf as given per seat (resolved on the server)
         {name: 'stool', position: [2, 0.45, 0], yaw: 0, approach: [2, 0, -0.5]}]);
     assert.deepEqual([1, 2, 3].map((n) => seats.seatOf(n).audience), [true, false, false]);
 });
+
+test('standing up after See yourself sat the own avatar, the Dance menu gets the standing moves, not the chair\'s wave', async() => {
+    const made = [];
+    const element = {addEventListener: noop, removeEventListener: noop, classList: {toggle: noop}, setAttribute: noop};
+    const model = {createAvatar: () => {
+        const avatar = recorder();
+        let sat = false;
+        avatar.sit = () => {
+            sat = true;
+        };
+        avatar.moves = () => (sat ? ['wave'] : ['wave', 'hattip', 'dab']);
+        made.push(avatar);
+        return avatar;
+    }};
+    const view = createSelfView(THREE, {camera: new THREE.PerspectiveCamera(), canvas: element, stage: null, button: null,
+        scene: {add: noop}, seatOf: () => ({position: [0, 0.45, 0], yaw: 0, floor: 0}), look: () => ({yaw: 0, pitch: 0}),
+        obstacles: () => [], isXr: () => false, loadModel: () => Promise.resolve(model), selflook: {}, name: 'Me',
+        standing: () => ({position: [0, 0, 1], yaw: 0})});
+    view.setSeated(true);
+    view.toggle();
+    await wait();
+    assert.deepEqual(await view.moves(), ['wave'], 'seated');
+    view.setSeated(false);
+    assert.deepEqual(await view.moves(), ['wave', 'hattip', 'dab'], 'stood up');
+    assert.equal(made.length, 2, 'a fresh avatar');
+    assert.deepEqual(await view.moves(), ['wave', 'hattip', 'dab']);
+    assert.equal(made.length, 2, 'made once');
+    view.dispose();
+});
