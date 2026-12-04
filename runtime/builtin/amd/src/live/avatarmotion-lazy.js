@@ -571,8 +571,9 @@ const wave = (frame, t, end, b) => {
  */
 const hattip = (frame, t, end, b) => {
     const reach = ramp(t, 0.1, 0.5) * (1 - ramp(t, 1.15, 1.55));
-    // The wrist just under the brim at the side: the hand, beyond it, meets the brim.
-    const brim = reachTo(1, [0.14, b.head[1] + 0.04, -0.1], [1, -0.3, 0.1], {grip: 0.7, up: 1});
+    // The wrist just under the brim at the side: the hand, beyond it, meets the brim. (2 cm lower since the body hangs
+    // lower under the longer neck: at 4 cm over the head's centre the arm came straight and the elbow flipped.)
+    const brim = reachTo(1, [0.14, b.head[1] + 0.02, -0.1], [1, -0.3, 0.1], {grip: 0.7, up: 1});
     frame.hands[1] = Object.assign({}, brim, {wrist: mix3(hang(b.sh, 1).wrist, brim.wrist, reach)});
     const bow = bump(t, 0.45, 1.25);
     frame.head.pitch = -0.24 * bow;
@@ -1216,12 +1217,18 @@ const letters = (frame, t, end, b) => {
     const top = headTop(b);
     const sy = b.sh[1];
     const into = inOut(t, end, 0.3);
+    // Over a hat the hands meet beside it, outside its box: a tall or wide hat can be out of the arms' reach. The M's
+    // hands go to its sides at half its height.
+    const beside = b.hat ? Math.max(Math.abs(b.hat.min[0]), Math.abs(b.hat.max[0])) + 0.03 : 0;
+    const my = b.hat ? (b.hat.min[1] + b.hat.max[1]) / 2 : top + 0.07;
     const Y = [0, 1].map((s) => aimArm(b.sh, s, [0.62, 1, -0.12], [0.6, 1, -0.12], {up: 1, twist: Math.PI}));
-    const M = [0, 1].map((s) => handAt(s, [0.115, top + 0.07, -0.03], [1, 0.45, -0.1], {up: 0, twist: Math.PI / 2}));
+    const M = [0, 1].map((s) => handAt(s, [Math.max(0.115, beside + (b.hat ? 0.03 : 0)), my, -0.03], [1, 0.45, -0.1],
+        {up: 0, twist: Math.PI / 2}));
     // The C, as the audience reads it: both arms curved out to the avatar's left, one over the head, one at the waist.
     const C = [handAt(0, [0.44, sy + 0.32, -0.12], [0.2, 1, -0.3], {up: 0.4, twist: -Math.PI / 2}),
         handAt(1, [-0.12, sy - 0.25, -0.3], [0.6, -0.8, -0.4], {up: 0.2, twist: Math.PI / 2})];
-    const A = [0, 1].map((s) => handAt(s, [0.045, top + 0.12, -0.05], [1, 0.25, -0.15], {up: 1, twist: Math.PI / 2}));
+    const A = [0, 1].map((s) => handAt(s, [Math.max(0.045, beside), top + 0.12, -0.05], [1, 0.25, -0.15],
+        {up: 1, twist: Math.PI / 2}));
     const hits = [[0.35, Y], [1.05, M], [1.75, C], [2.45, A]];
     let hands = [hang(b.sh, 0), hang(b.sh, 1)];
     let which = -1;

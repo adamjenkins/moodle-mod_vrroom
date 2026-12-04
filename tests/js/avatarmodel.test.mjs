@@ -5029,10 +5029,10 @@ test('seated at ease, round 2: watching themselves, a person changes how they si
 
 test('the neck always shows, closed inside the head, bending with it, on every body, head turn and way of sitting', () => {
     // MAVR Moodle (2026-12-04), the owner: "the rendering of necks is weird AF. It even disappeaars sometimes."
-    // avatarbody neckBender(): the foot is NECK.overlap (3 cm) inside the top of the body, the top 0.6 head radii down
+    // avatarbody neckBender(): the foot is NECK.overlap (3 cm) inside the top of the body, the top 0.55 head radii down
     // (and 0.06 back) inside the head, closed. The open tube of before showed its rim, and through it the room, when
-    // the trunk leaned. What shows: avatarmodel NECK (5 cm) less what the head as drawn (DESIGNED_HEAD 1.1 of
-    // HEAD_RADIUS 0.12) takes, 3.8 cm, less NECK_GIVE (1.2 cm) seated; less 4 mm for the trunk's breathing and sway.
+    // the trunk leaned. What shows: avatarmodel NECK (5.8 cm, under the head as drawn: DESIGNED_HEAD), less NECK_GIVE
+    // (1.2 cm) seated, less the trunk's breathing and sway: MAVR's minimums (round 2), 5 cm standing and 3.5 seated.
     const real = globalThis.performance.now;
     let at = 1000;
     globalThis.performance.now = () => at;
@@ -5064,7 +5064,8 @@ test('the neck always shows, closed inside the head, bending with it, on every b
                     const radius = 0.12 * head.getWorldScale(new THREE.Vector3()).x;
                     assert.ok(neck.visible, `${label}: the neck is drawn`);
                     assert.ok(!neck.material.transparent && neck.material.opacity === 1, `${label}: opaque`);
-                    // The top ring and its cap are inside the head, well clear of its surface: no rim, no gap.
+                    // The top ring and its cap are inside the head, clear of its surface (even when NECK.aside takes
+                    // the top back towards the foot): no rim, no gap.
                     const pos = neck.geometry.attributes.position;
                     const rings = pos.count - 1;
                     const sides = 18;
@@ -5082,7 +5083,7 @@ test('the neck always shows, closed inside the head, bending with it, on every b
                         v.set(point[0], point[1], point[2]).applyMatrix4(neck.matrixWorld);
                         shown += v.distanceTo(centre) > radius ? 0.002 : 0;
                     }
-                    const least = 0.05 - 0.012 - (way ? 0.012 : 0) - 0.004;
+                    const least = way ? 0.035 : 0.05;
                     assert.ok(shown >= least, `${label}: ${shown.toFixed(3)} m of neck between the body and the head`);
                     // A slim body's neck is not a peg: at its middle ring, at least 0.92 of the capsule's 5.6 cm radius.
                     const ring = Math.floor((rings / sides) / 2) * sides;

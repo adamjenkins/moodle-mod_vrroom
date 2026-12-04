@@ -182,14 +182,20 @@ const KNEE_POLE = Object.freeze([-0.12, 0, -1]);
  * - depth and behind: where its top is, in head radii from the head's centre, down and back along the head's axes
  *   taken `follow` of the way from the body's to the head's own, so it bends as the head turns, nods and tilts, and its
  *   top end stays inside the head (no rim, no gap); followed all the way, a bowed head's neck bulged out behind it;
+ * - aside: how far the top may be to the side of the foot (m; more is taken back, at most `inside` head radii, so the
+ *   top stays in the head): a head rolled one way over a trunk tilted the other drew a long diagonal;
+ * - rise and enter: how far the curve goes on up out of the body and on into the head (in its span), so a bowed
+ *   head's neck curves at the back instead of meeting the collar at a corner;
  * - thinnest: the least thickness (a slim body's limbs are 0.82, which made the neck a peg);
  * - flare: its outline up from its foot, [distance (m), radius in neck radii], into the slope of the shoulders;
  * - sides and rings (parameters along the curve, 0 the foot, 1 the top, which is closed);
- * - shade: how far the normals of its upper part turn to the head's down, so under the jaw it is lit like the jaw.
+ * - shade: how far its normals turn to the head's down, [at its foot, under the jaw]: it is lit like the jaw and the
+ *   underside of the head, not like a wall facing the light (it read paler than the face).
  */
-const NECK = Object.freeze({radius: 0.056, overlap: 0.03, depth: 0.6, behind: 0.06, follow: 0.5, thinnest: 0.92,
+const NECK = Object.freeze({radius: 0.056, overlap: 0.03, depth: 0.55, behind: 0.06, follow: 0.5, thinnest: 0.92,
+    aside: 0.03, inside: 0.2, rise: 0.5, enter: 0.3,
     flare: [[0, 1.24], [0.01, 1.17], [0.022, 1.08], [0.034, 1.02], [0.046, 1.0]],
-    sides: 18, rings: [0, 0.08, 0.16, 0.25, 0.35, 0.45, 0.55, 0.66, 0.78, 0.9, 1], shade: 0.8});
+    sides: 18, rings: [0, 0.08, 0.16, 0.25, 0.35, 0.45, 0.55, 0.66, 0.78, 0.9, 1], shade: [0.35, 0.95]});
 
 /**
  * How thick the neck is on a body shape: as the limbs, but never thinner than NECK.thinnest.
@@ -1371,8 +1377,8 @@ const neckGeometry = (THREE) => {
  *
  * @param {Object} THREE three.js.
  * @param {Object} neck THREE.Mesh with a neckGeometry().
- * @returns {Object} {place(state)}; the mesh's userData gets length (m, foot to top) and at(d, point, axis) (where the
- *     neck is d m up from its foot, and its direction there).
+ * @returns {Object} {place(state)}; the mesh's userData gets length (m, foot to top along the curve) and at(d, point,
+ *     axis) (where the neck is d m up from its foot along the curve, and its direction there).
  */
 const neckBender = (THREE, neck) => {
     const geometry = neck.geometry;
@@ -1396,9 +1402,17 @@ const neckBender = (THREE, neck) => {
             3 * t * t * (c[3][i] - c[2][i]));
         return [p, unit(d)];
     };
+    // Lengths along the curve at ARC parameters (the curve's speed varies: it rises fast out of the body).
+    const ARC = 24;
+    const arc = new Float64Array(ARC + 1);
     neck.userData.length = 0;
     neck.userData.at = (d, point, axis) => {
-        const [p, tangent] = along(clamp(d / Math.max(1e-6, neck.userData.length), 0, 1));
+        let i = 1;
+        while (i < ARC && arc[i] < d) {
+            i++;
+        }
+        const t = (i - 1 + clamp((d - arc[i - 1]) / Math.max(1e-9, arc[i] - arc[i - 1]), 0, 1)) / ARC;
+        const [p, tangent] = along(t);
         point.splice(0, 3, ...p);
         axis.splice(0, 3, ...tangent);
     };
@@ -1419,21 +1433,30 @@ const neckBender = (THREE, neck) => {
             }
             const up = unit(s.up);
             const down = unit(add(scale(up, -(1 - NECK.follow)), scale(turned(0, -1, 0), NECK.follow)));
-            const top = add(add(s.head, scale(down, NECK.depth * s.headradius)),
+            let top = add(add(s.head, scale(down, NECK.depth * s.headradius)),
                 scale(turned(0, 0, 1), NECK.behind * s.headradius));
-            const span = length(sub(top, s.foot));
-            const reach = span * 0.3;
-            curve = [s.foot, add(s.foot, scale(up, reach)), add(top, scale(down, reach)), top];
-            neck.userData.length = span;
-            neck.visible = span > 1e-4;
             const side0 = unit(s.side);
+            const aside = dot(sub(top, s.foot), side0);
+            const back = Math.min(Math.max(0, Math.abs(aside) - NECK.aside), NECK.inside * s.headradius);
+            top = sub(top, scale(side0, Math.sign(aside) * back));
+            const span = length(sub(top, s.foot));
+            const reach = span * NECK.enter;
+            curve = [s.foot, add(s.foot, scale(up, span * NECK.rise)), add(top, scale(down, reach)), top];
+            let prev = curve[0];
+            for (let i = 1; i <= ARC; i++) {
+                const p = along(i / ARC)[0];
+                arc[i] = arc[i - 1] + length(sub(p, prev));
+                prev = p;
+            }
+            neck.userData.length = arc[ARC];
+            neck.visible = span > 1e-4;
             NECK.rings.forEach((t, r) => {
                 const [p, tangent] = along(t);
                 const side = unit(sub(side0, scale(tangent, dot(side0, tangent))));
                 const other = cross(tangent, side);
                 const radius = s.radius * neckFlare(t * span);
-                // Up the neck its normals turn to the head's down: under the jaw it is in the jaw's light.
-                const w = NECK.shade * clamp((t - 0.3) / 0.35, 0, 1);
+                // Its normals turn to the head's down, more up the neck: under the jaw it is in the jaw's light.
+                const w = NECK.shade[0] + (NECK.shade[1] - NECK.shade[0]) * clamp((t - 0.2) / 0.45, 0, 1);
                 for (let i = 0; i < n; i++) {
                     const a = 2 * Math.PI * i / n;
                     const out = add(scale(side, Math.cos(a)), scale(other, Math.sin(a)));
@@ -1450,7 +1473,7 @@ const neckBender = (THREE, neck) => {
             nor.needsUpdate = true;
             const mid = scale(add(s.foot, top), 0.5);
             geometry.boundingSphere.center.set(mid[0], mid[1], mid[2]);
-            geometry.boundingSphere.radius = span / 2 + reach + s.radius * 1.3;
+            geometry.boundingSphere.radius = span * (0.5 + NECK.rise) + s.radius * 1.3;
         },
     };
 };

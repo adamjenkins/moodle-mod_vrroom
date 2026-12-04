@@ -29,7 +29,8 @@ Needs Moodle 5.2 or 5.3. Shared worlds need vrroom-sync with `world1` when rooms
   menu offers every standing move again (it offered only the wave).
 - **Necks**: an avatar's neck always shows now, joined to the head and the shoulders, and bends as the head nods, turns
   and tilts. Leaning forward or sideways on a seat, it used to show a cut-off edge with the room seen through it. It is
-  thicker on the slim body.
+  longer on every body (the head and eyes stay where they were; the body hangs a little lower), thicker on the slim
+  body, and shaded like the face. In the arm-letters dance the hands meet beside a hat instead of in it.
 
 ## 0.2.5 (2026-12-02) — BETA
 

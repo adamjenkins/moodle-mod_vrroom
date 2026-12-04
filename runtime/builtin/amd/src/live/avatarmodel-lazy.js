@@ -487,8 +487,13 @@ export const flightLean = (vx, vz, yaw) => {
     return {lean: lean, bank: bank};
 };
 
-/** Gap between the bottom of the head and the top of the body (m). */
-const NECK = 0.05;
+/**
+ * Gap between the bottom of the head as drawn (HEAD_RADIUS times DESIGNED_HEAD) and the top of the body (m): the neck
+ * that shows. It was 5 cm under HEAD_RADIUS, so the drawn head took 1.2 of it and 3.8 cm showed: a stub (MAVR, necks
+ * round 2: at least 5 cm standing, 3.5 seated). The body hangs lower; the head, and so the eyes, stay where they are.
+ * At 5.8 cm a body sat down mid-move folded its legs on the first seated frame (the seated legs test).
+ */
+const NECK = 0.056;
 
 /** Hand radius (m). */
 const HAND_RADIUS = 0.045;
@@ -2198,7 +2203,7 @@ export const createAvatar = (THREE, appearance, options) => {
     let pictureurl = '';
     let picture = null;
     let picturetoken = 0;
-    let bodydrop = HEAD_RADIUS + NECK + BODIES.capsule.radius + BODIES.capsule.length / 2;
+    let bodydrop = HEAD_RADIUS * DESIGNED_HEAD + NECK + BODIES.capsule.radius + BODIES.capsule.length / 2;
     let lastpose = {h: [0, STANDING_HEAD_HEIGHT, 0, 0, 0, 0, 1], l: null, r: null, g: [0, 0, 0, 0], lv: 1, rv: 1};
     // Whether setPose() came since the last update() (a live peer's pose comes every frame; the own avatar in
     // "See yourself" is posed once, in its chair).
@@ -3480,7 +3485,7 @@ export const createAvatar = (THREE, appearance, options) => {
     const buildBody = (shape, material, accent) => {
         const spec = BODIES[shape] || BODIES.capsule;
         bodyshape = BODIES[shape] ? shape : 'capsule';
-        bodydrop = HEAD_RADIUS + NECK + spec.radius + spec.length / 2;
+        bodydrop = HEAD_RADIUS * DESIGNED_HEAD + NECK + spec.radius + spec.length / 2;
         if (torso) {
             torso.dispose();
             torso = null;

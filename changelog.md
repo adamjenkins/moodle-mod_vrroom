@@ -145,12 +145,20 @@ JavaScript; `vrroomruntime_builtin` 2026120201). The release string is unchanged
 - Necks (avatarbody `neckBender()`): the neck was an open tube laid straight from the top of the body to a point under
   the head's centre, cut square to that line. When the trunk leaned (most ways of sitting, walking, dances) its top rim
   came out of the head and the room showed through it, a pale or dark wedge that changed with the breathing. It is now
-  bent per frame: its foot square to the top of the body, its top 0.6 head radii inside the head and closed, following
+  bent per frame: its foot square to the top of the body, its top 0.55 head radii inside the head and closed, following
   half of the head's nod, turn and tilt, so it bends with the head. Its upper normals turn to the head's down, so under
   the jaw it is lit like the jaw. `neckThickness()` keeps a slim body's neck at 0.92 (it was 0.82). The choker follows
   the bent neck (`userData.at()`). Node test: on three bodies, standing and in the nine ways of sitting, under eight
   head turns, the neck is drawn and opaque, its top is inside the head, it shows for its length (3.4 cm standing,
   2.2 cm seated at least) and it is not thinner than 0.92.
+- Necks, round 2: avatarmodel `NECK` is 5.6 cm under the head as drawn (`bodydrop` from `HEAD_RADIUS *
+  DESIGNED_HEAD`): the 1.1x drawn head had taken 1.2 of the 5 cm, so 3.8 cm showed. The body hangs 1.8 cm lower; the
+  head and the eyes do not move. avatarbody `NECK`: the normals turn to the head's down from the foot (0.35) to under
+  the jaw (0.95), so the neck is lit like the face rather than paler; the curve rises half its span out of the body
+  (`rise`), so a bowed head's neck curves at the back; the top is kept within 3 cm sideways of the foot (`aside`, at
+  most 0.2 head radii back); `userData.at()` goes by length along the curve (the choker sat a little high). avatarmotion `letters`: over a hat the M and the A meet beside its box. The node test's
+  minimums are MAVR's: 5 cm standing, 3.5 cm seated. The hat tip's wrist is 2 cm lower (at 4 cm over the
+  head's centre the lower shoulder's arm came straight and the elbow flipped).
 - The Dance menu said nothing about why it offered only the wave, or why a move was refused. `dance.js`: a line at
   the menu's top (`menuNote()`, read by screen readers through `aria-describedby` and said aloud) for seated
   (`dancenoteseated`: "Sitting down, you can only wave. Stand up for the other moves."; `dancenoteseatedsome`), a
