@@ -5476,6 +5476,8 @@ export const createAvatar = (THREE, appearance, options) => {
         }
         upperbody.update({
             head: [h[0], h[1], h[2]],
+            headcentre: [head.position.x, head.position.y, head.position.z],
+            headturn: [head.quaternion.x, head.quaternion.y, head.quaternion.z, head.quaternion.w],
             headradius: HEAD_RADIUS * headgrowth,
             yaw: bodyyaw,
             body: {drop: bodydrop, radius: spec.radius, length: spec.length},

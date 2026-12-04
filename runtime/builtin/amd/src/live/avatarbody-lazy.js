@@ -176,10 +176,45 @@ export const restPole = (side) => {
 /** Which way the knee bends, in the body's frame: forwards and a little out (left leg; x is mirrored). */
 const KNEE_POLE = Object.freeze([-0.12, 0, -1]);
 
-/** Neck: radius and how far it reaches into the head and the body (m). */
-const NECK = Object.freeze({radius: 0.056, overlap: 0.03,
-    // Its outline, a unit tube from its foot (y -0.5, inside the body) to its top: [radius in neck radii, y].
-    flare: [[1.24, -0.5], [1.17, -0.4], [1.08, -0.28], [1.02, -0.16], [1.0, -0.04], [1.0, 0.5]]});
+/**
+ * Neck: a bent tube from inside the top of the body to deep inside the head, rebuilt each frame (createUpperBody()).
+ * - radius (m, times neckThickness()), and overlap: how deep its foot is in the body (m);
+ * - depth and behind: where its top is, in head radii from the head's centre, down and back along the head's axes
+ *   taken `follow` of the way from the body's to the head's own, so it bends as the head turns, nods and tilts, and its
+ *   top end stays inside the head (no rim, no gap); followed all the way, a bowed head's neck bulged out behind it;
+ * - thinnest: the least thickness (a slim body's limbs are 0.82, which made the neck a peg);
+ * - flare: its outline up from its foot, [distance (m), radius in neck radii], into the slope of the shoulders;
+ * - sides and rings (parameters along the curve, 0 the foot, 1 the top, which is closed);
+ * - shade: how far the normals of its upper part turn to the head's down, so under the jaw it is lit like the jaw.
+ */
+const NECK = Object.freeze({radius: 0.056, overlap: 0.03, depth: 0.6, behind: 0.06, follow: 0.5, thinnest: 0.92,
+    flare: [[0, 1.24], [0.01, 1.17], [0.022, 1.08], [0.034, 1.02], [0.046, 1.0]],
+    sides: 18, rings: [0, 0.08, 0.16, 0.25, 0.35, 0.45, 0.55, 0.66, 0.78, 0.9, 1], shade: 0.8});
+
+/**
+ * How thick the neck is on a body shape: as the limbs, but never thinner than NECK.thinnest.
+ *
+ * @param {number} radius The body's radius (m).
+ * @returns {number}
+ */
+export const neckThickness = (radius) => Math.max(NECK.thinnest, limbThickness(radius));
+
+/**
+ * The neck's radius at a distance up from its foot (in neck radii).
+ *
+ * @param {number} d (m).
+ * @returns {number}
+ */
+const neckFlare = (d) => {
+    const f = NECK.flare;
+    for (let i = 1; i < f.length; i++) {
+        if (d < f[i][0]) {
+            const t = (d - f[i - 1][0]) / (f[i][0] - f[i - 1][0]);
+            return f[i - 1][1] + (f[i][1] - f[i - 1][1]) * Math.max(0, t);
+        }
+    }
+    return f[f.length - 1][1];
+};
 
 /**
  * Seated: how far forwards the feet stand from the hips (in thigh lengths), how far apart (m, added
@@ -1298,6 +1333,129 @@ export const torsoField = (body, centre, yaw, tilt, lean, band) => {
 };
 
 /**
+ * The neck's mesh: NECK.sides points round each of NECK.rings, and one in the middle of the top that closes it; the
+ * points are written by neckBender().
+ *
+ * @param {Object} THREE three.js.
+ * @returns {Object} THREE.BufferGeometry.
+ */
+const neckGeometry = (THREE) => {
+    const n = NECK.sides;
+    const rings = NECK.rings.length;
+    const geometry = new THREE.BufferGeometry();
+    const count = n * rings + 1;
+    geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
+    geometry.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
+    const index = [];
+    for (let r = 0; r + 1 < rings; r++) {
+        for (let s = 0; s < n; s++) {
+            const a = r * n + s;
+            const b = (r + 1) * n + s;
+            const c = r * n + (s + 1) % n;
+            const d = (r + 1) * n + (s + 1) % n;
+            index.push(a, c, b, c, d, b);
+        }
+    }
+    const top = (rings - 1) * n;
+    for (let s = 0; s < n; s++) {
+        index.push(count - 1, top + s, top + (s + 1) % n);
+    }
+    geometry.setIndex(index);
+    geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1);
+    return geometry;
+};
+
+/**
+ * Bends the neck each frame: a cubic curve leaving the body along the body's up and entering the head along the
+ * head's own up (from its turn), each ring square to the curve and kept from twisting by the body's side axis.
+ *
+ * @param {Object} THREE three.js.
+ * @param {Object} neck THREE.Mesh with a neckGeometry().
+ * @returns {Object} {place(state)}; the mesh's userData gets length (m, foot to top) and at(d, point, axis) (where the
+ *     neck is d m up from its foot, and its direction there).
+ */
+const neckBender = (THREE, neck) => {
+    const geometry = neck.geometry;
+    const pos = geometry.attributes.position;
+    const nor = geometry.attributes.normal;
+    const q = new THREE.Quaternion();
+    const v = new THREE.Vector3();
+    const n = NECK.sides;
+    let curve = null;
+    const turned = (x, y, z) => {
+        v.set(x, y, z).applyQuaternion(q);
+        return [v.x, v.y, v.z];
+    };
+    // The curve at t (0 the foot, 1 the top): [point, unit tangent].
+    const along = (t) => {
+        const c = curve;
+        const u = 1 - t;
+        const p = [0, 1, 2].map((i) => u * u * u * c[0][i] + 3 * u * u * t * c[1][i] + 3 * u * t * t * c[2][i] +
+            t * t * t * c[3][i]);
+        const d = [0, 1, 2].map((i) => 3 * u * u * (c[1][i] - c[0][i]) + 6 * u * t * (c[2][i] - c[1][i]) +
+            3 * t * t * (c[3][i] - c[2][i]));
+        return [p, unit(d)];
+    };
+    neck.userData.length = 0;
+    neck.userData.at = (d, point, axis) => {
+        const [p, tangent] = along(clamp(d / Math.max(1e-6, neck.userData.length), 0, 1));
+        point.splice(0, 3, ...p);
+        axis.splice(0, 3, ...tangent);
+    };
+    neck.position.set(0, 0, 0);
+    neck.quaternion.set(0, 0, 0, 1);
+    neck.scale.set(1, 1, 1);
+    return {
+        /**
+         * Lay the neck.
+         *
+         * @param {Object} s {foot, up, side (the body's), head (its centre), headradius (m, as drawn), turn ([x, y, z,
+         *     w] the head's, or null: upright), radius (m)}
+         */
+        place(s) {
+            q.set(0, 0, 0, 1);
+            if (s.turn) {
+                q.set(s.turn[0], s.turn[1], s.turn[2], s.turn[3]).normalize();
+            }
+            const up = unit(s.up);
+            const down = unit(add(scale(up, -(1 - NECK.follow)), scale(turned(0, -1, 0), NECK.follow)));
+            const top = add(add(s.head, scale(down, NECK.depth * s.headradius)),
+                scale(turned(0, 0, 1), NECK.behind * s.headradius));
+            const span = length(sub(top, s.foot));
+            const reach = span * 0.3;
+            curve = [s.foot, add(s.foot, scale(up, reach)), add(top, scale(down, reach)), top];
+            neck.userData.length = span;
+            neck.visible = span > 1e-4;
+            const side0 = unit(s.side);
+            NECK.rings.forEach((t, r) => {
+                const [p, tangent] = along(t);
+                const side = unit(sub(side0, scale(tangent, dot(side0, tangent))));
+                const other = cross(tangent, side);
+                const radius = s.radius * neckFlare(t * span);
+                // Up the neck its normals turn to the head's down: under the jaw it is in the jaw's light.
+                const w = NECK.shade * clamp((t - 0.3) / 0.35, 0, 1);
+                for (let i = 0; i < n; i++) {
+                    const a = 2 * Math.PI * i / n;
+                    const out = add(scale(side, Math.cos(a)), scale(other, Math.sin(a)));
+                    const k = r * n + i;
+                    pos.setXYZ(k, p[0] + out[0] * radius, p[1] + out[1] * radius, p[2] + out[2] * radius);
+                    const normal = unit(add(out, scale(down, w)));
+                    nor.setXYZ(k, normal[0], normal[1], normal[2]);
+                }
+            });
+            const last = n * NECK.rings.length;
+            pos.setXYZ(last, top[0], top[1], top[2]);
+            nor.setXYZ(last, -down[0], -down[1], -down[2]);
+            pos.needsUpdate = true;
+            nor.needsUpdate = true;
+            const mid = scale(add(s.foot, top), 0.5);
+            geometry.boundingSphere.center.set(mid[0], mid[1], mid[2]);
+            geometry.boundingSphere.radius = span / 2 + reach + s.radius * 1.3;
+        },
+    };
+};
+
+/**
  * Create the upper body of one avatar: the neck and two arms.
  *
  * @param {Object} THREE three.js namespace.
@@ -1314,9 +1472,9 @@ export const createUpperBody = (THREE, materials) => {
         geometries.push(geometry);
         return geometry;
     };
-    // The neck: an open unit tube along +Y (length 1, centred), sized per frame, flaring at its foot into the slope of the
-    // shoulders. The arms are swept (createSweep()).
-    const tube = keep(new THREE.LatheGeometry(NECK.flare.map(([r, y]) => new THREE.Vector2(r, y)), 20));
+    // The neck: a tube whose points are written each frame (placeNeck()), closed at its top. The arms are swept
+    // (createSweep()).
+    const tube = keep(neckGeometry(THREE));
 
     let mats = {};
     const mesh = (geometry, name) => {
@@ -1328,6 +1486,7 @@ export const createUpperBody = (THREE, materials) => {
     };
 
     const neck = mesh(tube, 'neck');
+    const bend = neckBender(THREE, neck);
     // Where each part of the arm is (empty objects, not drawn: the bones as the ball-and-tube arms had them, for
     // whatever follows a joint), and the arm itself, one swept mesh.
     const marker = (name) => {
@@ -1463,7 +1622,9 @@ export const createUpperBody = (THREE, materials) => {
         /**
          * Place the neck and the arms.
          *
-         * @param {Object} state {head: [x, y, z] head centre, headradius (m), yaw (radians),
+         * @param {Object} state {head: [x, y, z] head centre, headcentre: [x, y, z] where the head is drawn (optional:
+         *     head; a grown head is lifted), headradius (m, as drawn), headturn: [x, y, z, w] the head's turn (optional:
+         *     upright; the neck bends with it), yaw (radians),
          *     body: {radius, length} (m), centre: [x, y, z] the body's centre, wrists: [left, right]
          *     each [x, y, z] or null, now (ms, NaN for no idle motion), lean (radians, into the walk),
          *     swing: [left, right] forward offsets of hanging arms (m), lap (0..1: hanging hands go
@@ -1488,10 +1649,12 @@ export const createUpperBody = (THREE, materials) => {
             const lap = clamp(Number(state.lap) || 0, 0, 1);
             const torso = torsoField(body, centre, yaw, tilt, lean, ARM_SHAPE.blend * thick);
 
-            // Neck: from inside the head down into the top of the body.
-            const headradius = Number(state.headradius) || 0.15;
-            const necktop = [head[0], head[1] - headradius + NECK.overlap, head[2]];
-            lay(neck, frame([0, half - NECK.overlap, 0]), necktop, NECK.radius * thick);
+            // Neck: from inside the top of the body, square to it, to deep inside the head, square to the head's down.
+            const origin = frame([0, 0, 0]);
+            bend.place({foot: frame([0, half - NECK.overlap, 0]), up: sub(frame([0, 1, 0]), origin),
+                side: sub(frame([1, 0, 0]), origin), head: state.headcentre || head,
+                headradius: Number(state.headradius) || 0.15, turn: state.headturn || null,
+                radius: NECK.radius * neckThickness(body.radius)});
 
             arms.forEach((arm) => {
                 const sign = arm.side === 0 ? -1 : 1;

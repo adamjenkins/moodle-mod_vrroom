@@ -596,8 +596,11 @@ const toGeometry = (THREE, b, dynamic = false) => {
 /** The torso is a little flatter front to back than side to side (avatarbody TORSO_DEPTH). */
 const DEPTH = 0.82;
 
-/** Radius of the neck tube on the capsule body (m; avatarbody NECK.radius), times limbThickness. */
+/** Radius of the neck tube on the capsule body (m; avatarbody NECK.radius), times neckThickness. */
 const NECK_RADIUS = 0.056;
+
+/** The least thickness of the neck (avatarbody NECK.thinnest; neckThickness() is limbThickness() but never less). */
+const NECK_THINNEST = 0.92;
 
 /** Radius of the forearm's cuff (m; avatarbody ARM.cuffradius), times limbThickness. */
 const CUFF_RADIUS = 0.031;
@@ -759,7 +762,7 @@ const palette = (kit, look, accent) => {
 const torsoContext = (kit, body) => {
     const P = outline(kit, body);
     const thick = limbThickness(body.radius);
-    const neck = NECK_RADIUS * thick;
+    const neck = NECK_RADIUS * Math.max(NECK_THINNEST, thick);
     const T = {P: P, thick: thick, neck: neck, s0: P.sAtR(neck * 1.06)};
     /**
      * The drop from the neck's base down the front to a height (in half body heights).
@@ -1522,6 +1525,7 @@ export const buildAccessories = (kit, look, options) => {
     // Where the neck tube's base is (it reaches 3 cm into the body), and the choker's height above it.
     const neckup = (T.P.at(T.s0).y - (T.P.half - 0.03)) + 0.016;
     let neck = null;
+    const neckpoint = [0, 0, 0];
     const torsomatrix = new THREE.Matrix4();
     const frame = {o: [0, 0, 0], X: [1, 0, 0], Y: [0, 1, 0], Z: [0, 0, 1]};
     const set = (v, x, y, z) => {
@@ -1664,21 +1668,13 @@ export const buildAccessories = (kit, look, options) => {
                         const upper = options.root.getObjectByName('upperbody');
                         neck = upper ? upper.getObjectByName('neck') : null;
                     }
-                    if (!neck || !neck.visible) {
+                    if (!neck || !neck.visible || !neck.userData.at) {
                         return false;
                     }
-                    const q = neck.quaternion;
-                    // The neck tube's axis (its +Y turned by its quaternion).
-                    const ax = 2 * (q.x * q.y - q.w * q.z);
-                    const ay = 1 - 2 * (q.x * q.x + q.z * q.z);
-                    const az = 2 * (q.y * q.z + q.w * q.x);
-                    set(scratch, ax, ay, az);
-                    unit(scratch);
-                    const half = neck.scale.y / 2;
-                    const p = neck.position;
+                    // Where the bent neck is (avatarbody neckBender()) at the choker's height up from its foot.
+                    neck.userData.at(neckup, neckpoint, scratch);
                     set(scratch2, cy, 0, -sy);
-                    makeFrame(p.x + scratch[0] * (neckup - half), p.y + scratch[1] * (neckup - half),
-                        p.z + scratch[2] * (neckup - half), scratch, scratch2);
+                    makeFrame(neckpoint[0], neckpoint[1], neckpoint[2], scratch, scratch2);
                     return true;
                 },
                 swing: () => {

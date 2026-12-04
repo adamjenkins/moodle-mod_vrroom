@@ -27,6 +27,9 @@ Needs Moodle 5.2 or 5.3. Shared worlds need vrroom-sync with `world1` when rooms
   the other moves.") or nothing (a hand raised, too soon after the last move), in a line at its top that screen readers
   also say; a refused move keeps the menu open with the reason. After standing up from a seat with See yourself on, the
   menu offers every standing move again (it offered only the wave).
+- **Necks**: an avatar's neck always shows now, joined to the head and the shoulders, and bends as the head nods, turns
+  and tilts. Leaning forward or sideways on a seat, it used to show a cut-off edge with the room seen through it. It is
+  thicker on the slim body.
 
 ## 0.2.5 (2026-12-02) — BETA
 

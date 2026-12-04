@@ -36,7 +36,7 @@ import {SCHEMA, COLOURS, HAIR_COLOURS, SKIN_TONES, CHOICES, FLAGS, DEFAULT_APPEA
     RETIRED_OUTFITS, npcLook, FLY, flightLean, HOLD, holdWrist,
 } from '../../runtime/builtin/amd/src/live/avatarmodel-lazy.js';
 import {shoulderPoint, armDrop, armReach, flyingAnkle, FLY_LEGS, LEG, ARM_PARTS, LIMB_SIDES, shoulderLift, torsoRadiusAt,
-    TORSO_DEPTH, armRings}
+    TORSO_DEPTH, armRings, neckThickness}
     from '../../runtime/builtin/amd/src/live/avatarbody-lazy.js';
 import * as HANDS from '../../runtime/builtin/amd/src/live/avatarhands-lazy.js';
 import * as FACE from '../../runtime/builtin/amd/src/live/avatarface-lazy.js';
@@ -2009,10 +2009,10 @@ test('a costumed avatar walking and then seated for thousands of frames keeps it
     const q = [0, 0, 0, 1];
     let x = 0;
     let at = 1000;
-    // The neck's length (its tube is scaled to it): it never stretches past its rest, in any pose or blend.
+    // The neck's length (foot to top, avatarbody neckBender()): it never stretches past its rest, in any pose or blend.
     let longestneck = 0;
     let restneck = 0;
-    const neck = () => avatar.group.getObjectByName('neck').scale.y;
+    const neck = () => avatar.group.getObjectByName('neck').userData.length;
     const step = (frames, seated) => {
         for (let i = 0; i < frames; i++) {
             at += 16.7;
@@ -5025,6 +5025,83 @@ test('seated at ease, round 2: watching themselves, a person changes how they si
     // Not watching themselves: the long holds, as before.
     assert.equal(MOTION.seatPostureAt(seed, open + 12000, {table: true}, false).to,
         MOTION.seatPostureAt(seed, open, {table: true}, false).to);
+});
+
+test('the neck always shows, closed inside the head, bending with it, on every body, head turn and way of sitting', () => {
+    // MAVR Moodle (2026-12-04), the owner: "the rendering of necks is weird AF. It even disappeaars sometimes."
+    // avatarbody neckBender(): the foot is NECK.overlap (3 cm) inside the top of the body, the top 0.6 head radii down
+    // (and 0.06 back) inside the head, closed. The open tube of before showed its rim, and through it the room, when
+    // the trunk leaned. What shows: avatarmodel NECK (5 cm) less what the head as drawn (DESIGNED_HEAD 1.1 of
+    // HEAD_RADIUS 0.12) takes, 3.8 cm, less NECK_GIVE (1.2 cm) seated; less 4 mm for the trunk's breathing and sway.
+    const real = globalThis.performance.now;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    const turns = [[0, 0, 0], [-0.6, 0, 0], [-1.1, 0, 0], [0.5, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 0.35],
+        [-0.5, 0.8, -0.3]];
+    const places = [null, ...MOTION.SEAT_POSTURES.map((p) => p.name)];
+    let checked = 0;
+    try {
+        ['capsule', 'slim', 'broad'].forEach((body) => {
+            places.forEach((way) => {
+                turns.forEach(([pitch, yaw, roll]) => {
+                    const a = createAvatar(THREE, {...DEFAULT_APPEARANCE, body: body}, {seed: 'neck'});
+                    a.setGround(0);
+                    if (way) {
+                        a.sit({position: [0, 0.45, 0], yaw: Math.PI, ground: 0, back: true, wide: true, way: way,
+                            table: {top: 0.75, near: 0.3}});
+                    }
+                    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, Math.PI + yaw, roll, 'YXZ'));
+                    const pose = {h: [0, way ? 1.25 : 1.6, 0, q.x, q.y, q.z, q.w], l: null, r: null};
+                    for (let i = 0; i < 90; i++) {
+                        at += 16.7;
+                        a.setPose(pose, '3d');
+                    }
+                    a.group.updateMatrixWorld(true);
+                    const label = `${body}, ${way || 'standing'}, turn ${pitch}/${yaw}/${roll}`;
+                    const neck = a.group.getObjectByName('neck');
+                    const head = a.group.getObjectByName('head');
+                    const centre = head.getWorldPosition(new THREE.Vector3());
+                    const radius = 0.12 * head.getWorldScale(new THREE.Vector3()).x;
+                    assert.ok(neck.visible, `${label}: the neck is drawn`);
+                    assert.ok(!neck.material.transparent && neck.material.opacity === 1, `${label}: opaque`);
+                    // The top ring and its cap are inside the head, well clear of its surface: no rim, no gap.
+                    const pos = neck.geometry.attributes.position;
+                    const rings = pos.count - 1;
+                    const sides = 18;
+                    const v = new THREE.Vector3();
+                    for (let k = rings - sides; k <= rings; k++) {
+                        v.fromBufferAttribute(pos, k).applyMatrix4(neck.matrixWorld);
+                        assert.ok(v.distanceTo(centre) < radius * 0.92, `${label}: the top of the neck is inside the head ` +
+                            `(${v.distanceTo(centre).toFixed(3)} of ${radius.toFixed(3)} m)`);
+                    }
+                    // Along its middle, past the 3 cm inside the body: the stretch outside the head (in steps of 2 mm).
+                    const point = [0, 0, 0];
+                    let shown = 0;
+                    for (let d = 0.03; d < neck.userData.length; d += 0.002) {
+                        neck.userData.at(d, point, [0, 0, 0]);
+                        v.set(point[0], point[1], point[2]).applyMatrix4(neck.matrixWorld);
+                        shown += v.distanceTo(centre) > radius ? 0.002 : 0;
+                    }
+                    const least = 0.05 - 0.012 - (way ? 0.012 : 0) - 0.004;
+                    assert.ok(shown >= least, `${label}: ${shown.toFixed(3)} m of neck between the body and the head`);
+                    // A slim body's neck is not a peg: at its middle ring, at least 0.92 of the capsule's 5.6 cm radius.
+                    const ring = Math.floor((rings / sides) / 2) * sides;
+                    let across = 0;
+                    for (let i = 0; i < sides / 2; i++) {
+                        const p0 = new THREE.Vector3().fromBufferAttribute(pos, ring + i);
+                        const p1 = new THREE.Vector3().fromBufferAttribute(pos, ring + i + sides / 2);
+                        across = Math.max(across, p0.distanceTo(p1));
+                    }
+                    assert.ok(across / 2 >= 0.056 * neckThickness(0.145) - 1e-4, `${label}: neck radius ${across / 2}`);
+                    checked++;
+                    a.dispose();
+                });
+            });
+        });
+    } finally {
+        globalThis.performance.now = real;
+    }
+    assert.equal(checked, 3 * 10 * 8);
 });
 
 test('seated, the neck shows in every way of sitting: the head never sinks into the shoulders', () => {

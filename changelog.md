@@ -142,6 +142,15 @@ JavaScript; `vrroomruntime_builtin` 2026120201). The release string is unchanged
   "press the plate" task can be made.
 
 ### Fixed
+- Necks (avatarbody `neckBender()`): the neck was an open tube laid straight from the top of the body to a point under
+  the head's centre, cut square to that line. When the trunk leaned (most ways of sitting, walking, dances) its top rim
+  came out of the head and the room showed through it, a pale or dark wedge that changed with the breathing. It is now
+  bent per frame: its foot square to the top of the body, its top 0.6 head radii inside the head and closed, following
+  half of the head's nod, turn and tilt, so it bends with the head. Its upper normals turn to the head's down, so under
+  the jaw it is lit like the jaw. `neckThickness()` keeps a slim body's neck at 0.92 (it was 0.82). The choker follows
+  the bent neck (`userData.at()`). Node test: on three bodies, standing and in the nine ways of sitting, under eight
+  head turns, the neck is drawn and opaque, its top is inside the head, it shows for its length (3.4 cm standing,
+  2.2 cm seated at least) and it is not thinner than 0.92.
 - The Dance menu said nothing about why it offered only the wave, or why a move was refused. `dance.js`: a line at
   the menu's top (`menuNote()`, read by screen readers through `aria-describedby` and said aloud) for seated
   (`dancenoteseated`: "Sitting down, you can only wave. Stand up for the other moves."; `dancenoteseatedsome`), a
