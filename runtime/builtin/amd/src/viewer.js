@@ -3522,6 +3522,9 @@ const run = (p) => { // eslint-disable-line complexity
             // The place changes at once; only the camera glides there, or fades when the way is not
             // clear on one floor (arrival.js travel).
             director.travel(() => controls.teleport([c[0], c[1] - size[1] / 2, c[2]], null), travelOptions);
+            // Leaving the zone one was in, and arriving in this one, are recorded now, inside the test's step, not by a
+            // later frame: a frame's "exited" redrew the progress panel under Behat's next click (a stale element).
+            testZones();
             confirmZone(zone.id);
             return true;
         },
