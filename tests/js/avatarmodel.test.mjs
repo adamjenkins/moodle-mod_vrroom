@@ -2140,6 +2140,107 @@ test('a scripted character: a look from a costume, gestures that blend and end, 
     }
 });
 
+test('no dance jumps mid-move: its frames, and the joints the arms and legs are solved to, change speed smoothly', () => {
+    // K9 (release round, 2026-12-05): ten dances jumped at a moment within their moves (dab, Macarena, letters,
+    // Charleston, disco, can-can, chicken, zombie, shuffle, jump; idle-2026-11-29). A jump is a change of speed in one
+    // frame: at 60 fps, over 500 m/s² at a wrist, an elbow, a knee, an ankle or a foot (over 500 rad/s² for the head's
+    // turn). Smooth moves peak at 22 to 444, the robot's deliberate snaps at 284.
+    const LIMIT = 500;
+    const dt = 1000 / 60;
+    const body = {shoulder: [0.15, 0.28, 0], hipx: 0.085, head: [0, 0.52, 0], radius: 0.18,
+        hat: {min: [-0.12, 0.6, -0.12], max: [0.12, 0.72, 0.12]}};
+    const second = (a, b, c) => Math.hypot(...c.map((v, j) => (v - 2 * b[j] + a[j]) / (dt / 1000) ** 2));
+    const jumps = [];
+    // The frames as the dance writes them (wrists, feet, the body, the head), where it is fully blended in (its own
+    // blend is the avatar's business).
+    Object.keys(MOTION.MOVES).forEach((name) => {
+        const frames = [];
+        for (let t = 0; t <= MOTION.MOVES[name].duration; t += dt) {
+            frames.push(MOTION.moveFrame(name, t, body));
+        }
+        const parts = (f) => {
+            const out = {root: [f.root.x, f.root.y, f.root.z], head: [f.head.yaw, f.head.pitch, f.head.roll]};
+            f.hands.forEach((h, s) => {
+                if (h) {
+                    // (The elbow's side is checked where it shows: at the solved elbows below.)
+                    out['wrist' + s] = h.wrist;
+                }
+            });
+            (f.feet || []).forEach((x, s) => {
+                if (x) {
+                    out['foot' + s] = [x.x, x.lift, x.z];
+                }
+            });
+            return out;
+        };
+        let worst = [0, ''];
+        for (let i = 2; i < frames.length; i++) {
+            if (frames[i].weight < 1 || frames[i - 2].weight < 1) {
+                continue;
+            }
+            const [a, b, c] = [parts(frames[i - 2]), parts(frames[i - 1]), parts(frames[i])];
+            Object.keys(c).filter((k) => a[k] && b[k]).forEach((k) => {
+                const acc = second(a[k], b[k], c[k]);
+                if (acc > worst[0]) {
+                    worst = [acc, k + ' at ' + Math.round(i * dt) + ' ms'];
+                }
+            });
+        }
+        if (worst[0] > LIMIT) {
+            jumps.push(`${name} frame: ${worst[0].toFixed(0)} (${worst[1]})`);
+        }
+    });
+    // The joints as the avatar solves them (an elbow can flip where the frame is smooth), standing with a hat on.
+    const real = globalThis.performance.now;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    try {
+        const joints = ['leftelbow', 'rightelbow', 'leftknee', 'rightknee', 'leftankle', 'rightankle'];
+        Object.keys(MOTION.MOVES).forEach((name) => {
+            at = 1000;
+            const a = createAvatar(THREE, {...DEFAULT_APPEARANCE, hat: 'cap'}, {seed: 'mv'});
+            a.setGround(0);
+            const pose = {h: [0, 1.6, 0, 0, 1, 0, 0], l: null, r: null};
+            for (let i = 0; i < 120; i++) {
+                at += dt;
+                a.setPose(pose, '3d');
+            }
+            assert.ok(a.move(name), name + ' plays');
+            const end = at + MOTION.MOVES[name].duration + 600;
+            const where = [];
+            while (at < end) {
+                at += dt;
+                a.setPose(pose, '3d');
+                a.group.updateMatrixWorld(true);
+                const o = {};
+                joints.forEach((j) => {
+                    o[j] = a.group.getObjectByName(j).getWorldPosition(new THREE.Vector3()).toArray();
+                });
+                ['left', 'right'].forEach((s) => {
+                    o[s + 'hand'] = a.group.getObjectByName(s + 'hand').parent.getWorldPosition(new THREE.Vector3()).toArray();
+                });
+                where.push(o);
+            }
+            a.dispose();
+            let worst = [0, ''];
+            for (let i = 2; i < where.length; i++) {
+                Object.keys(where[i]).forEach((k) => {
+                    const acc = second(where[i - 2][k], where[i - 1][k], where[i][k]);
+                    if (acc > worst[0]) {
+                        worst = [acc, k + ' at ' + Math.round(i * dt) + ' ms'];
+                    }
+                });
+            }
+            if (worst[0] > LIMIT) {
+                jumps.push(`${name} joints: ${worst[0].toFixed(0)} m/s² (${worst[1]})`);
+            }
+        });
+    } finally {
+        globalThis.performance.now = real;
+    }
+    assert.deepEqual(jumps, [], 'jumps:\n' + jumps.join('\n'));
+});
+
 test('moves: the list, never seated, the hat tip only with a hat, a move that plays and ends, the next never the same', () => {
     const real = globalThis.performance.now;
     let at = 1000;

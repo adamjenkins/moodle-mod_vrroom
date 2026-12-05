@@ -95,7 +95,6 @@ Needs Moodle 5.2 or 5.3. Upgrade VR room first, then VR avatar (`local_vravatar`
   a very narrow strip, so a click on that seat may not walk you there; walk up to it first.
 - **Two rooms keep their 0.2.2 walkable floors**: the lecture hall and the terrace garden were not rebuilt in time;
   their small notches round posts and furniture edges are still there.
-- **Ten of the dances still jump at a moment within their moves.**
 - **Some new motion has only been checked in tests**: crossed ankles and other fidgets in the lap, and glances between
   people in a live room, were not yet seen in a real room.
 - **A room holds at most 20 people (characters)**, so a big audience is 20 at most.

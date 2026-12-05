@@ -152,6 +152,20 @@ JavaScript; `vrroomruntime_builtin` 2026120201). The release string is unchanged
   "press the plate" task can be made.
 
 ### Fixed
+- Dances no longer jump mid-move (K9, the known gap "Ten of the dances still jump at a moment within their moves"). A
+  new node test (`no dance jumps mid-move`) steps every move at 60 fps and fails where a hand, foot, the head or the body
+  in the move's frames, or an elbow, knee, ankle or hand of the solved avatar, changes speed faster than 500 m/s² (rad/s²
+  for the head). Before the fix it failed on dab, chicken, zombie, Charleston and can-can frames, and on dab, Macarena,
+  letters, Charleston and can-can joints. Now it passes. The causes, all in avatarmotion:
+  - the dab's hit windows overlapped;
+  - the chicken's flaps and the can-can's kicks were |sin| pulses with a kink on each beat (now sin²);
+  - the zombie's head turned to its next direction in one frame;
+  - the Charleston's swing restarted from 0 on each count, and its feet dropped after count 8;
+  - disco's sweep stopped dead at the top (now sin²);
+  - three IK elbow flips, where the wrist passed close to its own shoulder or the elbow's side lay along the arm.
+    Macarena now takes the wrist round in front of the face to the far hip (and over the shoulder to the nape),
+    through a new optional via point per beat in `beatHands()`. The letters' M and C elbows point out, not up.
+    The Charleston's swung arms keep the hanging arm's elbow side.
 - Distant scenery (owner, 2026-12-05: the sky "at the back of the room ... just plain flat color", and "the city on the
   far side of the canyon disappears. And, if you turn at the right angle, you can see it"): the camera's far plane was
   fixed at 300 m (viewer) and 500 m (room editor), so whatever lay farther was cut away, leaving the scene's sky colour:
