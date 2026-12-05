@@ -44,7 +44,7 @@ const page = (self, roster, teacher) => {
     const sent = [];
     const voice = {setPeerSilenced: () => undefined, setPeerClear: () => undefined, setPeerMuted: () => undefined,
         isPeerMuted: () => false, getMicState: () => 'off', disableMic: () => undefined};
-    const transport = {getPeers: () => roster, send: (to, message) => sent.push({to, message}),
+    const transport = {getPeers: () => roster, send: (to, channel, message) => sent.push({to, message}),
         broadcast: () => undefined};
     let states = 0;
     const persons = createPersonLive({config: {canmoderate: teacher}, selfId: () => self, carries: () => true,
@@ -152,7 +152,7 @@ test('a group and a one-to-one talk never overlap: joining ends the talk and tel
     const s = page('s1', [{peerid: 's2', moderate: false}], false);
     s.persons.people.invite('s2', 0);
     s.persons.people.acceptTalk('s2', {t: 'o', do: 'accept', to: 's1', n: 1}, 0);
-    assert.equal(s.persons.people.ownTalk().peer, 's2');
+    assert.equal(s.persons.people.ownTalk(), 's2');
     s.orbtalk.join('o1');
     assert.equal(s.persons.people.ownTalk(), null);
     assert.ok(s.sent.some(({to, message}) => to === 's2' && message.do === 'end'), 'end goes to the partner');
