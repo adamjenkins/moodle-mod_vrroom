@@ -236,8 +236,8 @@ final class exhibit_test extends \advanced_testcase {
             'walk mesh in the package' => function ($zip, &$package) {
                 $package['inside']['walk'] = 'models/nowhere.glb';
             },
-            'slow is kinder' => function ($zip, &$package) {
-                $package['inside']['rides'][0]['speed'] = 9;
+            'metres a second, above 0' => function ($zip, &$package) {
+                $package['inside']['rides'][0]['speed'] = 0;
             },
             'must be 2 or more points' => function ($zip, &$package) {
                 $package['inside']['rides'][0]['path'] = [[0, 0, 0], [0, 0, 9999]];
@@ -246,7 +246,7 @@ final class exhibit_test extends \advanced_testcase {
                 unset($package['inside']['entry']);
             },
             'how many times bigger' => function ($zip, &$package) {
-                $package['inside']['scale'] = 0.5;
+                $package['inside']['scale'] = 0;
             },
         ];
         foreach ($cases as $expected => $change) {
@@ -257,6 +257,62 @@ final class exhibit_test extends \advanced_testcase {
         $ids = exhibit_view::event_ids('x-1', ['exhibit' => $read['exhibit']]);
         $this->assertSame(['x-1-inside', 'x-1-ride-along'], array_slice($ids, -2));
         $this->assertLessThanOrEqual(64, strlen(exhibit_view::inside_id(str_repeat('a', 70))));
+    }
+
+    /**
+     * Ranges nothing in VR room needs are advice, not refusals (owner's rule on limits, 2026-12-05): a tiny exhibit, a
+     * very short loop, more than 8 speeds, more than one cut plane, a part exploded far, a fast ride and an inside shown
+     * smaller. What the live state cannot carry is still refused: a size over 20 m, a loop over an hour, a speed over 16.
+     */
+    public function test_ranges_warned_not_refused(): void {
+        $warned = [
+            'size' => function ($zip, &$package) {
+                $package['size'][0] = 0.01;
+            },
+            'time.loop' => function ($zip, &$package) {
+                $package['time']['loop'] = 0.05;
+                unset($package['time']['markers']);
+            },
+            'time.speeds' => function ($zip, &$package) {
+                $package['time']['speeds'] = [0.1, 0.25, 0.5, 1, 2, 3, 4, 8, 16];
+            },
+            'cut.planes' => function ($zip, &$package) {
+                $package['cut']['planes'][] = ['axis' => 'x', 'min' => -0.1, 'max' => 0.1];
+            },
+            'explode.parts.Piston' => function ($zip, &$package) {
+                $package['explode']['parts']['Piston']['dist'] = 6;
+            },
+        ];
+        foreach ($warned as $key => $change) {
+            $read = package_reader::read($this->pump($change), make_request_directory());
+            $this->assertTrue($read['ok'], $key . ': ' . json_encode($read['errors']));
+            $this->assertContains($key, array_column($read['warnings'], 'key'), $key);
+        }
+        foreach (['inside.rides[0].speed' => 9, 'inside.scale' => 0.5] as $key => $value) {
+            $read = package_reader::read($this->pump(function ($zip, &$package) use ($key, $value) {
+                if ($key === 'inside.scale') {
+                    $package['inside']['scale'] = $value;
+                } else {
+                    $package['inside']['rides'][0]['speed'] = $value;
+                }
+            }, 'test-vessel-0.1.1'), make_request_directory());
+            $this->assertTrue($read['ok'], $key . ': ' . json_encode($read['errors']));
+            $this->assertContains($key, array_column($read['warnings'], 'key'), $key);
+        }
+        $refused = [
+            'at most 20' => function ($zip, &$package) {
+                $package['size'][0] = 21;
+            },
+            'at most 3600' => function ($zip, &$package) {
+                $package['time']['loop'] = 4000;
+            },
+            'at most 16' => function ($zip, &$package) {
+                $package['time']['speeds'] = [1, 32];
+            },
+        ];
+        foreach ($refused as $expected => $change) {
+            $this->assertStringContainsString($expected, $this->refusal($this->pump($change)), $expected);
+        }
     }
 
     public function test_open_part_warned_not_refused(): void {

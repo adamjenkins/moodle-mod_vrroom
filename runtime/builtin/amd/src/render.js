@@ -112,7 +112,14 @@ const storedQuality = () => {
 };
 
 /**
- * Set up a new renderer: Neutral tone mapping at exposure 1, sRGB output.
+ * Fixed foveation in a headset: 0 renders the whole view at full resolution, 1 (three.js's default) the edges at
+ * the lowest. At 1 thin, high-contrast lines at the edge of the view crawled as the head turned
+ * (FLICKER-2026-11-23); a moderate value keeps most of the saving.
+ */
+export const XR_FOVEATION = 0.3;
+
+/**
+ * Set up a new renderer: Neutral tone mapping at exposure 1, sRGB output, moderate fixed foveation in a headset.
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object} renderer THREE.WebGLRenderer.
@@ -121,6 +128,9 @@ export const configureRenderer = (THREE, renderer) => {
     renderer.toneMapping = THREE.NeutralToneMapping;
     renderer.toneMappingExposure = 1.0;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
+    if (renderer.xr && typeof renderer.xr.setFoveation === 'function') {
+        renderer.xr.setFoveation(XR_FOVEATION);
+    }
 };
 
 /**

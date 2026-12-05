@@ -286,6 +286,35 @@ final class package_store {
     }
 
     /**
+     * Change the site licence a stored package is held under, for it and every file of it (the package itself is not
+     * changed: its package.json keeps what its maker stated).
+     *
+     * @param int $id The package row.
+     * @param string $choice licences::FROM_PACKAGE (as the package states) or an active site licence's short name.
+     * @return string The licence it is held under now.
+     * @throws \invalid_parameter_exception When the choice is neither.
+     */
+    public static function set_licence(int $id, string $choice): string {
+        global $DB;
+        if (!array_key_exists($choice, licences::choices())) {
+            throw new \invalid_parameter_exception('not a licence of this site: ' . $choice);
+        }
+        $row = $DB->get_record('vrroom_packages', ['id' => $id], '*', MUST_EXIST);
+        $data = json_decode($row->manifest, true) ?: [];
+        $held = licences::resolve($choice, licences::stated($data));
+        $data['moodlelicence'] = $held;
+        $DB->set_field('vrroom_packages', 'manifest', json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+            ['id' => $id]);
+        [$place, $area] = self::place((int)$row->vrroomid);
+        foreach (get_file_storage()->get_area_files($place->id, 'mod_vrroom', $area, $id, 'id', false) as $file) {
+            if ($file->get_license() !== $held) {
+                $file->set_license($held);
+            }
+        }
+        return $held;
+    }
+
+    /**
      * The exhibit packages an activity may place: its own, and the site library's.
      *
      * @param int $vrroomid The activity.

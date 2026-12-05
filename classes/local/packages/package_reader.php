@@ -598,10 +598,14 @@ final class package_reader {
         $size = $package['size'] ?? null;
         if (
             !is_array($size) || !array_is_list($size) || count($size) !== 3
-                || array_filter($size, fn($v) => !is_int($v) && !is_float($v) || $v < 0.02 || $v > 20)
+                || array_filter($size, fn($v) => !is_int($v) && !is_float($v) || $v <= 0 || $v > 20)
         ) {
-            $this->fail('package.json', 'size', 'must be [width, height, depth] in metres, each 0.02 to 20');
+            // At most 20 m: a cut plane reaches twice the size from the origin, and the live state carries its offset
+            // only up to 40 m (codec.js, exhibit record p).
+            $this->fail('package.json', 'size', 'must be [width, height, depth] in metres, each above 0 and at most 20');
             $size = [1, 1, 1];
+        } else if (array_filter($size, fn($v) => $v < 0.02)) {
+            $this->advise('package.json', 'size', 'is under 2 cm on a side: it may be hard to see or to point at');
         }
         $exhibit = ['model' => is_string($model) ? $model : '', 'size' => array_map('floatval', $size), 'layers' => [],
             'parts' => [], 'time' => null];
@@ -716,9 +720,13 @@ final class package_reader {
             return null;
         }
         $scale = $inside['scale'] ?? 1;
-        if ((!is_int($scale) && !is_float($scale)) || $scale < 1 || $scale > 1e9) {
-            $this->fail('package.json', 'inside.scale', 'must be how many times bigger the inside is shown, 1 or more');
+        if ((!is_int($scale) && !is_float($scale)) || $scale <= 0 || $scale > 1e9) {
+            $this->fail('package.json', 'inside.scale', 'must be how many times bigger the inside is shown, above 0');
             return null;
+        }
+        if ($scale < 1) {
+            $this->advise('package.json', 'inside.scale', 'is under 1: the inside is shown smaller than the exhibit, and '
+                . 'its title does not say how much');
         }
         $entry = $this->inside_place($inside['entry'] ?? null, 'inside.entry');
         $still = array_key_exists('still', $inside) ? $this->inside_place($inside['still'], 'inside.still') : null;
@@ -744,9 +752,13 @@ final class package_reader {
                 continue;
             }
             $speed = $ride['speed'] ?? 1.0;
-            if ((!is_int($speed) && !is_float($speed)) || $speed < 0.1 || $speed > 5) {
-                $this->fail('package.json', "{$where}.speed", 'must be a speed in metres a second, 0.1 to 5 (slow is kinder)');
+            if ((!is_int($speed) && !is_float($speed)) || $speed <= 0) {
+                $this->fail('package.json', "{$where}.speed", 'must be a speed in metres a second, above 0');
                 continue;
+            }
+            if ($speed < 0.1 || $speed > 5) {
+                $this->advise('package.json', "{$where}.speed", 'is outside 0.1 to 5 m/s: very slow rides drag, fast ones '
+                    . 'make some riders feel sick in a headset');
             }
             $kept[$id] = ['id' => $id, 'title' => $text("{$where}.title", $ride['title'] ?? null), 'path' => $points,
                 'speed' => (float)$speed];
@@ -1031,9 +1043,13 @@ final class package_reader {
                 . 'yet; give up to three planes along x, y or z');
             return null;
         }
-        if (!is_array($planes) || !array_is_list($planes) || !$planes || count($planes) > 3) {
-            $this->fail('package.json', 'cut.planes', 'must list 1 to 3 planes {axis: "x", "y" or "z", min, max}');
+        if (!is_array($planes) || !array_is_list($planes) || !$planes) {
+            $this->fail('package.json', 'cut.planes', 'must list planes {axis: "x", "y" or "z", min, max}');
             return null;
+        }
+        if (count($planes) > 1) {
+            $this->advise('package.json', 'cut.planes', 'lists more than one plane: this version of VR room cuts along the '
+                . 'first only');
         }
         $kept = [];
         $reach = max($size) * 2;
@@ -1088,11 +1104,14 @@ final class package_reader {
                 ? sqrt($dir[0] ** 2 + $dir[1] ** 2 + $dir[2] ** 2) : 0;
             if (
                 !in_array((string)$node, $parts, true) || $length < 1e-6 || (!is_int($dist) && !is_float($dist)) || $dist <= 0
-                    || $dist > 5
             ) {
                 $this->fail('package.json', "explode.parts.{$node}", 'must be a part node with {dir: [x, y, z], dist: metres, '
-                    . 'above 0 and at most 5}');
+                    . 'above 0}');
                 continue;
+            }
+            if ($dist > 5) {
+                $this->advise('package.json', "explode.parts.{$node}", 'moves more than 5 m apart: the part may leave the '
+                    . 'room or the view');
             }
             $kept[(string)$node] = ['dir' => array_map(fn($v) => round($v / $length, 4), $dir), 'dist' => (float)$dist];
         }
@@ -1124,17 +1143,23 @@ final class package_reader {
             $names = [];
         }
         $loop = $time['loop'] ?? null;
-        if ((!is_int($loop) && !is_float($loop)) || $loop < 0.1 || $loop > 3600) {
-            $this->fail('package.json', 'time.loop', 'must be the loop\'s length in seconds, 0.1 to 3600');
+        // At most an hour: the live state carries the clock's phase as 0 to 3600 seconds (codec.js, exhibit record t).
+        if ((!is_int($loop) && !is_float($loop)) || $loop <= 0 || $loop > 3600) {
+            $this->fail('package.json', 'time.loop', 'must be the loop\'s length in seconds, above 0 and at most 3600');
             $loop = 1.0;
+        } else if ($loop < 0.1) {
+            $this->advise('package.json', 'time.loop', 'is under 0.1 s: the motion flickers rather than moves');
         }
         $speeds = $time['speeds'] ?? [0.25, 0.5, 1];
         if (
-            !is_array($speeds) || !array_is_list($speeds) || !$speeds || count($speeds) > 8
+            !is_array($speeds) || !array_is_list($speeds) || !$speeds
                 || array_filter($speeds, fn($v) => !is_int($v) && !is_float($v) || $v <= 0 || $v > 16)
         ) {
-            $this->fail('package.json', 'time.speeds', 'must be a list of 1 to 8 speeds, each above 0 and at most 16');
+            // At most 16: the live state carries the clock's rate as -16 to 16 (codec.js, exhibit record t).
+            $this->fail('package.json', 'time.speeds', 'must be a list of speeds, each above 0 and at most 16');
             $speeds = [1];
+        } else if (count($speeds) > 8) {
+            $this->advise('package.json', 'time.speeds', 'lists more than 8 speeds: the speed menu gets long');
         }
         $markers = [];
         $list = $time['markers'] ?? [];

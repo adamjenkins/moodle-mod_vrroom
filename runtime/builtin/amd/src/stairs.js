@@ -245,9 +245,12 @@ export const stairTarget = (s, walker, click) => {
     const f = s.flights.find((x) => placeOn(x, click).along <= x.length + NEAR) || s.flights[0];
     const rise = placeOn(f, click).surface - walker[1];
     let dir;
-    if (atfoot <= LEVEL && athead > LEVEL) {
+    // Within a millimetre of LEVEL counts as LEVEL: half way up a flight that rises exactly 2 x LEVEL rounding made one
+    // end look nearer, and the click was never asked.
+    const near = LEVEL + 0.001;
+    if (atfoot <= near && athead > near) {
         dir = 'up';
-    } else if (athead <= LEVEL && atfoot > LEVEL) {
+    } else if (athead <= near && atfoot > near) {
         dir = 'down';
     } else if (Math.abs(rise) > 0.05) {
         // Part way up, or a short flight whose two ends are both near: towards the end the click is nearer to.

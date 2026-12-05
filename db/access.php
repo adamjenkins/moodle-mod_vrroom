@@ -91,7 +91,9 @@ $capabilities = [
     ],
 
     // Upload a room package (.vrpack) into one's own activity (where its surroundings are chosen, or in the editor).
+    // RISK_XSS: a package's texts and models are shown to everyone who opens the room.
     'mod/vrroom:uploadpackage' => [
+        'riskbitmask' => RISK_XSS,
         'captype' => 'write',
         'contextlevel' => CONTEXT_MODULE,
         'archetypes' => [

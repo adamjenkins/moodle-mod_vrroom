@@ -229,6 +229,7 @@ class template extends \mod_vrroom\local\template\base {
             'tour_stopid' => ['type' => PARAM_ALPHANUMEXT],
             'tour_stopphoto' => ['type' => PARAM_INT, 'default' => 0],
             'tour_stoptitle' => ['type' => PARAM_TEXT],
+            // PARAM_RAW: an editor's text; it is shown through format_text() with the activity's context.
             'tour_stoptext' => ['type' => PARAM_RAW],
             'tour_yaw' => ['default' => 0, 'helpbutton' => ['yaw', self::COMPONENT]],
             'tour_pitch' => ['default' => 0, 'helpbutton' => ['pitch', self::COMPONENT]],

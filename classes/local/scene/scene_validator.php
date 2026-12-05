@@ -42,9 +42,9 @@ final class scene_validator {
      * @deprecated since 0.2.6
      */
     public const MAX_ZONES = 200;
-    /** @var int Longest description (alt text) of a picture, in characters. */
+    /** @var int Longest description (alt text) of a picture the room editor advises, in characters; longer is allowed. */
     public const MAX_ALT = 1000;
-    /** @var int Most characters (scripted people) in one scene. */
+    /** @var int Characters (scripted people) in one scene the room editor advises at most; more are allowed, with a warning. */
     public const MAX_CHARACTERS = 20;
     /** @var int Most lines of a character's dialogue. */
     public const MAX_LINES = 30;
@@ -57,13 +57,15 @@ final class scene_validator {
     /** @var string A costume id of the avatar wardrobe. */
     public const COSTUME_PATTERN = '/^[a-z0-9]+(?:-[a-z0-9]+)*$/';
 
-    /** @var int Most creatures (cats) an activity may put in one room. */
+    /** @var int Most creatures (cats) in one room: they and the patrols (MAX_PATROLS) share the live room's 12 actors
+     * (codec.js MAX_ACTORS; viewer.js drops any past the 12th). */
     public const MAX_CREATURES = 6;
     /** @var string[] Routines of a character. */
     public const ROUTINES = ['stand', 'sit', 'patrol'];
     /** @var int Most points a patrolling character walks between. */
     public const MAX_PATROL_POINTS = 6;
-    /** @var int Most patrolling characters in a room (they travel with the live room's actors, codec MAX_ACTORS). */
+    /** @var int Most patrolling characters in a room: they and the creatures (MAX_CREATURES) share the live room's 12 actors
+     * (codec.js MAX_ACTORS; viewer.js drops any past the 12th). */
     public const MAX_PATROLS = 6;
     /** @var string[] Interactable kinds. */
     public const KINDS = ['hotspot', 'model', 'image', 'text', 'portal', 'grabbable', 'media', 'exhibit'];
@@ -416,8 +418,8 @@ final class scene_validator {
                         $errors[] = "{$where}.slot must be a slot name";
                     }
                     $alt = $item['alt'] ?? null;
-                    if ($alt !== null && (!is_string($alt) || \core_text::strlen($alt) > self::MAX_ALT)) {
-                        $errors[] = "{$where}.alt must be text of at most " . self::MAX_ALT . ' characters';
+                    if ($alt !== null && !is_string($alt)) {
+                        $errors[] = "{$where}.alt must be text";
                     }
                     break;
                 case 'portal':
@@ -729,8 +731,9 @@ final class scene_validator {
      * @param string[] $errors errors, appended to
      */
     private static function validate_characters($characters, callable $checkid, array &$errors): void {
-        if (!is_array($characters) || !array_is_list($characters) || count($characters) > self::MAX_CHARACTERS) {
-            $errors[] = 'characters must be a list of at most ' . self::MAX_CHARACTERS;
+        // Any number: more than MAX_CHARACTERS is a warning in the room editor, not a refusal (owner's rule on limits).
+        if (!is_array($characters) || !array_is_list($characters)) {
+            $errors[] = 'characters must be a list';
             return;
         }
         $text = fn($v) => is_string($v) && \core_text::strlen($v) <= self::MAX_LINE_TEXT;

@@ -525,6 +525,38 @@ final class editor_manager_test extends \advanced_testcase {
     }
 
     /**
+     * A document the validators refuse tells the teacher in plain words; their English goes into the debugging details.
+     */
+    public function test_invalid_document_message_is_for_teachers(): void {
+        $fx = $this->setup_activity();
+        $document = $this->load_document($fx);
+        $plain = s(get_string('erroreditorinvalidgeneric', 'mod_vrroom'));
+        $cases = [];
+        $broken = $document;
+        $broken['scenes'] = ['a' => $document['scenes'][0]];
+        $cases['scenes not a list'] = [$broken, 'scenes must be a list'];
+        $broken = $document;
+        $broken['graph'] = [1, 2];
+        $cases['graph not an object'] = [$broken, 'graph must be an object'];
+        $broken = $document;
+        $broken['graph']['objectives'][] = ['id' => 'x-1', 'type' => 'teleport_everyone'];
+        $cases['a graph the validator refuses'] = [$broken, 'type'];
+        $broken = $document;
+        $broken['scenes'][0]['interactables'][0]['content']['textformat'] = '9';
+        $cases['an unknown text format'] = [$broken, 'textformat'];
+        foreach ($cases as $name => [$broken, $debug]) {
+            try {
+                $this->save_document($fx, $broken);
+                $this->fail("{$name}: saving did not fail.");
+            } catch (\moodle_exception $e) {
+                $this->assertSame('erroreditorinvalid', $e->errorcode, $name);
+                $this->assertSame($plain, $e->a, "{$name}: the teacher sees the validator's text");
+                $this->assertStringContainsString($debug, (string)$e->debuginfo, $name);
+            }
+        }
+    }
+
+    /**
      * File references must name files of this activity; unused editor uploads are deleted on save.
      */
     public function test_file_references_and_pruning(): void {

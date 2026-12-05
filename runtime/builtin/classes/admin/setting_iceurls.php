@@ -44,6 +44,7 @@ class setting_iceurls extends \admin_setting_configtextarea {
      */
     public function __construct(string $name, \lang_string $visiblename, \lang_string $description, array $schemes) {
         $this->schemes = array_values($schemes);
+        // PARAM_RAW: a list of URLs, one per line; validate() checks each line's scheme and host itself.
         parent::__construct($name, $visiblename, $description, '', PARAM_RAW, '60', '4');
     }
 

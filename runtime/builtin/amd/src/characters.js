@@ -273,6 +273,48 @@ export const eyeOf = (at, seated) => Number(at[1]) + (seated ? SEATED_EYE : HEAD
  */
 const floorOf = (person) => (person.seated && Number.isFinite(person.floor) ? person.floor : person.at[1]);
 
+/** What a speech bubble keeps clear of: the room's toolbar and the task chip. */
+const KEEP_CLEAR = '.vrroom-hud-buttons, .vrroom-progress';
+
+/** The gap (px) a speech bubble keeps from the room's edges and from what it keeps clear of. */
+const BUBBLE_GAP = 8;
+
+/**
+ * Where a speech bubble goes, in the coordinates of the box it is positioned in: over the head, wholly inside that
+ * box, and below (or else beside) anything it would cover of the toolbar and the task chip. The bubble is drawn
+ * centred on left with its bottom at top (CSS translate(-50%, -100%)).
+ *
+ * @param {Object} anchor {x, y} the point over the head; behind (the head is behind the camera).
+ * @param {Object} size {width, height} of the bubble.
+ * @param {Object} stage {width, height} of the box.
+ * @param {Object[]} avoid Boxes {left, top, right, bottom} to keep clear of.
+ * @returns {Object} {left, top}
+ */
+export const placeBubble = (anchor, size, stage, avoid = []) => {
+    const w = Math.max(0, Number(size.width) || 0);
+    const h = Math.max(0, Number(size.height) || 0);
+    const clamp = (value, least, most) => (most < least ? (least + most) / 2 : Math.max(least, Math.min(most, value)));
+    const clampx = (value) => clamp(value, w / 2 + BUBBLE_GAP, stage.width - w / 2 - BUBBLE_GAP);
+    const clampy = (value) => clamp(value, h + BUBBLE_GAP, stage.height - BUBBLE_GAP);
+    let left = clampx(anchor.x);
+    let top = clampy(anchor.behind ? stage.height / 3 : anchor.y);
+    const hits = (r) => left - w / 2 < r.right + BUBBLE_GAP && r.left - BUBBLE_GAP < left + w / 2 &&
+        top - h < r.bottom + BUBBLE_GAP && r.top - BUBBLE_GAP < top;
+    avoid.forEach((r) => {
+        if (!hits(r)) {
+            return;
+        }
+        const below = r.bottom + BUBBLE_GAP + h;
+        if (below <= stage.height - BUBBLE_GAP) {
+            top = below;
+            return;
+        }
+        // No room below: beside it, on the side with more room.
+        left = clampx(r.left > stage.width - r.right ? r.left - BUBBLE_GAP - w / 2 : r.right + BUBBLE_GAP + w / 2);
+    });
+    return {left: left, top: top};
+};
+
 /**
  * Create the characters of the current room.
  *
@@ -896,9 +938,17 @@ export const createCharacters = (THREE, env) => {
                 const stage = (bubble.offsetParent || env.stage).getBoundingClientRect();
                 const x = rect.left - stage.left + (head.x + 1) / 2 * rect.width;
                 const y = rect.top - stage.top + (1 - head.y) / 2 * rect.height;
-                const behind = head.z > 1;
-                bubble.style.left = Math.max(8, Math.min(stage.width - 8, x)) + 'px';
-                bubble.style.top = Math.max(8, Math.min(stage.height - 8, behind ? stage.height / 3 : y)) + 'px';
+                // The toolbar and the task chip stay readable: the bubble steps out of their way.
+                const holder = bubble.offsetParent || env.stage;
+                const avoid = holder ? Array.from(holder.querySelectorAll(KEEP_CLEAR)).map((element) => {
+                    const r = element.getBoundingClientRect();
+                    return {left: r.left - stage.left, top: r.top - stage.top, right: r.right - stage.left,
+                        bottom: r.bottom - stage.top};
+                }).filter((r) => r.right > r.left && r.bottom > r.top) : [];
+                const at = placeBubble({x: x, y: y, behind: head.z > 1},
+                    {width: bubble.offsetWidth, height: bubble.offsetHeight}, stage, avoid);
+                bubble.style.left = at.left + 'px';
+                bubble.style.top = at.top + 'px';
             }
         },
 

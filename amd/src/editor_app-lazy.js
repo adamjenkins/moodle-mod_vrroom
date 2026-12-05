@@ -34,8 +34,10 @@
  *   Points of interest 2 of 3 needed"), counted live from the document (see countOf()) and announced
  *   politely. A static {label, count, min?, max?} (no kind) is shown as given. Every time the strip is
  *   drawn, the editor's root dispatches a bubbling 'vrroom-editor:requirements' CustomEvent with
- *   detail {items: [{kind, label, count, min, max, state}]} (state '', 'met' or 'over'), and each item
- *   of the strip carries data-kind, data-count and data-state.
+ *   detail {items: [{kind, label, count, min, max, state, total?}]} (state '', 'met' or 'over'), and each item
+ *   of the strip carries data-kind, data-count and data-state. Kind 'reachable' counts the rooms (photos) a
+ *   visitor can reach by links (portals) from the first room, the room they start in (reachableOf()): "Reachable
+ *   from the start: 3 of 4", met when every room is reachable; its event item carries total, the rooms there are.
  * - info.labels: {stringkey: text} - the backend's own words for some labels ("Photos" for "Rooms");
  *   the keys that can be replaced are listed in mod_vrroom/editor_labels.
  *
@@ -313,6 +315,34 @@ export const countOf = (doc, kind) => {
         });
     });
     return count;
+};
+
+/**
+ * How many rooms (photos) a visitor can reach from the first room, the one they start in (config_builder startscene),
+ * by following links (portals) from room to room; the first room counts.
+ *
+ * @param {Object} doc Document.
+ * @returns {{count: number, total: number}}
+ */
+export const reachableOf = (doc) => {
+    const scenes = (doc && Array.isArray(doc.scenes) ? doc.scenes : []).filter((scene) => scene && scene.id !== undefined);
+    if (!scenes.length) {
+        return {count: 0, total: 0};
+    }
+    const byid = new Map(scenes.map((scene) => [String(scene.id), scene]));
+    const seen = new Set([String(scenes[0].id)]);
+    const queue = [scenes[0]];
+    while (queue.length) {
+        const scene = queue.shift();
+        (Array.isArray(scene.interactables) ? scene.interactables : []).forEach((item) => {
+            const to = item && item.kind === 'portal' && item.target ? String(item.target.scene) : null;
+            if (to !== null && byid.has(to) && !seen.has(to)) {
+                seen.add(to);
+                queue.push(byid.get(to));
+            }
+        });
+    }
+    return {count: seen.size, total: scenes.length};
 };
 
 /**
@@ -1874,6 +1904,14 @@ const start = (root, api, response, strings) => {
         const doc = model.getDocument();
         const id = ++requirementsrender;
         Promise.all(requirements.map((item) => {
+            if (item.kind === 'reachable') {
+                const reach = reachableOf(doc);
+                const met = reach.total > 0 && reach.count === reach.total;
+                return getString('editorreqreachable', 'mod_vrroom', {label: item.label, count: reach.count, total: reach.total})
+                    .then((text) => (met ? getString('editorreqmet', 'mod_vrroom', text) : text))
+                    .then((text) => ({text: text, state: met ? 'met' : '', kind: item.kind, label: item.label,
+                        count: reach.count, min: item.min, max: item.max, total: reach.total}));
+            }
             const count = item.kind ? countOf(doc, item.kind) : item.count;
             const a = {label: item.label, count: count, min: item.min, max: item.max};
             let key = 'editorreqcount';
@@ -1905,8 +1943,8 @@ const start = (root, api, response, strings) => {
             // The page around the editor (an assignment's tips) follows the counts.
             root.dispatchEvent(new CustomEvent('vrroom-editor:requirements', {
                 bubbles: true,
-                detail: {items: items.map((item) => ({kind: item.kind, label: item.label, count: item.count, min: item.min,
-                    max: item.max, state: item.state}))},
+                detail: {items: items.map((item) => Object.assign({kind: item.kind, label: item.label, count: item.count,
+                    min: item.min, max: item.max, state: item.state}, item.total === undefined ? {} : {total: item.total}))},
             }));
             return null;
         }).catch(Notification.exception);

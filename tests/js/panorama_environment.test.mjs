@@ -233,3 +233,14 @@ test('the layout key changes with the north offset and stays the same without on
     assert.equal(layoutKey(hall), layoutKey(JSON.parse(JSON.stringify(hall))));
     assert.match(layoutKey(hall), /^v1-[0-9a-z]+$/);
 });
+
+test('the photo is mipmapped and anisotropic, so it does not shimmer where it is seen shrunk (towards the poles, in a headset)',
+    async() => {
+    const env = await buildEnvironment(THREE, {type: 'panorama', file: FILE, variants: VARIANTS}, null, null,
+        {textureloader: standInLoader(), maxTextureSize: 16384, phone: false});
+    const map = env.panorama.material.map;
+    assert.equal(map.generateMipmaps, true, 'mipmaps are generated');
+    assert.equal(map.minFilter, THREE.LinearMipmapLinearFilter, 'minified through the mipmaps');
+    assert.equal(map.magFilter, THREE.LinearFilter);
+    assert.ok(map.anisotropy >= 4, `anisotropy ${map.anisotropy} is at least 4`);
+});

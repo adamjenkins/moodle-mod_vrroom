@@ -118,8 +118,14 @@ if (!$rows) {
             ['class' => 'btn btn-sm btn-outline-secondary me-2', 'aria-label' => get_string('packagedownload', 'mod_vrroom')
             . ': ' . format_string($row->title)]
         );
+        $changelicence = html_writer::link(
+            new moodle_url('/mod/vrroom/packagelicence.php', ['id' => $row->id]),
+            get_string('packagelicencechange', 'mod_vrroom'),
+            ['class' => 'd-block small', 'aria-label' => get_string('packagelicencechange', 'mod_vrroom') . ': '
+            . format_string($row->title)]
+        );
         $table->data[] = [format_string($row->title), s($row->packageid), s($row->version),
-            package_store::licence_html($row), userdate($row->timecreated, get_string('strftimedatetimeshort', 'langconfig')),
+            package_store::licence_html($row) . $changelicence, userdate($row->timecreated, get_string('strftimedatetimeshort', 'langconfig')),
             $download . $button];
     }
     echo html_writer::table($table);

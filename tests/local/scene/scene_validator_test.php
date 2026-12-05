@@ -218,12 +218,13 @@ JSON
         $bad = $scene;
         $bad['interactables'][2]['slot'] = 'North wall';
         $this->assertSame(['interactables[2].slot must be a slot name'], scene_validator::validate($bad));
+        // A long description is allowed (the room editor advises against it); only something not text is refused.
+        $long = $scene;
+        $long['interactables'][2]['alt'] = str_repeat('x', scene_validator::MAX_ALT + 1);
+        $this->assertSame([], scene_validator::validate($long));
         $bad = $scene;
-        $bad['interactables'][2]['alt'] = str_repeat('x', scene_validator::MAX_ALT + 1);
-        $this->assertSame(
-            ['interactables[2].alt must be text of at most ' . scene_validator::MAX_ALT . ' characters'],
-            scene_validator::validate($bad)
-        );
+        $bad['interactables'][2]['alt'] = ['x'];
+        $this->assertSame(['interactables[2].alt must be text'], scene_validator::validate($bad));
     }
 
     /**
@@ -318,6 +319,14 @@ JSON
         $copy['dialogue']['lines']['hello']['replies'][0]['end'] = 'both';
         $scene['characters'] = [$copy];
         $this->assertNotEmpty(scene_validator::validate($scene));
+
+        // More people than the advised MAX_CHARACTERS are allowed (the room editor warns): owner's rule, 2026-12-05.
+        $crowd = [];
+        for ($n = 0; $n < scene_validator::MAX_CHARACTERS + 5; $n++) {
+            $crowd[] = array_merge($character, ['id' => 'c-person' . $n, 'name' => 'Person ' . $n]);
+        }
+        $scene['characters'] = $crowd;
+        $this->assertSame([], scene_validator::validate($scene), 'a crowd of ' . count($crowd) . ' people');
     }
 
     /**

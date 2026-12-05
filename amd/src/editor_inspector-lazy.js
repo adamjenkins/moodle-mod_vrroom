@@ -56,7 +56,7 @@ const STRINGKEYS = [
     'editorenvironmentmissing', 'envpreviewmissing', 'envpreviewmodel', 'envpreviewnone',
     'packagegroup', 'packageupload',
     'editorenvironmentpanorama', 'editorpanoramaupload', 'editorpanoramapreview', 'editornorthoffset',
-    'editorplacementyaw', 'editorplacementpitch', 'editorplacementdistance', 'editorpicturealt',
+    'editorplacementyaw', 'editorplacementpitch', 'editorplacementdistance', 'editorpicturealt', 'editorpicturealtlong',
     'editoraddexhibit', 'editorexhibitpackage',
     'packagedownload', 'editorexhibitmissing', 'editorexhibittool_parts', 'editorexhibittool_layers',
     'editorexhibittool_time', 'editorexhibitopenat', 'editorexhibitopenspeed', 'editorexhibitopenpaused',
@@ -867,7 +867,10 @@ const start = (container, model, context, str) => {
                 // A picture in a room's slot takes the slot's size.
                 fields.push(numberField(str.editorwidth, 'width', num(object.width, 1.6), '0.1', {min: '0.01'}));
             }
-            fields.push(field('alt', str.editorpicturealt, 'alt', 'textarea', {value: object.alt || '', maxlength: 1000}));
+            // Any length; a long description is advised against, not refused (scene_validator::MAX_ALT).
+            const alt = object.alt || '';
+            fields.push(field('alt', str.editorpicturealt, 'alt', 'textarea', Object.assign({value: alt},
+                alt.length > 1000 ? {hint: str.editorpicturealtlong, hintid: 'vrroom-insp-alt-hint'} : {})));
             fields.push(opensField());
         } else if (kind === 'text') {
             fields.push(field('text', str.editortext, 'text', 'textarea', {value: object.text || ''}));

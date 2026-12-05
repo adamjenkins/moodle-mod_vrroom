@@ -540,27 +540,22 @@ final class instance_manager {
      */
     private static function validate_compiled(compiled_activity $compiled): void {
         if (count($compiled->scenes) < 1) {
-            throw new \moodle_exception('invalidscene', 'mod_vrroom', '', 'the template produced no scene');
+            throw self::invalid('invalidscene', 'the template produced no scene');
         }
         // Every room on its own, and the rooms together (ids unique across rooms, portal targets).
         $errors = scene_validator::validate_set(array_values($compiled->scenes));
         if ($errors) {
-            throw new \moodle_exception('invalidscene', 'mod_vrroom', '', reset($errors));
+            throw self::invalid('invalidscene', implode('; ', array_slice($errors, 0, 5)));
         }
         $errors = graph_validator::validate($compiled->graph);
         if ($errors) {
-            throw new \moodle_exception('invalidgraph', 'mod_vrroom', '', reset($errors));
+            throw self::invalid('invalidgraph', implode('; ', array_slice($errors, 0, 5)));
         }
         $seen = [];
         foreach ($compiled->slots as $binding) {
             $slot = (int)($binding['slot'] ?? 0);
             if ($slot < 1 || isset($seen[$slot])) {
-                throw new \moodle_exception(
-                    'invalidgraph',
-                    'mod_vrroom',
-                    '',
-                    'question slot numbers must be unique and at least 1'
-                );
+                throw self::invalid('invalidgraph', 'question slot numbers must be unique and at least 1');
             }
             $seen[$slot] = true;
         }
@@ -698,5 +693,16 @@ final class instance_manager {
      */
     public static function clean_presenters($value): int {
         return (int)$value === 1 ? 1 : 0;
+    }
+
+    /**
+     * A refused build: a plain message for the teacher, the validators' developer English in the debugging details only.
+     *
+     * @param string $errorcode invalidscene or invalidgraph.
+     * @param string $debug What the validator said.
+     * @return \moodle_exception
+     */
+    private static function invalid(string $errorcode, string $debug): \moodle_exception {
+        return new \moodle_exception($errorcode, 'mod_vrroom', '', get_string('invalidtemplateoutput', 'mod_vrroom'), $debug);
     }
 }

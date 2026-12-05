@@ -90,3 +90,14 @@ test('a short flight (both ends within reach of each other): from its foot up, f
     assert.equal(stairTarget(s, [0.5, 0.6, -2], [0.5, 0.3, -0.5]).dir, 'down');
     assert.equal(stairTarget(s, [0.5, 0.3, -0.5], [0.5, 0.1, -0.2]).dir, 'down');
 });
+
+test('half way up a flight that rises exactly 2 x LEVEL, the click decides, not rounding', () => {
+    // A declared flight from y 0.3 to y 1.5 (1.2 m): half way up the walker is 0.6 m (LEVEL) from both ends, and
+    // 0.9 - 0.3 is 0.6000000000000001 in floating point, which made the walker "at the head" and always went down.
+    for (const base of [0, 0.3, 0.7, 1.1]) {
+        const [s] = roomStairs([{name: 'main', foot: [0, base, 0], head: [0, base + 1.2, -2], width: 1, nodes: []}], null);
+        const walker = [0, base + 0.6, -1];
+        assert.equal(stairTarget(s, walker, [0, base + 1.0, -1.6]).dir, 'up', `from y ${base}: a click above goes up`);
+        assert.equal(stairTarget(s, walker, [0, base + 0.2, -0.4]).dir, 'down', `from y ${base}: a click below goes down`);
+    }
+});

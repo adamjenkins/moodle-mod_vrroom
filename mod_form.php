@@ -505,6 +505,7 @@ class mod_vrroom_mod_form extends moodleform_mod {
         // The reload that changed the template posts the whole form, and a posted value beats a default: show the new
         // template's own (an escape room is made with flying off). A later save posts what the teacher then chose.
         $shown = optional_param('vrroom_formtemplate', '', PARAM_PLUGIN);
+        // PARAM_RAW: a submit button, only whether it was sent counts (PARAM_INT would clean its label to 0).
         if (optional_param('vrroom_choosetemplate', '', PARAM_RAW) !== '' && $shown !== '' && $shown !== $template) {
             $mform->setConstant('allowfly', $default);
         }
@@ -669,15 +670,24 @@ class mod_vrroom_mod_form extends moodleform_mod {
         if (!$rows) {
             return;
         }
-        $items = array_map(function ($row) {
+        $canlicence = has_capability('mod/vrroom:uploadpackage', context_module::instance($this->_cm->id));
+        $items = array_map(function ($row) use ($canlicence) {
             // Its licence beside its version, as its maker gave it.
             $licence = package_store::licence_label($row);
             $title = format_string($row->title) . ' (' . s($row->version) . '; ' . s($licence) . ')';
-            return html_writer::tag('li', $title . ' ' . html_writer::link(
+            $links = html_writer::link(
                 package_store::download_url($row),
                 get_string('packagedownload', 'vrroom'),
                 ['aria-label' => get_string('packagedownload', 'vrroom') . ': ' . $title]
-            ));
+            );
+            if ($canlicence) {
+                $links .= ' · ' . html_writer::link(
+                    new moodle_url('/mod/vrroom/packagelicence.php', ['id' => $row->id]),
+                    get_string('packagelicencechange', 'vrroom'),
+                    ['aria-label' => get_string('packagelicencechange', 'vrroom') . ': ' . $title]
+                );
+            }
+            return html_writer::tag('li', $title . ' ' . $links);
         }, array_values($rows));
         $mform->addElement(
             'static',

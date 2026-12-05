@@ -220,6 +220,7 @@ class template extends \mod_vrroom\local\template\base {
             'gallery_stationheader' => ['expanded' => true],
             'gallery_stationid' => ['type' => PARAM_ALPHANUMEXT],
             'gallery_title' => ['type' => PARAM_TEXT],
+            // PARAM_RAW: an editor's text; it is shown through format_text() with the activity's context.
             'gallery_text' => ['type' => PARAM_RAW],
             'gallery_mediatype' => ['type' => PARAM_ALPHA, 'default' => self::MEDIA_NONE],
             'gallery_model' => ['hideif' => ['gallery_mediatype', 'neq', self::MEDIA_MODEL]],

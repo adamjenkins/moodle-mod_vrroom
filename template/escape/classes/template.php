@@ -234,6 +234,7 @@ class template extends \mod_vrroom\local\template\base {
         $options = [
             'escape_puzzleid' => ['type' => PARAM_ALPHANUMEXT],
             'escape_title' => ['type' => PARAM_TEXT],
+            // PARAM_RAW: an editor's text; it is shown through format_text() with the activity's context.
             'escape_clue' => ['type' => PARAM_RAW],
             'escape_cluemedia' => ['type' => PARAM_ALPHA, 'default' => self::MEDIA_NONE],
             'escape_clueimage' => ['hideif' => ['escape_cluemedia', 'neq', self::MEDIA_IMAGE]],

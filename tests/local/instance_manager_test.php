@@ -315,6 +315,34 @@ final class instance_manager_test extends \advanced_testcase {
     }
 
     /**
+     * A refused compile tells the teacher in plain words; the validator's own English goes into the debugging details.
+     */
+    public function test_invalid_compile_message_is_for_teachers(): void {
+        $method = new \ReflectionMethod(instance_manager::class, 'validate_compiled');
+        $badscene = self::scene('scene-a');
+        $badscene['schema'] = 'vrroom-scene/0';
+        $badgraph = self::graph('A');
+        $badgraph['objectives'][0]['type'] = 'teleport_everyone';
+        $binding = ['slot' => 1, 'questionbankentryid' => 1, 'maxmark' => 1.0, 'objectiveid' => 'q-1'];
+        $cases = [
+            'a bad scene' => new compiled_activity([$badscene], self::graph('A'), []),
+            'a bad graph' => new compiled_activity([self::scene('scene-a')], $badgraph, []),
+            'no scene' => new compiled_activity([], self::graph('A'), []),
+            'duplicate slots' => new compiled_activity([self::scene('scene-a')], self::graph('A'), [$binding, $binding]),
+        ];
+        $plain = get_string('invalidtemplateoutput', 'mod_vrroom');
+        foreach ($cases as $name => $compiled) {
+            try {
+                $method->invoke(null, $compiled);
+                $this->fail("{$name} was accepted.");
+            } catch (\moodle_exception $e) {
+                $this->assertSame($plain, $e->a, "{$name}: the teacher sees the validator's text");
+                $this->assertNotEmpty($e->debuginfo, "{$name}: the validator's text is kept for debugging");
+            }
+        }
+    }
+
+    /**
      * An unknown run mode is refused when creating.
      */
     public function test_add_instance_unknown_runtime(): void {

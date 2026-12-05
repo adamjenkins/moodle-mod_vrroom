@@ -28,6 +28,7 @@ $plugin->component = 'vrroomruntime_builtin';
 $plugin->version = 2026120201;
 $plugin->release = '0.2.5';
 $plugin->maturity = MATURITY_BETA;
-$plugin->requires = 2026042000;
-$plugin->supported = [502, 503];
+// Moodle 5.3.0 (the v5.3.0 tag's public/version.php: 2026100500.00).
+$plugin->requires = 2026100500;
+$plugin->supported = [503, 503];
 $plugin->dependencies = ['mod_vrroom' => 2026112905];

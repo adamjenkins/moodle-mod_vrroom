@@ -1,0 +1,117 @@
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+/**
+ * Tests of what the headset's controller rays test each frame (vrroomruntime_builtin/xrinput): the pick targets every
+ * frame, the room model (getBlockers) only on select and for the headroom of a new landing point. Testing every
+ * triangle of the room each frame dropped frames in a headset (FLICKER-2026-11-23, fixed in 82db494).
+ *
+ * Run from the repository root: node --import ./tests/js/support/amd-names.mjs --test tests/js/xrinput_cast.test.mjs
+ *
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createXrInput} from '../../runtime/builtin/amd/src/xrinput.js';
+
+const THREE = await import('../../runtime/builtin/amd/src/three-lazy.js');
+
+/**
+ * A mesh that counts how often a ray tests it.
+ *
+ * @param {Object} geometry THREE.BufferGeometry.
+ * @returns {Object} THREE.Mesh with userData.tests
+ */
+const counted = (geometry) => {
+    const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial());
+    mesh.userData.tests = 0;
+    const raycast = mesh.raycast.bind(mesh);
+    mesh.raycast = (raycaster, hits) => {
+        mesh.userData.tests++;
+        raycast(raycaster, hits);
+    };
+    return mesh;
+};
+
+/**
+ * A renderer stand-in with an XR manager that hands out controller, grip and hand groups.
+ *
+ * @returns {Object}
+ */
+const fakeRenderer = () => {
+    const controllers = [new THREE.Group(), new THREE.Group()];
+    return {
+        controllers: controllers,
+        xr: {
+            getController: (i) => controllers[i],
+            getControllerGrip: () => new THREE.Group(),
+            getHand: () => new THREE.Group(),
+            getCamera: () => new THREE.PerspectiveCamera(),
+        },
+    };
+};
+
+test('each frame the rays test the pick targets, never the room model; select tests the room once', () => {
+    const renderer = fakeRenderer();
+    const rig = new THREE.Group();
+    const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 300);
+    camera.position.set(0, 1.6, 0);
+    rig.add(camera);
+
+    // The room: a box 20 m square round the player, seen from inside.
+    const room = counted(new THREE.BoxGeometry(20, 3, 20));
+    room.material.side = THREE.DoubleSide;
+    room.position.set(0, 1.5, 0);
+    room.updateMatrixWorld(true);
+    // An item to point at, off to the side, so the ray misses it and the teleport arc is drawn.
+    const item = counted(new THREE.BoxGeometry(0.3, 0.3, 0.3));
+    item.position.set(5, 1, 5);
+    item.updateMatrixWorld(true);
+
+    const selected = [];
+    const input = createXrInput(THREE, renderer, rig, {
+        camera: camera,
+        getTargets: () => [item],
+        getBlockers: () => [room],
+        bounds: () => ({min: [-10, 0, -10], max: [10, 3, 10]}),
+        teleportAllowed: () => true,
+        onSelect: (object) => {
+            selected.push(object);
+            return true;
+        },
+    });
+
+    // The right controller at the hip, pointing ahead and 30° down.
+    const right = renderer.controllers[0];
+    right.position.set(0.2, 1.1, -0.2);
+    right.rotation.set(-Math.PI / 6, 0, 0);
+    right.dispatchEvent({type: 'connected', data: {targetRayMode: 'tracked-pointer', handedness: 'right',
+        gamepad: {axes: [0, 0, 0, 0], buttons: []}}});
+
+    const frames = 120;
+    for (let i = 0; i < frames; i++) {
+        input.update(1 / 72);
+    }
+    assert.ok(item.userData.tests >= frames, `the pick target was tested each frame (${item.userData.tests} of ${frames})`);
+    assert.ok(room.userData.tests <= 1, `the room model was tested ${room.userData.tests} times in ${frames} frames`);
+
+    const before = room.userData.tests;
+    right.dispatchEvent({type: 'select'});
+    assert.equal(room.userData.tests, before + 1, 'select tests the room model once, so a wall stops the ray');
+    assert.equal(selected.length, 1);
+    input.dispose();
+});

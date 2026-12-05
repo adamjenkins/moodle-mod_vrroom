@@ -268,10 +268,10 @@ final class editor_manager {
         try {
             $document = json_decode($documentjson, true, 64, JSON_THROW_ON_ERROR);
         } catch (\JsonException $e) {
-            throw new \moodle_exception('erroreditorinvalid', 'mod_vrroom', '', 'document');
+            throw self::invalid('document: not a vrroom-editor document');
         }
         if (!is_array($document) || array_is_list($document) || ($document['schema'] ?? null) !== self::DOC_SCHEMA) {
-            throw new \moodle_exception('erroreditorinvalid', 'mod_vrroom', '', 'document');
+            throw self::invalid('document: not a vrroom-editor document');
         }
 
         // Saves of one activity run one at a time: another save holding the lock for longer than the
@@ -346,8 +346,8 @@ final class editor_manager {
                 'erroreditorinvalid',
                 'mod_vrroom',
                 '',
-                self::message($teacher ?? reset($errors)),
-                $teacher !== null ? implode('; ', array_slice($errors, 0, 5)) : null
+                $teacher !== null ? self::message($teacher) : self::message(get_string('erroreditorinvalidgeneric', 'mod_vrroom')),
+                implode('; ', array_slice($errors, 0, 5))
             );
         }
         $fs = get_file_storage();
@@ -413,12 +413,7 @@ final class editor_manager {
                     continue;
                 }
                 if (!in_array($item['content']['textformat'], self::TEXT_FORMATS, true)) {
-                    throw new \moodle_exception(
-                        'erroreditorinvalid',
-                        'mod_vrroom',
-                        '',
-                        "scenes[{$i}].interactables[{$j}].content.textformat is not a known text format"
-                    );
+                    throw self::invalid("scenes[{$i}].interactables[{$j}].content.textformat is not a known text format");
                 }
             }
         }
@@ -447,7 +442,7 @@ final class editor_manager {
         // 3. Rooms.
         $scenes = $document['scenes'] ?? null;
         if (!is_array($scenes) || !array_is_list($scenes)) {
-            throw new \moodle_exception('erroreditorinvalid', 'mod_vrroom', '', 'scenes must be a list');
+            throw self::invalid('scenes must be a list');
         }
         foreach ($scenes as $i => $scene) {
             if (is_array($scene)) {
@@ -460,7 +455,7 @@ final class editor_manager {
         // 4. Tasks.
         $graph = $document['graph'] ?? null;
         if (!is_array($graph) || ($graph !== [] && array_is_list($graph))) {
-            throw new \moodle_exception('erroreditorinvalid', 'mod_vrroom', '', 'graph must be an object');
+            throw self::invalid('graph must be an object');
         }
         // PHP decodes an empty JSON object ({}) as []. An empty 'unlock' means "no condition", so it
         // is dropped; stored as [] it would fail the client-side validator (graph.js isObject).
@@ -473,7 +468,7 @@ final class editor_manager {
         }
         $errors = graph_validator::validate($graph);
         if ($errors) {
-            throw new \moodle_exception('erroreditorinvalid', 'mod_vrroom', '', self::message(reset($errors)));
+            throw self::invalid(implode('; ', array_slice($errors, 0, 5)));
         }
 
         // 5. Question bindings.
@@ -1676,12 +1671,7 @@ final class editor_manager {
             $bindings = [];
         }
         if (!is_array($bindings) || !array_is_list($bindings) || count($bindings) > self::MAX_BINDINGS) {
-            throw new \moodle_exception(
-                'erroreditorinvalid',
-                'mod_vrroom',
-                '',
-                'bindings must be a list of at most ' . self::MAX_BINDINGS . ' questions'
-            );
+            throw self::invalid('bindings must be a list of at most ' . self::MAX_BINDINGS . ' questions');
         }
         $objectivebyslot = [];
         foreach ($graph['objectives'] ?? [] as $objective) {
@@ -1696,31 +1686,16 @@ final class editor_manager {
             $qbeid = is_array($binding) ? ($binding['questionbankentryid'] ?? null) : null;
             $maxmark = is_array($binding) ? ($binding['maxmark'] ?? null) : null;
             if (!is_int($slot) || $slot < 1 || isset($seen[$slot])) {
-                throw new \moodle_exception(
-                    'erroreditorinvalid',
-                    'mod_vrroom',
-                    '',
-                    "bindings[{$k}].slot must be a unique integer of at least 1"
-                );
+                throw self::invalid("bindings[{$k}].slot must be a unique integer of at least 1");
             }
             if (!is_int($qbeid) || $qbeid <= 0) {
-                throw new \moodle_exception(
-                    'erroreditorinvalid',
-                    'mod_vrroom',
-                    '',
-                    "bindings[{$k}].questionbankentryid must be a question"
-                );
+                throw self::invalid("bindings[{$k}].questionbankentryid must be a question");
             }
             if (
                 (!is_int($maxmark) && !is_float($maxmark)) || !is_finite((float)$maxmark)
                     || $maxmark <= 0 || $maxmark > self::MAX_MARK
             ) {
-                throw new \moodle_exception(
-                    'erroreditorinvalid',
-                    'mod_vrroom',
-                    '',
-                    "bindings[{$k}].maxmark must be a number greater than 0 and at most 1000"
-                );
+                throw self::invalid("bindings[{$k}].maxmark must be a number greater than 0 and at most 1000");
             }
             $seen[$slot] = true;
             // The client's objective id is ignored: the graph says which objective answers the slot.
@@ -1774,5 +1749,22 @@ final class editor_manager {
      */
     private static function message(string $message): string {
         return s($message);
+    }
+
+    /**
+     * A refusal the editor cannot explain in the teacher's terms: a plain message for the teacher, the validators'
+     * developer English in the debugging details only.
+     *
+     * @param string $debug What the validator said.
+     * @return \moodle_exception erroreditorinvalid
+     */
+    private static function invalid(string $debug): \moodle_exception {
+        return new \moodle_exception(
+            'erroreditorinvalid',
+            'mod_vrroom',
+            '',
+            self::message(get_string('erroreditorinvalidgeneric', 'mod_vrroom')),
+            $debug
+        );
     }
 }

@@ -436,10 +436,13 @@ const buildPanorama = (THREE, env, resolveUrl, options) => {
     const textureloader = options.textureloader || new THREE.TextureLoader();
     return textureloader.loadAsync(url).then((texture) => {
         texture.colorSpace = THREE.SRGBColorSpace;
-        // No mipmaps: a sphere seen from its centre is hardly minified, and they would add a third.
-        texture.generateMipmaps = false;
-        texture.minFilter = THREE.LinearFilter;
+        // Mipmapped, though they add a third to the photo's memory: without them the photo shimmered where it is seen
+        // shrunk, towards the poles (the equirectangular rows are squeezed) and in a headset whose view has fewer pixels
+        // per degree than the photo (FLICKER-2026-11-23). three.js caps the anisotropy at what the GPU allows.
+        texture.generateMipmaps = true;
+        texture.minFilter = THREE.LinearMipmapLinearFilter;
         texture.magFilter = THREE.LinearFilter;
+        texture.anisotropy = 4;
         texture.needsUpdate = true;
         const result = buildPanoramaPlaceholder(THREE, env);
         const image = texture.image || {};

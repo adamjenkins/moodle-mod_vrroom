@@ -51,7 +51,7 @@ const STRINGS = ['editorcharacters', 'editorcharacters_help', 'editorcharacterad
     'editorreplyends', 'editorendingname', 'editorreplyadd', 'editorreplyremove', 'editorlineunreached', 'editorproblem_text',
     'editorproblem_long', 'editorproblem_ending', 'editorproblem_next', 'editorbubblepreview', 'editorpreviewrestart',
     'editorpreviewended', 'editorreplydefault', 'editorendingdefault', 'editorcharacterexamples', 'editorcharacterroleplay',
-    'editorcharacterseattaken',
+    'editorcharacterseattaken', 'editorcharactersmany',
     'editorroutine', 'editorroutine_stand', 'editorroutine_patrol', 'editorpatrolpoint', 'editorpatroladd', 'editorpatrolremove',
     'editorpatrolpause', 'editorpatroltwo']
     .concat(GESTURES.map((g) => `editorgesture_${g}`));
@@ -61,6 +61,9 @@ const CAT_COATS = ['tabby', 'black', 'ginger', 'tuxedo', 'calico', 'grey', 'siam
 
 /** @var {number} Most cats in a room. */
 const MAX_CATS = 6;
+
+/** @var {number} People in one room the editor advises at most (scene_validator::MAX_CHARACTERS); more are warned of. */
+const ADVISED_PEOPLE = 20;
 
 /** @var {string[]} Costumes offered (the avatar wardrobe's working clothes first). */
 export const COSTUMES = ['groundstaff', 'security', 'cabincrew', 'pilot', 'police', 'firefighter', 'waiter', 'chef',
@@ -670,6 +673,15 @@ export const init = (region, model, context, deps) => {
             li.append(conversation(c));
             list.appendChild(li);
         });
+        // A crowd is allowed, but every person is drawn and animated on every visitor's device.
+        const crowd = document.createElement('p');
+        crowd.className = 'small text-warning-emphasis mb-1';
+        crowd.dataset.region = 'vrroom-characters-many';
+        const people = peopleOf(scene).length;
+        crowd.textContent = people > ADVISED_PEOPLE
+            ? str.editorcharactersmany.replace('{$a->count}', String(people)).replace('{$a->advised}', String(ADVISED_PEOPLE))
+            : '';
+        crowd.classList.toggle('d-none', people <= ADVISED_PEOPLE);
         // Cats, for a room that has a cat template.
         const templates = templatesOf(scene);
         const catblock = document.createElement('div');
@@ -729,7 +741,7 @@ export const init = (region, model, context, deps) => {
             examples.addEventListener('click', addExamples);
             buttons.append(examples);
         }
-        region.append(heading, help, list, buttons, catblock);
+        region.append(heading, help, list, crowd, buttons, catblock);
         if (focused) {
             const again = region.querySelector(`[data-key="${CSS.escape(focused)}"]`);
             if (again) {

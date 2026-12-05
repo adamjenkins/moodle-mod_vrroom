@@ -227,6 +227,43 @@ final class package_test extends \advanced_testcase {
     }
 
     /**
+     * A stored package's licence can be changed afterwards (it could only be chosen at upload): the manifest and every
+     * file of the package take the new licence, the maker's statement stays, "as the package states" goes back to it,
+     * and a short name the site does not have is refused.
+     */
+    public function test_licence_changed_after_upload(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $vrroom = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id]);
+        $libraryid = package_store::upload($this->licensed('CC0-1.0', "The terms.\n"), 0, 2)['id'];
+        $ownid = package_store::upload($this->licensed('CC0-1.0', "The terms.\n"), (int)$vrroom->id, 2)['id'];
+        foreach ([$libraryid, $ownid] as $id) {
+            $this->assertSame('public', package_store::site_licence(package_store::get($id)));
+
+            $this->assertSame('cc-4.0', package_store::set_licence($id, 'cc-4.0'));
+            $row = package_store::get($id);
+            $this->assertSame('cc-4.0', package_store::site_licence($row));
+            $this->assertSame('CC0-1.0', package_store::licence($row), 'the maker\'s statement stays');
+            [$place, $area] = package_store::place((int)$row->vrroomid);
+            $files = get_file_storage()->get_area_files($place->id, 'mod_vrroom', $area, $id, 'id', false);
+            $this->assertNotEmpty($files);
+            foreach ($files as $file) {
+                $this->assertSame('cc-4.0', $file->get_license(), $file->get_filepath() . $file->get_filename());
+            }
+
+            $this->assertSame('public', package_store::set_licence($id, licences::FROM_PACKAGE));
+            $this->assertSame('public', package_store::original(package_store::get($id))->get_license());
+        }
+        try {
+            package_store::set_licence($libraryid, 'no-such-licence');
+            $this->fail('An unknown licence was accepted.');
+        } catch (\invalid_parameter_exception $e) {
+            $this->assertSame('public', package_store::site_licence(package_store::get($libraryid)));
+        }
+    }
+
+    /**
      * Nothing is refused over a licence and the maker's statement is never changed (owner, 2026-12-02: "respect the
      * freedoms of people who are running the software"; "even if the user just says, I don't feel like setting a
      * license right now, that's allowed"): a statement the site has no licence for is held under the site default and
