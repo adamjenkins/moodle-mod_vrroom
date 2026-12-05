@@ -21,6 +21,14 @@ JavaScript; `vrroomruntime_builtin` 2026120201). The release string is unchanged
 - The cape (VR avatar, owner 2026-12-05): `avatarmodel` `CAPE`, `setFlyMode(mode)` ('fly', 'noclip' or ''), a verlet
   cloth of 10 × 9 cells hung from a collar and two clasps, with drag, gravity and a speed-scaled flutter, kept outside
   the trunk and arms; selfview passes `controls.getMovement()`, peers' `fm`. Tests: `tests/js/flycape.test.mjs`.
+- Marks over a person's head (VR avatar, for VRRoom's people features, owner 2026-12-05): `avatarmodel`
+  `setMutedMark(null | 'mine' | 'everyone')` (a crossed-out speaker on a grey or dark red disc), `setTalkMark(on)` (two
+  speech bubbles: a one-to-one talk) and `setGroupMark('#rrggbb' | null)` (a ring in the group's colour), `MARKS`,
+  `markColour()`. Sprites side by side as the viewer sees them, above the speaking ring, growing with the name tag,
+  never a click target nor a ghost. The layer's `setMutedMark(peerid, kind)`, `setTalkMark(peerid, on)`,
+  `setGroupMark(peerid, colour)` are kept for an avatar built later; selfview polls `env.mutedMark()`,
+  `env.talkMark()`, `env.groupMark()`. `peerAt(ray)`: the person a ray hits, standing or seated (`pokeTarget()` is
+  seated only). Tests: `tests/js/marks.test.mjs`.
 - The ghost (VR avatar, owner 2026-12-05): in 'noclip' each mesh gets a see-through copy of its material at
   `ghostopacity` (`GHOST`, `ghostOpacity()`: the site's percentage, clamped 30-90) after a depth-only pass (none for
   parts already see-through), restored on landing and on dispose; peers' and the own avatar take `ghostopacity` from

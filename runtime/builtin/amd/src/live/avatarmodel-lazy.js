@@ -1628,6 +1628,100 @@ const roundRect = (ctx, x, y, w, h, r) => {
 };
 
 /**
+ * The marks over a person's head, above the speaking ring (VRRoom's people features, owner 2026-12-05): muted (a
+ * crossed-out speaker; on a grey disc when muted for themselves, on a dark red one when muted for everyone), in a
+ * one-to-one talk (two speech bubbles on a blue disc) and in a group talk (a ring in the group's colour). Each is size
+ * m across, side by side gap m apart, their middle above m over the speaking ring; they grow with the name tag, face the
+ * viewer and never take a click. px: the canvas of each.
+ */
+export const MARKS = Object.freeze({size: 0.1, gap: 0.12, above: 0.1, px: 128, order: ['muted', 'talk', 'group'],
+    discs: {mine: '#495057', everyone: '#842029', talk: '#0a58ca'}});
+
+/**
+ * A '#rrggbb' colour, or null.
+ *
+ * @param {*} value
+ * @returns {string|null}
+ */
+export const markColour = (value) => (typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value) ? value.toLowerCase()
+    : null);
+
+/**
+ * Draw a mark on its canvas (cleared first): MARKS.
+ *
+ * @param {CanvasRenderingContext2D} c The canvas's context, MARKS.px square.
+ * @param {string} which 'muted', 'talk' or 'group'.
+ * @param {string} value For muted the kind ('mine' or 'everyone'), for group the colour.
+ */
+const drawMark = (c, which, value) => {
+    const n = MARKS.px;
+    const u = n / 128;
+    c.clearRect(0, 0, n, n);
+    c.lineCap = 'round';
+    c.lineJoin = 'round';
+    if (which === 'group') {
+        c.beginPath();
+        c.arc(64 * u, 64 * u, 44 * u, 0, Math.PI * 2);
+        c.lineWidth = 26 * u;
+        c.strokeStyle = 'rgba(33, 37, 41, 0.85)';
+        c.stroke();
+        c.lineWidth = 16 * u;
+        c.strokeStyle = value;
+        c.stroke();
+        return;
+    }
+    c.beginPath();
+    c.arc(64 * u, 64 * u, 60 * u, 0, Math.PI * 2);
+    c.fillStyle = which === 'talk' ? MARKS.discs.talk : MARKS.discs[value] || MARKS.discs.mine;
+    c.fill();
+    c.lineWidth = 5 * u;
+    c.strokeStyle = '#ffffff';
+    c.stroke();
+    c.fillStyle = '#ffffff';
+    if (which === 'muted') {
+        // A speaker: the box and its cone.
+        c.beginPath();
+        c.moveTo(30 * u, 50 * u);
+        c.lineTo(46 * u, 50 * u);
+        c.lineTo(68 * u, 32 * u);
+        c.lineTo(68 * u, 96 * u);
+        c.lineTo(46 * u, 78 * u);
+        c.lineTo(30 * u, 78 * u);
+        c.closePath();
+        c.fill();
+        // Crossed out.
+        c.beginPath();
+        c.moveTo(80 * u, 48 * u);
+        c.lineTo(104 * u, 80 * u);
+        c.moveTo(104 * u, 48 * u);
+        c.lineTo(80 * u, 80 * u);
+        c.lineWidth = 9 * u;
+        c.strokeStyle = '#ffffff';
+        c.stroke();
+        return;
+    }
+    // Two speech bubbles, one each.
+    const bubble = (x, y, w, h, tail) => {
+        c.beginPath();
+        c.ellipse(x, y, w, h, 0, 0, Math.PI * 2);
+        c.fill();
+        c.beginPath();
+        c.moveTo(x + tail * w * 0.3, y + h * 0.6);
+        c.lineTo(x + tail * w * 0.9, y + h * 1.5);
+        c.lineTo(x + tail * w * 0.75, y + h * 0.3);
+        c.closePath();
+        c.fill();
+    };
+    bubble(50 * u, 52 * u, 26 * u, 18 * u, -1);
+    c.fillStyle = MARKS.discs.talk;
+    c.beginPath();
+    c.ellipse(80 * u, 76 * u, 30 * u, 22 * u, 0, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = '#ffffff';
+    bubble(80 * u, 76 * u, 25 * u, 17 * u, 1);
+};
+
+/**
  * A canvas of a size.
  *
  * @param {number} width Width (px).
@@ -1963,7 +2057,8 @@ const rayGeometry = (THREE, which) => {
  * @returns {Object} Avatar {group, object (the same group), setPose(pose, mode), setName(name),
  *     setSpeaking(level), setMicState(state), setAppearance(appearance, pictureurl, assets),
  *     setVideo(video|null), setGround(y), setFlying(on), setFlyMode(mode), poke(point, direction), pokeLocal(at, push,
- *     ago), setHolding([left, right]), setHeldObjects(list), update(nowms),
+ *     ago), setMutedMark(kind), setTalkMark(on), setGroupMark(colour), setHolding([left, right]),
+ *     setHeldObjects(list), update(nowms),
  *     whenDressed() → Promise, dispose()}
  */
 /**
@@ -2085,7 +2180,7 @@ export const CAPE = Object.freeze({cols: 10, rows: 9, wrap: 1.85, over: 0.04, ri
  * the hand rays: they keep their own look).
  */
 export const GHOST = Object.freeze({opacity: 0.5, least: 0.3, most: 0.9, depthorder: 20, colourorder: 21,
-    keep: ['label', 'ring', 'shadow', 'handray', 'handpulse', 'halo']});
+    keep: ['label', 'ring', 'marks', 'shadow', 'handray', 'handpulse', 'halo']});
 
 /**
  * The ghost's opacity from a site's setting (0..1, or a percentage over 1), kept within GHOST.least..most; GHOST's own
@@ -2421,6 +2516,55 @@ export const createAvatar = (THREE, appearance, options) => {
     ring.visible = false;
     group.add(ring);
 
+    // The marks over the head (MARKS): one sprite each, drawn when set.
+    const markgroup = new THREE.Group();
+    markgroup.name = 'marks';
+    group.add(markgroup);
+    const markstate = {muted: null, talk: null, group: null};
+    const marksprites = {};
+    MARKS.order.forEach((which) => {
+        const markcanvas = makeCanvas(MARKS.px, MARKS.px);
+        const marktexture = keep(textures, srgb(new THREE.CanvasTexture(markcanvas)));
+        const sprite = new THREE.Sprite(keep(materials, new THREE.SpriteMaterial({map: marktexture, transparent: true,
+            depthTest: true, depthWrite: false})));
+        sprite.name = 'mark-' + which;
+        sprite.scale.set(MARKS.size, MARKS.size, 1);
+        sprite.visible = false;
+        sprite.raycast = () => undefined;
+        sprite.userData.canvas = markcanvas;
+        sprite.userData.texture = marktexture;
+        markgroup.add(sprite);
+        marksprites[which] = sprite;
+    });
+    // Above the speaking ring, and as big as the name tag has grown.
+    const placeMarks = () => {
+        markgroup.position.y = ringAboveLabel() + MARKS.above * labelgrow;
+        markgroup.scale.setScalar(labelgrow);
+    };
+    /**
+     * Show, change or hide one mark, then lay the shown ones out side by side.
+     *
+     * @param {string} which 'muted', 'talk' or 'group'.
+     * @param {string|null} value What it shows (MARKS), or null for none.
+     */
+    const setMark = (which, value) => {
+        if (disposed || markstate[which] === value) {
+            return;
+        }
+        markstate[which] = value;
+        const sprite = marksprites[which];
+        if (value !== null) {
+            drawMark(sprite.userData.canvas.getContext('2d'), which, value);
+            sprite.userData.texture.needsUpdate = true;
+        }
+        sprite.visible = value !== null;
+        const shown = MARKS.order.filter((w) => markstate[w] !== null);
+        // Side by side as the viewer sees them (a sprite's centre moves it across the screen, whichever way it faces).
+        shown.forEach((w, i) => {
+            marksprites[w].center.set(0.5 - (i - (shown.length - 1) / 2) * MARKS.gap / MARKS.size, 0.5);
+        });
+    };
+
     // Further than LABEL_NEAR away the label grows with the distance (up to LABEL_GROW_MAX), so a name
     // stays readable across the room, and its bottom stays where it was, just above the head; the
     // speaking ring stays above it. Set just before the label is drawn, for the camera drawing it.
@@ -2444,6 +2588,8 @@ export const createAvatar = (THREE, appearance, options) => {
         label.updateMatrixWorld(true);
         ring.position.y = ringAboveLabel();
         ring.updateMatrixWorld(true);
+        placeMarks();
+        markgroup.updateMatrixWorld(true);
     };
 
     let name = '';
@@ -6042,6 +6188,8 @@ export const createAvatar = (THREE, appearance, options) => {
         crownpoint = [h[0], h[1] + crown, h[2]];
         ring.position.set(h[0], 0, h[2]);
         ring.position.y = ringAboveLabel();
+        markgroup.position.set(h[0], 0, h[2]);
+        placeMarks();
         const immersive = lastmode === 'vr' || lastmode === 'mr' || lastmode === 'ar';
         const at = now();
         const dt = handclock === null ? 0 : Math.min(0.5, Math.max(0, (at - handclock) / 1000));
@@ -7030,6 +7178,33 @@ export const createAvatar = (THREE, appearance, options) => {
             }
             name = text;
             drawLabel();
+        },
+
+        /**
+         * The muted mark over the head (MARKS): a crossed-out speaker.
+         *
+         * @param {string|null} kind 'mine' (muted for themselves or for me), 'everyone' (muted for everyone), or null.
+         */
+        setMutedMark(kind) {
+            setMark('muted', kind === 'mine' || kind === 'everyone' ? kind : null);
+        },
+
+        /**
+         * The one-to-one talk mark over the head (MARKS): two speech bubbles.
+         *
+         * @param {boolean} on Shown or not.
+         */
+        setTalkMark(on) {
+            setMark('talk', on ? 'on' : null);
+        },
+
+        /**
+         * The group talk mark over the head (MARKS): a ring in the group's colour.
+         *
+         * @param {string|null} colour '#rrggbb', or null for none.
+         */
+        setGroupMark(colour) {
+            setMark('group', markColour(colour));
         },
 
         /**

@@ -330,6 +330,8 @@ export const createAvatarLayer = (THREE, options) => {
     // Raised hands asked for (raise-hand feature, VRRoom): peer id → true, kept for avatars built later; and the
     // own one (no avatar of ours is drawn here: only the state).
     const raised = new Map();
+    // The marks over each person's head, {muted, talk, group}, kept for an avatar built later.
+    const peermarks = new Map();
     let ownraised = false;
     // When a hand went up and when a thing was picked up (clockNow()), peer id → ms, for idle glances; and the
     // own avatar of See yourself (watchSelf(): {avatar, glancing}) or null.
@@ -759,6 +761,7 @@ export const createAvatarLayer = (THREE, options) => {
                 entry.avatar.setIdle(true);
             }
             flyMode(entry);
+            applyMarks(entry, detail.peerid);
             if (typeof entry.avatar.setAttention === 'function') {
                 entry.avatar.setAttention(attention);
             }
@@ -784,6 +787,85 @@ export const createAvatarLayer = (THREE, options) => {
         if (entry.avatar && typeof entry.avatar.setFlyMode === 'function') {
             entry.avatar.setFlyMode(entry.flymode || '');
         }
+    };
+
+    /**
+     * Show the marks kept for a peer on their avatar.
+     *
+     * @param {Object} entry Peer entry.
+     * @param {string} peerid Peer id.
+     */
+    const applyMarks = (entry, peerid) => {
+        const m = peermarks.get(peerid);
+        const avatar = entry.avatar;
+        if (!m || !avatar || typeof avatar.setMutedMark !== 'function') {
+            return;
+        }
+        avatar.setMutedMark(m.muted);
+        avatar.setTalkMark(m.talk);
+        avatar.setGroupMark(m.group);
+    };
+
+    /**
+     * Keep one of a peer's marks and show it on their avatar if built.
+     *
+     * @param {string} peerid Peer id.
+     * @param {string} which 'muted', 'talk' or 'group'.
+     * @param {*} value Its value.
+     */
+    const setPeerMark = (peerid, which, value) => {
+        if (disposed || typeof peerid !== 'string' || peerid === '') {
+            return;
+        }
+        const m = peermarks.get(peerid) || {muted: null, talk: false, group: null};
+        m[which] = value;
+        peermarks.set(peerid, m);
+        const entry = peers.get(peerid);
+        if (entry) {
+            applyMarks(entry, peerid);
+        }
+    };
+
+    /**
+     * The person a ray hits first: where it hits them. An avatar's meshes may not take rays (a skinned limb), so a ray
+     * that misses them but passes within POKE_REACH of the line from their head down to their seat (seated) or feet
+     * counts too, at its nearest point to that line.
+     *
+     * @param {Object} ray THREE.Ray (the room's frame).
+     * @param {boolean} seatedonly Only people sitting down.
+     * @returns {Object|null} {peerid, avatar, point: [x, y, z]}
+     */
+    const personAt = (ray, seatedonly) => {
+        if (disposed || !ray) {
+            return null;
+        }
+        const raycaster = new THREE.Raycaster(ray.origin, ray.direction);
+        let best = null;
+        const head = new THREE.Vector3();
+        const closest = new THREE.Vector3();
+        const onray = new THREE.Vector3();
+        peers.forEach((entry, peerid) => {
+            const avatar = entry.avatar;
+            const seated = entry.seated > 0;
+            if (!avatar || (seatedonly && !seated) || !avatar.object || !avatar.object.visible) {
+                return;
+            }
+            const hit = raycaster.intersectObject(avatar.object, true).find((h) => h.object.visible);
+            let distance = hit ? hit.distance : Infinity;
+            let point = hit ? hit.point.clone() : null;
+            if (!hit && typeof avatar.headWorldPosition === 'function' && avatar.headWorldPosition(head)) {
+                const foot = head.clone().setY(head.y - (seated ? 0.85 : 1.5));
+                ray.distanceSqToSegment(head, foot, onray, closest);
+                if (onray.distanceTo(closest) <= POKE_REACH) {
+                    distance = onray.distanceTo(ray.origin);
+                    point = closest.clone();
+                }
+            }
+            if (point && distance < (best ? best.distance : Infinity)) {
+                best = {peerid: peerid, avatar: avatar, point: [point.x, point.y, point.z], distance: distance};
+            }
+        });
+        return best ? {peerid: best.peerid, avatar: best.avatar, point: best.point} : null;
     };
 
     const onPeerState = (detail) => {
@@ -1290,36 +1372,48 @@ export const createAvatarLayer = (THREE, options) => {
          * @returns {Object|null} {peerid, avatar, point: [x, y, z]}
          */
         pokeTarget(ray) {
-            if (disposed || !ray) {
-                return null;
-            }
-            const raycaster = new THREE.Raycaster(ray.origin, ray.direction);
-            let best = null;
-            const head = new THREE.Vector3();
-            const closest = new THREE.Vector3();
-            const onray = new THREE.Vector3();
-            peers.forEach((entry, peerid) => {
-                const avatar = entry.avatar;
-                if (!avatar || !(entry.seated > 0) || !avatar.object || !avatar.object.visible) {
-                    return;
-                }
-                const hit = raycaster.intersectObject(avatar.object, true).find((h) => h.object.visible);
-                let distance = hit ? hit.distance : Infinity;
-                let point = hit ? hit.point.clone() : null;
-                if (!hit && typeof avatar.headWorldPosition === 'function' && avatar.headWorldPosition(head)) {
-                    // Down the body from the head to the seat.
-                    const foot = head.clone().setY(head.y - 0.85);
-                    ray.distanceSqToSegment(head, foot, onray, closest);
-                    if (onray.distanceTo(closest) <= POKE_REACH) {
-                        distance = onray.distanceTo(ray.origin);
-                        point = closest.clone();
-                    }
-                }
-                if (point && distance < (best ? best.distance : Infinity)) {
-                    best = {peerid: peerid, avatar: avatar, point: [point.x, point.y, point.z], distance: distance};
-                }
-            });
-            return best ? {peerid: best.peerid, avatar: best.avatar, point: best.point} : null;
+            return personAt(ray, true);
+        },
+
+        /**
+         * The person a ray hits first, standing or seated (VRRoom's person menu): as pokeTarget(), down to their feet
+         * when standing.
+         *
+         * @param {Object} ray THREE.Ray (the room's frame).
+         * @returns {Object|null} {peerid, avatar, point: [x, y, z]}
+         */
+        peerAt(ray) {
+            return personAt(ray, false);
+        },
+
+        /**
+         * The muted mark over a person's head (avatarmodel setMutedMark()). Kept for an avatar built later.
+         *
+         * @param {string} peerid Peer id.
+         * @param {string|null} kind 'mine', 'everyone' or null.
+         */
+        setMutedMark(peerid, kind) {
+            setPeerMark(peerid, 'muted', kind === 'mine' || kind === 'everyone' ? kind : null);
+        },
+
+        /**
+         * The one-to-one talk mark over a person's head (avatarmodel setTalkMark()). Kept for an avatar built later.
+         *
+         * @param {string} peerid Peer id.
+         * @param {boolean} on Shown or not.
+         */
+        setTalkMark(peerid, on) {
+            setPeerMark(peerid, 'talk', !!on);
+        },
+
+        /**
+         * The group talk mark over a person's head (avatarmodel setGroupMark()). Kept for an avatar built later.
+         *
+         * @param {string} peerid Peer id.
+         * @param {string|null} colour '#rrggbb' or null.
+         */
+        setGroupMark(peerid, colour) {
+            setPeerMark(peerid, 'group', typeof colour === 'string' ? colour : null);
         },
 
         /**
@@ -1543,6 +1637,7 @@ export const createAvatarLayer = (THREE, options) => {
             local.stream = null;
             removeAll();
             raised.clear();
+            peermarks.clear();
             moving.clear();
             held.clear();
             raisedat.clear();

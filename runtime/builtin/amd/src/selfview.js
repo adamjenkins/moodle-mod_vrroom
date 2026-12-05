@@ -65,7 +65,8 @@ const DANCER_DISTANCE = 3;
  *     selflook {appearance, picture, assets}, name, isXr(), loadModel() → Promise of live/avatarmodel-lazy, announce(text),
  *     strings {on, off}, standing() → {position [x, y, z] of the feet, yaw (radians, the look's)} or null, flying() →
  *     whether the visitor flies (the own avatar flies with them when standing: setFlying, VR Avatar's), movement() →
- *     'walk', 'fly' or 'noclip' (the cape and the ghost: setFlyMode), ghostopacity (the ghost's, percent), held() →
+ *     'walk', 'fly' or 'noclip' (the cape and the ghost: setFlyMode), ghostopacity (the ghost's, percent), mutedMark()
+ *     → null or 'everyone', talkMark() → boolean, groupMark() → '#rrggbb' or null (the marks over the head), held() →
  *     [{key, object}] what the visitor holds (the own avatar's hands reach for it: setHeldObjects, VR Avatar's),
  *     avatars() → the live avatar layer or null (it chooses the own avatar's glances: watchSelf, VR Avatar's)}
  * @returns {Object} {active(), camera(), setSeated(seated), toggle(), dance(name), stopDance(), moves(), dancing(),
@@ -227,6 +228,12 @@ export const createSelfView = (THREE, env) => {
         if (typeof avatar.setFlyMode === 'function' && typeof env.movement === 'function') {
             const movement = env.movement();
             avatar.setFlyMode(movement === 'fly' || movement === 'noclip' ? movement : '');
+        }
+        // The marks over the head (VRRoom's people features): muted for everyone, a one-to-one talk, a group talk.
+        if (typeof avatar.setMutedMark === 'function') {
+            avatar.setMutedMark(typeof env.mutedMark === 'function' ? env.mutedMark() : null);
+            avatar.setTalkMark(typeof env.talkMark === 'function' && !!env.talkMark());
+            avatar.setGroupMark(typeof env.groupMark === 'function' ? env.groupMark() : null);
         }
         const held = typeof env.held === 'function' ? env.held().slice(0, 2) : [];
         const same = toldheld && toldheld.length === held.length
