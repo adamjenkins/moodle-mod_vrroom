@@ -557,10 +557,18 @@ final class room_manager {
             return $result;
         }
         // Two queries for the whole room: whom the viewer blocked, and who blocked the viewer.
-        $blockedbyviewer = array_flip(array_map('intval', $DB->get_fieldset_select('message_users_blocked', 'blockeduserid',
-            'userid = :userid', ['userid' => $viewerid])));
-        $blockedviewer = array_flip(array_map('intval', $DB->get_fieldset_select('message_users_blocked', 'userid',
-            'blockeduserid = :userid', ['userid' => $viewerid])));
+        $blockedbyviewer = array_flip(array_map('intval', $DB->get_fieldset_select(
+            'message_users_blocked',
+            'blockeduserid',
+            'userid = :userid',
+            ['userid' => $viewerid]
+        )));
+        $blockedviewer = array_flip(array_map('intval', $DB->get_fieldset_select(
+            'message_users_blocked',
+            'userid',
+            'blockeduserid = :userid',
+            ['userid' => $viewerid]
+        )));
         foreach (array_unique(array_map('intval', $userids)) as $userid) {
             $can = !empty($CFG->messaging) && !isset($blockedviewer[$userid]) && $userid !== $viewerid
                 && \core_message\api::can_send_message($userid, $viewerid);
@@ -618,15 +626,21 @@ final class room_manager {
      * @return void
      * @throws \moodle_exception errorliveremovenotfound, errorliveremovemoderator
      */
-    public static function remove_by_moderator(\stdClass $moderator, string $targetpeerid, \context_module $context,
-            ?int $now = null): void {
+    public static function remove_by_moderator(
+        \stdClass $moderator,
+        string $targetpeerid,
+        \context_module $context,
+        ?int $now = null
+    ): void {
         global $DB;
         $now = $now ?? time();
         require_capability('mod/vrroom:moderate', $context, (int)$moderator->userid);
         $target = $DB->get_record(self::TABLE_PEERS, ['peerid' => $targetpeerid]);
-        if (!$target || (int)$target->vrroomid !== (int)$moderator->vrroomid || (int)$target->groupid !== (int)$moderator->groupid
+        if (
+            !$target || (int)$target->vrroomid !== (int)$moderator->vrroomid || (int)$target->groupid !== (int)$moderator->groupid
                 || (int)$target->room !== (int)$moderator->room || (int)$target->timeseen < $now - self::STALE_AFTER
-                || (int)$target->id === (int)$moderator->id) {
+                || (int)$target->id === (int)$moderator->id
+        ) {
             throw new \moodle_exception('errorliveremovenotfound', 'vrroomruntime_builtin');
         }
         if (has_capability('mod/vrroom:moderate', $context, (int)$target->userid)) {
@@ -688,8 +702,12 @@ final class room_manager {
         if (!self::is_peerid($peerid)) {
             return null;
         }
-        $userid = $DB->get_field_select(self::TABLE_PEERS, 'userid', 'vrroomid = :vrroomid AND peerid = :peerid AND timeseen >= :fresh',
-            ['vrroomid' => $vrroomid, 'peerid' => $peerid, 'fresh' => ($now ?? time()) - self::STALE_AFTER]);
+        $userid = $DB->get_field_select(
+            self::TABLE_PEERS,
+            'userid',
+            'vrroomid = :vrroomid AND peerid = :peerid AND timeseen >= :fresh',
+            ['vrroomid' => $vrroomid, 'peerid' => $peerid, 'fresh' => ($now ?? time()) - self::STALE_AFTER]
+        );
         return $userid === false ? null : (int)$userid;
     }
 

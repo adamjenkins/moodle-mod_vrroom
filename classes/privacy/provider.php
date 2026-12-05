@@ -471,8 +471,11 @@ class provider implements
         global $DB;
         [$in1, $params1] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED, 'rep');
         [$in2, $params2] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED, 'red');
-        $DB->delete_records_select('vrroom_reports', "vrroomid = :vrroomid AND (reporterid {$in1} OR reportedid {$in2})",
-            array_merge(['vrroomid' => $vrroomid], $params1, $params2));
+        $DB->delete_records_select(
+            'vrroom_reports',
+            "vrroomid = :vrroomid AND (reporterid {$in1} OR reportedid {$in2})",
+            array_merge(['vrroomid' => $vrroomid], $params1, $params2)
+        );
     }
 
     /**

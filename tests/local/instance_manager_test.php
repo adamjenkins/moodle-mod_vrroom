@@ -124,19 +124,29 @@ final class instance_manager_test extends \advanced_testcase {
         $asked = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id, 'template' => 'escape',
             'allownoclip' => 1, 'allowrun' => 0, 'allowpoke' => 0]);
         $fields = 'allowrun, allowfly, allownoclip, allowpoke';
-        $this->assertEquals((object)['allowrun' => 1, 'allowfly' => 1, 'allownoclip' => 0, 'allowpoke' => 1],
-            $DB->get_record('vrroom', ['id' => $escape->id], $fields));
-        $this->assertEquals((object)['allowrun' => 1, 'allowfly' => 1, 'allownoclip' => 1, 'allowpoke' => 1],
-            $DB->get_record('vrroom', ['id' => $blank->id], $fields));
-        $this->assertEquals((object)['allowrun' => 0, 'allowfly' => 1, 'allownoclip' => 1, 'allowpoke' => 0],
-            $DB->get_record('vrroom', ['id' => $asked->id], $fields));
+        $this->assertEquals(
+            (object)['allowrun' => 1, 'allowfly' => 1, 'allownoclip' => 0, 'allowpoke' => 1],
+            $DB->get_record('vrroom', ['id' => $escape->id], $fields)
+        );
+        $this->assertEquals(
+            (object)['allowrun' => 1, 'allowfly' => 1, 'allownoclip' => 1, 'allowpoke' => 1],
+            $DB->get_record('vrroom', ['id' => $blank->id], $fields)
+        );
+        $this->assertEquals(
+            (object)['allowrun' => 0, 'allowfly' => 1, 'allownoclip' => 1, 'allowpoke' => 0],
+            $DB->get_record('vrroom', ['id' => $asked->id], $fields)
+        );
         // The person menu's settings: teachers muting teachers off and one-to-one talks on, unless asked.
         $talk = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id, 'teachermute' => 1,
             'onetoone' => 0]);
-        $this->assertEquals((object)['teachermute' => 0, 'onetoone' => 1],
-            $DB->get_record('vrroom', ['id' => $blank->id], 'teachermute, onetoone'));
-        $this->assertEquals((object)['teachermute' => 1, 'onetoone' => 0],
-            $DB->get_record('vrroom', ['id' => $talk->id], 'teachermute, onetoone'));
+        $this->assertEquals(
+            (object)['teachermute' => 0, 'onetoone' => 1],
+            $DB->get_record('vrroom', ['id' => $blank->id], 'teachermute, onetoone')
+        );
+        $this->assertEquals(
+            (object)['teachermute' => 1, 'onetoone' => 0],
+            $DB->get_record('vrroom', ['id' => $talk->id], 'teachermute, onetoone')
+        );
     }
 
     /**

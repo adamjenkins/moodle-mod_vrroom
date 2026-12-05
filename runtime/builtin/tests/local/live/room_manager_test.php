@@ -858,8 +858,10 @@ final class room_manager_test extends \advanced_testcase {
             $this->assertSame('nopermissions', $e->errorcode);
         }
         // A teacher cannot remove another teacher, nor themselves, nor an unknown peer.
-        foreach ([[$o->peerid, 'errorliveremovemoderator'], [$t->peerid, 'errorliveremovenotfound'],
-                [str_repeat('a', 32), 'errorliveremovenotfound']] as [$target, $code]) {
+        foreach (
+            [[$o->peerid, 'errorliveremovemoderator'], [$t->peerid, 'errorliveremovenotfound'],
+                [str_repeat('a', 32), 'errorliveremovenotfound']] as [$target, $code]
+        ) {
             try {
                 room_manager::remove_by_moderator($t, (string)$target, $activity['context'], $this->now);
                 $this->fail("Removing {$target} was not refused.");
@@ -925,8 +927,11 @@ final class room_manager_test extends \advanced_testcase {
         $vrroomid = (int)$activity['vrroom']->id;
         $this->assertSame((int)$user->id, room_manager::user_of_peer($vrroomid, (string)$peer->peerid, $this->now));
         $this->assertNull(room_manager::user_of_peer((int)$other['vrroom']->id, (string)$peer->peerid, $this->now));
-        $this->assertNull(room_manager::user_of_peer($vrroomid, (string)$peer->peerid,
-            $this->now + room_manager::STALE_AFTER + 1));
+        $this->assertNull(room_manager::user_of_peer(
+            $vrroomid,
+            (string)$peer->peerid,
+            $this->now + room_manager::STALE_AFTER + 1
+        ));
         $this->assertNull(room_manager::user_of_peer($vrroomid, 'not a peer id', $this->now));
     }
 

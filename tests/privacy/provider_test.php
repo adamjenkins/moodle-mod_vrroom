@@ -146,8 +146,10 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
                 'timecreated'],
             array_keys($fields['vrroom_events'])
         );
-        $this->assertEqualsCanonicalizing(['reporterid', 'reportedid', 'reason', 'timecreated', 'handled'],
-            array_keys($fields['vrroom_reports']));
+        $this->assertEqualsCanonicalizing(
+            ['reporterid', 'reportedid', 'reason', 'timecreated', 'handled'],
+            array_keys($fields['vrroom_reports'])
+        );
 
         // Every string exists.
         $strings = get_string_manager();
@@ -352,14 +354,28 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $cm = get_coursemodule_from_instance('vrroom', $this->vrroom->id);
         $vrroom = $DB->get_record('vrroom', ['id' => $this->vrroom->id]);
         $this->redirectMessages();
-        \mod_vrroom\local\reports::create($vrroom, $cm, $this->context, (int)$this->students[1]->id,
-            (int)$this->students[2]->id, 'Shouting over everyone');
+        \mod_vrroom\local\reports::create(
+            $vrroom,
+            $cm,
+            $this->context,
+            (int)$this->students[1]->id,
+            (int)$this->students[2]->id,
+            'Shouting over everyone'
+        );
 
-        $this->assertContains($this->context->id,
-            provider::get_contexts_for_userid((int)$this->students[2]->id)->get_contextids());
+        // The context ids come back as the database gives them (strings): compare as integers.
+        $this->assertContains(
+            (int)$this->context->id,
+            array_map('intval', provider::get_contexts_for_userid((int)$this->students[2]->id)->get_contextids())
+        );
+        $this->assertContains(
+            (int)$this->context->id,
+            array_map('intval', provider::get_contexts_for_userid((int)$this->students[1]->id)->get_contextids())
+        );
         $userlist = new \core_privacy\local\request\userlist($this->context, 'mod_vrroom');
         provider::get_users_in_context($userlist);
-        $this->assertContains((int)$this->students[1]->id, $userlist->get_userids());
+        $this->assertContains((int)$this->students[1]->id, array_map('intval', $userlist->get_userids()));
+        $this->assertContains((int)$this->students[2]->id, array_map('intval', $userlist->get_userids()));
 
         $subcontext = [get_string('privacy:reports', 'mod_vrroom')];
         provider::export_user_data(new approved_contextlist($this->students[1], 'mod_vrroom', [$this->context->id]));
@@ -379,8 +395,14 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         provider::delete_data_for_user(new approved_contextlist($this->students[2], 'mod_vrroom', [$this->context->id]));
         $this->assertSame(0, $DB->count_records('vrroom_reports'));
 
-        \mod_vrroom\local\reports::create($vrroom, $cm, $this->context, (int)$this->students[1]->id,
-            (int)$this->students[2]->id, '');
+        \mod_vrroom\local\reports::create(
+            $vrroom,
+            $cm,
+            $this->context,
+            (int)$this->students[1]->id,
+            (int)$this->students[2]->id,
+            ''
+        );
         provider::delete_data_for_all_users_in_context($this->context);
         $this->assertSame(0, $DB->count_records('vrroom_reports'));
         $this->assertNotEmpty($teacher);

@@ -1052,8 +1052,14 @@ final class editor_manager_test extends \advanced_testcase {
         set_config('panomobilewidth', 1024, 'mod_vrroom');
         $wide = self::store_file($fx->context, 'assets', 1, 'yard.jpg', 'mod_vrroom', panorama_test_image::make(2048, 1024));
         $this->assertSame(['desktop', 'mobile'], panorama::make_variants($wide));
-        $small = self::store_file($fx->context, 'environment', 2, 'venice.jpg', 'mod_vrroom',
-            panorama_test_image::make(1024, 512));
+        $small = self::store_file(
+            $fx->context,
+            'environment',
+            2,
+            'venice.jpg',
+            'mod_vrroom',
+            panorama_test_image::make(1024, 512)
+        );
         $this->assertSame([], panorama::make_variants($small));
         self::store_file($fx->context, 'assets', 3, 'band.png', 'mod_vrroom', panorama_test_image::make(1600, 400, 'png'));
         self::store_file($fx->context, 'assets', 4, 'map.png', 'mod_vrroom', panorama_test_image::make(64, 64, 'png'));

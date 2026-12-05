@@ -303,8 +303,12 @@ final class package_store {
         $data = json_decode($row->manifest, true) ?: [];
         $held = licences::resolve($choice, licences::stated($data));
         $data['moodlelicence'] = $held;
-        $DB->set_field('vrroom_packages', 'manifest', json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
-            ['id' => $id]);
+        $DB->set_field(
+            'vrroom_packages',
+            'manifest',
+            json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+            ['id' => $id]
+        );
         [$place, $area] = self::place((int)$row->vrroomid);
         foreach (get_file_storage()->get_area_files($place->id, 'mod_vrroom', $area, $id, 'id', false) as $file) {
             if ($file->get_license() !== $held) {

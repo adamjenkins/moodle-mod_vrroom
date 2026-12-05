@@ -55,10 +55,15 @@ final class upgrade_test extends \advanced_testcase {
         $this->assertTrue(xmldb_vrroom_upgrade(2026120500));
 
         $fields = 'allowfly, allownoclip, allowrun, allowpoke';
-        $this->assertEquals((object)['allowfly' => 0, 'allownoclip' => 0, 'allowrun' => 1, 'allowpoke' => 1],
-            $DB->get_record('vrroom', ['id' => $walks->id], $fields));
-        $this->assertEquals((object)['allowfly' => 1, 'allownoclip' => 1, 'allowrun' => 1, 'allowpoke' => 1],
-            $DB->get_record('vrroom', ['id' => $flies->id], $fields));
-        $this->assertEquals(2026120501, get_config('mod_vrroom', 'version'));
+        $this->assertEquals(
+            (object)['allowfly' => 0, 'allownoclip' => 0, 'allowrun' => 1, 'allowpoke' => 1],
+            $DB->get_record('vrroom', ['id' => $walks->id], $fields)
+        );
+        $this->assertEquals(
+            (object)['allowfly' => 1, 'allownoclip' => 1, 'allowrun' => 1, 'allowpoke' => 1],
+            $DB->get_record('vrroom', ['id' => $flies->id], $fields)
+        );
+        // The step's savepoint (later steps run too, so the version is at least this one's).
+        $this->assertGreaterThanOrEqual(2026120501, (int)get_config('mod_vrroom', 'version'));
     }
 }

@@ -48,14 +48,23 @@ final class reports {
      * @return int The report's id.
      * @throws \moodle_exception reportself, reporttoomany
      */
-    public static function create(\stdClass $vrroom, $cm, \context_module $context, int $reporterid, int $reportedid,
-            string $reason): int {
+    public static function create(
+        \stdClass $vrroom,
+        $cm,
+        \context_module $context,
+        int $reporterid,
+        int $reportedid,
+        string $reason
+    ): int {
         global $DB;
         if ($reporterid === $reportedid) {
             throw new \moodle_exception('reportself', 'mod_vrroom');
         }
-        $recent = $DB->count_records_select(self::TABLE, 'vrroomid = :vrroomid AND reporterid = :reporterid AND timecreated > :since',
-            ['vrroomid' => $vrroom->id, 'reporterid' => $reporterid, 'since' => time() - HOURSECS]);
+        $recent = $DB->count_records_select(
+            self::TABLE,
+            'vrroomid = :vrroomid AND reporterid = :reporterid AND timecreated > :since',
+            ['vrroomid' => $vrroom->id, 'reporterid' => $reporterid, 'since' => time() - HOURSECS]
+        );
         if ($recent >= self::MAX_PER_HOUR) {
             throw new \moodle_exception('reporttoomany', 'mod_vrroom');
         }
@@ -82,8 +91,14 @@ final class reports {
      * @param int $reportedid Who was reported.
      * @param string $reason The reason (plain text).
      */
-    private static function notify(\stdClass $vrroom, $cm, \context_module $context, int $reporterid, int $reportedid,
-            string $reason): void {
+    private static function notify(
+        \stdClass $vrroom,
+        $cm,
+        \context_module $context,
+        int $reporterid,
+        int $reportedid,
+        string $reason
+    ): void {
         $reporter = \core_user::get_user($reporterid, '*', MUST_EXIST);
         $reported = \core_user::get_user($reportedid, '*', MUST_EXIST);
         $url = new \moodle_url('/mod/vrroom/personreports.php', ['id' => $cm->id]);

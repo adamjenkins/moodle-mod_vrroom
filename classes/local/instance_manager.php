@@ -85,7 +85,9 @@ final class instance_manager {
         // Moving: as asked, else the defaults (running and flying on; flying through walls off for an escape room).
         $vrroom->allowrun = isset($data->allowrun) ? (empty($data->allowrun) ? 0 : 1) : 1;
         $vrroom->allowfly = isset($data->allowfly) ? (empty($data->allowfly) ? 0 : 1) : 1;
-        $vrroom->allownoclip = isset($data->allownoclip) ? (empty($data->allownoclip) ? 0 : 1) : ($templatename === 'escape' ? 0 : 1);
+        $vrroom->allownoclip = isset($data->allownoclip)
+            ? (empty($data->allownoclip) ? 0 : 1)
+            : ($templatename === 'escape' ? 0 : 1);
         // Avatars react to pokes: on unless switched off.
         $vrroom->allowpoke = isset($data->allowpoke) ? (empty($data->allowpoke) ? 0 : 1) : 1;
         // The person menu: teachers muting teachers off, one-to-one talks on, unless set.

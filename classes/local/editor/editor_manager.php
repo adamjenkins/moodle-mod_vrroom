@@ -1210,8 +1210,14 @@ final class editor_manager {
             }
             $mobile = $file;
         }
-        return \moodle_url::make_pluginfile_url($mobile->get_contextid(), 'mod_vrroom', $mobile->get_filearea(),
-            $mobile->get_itemid(), $mobile->get_filepath(), $mobile->get_filename())->out(false);
+        return \moodle_url::make_pluginfile_url(
+            $mobile->get_contextid(),
+            'mod_vrroom',
+            $mobile->get_filearea(),
+            $mobile->get_itemid(),
+            $mobile->get_filepath(),
+            $mobile->get_filename()
+        )->out(false);
     }
 
     /**

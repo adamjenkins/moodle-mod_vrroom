@@ -95,8 +95,10 @@ final class uninstall_test extends \advanced_testcase {
         foreach ($names as $name) {
             $this->assertFalse($DB->record_exists('user_preferences', ['name' => $name]), $name);
         }
-        $this->assertTrue($DB->record_exists('user_preferences',
-            ['name' => 'block_myoverview_user_sort_preference', 'userid' => $student->id]));
+        $this->assertTrue($DB->record_exists(
+            'user_preferences',
+            ['name' => 'block_myoverview_user_sort_preference', 'userid' => $student->id]
+        ));
         \core_filetypes::reset_caches();
         $this->assertArrayNotHasKey('glb', get_mimetypes_array());
         // The question itself is the course's, not VR room's.

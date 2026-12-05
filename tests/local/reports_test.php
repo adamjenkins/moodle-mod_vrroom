@@ -48,8 +48,11 @@ final class reports_test extends \advanced_testcase {
         $id = reports::create($vrroom, $cm, $context, (int)$student->id, (int)$assistant->id, '<b>Rude</b> words');
         $messages = $sink->get_messages();
         $sink->close();
-        $this->assertSame([(int)$teacher->id], array_map(fn($m) => (int)$m->useridto, $messages),
-            'every moderator but the person reported');
+        $this->assertSame(
+            [(int)$teacher->id],
+            array_map(fn($m) => (int)$m->useridto, $messages),
+            'every moderator but the person reported'
+        );
         $this->assertSame('mod_vrroom', $messages[0]->component);
         $this->assertSame('report', $messages[0]->eventtype);
         $this->assertStringContainsString(fullname($assistant), $messages[0]->subject);
@@ -103,8 +106,17 @@ final class reports_test extends \advanced_testcase {
         /** @var \mod_vrroom_generator $vrroomgen */
         $vrroomgen = $gen->get_plugin_generator('mod_vrroom');
         $attempt = $vrroomgen->create_attempt((int)$vrroom->id, (int)$reported->id);
-        $joined = \vrroomruntime_builtin\local\live\room_manager::join($cm, $context, $vrroom, (int)$reported->id, 'attempt',
-            (int)$attempt->id, 0, 1, time());
+        $joined = \vrroomruntime_builtin\local\live\room_manager::join(
+            $cm,
+            $context,
+            $vrroom,
+            (int)$reported->id,
+            'attempt',
+            (int)$attempt->id,
+            0,
+            1,
+            time()
+        );
 
         $this->setUser($reporter);
         $this->redirectMessages();

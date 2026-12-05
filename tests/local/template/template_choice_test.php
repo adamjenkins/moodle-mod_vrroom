@@ -55,6 +55,8 @@ final class template_choice_test extends \advanced_testcase {
         require_once($CFG->dirroot . '/course/modlib.php');
         require_once($CFG->dirroot . '/mod/vrroom/mod_form.php');
         $course = $this->getDataGenerator()->create_course();
+        // A fresh page each time: a second form in one test would otherwise change the course after the theme is set up.
+        $PAGE = new \moodle_page();
         $PAGE->set_course($course);
         $PAGE->set_url('/course/modedit.php', ['add' => 'vrroom', 'course' => $course->id, 'section' => 0]);
         [, , $cw, $cm, $data] = prepare_new_moduleinfo_data($course, 'vrroom', 0);

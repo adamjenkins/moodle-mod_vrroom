@@ -70,7 +70,10 @@ $form->set_data(['id' => $id, 'licence' => package_store::site_licence($row)]);
 echo $OUTPUT->header();
 echo $OUTPUT->heading(get_string('packagelicencechange', 'mod_vrroom'));
 $stated = package_store::licence($row);
-echo html_writer::tag('p', get_string('packagelicencechange_desc', 'mod_vrroom',
-    $stated === '' ? get_string('packagelicencenone', 'mod_vrroom') : s($stated)), ['class' => 'text-body-secondary']);
+echo html_writer::tag('p', get_string(
+    'packagelicencechange_desc',
+    'mod_vrroom',
+    $stated === '' ? get_string('packagelicencenone', 'mod_vrroom') : s($stated)
+), ['class' => 'text-body-secondary']);
 $form->display();
 echo $OUTPUT->footer();

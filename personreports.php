@@ -47,8 +47,10 @@ if ($report && confirm_sesskey()) {
 }
 
 $rows = reports::get_all((int)$vrroom->id);
-$users = $rows ? user_get_users_by_id(array_unique(array_merge(array_column($rows, 'reporterid'),
-    array_column($rows, 'reportedid')))) : [];
+$users = $rows ? user_get_users_by_id(array_unique(array_merge(
+    array_column($rows, 'reporterid'),
+    array_column($rows, 'reportedid')
+))) : [];
 $name = function (int $userid) use ($users): string {
     return isset($users[$userid]) ? s(fullname($users[$userid])) : get_string('reportgoneuser', 'mod_vrroom');
 };
@@ -60,7 +62,8 @@ if (!$rows) {
 } else {
     $table = new html_table();
     $table->head = [get_string('reportwhen', 'mod_vrroom'), get_string('reportreporter', 'mod_vrroom'),
-        get_string('reportreported', 'mod_vrroom'), get_string('reportreason', 'mod_vrroom'), get_string('reportstatus', 'mod_vrroom')];
+        get_string('reportreported', 'mod_vrroom'), get_string('reportreason', 'mod_vrroom'),
+        get_string('reportstatus', 'mod_vrroom')];
     foreach ($rows as $row) {
         $handled = (int)$row->handled === 1;
         $toggle = new moodle_url($url, ['report' => $row->id, 'handled' => $handled ? 0 : 1, 'sesskey' => sesskey()]);
@@ -70,8 +73,11 @@ if (!$rows) {
             $name((int)$row->reportedid),
             $row->reason === '' ? html_writer::tag('em', get_string('reportnoreason', 'mod_vrroom')) : s($row->reason),
             html_writer::span(get_string($handled ? 'reporthandled' : 'reportopen', 'mod_vrroom')) . ' '
-                . html_writer::link($toggle, get_string($handled ? 'reportreopen' : 'reportmarkhandled', 'mod_vrroom'),
-                    ['class' => 'btn btn-secondary btn-sm ms-2']),
+                . html_writer::link(
+                    $toggle,
+                    get_string($handled ? 'reportreopen' : 'reportmarkhandled', 'mod_vrroom'),
+                    ['class' => 'btn btn-secondary btn-sm ms-2']
+                ),
         ];
     }
     echo html_writer::table($table);

@@ -272,6 +272,11 @@ final class exhibit_test extends \advanced_testcase {
             'time.loop' => function ($zip, &$package) {
                 $package['time']['loop'] = 0.05;
                 unset($package['time']['markers']);
+                // A readout's table runs past so short a loop, which is refused (not warned): leave those out here.
+                $package['readouts'] = array_values(array_filter(
+                    $package['readouts'] ?? [],
+                    fn($readout) => !isset($readout['table'])
+                ));
             },
             'time.speeds' => function ($zip, &$package) {
                 $package['time']['speeds'] = [0.1, 0.25, 0.5, 1, 2, 3, 4, 8, 16];

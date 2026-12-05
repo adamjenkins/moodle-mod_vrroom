@@ -94,7 +94,10 @@ class live_poll extends external_api {
      */
     public static function execute_returns(): external_single_structure {
         return new external_single_structure([
-            'status' => new external_value(PARAM_ALPHA, 'ok, gone (no such presence), closed (no longer allowed in the room) or removed (a teacher removed the caller)'),
+            'status' => new external_value(
+                PARAM_ALPHA,
+                'ok, gone (no such presence), closed (no longer allowed in the room) or removed (a teacher removed the caller)'
+            ),
             'interval' => new external_value(PARAM_INT, 'Milliseconds until the next poll'),
             'peers' => new external_multiple_structure(live_join::peer_structure(), 'The others in the room'),
             'signals' => new external_multiple_structure(live_join::signal_structure(), 'Messages for the caller'),

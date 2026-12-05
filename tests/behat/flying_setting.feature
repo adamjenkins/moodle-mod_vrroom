@@ -21,20 +21,23 @@ Feature: A teacher decides whether visitors may fly in a VR room
       | vrroom   | Museum walk | C1     | vrroom1  | Vase\|Portrait |
 
   @javascript
-  Scenario: Flying is on by default, and turning it off is saved and removes flying from the activity page
+  Scenario: Flying and flying through walls are on by default, and turning both off is saved and removes flying from the activity page
     Given I am on the "Museum walk" "vrroom activity" page logged in as "student1"
     And I should see "Press R to run."
-    And I should see "to fly over the room and through walls"
+    And I should see "to fly over the room (walls stop you)"
     And I log out
     When I am on the "Museum walk" "vrroom activity editing" page logged in as "teacher1"
     Then the field "Flying" matches value "1"
+    And the field "Flying through walls" matches value "1"
     And I set the field "Flying" to "0"
+    And I set the field "Flying through walls" to "0"
     And I press "Save and display"
     And I should not see "Save and return to course"
     And I log out
     And I am on the "Museum walk" "vrroom activity" page logged in as "student1"
     And I should see "Press R to run."
-    And I should not see "to fly over the room and through walls"
+    And I should not see "to fly over the room"
     And I log out
     And I am on the "Museum walk" "vrroom activity editing" page logged in as "teacher1"
     And the field "Flying" matches value "0"
+    And the field "Flying through walls" matches value "0"

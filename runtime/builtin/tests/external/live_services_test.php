@@ -79,6 +79,11 @@ final class live_services_test extends \advanced_testcase {
                 'picture' => '',
                 'assets' => '',
                 'present' => false,
+                // The person menu: whether they may moderate, and whether B may message them in Moodle.
+                'moderate' => false,
+                'blocked' => false,
+                'canmessage' => true,
+                'messageurl' => (new \moodle_url('/message/index.php', ['id' => $a->id]))->out(false),
             ]],
             $joinb['peers']
         );
@@ -286,6 +291,10 @@ final class live_services_test extends \advanced_testcase {
                 'assets' => '',
                 // The teacher may present (mod/vrroom:present).
                 'present' => true,
+                'moderate' => true,
+                'blocked' => false,
+                'canmessage' => true,
+                'messageurl' => (new \moodle_url('/message/index.php', ['id' => $teacher->id]))->out(false),
             ]],
             $joina['peers']
         );
