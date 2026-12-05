@@ -119,6 +119,20 @@ JavaScript; `vrroomruntime_builtin` 2026120201). The release string is unchanged
   (`editor_manager::check_rooms()`); a library exhibit a world names is copied in as the editor does.
 
 ### Changed
+- Moving split (owner, 2026-12-05): columns `allowrun`, `allownoclip`, `allowpoke` (version 2026120501; the upgrade sets
+  `allownoclip = allowfly`, the others 1; backup and restore carry them, `movement::clean_restored()` fills them for older
+  backups). Settings Running, Flying (walls stop the flier) and Flying through walls (off by default with an exit or a
+  time limit, `movement::graph_reasons()`); walking is always allowed. `movement::allowed()` (replaces `most()`) lists
+  the modes, capped by the graph's `movement`; `config_builder` sends `movement: {run, fly, noclip}` and `allowpoke`,
+  and still `allowfly` (through walls) for a cached older viewer. Runtime: `controls` paces walk, run, fly, noclip,
+  `setAllowedPaces()`, `nearestPace()` (noclip → fly → run → walk), `nextFlight()` (F and a headset's B/Y: fly, noclip,
+  land), `movementAllowed(config)`; the preference `mod_vrroom_movement` takes `noclip`. Live: own-state keys `fm`
+  ("fly1": 'fly' | 'noclip') and `pk` ("poke1", VR avatar's poke: `{p, at, d, s, n, b}`), `controller.setFlight()` /
+  `setPoke()`; `encode()` drops pk, then the last exhibit record, before a whole oversize state. Tests:
+  `movement_test` (`allowed`, `clean_restored`), `upgrade_test`, `template_choice_test::test_new_form_moving_defaults`,
+  `instance_manager_test`, `backup_restore_test`, `pace.test.mjs`, `live_codec.test.mjs`.
+- Site setting `mod_vrroom/ghostopacity` (30-90 %, default 50; owner, 2026-12-05): how solid an avatar flying through walls
+  looks; launch config `ghostopacity`, passed to the avatar layer (VR avatar's ghost).
 - Room editor layout (G3, 1db99cb): `editor_app` `fitToolbar()` keeps the toolbar on one row, putting the photo-only
   editor's extra Add buttons in its More menu (`vrroom-editor-compact`) when the buttons would wrap (measured, not a
   breakpoint); `editor_view` `setPhotoMode()` sets `vrroom-editor-photoroom` on the editor root, and in a photo room the

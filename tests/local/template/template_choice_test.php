@@ -246,4 +246,41 @@ final class template_choice_test extends \advanced_testcase {
         }
         return $fields;
     }
+
+    /**
+     * Whether a rendered form's checkbox is ticked (an advcheckbox also has a hidden input of the same name).
+     *
+     * @param string $html Form HTML.
+     * @param string $name The checkbox's name.
+     * @return bool
+     */
+    private static function ticked(string $html, string $name): bool {
+        preg_match_all('/<input[^>]*name="' . $name . '"[^>]*>/', $html, $tags);
+        $boxes = array_values(array_filter($tags[0], fn(string $tag) => str_contains($tag, 'type="checkbox"')));
+        self::assertCount(1, $boxes, $name);
+        return str_contains($boxes[0], 'checked');
+    }
+
+    /**
+     * The moving settings and pokes of a new activity: running, flying and pokes on; flying through walls on, except in
+     * an escape room (it has an exit), which also says why.
+     */
+    public function test_new_form_moving_defaults(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+
+        $html = $this->render_new_form();
+        foreach (['allowrun', 'allowfly', 'allownoclip', 'allowpoke'] as $name) {
+            $this->assertTrue(self::ticked($html, $name), 'gallery: ' . $name);
+        }
+        $this->assertStringNotContainsString(s(get_string('allowflywarning_exit', 'vrroom')), $html);
+
+        $_GET['template'] = 'escape';
+        $html = $this->render_new_form();
+        $this->assertTrue(self::ticked($html, 'allowrun'));
+        $this->assertTrue(self::ticked($html, 'allowfly'));
+        $this->assertFalse(self::ticked($html, 'allownoclip'));
+        $this->assertTrue(self::ticked($html, 'allowpoke'));
+        $this->assertStringContainsString(s(get_string('allowflywarning_exit', 'vrroom')), $html);
+    }
 }

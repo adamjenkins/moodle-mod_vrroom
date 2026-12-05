@@ -313,13 +313,13 @@ final class scene_formatter {
     }
 
     /**
-     * A stored pace as the viewer takes it: 'walk', 'run' or 'fly' ('walk' for anything else).
+     * A stored pace as the viewer takes it: 'walk', 'run', 'fly' or 'noclip' ('walk' for anything else).
      *
      * @param string $value The stored preference.
      * @return string
      */
     public static function pace(string $value): string {
-        return in_array($value, ['walk', 'run', 'fly'], true) ? $value : 'walk';
+        return in_array($value, ['walk', 'run', 'fly', 'noclip'], true) ? $value : 'walk';
     }
 
     /**

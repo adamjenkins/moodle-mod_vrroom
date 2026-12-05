@@ -184,5 +184,23 @@ function xmldb_vrroom_upgrade(int $oldversion): bool {
         upgrade_mod_savepoint(true, 2026120201, 'vrroom');
     }
 
+    if ($oldversion < 2026120501) {
+        // Moving split into Running, Flying (walls stop the flier) and Flying through walls; and Avatars react to pokes.
+        // Flying used to mean through walls, so both flights keep what allowfly was; running and pokes start on.
+        $table = new xmldb_table('vrroom');
+        $fields = [
+            new xmldb_field('allowrun', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '1', 'allowfly'),
+            new xmldb_field('allownoclip', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '1', 'allowrun'),
+            new xmldb_field('allowpoke', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '1', 'allownoclip'),
+        ];
+        foreach ($fields as $field) {
+            if (!$dbman->field_exists($table, $field)) {
+                $dbman->add_field($table, $field);
+            }
+        }
+        $DB->execute('UPDATE {vrroom} SET allownoclip = allowfly');
+        upgrade_mod_savepoint(true, 2026120501, 'vrroom');
+    }
+
     return true;
 }

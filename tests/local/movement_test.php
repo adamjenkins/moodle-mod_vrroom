@@ -29,16 +29,43 @@ use mod_vrroom\local\launch\scene_formatter;
 #[\PHPUnit\Framework\Attributes\CoversClass(movement::class)]
 final class movement_test extends \advanced_testcase {
     /**
-     * Flying off means walking (and running) only; on, the graph's own limit, else through walls.
+     * Walking always; running, flying and flying through walls each as its setting says, the flights capped by the
+     * graph's own limit.
      */
-    public function test_most(): void {
-        $this->assertSame('walk', movement::most((object)['allowfly' => 0, 'graphjson' => '{"movement":"noclip"}']));
-        $this->assertSame('noclip', movement::most((object)['allowfly' => 1, 'graphjson' => '{}']));
-        $this->assertSame('fly', movement::most((object)['allowfly' => 1, 'graphjson' => '{"movement":"fly"}']));
-        $this->assertSame('walk', movement::most((object)['allowfly' => 1, 'graphjson' => '{"movement":"walk"}']));
-        $this->assertSame('noclip', movement::most((object)['allowfly' => 1, 'graphjson' => '{"movement":"jump"}']));
-        // A row from before the setting: flying allowed.
-        $this->assertSame('noclip', movement::most((object)['graphjson' => null]));
+    public function test_allowed(): void {
+        $all = ['allowrun' => 1, 'allowfly' => 1, 'allownoclip' => 1, 'graphjson' => '{}'];
+        $row = fn(array $set) => (object)array_merge($all, $set);
+        $this->assertSame(['walk', 'run', 'fly', 'noclip'], movement::allowed($row([])));
+        $this->assertSame(['walk', 'fly', 'noclip'], movement::allowed($row(['allowrun' => 0])));
+        $this->assertSame(['walk', 'run', 'noclip'], movement::allowed($row(['allowfly' => 0])));
+        $this->assertSame(['walk', 'run', 'fly'], movement::allowed($row(['allownoclip' => 0])));
+        $this->assertSame(['walk'], movement::allowed($row(['allowrun' => 0, 'allowfly' => 0, 'allownoclip' => 0])));
+        // The graph's limit caps the flights, never running.
+        $this->assertSame(['walk', 'run', 'fly'], movement::allowed($row(['graphjson' => '{"movement":"fly"}'])));
+        $this->assertSame(['walk', 'run'], movement::allowed($row(['graphjson' => '{"movement":"walk"}'])));
+        $this->assertSame(['walk', 'run', 'fly', 'noclip'], movement::allowed($row(['graphjson' => '{"movement":"jump"}'])));
+        // A row from before allownoclip flies through walls as it flew; one from before every setting moves every way.
+        $this->assertSame(['walk', 'run'], movement::allowed((object)['allowfly' => 0, 'graphjson' => null]));
+        $this->assertSame(['walk', 'run', 'fly', 'noclip'], movement::allowed((object)['graphjson' => null]));
+    }
+
+    /**
+     * A restored backup keeps how its activity moved: before allownoclip, both flights follow allowfly; before
+     * allowfly, an escape room walks (unless its graph flies); running and pokes default to on.
+     */
+    public function test_clean_restored(): void {
+        $old = (object)['allowfly' => 0, 'template' => 'blank', 'graphjson' => '{}'];
+        movement::clean_restored($old);
+        $this->assertSame([0, 0, 1, 1], [$old->allowfly, $old->allownoclip, $old->allowrun, $old->allowpoke]);
+        $flew = (object)['allowfly' => '1', 'template' => 'blank'];
+        movement::clean_restored($flew);
+        $this->assertSame([1, 1], [$flew->allowfly, $flew->allownoclip]);
+        $escape = (object)['template' => 'escape', 'graphjson' => '{}'];
+        movement::clean_restored($escape);
+        $this->assertSame([0, 0], [$escape->allowfly, $escape->allownoclip]);
+        $new = (object)['allowfly' => 1, 'allownoclip' => 0, 'allowrun' => 0, 'allowpoke' => 0, 'template' => 'escape'];
+        movement::clean_restored($new);
+        $this->assertSame([1, 0, 0, 0], [$new->allowfly, $new->allownoclip, $new->allowrun, $new->allowpoke]);
     }
 
     /**
@@ -55,7 +82,7 @@ final class movement_test extends \advanced_testcase {
     }
 
     /**
-     * The pace preference reaches the viewer as walk, run or fly; anything else is walk.
+     * The pace preference reaches the viewer as walk, run, fly or noclip; anything else is walk.
      */
     public function test_pace_preference(): void {
         $this->resetAfterTest();
@@ -65,6 +92,8 @@ final class movement_test extends \advanced_testcase {
         $this->assertSame('run', scene_formatter::look($user)['movement']);
         set_user_preference('mod_vrroom_movement', 'fly', $user);
         $this->assertSame('fly', scene_formatter::look($user)['movement']);
+        set_user_preference('mod_vrroom_movement', 'noclip', $user);
+        $this->assertSame('noclip', scene_formatter::look($user)['movement']);
         set_user_preference('mod_vrroom_movement', 'teleport', $user);
         $this->assertSame('walk', scene_formatter::look($user)['movement']);
     }

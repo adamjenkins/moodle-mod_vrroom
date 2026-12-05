@@ -82,8 +82,12 @@ final class instance_manager {
         $vrroom->presenters = self::clean_presenters($data->presenters ?? 0);
         $vrroom->stagevoice = empty($data->stagevoice) && isset($data->stagevoice) ? 0 : 1;
         $vrroom->livedance = empty($data->livedance) && isset($data->livedance) ? 0 : 1;
-        // Flying: as asked, else the template's default (an escape room walks only).
-        $vrroom->allowfly = isset($data->allowfly) ? (empty($data->allowfly) ? 0 : 1) : ($templatename === 'escape' ? 0 : 1);
+        // Moving: as asked, else the defaults (running and flying on; flying through walls off for an escape room).
+        $vrroom->allowrun = isset($data->allowrun) ? (empty($data->allowrun) ? 0 : 1) : 1;
+        $vrroom->allowfly = isset($data->allowfly) ? (empty($data->allowfly) ? 0 : 1) : 1;
+        $vrroom->allownoclip = isset($data->allownoclip) ? (empty($data->allownoclip) ? 0 : 1) : ($templatename === 'escape' ? 0 : 1);
+        // Avatars react to pokes: on unless switched off.
+        $vrroom->allowpoke = isset($data->allowpoke) ? (empty($data->allowpoke) ? 0 : 1) : 1;
         $vrroom->customised = 0;
         $vrroom->timecreated = $now;
         $vrroom->timemodified = $now;
@@ -239,10 +243,12 @@ final class instance_manager {
             );
             $vrroom->livevideo = live_settings::clean_video($vrroom->livevideo ?? live_settings::DEFAULT_VIDEO);
         }
-        if (property_exists($data, 'allowfly')) {
-            $vrroom->allowfly = (int)!empty($data->allowfly);
+        foreach (['allowrun', 'allowfly', 'allownoclip', 'allowpoke'] as $setting) {
+            if (property_exists($data, $setting)) {
+                $vrroom->$setting = (int)!empty($data->$setting);
+            }
+            $vrroom->$setting = (int)!empty($vrroom->$setting ?? 1);
         }
-        $vrroom->allowfly = (int)!empty($vrroom->allowfly ?? 1);
         $vrroom->timemodified = time();
 
         $cmid = $data->coursemodule
@@ -272,7 +278,10 @@ final class instance_manager {
                     'presenters' => self::clean_presenters($vrroom->presenters ?? 0),
                     'stagevoice' => (int)!empty($vrroom->stagevoice ?? 1),
                     'livedance' => (int)!empty($vrroom->livedance ?? 1),
+                    'allowrun' => $vrroom->allowrun,
                     'allowfly' => $vrroom->allowfly,
+                    'allownoclip' => $vrroom->allownoclip,
+                    'allowpoke' => $vrroom->allowpoke,
                     'timemodified' => $vrroom->timemodified,
                 ]);
             } else {

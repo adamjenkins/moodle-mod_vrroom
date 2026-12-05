@@ -477,11 +477,12 @@ final class backup_restore_test extends \advanced_testcase {
         $graph['objectives'][] = ['id' => 'press', 'type' => 'interact', 'title' => 'Press the plate', 'target' => 'plate-1'];
         $DB->set_field('vrroom', 'graphjson', json_encode($graph), ['id' => $vrroom->id]);
         $DB->set_field('vrroom_graphs', 'graphjson', json_encode($graph), ['vrroomid' => $vrroom->id]);
-        $DB->set_field('vrroom', 'allowfly', 0, ['id' => $vrroom->id]);
+        $DB->update_record('vrroom', (object)['id' => $vrroom->id, 'allowfly' => 0, 'allowrun' => 0, 'allownoclip' => 1,
+            'allowpoke' => 0]);
 
         $newcourseid = $this->backup_and_restore($course, $cm, false);
         [$new] = $this->get_restored($newcourseid);
-        $this->assertEquals(0, $new->allowfly);
+        $this->assertEquals([0, 0, 1, 0], [$new->allowfly, $new->allowrun, $new->allownoclip, $new->allowpoke]);
         $restored = instance_manager::get_graph((int)$new->id);
         $this->assertSame('plate-1', array_column($restored['objectives'], null, 'id')['press']['target']);
         $props = array_column(instance_manager::get_scenes((int)$new->id)[0]['props'], null, 'id');

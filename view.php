@@ -224,8 +224,10 @@ if ($envdef !== null) {
 }
 
 // How to move, beside its picture: the stairs of a room with more than one floor, and flying when
-// the activity allows it ("Visitors may fly", then the graph's "movement").
-$canfly = \mod_vrroom\local\movement::most($vrroom) !== 'walk';
+// the activity allows it (Flying and Flying through walls, then the graph's "movement").
+$movements = \mod_vrroom\local\movement::allowed($vrroom);
+$canfly = in_array('fly', $movements, true) || in_array('noclip', $movements, true);
+$flyhint = in_array('fly', $movements, true) ? (in_array('noclip', $movements, true) ? 'both' : 'walls') : 'noclip';
 $multilevel = $envdef !== null && !empty($envdef['walkurl']) && is_array($envdef['levels'] ?? null)
     && count($envdef['levels']) > 1;
 $howtomoreline = '';
@@ -234,7 +236,7 @@ if ($multilevel) {
     $howtomoreline = get_string($canfly ? 'howtomovestairsfly' : 'howtomovestairs', 'vrroom');
     $howtomoretouch = $howtomoreline;
 } else if ($canfly) {
-    $howtomoreline = get_string('howtomoveflydesktop', 'vrroom');
+    $howtomoreline = get_string('howtomoveflydesktop_' . $flyhint, 'vrroom');
     $howtomoretouch = get_string('howtomoveflytouch', 'vrroom');
 }
 

@@ -106,6 +106,7 @@ final class config_builder {
             ];
         }
 
+        $allowed = \mod_vrroom\local\movement::allowed($vrroom);
         return [
             'schema' => self::SCHEMA,
             'preview' => $preview,
@@ -151,10 +152,20 @@ final class config_builder {
             // Whether people may dance for the others to see (live rooms; alone one always may).
             'livedance' => (int)!empty($vrroom->livedance ?? 1),
             'canpresent' => has_capability('mod/vrroom:present', $context, $user),
-            // Whether visitors may fly (also through walls); running is always allowed.
-            'allowfly' => (int)!empty($vrroom->allowfly ?? 1),
+            // How visitors may move besides walking (movement::allowed(): the settings capped by the graph's limit).
+            'movement' => [
+                'run' => in_array('run', $allowed, true),
+                'fly' => in_array('fly', $allowed, true),
+                'noclip' => in_array('noclip', $allowed, true),
+            ],
+            // Before 0.2.6: whether visitors may fly (through walls), for a viewer still cached from then.
+            'allowfly' => (int)in_array('noclip', $allowed, true),
+            // Whether avatars react to pokes (VR avatar's poke): the setting "Avatars react to pokes".
+            'allowpoke' => (int)!empty($vrroom->allowpoke ?? 1),
             // Whether this person may put a room's things, plates and doors back to the start for everyone (0.2.6).
             'canresetroom' => has_capability('mod/vrroom:manage', $context, $user),
+            // How solid an avatar flying through walls looks, in percent (site setting, 30 to 90; VR avatar's ghost).
+            'ghostopacity' => min(90, max(30, (int)(get_config('mod_vrroom', 'ghostopacity') ?: 50))),
             // The activity's template (the viewer's default movement depended on it before allowfly).
             'template' => (string)($vrroom->template ?? ''),
             // The finish card in the room: the escape time counts from the attempt's start, the grade is

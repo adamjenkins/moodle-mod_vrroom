@@ -231,6 +231,10 @@ class LiveController extends Emitter {
         this.dance = null;
         // The own walk goal ("goal1"): {x, z} while walking to a standing place, null otherwise.
         this.goal = null;
+        // How this person flies ("fly1"): 'fly', 'noclip', or null on the ground.
+        this.flight = null;
+        // The last poke this person gave ("poke1"): {p, at, d, s, n, b}, or null.
+        this.poke = null;
         this.clockoffsets = new Map();
         this.peerstates = new Map();
         // Shared actors' driver (live/driver): when each peer last sent actors, and this tab's visibility.
@@ -1656,15 +1660,29 @@ class LiveController extends Emitter {
         if (floor && this.floor) {
             state.qa = Object.assign({}, this.floor);
         }
-        // The move being danced ("dance1"), where the transport carries it.
+        this.addMotion(state);
+        this.transport.broadcast('state', state);
+    }
+
+    /**
+     * Add how this person moves to the own state, each where the transport carries it: the move being danced
+     * ("dance1"), where they walk to ("goal1"), how they fly ("fly1") and the last poke they gave ("poke1").
+     *
+     * @param {Object} state The own state being built (changed).
+     */
+    addMotion(state) {
         if (this.dance && this.carriesDance()) {
             state.dn = Object.assign({}, this.dance);
         }
-        // Where this person is walking to ("goal1"), where the transport carries it.
         if (this.goal && this.carriesGoal()) {
             state.wg = Object.assign({}, this.goal);
         }
-        this.transport.broadcast('state', state);
+        if (this.flight && this.carries('fly1')) {
+            state.fm = this.flight;
+        }
+        if (this.poke && this.carries('poke1')) {
+            state.pk = Object.assign({}, this.poke);
+        }
     }
 
     /**
@@ -1717,6 +1735,44 @@ class LiveController extends Emitter {
         }
         this.goal = next;
         this.sendState();
+    }
+
+    /**
+     * How this person moves (sent with the own state, "fly1"): the controls' movement state; on the ground sends none.
+     *
+     * @param {string} movement 'walk', 'fly' or 'noclip'.
+     */
+    setFlight(movement) {
+        const next = movement === 'fly' || movement === 'noclip' ? movement : null;
+        if (next === this.flight) {
+            return;
+        }
+        this.flight = next;
+        this.sendState();
+    }
+
+    /**
+     * The last poke this person gave (sent with the own state, "poke1", VR avatar's poke.js): {p, at, d, s, n, b} as the
+     * codec takes it (statePoke), or null. The caller sends one at most every 250 ms.
+     *
+     * @param {Object|null} record The poke.
+     */
+    setPoke(record) {
+        this.poke = record ? {p: String(record.p), at: record.at.map((n) => Math.round(n * 100) / 100),
+            d: record.d.map((n) => Math.round(n * 100) / 100), s: Math.round(record.s), n: Math.max(0, Math.round(record.n)),
+            b: Math.max(-1, Math.min(9, Math.round(record.b)))} : null;
+        this.sendState();
+    }
+
+    /**
+     * Whether the transport carries a feature of the own state ("fly1", "poke1"); a transport without hasFeature
+     * carries everything.
+     *
+     * @param {string} name Feature name.
+     * @returns {boolean}
+     */
+    carries(name) {
+        return !!this.transport && (typeof this.transport.hasFeature !== 'function' || this.transport.hasFeature(name));
     }
 
     /**

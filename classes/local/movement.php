@@ -17,9 +17,11 @@
 namespace mod_vrroom\local;
 
 /**
- * How visitors may move in an activity's rooms: the activity's "Visitors may fly" setting (allowfly) and the graph's
- * own limit ("movement": walk, fly or noclip), as view.php and the viewer (runtime/builtin viewer.js movementLimit())
- * read them. Running is always allowed; it is the visitor's own choice (the user preference mod_vrroom_movement).
+ * How visitors may move in an activity's rooms: the activity's settings Running (allowrun), Flying (allowfly: walls,
+ * floors and ceilings stop the flier) and Flying through walls (allownoclip), capped by the graph's own limit
+ * ("movement": walk, fly or noclip), as view.php, config_builder and the viewer (runtime/builtin viewer.js
+ * movementAllowed()) read them. Walking is always allowed: a visitor needs one way to move. Which allowed mode a visitor
+ * uses is their own choice (the user preference mod_vrroom_movement).
  *
  * @package    mod_vrroom
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -29,25 +31,59 @@ final class movement {
     /** @var string[] The graph's movement limits, least first. */
     public const STATES = ['walk', 'fly', 'noclip'];
 
+    /** @var string[] The ways to move, in the order the Walk / Run / Fly button goes round them. */
+    public const MODES = ['walk', 'run', 'fly', 'noclip'];
+
     /**
-     * The most an activity allows: 'walk' with flying off, else the graph's own limit, else 'noclip' (flying through
-     * walls).
+     * The ways an activity lets visitors move, in MODES order: always 'walk'; 'run' with Running on; 'fly' with Flying on
+     * and a graph limit of fly or noclip (or none); 'noclip' with Flying through walls on and a graph limit of noclip (or
+     * none). A row from before allownoclip flies through walls as it flew.
      *
-     * @param \stdClass $vrroom The vrroom row (allowfly, graphjson).
-     * @return string 'walk', 'fly' or 'noclip'
+     * @param \stdClass $vrroom The vrroom row (allowrun, allowfly, allownoclip, graphjson).
+     * @return string[] Some of 'walk', 'run', 'fly', 'noclip'
      */
-    public static function most(\stdClass $vrroom): string {
-        if (empty($vrroom->allowfly ?? 1)) {
-            return 'walk';
-        }
+    public static function allowed(\stdClass $vrroom): array {
         $graph = json_decode((string)($vrroom->graphjson ?? ''), true);
         $limit = is_array($graph) ? ($graph['movement'] ?? null) : null;
-        return in_array($limit, self::STATES, true) ? $limit : 'noclip';
+        $cap = in_array($limit, self::STATES, true) ? array_search($limit, self::STATES, true) : 2;
+        $modes = ['walk'];
+        if (!empty($vrroom->allowrun ?? 1)) {
+            $modes[] = 'run';
+        }
+        if (!empty($vrroom->allowfly ?? 1) && $cap >= 1) {
+            $modes[] = 'fly';
+        }
+        if (!empty($vrroom->allownoclip ?? ($vrroom->allowfly ?? 1)) && $cap >= 2) {
+            $modes[] = 'noclip';
+        }
+        return $modes;
+    }
+
+    /**
+     * The moving settings of a restored activity, cleaned to 0 or 1; a backup made before a setting existed keeps how
+     * its activity moved: without allowfly an escape room walked only (unless its graph let it fly) and every other room
+     * flew through walls; without allownoclip both flights follow allowfly; without allowrun or allowpoke they are on.
+     *
+     * @param \stdClass $data The restored vrroom row (allowfly, allowrun, allownoclip, allowpoke, template, graphjson).
+     * @return void
+     */
+    public static function clean_restored(\stdClass $data): void {
+        if (isset($data->allowfly)) {
+            $data->allowfly = (int)!empty($data->allowfly);
+        } else {
+            $graph = json_decode((string)($data->graphjson ?? ''), true);
+            $graphflies = is_array($graph) && in_array($graph['movement'] ?? null, ['fly', 'noclip'], true);
+            $data->allowfly = (int)(($data->template ?? '') !== 'escape' || $graphflies);
+        }
+        $data->allowrun = (int)!empty($data->allowrun ?? 1);
+        $data->allownoclip = (int)!empty($data->allownoclip ?? $data->allowfly);
+        $data->allowpoke = (int)!empty($data->allowpoke ?? 1);
     }
 
     /**
      * What in an activity's graph a visitor flying through walls could get round: a time limit, and an exit (a
-     * "finish" action, as an escape room's door has). The settings form names them beside "Visitors may fly".
+     * "finish" action, as an escape room's door has). The settings form names them beside "Flying through walls", which
+     * is off by default when there are any.
      *
      * @param string|null $graphjson The activity's graph.
      * @param string $template The activity's template (an escape room always has an exit).

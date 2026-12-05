@@ -40,7 +40,7 @@ import {getString, getStrings} from 'core/str';
 import {setUserPreference} from 'core_user/repository';
 import {buildScene, DEG} from 'vrroomruntime_builtin/scenebuilder';
 import {VIEW_FAR_LEAST, viewDistance} from 'vrroomruntime_builtin/environment';
-import {attach} from 'vrroomruntime_builtin/controls';
+import {attach, movementAllowed} from 'vrroomruntime_builtin/controls';
 import {createGuide, placeOf as placeOfObjective, stationView, viewNear} from 'vrroomruntime_builtin/guide3d';
 import {createPanels} from 'vrroomruntime_builtin/panels';
 import {detect, createXr, createWristPanel} from 'vrroomruntime_builtin/xr';
@@ -570,11 +570,11 @@ const followActors = (live, creatures, sceneid) => (live && typeof live.on === '
  * The pace a visitor chose last time (the preference mod_vrroom_movement, in config.look.movement).
  *
  * @param {Object} [look] config.look
- * @returns {string} 'walk', 'run' or 'fly'
+ * @returns {string} 'walk', 'run', 'fly' or 'noclip'
  */
 const savedPace = (look) => {
     const pace = look && look.movement;
-    return ['walk', 'run', 'fly'].includes(pace) ? pace : 'walk';
+    return ['walk', 'run', 'fly', 'noclip'].includes(pace) ? pace : 'walk';
 };
 
 /**
@@ -668,6 +668,8 @@ const run = (p) => { // eslint-disable-line complexity
     const avatarOptions = (live) => ({
         live: live,
         camera: camera,
+        // How solid an avatar flying through walls looks, in percent (the site's setting; VR avatar's ghost).
+        ghostopacity: Number(p.config && p.config.ghostopacity) || 50,
         getRoomRoot: () => current.handle.root,
         getSceneId: () => current.doc.id,
         getGrip: (h) => (xrinput ? xrinput.getGrip(h) : null),
@@ -1896,35 +1898,17 @@ const run = (p) => { // eslint-disable-line complexity
         }
     };
 
-    // Movement: walk, fly, fly through walls (no-clip). The activity's "Visitors may fly" (allowfly 0: walking only), then
-    // its graph may set the most it allows ('movement': 'walk' | 'fly' | 'noclip'); without either, escape rooms walk only
-    // (a config from before allowfly) and every other room allows all three.
-    const movementLimit = () => {
-        const graph = p.config && p.config.graph && typeof p.config.graph === 'object' ? p.config.graph : {};
-        const states = ['walk', 'fly', 'noclip'];
-        if (p.config && p.config.allowfly !== undefined && Number(p.config.allowfly) === 0) {
-            return 'walk';
-        }
-        if (states.includes(graph.movement)) {
-            return graph.movement;
-        }
-        if (p.config && states.includes(p.config.movement)) {
-            return p.config.movement;
-        }
-        if (p.config && p.config.allowfly !== undefined) {
-            return 'noclip';
-        }
-        return p.config && p.config.template === 'escape' ? 'walk' : 'noclip';
-    };
-    controls.setAllowedMovement(movementLimit());
-    // The pace the visitor chose (walk, run or fly), kept as their preference mod_vrroom_movement for every VR room: run
-    // from the start, and fly again on arriving at a start point (placeAtSpawn) when the activity allows it.
-    const PACES = ['walk', 'run', 'fly'];
+    // Movement (0.2.6): walk always; run, fly (walls stop the flier) and fly through walls (noclip) as the activity allows.
+    controls.setAllowedPaces(movementAllowed(p.config));
+    // The pace the visitor chose (walk, run, fly or noclip), kept as their preference mod_vrroom_movement for every VR
+    // room: run from the start, and fly again on arriving at a start point (placeAtSpawn); one the activity does not
+    // allow becomes the nearest it does (controls nearestPace()).
+    const PACES = ['walk', 'run', 'fly', 'noclip'];
     let chosenpace = savedPace(config.look);
     /**
      * Remember the visitor's choice of pace (a guest's is kept for this page only).
      *
-     * @param {string} pace 'walk', 'run' or 'fly'.
+     * @param {string} pace 'walk', 'run', 'fly' or 'noclip'.
      */
     const rememberPace = (pace) => {
         if (!PACES.includes(pace) || pace === chosenpace) {
@@ -1935,7 +1919,7 @@ const run = (p) => { // eslint-disable-line complexity
     };
     /** After arriving at a start point on the screen: back to the chosen pace (taking off again for fly). */
     resumePace = () => {
-        if (!isPanorama() && controls.getPace() !== chosenpace) {
+        if (!isPanorama() && controls.getPace() !== controls.nearestPace(chosenpace)) {
             controls.setPace(chosenpace);
         }
     };
@@ -1979,12 +1963,16 @@ const run = (p) => { // eslint-disable-line complexity
      * peers and tests).
      *
      * @param {string} state 'walk', 'fly' or 'noclip'.
-     * @param {string} [pace] 'walk', 'run' or 'fly'.
+     * @param {string} [pace] 'walk', 'run', 'fly' or 'noclip' (while flying, the state).
      */
     const showMovement = (state, pace = controls.getPace()) => {
         root.dataset.vrroomMovement = state;
         root.dataset.vrroomPace = pace;
         const flying = state !== 'walk';
+        // The others see how one flies (VR avatar's cape and ghost).
+        if (p.live && typeof p.live.setFlight === 'function') {
+            p.live.setFlight(state);
+        }
         // The word and picture: the state while flying, else the pace on foot.
         const shown = flying ? state : pace;
         if (flypad) {
@@ -2000,9 +1988,7 @@ const run = (p) => { // eslint-disable-line complexity
                 if (flystate) {
                     flystate.textContent = word;
                 }
-                const next = controls.nextPace();
-                const flight = controls.getAllowedMovement().includes('noclip') ? 'noclip' : 'fly';
-                return getString(ACTIONWORDS[next === 'fly' ? flight : next] || 'movetowalk', 'vrroomruntime_builtin');
+                return getString(ACTIONWORDS[controls.nextPace()] || 'movetowalk', 'vrroomruntime_builtin');
             }).then((action) => {
                 if (flyaction) {
                     flyaction.textContent = action;
@@ -2017,7 +2003,7 @@ const run = (p) => { // eslint-disable-line complexity
             flyhint = null;
         }
     };
-    // The pace button shows in every walkable room: walk and run always, fly when the activity allows it.
+    // The pace button shows in every walkable room, going round the ways the activity allows (walk always).
     const updateFlyToggle = () => {
         if (flytoggle) {
             flytoggle.classList.toggle('d-none', isPanorama());
@@ -2045,13 +2031,16 @@ const run = (p) => { // eslint-disable-line complexity
         }
         fadeAround(() => placeAtSpawn(null));
     };
-    /** VR: the B / Y button flies (the most the activity allows) or lands, settling on the floor below. */
+    /**
+     * VR: the B / Y button goes round the flights the activity allows as F does (fly, then fly through walls), then lands,
+     * settling on the floor below.
+     */
     const vrFlyToggle = () => {
-        if (controls.getMovement() === 'walk') {
-            const allowed = controls.getAllowedMovement();
+        const next = controls.nextFlight();
+        if (next !== 'walk') {
             // Remembered only when it took off (a walking-only activity keeps the visitor walking, and their choice).
-            if (controls.setMovement(allowed.includes('noclip') ? 'noclip' : 'fly', false) !== 'walk') {
-                rememberPace('fly');
+            if (controls.setMovement(next, false) !== 'walk') {
+                rememberPace(next);
             }
             return;
         }
@@ -2074,7 +2063,8 @@ const run = (p) => { // eslint-disable-line complexity
     };
     // The chosen pace from the start: running at once; flying once the visitor is at a start point.
     const startPace = () => {
-        if (chosenpace === 'run') {
+        // A flight the activity does not allow, or running where it is off, becomes the nearest it allows.
+        if (controls.nearestPace(chosenpace) === 'run') {
             controls.setPace('run');
         }
     };
@@ -2635,7 +2625,7 @@ const run = (p) => { // eslint-disable-line complexity
     director.arrive();
     // A visitor who chose to fly takes off once the opening sweep (if any) is over.
     const flyWhenSettled = () => {
-        if (stopped || chosenpace !== 'fly') {
+        if (stopped || (chosenpace !== 'fly' && chosenpace !== 'noclip')) {
             return;
         }
         if (typeof director.isSweeping === 'function' && director.isSweeping()) {

@@ -62,7 +62,7 @@ function vrroom_user_preferences(): array {
             'type' => PARAM_ALPHA,
             'null' => NULL_NOT_ALLOWED,
             'default' => 'walk',
-            'choices' => ['walk', 'run', 'fly'],
+            'choices' => ['walk', 'run', 'fly', 'noclip'],
             'permissioncallback' => [core_user::class, 'is_current_user'],
         ],
     ];

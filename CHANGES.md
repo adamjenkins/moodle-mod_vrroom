@@ -6,9 +6,14 @@ Needs Moodle 5.3 (5.3.0 or later); Moodle 5.2 is no longer supported. Shared wor
 
 ### New and changed
 
-- **Run and fly.** R toggles running, F toggles flying, and the HUD's Walk / Run / Fly button goes round the three; the
-  pace is kept for every VR room. A new setting, Flying ("Visitors may fly, also through walls"), is off for a new
-  escape room.
+- **Walk, run, fly, and fly through walls.** R toggles running, F flies (walls stop you), then flies through walls, then
+  lands, and the HUD's Walk / Run / Fly button goes round them all; the choice is kept for every VR room. Three new
+  settings, Running, Flying and Flying through walls, say which a room allows (walking always is). Flying through walls
+  is off by default in an escape room, or where the tasks have an exit or a time limit. Activities from before keep how
+  they moved: where flying was allowed, both kinds of flying are.
+- **Avatars react to pokes** is a new setting, on by default, for VR avatar's pokes.
+- **Ghost opacity when flying through walls** (site administration, VR room settings): how see-through an avatar is
+  while its visitor flies through walls, 50% by default.
 - **Things that fall, roll, stack and can be pushed**, at true size down to rods 1 cm across.
 - **Carrying**: pick things up, carry them, turn them about every axis, hold them nearer, further, higher or lower, put
   them down as held, drop, push or throw them, fill a bucket at a tap and pour it. Every action has a key (X picks up
@@ -69,9 +74,9 @@ Needs Moodle 5.3 (5.3.0 or later); Moodle 5.2 is no longer supported. Shared wor
 - **Start-up:** the room editor now fetches its 15 parts separately when opened. Measured, they arrive within 0.1 to 0.2
   s of each other, and the editor is ready in about 5.5 s on the test server, as before; a room starts in 2 to 3 s
   (0.2.2: 3.5 to 3.9 s), and other pages carry 2.7 MB less JavaScript.
-- **A rare automated-test failure is Moodle's, not VR room's:** on Moodle 5.3 a page's first load right after the test
-  site is reset can fail now and then, which stops one test; run alone, it passes. Part of it is Moodle's MDL-90681,
-  fixed in Moodle 5.3.2.
+- **A rare automated-test failure comes from Moodle itself:** right after the test site is reset, a page's first load
+  can fail now and then, which stops one test; run alone, it passes. Part of it is a Moodle core bug, MDL-90681, fixed
+  in Moodle 5.3.2 and 5.2.6, so sites on older 5.3 builds may still see it. The rest is under investigation.
 - **On the terrace garden's upper terrace**, the place to stand up from the east bench's last seat is reached only along
   a very narrow strip, so a click on that seat may not walk you there; walk up to it first.
 - **Two rooms keep their 0.2.2 walkable floors**: the lecture hall and the terrace garden were not rebuilt in time;

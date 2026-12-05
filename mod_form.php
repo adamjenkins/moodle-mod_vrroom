@@ -440,6 +440,10 @@ class mod_vrroom_mod_form extends moodleform_mod {
         $mform->setDefault('livedance', 1);
         $mform->addHelpButton('livedance', 'livedance', 'vrroom');
         $mform->hideIf('livedance', 'livemode', 'eq', live_settings::MODE_OFF);
+        // Pokes reach the room's characters when alone too, so this is not hidden with the live room off.
+        $mform->addElement('advcheckbox', 'allowpoke', get_string('allowpoke', 'vrroom'), get_string('allowpoke_label', 'vrroom'));
+        $mform->setDefault('allowpoke', 1);
+        $mform->addHelpButton('allowpoke', 'allowpoke', 'vrroom');
         foreach (array_diff(array_keys(runtime_registry::get_all()), $livecapable) as $other) {
             $mform->hideIf('livemode', 'runtime', 'eq', $other);
             $mform->hideIf('liverooms', 'runtime', 'eq', $other);
@@ -491,27 +495,31 @@ class mod_vrroom_mod_form extends moodleform_mod {
     }
 
     /**
-     * "Visitors may fly", on by default (off for an escape room, which always has an exit), with a note when the
-     * activity's graph has a time limit or an exit a visitor could fly to through the walls.
+     * How visitors may move besides walking, which is always allowed: Running and Flying (walls stop the flier), on by
+     * default, and Flying through walls, on by default unless the activity has an exit or a time limit a visitor could
+     * get round through the walls (an escape room always has an exit), with a note saying which.
      *
      * @param \MoodleQuickForm $mform The form.
      * @param string|null $template The template shown.
      * @return void
      */
     protected function define_flying(\MoodleQuickForm $mform, ?string $template): void {
-        $mform->addElement('advcheckbox', 'allowfly', get_string('allowfly', 'vrroom'), get_string('allowfly_label', 'vrroom'));
-        $default = $template === 'escape' ? 0 : 1;
-        $mform->setDefault('allowfly', $default);
-        // The reload that changed the template posts the whole form, and a posted value beats a default: show the new
-        // template's own (an escape room is made with flying off). A later save posts what the teacher then chose.
-        $shown = optional_param('vrroom_formtemplate', '', PARAM_PLUGIN);
-        // PARAM_RAW: a submit button, only whether it was sent counts (PARAM_INT would clean its label to 0).
-        if (optional_param('vrroom_choosetemplate', '', PARAM_RAW) !== '' && $shown !== '' && $shown !== $template) {
-            $mform->setConstant('allowfly', $default);
-        }
-        $mform->addHelpButton('allowfly', 'allowfly', 'vrroom');
         $graphjson = $this->_instance ? (string)($this->current->graphjson ?? '') : '';
         $reasons = movement::graph_reasons($graphjson, (string)$template);
+        $defaults = ['allowrun' => 1, 'allowfly' => 1, 'allownoclip' => $reasons ? 0 : 1];
+        // The reload that changed the template posts the whole form, and a posted value beats a default: show the new
+        // template's own (an escape room is made without flying through walls). A later save posts what the teacher chose.
+        $shown = optional_param('vrroom_formtemplate', '', PARAM_PLUGIN);
+        // PARAM_RAW: a submit button, only whether it was sent counts (PARAM_INT would clean its label to 0).
+        $switched = optional_param('vrroom_choosetemplate', '', PARAM_RAW) !== '' && $shown !== '' && $shown !== $template;
+        foreach ($defaults as $name => $default) {
+            $mform->addElement('advcheckbox', $name, get_string($name, 'vrroom'), get_string($name . '_label', 'vrroom'));
+            $mform->setDefault($name, $default);
+            if ($switched) {
+                $mform->setConstant($name, $default);
+            }
+            $mform->addHelpButton($name, $name, 'vrroom');
+        }
         if ($reasons) {
             $mform->addElement('static', 'allowflywarning', '', \html_writer::div(
                 s(get_string('allowflywarning_' . implode('', $reasons), 'vrroom')),

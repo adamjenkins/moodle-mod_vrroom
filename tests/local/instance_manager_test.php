@@ -109,7 +109,8 @@ final class instance_manager_test extends \advanced_testcase {
     }
 
     /**
-     * Flying, when the caller does not say: the template's default (an escape room walks only); when it does, as asked.
+     * Moving, when the caller does not say: running, flying and pokes on, flying through walls on except for an escape
+     * room; when it does, as asked.
      *
      * @return void
      */
@@ -121,10 +122,14 @@ final class instance_manager_test extends \advanced_testcase {
         $escape = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id, 'template' => 'escape']);
         $blank = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id, 'template' => 'blank']);
         $asked = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id, 'template' => 'escape',
-            'allowfly' => 1]);
-        $this->assertEquals(0, $DB->get_field('vrroom', 'allowfly', ['id' => $escape->id]));
-        $this->assertEquals(1, $DB->get_field('vrroom', 'allowfly', ['id' => $blank->id]));
-        $this->assertEquals(1, $DB->get_field('vrroom', 'allowfly', ['id' => $asked->id]));
+            'allownoclip' => 1, 'allowrun' => 0, 'allowpoke' => 0]);
+        $fields = 'allowrun, allowfly, allownoclip, allowpoke';
+        $this->assertEquals((object)['allowrun' => 1, 'allowfly' => 1, 'allownoclip' => 0, 'allowpoke' => 1],
+            $DB->get_record('vrroom', ['id' => $escape->id], $fields));
+        $this->assertEquals((object)['allowrun' => 1, 'allowfly' => 1, 'allownoclip' => 1, 'allowpoke' => 1],
+            $DB->get_record('vrroom', ['id' => $blank->id], $fields));
+        $this->assertEquals((object)['allowrun' => 0, 'allowfly' => 1, 'allownoclip' => 1, 'allowpoke' => 0],
+            $DB->get_record('vrroom', ['id' => $asked->id], $fields));
     }
 
     /**
@@ -559,7 +564,8 @@ final class instance_manager_test extends \advanced_testcase {
     }
 
     /**
-     * "Visitors may fly" is on by default, saved as 0 or 1 on update, and kept by an update without it.
+     * Flying is on by default, saved as 0 or 1 on update, and kept by an update without it; flying through walls is
+     * a setting of its own.
      */
     public function test_allowfly_saved(): void {
         global $DB;
@@ -569,7 +575,7 @@ final class instance_manager_test extends \advanced_testcase {
         $module = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id, 'stationtitles' => 'Vase']);
         $vrroom = $DB->get_record('vrroom', ['id' => $module->id], '*', MUST_EXIST);
         $this->assertEquals(1, $vrroom->allowfly);
-        $this->assertSame('noclip', movement::most($vrroom));
+        $this->assertSame(['walk', 'run', 'fly', 'noclip'], movement::allowed($vrroom));
 
         $cm = get_coursemodule_from_instance('vrroom', $vrroom->id, $course->id, false, MUST_EXIST);
         $data = self::form_data_for_update($vrroom, $cm);
@@ -577,7 +583,7 @@ final class instance_manager_test extends \advanced_testcase {
         instance_manager::update_instance($data);
         $vrroom = $DB->get_record('vrroom', ['id' => $vrroom->id], '*', MUST_EXIST);
         $this->assertEquals(0, $vrroom->allowfly);
-        $this->assertSame('walk', movement::most($vrroom));
+        $this->assertSame(['walk', 'run', 'noclip'], movement::allowed($vrroom));
 
         // Without the field (an update from elsewhere) the stored value stays.
         $data = self::form_data_for_update($vrroom, $cm);

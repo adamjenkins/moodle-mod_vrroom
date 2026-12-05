@@ -40,9 +40,11 @@
  * a spot a person fits, else onHome. The position is always the feet (eye height below the eye).
  *
  * The pace (0.2.6) is what a visitor chooses: 'walk' (WALK m/s, Shift doubles it), 'run' (always RUN times as fast,
- * Shift adds RUNBOOST; click-to-walk routes go twice as fast) or 'fly' (the most flight the activity allows: through
- * walls when it allows that, else with walls). R toggles running (landing first when flying), F toggles flying (back
- * to the pace on foot it left), and the HUD button goes round walk, run, fly (cyclePace). onMovement(state, pace)
+ * Shift adds RUNBOOST; click-to-walk routes go twice as fast), 'fly' (walls stop the flier) or 'noclip' (flying through
+ * walls). The activity allows walk always and the others as its settings say (setAllowedPaces); a pace it does not
+ * allow becomes the nearest one it does (nearestPace). R toggles running (landing first when flying), F goes round the
+ * flights allowed and then lands (back to the pace on foot it left), and the HUD button goes round every pace allowed
+ * (cyclePace). onMovement(state, pace)
  * is told of every change; onPaceChosen(pace) only of the visitor's own choices (keys, the HUD button), so the viewer
  * remembers those as the user's preference and not a landing at a start point.
  *
@@ -162,7 +164,10 @@ const RUN = 2;
 /** @var {number} Shift while running: a further factor (7.5 m/s, under the live snap speed of 8 m/s). */
 const RUNBOOST = 1.5;
 /** @var {string[]} The paces a visitor chooses from, in the HUD button's order. */
-const PACES = ['walk', 'run', 'fly'];
+const PACES = ['walk', 'run', 'fly', 'noclip'];
+/** @var {Object} For each pace, the paces to try when the activity does not allow it, nearest first. */
+const NEAREST = {walk: ['walk'], run: ['run', 'walk'], fly: ['fly', 'noclip', 'run', 'walk'],
+    noclip: ['noclip', 'fly', 'run', 'walk']};
 /** @var {number} How far no-clip flight may leave the room's bounds on x and z (m). */
 const NOCLIP_GROW = 50;
 /** @var {number[]} Lowest and highest feet height of no-clip flight (m). */
@@ -281,6 +286,36 @@ export const motionLookAvailable = () => {
 };
 
 /**
+ * The ways an activity lets visitors move (0.2.6): config.movement {run, fly, noclip} (the settings Running, Flying and
+ * Flying through walls, capped on the server by the graph's limit), else, from a config before them, allowfly (0:
+ * walking and running only, else both flights) or an escape room walking only; then the graph's own limit ('movement':
+ * 'walk' | 'fly' | 'noclip') caps the flights. Walking is always allowed.
+ *
+ * @param {Object} config The launch config.
+ * @returns {string[]} Some of 'walk', 'run', 'fly', 'noclip', in that order
+ */
+export const movementAllowed = (config) => {
+    const c = config || {};
+    const graph = c.graph && typeof c.graph === 'object' ? c.graph : {};
+    const states = ['walk', 'fly', 'noclip'];
+    let modes;
+    if (c.movement && typeof c.movement === 'object') {
+        modes = ['walk'].concat(['run', 'fly', 'noclip'].filter((mode) => !!c.movement[mode]));
+    } else {
+        let most = c.template === 'escape' ? 'walk' : 'noclip';
+        if (c.allowfly !== undefined) {
+            most = Number(c.allowfly) === 0 ? 'walk' : 'noclip';
+        }
+        if (states.includes(c.movement)) {
+            most = c.movement;
+        }
+        modes = ['walk', 'run'].concat(states.slice(1, states.indexOf(most) + 1));
+    }
+    const cap = states.includes(graph.movement) ? states.indexOf(graph.movement) : 2;
+    return modes.filter((mode) => !states.includes(mode) || states.indexOf(mode) <= cap);
+};
+
+/**
  * Attach controls to a camera and canvas.
  *
  * Options: bounds {min, max}; eyeHeight (default 1.6); stick (HTMLElement of the virtual stick);
@@ -393,6 +428,8 @@ export const attach = (camera, canvas, options = {}) => {
     // Movement state, the states allowed, the touch up/down input and a running settle after flight.
     let movement = 'walk';
     let allowed = MOVEMENTS.slice();
+    // Whether the activity allows running (setAllowedPaces).
+    let runallowed = true;
     // Running (the pace on foot): kept while flying, so landing goes back to it.
     let run = false;
     let flyrise = 0;
@@ -1267,38 +1304,49 @@ export const attach = (camera, canvas, options = {}) => {
     };
 
     /**
-     * The pace: 'fly' while flying, else 'run' or 'walk'.
+     * The pace: the flight while flying ('fly' or 'noclip'), else 'run' or 'walk'.
      *
      * @returns {string}
      */
     const groundPace = () => (run ? 'run' : 'walk');
-    const getPace = () => (movement === 'walk' ? groundPace() : 'fly');
+    const getPace = () => (movement === 'walk' ? groundPace() : movement);
 
     /**
-     * The flight a pace of 'fly' means here: through walls when allowed, else with walls; '' when no flight is.
+     * Whether the activity allows a pace here: walk always; run when allowed; a flight when allowed and walking is on
+     * (not a 360° photo).
      *
+     * @param {string} pace
+     * @returns {boolean}
+     */
+    const paceAllowed = (pace) => pace === 'walk' || (pace === 'run' && runallowed)
+        || ((pace === 'fly' || pace === 'noclip') && allowed.includes(pace) && walk);
+
+    /**
+     * The nearest pace the activity allows: the pace itself, else the other flight, else running, else walking.
+     *
+     * @param {string} pace 'walk', 'run', 'fly' or 'noclip' (anything else: walk).
      * @returns {string}
      */
-    const flight = () => ['noclip', 'fly'].find((state) => allowed.includes(state)) || '';
+    const nearestPace = (pace) => (NEAREST[pace] || NEAREST.walk).find(paceAllowed) || 'walk';
 
     /**
-     * Choose a pace. 'fly' when the activity allows no flight (or walking is off) changes nothing.
+     * Take a pace, or the nearest one the activity allows (a flight from walking or the other flight; on foot, landing
+     * first when flying).
      *
-     * @param {string} pace 'walk', 'run' or 'fly'.
+     * @param {string} pace 'walk', 'run', 'fly' or 'noclip'.
      * @returns {string} the pace now
      */
     const setPace = (pace) => {
-        if (pace === 'fly') {
-            if (flight() && walk && movement === 'walk') {
-                setMovement(flight());
-            }
-            return getPace();
-        }
         if (!PACES.includes(pace)) {
             return getPace();
         }
-        const changed = run !== (pace === 'run');
-        run = pace === 'run';
+        const next = nearestPace(pace);
+        if (next === 'fly' || next === 'noclip') {
+            setMovement(next);
+            return getPace();
+        }
+        const changed = run !== (next === 'run');
+        run = next === 'run';
         if (movement !== 'walk') {
             setMovement('walk');
         } else if (changed) {
@@ -1309,27 +1357,41 @@ export const attach = (camera, canvas, options = {}) => {
 
     /**
      * The visitor chooses a pace (a key, the HUD button): options.onPaceChosen(pace) is told first, so a landing that
-     * finds no floor and goes back to the start point already knows the new choice; a 'fly' the activity does not
-     * allow is not told.
+     * finds no floor and goes back to the start point already knows the new choice. A pace the activity does not allow
+     * changes nothing and is not told.
      *
-     * @param {string} pace 'walk', 'run' or 'fly'.
+     * @param {string} pace 'walk', 'run', 'fly' or 'noclip'.
      * @returns {string} the pace now
      */
     const choosePace = (pace) => {
-        if ((pace !== 'fly' || (flight() && walk)) && typeof options.onPaceChosen === 'function') {
+        if (!paceAllowed(pace)) {
+            return getPace();
+        }
+        if (typeof options.onPaceChosen === 'function') {
             options.onPaceChosen(pace);
         }
         return setPace(pace);
     };
 
     /**
-     * The pace after this one in the HUD button's round (fly only when the activity allows it).
+     * The pace after this one in the HUD button's round: walk, run, fly, noclip, the ones allowed only.
      *
      * @returns {string}
      */
     const nextPace = () => {
-        const list = PACES.filter((p) => p !== 'fly' || (flight() && walk));
+        const list = PACES.filter(paceAllowed);
         return list[(list.indexOf(getPace()) + 1) % list.length] || 'walk';
+    };
+
+    /**
+     * Where F (and a headset's B or Y) goes next: from the ground the first flight allowed, from a flight the next one
+     * allowed, after the last back on foot ('walk' stands for landing; the pace on foot is kept).
+     *
+     * @returns {string} 'fly', 'noclip' or 'walk'
+     */
+    const nextFlight = () => {
+        const flights = ['fly', 'noclip'].filter(paceAllowed);
+        return flights[flights.indexOf(movement) + 1] || 'walk';
     };
 
     /**
@@ -2481,13 +2543,17 @@ export const attach = (camera, canvas, options = {}) => {
         if (e.code === 'KeyG') {
             const next = nextMovement();
             if (typeof options.onPaceChosen === 'function') {
-                options.onPaceChosen(next === 'walk' ? groundPace() : 'fly');
+                options.onPaceChosen(next === 'walk' ? groundPace() : next);
             }
             setMovement(next);
         } else if (e.code === 'KeyR') {
             choosePace(getPace() === 'run' ? 'walk' : 'run');
         } else if (e.code === 'KeyF') {
-            choosePace(movement === 'walk' ? 'fly' : groundPace());
+            const next = nextFlight();
+            // On the ground with no flight allowed, F does nothing.
+            if (next !== 'walk' || movement !== 'walk') {
+                choosePace(next === 'walk' ? groundPace() : next);
+            }
         } else {
             return false;
         }
@@ -3545,10 +3611,10 @@ export const attach = (camera, canvas, options = {}) => {
         },
 
         /**
-         * Choose a pace (see setPace): 'fly' takes off with the most flight the activity allows, 'walk' and 'run'
-         * land first when flying.
+         * Take a pace (see setPace), or the nearest the activity allows: 'fly' and 'noclip' take off (or switch flight),
+         * 'walk' and 'run' land first when flying.
          *
-         * @param {string} pace 'walk', 'run' or 'fly'.
+         * @param {string} pace 'walk', 'run', 'fly' or 'noclip'.
          * @returns {string} the pace now
          */
         setPace(pace) {
@@ -3556,7 +3622,8 @@ export const attach = (camera, canvas, options = {}) => {
         },
 
         /**
-         * Go to the next pace (what the HUD button does): walk, run, fly (when allowed), walk; the visitor's choice
+         * Go to the next pace (what the HUD button does): walk, run, fly, fly through walls, the allowed ones; the
+         * visitor's choice
          * (options.onPaceChosen).
          *
          * @returns {string} the pace now
@@ -3584,7 +3651,8 @@ export const attach = (camera, canvas, options = {}) => {
         },
 
         /**
-         * Which states the activity allows: 'walk' (walking only), 'fly' (walk and fly) or 'noclip' (all).
+         * Which states the activity allows: 'walk' (walking only), 'fly' (walk and fly) or 'noclip' (all). Running is
+         * left as it was (setAllowedPaces sets it too).
          *
          * @param {string} most The most allowed state; anything else counts as 'noclip'.
          */
@@ -3592,8 +3660,47 @@ export const attach = (camera, canvas, options = {}) => {
             const at = MOVEMENTS.indexOf(most);
             allowed = MOVEMENTS.slice(0, at < 0 ? MOVEMENTS.length : at + 1);
             if (!allowed.includes(movement)) {
-                setMovement('walk');
+                setPace(movement);
             }
+        },
+
+        /**
+         * Which paces the activity allows (0.2.6, movementAllowed() of the launch config): walk always, and any of 'run', 'fly'
+         * (walls stop the flier) and 'noclip' (through walls). A pace now taken that is no longer allowed becomes the
+         * nearest one that is.
+         *
+         * @param {string[]} paces The paces allowed.
+         */
+        setAllowedPaces(paces) {
+            const list = Array.isArray(paces) ? paces : [];
+            runallowed = list.includes('run');
+            allowed = MOVEMENTS.filter((state) => state === 'walk' || list.includes(state));
+            if (!paceAllowed(getPace())) {
+                setPace(getPace());
+            } else if (run && !runallowed) {
+                // Flying, with running kept for landing: land walking.
+                run = false;
+                tell();
+            }
+        },
+
+        /**
+         * The nearest pace the activity allows (the remembered pace at the start).
+         *
+         * @param {string} pace 'walk', 'run', 'fly' or 'noclip'.
+         * @returns {string}
+         */
+        nearestPace(pace) {
+            return nearestPace(pace);
+        },
+
+        /**
+         * Where F, or a headset's B or Y, goes next: 'fly', 'noclip', or 'walk' to land.
+         *
+         * @returns {string}
+         */
+        nextFlight() {
+            return nextFlight();
         },
 
         /**

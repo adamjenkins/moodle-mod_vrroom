@@ -119,6 +119,14 @@ if ($ADMIN->fulltree) {
         \mod_vrroom\local\panorama::DEFAULT_MOBILE_WIDTH,
         PARAM_INT
     ));
+    // How solid an avatar flying through walls looks (VR avatar's ghost), in percent: 30 to 90, the owner's 50 by default.
+    $settings->add(new admin_setting_configselect(
+        'mod_vrroom/ghostopacity',
+        new lang_string('ghostopacity', 'mod_vrroom'),
+        new lang_string('ghostopacity_desc', 'mod_vrroom'),
+        50,
+        array_combine(range(30, 90, 10), array_map(fn(int $percent) => $percent . '%', range(30, 90, 10)))
+    ));
 }
 $ADMIN->add('modvrroomfolder', $settings);
 // The site's library of room packages (.vrpack): upload, list, remove.

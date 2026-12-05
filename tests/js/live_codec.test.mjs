@@ -209,6 +209,38 @@ test('state round trip and validation', () => {
     assert.equal(decode('state', JSON.stringify(Object.assign(state(), {pad: 'x'.repeat(LIMITS.state)}))), null);
 });
 
+test('fly1 and poke1: how one flies, and the last poke, are kept when valid and left out otherwise', () => {
+    const round = (extra) => decode('state', encode('state', Object.assign(state(), extra)));
+    assert.equal(round({fm: 'fly'}).fm, 'fly');
+    assert.equal(round({fm: 'noclip'}).fm, 'noclip');
+    ['walk', 'through', '', 1, null].forEach((fm) => assert.equal(round({fm: fm}).fm, undefined, `fm ${fm}`));
+    const pk = {p: 'peer-7', at: [0.123, 1.456, -0.2], d: [0, 0, -1], s: 1764900000000, n: 3, b: 2};
+    assert.deepEqual(round({pk: pk}).pk, {p: 'peer-7', at: [0.12, 1.46, -0.2], d: [0, 0, -1], s: 1764900000000, n: 3,
+        b: 2});
+    assert.equal(round({pk: Object.assign({}, pk, {p: 'c:cook.sam', b: -1})}).pk.p, 'c:cook.sam');
+    [
+        {p: 'bad id!'},
+        {p: 'c:'},
+        {at: [0, 4, 0]},
+        {at: [0, 1]},
+        {d: [0, 0, -1.5]},
+        {s: 0},
+        {n: -1},
+        {b: 10},
+        {b: -2},
+    ].forEach((bad, i) => assert.equal(round({pk: Object.assign({}, pk, bad)}).pk, undefined, `poke case ${i}`));
+    // A state too large with every id at its longest loses the poke, then its last exhibit, never the whole state.
+    const id = 'x'.repeat(64);
+    const longest = Object.assign(state({sc: 'a'.repeat(36)}), {sl: {s: id, p: 999}, hd: true,
+        qa: {f: id, q: 1, n: 2147483647, lo: id}, dn: {m: 'a'.repeat(24), s: 1764900000000, n: 2147483647},
+        wg: {x: -9999.99, z: -9999.99}, fm: 'noclip', ex: [{i: id, n: 2147483647, t: [3599.99, -15.5, 1795850000000],
+            l: 255, h: 2, m: 1}], pk: Object.assign({}, pk, {p: 'c:' + 'x'.repeat(64)})});
+    const kept = JSON.parse(encode('state', longest));
+    assert.equal(kept.pk, undefined);
+    assert.equal(kept.fm, 'noclip');
+    assert.equal(kept.hd, true);
+});
+
 test('actors1: valid actors are kept, rounded; bad ones are left out; six cats fit in a pose', () => {
     const cat = (k, x) => [k, x + 0.123456, 0, -1.987654, 45, 6];
     const sent = decode('pose', encode('pose', pose({a: [cat('cat', 1), cat('cat-2', 2), ['Bad Key', 0, 0, 0, 0, 0],
