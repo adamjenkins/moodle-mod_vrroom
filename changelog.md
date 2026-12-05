@@ -201,6 +201,11 @@ JavaScript; `vrroomruntime_builtin` 2026120201). The release string is unchanged
   "press the plate" task can be made.
 
 ### Fixed
+- Room editor: a photo room's details showed the placeholder "360° photo" for every photo, because the inspector read
+  `asset.variants.mobile`, which `editor_manager::list_assets()` never sent. Assets now carry `previewurl` (the phone
+  copy, or the photo itself when it is no wider than `panomobilewidth`; none for a wider photo without copies), which
+  the inspector and the outline use. Test `editor_manager_test::test_panorama_preview_url` (failed before the fix:
+  `'' ends with "/mod_vrroom/assets/1/variants/mobile.jpg"`).
 - 360° photo: mipmapped (`LinearMipmapLinearFilter`, anisotropy 4) in `environment.js` `buildPanorama()`; without
   mipmaps it shimmered where minified (towards the poles, in a headset). Node test in
   `panorama_environment.test.mjs` (unfixed: "mipmaps are generated", false).

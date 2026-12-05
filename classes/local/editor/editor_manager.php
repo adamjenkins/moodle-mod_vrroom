@@ -1157,7 +1157,7 @@ final class editor_manager {
      *
      * @param \context_module $context The module context.
      * @return array[] Each ['area', 'itemid', 'filepath', 'filename', 'url', 'mimetype', 'kind', 'filesize'],
-     *     plus 'panorama' => true for a 360° photo.
+     *     plus 'panorama' => true for a 360° photo, and its 'previewurl' (panorama_preview()) when it has one.
      */
     public static function list_assets(\context_module $context): array {
         $fs = get_file_storage();
@@ -1183,11 +1183,35 @@ final class editor_manager {
                             || panorama::has_ratio($file))
                 ) {
                     $entry['panorama'] = true;
+                    $preview = self::panorama_preview($file);
+                    if ($preview !== null) {
+                        $entry['previewurl'] = $preview;
+                    }
                 }
                 $assets[] = $entry;
             }
         }
         return $assets;
+    }
+
+    /**
+     * A picture of a 360° photo small enough for a page (the details panel shows it): its phone-sized copy, or the photo
+     * itself when it is no wider than that copy would be (no copy is made then); null for a wider photo without copies.
+     *
+     * @param \stored_file $file The photo.
+     * @return string|null
+     */
+    private static function panorama_preview(\stored_file $file): ?string {
+        $mobile = panorama::find_variants($file)['mobile'];
+        if ($mobile === null) {
+            $info = panorama::image_info($file);
+            if (!is_array($info) || (int)$info['width'] > panorama::mobile_width()) {
+                return null;
+            }
+            $mobile = $file;
+        }
+        return \moodle_url::make_pluginfile_url($mobile->get_contextid(), 'mod_vrroom', $mobile->get_filearea(),
+            $mobile->get_itemid(), $mobile->get_filepath(), $mobile->get_filename())->out(false);
     }
 
     /**

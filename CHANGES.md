@@ -62,6 +62,8 @@ Needs Moodle 5.3 (5.3.0 or later); Moodle 5.2 is no longer supported. Shared wor
 - The built-in viewer and the four templates have their own icons on the Plugins overview page.
 - **The room editor**: its toolbar stays on one row (the photo editor's extra Add buttons go in its More menu when
   they would not fit), and in a photo room the details are under the photo, which gets the editor's whole width.
+- **The room editor shows the 360° photo** in a photo room's details (it showed a grey "360° photo" box for every
+  photo).
 
 ### Known gaps
 
@@ -83,6 +85,8 @@ Needs Moodle 5.3 (5.3.0 or later); Moodle 5.2 is no longer supported. Shared wor
   their small notches round posts and furniture edges are still there.
 - **Some new motion has only been checked in tests**: crossed ankles and other fidgets in the lap, and glances between
   people in a live room, were not yet seen in a real room.
+- **On a phone, the room editor's toolbar takes two or three rows**, so the photo starts below the first screen;
+  scroll down to it.
 
 ## 0.2.5 (2026-12-02) — BETA
 

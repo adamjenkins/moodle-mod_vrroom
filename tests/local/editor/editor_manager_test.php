@@ -1042,6 +1042,30 @@ final class editor_manager_test extends \advanced_testcase {
     }
 
     /**
+     * A 360° photo in the editor's file list carries a picture the details panel can show: its phone-sized copy, or
+     * the photo itself when it is no wider than that copy would be (no copy is made then). A wider photo without
+     * copies gets none (too large for a page to load). Before, no photo had one, and the panel showed a placeholder.
+     */
+    public function test_panorama_preview_url(): void {
+        $fx = $this->setup_activity();
+        set_config('panodesktopwidth', 1536, 'mod_vrroom');
+        set_config('panomobilewidth', 1024, 'mod_vrroom');
+        $wide = self::store_file($fx->context, 'assets', 1, 'yard.jpg', 'mod_vrroom', panorama_test_image::make(2048, 1024));
+        $this->assertSame(['desktop', 'mobile'], panorama::make_variants($wide));
+        $small = self::store_file($fx->context, 'environment', 2, 'venice.jpg', 'mod_vrroom',
+            panorama_test_image::make(1024, 512));
+        $this->assertSame([], panorama::make_variants($small));
+        self::store_file($fx->context, 'assets', 3, 'band.png', 'mod_vrroom', panorama_test_image::make(1600, 400, 'png'));
+        self::store_file($fx->context, 'assets', 4, 'map.png', 'mod_vrroom', panorama_test_image::make(64, 64, 'png'));
+
+        $byname = array_column(editor_manager::list_assets($fx->context), null, 'filename');
+        $this->assertStringEndsWith('/mod_vrroom/assets/1/variants/mobile.jpg', $byname['yard.jpg']['previewurl'] ?? '');
+        $this->assertSame($byname['venice.jpg']['url'], $byname['venice.jpg']['previewurl'] ?? null);
+        $this->assertArrayNotHasKey('previewurl', $byname['band.png']);
+        $this->assertArrayNotHasKey('previewurl', $byname['map.png']);
+    }
+
+    /**
      * The editor's file list hides the smaller copies and marks 360° photos; pruning keeps a kept photo's copies.
      */
     public function test_panorama_assets(): void {

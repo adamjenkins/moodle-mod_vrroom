@@ -709,10 +709,10 @@ const start = (container, model, context, str) => {
             }
             // A picture of the chosen room; the inspector re-renders on every change, so it follows the select.
             if (photo) {
-                // The full photo can be far larger than a page should load: a phone-sized copy when the
-                // server lists one, else a placeholder.
+                // The full photo can be far larger than a page should load: the server's preview (the phone-sized
+                // copy, or the photo itself when it is no wider), else a placeholder.
                 const asset = env.file ? findAsset(context.assets, env.file) : null;
-                const small = asset && asset.variants && asset.variants.mobile ? String(asset.variants.mobile) : null;
+                const small = asset && asset.previewurl ? String(asset.previewurl) : null;
                 extra.preview = {url: small, alt: String((env.file && env.file.filename) || ''),
                     caption: String((env.file && env.file.filename) || ''), placeholder: small ? '' : str.editorpanoramapreview};
             } else if (env.type === 'model') {
