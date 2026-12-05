@@ -836,7 +836,7 @@ const start = (root, api, response, strings) => {
                     plinth: plinthFor(extra.asset)};
             case 'orb':
                 // A group talk orb at chest height; its label names the group (at most 40 characters).
-                return {id: id, kind: 'orb', name: name, position: at(1.2), rotation: [0, 0, 0],
+                return {id: id, kind: 'orb', name: name, position: at(1.3), rotation: [0, 0, 0],
                     label: String(name).slice(0, 40), colour: '#3d8bfd'};
             case 'zone':
                 return {id: id, name: name, center: at(1.5), size: [3, 3, 3]};

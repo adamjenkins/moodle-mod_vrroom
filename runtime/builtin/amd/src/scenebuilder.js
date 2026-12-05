@@ -392,7 +392,7 @@ const drawHalo = (canvas) => {
 };
 
 /** A group talk orb: its diameter (m), its default colour, and how long one soft pulse takes (s). */
-const ORB_SIZE = 0.35;
+const ORB_SIZE = 0.45;
 export const ORB_COLOUR = '#3d8bfd';
 const ORB_PERIOD = 2.4;
 
@@ -416,8 +416,8 @@ const drawGlow = (canvas, colour) => {
     const c = canvas.width / 2;
     const rgb = [1, 3, 5].map((i) => parseInt(colour.slice(i, i + 2), 16)).join(', ');
     const gradient = ctx.createRadialGradient(c, c, c * 0.2, c, c, c);
-    gradient.addColorStop(0, `rgba(${rgb}, 0.7)`);
-    gradient.addColorStop(0.5, `rgba(${rgb}, 0.25)`);
+    gradient.addColorStop(0, `rgba(${rgb}, 0.9)`);
+    gradient.addColorStop(0.45, `rgba(${rgb}, 0.4)`);
     gradient.addColorStop(1, `rgba(${rgb}, 0)`);
     ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -1022,9 +1022,15 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
     const buildOrb = (record) => {
         const item = record.item;
         const colour = orbColourOf(item);
+        // A coloured shell round a bright core, unlit and not toned down, so it is found across a room.
         const sphere = new THREE.Mesh(new THREE.SphereGeometry(ORB_SIZE / 2, 32, 16),
-            new THREE.MeshBasicMaterial({color: colour, transparent: true, opacity: 0.85}));
+            new THREE.MeshBasicMaterial({color: colour, transparent: true, opacity: 0.6, toneMapped: false,
+                depthWrite: false}));
         sphere.name = 'vrroom-orb';
+        const core = new THREE.Mesh(new THREE.SphereGeometry(ORB_SIZE * 0.28, 24, 12),
+            new THREE.MeshBasicMaterial({color: new THREE.Color(colour).lerp(new THREE.Color('#ffffff'), 0.65),
+                toneMapped: false}));
+        sphere.add(core);
         record.group.add(sphere);
         const glowcanvas = document.createElement('canvas');
         glowcanvas.width = 128;
@@ -1032,14 +1038,15 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
         drawGlow(glowcanvas, colour);
         const glow = new THREE.Sprite(new THREE.SpriteMaterial({map: canvasTexture(glowcanvas), transparent: true,
             depthWrite: false}));
-        glow.scale.set(ORB_SIZE * 2.6, ORB_SIZE * 2.6, 1);
+        glow.material.toneMapped = false;
+        glow.scale.set(ORB_SIZE * 3.2, ORB_SIZE * 3.2, 1);
         glow.renderOrder = 1;
         record.group.add(glow);
         record.orb = {sphere: sphere, glow: glow, phase: Math.random() * Math.PI * 2};
         const text = plainText(item.label || '');
         if (text) {
             const label = makeLabel(text);
-            label.position.set(0, ORB_SIZE / 2 + 0.18, 0);
+            label.position.set(0, ORB_SIZE / 2 + 0.22, 0);
             record.group.add(label);
             record.label = label;
         }
