@@ -180,12 +180,33 @@ const isGen = (gen) => Number.isInteger(gen) && gen >= 0 && gen <= MAX_GEN;
  */
 const LOOK_FIELDS = ['appearance', 'picture', 'assets'];
 
+/** What the server says about a person for the person menu, per viewer (room_manager::roster()). */
+const PERSON_FLAGS = Object.freeze(['moderate', 'blocked', 'canmessage']);
+
 const copyPeer = (peer) => {
     const copy = {peerid: peer.peerid, name: peer.name, kind: peer.kind, connected: peer.connected, present: !!peer.present};
     LOOK_FIELDS.forEach((field) => {
         copy[field] = peer[field] || '';
     });
+    PERSON_FLAGS.forEach((field) => {
+        copy[field] = !!peer[field];
+    });
+    copy.messageurl = peer.messageurl || '';
     return copy;
+};
+
+/**
+ * The person-menu fields of a roster entry.
+ *
+ * @param {Object} entry Roster entry.
+ * @returns {Object} {moderate, blocked, canmessage, messageurl}
+ */
+const personFields = (entry) => {
+    const fields = {messageurl: typeof entry.messageurl === 'string' ? entry.messageurl : ''};
+    PERSON_FLAGS.forEach((field) => {
+        fields[field] = entry[field] === true;
+    });
+    return fields;
 };
 
 /**
@@ -939,7 +960,7 @@ class MeshTransport extends Transport {
     hasFeature(name) {
         return name === 'hands1' || name === 'seats1' || name === 'slides1' || name === 'actors1' || name === 'exhibit1'
             || name === 'floor1' || name === 'dance1' || name === 'goal1' || name === 'world1' || name === 'fly1'
-            || name === 'poke1';
+            || name === 'poke1' || name === 'follow1' || name === 'message1' || name === 'moderate1' || name === 'onetoone1';
     }
 
     /**
@@ -1100,17 +1121,20 @@ class MeshTransport extends Transport {
             LOOK_FIELDS.forEach((field) => {
                 look[field] = typeof entry[field] === 'string' ? entry[field] : '';
             });
+            const person = personFields(entry);
             const peer = this.peers.get(entry.peerid);
             if (!peer) {
-                const added = {peerid: entry.peerid, name, kind, connected: false, present: entry.present === true, ...look};
+                const added = {peerid: entry.peerid, name, kind, connected: false, present: entry.present === true, ...look,
+                    ...person};
                 this.peers.set(entry.peerid, added);
                 this.emit('peerjoined', {peer: copyPeer(added)});
             } else if (peer.name !== name || peer.kind !== kind || peer.present !== (entry.present === true)
-                    || LOOK_FIELDS.some((field) => peer[field] !== look[field])) {
+                    || LOOK_FIELDS.some((field) => peer[field] !== look[field])
+                    || Object.keys(person).some((field) => peer[field] !== person[field])) {
                 peer.present = entry.present === true;
                 peer.name = name;
                 peer.kind = kind;
-                Object.assign(peer, look);
+                Object.assign(peer, look, person);
                 this.emit('peerupdated', {peer: copyPeer(peer)});
             }
         });
@@ -1198,8 +1222,9 @@ class MeshTransport extends Transport {
         if (!this.isActive() || this.rejoining) {
             return;
         }
-        if (result.status === 'closed') {
-            this.shutdown('left', 'closed');
+        if (result.status === 'closed' || result.status === 'removed') {
+            // Removed: a teacher removed this person from the room ("moderate1"); joining again is refused.
+            this.shutdown('left', result.status);
             return;
         }
         if (result.status !== 'ok') {
@@ -1515,6 +1540,19 @@ class MeshTransport extends Transport {
             return;
         }
         this.links.forEach((link) => link.sendData(channel, data));
+    }
+
+    /**
+     * A teacher removes a person from the room through the server ("moderate1"'s remove on the mesh).
+     *
+     * @param {string} peerid The person.
+     * @returns {Promise<boolean>} Whether they were removed.
+     */
+    removeFromRoom(peerid) {
+        if (!this.isActive() || typeof this.signalling.remove !== 'function') {
+            return Promise.resolve(false);
+        }
+        return this.signalling.remove(peerid);
     }
 
     /**

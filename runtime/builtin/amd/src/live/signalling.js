@@ -411,6 +411,24 @@ class Signalling {
     }
 
     /**
+     * A teacher removes a person from the room (the server checks mod/vrroom:moderate, that the person is in the
+     * caller's room and is no moderator).
+     *
+     * @param {string} target The person's peer id.
+     * @returns {Promise<boolean>} Whether they were removed.
+     */
+    remove(target) {
+        if (!this.peerid) {
+            return Promise.resolve(false);
+        }
+        return call('vrroomruntime_builtin_live_remove', {peerid: this.peerid, target: String(target)}, false)
+            .then((result) => !!result && result.status === 'ok', (exception) => {
+                Log.debug(exception);
+                return false;
+            });
+    }
+
+    /**
      * Leave the room and stop the loop. Never rejects.
      *
      * @returns {Promise<void>}

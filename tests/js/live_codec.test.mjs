@@ -25,7 +25,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {LIMITS, MAX_ACTORS, encode, decode, normaliseQuat, isSceneId} from '../../runtime/builtin/amd/src/live/codec.js';
+import {LIMITS, MAX_ACTORS, MAX_MESSAGE, encode, decode, normaliseQuat, isSceneId} from '../../runtime/builtin/amd/src/live/codec.js';
 import {EVENTS, STATES, Emitter, Transport} from '../../runtime/builtin/amd/src/live/transport.js';
 
 const DELTA = 1e-9;
@@ -352,4 +352,46 @@ test('a transport carries no optional feature by default and its voice needs no 
     const transport = new Transport();
     assert.equal(transport.hasFeature('hands1'), false);
     assert.deepEqual(transport.getVoiceState(), {configured: true, available: null});
+});
+
+test('follow1: whom one follows (fl) and whom one told to stop (nf, at most 8, no repeats)', () => {
+    const base = {t: 's', m: '3d', sc: 'scene1', mic: 'on'};
+    assert.deepEqual(JSON.parse(encode('state', {...base, fl: 'peer-1', nf: ['a', 'a', 'b']})),
+        {...base, fl: 'peer-1', nf: ['a', 'b']});
+    const dropped = JSON.parse(encode('state', {...base, fl: 'bad id', nf: Array.from({length: 9}, (v, i) => 'p' + i)}));
+    assert.equal(dropped.fl, undefined);
+    assert.equal(dropped.nf, undefined);
+    assert.equal(JSON.parse(encode('state', {...base, nf: [1]})).nf, undefined);
+});
+
+test('message1: a message to one person is trimmed, cleaned and at most 280 characters; anything else is dropped', () => {
+    assert.deepEqual(JSON.parse(encode('state', {t: 'm', to: 'p1', x: '  hello\u0007 there ', n: 4})),
+        {t: 'm', to: 'p1', x: 'hello  there', n: 4});
+    // 280 two-byte characters (560 bytes, over the state limit) still travel; 281 do not.
+    assert.ok(decode('state', JSON.stringify({t: 'm', to: 'p1', x: 'é'.repeat(MAX_MESSAGE), n: 1})));
+    assert.equal(decode('state', JSON.stringify({t: 'm', to: 'p1', x: 'é'.repeat(MAX_MESSAGE + 1), n: 1})), null);
+    [{x: '   '}, {to: ''}, {to: 'a b'}, {n: -1}, {x: 5}].forEach((bad, i) =>
+        assert.equal(encode('state', Object.assign({t: 'm', to: 'p1', x: 'hi', n: 1}, bad)), null, `message case ${i}`));
+});
+
+test('moderate1: a teacher\'s action names a person only for mute, unmute and remove; bring carries the place', () => {
+    assert.deepEqual(JSON.parse(encode('state', {t: 'x', do: 'mute', to: 'p1', n: 1})), {t: 'x', do: 'mute', n: 1, to: 'p1'});
+    assert.deepEqual(JSON.parse(encode('state', {t: 'x', do: 'bring', sc: 'hall', at: [1.234, 0, -2], n: 2})),
+        {t: 'x', do: 'bring', n: 2, sc: 'hall', at: [1.23, 0, -2]});
+    assert.deepEqual(JSON.parse(encode('state', {t: 'x', do: 'follow', sc: 'hall', n: 3})),
+        {t: 'x', do: 'follow', n: 3, sc: 'hall'});
+    [{do: 'mute', n: 1}, {do: 'remove', n: 1}, {do: 'bring', to: 'p1', sc: 'hall', at: [0, 0, 0], n: 1},
+        {do: 'bring', sc: 'hall', n: 1}, {do: 'bring', sc: 'hall', at: [0, 0, 5000], n: 1}, {do: 'kick', to: 'p1', n: 1},
+        {do: 'follow', n: 1}].forEach((bad, i) =>
+        assert.equal(encode('state', Object.assign({t: 'x'}, bad)), null, `moderate case ${i}`));
+});
+
+test('onetoone1: invitations, answers and ends to one person, and the partner one names (ot)', () => {
+    ['invite', 'accept', 'decline', 'end'].forEach((what) =>
+        assert.deepEqual(JSON.parse(encode('state', {t: 'o', do: what, to: 'p1', n: 7})), {t: 'o', do: what, to: 'p1', n: 7}));
+    assert.equal(encode('state', {t: 'o', do: 'join', to: 'p1', n: 1}), null);
+    assert.equal(encode('state', {t: 'o', do: 'invite', n: 1}), null);
+    const base = {t: 's', m: '3d', sc: 'scene1', mic: 'on'};
+    assert.equal(JSON.parse(encode('state', {...base, ot: 'p2'})).ot, 'p2');
+    assert.equal(JSON.parse(encode('state', {...base, ot: 'p 2'})).ot, undefined);
 });
