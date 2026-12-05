@@ -3434,6 +3434,10 @@ const run = (p) => { // eslint-disable-line complexity
     // Behat hooks.
     root.dataset.vrroomReady = '3d';
     root.vrroomTest = {
+        // The person menu (personview.js): its state, an action as its button does it, a head's place in the page.
+        people: () => (personview ? personview.testState() : null),
+        personAct: (action, peerid, text) => (personview ? personview.testAct(action, peerid, text) : null),
+        headAt: (peerid) => (personview ? personview.testHeadAt(peerid) : null),
         creatures: () => creatures.list(),
         creatureGo: (name, where) => creatures.goTo(name, where),
         creaturePath: (from, to) => creatures.path(from, to),

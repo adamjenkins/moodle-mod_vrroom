@@ -669,6 +669,72 @@ export const createPersonView = (THREE, options) => {
         marks: marks,
 
         /**
+         * The state, for the browser tests (root.vrroomTest.people()).
+         *
+         * @returns {Object}
+         */
+        testState() {
+            const voice = live.voice;
+            return {
+                self: live.selfId(),
+                following: people.getFollowing(),
+                followers: people.getFollowers(),
+                partner: people.partner(),
+                selfmark: people.mutedMarkFor(live.selfId()),
+                menu: domenu.isOpen() ? domenu.openFor() : null,
+                toasts: Array.from(options.stage.querySelectorAll('.vrroom-person-toast')).map((el) => el.textContent),
+                peers: live.getPeers().map((peer) => ({
+                    peerid: peer.peerid,
+                    name: name(peer.peerid),
+                    moderate: !!(people.peer(peer.peerid) || {}).moderate,
+                    actions: people.actionsFor(peer.peerid),
+                    mark: people.mutedMarkFor(peer.peerid),
+                    talk: people.talkMarkFor(peer.peerid),
+                    heard: people.hearsPeer(peer.peerid),
+                    clear: people.isClear(peer.peerid),
+                    voicesilenced: voice.isPeerSilenced(peer.peerid),
+                    voiceclear: voice.isPeerClear(peer.peerid),
+                })),
+            };
+        },
+
+        /**
+         * Do a menu action as its button would (browser tests): a person's action, a room action ('bring', 'gather',
+         * 'release'), or 'accept'/'decline' of an invitation.
+         *
+         * @param {string} action The action.
+         * @param {string} peerid The person, or ''.
+         * @param {string} text A message's or report's text.
+         * @returns {Promise}
+         */
+        testAct(action, peerid, text) {
+            if (['bring', 'gather', 'release'].indexOf(action) !== -1) {
+                api.roomAction(action);
+                return Promise.resolve();
+            }
+            if (action === 'accept' || action === 'decline') {
+                persons.answer(peerid, action === 'accept');
+                return Promise.resolve();
+            }
+            return Promise.resolve(onAction(action, peerid, text || ''));
+        },
+
+        /**
+         * Where a person's head is in the page (client px), or null (browser tests hover there).
+         *
+         * @param {string} peerid Peer id.
+         * @returns {Object|null} {x, y}
+         */
+        testHeadAt(peerid) {
+            const at = headOnStage(peerid);
+            if (!at) {
+                return null;
+            }
+            const box = options.stage.getBoundingClientRect();
+            return {x: at.x + box.left, y: at.y + box.top};
+        },
+
+        /**
          * Stop.
          */
         dispose() {
