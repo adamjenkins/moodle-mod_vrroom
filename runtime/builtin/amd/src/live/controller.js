@@ -39,6 +39,7 @@ import {createVoice} from 'vrroomruntime_builtin/live/voice';
 import {fetchRooms} from 'vrroomruntime_builtin/live/signalling';
 import {createPanel} from 'vrroomruntime_builtin/live/panel';
 import {createHudLive} from 'vrroomruntime_builtin/live/hudlive';
+import {createPersonLive} from 'vrroomruntime_builtin/live/personlive';
 import {attemptEnded, roomRemoved, listCapacity, mutePeerOf} from 'vrroomruntime_builtin/live/roomstatus';
 import {cameraErrorReason, peerActionOf} from 'vrroomruntime_builtin/live/videostate';
 import {fallbackOf, showFallbackPill, hideFallbackPill, showSoloRoom, SOLO_REASONS} from 'vrroomruntime_builtin/live/fallback';
@@ -56,7 +57,7 @@ const STRINGS = [
     'livemutepeer', 'liveparticipants', 'livepeerjoined', 'livepeerleft', 'livereconnecting',
     'livereplaced', 'liveroomslistfailed', 'liveunmute', 'liveunmutepeer', 'livewhere3d', 'livewherear',
     'livewherelist', 'livewheremr', 'livewhereroom', 'livewherevr', 'liveyou',
-    'liveoff', 'liveattemptended', 'liveroomremoved',
+    'liveoff', 'liveattemptended', 'liveroomremoved', 'liveremoved', 'liveactions',
     'livecambusy', 'livecamdenied', 'livecamerror', 'livecaminsecure', 'livecamnone', 'livecamoff', 'livecamon',
     'livecamstate_on', 'livehidevideopeer', 'liveshowvideopeer', 'livevoiceunreachable',
     'livevoiceoff', 'livevoicedisabled', 'noticeclose', 'livenoticemore', 'livenoticeless', 'livepeople',
@@ -273,6 +274,8 @@ class LiveController extends Emitter {
         this.lockoutretry = false;
         // The live controls in the room's HUD (fullscreen).
         this.hud = createHudLive(root, this);
+        // The person menu (0.2.6): follow, messages, mutes, teachers' actions, one-to-one and group talks.
+        this.persons = createPersonLive(this);
 
         this.voice.on('micstate', () => {
             this.sendState();
@@ -392,6 +395,9 @@ class LiveController extends Emitter {
             mutepeer: (peerid) => this.toggleMutePeer(peerid),
             cam: () => this.toggleCam(),
             hidevideo: (peerid) => this.toggleHideVideo(peerid),
+            // The person menu (personview.js listens).
+            personmenu: (peerid) => this.emit('personmenuopen', {peerid: peerid}),
+            roomaction: (what) => this.emit('personroom', {action: what}),
         };
         return getStrings(STRINGS.map((key) => ({key: key, component: 'vrroomruntime_builtin'}))).then((values) => {
             STRINGS.forEach((key, i) => {
@@ -402,6 +408,7 @@ class LiveController extends Emitter {
                 live: this.liveconfig,
                 secure: this.voice.canSend(),
                 video: this.videoallowed,
+                canmoderate: this.config.canmoderate === true,
                 str: (key, a) => this.str(key, a),
                 handlers: handlers,
             });
@@ -965,7 +972,7 @@ class LiveController extends Emitter {
         } else if (state === 'reconnecting') {
             this.setStatus('livereconnecting', message);
         } else if (state === 'left') {
-            const keys = {closed: 'liveclosed', replaced: 'livereplaced'};
+            const keys = {closed: 'liveclosed', replaced: 'livereplaced', removed: 'liveremoved'};
             const room = this.room;
             this.teardown(keys[reason] || 'liveleft', message);
             if (reason === 'closed') {
@@ -995,6 +1002,7 @@ class LiveController extends Emitter {
             this.names.set(self.peerid, String(self.name || ''));
         }
         this.transport.getPeers().forEach((peer) => this.rememberPeer(peer));
+        this.persons.roster();
         this.stopRoomsTimer();
         this.roomsseq++;
         if (typeof this.transport.joinInfo === 'function') {
@@ -1220,6 +1228,7 @@ class LiveController extends Emitter {
             peers.forEach((peerid) => this.emit('peerleft', {peerid: peerid}));
             this.emit('state', {state: 'left', reason: ''});
         }
+        this.persons.reset();
         this.names.clear();
         this.peerstates.clear();
         this.firstseen.clear();
@@ -1265,6 +1274,7 @@ class LiveController extends Emitter {
         if (!known && this.joined) {
             announce(this.root, this.str('livepeerjoined', this.getPeerName(peer.peerid)));
         }
+        this.persons.roster();
         this.emit('peerjoined', {peer: peer});
         this.updatePresenceStatus(false);
         this.scheduleRefresh();
@@ -1280,6 +1290,7 @@ class LiveController extends Emitter {
             return;
         }
         this.rememberPeer(peer);
+        this.persons.roster();
         if (peer.connected) {
             // A fresh link: tell the other side where we are.
             this.sendState();
@@ -1303,6 +1314,7 @@ class LiveController extends Emitter {
         this.firstseen.delete(peerid);
         this.clockoffsets.delete(peerid);
         this.actorsat.delete(peerid);
+        this.persons.left(peerid);
         if (known && this.joined) {
             announce(this.root, this.str('livepeerleft', name));
         }
@@ -1320,6 +1332,10 @@ class LiveController extends Emitter {
         const peerid = detail.peerid;
         const message = detail.message;
         if (typeof peerid !== 'string' || !message) {
+            return;
+        }
+        // The person menu's messages (message1, moderate1, onetoone1): never the sender's state.
+        if (detail.channel === 'state' && this.persons.onMessage(peerid, message)) {
             return;
         }
         if (detail.channel === 'pose') {
@@ -1344,6 +1360,7 @@ class LiveController extends Emitter {
             this.peerstates.set(peerid, message);
             this.voice.setPeerCam(peerid, message.cam === true);
             this.emit('peerstate', {peerid: peerid, state: message});
+            this.persons.onState(peerid, message);
             if (!previous || previous.m !== message.m || previous.sc !== message.sc || previous.mic !== message.mic
                     || !!previous.cam !== !!message.cam) {
                 this.scheduleRefresh();
@@ -1683,6 +1700,7 @@ class LiveController extends Emitter {
         if (this.poke && this.carries('poke1')) {
             state.pk = Object.assign({}, this.poke);
         }
+        this.persons.addState(state);
     }
 
     /**
@@ -2026,8 +2044,8 @@ class LiveController extends Emitter {
         if (!peerid || !this.names.has(peerid)) {
             return;
         }
-        this.voice.setPeerMuted(peerid, !this.voice.isPeerMuted(peerid));
-        this.scheduleRefresh();
+        // Through the person menu's state, so the muted mark and the menu agree with the panel.
+        this.persons.mute(peerid, !this.voice.isPeerMuted(peerid));
     }
 
     /**
@@ -2175,6 +2193,7 @@ class LiveController extends Emitter {
             camstate: camon ? this.str('livecamstate_on') : '',
             mutedforme: muted,
             mutelabel: this.str(muted ? 'liveunmutepeer' : 'livemutepeer', name),
+            actionslabel: this.persons.people.actionsFor(peer.peerid).length ? this.str('liveactions', name) : '',
             // "Hide video for me" while their camera is on, and while hidden (so it can be undone).
             video: this.videoallowed && (camon || hidden),
             videohiddenforme: hidden,

@@ -1,0 +1,551 @@
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+/**
+ * The person menu in the room (0.2.6): opened by a right click or a long press on another person's avatar (a left click
+ * pokes it), or with "Actions" beside their name in the live panel. It does what the menu asks through the live
+ * controller (live/personlive), tells of what others did in toasts (personmenu), walks after a person being followed
+ * (follow.js), moves a visitor a teacher brings, and keeps the muted, one-to-one talk and group marks over the avatars
+ * (the avatar layer's setMutedMark, setTalkMark and setGroupMark, where it has them).
+ *
+ * @module     vrroomruntime_builtin/personview
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+import Ajax from 'core/ajax';
+import {getStrings} from 'core/str';
+import Log from 'core/log';
+import {createPersonMenu} from 'vrroomruntime_builtin/personmenu';
+import {createFollower} from 'vrroomruntime_builtin/follow';
+
+/** The strings the menu and its toasts use. */
+const KEYS = [
+    'personmenu', 'personmenuclose', 'personmessagelabel', 'personreportlabel', 'personsend', 'personreportsend',
+    'personfollow', 'personunfollow', 'personmessage', 'personmoodlemessage', 'personinvite', 'personendtalk',
+    'personclear', 'personnormal', 'personmute', 'personunmute', 'personreport', 'personsilence', 'personunsilence',
+    'personremove', 'personreply', 'personstop', 'personaccept', 'persondecline', 'personend', 'personunmuteself',
+    'personmessagefrom', 'personfollowsyou', 'personstopfollowing', 'personmutedyou', 'personunmutedyou',
+    'personbrought', 'persongather', 'personinvited', 'persontalking', 'persondeclined', 'persontalkended',
+    'personreportsent', 'personreportfailed', 'personfollowing', 'personhint', 'personhinttouch',
+];
+
+/** Hovering this long over a person shows their menu (ms). */
+const HOVER_MS = 300;
+
+/** The hovered menu goes this long after the pointer left the person and the menu (ms). */
+const HOVER_LEAVE_MS = 1000;
+
+/** How often the pointer's person is looked for while it moves (ms). */
+const HOVER_EVERY = 80;
+
+/** A press this long on an avatar opens the menu (ms). */
+const LONG_PRESS_MS = 500;
+
+/** A press that moves further than this is a drag, not a long press (px). */
+const PRESS_SLOP = 10;
+
+/** Keys that move the visitor: pressing one stops following. */
+const MOVE_KEYS = ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'];
+
+/** How far from the teacher a brought visitor arrives (m). */
+const BRING_NEAR = 1.6;
+
+/**
+ * The person menu of one room view.
+ *
+ * @param {Object} THREE three.js.
+ * @param {Object} options {stage, canvas, camera, live (the live controller), config, avatars: () => the avatar layer or
+ *     null, controls, sceneid: () => string, peerFeet: (peerid) => [x, y, z] or null, goTo(scene, spawn, after),
+ *     travel(fn) (move with the fade), orbColour: (orbid) => '#rrggbb' or null}
+ * @returns {Object} {openFor(peerid, opener), roomAction(action), contextMenu(event), tick(now), selfMutedMark(),
+ *     selfTalkMark(), selfGroupMark(), dispose()}
+ */
+export const createPersonView = (THREE, options) => {
+    const live = options.live;
+    const persons = live.persons;
+    const people = persons.people;
+    const config = options.config || {};
+    let strings = {};
+    const str = (key, a) => {
+        const text = strings[key] || key;
+        if (a === undefined) {
+            return text;
+        }
+        return typeof a === 'object' ? text.replace(/\{\$a->(\w+)\}/g, (m, k) => String(a[k] ?? ''))
+            : text.replace(/\{\$a\}/g, String(a));
+    };
+    getStrings(KEYS.map((key) => ({key: key, component: 'vrroomruntime_builtin'}))).then((texts) => {
+        KEYS.forEach((key, i) => {
+            strings[key] = texts[i];
+        });
+        return undefined;
+    }).catch((e) => Log.debug(e));
+
+    const follower = createFollower();
+    const raycaster = new THREE.Raycaster();
+    const head = new THREE.Vector3();
+    let hinted = false;
+
+    const layer = () => (typeof options.avatars === 'function' ? options.avatars() : null);
+    const name = (peerid) => people.nameOf(peerid) || live.getPeerName(peerid);
+
+    /**
+     * Where a person's head shows on the stage (px), or null.
+     *
+     * @param {string} peerid Peer id.
+     * @returns {Object|null} {x, y}
+     */
+    const headOnStage = (peerid) => {
+        const avatars = layer();
+        const avatar = avatars && typeof avatars.avatarOf === 'function' ? avatars.avatarOf(peerid) : null;
+        if (!avatar || typeof avatar.headWorldPosition !== 'function') {
+            return null;
+        }
+        avatar.headWorldPosition(head);
+        head.project(options.camera);
+        if (head.z > 1) {
+            return null;
+        }
+        const box = options.canvas.getBoundingClientRect();
+        const stagebox = options.stage.getBoundingClientRect();
+        return {x: (head.x + 1) / 2 * box.width + box.left - stagebox.left,
+            y: (1 - head.y) / 2 * box.height + box.top - stagebox.top};
+    };
+
+    const report = (peerid, reason) => Promise.resolve(Ajax.call([{methodname: 'mod_vrroom_report_person',
+        args: {cmid: Number(config.cmid), peerid: peerid, reason: reason || ''}}])[0])
+        .then(() => menu.toast(str('personreportsent', name(peerid))))
+        .catch(() => menu.toast(str('personreportfailed')));
+
+    const onAction = (action, peerid, text) => {
+        switch (action) {
+            case 'follow':
+                follower.reset();
+                persons.follow(peerid);
+                menu.announce(str('personfollowing', name(peerid)));
+                return undefined;
+            case 'unfollow':
+                persons.follow(null);
+                return undefined;
+            case 'message':
+                persons.message(peerid, text);
+                return undefined;
+            case 'report':
+                return report(peerid, text);
+            case 'clear':
+            case 'normal':
+                persons.clear(peerid, action === 'clear');
+                return undefined;
+            case 'mute':
+            case 'unmute':
+                persons.mute(peerid, action === 'mute');
+                return undefined;
+            case 'invite':
+                persons.invite(peerid);
+                return undefined;
+            case 'endtalk':
+                persons.endTalk();
+                return undefined;
+            case 'silence':
+                return persons.moderate('mute', peerid);
+            case 'unsilence':
+                return persons.moderate('unmute', peerid);
+            case 'remove':
+                return persons.moderate('remove', peerid);
+            default:
+                return undefined;
+        }
+    };
+
+    const menu = createPersonMenu(options.stage, {
+        str: str,
+        actionsFor: (peerid) => people.actionsFor(peerid),
+        nameOf: name,
+        messageUrlOf: (peerid) => (people.peer(peerid) || {}).messageurl || '',
+        onAction: onAction,
+    });
+
+    /**
+     * Arrive near a point (a teacher's Bring everyone here): a free spot about BRING_NEAR m from it.
+     *
+     * @param {number[]} at [x, y, z]
+     */
+    const arriveNear = (at) => {
+        const controls = options.controls;
+        const start = Math.random() * Math.PI * 2;
+        let spot = null;
+        for (let i = 0; i < 8 && !spot; i++) {
+            const angle = start + i * Math.PI / 4;
+            const candidate = [at[0] + Math.cos(angle) * BRING_NEAR, at[1], at[2] + Math.sin(angle) * BRING_NEAR];
+            if (typeof controls.canStand !== 'function' || controls.canStand(candidate)) {
+                spot = candidate;
+            }
+        }
+        spot = spot || at.slice();
+        const yaw = Math.atan2(-(at[0] - spot[0]), -(at[2] - spot[2])) * 180 / Math.PI;
+        options.travel(() => controls.teleport(spot, yaw));
+    };
+
+    const onModerate = (action) => {
+        const from = name(action.from);
+        if (action.do === 'bring' && Array.isArray(action.at)) {
+            persons.follow(null);
+            if (action.sc && action.sc !== options.sceneid()) {
+                options.goTo(action.sc, null, () => arriveNear(action.at));
+            } else {
+                arriveNear(action.at);
+            }
+            menu.toast(str('personbrought', from));
+        } else if (action.do === 'follow') {
+            follower.reset();
+            menu.toast(str('persongather', from), [{label: str('personstop'), run: () => persons.follow(null)}]);
+        } else if (action.self && action.do === 'mute') {
+            const actions = config.canmoderate === true ? [{label: str('personunmuteself'), run: () => persons.unmuteSelf()}]
+                : [];
+            menu.toast(str('personmutedyou', from), actions);
+        } else if (action.self && action.do === 'unmute') {
+            menu.toast(str('personunmutedyou', from));
+        }
+    };
+
+    const onTalk = ({what, from}) => {
+        const who = name(from);
+        if (what === 'invited') {
+            menu.toast(str('personinvited', who), [
+                {label: str('personaccept'), run: () => persons.answer(from, true)},
+                {label: str('persondecline'), run: () => persons.answer(from, false)},
+            ]);
+        } else if (what === 'accepted') {
+            menu.toast(str('persontalking', who), [{label: str('personend'), run: () => persons.endTalk()}]);
+        } else if (what === 'declined') {
+            menu.toast(str('persondeclined', who));
+        } else if (what === 'ended') {
+            menu.toast(str('persontalkended', who));
+        }
+    };
+
+    const onFollow = ({what, from}) => {
+        if (what === 'followed') {
+            menu.toast(str('personfollowsyou', name(from)), [{label: str('personstop'), run: () => persons.stopFollower(from)}]);
+        } else if (what === 'stop') {
+            follower.reset();
+            menu.toast(str('personstopfollowing', name(from)));
+        }
+    };
+
+    /**
+     * Draw the marks over every avatar again.
+     */
+    const marks = () => {
+        const avatars = layer();
+        if (!avatars) {
+            return;
+        }
+        live.getPeers().forEach((peer) => {
+            const peerid = peer.peerid;
+            if (typeof avatars.setMutedMark === 'function') {
+                avatars.setMutedMark(peerid, people.mutedMarkFor(peerid));
+            }
+            if (typeof avatars.setTalkMark === 'function') {
+                avatars.setTalkMark(peerid, people.talkMarkFor(peerid));
+            }
+            if (typeof avatars.setGroupMark === 'function') {
+                const group = people.groupOf(peerid);
+                avatars.setGroupMark(peerid, group ? options.orbColour(group.split('/').slice(1).join('/')) : null);
+            }
+        });
+    };
+
+    const offs = [
+        live.on('personmessage', ({from, text}) => menu.toast(str('personmessagefrom', {name: name(from), text: text}),
+            [{label: str('personreply'), run: () => menu.open(from, headOnStage(from), null, 'message')}])),
+        live.on('personmoderate', onModerate),
+        live.on('persontalk', onTalk),
+        live.on('personfollow', onFollow),
+        live.on('personmarks', marks),
+        live.on('personmenuopen', ({peerid}) => menu.open(peerid, headOnStage(peerid), document.activeElement)),
+        live.on('personroom', ({action}) => api.roomAction(action)),
+        live.on('peerjoined', () => {
+            if (!hinted) {
+                hinted = true;
+                const touch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+                menu.toast(str(touch ? 'personhinttouch' : 'personhint'));
+            }
+        }),
+        live.on('state', ({state}) => {
+            if (state === 'left') {
+                menu.close();
+            }
+        }),
+    ];
+
+    // Moving oneself stops following.
+    const onKeyDown = (e) => {
+        if (people.getFollowing() && MOVE_KEYS.indexOf(String(e.key).toLowerCase()) !== -1
+                && !(e.target && e.target.closest && e.target.closest('input, textarea, select'))) {
+            persons.follow(null);
+        }
+    };
+    document.addEventListener('keydown', onKeyDown);
+
+    /**
+     * The person whose avatar is under a point of the canvas, or null.
+     *
+     * @param {number} clientx
+     * @param {number} clienty
+     * @returns {string|null}
+     */
+    const personAt = (clientx, clienty) => {
+        const avatars = layer();
+        if (!avatars || typeof avatars.peerAt !== 'function') {
+            return null;
+        }
+        const box = options.canvas.getBoundingClientRect();
+        const ndc = new THREE.Vector2((clientx - box.left) / box.width * 2 - 1, -((clienty - box.top) / box.height) * 2 + 1);
+        options.camera.updateMatrixWorld(true);
+        raycaster.setFromCamera(ndc, options.camera);
+        // The layer answers {peerid, avatar, point} or null (VR Avatar's peerAt, the shape of its pokeTarget).
+        const hit = avatars.peerAt(raycaster.ray);
+        const peerid = hit && typeof hit === 'object' ? hit.peerid : hit;
+        return peerid && people.peer(peerid) ? peerid : null;
+    };
+
+    const openAt = (peerid, clientx, clienty) => {
+        const stagebox = options.stage.getBoundingClientRect();
+        return menu.open(peerid, headOnStage(peerid) || {x: clientx - stagebox.left, y: clienty - stagebox.top},
+            options.canvas);
+    };
+
+    const onContextMenu = (e) => {
+        const peerid = personAt(e.clientX, e.clientY);
+        if (peerid && openAt(peerid, e.clientX, e.clientY)) {
+            e.preventDefault();
+        }
+    };
+    options.canvas.addEventListener('contextmenu', onContextMenu);
+
+    // Hovering (owner: "mousing over that user creates a couple of buttons on the top"): HOVER_MS over a person shows
+    // the bar; it stays while the pointer is on them or the bar and goes HOVER_LEAVE_MS after leaving both. A left click
+    // on the avatar still pokes (poke.js); a click on the bar is on the bar, never on the canvas.
+    const hover = {peerid: null, since: 0, shown: null, leftat: 0, lookedat: 0, timer: null};
+    const onHoverMove = (e) => {
+        if (e.pointerType !== 'mouse' || e.buttons) {
+            return;
+        }
+        const now = Date.now();
+        if (now - hover.lookedat < HOVER_EVERY) {
+            return;
+        }
+        hover.lookedat = now;
+        const peerid = personAt(e.clientX, e.clientY);
+        if (peerid !== hover.peerid) {
+            hover.peerid = peerid;
+            hover.since = now;
+            window.clearTimeout(hover.timer);
+            if (peerid) {
+                const x = e.clientX;
+                const y = e.clientY;
+                hover.timer = window.setTimeout(() => {
+                    if (hover.peerid === peerid && !(menu.isOpen() && menu.openFor() === peerid)) {
+                        const stagebox = options.stage.getBoundingClientRect();
+                        if (menu.open(peerid, headOnStage(peerid) || {x: x - stagebox.left, y: y - stagebox.top},
+                                options.canvas, null, false)) {
+                            hover.shown = peerid;
+                        }
+                    }
+                }, HOVER_MS);
+            }
+        }
+        if (peerid && peerid === hover.shown) {
+            hover.leftat = 0;
+        } else if (hover.shown && !hover.leftat) {
+            hover.leftat = now;
+        }
+    };
+    const onHoverLeave = () => {
+        hover.peerid = null;
+        window.clearTimeout(hover.timer);
+        if (hover.shown && !hover.leftat) {
+            hover.leftat = Date.now();
+        }
+    };
+    // The pointer on the bar keeps it.
+    const onStagePointer = (e) => {
+        if (hover.shown && menu.holds(e.target)) {
+            hover.leftat = 0;
+        }
+    };
+    options.canvas.addEventListener('pointermove', onHoverMove);
+    options.canvas.addEventListener('pointerleave', onHoverLeave);
+    options.stage.addEventListener('pointerover', onStagePointer);
+    options.stage.addEventListener('pointermove', onStagePointer);
+    const hoverTimer = window.setInterval(() => {
+        if (!hover.shown) {
+            return;
+        }
+        if (!menu.isOpen() || menu.openFor() !== hover.shown) {
+            hover.shown = null;
+            hover.leftat = 0;
+        } else if (hover.leftat && Date.now() - hover.leftat > HOVER_LEAVE_MS && !menu.holds(document.activeElement)) {
+            hover.shown = null;
+            hover.leftat = 0;
+            menu.close();
+        }
+    }, 200);
+
+    // A long press on a touch screen.
+    let press = null;
+    const onPointerDown = (e) => {
+        if (e.pointerType !== 'touch') {
+            return;
+        }
+        const x = e.clientX;
+        const y = e.clientY;
+        press = {x: x, y: y, timer: window.setTimeout(() => {
+            press = null;
+            const peerid = personAt(x, y);
+            if (peerid) {
+                openAt(peerid, x, y);
+            }
+        }, LONG_PRESS_MS)};
+    };
+    const endPress = (e) => {
+        if (press && (e.type !== 'pointermove' || Math.hypot(e.clientX - press.x, e.clientY - press.y) > PRESS_SLOP)) {
+            window.clearTimeout(press.timer);
+            press = null;
+        }
+    };
+    options.canvas.addEventListener('pointerdown', onPointerDown);
+    ['pointermove', 'pointerup', 'pointercancel'].forEach((type) => options.canvas.addEventListener(type, endPress));
+
+    const api = {
+        /**
+         * Open the menu over a person (the live panel's Actions button, a headset's grip).
+         *
+         * @param {string} peerid Peer id.
+         * @param {HTMLElement} [opener] What gets the focus back.
+         * @returns {boolean}
+         */
+        openFor(peerid, opener) {
+            return menu.open(peerid, headOnStage(peerid), opener || null);
+        },
+
+        /**
+         * A teacher's action on the whole room: 'bring' (everyone here), 'gather' (everyone follows me), 'release'.
+         *
+         * @param {string} action The action.
+         */
+        roomAction(action) {
+            const position = options.controls.getPosition();
+            if (action === 'bring') {
+                persons.moderate('bring', null, {sc: options.sceneid(),
+                    at: [position[0], position[1], position[2]].map((n) => Math.round(n * 100) / 100)});
+            } else if (action === 'gather') {
+                persons.moderate('follow', null, {sc: options.sceneid()});
+            } else if (action === 'release') {
+                persons.moderate('unfollow', null);
+            }
+        },
+
+        /**
+         * One frame: walk after the person followed.
+         *
+         * @param {number} now Milliseconds.
+         */
+        tick(now) {
+            const leader = people.getFollowing();
+            if (!leader) {
+                return;
+            }
+            const state = live.getPeerState(leader) || {};
+            if (state.sc && state.sc !== options.sceneid()) {
+                // They went to another room: follow them there.
+                follower.reset();
+                options.goTo(state.sc, null, () => undefined);
+                return;
+            }
+            const feet = options.peerFeet(leader);
+            const controls = options.controls;
+            const step = follower.step(feet, controls.getPosition(), now, controls.isWalking());
+            if (!step) {
+                return;
+            }
+            if (step.do === 'walk') {
+                controls.walkToGoal(step.goal, {});
+            } else if (step.do === 'face') {
+                const here = controls.getPosition();
+                controls.setLook(Math.atan2(-(step.at[0] - here[0]), -(step.at[2] - here[2])) * 180 / Math.PI);
+            } else if (step.do === 'jump') {
+                arriveNear(step.near);
+            }
+        },
+
+        /**
+         * The marks over oneself (selfview): the muted mark ('everyone' or null), the talk mark, the group's colour.
+         *
+         * @returns {string|null}
+         */
+        selfMutedMark() {
+            return people.mutedMarkFor(live.selfId());
+        },
+
+        /**
+         * Whether I am in a one-to-one talk (selfview's mark).
+         *
+         * @returns {boolean}
+         */
+        selfTalkMark() {
+            return !!people.partner();
+        },
+
+        /**
+         * My group talk's colour (selfview's mark), or null.
+         *
+         * @returns {string|null}
+         */
+        selfGroupMark() {
+            const group = people.ownGroup();
+            return group ? options.orbColour(group.go) : null;
+        },
+
+        /**
+         * Draw the marks again (the avatar layer arrived).
+         */
+        marks: marks,
+
+        /**
+         * Stop.
+         */
+        dispose() {
+            offs.forEach((off) => (typeof off === 'function' ? off() : null));
+            document.removeEventListener('keydown', onKeyDown);
+            options.canvas.removeEventListener('contextmenu', onContextMenu);
+            options.canvas.removeEventListener('pointermove', onHoverMove);
+            options.canvas.removeEventListener('pointerleave', onHoverLeave);
+            options.stage.removeEventListener('pointerover', onStagePointer);
+            options.stage.removeEventListener('pointermove', onStagePointer);
+            window.clearInterval(hoverTimer);
+            window.clearTimeout(hover.timer);
+            options.canvas.removeEventListener('pointerdown', onPointerDown);
+            ['pointermove', 'pointerup', 'pointercancel'].forEach((type) => options.canvas.removeEventListener(type, endPress));
+            if (press) {
+                window.clearTimeout(press.timer);
+            }
+            menu.dispose();
+        },
+    };
+    return api;
+};

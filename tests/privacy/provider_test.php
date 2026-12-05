@@ -126,7 +126,7 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
     public function test_get_metadata(): void {
         $collection = provider::get_metadata(new collection('mod_vrroom'));
         $names = array_map(fn($item) => $item->get_name(), $collection->get_collection());
-        $this->assertEqualsCanonicalizing(['vrroom_attempts', 'vrroom_events', 'vrroom_decks', 'vrroom_packages',
+        $this->assertEqualsCanonicalizing(['vrroom_attempts', 'vrroom_events', 'vrroom_decks', 'vrroom_packages', 'vrroom_reports',
             'core_question', 'core_xapi',
             'mod_vrroom_controlsseen', 'mod_vrroom_invertx', 'mod_vrroom_inverty', 'mod_vrroom_locky',
             'mod_vrroom_movement'], $names);
@@ -146,6 +146,8 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
                 'timecreated'],
             array_keys($fields['vrroom_events'])
         );
+        $this->assertEqualsCanonicalizing(['reporterid', 'reportedid', 'reason', 'timecreated', 'handled'],
+            array_keys($fields['vrroom_reports']));
 
         // Every string exists.
         $strings = get_string_manager();
@@ -337,5 +339,50 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         provider::delete_data_for_users($userlist);
         $this->assertSame($other, $this->counts(1));
         $this->assertSame([0, 0, 0, 0], $this->counts(2));
+    }
+
+    /**
+     * Reports to the teacher (person menu): the reporter's export has whom they reported and why; the reported person's
+     * has only when and whether handled, never who reported them or why; deleting either person removes the report, and
+     * deleting the activity's data removes them all.
+     */
+    public function test_reports(): void {
+        global $DB;
+        $teacher = $this->getDataGenerator()->create_and_enrol($this->course, 'editingteacher');
+        $cm = get_coursemodule_from_instance('vrroom', $this->vrroom->id);
+        $vrroom = $DB->get_record('vrroom', ['id' => $this->vrroom->id]);
+        $this->redirectMessages();
+        \mod_vrroom\local\reports::create($vrroom, $cm, $this->context, (int)$this->students[1]->id,
+            (int)$this->students[2]->id, 'Shouting over everyone');
+
+        $this->assertContains($this->context->id,
+            provider::get_contexts_for_userid((int)$this->students[2]->id)->get_contextids());
+        $userlist = new \core_privacy\local\request\userlist($this->context, 'mod_vrroom');
+        provider::get_users_in_context($userlist);
+        $this->assertContains((int)$this->students[1]->id, $userlist->get_userids());
+
+        $subcontext = [get_string('privacy:reports', 'mod_vrroom')];
+        provider::export_user_data(new approved_contextlist($this->students[1], 'mod_vrroom', [$this->context->id]));
+        $made = writer::with_context($this->context)->get_data($subcontext);
+        $this->assertSame('Shouting over everyone', $made->made[0]->reason);
+        $this->assertSame(fullname($this->students[2]), $made->made[0]->reported);
+        $this->assertSame([], $made->about);
+
+        writer::reset();
+        provider::export_user_data(new approved_contextlist($this->students[2], 'mod_vrroom', [$this->context->id]));
+        $about = writer::with_context($this->context)->get_data($subcontext);
+        $this->assertSame([], $about->made);
+        $this->assertCount(1, $about->about);
+        $this->assertObjectNotHasProperty('reason', $about->about[0]);
+        $this->assertStringNotContainsString(fullname($this->students[1]), json_encode($about));
+
+        provider::delete_data_for_user(new approved_contextlist($this->students[2], 'mod_vrroom', [$this->context->id]));
+        $this->assertSame(0, $DB->count_records('vrroom_reports'));
+
+        \mod_vrroom\local\reports::create($vrroom, $cm, $this->context, (int)$this->students[1]->id,
+            (int)$this->students[2]->id, '');
+        provider::delete_data_for_all_users_in_context($this->context);
+        $this->assertSame(0, $DB->count_records('vrroom_reports'));
+        $this->assertNotEmpty($teacher);
     }
 }

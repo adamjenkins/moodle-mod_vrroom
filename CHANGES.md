@@ -6,6 +6,21 @@ Needs Moodle 5.3 (5.3.0 or later); Moodle 5.2 is no longer supported. Shared wor
 
 ### New and changed
 
+- **A person menu in live rooms.** Point at someone (or long-press them on a touch screen, or use "Actions" beside their
+  name in the live panel) for a small bar of buttons: Follow, Message (a short message only they see, kept nowhere),
+  Message in Moodle, Invite to a one-to-one talk, Hear clearly, Mute for me, and Report to the teacher. Moodle's block
+  list is respected: you can't message someone who blocked you. A left click still pokes.
+- **One-to-one talks.** Two people who accept hear only each other, clearly, and nobody else hears them, until either
+  ends it or leaves; everyone sees a mark over the two, never what they say. A new setting, One-to-one talks (on by
+  default), allows them. With the companion voice server the server enforces it; otherwise each browser does.
+- **Teachers in live rooms** (new capability Moderate live rooms): Bring everyone here, Everyone follow me (each
+  student can stop), Mute for everyone (the muted person and everyone else see a crossed-out speaker over them), and
+  Remove from the room (they can come back once the room has emptied). A teacher is never removed, and mutes another
+  teacher only with the new setting Teachers may mute other teachers (off by default); a muted teacher can unmute
+  themselves. Mutes last the visit only.
+- **Reports to the teacher** arrive as Moodle notifications and are listed on a new page, Reports about people, where
+  a teacher marks each one handled. The reported person's privacy export shows only that a report was made, not by
+  whom or why.
 - **Walk, run, fly, and fly through walls.** R toggles running, F flies (walls stop you), then flies through walls, then
   lands, and the HUD's Walk / Run / Fly button goes round them all; the choice is kept for every VR room. Three new
   settings, Running, Flying and Flying through walls, say which a room allows (walking always is). Flying through walls
@@ -75,6 +90,8 @@ Needs Moodle 5.3 (5.3.0 or later); Moodle 5.2 is no longer supported. Shared wor
 
 ### Known gaps
 
+- **The person menu does not open in a headset yet.** In VR, use the live panel's "Actions" before putting the headset
+  on; pointing at a person with the controller does not show the bar.
 - **Not tried in a headset: the changes since 0.2.3**, this release's included. They were tested in desktop browsers
   and at phone size only.
 - **Voice through the companion service at lecture size is unproved.** Live rooms through the companion were tested with

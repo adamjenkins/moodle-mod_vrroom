@@ -76,6 +76,7 @@ import {showLoading, previewUrlOf} from 'vrroomruntime_builtin/loading';
 import {createSlowMeter} from 'vrroomruntime_builtin/live/driver';
 import {configureRenderer, createRenderPipeline} from 'vrroomruntime_builtin/render';
 import {createDirector, startAtView, reducedMotion} from 'vrroomruntime_builtin/arrival';
+import {createPersonView} from 'vrroomruntime_builtin/personview';
 import {prime as primeSound, setMuted, isMuted, followMedia, bindSoundButton, playChime, playDoor}
     from 'vrroomruntime_builtin/sound';
 
@@ -687,6 +688,8 @@ const run = (p) => { // eslint-disable-line complexity
     });
     // The avatar modules load only in a live room: a room on one's own never fetches them.
     let avatars = null;
+    // The person menu of a live room (personview.js), made once the room's controls exist.
+    let personview = null;
     // What the others' avatars look at now and then when idle: this room's screens, stages and lecterns (none in a
     // photo room).
     const setAttention = () => {
@@ -704,6 +707,9 @@ const run = (p) => { // eslint-disable-line complexity
             worldsync.resendHeld();
             avatars.setMode(xrmode || '3d');
             setAttention();
+            if (personview) {
+                personview.marks();
+            }
         });
     }
     // Webcams: the avatar layer registers itself with the live controller (avatars.js), which hands
@@ -2144,6 +2150,10 @@ const run = (p) => { // eslint-disable-line complexity
         // The fly mode (the own avatar's cape and ghost) and how solid the ghost is (the site's setting).
         movement: () => controls.getMovement(),
         ghostopacity: Number(p.config && p.config.ghostopacity) || 50,
+        // The person menu's marks over oneself (personview.js): muted for everyone, a one-to-one talk, a group talk.
+        mutedMark: () => (personview ? personview.selfMutedMark() : null),
+        talkMark: () => (personview ? personview.selfTalkMark() : false),
+        groupMark: () => (personview ? personview.selfGroupMark() : null),
         avatars: () => avatars,
         held: () => physics.holds().filter(([, holder]) => holder === 'me').map(([key]) => physics.get(key))
             .filter((b) => b && b.object).map((b) => ({key: b.key, object: b.object})),
@@ -2376,6 +2386,16 @@ const run = (p) => { // eslint-disable-line complexity
         p.live.on('peerleft', ({peerid}) => peerfeet.delete(peerid)),
         p.live.on('world', ({peerid, message}) => worldsync.receive(peerid, message)),
     ] : [];
+    // The person menu (personview.js): right click or long press on an avatar, the live panel's Actions.
+    personview = p.live && p.live.persons ? createPersonView(THREE, {
+        stage: stage, canvas: canvas, camera: camera, live: p.live, config: config, controls: controls,
+        avatars: () => avatars,
+        sceneid: () => sceneid(),
+        peerFeet: (peerid) => (peerfeet.has(peerid) ? peerfeet.get(peerid).feet : null),
+        goTo: (scene, spawn, after) => goTo(scene, spawn, after),
+        travel: (fn) => director.travel(fn, travelOptions),
+        orbColour: () => '#3d8bfd',
+    }) : null;
     const peerName = (peerid) => {
         const peer = p.live ? (p.live.getPeers() || []).find((x) => x.peerid === peerid) : null;
         return peer && peer.name ? peer.name : '';
@@ -3293,6 +3313,9 @@ const run = (p) => { // eslint-disable-line complexity
     const updateFrame = (dt, frame) => {
         if (!xrmode) {
             controls.update(dt);
+            if (personview) {
+                personview.tick(Date.now());
+            }
         } else {
             if ((xrmode === 'ar' || xrmode === 'mr') && !placed) {
                 lasthit = xr.getHitPose(frame);
@@ -3662,6 +3685,9 @@ const run = (p) => { // eslint-disable-line complexity
             document.removeEventListener('visibilitychange', onVisibility);
             creatures.dispose();
             selfview.dispose();
+            if (personview) {
+                personview.dispose();
+            }
             unslides.forEach((u) => (typeof u === 'function' ? u() : null));
             unstages.forEach((u) => (typeof u === 'function' ? u() : null));
             unactors.forEach((u) => (typeof u === 'function' ? u() : null));

@@ -66,6 +66,12 @@ final class movement_test extends \advanced_testcase {
         $new = (object)['allowfly' => 1, 'allownoclip' => 0, 'allowrun' => 0, 'allowpoke' => 0, 'template' => 'escape'];
         movement::clean_restored($new);
         $this->assertSame([1, 0, 0, 0], [$new->allowfly, $new->allownoclip, $new->allowrun, $new->allowpoke]);
+        // The person menu's settings: a backup from before them restores with teachers not muting teachers and
+        // one-to-one talks on; a newer one keeps its own.
+        $this->assertSame([0, 1], [$old->teachermute, $old->onetoone]);
+        $set = (object)['allowfly' => 1, 'teachermute' => '1', 'onetoone' => '0'];
+        movement::clean_restored($set);
+        $this->assertSame([1, 0], [$set->teachermute, $set->onetoone]);
     }
 
     /**

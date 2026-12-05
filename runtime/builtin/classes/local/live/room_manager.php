@@ -561,7 +561,7 @@ final class room_manager {
             'userid = :userid', ['userid' => $viewerid])));
         $blockedviewer = array_flip(array_map('intval', $DB->get_fieldset_select('message_users_blocked', 'userid',
             'blockeduserid = :userid', ['userid' => $viewerid])));
-        foreach (array_unique($userids) as $userid) {
+        foreach (array_unique(array_map('intval', $userids)) as $userid) {
             $can = !empty($CFG->messaging) && !isset($blockedviewer[$userid]) && $userid !== $viewerid
                 && \core_message\api::can_send_message($userid, $viewerid);
             $result[$userid] = [

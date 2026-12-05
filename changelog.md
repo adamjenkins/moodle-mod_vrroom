@@ -9,6 +9,23 @@ For 0.2.6. Version 2026120500 (2026120500 adds RISK_XSS to `mod/vrroom:uploadpac
 JavaScript; `vrroomruntime_builtin` 2026120201). The release string is unchanged until the release.
 
 ### Added
+- Person menu (owner, 2026-12-05): `runtime/builtin/amd/src/live/people.js` (the state: `createPeople()`,
+  `actionsFor()`, `mutedMarkFor()`, `acceptMessage()` (burst 3, then 1/s), `acceptModerate()` (only from a roster
+  `moderate`, never against another moderator except mute/unmute with `teachermute`; a moderator's self-unmute),
+  one-to-one talks (`invite()`, `answer()`, `acceptTalk()`, `INVITE_MS` 60 s), group talks (`setGroup()`,
+  `groupMembers()`), and `hears()`, the pure who-hears-whom rule), `live/personlive.js` (the controller's side: roster
+  with the companion's `getPeerDetails()`, own-state keys `fl`, `nf`, `ot`, `go`, voice routing through
+  `voice.setPeerSilenced()`/`setPeerClear()`, and the transport's `setTalkCircle()` or `setOneToOnePartner()`),
+  `personmenu.js` (the DOM toolbar, toasts, polite live region), `personview.js` (hover 0.3 s, long press 0.5 s, right
+  click, the panel's Actions; following with `follow.js`; Bring; marks through the avatar layer's `setMutedMark()`,
+  `setTalkMark()`, `setGroupMark()` and selfview's `mutedMark`/`talkMark`/`groupMark`). Capability
+  `mod/vrroom:moderate`; table `vrroom_reports`, web service `mod_vrroom_report_person` (a peer id, resolved by the
+  runtimes' new `base::user_of_peer()`), message provider `report`, page `personreports.php`, privacy, reset; columns
+  `teachermute` (0) and `onetoone` (1) with backup and restore (version 2026120502); builtin
+  `vrroomruntime_builtin_live_remove`, cache `removed`, roster fields `moderate`, `blocked`, `canmessage`,
+  `messageurl` (`room_manager::messaging()`) (vrroomruntime_builtin 2026120500). Tests: `live_people.test.mjs` (the
+  4-way hearing matrix as one test), `follow.test.mjs`, `live_codec.test.mjs`, `reports_test.php`,
+  `room_manager_test.php` (remove, messaging, user_of_peer), privacy `test_reports`.
 - Poking (VR avatar, owner 2026-12-05): `runtime/builtin/amd/src/poke.js` (`createPoke()`, `isRepeat()`,
   `pokeCounter()`, `shouldPlayPoke()`), created by the viewer only when `config.allowpoke` is on. A click on a seated
   peer (`avatars-lazy` `pokeTarget(ray)`: a mesh hit, or within `POKE_REACH` 0.22 m of the head-to-seat line) pokes it;

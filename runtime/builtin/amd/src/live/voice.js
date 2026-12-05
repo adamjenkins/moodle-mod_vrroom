@@ -121,6 +121,9 @@ class Voice {
         this.ctx = null;
         this.voices = new Map();
         this.mutedpeers = new Set();
+        // Heard clearly (no distance or direction: the person menu; while following) and muted by a teacher for everyone.
+        this.clearpeers = new Set();
+        this.silencedpeers = new Set();
         this.listeners = new Map();
         this.track = null;
         this.stream = null;
@@ -567,6 +570,65 @@ class Voice {
     }
 
     /**
+     * Hear one other person clearly (true: no distance or direction, at full volume, as from a stage) or where they stand.
+     *
+     * @param {string} peerid Peer id.
+     * @param {boolean} clear Clear.
+     */
+    setPeerClear(peerid, clear) {
+        if (clear === this.clearpeers.has(peerid)) {
+            return;
+        }
+        if (clear) {
+            this.clearpeers.add(peerid);
+        } else {
+            this.clearpeers.delete(peerid);
+        }
+        const voice = this.voices.get(peerid);
+        if (voice) {
+            this.route(voice);
+        }
+    }
+
+    /**
+     * Whether one other person is heard clearly.
+     *
+     * @param {string} peerid Peer id.
+     * @returns {boolean}
+     */
+    isPeerClear(peerid) {
+        return this.clearpeers.has(peerid);
+    }
+
+    /**
+     * A teacher muted one person for everyone (true) or lifted it ("moderate1").
+     *
+     * @param {string} peerid Peer id.
+     * @param {boolean} silenced Muted for everyone.
+     */
+    setPeerSilenced(peerid, silenced) {
+        if (silenced) {
+            this.silencedpeers.add(peerid);
+        } else {
+            this.silencedpeers.delete(peerid);
+        }
+        const voice = this.voices.get(peerid);
+        if (voice) {
+            this.applyPeerVolume(voice);
+        }
+    }
+
+    /**
+     * Whether a teacher muted one person for everyone.
+     *
+     * @param {string} peerid Peer id.
+     * @returns {boolean}
+     */
+    isPeerSilenced(peerid) {
+        return this.silencedpeers.has(peerid);
+    }
+
+    /**
      * Whether one other person is muted for this listener.
      *
      * @param {string} peerid Peer id.
@@ -977,7 +1039,7 @@ class Voice {
         this.disconnect(voice.panner);
         this.disconnect(voice.roomgain);
         this.disconnect(voice.stagegain);
-        if (this.spatial && voice.panner) {
+        if (this.spatial && voice.panner && !this.clearpeers.has(voice.peerid)) {
             // In the room through the panner, and beside it the PA path (silent unless the speaker is on a stage).
             voice.gain.connect(voice.roomgain);
             voice.roomgain.connect(voice.panner);
@@ -1149,7 +1211,7 @@ class Voice {
      * @param {Object} voice The voice record.
      */
     applyPeerVolume(voice) {
-        const muted = this.mutedpeers.has(voice.peerid);
+        const muted = this.mutedpeers.has(voice.peerid) || this.silencedpeers.has(voice.peerid);
         if (voice.gain && this.ctx) {
             voice.gain.gain.setValueAtTime(muted ? 0 : 1, this.ctx.currentTime);
         } else if (voice.attached) {

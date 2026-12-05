@@ -40,6 +40,7 @@
     Context variables required for this template:
     * cmid - course module id
     * canjoin - the user can join a room
+    * canmoderate - the user may moderate (the teacher's room actions of the person menu)
     * nogroup - the user is in no group of the activity, so there is no room for them
     * secure - the page may use the microphone (a secure context)
     * video - webcams are allowed in this room (site and activity setting)
@@ -55,6 +56,7 @@
     {
         "cmid": 12,
         "canjoin": true,
+        "canmoderate": true,
         "nogroup": false,
         "secure": true,
         "video": true,
@@ -102,6 +104,13 @@
     {{/roomlist}}
     <button type="button" class="btn btn-secondary d-none" data-action="vrroom-live-leave">{{#str}}liveleave, vrroomruntime_builtin{{/str}}</button>
 </div>
+{{#canmoderate}}
+<div class="vrroom-live-teacher d-none mb-2" data-region="vrroom-live-teacher" role="group" aria-label="{{#str}}liveteacheractions, vrroomruntime_builtin{{/str}}">
+    <button type="button" class="btn btn-outline-secondary btn-sm me-1 mb-1" data-action="vrroom-live-roomaction" data-what="bring">{{#str}}livebring, vrroomruntime_builtin{{/str}}</button>
+    <button type="button" class="btn btn-outline-secondary btn-sm me-1 mb-1" data-action="vrroom-live-roomaction" data-what="gather">{{#str}}livegather, vrroomruntime_builtin{{/str}}</button>
+    <button type="button" class="btn btn-outline-secondary btn-sm me-1 mb-1" data-action="vrroom-live-roomaction" data-what="release">{{#str}}liverelease, vrroomruntime_builtin{{/str}}</button>
+</div>
+{{/canmoderate}}
 {{#roomlist}}
 <div class="vrroom-live-rooms vrroom-live-more mb-2" data-region="vrroom-live-rooms">
     <h4 class="h6" id="vrroom-live-roomsheading-{{cmid}}" tabindex="-1" data-region="vrroom-live-roomsheading">{{#str}}liverooms, vrroomruntime_builtin{{/str}}</h4>

@@ -831,6 +831,131 @@ final class room_manager_test extends \advanced_testcase {
     }
 
     /**
+     * A teacher removes a student (moderate1 on the mesh): the presence goes, its next poll says 'removed' once, the
+     * student is refused back into that room until it empties; a student cannot remove, nor can a teacher remove
+     * another teacher or someone in another room. The roster marks who moderates.
+     */
+    public function test_remove_by_moderator(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $activity = $this->create_activity();
+        [$teacher, $tattempt] = $this->member($activity, 'editingteacher');
+        [$other, $oattempt] = $this->member($activity, 'teacher');
+        [$student, $sattempt] = $this->learner($activity);
+        $t = $this->presence_of($this->join($activity, $teacher, $tattempt)['peer']);
+        $o = $this->presence_of($this->join($activity, $other, $oattempt)['peer']);
+        $joined = $this->join($activity, $student, $sattempt);
+        $s = $this->presence_of($joined['peer']);
+        $roster = array_column($joined['peers'], null, 'peerid');
+        $this->assertTrue($roster[$t->peerid]['moderate']);
+        $this->assertTrue($roster[$o->peerid]['moderate']);
+
+        // A student cannot remove anyone.
+        try {
+            room_manager::remove_by_moderator($s, (string)$t->peerid, $activity['context'], $this->now);
+            $this->fail('A student removed a teacher.');
+        } catch (\required_capability_exception $e) {
+            $this->assertSame('nopermissions', $e->errorcode);
+        }
+        // A teacher cannot remove another teacher, nor themselves, nor an unknown peer.
+        foreach ([[$o->peerid, 'errorliveremovemoderator'], [$t->peerid, 'errorliveremovenotfound'],
+                [str_repeat('a', 32), 'errorliveremovenotfound']] as [$target, $code]) {
+            try {
+                room_manager::remove_by_moderator($t, (string)$target, $activity['context'], $this->now);
+                $this->fail("Removing {$target} was not refused.");
+            } catch (\moodle_exception $e) {
+                $this->assertSame($code, $e->errorcode);
+            }
+        }
+        $this->assertTrue($DB->record_exists('vrroomruntime_builtin_peers', ['peerid' => $o->peerid]));
+
+        // The teacher removes the student.
+        room_manager::remove_by_moderator($t, (string)$s->peerid, $activity['context'], $this->now);
+        $this->assertFalse($DB->record_exists('vrroomruntime_builtin_peers', ['peerid' => $s->peerid]));
+        $this->assertTrue(room_manager::was_removed((string)$s->peerid));
+        $this->assertFalse(room_manager::was_removed((string)$s->peerid), 'said once');
+        $this->refused($activity, $student, $sattempt, 1, 'errorliveremoved');
+
+        // Once the room is empty (everyone's presence stale), the student may come back.
+        $later = $this->now + room_manager::STALE_AFTER + 5;
+        $back = $this->join($activity, $student, $sattempt, 0, $later);
+        $this->assertTrue(room_manager::is_peerid((string)$back['peer']->peerid));
+    }
+
+    /**
+     * The roster's messaging fields follow Moodle's block list and messaging setting (message1's "Message" and "Message
+     * in Moodle" buttons).
+     */
+    public function test_messaging(): void {
+        global $CFG;
+        $this->resetAfterTest();
+        $activity = $this->create_activity();
+        [$a] = $this->learner($activity);
+        [$b] = $this->learner($activity);
+        [$c] = $this->learner($activity);
+        \core_message\api::block_user((int)$a->id, (int)$b->id);
+
+        $froma = room_manager::messaging((int)$a->id, [(string)$b->id, (int)$c->id]);
+        $this->assertTrue($froma[(int)$b->id]['blocked'], 'a blocked b');
+        $this->assertFalse($froma[(int)$c->id]['blocked']);
+        $this->assertTrue($froma[(int)$c->id]['canmessage']);
+        $this->assertStringContainsString('/message/index.php?id=' . $c->id, $froma[(int)$c->id]['messageurl']);
+
+        $fromb = room_manager::messaging((int)$b->id, [(int)$a->id]);
+        $this->assertFalse($fromb[(int)$a->id]['blocked']);
+        $this->assertFalse($fromb[(int)$a->id]['canmessage'], 'b cannot message the one who blocked them');
+        $this->assertSame('', $fromb[(int)$a->id]['messageurl']);
+
+        $self = room_manager::messaging((int)$a->id, [(int)$a->id]);
+        $this->assertFalse($self[(int)$a->id]['canmessage']);
+
+        $CFG->messaging = 0;
+        $this->assertFalse(room_manager::messaging((int)$a->id, [(int)$c->id])[(int)$c->id]['canmessage']);
+    }
+
+    /**
+     * Whose a fresh presence is (Report to the teacher names a peer id); a stale or foreign one is nobody's.
+     */
+    public function test_user_of_peer(): void {
+        $this->resetAfterTest();
+        $activity = $this->create_activity();
+        $other = $this->create_activity(NOGROUPS, 6, $activity['course']);
+        [$user, $attempt] = $this->learner($activity);
+        $peer = $this->join($activity, $user, $attempt)['peer'];
+        $vrroomid = (int)$activity['vrroom']->id;
+        $this->assertSame((int)$user->id, room_manager::user_of_peer($vrroomid, (string)$peer->peerid, $this->now));
+        $this->assertNull(room_manager::user_of_peer((int)$other['vrroom']->id, (string)$peer->peerid, $this->now));
+        $this->assertNull(room_manager::user_of_peer($vrroomid, (string)$peer->peerid,
+            $this->now + room_manager::STALE_AFTER + 1));
+        $this->assertNull(room_manager::user_of_peer($vrroomid, 'not a peer id', $this->now));
+    }
+
+    /**
+     * Someone with a role and an attempt in progress.
+     *
+     * @param array $activity Activity.
+     * @param string $role Role shortname.
+     * @return array [user, attempt]
+     */
+    private function member(array $activity, string $role): array {
+        $user = $this->getDataGenerator()->create_and_enrol($activity['course'], $role);
+        /** @var \mod_vrroom_generator $generator */
+        $generator = $this->getDataGenerator()->get_plugin_generator('mod_vrroom');
+        return [$user, $generator->create_attempt((int)$activity['vrroom']->id, (int)$user->id)];
+    }
+
+    /**
+     * The presence row of a joined peer.
+     *
+     * @param \stdClass $peer The peer join() returned.
+     * @return \stdClass
+     */
+    private function presence_of(\stdClass $peer): \stdClass {
+        global $DB;
+        return $DB->get_record('vrroomruntime_builtin_peers', ['peerid' => $peer->peerid], '*', MUST_EXIST);
+    }
+
+    /**
      * Join and expect a refusal.
      *
      * @param array $activity Activity from create_activity().

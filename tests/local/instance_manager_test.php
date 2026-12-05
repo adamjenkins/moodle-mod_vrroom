@@ -130,6 +130,13 @@ final class instance_manager_test extends \advanced_testcase {
             $DB->get_record('vrroom', ['id' => $blank->id], $fields));
         $this->assertEquals((object)['allowrun' => 0, 'allowfly' => 1, 'allownoclip' => 1, 'allowpoke' => 0],
             $DB->get_record('vrroom', ['id' => $asked->id], $fields));
+        // The person menu's settings: teachers muting teachers off and one-to-one talks on, unless asked.
+        $talk = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id, 'teachermute' => 1,
+            'onetoone' => 0]);
+        $this->assertEquals((object)['teachermute' => 0, 'onetoone' => 1],
+            $DB->get_record('vrroom', ['id' => $blank->id], 'teachermute, onetoone'));
+        $this->assertEquals((object)['teachermute' => 1, 'onetoone' => 0],
+            $DB->get_record('vrroom', ['id' => $talk->id], 'teachermute, onetoone'));
     }
 
     /**

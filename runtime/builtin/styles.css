@@ -2262,3 +2262,76 @@ html.vrroom-noscroll body {
 .vrroom-handspanel .text-body-secondary {
     color: rgba(244, 246, 248, 0.75) !important; /* stylelint-disable-line declaration-no-important */
 }
+
+/* The person menu (personmenu.js): a small toolbar over the person, on the room's dark glass. */
+.vrroom-person-menu {
+    position: absolute;
+    z-index: 30;
+    max-width: min(28rem, calc(100% - 1rem));
+    padding: 0.5rem 2rem 0.5rem 0.75rem;
+    border-radius: 0.5rem;
+    background: rgba(20, 24, 30, 0.92);
+    color: #f4f6f8;
+    box-shadow: 0 0.25rem 1rem rgba(0, 0, 0, 0.4);
+}
+
+.vrroom-person-menu-name {
+    font-weight: 600;
+    margin-bottom: 0.35rem;
+}
+
+.vrroom-person-menu-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+}
+
+.vrroom-person-menu .btn-outline-secondary {
+    color: #f4f6f8;
+    border-color: rgba(244, 246, 248, 0.5);
+}
+
+.vrroom-person-menu .btn-outline-secondary:hover,
+.vrroom-person-menu .btn-outline-secondary:focus,
+.vrroom-person-menu .btn-outline-secondary[aria-pressed="true"] {
+    color: #14181e;
+    background: #f4f6f8;
+}
+
+.vrroom-person-menu-close {
+    position: absolute;
+    top: 0.4rem;
+    right: 0.4rem;
+    filter: invert(1);
+}
+
+.vrroom-person-form .form-label {
+    color: #f4f6f8;
+}
+
+/* Toasts of the person menu: messages, followers, invitations, teachers' actions. */
+.vrroom-person-toasts {
+    position: absolute;
+    z-index: 29;
+    left: 50%;
+    bottom: 4.5rem;
+    transform: translateX(-50%);
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    max-width: min(32rem, calc(100% - 1rem));
+    pointer-events: none;
+}
+
+.vrroom-person-toast {
+    pointer-events: auto;
+    padding: 0.4rem 0.75rem;
+    border-radius: 0.5rem;
+    background: rgba(20, 24, 30, 0.92);
+    color: #f4f6f8;
+    overflow-wrap: anywhere;
+}
+
+.vrroom-person-toast .btn-link {
+    color: #9ec5fe;
+}

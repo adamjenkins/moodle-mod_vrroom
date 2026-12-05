@@ -65,6 +65,9 @@ const wholeNumber = (value) => {
 /**
  * The live room panel.
  */
+/** The person menu's buttons in the panel (0.2.6). */
+const PERSON_ACTIONS = Object.freeze({'vrroom-live-personmenu': true, 'vrroom-live-roomaction': true});
+
 class Panel {
     /**
      * Constructor.
@@ -108,6 +111,8 @@ class Panel {
         const context = {
             cmid: this.options.cmid,
             canjoin: !!live.canjoin,
+            // A teacher's room actions of the person menu (0.2.6): Bring everyone here, Everyone follow me, Stop.
+            canmoderate: this.options.canmoderate === true,
             nogroup: live.reason === 'nogroup',
             secure: !!this.options.secure,
             video: this.video,
@@ -186,6 +191,9 @@ class Panel {
                 if (item) {
                     this.call('hidevideo', item.dataset.peerid);
                 }
+            } else if (PERSON_ACTIONS[name]) {
+                e.preventDefault();
+                this.personClick(name, button);
             } else if (name === 'vrroom-live-mutepeer') {
                 e.preventDefault();
                 const item = button.closest('[data-peerid]');
@@ -225,6 +233,23 @@ class Panel {
         listen(talk, 'pointerdown', press);
         listen(talk, 'keydown', press);
         ['pointerup', 'pointerleave', 'pointercancel', 'keyup', 'blur'].forEach((type) => listen(talk, type, release));
+    }
+
+    /**
+     * The person menu's buttons in the panel: Actions beside a person, a teacher's room actions.
+     *
+     * @param {string} name The button's data-action.
+     * @param {HTMLElement} button The button.
+     */
+    personClick(name, button) {
+        if (name === 'vrroom-live-roomaction') {
+            this.call('roomaction', button.dataset.what);
+            return;
+        }
+        const item = button.closest('[data-peerid]');
+        if (item) {
+            this.call('personmenu', item.dataset.peerid);
+        }
     }
 
     /**
@@ -271,6 +296,10 @@ class Panel {
         }
         if (leave) {
             leave.classList.toggle('d-none', !this.joined);
+        }
+        const teacher = part(this.container, 'vrroom-live-teacher');
+        if (teacher) {
+            teacher.classList.toggle('d-none', !this.joined);
         }
         const select = part(this.container, 'vrroom-live-group');
         if (select) {
