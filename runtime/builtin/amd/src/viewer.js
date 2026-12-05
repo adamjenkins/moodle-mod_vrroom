@@ -39,6 +39,7 @@ import Pending from 'core/pending';
 import {getString, getStrings} from 'core/str';
 import {setUserPreference} from 'core_user/repository';
 import {buildScene, DEG} from 'vrroomruntime_builtin/scenebuilder';
+import {VIEW_FAR_LEAST, viewDistance} from 'vrroomruntime_builtin/environment';
 import {attach} from 'vrroomruntime_builtin/controls';
 import {createGuide, placeOf as placeOfObjective, stationView, viewNear} from 'vrroomruntime_builtin/guide3d';
 import {createPanels} from 'vrroomruntime_builtin/panels';
@@ -336,7 +337,8 @@ const prepareRoom = (base, values) => {
     // Neutral tone mapping, exposure 1, sRGB output (render.js).
     configureRenderer(THREE, renderer);
     const scene3 = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(FOV, 16 / 9, 0.05, 300);
+    // The far plane follows each room's size (applyRoomKind()).
+    const camera = new THREE.PerspectiveCamera(FOV, 16 / 9, 0.05, VIEW_FAR_LEAST);
     const rig = new THREE.Group();
     rig.name = 'vrroom-rig';
     rig.add(camera);
@@ -3144,6 +3146,10 @@ const run = (p) => { // eslint-disable-line complexity
         controls.setWalk(!panorama);
         controls.setPitchLimit(panorama ? PANORAMA_PITCH : ROOM_PITCH);
         zoomfov = null;
+        // The camera sees the whole room, its sky and far scenery included (in a headset too: three.js
+        // passes the far plane to the session).
+        camera.far = viewDistance(THREE, current.handle.environment ? current.handle.environment.group : null);
+        camera.updateProjectionMatrix();
         resize();
         stagebar.setPanorama(panorama);
         // Role-play rings and badges of this room (none in a photo room); the coach's tip may change.
@@ -3472,6 +3478,7 @@ const run = (p) => { // eslint-disable-line complexity
         place: (position, yawdeg) => controls.teleport(position, yawdeg),
         position: () => controls.getPosition(),
         look: () => controls.getLook(),
+        cameraFar: () => camera.far,
         selfView: () => selfview.active(),
         screenOf: (point) => {
             const v = new THREE.Vector3(Number(point[0]), Number(point[1]), Number(point[2])).project(camera);

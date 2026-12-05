@@ -41,6 +41,39 @@ const WALL = 0.2;
 /** Radius of the panorama sphere (m); items are placed up to 40 m away, inside it. */
 export const PANORAMA_RADIUS = 50;
 
+/** The camera's far plane in a small room (m): the nearest it is ever set. */
+export const VIEW_FAR_LEAST = 300;
+
+/** The camera's far plane at most (m), whatever a room's model holds. */
+export const VIEW_FAR_MOST = 5000;
+
+/**
+ * How far the camera must see in a room: its far plane.
+ *
+ * Seen from anywhere inside the room's bounding sphere, nothing of the room is farther than the
+ * sphere's diameter, so that is the far plane (with 5% to spare), but never less than
+ * VIEW_FAR_LEAST nor more than VIEW_FAR_MOST. A fixed far plane cut away whatever lay beyond it:
+ * a sky dome 250 m round showed a flat patch of the sky colour, and a far city vanished unless
+ * it was at the edge of the view (the far plane is a plane: depth is measured along the view).
+ * The depth buffer's precision near the eye depends on the near plane, hardly on the far one.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object|null} object The room (a THREE.Object3D), or null.
+ * @returns {number} Metres.
+ */
+export const viewDistance = (THREE, object) => {
+    if (!object) {
+        return VIEW_FAR_LEAST;
+    }
+    object.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(object);
+    if (box.isEmpty()) {
+        return VIEW_FAR_LEAST;
+    }
+    const diameter = 2 * box.getBoundingSphere(new THREE.Sphere()).radius * 1.05;
+    return Math.min(VIEW_FAR_MOST, Math.max(VIEW_FAR_LEAST, Math.ceil(diameter)));
+};
+
 /** Height of the centre of a panorama: the viewer's eye height (m), as in placement.js. */
 const PANORAMA_CENTRE = 1.6;
 

@@ -152,6 +152,15 @@ JavaScript; `vrroomruntime_builtin` 2026120201). The release string is unchanged
   "press the plate" task can be made.
 
 ### Fixed
+- Distant scenery (owner, 2026-12-05: the sky "at the back of the room ... just plain flat color", and "the city on the
+  far side of the canyon disappears. And, if you turn at the right angle, you can see it"): the camera's far plane was
+  fixed at 300 m (viewer) and 500 m (room editor), so whatever lay farther was cut away, leaving the scene's sky colour:
+  the far side of the SIST courtyard's 250 m sky dome showed as a flat pale dome or polygon, and the Cliffside Meeting
+  Room's city across the chasm (up to about 980 m from the balcony) vanished except at the edge of the view, where its
+  depth along the view was less. The far plane now follows each room (environment `viewDistance()`: the diameter of
+  the room's bounding sphere, at least 300 m and at most 5000 m; in the editor plus the orbit's 120 m), and three.js
+  passes it to a headset session. Node test (viewdistance.test.mjs): the dome's far side from the courtyard and the
+  city from the balcony lie within the far plane, a small room keeps 300 m.
 - Necks (avatarbody `neckBender()`): the neck was an open tube laid straight from the top of the body to a point under
   the head's centre, cut square to that line. When the trunk leaned (most ways of sitting, walking, dances) its top rim
   came out of the head and the room showed through it, a pale or dark wedge that changed with the breathing. It is now

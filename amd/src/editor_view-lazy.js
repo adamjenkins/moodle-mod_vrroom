@@ -36,6 +36,7 @@
 import * as THREE from 'vrroomruntime_builtin/three-lazy';
 import {GLTFLoader, OrbitControls, TransformControls} from 'vrroomruntime_builtin/three-lazy';
 import {buildScene, readTransform} from 'vrroomruntime_builtin/scenebuilder';
+import {viewDistance} from 'vrroomruntime_builtin/environment';
 import {boardPlaces, boardsBlocked} from 'vrroomruntime_builtin/exhibitreadouts';
 import {placesFor} from 'vrroomruntime_builtin/exhibitplaces';
 import {register as registerMozLightmap} from 'vrroomruntime_builtin/mozlightmap';
@@ -51,6 +52,9 @@ import {createNavigator} from 'mod_vrroom/editor_navigate-lazy';
 
 /** Least size (px across on the screen) of a role-play place's ring in the editor. */
 const ROLEPLACE_PX = 26;
+
+/** How far the orbit camera may move back from its target (m); the far plane allows for it. */
+const ORBIT_MOST = 120;
 
 /** What "Put it where I am standing" can put: a station, a start point, a role-play place. */
 const PUTTABLE = ['zone', 'spawn', 'roleplace'];
@@ -261,7 +265,7 @@ export const init = (stage, model, context) => {
     orbit.dampingFactor = 0.08;
     orbit.screenSpacePanning = false;
     orbit.minDistance = 0.5;
-    orbit.maxDistance = 120;
+    orbit.maxDistance = ORBIT_MOST;
 
     const gizmo = new TransformControls(camera, canvas);
     gizmo.setSize(0.9);
@@ -327,7 +331,7 @@ export const init = (stage, model, context) => {
         orbit.enableZoom = !on;
         orbit.rotateSpeed = on ? -0.35 : 1;
         orbit.minDistance = on ? 0 : 0.5;
-        orbit.maxDistance = on ? PHOTOTARGET * 2 : 120;
+        orbit.maxDistance = on ? PHOTOTARGET * 2 : ORBIT_MOST;
         // Pitch up to about 85 degrees either way.
         orbit.minPolarAngle = on ? 5 * Math.PI / 180 : 0;
         orbit.maxPolarAngle = on ? 175 * Math.PI / 180 : Math.PI;
@@ -770,6 +774,9 @@ export const init = (stage, model, context) => {
             }
             scene3.background = handle.environment && handle.environment.background
                 ? handle.environment.background : new THREE.Color('#20242a');
+            // The camera sees the whole room, its sky and far scenery included, from as far as the orbit goes.
+            camera.far = viewDistance(THREE, handle.environment ? handle.environment.group : null) + ORBIT_MOST;
+            camera.updateProjectionMatrix();
             built = {
                 sceneid: scene.id,
                 environment: JSON.stringify(scene.environment || null),

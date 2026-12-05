@@ -33,6 +33,8 @@ Needs Moodle 5.2 or 5.3. Shared worlds need vrroom-sync with `world1` when rooms
   and tilts. Leaning forward or sideways on a seat, it used to show a cut-off edge with the room seen through it. It is
   longer on every body (the head and eyes stay where they were; the body hangs a little lower), thicker on the slim
   body, and shaded like the face. In the arm-letters dance the hands meet beside a hat instead of in it.
+- **Distant scenery stays in view**: a room's sky and far scenery (a city across a canyon, the far side of a sky dome)
+  are no longer cut away into a flat patch of sky colour; how far the camera sees now follows the room's size.
 
 ## 0.2.5 (2026-12-02) — BETA
 
