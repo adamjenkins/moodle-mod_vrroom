@@ -3,10 +3,17 @@
 All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.2.6] - 2026-12-06
 
-For 0.2.6. Version 2026120500 (2026120500 adds RISK_XSS to `mod/vrroom:uploadpackage`; 2026120201 added a column; 2026120202 makes sites pick up the new strings and
-JavaScript; `vrroomruntime_builtin` 2026120201). The release string is unchanged until the release.
+Version 2026120600 (2026120500 added RISK_XSS to `mod/vrroom:uploadpackage`; 2026120201, 2026120501 and 2026120502
+added columns). The bundled sub-plugins are released with it, each at version 2026120600: `vrroomruntime_builtin`
+0.2.6, `vrroomtemplate_blank` 0.1.3, `vrroomtemplate_escape` 0.2.2, `vrroomtemplate_gallery` 0.2.3,
+`vrroomtemplate_tour` 0.2.2 and `vrroomsim_particles` 0.1.2 (Moodle 5.3 only; the templates' icons); their
+`dependencies` are unchanged. No issues were reported on GitHub for this release.
+
+Known gaps: not tried in a headset; group talks, one-to-one talks, mutes and the ambient ducking not heard with real
+voices (tested by what each browser computes, without a voice server); browser runs in Chromium only, not Firefox or
+Safari; the exhibits are plain test models.
 
 ### Added
 - **The browser tests' hooks are off on ordinary sites.** The room page's test object (which can act for the visitor

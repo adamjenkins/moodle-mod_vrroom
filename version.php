@@ -25,8 +25,8 @@
 defined('MOODLE_INTERNAL') || die();
 
 $plugin->component = 'mod_vrroom';
-$plugin->version = 2026120502;
-$plugin->release = '0.2.5';
+$plugin->version = 2026120600;
+$plugin->release = '0.2.6';
 $plugin->maturity = MATURITY_BETA;
 // Moodle 5.3.0 (the v5.3.0 tag's public/version.php: 2026100500.00).
 $plugin->requires = 2026100500;

@@ -1,6 +1,6 @@
 # Changes
 
-## 0.2.6 (not yet released)
+## 0.2.6 (2026-12-06) — BETA
 
 Needs Moodle 5.3 (5.3.0 or later); Moodle 5.2 is no longer supported. Shared worlds need vrroom-sync with `world1` when rooms run on the companion.
 
@@ -108,6 +108,10 @@ Needs Moodle 5.3 (5.3.0 or later); Moodle 5.2 is no longer supported. Shared wor
 
 - **Not tried in a headset: the changes since 0.2.3**, this release's included. They were tested in desktop browsers
   and at phone size only.
+- **Not heard with real voices:** group talk orbs, one-to-one talks, Mute for everyone and the ambient sound's ducking
+  were tested by what each browser computes it should hear (who hears whom, the duck level), in two-browser runs
+  without a voice server; nobody has yet listened to them through a real voice connection.
+- **Tested in Chromium only:** this release's browser runs used Chromium; Firefox and Safari were not tried.
 - **Voice through the companion service at lecture size is unproved.** Live rooms through the companion were tested with
   two or three people, not tens.
 - **The exhibits are plain test models** (a pump, a gas cylinder, a lab bench): they show what exhibits can do, not
