@@ -14,6 +14,14 @@ Needs Moodle 5.3 (5.3.0 or later); Moodle 5.2 is no longer supported. Shared wor
 - **Avatars react to pokes** is a new setting, on by default, for VR avatar's pokes.
 - **Ghost opacity when flying through walls** (site administration, VR room settings): how see-through an avatar is
   while its visitor flies through walls, 50% by default.
+- **Poking (VR avatar).** Click someone's seated avatar and it flinches where it was touched (head, chest, shoulder,
+  arm or leg), and everyone in a live room sees it. Poke the same person five times in a row and they say "Hey, quit
+  poking me!" or one of nine other complaints in a speech bubble. A scripted character talks when clicked, as before;
+  only quick clicks while it talks poke it. The "Avatars react to pokes" setting turns it off.
+- **A red superhero's cape** while flying, in either kind of flying: it wraps over the shoulders from a collar to two
+  gold clasps, hangs when hovering and streams out and flutters behind as you fly faster.
+- **A ghost when flying through walls**: the avatar, cape and all, is half see-through (the site's Ghost opacity), and
+  is exactly as before when it flies normally or lands.
 - **Things that fall, roll, stack and can be pushed**, at true size down to rods 1 cm across.
 - **Carrying**: pick things up, carry them, turn them about every axis, hold them nearer, further, higher or lower, put
   them down as held, drop, push or throw them, fill a bucket at a tap and pour it. Every action has a key (X picks up

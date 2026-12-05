@@ -9,6 +9,22 @@ For 0.2.6. Version 2026120500 (2026120500 adds RISK_XSS to `mod/vrroom:uploadpac
 JavaScript; `vrroomruntime_builtin` 2026120201). The release string is unchanged until the release.
 
 ### Added
+- Poking (VR avatar, owner 2026-12-05): `runtime/builtin/amd/src/poke.js` (`createPoke()`, `isRepeat()`,
+  `pokeCounter()`, `shouldPlayPoke()`), created by the viewer only when `config.allowpoke` is on. A click on a seated
+  peer (`avatars-lazy` `pokeTarget(ray)`: a mesh hit, or within `POKE_REACH` 0.22 m of the head-to-seat line) pokes it;
+  on a scripted character the first click talks and a repeat within `REPEAT_MS` 1000 ms while its bubble is open pokes
+  (`characters.js` `env.poke`, `avatarOf(id)`). The avatar flinches additively (`avatarmodel` `poke(point, direction)`,
+  `pokeLocal(at, push, ago)`; `avatarmotion` `pokeRegion()`, `pokeWeight()` rise 110 ms and settle 1000 ms,
+  `pokeFrame()` capped with tanh). Sent as the own state's `pk` (`{p, at, d, s, n, b}`, the target's own frame) at most
+  every 250 ms and played once by each peer; the fifth poke within 3 s shows `.vrroom-poke-bubble` with one of
+  `poke_1`..`poke_10`, never the same twice running. Tests: `tests/js/poke.test.mjs`.
+- The cape (VR avatar, owner 2026-12-05): `avatarmodel` `CAPE`, `setFlyMode(mode)` ('fly', 'noclip' or ''), a verlet
+  cloth of 10 × 9 cells hung from a collar and two clasps, with drag, gravity and a speed-scaled flutter, kept outside
+  the trunk and arms; selfview passes `controls.getMovement()`, peers' `fm`. Tests: `tests/js/flycape.test.mjs`.
+- The ghost (VR avatar, owner 2026-12-05): in 'noclip' each mesh gets a see-through copy of its material at
+  `ghostopacity` (`GHOST`, `ghostOpacity()`: the site's percentage, clamped 30-90) after a depth-only pass (none for
+  parts already see-through), restored on landing and on dispose; peers' and the own avatar take `ghostopacity` from
+  the config.
 - `packagelicence.php` (`form\package_licence`, `package_store::set_licence()`): change the site licence a stored
   package is held under, in its manifest and on every file of it; "As the package states" goes back to the maker's
   statement, an unknown short name is refused. Linked from the room library (`mod/vrroom:managelibrary`) and the
@@ -201,6 +217,12 @@ JavaScript; `vrroomruntime_builtin` 2026120201). The release string is unchanged
   "press the plate" task can be made.
 
 ### Fixed
+- The cape folded through itself in a strong wind (seen from behind at 5 and 7.5 m/s: a lump at the shoulders and
+  sharp points at the hem). Points two apart, and each cell's diagonals, now keep at least 85 % of their length, and the
+  sideways flutter is gentler. The test `in a strong wind the cape never folds through itself` counted 1955 cells
+  turned over at 5 m/s before the fix and none after.
+- A ghost's sleeves were 25 % opaque instead of 50 %: the limbs are handed the body's material each frame, which while
+  ghosted was already the ghost's copy, so it was copied and dimmed twice. Each copy now maps back to its original.
 - Room editor: a photo room's details showed the placeholder "360° photo" for every photo, because the inspector read
   `asset.variants.mobile`, which `editor_manager::list_assets()` never sent. Assets now carry `previewurl` (the phone
   copy, or the photo itself when it is no wider than `panomobilewidth`; none for a wider photo without copies), which

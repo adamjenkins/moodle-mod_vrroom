@@ -56,6 +56,7 @@
 import {get_string as getString} from 'core/str';
 import Log from 'core/log';
 import {SEATED_EYE} from 'vrroomruntime_builtin/seats';
+import {isRepeat} from 'vrroomruntime_builtin/poke';
 
 /** @var {number} How near (m) a visitor must come for a character to turn to them. */
 const NEAR = 3;
@@ -332,6 +333,8 @@ export const createCharacters = (THREE, env) => {
     let people = [];
     let token = 0;
     let open = null;
+    // The last click on a character, {id, at (ms)}: a quick second one while it talks is a poke.
+    let lastclick = null;
 
     // The speech bubble: a small dialog over the character's head.
     const bubble = document.createElement('div');
@@ -805,6 +808,7 @@ export const createCharacters = (THREE, env) => {
             // BODY of the character's upright axis, the nearest along the ray first.
             const hit = raycaster.intersectObjects(shown.map((p) => p.avatar.group), true)[0];
             let person = hit ? personOf(hit.object) : null;
+            let at = hit ? hit.point.clone() : null;
             if (!person) {
                 let best = Infinity;
                 const point = new THREE.Vector3();
@@ -818,6 +822,7 @@ export const createCharacters = (THREE, env) => {
                         if (along > 0 && along < best && raycaster.ray.distanceToPoint(point) <= BODY + 0.05) {
                             best = along;
                             person = p;
+                            at = raycaster.ray.at(along, new THREE.Vector3());
                         }
                     }
                 });
@@ -825,8 +830,28 @@ export const createCharacters = (THREE, env) => {
             if (!person) {
                 return false;
             }
-            talk(person);
+            // Talk first; quick clicks while it talks poke it (poke.js isRepeat(): the owner, 2026-12-05).
+            const t = performance.now();
+            const repeat = isRepeat(lastclick, person.data.id, t, !!open && open.person === person);
+            lastclick = {id: person.data.id, at: t};
+            const d = raycaster.ray.direction;
+            if (repeat && typeof env.poke === 'function') {
+                env.poke(person.data.id, person.avatar, at.toArray(), [d.x, d.y, d.z]);
+            } else {
+                talk(person);
+            }
             return true;
+        },
+
+        /**
+         * A character's avatar (poke.js plays others' pokes on it).
+         *
+         * @param {string} id The character's id.
+         * @returns {Object|null}
+         */
+        avatarOf(id) {
+            const person = people.find((p) => p.avatar && p.data && String(p.data.id) === String(id));
+            return person ? person.avatar : null;
         },
 
         /**

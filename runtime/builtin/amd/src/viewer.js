@@ -56,6 +56,7 @@ import {createSeats, takenSeats, occupantOf} from 'vrroomruntime_builtin/seats';
 import {MAX_ACTORS} from 'vrroomruntime_builtin/live/codec';
 import {createHands} from 'vrroomruntime_builtin/raisehand';
 import {createDance} from 'vrroomruntime_builtin/dance';
+import {createPoke} from 'vrroomruntime_builtin/poke';
 import {createScreens} from 'vrroomruntime_builtin/screens';
 import {createExhibits, insideSceneId, insideEventId} from 'vrroomruntime_builtin/exhibit';
 import {createInside} from 'vrroomruntime_builtin/exhibitinside';
@@ -1812,8 +1813,9 @@ const run = (p) => { // eslint-disable-line complexity
             if (carry.click(ndc)) {
                 return true;
             }
+            // A poke on another person's seated avatar comes before the characters (who talk first: characters.js).
             if ((hands && hands.click(ndc)) || slides.click(ndc) || screens.click(ndc) || exhibits.click(ndc)
-                    || characters.click(ndc)) {
+                    || (poke && poke.click(ndc)) || characters.click(ndc)) {
                 return true;
             }
             const pad = pickPad(ndc);
@@ -2097,6 +2099,8 @@ const run = (p) => { // eslint-disable-line complexity
     // Seats a visitor can sit on (seats.js); live rooms send the own seat with the pose (avatar layer).
     // Dancing (dance.js), made once the self view is there; seats tell it when one sits or stands.
     let dance = null;
+    // Poking avatars (poke.js, VR Avatar's): none when the activity turned "Avatars react to pokes" off.
+    let poke = null;
     const seats = createSeats(THREE, {
         controls: controls, camera: camera, eye: EYE,
         isXr: () => !!xrmode,
@@ -2137,6 +2141,9 @@ const run = (p) => { // eslint-disable-line complexity
         strings: selfstrings,
         standing: () => ({position: controls.getPosition(), yaw: controls.getLook().yaw}),
         flying: () => controls.getMovement() !== 'walk',
+        // The fly mode (the own avatar's cape and ghost) and how solid the ghost is (the site's setting).
+        movement: () => controls.getMovement(),
+        ghostopacity: Number(p.config && p.config.ghostopacity) || 50,
         avatars: () => avatars,
         held: () => physics.holds().filter(([, holder]) => holder === 'me').map(([key]) => physics.get(key))
             .filter((b) => b && b.object).map((b) => ({key: b.key, object: b.object})),
@@ -2157,6 +2164,14 @@ const run = (p) => { // eslint-disable-line complexity
         canPresent: () => !!config.canpresent,
         announce: (text) => announce(root, text),
         scene: () => scene3,
+    }) : null;
+    // Poking (poke.js): a click on a seated person's avatar, or quick clicks on a talking character, make it flinch; the
+    // fifth in a row brings a "quit poking me" bubble. Seen by everyone in a live room.
+    poke = Number((p.config || {}).allowpoke ?? 1) !== 0 ? createPoke({
+        THREE: THREE, camera: camera, canvas: canvas, stage: stage, live: p.live || null, allowed: true,
+        reduced: () => reducedMotion(),
+        avatars: () => avatars || null,
+        character: (id) => characters.avatarOf(id),
     }) : null;
     // Dancing (dance.js): the avatar's moves, seen by everyone in a live room unless the activity turned it off.
     dance = createDance({
@@ -2312,6 +2327,8 @@ const run = (p) => { // eslint-disable-line complexity
     // Scripted characters (characters.js): the avatar code loads only for a room that has some.
     const characters = createCharacters(THREE, {
         camera: camera, canvas: canvas, stage: stage,
+        // Quick clicks on a character whose bubble is open poke it (poke.js); false: they talk as before.
+        poke: (id, avatar, point, direction) => !!poke && poke.pokeCharacter(id, avatar, point, direction),
         position: () => controls.getPosition(),
         announce: (text) => announce(root, text),
         record: (objectid) => session.record('interacted', 'object', objectid, sceneid()),
@@ -3331,6 +3348,9 @@ const run = (p) => { // eslint-disable-line complexity
         if (dance) {
             dance.update();
         }
+        if (poke) {
+            poke.update();
+        }
         guide.update(dt);
         slides.update(dt);
         exhibits.update();
@@ -3632,6 +3652,9 @@ const run = (p) => { // eslint-disable-line complexity
             }
             if (dance) {
                 dance.dispose();
+            }
+            if (poke) {
+                poke.dispose();
             }
             seats.dispose();
             screens.dispose();

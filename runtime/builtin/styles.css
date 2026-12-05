@@ -1832,6 +1832,22 @@ html.vrroom-noscroll body {
     pointer-events: auto;
 }
 
+/* VR Avatar's poke (poke.js): "quit poking me" over the poked avatar's head for three seconds; clicks pass through. */
+.vrroom-poke-bubble {
+    position: absolute;
+    z-index: 6;
+    max-width: 16rem;
+    transform: translate(-50%, -100%);
+    padding: 0.4rem 0.75rem;
+    border-radius: 0.75rem;
+    background: rgba(255, 255, 255, 0.97);
+    color: #212529;
+    font-weight: 600;
+    text-align: center;
+    box-shadow: 0 0.25rem 1rem rgba(0, 0, 0, 0.35);
+    pointer-events: none;
+}
+
 .vrroom-npc-name {
     margin: 0 1.5rem 0.25rem 0;
     font-weight: 700;

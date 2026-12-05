@@ -78,6 +78,9 @@ const FLOOR_MS = 200;
  * floor at y 0). Aloft (or not) must last dwell ms before the avatar takes off (or lands). The floor below a flier is
  * looked for in steps of 2 m down to depth metres under the feet.
  */
+/** How close (m) a ray must pass to a seated person's body line to poke them when it misses their meshes. */
+export const POKE_REACH = 0.22;
+
 export const FLIGHT = Object.freeze({gap: 0.7, high: 2.3, low: -0.2, dwell: 300, depth: 60});
 
 /**
@@ -744,6 +747,8 @@ export const createAvatarLayer = (THREE, options) => {
                 pictureurl: cleanPictureUrl(entry.look.picture),
                 assets: parseAssets(entry.look.assets),
                 onError: costumeFailed,
+                // The site's ghost opacity (VRRoom's setting), for flying through walls.
+                ghostopacity: options.ghostopacity,
             });
             entry.avatar.object.visible = false;
             if (roomroot) {
@@ -753,6 +758,7 @@ export const createAvatarLayer = (THREE, options) => {
             if (typeof entry.avatar.setIdle === 'function') {
                 entry.avatar.setIdle(true);
             }
+            flyMode(entry);
             if (typeof entry.avatar.setAttention === 'function') {
                 entry.avatar.setAttention(attention);
             }
@@ -769,6 +775,17 @@ export const createAvatarLayer = (THREE, options) => {
         }
     };
 
+    /**
+     * Show a peer's fly mode on their avatar (the cape, the ghost).
+     *
+     * @param {Object} entry Peer entry.
+     */
+    const flyMode = (entry) => {
+        if (entry.avatar && typeof entry.avatar.setFlyMode === 'function') {
+            entry.avatar.setFlyMode(entry.flymode || '');
+        }
+    };
+
     const onPeerState = (detail) => {
         if (disposed || !detail || typeof detail.peerid !== 'string' || !detail.state) {
             return;
@@ -778,6 +795,9 @@ export const createAvatarLayer = (THREE, options) => {
         entry.mode = typeof state.m === 'string' ? state.m : entry.mode;
         entry.scene = typeof state.sc === 'string' ? state.sc : entry.scene;
         entry.mic = typeof state.mic === 'string' ? state.mic : 'off';
+        // Their fly mode (VRRoom's fm: 'fly' or 'noclip', none on the ground): the cape, and through walls the ghost.
+        entry.flymode = state.fm === 'fly' || state.fm === 'noclip' ? state.fm : '';
+        flyMode(entry);
     };
 
     const onPeerJoined = (detail) => {
@@ -1248,6 +1268,58 @@ export const createAvatarLayer = (THREE, options) => {
                 hat: !!MOVES[name].hat,
                 ms: MOVES[name].duration,
             }));
+        },
+
+        /**
+         * A person's avatar (poke.js plays others' pokes on it).
+         *
+         * @param {string} peerid Peer id.
+         * @returns {Object|null}
+         */
+        avatarOf(peerid) {
+            const entry = disposed ? null : peers.get(peerid);
+            return entry && entry.avatar ? entry.avatar : null;
+        },
+
+        /**
+         * The seated person a ray hits first, for a poke (poke.js): where it hits them. An avatar's meshes may not take
+         * rays (a skinned limb), so a ray that misses them but passes within POKE_REACH of the line from their head
+         * down to their seat counts too, at its nearest point to that line.
+         *
+         * @param {Object} ray THREE.Ray (the room's frame).
+         * @returns {Object|null} {peerid, avatar, point: [x, y, z]}
+         */
+        pokeTarget(ray) {
+            if (disposed || !ray) {
+                return null;
+            }
+            const raycaster = new THREE.Raycaster(ray.origin, ray.direction);
+            let best = null;
+            const head = new THREE.Vector3();
+            const closest = new THREE.Vector3();
+            const onray = new THREE.Vector3();
+            peers.forEach((entry, peerid) => {
+                const avatar = entry.avatar;
+                if (!avatar || !(entry.seated > 0) || !avatar.object || !avatar.object.visible) {
+                    return;
+                }
+                const hit = raycaster.intersectObject(avatar.object, true).find((h) => h.object.visible);
+                let distance = hit ? hit.distance : Infinity;
+                let point = hit ? hit.point.clone() : null;
+                if (!hit && typeof avatar.headWorldPosition === 'function' && avatar.headWorldPosition(head)) {
+                    // Down the body from the head to the seat.
+                    const foot = head.clone().setY(head.y - 0.85);
+                    ray.distanceSqToSegment(head, foot, onray, closest);
+                    if (onray.distanceTo(closest) <= POKE_REACH) {
+                        distance = onray.distanceTo(ray.origin);
+                        point = closest.clone();
+                    }
+                }
+                if (point && distance < (best ? best.distance : Infinity)) {
+                    best = {peerid: peerid, avatar: avatar, point: [point.x, point.y, point.z], distance: distance};
+                }
+            });
+            return best ? {peerid: best.peerid, avatar: best.avatar, point: best.point} : null;
         },
 
         /**

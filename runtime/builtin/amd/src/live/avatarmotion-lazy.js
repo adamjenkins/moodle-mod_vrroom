@@ -2104,3 +2104,125 @@ export const nextMove = (names, last, random) => {
     }
     return from[Math.min(from.length - 1, Math.floor((Number(random) || 0) * from.length))];
 };
+
+/**
+ * Poking a seated avatar (owner, 2026-12-05): a click on it flinches it away from the spot hit and it settles back.
+ * rise: ms to the full flinch; settle: ms until it is back (exactly 0 from then); the most each part moves: lean (the
+ * trunk back or forwards, rad), tilt (sideways, rad), turn (the chest's yaw, rad), head (rad), arm (the hand, m).
+ * The counting and the bubble are poke.js's.
+ */
+export const POKE = Object.freeze({rise: 110, settle: 1000, lean: 0.22, tilt: 0.12, turn: 0.32, head: 0.3, arm: 0.1});
+
+const mixPoint = (a, b, t) => [0, 1, 2].map((k) => a[k] + (b[k] - a[k]) * t);
+
+/**
+ * Where on a body a point is: the part nearest to it, the head first when the point is within its radius.
+ *
+ * @param {number[]} point [x, y, z] in the avatar's frame (it faces -Z, x to its right).
+ * @param {Object} joints {head: [x, y, z], headradius, neck, hips, shoulders: [left, right], elbows: [..], wrists: [..],
+ *     knees: [..], ankles: [..]} in the same frame.
+ * @returns {Object} {part: 'head'|'shoulder'|'chest'|'arm'|'leg', side: 0 left, 1 right (or -1)}
+ */
+export const pokeRegion = (point, joints) => {
+    const p = point.map(Number);
+    const near = (a, b) => {
+        const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+        const l2 = ab[0] * ab[0] + ab[1] * ab[1] + ab[2] * ab[2] || 1;
+        const k = Math.max(0, Math.min(1, ((p[0] - a[0]) * ab[0] + (p[1] - a[1]) * ab[1] + (p[2] - a[2]) * ab[2]) / l2));
+        return Math.hypot(p[0] - a[0] - ab[0] * k, p[1] - a[1] - ab[1] * k, p[2] - a[2] - ab[2] * k);
+    };
+    if (Math.hypot(p[0] - joints.head[0], p[1] - joints.head[1], p[2] - joints.head[2]) <= (joints.headradius || 0.12)
+        || p[1] > joints.head[1]) {
+        return {part: 'head', side: -1};
+    }
+    const parts = [{part: 'chest', side: -1, d: near(joints.neck, joints.hips) - 0.06}];
+    [0, 1].forEach((side) => {
+        // A shoulder is the top of the trunk's side: nearer to it than to the chest's middle.
+        parts.push({part: 'shoulder', side: side, d: Math.hypot(...[0, 1, 2].map((k) => p[k] - joints.shoulders[side][k])) - 0.07});
+        parts.push({part: 'arm', side: side, d: Math.min(near(joints.elbows[side], joints.wrists[side]),
+            near(mixPoint(joints.shoulders[side], joints.elbows[side], 0.35), joints.elbows[side]))});
+        parts.push({part: 'leg', side: side, d: Math.min(near(joints.hips, joints.knees[side]),
+            near(joints.knees[side], joints.ankles[side]))});
+    });
+    parts.sort((a, b) => a.d - b.d);
+    return {part: parts[0].part, side: parts[0].side};
+};
+
+/**
+ * How much of a flinch shows at a time after the poke: up quickly, back slowly, both eased, exactly 0 from settle on.
+ *
+ * @param {number} elapsed ms since the poke.
+ * @returns {number} 0..1
+ */
+export const pokeWeight = (elapsed) => {
+    if (!(elapsed > 0) || elapsed >= POKE.settle) {
+        return 0;
+    }
+    return elapsed < POKE.rise ? smooth(elapsed / POKE.rise) : 1 - smooth((elapsed - POKE.rise) / (POKE.settle - POKE.rise));
+};
+
+/**
+ * A soft limit: about x while small, never beyond most (a flurry of pokes adds up, a flinch stays a flinch).
+ *
+ * @param {number} x
+ * @param {number} most
+ * @returns {number}
+ */
+const soft = (x, most) => most * Math.tanh(x / most);
+
+/**
+ * The flinches of some pokes at a moment, added up and kept within POKE's limits: how far the trunk leans back (+) and
+ * tilts (+ to the avatar's left), the chest turns (+ to the left), the head pitches up (+), rolls (+ to the left) and
+ * turns, and each hand moves ([x, y, z] in the avatar's frame).
+ *
+ * @param {Object[]} pokes [{part, side, push: [x, y, z] (the way it was pushed, the avatar's frame), at (ms)}].
+ * @param {number} now ms.
+ * @returns {Object} {lean, tilt, turn, head: {pitch, roll, yaw}, hands: [[x, y, z], [x, y, z]], weight}
+ */
+export const pokeFrame = (pokes, now) => {
+    const f = {lean: 0, tilt: 0, turn: 0, head: {pitch: 0, roll: 0, yaw: 0}, hands: [[0, 0, 0], [0, 0, 0]], weight: 0};
+    (pokes || []).forEach((poke) => {
+        const w = pokeWeight(now - poke.at);
+        if (!w) {
+            return;
+        }
+        f.weight = Math.max(f.weight, w);
+        const push = unit3(poke.push || [0, 0, 1]);
+        // Pushed from the front (push +z) the trunk goes back; from behind, forwards; from a side, it tilts away.
+        const side = poke.side === 1 ? 1 : -1;
+        if (poke.part === 'chest') {
+            f.lean += push[2] * w;
+            f.tilt += -push[0] * 0.6 * w;
+        } else if (poke.part === 'shoulder') {
+            // That shoulder goes back (a push on the right one from the front turns the chest to the right) and the
+            // trunk gives a little.
+            f.turn += -side * push[2] * w + 0.3 * push[0] * w;
+            f.lean += 0.35 * push[2] * w;
+            f.tilt += -push[0] * 0.5 * w;
+        } else if (poke.part === 'head') {
+            // The head tips away from the push: back from the front, down from behind, over from a side.
+            f.head.pitch += push[2] * w;
+            f.head.roll += -push[0] * w;
+            f.head.yaw += 0.4 * push[0] * w;
+            f.lean += 0.25 * push[2] * w;
+        } else if (poke.part === 'arm') {
+            // The hand goes the way it was pushed, the shoulder a little with it.
+            [0, 1, 2].forEach((k) => {
+                f.hands[poke.side][k] += push[k] * w;
+            });
+            f.turn += -side * 0.3 * push[2] * w;
+        } else {
+            // A leg (the feet stay planted on the floor): the whole trunk gives a little.
+            f.lean += 0.4 * push[2] * w;
+            f.tilt += -push[0] * 0.4 * w;
+        }
+    });
+    f.lean = soft(f.lean * POKE.lean, POKE.lean);
+    f.tilt = soft(f.tilt * POKE.tilt, POKE.tilt);
+    f.turn = soft(f.turn * POKE.turn, POKE.turn);
+    ['pitch', 'roll', 'yaw'].forEach((k) => {
+        f.head[k] = soft(f.head[k] * POKE.head, POKE.head);
+    });
+    f.hands = f.hands.map((v) => v.map((x) => soft(x * POKE.arm, POKE.arm)));
+    return f;
+};

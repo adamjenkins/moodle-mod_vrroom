@@ -1959,10 +1959,11 @@ const rayGeometry = (THREE, which) => {
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object|string|null} appearance Appearance document (object or JSON), or null for today's look.
- * @param {Object} options {name, pictureurl, seed, assets, loader, onError}
+ * @param {Object} options {name, pictureurl, seed, assets, loader, onError, ghostopacity (the site's: ghostOpacity())}
  * @returns {Object} Avatar {group, object (the same group), setPose(pose, mode), setName(name),
  *     setSpeaking(level), setMicState(state), setAppearance(appearance, pictureurl, assets),
- *     setVideo(video|null), setGround(y), setFlying(on), setHolding([left, right]), setHeldObjects(list), update(nowms),
+ *     setVideo(video|null), setGround(y), setFlying(on), setFlyMode(mode), poke(point, direction), pokeLocal(at, push,
+ *     ago), setHolding([left, right]), setHeldObjects(list), update(nowms),
  *     whenDressed() → Promise, dispose()}
  */
 /**
@@ -2059,6 +2060,94 @@ const makeWatch = (THREE, geometries, materials) => {
 };
 
 /**
+ * The cape of the fly modes (owner, 2026-12-05: "When an avatar goes into fly mode, regardless of costume, I'd like
+ * them to get a cape. Just a superhero's cape ... it can be red"), m and s: a cloth of cols × rows cells whose top edge
+ * wraps from the front of one shoulder, over its top (rise above the shoulder, over beyond its tip), round the back of
+ * the neck to the front of the other (wrap radians each way from the back), standing up behind the neck as a collar
+ * (collar m at the back), fastened at the front with two gold clasps; it
+ * hangs length long and its hem flares (flare: that much wider than the top) so its edges show beside the arms and legs
+ * from the front. Each column is a chain of points moved by gravity and by the still air's drag (per s: it streams
+ * behind as fast as the flier goes and hangs when hovering), a flutter growing with speed and towards the hem (m/s² per
+ * m/s, across and, ripple of it, through the cloth, in waves running down it), its
+ * lengths kept by iterations passes of substep s, and points two apart at least unfold of their length apart (it bends
+ * but never folds through itself). It stays outside the body and the arms (clear behind the back, arms
+ * beyond the shoulders) and never comes in front of them. Made in code: no model, no texture.
+ */
+export const CAPE = Object.freeze({cols: 10, rows: 9, wrap: 1.85, over: 0.04, rise: 0.04, collar: 0.07, flare: 0.8,
+    length: 0.95, drag: 4, flutter: 2.2, ripple: 0.6, unfold: 0.85, gravity: 9.8, substep: 1 / 120, iterations: 4, clear: 0.025,
+    arms: 0.08, colour: 0xb3141c, clasp: {radius: 0.026, colour: 0xd4af37}, modes: ['fly', 'noclip']});
+
+/**
+ * The ghost of flying through walls (owner, 2026-12-05: "a little bit see-through, so a little ghosty ... still be
+ * fairly visible"): how opaque the avatar is in the 'noclip' fly mode (half: the owner chose 50 % from a sheet of 50 to
+ * 80 %; a site may set its own, least to most: ghostOpacity()), the render order of its depth pass and of its colour
+ * (after the room's other see-through things), and the parts never made ghostly (the name tag, the ring, the shadow,
+ * the hand rays: they keep their own look).
+ */
+export const GHOST = Object.freeze({opacity: 0.5, least: 0.3, most: 0.9, depthorder: 20, colourorder: 21,
+    keep: ['label', 'ring', 'shadow', 'handray', 'handpulse', 'halo']});
+
+/**
+ * The ghost's opacity from a site's setting (0..1, or a percentage over 1), kept within GHOST.least..most; GHOST's own
+ * when not set.
+ *
+ * @param {*} value The setting.
+ * @returns {number}
+ */
+export const ghostOpacity = (value) => {
+    let v = Number(value);
+    if (value === null || value === undefined || value === '' || !Number.isFinite(v)) {
+        return GHOST.opacity;
+    }
+    v = v > 1 ? v / 100 : v;
+    return Math.max(GHOST.least, Math.min(GHOST.most, v));
+};
+
+/**
+ * Make the cape: one double-sided mesh whose points are written each frame (placeCape()), hidden until a fly mode.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object[]} geometries Kept for dispose() (added to).
+ * @param {Object[]} materials Kept for dispose() (added to).
+ * @returns {Object} THREE.Mesh named 'cape'.
+ */
+const makeCape = (THREE, geometries, materials) => {
+    const cols = CAPE.cols + 1;
+    const rows = CAPE.rows + 1;
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(cols * rows * 3), 3));
+    const index = [];
+    for (let r = 0; r < CAPE.rows; r++) {
+        for (let c = 0; c < CAPE.cols; c++) {
+            const a = r * cols + c;
+            index.push(a, a + cols, a + 1, a + 1, a + cols, a + cols + 1);
+        }
+    }
+    geometry.setIndex(index);
+    geometries.push(geometry);
+    const material = new THREE.MeshStandardMaterial({color: CAPE.colour, roughness: 0.55, metalness: 0,
+        side: THREE.DoubleSide});
+    materials.push(material);
+    const cape = new THREE.Mesh(geometry, material);
+    cape.name = 'cape';
+    cape.visible = false;
+    cape.frustumCulled = false;
+    // The clasps at the front of the shoulders (the cape's mesh stays where the room is: they are placed in its frame).
+    const claspgeometry = new THREE.SphereGeometry(CAPE.clasp.radius, 12, 8);
+    geometries.push(claspgeometry);
+    const gold = new THREE.MeshStandardMaterial({color: CAPE.clasp.colour, metalness: 0.8, roughness: 0.35});
+    materials.push(gold);
+    [0, 1].forEach(() => {
+        const clasp = new THREE.Mesh(claspgeometry, gold);
+        clasp.name = 'capeclasp';
+        clasp.scale.set(1, 1, 0.5);
+        cape.add(clasp);
+    });
+    inert(cape);
+    return cape;
+};
+
+/**
  * The watch's chain: a thin tube of fixed size whose points are written each frame (placeChain()), sagging from the
  * waistcoat to the watch's bow.
  *
@@ -2141,6 +2230,8 @@ const placeChain = (chain, a, b) => {
 
 export const createAvatar = (THREE, appearance, options) => {
     const opts = options || {};
+    // How opaque the ghost is (flying through walls): the site's setting (options.ghostopacity), else GHOST's.
+    const ghostopacity = ghostOpacity(opts.ghostopacity);
     const seed = String(opts.seed || opts.peerid || '');
     const srgb = (texture) => {
         if (THREE.SRGBColorSpace) {
@@ -2247,6 +2338,29 @@ export const createAvatar = (THREE, appearance, options) => {
             immersive: false, last: null, speed: 0, wristfold: 0};
     });
     let handclock = null;
+    // The cape of the fly modes (setFlyMode(), placeCape()): the mode ('' on the ground, 'fly' or 'noclip'), the cloth's
+    // points now and a step ago (its velocity), its last anchors and the clock.
+    let flymode = '';
+    const cape = makeCape(THREE, geometries, materials);
+    group.add(cape);
+    let capesim = null;
+    let capeclock = null;
+    const capematrix = new THREE.Matrix4();
+    const capeinverse = new THREE.Matrix4();
+    const capev = new THREE.Vector3();
+    const capeq = new THREE.Quaternion();
+    const capeyaw = new THREE.Quaternion();
+    const capeeuler = new THREE.Euler();
+    const capeone = new THREE.Vector3(1, 1, 1);
+    // The ghost (GHOST, ghost()): mesh → {material (its own), clone (the ghost's), depth (its depth pass), order}.
+    const ghosts = new Map();
+    // A ghost's copy → the material it copies: a part may be handed another part's material while ghosted (the sleeves
+    // take the body's), and must copy and get back the real one.
+    const ghostof = new WeakMap();
+    const real = (m) => ghostof.get(m) || m;
+    const depthmaterial = new THREE.MeshBasicMaterial({colorWrite: false, depthWrite: true, transparent: true,
+        side: THREE.DoubleSide});
+    materials.push(depthmaterial);
 
     // Face canvas: designed face or picture badge (drawn with canvas calls, never HTML).
     const facecanvas = makeCanvas(FACE_WIDTH, FACE_HEIGHT);
@@ -2412,6 +2526,9 @@ export const createAvatar = (THREE, appearance, options) => {
     // The seated chest's turn after the head (radians), eased (CHEST_TURN.ease) so a look turns it gently.
     let chestturn = 0;
     let bodylean = 0;
+    // Pokes (poke()): [{part, side, push, at}] still settling, and their flinch this frame (MOTION.pokeFrame()).
+    let pokes = [];
+    let pokeframe = null;
     let limbclock = null;
     // Flying (setFlying()): asked for or not, the blend 0..1 and the smoothed lean and bank of the flight.
     let flying = false;
@@ -4928,7 +5045,7 @@ export const createAvatar = (THREE, appearance, options) => {
         const sat = seatweight > 0 ? seatweight * seatweight * (3 - 2 * seatweight) : 0;
         const cross = idleframe ? idleframe.cross * w : 0;
         return {
-            tilt: move + (idleframe ? idleframe.tilt * w : 0) + trunkTilt() * sat,
+            tilt: move + (idleframe ? idleframe.tilt * w : 0) + trunkTilt() * sat + (pokeframe ? pokeframe.tilt * sat : 0),
             planttilt: move,
             idlelean: idleframe ? idleframe.lean * w : 0,
             cross: Math.min(1, cross + postureValue((p) => p.cross) * sat * (1 - cross)),
@@ -5335,6 +5452,448 @@ export const createAvatar = (THREE, appearance, options) => {
     }
 
     /**
+     * Make the avatar a ghost (the 'noclip' fly mode): each mesh's material swapped for a see-through copy at
+     * GHOST.opacity, drawn after a depth pass of the whole avatar, so only its nearest surface shows (no arm seen through
+     * the chest, the same from behind) and the room shows evenly through it. Called each frame in that mode: a mesh
+     * made or given a new material since is ghosted too, and the depth pass follows a geometry swapped.
+     */
+    function ghost() {
+        const found = new Set();
+        group.traverse((o) => {
+            if (!o.isMesh || o.userData.ghostdepth || GHOST.keep.indexOf(o.name) >= 0 || hasKeptParent(o)) {
+                return;
+            }
+            found.add(o);
+            const known = ghosts.get(o);
+            if (known && o.material === known.clone) {
+                // Its own material may still be changing (fading in): the ghost follows it.
+                const own = [known.material].flat().map(real);
+                [known.clone].flat().forEach((m, i) => {
+                    m.opacity = (Number.isFinite(own[i].opacity) ? own[i].opacity : 1) * ghostopacity;
+                });
+                if (known.depth) {
+                    known.depth.geometry = o.geometry;
+                    known.depth.morphTargetInfluences = o.morphTargetInfluences;
+                }
+                return;
+            }
+            if (known) {
+                // Its material was changed since: ghost the new one.
+                dropGhost(o, known, false);
+            }
+            const copied = [o.material].flat().some((m) => ghostof.has(m));
+            const original = copied && Array.isArray(o.material) ? o.material.map(real) : real(o.material);
+            const see = (m) => {
+                const c = m.clone();
+                ghostof.set(c, m);
+                // A material changed in its shader (the skin's, the cloth's) keeps the change.
+                c.onBeforeCompile = m.onBeforeCompile;
+                c.customProgramCacheKey = m.customProgramCacheKey;
+                c.transparent = true;
+                c.opacity = (Number.isFinite(m.opacity) ? m.opacity : 1) * ghostopacity;
+                c.depthWrite = false;
+                c.depthFunc = THREE.LessEqualDepth;
+                return c;
+            };
+            const clone = Array.isArray(original) ? original.map(see) : see(original);
+            // A see-through part already (the face drawn on its plane, an alpha-cut fringe) takes no depth pass: its
+            // clear pixels would hide the head behind them.
+            const clear = [original].flat().some((m) => m.transparent || m.alphaTest > 0);
+            ghosts.set(o, {material: original, clone: clone, depth: null, order: o.renderOrder});
+            o.material = clone;
+            o.renderOrder = GHOST.colourorder;
+            if (clear) {
+                return;
+            }
+            const depth = o.isSkinnedMesh ? new THREE.SkinnedMesh(o.geometry, depthmaterial) : new THREE.Mesh(o.geometry,
+                depthmaterial);
+            if (o.isSkinnedMesh) {
+                depth.bind(o.skeleton, o.bindMatrix);
+            }
+            depth.userData.ghostdepth = true;
+            depth.renderOrder = GHOST.depthorder;
+            depth.raycast = () => undefined;
+            depth.castShadow = false;
+            depth.morphTargetInfluences = o.morphTargetInfluences;
+            o.add(depth);
+            ghosts.get(o).depth = depth;
+        });
+        ghosts.forEach((g, o) => {
+            if (!found.has(o)) {
+                dropGhost(o, g, false);
+            }
+        });
+    }
+
+    /**
+     * Whether a mesh is part of something that keeps its own look (GHOST.keep).
+     *
+     * @param {Object} o THREE.Object3D
+     * @returns {boolean}
+     */
+    function hasKeptParent(o) {
+        for (let p = o.parent; p && p !== group; p = p.parent) {
+            if (GHOST.keep.indexOf(p.name) >= 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Take one mesh's ghost off: its depth pass gone, and (when it still has the ghost's) its own material back.
+     *
+     * @param {Object} o The mesh.
+     * @param {Object} g Its ghost record.
+     * @param {boolean} restore Put its own material back even if it was changed since.
+     */
+    function dropGhost(o, g, restore) {
+        if (o.material === g.clone || restore) {
+            o.material = g.material;
+        } else if ([o.material].flat().some((m) => ghostof.has(m))) {
+            // Given a material since: keep it, but never a ghost's copy.
+            o.material = Array.isArray(o.material) ? o.material.map(real) : real(o.material);
+            const same = Array.isArray(o.material) && Array.isArray(g.material) && o.material.length === g.material.length
+                && o.material.every((m, i) => m === g.material[i]);
+            if (same) {
+                o.material = g.material;
+            }
+        }
+        o.renderOrder = g.order;
+        if (g.depth) {
+            o.remove(g.depth);
+        }
+        (Array.isArray(g.clone) ? g.clone : [g.clone]).forEach((m) => m.dispose());
+        ghosts.delete(o);
+    }
+
+    /** No ghost: every mesh as it was. */
+    function unghost() {
+        ghosts.forEach((g, o) => dropGhost(o, g, false));
+    }
+
+    /**
+     * The cape (CAPE): shown in a fly mode while not seated, hung from the shoulders and the back of the neck, each point
+     * moved by gravity, the air's drag and a flutter, its lengths kept, and never inside the body or the arms.
+     *
+     * @param {number} at Now (ms).
+     */
+    function placeCape(at) {
+        const on = flymode !== '' && !seat && seatweight === 0 && group.visible;
+        cape.visible = on;
+        if (!on) {
+            capesim = null;
+            capeclock = null;
+            return;
+        }
+        const spec = BODIES[bodyshape] || BODIES.capsule;
+        const tilt = bodyShifts().tilt + flybank * flyBlend();
+        capeyaw.setFromAxisAngle(yaxis, bodyyaw);
+        // As the torso (avatarbody torsoFrame(): the tilt about z, then the lean about x, positive to the front).
+        capeq.setFromEuler(capeeuler.set(-bodylean, 0, tilt, 'XYZ')).premultiply(capeyaw);
+        capematrix.compose(capev.set(bodycentre[0], bodycentre[1], bodycentre[2]), capeq, capeone);
+        capeinverse.copy(capematrix).invert();
+        const cols = CAPE.cols + 1;
+        const body = capeBody(spec);
+        const world = (v) => capev.set(v[0], v[1], v[2]).applyMatrix4(capematrix).toArray();
+        const anchors = body.top.map(world);
+        const moved = capesim ? Math.hypot(...[0, 1, 2].map((k) => anchors[0][k] - capesim.anchors[0][k])) : Infinity;
+        if (!capesim || moved > 1) {
+            // Hung straight down (first shown, or after a jump across the room).
+            capesim = hangCape(body, world);
+            capeclock = at;
+        }
+        const dt = Math.min(0.1, Math.max(0, (at - capeclock) / 1000));
+        capeclock = at;
+        const steps = Math.min(12, Math.round(dt / CAPE.substep));
+        const from = capesim.anchors;
+        const mid = Math.floor(cols / 2);
+        const speed = dt > 0 ? Math.hypot(...[0, 1, 2].map((k) => anchors[mid][k] - from[mid][k])) / dt : 0;
+        // The flutter goes across the cloth, along the shoulders' line.
+        const side = [Math.cos(bodyyaw), 0, -Math.sin(bodyyaw)];
+        const p = capesim.p;
+        const q = capesim.q;
+        for (let step = 1; step <= steps; step++) {
+            const h = dt / steps;
+            const k = step / steps;
+            moveCape(p, q, h, at / 1000 - dt * (1 - k), speed, side);
+            for (let c = 0; c < cols; c++) {
+                for (let j = 0; j < 3; j++) {
+                    p[c][j] = from[c][j] + (anchors[c][j] - from[c][j]) * k;
+                    q[c][j] = p[c][j];
+                }
+            }
+            for (let pass = 0; pass < CAPE.iterations; pass++) {
+                for (let i = cols; i < p.length; i++) {
+                    keepLength(p[i - cols], p[i], capesim.down[i], i < 2 * cols);
+                    if (i % cols > 0) {
+                        keepLength(p[i - 1], p[i], capesim.across[i], false);
+                    }
+                    // The cloth bends but never folds back on itself: points two apart stay most of that apart.
+                    if (i >= 2 * cols) {
+                        keepLength(p[i - 2 * cols], p[i], capesim.down2[i], i < 3 * cols, CAPE.unfold);
+                    }
+                    if (i % cols > 1) {
+                        keepLength(p[i - 2], p[i], capesim.across2[i], false, CAPE.unfold);
+                    }
+                    // Nor shears flat: each cell's diagonals keep most of their length.
+                    if (i % cols > 0) {
+                        keepLength(p[i - cols - 1], p[i], capesim.diagonal[i], i < 2 * cols, CAPE.unfold);
+                        keepLength(p[i - cols], p[i - 1], capesim.antidiagonal[i], i < 2 * cols, CAPE.unfold);
+                    }
+                }
+            }
+            clearBody(p, body);
+        }
+        capesim.anchors = anchors;
+        const position = cape.geometry.attributes.position;
+        p.forEach((v, i) => position.setXYZ(i, v[0], v[1], v[2]));
+        position.needsUpdate = true;
+        cape.geometry.computeVertexNormals();
+        // The clasps at the two front corners.
+        cape.children.filter((o) => o.name === 'capeclasp').forEach((clasp, n) => {
+            const a = anchors[n === 0 ? 0 : cols - 1];
+            clasp.position.set(a[0], a[1], a[2]);
+            clasp.quaternion.copy(capeq);
+        });
+    }
+
+    /**
+     * Where the cape goes on this body, in the torso's frame: the top edge's points (over the shoulders and round the
+     * back of the neck) and what it must stay outside of.
+     *
+     * @param {Object} spec Body shape.
+     * @returns {Object} {top: [[x, y, z]], y (the shoulders' top), ex, ez (the half widths it stays outside, below y),
+     *     back, ax (the shoulders' half width)}
+     */
+    function capeBody(spec) {
+        const sp = shoulderPoint(spec, 0);
+        const back = spec.radius * TORSO_DEPTH + CAPE.clear;
+        const ax = Math.abs(sp[0]) + CAPE.over;
+        const y = sp[1] + CAPE.rise;
+        const top = [];
+        for (let c = 0; c <= CAPE.cols; c++) {
+            const angle = (c / CAPE.cols - 0.5) * 2 * CAPE.wrap;
+            const behind = Math.max(0, Math.cos(angle));
+            top.push([Math.sin(angle) * ax, y + CAPE.collar * behind * behind, Math.cos(angle) * back]);
+        }
+        return {top: top, y: y, ex: Math.abs(sp[0]) + CAPE.arms, ez: back, back: back, ax: ax};
+    }
+
+    /**
+     * The cape hung straight down from its top edge, flaring to the hem, with the lengths it keeps.
+     *
+     * @param {Object} body capeBody().
+     * @param {Function} world Torso frame → the room's.
+     * @returns {Object} {p (points), q (the same: at rest), anchors, down, across (each point's lengths to the one above
+     *     and the one before), down2, across2 (to the ones two above and two before), diagonal, antidiagonal (each
+     *     cell's: from the point above before to this one, and from the one before to the one above)}
+     */
+    function hangCape(body, world) {
+        const local = [];
+        const step = CAPE.length / CAPE.rows;
+        for (let r = 0; r <= CAPE.rows; r++) {
+            const spread = 1 + CAPE.flare * r / CAPE.rows;
+            for (let c = 0; c <= CAPE.cols; c++) {
+                const t = body.top[c];
+                local.push([t[0] * spread, t[1] - r * step, Math.max(-0.03, t[2]) * spread]);
+            }
+        }
+        const cols = CAPE.cols + 1;
+        const gap = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+        const down = local.map((v, i) => (i >= cols ? gap(v, local[i - cols]) : 0));
+        const across = local.map((v, i) => (i % cols > 0 ? gap(v, local[i - 1]) : 0));
+        const down2 = local.map((v, i) => (i >= 2 * cols ? gap(v, local[i - 2 * cols]) : 0));
+        const across2 = local.map((v, i) => (i % cols > 1 ? gap(v, local[i - 2]) : 0));
+        const diagonal = local.map((v, i) => (i >= cols && i % cols > 0 ? gap(v, local[i - cols - 1]) : 0));
+        const antidiagonal = local.map((v, i) => (i >= cols && i % cols > 0 ? gap(local[i - 1], local[i - cols]) : 0));
+        const p = local.map(world);
+        return {p: p, q: p.map((v) => v.slice()), anchors: p.slice(0, cols), down: down, across: across, down2: down2,
+            across2: across2, diagonal: diagonal, antidiagonal: antidiagonal};
+    }
+
+    /**
+     * One step of the cape's free points: on with their speed less the air's drag, down with gravity, and across with
+     * the flutter (more at the hem, and the faster the flight).
+     *
+     * @param {number[][]} p Points now (changed).
+     * @param {number[][]} q Points a step ago (changed).
+     * @param {number} h The step (s).
+     * @param {number} t The time (s).
+     * @param {number} speed How fast the shoulders go (m/s).
+     * @param {number[]} side Along the shoulders.
+     */
+    function moveCape(p, q, h, t, speed, side) {
+        const cols = CAPE.cols + 1;
+        const keep = Math.max(0, 1 - CAPE.drag * h);
+        for (let i = cols; i < p.length; i++) {
+            const r = Math.floor(i / cols);
+            const c = i % cols;
+            const wave = 0.5 * CAPE.flutter * speed * (r / CAPE.rows) * Math.sin(r * 0.9 + c * 0.15 - t * 11);
+            const ripple = CAPE.ripple * CAPE.flutter * speed * (r / CAPE.rows) * Math.sin(r * 1.1 - c * 0.5 - t * 13);
+            for (let j = 0; j < 3; j++) {
+                const v = (p[i][j] - q[i][j]) * keep;
+                q[i][j] = p[i][j];
+                p[i][j] += v + (side[j] * wave + (j === 1 ? ripple - CAPE.gravity : 0)) * h * h;
+            }
+        }
+    }
+
+    /**
+     * Never inside the body or the arms: below the shoulders' top each free point stays outside an ellipse round the
+     * trunk and the arms (ex across, ez behind), and never in front of the body's middle (in the torso's frame).
+     *
+     * @param {number[][]} p Points (changed).
+     * @param {Object} body capeBody().
+     */
+    function clearBody(p, body) {
+        for (let i = CAPE.cols + 1; i < p.length; i++) {
+            capev.set(p[i][0], p[i][1], p[i][2]).applyMatrix4(capeinverse);
+            if (capev.y > body.y) {
+                continue;
+            }
+            let changed = false;
+            if (capev.z < -0.03) {
+                capev.z = -0.03;
+                changed = true;
+            }
+            const e = (capev.x / body.ex) ** 2 + (capev.z / body.ez) ** 2;
+            if (e < 1) {
+                const k = 1 / Math.sqrt(Math.max(e, 1e-6));
+                capev.x *= k;
+                capev.z = capev.z * k;
+                changed = true;
+            }
+            if (changed) {
+                capev.applyMatrix4(capematrix);
+                p[i] = capev.toArray();
+            }
+        }
+    }
+
+    /**
+     * Keep two points of the cape length apart, moving both halfway (or only the second when the first is pinned).
+     *
+     * @param {number[]} a A point (changed).
+     * @param {number[]} b A point (changed).
+     * @param {number} length The length between them.
+     * @param {boolean} pinned a stays where it is.
+     * @param {number} least Only keep them at least this share of length apart (0: exactly length).
+     */
+    function keepLength(a, b, length, pinned, least = 0) {
+        const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+        const l = Math.hypot(d[0], d[1], d[2]) || 1e-9;
+        if (least > 0 && l >= least * length) {
+            return;
+        }
+        const k = (l - (least > 0 ? least * length : length)) / l;
+        for (let j = 0; j < 3; j++) {
+            if (pinned) {
+                b[j] -= d[j] * k;
+            } else {
+                a[j] += d[j] * k / 2;
+                b[j] -= d[j] * k / 2;
+            }
+        }
+    }
+
+    /**
+     * The head moved by the pokes still settling: back or forwards with the trunk's lean (the seated
+     * spine leans from the seat towards the head, placeBody()), sideways with its tilt, and turned away by its own
+     * pitch, roll and yaw (in the body's frame). Sets pokeframe for the rest of the frame.
+     *
+     * @param {number[]} h Head pose [x, y, z, qx, qy, qz, qw].
+     * @returns {number[]}
+     */
+    function pokedHead(h) {
+        const at = now();
+        pokes = pokes.filter((p) => at - p.at < MOTION.POKE.settle);
+        pokeframe = pokes.length ? MOTION.pokeFrame(pokes, at) : null;
+        if (!pokeframe || !pokeframe.weight) {
+            pokeframe = null;
+            return h;
+        }
+        const f = pokeframe;
+        const spec = BODIES[bodyshape] || BODIES.capsule;
+        // From the seat to the head: the radius the head swings on as the trunk leans.
+        const reach = bodydrop + spec.length / 2 + spec.radius;
+        const moved = bodyPoint([h[0], h[1], h[2]], bodyyaw, [-Math.sin(f.tilt) * reach, -(2 - Math.cos(f.lean) -
+            Math.cos(f.tilt)) * reach, Math.sin(f.lean) * reach]);
+        const turn = new THREE.Quaternion().setFromAxisAngle(yaxis, bodyyaw);
+        const local = new THREE.Quaternion().setFromEuler(new THREE.Euler(f.head.pitch + f.lean, f.head.yaw, f.head.roll +
+            f.tilt, 'YXZ'));
+        const q = new THREE.Quaternion(h[3], h[4], h[5], h[6]).normalize()
+            .premultiply(turn.clone().invert()).premultiply(local).premultiply(turn);
+        return [moved[0], moved[1], moved[2], q.x, q.y, q.z, q.w];
+    }
+
+    /**
+     * The resting hands moved by the pokes (never a tracked hand: that is the person's own).
+     *
+     * @param {boolean} immersive The peer is in VR, MR or AR.
+     */
+    function pokeHands(immersive) {
+        if (!pokeframe || immersive) {
+            return;
+        }
+        hands.forEach((hand) => {
+            const v = pokeframe.hands[hand.side];
+            if (hand.holder.visible && v) {
+                const d = bodyPoint([0, 0, 0], bodyyaw, v);
+                hand.holder.position.x += d[0];
+                hand.holder.position.y += d[1];
+                hand.holder.position.z += d[2];
+            }
+        });
+    }
+
+    /**
+     * A poke to play: the part hit, kept until it has settled.
+     *
+     * @param {number[]} at Where, in the body's frame.
+     * @param {number[]} push The way pushed, in the body's frame.
+     * @param {number} ago How long ago (ms).
+     * @returns {Object} {part, side}
+     */
+    function addPoke(at, push, ago) {
+        const region = MOTION.pokeRegion(at.map(Number), pokeJoints());
+        pokes.push(Object.assign({}, region, {push: push.map(Number), at: now() - Math.max(0, Number(ago) || 0)}));
+        return region;
+    }
+
+    /**
+     * Where the parts a poke can hit are now, in the body's frame (MOTION.pokeRegion()).
+     *
+     * @returns {Object} joints
+     */
+    function pokeJoints() {
+        const spec = BODIES[bodyshape] || BODIES.capsule;
+        const c = Math.cos(bodyyaw);
+        const s = Math.sin(bodyyaw);
+        const local = (p) => {
+            const d = [p[0] - bodycentre[0], p[1] - bodycentre[1], p[2] - bodycentre[2]];
+            return [d[0] * c - d[2] * s, d[1], d[0] * s + d[2] * c];
+        };
+        const half = spec.length / 2 + spec.radius;
+        const arms = upperbody ? upperbody.joints : [{}, {}];
+        const legs = lowerbody ? lowerbody.joints : [{}, {}];
+        const sp = shoulderPoint(spec, 0);
+        const hip = [0, -half, 0];
+        const or = (v, fallback) => (Array.isArray(v) ? local(v) : fallback);
+        return {
+            head: local([head.position.x, head.position.y, head.position.z]),
+            headradius: HEAD_RADIUS * head.scale.x,
+            neck: [0, half, 0],
+            hips: hip,
+            shoulders: [0, 1].map((k) => or(arms[k].shoulder, [(k === 1 ? 1 : -1) * Math.abs(sp[0]), sp[1], 0])),
+            elbows: [0, 1].map((k) => or(arms[k].elbow, [(k === 1 ? 1 : -1) * 0.25, 0, 0])),
+            wrists: [0, 1].map((k) => or(arms[k].wrist, [(k === 1 ? 1 : -1) * 0.25, -0.2, 0])),
+            knees: [0, 1].map((k) => or(legs[k].knee, [(k === 1 ? 1 : -1) * 0.1, -half, -0.4])),
+            ankles: [0, 1].map((k) => or(legs[k].ankle, [(k === 1 ? 1 : -1) * 0.1, -half - 0.4, -0.45])),
+        };
+    }
+
+    /**
      * The head pose with the move being played: the whole avatar moved and turned by the move's root,
      * in the frame where the move started. Updates danceframe (null when no move plays).
      *
@@ -5454,7 +6013,7 @@ export const createAvatar = (THREE, appearance, options) => {
         const raw = lastpose.h;
         idleframe = idleFidget(now());
         choosePosture();
-        const h = seatedHead(dancedHead(raw));
+        const h = pokedHead(seatedHead(dancedHead(raw)));
         // A device has no head to grow (its screen is big already); a body costume scales the head.
         const device = !!outfit && outfit.layout !== 'body';
         const grown = device ? {scale: 1, lift: 0} : videoHeadScale(headgrow);
@@ -5489,7 +6048,12 @@ export const createAvatar = (THREE, appearance, options) => {
         handclock = at;
         holdObjects(h);
         hands.forEach((hand) => placeHand(hand, immersive, at, dt));
+        pokeHands(immersive);
         placeArms(h, grown.scale * headscale * designed, immersive, at);
+        placeCape(at);
+        if (flymode === 'noclip') {
+            ghost();
+        }
         if (accessories) {
             accessories.update({arms: upperbody ? upperbody.joints : null, legs: lowerbody ? lowerbody.joints : null,
                 yaw: bodyyaw, gait: gait, still: reducedMotion(), hidden: !!outfit});
@@ -5829,7 +6393,7 @@ export const createAvatar = (THREE, appearance, options) => {
             const reach = Number.isFinite(selfsince) ? CHEST_TURN.self : CHEST_TURN;
             const chest = Math.max(-reach.most, Math.min(reach.most, (headextra - turn) * reach.share));
             chestturn = dt > 0 ? chestturn + (chest - chestturn) * (1 - Math.exp(-dt / CHEST_TURN.ease)) : chest;
-            bodyyaw = legyaw + chestturn * w;
+            bodyyaw = legyaw + (chestturn + (pokeframe ? pokeframe.turn : 0)) * w;
             // The hips stay on the seat; the spine leans from them towards the head (a person leaning forwards or
             // back, taller or shorter; the way of sitting's lean moved the head with no headset: seatedHead()), as far
             // as SIT_LEAN, and the neck takes the rest.
@@ -6053,6 +6617,19 @@ export const createAvatar = (THREE, appearance, options) => {
         },
 
         /**
+         * The fly mode the person is in (VRRoom's movement: 'fly', 'noclip' through walls, or '' walking): in either
+         * fly mode the avatar wears the cape (CAPE), whether in the air or not.
+         *
+         * @param {string} mode '', 'fly' or 'noclip'.
+         */
+        setFlyMode(mode) {
+            flymode = CAPE.modes.indexOf(mode) >= 0 ? mode : '';
+            if (flymode !== 'noclip') {
+                unghost();
+            }
+        },
+
+        /**
          * Hold things: each hand reaches for the room point given for it (a held thing, or one side of a wide one),
          * the fingers closed a little; null lets that hand go. Blended over HOLD.blend; a hand never stretches past
          * the arm's length (the arm points at a thing out of reach). Not for tracked hands (a headset's hands are
@@ -6248,6 +6825,49 @@ export const createAvatar = (THREE, appearance, options) => {
             dance = {name: name, start: now() - ago};
             dancehome = null;
             return duration;
+        },
+
+        /**
+         * A poke on a seated avatar (owner, 2026-12-05): it flinches away from where it was hit, the part nearest
+         * the point (MOTION.pokeRegion()) moving the way it was pushed, and settles back over MOTION.POKE.settle ms.
+         * Standing (a scripted character), the whole body gives: it hangs from the head, which is pushed.
+         *
+         * @param {number[]} point Where it was hit, [x, y, z] in the world.
+         * @param {number[]} direction The way it was pushed (the ray's direction), in the world.
+         * @returns {Object|null} {part, side, at, d} the part hit, and the point and the push in the avatar's own frame
+         *     (its body's centre, facing -Z: what pokeLocal() takes, so another browser can play it); null without a
+         *     pose yet.
+         */
+        poke(point, direction) {
+            if (!lastpose || !Array.isArray(point) || !Array.isArray(direction)) {
+                return null;
+            }
+            group.updateMatrixWorld();
+            const inverse = group.matrixWorld.clone().invert();
+            const p = new THREE.Vector3(...point.map(Number)).applyMatrix4(inverse);
+            const d = new THREE.Vector3(...direction.map(Number)).transformDirection(inverse);
+            const c = Math.cos(bodyyaw);
+            const s = Math.sin(bodyyaw);
+            const rel = [p.x - bodycentre[0], p.y - bodycentre[1], p.z - bodycentre[2]];
+            const at = [rel[0] * c - rel[2] * s, rel[1], rel[0] * s + rel[2] * c];
+            const push = [d.x * c - d.z * s, d.y, d.x * s + d.z * c];
+            const region = addPoke(at, push, 0);
+            return region ? Object.assign(region, {at: at, d: push}) : null;
+        },
+
+        /**
+         * A poke given in the avatar's own frame (poke()'s at and d; from another browser).
+         *
+         * @param {number[]} at Where it was hit, [x, y, z] from the body's centre (x to its right, facing -Z).
+         * @param {number[]} push The way it was pushed, in the same frame.
+         * @param {number} ago How long ago (ms; a poke seen late from a live room).
+         * @returns {Object|null} {part, side}, or null without a pose yet.
+         */
+        pokeLocal(at, push, ago = 0) {
+            if (!lastpose || !Array.isArray(at) || !Array.isArray(push)) {
+                return null;
+            }
+            return addPoke(at, push, ago);
         },
 
         /**
@@ -6551,6 +7171,7 @@ export const createAvatar = (THREE, appearance, options) => {
                 return;
             }
             disposed = true;
+            unghost();
             heldobjects = [];
             picturetoken++;
             pendingvideo = null;

@@ -64,7 +64,8 @@ const DANCER_DISTANCE = 3;
  *     look() → {yaw, pitch} (the visitor's own look), obstacles() (meshes),
  *     selflook {appearance, picture, assets}, name, isXr(), loadModel() → Promise of live/avatarmodel-lazy, announce(text),
  *     strings {on, off}, standing() → {position [x, y, z] of the feet, yaw (radians, the look's)} or null, flying() →
- *     whether the visitor flies (the own avatar flies with them when standing: setFlying, VR Avatar's), held() →
+ *     whether the visitor flies (the own avatar flies with them when standing: setFlying, VR Avatar's), movement() →
+ *     'walk', 'fly' or 'noclip' (the cape and the ghost: setFlyMode), ghostopacity (the ghost's, percent), held() →
  *     [{key, object}] what the visitor holds (the own avatar's hands reach for it: setHeldObjects, VR Avatar's),
  *     avatars() → the live avatar layer or null (it chooses the own avatar's glances: watchSelf, VR Avatar's)}
  * @returns {Object} {active(), camera(), setSeated(seated), toggle(), dance(name), stopDance(), moves(), dancing(),
@@ -157,7 +158,7 @@ export const createSelfView = (THREE, env) => {
                 assets = null;
             }
             avatar = model.createAvatar(THREE, appearance, {name: look.name || env.name || '', pictureurl: look.picture || '',
-                seed: 'self', assets: assets || undefined});
+                seed: 'self', assets: assets || undefined, ghostopacity: env.ghostopacity});
             avatar.group.visible = false;
             env.scene.add(avatar.group);
             // Idle life, and the layer chooses where it glances, as for everyone else (VR Avatar, 2026-12-03).
@@ -221,6 +222,11 @@ export const createSelfView = (THREE, env) => {
         if (flies !== flew && typeof avatar.setFlying === 'function') {
             avatar.setFlying(flies);
             flew = flies;
+        }
+        // The cape in a fly mode, the ghost flying through walls (VR Avatar's setFlyMode()).
+        if (typeof avatar.setFlyMode === 'function' && typeof env.movement === 'function') {
+            const movement = env.movement();
+            avatar.setFlyMode(movement === 'fly' || movement === 'noclip' ? movement : '');
         }
         const held = typeof env.held === 'function' ? env.held().slice(0, 2) : [];
         const same = toldheld && toldheld.length === held.length
