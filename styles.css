@@ -127,6 +127,35 @@
     }
 }
 
+/* The toolbar stays on one row: when it would wrap, the photo-only editor's extra Add buttons go in the "More" menu
+   (editor_app fitToolbar() sets vrroom-editor-compact). */
+.vrroom-editor.vrroom-editor-compact .vrroom-editor-addbuttons .vrroom-editor-addextra {
+    display: none;
+}
+
+.vrroom-editor.vrroom-editor-compact .vrroom-editor-addmore {
+    display: block;
+}
+
+/* A photo room (editor_view setPhotoMode() sets vrroom-editor-photoroom): the details are a full-width panel under the
+   photo, their fields in columns, so the photo has the editor's whole width. */
+.vrroom-editor.vrroom-editor-photoroom .vrroom-editor-inspector {
+    flex: 1 1 100%;
+    max-height: none;
+    overflow: visible;
+}
+
+.vrroom-editor.vrroom-editor-photoroom .vrroom-editor-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+    column-gap: 1.5rem;
+    align-items: start;
+}
+
+.vrroom-editor.vrroom-editor-photoroom .vrroom-editor-fields > h4 {
+    grid-column: 1 / -1;
+}
+
 /* A photo-only editor: the outline is a full-width strip under the preview (editor_app moves it after the
    inspector), with the photos as tiles and the chosen photo's things beside each other. */
 

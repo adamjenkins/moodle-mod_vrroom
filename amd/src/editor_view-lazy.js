@@ -338,6 +338,11 @@ export const init = (stage, model, context) => {
         camera.fov = FOV;
         camera.updateProjectionMatrix();
         canvas.classList.toggle('vrroom-editor-photomode', on);
+        // The editor lays itself out for a photo: the details go under it, so the photo has the whole width.
+        const editor = canvas.closest('.vrroom-editor');
+        if (editor) {
+            editor.classList.toggle('vrroom-editor-photoroom', on);
+        }
         mover.setPhoto(on);
     };
 

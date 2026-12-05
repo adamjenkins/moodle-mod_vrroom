@@ -522,6 +522,34 @@ const fitStage = (root) => {
 };
 
 /**
+ * Keep the toolbar on one row: when its buttons would wrap, the photo-only editor's extra Add buttons (picture,
+ * text board, sound, video) go in its "More" menu. Measured, not a fixed width, so a course index drawer, a longer
+ * translation or a longer status line are allowed for.
+ *
+ * @param {HTMLElement} root Editor root.
+ */
+const fitToolbar = (root) => {
+    const bar = root.querySelector('.vrroom-editor-toolbar');
+    if (!bar || !region(root, 'vrroom-editor-addmore')) {
+        return;
+    }
+    const fit = () => {
+        root.classList.remove('vrroom-editor-compact');
+        const tops = new Set(Array.from(bar.querySelectorAll('.btn'))
+            .filter((button) => button.offsetParent !== null)
+            .map((button) => Math.round(button.getBoundingClientRect().top)));
+        // Removed and put back in one task, so nothing is drawn in between and the size the observer saw is unchanged.
+        root.classList.toggle('vrroom-editor-compact', tops.size > 1);
+    };
+    fit();
+    if (typeof ResizeObserver !== 'undefined') {
+        const observer = new ResizeObserver(() => window.requestAnimationFrame(fit));
+        observer.observe(root);
+        observer.observe(bar);
+    }
+};
+
+/**
  * Run the editor once the document is loaded.
  *
  * @param {HTMLElement} root Editor root.
@@ -588,6 +616,7 @@ const start = (root, api, response, strings) => {
     }
     if (features.photoonly) {
         layoutPhotoOnly(root);
+        fitToolbar(root);
     }
     fitStage(root);
 
