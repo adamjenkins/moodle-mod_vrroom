@@ -3455,6 +3455,8 @@ const run = (p) => { // eslint-disable-line complexity
         people: () => (personview ? personview.testState() : null),
         personAct: (action, peerid, text) => (personview ? personview.testAct(action, peerid, text) : null),
         headAt: (peerid) => (personview ? personview.testHeadAt(peerid) : null),
+        // A touch on an item as a click on it does (a group talk orb: its prompt).
+        touchItem: (id) => activate(findItem(id)),
         creatures: () => creatures.list(),
         creatureGo: (name, where) => creatures.goTo(name, where),
         creaturePath: (from, to) => creatures.path(from, to),

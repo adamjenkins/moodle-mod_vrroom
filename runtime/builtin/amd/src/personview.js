@@ -803,6 +803,7 @@ export const createPersonView = (THREE, options) => {
                     mark: people.mutedMarkFor(peer.peerid),
                     talk: people.talkMarkFor(peer.peerid),
                     heard: people.hearsPeer(peer.peerid),
+                    group: people.groupOf(peer.peerid),
                     clear: people.isClear(peer.peerid),
                     voicesilenced: voice.isPeerSilenced(peer.peerid),
                     voicemuted: voice.isPeerMuted(peer.peerid),
