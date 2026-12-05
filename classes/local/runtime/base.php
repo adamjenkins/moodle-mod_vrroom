@@ -118,6 +118,18 @@ abstract class base {
     }
 
     /**
+     * The Moodle user behind a live room's peer id in an activity (a report names the person by the peer id the room shows),
+     * or null when this run mode does not know it. Only people who may view the activity count.
+     *
+     * @param \stdClass $vrroom The activity.
+     * @param string $peerid The peer id.
+     * @return int|null The user id.
+     */
+    public function user_of_peer(\stdClass $vrroom, string $peerid): ?int {
+        return null;
+    }
+
+    /**
      * Plain-language check, for teachers, of whether this run mode's live rooms will work.
      *
      * Shown on the activity settings form under the live mode choice, and to managers above the room

@@ -75,6 +75,7 @@ final class reset {
      * @return array status rows ['component' => ..., 'item' => ..., 'error' => bool]
      */
     public static function reset_userdata(\stdClass $data): array {
+        global $DB;
         $status = [];
         if (empty($data->{self::FIELD_ATTEMPTS})) {
             return $status;
@@ -85,6 +86,8 @@ final class reset {
             // Deletes attempts, their usages, statements and xAPI states, and resets the grade item.
             attempt_manager::delete_all_for_instance($vrroom);
             self::cleanup_runtime($vrroom, $courseid);
+            // Reports made in its live rooms are about the people of this run of the course.
+            $DB->delete_records('vrroom_reports', ['vrroomid' => $vrroom->id]);
         }
 
         // Core resets every grade itself when the gradebook grades are being reset.

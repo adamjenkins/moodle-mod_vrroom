@@ -98,6 +98,13 @@ $functions = [
         'ajax' => true,
         'capabilities' => 'mod/vrroom:manage',
     ],
+    'mod_vrroom_report_person' => [
+        'classname' => \mod_vrroom\external\report_person::class,
+        'description' => 'Report a person in a live room to the activity\'s teachers.',
+        'type' => 'write',
+        'ajax' => true,
+        'capabilities' => 'mod/vrroom:view',
+    ],
     'mod_vrroom_request_hint' => [
         'classname' => \mod_vrroom\external\request_hint::class,
         'description' => 'Reveal the next hint of an objective in the current user\'s open attempt.',

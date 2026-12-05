@@ -162,6 +162,12 @@ final class config_builder {
             'allowfly' => (int)in_array('noclip', $allowed, true),
             // Whether avatars react to pokes (VR avatar's poke): the setting "Avatars react to pokes".
             'allowpoke' => (int)!empty($vrroom->allowpoke ?? 1),
+            // The person menu in a live room (0.2.6): whether this person may moderate (bring, gather, mute for everyone,
+            // remove), whether teachers may mute one another, and whether one-to-one talks are allowed.
+            'canmoderate' => has_capability('mod/vrroom:moderate', $context, $user),
+            'teachermute' => (int)!empty($vrroom->teachermute ?? 0),
+            'onetoone' => (int)!empty($vrroom->onetoone ?? 1),
+            'personreports' => (new \moodle_url('/mod/vrroom/personreports.php', ['id' => $cm->id]))->out(false),
             // Whether this person may put a room's things, plates and doors back to the start for everyone (0.2.6).
             'canresetroom' => has_capability('mod/vrroom:manage', $context, $user),
             // How solid an avatar flying through walls looks, in percent (site setting, 30 to 90; VR avatar's ghost).

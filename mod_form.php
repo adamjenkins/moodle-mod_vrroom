@@ -444,6 +444,17 @@ class mod_vrroom_mod_form extends moodleform_mod {
         $mform->addElement('advcheckbox', 'allowpoke', get_string('allowpoke', 'vrroom'), get_string('allowpoke_label', 'vrroom'));
         $mform->setDefault('allowpoke', 1);
         $mform->addHelpButton('allowpoke', 'allowpoke', 'vrroom');
+        // The person menu in a live room: one-to-one talks, and teachers muting one another for everyone.
+        $mform->addElement('advcheckbox', 'onetoone', get_string('onetoone', 'vrroom'),
+            get_string('onetoone_label', 'vrroom'));
+        $mform->setDefault('onetoone', 1);
+        $mform->addHelpButton('onetoone', 'onetoone', 'vrroom');
+        $mform->hideIf('onetoone', 'livemode', 'eq', live_settings::MODE_OFF);
+        $mform->addElement('advcheckbox', 'teachermute', get_string('teachermute', 'vrroom'),
+            get_string('teachermute_label', 'vrroom'));
+        $mform->setDefault('teachermute', 0);
+        $mform->addHelpButton('teachermute', 'teachermute', 'vrroom');
+        $mform->hideIf('teachermute', 'livemode', 'eq', live_settings::MODE_OFF);
         foreach (array_diff(array_keys(runtime_registry::get_all()), $livecapable) as $other) {
             $mform->hideIf('livemode', 'runtime', 'eq', $other);
             $mform->hideIf('liverooms', 'runtime', 'eq', $other);

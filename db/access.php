@@ -80,6 +80,19 @@ $capabilities = [
         ],
     ],
 
+    // Gather and control a live room: bring everyone to oneself, ask everyone to follow, mute a person for everyone,
+    // remove a person from the room, and read the reports people make about others (RISK_PERSONAL: whom was reported).
+    'mod/vrroom:moderate' => [
+        'riskbitmask' => RISK_PERSONAL,
+        'captype' => 'write',
+        'contextlevel' => CONTEXT_MODULE,
+        'archetypes' => [
+            'editingteacher' => CAP_ALLOW,
+            'teacher' => CAP_ALLOW,
+            'manager' => CAP_ALLOW,
+        ],
+    ],
+
     'mod/vrroom:present' => [
         'captype' => 'write',
         'contextlevel' => CONTEXT_MODULE,

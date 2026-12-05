@@ -97,6 +97,14 @@ class provider implements
             'timecreated' => 'privacy:metadata:vrroom_packages:timecreated',
         ], 'privacy:metadata:vrroom_packages');
 
+        $collection->add_database_table('vrroom_reports', [
+            'reporterid' => 'privacy:metadata:vrroom_reports:reporterid',
+            'reportedid' => 'privacy:metadata:vrroom_reports:reportedid',
+            'reason' => 'privacy:metadata:vrroom_reports:reason',
+            'timecreated' => 'privacy:metadata:vrroom_reports:timecreated',
+            'handled' => 'privacy:metadata:vrroom_reports:handled',
+        ], 'privacy:metadata:vrroom_reports');
+
         $collection->add_subsystem_link('core_question', [], 'privacy:metadata:core_question');
         $collection->add_subsystem_link('core_xapi', [], 'privacy:metadata:core_xapi');
 
@@ -144,6 +152,16 @@ class provider implements
                   JOIN {vrroom_packages} p ON p.vrroomid = cm.instance
                  WHERE p.userid = :userid";
         $contextlist->add_from_sql($sql, ['contextlevel' => CONTEXT_MODULE, 'modname' => 'vrroom', 'userid' => $userid]);
+
+        // Reports the user made, or that were made about them.
+        $sql = "SELECT ctx.id
+                  FROM {context} ctx
+                  JOIN {course_modules} cm ON cm.id = ctx.instanceid AND ctx.contextlevel = :contextlevel
+                  JOIN {modules} m ON m.id = cm.module AND m.name = :modname
+                  JOIN {vrroom_reports} r ON r.vrroomid = cm.instance
+                 WHERE r.reporterid = :reporterid OR r.reportedid = :reportedid";
+        $contextlist->add_from_sql($sql, ['contextlevel' => CONTEXT_MODULE, 'modname' => 'vrroom', 'reporterid' => $userid,
+            'reportedid' => $userid]);
         if ($DB->record_exists('vrroom_packages', ['vrroomid' => 0, 'userid' => $userid])) {
             $contextlist->add_system_context();
         }
@@ -188,6 +206,15 @@ class provider implements
                   JOIN {vrroom_packages} p ON p.vrroomid = cm.instance
                  WHERE cm.id = :cmid AND p.userid > 0";
         $userlist->add_from_sql('userid', $sql, ['modname' => 'vrroom', 'cmid' => $context->instanceid]);
+
+        foreach (['reporterid', 'reportedid'] as $field) {
+            $sql = "SELECT r.{$field}
+                      FROM {course_modules} cm
+                      JOIN {modules} m ON m.id = cm.module AND m.name = :modname
+                      JOIN {vrroom_reports} r ON r.vrroomid = cm.instance
+                     WHERE cm.id = :cmid";
+            $userlist->add_from_sql($field, $sql, ['modname' => 'vrroom', 'cmid' => $context->instanceid]);
+        }
 
         \core_xapi\privacy\provider::add_userids_for_context($userlist);
     }
@@ -255,6 +282,7 @@ class provider implements
             }
 
             self::export_packages($context, $vrroomid, $userid);
+            self::export_reports($context, $vrroomid, $userid);
             $decks = $DB->get_records('vrroom_decks', ['vrroomid' => $vrroomid, 'userid' => $userid], 'screen ASC');
             if ($decks) {
                 writer::with_context($context)->export_data([get_string('privacy:decks', self::COMPONENT)], (object)[
@@ -266,6 +294,37 @@ class provider implements
                 ]);
             }
         }
+    }
+
+    /**
+     * Export the reports the user made in an activity (about whom, why, when, whether dealt with), and that reports were
+     * made about them (when, whether dealt with; never who made them or what they wrote).
+     *
+     * @param \context $context module context
+     * @param int $vrroomid the activity
+     * @param int $userid the user
+     * @return void
+     */
+    private static function export_reports(\context $context, int $vrroomid, int $userid): void {
+        global $DB;
+        $made = $DB->get_records('vrroom_reports', ['vrroomid' => $vrroomid, 'reporterid' => $userid], 'timecreated ASC');
+        $about = $DB->get_records('vrroom_reports', ['vrroomid' => $vrroomid, 'reportedid' => $userid], 'timecreated ASC');
+        if (!$made && !$about) {
+            return;
+        }
+        $data = (object)[
+            'made' => array_values(array_map(fn($r) => (object)[
+                'reported' => ($reported = \core_user::get_user((int)$r->reportedid)) ? fullname($reported) : '',
+                'reason' => $r->reason,
+                'timecreated' => transform::datetime($r->timecreated),
+                'handled' => transform::yesno((int)$r->handled === 1),
+            ], $made)),
+            'about' => array_values(array_map(fn($r) => (object)[
+                'timecreated' => transform::datetime($r->timecreated),
+                'handled' => transform::yesno((int)$r->handled === 1),
+            ], $about)),
+        ];
+        writer::with_context($context)->export_data([get_string('privacy:reports', self::COMPONENT)], $data);
     }
 
     /**
@@ -334,6 +393,7 @@ class provider implements
      * @return void
      */
     public static function delete_data_for_all_users_in_context(\context $context): void {
+        global $DB;
         if ($context instanceof \context_system) {
             // The site library's packages stay; who uploaded them is forgotten.
             self::forget_deck_uploaders(0, null);
@@ -344,6 +404,7 @@ class provider implements
             return;
         }
         self::delete_attempts($vrroomid, null);
+        $DB->delete_records('vrroom_reports', ['vrroomid' => $vrroomid]);
         \core_xapi\privacy\provider::delete_states_for_all_users($context, self::COMPONENT);
         self::forget_deck_uploaders($vrroomid, null);
     }
@@ -366,6 +427,7 @@ class provider implements
                 continue;
             }
             self::delete_attempts($vrroomid, [$userid]);
+            self::delete_reports($vrroomid, [$userid]);
             self::forget_deck_uploaders($vrroomid, [$userid]);
             // Scoped to this context: the state item id is the module context id.
             \core_xapi\privacy\provider::delete_states_for_user($contextlist, self::COMPONENT, (int)$context->id);
@@ -393,8 +455,24 @@ class provider implements
             return;
         }
         self::delete_attempts($vrroomid, $userids);
+        self::delete_reports($vrroomid, $userids);
         self::forget_deck_uploaders($vrroomid, $userids);
         \core_xapi\privacy\provider::delete_states_for_userlist($userlist, (int)$context->id);
+    }
+
+    /**
+     * Delete the reports some users made or that were made about them, in an activity.
+     *
+     * @param int $vrroomid the activity
+     * @param int[] $userids the users
+     * @return void
+     */
+    private static function delete_reports(int $vrroomid, array $userids): void {
+        global $DB;
+        [$in1, $params1] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED, 'rep');
+        [$in2, $params2] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED, 'red');
+        $DB->delete_records_select('vrroom_reports', "vrroomid = :vrroomid AND (reporterid {$in1} OR reportedid {$in2})",
+            array_merge(['vrroomid' => $vrroomid], $params1, $params2));
     }
 
     /**

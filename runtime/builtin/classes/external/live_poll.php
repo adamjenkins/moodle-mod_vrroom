@@ -64,7 +64,8 @@ class live_poll extends external_api {
 
         $peer = room_manager::get_own_peer((string)$params['peerid'], (int)$USER->id);
         if (!$peer) {
-            return self::empty_result('gone');
+            // A teacher removed the caller from the room: say so once, so the browser does not join again.
+            return self::empty_result(room_manager::was_removed((string)$params['peerid']) ? 'removed' : 'gone');
         }
         try {
             [$cm, $context, $vrroom] = access::load_by_vrroomid((int)$peer->vrroomid);
@@ -93,7 +94,7 @@ class live_poll extends external_api {
      */
     public static function execute_returns(): external_single_structure {
         return new external_single_structure([
-            'status' => new external_value(PARAM_ALPHA, 'ok, gone (no such presence) or closed (removed from the room)'),
+            'status' => new external_value(PARAM_ALPHA, 'ok, gone (no such presence), closed (no longer allowed in the room) or removed (a teacher removed the caller)'),
             'interval' => new external_value(PARAM_INT, 'Milliseconds until the next poll'),
             'peers' => new external_multiple_structure(live_join::peer_structure(), 'The others in the room'),
             'signals' => new external_multiple_structure(live_join::signal_structure(), 'Messages for the caller'),

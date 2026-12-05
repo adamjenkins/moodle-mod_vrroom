@@ -34,6 +34,8 @@
         <FIELD NAME="allowrun" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="1" SEQUENCE="false" COMMENT="Whether visitors may run (1) or not (0)."/>
         <FIELD NAME="allownoclip" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="1" SEQUENCE="false" COMMENT="Whether visitors may fly through walls, floors and ceilings (1) or not (0)."/>
         <FIELD NAME="allowpoke" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="1" SEQUENCE="false" COMMENT="Whether avatars react when someone pokes them (1) or not (0)."/>
+        <FIELD NAME="teachermute" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Whether a teacher may mute another teacher for everyone in a live room (1) or not (0)."/>
+        <FIELD NAME="onetoone" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="1" SEQUENCE="false" COMMENT="Whether two people may hold a one-to-one talk in a live room (1) or not (0)."/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
       </FIELDS>
@@ -185,6 +187,23 @@
       <INDEXES>
         <INDEX NAME="vrroomid-packageid" UNIQUE="false" FIELDS="vrroomid, packageid"/>
       </INDEXES>
+    </TABLE>
+    <TABLE NAME="vrroom_reports" COMMENT="Reports a person in a live room made to the teachers about another person (0.2.6). Not backed up; course reset removes them.">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="vrroomid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="The activity."/>
+        <FIELD NAME="reporterid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Who reported."/>
+        <FIELD NAME="reportedid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Who was reported."/>
+        <FIELD NAME="reason" TYPE="text" NOTNULL="true" SEQUENCE="false" COMMENT="What the reporter wrote (plain text)."/>
+        <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="handled" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="1 once a teacher marked it dealt with."/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+        <KEY NAME="vrroomid" TYPE="foreign" FIELDS="vrroomid" REFTABLE="vrroom" REFFIELDS="id"/>
+        <KEY NAME="reporterid" TYPE="foreign" FIELDS="reporterid" REFTABLE="user" REFFIELDS="id"/>
+        <KEY NAME="reportedid" TYPE="foreign" FIELDS="reportedid" REFTABLE="user" REFFIELDS="id"/>
+      </KEYS>
     </TABLE>
   </TABLES>
 </XMLDB>

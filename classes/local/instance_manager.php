@@ -88,6 +88,9 @@ final class instance_manager {
         $vrroom->allownoclip = isset($data->allownoclip) ? (empty($data->allownoclip) ? 0 : 1) : ($templatename === 'escape' ? 0 : 1);
         // Avatars react to pokes: on unless switched off.
         $vrroom->allowpoke = isset($data->allowpoke) ? (empty($data->allowpoke) ? 0 : 1) : 1;
+        // The person menu: teachers muting teachers off, one-to-one talks on, unless set.
+        $vrroom->teachermute = isset($data->teachermute) ? (empty($data->teachermute) ? 0 : 1) : 0;
+        $vrroom->onetoone = isset($data->onetoone) ? (empty($data->onetoone) ? 0 : 1) : 1;
         $vrroom->customised = 0;
         $vrroom->timecreated = $now;
         $vrroom->timemodified = $now;
@@ -249,6 +252,12 @@ final class instance_manager {
             }
             $vrroom->$setting = (int)!empty($vrroom->$setting ?? 1);
         }
+        foreach (['teachermute' => 0, 'onetoone' => 1] as $setting => $default) {
+            if (property_exists($data, $setting)) {
+                $vrroom->$setting = (int)!empty($data->$setting);
+            }
+            $vrroom->$setting = (int)!empty($vrroom->$setting ?? $default);
+        }
         $vrroom->timemodified = time();
 
         $cmid = $data->coursemodule
@@ -282,6 +291,8 @@ final class instance_manager {
                     'allowfly' => $vrroom->allowfly,
                     'allownoclip' => $vrroom->allownoclip,
                     'allowpoke' => $vrroom->allowpoke,
+                    'teachermute' => $vrroom->teachermute,
+                    'onetoone' => $vrroom->onetoone,
                     'timemodified' => $vrroom->timemodified,
                 ]);
             } else {
@@ -366,6 +377,8 @@ final class instance_manager {
         $DB->delete_records('vrroom_decks', ['vrroomid' => $vrroom->id]);
         // The activity's own room packages (their files go with the module context's files).
         $DB->delete_records('vrroom_packages', ['vrroomid' => $vrroom->id]);
+        // Reports made in its live rooms.
+        $DB->delete_records('vrroom_reports', ['vrroomid' => $vrroom->id]);
         \mod_vrroom\local\scene\environment_registry::reset_caches();
         $DB->delete_records('vrroom_graphs', ['vrroomid' => $vrroom->id]);
         $DB->delete_records('vrroom', ['id' => $vrroom->id]);

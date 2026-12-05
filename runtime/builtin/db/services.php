@@ -56,6 +56,13 @@ $functions = [
         'readonlysession' => true,
         'capabilities' => 'mod/vrroom:view',
     ],
+    'vrroomruntime_builtin_live_remove' => [
+        'classname' => \vrroomruntime_builtin\external\live_remove::class,
+        'description' => 'A teacher removes a person from their live room until it empties.',
+        'type' => 'write',
+        'ajax' => true,
+        'capabilities' => 'mod/vrroom:moderate',
+    ],
     'vrroomruntime_builtin_live_leave' => [
         'classname' => \vrroomruntime_builtin\external\live_leave::class,
         'description' => 'Leave a live room.',

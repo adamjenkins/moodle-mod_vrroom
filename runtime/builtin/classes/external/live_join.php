@@ -158,6 +158,14 @@ class live_join extends external_api {
                 VALUE_DEFAULT,
                 false
             ),
+            'moderate' => new external_value(PARAM_BOOL, 'Whether the person may gather and control the room '
+                . '(mod/vrroom:moderate)', VALUE_DEFAULT, false),
+            'blocked' => new external_value(PARAM_BOOL, 'Whether the caller blocked the person in Moodle messaging',
+                VALUE_DEFAULT, false),
+            'canmessage' => new external_value(PARAM_BOOL, 'Whether the person accepts the caller\'s messages',
+                VALUE_DEFAULT, false),
+            'messageurl' => new external_value(PARAM_URL, 'The person\'s conversation in Moodle messaging, empty when the '
+                . 'caller may not message them', VALUE_DEFAULT, ''),
         ]);
     }
 

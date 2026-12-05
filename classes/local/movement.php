@@ -62,7 +62,8 @@ final class movement {
     /**
      * The moving settings of a restored activity, cleaned to 0 or 1; a backup made before a setting existed keeps how
      * its activity moved: without allowfly an escape room walked only (unless its graph let it fly) and every other room
-     * flew through walls; without allownoclip both flights follow allowfly; without allowrun or allowpoke they are on.
+     * flew through walls; without allownoclip both flights follow allowfly; without allowrun or allowpoke they are on; without
+     * the person menu's settings, teachers do not mute teachers and one-to-one talks are on.
      *
      * @param \stdClass $data The restored vrroom row (allowfly, allowrun, allownoclip, allowpoke, template, graphjson).
      * @return void
@@ -78,6 +79,9 @@ final class movement {
         $data->allowrun = (int)!empty($data->allowrun ?? 1);
         $data->allownoclip = (int)!empty($data->allownoclip ?? $data->allowfly);
         $data->allowpoke = (int)!empty($data->allowpoke ?? 1);
+        // The person menu's settings (0.2.6): teachers muting teachers off, one-to-one talks on.
+        $data->teachermute = (int)!empty($data->teachermute ?? 0);
+        $data->onetoone = (int)!empty($data->onetoone ?? 1);
     }
 
     /**

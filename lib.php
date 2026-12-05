@@ -413,6 +413,17 @@ function vrroom_extend_settings_navigation(settings_navigation $settings, naviga
             new pix_icon('i/report', '')
         ));
     }
+    // What people in its live rooms reported about others (the person menu's Report).
+    if (has_capability('mod/vrroom:moderate', $cm->context)) {
+        $node->add_node(navigation_node::create(
+            get_string('personreports', 'vrroom'),
+            new moodle_url('/mod/vrroom/personreports.php', ['id' => $cm->id]),
+            navigation_node::TYPE_SETTING,
+            null,
+            'mod_vrroom_personreports',
+            new pix_icon('i/flagged', '')
+        ));
+    }
 }
 
 /**

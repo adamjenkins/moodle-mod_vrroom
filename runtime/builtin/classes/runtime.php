@@ -142,6 +142,17 @@ class runtime extends base {
     }
 
     /**
+     * The user behind a fresh presence in one of the activity's live rooms (a report names the person by peer id).
+     *
+     * @param \stdClass $vrroom The activity.
+     * @param string $peerid The peer id.
+     * @return int|null
+     */
+    public function user_of_peer(\stdClass $vrroom, string $peerid): ?int {
+        return room_manager::user_of_peer((int)$vrroom->id, $peerid);
+    }
+
+    /**
      * The AMD entry point that view.php boots.
      *
      * @return array ['module' => string, 'function' => string]

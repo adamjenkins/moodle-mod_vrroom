@@ -521,6 +521,7 @@ final class room_manager {
         ]));
         $viewfullnames = has_capability('moodle/site:viewfullnames', $context, (int)$peer->userid);
         $looks = self::appearances($rows, $context);
+        $messaging = self::messaging((int)$peer->userid, array_map(fn($row) => (int)$row->userid, $rows));
         $roster = [];
         foreach ($rows as $row) {
             $peerid = (string)$row->peerid;
@@ -533,9 +534,43 @@ final class room_manager {
                 'assets' => $looks[$peerid]['assets'] ?? '',
                 // Whether they may change the slides on a room's screen (decided here, so no browser can claim it).
                 'present' => has_capability('mod/vrroom:present', $context, (int)$row->userid),
-            ];
+                // Whether they may gather and control the room (the person menu's teacher actions; mod/vrroom:moderate).
+                'moderate' => has_capability('mod/vrroom:moderate', $context, (int)$row->userid),
+            ] + $messaging[(int)$row->userid];
         }
         return $roster;
+    }
+
+    /**
+     * Moodle messaging between the viewer and each person, for the person menu: blocked (the viewer blocked them; their
+     * messages in the room are dropped), canmessage (they accept the viewer's messages: Message is offered) and
+     * messageurl (their conversation in Moodle messaging, '' when canmessage is false).
+     *
+     * @param int $viewerid The viewer.
+     * @param int[] $userids The people.
+     * @return array userid => ['blocked' => bool, 'canmessage' => bool, 'messageurl' => string]
+     */
+    public static function messaging(int $viewerid, array $userids): array {
+        global $CFG, $DB;
+        $result = [];
+        if (!$userids) {
+            return $result;
+        }
+        // Two queries for the whole room: whom the viewer blocked, and who blocked the viewer.
+        $blockedbyviewer = array_flip(array_map('intval', $DB->get_fieldset_select('message_users_blocked', 'blockeduserid',
+            'userid = :userid', ['userid' => $viewerid])));
+        $blockedviewer = array_flip(array_map('intval', $DB->get_fieldset_select('message_users_blocked', 'userid',
+            'blockeduserid = :userid', ['userid' => $viewerid])));
+        foreach (array_unique($userids) as $userid) {
+            $can = !empty($CFG->messaging) && !isset($blockedviewer[$userid]) && $userid !== $viewerid
+                && \core_message\api::can_send_message($userid, $viewerid);
+            $result[$userid] = [
+                'blocked' => isset($blockedbyviewer[$userid]),
+                'canmessage' => $can,
+                'messageurl' => $can ? (new \moodle_url('/message/index.php', ['id' => $userid]))->out(false) : '',
+            ];
+        }
+        return $result;
     }
 
     /**
@@ -569,6 +604,93 @@ final class room_manager {
             ];
         }
         return $looks;
+    }
+
+    /**
+     * A teacher removes a person from their live room: the presence goes, and that user is refused in the room until
+     * it empties (moderate1's remove on the mesh). Only someone with mod/vrroom:moderate may, only for a person in
+     * their own room, and never another moderator.
+     *
+     * @param \stdClass $moderator The teacher's own presence.
+     * @param string $targetpeerid The person's peer id.
+     * @param \context_module $context Module context.
+     * @param int|null $now Current time.
+     * @return void
+     * @throws \moodle_exception errorliveremovenotfound, errorliveremovemoderator
+     */
+    public static function remove_by_moderator(\stdClass $moderator, string $targetpeerid, \context_module $context,
+            ?int $now = null): void {
+        global $DB;
+        $now = $now ?? time();
+        require_capability('mod/vrroom:moderate', $context, (int)$moderator->userid);
+        $target = $DB->get_record(self::TABLE_PEERS, ['peerid' => $targetpeerid]);
+        if (!$target || (int)$target->vrroomid !== (int)$moderator->vrroomid || (int)$target->groupid !== (int)$moderator->groupid
+                || (int)$target->room !== (int)$moderator->room || (int)$target->timeseen < $now - self::STALE_AFTER
+                || (int)$target->id === (int)$moderator->id) {
+            throw new \moodle_exception('errorliveremovenotfound', 'vrroomruntime_builtin');
+        }
+        if (has_capability('mod/vrroom:moderate', $context, (int)$target->userid)) {
+            throw new \moodle_exception('errorliveremovemoderator', 'vrroomruntime_builtin');
+        }
+        $key = self::removed_key((int)$target->vrroomid, (int)$target->groupid, (int)$target->room);
+        $removed = self::removed_cache()->get($key) ?: [];
+        $removed[(int)$target->userid] = $now;
+        self::removed_cache()->set($key, $removed);
+        self::removed_cache()->set('p' . $targetpeerid, 1);
+        self::remove_peer($target);
+    }
+
+    /**
+     * Whether a presence that is gone was removed by a teacher (its next poll says so once).
+     *
+     * @param string $peerid The presence's peer id.
+     * @return bool
+     */
+    public static function was_removed(string $peerid): bool {
+        if (!self::is_peerid($peerid) || !self::removed_cache()->get('p' . $peerid)) {
+            return false;
+        }
+        self::removed_cache()->delete('p' . $peerid);
+        return true;
+    }
+
+    /**
+     * The cache of who was removed from which room.
+     *
+     * @return \cache
+     */
+    private static function removed_cache(): \cache {
+        return \cache::make('vrroomruntime_builtin', 'removed');
+    }
+
+    /**
+     * The cache key of one room's removed users.
+     *
+     * @param int $vrroomid Activity.
+     * @param int $groupid Group.
+     * @param int $room Room number.
+     * @return string
+     */
+    private static function removed_key(int $vrroomid, int $groupid, int $room): string {
+        return "r{$vrroomid}_{$groupid}_{$room}";
+    }
+
+    /**
+     * The user behind a fresh presence in an activity, or null.
+     *
+     * @param int $vrroomid Activity.
+     * @param string $peerid Peer id.
+     * @param int|null $now Current time.
+     * @return int|null
+     */
+    public static function user_of_peer(int $vrroomid, string $peerid, ?int $now = null): ?int {
+        global $DB;
+        if (!self::is_peerid($peerid)) {
+            return null;
+        }
+        $userid = $DB->get_field_select(self::TABLE_PEERS, 'userid', 'vrroomid = :vrroomid AND peerid = :peerid AND timeseen >= :fresh',
+            ['vrroomid' => $vrroomid, 'peerid' => $peerid, 'fresh' => ($now ?? time()) - self::STALE_AFTER]);
+        return $userid === false ? null : (int)$userid;
     }
 
     /**
@@ -755,6 +877,15 @@ final class room_manager {
             }
 
             self::remove_own_presence($vrroomid, (int)$template->userid);
+
+            // Whom a teacher removed stays out until the room empties (then the room starts afresh).
+            $removedkey = self::removed_key($vrroomid, $groupid, $room);
+            $removed = self::removed_cache()->get($removedkey) ?: [];
+            if ($removed && !$DB->record_exists_select(self::TABLE_PEERS, $select, $params)) {
+                self::removed_cache()->delete($removedkey);
+            } else if (isset($removed[(int)$template->userid])) {
+                throw new \moodle_exception('errorliveremoved', 'vrroomruntime_builtin');
+            }
 
             if ($DB->count_records_select(self::TABLE_PEERS, $select, $params) >= $max) {
                 throw new \moodle_exception('errorliveroomfull', 'vrroomruntime_builtin', '', $max);

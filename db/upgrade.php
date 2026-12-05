@@ -202,5 +202,36 @@ function xmldb_vrroom_upgrade(int $oldversion): bool {
         upgrade_mod_savepoint(true, 2026120501, 'vrroom');
     }
 
+    if ($oldversion < 2026120502) {
+        // Reports a person in a live room makes to the teachers about another (the person menu).
+        $table = new xmldb_table('vrroom_reports');
+        $table->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE, null);
+        $table->add_field('vrroomid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('reporterid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('reportedid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('reason', XMLDB_TYPE_TEXT, null, null, XMLDB_NOTNULL, null, null);
+        $table->add_field('timecreated', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('handled', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '0');
+        $table->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+        $table->add_key('vrroomid', XMLDB_KEY_FOREIGN, ['vrroomid'], 'vrroom', ['id']);
+        $table->add_key('reporterid', XMLDB_KEY_FOREIGN, ['reporterid'], 'user', ['id']);
+        $table->add_key('reportedid', XMLDB_KEY_FOREIGN, ['reportedid'], 'user', ['id']);
+        if (!$dbman->table_exists($table)) {
+            $dbman->create_table($table);
+        }
+        // Its settings: teachers muting teachers (off) and one-to-one talks (on).
+        $vrroom = new xmldb_table('vrroom');
+        $fields = [
+            new xmldb_field('teachermute', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '0', 'allowpoke'),
+            new xmldb_field('onetoone', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '1', 'teachermute'),
+        ];
+        foreach ($fields as $field) {
+            if (!$dbman->field_exists($vrroom, $field)) {
+                $dbman->add_field($vrroom, $field);
+            }
+        }
+        upgrade_mod_savepoint(true, 2026120502, 'vrroom');
+    }
+
     return true;
 }
