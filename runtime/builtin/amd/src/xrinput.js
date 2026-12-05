@@ -136,7 +136,8 @@ const isShown = (object) => {
  * @param {Object} renderer THREE.WebGLRenderer.
  * @param {Object} rig The group holding the camera.
  * @param {Object} options Options.
- * @returns {Object} XrInput {update(dt), dispose(), releaseAll(), moveHeadTo(position, yawdeg), turn(deg), getGrip(handedness)}
+ * @returns {Object} XrInput {update(dt), dispose(), releaseAll(), moveHeadTo(position, yawdeg), turn(deg), getGrip(handedness),
+ *     getRays()}
  */
 export const createXrInput = (THREE, renderer, rig, options = {}) => {
     const raycaster = new THREE.Raycaster();
@@ -530,6 +531,20 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
         getGrip(handedness) {
             const entry = entries.find((e) => e.source && e.source.handedness === handedness);
             return entry ? entry.grip : null;
+        },
+
+        /**
+         * The rays of the connected controllers, in world space (the person menu's pointing).
+         *
+         * @returns {Object[]} THREE.Ray
+         */
+        getRays() {
+            return entries.filter((e) => e.source).map((e) => {
+                e.controller.updateMatrixWorld();
+                const origin = new THREE.Vector3().setFromMatrixPosition(e.controller.matrixWorld);
+                const direction = new THREE.Vector3(0, 0, -1).transformDirection(e.controller.matrixWorld);
+                return new THREE.Ray(origin, direction);
+            });
         },
 
         /** Put every held object back into its room. */

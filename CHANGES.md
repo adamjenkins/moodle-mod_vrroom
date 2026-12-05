@@ -9,7 +9,9 @@ Needs Moodle 5.3 (5.3.0 or later); Moodle 5.2 is no longer supported. Shared wor
 - **A person menu in live rooms.** Point at someone (or long-press them on a touch screen, or use "Actions" beside their
   name in the live panel) for a small bar of buttons: Follow, Message (a short message only they see, kept nowhere),
   Message in Moodle, Invite to a one-to-one talk, Hear clearly, Mute for me, and Report to the teacher. Moodle's block
-  list is respected: you can't message someone who blocked you. A left click still pokes.
+  list is respected: you can't message someone who blocked you. A left click still pokes. In a headset, point the
+  controller at a person for the bar over their head and press the trigger on a button (messages need a keyboard, so
+  they are not on it); invitations and teachers' notices show at the bottom of the view.
 - **One-to-one talks.** Two people who accept hear only each other, clearly, and nobody else hears them, until either
   ends it or leaves; everyone sees a mark over the two, never what they say. A new setting, One-to-one talks (on by
   default), allows them. With the companion voice server the server enforces it; otherwise each browser does.
@@ -90,8 +92,6 @@ Needs Moodle 5.3 (5.3.0 or later); Moodle 5.2 is no longer supported. Shared wor
 
 ### Known gaps
 
-- **The person menu does not open in a headset yet.** In VR, use the live panel's "Actions" before putting the headset
-  on; pointing at a person with the controller does not show the bar.
 - **Not tried in a headset: the changes since 0.2.3**, this release's included. They were tested in desktop browsers
   and at phone size only.
 - **Voice through the companion service at lecture size is unproved.** Live rooms through the companion were tested with

@@ -18,7 +18,10 @@ JavaScript; `vrroomruntime_builtin` 2026120201). The release string is unchanged
   `voice.setPeerSilenced()`/`setPeerClear()`, and the transport's `setTalkCircle()` or `setOneToOnePartner()`),
   `personmenu.js` (the DOM toolbar, toasts, polite live region), `personview.js` (hover 0.3 s, long press 0.5 s, right
   click, the panel's Actions; following with `follow.js`; Bring; marks through the avatar layer's `setMutedMark()`,
-  `setTalkMark()`, `setGroupMark()` and selfview's `mutedMark`/`talkMark`/`groupMark`). Capability
+  `setTalkMark()`, `setGroupMark()` and selfview's `mutedMark`/`talkMark`/`groupMark`). In a headset: `xrbar.js`
+  (`createXrBar()`: a billboard bar of canvas-texture buttons over an anchor or at the view's lower edge, `barLayout()`,
+  ray targets, select), `xrinput.getRays()`; the controller ray on a person for 0.3 s shows the bar over their head,
+  and toasts with buttons show at the view's edge. Capability
   `mod/vrroom:moderate`; table `vrroom_reports`, web service `mod_vrroom_report_person` (a peer id, resolved by the
   runtimes' new `base::user_of_peer()`), message provider `report`, page `personreports.php`, privacy, reset; columns
   `teachermute` (0) and `onetoone` (1) with backup and restore (version 2026120502); builtin

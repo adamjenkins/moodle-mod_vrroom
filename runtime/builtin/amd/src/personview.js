@@ -30,6 +30,7 @@ import {getStrings} from 'core/str';
 import Log from 'core/log';
 import {createPersonMenu} from 'vrroomruntime_builtin/personmenu';
 import {createFollower} from 'vrroomruntime_builtin/follow';
+import {createXrBar} from 'vrroomruntime_builtin/xrbar';
 
 /** The strings the menu and its toasts use. */
 const KEYS = [
@@ -40,6 +41,8 @@ const KEYS = [
     'personmessagefrom', 'personfollowsyou', 'personstopfollowing', 'personmutedyou', 'personunmutedyou',
     'personbrought', 'persongather', 'personinvited', 'persontalking', 'persondeclined', 'persontalkended',
     'personreportsent', 'personreportfailed', 'personfollowing', 'personhint', 'personhinttouch',
+    'personxrfollow', 'personxrunfollow', 'personxrinvite', 'personxrendtalk', 'personxrclear', 'personxrnormal',
+    'personxrmute', 'personxrunmute', 'personxrreport', 'personxrsilence', 'personxrunsilence', 'personxrremove',
 ];
 
 /** Hovering this long over a person shows their menu (ms). */
@@ -57,6 +60,18 @@ const LONG_PRESS_MS = 500;
 /** A press that moves further than this is a drag, not a long press (px). */
 const PRESS_SLOP = 10;
 
+/** Actions that need the page (typing, a new tab): not offered on the in-world bar. */
+const PAGE_ONLY = ['message', 'moodlemessage'];
+
+/** A toast's bar in a headset stays this long (ms). */
+const XR_TOAST_MS = 12000;
+
+/** The in-world bar's labels: shorter than the page's, with the name in the bar's title. */
+const LABELS_XR = Object.freeze({follow: 'personxrfollow', unfollow: 'personxrunfollow', invite: 'personxrinvite',
+    endtalk: 'personxrendtalk', clear: 'personxrclear', normal: 'personxrnormal', mute: 'personxrmute',
+    unmute: 'personxrunmute', report: 'personxrreport', silence: 'personxrsilence', unsilence: 'personxrunsilence',
+    remove: 'personxrremove'});
+
 /** Keys that move the visitor: pressing one stops following. */
 const MOVE_KEYS = ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'];
 
@@ -69,7 +84,8 @@ const BRING_NEAR = 1.6;
  * @param {Object} THREE three.js.
  * @param {Object} options {stage, canvas, camera, live (the live controller), config, avatars: () => the avatar layer or
  *     null, controls, sceneid: () => string, peerFeet: (peerid) => [x, y, z] or null, goTo(scene, spawn, after),
- *     travel(fn) (move with the fade), orbColour: (orbid) => '#rrggbb' or null}
+ *     travel(fn) (move with the fade), orbColour: (orbid) => '#rrggbb' or null, xr: {active: () => boolean, scene, rays:
+ *     () => THREE.Ray[]} (a headset: the in-world bar, xrbar.js)}
  * @returns {Object} {openFor(peerid, opener), roomAction(action), contextMenu(event), tick(now), selfMutedMark(),
  *     selfTalkMark(), selfGroupMark(), dispose()}
  */
@@ -170,12 +186,44 @@ export const createPersonView = (THREE, options) => {
         }
     };
 
-    const menu = createPersonMenu(options.stage, {
+    const domenu = createPersonMenu(options.stage, {
         str: str,
         actionsFor: (peerid) => people.actionsFor(peerid),
         nameOf: name,
         messageUrlOf: (peerid) => (people.peer(peerid) || {}).messageurl || '',
         onAction: onAction,
+    });
+
+    // A headset (immersive session): the page cannot be seen, so the menu and the toasts' questions are in-world bars.
+    const xr = options.xr || null;
+    const inXr = () => !!xr && xr.active();
+    let xrbar = null;
+    let xredge = null;
+    let edgetimer = null;
+    const bars = () => {
+        if (!xrbar && xr) {
+            xrbar = createXrBar(THREE, {scene: xr.scene, camera: options.camera});
+            xredge = createXrBar(THREE, {scene: xr.scene, camera: options.camera});
+        }
+        return xrbar;
+    };
+    const xrToast = (text, actions) => {
+        bars();
+        window.clearTimeout(edgetimer);
+        xredge.show({title: text, anchor: null, items: actions.map((action, i) => ({id: i, label: action.label})),
+            onPress: (i) => {
+                xredge.hide();
+                actions[i].run();
+            }});
+        edgetimer = window.setTimeout(() => xredge.hide(), XR_TOAST_MS);
+    };
+    const menu = Object.assign({}, domenu, {
+        toast: (text, actions = []) => {
+            if (inXr()) {
+                xrToast(text, actions);
+            }
+            return domenu.toast(text, actions);
+        },
     });
 
     /**
@@ -431,7 +479,95 @@ export const createPersonView = (THREE, options) => {
     options.canvas.addEventListener('pointerdown', onPointerDown);
     ['pointermove', 'pointerup', 'pointercancel'].forEach((type) => options.canvas.addEventListener(type, endPress));
 
+    // Pointing at a person in a headset: HOVER_MS shows the bar over their head; it goes HOVER_LEAVE_MS after no ray is on
+    // them or on the bar.
+    const xrhover = {peerid: null, since: 0, shown: null, lastseen: 0, lookedat: 0};
+    const xrHit = new THREE.Raycaster();
+    const headAbove = (peerid) => {
+        const avatars = layer();
+        const avatar = avatars && typeof avatars.avatarOf === 'function' ? avatars.avatarOf(peerid) : null;
+        if (!avatar || typeof avatar.headWorldPosition !== 'function') {
+            return null;
+        }
+        const point = new THREE.Vector3();
+        avatar.headWorldPosition(point);
+        point.y += 0.45;
+        return point;
+    };
+    const showXrBar = (peerid) => {
+        const items = people.actionsFor(peerid).filter((action) => PAGE_ONLY.indexOf(action) === -1)
+            .map((action) => ({id: action, label: str(LABELS_XR[action] || 'person' + action, name(peerid)),
+                pressed: ['unfollow', 'endtalk', 'normal', 'unmute', 'unsilence'].indexOf(action) !== -1}));
+        if (!items.length) {
+            return;
+        }
+        bars().show({title: name(peerid), items: items, anchor: () => headAbove(peerid),
+            onPress: (action) => {
+                bars().hide();
+                xrhover.shown = null;
+                Promise.resolve(onAction(action, peerid, '')).catch(() => undefined);
+            }});
+        xrhover.shown = peerid;
+    };
+    const xrTick = (now) => {
+        if (xrbar) {
+            xrbar.update();
+            xredge.update();
+        }
+        if (now - xrhover.lookedat < HOVER_EVERY) {
+            return;
+        }
+        xrhover.lookedat = now;
+        const avatars = layer();
+        const rays = xr.rays();
+        let pointed = null;
+        let onbar = false;
+        rays.forEach((ray) => {
+            const hit = avatars && typeof avatars.peerAt === 'function' ? avatars.peerAt(ray) : null;
+            const peerid = hit && typeof hit === 'object' ? hit.peerid : hit;
+            if (peerid && people.peer(peerid)) {
+                pointed = pointed || peerid;
+            }
+            if (xrbar && xrbar.isOpen()) {
+                xrHit.ray.copy(ray);
+                onbar = onbar || xrHit.intersectObjects(xrbar.getTargets(), false).length > 0;
+            }
+        });
+        if (pointed !== xrhover.peerid) {
+            xrhover.peerid = pointed;
+            xrhover.since = now;
+        }
+        if (pointed && pointed !== xrhover.shown && now - xrhover.since >= HOVER_MS) {
+            showXrBar(pointed);
+        }
+        if ((pointed && pointed === xrhover.shown) || onbar) {
+            xrhover.lastseen = now;
+        } else if (xrhover.shown && now - xrhover.lastseen > HOVER_LEAVE_MS) {
+            xrhover.shown = null;
+            bars().hide();
+        }
+    };
+
     const api = {
+        /**
+         * The in-world bars' buttons, for the XR input's ray.
+         *
+         * @returns {Object[]}
+         */
+        xrTargets() {
+            return xrbar ? xrbar.getTargets().concat(xredge.getTargets()) : [];
+        },
+
+        /**
+         * A select in a headset: a bar's button.
+         *
+         * @param {Object|null} object What the ray hit.
+         * @returns {boolean} Whether it was used.
+         */
+        selectXr(object) {
+            return !!xrbar && (xrbar.select(object) || xredge.select(object));
+        },
+
         /**
          * Open the menu over a person (the live panel's Actions button, a headset's grip).
          *
@@ -466,6 +602,12 @@ export const createPersonView = (THREE, options) => {
          * @param {number} now Milliseconds.
          */
         tick(now) {
+            if (inXr()) {
+                xrTick(now);
+            } else if (xrbar && (xrbar.isOpen() || xredge.isOpen())) {
+                xrbar.hide();
+                xredge.hide();
+            }
             const leader = people.getFollowing();
             if (!leader) {
                 return;
@@ -544,7 +686,12 @@ export const createPersonView = (THREE, options) => {
             if (press) {
                 window.clearTimeout(press.timer);
             }
-            menu.dispose();
+            domenu.dispose();
+            window.clearTimeout(edgetimer);
+            if (xrbar) {
+                xrbar.dispose();
+                xredge.dispose();
+            }
         },
     };
     return api;

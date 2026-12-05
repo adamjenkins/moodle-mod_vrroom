@@ -2395,6 +2395,8 @@ const run = (p) => { // eslint-disable-line complexity
         goTo: (scene, spawn, after) => goTo(scene, spawn, after),
         travel: (fn) => director.travel(fn, travelOptions),
         orbColour: () => '#3d8bfd',
+        // In a headset (or AR without the page's overlay) the menu is an in-world bar (xrbar.js).
+        xr: {active: () => worldPanels(), scene: scene3, rays: () => (xrinput ? xrinput.getRays() : [])},
     }) : null;
     const peerName = (peerid) => {
         const peer = p.live ? (p.live.getPeers() || []).find((x) => x.peerid === peerid) : null;
@@ -2763,6 +2765,9 @@ const run = (p) => { // eslint-disable-line complexity
      * @returns {boolean} Whether it was used.
      */
     const selectOverlay = (object) => {
+        if (personview && personview.selectXr(object)) {
+            return true;
+        }
         if (xrpanels && xrpanels.select(object)) {
             return true;
         }
@@ -2806,6 +2811,9 @@ const run = (p) => { // eslint-disable-line complexity
                 }
                 if (wrist) {
                     targets.push(...wrist.getTargets());
+                }
+                if (personview) {
+                    targets.push(...personview.xrTargets());
                 }
                 targets.push(...pads.map((pad) => pad.ring));
                 targets.push(...insideview.targets());
@@ -3304,6 +3312,12 @@ const run = (p) => { // eslint-disable-line complexity
     // Frame loop. THREE.Timer (not the deprecated THREE.Clock) skips the time a hidden tab was away.
     const timer = new THREE.Timer();
     timer.connect(document);
+    // The person menu's frame: following someone, and the in-world bar in a headset (personview.js).
+    const tickPeople = () => {
+        if (personview) {
+            personview.tick(Date.now());
+        }
+    };
     /**
      * Everything a frame does before it is drawn.
      *
@@ -3311,11 +3325,9 @@ const run = (p) => { // eslint-disable-line complexity
      * @param {XRFrame} [frame] The XR frame, in an immersive session.
      */
     const updateFrame = (dt, frame) => {
+        tickPeople();
         if (!xrmode) {
             controls.update(dt);
-            if (personview) {
-                personview.tick(Date.now());
-            }
         } else {
             if ((xrmode === 'ar' || xrmode === 'mr') && !placed) {
                 lasthit = xr.getHitPose(frame);
