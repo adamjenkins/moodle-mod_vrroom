@@ -131,4 +131,20 @@ final class config_builder_test extends \advanced_testcase {
         $this->assertSame(config_builder::resume_stateid((int)$attempt->id), $config['resume']['stateid']);
         $this->assertSame(\core_xapi\iri::generate((string)$context->id, 'activity'), $config['resume']['activityid']);
     }
+
+    /**
+     * The browser tests' hooks are on only with developer debugging or $CFG->vrroomtesthooks (or on a Behat site).
+     */
+    public function test_test_hooks(): void {
+        global $CFG;
+        $this->resetAfterTest();
+        $CFG->debug = DEBUG_NORMAL;
+        unset($CFG->vrroomtesthooks);
+        $this->assertFalse(config_builder::test_hooks());
+        $CFG->debug = DEBUG_DEVELOPER;
+        $this->assertTrue(config_builder::test_hooks());
+        $CFG->debug = DEBUG_NORMAL;
+        $CFG->vrroomtesthooks = true;
+        $this->assertTrue(config_builder::test_hooks());
+    }
 }

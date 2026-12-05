@@ -266,6 +266,7 @@ final class scene_formatter {
             'schema' => config_builder::SCHEMA,
             'preview' => true,
             'standalone' => true,
+            'testhooks' => config_builder::test_hooks(),
             'cmid' => $uid,
             'contextid' => (int)$context->id,
             'courseid' => $coursecontext ? (int)$coursecontext->instanceid : (int)SITEID,

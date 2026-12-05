@@ -9,6 +9,9 @@ For 0.2.6. Version 2026120500 (2026120500 adds RISK_XSS to `mod/vrroom:uploadpac
 JavaScript; `vrroomruntime_builtin` 2026120201). The release string is unchanged until the release.
 
 ### Added
+- **The browser tests' hooks are off on ordinary sites.** The room page's test object (which can act for the visitor
+  and read the others in a live room) is built only on a Behat site, with developer debugging, or where config.php sets
+  `$CFG->vrroomtesthooks` for a test site's own browser runs.
 - **Group talk orbs.** A new object in the room editor's Add menu: a softly glowing orb with a group name ("Group A")
   and a colour. A student touches it and presses Join, and their group hears only itself, without the next group's
   voices; touching it again (or Leave) goes back to the room, and walking more than 8 m away leaves the talk. A teacher

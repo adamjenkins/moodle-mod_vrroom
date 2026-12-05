@@ -3448,9 +3448,10 @@ const run = (p) => { // eslint-disable-line complexity
     }
     clearMessage(root, strings.loading);
 
-    // Behat hooks.
+    // Behat hooks: the ready mark always; the test object only where the site allows it (config_builder::test_hooks(),
+    // on a Behat site or with developer debugging), as it can act for the visitor and read the others in a live room.
     root.dataset.vrroomReady = '3d';
-    root.vrroomTest = {
+    const testHooks = () => ({
         // The person menu (personview.js): its state, an action as its button does it, a head's place in the page.
         people: () => (personview ? personview.testState() : null),
         personAct: (action, peerid, text) => (personview ? personview.testAct(action, peerid, text) : null),
@@ -3603,7 +3604,10 @@ const run = (p) => { // eslint-disable-line complexity
         movement: () => controls.getMovement(),
         setMovement: (state) => controls.setMovement(state),
         home: () => goHome(),
-    };
+    });
+    if (config.testhooks === true) {
+        root.vrroomTest = testHooks();
+    }
     canvas.focus({preventScroll: true});
     showIntro(root, session, current.doc, config, !!resume, canvas);
     if (config.preview) {

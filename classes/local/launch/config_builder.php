@@ -182,7 +182,22 @@ final class config_builder {
             // attempt is allowed, so there is nothing to choose between.
             'grademethod' => self::grade_method_name($vrroom),
             'courseurl' => (new \moodle_url('/course/view.php', ['id' => $cm->course]))->out(false),
+            // Whether the page carries the browser tests' hooks (root.vrroomTest): see test_hooks().
+            'testhooks' => self::test_hooks(),
         ];
+    }
+
+    /**
+     * Whether a room's page carries the browser tests' hooks (root.vrroomTest, which can act for the visitor, read the
+     * people in a live room and move them): only on a Behat site, with developer debugging, or where config.php sets
+     * $CFG->vrroomtesthooks (a test site's own browser runs).
+     *
+     * @return bool
+     */
+    public static function test_hooks(): bool {
+        global $CFG;
+        return (defined('BEHAT_SITE_RUNNING') && BEHAT_SITE_RUNNING) || debugging('', DEBUG_DEVELOPER)
+            || !empty($CFG->vrroomtesthooks);
     }
 
     /**

@@ -21,6 +21,9 @@ Needs Moodle 5.3 (5.3.0 or later); Moodle 5.2 is no longer supported. Shared wor
   Remove from the room (they can come back once the room has emptied). A teacher is never removed, and mutes another
   teacher only with the new setting Teachers may mute other teachers (off by default); a muted teacher can unmute
   themselves. Mutes last the visit only.
+- **The browser tests' hooks are off on ordinary sites.** The room page's test object (which can act for the visitor
+  and read the others in a live room) is built only on a Behat site, with developer debugging, or where config.php sets
+  `$CFG->vrroomtesthooks` for a test site's own browser runs.
 - **Group talk orbs.** A new object in the room editor's Add menu: a softly glowing orb with a group name ("Group A")
   and a colour. A student touches it and presses Join, and their group hears only itself, without the next group's
   voices; touching it again (or Leave) goes back to the room, and walking more than 8 m away leaves the talk. A teacher
