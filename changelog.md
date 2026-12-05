@@ -41,8 +41,10 @@ JavaScript; `vrroomruntime_builtin` 2026120201). The release string is unchanged
 - Marks over a person's head (VR avatar, for VRRoom's people features, owner 2026-12-05): `avatarmodel`
   `setMutedMark(null | 'mine' | 'everyone')` (a crossed-out speaker on a grey or dark red disc), `setTalkMark(on)` (two
   speech bubbles: a one-to-one talk) and `setGroupMark('#rrggbb' | null)` (a ring in the group's colour), `MARKS`,
-  `markColour()`. Sprites side by side as the viewer sees them, above the speaking ring, growing with the name tag,
-  never a click target nor a ghost. The layer's `setMutedMark(peerid, kind)`, `setTalkMark(peerid, on)`,
+  `markColour()`. Sprites side by side as the viewer sees them, just above the name tag, growing with the distance
+  past `MARKS.near` 2 m (up to ×5) so they stay at least as tall on screen as the tag; the speaking ring goes above
+  them while any shows. Never a click target nor a ghost. A microphone its owner switched off shows no mark (the tag's
+  dot shows that); 'mine' is "I muted them", seen only by me. The layer's `setMutedMark(peerid, kind)`, `setTalkMark(peerid, on)`,
   `setGroupMark(peerid, colour)` are kept for an avatar built later; selfview polls `env.mutedMark()`,
   `env.talkMark()`, `env.groupMark()`. `peerAt(ray)`: the person a ray hits, standing or seated (`pokeTarget()` is
   seated only). Tests: `tests/js/marks.test.mjs`.

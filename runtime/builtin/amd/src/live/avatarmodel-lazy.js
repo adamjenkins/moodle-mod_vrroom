@@ -1628,13 +1628,16 @@ const roundRect = (ctx, x, y, w, h, r) => {
 };
 
 /**
- * The marks over a person's head, above the speaking ring (VRRoom's people features, owner 2026-12-05): muted (a
- * crossed-out speaker; on a grey disc when muted for themselves, on a dark red one when muted for everyone), in a
- * one-to-one talk (two speech bubbles on a blue disc) and in a group talk (a ring in the group's colour). Each is size
- * m across, side by side gap m apart, their middle above m over the speaking ring; they grow with the name tag, face the
- * viewer and never take a click. px: the canvas of each.
+ * The marks over a person's head, just above the name tag (VRRoom's people features, owner 2026-12-05: "obvious that
+ * that person is muted"): muted (a crossed-out speaker; on a grey disc when I muted them, which only I see, on a dark
+ * red one when a teacher muted them for everyone; a microphone its owner switched off has none, the name tag's dot
+ * shows that), in a one-to-one talk (two speech bubbles on a blue disc) and in a group talk (a ring in the group's
+ * colour). Each is size m across, side by side gap m apart, lift m over the tag; further than near m away they grow
+ * with the distance (up to most times), so they stay at least as tall on screen as the name tag. The speaking ring
+ * goes ring m above them while any shows. They face the viewer and never take a click. px: the canvas of each.
  */
-export const MARKS = Object.freeze({size: 0.1, gap: 0.12, above: 0.1, px: 128, order: ['muted', 'talk', 'group'],
+export const MARKS = Object.freeze({size: 0.12, gap: 0.14, lift: 0.015, near: 2, most: 5, ring: 0.03, px: 128,
+    order: ['muted', 'talk', 'group'],
     discs: {mine: '#495057', everyone: '#842029', talk: '#0a58ca'}});
 
 /**
@@ -2536,11 +2539,37 @@ export const createAvatar = (THREE, appearance, options) => {
         markgroup.add(sprite);
         marksprites[which] = sprite;
     });
-    // Above the speaking ring, and as big as the name tag has grown.
+    // Just above the name tag (whose bottom stays put as it grows), as big as the distance needs.
+    let markgrow = 1;
+    const marksShown = () => MARKS.order.some((w) => markstate[w] !== null);
     const placeMarks = () => {
-        markgroup.position.y = ringAboveLabel() + MARKS.above * labelgrow;
-        markgroup.scale.setScalar(labelgrow);
+        const top = label.position.y + LABEL_TALL * (labelgrow - 0.5);
+        markgroup.position.y = top + (MARKS.lift + MARKS.size / 2) * markgrow;
+        markgroup.scale.setScalar(markgrow);
     };
+    // The speaking ring: over the tag, or over the marks while any shows.
+    const placeRing = () => {
+        ring.position.y = marksShown() ? Math.max(ringAboveLabel(), markgroup.position.y
+            + (MARKS.size / 2 + MARKS.ring) * markgrow) : ringAboveLabel();
+    };
+    const markat = new THREE.Vector3();
+    const markviewer = new THREE.Vector3();
+    const growMarks = (renderer, scene, camera) => {
+        markgroup.getWorldPosition(markat);
+        camera.getWorldPosition(markviewer);
+        const grow = Math.min(MARKS.most, Math.max(1, markat.distanceTo(markviewer) / MARKS.near));
+        if (Math.abs(grow - markgrow) < 0.005) {
+            return;
+        }
+        markgrow = grow;
+        placeMarks();
+        placeRing();
+        markgroup.updateMatrixWorld(true);
+        ring.updateMatrixWorld(true);
+    };
+    Object.values(marksprites).forEach((sprite) => {
+        sprite.onBeforeRender = growMarks;
+    });
     /**
      * Show, change or hide one mark, then lay the shown ones out side by side.
      *
@@ -2558,6 +2587,7 @@ export const createAvatar = (THREE, appearance, options) => {
             sprite.userData.texture.needsUpdate = true;
         }
         sprite.visible = value !== null;
+        placeRing();
         const shown = MARKS.order.filter((w) => markstate[w] !== null);
         // Side by side as the viewer sees them (a sprite's centre moves it across the screen, whichever way it faces).
         shown.forEach((w, i) => {
@@ -2586,9 +2616,9 @@ export const createAvatar = (THREE, appearance, options) => {
         label.scale.set(LABEL_WIDTH * grow, LABEL_TALL * grow, 1);
         label.center.set(0.5, 0.5 / grow);
         label.updateMatrixWorld(true);
-        ring.position.y = ringAboveLabel();
-        ring.updateMatrixWorld(true);
         placeMarks();
+        placeRing();
+        ring.updateMatrixWorld(true);
         markgroup.updateMatrixWorld(true);
     };
 
@@ -6187,9 +6217,9 @@ export const createAvatar = (THREE, appearance, options) => {
         const crown = marks.crown;
         crownpoint = [h[0], h[1] + crown, h[2]];
         ring.position.set(h[0], 0, h[2]);
-        ring.position.y = ringAboveLabel();
         markgroup.position.set(h[0], 0, h[2]);
         placeMarks();
+        placeRing();
         const immersive = lastmode === 'vr' || lastmode === 'mr' || lastmode === 'ar';
         const at = now();
         const dt = handclock === null ? 0 : Math.min(0.5, Math.max(0, (at - handclock) / 1000));
@@ -7181,9 +7211,10 @@ export const createAvatar = (THREE, appearance, options) => {
         },
 
         /**
-         * The muted mark over the head (MARKS): a crossed-out speaker.
+         * The muted mark over the head (MARKS): a crossed-out speaker. Never for a microphone its owner switched off.
          *
-         * @param {string|null} kind 'mine' (muted for themselves or for me), 'everyone' (muted for everyone), or null.
+         * @param {string|null} kind 'mine' (I muted them: only I see it), 'everyone' (a teacher muted them for
+         *     everyone), or null.
          */
         setMutedMark(kind) {
             setMark('muted', kind === 'mine' || kind === 'everyone' ? kind : null);

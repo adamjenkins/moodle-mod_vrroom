@@ -50,7 +50,7 @@ const {createAvatarLayer} = await import('../../runtime/builtin/amd/src/live/ava
 
 const still = {h: [0, 1.6, 0, 0, 0, 0, 1], l: null, r: null};
 
-test('the marks over the head: shown side by side above the ring, hidden again, never clicked, never a ghost', () => {
+test('the marks over the head: shown side by side under the ring, hidden again, never clicked, never a ghost', () => {
     const a = createAvatar(THREE, null, {seed: 'marks'});
     try {
         a.setPose(still, '3d');
@@ -70,7 +70,7 @@ test('the marks over the head: shown side by side above the ring, hidden again, 
         assert.ok(Math.abs(sprite('muted').center.x + sprite('group').center.x - 1) < 1e-9, 'centred');
         a.setPose(still, '3d');
         const ring = a.group.getObjectByName('ring');
-        assert.ok(marks.position.y > ring.position.y, 'above the speaking ring');
+        assert.ok(marks.position.y < ring.position.y, 'under the speaking ring, which goes above them');
         assert.ok(marks.position.y - 1.6 < 1, 'near the head');
         // Not a click target.
         const hits = [];
@@ -89,6 +89,58 @@ test('the marks over the head: shown side by side above the ring, hidden again, 
         assert.deepEqual(shown(), []);
         assert.equal(markColour('#AbCdEf'), '#abcdef');
         assert.equal(markColour('#abc'), null);
+    } finally {
+        a.dispose();
+    }
+});
+
+test('a microphone its owner switched off shows no mark over the head (the name tag\'s dot shows it)', () => {
+    const a = createAvatar(THREE, null, {seed: 'mic'});
+    try {
+        a.setPose(still, '3d');
+        ['off', 'muted', 'on'].forEach((state) => {
+            a.setMicState(state);
+            a.setPose(still, '3d');
+            assert.equal(a.group.getObjectByName('mark-muted').visible, false, 'mic ' + state + ': no muted mark');
+        });
+    } finally {
+        a.dispose();
+    }
+});
+
+test('the marks sit just above the name tag, as tall on screen as it from afar; the speaking ring goes above them', () => {
+    const a = createAvatar(THREE, null, {seed: 'size', name: 'Ana'});
+    try {
+        a.setPose(still, '3d');
+        a.setMutedMark('everyone');
+        a.setPose(still, '3d');
+        const group = a.group.getObjectByName('marks');
+        const sprite = a.group.getObjectByName('mark-muted');
+        const label = a.group.getObjectByName('label');
+        const ring = a.group.getObjectByName('ring');
+        const at = (distance) => {
+            const camera = new THREE.PerspectiveCamera();
+            camera.position.set(0, 1.9, -distance);
+            camera.updateMatrixWorld(true);
+            label.onBeforeRender(null, null, camera);
+            sprite.onBeforeRender(null, null, camera);
+            return {size: MARKS.size * group.scale.y, bottom: group.position.y - MARKS.size * group.scale.y / 2,
+                tag: label.scale.y, tagtop: label.position.y + label.scale.y * (1 - label.center.y)};
+        };
+        const near = at(1.6);
+        assert.ok(Math.abs(near.size - MARKS.size) < 1e-9, 'near: its own size');
+        assert.ok(near.bottom > near.tagtop && near.bottom - near.tagtop < 0.03, 'just above the tag: '
+            + (near.bottom - near.tagtop).toFixed(3));
+        [6, 9].forEach((d) => {
+            const far = at(d);
+            assert.ok(far.size >= far.tag * 0.95, d + ' m: at least as tall as the tag (' + far.size.toFixed(2) + ' m, tag '
+                + far.tag.toFixed(2) + ' m)');
+            assert.ok(far.bottom > far.tagtop, d + ' m: still above the tag');
+        });
+        assert.ok(at(40).size <= MARKS.size * MARKS.most + 1e-9, 'capped');
+        a.setSpeaking(1);
+        at(1.6);
+        assert.ok(ring.position.y > group.position.y + MARKS.size / 2, 'the speaking ring above the marks');
     } finally {
         a.dispose();
     }
@@ -133,6 +185,12 @@ test('the layer keeps a person\'s marks for their avatar built later; peerAt fin
         assert.equal(visible('talk'), false);
         layer.setTalkMark('p1', true);
         assert.equal(visible('talk'), true, 'set on a built avatar');
+        // Their own microphone off (their state's mic): the mark stays as set, none comes from it.
+        layer.setMutedMark('p1', null);
+        handlers.peerstate({peerid: 'p1', state: {mic: 'off', sc: 'room1', m: '3d'}});
+        at += 33;
+        layer.update(0.033, at);
+        assert.equal(visible('muted'), false, 'own mic off: no mark');
         // A ray at the standing person's chest finds them; peerAt is not limited to seated people as pokeTarget is.
         root.updateMatrixWorld(true);
         const ray = new THREE.Ray(new THREE.Vector3(1, 1.3, 2), new THREE.Vector3(0, 0, -1));
