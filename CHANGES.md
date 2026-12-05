@@ -21,6 +21,16 @@ Needs Moodle 5.3 (5.3.0 or later); Moodle 5.2 is no longer supported. Shared wor
   Remove from the room (they can come back once the room has emptied). A teacher is never removed, and mutes another
   teacher only with the new setting Teachers may mute other teachers (off by default); a muted teacher can unmute
   themselves. Mutes last the visit only.
+- **Group talk orbs.** A new object in the room editor's Add menu: a softly glowing orb with a group name ("Group A")
+  and a colour. A student touches it and presses Join, and their group hears only itself, without the next group's
+  voices; touching it again (or Leave) goes back to the room, and walking more than 8 m away leaves the talk. A teacher
+  joins an orb with one touch, or from Group talks in the live panel, which lists every orb with how many are in it,
+  and hops between groups in one step. A panel in the corner names the members with a dot while each speaks, marks a
+  teacher, and says when someone joins or leaves (screen readers hear it too); in a headset it hangs below the view.
+  Members wear a ring in the orb's colour over their heads. Needs the live room.
+- **The room's ambient sound ducks** to half while someone you can hear is speaking, so voices come through over
+  rain or a busy café; it comes back gently after. Voices you muted, or that a group or one-to-one talk keeps from
+  you, don't duck it.
 - **Reports to the teacher** arrive as Moodle notifications and are listed on a new page, Reports about people, where
   a teacher marks each one handled. The reported person's privacy export shows only that a report was made, not by
   whom or why.

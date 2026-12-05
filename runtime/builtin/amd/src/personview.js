@@ -31,6 +31,8 @@ import Log from 'core/log';
 import {createPersonMenu} from 'vrroomruntime_builtin/personmenu';
 import {createFollower} from 'vrroomruntime_builtin/follow';
 import {createXrBar} from 'vrroomruntime_builtin/xrbar';
+import {createOrbTalk} from 'vrroomruntime_builtin/orbtalk';
+import {createGroupPanel} from 'vrroomruntime_builtin/grouppanel';
 
 /** The strings the menu and its toasts use. */
 const KEYS = [
@@ -43,7 +45,10 @@ const KEYS = [
     'personreportsent', 'personreportfailed', 'personfollowing', 'personhint', 'personhinttouch',
     'personxrfollow', 'personxrunfollow', 'personxrinvite', 'personxrendtalk', 'personxrclear', 'personxrnormal',
     'personxrmute', 'personxrunmute', 'personxrreport', 'personxrsilence', 'personxrunsilence', 'personxrremove',
-    'liveremoved', 'personxrmessage', 'personxrmessageto', 'personxrcancel', 'personquickcomehere', 'personquickhelp',
+    'liveremoved', 'orbjoinask', 'orbleaveask', 'orbjoin', 'orbleave', 'orbcancel', 'orbjoined', 'orbleft',
+    'orbwalkedaway', 'orbnotlive', 'orbsteacher', 'orbcount', 'orbsnone', 'grouppanellabel', 'grouppaneltitle', 'groupyou',
+    'groupteacher', 'groupspeaking', 'groupjoined', 'groupleft', 'groupnameteacher', 'personxrmessage', 'personxrmessageto',
+    'personxrcancel', 'personquickcomehere', 'personquickhelp',
     'personquickthanks', 'personquickfollowme', 'personquickmoment',
 ];
 
@@ -78,6 +83,12 @@ const LABELS_XR = Object.freeze({message: 'personxrmessage', follow: 'personxrfo
     endtalk: 'personxrendtalk', clear: 'personxrclear', normal: 'personxrnormal', mute: 'personxrmute',
     unmute: 'personxrunmute', report: 'personxrreport', silence: 'personxrsilence', unsilence: 'personxrunsilence',
     remove: 'personxrremove'});
+
+/** How often the group talk is looked at (walk-away, the panel's names and speaking dots), ms. */
+const GROUP_EVERY = 300;
+
+/** In a headset the group panel hangs this far below the eye (m), under the toasts' bar. */
+const XR_GROUP_DOWN = 0.55;
 
 /** Keys that move the visitor: pressing one stops following. */
 const MOVE_KEYS = ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'];
@@ -324,7 +335,58 @@ export const createPersonView = (THREE, options) => {
         });
     };
 
+    // Group talks at orbs (orbtalk.js), and their panel (grouppanel.js; in a headset an in-world bar).
+    const selfId = () => (typeof live.selfId === 'function' ? live.selfId() : null);
+    const grouppanel = createGroupPanel(options.stage, {str: str, onLeave: () => orbtalk.leave()});
+    let xrgroup = null;
+    let xrgrouptext = '';
+    const panel = {
+        show: (state) => {
+            grouppanel.show(state);
+            if (inXr() && xr) {
+                xrgroup = xrgroup || createXrBar(THREE, {scene: xr.scene, camera: options.camera, down: XR_GROUP_DOWN});
+                const text = str('grouppaneltitle', state.label) + ': ' + state.members.map((m) => m.name
+                    + (m.teacher ? ' (' + str('groupteacher') + ')' : '') + (m.speaking ? ' ●' : '')).join(', ');
+                if (text !== xrgrouptext) {
+                    xrgrouptext = text;
+                    xrgroup.show({title: text, anchor: null, items: [{id: 'leave', label: str('orbleave')}],
+                        onPress: () => orbtalk.leave()});
+                }
+            } else if (xrgroup && xrgroup.isOpen()) {
+                xrgroup.hide();
+                xrgrouptext = '';
+            }
+        },
+        hide: () => {
+            grouppanel.hide();
+            if (xrgroup) {
+                xrgroup.hide();
+                xrgrouptext = '';
+            }
+        },
+        isOpen: () => grouppanel.isOpen(),
+        highlight: (text) => grouppanel.highlight(text),
+    };
+    const orbtalk = createOrbTalk({
+        persons: persons, str: str, toast: (text, actions) => menu.toast(text, actions), panel: panel,
+        sceneid: options.sceneid, orbs: () => (typeof options.orbs === 'function' ? options.orbs() : []),
+        position: () => options.controls.getPosition(), teacher: () => config.canmoderate === true,
+        joined: () => !!live.joined, selfId: selfId,
+        selfName: () => live.getPeerName(selfId()) || String((live.liveconfig || {}).selfname || ''),
+        name: name, isTeacher: (peerid) => !!(people.peer(peerid) || {}).moderate,
+        speaking: (peerid) => {
+            const voice = live.getVoice();
+            if (!voice) {
+                return false;
+            }
+            return peerid === selfId() ? voice.isLocalSpeaking() : voice.isSpeaking(peerid);
+        },
+        colourOf: (orb) => (orb && options.orbColour(orb.id)) || '#3d8bfd',
+    });
+    let grouplooked = 0;
+
     const offs = [
+        live.on('persongroup', (event) => orbtalk.news(event)),
         live.on('personmessage', ({from, text}) => menu.toast(str('personmessagefrom', {name: name(from), text: text}),
             [{label: str('personreply'), run: () => (inXr() ? showQuick(from)
                 : menu.open(from, headOnStage(from), null, 'message'))}])),
@@ -619,7 +681,9 @@ export const createPersonView = (THREE, options) => {
          */
         roomAction(action) {
             const position = options.controls.getPosition();
-            if (action === 'bring') {
+            if (action === 'groups') {
+                orbtalk.list();
+            } else if (action === 'bring') {
                 persons.moderate('bring', null, {sc: options.sceneid(),
                     at: [position[0], position[1], position[2]].map((n) => Math.round(n * 100) / 100)});
             } else if (action === 'gather') {
@@ -635,6 +699,10 @@ export const createPersonView = (THREE, options) => {
          * @param {number} now Milliseconds.
          */
         tick(now) {
+            if (now - grouplooked >= GROUP_EVERY) {
+                grouplooked = now;
+                orbtalk.tick();
+            }
             if (inXr()) {
                 xrTick(now);
             } else if (xrbar && (xrbar.isOpen() || xredge.isOpen())) {
@@ -702,6 +770,15 @@ export const createPersonView = (THREE, options) => {
         marks: marks,
 
         /**
+         * A touch on a group talk orb (the viewer's activate()).
+         *
+         * @param {Object} orb The orb item.
+         */
+        touchOrb(orb) {
+            orbtalk.touch(orb);
+        },
+
+        /**
          * The state, for the browser tests (root.vrroomTest.people()).
          *
          * @returns {Object}
@@ -713,6 +790,8 @@ export const createPersonView = (THREE, options) => {
                 following: people.getFollowing(),
                 followers: people.getFollowers(),
                 partner: people.partner(),
+                group: orbtalk.state(),
+                grouplines: grouppanel.lines(),
                 selfmark: people.mutedMarkFor(live.selfId()),
                 menu: domenu.isOpen() ? domenu.openFor() : null,
                 toasts: Array.from(options.stage.querySelectorAll('.vrroom-person-toast')).map((el) => el.textContent),
@@ -787,6 +866,10 @@ export const createPersonView = (THREE, options) => {
                 window.clearTimeout(press.timer);
             }
             domenu.dispose();
+            grouppanel.dispose();
+            if (xrgroup) {
+                xrgroup.dispose();
+            }
             window.clearTimeout(edgetimer);
             if (xrbar) {
                 xrbar.dispose();

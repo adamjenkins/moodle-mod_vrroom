@@ -68,7 +68,10 @@ final class scene_validator {
      * (codec.js MAX_ACTORS; viewer.js drops any past the 12th). */
     public const MAX_PATROLS = 6;
     /** @var string[] Interactable kinds. */
-    public const KINDS = ['hotspot', 'model', 'image', 'text', 'portal', 'grabbable', 'media', 'exhibit'];
+    public const KINDS = ['hotspot', 'model', 'image', 'text', 'portal', 'grabbable', 'media', 'exhibit', 'orb'];
+
+    /** @var int The most characters in a group talk orb's label. */
+    public const MAX_ORB_LABEL = 40;
 
     /** @var string[] The tools of an exhibit a teacher can offer or not (slice 2; cutaway, x-ray, explode come later). */
     public const EXHIBIT_TOOLS = ['parts', 'layers', 'time', 'cut', 'xray', 'explode', 'readouts', 'inside'];
@@ -458,6 +461,16 @@ final class scene_validator {
                         if (array_key_exists($key, $item) && !is_bool($item[$key])) {
                             $errors[] = "{$where}.{$key} must be true or false";
                         }
+                    }
+                    break;
+                case 'orb':
+                    // A group talk orb: its label names the group ("Group A"); its colour marks its members.
+                    $label = $item['label'] ?? null;
+                    if (!is_string($label) || trim($label) === '' || \core_text::strlen($label) > self::MAX_ORB_LABEL) {
+                        $errors[] = "{$where}.label must be 1 to " . self::MAX_ORB_LABEL . ' characters';
+                    }
+                    if (array_key_exists('colour', $item) && !self::is_colour($item['colour'])) {
+                        $errors[] = "{$where}.colour must be a #rrggbb colour";
                     }
                     break;
                 case 'text':

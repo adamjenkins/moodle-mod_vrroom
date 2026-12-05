@@ -775,6 +775,15 @@ class LiveController extends Emitter {
     }
 
     /**
+     * Whether, in the live room, someone I can hear is speaking (the room's ambient sound ducks).
+     *
+     * @returns {boolean}
+     */
+    anyVoiceHeard() {
+        return !!(this.joined && this.voice && this.voice.anyHeardSpeaking());
+    }
+
+    /**
      * The voice chat.
      *
      * @returns {Object} live/voice Voice.

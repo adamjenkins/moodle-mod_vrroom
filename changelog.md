@@ -9,6 +9,16 @@ For 0.2.6. Version 2026120500 (2026120500 adds RISK_XSS to `mod/vrroom:uploadpac
 JavaScript; `vrroomruntime_builtin` 2026120201). The release string is unchanged until the release.
 
 ### Added
+- **Group talk orbs.** A new object in the room editor's Add menu: a softly glowing orb with a group name ("Group A")
+  and a colour. A student touches it and presses Join, and their group hears only itself, without the next group's
+  voices; touching it again (or Leave) goes back to the room, and walking more than 8 m away leaves the talk. A teacher
+  joins an orb with one touch, or from Group talks in the live panel, which lists every orb with how many are in it,
+  and hops between groups in one step. A panel in the corner names the members with a dot while each speaks, marks a
+  teacher, and says when someone joins or leaves (screen readers hear it too); in a headset it hangs below the view.
+  Members wear a ring in the orb's colour over their heads. Needs the live room.
+- **The room's ambient sound ducks** to half while someone you can hear is speaking, so voices come through over
+  rain or a busy café; it comes back gently after. Voices you muted, or that a group or one-to-one talk keeps from
+  you, don't duck it.
 - Person menu (owner, 2026-12-05): `runtime/builtin/amd/src/live/people.js` (the state: `createPeople()`,
   `actionsFor()`, `mutedMarkFor()`, `acceptMessage()` (burst 3, then 1/s), `acceptModerate()` (only from a roster
   `moderate`, never against another moderator except mute/unmute with `teachermute`; a moderator's self-unmute),

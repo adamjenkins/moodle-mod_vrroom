@@ -1052,6 +1052,16 @@ const decodeAudio = (ctx, buffer) => new Promise((resolve, reject) => {
 });
 
 /**
+ * Where a room's ambient sound goes when voices are heard (ducked: to half) or not, and how fast: down in 0.3 s so the
+ * first words are clear, back up over 1 s so the room does not jump in between sentences.
+ *
+ * @param {number} gain The room's level, 0 to 1.
+ * @param {boolean} ducked Whether a voice I hear is speaking.
+ * @returns {Object} {value, seconds}
+ */
+export const duckLevel = (gain, ducked) => ({value: ducked ? gain / 2 : gain, seconds: ducked ? 0.3 : 1});
+
+/**
  * A room's looping ambient sound. The file is fetched at once; it is decoded and starts only after
  * the first click, tap or key in the room (browsers allow sound only then), through the sound
  * module's master gain, so the HUD's sound button mutes it too. A file the browser cannot decode
@@ -1063,7 +1073,7 @@ const decodeAudio = (ctx, buffer) => new Promise((resolve, reject) => {
  * @param {string} url The sound file.
  * @param {number} gain 0 to 1.
  * @param {Object} options Options.
- * @returns {Object} {dispose()}
+ * @returns {Object} {duck(on), dispose()}
  */
 export const createAmbient = (url, gain, options = {}) => {
     const sound = options.sound || null;
@@ -1074,8 +1084,9 @@ export const createAmbient = (url, gain, options = {}) => {
     let level = null;
     let ongesture = null;
     if (!sound || typeof window.fetch !== 'function') {
-        return {dispose: () => null};
+        return {duck: () => null, dispose: () => null};
     }
+    let ducked = false;
     const data = window.fetch(url, {credentials: 'same-origin'})
         .then((response) => (response.ok ? response.arrayBuffer() : null))
         .catch(() => null);
@@ -1109,7 +1120,7 @@ export const createAmbient = (url, gain, options = {}) => {
         source.loop = true;
         level = ctx.createGain();
         level.gain.setValueAtTime(0.0001, ctx.currentTime);
-        level.gain.setTargetAtTime(gain, ctx.currentTime, AMBIENT_FADE / 3);
+        level.gain.setTargetAtTime(duckLevel(gain, ducked).value, ctx.currentTime, AMBIENT_FADE / 3);
         source.connect(level);
         level.connect(out.output);
         source.start();
@@ -1120,6 +1131,25 @@ export const createAmbient = (url, gain, options = {}) => {
     });
 
     return {
+        /**
+         * Lower the sound to half while a voice I hear is speaking, and bring it back after.
+         *
+         * @param {boolean} on Whether to duck.
+         */
+        duck(on) {
+            if (!!on === ducked) {
+                return;
+            }
+            ducked = !!on;
+            if (level && !disposed) {
+                const to = duckLevel(gain, ducked);
+                level.gain.cancelScheduledValues(level.context.currentTime);
+                level.gain.setValueAtTime(level.gain.value, level.context.currentTime);
+                // A target curve reaches about 95% in three time constants.
+                level.gain.setTargetAtTime(to.value, level.context.currentTime, to.seconds / 3);
+            }
+        },
+
         /** Fade the sound out and stop it. */
         dispose() {
             disposed = true;

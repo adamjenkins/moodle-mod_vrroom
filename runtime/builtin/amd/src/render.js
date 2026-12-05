@@ -673,6 +673,17 @@ export const createRenderPipeline = (THREE, renderer, scene, options = {}) => {
         // Another quality select (bindQualityControl(select) → unbind function); the settings panel's is bound already.
         bindQualityControl: bindQualityControl,
 
+        /**
+         * Lower the room's ambient sound while a voice I hear is speaking (environment.js duckLevel).
+         *
+         * @param {boolean} on Whether to duck.
+         */
+        duck(on) {
+            if (ambient) {
+                ambient.duck(on);
+            }
+        },
+
         /** Release the maps, targets, sound and listeners. */
         dispose() {
             disposed = true;

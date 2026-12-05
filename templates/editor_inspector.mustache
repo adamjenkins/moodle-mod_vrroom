@@ -79,7 +79,7 @@
         {{/isnumber}}
         {{#istext}}
         <input type="text" class="form-control form-control-sm" id="vrroom-insp-{{id}}" data-path="{{path}}" data-type="{{type}}"
-               value="{{value}}"{{#hintid}} aria-describedby="{{hintid}}"{{/hintid}}>
+               value="{{value}}"{{#maxlength}} maxlength="{{maxlength}}"{{/maxlength}}{{#hintid}} aria-describedby="{{hintid}}"{{/hintid}}>
         {{/istext}}
         {{#iscolour}}
         <input type="color" class="form-control form-control-sm form-control-color" id="vrroom-insp-{{id}}" data-path="{{path}}"

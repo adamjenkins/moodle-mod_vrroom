@@ -44,6 +44,7 @@ const STRINGKEYS = [
     'editorname', 'editorpositionx', 'editorpositiony', 'editorpositionz', 'editorrotationx', 'editorrotationy',
     'editorrotationz', 'editorscalex', 'editorscaley', 'editorscalez', 'editorcentrex', 'editorcentrey', 'editorcentrez',
     'editorsizex', 'editorsizey', 'editorsizez', 'editoryaw', 'editortitle', 'editortext', 'editortextformat',
+    'editororblabel', 'editororbhelp',
     'editorquestion', 'editornoquestion', 'editorzone', 'editornozone', 'editoropens', 'editornothing', 'editorfile',
     'editornofile', 'editorfit', 'editorwidth', 'editorheight', 'editorshape', 'editorshape_box', 'editorshape_cylinder',
     'editorshape_sphere', 'editorcolour', 'editortargetscene', 'editortargetspawn', 'editormedia', 'editormedia_audio',
@@ -872,6 +873,12 @@ const start = (container, model, context, str) => {
             fields.push(field('alt', str.editorpicturealt, 'alt', 'textarea', Object.assign({value: alt},
                 alt.length > 1000 ? {hint: str.editorpicturealtlong, hintid: 'vrroom-insp-alt-hint'} : {})));
             fields.push(opensField());
+        } else if (kind === 'orb') {
+            // A group talk orb: its label names the group; its colour rings its members (scene_validator orb).
+            fields.push(field('orblabel', str.editororblabel, 'label', 'text', {value: object.label || '', maxlength: 40,
+                hint: str.editororbhelp, hintid: 'vrroom-insp-orblabel-hint'}));
+            fields.push(field('orbcolour', str.editorcolour, 'colour', 'colour',
+                {value: /^#[0-9a-fA-F]{6}$/.test(object.colour || '') ? object.colour.toLowerCase() : '#3d8bfd'}));
         } else if (kind === 'text') {
             fields.push(field('text', str.editortext, 'text', 'textarea', {value: object.text || ''}));
             fields.push(numberField(str.editorwidth, 'width', num(object.width, 2), '0.1', {min: '0.01'}));

@@ -960,7 +960,8 @@ class MeshTransport extends Transport {
     hasFeature(name) {
         return name === 'hands1' || name === 'seats1' || name === 'slides1' || name === 'actors1' || name === 'exhibit1'
             || name === 'floor1' || name === 'dance1' || name === 'goal1' || name === 'world1' || name === 'fly1'
-            || name === 'poke1' || name === 'follow1' || name === 'message1' || name === 'moderate1' || name === 'onetoone1';
+            || name === 'poke1' || name === 'follow1' || name === 'message1' || name === 'moderate1' || name === 'onetoone1'
+            || name === 'group1';
     }
 
     /**

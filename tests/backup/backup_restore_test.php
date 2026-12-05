@@ -21,6 +21,7 @@ use backup_controller;
 use mod_vrroom\local\instance_manager;
 use mod_vrroom\local\launch\config_builder;
 use mod_vrroom\local\scene\environment_registry;
+use mod_vrroom\local\scene\scene_validator;
 use mod_vrroom\local\template\registry as template_registry;
 use restore_controller;
 
@@ -304,6 +305,31 @@ final class backup_restore_test extends \advanced_testcase {
         $this->assertSame(['credits' => [], 'missing' => ['testpack/a']], environment_registry::describe_scenes(
             instance_manager::get_scenes((int)$new->id)
         ));
+    }
+
+    /**
+     * A group talk orb comes across a backup and restore as it was: its label and colour.
+     */
+    public function test_backup_restore_orb(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $module = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id]);
+        $cm = get_coursemodule_from_instance('vrroom', $module->id, 0, false, MUST_EXIST);
+        $row = $DB->get_record('vrroom_scenes', ['vrroomid' => $module->id], '*', MUST_EXIST);
+        $scene = json_decode($row->scenejson, true);
+        $orb = ['id' => 'o-red', 'kind' => 'orb', 'name' => 'Red table', 'position' => [1, 1.2, 0], 'rotation' => [0, 0, 0],
+            'label' => 'Group A', 'colour' => '#d9534f'];
+        $scene['interactables'][] = $orb;
+        $this->assertSame([], scene_validator::validate($scene));
+        $DB->set_field('vrroom_scenes', 'scenejson', json_encode($scene), ['id' => $row->id]);
+
+        $newcourseid = $this->backup_and_restore($course, $cm, false);
+        [$new] = $this->get_restored($newcourseid);
+        $restored = json_decode($DB->get_field('vrroom_scenes', 'scenejson', ['vrroomid' => $new->id], MUST_EXIST), true);
+        $orbs = array_values(array_filter($restored['interactables'], fn($item) => ($item['kind'] ?? '') === 'orb'));
+        $this->assertSame([$orb], $orbs);
     }
 
     /**

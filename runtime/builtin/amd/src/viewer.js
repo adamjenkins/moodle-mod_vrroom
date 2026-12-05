@@ -38,7 +38,7 @@ import Log from 'core/log';
 import Pending from 'core/pending';
 import {getString, getStrings} from 'core/str';
 import {setUserPreference} from 'core_user/repository';
-import {buildScene, DEG} from 'vrroomruntime_builtin/scenebuilder';
+import {buildScene, DEG, orbColourOf} from 'vrroomruntime_builtin/scenebuilder';
 import {VIEW_FAR_LEAST, viewDistance} from 'vrroomruntime_builtin/environment';
 import {attach, movementAllowed} from 'vrroomruntime_builtin/controls';
 import {createGuide, placeOf as placeOfObjective, stationView, viewNear} from 'vrroomruntime_builtin/guide3d';
@@ -1299,6 +1299,13 @@ const run = (p) => { // eslint-disable-line complexity
         if (!item || switching) {
             return;
         }
+        if (item.kind === 'orb') {
+            // A group talk orb: no statement, no panel; the person menu offers its talk (orbtalk.js).
+            if (personview) {
+                personview.touchOrb(item);
+            }
+            return;
+        }
         let hotspot = item.kind === 'hotspot' ? item : null;
         if (item.opens) {
             const target = findItem(item.opens);
@@ -2394,7 +2401,13 @@ const run = (p) => { // eslint-disable-line complexity
         peerFeet: (peerid) => (peerfeet.has(peerid) ? peerfeet.get(peerid).feet : null),
         goTo: (scene, spawn, after) => goTo(scene, spawn, after),
         travel: (fn) => director.travel(fn, travelOptions),
-        orbColour: () => '#3d8bfd',
+        // The group talk orbs of the room I am in, and an orb's colour (its members' ring).
+        orbs: () => (Array.isArray(current.doc.interactables) ? current.doc.interactables : [])
+            .filter((item) => item && item.kind === 'orb'),
+        orbColour: (orbid) => {
+            const orb = findItem(orbid);
+            return orb && orb.kind === 'orb' ? orbColourOf(orb) : null;
+        },
         // In a headset (or AR without the page's overlay) the menu is an in-world bar (xrbar.js).
         xr: {active: () => worldPanels(), scene: scene3, rays: () => (xrinput ? xrinput.getRays() : [])},
     }) : null;
@@ -3318,6 +3331,9 @@ const run = (p) => { // eslint-disable-line complexity
             personview.tick(Date.now());
         }
     };
+    // The room's ambient sound ducks while a voice I hear is speaking.
+    const duckAmbient = () => look3d.duck(!!(p.live && typeof p.live.anyVoiceHeard === 'function'
+        && p.live.anyVoiceHeard()));
     /**
      * Everything a frame does before it is drawn.
      *
@@ -3351,6 +3367,7 @@ const run = (p) => { // eslint-disable-line complexity
         updateFade(dt);
         director.update(dt);
         look3d.update(dt);
+        duckAmbient();
         updateCelebration(dt);
         followHead();
         testZones();

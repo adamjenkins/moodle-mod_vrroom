@@ -376,6 +376,31 @@ JSON
     }
 
     /**
+     * A group talk orb: kept with a label of 1 to 40 characters and a #rrggbb colour (or none); refused otherwise.
+     */
+    public function test_orb(): void {
+        $scene = self::valid_scene();
+        $scene['interactables'][] = ['id' => 'o-red', 'kind' => 'orb', 'name' => 'Red table', 'position' => [2, 1.2, 0],
+            'label' => 'Group A', 'colour' => '#d9534f'];
+        $scene['interactables'][] = ['id' => 'o-plain', 'kind' => 'orb', 'position' => [-2, 1.2, 0],
+            'label' => str_repeat('あ', scene_validator::MAX_ORB_LABEL)];
+        $this->assertSame([], scene_validator::validate($scene));
+
+        $bad = function (array $changes) use ($scene): array {
+            $scene['interactables'][count($scene['interactables']) - 2] = array_merge(
+                $scene['interactables'][count($scene['interactables']) - 2],
+                $changes
+            );
+            return scene_validator::validate($scene);
+        };
+        $this->assertStringContainsString('.label must be 1 to 40', implode("\n", $bad(['label' => '  '])));
+        $this->assertStringContainsString('.label must be 1 to 40', implode("\n", $bad(['label' => str_repeat('x', 41)])));
+        $this->assertStringContainsString('.label must be 1 to 40', implode("\n", $bad(['label' => ['Group A']])));
+        $this->assertStringContainsString('.colour must be a #rrggbb', implode("\n", $bad(['colour' => 'red'])));
+        $this->assertStringContainsString('.colour must be a #rrggbb', implode("\n", $bad(['colour' => '#d9534f;x'])));
+    }
+
+    /**
      * A room from a room pack: valid by shape alone, whether or not the pack is installed.
      */
     public function test_pack_environment(): void {

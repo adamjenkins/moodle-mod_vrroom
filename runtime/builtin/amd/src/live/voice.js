@@ -677,6 +677,17 @@ class Voice {
     }
 
     /**
+     * Whether someone I can hear is speaking: neither muted by a teacher or a talk (silenced) nor muted by me. The room's
+     * ambient sound ducks while it is true.
+     *
+     * @returns {boolean}
+     */
+    anyHeardSpeaking() {
+        return [...this.voices.keys()].some((peerid) => !this.silencedpeers.has(peerid) && !this.mutedpeers.has(peerid)
+            && this.isSpeaking(peerid));
+    }
+
+    /**
      * Whether the own microphone picks up speech.
      *
      * @returns {boolean}

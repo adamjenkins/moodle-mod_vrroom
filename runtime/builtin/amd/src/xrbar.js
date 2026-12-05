@@ -129,7 +129,8 @@ export const barLayout = (count, titled) => {
  * One in-world bar.
  *
  * @param {Object} THREE three.js.
- * @param {Object} options {scene: the Object3D it is added to, camera}
+ * @param {Object} options {scene: the Object3D it is added to, camera, down: how far below the eye a bar at the view's
+ *     edge hangs (m; default EDGE_DOWN)}
  * @returns {Object} {show(spec), hide(), isOpen(), getTargets(), select(object), holds(object), update()}
  */
 export const createXrBar = (THREE, options) => {
@@ -251,7 +252,7 @@ export const createXrBar = (THREE, options) => {
             if (anchor) {
                 at.copy(anchor);
             } else {
-                ahead.set(0, -EDGE_DOWN, -EDGE_AHEAD).applyQuaternion(quat);
+                ahead.set(0, -(options.down || EDGE_DOWN), -EDGE_AHEAD).applyQuaternion(quat);
                 at.copy(eye).add(ahead);
             }
             const parent = group.parent;

@@ -391,6 +391,38 @@ const drawHalo = (canvas) => {
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 };
 
+/** A group talk orb: its diameter (m), its default colour, and how long one soft pulse takes (s). */
+const ORB_SIZE = 0.35;
+export const ORB_COLOUR = '#3d8bfd';
+const ORB_PERIOD = 2.4;
+
+/**
+ * A group talk orb's colour: its own when it is a #rrggbb colour, else the default blue.
+ *
+ * @param {Object} item The orb.
+ * @returns {string}
+ */
+export const orbColourOf = (item) => (item && typeof item.colour === 'string' && /^#[0-9a-fA-F]{6}$/.test(item.colour)
+    ? item.colour.toLowerCase() : ORB_COLOUR);
+
+/**
+ * A soft round glow in a colour.
+ *
+ * @param {HTMLCanvasElement} canvas The canvas.
+ * @param {string} colour #rrggbb.
+ */
+const drawGlow = (canvas, colour) => {
+    const ctx = canvas.getContext('2d');
+    const c = canvas.width / 2;
+    const rgb = [1, 3, 5].map((i) => parseInt(colour.slice(i, i + 2), 16)).join(', ');
+    const gradient = ctx.createRadialGradient(c, c, c * 0.2, c, c, c);
+    gradient.addColorStop(0, `rgba(${rgb}, 0.7)`);
+    gradient.addColorStop(0.5, `rgba(${rgb}, 0.25)`);
+    gradient.addColorStop(1, `rgba(${rgb}, 0)`);
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+};
+
 /** Colours of the editor helpers and portals. */
 const COLOURS = {
     zone: 0x3d8bfd,
@@ -982,6 +1014,37 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
         record.tuckdone = record.tucks >= 10;
     };
 
+    /**
+     * A group talk orb: a softly glowing sphere in its colour, its label above it; touched, it offers its group talk.
+     *
+     * @param {Object} record The item's record.
+     */
+    const buildOrb = (record) => {
+        const item = record.item;
+        const colour = orbColourOf(item);
+        const sphere = new THREE.Mesh(new THREE.SphereGeometry(ORB_SIZE / 2, 32, 16),
+            new THREE.MeshBasicMaterial({color: colour, transparent: true, opacity: 0.85}));
+        sphere.name = 'vrroom-orb';
+        record.group.add(sphere);
+        const glowcanvas = document.createElement('canvas');
+        glowcanvas.width = 128;
+        glowcanvas.height = 128;
+        drawGlow(glowcanvas, colour);
+        const glow = new THREE.Sprite(new THREE.SpriteMaterial({map: canvasTexture(glowcanvas), transparent: true,
+            depthWrite: false}));
+        glow.scale.set(ORB_SIZE * 2.6, ORB_SIZE * 2.6, 1);
+        glow.renderOrder = 1;
+        record.group.add(glow);
+        record.orb = {sphere: sphere, glow: glow, phase: Math.random() * Math.PI * 2};
+        const text = plainText(item.label || '');
+        if (text) {
+            const label = makeLabel(text);
+            label.position.set(0, ORB_SIZE / 2 + 0.18, 0);
+            record.group.add(label);
+            record.label = label;
+        }
+    };
+
     const buildHotspot = (record) => {
         const item = record.item;
         const canvas = document.createElement('canvas');
@@ -1437,6 +1500,9 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
             case 'exhibit':
                 buildExhibit(record);
                 break;
+            case 'orb':
+                buildOrb(record);
+                break;
             default:
                 break;
         }
@@ -1718,6 +1784,15 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
             // The next station pulses softly; while highlighted (the coached start) it pulses more and glows.
             const pulse = still ? 1 : 1 + 0.06 * wave;
             const strong = still ? 1.15 : 1.12 + 0.12 * Math.sin(t * Math.PI * 2 / 1.2);
+            items.forEach((record) => {
+                if (record.orb && !editor) {
+                    // A group talk orb breathes slowly; steady under reduced motion.
+                    const breath = still ? 1 : 1 + 0.05 * Math.sin(t * Math.PI * 2 / ORB_PERIOD + record.orb.phase);
+                    record.orb.sphere.scale.setScalar(breath);
+                    record.orb.glow.material.opacity = still ? 0.8 : 0.65 + 0.2 * Math.sin(t * Math.PI * 2 / ORB_PERIOD
+                        + record.orb.phase);
+                }
+            });
             // eslint-disable-next-line complexity
             items.forEach((record) => {
                 if (record.sphere) {

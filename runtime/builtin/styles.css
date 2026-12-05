@@ -2335,3 +2335,66 @@ html.vrroom-noscroll body {
 .vrroom-person-toast .btn-link {
     color: #9ec5fe;
 }
+
+/* The group talk panel (grouppanel.js): the orb's label, the members with a speaking dot, Leave. */
+.vrroom-group-panel {
+    position: absolute;
+    z-index: 28;
+    left: 0.75rem;
+    bottom: 4.5rem;
+    min-width: 11rem;
+    max-width: min(18rem, calc(100% - 1.5rem));
+    padding: 0.5rem 0.75rem;
+    border-radius: 0.5rem;
+    background: rgba(20, 24, 30, 0.88);
+    color: #f4f6f8;
+    font-size: 0.875rem;
+    transition: box-shadow 0.3s ease;
+}
+
+.vrroom-group-panel.is-news {
+    box-shadow: 0 0 0 2px #f4f6f8;
+}
+
+.vrroom-group-panel-head {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-weight: 600;
+    margin-bottom: 0.25rem;
+}
+
+.vrroom-group-panel-swatch {
+    display: inline-block;
+    width: 0.75rem;
+    height: 0.75rem;
+    border-radius: 50%;
+}
+
+.vrroom-group-panel-member {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+}
+
+.vrroom-group-panel-dot {
+    display: inline-block;
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    background: rgba(244, 246, 248, 0.3);
+}
+
+.vrroom-group-panel-dot.is-speaking {
+    background: #75b798;
+}
+
+.vrroom-group-panel-note:empty {
+    display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .vrroom-group-panel {
+        transition: none;
+    }
+}

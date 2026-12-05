@@ -49,6 +49,7 @@ const GROUPS = [
     ['grabbable', 'interactable', 'editoraddgrabbable'],
     ['media', 'interactable', 'editoraddmedia'],
     ['exhibit', 'interactable', 'editoraddexhibit'],
+    ['orb', 'interactable', 'editoraddorb'],
 ];
 
 /** Groups a photo-only editor leaves out: a photo is its own surroundings, and visitors start at its centre. */
