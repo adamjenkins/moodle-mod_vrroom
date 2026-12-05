@@ -656,7 +656,8 @@ export const createPeople = (options = {}) => {
          * @returns {Object|null} What it means for me: {do, from, to, self (it names me), sc, at}, or null when ignored.
          */
         acceptModerate(peerid, action) {
-            const sender = entry(peerid);
+            // The roster holds only the others: a teacher's own action is recorded with their own id.
+            const sender = peerid === selfId() ? {moderate: isModerator()} : entry(peerid);
             if (!sender || !sender.moderate || !action) {
                 return null;
             }

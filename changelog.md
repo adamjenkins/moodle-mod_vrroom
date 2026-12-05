@@ -21,7 +21,10 @@ JavaScript; `vrroomruntime_builtin` 2026120201). The release string is unchanged
   `setTalkMark()`, `setGroupMark()` and selfview's `mutedMark`/`talkMark`/`groupMark`). In a headset: `xrbar.js`
   (`createXrBar()`: a billboard bar of canvas-texture buttons over an anchor or at the view's lower edge, `barLayout()`,
   ray targets, select), `xrinput.getRays()`; the controller ray on a person for 0.3 s shows the bar over their head,
-  and toasts with buttons show at the view's edge. Capability
+  and toasts with buttons show at the view's edge. A teacher's own "Mute for everyone" now shows on their own page (the mark, and "Unmute for everyone"
+  offered): `acceptModerate()` took the teacher's own id as an unknown sender (found by the four-person run on 5.3,
+  test in `live_people.test.mjs`). A message from a headset is a preset (`personquick*` strings): from the
+  person's bar, or Reply on a received message. Capability
   `mod/vrroom:moderate`; table `vrroom_reports`, web service `mod_vrroom_report_person` (a peer id, resolved by the
   runtimes' new `base::user_of_peer()`), message provider `report`, page `personreports.php`, privacy, reset; columns
   `teachermute` (0) and `onetoone` (1) with backup and restore (version 2026120502); builtin

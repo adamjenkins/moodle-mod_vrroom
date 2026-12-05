@@ -43,6 +43,8 @@ const KEYS = [
     'personreportsent', 'personreportfailed', 'personfollowing', 'personhint', 'personhinttouch',
     'personxrfollow', 'personxrunfollow', 'personxrinvite', 'personxrendtalk', 'personxrclear', 'personxrnormal',
     'personxrmute', 'personxrunmute', 'personxrreport', 'personxrsilence', 'personxrunsilence', 'personxrremove',
+    'personxrmessage', 'personxrmessageto', 'personxrcancel', 'personquickcomehere', 'personquickhelp',
+    'personquickthanks', 'personquickfollowme', 'personquickmoment',
 ];
 
 /** Hovering this long over a person shows their menu (ms). */
@@ -60,14 +62,19 @@ const LONG_PRESS_MS = 500;
 /** A press that moves further than this is a drag, not a long press (px). */
 const PRESS_SLOP = 10;
 
-/** Actions that need the page (typing, a new tab): not offered on the in-world bar. */
-const PAGE_ONLY = ['message', 'moodlemessage'];
+/** Actions that need the page (a new tab): not offered on the in-world bar. */
+const PAGE_ONLY = ['moodlemessage'];
+
+/** A headset has no keyboard: a message is one of these (MAVR, 2026-12-05). */
+const QUICK = ['personquickcomehere', 'personquickhelp', 'personquickthanks', 'personquickfollowme',
+    'personquickmoment'];
 
 /** A toast's bar in a headset stays this long (ms). */
 const XR_TOAST_MS = 12000;
 
 /** The in-world bar's labels: shorter than the page's, with the name in the bar's title. */
-const LABELS_XR = Object.freeze({follow: 'personxrfollow', unfollow: 'personxrunfollow', invite: 'personxrinvite',
+const LABELS_XR = Object.freeze({message: 'personxrmessage', follow: 'personxrfollow', unfollow: 'personxrunfollow',
+    invite: 'personxrinvite',
     endtalk: 'personxrendtalk', clear: 'personxrclear', normal: 'personxrnormal', mute: 'personxrmute',
     unmute: 'personxrunmute', report: 'personxrreport', silence: 'personxrsilence', unsilence: 'personxrunsilence',
     remove: 'personxrremove'});
@@ -319,7 +326,8 @@ export const createPersonView = (THREE, options) => {
 
     const offs = [
         live.on('personmessage', ({from, text}) => menu.toast(str('personmessagefrom', {name: name(from), text: text}),
-            [{label: str('personreply'), run: () => menu.open(from, headOnStage(from), null, 'message')}])),
+            [{label: str('personreply'), run: () => (inXr() ? showQuick(from)
+                : menu.open(from, headOnStage(from), null, 'message'))}])),
         live.on('personmoderate', onModerate),
         live.on('persontalk', onTalk),
         live.on('personfollow', onFollow),
@@ -503,12 +511,34 @@ export const createPersonView = (THREE, options) => {
         }
         bars().show({title: name(peerid), items: items, anchor: () => headAbove(peerid),
             onPress: (action) => {
+                if (action === 'message') {
+                    showQuick(peerid);
+                    return;
+                }
                 bars().hide();
                 xrhover.shown = null;
                 Promise.resolve(onAction(action, peerid, '')).catch(() => undefined);
             }});
         xrhover.shown = peerid;
     };
+    /**
+     * A message in a headset: a choice of short ones, over the person (or at the view's edge when not in view).
+     *
+     * @param {string} peerid Peer id.
+     */
+    function showQuick(peerid) {
+        const items = QUICK.map((key) => ({id: key, label: str(key)})).concat([{id: '', label: str('personxrcancel')}]);
+        bars().show({title: str('personxrmessageto', name(peerid)), items: items, anchor: () => headAbove(peerid),
+            onPress: (key) => {
+                bars().hide();
+                xrhover.shown = null;
+                if (key) {
+                    persons.message(peerid, str(key));
+                }
+            }});
+        xrhover.shown = peerid;
+        xrhover.lastseen = Date.now();
+    }
     const xrTick = (now) => {
         if (xrbar) {
             xrbar.update();
@@ -693,6 +723,7 @@ export const createPersonView = (THREE, options) => {
                     heard: people.hearsPeer(peer.peerid),
                     clear: people.isClear(peer.peerid),
                     voicesilenced: voice.isPeerSilenced(peer.peerid),
+                    voicemuted: voice.isPeerMuted(peer.peerid),
                     voiceclear: voice.isPeerClear(peer.peerid),
                 })),
             };

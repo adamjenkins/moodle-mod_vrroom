@@ -363,7 +363,7 @@ export const createPersonLive = (controller) => {
             }
             if (what === 'mute' || what === 'unmute') {
                 // My own view of it at once (my own messages do not come back to me).
-                people.acceptModerate(controller.selfId(), Object.assign({}, message, {n: -1}));
+                people.acceptModerate(controller.selfId(), message);
             }
             broadcast(message);
             applyVoice();

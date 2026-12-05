@@ -10,8 +10,9 @@ Needs Moodle 5.3 (5.3.0 or later); Moodle 5.2 is no longer supported. Shared wor
   name in the live panel) for a small bar of buttons: Follow, Message (a short message only they see, kept nowhere),
   Message in Moodle, Invite to a one-to-one talk, Hear clearly, Mute for me, and Report to the teacher. Moodle's block
   list is respected: you can't message someone who blocked you. A left click still pokes. In a headset, point the
-  controller at a person for the bar over their head and press the trigger on a button (messages need a keyboard, so
-  they are not on it); invitations and teachers' notices show at the bottom of the view.
+  controller at a person for the bar over their head and press the trigger on a button; a message there is one of
+  five short ones ("Come here, please", "Can you help me?", "Thanks!", "Follow me", "One moment"), as a headset has no
+  keyboard. Messages, invitations and teachers' notices show at the bottom of the view.
 - **One-to-one talks.** Two people who accept hear only each other, clearly, and nobody else hears them, until either
   ends it or leaves; everyone sees a mark over the two, never what they say. A new setting, One-to-one talks (on by
   default), allows them. With the companion voice server the server enforces it; otherwise each browser does.

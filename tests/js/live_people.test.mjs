@@ -105,6 +105,20 @@ test('a teacher\'s action: taken only from a moderator, once; another teacher is
     assert.equal(teacher.acceptModerate('t2', {t: 'x', do: 'bring', sc: 'a', at: [0, 0, 0], n: 1}), null);
 });
 
+test('a teacher\'s own mute shows on their own page: the mark and the Unmute for everyone button (run 2026-12-05)', () => {
+    // personlive.moderate() records its own action with acceptModerate(selfId(), ...); the roster holds only others.
+    const t = people('t1', {moderator: true});
+    t.acceptModerate('t1', {t: 'x', 'do': 'mute', to: 's1', n: 1});
+    assert.equal(t.mutedMarkFor('s1'), 'everyone');
+    assert.ok(t.actionsFor('s1').includes('unsilence'));
+    t.acceptModerate('t1', {t: 'x', 'do': 'unmute', to: 's1', n: 2});
+    assert.equal(t.mutedMarkFor('s1'), null);
+    // A student's page never takes its own "teacher action".
+    const s = people('s2');
+    s.acceptModerate('s2', {t: 'x', 'do': 'mute', to: 's1', n: 1});
+    assert.equal(s.mutedMarkFor('s1'), null);
+});
+
 test('the muted mark: shown only when I muted them (to me) or a teacher muted them (to everyone, them too)', () => {
     const s = people('s2');
     // A microphone switched off by its owner: no mark (the name tag's dot shows it).
