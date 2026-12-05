@@ -27,6 +27,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createPeople, hears, INVITE_MS} from '../../runtime/builtin/amd/src/live/people.js';
 import {menuItems} from '../../runtime/builtin/amd/src/personmenu.js';
+import {createPersonLive} from '../../runtime/builtin/amd/src/live/personlive.js';
 
 const ROSTER = [
     {peerid: 's1', name: 'Sam', canmessage: true, messageurl: 'https://x/message/index.php?id=3'},
@@ -117,6 +118,45 @@ test('a teacher\'s own mute shows on their own page: the mark and the Unmute for
     const s = people('s2');
     s.acceptModerate('s2', {t: 'x', 'do': 'mute', to: 's1', n: 1});
     assert.equal(s.mutedMarkFor('s1'), null);
+});
+
+/**
+ * One page's live side (personlive.js) over a fake controller: what it broadcasts is handed to the other pages.
+ *
+ * @param {string} self Own peer id.
+ * @param {Object[]} roster The others: {peerid, moderate}.
+ * @param {boolean} moderator Whether this page may moderate.
+ * @param {Object[]} sent Where broadcasts go: {from, message}.
+ * @returns {Object} The page's person live.
+ */
+const livePage = (self, roster, moderator, sent) => {
+    const voice = {setPeerSilenced: () => undefined, setPeerClear: () => undefined, setPeerMuted: () => undefined,
+        isPeerMuted: () => false, getMicState: () => 'off', disableMic: () => undefined};
+    const transport = {getPeers: () => roster, send: () => undefined,
+        broadcast: (type, message) => sent.push({from: self, message: message})};
+    return createPersonLive({config: {canmoderate: moderator}, selfId: () => self, carries: () => true, joined: true,
+        transport: transport, voice: voice, getPeers: () => roster, emit: () => undefined, sendState: () => undefined});
+};
+
+test('a teacher mutes then unmutes from their page: the mark comes and goes on their page and a student\'s (run 2026-12-05)', () => {
+    // Every own action once went in with n -1, so the unmute after a mute was dropped as a repeat on the teacher's page.
+    const sent = [];
+    const teacher = livePage('t1', [{peerid: 's1', moderate: false}, {peerid: 's2', moderate: false}], true, sent);
+    const student = livePage('s2', [{peerid: 's1', moderate: false}, {peerid: 't1', moderate: true}], false, sent);
+    teacher.roster();
+    student.roster();
+    const deliver = () => sent.splice(0).forEach(({from, message}) => student.onMessage(from, message));
+    teacher.moderate('mute', 's1');
+    deliver();
+    assert.equal(teacher.people.mutedMarkFor('s1'), 'everyone');
+    assert.equal(student.people.mutedMarkFor('s1'), 'everyone');
+    teacher.moderate('unmute', 's1');
+    deliver();
+    assert.equal(teacher.people.mutedMarkFor('s1'), null, 'the mark clears on the teacher\'s page');
+    assert.equal(student.people.mutedMarkFor('s1'), null, 'the mark clears on a student\'s page');
+    teacher.moderate('mute', 's1');
+    deliver();
+    assert.equal(teacher.people.mutedMarkFor('s1'), 'everyone', 'and comes back on a second mute');
 });
 
 test('the muted mark: shown only when I muted them (to me) or a teacher muted them (to everyone, them too)', () => {
