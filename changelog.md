@@ -5,10 +5,19 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
-For 0.2.6. Version 2026120202 (2026120201 added a column; 2026120202 makes sites pick up the new strings and
+For 0.2.6. Version 2026120500 (2026120500 adds RISK_XSS to `mod/vrroom:uploadpackage`; 2026120201 added a column; 2026120202 makes sites pick up the new strings and
 JavaScript; `vrroomruntime_builtin` 2026120201). The release string is unchanged until the release.
 
 ### Added
+- `packagelicence.php` (`form\package_licence`, `package_store::set_licence()`): change the site licence a stored
+  package is held under, in its manifest and on every file of it; "As the package states" goes back to the maker's
+  statement, an unknown short name is refused. Linked from the room library (`mod/vrroom:managelibrary`) and the
+  activity settings' package list (`mod/vrroom:uploadpackage`). Test `package_test::test_licence_changed_after_upload`.
+- `pix/icon.svg` for `vrroomruntime_builtin` and the four templates (Plugins overview page).
+- Tests: `tests/uninstall_test.php` (`xmldb_vrroom_uninstall()` removes question usages and references, xAPI states,
+  every preference `vrroom_user_preferences()` declares and the glb file type; other plugins' rows stay);
+  `tests/js/xrinput_cast.test.mjs` (each frame the controller rays test the pick targets and not the room model, which
+  select tests once; the fix was 82db494).
 - Fob watch (owner, 2026-12-04: "If the avatar is wearing the coat tails costume, swap out the mobile phone for a
   pocket watch"): with the `tailcoat` outfit (avatarmodel `WATCH_OUTFIT`) the `phone` fidget, in the same slot from the
   same seed, runs avatarmotion `watchCheck()` (`fidgetFrame()` body `prop: 'watch'`, frame `watch`): the right hand to
@@ -110,6 +119,32 @@ JavaScript; `vrroomruntime_builtin` 2026120201). The release string is unchanged
   (`editor_manager::check_rooms()`); a library exhibit a world names is copied in as the editor does.
 
 ### Changed
+- Room editor layout (G3, 1db99cb): `editor_app` `fitToolbar()` keeps the toolbar on one row, putting the photo-only
+  editor's extra Add buttons in its More menu (`vrroom-editor-compact`) when the buttons would wrap (measured, not a
+  breakpoint); `editor_view` `setPhotoMode()` sets `vrroom-editor-photoroom` on the editor root, and in a photo room the
+  inspector is a full-width panel under the photo with its fields in a grid (`styles.css`). Screenshots before and after
+  at 1440 and 390 px in dev-docs `editor-layout-2026-12-05/`.
+- The room editor's `info.requirements` kind `reachable` (`reachableOf()`): the rooms reachable by portals from the first
+  room, "N of M reachable from the start", met when all are; the event item carries `total`. Node test
+  `editor_reachable.test.mjs`.
+- Moodle 5.3 only: `requires` 2026100500 (the v5.3.0 tag), `supported` [503, 503] for mod_vrroom and every bundled
+  sub-plugin; README.
+- Limits (owner's rule: keep a range only where the code breaks, with the reason at its declaration; the rest are
+  warnings). `package_reader`: size above 0 and at most 20 m (a cut plane reaches 2 x size; the live state carries its
+  offset to 40 m), warned under 0.02; `time.loop` above 0 and at most 3600 s (codec phase), warned under 0.1;
+  `time.speeds` each above 0 and at most 16 (codec rate), warned above 8 of them; `cut.planes` any number, warned above
+  1 (only the first is cut); `explode` dist above 0, warned above 5 m; ride speed above 0, warned outside 0.1-5 m/s;
+  `inside.scale` above 0, warned under 1. `scene_validator`: alt text any length (`MAX_ALT` advised; the room editor's
+  hint above it, `editorpicturealtlong`); characters any number (`MAX_CHARACTERS` advised; the editor's
+  `editorcharactersmany` above it). `MAX_CREATURES` and `MAX_PATROLS` (6 + 6) stay: they share the live room's 12 actors
+  (codec `MAX_ACTORS`). Tests `exhibit_test::test_ranges_warned_not_refused`, `scene_validator_test::test_characters`.
+- Teacher-facing messages: `editor_manager::invalid()` and `instance_manager::invalid()` give `erroreditorinvalidgeneric`
+  / `invalidtemplateoutput` as `$a` and the validators' text as debuginfo. Tests
+  `editor_manager_test::test_invalid_document_message_is_for_teachers`,
+  `instance_manager_test::test_invalid_compile_message_is_for_teachers` (on the unfixed code the teacher saw "scenes must
+  be a list").
+- `mod/vrroom:uploadpackage` has `RISK_XSS`. Test `uninstall_test::test_uploadpackage_carries_xss_risk` (unfixed: 0).
+- PARAM_RAW: the reason is written beside each (`mod_form.php`, `setting_iceurls.php`, the three templates).
 - An activity may have any number of rooms (the cap of 20 is gone: no limits beyond safety and format). The room editor's 2 MB document limit is gone too: nothing depended on it (`editor_save` takes
   `PARAM_RAW`, the columns are TEXT); the site's own `post_max_size` and database packet size remain. A set of copies
   has at most 99,999 (the copy-key format) and must stay within 1000 m; physical numbers must fit a 32-bit float
@@ -152,6 +187,17 @@ JavaScript; `vrroomruntime_builtin` 2026120201). The release string is unchanged
   "press the plate" task can be made.
 
 ### Fixed
+- 360° photo: mipmapped (`LinearMipmapLinearFilter`, anisotropy 4) in `environment.js` `buildPanorama()`; without
+  mipmaps it shimmered where minified (towards the poles, in a headset). Node test in
+  `panorama_environment.test.mjs` (unfixed: "mipmaps are generated", false).
+- Headset fixed foveation `XR_FOVEATION` 0.3 in `render.js` `configureRenderer()`, not three.js's 1. Node test
+  `render_xr.test.mjs` (unfixed: "foveation 1").
+- A person's speech bubble (`characters.js` `placeBubble()`): wholly inside the room, and below (or beside) the toolbar
+  and the task chip (`.vrroom-hud-buttons`, `.vrroom-progress`) when it would cover them; in the 0.2.4 Marketplace
+  screenshot it hid the Walk button. Node test `bubble_place.test.mjs` (unfixed: the bubble over the toolbar; at x 0 it
+  ran from -168 to 184 px).
+- Stairs (`stairs.js` `stairTarget()`): within 1 mm of `LEVEL` counts as `LEVEL`, so half way up a flight rising exactly
+  2 x LEVEL the click decides. Node test in `stairs.test.mjs` (unfixed: from y 0.3 a click below went up).
 - Dances no longer jump mid-move (K9, the known gap "Ten of the dances still jump at a moment within their moves"). A
   new node test (`no dance jumps mid-move`) steps every move at 60 fps and fails where a hand, foot, the head or the body
   in the move's frames, or an elbow, knee, ankle or hand of the solved avatar, changes speed faster than 500 m/s² (rad/s²

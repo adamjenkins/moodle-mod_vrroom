@@ -2,7 +2,7 @@
 
 ## 0.2.6 (not yet released)
 
-Needs Moodle 5.2 or 5.3. Shared worlds need vrroom-sync with `world1` when rooms run on the companion.
+Needs Moodle 5.3 (5.3.0 or later); Moodle 5.2 is no longer supported. Shared worlds need vrroom-sync with `world1` when rooms run on the companion.
 
 ### New and changed
 
@@ -35,6 +35,49 @@ Needs Moodle 5.2 or 5.3. Shared worlds need vrroom-sync with `world1` when rooms
   body, and shaded like the face. In the arm-letters dance the hands meet beside a hat instead of in it.
 - **Distant scenery stays in view**: a room's sky and far scenery (a city across a canyon, the far side of a sky dome)
   are no longer cut away into a flat patch of sky colour; how far the camera sees now follows the room's size.
+- **Moodle 5.3 only.** VR room and its parts now need Moodle 5.3.0 or later; Moodle 5.2 is no longer supported.
+- **A package's licence can be changed after upload**: "Change the licence" beside each package in the site's room
+  library and in the activity's list of its packages. Before, the only way was to upload the package again.
+- **More is allowed in an exhibit, with a warning instead of a refusal**: a size under 2 cm, a loop under 0.1 s, more
+  than 8 speeds, more than one cut plane, a part exploded more than 5 m, a ride slower than 0.1 or faster than 5 m/s,
+  an inside shown smaller than the exhibit, and a picture's description longer than 1000 characters. Only what the live
+  room cannot carry is still refused (a size over 20 m, a loop over an hour, a speed over 16 times).
+- **Any number of people (characters) in a room.** Over 20, the room editor warns that the room may run slowly on
+  phones and headsets; before, the room could not be saved.
+- **Clearer messages when a room cannot be saved or built**: teachers get a plain message, and the technical details
+  go into the debugging information instead of the message.
+- **Headsets**: the 360° photo no longer shimmers where it is seen shrunk, and fixed foveation is moderate instead of
+  the strongest, so fine lines at the edge of the view no longer crawl as you turn your head.
+- **A person's conversation bubble no longer covers the room's toolbar or the task list**, and stays wholly inside the
+  room at the edges of the view.
+- **Stairs**: half way up a flight that rises 1.2 m, a click above now goes up and a click below goes down (before, one
+  way was taken whichever was clicked).
+- **Uploading room packages** (`mod/vrroom:uploadpackage`) is now marked as a risk of cross-site scripting in the
+  permissions, as the package's texts and models are shown to everyone who opens the room.
+- The built-in viewer and the four templates have their own icons on the Plugins overview page.
+- **The room editor**: its toolbar stays on one row (the photo editor's extra Add buttons go in its More menu when
+  they would not fit), and in a photo room the details are under the photo, which gets the editor's whole width.
+
+### Known gaps
+
+- **Not tried in a headset: the changes since 0.2.3**, this release's included. They were tested in desktop browsers
+  and at phone size only.
+- **Voice through the companion service at lecture size is unproved.** Live rooms through the companion were tested with
+  two or three people, not tens.
+- **The exhibits are plain test models** (a pump, a gas cylinder, a lab bench): they show what exhibits can do, not
+  finished teaching material.
+- **Start-up:** the room editor now fetches its 15 parts separately when opened. Measured, they arrive within 0.1 to 0.2
+  s of each other, and the editor is ready in about 5.5 s on the test server, as before; a room starts in 2 to 3 s
+  (0.2.2: 3.5 to 3.9 s), and other pages carry 2.7 MB less JavaScript.
+- **A rare automated-test failure is Moodle's, not VR room's:** on Moodle 5.3 a page's first load right after the test
+  site is reset can fail now and then, which stops one test; run alone, it passes. Part of it is Moodle's MDL-90681,
+  fixed in Moodle 5.3.2.
+- **On the terrace garden's upper terrace**, the place to stand up from the east bench's last seat is reached only along
+  a very narrow strip, so a click on that seat may not walk you there; walk up to it first.
+- **Two rooms keep their 0.2.2 walkable floors**: the lecture hall and the terrace garden were not rebuilt in time;
+  their small notches round posts and furniture edges are still there.
+- **Some new motion has only been checked in tests**: crossed ankles and other fidgets in the lap, and glances between
+  people in a live room, were not yet seen in a real room.
 
 ## 0.2.5 (2026-12-02) — BETA
 
