@@ -43,7 +43,7 @@ const KEYS = [
     'personreportsent', 'personreportfailed', 'personfollowing', 'personhint', 'personhinttouch',
     'personxrfollow', 'personxrunfollow', 'personxrinvite', 'personxrendtalk', 'personxrclear', 'personxrnormal',
     'personxrmute', 'personxrunmute', 'personxrreport', 'personxrsilence', 'personxrunsilence', 'personxrremove',
-    'personxrmessage', 'personxrmessageto', 'personxrcancel', 'personquickcomehere', 'personquickhelp',
+    'liveremoved', 'personxrmessage', 'personxrmessageto', 'personxrcancel', 'personquickcomehere', 'personquickhelp',
     'personquickthanks', 'personquickfollowme', 'personquickmoment',
 ];
 
@@ -329,6 +329,9 @@ export const createPersonView = (THREE, options) => {
             [{label: str('personreply'), run: () => (inXr() ? showQuick(from)
                 : menu.open(from, headOnStage(from), null, 'message'))}])),
         live.on('personmoderate', onModerate),
+        // Removed by a teacher: said in the room too (the live panel is not in view in full screen or a headset).
+        live.on('state', ({state, reason}) => (state === 'left' && reason === 'removed' ? menu.toast(str('liveremoved'))
+            : undefined)),
         live.on('persontalk', onTalk),
         live.on('personfollow', onFollow),
         live.on('personmarks', marks),
