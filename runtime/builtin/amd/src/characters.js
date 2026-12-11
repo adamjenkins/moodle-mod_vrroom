@@ -274,8 +274,11 @@ export const eyeOf = (at, seated) => Number(at[1]) + (seated ? SEATED_EYE : HEAD
  */
 const floorOf = (person) => (person.seated && Number.isFinite(person.floor) ? person.floor : person.at[1]);
 
-/** What a speech bubble keeps clear of: the room's toolbar and the task chip. */
-const KEEP_CLEAR = '.vrroom-hud-buttons, .vrroom-progress';
+/**
+ * What a speech bubble keeps clear of: the room's toolbar, the task chip, and a role-play's badge and prompt card (the
+ * part a visitor reads while talking to someone). Hidden ones measure empty and are skipped.
+ */
+const KEEP_CLEAR = '.vrroom-hud-buttons, .vrroom-progress, .vrroom-rolebadge, .vrroom-rolecard';
 
 /** The gap (px) a speech bubble keeps from the room's edges and from what it keeps clear of. */
 const BUBBLE_GAP = 8;
@@ -963,7 +966,7 @@ export const createCharacters = (THREE, env) => {
                 const stage = (bubble.offsetParent || env.stage).getBoundingClientRect();
                 const x = rect.left - stage.left + (head.x + 1) / 2 * rect.width;
                 const y = rect.top - stage.top + (1 - head.y) / 2 * rect.height;
-                // The toolbar and the task chip stay readable: the bubble steps out of their way.
+                // The toolbar, the task chip and the role card stay readable: the bubble steps out of their way.
                 const holder = bubble.offsetParent || env.stage;
                 const avoid = holder ? Array.from(holder.querySelectorAll(KEEP_CLEAR)).map((element) => {
                     const r = element.getBoundingClientRect();

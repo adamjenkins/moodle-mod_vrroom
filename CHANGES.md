@@ -7,6 +7,8 @@ and no database changes. No issues were reported on GitHub for this release.
 
 ### Changed and fixed
 
+- **A character's speech bubble no longer covers the role card.** In a role-play room, talking to someone drew their
+  speech bubble over "Your role" and its prompt; the bubble now opens below them, as it does below the room's buttons.
 - **Waving hands face the right way.** When an avatar waves, or raises a hand to ask to speak, the open palm now faces
   the people in front of it with the thumb in towards the head; it showed the back of the hand before.
 - **The room's buttons fit on a phone.** In a live room on a narrow phone (360 to 430 px wide) the bar of buttons ran
