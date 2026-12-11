@@ -1274,6 +1274,8 @@ class template extends \mod_vrroom\local\template\base {
      * @return float
      */
     private static function typed_timelimit(): float {
+        // PARAM_RAW: the duration element's parts as typed (a decimal comma is allowed); each is checked with
+        // is_numeric() below before it is used.
         $raw = optional_param_array('escape_timelimit', [], PARAM_RAW);
         if (empty($raw['enabled']) || !isset($raw['number'], $raw['timeunit'])) {
             return 0.0;

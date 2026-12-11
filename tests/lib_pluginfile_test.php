@@ -122,4 +122,15 @@ final class lib_pluginfile_test extends \advanced_testcase {
         $this->assertFalse(vrroom_pluginfile($course, $cm, $context, 'models', [0, 'nothing.glb'], false));
         $this->assertFalse(vrroom_pluginfile($course, $cm, $context, 'models', [0], false));
     }
+
+    /**
+     * The pages serving site-wide room files ask whether the activity is enabled; disabled, they serve nothing.
+     */
+    public function test_module_enabled(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->assertTrue(file_serving::module_enabled());
+        $DB->set_field('modules', 'visible', 0, ['name' => 'vrroom']);
+        $this->assertFalse(file_serving::module_enabled());
+    }
 }

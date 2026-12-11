@@ -3,6 +3,23 @@
 All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+- **Waving hands face the right way.** When an avatar waves, or raises a hand to ask to speak, the open palm now faces
+  the people in front of it with the thumb in towards the head; it showed the back of the hand before. (`WAVE_TWIST` 0
+  in live/avatarmotion-lazy.js; tests/js/wave.test.mjs.)
+- **With the VR room activity disabled** on a site, its room files (the built-in surroundings and the room library's
+  packages) are no longer served. (envfile.php, packagefile.php; `file_serving::module_enabled()`.)
+
+### Changed
+- **Tables sort by any column.** The attempts report, the room library and Reports about people sort when a column
+  header is clicked, as Moodle's own tables do. (flexible_table; in-memory sorting in `local\table_sort`.)
+- **The browser tests' hooks are no longer switched on by developer debugging.** Only a Behat site, or a test site
+  whose config.php sets `$CFG->vrroomtesthooks`, gets them. (`config_builder::test_hooks()`.)
+- A simulation module's class is checked to be a module before it is made (`local\sim\registry::get()`).
+- README: why reports about people are not backed up.
+
 ## [0.2.6] - 2026-12-06
 
 Version 2026120600 (2026120500 added RISK_XSS to `mod/vrroom:uploadpackage`; 2026120201, 2026120501 and 2026120502

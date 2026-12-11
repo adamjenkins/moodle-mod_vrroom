@@ -26,6 +26,7 @@
 require_once(__DIR__ . '/../../config.php');
 
 use mod_vrroom\local\reports;
+use mod_vrroom\local\table_sort;
 
 $id = required_param('id', PARAM_INT);
 $cm = get_coursemodule_from_id('vrroom', $id, 0, false, MUST_EXIST);
@@ -60,14 +61,28 @@ echo $OUTPUT->heading(get_string('personreports', 'mod_vrroom'));
 if (!$rows) {
     echo html_writer::tag('p', get_string('personreportsnone', 'mod_vrroom'));
 } else {
-    $table = new html_table();
-    $table->head = [get_string('reportwhen', 'mod_vrroom'), get_string('reportreporter', 'mod_vrroom'),
+    require_once($CFG->libdir . '/tablelib.php');
+    // Every column sorts when its header is clicked (newest first until then), the sort kept the core way.
+    $table = new flexible_table('mod-vrroom-personreports');
+    $table->define_columns(['timecreated', 'reporter', 'reported', 'reason', 'handled']);
+    $table->define_headers([get_string('reportwhen', 'mod_vrroom'), get_string('reportreporter', 'mod_vrroom'),
         get_string('reportreported', 'mod_vrroom'), get_string('reportreason', 'mod_vrroom'),
-        get_string('reportstatus', 'mod_vrroom')];
+        get_string('reportstatus', 'mod_vrroom')]);
+    $table->define_baseurl($url);
+    $table->sortable(true, 'timecreated', SORT_DESC);
+    $table->set_attribute('class', 'generaltable');
+    $table->setup();
+    $rows = table_sort::rows($rows, $table->get_sort_columns(), [
+        'timecreated' => fn($row) => (int)$row->timecreated,
+        'reporter' => fn($row) => $name((int)$row->reporterid),
+        'reported' => fn($row) => $name((int)$row->reportedid),
+        'reason' => fn($row) => (string)$row->reason,
+        'handled' => fn($row) => (int)$row->handled,
+    ]);
     foreach ($rows as $row) {
         $handled = (int)$row->handled === 1;
         $toggle = new moodle_url($url, ['report' => $row->id, 'handled' => $handled ? 0 : 1, 'sesskey' => sesskey()]);
-        $table->data[] = [
+        $table->add_data([
             userdate((int)$row->timecreated),
             $name((int)$row->reporterid),
             $name((int)$row->reportedid),
@@ -78,8 +93,8 @@ if (!$rows) {
                     get_string($handled ? 'reportreopen' : 'reportmarkhandled', 'mod_vrroom'),
                     ['class' => 'btn btn-secondary btn-sm ms-2']
                 ),
-        ];
+        ]);
     }
-    echo html_writer::table($table);
+    $table->finish_output();
 }
 echo $OUTPUT->footer();

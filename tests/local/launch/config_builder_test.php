@@ -133,7 +133,8 @@ final class config_builder_test extends \advanced_testcase {
     }
 
     /**
-     * The browser tests' hooks are on only with developer debugging or $CFG->vrroomtesthooks (or on a Behat site).
+     * The browser tests' hooks are on only where config.php sets $CFG->vrroomtesthooks (or on a Behat site), never just
+     * because developer debugging is on.
      */
     public function test_test_hooks(): void {
         global $CFG;
@@ -141,8 +142,11 @@ final class config_builder_test extends \advanced_testcase {
         $CFG->debug = DEBUG_NORMAL;
         unset($CFG->vrroomtesthooks);
         $this->assertFalse(config_builder::test_hooks());
+        // Developer debugging alone is not enough: sites switch it on to trace a problem, and the hooks would then let
+        // any student act for themselves from the browser console (solve a task, read the people in a live room).
         $CFG->debug = DEBUG_DEVELOPER;
-        $this->assertTrue(config_builder::test_hooks());
+        $CFG->debugdisplay = 1;
+        $this->assertFalse(config_builder::test_hooks(), 'developer debugging alone turns the test hooks on');
         $CFG->debug = DEBUG_NORMAL;
         $CFG->vrroomtesthooks = true;
         $this->assertTrue(config_builder::test_hooks());

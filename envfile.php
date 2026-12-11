@@ -36,6 +36,9 @@ use mod_vrroom\local\scene\environment_registry;
 
 $relativepath = get_file_argument();
 require_login(null, false);
+if (!\mod_vrroom\local\file_serving::module_enabled()) {
+    send_file_not_found();
+}
 
 $parts = explode('/', ltrim((string)$relativepath, '/'));
 if (count($parts) !== 4) {

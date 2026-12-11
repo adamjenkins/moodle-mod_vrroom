@@ -3449,7 +3449,7 @@ const run = (p) => { // eslint-disable-line complexity
     clearMessage(root, strings.loading);
 
     // Behat hooks: the ready mark always; the test object only where the site allows it (config_builder::test_hooks(),
-    // on a Behat site or with developer debugging), as it can act for the visitor and read the others in a live room.
+    // on a Behat site or where config.php sets $CFG->vrroomtesthooks), as it can act for the visitor and read others.
     root.dataset.vrroomReady = '3d';
     const testHooks = () => ({
         // The person menu (personview.js): its state, an action as its button does it, a head's place in the page.

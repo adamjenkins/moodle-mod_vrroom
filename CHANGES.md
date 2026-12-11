@@ -1,5 +1,18 @@
 # Changes
 
+## 0.2.7 (not yet released)
+
+### Changed and fixed
+
+- **Waving hands face the right way.** When an avatar waves, or raises a hand to ask to speak, the open palm now faces
+  the people in front of it with the thumb in towards the head; it showed the back of the hand before.
+- **Tables sort by any column.** The attempts report, the room library and Reports about people sort when a column
+  header is clicked, as Moodle's own tables do.
+- **The browser tests' hooks are no longer switched on by developer debugging.** Only a Behat site, or a test site
+  whose config.php sets `$CFG->vrroomtesthooks`, gets them.
+- **With the VR room activity disabled** on a site, its room files (the built-in surroundings and the room library's
+  packages) are no longer served.
+
 ## 0.2.6 (2026-12-06) — BETA
 
 Needs Moodle 5.3 (5.3.0 or later); Moodle 5.2 is no longer supported. Shared worlds need vrroom-sync with `world1` when rooms run on the companion.

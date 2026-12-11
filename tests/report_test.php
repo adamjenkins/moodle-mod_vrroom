@@ -362,4 +362,36 @@ final class report_test extends \advanced_testcase {
         $this->assertSame('-', report_overview::format_score(null));
         $this->assertSame(format_float(75, 2) . ' %', report_overview::format_score(0.75));
     }
+
+    /**
+     * The teacher's attempts table sorts by a column the teacher clicks (here the start time, oldest first), not
+     * always by name.
+     */
+    public function test_overview_sorts_by_column(): void {
+        global $DB, $PAGE;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$vrroom, $cm, $context, $student, $attempt] = $this->create_setup();
+        $other = $this->getDataGenerator()->create_and_enrol($cm->get_course(), 'student', ['firstname' => 'Aaron',
+            'lastname' => 'Aardvark']);
+        /** @var \mod_vrroom_generator $vrroomgen */
+        $vrroomgen = $this->getDataGenerator()->get_plugin_generator('mod_vrroom');
+        $later = $vrroomgen->create_attempt((int)$vrroom->id, (int)$other->id);
+        $DB->set_field('vrroom_attempts', 'timestart', 1000, ['id' => $attempt->id]);
+        $DB->set_field('vrroom_attempts', 'timestart', 2000, ['id' => $later->id]);
+        $PAGE->set_url(new \moodle_url('/mod/vrroom/report.php', ['id' => $cm->id]));
+
+        // By name (the default): Aardvark before Pupil.
+        $data = (new report_overview($vrroom, $cm, $context))->export_for_template($PAGE->get_renderer('core'));
+        $this->assertSame([(int)$later->id, (int)$attempt->id], array_column($data['attempts'], 'attemptid'));
+
+        // The teacher clicks "Started" (tsort, ascending): Pupil's earlier attempt first.
+        $_GET['tsort'] = 'timestart';
+        $_GET['tdir'] = SORT_ASC;
+        $data = (new report_overview($vrroom, $cm, $context))->export_for_template($PAGE->get_renderer('core'));
+        unset($_GET['tsort'], $_GET['tdir']);
+        $this->assertSame([(int)$attempt->id, (int)$later->id], array_column($data['attempts'], 'attemptid'),
+            'the attempts are not sorted by the clicked column');
+        $this->assertStringContainsString('tsort=timestart', $data['tablehtml']);
+    }
 }

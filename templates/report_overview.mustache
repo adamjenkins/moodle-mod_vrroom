@@ -30,6 +30,7 @@
     * hasattempts - whether there are attempts
     * attempts - rows: attemptid, user, userurl, attempt, state, score, grade, timestart, timefinish,
       viewurl, candelete, deleteurl
+    * tablehtml - the attempts table (flexible_table, sortable by every column but the actions; escaped by the class)
 
     Example context (json):
     {
@@ -50,46 +51,15 @@
                 "candelete": true,
                 "deleteurl": "https://example.com/mod/vrroom/report.php?id=12&delete=7"
             }
-        ]
+        ],
+        "tablehtml": "<table class=\"generaltable\" data-region=\"vrroom-report-attempts\"><tr><td>Student One</td></tr></table>"
     }
 }}
 <div class="mod-vrroom-report" data-region="vrroom-report-overview">
     <h3>{{#str}}reportoverview, mod_vrroom{{/str}}</h3>
     {{#hasattempts}}
     <div class="table-responsive">
-        <table class="table table-striped table-sm generaltable" data-region="vrroom-report-attempts">
-            <thead>
-                <tr>
-                    <th scope="col">{{#str}}reportuser, mod_vrroom{{/str}}</th>
-                    <th scope="col">{{#str}}reportattempt, mod_vrroom{{/str}}</th>
-                    <th scope="col">{{#str}}reportstate, mod_vrroom{{/str}}</th>
-                    <th scope="col">{{#str}}reportscore, mod_vrroom{{/str}}</th>
-                    <th scope="col">{{#str}}reportgrade, mod_vrroom{{/str}}</th>
-                    <th scope="col">{{#str}}reporttimestart, mod_vrroom{{/str}}</th>
-                    <th scope="col">{{#str}}reporttimefinish, mod_vrroom{{/str}}</th>
-                    <th scope="col">{{#str}}reportactions, mod_vrroom{{/str}}</th>
-                </tr>
-            </thead>
-            <tbody>
-                {{#attempts}}
-                <tr data-attemptid="{{attemptid}}">
-                    <td><a href="{{userurl}}">{{user}}</a></td>
-                    <td>{{attempt}}</td>
-                    <td>{{state}}</td>
-                    <td>{{score}}</td>
-                    <td>{{grade}}</td>
-                    <td>{{timestart}}</td>
-                    <td>{{timefinish}}</td>
-                    <td>
-                        <a href="{{viewurl}}" class="me-2">{{#str}}reportviewattempt, mod_vrroom{{/str}}</a>
-                        {{#candelete}}
-                        <a href="{{deleteurl}}" class="text-danger">{{#str}}reportdeleteattempt, mod_vrroom{{/str}}</a>
-                        {{/candelete}}
-                    </td>
-                </tr>
-                {{/attempts}}
-            </tbody>
-        </table>
+        {{{tablehtml}}}
     </div>
     {{/hasattempts}}
     {{^hasattempts}}

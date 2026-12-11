@@ -66,7 +66,12 @@ class report_overview implements renderable, templatable {
     public function export_for_template(renderer_base $output): array {
         global $DB;
 
+        global $CFG;
+        require_once($CFG->libdir . '/tablelib.php');
+
         $candelete = has_capability('mod/vrroom:deleteattempts', $this->context);
+        $baseurl = new \moodle_url('/mod/vrroom/report.php', ['id' => $this->cm->id]);
+        $table = self::make_table($baseurl);
         $groupmode = groups_get_activity_groupmode($this->cm);
         $records = [];
         if (
@@ -82,18 +87,21 @@ class report_overview implements renderable, templatable {
                 $groupjoin = 'JOIN {groups_members} gm ON gm.userid = a.userid AND gm.groupid = :groupid';
                 $params['groupid'] = $this->groupid;
             }
-            $sql = "SELECT a.id, a.userid, a.attempt, a.state, a.score, a.timestart, a.timefinish
+            // The column the teacher clicked first (flexible_table's tsort, kept in the session the core way), then by
+            // name and attempt so equal values keep a fixed order.
+            $sort = $table->get_sql_sort();
+            $sort = ($sort === '' ? '' : $sort . ', ') . 'lastname ASC, firstname ASC, userid ASC, attempt ASC';
+            $sql = "SELECT a.id, a.userid, a.attempt, a.state, a.score, a.score AS grade, a.timestart, a.timefinish
                            {$userfields->selects}
                       FROM {vrroom_attempts} a
                       JOIN {user} u ON u.id = a.userid
                            {$groupjoin}
                            {$userfields->joins}
                      WHERE a.vrroomid = :vrroomid
-                  ORDER BY u.lastname ASC, u.firstname ASC, a.userid ASC, a.attempt ASC";
+                  ORDER BY {$sort}";
             $records = $DB->get_records_sql($sql, $params + $userfields->params);
         }
 
-        $baseurl = new \moodle_url('/mod/vrroom/report.php', ['id' => $this->cm->id]);
         $rows = [];
         foreach ($records as $record) {
             $score = $record->score === null ? null : (float)$record->score;
@@ -117,11 +125,62 @@ class report_overview implements renderable, templatable {
             $rows[] = $row;
         }
 
+        foreach ($rows as $row) {
+            $actions = \html_writer::link($row['viewurl'], get_string('reportviewattempt', 'mod_vrroom'), ['class' => 'me-2']);
+            if ($row['candelete']) {
+                $actions .= \html_writer::link($row['deleteurl'], get_string('reportdeleteattempt', 'mod_vrroom'),
+                    ['class' => 'text-danger']);
+            }
+            $table->add_data([
+                \html_writer::link($row['userurl'], s($row['user'])),
+                $row['attempt'],
+                s($row['state']),
+                s($row['score']),
+                s($row['grade']),
+                s($row['timestart']),
+                s($row['timefinish']),
+                $actions,
+            ]);
+        }
+        ob_start();
+        $table->finish_output();
+        $tablehtml = ob_get_clean();
+
         return [
             'cmid' => (int)$this->cm->id,
             'hasattempts' => !empty($rows),
             'attempts' => $rows,
+            'tablehtml' => $tablehtml,
         ];
+    }
+
+    /**
+     * The attempts table: every column but the actions sorts when its header is clicked (flexible_table, the sort kept
+     * in the session as core keeps it).
+     *
+     * @param \moodle_url $baseurl The report's URL.
+     * @return \flexible_table
+     */
+    private static function make_table(\moodle_url $baseurl): \flexible_table {
+        $table = new \flexible_table('mod-vrroom-report-attempts');
+        $table->define_columns(['fullname', 'attempt', 'state', 'score', 'grade', 'timestart', 'timefinish', 'actions']);
+        $table->define_headers([
+            get_string('reportuser', 'mod_vrroom'),
+            get_string('reportattempt', 'mod_vrroom'),
+            get_string('reportstate', 'mod_vrroom'),
+            get_string('reportscore', 'mod_vrroom'),
+            get_string('reportgrade', 'mod_vrroom'),
+            get_string('reporttimestart', 'mod_vrroom'),
+            get_string('reporttimefinish', 'mod_vrroom'),
+            get_string('reportactions', 'mod_vrroom'),
+        ]);
+        $table->define_baseurl($baseurl);
+        $table->sortable(true, 'lastname', SORT_ASC);
+        $table->no_sorting('actions');
+        $table->set_attribute('class', 'table table-striped table-sm generaltable');
+        $table->set_attribute('data-region', 'vrroom-report-attempts');
+        $table->setup();
+        return $table;
     }
 
     /**

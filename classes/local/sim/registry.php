@@ -50,11 +50,11 @@ final class registry {
             return null;
         }
         $class = "\\vrroomsim_{$name}\\sim";
-        if (!class_exists($class)) {
+        // The type is checked before the class is made, so no other class is ever constructed from a package's name.
+        if (!class_exists($class) || !is_a($class, module::class, true)) {
             return null;
         }
-        $module = new $class();
-        return $module instanceof module ? $module : null;
+        return new $class();
     }
 
     /**

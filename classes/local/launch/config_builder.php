@@ -189,15 +189,15 @@ final class config_builder {
 
     /**
      * Whether a room's page carries the browser tests' hooks (root.vrroomTest, which can act for the visitor, read the
-     * people in a live room and move them): only on a Behat site, with developer debugging, or where config.php sets
-     * $CFG->vrroomtesthooks (a test site's own browser runs).
+     * people in a live room and move them): only on a Behat site, or where config.php sets $CFG->vrroomtesthooks (a
+     * test site's own browser runs). Never just because developer debugging is on: sites switch it on to trace a
+     * problem, and the hooks would then let any visitor act for themselves from the browser console.
      *
      * @return bool
      */
     public static function test_hooks(): bool {
         global $CFG;
-        return (defined('BEHAT_SITE_RUNNING') && BEHAT_SITE_RUNNING) || debugging('', DEBUG_DEVELOPER)
-            || !empty($CFG->vrroomtesthooks);
+        return (defined('BEHAT_SITE_RUNNING') && BEHAT_SITE_RUNNING) || !empty($CFG->vrroomtesthooks);
     }
 
     /**

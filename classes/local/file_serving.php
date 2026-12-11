@@ -53,4 +53,16 @@ final class file_serving {
     public static function force_download(string $mimetype, bool $forcedownload): bool {
         return !in_array($mimetype, self::INLINE_MIMETYPES, true) || $forcedownload;
     }
+
+    /**
+     * Whether the VR room activity is enabled on this site (Site administration > Plugins > Activity modules). The
+     * pages that serve site-wide room files (envfile.php, a library package's files in packagefile.php) need only a
+     * login, so they ask this first: with the activity disabled they serve nothing.
+     *
+     * @return bool
+     */
+    public static function module_enabled(): bool {
+        global $DB;
+        return (bool)$DB->get_field('modules', 'visible', ['name' => 'vrroom']);
+    }
 }

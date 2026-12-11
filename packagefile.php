@@ -48,6 +48,9 @@ if (!$row || !hash_equals(substr($row->sha256, 0, 16), $hash)) {
 }
 if ((int)$row->vrroomid === 0) {
     require_login(null, false);
+    if (!\mod_vrroom\local\file_serving::module_enabled()) {
+        send_file_not_found();
+    }
 } else {
     $cm = get_coursemodule_from_instance('vrroom', (int)$row->vrroomid, 0, false, MUST_EXIST);
     require_login($cm->course, false, $cm);

@@ -31,6 +31,7 @@ require_once($CFG->libdir . '/adminlib.php');
 
 use mod_vrroom\local\packages\package_form;
 use mod_vrroom\local\packages\package_store;
+use mod_vrroom\local\table_sort;
 
 admin_externalpage_setup('mod_vrroom_library');
 $url = new moodle_url('/mod/vrroom/library.php');
@@ -97,11 +98,25 @@ $rows = package_store::list(0);
 if (!$rows) {
     echo html_writer::tag('p', get_string('libraryempty', 'mod_vrroom'));
 } else {
-    $table = new html_table();
-    $table->head = [get_string('librarytitle', 'mod_vrroom'), get_string('libraryid', 'mod_vrroom'),
+    require_once($CFG->libdir . '/tablelib.php');
+    // Every column but the buttons sorts when its header is clicked, the sort kept the core way.
+    $table = new flexible_table('mod-vrroom-library');
+    $table->define_columns(['title', 'packageid', 'version', 'licence', 'timecreated', 'actions']);
+    $table->define_headers([get_string('librarytitle', 'mod_vrroom'), get_string('libraryid', 'mod_vrroom'),
         get_string('libraryversion', 'mod_vrroom'), get_string('librarylicence', 'mod_vrroom'),
-        get_string('libraryadded_when', 'mod_vrroom'), ''];
-    $table->attributes['class'] = 'generaltable';
+        get_string('libraryadded_when', 'mod_vrroom'), '']);
+    $table->define_baseurl($url);
+    $table->sortable(true, 'title', SORT_ASC);
+    $table->no_sorting('actions');
+    $table->set_attribute('class', 'generaltable');
+    $table->setup();
+    $rows = table_sort::rows($rows, $table->get_sort_columns(), [
+        'title' => fn($row) => format_string($row->title),
+        'packageid' => fn($row) => $row->packageid,
+        'version' => fn($row) => $row->version,
+        'licence' => fn($row) => $row->licence,
+        'timecreated' => fn($row) => (int)$row->timecreated,
+    ]);
     foreach ($rows as $row) {
         $remove = new moodle_url($url, ['delete' => $row->id, 'sesskey' => sesskey()]);
         $button = $OUTPUT->action_link(
@@ -124,11 +139,11 @@ if (!$rows) {
             ['class' => 'd-block small', 'aria-label' => get_string('packagelicencechange', 'mod_vrroom') . ': '
             . format_string($row->title)]
         );
-        $table->data[] = [format_string($row->title), s($row->packageid), s($row->version),
+        $table->add_data([format_string($row->title), s($row->packageid), s($row->version),
             package_store::licence_html($row) . $changelicence,
             userdate($row->timecreated, get_string('strftimedatetimeshort', 'langconfig')),
-            $download . $button];
+            $download . $button]);
     }
-    echo html_writer::table($table);
+    $table->finish_output();
 }
 echo $OUTPUT->footer();

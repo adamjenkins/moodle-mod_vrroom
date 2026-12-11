@@ -87,7 +87,9 @@ The current release is 0.2.6 (BETA); `CHANGES.md` lists what it adds and its kno
 - Room packs (below): ready-made 3D rooms that templates and the room editor offer next to the
   simple built-in rooms.
 - xAPI statements through Moodle's xAPI web service, validated and stored by the activity.
-- Teacher reports, privacy provider, backup and restore, course reset and clean uninstall.
+- Teacher reports, privacy provider, backup and restore, course reset and clean uninstall. Reports about people sent
+  from a live room's person menu are not backed up (they concern people in the room at that time, not the course's
+  content); course reset and the privacy API remove them.
 - Rooms with seats, stairs, picture slots, presentation screens with a lectern, and role-play places a teacher
   can move and re-word.
 - Room and exhibit packages (below), with exhibits that can be taken apart, cut open, seen through, played in time,

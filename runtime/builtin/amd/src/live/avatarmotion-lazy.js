@@ -291,8 +291,12 @@ export const MOVES = Object.freeze({
 /** How long a move stopped before its end takes to fade out (ms). */
 export const STOP_MS = 250;
 
-/** How far the waving hand turns about the forearm so its open palm faces the front (radians). */
-const WAVE_TWIST = Math.PI;
+/**
+ * How far the waving (or raised) hand turns about the forearm (radians). None: aimed up, the hand's own frame already
+ * shows the palm to the front with the thumb in towards the head, as a real wave does; a half turn (as before 0.2.7)
+ * showed the back of the hand, the thumb pointing out (the owner, 2026-12-06; tests/js/wave.test.mjs).
+ */
+const WAVE_TWIST = 0;
 
 /** The cat's moves (live/creature-lazy actions) and how long each lasts (ms). */
 export const CAT_MOVES = Object.freeze({stretch: 2600, tailflick: 1600, pounce: 2000, chase: 2800});
