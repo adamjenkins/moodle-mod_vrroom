@@ -16,7 +16,8 @@
 /**
  * Keeps the room's top corners clear of each other (0.2.6): the task pill at the top left and the button bar at the top
  * right are placed apart, and when the room is too narrow for both on one line (the pill's text is long, or the bar
- * wraps on a phone), the pill goes below the bar. The carried thing's buttons go below both.
+ * wraps on a phone), the pill goes below the bar. The carried thing's buttons go below both. The stage gets
+ * --vrroom-bar-below and --vrroom-pill-below, where the popovers under the bar and under the pill open (0.2.7).
  *
  * @module     vrroomruntime_builtin/hudlayout
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -43,6 +44,14 @@ export const across = (a, b) => a.width > 0 && b.width > 0 && a.left < b.right +
  * @returns {number} pixels from the stage's top
  */
 export const pillTop = (o) => (across(o.pill, o.bar) ? o.bar.bottom - o.stageTop + GAP : o.pillTop);
+
+/**
+ * A CSS length a gap below a measured edge (pixels from the stage's top), or '' (the stylesheet's own place) when there
+ * is nothing measured (a hidden bar).
+ * @param {number} edge
+ * @returns {string}
+ */
+export const belowPx = (edge) => (edge > 0 ? Math.round(edge + GAP) + 'px' : '');
 
 /**
  * Keep the corners clear while the room is shown.
@@ -72,10 +81,14 @@ export const keepClear = (stage) => {
         if (top !== own) {
             corner.style.top = top + 'px';
         }
+        const lowest = Math.max(barrect.bottom, corner.getBoundingClientRect().bottom) - stagetop;
         if (carry) {
-            const lowest = Math.max(barrect.bottom, corner.getBoundingClientRect().bottom) - stagetop;
             carry.style.top = (lowest + GAP) + 'px';
         }
+        // The popovers that open under the bar (More, People, settings, dances...) and under the pill (progress) take
+        // their tops from these, so a bar on two rows (a phone in a live room) is not covered by them.
+        stage.style.setProperty('--vrroom-bar-below', belowPx(barrect.bottom - stagetop));
+        stage.style.setProperty('--vrroom-pill-below', belowPx(lowest));
         busy = false;
     };
     const resize = new window.ResizeObserver(() => window.requestAnimationFrame(layout));
