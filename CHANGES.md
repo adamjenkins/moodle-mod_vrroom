@@ -1,6 +1,9 @@
 # Changes
 
-## 0.2.7 (not yet released)
+## 0.2.7 (2026-12-11) — BETA
+
+Needs Moodle 5.3 (5.3.0 or later). Fixes from a review before the Moodle Plugins directory submission; no new features
+and no database changes. No issues were reported on GitHub for this release.
 
 ### Changed and fixed
 
@@ -18,6 +21,11 @@
   whose config.php sets `$CFG->vrroomtesthooks`, gets them.
 - **With the VR room activity disabled** on a site, its room files (the built-in surroundings and the room library's
   packages) are no longer served.
+
+### Known gaps
+
+The same as 0.2.6 (below): not tried in a headset; group talks, one-to-one talks, mutes and the ambient ducking not
+heard with real voices (tested by what each browser computes, without a voice server); browser runs in Chromium only.
 
 ## 0.2.6 (2026-12-06) — BETA
 

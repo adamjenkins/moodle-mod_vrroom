@@ -76,7 +76,7 @@ objectives and recorded statements under *Reports* and can delete attempts there
 
 ## What is included
 
-The current release is 0.2.6 (BETA); `CHANGES.md` lists what it adds and its known gaps. The code includes:
+The current release is 0.2.7 (BETA); `CHANGES.md` lists what it adds and its known gaps. The code includes:
 
 - The activity with scenes, task graph (objectives and rules), attempts, grading and completion.
 - The built-in viewer for desktop and phone browsers, with WebXR for VR headsets (and AR and mixed

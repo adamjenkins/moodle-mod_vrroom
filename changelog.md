@@ -3,7 +3,14 @@
 All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.2.7] - 2026-12-11
+
+Version 2026121100, no database changes. `vrroomruntime_builtin` is released with it at 0.2.7 (version 2026121100;
+its `dependencies` are unchanged). The templates and `vrroomsim_particles` are unchanged at the versions 0.2.6 gave
+them (`vrroomtemplate_escape` gained only a code comment). The fixes come from the pre-submission review of
+2026-12-11 (security audit, release preflight and walkthrough); no issues were reported on GitHub for this release.
+
+Known gaps: as 0.2.6; live voice (group talks, one-to-one talks, mutes, ducking) still not heard with real voices.
 
 ### Fixed
 - **Waving hands face the right way.** When an avatar waves, or raises a hand to ask to speak, the open palm now faces
