@@ -372,8 +372,8 @@ final class report_test extends \advanced_testcase {
         $this->resetAfterTest();
         $this->setAdminUser();
         [$vrroom, $cm, $context, $student, $attempt] = $this->create_setup();
-        $other = $this->getDataGenerator()->create_and_enrol($cm->get_course(), 'student', ['firstname' => 'Aaron',
-            'lastname' => 'Aardvark']);
+        $names = ['firstname' => 'Aaron', 'lastname' => 'Aardvark'];
+        $other = $this->getDataGenerator()->create_and_enrol($cm->get_course(), 'student', $names);
         /** @var \mod_vrroom_generator $vrroomgen */
         $vrroomgen = $this->getDataGenerator()->get_plugin_generator('mod_vrroom');
         $later = $vrroomgen->create_attempt((int)$vrroom->id, (int)$other->id);
@@ -390,8 +390,8 @@ final class report_test extends \advanced_testcase {
         $_GET['tdir'] = SORT_ASC;
         $data = (new report_overview($vrroom, $cm, $context))->export_for_template($PAGE->get_renderer('core'));
         unset($_GET['tsort'], $_GET['tdir']);
-        $this->assertSame([(int)$attempt->id, (int)$later->id], array_column($data['attempts'], 'attemptid'),
-            'the attempts are not sorted by the clicked column');
+        $sorted = array_column($data['attempts'], 'attemptid');
+        $this->assertSame([(int)$attempt->id, (int)$later->id], $sorted, 'the attempts are not sorted by the clicked column');
         $this->assertStringContainsString('tsort=timestart', $data['tablehtml']);
     }
 }

@@ -9,6 +9,10 @@ All notable changes to this plugin are documented here. The format follows
 - **Waving hands face the right way.** When an avatar waves, or raises a hand to ask to speak, the open palm now faces
   the people in front of it with the thumb in towards the head; it showed the back of the hand before. (`WAVE_TWIST` 0
   in live/avatarmotion-lazy.js; tests/js/wave.test.mjs.)
+- **The room's buttons fit on a phone.** In a live room on a narrow phone (360 to 430 px wide) the bar of buttons ran
+  off the screen's left edge, cutting off the microphone, and "Walk" spilled over its neighbours; the bar now takes a
+  second row there, and the task list moves below it. (runtime/builtin/styles.css; measured at
+  360, 390 and 430 px.)
 - **With the VR room activity disabled** on a site, its room files (the built-in surroundings and the room library's
   packages) are no longer served. (envfile.php, packagefile.php; `file_serving::module_enabled()`.)
 

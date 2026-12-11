@@ -890,9 +890,17 @@ html.vrroom-noscroll body {
    More menu. The task pill is one short pill under them ("2 of 5 done") that opens the progress panel,
    which stays above the stick. */
 @media (max-width: 575.98px), (pointer: coarse) and (max-height: 500px) {
+    /* The bar may take a second row (a live room's microphone, people and Leave on a narrow phone) rather than run
+       off the screen's left edge; hudlayout.js then puts the task pill below it. No button shrinks under its own
+       content ("Walk" spilled over its neighbours). */
     .vrroom-stage .vrroom-hud-buttons {
-        flex-wrap: nowrap;
+        flex-wrap: wrap;
         gap: 0.25rem;
+    }
+
+    .vrroom-stage .vrroom-hud-buttons > *,
+    .vrroom-stage .vrroom-hud-buttons .vrroom-hud-live > * {
+        flex-shrink: 0;
     }
 
     .vrroom-stage .vrroom-hud-buttons .vrroom-hud-extra {

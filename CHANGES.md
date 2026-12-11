@@ -6,6 +6,9 @@
 
 - **Waving hands face the right way.** When an avatar waves, or raises a hand to ask to speak, the open palm now faces
   the people in front of it with the thumb in towards the head; it showed the back of the hand before.
+- **The room's buttons fit on a phone.** In a live room on a narrow phone (360 to 430 px wide) the bar of buttons ran
+  off the screen's left edge, cutting off the microphone, and "Walk" spilled over its neighbours; the bar now takes a
+  second row there, and the task list moves below it.
 - **Tables sort by any column.** The attempts report, the room library and Reports about people sort when a column
   header is clicked, as Moodle's own tables do.
 - **The browser tests' hooks are no longer switched on by developer debugging.** Only a Behat site, or a test site

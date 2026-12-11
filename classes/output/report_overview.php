@@ -125,11 +125,13 @@ class report_overview implements renderable, templatable {
             $rows[] = $row;
         }
 
+        // The flexible_table prints its head with the first row: everything it prints from here goes into the template.
+        ob_start();
         foreach ($rows as $row) {
             $actions = \html_writer::link($row['viewurl'], get_string('reportviewattempt', 'mod_vrroom'), ['class' => 'me-2']);
             if ($row['candelete']) {
-                $actions .= \html_writer::link($row['deleteurl'], get_string('reportdeleteattempt', 'mod_vrroom'),
-                    ['class' => 'text-danger']);
+                $delete = get_string('reportdeleteattempt', 'mod_vrroom');
+                $actions .= \html_writer::link($row['deleteurl'], $delete, ['class' => 'text-danger']);
             }
             $table->add_data([
                 \html_writer::link($row['userurl'], s($row['user'])),
@@ -142,7 +144,6 @@ class report_overview implements renderable, templatable {
                 $actions,
             ]);
         }
-        ob_start();
         $table->finish_output();
         $tablehtml = ob_get_clean();
 
