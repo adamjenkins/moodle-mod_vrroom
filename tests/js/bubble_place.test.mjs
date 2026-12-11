@@ -71,3 +71,33 @@ test('with nothing in the way the bubble stays over the head', () => {
     const at = placeBubble({x: 400, y: 420, behind: false}, BUBBLE, STAGE, [TOOLBAR]);
     assert.deepEqual(at, {left: 400, top: 420});
 });
+
+// F13 (Marketplace round, 2026-12-11): pushed below the role card, the bubble covered the speaker's whole head.
+// Boxes from the browser test (f12/overlap.py) on the kitchen: desktop and a 390 px phone.
+const CARD = {left: 528, top: 110, right: 912, bottom: 204};
+const BIG = {width: 352, height: 240};
+
+test('pushed below the role card, the bubble goes beside the head, not over it', () => {
+    const stage = {width: 1440, height: 770};
+    const head = {left: 682, top: 348, right: 758, bottom: 423};
+    const at = placeBubble({x: 720, y: 300}, BIG, stage, [CARD], head);
+    const b = box(at, BIG);
+    assert.ok(!overlaps(b, head), JSON.stringify(b));
+    assert.ok(!overlaps(b, CARD), JSON.stringify(b));
+    assert.ok(b.left >= 0 && b.right <= stage.width && b.top >= 0 && b.bottom <= stage.height, JSON.stringify(b));
+});
+
+test('on a phone, with no room beside the head, the bubble goes below it', () => {
+    const stage = {width: 390, height: 844};
+    const card = {left: 12, top: 170, right: 378, bottom: 264};
+    const head = {left: 177, top: 313, right: 213, bottom: 350};
+    const at = placeBubble({x: 195, y: 290}, BIG, stage, [card], head);
+    const b = box(at, BIG);
+    assert.ok(!overlaps(b, head), JSON.stringify(b));
+    assert.ok(!overlaps(b, card), JSON.stringify(b));
+});
+
+test('a bubble already clear of the head stays where it was', () => {
+    const head = {left: 600, top: 400, right: 660, bottom: 460};
+    assert.deepEqual(placeBubble({x: 630, y: 380}, BUBBLE, STAGE, [], head), placeBubble({x: 630, y: 380}, BUBBLE, STAGE, []));
+});

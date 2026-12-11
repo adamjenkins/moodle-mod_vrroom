@@ -3593,6 +3593,7 @@ const run = (p) => { // eslint-disable-line complexity
         dance: () => (dance ? dance.state() : null),
         // The characters: where each is and what its patrol is doing (G3).
         characters: () => characters.state(),
+        bubble: () => characters.testBubble(),
         danceAct: (what) => (dance ? dance.act(what) : null),
         // Send a dance record as it is, a name no browser knows included (tests: what receivers ignore).
         danceSend: (record) => (p.live && p.live.setDance ? p.live.setDance(record) : null),

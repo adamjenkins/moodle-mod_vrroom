@@ -285,16 +285,19 @@ const BUBBLE_GAP = 8;
 
 /**
  * Where a speech bubble goes, in the coordinates of the box it is positioned in: over the head, wholly inside that
- * box, and below (or else beside) anything it would cover of the toolbar and the task chip. The bubble is drawn
- * centred on left with its bottom at top (CSS translate(-50%, -100%)).
+ * box, and below (or else beside) anything it would cover of the toolbar, the task chip and the role card. It never
+ * covers the speaker's head: when that place would, it goes beside the head on the side with more room, or, with no
+ * room beside it (a phone), below it. The bubble is drawn centred on left with its bottom at top (CSS
+ * translate(-50%, -100%)).
  *
  * @param {Object} anchor {x, y} the point over the head; behind (the head is behind the camera).
  * @param {Object} size {width, height} of the bubble.
  * @param {Object} stage {width, height} of the box.
  * @param {Object[]} avoid Boxes {left, top, right, bottom} to keep clear of.
+ * @param {Object|null} head The speaker's head as seen, a box {left, top, right, bottom}, or null.
  * @returns {Object} {left, top}
  */
-export const placeBubble = (anchor, size, stage, avoid = []) => {
+export const placeBubble = (anchor, size, stage, avoid = [], head = null) => {
     const w = Math.max(0, Number(size.width) || 0);
     const h = Math.max(0, Number(size.height) || 0);
     const clamp = (value, least, most) => (most < least ? (least + most) / 2 : Math.max(least, Math.min(most, value)));
@@ -316,7 +319,38 @@ export const placeBubble = (anchor, size, stage, avoid = []) => {
         // No room below: beside it, on the side with more room.
         left = clampx(r.left > stage.width - r.right ? r.left - BUBBLE_GAP - w / 2 : r.right + BUBBLE_GAP + w / 2);
     });
-    return {left: left, top: top};
+    if (!head || !hits(head)) {
+        return {left: left, top: top};
+    }
+    const roomleft = head.left - BUBBLE_GAP;
+    const roomright = stage.width - head.right - BUBBLE_GAP;
+    if (Math.max(roomleft, roomright) >= w + BUBBLE_GAP) {
+        // Beside the head, level with it, then below anything there it would cover (still beside the head).
+        left = roomleft >= roomright ? head.left - BUBBLE_GAP - w / 2 : head.right + BUBBLE_GAP + w / 2;
+        top = clampy((head.top + head.bottom) / 2 + h / 2);
+        avoid.forEach((r) => {
+            if (hits(r)) {
+                top = clampy(r.bottom + BUBBLE_GAP + h);
+            }
+        });
+        return {left: left, top: top};
+    }
+    // No room beside it: below the head, if it fits; else it stays where it was.
+    const below = head.bottom + BUBBLE_GAP + h;
+    return below <= stage.height - BUBBLE_GAP ? {left: clampx(anchor.x), top: below} : {left: left, top: top};
+};
+
+/**
+ * Show or hide a character's name tag (hidden while its speech bubble is open: the bubble's title names them).
+ *
+ * @param {Object} person The character.
+ * @param {boolean} shown Whether to draw it.
+ */
+const showTag = (person, shown) => {
+    const label = person && person.avatar && person.avatar.group ? person.avatar.group.getObjectByName('label') : null;
+    if (label) {
+        label.visible = shown;
+    }
 };
 
 /**
@@ -329,10 +363,11 @@ export const placeBubble = (anchor, size, stage, avoid = []) => {
  *     drives() (this browser runs the patrols), publish(actors or null), people() → [[x, y, z]] (everyone's feet,
  *     the visitor's first), seatHeld(name) (whether a visitor sits on that seat of the room now)}
  * @returns {Object} {setRoom(root, doc, environment), click(ndc), activate(), posts(), seats(), close(),
- *     update(dt, nowms), applyRemote(list), state(), dispose()}
+ *     update(dt, nowms), applyRemote(list), state(), testBubble(), dispose()}
  */
 export const createCharacters = (THREE, env) => {
     const raycaster = new THREE.Raycaster();
+    const corner = new THREE.Vector3();
     let people = [];
     let token = 0;
     let open = null;
@@ -605,6 +640,9 @@ export const createCharacters = (THREE, env) => {
         if (open && typeof env.onTalk === 'function') {
             env.onTalk(open.person.data.id, false);
         }
+        if (open) {
+            showTag(open.person, true);
+        }
         open = null;
         bubble.classList.add('d-none');
         if (env.canvas) {
@@ -666,7 +704,11 @@ export const createCharacters = (THREE, env) => {
         if (open && typeof env.onTalk === 'function') {
             env.onTalk(open.person.data.id, false);
         }
+        if (open) {
+            showTag(open.person, true);
+        }
         open = {person: person, source: scriptedSource(person.data.dialogue)};
+        showTag(person, false);
         if (typeof env.onTalk === 'function') {
             env.onTalk(person.data.id, true);
         }
@@ -973,8 +1015,23 @@ export const createCharacters = (THREE, env) => {
                     return {left: r.left - stage.left, top: r.top - stage.top, right: r.right - stage.left,
                         bottom: r.bottom - stage.top};
                 }).filter((r) => r.right > r.left && r.bottom > r.top) : [];
+                // The speaker's head as seen (a box 0.3 m across round it): the bubble never covers it.
+                let face = null;
+                if (head.z <= 1) {
+                    face = {left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity};
+                    const eye = eyeOf(open.person.at, open.person.seated);
+                    [-0.15, 0.15].forEach((dx) => [-0.15, 0.15].forEach((dy) => [-0.15, 0.15].forEach((dz) => {
+                        corner.set(open.person.at[0] + dx, eye + dy, open.person.at[2] + dz).project(env.camera);
+                        const cx = rect.left - stage.left + (corner.x + 1) / 2 * rect.width;
+                        const cy = rect.top - stage.top + (1 - corner.y) / 2 * rect.height;
+                        face.left = Math.min(face.left, cx);
+                        face.right = Math.max(face.right, cx);
+                        face.top = Math.min(face.top, cy);
+                        face.bottom = Math.max(face.bottom, cy);
+                    })));
+                }
                 const at = placeBubble({x: x, y: y, behind: head.z > 1},
-                    {width: bubble.offsetWidth, height: bubble.offsetHeight}, stage, avoid);
+                    {width: bubble.offsetWidth, height: bubble.offsetHeight}, stage, avoid, face);
                 bubble.style.left = at.left + 'px';
                 bubble.style.top = at.top + 'px';
             }
@@ -1112,6 +1169,35 @@ export const createCharacters = (THREE, env) => {
         state: () => people.map((q) => ({id: q.data.id, name: q.name, at: q.at.map((v) => Math.round(v * 100) / 100),
             facing: Math.round(q.facing), patrol: q.patrol ? {state: q.patrol.state, next: q.patrol.index} : null,
             t: Date.now()})),
+
+        /**
+         * The open speech bubble (tests): its box, the speaker's head as seen (a box 0.3 m across round the head,
+         * projected), and whether the speaker's name tag is drawn; boxes in page pixels.
+         *
+         * @returns {Object|null} {bubble, head, tag} or null when no bubble is open
+         */
+        testBubble: () => {
+            if (!open || bubble.classList.contains('d-none') || !env.canvas) {
+                return null;
+            }
+            const p = open.person;
+            const y = eyeOf(p.at, p.seated);
+            const rect = env.canvas.getBoundingClientRect();
+            const head = {left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity};
+            [-0.15, 0.15].forEach((dx) => [-0.15, 0.15].forEach((dy) => [-0.15, 0.15].forEach((dz) => {
+                const v = new THREE.Vector3(p.at[0] + dx, y + dy, p.at[2] + dz).project(env.camera);
+                const sx = rect.left + (v.x + 1) / 2 * rect.width;
+                const sy = rect.top + (1 - v.y) / 2 * rect.height;
+                head.left = Math.min(head.left, sx);
+                head.right = Math.max(head.right, sx);
+                head.top = Math.min(head.top, sy);
+                head.bottom = Math.max(head.bottom, sy);
+            })));
+            const b = bubble.getBoundingClientRect();
+            const label = p.avatar && p.avatar.group ? p.avatar.group.getObjectByName('label') : null;
+            return {bubble: {left: b.left, top: b.top, right: b.right, bottom: b.bottom}, head: head,
+                tag: !!(label && label.visible)};
+        },
 
         /** Release everything. */
         dispose() {

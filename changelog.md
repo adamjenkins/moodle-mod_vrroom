@@ -13,8 +13,11 @@ them (`vrroomtemplate_escape` gained only a code comment). The fixes come from t
 Known gaps: as 0.2.6; live voice (group talks, one-to-one talks, mutes, ducking) still not heard with real voices.
 
 ### Fixed
-- **A character's speech bubble no longer covers the role card.** In a role-play room, talking to someone drew their
-  speech bubble over "Your role" and its prompt; the bubble now opens below them, as it does below the room's buttons. (characters.js `KEEP_CLEAR`; f12/overlap.py.)
+- **A character's speech bubble no longer covers the role card or the character's head.** In a role-play room,
+  talking to someone drew their speech bubble over "Your role" and its prompt; it now opens below them, as it does
+  below the room's buttons, and never over the speaker's head (beside it, or on a phone below it). The speaker's name
+  tag is hidden while their bubble is open, since the bubble names them.
+  (characters.js `KEEP_CLEAR`, `placeBubble()`'s head box, `showTag()`; tests/js/bubble_place.test.mjs; f12/overlap.py.)
 - **Waving hands face the right way.** When an avatar waves, or raises a hand to ask to speak, the open palm now faces
   the people in front of it with the thumb in towards the head; it showed the back of the hand before. (`WAVE_TWIST` 0
   in live/avatarmotion-lazy.js; tests/js/wave.test.mjs.)
