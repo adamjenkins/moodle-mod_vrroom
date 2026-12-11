@@ -9,6 +9,9 @@
 - **The room's buttons fit on a phone.** In a live room on a narrow phone (360 to 430 px wide) the bar of buttons ran
   off the screen's left edge, cutting off the microphone, and "Walk" spilled over its neighbours; the bar now takes a
   second row there; the task list and the menus that open under the bar move down with it.
+- **Grey text on the room's dark panels is readable.** The place and microphone line under each name in the People
+  list, and "no hands up" in the raised-hands list, were in a dark grey meant for white pages; they now use the room's
+  light grey, a little lighter than before (at least 4.5:1 contrast).
 - **Tables sort by any column.** The attempts report, the room library and Reports about people sort when a column
   header is clicked, as Moodle's own tables do.
 - **The browser tests' hooks are no longer switched on by developer debugging.** Only a Behat site, or a test site

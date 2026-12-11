@@ -1297,13 +1297,14 @@ html.vrroom-noscroll body {
     color: inherit;
 }
 
-/* Secondary text: the theme's grey on the page (the list view), light grey on glass. */
+/* Secondary text: the theme's grey on the page (the list view), light grey on glass (at least 4.5:1 even where the
+   glass lies over a white scene). */
 .vrroom-muted {
     color: var(--bs-secondary-color);
 }
 
 .vrroom-glass .vrroom-muted {
-    color: rgba(244, 246, 248, 0.72);
+    color: rgba(244, 246, 248, 0.82);
 }
 
 .vrroom-glass a:not(.btn) {

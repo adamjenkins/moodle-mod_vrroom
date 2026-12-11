@@ -46,7 +46,8 @@ const personLine = (person) => {
     name.className = 'fw-bold d-block';
     name.textContent = person.name;
     const where = document.createElement('span');
-    where.className = 'text-body-secondary';
+    // The plugin's secondary grey: Bootstrap's is a dark grey for light pages, unreadable on the room's glass.
+    where.className = 'vrroom-muted';
     where.textContent = [person.where, person.micstate].filter((t) => !!t).join(' · ');
     text.append(name, where);
     li.appendChild(text);

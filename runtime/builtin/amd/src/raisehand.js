@@ -343,7 +343,7 @@ export const createHands = (THREE, env) => {
     };
     const empty = () => {
         const li = document.createElement('li');
-        li.className = 'text-body-secondary';
+        li.className = 'vrroom-muted';
         li.textContent = str.handsnone || '';
         return li;
     };
