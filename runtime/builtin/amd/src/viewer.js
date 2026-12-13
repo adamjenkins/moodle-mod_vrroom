@@ -2517,6 +2517,7 @@ const run = (p) => { // eslint-disable-line complexity
             release: (id) => characters.release(id),
             avatarOf: (id) => characters.avatarOf(id),
             placeOf: (id) => characters.placeOf(id),
+            facingOf: (id) => characters.facingOf(id),
         },
         say: (text, at) => characters.say((config.selflook && config.selflook.name) || '', text, at),
         hush: () => characters.hush(),

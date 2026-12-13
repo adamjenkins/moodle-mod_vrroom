@@ -945,6 +945,17 @@ export const createCharacters = (THREE, env) => {
         },
 
         /**
+         * Which way a character faces now (a cut scene turns it from there).
+         *
+         * @param {string} id The character's id.
+         * @returns {number|null} An item's rotation y in degrees (0 faces +Z), or null for none.
+         */
+        facingOf(id) {
+            const person = people.find((p) => p.avatar && p.data && String(p.data.id) === String(id));
+            return person ? person.facing : null;
+        },
+
+        /**
          * Enter: talk to the nearest character within TALK.
          *
          * @returns {boolean}

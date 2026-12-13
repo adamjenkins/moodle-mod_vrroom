@@ -746,3 +746,165 @@ test('the until list comes in groups under headings, a long group folded behind 
     assert.deepEqual(things.folded.map((c) => c.key), ['object:t6']);
     assert.equal(groups[0].folded.length, 0);
 });
+
+/**
+ * Play the airport cut scene frame by frame and list what turns wrongly: a snap (over 25° in a sixtieth of a second, at
+ * any frame rate), anyone walking not facing where they go (within 20°), a guard holding the student facing another way
+ * than the student, a figure standing still at the doors turning.
+ *
+ * @param {number[]} steps Milliseconds between frames, repeated to the end.
+ * @returns {Promise<string[]>} The first of each kind, naming who and when.
+ */
+const turnsInTheAirportScene = async(steps) => {
+    const DOORZ = 12;
+    let now = 1000000;
+    // World yaw (degrees, 0 = facing -Z, as yawTowards) of a pose's head quaternion: the avatar faces -Z at rotation 0.
+    const yawOfQuat = (x, y, z, w) => {
+        const fx = -(2 * (x * z + w * y));
+        const fz = -(1 - 2 * (x * x + y * y));
+        return Math.atan2(-fx, -fz) * 180 / Math.PI;
+    };
+    const actor = (name) => {
+        const a = {name: name, at: null, yaw: null, action: null,
+            act(what) {
+                a.action = {what: what, start: now};
+                return 1000;
+            },
+            actTravel: () => (a.action && a.action.what === 'stumble' ? Math.min(1, (now - a.action.start) / 850) : 0),
+            update: () => undefined, setGround: () => undefined,
+            setPose(pose) {
+                a.at = [pose.h[0], pose.h[1] - 1.6, pose.h[2]];
+                a.yaw = yawOfQuat(pose.h[3], pose.h[4], pose.h[5], pose.h[6]);
+            }};
+        return a;
+    };
+    const student = actor('student');
+    // The characters as characters.js keeps them: facing is an item's rotation y (0 faces +Z), so the world yaw
+    // (0 faces -Z) is half a turn more; each starts at its post facing the hall.
+    const guards = {g1: {at: [4, 0, 3], facing: 0}, g2: {at: [1, 0, 3], facing: 0}};
+    const places = {cameras: [], doors: [{name: 'front', clip: 'door:front', nodes: ['l', 'r'], duration: 1.2}]};
+    const env = {
+        camera: {fov: 60, aspect: 1.5, near: 0.1, far: 100},
+        canvas: {addEventListener: () => undefined, removeEventListener: () => undefined},
+        places: () => places, isXr: () => false,
+        standing: () => ({position: [2.5, 0, 6.5], yaw: 0}),
+        spawnAt: () => [0, 0, 14.6],
+        nodeAt: (n) => (n === 'l' ? [-0.8, 1, DOORZ] : [0.8, 1, DOORZ]),
+        door: () => undefined, blocked: () => false,
+        lend: () => Promise.resolve(student), giveBack: () => undefined,
+        characters: {
+            script: (id, at, facing) => {
+                guards[id].at = at.slice();
+                guards[id].facing = facing;
+                return true;
+            },
+            release: () => true, avatarOf: (id) => actor(id), placeOf: (id) => guards[id].at.slice(),
+            facingOf: (id) => guards[id].facing},
+        hush: () => undefined, say: () => undefined,
+        finish: (land) => land(),
+    };
+    const world = (facing) => ((facing + 180 + 540) % 360) - 180;
+    const turn = (a, b) => Math.abs(((b - a + 540) % 360) - 180);
+    const realnow = Date.now;
+    const hadwindow = 'window' in globalThis;
+    globalThis.window = globalThis.window || {addEventListener: () => undefined, removeEventListener: () => undefined};
+    Date.now = () => now;
+    const wrong = [];
+    try {
+        // A THREE whose rotations are real about the vertical (all a pose here turns about).
+        const three = Object.assign(fakeThree(), {
+            Euler: class {
+                /**
+                 * @param {number} x
+                 * @param {number} y About the vertical, radians.
+                 */
+                constructor(x, y) {
+                    this.y = y;
+                }
+            },
+            Quaternion: class {
+                /** A rotation of 0. */
+                constructor() {
+                    Object.assign(this, {x: 0, y: 0, z: 0, w: 1});
+                }
+                /**
+                 * @param {Object} e An Euler of the turn about the vertical.
+                 * @returns {Object} itself
+                 */
+                setFromEuler(e) {
+                    Object.assign(this, {x: 0, y: Math.sin(e.y / 2), z: 0, w: Math.cos(e.y / 2)});
+                    return this;
+                }
+            }});
+        const scene = createCutScene(three, env);
+        const rule = {id: 'hr', enforcers: ['g1', 'g2'],
+            reset: {show: 'cutscene', cutscene: 'airport-thrown-out', landing: 'forecourt', line: ''}};
+        const done = scene.play(rule, 'forecourt', () => undefined);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        let last = null;
+        for (let t = 0, k = 0; t < BEATS.end; t += steps[k++ % steps.length]) {
+            now = 1000000 + t;
+            scene.update(t);
+            const yaws = {student: student.yaw, g1: world(guards.g1.facing), g2: world(guards.g2.facing)};
+            const ats = {student: student.at.slice(), g1: guards.g1.at.slice(), g2: guards.g2.at.slice()};
+            if (last) {
+                Object.keys(yaws).forEach((who) => {
+                    const d = turn(last.yaws[who], yaws[who]);
+                    const moved = Math.hypot(ats[who][0] - last.ats[who][0], ats[who][2] - last.ats[who][2]);
+                    const most = 25 * Math.max(1, (t - last.t) / (1000 / 60));
+                    if (d > most) {
+                        wrong.push(`${Math.round(t)} ms: ${who} turns ${d.toFixed(0)}° in one frame`);
+                    } else if (d > 0.5 && moved < 1e-9 && t >= BEATS.shove - 300 && t < BEATS.back) {
+                        wrong.push(`${Math.round(t)} ms: ${who} stands still but turns ${d.toFixed(1)}°`);
+                    }
+                    // Walking (the held walk, from just after the grab to the stop at the doors), facing where they go;
+                    // not the jump from the hall to the doors at the cut between those shots.
+                    if (moved > 0.005 && moved < 0.3 && t >= BEATS.grab + 300 && t < BEATS.shove - 300) {
+                        const going = yawTowards(last.ats[who], ats[who]);
+                        if (turn(going, yaws[who]) > 20) {
+                            wrong.push(`${Math.round(t)} ms: ${who} walks towards ${going.toFixed(0)}° facing `
+                                + `${yaws[who].toFixed(0)}°`);
+                        }
+                    }
+                });
+            }
+            // Holding the student's arms and walking them out, the guards face the way the student faces.
+            if (t >= BEATS.grab + 200 && t < BEATS.back) {
+                ['g1', 'g2'].forEach((who) => {
+                    if (turn(yaws[who], student.yaw) > 30) {
+                        wrong.push(`${Math.round(t)} ms: ${who} faces ${yaws[who].toFixed(0)}°, the student `
+                            + `${student.yaw.toFixed(0)}°`);
+                    }
+                });
+            }
+            last = {yaws: yaws, ats: ats, t: t};
+        }
+        // The last frame at the end, wherever the steps stopped short of it.
+        now = 1000000 + BEATS.end;
+        scene.update(BEATS.end);
+        await done;
+    } finally {
+        Date.now = realnow;
+        if (!hadwindow) {
+            delete globalThis.window;
+        }
+    }
+    // One line per who and kind, with the first time it happens, so the failure names them.
+    const firsts = [];
+    wrong.forEach((w) => {
+        const key = w.replace(/^\d+ ms: /, '').replace(/[-\d.]+°/g, '');
+        if (!firsts.some((f) => f.key === key)) {
+            firsts.push({key: key, line: w});
+        }
+    });
+    return firsts.map((f) => f.line);
+};
+
+test('the airport cut scene at 60 fps: no snap turns, the guards face the way they walk the student out, '
+    + 'and nobody standing at the doors turns', async() => {
+    assert.deepEqual(await turnsInTheAirportScene([1000 / 60]), []);
+});
+
+test('the airport cut scene at an uneven 12-25 fps (a slow machine): the same', async() => {
+    assert.deepEqual(await turnsInTheAirportScene([83, 40, 61, 47, 79, 52, 44, 70]), []);
+});

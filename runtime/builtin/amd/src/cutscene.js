@@ -59,6 +59,9 @@ const HALT = 300;
 /** @var {number} Where the guards go back to inside the doorway (m). */
 const BACK_INSIDE = 1.4;
 
+/** @var {number} How fast a guard turns (degrees a second): never a snap, at any frame rate. */
+const GUARD_TURN = 360;
+
 /**
  * The airport scene's beats (ms from the start): the guards take the visitor's arms (grab), walk them towards the
  * doors in the hall (hall), then outside through the opening doors to the shove; the visitor stumbles out and lands
@@ -233,8 +236,10 @@ export const shoveOffsets = (dir) => {
  * @param {Object} env {camera (the visitor's, for its lens), canvas, places() (the room's places or null), isXr(),
  *     standing() ({position [x, y, z] feet, yaw degrees}), spawnAt(id) ([x, y, z] or null), nodeAt(name) ([x, y, z] in
  *     the world, or null), door(clip, how, seconds), lend() (Promise of the own avatar), giveBack(), characters
- *     {script(id, at, yaw), release(id), avatarOf(id), placeOf(id)}, say(text, at) (the line in a bubble by the visitor's
- *     head, their feet at at), hush() (closes a speech bubble still open), finish(land) (the end: land() behind a fade),
+ *     {script(id, at, facing) (facing: an item's rotation y, 0 facing +Z: half a turn from the yaws here), release(id),
+ *     avatarOf(id), placeOf(id), facingOf(id) (optional: its facing now, as script's)}, say(text, at) (the line in a
+ *     bubble by the visitor's head, their feet at at), hush() (closes a speech bubble still open), finish(land) (the
+ *     end: land() behind a fade),
  *     blocked(a, b) (optional: whether a wall or a fixed thing is between two points; without it the room's named
  *     cameras are used), log(error) (optional: told once when the own avatar's update throws)}
  * @returns {Object} {can(rule), play(rule, landing) → Promise, playing(), camera(), update(nowms), skip(), dispose()}
@@ -554,6 +559,29 @@ export const createCutScene = (THREE, env) => {
         return r.walkshots[Math.floor(k * r.walkshots.length)] || r.hallshot;
     };
 
+    /**
+     * Place a guard, turning towards a yaw (as yawTowards) at most GUARD_TURN a second from where it faced, and hand it
+     * to the characters in their own way of facing (an item's rotation y: half a turn more).
+     *
+     * @param {Object} r The run.
+     * @param {Object} g The guard {id}.
+     * @param {number[]} at Its feet.
+     * @param {number} want The yaw it turns to.
+     * @param {number} t Milliseconds since the scene began.
+     */
+    const faceGuard = (r, g, at, want, t) => {
+        r.faced = r.faced || {};
+        let was = r.faced[g.id];
+        if (!was) {
+            const facing = typeof env.characters.facingOf === 'function' ? Number(env.characters.facingOf(g.id)) : NaN;
+            was = {yaw: Number.isFinite(facing) ? facing - 180 : want, t: t};
+        }
+        const most = GUARD_TURN * Math.max(0, t - was.t) / 1000;
+        const yaw = was.yaw + Math.max(-most, Math.min(most, angleTo(was.yaw, want)));
+        r.faced[g.id] = {yaw: yaw, t: t};
+        env.characters.script(g.id, at, yaw + 180);
+    };
+
     const inHall = (r, t) => {
         const dir = r.hdir;
         const yaw = yawTowards([0, 0, 0], dir);
@@ -564,8 +592,8 @@ export const createCutScene = (THREE, env) => {
         r.guards.forEach((g) => {
             const target = besideOf(self, dir, g.side);
             const at = t < BEATS.grab ? lerp(g.home, target, t / BEATS.grab) : target;
-            env.characters.script(g.id, at, t < BEATS.grab && Math.hypot(target[0] - at[0], target[2] - at[2]) > 0.05
-                ? yawTowards(at, target) : yaw);
+            faceGuard(r, g, at, t < BEATS.grab && Math.hypot(target[0] - at[0], target[2] - at[2]) > 0.05
+                ? yawTowards(at, target) : yaw, t);
             people.push(at);
         });
         if (t >= BEATS.grab) {
@@ -633,12 +661,12 @@ export const createCutScene = (THREE, env) => {
         r.guards.forEach((g) => {
             const front = besideOf(t < BEATS.shove ? self : r.outend, plan.out, g.side);
             if (t < BEATS.back) {
-                env.characters.script(g.id, front, outyaw);
+                faceGuard(r, g, front, outyaw, t);
                 people.push(front);
             } else {
                 const home = besideOf(along(plan, -BACK_INSIDE), plan.out, g.side);
                 const at = lerp(besideOf(r.outend, plan.out, g.side), home, (t - BEATS.back) / (BEATS.inside - BEATS.back));
-                env.characters.script(g.id, at, inyaw);
+                faceGuard(r, g, at, inyaw, t);
             }
         });
         // The shove from the side, from just before it lands until the guards turn back.
