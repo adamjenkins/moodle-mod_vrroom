@@ -6287,6 +6287,32 @@
             1.0,
             12.6
           ]
+        },
+        {
+          "name": "cutscene_checkin_grab",
+          "position": [
+            2.3,
+            1.8,
+            8.0
+          ],
+          "look": [
+            3.75,
+            1.1,
+            4.85
+          ]
+        },
+        {
+          "name": "cutscene_checkin_walk_1",
+          "position": [
+            0.8,
+            1.8,
+            10.4
+          ],
+          "look": [
+            2.8,
+            1.0,
+            7.0
+          ]
         }
       ],
       "doors": [
