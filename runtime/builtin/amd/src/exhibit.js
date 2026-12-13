@@ -191,6 +191,32 @@ export const newer = (a, b) => !b || a.n > b.n || (a.n === b.n && String(a.from)
  *     live (the live controller or null), mayPresent(atExhibit), canFollow (bool: live)}
  * @returns {Object} {setRoom(handle), update(), click(ndc), isOpen(), state(id), dispose()}
  */
+/**
+ * Arrange the exhibit panel for a simulation: play and the time just above the part that scrolls (always in view),
+ * then in the scrolling body the simulation's controls (its choices in view when the panel opens) and its readouts.
+ * The panel itself never scrolls, so anything outside the body must stay short.
+ *
+ * @param {Function} q The panel's region lookup (name → element or null).
+ */
+export const arrangePanel = (q) => {
+    const body = q('body');
+    const time = q('time');
+    const box = q('sim');
+    const readouts = q('readouts');
+    if (!body || !box) {
+        return;
+    }
+    if (time && time.nextElementSibling !== body) {
+        body.before(time);
+    }
+    if (body.firstElementChild !== box) {
+        body.prepend(box);
+    }
+    if (readouts && box.nextElementSibling !== readouts) {
+        box.after(readouts);
+    }
+};
+
 export const createExhibits = (THREE, env) => {
     const {camera, canvas, root} = env;
     const raycaster = new THREE.Raycaster();
@@ -989,11 +1015,7 @@ export const createExhibits = (THREE, env) => {
         }
         note.classList.add('d-none');
         const values = x.record.sim ? x.record.sim.values : sim.params.map((p) => p.default);
-        // A simulation's controls come before its readouts, so its choices are in view when the panel opens.
-        const readouts = q('readouts');
-        if (readouts && box.nextElementSibling !== readouts) {
-            readouts.before(box);
-        }
+        arrangePanel(q);
         if (list.dataset.exhibit !== x.id) {
             list.dataset.exhibit = x.id;
             // In the module's order for the panel (registry.php: order), not the record's.
