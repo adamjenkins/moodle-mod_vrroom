@@ -33,7 +33,7 @@ import {PARAMS, ACCUMULATORS, YEAR_SECONDS, DAY_SECONDS, YEAR_DAYS, OBLIQUITY, A
     ECLIPSE, TURNS_PER_DAY, JUMP_DAYS, FAST, blurAngle, shownSpin, shadowLength, CORONA, PIN_STICK, SCP, SKY_LABELS, SKY_DISTANCE, labelSide, seasonEvent, skyDirection,
     basisQuaternion, PINLOCK, calendarYear, moonPlace, shadowSizes, lunarEclipseAt, lunarEclipseNear, nextLunarEclipse,
     LUNAR, act, ECLIPSE_LEAD, DATE_RANGE, deltaT, earthShadowAt, SOLAR, solarAt, solarEclipseNear,
-    nextSolarEclipse, opening, goTo} from '../../sim/orrery/amd/src/sim.js';
+    nextSolarEclipse, opening, goTo, groundShadowAt} from '../../sim/orrery/amd/src/sim.js';
 import {MAX_SIM} from '../../runtime/builtin/amd/src/live/codec.js';
 
 const near = (actual, expected, within, what) => assert.ok(Math.abs(actual - expected) <= within,
@@ -982,5 +982,24 @@ test('During a solar eclipse the view from the pin faces the Sun, even high over
     const angle = Math.acos(look.reduce((a, c, i) => a + c * sun[i], 0) / Math.hypot(...look) / Math.hypot(...sun));
     near(angle, 0, 1e-6, 'facing the Sun');
     assert.equal(solarAt(t, -21.9, -114.4).kind, SOLAR.annular);
+});
+
+test('The Moon\'s shadow on the ground: the umbra at the place of greatest eclipse, the penumbra about 7000 km across', () => {
+    // 12 August 2026 at greatest eclipse (17:47:06 TD): the umbra on the point of greatest eclipse, near Iceland.
+    const t = (Date.UTC(2026, 7, 12, 17, 47, 6) - 75000 - Date.UTC(2026, 0, 1)) / 86400000;
+    const e = solarEclipseNear(t);
+    const there = groundShadowAt(e.greatest, e.latitude, e.longitude);
+    assert.ok(there.umbra < 0 && there.r < -there.umbra, 'inside the umbra (total)');
+    // The umbra 131 km across the axis there; on the ground, with the Sun 26° up (NASA), stretched to 1/sin 26° of that:
+    // NASA's path is 294 km wide. The penumbra some 7000 km across.
+    near(-there.umbra * 2 * 6378.14 / Math.sin(26 * Math.PI / 180), 294, 15, 'path width (km)');
+    near(there.penumbra * 2 * 6378.14, 7000, 1000, 'penumbra width (km)');
+    // Paris: in the penumbra, not the umbra.
+    const paris = groundShadowAt(e.greatest + 0.03, 48.86, 2.35);
+    assert.ok(paris.r < paris.penumbra && paris.r > -paris.umbra, 'Paris in the penumbra only');
+    // 2 October 2024, annular: the antumbra (umbra above 0) on the point of greatest eclipse.
+    const a = solarEclipseNear((Date.UTC(2024, 9, 2, 18, 45) - Date.UTC(2026, 0, 1)) / 86400000);
+    const ring = groundShadowAt(a.greatest, a.latitude, a.longitude);
+    assert.ok(ring.umbra > 0 && ring.r < ring.umbra, 'inside the antumbra (annular)');
 });
 

@@ -1049,7 +1049,8 @@ const unitOf = (p) => {
  * above that plane and the umbra's length from the Moon (km).
  *
  * @param {number} d Days after 1 January 2026 00:00 UTC.
- * @returns {Object} {axis, offset: [x, y, z] (km), gamma, l1, l2, height, umbraLength, touches (the penumbra reaches the
+ * @returns {Object} {axis, offset: [x, y, z] (km), gamma, l1, l2, tan1 and tan2 (how fast the penumbra and the umbra
+ *     narrow towards the Moon, per km of height above the plane), height, umbraLength, touches (the penumbra reaches the
  *     Earth)}
  */
 export const moonShadowAt = (d) => {
@@ -1064,8 +1065,26 @@ export const moonShadowAt = (d) => {
     const l1 = height * Math.tan(f1) + KM.moon / Math.cos(f1);
     const l2 = height * Math.tan(f2) - KM.moon / Math.cos(f2);
     const gamma = Math.hypot(...offset) / KM.earth;
-    return {axis: axis, offset: offset, gamma: gamma, l1: l1, l2: l2, height: height, umbraLength: KM.moon / Math.sin(f2),
-        touches: height > 0 && gamma * KM.earth < KM.earth + l1};
+    return {axis: axis, offset: offset, gamma: gamma, l1: l1, l2: l2, tan1: Math.tan(f1), tan2: Math.tan(f2), height: height,
+        umbraLength: KM.moon / Math.sin(f2), touches: height > 0 && gamma * KM.earth < KM.earth + l1};
+};
+
+/**
+ * The Moon's shadow on the ground at a place, as the Earth's shader draws it (FRAGMENT, uShadowAxis, uShadowCentre,
+ * uShadowL): how far the place is from the shadow's axis and the penumbra's and the umbra's radii at its height, all in
+ * Earth radii; the umbra's below 0 where it is total.
+ *
+ * @param {number} d Days after 1 January 2026 00:00 UTC.
+ * @param {number} latitude Degrees.
+ * @param {number} longitude Degrees east.
+ * @returns {Object} {r, penumbra, umbra}
+ */
+export const groundShadowAt = (d, latitude, longitude) => {
+    const s = moonShadowAt(d);
+    const n = surfacePoint(latitude, longitude, d);
+    const z = -dot(n, s.axis);
+    const r = Math.hypot(...n.map((c, i) => c + z * s.axis[i] - s.offset[i] / KM.earth));
+    return {r: r, penumbra: s.l1 / KM.earth - z * s.tan1, umbra: s.l2 / KM.earth - z * s.tan2};
 };
 
 /**
@@ -1572,6 +1591,9 @@ uniform float uEclipse;
 uniform vec3 uMoonDir;
 uniform vec3 uSunDir;
 uniform vec3 uShadow;
+uniform vec3 uShadowAxis;
+uniform vec3 uShadowCentre;
+uniform vec4 uShadowL;
 uniform float uBlur;
 varying vec3 vNormalW;
 varying vec2 vUv;
@@ -1618,15 +1640,29 @@ void main() {
         colour = mix(surface, ramp(max(q, 0.0) / uTop), 0.55);
     }
     colour = mix(night, colour * light, day);
-    // Eclipses, from the true angles (sim.js ECLIPSE): uMoonDir and uSunDir are the Moon's and the Sun's directions from
-    // the Earth's centre. On the Earth (1), the Moon's shadow where it hides the Sun from that place (its parallax: the
-    // Earth's radius is 1/60.27 of the Moon's distance); on the Moon (2), the Earth's umbra, red, and penumbra.
+    // Eclipses. On the Earth (1), the Moon's shadow where it truly falls (sim.js moonShadowAt(), in Earth radii: the
+    // axis, where it crosses the plane through the Earth's centre, the penumbra's and the umbra's radii there and how
+    // they change with the height above it): the penumbra a soft darkening towards its middle, the umbra a black spot
+    // (the antumbra of an annular eclipse a dim gold one) inside a thin ring that shows where it is from afar. On the
+    // Moon (2), the Earth's umbra, red, and penumbra, from the true angles: uMoonDir and uSunDir are the Moon's and the
+    // Sun's directions from the Earth's centre.
     vec3 sd = normalize(uSunDir);
     vec3 md = normalize(uMoonDir);
-    if (uEclipse > 0.5 && uEclipse < 1.5 && dot(md, sd) > 0.0) {
-        vec3 p = n - dot(n, md) * md;
-        vec3 off = (md - dot(md, sd) * sd) - 0.016592 * (p - dot(p, sd) * sd);
-        colour *= 1.0 - 0.93 * pow(clamp(1.0 - length(off) / 0.0094, 0.0, 1.0), 1.3);
+    if (uEclipse > 0.5 && uEclipse < 1.5 && uShadowL.x > 0.0 && lit > -0.02) {
+        vec3 a = normalize(uShadowAxis);
+        float z = -dot(n, a);
+        float r = length(n + z * a - uShadowCentre);
+        float pen = uShadowL.x - z * uShadowL.z;
+        float umb = uShadowL.y - z * uShadowL.w;
+        float inPen = clamp(1.0 - r / pen, 0.0, 1.0);
+        colour *= 1.0 - 0.72 * pow(inPen, 0.7);
+        float core = abs(umb);
+        float spot = 1.0 - smoothstep(core * 0.85, core * 1.15 + 0.002, r);
+        vec3 dark = umb < 0.0 ? vec3(0.01, 0.01, 0.02) : vec3(0.42, 0.30, 0.10);
+        colour = mix(colour, dark, spot);
+        float mark = max(core + 0.012, 0.06);
+        float ring = 1.0 - smoothstep(0.004, 0.011, abs(r - mark));
+        colour = mix(colour, umb < 0.0 ? vec3(1.0, 0.36, 0.16) : vec3(1.0, 0.82, 0.32), ring * 0.9);
     } else if (uEclipse > 1.5 && dot(md, sd) < 0.0) {
         // g: how far this point of the Moon is from the shadow's axis, seen from the Earth's centre (uShadow: the
         // umbra's and the penumbra's radii and the Moon's, true angles of the moment, sim.js shadowSizes()). The
@@ -1751,7 +1787,9 @@ export const create = (THREE, options) => {
         uAxis: {value: new THREE.Vector3(...AXIS)}, uBase: {value: new THREE.Color(base)}, uMode: {value: 0},
         uGrid: {value: grid}, uDecl: {value: 0}, uDist: {value: 1}, uPin: {value: PIN[0]}, uTop: {value: HEAT_TOP},
         uEclipse: {value: grid ? 1 : 2}, uBlur: {value: 0}, uMoonDir: {value: new THREE.Vector3(1, 0, 0)},
-        uSunDir: {value: new THREE.Vector3(-1, 0, 0)}, uShadow: {value: new THREE.Vector3(0.0125, 0.0222, 0.0045)}});
+        uSunDir: {value: new THREE.Vector3(-1, 0, 0)}, uShadow: {value: new THREE.Vector3(0.0125, 0.0222, 0.0045)},
+        uShadowAxis: {value: new THREE.Vector3(1, 0, 0)}, uShadowCentre: {value: new THREE.Vector3()},
+        uShadowL: {value: new THREE.Vector4(0, 0, 0, 0)}});
     const mapOnto = (material, file) => {
         if (typeof document === 'undefined') {
             return;
@@ -1925,10 +1963,53 @@ export const create = (THREE, options) => {
         return part;
     };
     shade('earthpenumbra', 0x9fb0d6, 0.07, 0.45);
-    shade('earthumbra', 0x4a5a86, 0.16, 0.7);
-    shade('moonpenumbra', 0x9fb0d6, 0.07, 0.45);
-    shade('moonumbra', 0x4a5a86, 0.2, 0.75);
-    shade('moonantumbra', 0xc9a66b, 0.12, 0.6);
+    shade('earthumbra', 0x4a5fd8, 0.3, 0.9);
+    shade('moonpenumbra', 0xb4c2e2, 0.035, 0.35);
+    shade('moonumbra', 0x4a5fd8, 0.2, 0.95);
+    shade('moonantumbra', 0xd9a845, 0.3, 0.9);
+    // The umbra's (or antumbra's) track over the Earth for the eclipse under way, on the ground (the Earth's own frame,
+    // so it turns with the map): where the shadow's axis meets the Earth, every two minutes.
+    const trackGeometry = keep(new THREE.BufferGeometry());
+    trackGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(240 * 3), 3));
+    const trackMaterial = keep(new THREE.LineBasicMaterial({color: 0xff6a3d, transparent: true, opacity: 0.8,
+        depthWrite: false}));
+    const track = new THREE.Line(trackGeometry, trackMaterial);
+    track.name = 'vrroomsim-orrery-umbratrack';
+    track.raycast = () => null;
+    track.frustumCulled = false;
+    track.visible = false;
+    earth.add(track);
+    let trackFor = null;
+    /**
+     * Lay the track of the solar eclipse nearest d (once per eclipse).
+     *
+     * @param {number} d Days after 1 January 2026 00:00 UTC.
+     */
+    const layTrack = (d) => {
+        if (trackFor !== null && Math.abs(trackFor.greatest - d) < 0.3) {
+            return;
+        }
+        const e = solarEclipseNear(d);
+        trackFor = {greatest: e ? e.greatest : d, count: 0};
+        if (!e) {
+            return;
+        }
+        const p = trackGeometry.attributes.position;
+        let count = 0;
+        for (let t = e.greatest - 0.16; t <= e.greatest + 0.16 && count < 240; t += 1 / 720) {
+            const here = shadowPoint(t);
+            if (here.central) {
+                const [lat, lon] = placeOf(here.point, t).map((a) => a * RAD);
+                const r = SIZES.earth * 1.003;
+                p.setXYZ(count, r * Math.cos(lat) * Math.cos(lon), r * Math.sin(lat), -r * Math.cos(lat) * Math.sin(lon));
+                count++;
+            }
+        }
+        p.needsUpdate = true;
+        trackGeometry.setDrawRange(0, count);
+        trackFor.count = count;
+        trackMaterial.color.set(e.kind === SOLAR.annular ? 0xffd25a : 0xff6a3d);
+    };
     /**
      * Shape a shadow cone from a (radius ra) to b (radius rb), in the exhibit's frame.
      *
@@ -2490,6 +2571,15 @@ export const create = (THREE, options) => {
                 material.uniforms.uSunDir.value.copy(sunDir);
             });
             moonMaterial.uniforms.uShadow.value.set(shadowNow.umbra, shadowNow.penumbra, shadowNow.moon);
+            // The Moon's shadow on the Earth while it touches it and the shadow lines are shown (Earth radii, the world).
+            const solarShadow = moonShadowAt(d);
+            const holderTurn = holder.getWorldQuaternion(new THREE.Quaternion());
+            const groundShadow = v[9] === 1 && solarShadow.touches;
+            earthMaterial.uniforms.uShadowAxis.value.set(...solarShadow.axis).applyQuaternion(holderTurn);
+            earthMaterial.uniforms.uShadowCentre.value.set(...solarShadow.offset.map((c) => c / KM.earth))
+                .applyQuaternion(holderTurn);
+            earthMaterial.uniforms.uShadowL.value.set(groundShadow ? solarShadow.l1 / KM.earth : 0,
+                solarShadow.l2 / KM.earth, solarShadow.tan1, solarShadow.tan2);
             moon.position.set(e[0] + SIZES.moonOrbit * m[0], e[1] + SIZES.moonOrbit * m[1], e[2] + SIZES.moonOrbit * m[2]);
             basis(moon, moonBasis(d));
             moon.visible = v[2] === 1;
@@ -2500,7 +2590,6 @@ export const create = (THREE, options) => {
             const fadeStep = shadowAt === null ? 1 : Math.min(0.1, Math.max(0, fadeClock - shadowAt)) / SHADOW_FADE;
             shadowAt = fadeClock;
             const lines = v[9] === 1 && moon.visible;
-            const solarShadow = moonShadowAt(d);
             const want = {lunar: lines && lunarEclipseAt(d).kind > LUNAR.none ? 1 : 0, solar: lines && solarShadow.touches
                 ? 1 : 0};
             shadowFade = {lunar: shadowFade.lunar + clamp(want.lunar - shadowFade.lunar, -fadeStep, fadeStep),
@@ -2549,6 +2638,11 @@ export const create = (THREE, options) => {
                 shapeShade(shades.moonpenumbra, from, SIZES.moon, penumbraEnd, SIZES.moon + slope * (span + beyond));
             }
             shadowGroup.visible = shadowFade.lunar > 0 || shadowFade.solar > 0;
+            if (shadowFade.solar > 0) {
+                layTrack(d);
+            }
+            track.visible = shadowFade.solar > 0 && trackFor !== null && trackFor.count > 1;
+            trackMaterial.opacity = 0.8 * shadowFade.solar;
             Object.keys(shades).forEach((name) => {
                 const part = shades[name];
                 const k = name.startsWith('earth') ? shadowFade.lunar : shadowFade.solar;
@@ -2561,8 +2655,6 @@ export const create = (THREE, options) => {
             const fromPin = v[6] === FOLLOW.pin ? eclipseInView(d, v[3], v[5]) : null;
             eclipseSky.visible = !!fromPin;
             if (eclipseSky.visible) {
-                const holderTurn = new THREE.Quaternion();
-                holder.getWorldQuaternion(holderTurn);
                 skyState.offset.set(...fromPin.moon.map((c, i) => c - fromPin.sun[i])).applyQuaternion(holderTurn);
                 skyState.sun = fromPin.sunRadius;
                 skyState.moon = fromPin.moonRadius;
