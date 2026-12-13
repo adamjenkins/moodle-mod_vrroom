@@ -333,6 +333,35 @@ final class backup_restore_test extends \advanced_testcase {
     }
 
     /**
+     * A house rule that waits on a course activity waits, in the restored course, on the restored copy of it; an id the
+     * backup does not hold stays as it was (never met there: the rule keeps stopping students until a teacher unticks it).
+     */
+    public function test_backup_restore_houserule_activity_follows_the_course(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course(['summary' => '', 'enablecompletion' => 1]);
+        $module = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id]);
+        $page = $this->getDataGenerator()->create_module('page', ['course' => $course->id, 'name' => 'Safety rules',
+            'completion' => COMPLETION_TRACKING_MANUAL]);
+        $cm = get_coursemodule_from_instance('vrroom', $module->id, 0, false, MUST_EXIST);
+        $row = $DB->get_record('vrroom_scenes', ['vrroomid' => $module->id], '*', MUST_EXIST);
+        $scene = json_decode($row->scenejson, true);
+        $scene['zones'][] = ['id' => 'z-gate', 'name' => 'No entry', 'center' => [0, 1.25, 3], 'size' => [3, 2.5, 0.6]];
+        $scene['houserules'] = [['id' => 'hr-gate', 'name' => 'No entry', 'zone' => 'z-gate',
+            'until' => [['activity' => (int)$page->cmid], ['activity' => 999999]], 'enforcers' => [], 'strikes' => 3,
+            'warnings' => [], 'reset' => ['show' => 'fade', 'line' => '']]];
+        $this->assertSame([], scene_validator::validate($scene));
+        $DB->set_field('vrroom_scenes', 'scenejson', json_encode($scene), ['id' => $row->id]);
+
+        $newcourseid = $this->backup_and_restore($course, $cm, false);
+        [$new] = $this->get_restored($newcourseid);
+        $newpage = array_values(get_fast_modinfo($newcourseid)->get_instances_of('page'))[0];
+        $restored = json_decode($DB->get_field('vrroom_scenes', 'scenejson', ['vrroomid' => $new->id], MUST_EXIST), true);
+        $this->assertSame([['activity' => (int)$newpage->id], ['activity' => 999999]], $restored['houserules'][0]['until']);
+    }
+
+    /**
      * A room from an uploaded package the backup does not hold (another activity's) cannot point at whatever package
      * has that number on the restoring site: the restored room and the config name no package.
      */

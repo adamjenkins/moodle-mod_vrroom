@@ -39,7 +39,8 @@ const STRINGS = ['editorhouserules', 'editorhouserules_help', 'editorhouseruleex
     'editorhouserulestrikes', 'editorhouserulewarning', 'editorhouseruleshow', 'editorhouseruleshow_fade',
     'editorhouseruleshow_cutscene', 'editorhouserulelanding', 'editorhouserulelandingstart', 'editorhouseruleline',
     'editorhouseruleremove', 'editorhouserulenozone', 'editorhouserulenew', 'editorhouseruletape',
-    'editorhouserulenountil', 'editorbarriername', 'editorbarrierwarning', 'editoraddbarrier', 'logicobjective'];
+    'editorhouserulenountil', 'editorhouseruleactivity', 'editorhouseruleactivitymissing', 'editorbarriername',
+    'editorbarrierwarning', 'editoraddbarrier', 'logicobjective'];
 
 /** @var {number} Most strikes of a rule (scene_validator::MAX_STRIKES). */
 export const MAX_STRIKES = 5;
@@ -170,15 +171,24 @@ export const addExample = (scene, example) => {
  * @param {Object[]} spots Role-play places {spot, label}.
  * @param {Object[]} objectives The activity's tasks (graph.objectives), listed first.
  * @param {string} untitled The label of a task without a title ("Task {$a}").
- * @returns {Object[]} [{key, condition, kind ('objective', 'ending', 'object' or 'cleared'), label}]
+ * @param {Object[]} activities The course's activities with completion tracking ({cmid, name}), listed after the tasks.
+ * @param {string} completedin The label of one ("{$a} (completed)").
+ * @returns {Object[]} [{key, condition, kind ('objective', 'activity', 'ending', 'object' or 'cleared'), label}]
  */
-export const clearersOf = (scene, spots, objectives = [], untitled = 'Task {$a}') => {
+export const clearersOf = (scene, spots, objectives = [], untitled = 'Task {$a}', activities = [],
+        completedin = '{$a}') => {
     const list = [];
     (Array.isArray(objectives) ? objectives : []).forEach((o, i) => {
         if (o && typeof o.id === 'string' && o.id) {
             const title = typeof o.title === 'string' ? o.title.trim() : '';
             list.push({key: `objective:${o.id}`, condition: {objective: o.id}, kind: 'objective',
                 label: title || untitled.replace('{$a}', String(i + 1))});
+        }
+    });
+    (Array.isArray(activities) ? activities : []).forEach((a) => {
+        if (a && Number.isInteger(a.cmid) && a.cmid > 0) {
+            list.push({key: `activity:${a.cmid}`, condition: {activity: a.cmid}, kind: 'activity',
+                label: completedin.replace('{$a}', String(a.name || a.cmid))});
         }
     });
     (Array.isArray(scene.characters) ? scene.characters : []).forEach((c) => {
@@ -222,7 +232,27 @@ const keyOf = (c) => {
     if (c.objective) {
         return `objective:${c.objective}`;
     }
+    if (Number.isInteger(c.activity)) {
+        return `activity:${c.activity}`;
+    }
     return `cleared:${c.cleared}`;
+};
+
+/**
+ * The until choices, plus any activity the rule still waits on that is no longer in this course (deleted, or not in a
+ * restored copy): shown so it can be unticked; until then it stops everyone.
+ *
+ * @param {Object[]} offered clearersOf().
+ * @param {Object} rule The rule.
+ * @param {string} missing The label of such an activity.
+ * @returns {Object[]}
+ */
+export const withMissing = (offered, rule, missing) => {
+    const list = offered.slice();
+    (Array.isArray(rule.until) ? rule.until : []).filter((c) => c && Number.isInteger(c.activity)
+        && !list.some((o) => o.key === keyOf(c))).forEach((c) => list.push({key: keyOf(c), condition: c, kind: 'activity',
+        label: missing}));
+    return list;
 };
 
 /**
@@ -236,6 +266,8 @@ const keyOf = (c) => {
  */
 export const init = (region, model, context, deps) => {
     const str = {};
+    // The course's activities with completion tracking (editor_manager info, activity_gates::choices()).
+    const courseactivities = (context.info && context.info.activities) || [];
     let ready = false;
     const sceneNow = () => model.getActiveScene();
     const defOf = (scene) => {
@@ -413,8 +445,9 @@ export const init = (region, model, context, deps) => {
         // What clears it, and who enforces it.
         const until = new Set((Array.isArray(rule.until) ? rule.until : []).map(keyOf));
         const graph = (model.getDocument() || {}).graph || {};
-        li.append(checks(str.editorhouseruleuntil, clearersOf(scene, spotsOf(scene), graph.objectives,
-            str.logicobjective), until, (item, on) => edit(rule.id,
+        const offered = withMissing(clearersOf(scene, spotsOf(scene), graph.objectives, str.logicobjective,
+            courseactivities, str.editorhouseruleactivity), rule, str.editorhouseruleactivitymissing);
+        li.append(checks(str.editorhouseruleuntil, offered, until, (item, on) => edit(rule.id,
             (r) => {
                 const list = (Array.isArray(r.until) ? r.until : []).filter((c) => keyOf(c) !== item.key);
                 if (on) {

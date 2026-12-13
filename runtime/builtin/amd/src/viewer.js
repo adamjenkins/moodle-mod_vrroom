@@ -2477,6 +2477,8 @@ const run = (p) => { // eslint-disable-line complexity
     // House rules (houserules.js): a zone not to walk into yet; warnings, a step back, then the reset (a fade, or the
     // rule's cut scene: cutscene.js).
     const hrwords = {};
+    const doneactivities = new Set((Array.isArray(config.activitiesdone) ? config.activitiesdone : []).map(Number)
+        .filter(Number.isInteger));
     getStrings([{key: 'houserulewarning', component: 'vrroomruntime_builtin'},
         {key: 'houserulereset', component: 'vrroomruntime_builtin', param: '{name}'}])
         .then(([warning, reset]) => Object.assign(hrwords, {warning: warning, reset: reset})).catch((e) => Log.debug(e));
@@ -2554,6 +2556,8 @@ const run = (p) => { // eslint-disable-line complexity
         events: () => session.allEvents(),
         completed: () => new Set((session.getState().objectives || []).filter((o) => o.status === 'completed')
             .map((o) => o.id)),
+        // The course activities completed when the room loaded (runtime.php, activity_gates): seen again on the next load.
+        activities: () => doneactivities,
         zone: (id) => zonesOf(current.doc).find((z) => z.id === id) || null,
         inside: (zone, p) => zoneContains(zone, p),
         feet: () => zonePoint(),

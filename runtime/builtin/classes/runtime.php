@@ -181,6 +181,12 @@ class runtime extends base {
             $context
         );
         $config['selflook'] = $self['self'] ?? ['appearance' => '', 'picture' => '', 'assets' => ''];
+        // The course activities this student has completed that the room's house rules wait on (this course only).
+        $config['activitiesdone'] = \mod_vrroom\local\scene\activity_gates::completed(
+            $cm,
+            \mod_vrroom\local\scene\activity_gates::scenes((int)$vrroom->id),
+            (int)$user->id
+        );
         // The name on the own avatar's plate in that view, as others see it.
         $config['selflook']['name'] = fullname($user, has_capability('moodle/site:viewfullnames', $context));
         return new launch_descriptor(launch_descriptor::TYPE_INLINE, $config);

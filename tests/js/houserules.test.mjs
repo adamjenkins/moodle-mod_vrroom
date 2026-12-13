@@ -33,7 +33,7 @@ import {encode, decode} from '../../runtime/builtin/amd/src/live/codec.js';
 import {pushOutOfSpheres} from '../../runtime/builtin/amd/src/controls.js';
 import {yawTowards, placesFit, doorwayPlan, lerp, cameraOf, createCutScene, BEATS, dollyAt, DOLLY}
     from '../../runtime/builtin/amd/src/cutscene.js';
-import {addExample, clearersOf, barrierFor, forgetZone} from '../../amd/src/editor_houserules-lazy.js';
+import {addExample, clearersOf, barrierFor, forgetZone, withMissing} from '../../amd/src/editor_houserules-lazy.js';
 
 const RULE = {id: 'hr1', name: 'Security', zone: 'z1', until: [{ending: 'c1-ok'}, {objective: 'o1'}],
     enforcers: ['c1', 'c2'], roles: ['roleplay:checkin:a'], strikes: 3, warnings: ['Stop!', 'Last warning.'],
@@ -694,4 +694,24 @@ test('the guard who says a warning turns to the student in about 0.4 s, and back
     }
     assert.ok(done, 'back at the post within a second');
     assert.equal(facing, home);
+});
+
+test('a rule waiting on a course activity lets the student through once the server says they completed it', () => {
+    const rule = rulesOf({houserules: [{id: 'hr1', name: 'No entry', zone: 'z1', until: [{activity: 1201}]}]})[0];
+    assert.equal(ruleStatus(rule, [], new Set(), new Set()).cleared, false);
+    assert.equal(ruleStatus(rule, [], new Set(), new Set([77])).cleared, false, 'another activity does not count');
+    assert.equal(ruleStatus(rule, [], new Set(), new Set([1201])).cleared, true);
+    // A task id that happens to be the same text is not the activity.
+    assert.equal(ruleStatus(rule, [], new Set(['1201']), new Set()).cleared, false);
+});
+
+test('the until list offers the course activities with completion, after the activity\'s own tasks', () => {
+    const list = clearersOf({characters: [], interactables: []}, [], [{id: 'hc-visit-info', title: 'Visit the board'}],
+        'Task {$a}', [{cmid: 1201, name: 'Safety quiz'}, {cmid: 1202, name: 'Read the rules'}], '{$a} (completed)');
+    assert.deepEqual(list.map((c) => c.key), ['objective:hc-visit-info', 'activity:1201', 'activity:1202']);
+    assert.deepEqual(list[1].condition, {activity: 1201});
+    assert.equal(list[1].label, 'Safety quiz (completed)');
+    // An activity the rule waits on that the course no longer has is still listed, to untick.
+    const shown = withMissing(list, {until: [{activity: 1201}, {activity: 9}]}, 'Gone');
+    assert.deepEqual(shown.slice(3).map((c) => [c.key, c.label]), [['activity:9', 'Gone']]);
 });

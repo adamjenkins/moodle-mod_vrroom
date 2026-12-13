@@ -893,10 +893,12 @@ final class scene_validator {
                 (isset($condition['ending']) && self::is_id($condition['ending']))
                 || (isset($condition['object']) && self::is_id($condition['object']))
                 || (isset($condition['objective']) && self::is_id($condition['objective']))
+                // A course activity the student has completed (its course module id; bound to this course at launch).
+                || (isset($condition['activity']) && is_int($condition['activity']) && $condition['activity'] > 0)
                 || (isset($condition['cleared']) && is_string($condition['cleared'])
                     && preg_match(self::ROLE_SPOT_PATTERN, $condition['cleared'])));
             if (!$ok) {
-                $errors[] = "{$where}.until[{$j}] must be {ending}, {object}, {objective} or {cleared}";
+                $errors[] = "{$where}.until[{$j}] must be {ending}, {object}, {objective}, {activity} or {cleared}";
             }
         }
         $enforcers = $rule['enforcers'] ?? [];

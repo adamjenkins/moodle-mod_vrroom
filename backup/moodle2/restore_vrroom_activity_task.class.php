@@ -48,6 +48,45 @@ class restore_vrroom_activity_task extends restore_activity_task {
     }
 
     /**
+     * Once the whole course is restored: a house rule that waits on a course activity ({activity: cmid}) waits on the
+     * restored copy of it. An activity the backup did not hold keeps its id (the same course when duplicating; elsewhere
+     * it is never met, and the editor shows it as no longer in the course).
+     *
+     * @return void
+     */
+    public function after_restore() {
+        global $DB;
+        $vrroomid = (int)$this->get_activityid();
+        foreach ($DB->get_records('vrroom_scenes', ['vrroomid' => $vrroomid], '', 'id, scenejson') as $row) {
+            $scene = json_decode((string)$row->scenejson, true);
+            if (!is_array($scene) || !is_array($scene['houserules'] ?? null)) {
+                continue;
+            }
+            $changed = false;
+            foreach ($scene['houserules'] as $r => $rule) {
+                foreach (is_array($rule['until'] ?? null) ? $rule['until'] : [] as $c => $condition) {
+                    if (!is_array($condition) || !is_int($condition['activity'] ?? null)) {
+                        continue;
+                    }
+                    $map = restore_dbops::get_backup_ids_record($this->get_restoreid(), 'course_module', $condition['activity']);
+                    if ($map && (int)$map->newitemid > 0 && (int)$map->newitemid !== $condition['activity']) {
+                        $scene['houserules'][$r]['until'][$c]['activity'] = (int)$map->newitemid;
+                        $changed = true;
+                    }
+                }
+            }
+            if ($changed) {
+                $DB->set_field(
+                    'vrroom_scenes',
+                    'scenejson',
+                    json_encode($scene, \mod_vrroom\local\instance_manager::JSON_FLAGS),
+                    ['id' => $row->id]
+                );
+            }
+        }
+    }
+
+    /**
      * Content that the link decoder processes.
      *
      * Backup encodes links in every text it writes, so the JSON columns that can hold teacher

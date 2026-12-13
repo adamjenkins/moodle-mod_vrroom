@@ -356,6 +356,9 @@ JSON
         // A "No entry until..." block may show a tape line to students.
         $scene['houserules'] = [array_merge($rule, ['tape' => true])];
         $this->assertSame([], scene_validator::validate($scene));
+        // Let through once the student has completed a course activity (its course module id).
+        $scene['houserules'] = [array_merge($rule, ['until' => [['activity' => 1201], ['objective' => 'hc-visit-info']]])];
+        $this->assertSame([], scene_validator::validate($scene));
 
         $broken = [
             'a zone the room lacks' => ['zone' => 'z-9'],
@@ -376,6 +379,8 @@ JSON
             'a bad cut scene name' => ['reset' => ['show' => 'cutscene', 'cutscene' => 'Airport Thrown Out']],
             'a landing the room lacks' => ['reset' => ['landing' => 'spawn-nowhere']],
             'a tape that is not true or false' => ['tape' => 'yes'],
+            'an activity that is not a course module id' => ['until' => [['activity' => 'quiz1']]],
+            'an activity id of 0' => ['until' => [['activity' => 0]]],
         ];
         foreach ($broken as $case => $change) {
             $scene['houserules'] = [array_merge($rule, $change)];

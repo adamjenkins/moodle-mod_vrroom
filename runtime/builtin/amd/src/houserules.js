@@ -96,9 +96,11 @@ export const rulesOf = (doc) => (doc && Array.isArray(doc.houserules) ? doc.hous
  * @param {Object} rule A rule of rulesOf().
  * @param {Object[]} events The attempt's events in order ({verb, type, id}).
  * @param {Set<string>} completed Ids of the objectives completed now.
+ * @param {Set<number>|null} activities The course activities (course module ids) the student had completed when the room
+ *     loaded (the server's activity_gates, this course and this student only); a reset does not undo them.
  * @returns {{strikes: number, cleared: boolean, resets: number}}
  */
-export const ruleStatus = (rule, events, completed) => {
+export const ruleStatus = (rule, events, completed, activities = null) => {
     let strikes = 0;
     let resets = 0;
     let cleared = false;
@@ -123,9 +125,11 @@ export const ruleStatus = (rule, events, completed) => {
         }
     });
     const done = completed instanceof Set ? completed : new Set();
+    const finished = activities instanceof Set ? activities : new Set();
     const met = rule.until.some((c) => c && ((typeof c.ending === 'string' && used.has(c.ending))
         || (typeof c.object === 'string' && used.has(c.object))
-        || (typeof c.objective === 'string' && done.has(c.objective))));
+        || (typeof c.objective === 'string' && done.has(c.objective))
+        || (Number.isInteger(c.activity) && finished.has(c.activity))));
     return {strikes: strikes, cleared: cleared || met, resets: resets};
 };
 
@@ -213,7 +217,8 @@ export const nearestEnforcer = (rule, placeOf, p) => {
  * The house rules of the room a visitor is in.
  *
  * @param {Object} env What the viewer gives: rules() (the current room's rulesOf()), events() (the attempt's events),
- *     completed() (Set of completed objective ids), zone(id) (the zone or null), inside(zone, p) (whether p is in it),
+ *     completed() (Set of completed objective ids), activities() (optional: Set of completed course activity ids),
+ *     zone(id) (the zone or null), inside(zone, p) (whether p is in it),
  *     feet() ([x, y, z]), record(verb, ruleid), placeOf(characterid) ([x, y, z] or null), warn(rule, text, enforcerid)
  *     (show the warning), back(place) (step back with a fade, then turning to place.yaw), heading() (optional: the
  *     visitor's yaw in degrees), reset(rule) (show the reset and land; record() of the reset is done here first), now() (ms),
@@ -223,7 +228,8 @@ export const nearestEnforcer = (rule, placeOf, p) => {
 export const createHouseRules = (env) => {
     const last = new Map();
     let outside = null;
-    const statusOf = (rule) => ruleStatus(rule, env.events(), env.completed());
+    const statusOf = (rule) => ruleStatus(rule, env.events(), env.completed(),
+        typeof env.activities === 'function' ? env.activities() : null);
     // Stepped back to where they last stood outside, turned to the enforcer who says the warning (houserules: turnedBack).
     const stepOut = (rule, zone) => {
         const p = env.feet() || [0, 0, 0];

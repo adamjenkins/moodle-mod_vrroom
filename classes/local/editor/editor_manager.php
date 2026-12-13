@@ -192,6 +192,8 @@ final class editor_manager {
             'features' => ['logic' => true, 'questions' => true,
                 // Upload a room file (.vrpack) into this activity.
                 'packages' => has_capability('mod/vrroom:uploadpackage', $context)],
+            // The course's activities with completion tracking, for a house rule's "Allowed in after" (activity_gates).
+            'activities' => \mod_vrroom\local\scene\activity_gates::choices($cm),
             // The exhibits this activity may place (its own, then the site library's), for Add > Exhibit.
             'exhibits' => array_merge(
                 array_map(fn($row) => self::client_exhibit($row), package_store::exhibits((int)$vrroom->id)),
