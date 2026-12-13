@@ -402,6 +402,8 @@ export const createScreens = (THREE, env) => {
     };
     const onEscape = (e) => {
         if (e.key === 'Escape' && zoomed) {
+            // Used: the keyboard stays in the room (keycapture.js), and the room's fullscreen stays.
+            e.preventDefault();
             closeZoom();
         }
     };

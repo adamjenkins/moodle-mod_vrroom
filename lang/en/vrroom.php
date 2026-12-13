@@ -621,6 +621,7 @@ $string['level_raked_lecture_hall_stage'] = 'Stage';
 $string['level_raked_lecture_hall_walkway'] = 'Rear walkway';
 $string['level_restaurant_gallery'] = 'Dining gallery';
 $string['level_restaurant_ground'] = 'Dining room';
+$string['level_space_ecliptic'] = 'The ecliptic';
 $string['level_terrace_garden_lookout'] = 'Lookout tower';
 $string['level_terrace_garden_middle'] = 'Middle terrace';
 $string['level_terrace_garden_plaza'] = 'Plaza';

@@ -47,7 +47,8 @@ import {detect, createXr, createWristPanel} from 'vrroomruntime_builtin/xr';
 import {createXrInput} from 'vrroomruntime_builtin/xrinput';
 import {createXrPanels} from 'vrroomruntime_builtin/xrpanel';
 import {briefOf as liveFallbackBrief} from 'vrroomruntime_builtin/live/fallback';
-import {createStagebar} from 'vrroomruntime_builtin/stagebar';
+import {createStagebar, isStageFullscreen} from 'vrroomruntime_builtin/stagebar';
+import {createKeyCapture} from 'vrroomruntime_builtin/keycapture';
 import {createCoach} from 'vrroomruntime_builtin/coach';
 import {createRolePlay} from 'vrroomruntime_builtin/rolecard';
 import {createSlides} from 'vrroomruntime_builtin/slides';
@@ -2414,6 +2415,36 @@ const run = (p) => { // eslint-disable-line complexity
         view: () => (cutsceneview ? cutsceneview() : null),
     });
 
+    // The room keeps the keyboard once clicked into (keycapture.js): Space and Tab stay in the room, Escape or the hint's
+    // button gives it back. The course index and block drawers close when it does, without changing their saved state.
+    let keycapture = null;
+    const closeDrawers = () => {
+        window.require(['theme_boost/drawers'], (Drawers) => {
+            document.querySelectorAll('[data-region="fixed-drawer"].show').forEach((node) => {
+                const drawer = Drawers.getDrawerInstanceForNode(node);
+                if (drawer) {
+                    drawer.closeDrawer({focusOnOpenButton: false, updatePreferences: false});
+                }
+            });
+        }, (e) => Log.debug(e));
+    };
+    getStrings(['keycapturehint', 'keycaptureleave', 'keycaptureon', 'keycaptureoff']
+        .map((key) => ({key: key, component: 'vrroomruntime_builtin'})))
+        .then(([hint, leave, on, off]) => {
+            if (stopped) {
+                return undefined;
+            }
+            keycapture = createKeyCapture({
+                root: root, canvas: canvas, stage: stage,
+                strings: {hint: hint, leave: leave, on: on, off: off},
+                announce: (text) => announce(root, text),
+                busy: () => isStageFullscreen(root),
+                onCapture: closeDrawers,
+            });
+            // The course index and block drawers stay out of the room's way from the start.
+            closeDrawers();
+            return undefined;
+        }).catch((e) => Log.debug(e));
     // House rules (houserules.js): a zone not to walk into yet; warnings, a step back, then the reset (a fade, or the
     // rule's cut scene: cutscene.js).
     const hrwords = {};
@@ -3864,6 +3895,9 @@ const run = (p) => { // eslint-disable-line complexity
             // A driver leaving says so, as on a room change, while the live room is still there to tell.
             worldsync.leaveRoom();
             stopped = true;
+            if (keycapture) {
+                keycapture.dispose();
+            }
             p.setStopped();
             if (xr.mode) {
                 xr.exit();

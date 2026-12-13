@@ -2412,3 +2412,40 @@ html.vrroom-noscroll body {
         transition: none;
     }
 }
+
+/* The room has the keyboard (keycapture.js): how to give it back, bottom left; it fades after a while and comes back
+   on hover or focus. */
+.vrroom-keycapture {
+    position: absolute;
+    left: 0.75rem;
+    bottom: 0.75rem;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.25rem 0.25rem 0.25rem 0.75rem;
+    border-radius: 999px;
+    background: rgba(33, 37, 41, 0.85);
+    color: #fff;
+    font-size: 0.875rem;
+    transition: opacity 0.6s;
+}
+
+.vrroom-keycapture[hidden] {
+    display: none;
+}
+
+.vrroom-keycapture.vrroom-keycapture-faded {
+    opacity: 0.45;
+}
+
+.vrroom-keycapture.vrroom-keycapture-faded:hover,
+.vrroom-keycapture.vrroom-keycapture-faded:focus-within {
+    opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .vrroom-keycapture {
+        transition: none;
+    }
+}
