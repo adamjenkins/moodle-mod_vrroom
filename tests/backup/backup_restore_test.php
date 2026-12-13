@@ -165,6 +165,8 @@ final class backup_restore_test extends \advanced_testcase {
         $this->resetAfterTest();
         $this->setAdminUser();
         [$course, $vrroom, $cm, $question, $student, $attempt] = $this->create_setup();
+        // The student's own time pressure (a user override), set by the admin.
+        \mod_vrroom\local\attempt\overrides::set((int)$vrroom->id, (int)$student->id, 50);
 
         $newcourseid = $this->backup_and_restore($course, $cm, true);
         [$new, $newcm] = $this->get_restored($newcourseid);
@@ -240,6 +242,12 @@ final class backup_restore_test extends \advanced_testcase {
             array_column($newevents, 'statementid')
         ));
 
+        // The user override came across for the same student, with who set it.
+        $override = \mod_vrroom\local\attempt\overrides::get((int)$new->id, (int)$student->id);
+        $this->assertNotNull($override);
+        $this->assertSame(50, (int)$override->timepressure);
+        $this->assertEquals(get_admin()->id, $override->usermodified);
+
         // A replay of the restored attempt gives the same score.
         $this->assertEqualsWithDelta((float)$attempt->score, (float)$newattempt->score, 1e-6);
         $restoredresult = \mod_vrroom\local\attempt\attempt_manager::evaluate($newattempt);
@@ -253,7 +261,8 @@ final class backup_restore_test extends \advanced_testcase {
         global $DB;
         $this->resetAfterTest();
         $this->setAdminUser();
-        [$course, $vrroom, $cm] = $this->create_setup();
+        [$course, $vrroom, $cm, , $student] = $this->create_setup();
+        \mod_vrroom\local\attempt\overrides::set((int)$vrroom->id, (int)$student->id, 0);
 
         $newcourseid = $this->backup_and_restore($course, $cm, false);
         [$new, $newcm] = $this->get_restored($newcourseid);
@@ -261,6 +270,7 @@ final class backup_restore_test extends \advanced_testcase {
         $this->assertSame($vrroom->graphjson, $new->graphjson);
         $this->assertEquals(1, $DB->count_records('vrroom_slots', ['vrroomid' => $new->id]));
         $this->assertEquals(0, $DB->count_records('vrroom_attempts', ['vrroomid' => $new->id]));
+        $this->assertEquals(0, $DB->count_records('vrroom_overrides', ['vrroomid' => $new->id]));
         $this->assertEquals(0, $DB->count_records(
             'question_usages',
             ['component' => 'mod_vrroom', 'contextid' => \context_module::instance($newcm->id)->id]

@@ -413,6 +413,17 @@ function vrroom_extend_settings_navigation(settings_navigation $settings, naviga
             new pix_icon('i/report', '')
         ));
     }
+    // Students' own settings in place of the activity's (user overrides, as a quiz's).
+    if (has_capability('mod/vrroom:manageoverrides', $cm->context)) {
+        $node->add_node(navigation_node::create(
+            get_string('overrides', 'vrroom'),
+            new moodle_url('/mod/vrroom/overrides.php', ['id' => $cm->id]),
+            navigation_node::TYPE_SETTING,
+            null,
+            'mod_vrroom_overrides',
+            new pix_icon('i/user', '')
+        ));
+    }
     // What people in its live rooms reported about others (the person menu's Report).
     if (has_capability('mod/vrroom:moderate', $cm->context)) {
         $node->add_node(navigation_node::create(

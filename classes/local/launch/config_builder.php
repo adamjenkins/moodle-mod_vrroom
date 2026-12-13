@@ -143,6 +143,9 @@ final class config_builder {
                 'mode' => $evaluatoroptions['retry'] ? mode::RETRY : mode::ONCE,
                 'retrypenalty' => $evaluatoroptions['retrypenalty'],
             ],
+            // How fast the room's meters run down for this user (0..1): their override, else the activity's, as the
+            // server's evaluation of the attempt applies it.
+            'timepressure' => \mod_vrroom\local\attempt\overrides::effective_timepressure($vrroom, (int)$user->id) / 100.0,
             'look' => scene_formatter::look($user),
             // Slide decks on the rooms' screens, by screen slot name (deck_manager::describe()), and who may page
             // them in a live room.

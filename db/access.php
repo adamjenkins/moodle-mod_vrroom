@@ -93,6 +93,16 @@ $capabilities = [
         ],
     ],
 
+    // Set one student's time pressure in place of the activity's (user overrides, as a quiz's).
+    'mod/vrroom:manageoverrides' => [
+        'captype' => 'write',
+        'contextlevel' => CONTEXT_MODULE,
+        'archetypes' => [
+            'editingteacher' => CAP_ALLOW,
+            'manager' => CAP_ALLOW,
+        ],
+    ],
+
     'mod/vrroom:present' => [
         'captype' => 'write',
         'contextlevel' => CONTEXT_MODULE,

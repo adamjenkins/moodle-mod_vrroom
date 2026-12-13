@@ -126,4 +126,27 @@ final class upgrade_test extends \advanced_testcase {
         $this->assertSame([null, null], array_values($related));
         $this->assertGreaterThanOrEqual(2026121301, (int)get_config('mod_vrroom', 'version'));
     }
+
+    /**
+     * 2026121302 adds the user overrides table, with one override per student and activity.
+     */
+    public function test_user_overrides_table_added(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $module = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id]);
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $dbman = $DB->get_manager();
+        // As the database stood before the step.
+        $dbman->drop_table(new \xmldb_table('vrroom_overrides'));
+        set_config('version', 2026121301, 'mod_vrroom');
+
+        $this->assertTrue(xmldb_vrroom_upgrade(2026121301));
+
+        $this->assertTrue($dbman->table_exists('vrroom_overrides'));
+        \mod_vrroom\local\attempt\overrides::set((int)$module->id, (int)$student->id, 50);
+        $this->expectException(\dml_write_exception::class);
+        $DB->insert_record('vrroom_overrides', (object)['vrroomid' => $module->id, 'userid' => $student->id,
+            'timepressure' => 0]);
+    }
 }

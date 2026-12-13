@@ -401,6 +401,8 @@ final class instance_manager {
         $DB->delete_records('vrroom_packages', ['vrroomid' => $vrroom->id]);
         // Reports made in its live rooms.
         $DB->delete_records('vrroom_reports', ['vrroomid' => $vrroom->id]);
+        // Its students' own settings (user overrides).
+        $DB->delete_records('vrroom_overrides', ['vrroomid' => $vrroom->id]);
         \mod_vrroom\local\scene\environment_registry::reset_caches();
         $DB->delete_records('vrroom_graphs', ['vrroomid' => $vrroom->id]);
         $DB->delete_records('vrroom', ['id' => $vrroom->id]);

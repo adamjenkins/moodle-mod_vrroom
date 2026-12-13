@@ -107,6 +107,13 @@ class provider implements
             'handled' => 'privacy:metadata:vrroom_reports:handled',
         ], 'privacy:metadata:vrroom_reports');
 
+        $collection->add_database_table('vrroom_overrides', [
+            'userid' => 'privacy:metadata:vrroom_overrides:userid',
+            'timepressure' => 'privacy:metadata:vrroom_overrides:timepressure',
+            'usermodified' => 'privacy:metadata:vrroom_overrides:usermodified',
+            'timemodified' => 'privacy:metadata:vrroom_overrides:timemodified',
+        ], 'privacy:metadata:vrroom_overrides');
+
         $collection->add_subsystem_link('core_question', [], 'privacy:metadata:core_question');
         $collection->add_subsystem_link('core_xapi', [], 'privacy:metadata:core_xapi');
 
@@ -164,6 +171,15 @@ class provider implements
                  WHERE r.reporterid = :reporterid OR r.reportedid = :reportedid";
         $contextlist->add_from_sql($sql, ['contextlevel' => CONTEXT_MODULE, 'modname' => 'vrroom', 'reporterid' => $userid,
             'reportedid' => $userid]);
+        // The user's own settings (a user override), or overrides they set as a teacher.
+        $sql = "SELECT ctx.id
+                  FROM {context} ctx
+                  JOIN {course_modules} cm ON cm.id = ctx.instanceid AND ctx.contextlevel = :contextlevel
+                  JOIN {modules} m ON m.id = cm.module AND m.name = :modname
+                  JOIN {vrroom_overrides} o ON o.vrroomid = cm.instance
+                 WHERE o.userid = :userid OR o.usermodified = :usermodified";
+        $contextlist->add_from_sql($sql, ['contextlevel' => CONTEXT_MODULE, 'modname' => 'vrroom', 'userid' => $userid,
+            'usermodified' => $userid]);
         if ($DB->record_exists('vrroom_packages', ['vrroomid' => 0, 'userid' => $userid])) {
             $contextlist->add_system_context();
         }
@@ -209,6 +225,14 @@ class provider implements
                  WHERE cm.id = :cmid AND p.userid > 0";
         $userlist->add_from_sql('userid', $sql, ['modname' => 'vrroom', 'cmid' => $context->instanceid]);
 
+        foreach (['userid', 'usermodified'] as $field) {
+            $sql = "SELECT o.{$field}
+                      FROM {course_modules} cm
+                      JOIN {modules} m ON m.id = cm.module AND m.name = :modname
+                      JOIN {vrroom_overrides} o ON o.vrroomid = cm.instance
+                     WHERE cm.id = :cmid AND o.{$field} > 0";
+            $userlist->add_from_sql($field, $sql, ['modname' => 'vrroom', 'cmid' => $context->instanceid]);
+        }
         foreach (['reporterid', 'reportedid'] as $field) {
             $sql = "SELECT r.{$field}
                       FROM {course_modules} cm
@@ -285,6 +309,14 @@ class provider implements
 
             self::export_packages($context, $vrroomid, $userid);
             self::export_reports($context, $vrroomid, $userid);
+            $override = $DB->get_record('vrroom_overrides', ['vrroomid' => $vrroomid, 'userid' => $userid]);
+            if ($override) {
+                $pressure = \mod_vrroom\local\attempt\mechanics::clean_timepressure($override->timepressure);
+                writer::with_context($context)->export_data([get_string('privacy:override', self::COMPONENT)], (object)[
+                    'timepressure' => \mod_vrroom\local\attempt\mechanics::timepressure_options()[$pressure],
+                    'timemodified' => transform::datetime($override->timemodified),
+                ]);
+            }
             $decks = $DB->get_records('vrroom_decks', ['vrroomid' => $vrroomid, 'userid' => $userid], 'screen ASC');
             if ($decks) {
                 writer::with_context($context)->export_data([get_string('privacy:decks', self::COMPONENT)], (object)[
@@ -413,6 +445,7 @@ class provider implements
         }
         self::delete_attempts($vrroomid, null);
         $DB->delete_records('vrroom_reports', ['vrroomid' => $vrroomid]);
+        $DB->delete_records('vrroom_overrides', ['vrroomid' => $vrroomid]);
         \core_xapi\privacy\provider::delete_states_for_all_users($context, self::COMPONENT);
         self::forget_deck_uploaders($vrroomid, null);
     }
@@ -436,6 +469,7 @@ class provider implements
             }
             self::delete_attempts($vrroomid, [$userid]);
             self::delete_reports($vrroomid, [$userid]);
+            self::delete_overrides($vrroomid, [$userid]);
             self::forget_deck_uploaders($vrroomid, [$userid]);
             // Scoped to this context: the state item id is the module context id.
             \core_xapi\privacy\provider::delete_states_for_user($contextlist, self::COMPONENT, (int)$context->id);
@@ -464,8 +498,34 @@ class provider implements
         }
         self::delete_attempts($vrroomid, $userids);
         self::delete_reports($vrroomid, $userids);
+        self::delete_overrides($vrroomid, $userids);
         self::forget_deck_uploaders($vrroomid, $userids);
         \core_xapi\privacy\provider::delete_states_for_userlist($userlist, (int)$context->id);
+    }
+
+    /**
+     * Delete some students' own settings (user overrides) in an activity, and forget them as the teacher who set others
+     * (the student keeps their setting).
+     *
+     * @param int $vrroomid the activity
+     * @param int[] $userids the users
+     * @return void
+     */
+    private static function delete_overrides(int $vrroomid, array $userids): void {
+        global $DB;
+        [$in, $params] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED, 'ov');
+        $DB->delete_records_select(
+            'vrroom_overrides',
+            "vrroomid = :vrroomid AND userid {$in}",
+            ['vrroomid' => $vrroomid] + $params
+        );
+        $DB->set_field_select(
+            'vrroom_overrides',
+            'usermodified',
+            0,
+            "vrroomid = :vrroomid AND usermodified {$in}",
+            ['vrroomid' => $vrroomid] + $params
+        );
     }
 
     /**

@@ -127,7 +127,7 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $collection = provider::get_metadata(new collection('mod_vrroom'));
         $names = array_map(fn($item) => $item->get_name(), $collection->get_collection());
         $this->assertEqualsCanonicalizing(['vrroom_attempts', 'vrroom_events', 'vrroom_decks', 'vrroom_packages', 'vrroom_reports',
-            'core_question', 'core_xapi',
+            'vrroom_overrides', 'core_question', 'core_xapi',
             'mod_vrroom_controlsseen', 'mod_vrroom_invertx', 'mod_vrroom_inverty', 'mod_vrroom_locky',
             'mod_vrroom_movement'], $names);
 
@@ -152,6 +152,10 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $this->assertEqualsCanonicalizing(
             ['reporterid', 'reportedid', 'reason', 'timecreated', 'handled'],
             array_keys($fields['vrroom_reports'])
+        );
+        $this->assertEqualsCanonicalizing(
+            ['userid', 'timepressure', 'usermodified', 'timemodified'],
+            array_keys($fields['vrroom_overrides'])
         );
 
         // Every string exists.
@@ -409,5 +413,48 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         provider::delete_data_for_all_users_in_context($this->context);
         $this->assertSame(0, $DB->count_records('vrroom_reports'));
         $this->assertNotEmpty($teacher);
+    }
+
+    /**
+     * User overrides: the student's export has their own time pressure; deleting the student deletes it; deleting the
+     * teacher who set it forgets them and keeps the student's setting; deleting the activity's data deletes them all.
+     */
+    public function test_overrides(): void {
+        global $DB;
+        $teacher = $this->getDataGenerator()->create_and_enrol($this->course, 'editingteacher');
+        $this->setUser($teacher);
+        $vrroomid = (int)$this->vrroom->id;
+        \mod_vrroom\local\attempt\overrides::set($vrroomid, (int)$this->students[1]->id, 50);
+        \mod_vrroom\local\attempt\overrides::set($vrroomid, (int)$this->students[2]->id, 0);
+        $this->setUser(null);
+
+        foreach ([$this->students[1], $teacher] as $user) {
+            $this->assertContains(
+                (int)$this->context->id,
+                array_map('intval', provider::get_contexts_for_userid((int)$user->id)->get_contextids())
+            );
+        }
+        $userlist = new \core_privacy\local\request\userlist($this->context, 'mod_vrroom');
+        provider::get_users_in_context($userlist);
+        $this->assertContains((int)$teacher->id, array_map('intval', $userlist->get_userids()));
+        $this->assertContains((int)$this->students[2]->id, array_map('intval', $userlist->get_userids()));
+
+        provider::export_user_data(new approved_contextlist($this->students[1], 'mod_vrroom', [$this->context->id]));
+        $mine = writer::with_context($this->context)->get_data([get_string('privacy:override', 'mod_vrroom')]);
+        $this->assertSame(get_string('timepressure_half', 'mod_vrroom'), $mine->timepressure);
+
+        provider::delete_data_for_user(new approved_contextlist($this->students[1], 'mod_vrroom', [$this->context->id]));
+        $this->assertFalse($DB->record_exists('vrroom_overrides', ['userid' => $this->students[1]->id]));
+        provider::delete_data_for_users(new \core_privacy\local\request\approved_userlist(
+            $this->context,
+            'mod_vrroom',
+            [(int)$teacher->id]
+        ));
+        $kept = $DB->get_record('vrroom_overrides', ['userid' => $this->students[2]->id], '*', MUST_EXIST);
+        $this->assertSame(0, (int)$kept->usermodified);
+        $this->assertSame(0, (int)$kept->timepressure);
+
+        provider::delete_data_for_all_users_in_context($this->context);
+        $this->assertSame(0, $DB->count_records('vrroom_overrides'));
     }
 }

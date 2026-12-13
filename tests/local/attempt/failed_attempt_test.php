@@ -186,6 +186,40 @@ final class failed_attempt_test extends \advanced_testcase {
     }
 
     /**
+     * A user override: the activity runs at full time pressure, one student's override switches it off. Their fire
+     * never goes out and their attempt never fails, in the server's re-derivation and in what their room is launched
+     * with; another student's goes out at the activity's pressure; deleting the override brings it back.
+     */
+    public function test_user_override_time_pressure(): void {
+        $fx = $this->setup_campfire();
+        overrides::set((int)$fx->vrroom->id, (int)$fx->student->id, 0);
+        $attempt = $this->start($fx, 600);
+        $result = attempt_manager::recompute($attempt);
+        $this->assertNull($result->failed);
+        $this->assertEqualsWithDelta(60.0, $result->meters['fire'], 1e-6);
+        $this->assertSame(0.0, attempt_manager::evaluator_options($attempt)['timepressure']);
+        $config = \mod_vrroom\local\launch\config_builder::build(
+            $fx->cm,
+            \context_module::instance($fx->cm->id),
+            $fx->vrroom,
+            $attempt,
+            $fx->student
+        );
+        $this->assertSame(0.0, $config['timepressure']);
+
+        $other = $this->getDataGenerator()->create_and_enrol($fx->course, 'student');
+        $this->assertSame(100, overrides::effective_timepressure($fx->vrroom, (int)$other->id));
+        $fx->student = $other;
+        $theirs = $this->start($fx, 600);
+        $this->assertNotNull(attempt_manager::recompute($theirs)->failed);
+
+        overrides::set((int)$fx->vrroom->id, (int)$other->id, 'nonsense');
+        $this->assertSame(100, (int)overrides::get((int)$fx->vrroom->id, (int)$other->id)->timepressure);
+        overrides::delete((int)$fx->vrroom->id, (int)$attempt->userid);
+        $this->assertSame(1.0, attempt_manager::evaluator_options($attempt)['timepressure']);
+    }
+
+    /**
      * Graded with what its tasks earned: the failed attempt keeps the match's half.
      */
     public function test_failed_attempt_graded_with_what_it_earned(): void {

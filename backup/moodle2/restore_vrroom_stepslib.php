@@ -81,6 +81,7 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
             $paths[] = $attempt;
             $this->add_question_usages($attempt, $paths);
             $paths[] = new restore_path_element('vrroom_event', '/activity/vrroom/attempts/attempt/events/event');
+            $paths[] = new restore_path_element('vrroom_override', '/activity/vrroom/overrides/override');
         }
 
         return $this->prepare_activity_structure($paths);
@@ -396,6 +397,28 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
                 && \mod_vrroom\local\questions\bank::validate_entry($entryid, (int)$this->get_courseid()) === null;
         }
         return $this->usableentries[$entryid] ? $entryid : 0;
+    }
+
+    /**
+     * Restore a student's own settings (a user override): for a student restored with the course, once per student,
+     * its time pressure cleaned as the form cleans it.
+     *
+     * @param array|stdClass $data element data
+     * @return void
+     */
+    protected function process_vrroom_override($data) {
+        global $DB;
+        $data = (object)$data;
+        $data->vrroomid = $this->get_new_parentid('vrroom');
+        $data->userid = (int)$this->get_mappingid('user', (int)($data->userid ?? 0), 0);
+        if (!$data->userid || $DB->record_exists('vrroom_overrides', ['vrroomid' => $data->vrroomid, 'userid' => $data->userid])) {
+            return;
+        }
+        $data->usermodified = (int)$this->get_mappingid('user', (int)($data->usermodified ?? 0), 0);
+        $data->timepressure = \mod_vrroom\local\attempt\mechanics::clean_timepressure($data->timepressure ?? null);
+        $data->timemodified = (int)($data->timemodified ?? 0);
+        unset($data->id);
+        $DB->insert_record('vrroom_overrides', $data);
     }
 
     /**

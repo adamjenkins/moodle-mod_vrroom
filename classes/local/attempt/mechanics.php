@@ -102,7 +102,8 @@ final class mechanics {
     }
 
     /**
-     * The evaluator's options for an attempt's meters: the time pressure, and the time it is evaluated up to.
+     * The evaluator's options for an attempt's meters: the time pressure (the attempt's student's), and the time it is
+     * evaluated up to.
      *
      * @param \stdClass $vrroom The activity row.
      * @param \stdClass $attempt The attempt row.
@@ -112,7 +113,8 @@ final class mechanics {
     public static function evaluator_options(\stdClass $vrroom, \stdClass $attempt, ?int $timenow = null): array {
         $end = $timenow ?? ((int)($attempt->timefinish ?? 0) > 0 ? (int)$attempt->timefinish : time());
         return [
-            'timepressure' => self::clean_timepressure($vrroom->timepressure ?? null) / 100,
+            // The student's own time pressure when a teacher set one (overrides), else the activity's.
+            'timepressure' => overrides::effective_timepressure($vrroom, (int)($attempt->userid ?? 0)) / 100.0,
             'now' => (float)max(0, $end - (int)($attempt->timestart ?? 0)),
         ];
     }

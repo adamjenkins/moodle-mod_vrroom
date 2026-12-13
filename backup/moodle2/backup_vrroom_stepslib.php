@@ -85,6 +85,9 @@ class backup_vrroom_activity_structure_step extends backup_questions_activity_st
         // and the restored attempt exists (it is inserted with its new usage id) before them.
         $this->add_question_usages($attempt, 'uniqueid');
 
+        $overrides = new backup_nested_element('overrides');
+        $override = new backup_nested_element('override', ['id'], ['userid', 'timepressure', 'usermodified', 'timemodified']);
+
         $events = new backup_nested_element('events');
         $event = new backup_nested_element('event', ['id'], [
             'statementid', 'verb', 'objecttype', 'sceneid', 'objectid', 'relatedid', 'resultjson',
@@ -104,6 +107,8 @@ class backup_vrroom_activity_structure_step extends backup_questions_activity_st
         $packages->add_child($package);
         $vrroom->add_child($attempts);
         $attempts->add_child($attempt);
+        $vrroom->add_child($overrides);
+        $overrides->add_child($override);
         $attempt->add_child($events);
         $events->add_child($event);
 
@@ -120,10 +125,14 @@ class backup_vrroom_activity_structure_step extends backup_questions_activity_st
             $attempt->set_source_table('vrroom_attempts', ['vrroomid' => backup::VAR_PARENTID], 'id ASC');
             $attempt->set_source_alias('attempt', 'attemptnum');
             $event->set_source_table('vrroom_events', ['attemptid' => backup::VAR_PARENTID], 'id ASC');
+            // Students' own settings (user overrides): user data, as a quiz's user overrides are.
+            $override->set_source_table('vrroom_overrides', ['vrroomid' => backup::VAR_PARENTID], 'id ASC');
         }
 
         // Id annotations.
         $attempt->annotate_ids('user', 'userid');
+        $override->annotate_ids('user', 'userid');
+        $override->annotate_ids('user', 'usermodified');
         $deck->annotate_ids('user', 'userid');
         $package->annotate_ids('user', 'userid');
 

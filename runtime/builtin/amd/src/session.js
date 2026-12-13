@@ -163,9 +163,14 @@ class Session {
         this.timer = null;
         this.timeupsent = false;
         this.setServerState(config.state || null, !!config.state);
-        // The activity's question mode, as the server's evaluator applies it.
+        // The activity's question mode, and how fast its meters run down for this student (their override, else the
+        // activity's time pressure), as the server's evaluator applies them.
         const questionmode = config.questionmode || {};
         this.evaluatoroptions = {retry: questionmode.mode === 'retry', retrypenalty: Number(questionmode.retrypenalty) || 0};
+        const pressure = Number(config.timepressure);
+        if (config.timepressure !== undefined && config.timepressure !== null && Number.isFinite(pressure)) {
+            this.evaluatoroptions.timepressure = Math.max(0, Math.min(1, pressure));
+        }
         this.local = evaluate(this.graph, this.allEvents(), this.evaluatoroptions);
         this.effectsseen = this.local.effects.length;
         this.view = this.buildView();

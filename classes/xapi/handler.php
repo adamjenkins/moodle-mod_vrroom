@@ -22,6 +22,7 @@ use core_xapi\xapi_exception;
 use mod_vrroom\event\statement_recorded;
 use mod_vrroom\local\attempt\attempt_manager;
 use mod_vrroom\local\attempt\event_store;
+use mod_vrroom\local\attempt\overrides;
 use mod_vrroom\local\graph\evaluator;
 use mod_vrroom\local\instance_manager;
 use mod_vrroom\local\packages\exhibit_view;
@@ -63,8 +64,11 @@ class handler extends \core_xapi\handler {
     /** @var array Per-batch cache: vrroom id => activity data. */
     private array $activities = [];
 
-    /** @var array Per-batch cache: "vrroomid:version" => evaluator. */
+    /** @var array Per-batch cache: "vrroomid:version:timepressure" => evaluator. */
     private array $evaluators = [];
+
+    /** @var int[] Per-batch cache: attempt id => its student's time pressure, per cent (overrides). */
+    private array $pressures = [];
 
     /** @var array Per-batch cache: attempt id => §4.4.1 events so far. */
     private array $events = [];
@@ -241,7 +245,7 @@ class handler extends \core_xapi\handler {
         if (!isset($this->events[$attemptid])) {
             $this->events[$attemptid] = event_store::get_events($attemptid);
         }
-        $evaluator = $this->get_evaluator((int)$attempt->vrroomid, (int)$attempt->graphversion);
+        $evaluator = $this->get_evaluator($attempt);
         if ($evaluator->classify($this->events[$attemptid], $event) === evaluator::STATUS_LOCKED) {
             return false;
         }
@@ -537,16 +541,24 @@ class handler extends \core_xapi\handler {
     /**
      * Evaluator for a graph version (cached per batch).
      *
-     * @param int $vrroomid
-     * @param int $version
+     * @param \stdClass $attempt The attempt: its activity, graph version and student (whose time pressure the meters run
+     *     down at, overrides).
      * @return evaluator
      */
-    private function get_evaluator(int $vrroomid, int $version): evaluator {
-        $key = $vrroomid . ':' . $version;
+    private function get_evaluator(\stdClass $attempt): evaluator {
+        global $DB;
+        $vrroomid = (int)$attempt->vrroomid;
+        $version = (int)$attempt->graphversion;
+        if (!isset($this->pressures[(int)$attempt->id])) {
+            $vrroom = $DB->get_record('vrroom', ['id' => $vrroomid], 'id, timepressure') ?: (object)[];
+            $this->pressures[(int)$attempt->id] = overrides::effective_timepressure($vrroom, (int)$attempt->userid);
+        }
+        $pressure = $this->pressures[(int)$attempt->id];
+        $key = $vrroomid . ':' . $version . ':' . $pressure;
         if (!isset($this->evaluators[$key])) {
             $this->evaluators[$key] = new evaluator(
                 instance_manager::get_graph($vrroomid, $version),
-                mode::evaluator_options_for($vrroomid)
+                mode::evaluator_options_for($vrroomid) + ['timepressure' => $pressure / 100.0]
             );
         }
         return $this->evaluators[$key];

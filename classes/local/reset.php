@@ -35,6 +35,9 @@ final class reset {
     /** @var string Name of the reset form checkbox. */
     public const FIELD_ATTEMPTS = 'reset_vrroom_attempts';
 
+    /** @var string Name of the reset form checkbox for the user overrides (as a quiz's). */
+    public const FIELD_OVERRIDES = 'reset_vrroom_user_overrides';
+
     /**
      * Add the VR room elements to the course reset form.
      *
@@ -44,6 +47,7 @@ final class reset {
     public static function course_form_definition(\MoodleQuickForm $mform): void {
         $mform->addElement('header', 'vrroomheader', get_string('modulenameplural', 'mod_vrroom'));
         $mform->addElement('advcheckbox', self::FIELD_ATTEMPTS, get_string('resetattempts', 'mod_vrroom'));
+        $mform->addElement('advcheckbox', self::FIELD_OVERRIDES, get_string('resetoverrides', 'mod_vrroom'));
     }
 
     /**
@@ -53,7 +57,7 @@ final class reset {
      * @return array element name => default
      */
     public static function course_form_defaults(\stdClass $course): array {
-        return [self::FIELD_ATTEMPTS => 1];
+        return [self::FIELD_ATTEMPTS => 1, self::FIELD_OVERRIDES => 1];
     }
 
     /**
@@ -77,6 +81,16 @@ final class reset {
     public static function reset_userdata(\stdClass $data): array {
         global $DB;
         $status = [];
+        if (!empty($data->{self::FIELD_OVERRIDES})) {
+            foreach (self::get_instances((int)$data->courseid) as $vrroom) {
+                $DB->delete_records('vrroom_overrides', ['vrroomid' => $vrroom->id]);
+            }
+            $status[] = [
+                'component' => get_string('modulenameplural', 'mod_vrroom'),
+                'item' => get_string('overridesdeleted', 'mod_vrroom'),
+                'error' => false,
+            ];
+        }
         if (empty($data->{self::FIELD_ATTEMPTS})) {
             return $status;
         }
