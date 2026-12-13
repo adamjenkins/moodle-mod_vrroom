@@ -1735,7 +1735,8 @@ final class editor_manager {
      * places, behind a counter, first), with their position and yaw.
      *
      * @param array $def environment definition
-     * @return array list of ['spot' (roleplay:<name>:<a|b> or seat:<name>), 'label', 'position', 'yaw', 'staff', 'role']
+     * @return array list of ['spot' (roleplay:<name>:<a|b> or seat:<name>), 'label', 'position', 'yaw', 'staff', 'role',
+     *     'place']
      */
     private static function character_spots(array $def): array {
         $spots = [];
@@ -1747,13 +1748,16 @@ final class editor_manager {
                 $spots[] = ['spot' => "roleplay:{$pair['name']}:{$side}", 'label' => "{$pair['name']} ({$side})",
                     'position' => $pair[$side]['position'], 'yaw' => (float)$pair[$side]['yaw'],
                     'staff' => !empty($pair[$side]['staff']),
-                    // The role taken on this side (roles[0] for a, roles[1] for b), for the house rules' list.
-                    'role' => (string)($pair['roles'][$side === 'a' ? 0 : 1]['name'] ?? '')];
+                    // The role taken on this side (roles[0] for a, roles[1] for b) and the room's name for the place
+                    // (the pair's label), for the house rules' list.
+                    'role' => (string)($pair['roles'][$side === 'a' ? 0 : 1]['name'] ?? ''),
+                    'place' => (string)($pair['label'] ?? '')];
             }
         }
         foreach ($def['seats'] ?? [] as $seat) {
             $spots[] = ['spot' => "seat:{$seat['name']}", 'label' => $seat['name'], 'position' => $seat['position'],
-                'yaw' => (float)$seat['yaw'], 'staff' => !empty($seat['staff']), 'role' => ''];
+                'yaw' => (float)$seat['yaw'], 'staff' => !empty($seat['staff']), 'role' => '',
+                'place' => ''];
         }
         usort($spots, fn($a, $b) => [(int)!$a['staff'], $a['label']] <=> [(int)!$b['staff'], $b['label']]);
         return $spots;

@@ -908,3 +908,10 @@ test('the airport cut scene at 60 fps: no snap turns, the guards face the way th
 test('the airport cut scene at an uneven 12-25 fps (a slow machine): the same', async() => {
     assert.deepEqual(await turnsInTheAirportScene([83, 40, 61, 47, 79, 52, 44, 70]), []);
 });
+
+test('a role-play spot is named by the room\'s own label for the place when it has one', () => {
+    const spots = [{spot: 'roleplay:checkin:b', pair: 'checkin', side: 'b', role: 'Check-in agent', place: 'Check-in desk'}];
+    const words = {roleplay: 'Role-play at {$a->place}: the {$a->role}\'s side'};
+    assert.deepEqual(clearersOf({}, spots, [], 'Task {$a}', [], '{$a}', words).map((c) => c.label),
+        ['Role-play at Check-in desk: the Check-in agent\'s side']);
+});

@@ -253,8 +253,10 @@ export const clearersOf = (scene, spots, objectives = [], untitled = 'Task {$a}'
     (spots || []).filter((s) => String(s.spot).startsWith('roleplay:')).forEach((s) => {
         const [, pair = '', side = ''] = String(s.spot).split(':');
         const role = typeof s.role === 'string' ? s.role.trim() : '';
-        const label = role ? fill(words.roleplay || '{$a->place}: {$a->role}', {place: readable(pair), role: role})
-            : fill(words.roleplayside || '{$a->place}, side {$a->side}', {place: readable(pair), side: side.toUpperCase()});
+        // The room's own name for the place (its pair's label), else its id as words.
+        const place = typeof s.place === 'string' && s.place.trim() ? s.place.trim() : readable(pair);
+        const label = role ? fill(words.roleplay || '{$a->place}: {$a->role}', {place: place, role: role})
+            : fill(words.roleplayside || '{$a->place}, side {$a->side}', {place: place, side: side.toUpperCase()});
         list.push({key: `cleared:${s.spot}`, condition: {cleared: s.spot}, kind: 'cleared', label: label});
     });
     return list;
@@ -330,8 +332,11 @@ export const init = (region, model, context, deps) => {
         const def = defOf(scene);
         const spots = def && Array.isArray(def.spots) ? def.spots : [];
         if (Array.isArray(scene.roleplaces)) {
+            // The activity's own copy keeps the room's name for each place (the room's spot of the same pair).
+            const placeOf = (pair) => (spots.find((s) => String(s.spot).startsWith(`roleplay:${pair}:`)) || {}).place || '';
             return scene.roleplaces.filter((p) => p && p.pair && p.side)
-                .map((p) => ({spot: `roleplay:${p.pair}:${p.side}`, label: `${p.pair} (${p.side})`, role: p.name || ''}));
+                .map((p) => ({spot: `roleplay:${p.pair}:${p.side}`, label: `${p.pair} (${p.side})`, role: p.name || '',
+                    place: placeOf(p.pair)}));
         }
         return spots;
     };
