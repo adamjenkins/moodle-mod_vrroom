@@ -2449,3 +2449,13 @@ html.vrroom-noscroll body {
         transition: none;
     }
 }
+
+/* A cut scene plays like a film (cutscene.js): the room's buttons, hints, notices and progress stay out of it. */
+.vrroom-stage.vrroom-cutscene .vrroom-hud,
+.vrroom-stage.vrroom-cutscene .vrroom-notices,
+.vrroom-stage.vrroom-cutscene .vrroom-progress,
+.vrroom-stage.vrroom-cutscene .vrroom-nextarrow,
+.vrroom-stage.vrroom-cutscene .vrroom-keycapture,
+.vrroom-stage.vrroom-cutscene .vrroom-coach {
+    visibility: hidden;
+}

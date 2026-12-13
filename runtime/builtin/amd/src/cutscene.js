@@ -38,15 +38,34 @@ export const SKIP_AFTER = 1000;
 /** @var {number} Standing eye height above the feet (m), as the viewer's EYE. */
 const EYE = 1.6;
 
-/** @var {number} How far beside the visitor a guard holds their arm (m). */
+/** @var {number} How far beside the visitor a guard holds their arm (m), as the avatar's ACTIONS.heldwalk.beside. */
 const BESIDE = 0.5;
 
+/** @var {number} When a shove starts to move the one shoved (ms), as the avatar's ACTIONS.shove.contact. */
+const CONTACT = 300;
+
+/** @var {number} How far a stumble carries the visitor (m) and over how long (ms), as ACTIONS.stumble. */
+const STUMBLE = Object.freeze({travel: 1.0, lurch: 850});
+
+/** @var {number} How far the guards walk the visitor towards the doors in the hall at most (m). */
+const HALL_WALK = 2.0;
+
+/** @var {number[]} Where the walk out begins and ends, along the way out from the doorway (m: inside < 0 < outside). */
+const WALK_OUT = Object.freeze([-2.4, 0.4]);
+
+/** @var {number} How long the three stand still at the doors before the shove (ms). */
+const HALT = 300;
+
+/** @var {number} Where the guards go back to inside the doorway (m). */
+const BACK_INSIDE = 1.4;
+
 /**
- * The airport scene's beats (ms from the start).
+ * The airport scene's beats (ms from the start): the guards take the visitor's arms (grab), walk them towards the
+ * doors in the hall (hall), then outside through the opening doors to the shove; the visitor stumbles out and lands
+ * sitting, facing away; the guards go back in (back, inside) and the doors shut; the visitor gets up and says the line.
  */
 export const BEATS = Object.freeze({
-    hold: 1800, outside: 2600, open: 2800, push: 4100, fall: 5000, back: 5300, shut: 6600, standup: 7900, line: 8600,
-    end: 9600,
+    grab: 1500, hall: 3300, shove: 5300, back: 6300, inside: 7500, shut: 7600, standup: 9000, line: 9800, end: 11200,
 });
 
 /** @var {Object} The scenes, by name: the places each needs. */
@@ -62,6 +81,15 @@ export const SCENES = Object.freeze({
  * @returns {number}
  */
 export const yawTowards = (from, to) => (Math.atan2(-(to[0] - from[0]), -(to[2] - from[2])) * 180 / Math.PI) || 0;
+
+/**
+ * The shortest turn from one yaw to another (degrees, -180..180).
+ *
+ * @param {number} from Degrees.
+ * @param {number} to Degrees.
+ * @returns {number}
+ */
+export const angleTo = (from, to) => ((((to - from) % 360) + 540) % 360) - 180;
 
 /**
  * A point between two (t 0..1, clamped).
@@ -128,6 +156,45 @@ export const doorwayPlan = (doorway, landing) => {
 };
 
 /**
+ * Where a tracking camera may sit, from the middle of the people it shows: in front of them to one side (their faces
+ * and the way they go), then side-on; far first, then nearer.
+ *
+ * @param {number[]} dir The way they go [x, 0, z] (a unit).
+ * @returns {number[][]} offsets [x, y, z] in the order to try
+ */
+export const trackOffsets = (dir) => {
+    const perp = [-dir[2], 0, dir[0]];
+    const offsets = [];
+    [[3.6, 1.5], [3.6, 2.3], [2.8, 1.5], [2.8, 2.3], [4.5, 2.3], [2.0, 1.6]].forEach(([distance, height]) =>
+        [1, -1].forEach((side) => [[0.75, 0.65], [1, 0], [0.4, 0.9]].forEach(([across, ahead]) => {
+            const v = [perp[0] * side * across + dir[0] * ahead, 0, perp[2] * side * across + dir[2] * ahead];
+            const length = Math.hypot(v[0], v[2]) || 1;
+            offsets.push([v[0] / length * distance, height, v[2] / length * distance]);
+        })));
+    return offsets;
+};
+
+/**
+ * Where the shove is filmed from: high, out in front of the doors and to one side, so both guards beside the visitor,
+ * their arms coming forwards and the lurch towards the camera all show (side-on, the three stand in a row and hide
+ * one another).
+ *
+ * @param {number[]} dir The way they go [x, 0, z] (a unit).
+ * @returns {number[][]} offsets [x, y, z] in the order to try
+ */
+export const shoveOffsets = (dir) => {
+    const perp = [-dir[2], 0, dir[0]];
+    const offsets = [];
+    [[3.4, 2.4], [2.8, 2.2], [4.0, 2.6], [3.4, 1.8]].forEach(([distance, height]) => [1, -1].forEach((side) =>
+        [[0.45, 0.9], [0.65, 0.75], [0.25, 1]].forEach(([across, ahead]) => {
+            const v = [perp[0] * side * across + dir[0] * ahead, 0, perp[2] * side * across + dir[2] * ahead];
+            const length = Math.hypot(v[0], v[2]) || 1;
+            offsets.push([v[0] / length * distance, height, v[2] / length * distance]);
+        })));
+    return offsets;
+};
+
+/**
  * Create the cut-scene player of a room view.
  *
  * @param {Object} THREE three.js namespace.
@@ -135,7 +202,9 @@ export const doorwayPlan = (doorway, landing) => {
  *     standing() ({position [x, y, z] feet, yaw degrees}), spawnAt(id) ([x, y, z] or null), nodeAt(name) ([x, y, z] in
  *     the world, or null), door(clip, how, seconds), lend() (Promise of the own avatar), giveBack(), characters
  *     {script(id, at, yaw), release(id), avatarOf(id), placeOf(id)}, say(text, at) (the line in a bubble by the visitor's
- *     head, their feet at at), hush() (closes a speech bubble still open), finish(land) (the end: land() behind a fade)}
+ *     head, their feet at at), hush() (closes a speech bubble still open), finish(land) (the end: land() behind a fade),
+ *     blocked(a, b) (optional: whether a wall or a fixed thing is between two points; without it the room's named
+ *     cameras are used)}
  * @returns {Object} {can(rule), play(rule, landing) → Promise, playing(), camera(), update(nowms), skip(), dispose()}
  */
 export const createCutScene = (THREE, env) => {
@@ -197,6 +266,181 @@ export const createCutScene = (THREE, env) => {
         }
     };
 
+    const middle = (points) => [0, 1, 2].map((i) => points.reduce((sum, p) => sum + p[i], 0) / points.length);
+    const chest = (p) => [p[0], p[1] + 1.2, p[2]];
+    const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+    // Whether someone stands in the way of the line from the eye to a person (seen from above, within a body's width).
+    const hides = (eye, target, other) => {
+        const dx = target[0] - eye[0];
+        const dz = target[2] - eye[2];
+        const length2 = dx * dx + dz * dz || 1;
+        const u = ((other[0] - eye[0]) * dx + (other[2] - eye[2]) * dz) / length2;
+        if (u <= 0 || u >= 1) {
+            return false;
+        }
+        return Math.hypot(eye[0] + dx * u - other[0], eye[2] + dz * u - other[2]) < 0.4;
+    };
+    // How well a camera sees the people: each seen (chest and head clear) counts, the first (the visitor) twice, and
+    // only if nobody else stands in front of them.
+    const head = (p) => [p[0], p[1] + 1.6, p[2]];
+    const seen = (eye, points) => points.reduce((score, p, i) => {
+        // The visitor is seen whole: their waist too (a barrier post or a sign in front of them is in the way).
+        const clear = !env.blocked(eye, chest(p)) && !env.blocked(eye, head(p))
+            && (i > 0 || (!env.blocked(eye, [p[0], p[1] + 0.9, p[2]])
+                && points.slice(1).every((other) => !hides(eye, p, other))));
+        const worth = i === 0 ? 2 : 1;
+        return score + (clear ? worth : 0);
+    }, 0);
+    const best = (points) => points.length + 1;
+
+    /**
+     * The shot for a stretch of the scene: a named camera that sees everyone at each moment given, or a tracking
+     * offset from their middle that does, or the named camera anyway.
+     *
+     * @param {Object|null} named The room's camera for it {position, look}.
+     * @param {number[][][]} moments The people's feet at a few moments.
+     * @param {number[]} dir The way they go.
+     * @param {boolean} namedfirst Try the named camera first.
+     * @param {number[][]} offsets The tracking offsets to try (trackOffsets() by default).
+     * @returns {Object} {named} or {offset}
+     */
+    const pickShot = (named, moments, dir, namedfirst, offsets = null) => {
+        if (typeof env.blocked !== 'function') {
+            return {named: named};
+        }
+        const total = moments.reduce((sum, people) => sum + best(people), 0);
+        const namedscore = named ? moments.reduce((sum, people) => sum + seen(named.position, people), 0) : -1;
+        if (namedfirst && namedscore === total) {
+            return {named: named};
+        }
+        // The first that sees everyone at every moment, else the one that sees most.
+        let pick = named ? {named: named, score: namedscore} : null;
+        for (const offset of offsets || trackOffsets(dir)) {
+            const score = moments.reduce((sum, people) => sum + seen(add(middle(people), offset), people), 0);
+            if (!pick || score > pick.score) {
+                pick = {offset: offset, score: score};
+            }
+            if (score === total) {
+                break;
+            }
+        }
+        return pick || {named: named};
+    };
+
+    const film = (pick, people) => {
+        if (pick.named) {
+            shot(pick.named);
+            return;
+        }
+        const centre = middle(people);
+        shot({position: add(centre, pick.offset), look: [centre[0], centre[1] + 1.0, centre[2]]});
+    };
+
+    // Beside someone walking along dir: side 1 is their right.
+    const besideOf = (p, dir, side) => [p[0] - dir[2] * side * BESIDE, p[1], p[2] + dir[0] * side * BESIDE];
+    const along = (plan, metres) => [plan.doorway[0] + plan.out[0] * metres, plan.doorway[1],
+        plan.doorway[2] + plan.out[2] * metres];
+
+    /**
+     * The scene's fixed points and shots, worked out as it starts.
+     *
+     * @param {Object} r The run.
+     */
+    const stage = (r) => {
+        const plan = r.plan;
+        const todoor = [plan.doorway[0] - r.from[0], 0, plan.doorway[2] - r.from[2]];
+        const far = Math.hypot(todoor[0], todoor[2]) || 1;
+        const hdir = [todoor[0] / far, 0, todoor[2] / far];
+        let walk = Math.max(0, Math.min(HALL_WALK, far - 3));
+        const knee = (p) => [p[0], p[1] + 0.5, p[2]];
+        const reach = (m) => [r.from[0] + hdir[0] * m, r.from[1], r.from[2] + hdir[2] * m];
+        while (walk > 0.3 && typeof env.blocked === 'function' && env.blocked(knee(r.from), knee(reach(walk)))) {
+            walk /= 2;
+        }
+        const hallend = reach(walk);
+        const outstart = along(plan, WALK_OUT[0]);
+        const outend = along(plan, WALK_OUT[1]);
+        const landed = along(plan, WALK_OUT[1] + STUMBLE.travel);
+        const trio = (p, dir) => [p, besideOf(p, dir, 1), besideOf(p, dir, -1)];
+        r.hdir = hdir;
+        r.hallend = hallend;
+        r.outstart = outstart;
+        r.outend = outend;
+        // While the guards come up (half way), holding at the start, and at the end of the walk.
+        const coming = [r.from].concat(r.guards.map((g) => lerp(g.home, besideOf(r.from, hdir, g.side), 0.5)));
+        r.hallshot = pickShot(r.cameras.hall, [coming, trio(r.from, hdir), trio(lerp(r.from, hallend, 0.5), hdir),
+            trio(hallend, hdir)], hdir, false);
+        r.outshot = pickShot(r.cameras.outside, [trio(outend, plan.out), [landed]], plan.out, false);
+        const lurched = along(plan, WALK_OUT[1] + STUMBLE.travel / 2);
+        r.shoveshot = pickShot(null, [trio(outend, plan.out), [lurched].concat(trio(outend, plan.out).slice(1))],
+            plan.out, false, shoveOffsets(plan.out));
+    };
+
+    const heldwalk = (r) => {
+        if (r.held) {
+            return;
+        }
+        r.held = true;
+        const left = r.guards.find((g) => g.side < 0);
+        const right = r.guards.find((g) => g.side > 0);
+        r.avatar.act('heldwalk', {by: [left ? left.avatar : null, right ? right.avatar : null], backwards: false});
+    };
+
+    /**
+     * A frame in the hall: the guards take the visitor's arms, then walk them towards the doors.
+     *
+     * @param {Object} r The run.
+     * @param {number} t Milliseconds since it began.
+     */
+    const inHall = (r, t) => {
+        const dir = r.hdir;
+        const yaw = yawTowards([0, 0, 0], dir);
+        const self = t < BEATS.grab ? r.from : lerp(r.from, r.hallend, (t - BEATS.grab) / (BEATS.hall - BEATS.grab));
+        poseSelf(r.avatar, self, t < BEATS.grab ? r.fromyaw + angleTo(r.fromyaw, yaw) * Math.min(1, t / BEATS.grab)
+            : yaw);
+        const people = [self];
+        r.guards.forEach((g) => {
+            const target = besideOf(self, dir, g.side);
+            const at = t < BEATS.grab ? lerp(g.home, target, t / BEATS.grab) : target;
+            env.characters.script(g.id, at, t < BEATS.grab && Math.hypot(target[0] - at[0], target[2] - at[2]) > 0.05
+                ? yawTowards(at, target) : yaw);
+            people.push(at);
+        });
+        if (t >= BEATS.grab) {
+            heldwalk(r);
+        }
+        // While the guards come up from their posts the shot keeps the visitor in the middle.
+        film(r.hallshot, t < BEATS.grab ? [self] : people);
+    };
+
+    /**
+     * Where the visitor is outside: walked out, then stumbling on from the shove, then where they sat.
+     *
+     * @param {Object} r The run.
+     * @param {number} t Milliseconds since it began.
+     * @returns {number[]} feet
+     */
+    const outsideAt = (r, t) => {
+        const plan = r.plan;
+        if (t >= BEATS.shove && !r.shoved) {
+            r.shoved = true;
+            r.guards.forEach((g) => g.avatar.act('shove', {target: r.avatar, side: g.side > 0 ? 'right' : 'left'}));
+        }
+        if (t >= BEATS.shove + CONTACT && !r.stumbled) {
+            r.stumbled = true;
+            r.stumbling = r.avatar.act('stumble') > 0;
+        }
+        if (!r.stumbled) {
+            return lerp(r.outstart, r.outend, (t - BEATS.hall) / (BEATS.shove - HALT - BEATS.hall));
+        }
+        // Kept once they sit: standing up there travels no further.
+        if (!r.stood) {
+            r.travel = r.stumbling && typeof r.avatar.actTravel === 'function' ? r.avatar.actTravel()
+                : STUMBLE.travel * Math.min(1, (t - BEATS.shove - CONTACT) / STUMBLE.lurch);
+        }
+        return [r.outend[0] + plan.out[0] * r.travel, r.outend[1], r.outend[2] + plan.out[2] * r.travel];
+    };
+
     /**
      * One frame of the airport scene.
      *
@@ -205,52 +449,44 @@ export const createCutScene = (THREE, env) => {
     const airport = (t) => {
         const r = run;
         const plan = r.plan;
-        const intoyaw = yawTowards(plan.outside, plan.inside);
-        if (t < BEATS.outside) {
-            shot(r.cameras.hall);
-            poseSelf(r.avatar, r.from, r.fromyaw);
-            r.guards.forEach((g) => {
-                const target = [r.from[0] + g.side * BESIDE * r.across[0], r.from[1], r.from[2] + g.side * BESIDE * r.across[2]];
-                const at = lerp(g.home, target, t / BEATS.hold);
-                env.characters.script(g.id, at, t < BEATS.hold ? yawTowards(g.home, target) : yawTowards(at, r.from));
-                if (t >= BEATS.hold && !g.holding) {
-                    g.holding = true;
-                    g.avatar.act('armhold', {of: r.avatar, side: g.side > 0 ? 'right' : 'left'});
-                }
-            });
+        if (!r.hallshot) {
+            stage(r);
+        }
+        if (t < BEATS.hall) {
+            inHall(r, t);
             return;
         }
         if (!r.outside) {
             r.outside = true;
+            heldwalk(r);
             env.door(r.door.clip, 'close', 0);
-        }
-        shot(r.cameras.outside);
-        if (t >= BEATS.open && !r.opened) {
-            r.opened = true;
             env.door(r.door.clip, 'open', r.door.duration);
         }
-        // Inside the doors, then pushed out: the visitor faces in and goes backwards.
-        const pushed = (t - BEATS.push) / (BEATS.fall - BEATS.push);
-        const self = lerp(plan.inside, plan.outside, pushed);
-        poseSelf(r.avatar, self, intoyaw);
-        if (t >= BEATS.push && !r.pushed) {
-            r.pushed = true;
-            r.guards.forEach((g) => g.avatar.act('push'));
-        }
-        if (t >= BEATS.fall && !r.fell) {
-            r.fell = true;
-            r.avatar.act('fall');
-        }
+        const outyaw = yawTowards(plan.inside, plan.outside);
+        const inyaw = yawTowards(plan.outside, plan.inside);
+        // Out through the doors, held; the shove; the stumble out onto the forecourt, landing sitting, facing away.
+        const self = outsideAt(r, t);
+        poseSelf(r.avatar, self, outyaw);
+        const people = [self];
         r.guards.forEach((g) => {
-            const beside = (p) => [p[0] + g.side * BESIDE * plan.out[2], p[1], p[2] - g.side * BESIDE * plan.out[0]];
-            const front = lerp(plan.inside, plan.doorway, pushed);
+            const front = besideOf(t < BEATS.shove ? self : r.outend, plan.out, g.side);
             if (t < BEATS.back) {
-                env.characters.script(g.id, beside(front), yawTowards(plan.inside, plan.outside));
+                env.characters.script(g.id, front, outyaw);
+                people.push(front);
             } else {
-                const back = lerp(beside(plan.doorway), beside(plan.inside), (t - BEATS.back) / (BEATS.shut - BEATS.back));
-                env.characters.script(g.id, back, intoyaw);
+                const home = besideOf(along(plan, -BACK_INSIDE), plan.out, g.side);
+                const at = lerp(besideOf(r.outend, plan.out, g.side), home, (t - BEATS.back) / (BEATS.inside - BEATS.back));
+                env.characters.script(g.id, at, inyaw);
             }
         });
+        // The shove from the side, from just before it lands until the guards turn back.
+        const shoving = t >= BEATS.shove - HALT && t < BEATS.back && r.shoveshot && r.shoveshot.offset;
+        if (shoving) {
+            film(r.shoveshot, [r.outend].concat(r.guards.map((g) => besideOf(r.outend, plan.out, g.side))));
+        } else {
+            // Fixed where it was chosen (at the doors), not following them from inside the building.
+            film(r.outshot, r.outshot.offset ? [r.outend] : people);
+        }
         if (t >= BEATS.shut && !r.shut) {
             r.shut = true;
             env.door(r.door.clip, 'shut', r.door.duration);
@@ -262,7 +498,7 @@ export const createCutScene = (THREE, env) => {
         if (t >= BEATS.line && !r.said) {
             r.said = true;
             if (r.line) {
-                env.say(r.line, plan.outside.slice());
+                env.say(r.line, self.slice());
             }
         }
         if (t >= BEATS.end) {

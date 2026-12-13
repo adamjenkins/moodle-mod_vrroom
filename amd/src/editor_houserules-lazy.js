@@ -44,6 +44,39 @@ const STRINGS = ['editorhouserules', 'editorhouserules_help', 'editorhouseruleex
 export const MAX_STRIKES = 5;
 
 /**
+ * A rule's until conditions, with each conversation ending widened to all of that person's endings: a conversation
+ * that ends another way (the security officer's hand search instead of the detector) still lets the visitor through.
+ *
+ * @param {Object} scene The scene.
+ * @param {Object[]} until The rule's conditions.
+ * @returns {Object[]} the conditions, each once
+ */
+export const everyEnding = (scene, until) => {
+    // Each person's own endings, as conditions name them ("<person id>-<ending>").
+    const byperson = (Array.isArray(scene.characters) ? scene.characters : []).map((person) => {
+        const ends = clearersOf({characters: [person]}, []).map((c) => c.condition.ending);
+        return {id: String(person.id), ends: ends};
+    });
+    const out = [];
+    const seen = new Set();
+    const push = (c) => {
+        const key = keyOf(c);
+        if (!seen.has(key)) {
+            seen.add(key);
+            out.push(c);
+        }
+    };
+    until.forEach((c) => {
+        push(c);
+        const person = c && typeof c.ending === 'string' ? byperson.find((p) => p.ends.includes(c.ending)) : null;
+        if (person) {
+            person.ends.forEach((e) => push({ending: e}));
+        }
+    });
+    return out;
+};
+
+/**
  * Copy one of the room's example rules into a scene: the rule, and the zone, landing start point and things it needs
  * that the scene lacks. Enforcers the scene has no person for are left out (the warning then comes as a notice).
  *
@@ -74,6 +107,7 @@ export const addExample = (scene, example) => {
     const people = new Set((Array.isArray(scene.characters) ? scene.characters : []).map((c) => c.id));
     const rule = copy(example.rule);
     rule.enforcers = (rule.enforcers || []).filter((id) => people.has(id));
+    rule.until = everyEnding(scene, Array.isArray(rule.until) ? rule.until : []);
     scene.houserules.push(rule);
     return true;
 };

@@ -2379,6 +2379,30 @@ const run = (p) => { // eslint-disable-line complexity
     };
     // Scripted characters (characters.js): the avatar code loads only for a room that has some.
     let cutsceneview = null;
+    // While a cut scene plays it is a film: no HUD, hints, notices or name tags (cleared each frame, as declutter() and
+    // the characters show labels again; put back as they were when it ends).
+    const hiddenlabels = new Map();
+    const sceneOnly = (on) => {
+        stage.classList.toggle('vrroom-cutscene', on);
+        if (on) {
+            scene3.traverse((node) => {
+                if ((node.userData && node.userData.vrroomLabel) || (node.isSprite && node.name === 'label')
+                        || (node.name === 'label' && node.parent && node.parent.type === 'Group')) {
+                    if (node.visible && !hiddenlabels.has(node)) {
+                        hiddenlabels.set(node, true);
+                    }
+                    node.visible = false;
+                }
+            });
+        } else if (hiddenlabels.size) {
+            hiddenlabels.forEach((was, node) => {
+                node.visible = was;
+            });
+            hiddenlabels.clear();
+        }
+    };
+    // Whether the cut scene's camera sees someone (cutscene.js blocked()).
+    const sightray = new THREE.Raycaster();
     const characters = createCharacters(THREE, {
         camera: camera, canvas: canvas, stage: stage,
         // Quick clicks on a character whose bubble is open poke it (poke.js); false: they talk as before.
@@ -2490,8 +2514,28 @@ const run = (p) => { // eslint-disable-line complexity
         say: (text, at) => characters.say((config.selflook && config.selflook.name) || '', text, at),
         hush: () => characters.hush(),
         finish: (land) => fadeAround(land, RESET_FADE),
+        blocked: (a, b) => {
+            const from = new THREE.Vector3(a[0], a[1], a[2]);
+            const way = new THREE.Vector3(b[0], b[1], b[2]).sub(from);
+            const length = way.length();
+            if (length < 0.05) {
+                return false;
+            }
+            sightray.set(from, way.divideScalar(length));
+            sightray.near = 0;
+            sightray.far = length - 0.05;
+            return sightray.intersectObjects(obstacleMeshes(), false).length > 0;
+        },
     });
     cutsceneview = () => (cutscene.playing() ? cutscene.camera() : null);
+    // The role card for where the student stands; while a cut scene plays their own feet stay where they were, so none.
+    const roleHere = (standing) => {
+        if (cutscene.playing()) {
+            roleplay.hide();
+        } else {
+            roleplay.update(standing);
+        }
+    };
     const landOn = (rule) => {
         const spawns = spawnsOf(current.doc);
         const landing = spawns.find((sp) => sp.id === rule.reset.landing) || spawns[0];
@@ -3395,6 +3439,12 @@ const run = (p) => { // eslint-disable-line complexity
         stagebar.setPanorama(panorama);
         // Role-play rings and badges of this room (none in a photo room); the coach's tip may change.
         roleplay.setRoom(panorama ? null : current.handle.root, current.doc.environment, current.handle.environment);
+        // A role-play spot a room character stands on (the security officer at the arch) is theirs: its role card is not
+        // offered to the student who walks up to talk to them.
+        const people = (Array.isArray(current.doc.characters) ? current.doc.characters : []).filter((c) => c && c.place);
+        roleplay.setTakenBy(people.map((c) => (typeof c.place.spot === 'string' ? c.place.spot : ''))
+            .filter((spot) => spot.startsWith('roleplay:')),
+            people.map((c) => (Array.isArray(c.place.position) ? c.place.position.map(Number) : null)));
         slides.setRoom(panorama ? null : current.handle.root, current.doc.environment, current.handle.environment);
         seats.setRoom(panorama ? null : current.handle.root, current.doc.environment, current.handle.environment);
         applySlotPictures(panorama ? null : current.handle.root, current.doc);
@@ -3585,7 +3635,7 @@ const run = (p) => { // eslint-disable-line complexity
             // The coach watches the view turn and move; the role-play badge follows where the student stands.
             const standing = controls.getPosition();
             coach.update(controls.getYaw(), standing);
-            roleplay.update(standing);
+            roleHere(standing);
             // At a lectern with slides the role shows as its chip only: its card would cover the lectern's monitor.
             roleplay.setCompact(screens.atAnyLectern(standing));
         }
@@ -3633,6 +3683,7 @@ const run = (p) => { // eslint-disable-line complexity
             selfview.update(performance.now());
             cutscene.update(performance.now());
             let drawfrom = selfview.active() ? selfview.camera() : camera;
+            sceneOnly(cutscene.playing());
             if (cutscene.playing()) {
                 drawfrom = cutscene.camera();
             }

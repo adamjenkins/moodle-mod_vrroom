@@ -38,6 +38,9 @@ const NEAR = 1.2;
 /** @var {number} Most height difference, in metres, between the standing point and a spot (other floors are further). */
 const NEAR_HEIGHT = 2.0;
 
+/** @var {number} A character this near a role-play spot (m, on the floor) stands on it: its role is theirs. */
+const TAKEN = 0.75;
+
 /**
  * A finite number or the fallback.
  *
@@ -91,10 +94,49 @@ export const spotsOf = (entries) => {
 };
 
 /**
+ * The role-play spots room characters take: named as their place, or stood on (within TAKEN of it on the floor).
+ *
+ * @param {Object[]} spots spotsOf()
+ * @param {string[]} named Spots characters are placed at by name.
+ * @param {number[][]} feet Characters' feet [x, y, z], room-local.
+ * @returns {string[]} "roleplay:<pair>:<side>"
+ */
+export const takenSpots = (spots, named, feet) => spots.filter((spot) => (Array.isArray(named) && named.includes(spot.spot))
+    || (Array.isArray(feet) && feet.some((p) => Array.isArray(p) && Math.abs(num(p[1], 0) - spot.y) <= NEAR_HEIGHT
+        && Math.hypot(num(p[0], 0) - spot.x, num(p[2], 0) - spot.z) <= TAKEN))).map((spot) => spot.spot);
+
+/**
+ * The role-play spot a student standing at a point is offered: the nearest within NEAR on the floor that has a role.
+ *
+ * @param {Object[]} spots spotsOf()
+ * @param {number} x Room-local position.
+ * @param {number} y
+ * @param {number} z
+ * @param {string[]} taken Spots ("roleplay:<pair>:<side>") a room character stands on: its role is played already.
+ * @returns {Object|null} the spot
+ */
+export const nearestRole = (spots, x, y, z, taken) => {
+    let best = null;
+    let bestd = NEAR;
+    spots.forEach((spot) => {
+        if (!spot.role || Math.abs(y - spot.y) > NEAR_HEIGHT || (Array.isArray(taken) && taken.includes(spot.spot))) {
+            return;
+        }
+        const d = Math.hypot(x - spot.x, z - spot.z);
+        if (d <= bestd) {
+            best = spot;
+            bestd = d;
+        }
+    });
+    return best;
+};
+
+/**
  * Create the role-play layer of a 3D stage.
  *
  * @param {HTMLElement} root The viewer root (holding the vrroom-rolebadge and vrroom-rolecard regions).
- * @returns {Object} {setRoom(parent, ...environments), update(position), setCompact(on), isOpen(), hide(), spotHere(),
+ * @returns {Object} {setRoom(parent, ...environments), setTaken(spots), update(position), setCompact(on), isOpen(), hide(),
+ *     spotHere(),
  *     spotAt(position), dispose()}
  */
 export const createRolePlay = (root) => {
@@ -108,6 +150,8 @@ export const createRolePlay = (root) => {
     // The spot whose role is shown now, and the spot whose card was closed (until the student leaves it).
     let shown = null;
     let closedkey = null;
+    // Spots a room character stands on: their role is the character's, not offered to the student.
+    let taken = [];
     let sequence = 0;
     // Only the role's chip, not its card (the student stands at a lectern with slides: the card would hide them).
     let compact = false;
@@ -238,18 +282,7 @@ export const createRolePlay = (root) => {
             }
             local.set(num(position[0], 0), num(position[1], 0), num(position[2], 0));
             parent.worldToLocal(local);
-            let best = null;
-            let bestd = NEAR;
-            spots.forEach((spot) => {
-                if (!spot.role || Math.abs(local.y - spot.y) > NEAR_HEIGHT) {
-                    return;
-                }
-                const d = Math.hypot(local.x - spot.x, local.z - spot.z);
-                if (d <= bestd) {
-                    best = spot;
-                    bestd = d;
-                }
-            });
+            const best = nearestRole(spots, local.x, local.y, local.z, taken);
             if (!best && closedkey) {
                 closedkey = null;
             }
@@ -305,6 +338,32 @@ export const createRolePlay = (root) => {
          */
         isOpen() {
             return !!(card && !card.classList.contains('d-none'));
+        },
+
+        /**
+         * The spots room characters stand on (their roles are not offered).
+         *
+         * @param {string[]} list "roleplay:<pair>:<side>"
+         */
+        setTaken(list) {
+            taken = Array.isArray(list) ? list.map(String) : [];
+        },
+
+        /**
+         * The spots room characters take, from their places: by name, or by where they stand (world space).
+         *
+         * @param {string[]} named Spots characters are placed at by name.
+         * @param {number[][]} feet Their feet [x, y, z] in world space.
+         */
+        setTakenBy(named, feet) {
+            const local3 = (p) => {
+                const v = new THREE.Vector3(num(p[0], 0), num(p[1], 0), num(p[2], 0));
+                if (parent) {
+                    parent.worldToLocal(v);
+                }
+                return [v.x, v.y, v.z];
+            };
+            taken = takenSpots(spots, named, (Array.isArray(feet) ? feet : []).filter(Array.isArray).map(local3));
         },
 
         /** Hide the badge and the card (entering a headset). */

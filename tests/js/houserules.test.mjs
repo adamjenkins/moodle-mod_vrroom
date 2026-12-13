@@ -204,9 +204,15 @@ const fakeThree = () => {
             updateProjectionMatrix() {
                 return undefined;
             }
-            /** Nothing to do. */
-            lookAt() {
-                return undefined;
+            /**
+             * Aim (kept, for the tests to read).
+             *
+             * @param {number} x
+             * @param {number} y
+             * @param {number} z
+             */
+            lookAt(x, y, z) {
+                this.look = [x, y, z];
             }
             /** Nothing to do. */
             updateMatrixWorld() {
@@ -281,4 +287,162 @@ test("the airport cut scene closes a warning still open, says the line by the st
             delete globalThis.window;
         }
     }
+});
+
+test("the airport cut scene walks the student out held by both guards, who shove them out; every shot sees all three", async() => {
+    const DOORZ = 12;
+    let now = 1000000;
+    const acts = [];
+    const actor = (name) => {
+        const a = {name: name, at: null, action: null,
+            act(what, options = {}) {
+                acts.push({who: name, what: what, options: options, t: now - 1000000});
+                a.action = {what: what, start: now};
+                return 1000;
+            },
+            actTravel: () => (a.action && a.action.what === 'stumble' ? Math.min(1, (now - a.action.start) / 850) : 0),
+            update: () => undefined, setGround: () => undefined,
+            setPose(pose) {
+                a.at = [pose.h[0], pose.h[1] - 1.6, pose.h[2]];
+            }};
+        return a;
+    };
+    const student = actor('student');
+    const guards = {g1: actor('g1'), g2: actor('g2')};
+    const placed = {};
+    // The hall's named camera looks through a departures board; the building's front (z = DOORZ) is a wall but for
+    // its doorway (|x| < 0.8).
+    const hallcam = [1, 2.4, 9];
+    const blocked = (a, b) => {
+        if (a[0] === hallcam[0] && a[1] === hallcam[1] && a[2] === hallcam[2]) {
+            return true;
+        }
+        if ((a[2] - DOORZ) * (b[2] - DOORZ) >= 0) {
+            return false;
+        }
+        const k = (DOORZ - a[2]) / (b[2] - a[2]);
+        return Math.abs(a[0] + (b[0] - a[0]) * k) >= 0.8;
+    };
+    const places = {cameras: [{name: 'hall_security', position: hallcam, look: [3.8, 1, 2]},
+        {name: 'doors_outside', position: [3.6, 1.7, 16.5], look: [0, 0.9, 12.6]}],
+    doors: [{name: 'front', clip: 'door:front', nodes: ['l', 'r'], duration: 1.2}]};
+    const env = {
+        camera: {fov: 60, aspect: 1.5, near: 0.1, far: 100},
+        canvas: {addEventListener: () => undefined, removeEventListener: () => undefined},
+        places: () => places, isXr: () => false,
+        standing: () => ({position: [2.5, 0, 6.5], yaw: 0}),
+        spawnAt: () => [0, 0, 14.6],
+        nodeAt: (n) => (n === 'l' ? [-0.8, 1, DOORZ] : [0.8, 1, DOORZ]),
+        door: () => undefined,
+        blocked: blocked,
+        lend: () => Promise.resolve(student), giveBack: () => undefined,
+        characters: {script: (id, at) => {
+            placed[id] = at.slice();
+            return true;
+        }, release: () => true, avatarOf: (id) => guards[id], placeOf: (id) => (id === 'g1' ? [4, 0, 3] : [1, 0, 3])},
+        hush: () => undefined, say: () => undefined,
+        finish: (land) => land(),
+    };
+    const realnow = Date.now;
+    const hadwindow = 'window' in globalThis;
+    globalThis.window = globalThis.window || {addEventListener: () => undefined, removeEventListener: () => undefined};
+    Date.now = () => now;
+    try {
+        assert.ok(BEATS.end >= 10000 && BEATS.end <= 12000, 'the scene lasts 10 to 12 s');
+        const scene = createCutScene(fakeThree(), env);
+        const rule = {id: 'hr', enforcers: ['g1', 'g2'],
+            reset: {show: 'cutscene', cutscene: 'airport-thrown-out', landing: 'forecourt', line: ''}};
+        const done = scene.play(rule, 'forecourt', () => undefined);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        const chest = (p) => [p[0], p[1] + 1.2, p[2]];
+        const unseen = [];
+        let shoveat = null;
+        let goneback = null;
+        const track = [];
+        for (let t = 0; t < BEATS.end; t += 50) {
+            now = 1000000 + t;
+            scene.update(t);
+            const cam = scene.camera().position;
+            const eye = [cam.x, cam.y, cam.z];
+            track.push({t: t, student: student.at.slice()});
+            if (blocked(eye, chest(student.at))) {
+                unseen.push(`${t} ms: the student`);
+            }
+            const shove = acts.find((a) => a.what === 'shove');
+            if (shove && shoveat === null) {
+                shoveat = student.at.slice();
+            }
+            // The guards are seen from when they hold the student until they turn back inside.
+            const holding = acts.find((a) => a.what === 'heldwalk');
+            const back = shove && t > shove.t + 900;
+            if (back && goneback === null) {
+                goneback = t;
+            }
+            if (holding && !back) {
+                Object.keys(guards).forEach((id) => {
+                    if (placed[id] && blocked(eye, chest(placed[id]))) {
+                        unseen.push(`${t} ms: ${id}`);
+                    }
+                    // Seen from above: the guard within a body's width of the line to the student, and before them.
+                    const g = placed[id];
+                    const dx = student.at[0] - eye[0];
+                    const dz = student.at[2] - eye[2];
+                    const u = ((g[0] - eye[0]) * dx + (g[2] - eye[2]) * dz) / (dx * dx + dz * dz);
+                    if (u > 0 && u < 1 && Math.hypot(eye[0] + dx * u - g[0], eye[2] + dz * u - g[2]) < 0.35) {
+                        unseen.push(`${t} ms: the student behind ${id}`);
+                    }
+                });
+            }
+        }
+        now = 1000000 + BEATS.end + 100;
+        scene.update(0);
+        await done;
+        const held = acts.find((a) => a.who === 'student' && a.what === 'heldwalk');
+        assert.ok(held, 'the student is walked out held by the arms');
+        assert.deepEqual((held.options.by || []).map((g) => g && g.name).sort(), ['g1', 'g2'], 'by both guards');
+        const shoves = acts.filter((a) => a.what === 'shove');
+        assert.deepEqual(shoves.map((a) => a.who).sort(), ['g1', 'g2'], 'both guards shove');
+        shoves.forEach((a) => assert.equal(a.options.target, student, 'they shove the student'));
+        const stumble = acts.find((a) => a.who === 'student' && a.what === 'stumble');
+        assert.ok(stumble, 'the student stumbles');
+        assert.ok(stumble.t - shoves[0].t >= 250 && stumble.t - shoves[0].t <= 400, 'as the shove lands');
+        const walked = (from, to) => {
+            const a = track.find((f) => f.t >= from).student;
+            const b = track.find((f) => f.t >= to).student;
+            return Math.hypot(b[0] - a[0], b[2] - a[2]);
+        };
+        assert.ok(walked(held.t, held.t + 1500) > 0.8, 'they walk, in the hall');
+        const last = track[track.length - 1].student;
+        assert.ok(last[2] > DOORZ + 0.5, 'the student ends outside');
+        assert.ok(last[2] - shoveat[2] > 0.8, 'stumbled on out from where the shove came');
+        Object.keys(guards).forEach((id) => assert.ok(placed[id][2] < DOORZ, `${id} goes back inside`));
+        assert.deepEqual(unseen, [], 'every shot sees them');
+    } finally {
+        Date.now = realnow;
+        if (!hadwindow) {
+            delete globalThis.window;
+        }
+    }
+});
+
+test("adding the airport example to a scene whose officer has two endings: either ending lets the student through", () => {
+    const officer = {id: 'c-airport-security', name: 'Security officer', dialogue: {start: 'a', lines: {
+        a: {text: 'Hello.', replies: [{text: 'Through.', next: 'b'}, {text: 'Not the detector.', next: 'c'}]},
+        b: {text: 'All clear.', replies: [{text: 'Thanks.', end: 'Through_security'}]},
+        c: {text: 'A hand search, then.', replies: [{text: 'OK.', end: 'Hand_search'}]},
+    }}};
+    // A second person whose id starts like the officer's: their ending is not the officer's.
+    const colleague = {id: 'c-airport-security-officer', name: 'Colleague', dialogue: {start: 'a', lines: {
+        a: {text: 'Trays here.', replies: [{text: 'OK.', end: 'Trays'}]}}}};
+    const scene = {characters: [officer, colleague]};
+    addExample(scene, {rule: {id: 'hr-security', name: 'Security', zone: 'airside',
+        until: [{ending: 'c-airport-security-Through_security'}, {cleared: 'roleplay:security:b'}],
+        enforcers: ['c-airport-security'], roles: [], warnings: [], reset: {show: 'fade'}},
+    zone: {id: 'airside'}, spawn: null, interactables: []});
+    const until = scene.houserules[0].until;
+    assert.ok(until.some((c) => c.ending === 'c-airport-security-Through_security'));
+    assert.ok(until.some((c) => c.ending === 'c-airport-security-Hand_search'), 'the hand search ending clears it too');
+    assert.ok(until.some((c) => c.cleared === 'roleplay:security:b'));
+    assert.ok(!until.some((c) => c.ending === 'c-airport-security-officer-Trays'), 'not another person\'s ending');
+    assert.equal(until.length, 3, 'each once');
 });
