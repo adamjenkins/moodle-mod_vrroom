@@ -255,20 +255,34 @@ export const accumulate = (acc, values, dt) => {
 export const rebase = (acc, before, after) => {
     const b = clampValues(before);
     const a = clampValues(after);
-    return b[0] !== a[0] ? [0, 0] : acc.slice();
+    // A new date is a day of the year shown now: it starts from 1 January of that year (2025, 2027, ... once played on).
+    return b[0] !== a[0] ? [calendarYear(dayOf(acc, before)).start, 0] : acc.slice();
 };
 
 /**
- * The date and time: days after 1 January 00:00 UTC of the date parameter's year, within one year (the days run in
- * the year view; in the day view each turn of the Earth is a sidereal day of time).
+ * The date and time: days after 1 January 2026 00:00 UTC, running on past the year's end into the next year and
+ * back past its start into the last (the date parameter is the day of 2026 it starts from; the days run in the year
+ * and month views; in the day view each turn of the Earth is a sidereal day of time). The Moon, the eclipses and the
+ * spin are worked from it, so they run on unbroken across 1 January.
  *
  * @param {number[]} acc The accumulators.
  * @param {number[]} values The values.
- * @returns {number} 0 ≤ d < YEAR_DAYS
+ * @returns {number}
  */
-export const dayOf = (acc, values) => {
-    const d = clampValues(values)[0] - 1 + (Number(acc[0]) || 0) + (Number(acc[1]) || 0) * SIDEREAL_DAY;
-    return ((d % YEAR_DAYS) + YEAR_DAYS) % YEAR_DAYS;
+export const dayOf = (acc, values) => clampValues(values)[0] - 1 + (Number(acc[0]) || 0)
+    + (Number(acc[1]) || 0) * SIDEREAL_DAY;
+
+/**
+ * The calendar year a day falls in (UTC), and the day its 1 January starts.
+ *
+ * @param {number} d Days after 1 January 2026 00:00 UTC.
+ * @returns {Object} {year, start (days after 1 January 2026, at its 1 January 00:00), day (1 to 366)}
+ */
+export const calendarYear = (d) => {
+    const base = Date.UTC(2026, 0, 1);
+    const year = new Date(base + Math.floor(d) * 86400000).getUTCFullYear();
+    const start = Math.round((Date.UTC(year, 0, 1) - base) / 86400000);
+    return {year: year, start: start, day: Math.floor(d) - start + 1};
 };
 
 /**
@@ -571,7 +585,8 @@ export const subsolar = (d, turn) => {
 export const shown = (acc, values) => {
     // As many as the record carries (an older record has no longitude or follow choice).
     const list = clampValues(values).slice(0, values.length);
-    list[0] = Math.min(365, Math.floor(dayOf(acc, values)) + 1);
+    // The day of the year it is in (the date control is a day of the shown year; its last day of a leap year shows 365).
+    list[0] = Math.min(365, calendarYear(dayOf(acc, values)).day);
     return list;
 };
 
@@ -1443,7 +1458,15 @@ export const create = (THREE, options) => {
     } catch (e) {
         dateFormat = new Intl.DateTimeFormat('en', {month: 'long', day: 'numeric', timeZone: 'UTC'});
     }
-    const dateText = (d) => dateFormat.format(new Date(Date.UTC(2026, 0, 1) + Math.floor(d) * 86400000));
+    let yearFormat = null;
+    try {
+        yearFormat = new Intl.DateTimeFormat(lang, {year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC'});
+    } catch (e) {
+        yearFormat = new Intl.DateTimeFormat('en', {year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC'});
+    }
+    // The date; with its year once played on into another year than 2026.
+    const dateText = (d) => (calendarYear(d).year === 2026 ? dateFormat : yearFormat)
+        .format(new Date(Date.UTC(2026, 0, 1) + Math.floor(d) * 86400000));
     let drawnLabel = '';
     // The words in the user's language, when the page has Moodle's string loader (not in the node tests).
     if (!options.strings && typeof window !== 'undefined' && typeof window.require === 'function') {
@@ -1590,10 +1613,8 @@ export const create = (THREE, options) => {
             earth.position.set(e[0], e[1], e[2]);
             basis(earth, earthBasis(d, turn));
             tilt.position.copy(earth.position);
-            // A fast spin smeared over the angle turned since the last frame (blurAngle()); the date read across the
-            // year's end the short way round.
-            let step = lastDay === null ? 0 : d - lastDay;
-            step -= Math.round(step / YEAR_DAYS) * YEAR_DAYS;
+            // A fast spin smeared over the angle turned since the last frame (blurAngle()).
+            const step = lastDay === null ? 0 : d - lastDay;
             lastDay = d;
             // Only the true spin turns with the date; held at noon or midnight, the Earth turns once a year.
             const trueSpin = v[1] !== VIEW.year || (v[7] === 0 && v[6] !== FOLLOW.pin);

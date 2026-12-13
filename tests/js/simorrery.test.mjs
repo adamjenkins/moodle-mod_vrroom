@@ -31,7 +31,7 @@ import {PARAMS, ACCUMULATORS, YEAR_SECONDS, DAY_SECONDS, YEAR_DAYS, OBLIQUITY, A
     surfacePoint, sunHeight, subsolar, moonBasis, moonFacing, viewpointAt, spinOf, SIZES,
     POLARIS, VIEW, FOLLOW, SYNODIC_MONTH, SIDEREAL_MONTH, MONTH_SECONDS, moonAge, solarGap, lunarGap,
     ECLIPSE, TURNS_PER_DAY, JUMP_DAYS, FAST, blurAngle, shownSpin, shadowLength, CORONA, PIN_STICK, SCP, SKY_LABELS, SKY_DISTANCE, labelSide, seasonEvent, skyDirection,
-    basisQuaternion, PINLOCK} from '../../sim/orrery/amd/src/sim.js';
+    basisQuaternion, PINLOCK, calendarYear} from '../../sim/orrery/amd/src/sim.js';
 
 const near = (actual, expected, within, what) => assert.ok(Math.abs(actual - expected) <= within,
     `${what}: ${actual} is not within ${within} of ${expected}`);
@@ -150,8 +150,11 @@ test('The clock: a year a minute in the year view, a turn in 20 s in the day vie
     near(accumulate([0, 0], year, YEAR_SECONDS)[0], YEAR_DAYS, 1e-9, 'a year');
     assert.equal(accumulate([0, 0], year, YEAR_SECONDS)[1], 0);
     assert.deepEqual(accumulate([5, 0], day, DAY_SECONDS), [5, 1]);
-    near(dayOf([YEAR_DAYS + 3, 0], year), 3, 1e-9, 'within one year');
+    near(dayOf([YEAR_DAYS + 3, 0], year), YEAR_DAYS + 3, 1e-9, 'running on into the next year');
     assert.deepEqual(rebase([40, 2.5], year, [172, 0, 1, 35.7, 2]), [0, 0]);
+    // A new date is a day of the year shown: played on into 2027 (from day 365), back into 2025 (day -365).
+    assert.deepEqual(rebase([400, 0], year, [172, 0, 1, 35.7, 2]), [365, 0]);
+    assert.deepEqual(rebase([-20, 0], year, [172, 0, 1, 35.7, 2]), [-365, 0]);
     assert.deepEqual(rebase([40, 2.5], year, [1, 1, 1, 35.7, 2]), [40, 2.5]);
     assert.deepEqual(clampValues([0, 0.7, -1, 120, 9]), [1, 1, 0, 90, 2, 139.7, FOLLOW.rideEarth, 0, 0]);
     assert.deepEqual(clampValues([0, 0.7, -1, 120, 9, 200, 7, 0.6, 3]), [1, 1, 0, 90, 2, 180, 5, 1, 1]);
@@ -606,10 +609,12 @@ test('Polaris\'s label sits below its ring along the sky, clear of it', () => {
 test('Played backwards: a month at -1x takes the date and the Moon\'s age back a month; there and back is where it began', () => {
     const values = [10, VIEW.month, 1, 35.7, 0, 139.7, FOLLOW.rideEarth, 0];
     const start = [0, 0];
-    // MONTH_SECONDS of the clock at -1x: a synodic month back, from 10 January into the December before (wrapped).
+    // MONTH_SECONDS of the clock at -1x: a synodic month back, from 10 January 2026 into December 2025.
     const back = accumulate(start, values, -MONTH_SECONDS);
-    near(dayOf(back, values), YEAR_DAYS + 9 - SYNODIC_MONTH, 1e-9, 'the date a month back, across the year\'s start');
-    // The Moon, away from the year's wrap (the dates wrap within 2026; the Moon does not repeat with them): from 10 May.
+    near(dayOf(back, values), 9 - SYNODIC_MONTH, 1e-9, 'the date a month back, across the year\'s start');
+    assert.equal(calendarYear(dayOf(back, values)).year, 2025);
+    near(readings(back, values).moonage, readings(start, values).moonage, 0.6, 'the same phase a month back, in 2025');
+    // From 10 May as well.
     const may = values.slice();
     may[0] = 130;
     near(readings(accumulate(start, may, -MONTH_SECONDS), may).moonage, readings(start, may).moonage, 0.6,
@@ -631,7 +636,7 @@ test('Played backwards: a month at -1x takes the date and the Moon\'s age back a
     });
     // In the year view, backwards and across 1 January.
     near(dayOf(accumulate(start, [3, VIEW.year, 1, 35.7, 0, 139.7, 1, 0], -YEAR_SECONDS * 5 / YEAR_DAYS), [3, VIEW.year, 1, 35.7,
-        0, 139.7, 1, 0]), YEAR_DAYS - 3, 1e-9, 'five days back from 3 January');
+        0, 139.7, 1, 0]), -3, 1e-9, 'five days back from 3 January: 29 December 2025');
     // The spin's blur is the same each way, and none while paused.
     assert.equal(blurAngle(0), 0, 'paused: no blur');
     near(blurAngle(-0.2), blurAngle(0.2), 1e-12, 'the same smear played backwards');
@@ -671,4 +676,44 @@ test('From the pin the view is held on the Earth: its turn as a quaternion, 360.
     [FOLLOW.rideEarth, FOLLOW.rideMoon, FOLLOW.sun, FOLLOW.watchMoon].forEach((follow) => {
         assert.equal(viewpointAt(acc, [173, VIEW.day, 1, 35.7, 2, 139.7, follow, 0, 0]).body, undefined);
     });
+});
+
+test('The date runs on past 1 January both ways: the year shows, and the Moon\'s phase and the spin go on unbroken', async() => {
+    const {simShown} = await import('../../runtime/builtin/amd/src/exhibit.js');
+    const orrery = await import('../../sim/orrery/amd/src/sim.js');
+    // The calendar: 2026 is days 0 to 364, 2027 from 365, 2025 from -365; 2028 is a leap year.
+    assert.deepEqual(calendarYear(0), {year: 2026, start: 0, day: 1});
+    assert.deepEqual(calendarYear(364.9), {year: 2026, start: 0, day: 365});
+    assert.deepEqual(calendarYear(365.2), {year: 2027, start: 365, day: 1});
+    assert.deepEqual(calendarYear(-0.1), {year: 2025, start: -365, day: 365});
+    assert.deepEqual(calendarYear(365 + 365 + 365.5), {year: 2028, start: 730, day: 366});
+    // Play the month view across 1 January 2027 forwards, and across 1 January 2026 backwards, a frame at a time: the
+    // Moon's age moves on by the frame's share of a month (minus a whole month at a new Moon), never jumping.
+    [[355, 1], [10, -1]].forEach(([from, way]) => {
+        const values = [from, VIEW.month, 1, 35.7, 0, 139.7, FOLLOW.rideEarth, 0, 0];
+        let acc = [0, 0];
+        let age = moonAge(dayOf(acc, values));
+        let worst = 0;
+        let crossed = false;
+        const first = calendarYear(dayOf(acc, values)).year;
+        for (let i = 0; i < MONTH_SECONDS * 60 / 2; i++) {
+            acc = accumulate(acc, values, way / 60);
+            const now = moonAge(dayOf(acc, values));
+            let step = now - age;
+            step -= Math.round(step / SYNODIC_MONTH) * SYNODIC_MONTH;
+            worst = Math.max(worst, Math.abs(step - way * SYNODIC_MONTH / MONTH_SECONDS / 60));
+            age = now;
+            crossed = crossed || calendarYear(dayOf(acc, values)).year !== first;
+        }
+        assert.ok(crossed, `the year changed (${way > 0 ? 'forwards' : 'backwards'})`);
+        assert.ok(worst < 0.003, `the Moon's phase unbroken across 1 January (worst ${worst} days a frame)`);
+    });
+    // The Earth's turn the same just before and after midnight on 31 December (no jump in the spin).
+    const v = [365, VIEW.year, 1, 35.7, 0, 139.7, FOLLOW.rideEarth, 0, 0];
+    const before = spinOf([0.9999, 0], v);
+    const after = spinOf([1.0001, 0], v);
+    const turned = ((after - before) % 360 + 360) % 360;
+    near(turned, 0.0002 * 360.9856, 1e-3, 'the Earth turns on through midnight into 2027');
+    // The shown date control: a day of the year it is in.
+    assert.equal(simShown(orrery, [1, 0], v)[0], 1, '1 January 2027 shows day 1');
 });
