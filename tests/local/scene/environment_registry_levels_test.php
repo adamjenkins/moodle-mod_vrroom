@@ -140,7 +140,7 @@ final class environment_registry_levels_test extends \advanced_testcase {
         // Top-level anchors first, then the level's.
         $this->assertCount(5, $def['anchors']);
         $this->assertSame([-8, 4, 4], $def['anchors'][4]['position']);
-        $this->assertStringEndsWith('/testpack/1/a/walk.glb', $def['walkurl']);
+        $this->assertMatchesRegularExpression('#/testpack/1-[0-9a-f]{10}/a/walk\.glb$#', $def['walkurl']);
         $this->assertStringContainsString('/mod/vrroom/envfile.php', $def['walkurl']);
         // No vrroomenv_testpack lang file: level names fall back to the key.
         $this->assertSame([
@@ -318,7 +318,9 @@ final class environment_registry_levels_test extends \advanced_testcase {
         $revision = (int)get_config('mod_vrroom', 'version');
         $this->assertGreaterThan(0, $revision);
         $this->assertSame($revision, environment_registry::get_revision('vrroom'));
-        $this->assertStringEndsWith("/vrroom/{$revision}/hall/room.glb", $def['url']);
+        $filerevision = environment_registry::file_revision('vrroom', 'hall', 'room.glb');
+        $this->assertStringStartsWith("{$revision}-", $filerevision);
+        $this->assertStringEndsWith("/vrroom/{$filerevision}/hall/room.glb", $def['url']);
         $this->assertSame($def['previewurl'], environment_registry::preview_url($def));
         $this->assertNotNull(environment_registry::get_file('vrroom', 'hall', 'room.glb'));
         $this->assertSame($room['credit'], environment_registry::describe_scenes([

@@ -117,9 +117,9 @@ final class environment_registry_polish_test extends \advanced_testcase {
         environment_registry::phpunit_set_packs(['testpack' => $dir]);
         $def = environment_registry::get('testpack/a');
         $this->assertSame(['position' => [0.0, 1.6, 8.0], 'look' => [0.0, 1.2, 0.0]], $def['view']);
-        $this->assertStringEndsWith('/testpack/1/a/ambient.ogg', $def['ambient']['url']);
+        $this->assertMatchesRegularExpression('#/testpack/1-[0-9a-f]{10}/a/ambient\.ogg$#', $def['ambient']['url']);
         $this->assertSame(0.5, $def['ambient']['gain']);
-        $this->assertStringEndsWith('/testpack/1/a/env.jpg', $def['env']);
+        $this->assertMatchesRegularExpression('#/testpack/1-[0-9a-f]{10}/a/env\.jpg$#', $def['env']);
         $this->assertSame('counter', $def['roleplay'][0]['name']);
         $this->assertSame([2.0, 0.0, 4.0], $def['roleplay'][0]['b']['position']);
         // Plain text stays as written; a mod_vrroom string key becomes the string.

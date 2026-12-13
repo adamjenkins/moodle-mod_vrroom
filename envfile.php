@@ -18,8 +18,9 @@
  * Serves the model and preview image of a room from an installed room pack.
  *
  * URL: /mod/vrroom/envfile.php/<pack>/<revision>/<room>/<file>. Only the files a pack's manifest
- * names are served (never a path built from the request); a URL with the pack's current revision
- * is cached by the browser as immutable. Room files are not user data: login is the only gate.
+ * names are served (never a path built from the request); a URL with the file's current revision
+ * (environment_registry::file_revision(): the pack's version and the file's size and time) is cached
+ * by the browser as immutable. Room files are not user data: login is the only gate.
  *
  * @package    mod_vrroom
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -49,7 +50,9 @@ $file = environment_registry::get_file($pack, $room, $filename);
 if ($file === null) {
     send_file_not_found();
 }
-$current = (string)$revision === (string)environment_registry::get_revision($pack);
+// Current = this file's revision as it is now (the pack's version and the file's size and time); any other revision
+// still gets the file, with a short lifetime, so an open page keeps working.
+$current = environment_registry::is_current_revision($pack, $room, $filename, (string)$revision);
 send_file(
     $file['path'],
     $filename,

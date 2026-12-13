@@ -114,8 +114,8 @@ final class environment_registry_test extends \advanced_testcase {
             'bounds' => ['min' => [-10, 0, -10], 'max' => [10, 0, 10]],
         ], $a['environment']);
         $this->assertStringContainsString('/mod/vrroom/envfile.php', $a['url']);
-        $this->assertStringEndsWith('/testpack/1/a/room.glb', $a['url']);
-        $this->assertStringEndsWith('/testpack/1/a/preview.jpg', $a['previewurl']);
+        $this->assertMatchesRegularExpression('#/testpack/1-[0-9a-f]{10}/a/room\.glb$#', $a['url']);
+        $this->assertMatchesRegularExpression('#/testpack/1-[0-9a-f]{10}/a/preview\.jpg$#', $a['previewurl']);
         $this->assertFalse($a['missing']);
         $this->assertSame(realpath(self::packdir() . '/rooms/a/room.glb'), $a['path']);
 
@@ -510,7 +510,9 @@ final class environment_registry_test extends \advanced_testcase {
         $this->assertSame(2026100800, environment_registry::get_revision('testpack'));
         $url = environment_registry::file_url('testpack', 'a', 'room.glb')->out(false);
         $this->assertStringContainsString('/mod/vrroom/envfile.php', $url);
-        $this->assertStringEndsWith('testpack/2026100800/a/room.glb', $url);
+        $revision = environment_registry::file_revision('testpack', 'a', 'room.glb');
+        $this->assertMatchesRegularExpression('/^2026100800-[0-9a-f]{10}$/', $revision);
+        $this->assertStringEndsWith("testpack/{$revision}/a/room.glb", $url);
     }
 
     /**

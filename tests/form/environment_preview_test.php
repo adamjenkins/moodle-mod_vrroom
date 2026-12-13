@@ -93,7 +93,7 @@ final class environment_preview_test extends \advanced_testcase {
 
         $a = $map['testpack/a'];
         $this->assertStringContainsString('/mod/vrroom/envfile.php', $a['url']);
-        $this->assertStringEndsWith('/testpack/1/a/preview.jpg', $a['url']);
+        $this->assertMatchesRegularExpression('#/testpack/1-[0-9a-f]{10}/a/preview\.jpg$#', $a['url']);
         $credit = environment_registry::get('testpack/a')['credit'];
         $this->assertSame(get_string('envpreviewcredit', 'mod_vrroom', $credit), $a['credit']);
         $this->assertSame('Places for 4 stations', $a['places']);

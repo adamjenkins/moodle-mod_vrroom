@@ -247,8 +247,8 @@ final class editor_manager_test extends \advanced_testcase {
         $this->assertSame('pack', $a['kind']);
         $this->assertSame('testpack', $a['pack']);
         $this->assertSame('a', $a['room']);
-        $this->assertStringEndsWith('/testpack/1/a/room.glb', $a['url']);
-        $this->assertStringEndsWith('/testpack/1/a/preview.jpg', $a['previewurl']);
+        $this->assertMatchesRegularExpression('#/testpack/1-[0-9a-f]{10}/a/room\.glb$#', $a['url']);
+        $this->assertMatchesRegularExpression('#/testpack/1-[0-9a-f]{10}/a/preview\.jpg$#', $a['previewurl']);
         $this->assertSame(get_string('envcategory_learning', 'mod_vrroom'), $a['group']);
         $this->assertSame(get_string('editorenvironmentcredit', 'mod_vrroom', $a['credit']), $a['creditlabel']);
 

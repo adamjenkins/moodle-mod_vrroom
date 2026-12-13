@@ -585,12 +585,49 @@ final class environment_registry {
                 '/' . $package['id'] . '/' . substr($package['sha256'], 0, 16) . '/' . $filename
             );
         }
-        $revision = self::get_revision($pack);
+        $revision = self::file_revision($pack, $room, $filename);
         return \moodle_url::make_file_url('/mod/vrroom/envfile.php', "/{$pack}/{$revision}/{$room}/{$filename}");
     }
 
     /**
-     * Installed version of a pack, used as the URL revision.
+     * The URL revision of one room file: the pack's version and a short hash of the file's size and modification time.
+     *
+     * envfile.php sends a file under its current revision as immutable, so the revision must change whenever the
+     * file does. The pack's version alone did not: a room redrawn without a version bump stayed cached for good.
+     *
+     * @param string $pack pack name
+     * @param string $room room id
+     * @param string $filename a file get_file() serves
+     * @return string '<version>-<hash>', or '' when the pack does not serve that file
+     */
+    public static function file_revision(string $pack, string $room, string $filename): string {
+        $file = self::get_file($pack, $room, $filename);
+        if ($file === null) {
+            return '';
+        }
+        clearstatcache(true, $file['path']);
+        $stamp = @filesize($file['path']) . ':' . @filemtime($file['path']);
+        return self::get_revision($pack) . '-' . substr(sha1($stamp), 0, 10);
+    }
+
+    /**
+     * Whether a revision from a URL is the file's current one (envfile.php then sends it as immutable).
+     *
+     * Older revisions still name a servable file, sent with a short lifetime, so pages already open keep working.
+     *
+     * @param string $pack pack name
+     * @param string $room room id
+     * @param string $filename file name
+     * @param string $revision the revision from the URL
+     * @return bool
+     */
+    public static function is_current_revision(string $pack, string $room, string $filename, string $revision): bool {
+        $current = self::file_revision($pack, $room, $filename);
+        return $current !== '' && hash_equals($current, $revision);
+    }
+
+    /**
+     * Installed version of a pack, the first part of a room file's URL revision (file_revision()).
      *
      * The bundled rooms (BUILTIN_PACK) use mod_vrroom's installed version.
      *
