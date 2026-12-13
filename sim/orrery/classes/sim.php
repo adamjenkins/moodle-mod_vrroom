@@ -138,6 +138,10 @@ final class sim implements builtin_exhibit, module {
             'size' => [34.0, 3.0, 34.0],
             'box' => ['centre' => [0.0, 0.0, 0.0], 'size' => [34.0, 3.0, 34.0]],
             'readouts' => $readouts,
+            // Time runs backwards as well (its accumulators take a negative step), and the clock's seconds are not shown:
+            // the date is.
+            'reverse' => true,
+            'clock' => false,
         ];
     }
 }

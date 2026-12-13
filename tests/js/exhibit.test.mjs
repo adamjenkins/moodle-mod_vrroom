@@ -25,7 +25,8 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {clockAt, eventId, newer, insideSceneId, insideEventId, openingRate} from '../../runtime/builtin/amd/src/exhibit.js';
+import {clockAt, eventId, newer, insideSceneId, insideEventId, openingRate, simElapsed} from
+    '../../runtime/builtin/amd/src/exhibit.js';
 import {LIMITS, MAX_EXHIBITS, encode, decode, isSceneId} from '../../runtime/builtin/amd/src/live/codec.js';
 import {valueAt, shown, rangeOf} from '../../runtime/builtin/amd/src/exhibitreadouts.js';
 
@@ -172,4 +173,20 @@ test('a simulation opened paused stays paused; otherwise it runs, and an animati
     assert.equal(openingRate({}, false, 1), 0);
     assert.equal(openingRate({paused: true}, false, 1), 0);
     assert.equal(openingRate({paused: false}, false, 3), 3);
+});
+
+test('A simulation\'s time runs backwards with a negative rate: its step from the start is negative, round the loop too', () => {
+    const loop = 3600;
+    // Forwards: 10 s on from a start at 100 s, and across the loop's end.
+    assert.equal(simElapsed(110, 100, loop, 1), 10);
+    assert.equal(simElapsed(5, 3595, loop, 1), 10);
+    // Backwards (a rate of -1 from a start at 100 s): 10 s back, and back across the loop's start.
+    assert.equal(simElapsed(90, 100, loop, -1), -10);
+    assert.equal(simElapsed(3595, 5, loop, -1), -10);
+    // The clock itself runs back: 30 s at -0.5 is 15 s back, wrapped into the loop.
+    const record = {phase: 10, rate: -0.5, t0: 0};
+    assert.equal(clockAt(record, loop, 30000), 3595);
+    assert.equal(simElapsed(clockAt(record, loop, 30000), 10, loop, -0.5), -15);
+    // Paused at the start: nothing.
+    assert.equal(simElapsed(100, 100, loop, 0), 0);
 });

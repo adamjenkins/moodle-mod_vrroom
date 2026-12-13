@@ -92,7 +92,9 @@ final class sim_test extends \advanced_testcase {
         $this->assertSame($outputs, array_column($ex['readouts'], 'output'));
         $this->assertSame('Season, northern hemisphere', $ex['readouts'][2]['title']);
         $this->assertSame(exhibit_view::SIM_LOOP, $ex['time']['loop']);
-        $this->assertSame([0.25, 0.5, 1, 2, 4], $ex['time']['speeds']);
+        // Time runs both ways (a quarter to four times, backwards too), and the clock's seconds are hidden: the date shows.
+        $this->assertSame([-4, -2, -1, -0.5, -0.25, 0.25, 0.5, 1, 2, 4], $ex['time']['speeds']);
+        $this->assertFalse($ex['time']['clock']);
         $this->assertNull(exhibit_view::describe_builtin('particles'));
         $this->assertNull(exhibit_view::describe_builtin('nosuchsim'));
     }

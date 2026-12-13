@@ -147,6 +147,28 @@ export const clockAt = (record, loop, now) => {
 };
 
 /**
+ * A simulation's time since its start on the exhibit's clock, the way the clock runs: forwards round the loop, or with
+ * a negative rate backwards (a negative step). The start is set again at every change of rate (change()), so the
+ * step never has to cross from one direction to the other.
+ *
+ * @param {number} t The clock now (s, 0..loop).
+ * @param {number} start The simulation's start on the clock (s).
+ * @param {number} loop The loop's length (s).
+ * @param {number} rate The clock's rate (negative: backwards).
+ * @returns {number} Seconds (negative backwards).
+ */
+export const simElapsed = (t, start, loop, rate) => {
+    const dt = t - start;
+    if (rate < 0 && dt > 0) {
+        return dt - loop;
+    }
+    if (rate >= 0 && dt < 0) {
+        return dt + loop;
+    }
+    return dt;
+};
+
+/**
  * The room id of an exhibit's inside: in- and the exhibit id's letters and digits, at most 36 characters (a live room's
  * poses carry it: live/codec.js isSceneId()).
  *
@@ -396,13 +418,11 @@ export const createExhibits = (THREE, env) => {
      * @param {Object} x The exhibit (with its module loaded).
      * @param {Object} sim The record's sim {s, acc, values}.
      * @param {number} t The exhibit's time (s).
+     * @param {number} rate The clock's rate the sim ran at since its start (default the record's; negative: backwards).
      * @returns {number[]}
      */
-    const simAcc = (x, sim, t) => {
-        let dt = t - sim.s;
-        if (dt < 0) {
-            dt += x.ex.time.loop;
-        }
+    const simAcc = (x, sim, t, rate = x.record.rate) => {
+        const dt = simElapsed(t, sim.s, x.ex.time.loop, rate);
         return x.sim.module.accumulate(sim.acc, sim.values, dt, x.ex.sim.box.size);
     };
 
@@ -552,6 +572,12 @@ export const createExhibits = (THREE, env) => {
             // A new speed or a pause keeps the moment shown now.
             record.phase = clockAt(x.record, x.ex.time ? x.ex.time.loop : 1, now);
             record.t0 = now;
+            if (x.sim && x.record.sim && !('sim' in change)) {
+                // The simulation carried on to now at the old rate and started again from here, so its step from the
+                // start always has the clock's direction (a rate may turn negative).
+                record.sim = Object.assign({}, x.record.sim, {s: record.phase,
+                    acc: simAcc(x, x.record.sim, record.phase, x.record.rate).map((v) => Math.round(v * SIM_ROUND) / SIM_ROUND)});
+            }
         }
         if ('phase' in change) {
             record.t0 = now;
@@ -960,13 +986,17 @@ export const createExhibits = (THREE, env) => {
         const options = time.speeds.map((v) => String(v)).join('|');
         if (speed.dataset.options !== options) {
             speed.dataset.options = options;
+            // Both ways: backwards marked ◀, forwards ▶.
+            const both = time.speeds.some((v) => v < 0);
             speed.replaceChildren(...time.speeds.map((v) => {
                 const o = document.createElement('option');
                 o.value = String(v);
-                o.textContent = `${v}×`;
+                o.textContent = v < 0 ? `◀ ${-v}×` : `${both ? '▶ ' : ''}${v}×`;
                 return o;
             }));
         }
+        // The clock's seconds, unless the exhibit shows its time otherwise (the orrery's date).
+        q('clock').classList.toggle('d-none', time.clock === false);
         speed.value = String(r.speed || 1);
         const scrub = q('scrub');
         // A simulation with no clip has no moments to scrub to: play, pause and speed only.
@@ -1205,7 +1235,8 @@ export const createExhibits = (THREE, env) => {
         speed: (x, t) => {
             const speed = Number(t.value) || 1;
             change(x, x.record.rate !== 0 ? {speed: speed, rate: speed} : {speed: speed, rate: 0});
-            say('exhibitspeedset', `${speed}×`);
+            // Said as the list shows it: backwards marked.
+            say('exhibitspeedset', speed < 0 ? `◀ ${-speed}×` : `${speed}×`);
         },
         scrub: (x, t) => change(x, {phase: Number(t.value) || 0, marker: -1}),
         layer: (x, t) => {
@@ -1316,7 +1347,7 @@ export const createExhibits = (THREE, env) => {
      */
     const take = (x, rec) => {
         x.record = {n: rec.n, from: rec.from, phase: rec.t[0], rate: rec.t[1], t0: rec.t[2],
-            speed: rec.t[1] !== 0 ? Math.abs(rec.t[1]) : (x.record.speed || 1), layers: rec.l, highlight: rec.h,
+            speed: rec.t[1] !== 0 ? rec.t[1] : (x.record.speed || 1), layers: rec.l, highlight: rec.h,
             marker: rec.m, plane: rec.p === undefined ? null : rec.p, explode: rec.a || 0, xray: rec.x || 0,
             sim: simOf(x, rec.v) || x.record.sim};
         x.last = undefined;

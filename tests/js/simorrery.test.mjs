@@ -30,7 +30,7 @@ import {PARAMS, ACCUMULATORS, YEAR_SECONDS, DAY_SECONDS, YEAR_DAYS, OBLIQUITY, A
     accumulate, rebase, dayOf, orbitAt, dayAt, seasonsAt, moonAt, earthAt, readings, SIDEREAL_DAY, gmst, earthBasis,
     surfacePoint, sunHeight, subsolar, moonBasis, moonFacing, viewpointAt, spinOf, SIZES,
     POLARIS, VIEW, FOLLOW, SYNODIC_MONTH, SIDEREAL_MONTH, MONTH_SECONDS, moonAge, solarGap, lunarGap,
-    ECLIPSE, TURNS_PER_DAY, JUMP_DAYS, FAST, blurAngle, shownSpin, shadowLength, CORONA, PIN_STICK, SCP, SKY_LABELS, SKY_DISTANCE, labelSide, seasonEvent} from '../../sim/orrery/amd/src/sim.js';
+    ECLIPSE, TURNS_PER_DAY, JUMP_DAYS, FAST, blurAngle, shownSpin, shadowLength, CORONA, PIN_STICK, SCP, SKY_LABELS, SKY_DISTANCE, labelSide, seasonEvent, skyDirection} from '../../sim/orrery/amd/src/sim.js';
 
 const near = (actual, expected, within, what) => assert.ok(Math.abs(actual - expected) <= within,
     `${what}: ${actual} is not within ${within} of ${expected}`);
@@ -591,4 +591,47 @@ test('The date label keeps clear of the sky\'s labels: a covered place is passed
     assert.equal(s.target, 0);
     near(s.shownY, 1, 1e-9, 'above, after the hold and the slide');
     assert.equal(jumps, 0);
+});
+
+test('Polaris\'s label sits below its ring along the sky, clear of it', () => {
+    const d = skyDirection(POLARIS, 5.5);
+    const p = POLARIS.map((c) => c / Math.hypot(...POLARIS));
+    const off = Math.acos(Math.min(1, d[0] * p[0] + d[1] * p[1] + d[2] * p[2])) / RAD;
+    near(off, 5.5, 1e-6, 'its angle from the star');
+    assert.ok(d[1] < POLARIS[1], 'lower on the sky');
+    near(Math.hypot(...d), 1, 1e-9);
+});
+
+test('Played backwards: a month at -1x takes the date and the Moon\'s age back a month; there and back is where it began', () => {
+    const values = [10, VIEW.month, 1, 35.7, 0, 139.7, FOLLOW.rideEarth, 0];
+    const start = [0, 0];
+    // MONTH_SECONDS of the clock at -1x: a synodic month back, from 10 January into the December before (wrapped).
+    const back = accumulate(start, values, -MONTH_SECONDS);
+    near(dayOf(back, values), YEAR_DAYS + 9 - SYNODIC_MONTH, 1e-9, 'the date a month back, across the year\'s start');
+    // The Moon, away from the year's wrap (the dates wrap within 2026; the Moon does not repeat with them): from 10 May.
+    const may = values.slice();
+    may[0] = 130;
+    near(readings(accumulate(start, may, -MONTH_SECONDS), may).moonage, readings(start, may).moonage, 0.6,
+        'the same phase, a month back');
+    // Half a month back: the Moon's age half a synodic month less (round the month).
+    const half = accumulate(start, may, -MONTH_SECONDS / 2);
+    const ageNow = readings(start, may).moonage;
+    const ageHalf = readings(half, may).moonage;
+    near(((ageNow - ageHalf) % SYNODIC_MONTH + SYNODIC_MONTH) % SYNODIC_MONTH, SYNODIC_MONTH / 2, 1.5,
+        'half a month younger (the true Moon: its speed varies along its orbit)');
+    // Forwards then backwards for the same time, in each view: back where it began.
+    [VIEW.year, VIEW.day, VIEW.month].forEach((view) => {
+        const v = values.slice();
+        v[1] = view;
+        const there = accumulate(start, v, 37.5);
+        const again = accumulate(there, v, -37.5);
+        near(again[0], start[0], 1e-9, `the days, view ${view}`);
+        near(again[1], start[1], 1e-9, `the turns, view ${view}`);
+    });
+    // In the year view, backwards and across 1 January.
+    near(dayOf(accumulate(start, [3, VIEW.year, 1, 35.7, 0, 139.7, 1, 0], -YEAR_SECONDS * 5 / YEAR_DAYS), [3, VIEW.year, 1, 35.7,
+        0, 139.7, 1, 0]), YEAR_DAYS - 3, 1e-9, 'five days back from 3 January');
+    // The spin's blur is the same each way, and none while paused.
+    assert.equal(blurAngle(0), 0, 'paused: no blur');
+    near(blurAngle(-0.2), blurAngle(0.2), 1e-12, 'the same smear played backwards');
 });

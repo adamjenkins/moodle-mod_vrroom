@@ -38,6 +38,9 @@ final class exhibit_view {
     /** @var float[] A simulation's speeds: a quarter to four times. */
     public const SIM_SPEEDS = [0.25, 0.5, 1, 2, 4];
 
+    /** @var float[] A simulation's speeds when its module runs backwards too (exhibit()['reverse']): each way. */
+    public const SIM_SPEEDS_BOTH_WAYS = [-4, -2, -1, -0.5, -0.25, 0.25, 0.5, 1, 2, 4];
+
     /**
      * The exhibit package an item names, when the activity may use it: its own copy, or (until the room is saved,
      * which pins it) one of the site library.
@@ -160,7 +163,11 @@ final class exhibit_view {
             'library' => false,
             'layers' => [],
             'parts' => [],
-            'time' => ['clips' => [], 'loop' => self::SIM_LOOP, 'unit' => '', 'speeds' => self::SIM_SPEEDS, 'markers' => []],
+            // A module that runs backwards offers the speeds each way; one whose clock's seconds mean nothing to a
+            // learner (the orrery shows its date instead) hides them.
+            'time' => ['clips' => [], 'loop' => self::SIM_LOOP, 'unit' => '',
+                'speeds' => !empty($exhibit['reverse']) ? self::SIM_SPEEDS_BOTH_WAYS : self::SIM_SPEEDS, 'markers' => [],
+                'clock' => ($exhibit['clock'] ?? true) !== false],
             'cut' => null,
             'explode' => null,
             'open' => [],
