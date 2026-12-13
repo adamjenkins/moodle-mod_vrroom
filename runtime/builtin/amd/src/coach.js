@@ -69,6 +69,8 @@ const DEMO_ANGLE = 15;
 /** @var {string[]} Regions over the room that, while shown, hide the tip. */
 const PANEL_REGIONS = ['vrroom-progress', 'vrroom-guide', 'vrroom-moremenu', 'vrroom-settings', 'vrroom-exitmenu',
     'vrroom-peoplepop', 'vrroom-finishcard', 'vrroom-intro'];
+/** @var {number} How often whether a click could walk is looked at again (ms). */
+const WALK_CHECK_EVERY = 300;
 /** @var {string[]} Every tip key; the string is 'coach' + key. */
 const TIPS = ['look', 'move', 'movetouch', 'station', 'stationphoto', 'done'];
 
@@ -82,13 +84,18 @@ const TIPS = ['look', 'move', 'movetouch', 'station', 'stationphoto', 'done'];
  * @param {boolean} state.touch A touch screen.
  * @param {boolean} [state.panorama] A 360° photo, where nobody walks.
  * @param {boolean} [state.canDo] False when the room has nothing left to do (no station step).
- * @returns {string} 'look', 'move', 'movetouch', 'station', 'stationphoto' or 'done'.
+ * @param {boolean} [state.canWalk] False when a click could not walk now (flying, carried by an exhibit's follow view,
+ *     no floor in view): then the walking tip waits, with nothing shown.
+ * @returns {string} 'look', 'move', 'movetouch', 'station', 'stationphoto', 'done' or 'none' (nothing for now).
  */
-export const tipFor = ({looked, moved, stationsDone, touch, panorama = false, canDo = true}) => {
+export const tipFor = ({looked, moved, stationsDone, touch, panorama = false, canDo = true, canWalk = true}) => {
     if (!looked) {
         return 'look';
     }
     if (!moved && !panorama) {
+        if (!canWalk) {
+            return 'none';
+        }
         return touch ? 'movetouch' : 'move';
     }
     if (canDo && !(Number(stationsDone) > 0)) {
@@ -187,11 +194,12 @@ const countObjectives = (session) => {
  * 360° photo), highlightNext(on) (glow the next station's marker while the tip asks to walk to it),
  * look {getYaw() → degrees, setYaw(degrees)} (turns the view for the shown look round), walking() →
  * boolean (a click-to-walk or "Take me there" is on its way), panelOpen() → boolean (more panels the
- * coach cannot see).
+ * coach cannot see), canWalk() → boolean (a click could walk now: in a walk mode, not carried by a follow view, a
+ * floor in view; "Click the floor to walk there" shows only then).
  *
  * @param {HTMLElement} root The viewer root (holding the vrroom-coach region).
  * @param {Object} session The session (getState(), on()).
- * @param {Object} options {touch, panorama, highlightNext, look, walking, panelOpen}
+ * @param {Object} options {touch, panorama, highlightNext, look, walking, panelOpen, canWalk}
  * @returns {Object} {update(yaw, position), replay(), setRoom(), dispose()}
  */
 export const createCoach = (root, session, options = {}) => {
@@ -231,6 +239,9 @@ export const createCoach = (root, session, options = {}) => {
     let demoed = false;
     let demo = null;
     let panelopen = false;
+    // Whether a click could walk (options.canWalk), looked at every WALK_CHECK_EVERY ms.
+    let canwalk = true;
+    let walkcheckat = 0;
     const panelregions = PANEL_REGIONS.map((name) => region(root, name)).filter((element) => !!element);
     const overlay = region(root, 'vrroom-overlay');
 
@@ -246,6 +257,14 @@ export const createCoach = (root, session, options = {}) => {
             return typeof options.panelOpen === 'function' && !!options.panelOpen();
         } catch (e) {
             return false;
+        }
+    };
+
+    const canWalk = () => {
+        try {
+            return typeof options.canWalk !== 'function' || !!options.canWalk();
+        } catch (e) {
+            return true;
         }
     };
 
@@ -354,6 +373,7 @@ export const createCoach = (root, session, options = {}) => {
             touch: touch(),
             panorama: panorama(),
             canDo: cando,
+            canWalk: canwalk,
         });
         if (now === tip) {
             return;
@@ -362,6 +382,13 @@ export const createCoach = (root, session, options = {}) => {
         endDemo(false);
         setPulse(false);
         idlesince = Date.now();
+        if (now === 'none') {
+            // The walking tip waits until a click could walk.
+            glow(false);
+            pill.classList.add('d-none');
+            stage.classList.remove('vrroom-coaching');
+            return;
+        }
         text.textContent = strings[now] || '';
         pill.dataset.tip = now;
         pill.classList.remove('d-none');
@@ -470,6 +497,14 @@ export const createCoach = (root, session, options = {}) => {
                 panelopen = open;
                 stage.classList.toggle('vrroom-panelopen', open);
             }
+            if (Date.now() - walkcheckat >= WALK_CHECK_EVERY) {
+                walkcheckat = Date.now();
+                const now = canWalk();
+                if (now !== canwalk) {
+                    canwalk = now;
+                    render();
+                }
+            }
             if (demo) {
                 stepDemo();
             } else if (open || tip !== 'look' || demoed) {
@@ -484,6 +519,11 @@ export const createCoach = (root, session, options = {}) => {
                 if (!started) {
                     return;
                 }
+            } else if (!canwalk) {
+                // While a click could not walk, the place is the baseline: a sim's follow view carrying the visitor
+                // moves the view, which is not the student walking. Looking round still counts.
+                base.x = Number(position[0]) || 0;
+                base.z = Number(position[2]) || 0;
             }
             let changed = false;
             if (!moved && walking()) {

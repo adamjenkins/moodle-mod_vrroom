@@ -2111,6 +2111,8 @@ const run = (p) => { // eslint-disable-line complexity
         look: {getYaw: () => controls.getYaw(), setYaw: (deg) => controls.setLook(deg)},
         walking: () => controls.getRoute() !== null,
         panelOpen: () => panels.isOpen(),
+        // "Click the floor to walk there" only while a click could walk (not flying, not riding a sim's follow view).
+        canWalk: () => controls.floorInView(),
     });
     const roleplay = createRolePlay(root);
     // Slides (the fire station's pole): a click on the pole from its floor carries the walker down.
@@ -2243,6 +2245,8 @@ const run = (p) => { // eslint-disable-line complexity
         isXr: () => xrmode === 'vr',
         // Reduced motion asked for: a simulation's particles stay still between changes (exhibit.js stepSim).
         reducedMotion: () => reducedMotion(),
+        // The user's time zone (IANA, from the launch config): an exhibit's dates and times are shown in it.
+        timezone: config.timezone,
         // Step up to an exhibit: walk to where it is seen well (in front of it), as to a station.
         approach: (view) => controls.walkToView(view, {}),
         // Step up to one of its standing places (exhibitplaces.js), looking at it (tilt: up or down too).

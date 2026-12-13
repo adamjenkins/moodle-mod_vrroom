@@ -298,6 +298,9 @@ export const motionLookAvailable = () => {
 /** Height of a flier's middle above their feet, the point kept out of keep-out spheres. */
 export const KEEPOUT_BODY = 0.9;
 
+/** @var {number[][]} Points of the view (normalised device coordinates) where a floor to click on is looked for. */
+const FLOOR_LOOKS = [[0, -0.3], [0, -0.7], [-0.5, -0.7], [0.5, -0.7]];
+
 /**
  * Push a point out of keep-out spheres (a room's keepout: the Sun of the Space room): a point inside one goes to its
  * surface along the line from its centre (straight up from the centre itself).
@@ -2581,9 +2584,23 @@ export const attach = (camera, canvas, options = {}) => {
      * @param {Object} wm Walk API.
      */
     const walkToWalkMesh = (wm) => {
+        const goal = walkMeshPoint(wm);
+        if (goal) {
+            walkToClicked(goal);
+        }
+    };
+
+    /**
+     * The walk-mesh point the raycaster's ray reaches, if a click there would walk to it: not behind a wall or a piece
+     * of furniture, within the room's bounds.
+     *
+     * @param {Object} wm The walk mesh.
+     * @returns {Object|null} THREE.Vector3, or null
+     */
+    const walkMeshPoint = (wm) => {
         const hit = wm.raycast(raycaster.ray, 60);
         if (!hit) {
-            return;
+            return null;
         }
         // A wall or a piece of furniture in front of the floor point hides it: nothing to walk to.
         const meshes = obstacles() || [];
@@ -2595,14 +2612,37 @@ export const attach = (camera, canvas, options = {}) => {
                 return probe.intersectObjects(meshes, false)[0] || null;
             });
             if (blocker && blocker.distance < hit.distance - CLICKSLACK) {
-                return;
+                return null;
             }
         }
         const goal = hit.point;
-        if (!insideBounds(bounds, goal.x, goal.z, MARGIN)) {
-            return;
+        return insideBounds(bounds, goal.x, goal.z, MARGIN) ? goal.clone() : null;
+    };
+
+    /**
+     * Whether a click could walk now: walking is on, the visitor walks (not flying, not carried by an exhibit's follow
+     * view) and a floor or a staircase a click would walk to is in the lower half of the view.
+     *
+     * @returns {boolean}
+     */
+    const floorInView = () => {
+        if (!walk || movement !== 'walk' || carried || ride) {
+            return false;
         }
-        walkToClicked(goal.clone());
+        camera.updateMatrixWorld(true);
+        const wm = walkmesh();
+        const eyes = camera.getWorldPosition(new THREE.Vector3());
+        const hit = new THREE.Vector3();
+        return FLOOR_LOOKS.some(([x, y]) => {
+            raycaster.setFromCamera(new THREE.Vector2(x, y), camera);
+            if (stairUnderRay()) {
+                return true;
+            }
+            if (wm) {
+                return walkMeshPoint(wm) !== null;
+            }
+            return !!raycaster.ray.intersectPlane(floor, hit) && hit.distanceTo(eyes) < 60;
+        });
     };
 
     /**
@@ -3743,6 +3783,13 @@ export const attach = (camera, canvas, options = {}) => {
          * @returns {boolean}
          */
         isCarried: () => carried,
+
+        /**
+         * Whether a click could walk now (the coach's "Click the floor to walk there" shows only then).
+         *
+         * @returns {boolean}
+         */
+        floorInView: floorInView,
 
         /**
          * Current floor position.
