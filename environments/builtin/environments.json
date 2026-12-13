@@ -6127,7 +6127,7 @@
       "category": "work",
       "file": "rooms/airport/room.glb",
       "preview": "rooms/airport/preview.jpg",
-      "bytes": 2683984,
+      "bytes": 2685592,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
@@ -6531,8 +6531,8 @@
         }
       },
       "stats": {
-        "triangles": 32584,
-        "vertices": 44517,
+        "triangles": 32594,
+        "vertices": 44537,
         "textures": 11
       },
       "walkclear": 0.3,
