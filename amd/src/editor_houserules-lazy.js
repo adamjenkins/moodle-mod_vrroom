@@ -40,7 +40,10 @@ const STRINGS = ['editorhouserules', 'editorhouserules_help', 'editorhouseruleex
     'editorhouseruleshow_cutscene', 'editorhouserulelanding', 'editorhouserulelandingstart', 'editorhouseruleline',
     'editorhouseruleremove', 'editorhouserulenozone', 'editorhouserulenew', 'editorhouseruletape',
     'editorhouserulenountil', 'editorhouseruleactivity', 'editorhouseruleactivitymissing', 'editorbarriername',
-    'editorbarrierwarning', 'editoraddbarrier', 'logicobjective'];
+    'editorbarrierwarning', 'editoraddbarrier', 'logicobjective', 'editorhouseruleending', 'editorhouserulegroup_activity',
+    'editorhouserulegroup_cleared', 'editorhouserulegroup_ending', 'editorhouserulegroup_object',
+    'editorhouserulegroup_objective', 'editorhouserulelandingnamed', 'editorhouserulelandingnumber',
+    'editorhouseruleroleplay', 'editorhouseruleroleplayside', 'editorhouseruleshowall'];
 
 /** @var {number} Most strikes of a rule (scene_validator::MAX_STRIKES). */
 export const MAX_STRIKES = 5;
@@ -165,6 +168,39 @@ export const addExample = (scene, example) => {
 };
 
 /**
+ * An id as words: "checked_in" → "Checked in", "cafe-bar" → "Cafe bar".
+ *
+ * @param {string} id The id.
+ * @returns {string}
+ */
+const readable = (id) => {
+    const words = String(id).replace(/[_-]+/g, ' ').trim();
+    return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
+/** @var {string[]} The until list's groups, in the order shown. */
+const GROUPS = ['objective', 'activity', 'ending', 'object', 'cleared'];
+
+/** @var {number} How many of a group are shown before "Show all". */
+const FOLD_AFTER = 6;
+
+/**
+ * The until list in groups under headings: the first six of each shown, and any ticked one past them; the rest folded
+ * behind "Show all (n)". Empty groups are left out.
+ *
+ * @param {Object[]} list clearersOf() (and withMissing()).
+ * @param {Object} heads The heading of each kind.
+ * @param {Set<string>} chosen The keys ticked.
+ * @returns {Object[]} [{kind, heading, shown, folded}]
+ */
+export const groupsOf = (list, heads, chosen) => GROUPS.map((kind) => {
+    const items = list.filter((c) => c.kind === kind);
+    return {kind: kind, heading: heads[kind] || kind,
+        shown: items.filter((c, i) => i < FOLD_AFTER || chosen.has(c.key)),
+        folded: items.filter((c, i) => i >= FOLD_AFTER && !chosen.has(c.key))};
+}).filter((g) => g.shown.length + g.folded.length > 0);
+
+/**
  * What can clear a rule in a scene: each ending of its people's conversations, each thing to use, each role-play place.
  *
  * @param {Object} scene The scene.
@@ -173,10 +209,14 @@ export const addExample = (scene, example) => {
  * @param {string} untitled The label of a task without a title ("Task {$a}").
  * @param {Object[]} activities The course's activities with completion tracking ({cmid, name}), listed after the tasks.
  * @param {string} completedin The label of one ("{$a} (completed)").
+ * @param {Object} words Labels: ending ("{$a->who}: … {$a->end}"), roleplay ("… {$a->place}: {$a->role}") and roleplayside
+ *     ("… {$a->place}, side {$a->side}", for a side whose role has no name).
  * @returns {Object[]} [{key, condition, kind ('objective', 'activity', 'ending', 'object' or 'cleared'), label}]
  */
 export const clearersOf = (scene, spots, objectives = [], untitled = 'Task {$a}', activities = [],
-        completedin = '{$a}') => {
+        completedin = '{$a}', words = {}) => {
+    const fill = (text, values) => Object.keys(values).reduce((t, name) => t.split(`{$a->${name}}`).join(values[name]),
+        text);
     const list = [];
     (Array.isArray(objectives) ? objectives : []).forEach((o, i) => {
         if (o && typeof o.id === 'string' && o.id) {
@@ -202,7 +242,7 @@ export const clearersOf = (scene, spots, objectives = [], untitled = 'Task {$a}'
         endings.forEach((end) => {
             const id = `${c.id}-${end}`;
             list.push({key: `ending:${id}`, condition: {ending: id}, kind: 'ending',
-                label: `${c.name || c.id}: ${end.replace(/_/g, ' ')}`});
+                label: fill(words.ending || '{$a->who}: {$a->end}', {who: c.name || c.id, end: readable(end)})});
         });
     });
     (Array.isArray(scene.interactables) ? scene.interactables : []).forEach((i) => {
@@ -211,7 +251,11 @@ export const clearersOf = (scene, spots, objectives = [], untitled = 'Task {$a}'
         }
     });
     (spots || []).filter((s) => String(s.spot).startsWith('roleplay:')).forEach((s) => {
-        list.push({key: `cleared:${s.spot}`, condition: {cleared: s.spot}, kind: 'cleared', label: String(s.label || s.spot)});
+        const [, pair = '', side = ''] = String(s.spot).split(':');
+        const role = typeof s.role === 'string' ? s.role.trim() : '';
+        const label = role ? fill(words.roleplay || '{$a->place}: {$a->role}', {place: readable(pair), role: role})
+            : fill(words.roleplayside || '{$a->place}, side {$a->side}', {place: readable(pair), side: side.toUpperCase()});
+        list.push({key: `cleared:${s.spot}`, condition: {cleared: s.spot}, kind: 'cleared', label: label});
     });
     return list;
 };
@@ -266,6 +310,8 @@ export const withMissing = (offered, rule, missing) => {
  */
 export const init = (region, model, context, deps) => {
     const str = {};
+    // Words for the until list's labels (clearersOf()).
+    const labelwords = {};
     // The course's activities with completion tracking (editor_manager info, activity_gates::choices()).
     const courseactivities = (context.info && context.info.activities) || [];
     let ready = false;
@@ -285,7 +331,7 @@ export const init = (region, model, context, deps) => {
         const spots = def && Array.isArray(def.spots) ? def.spots : [];
         if (Array.isArray(scene.roleplaces)) {
             return scene.roleplaces.filter((p) => p && p.pair && p.side)
-                .map((p) => ({spot: `roleplay:${p.pair}:${p.side}`, label: `${p.pair} (${p.side})`}));
+                .map((p) => ({spot: `roleplay:${p.pair}:${p.side}`, label: `${p.pair} (${p.side})`, role: p.name || ''}));
         }
         return spots;
     };
@@ -387,6 +433,42 @@ export const init = (region, model, context, deps) => {
         return box;
     };
 
+    // The groups a teacher opened with "Show all" (rule id and kind), kept while the list is drawn again.
+    const unfolded = new Set();
+    const groupedChecks = (legendtext, list, chosen, ruleid, onchange) => {
+        const box = document.createElement('fieldset');
+        box.className = 'small me-2 mb-1 w-100';
+        box.dataset.region = 'vrroom-houserule-until';
+        const legend = document.createElement('legend');
+        legend.className = 'small mb-0 fs-6';
+        legend.textContent = legendtext;
+        box.append(legend);
+        const heads = {objective: str.editorhouserulegroup_objective, activity: str.editorhouserulegroup_activity,
+            ending: str.editorhouserulegroup_ending, object: str.editorhouserulegroup_object,
+            cleared: str.editorhouserulegroup_cleared};
+        groupsOf(list, heads, chosen).forEach((g) => {
+            const open = unfolded.has(`${ruleid}:${g.kind}`);
+            const group = checks(g.heading, open ? g.shown.concat(g.folded) : g.shown, chosen, onchange);
+            group.className = 'small ms-2 mb-1';
+            group.dataset.group = g.kind;
+            group.querySelector('legend').className = 'small mb-0 fw-semibold';
+            if (g.folded.length && !open) {
+                const more = document.createElement('button');
+                more.type = 'button';
+                more.className = 'btn btn-link btn-sm p-0';
+                more.dataset.action = 'vrroom-houserule-showall';
+                more.textContent = str.editorhouseruleshowall.replace('{$a}', String(g.shown.length + g.folded.length));
+                more.addEventListener('click', () => {
+                    unfolded.add(`${ruleid}:${g.kind}`);
+                    refresh();
+                });
+                group.append(more);
+            }
+            box.append(group);
+        });
+        return box;
+    };
+
     const row = (rule, scene) => {
         const li = document.createElement('li');
         li.className = 'd-flex flex-wrap align-items-end py-1 border-bottom';
@@ -429,7 +511,9 @@ export const init = (region, model, context, deps) => {
             r.reset = Object.assign({}, r.reset, {show: v});
         }))));
         const landings = [['', str.editorhouserulelandingstart]]
-            .concat((Array.isArray(scene.spawn) ? scene.spawn : []).map((s) => [s.id, s.name || s.id]));
+            .concat((Array.isArray(scene.spawn) ? scene.spawn : []).map((s, i) => [s.id, s.name
+                ? str.editorhouserulelandingnamed.replace('{$a}', s.name)
+                : str.editorhouserulelandingnumber.replace('{$a}', String(i + 1))]));
         li.append(field(str.editorhouserulelanding, select(k('landing'), landings, reset.landing || '', (v) => edit(rule.id,
             (r) => {
                 r.reset = Object.assign({}, r.reset);
@@ -446,8 +530,8 @@ export const init = (region, model, context, deps) => {
         const until = new Set((Array.isArray(rule.until) ? rule.until : []).map(keyOf));
         const graph = (model.getDocument() || {}).graph || {};
         const offered = withMissing(clearersOf(scene, spotsOf(scene), graph.objectives, str.logicobjective,
-            courseactivities, str.editorhouseruleactivity), rule, str.editorhouseruleactivitymissing);
-        li.append(checks(str.editorhouseruleuntil, offered, until, (item, on) => edit(rule.id,
+            courseactivities, str.editorhouseruleactivity, labelwords), rule, str.editorhouseruleactivitymissing);
+        li.append(groupedChecks(str.editorhouseruleuntil, offered, until, rule.id, (item, on) => edit(rule.id,
             (r) => {
                 const list = (Array.isArray(r.until) ? r.until : []).filter((c) => keyOf(c) !== item.key);
                 if (on) {
@@ -467,7 +551,11 @@ export const init = (region, model, context, deps) => {
             })));
         const people = (Array.isArray(scene.characters) ? scene.characters : [])
             .map((c) => ({key: c.id, label: c.name || c.id}));
-        li.append(checks(str.editorhouseruleenforcers, people, new Set(rule.enforcers || []), (item, on) => edit(rule.id,
+        // Who says the warnings, and the tape students see: one group.
+        const enforcing = document.createElement('div');
+        enforcing.className = 'd-flex flex-column align-items-start w-100';
+        enforcing.dataset.region = 'vrroom-houserule-enforcing';
+        enforcing.append(checks(str.editorhouseruleenforcers, people, new Set(rule.enforcers || []), (item, on) => edit(rule.id,
             (r) => {
                 const list = (Array.isArray(r.enforcers) ? r.enforcers : []).filter((id) => id !== item.key);
                 if (on) {
@@ -490,7 +578,8 @@ export const init = (region, model, context, deps) => {
         tapetext.className = 'form-check-label';
         tapetext.textContent = str.editorhouseruletape;
         tape.append(tapebox, tapetext);
-        li.append(tape);
+        enforcing.append(tape);
+        li.append(enforcing);
         if (!until.size) {
             const none = document.createElement('p');
             none.className = 'small text-warning-emphasis w-100 mb-1';
@@ -504,7 +593,10 @@ export const init = (region, model, context, deps) => {
         removebutton.dataset.action = 'vrroom-houserule-remove';
         removebutton.textContent = str.editorhouseruleremove;
         removebutton.addEventListener('click', () => remove(rule.id));
-        li.append(removebutton);
+        const foot = document.createElement('div');
+        foot.className = 'd-flex justify-content-end w-100';
+        foot.append(removebutton);
+        li.append(foot);
         return li;
     };
 
@@ -566,6 +658,8 @@ export const init = (region, model, context, deps) => {
         STRINGS.forEach((key, i) => {
             str[key] = values[i];
         });
+        Object.assign(labelwords, {ending: str.editorhouseruleending, roleplay: str.editorhouseruleroleplay,
+            roleplayside: str.editorhouseruleroleplayside});
         ready = true;
         refresh();
         return null;

@@ -33,7 +33,7 @@ import {encode, decode} from '../../runtime/builtin/amd/src/live/codec.js';
 import {pushOutOfSpheres} from '../../runtime/builtin/amd/src/controls.js';
 import {yawTowards, placesFit, doorwayPlan, lerp, cameraOf, createCutScene, BEATS, dollyAt, DOLLY}
     from '../../runtime/builtin/amd/src/cutscene.js';
-import {addExample, clearersOf, barrierFor, forgetZone, withMissing} from '../../amd/src/editor_houserules-lazy.js';
+import {addExample, clearersOf, barrierFor, forgetZone, groupsOf, withMissing} from '../../amd/src/editor_houserules-lazy.js';
 
 const RULE = {id: 'hr1', name: 'Security', zone: 'z1', until: [{ending: 'c1-ok'}, {objective: 'o1'}],
     enforcers: ['c1', 'c2'], roles: ['roleplay:checkin:a'], strikes: 3, warnings: ['Stop!', 'Last warning.'],
@@ -714,4 +714,35 @@ test('the until list offers the course activities with completion, after the act
     // An activity the rule waits on that the course no longer has is still listed, to untick.
     const shown = withMissing(list, {until: [{activity: 1201}, {activity: 9}]}, 'Gone');
     assert.deepEqual(shown.slice(3).map((c) => [c.key, c.label]), [['activity:9', 'Gone']]);
+});
+
+test('the until list names things as a teacher reads them: no raw ids, role-play sides by their role', () => {
+    const scene = {
+        characters: [{id: 'agent', name: 'Check-in agent', dialogue: {lines: {l1: {replies: [{end: 'checked_in'}]}}}}],
+        interactables: [{id: 'sign-1', name: 'Check-in desk sign'}],
+    };
+    const spots = [
+        {spot: 'roleplay:security:b', label: 'security (b)', pair: 'security', side: 'b', role: 'Security officer'},
+        {spot: 'roleplay:cafe_bar:a', label: 'cafe_bar (a)', pair: 'cafe_bar', side: 'a', role: ''},
+    ];
+    const words = {ending: '{$a->who}: conversation ends with "{$a->end}"', roleplay: 'Role-play at {$a->place}: {$a->role}',
+        roleplayside: 'Role-play at {$a->place}, side {$a->side}'};
+    const labels = clearersOf(scene, spots, [], 'Task {$a}', [], '{$a}', words).map((c) => c.label);
+    assert.deepEqual(labels, ['Check-in agent: conversation ends with "Checked in"', 'Check-in desk sign',
+        'Role-play at Security: Security officer', 'Role-play at Cafe bar, side A']);
+});
+
+test('the until list comes in groups under headings, a long group folded behind "Show all"', () => {
+    const list = clearersOf({characters: [], interactables: Array.from({length: 8}, (_, i) => ({id: `t${i}`, name: `Thing ${i}`}))},
+        [], [{id: 'task1', title: 'Visit the board'}], 'Task {$a}', [{cmid: 5, name: 'Quiz'}], '{$a}');
+    const heads = {objective: 'Tasks in this room', activity: 'Other activities in this course', ending: 'Conversation endings',
+        object: 'Things used', cleared: 'Role-play spots'};
+    const groups = groupsOf(list, heads, new Set(['object:t7']));
+    assert.deepEqual(groups.map((g) => g.heading), ['Tasks in this room', 'Other activities in this course', 'Things used']);
+    const things = groups[2];
+    // Six shown, and any ticked one past them; the rest behind "Show all".
+    assert.deepEqual(things.shown.map((c) => c.key), ['object:t0', 'object:t1', 'object:t2', 'object:t3', 'object:t4',
+        'object:t5', 'object:t7']);
+    assert.deepEqual(things.folded.map((c) => c.key), ['object:t6']);
+    assert.equal(groups[0].folded.length, 0);
 });
