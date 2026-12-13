@@ -88,10 +88,12 @@ const assertMatches = (expected, actual, where, subset = false) => {
 
 test('the fixture set is complete', () => {
     assert.deepEqual(files.map((f) => f.replace(/\.json$/, '')), [
-        'answer_while_locked', 'collect_keys_lock', 'collect_n_of_set', 'empty_graph', 'escape_chain',
+        'answer_while_locked', 'carry_deliveries', 'carry_forged_burst', 'collect_keys_lock', 'collect_n_of_set',
+        'empty_graph', 'escape_chain',
         'finish_on_all_required', 'gallery_ordered', 'hint_locked_completed', 'hint_penalty',
         'house_rule_cleared', 'house_rule_reset',
-        'interacted_zone_counts', 'locked_until_after', 'meter_kept_going', 'meter_runs_out', 'meter_time_pressure',
+        'interacted_zone_counts', 'locked_until_after', 'meter_kept_going', 'meter_max_rate', 'meter_runs_out',
+        'meter_time_pressure',
         'pass_fraction_retry', 'question_once_mode',
         'question_retry_mode', 'rules_show_hide', 'score_at_least',
         'sequence_strict', 'single_visit', 'unlock_action_cascade', 'visit_then_question',
@@ -101,7 +103,7 @@ test('the fixture set is complete', () => {
 
 test('the validator fixture set is complete', () => {
     assert.deepEqual(validatefiles.map((f) => f.replace(/\.json$/, '')), [
-        'digit_objective_id', 'duplicate_hint_id', 'hints_invalid', 'hints_on_sequence',
+        'carry_invalid', 'carry_valid', 'digit_objective_id', 'duplicate_hint_id', 'hints_invalid', 'hints_on_sequence',
         'meters_invalid', 'meters_valid', 'pass_fraction_invalid', 'timelimit_invalid', 'valid_extensions',
     ]);
 });

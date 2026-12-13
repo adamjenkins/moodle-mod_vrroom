@@ -1,0 +1,460 @@
+{
+  "name": "carry_forged_burst",
+  "intent": "Forged took/carried pairs every half second for ten seconds, in a room that never removes the bucket: the delivery counts at 0.5 s and next at 5.5 s (min_interval 5), the rest are refused, so the meter rises twice.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "meters": [
+      {
+        "id": "water",
+        "name": "Water",
+        "start": 0,
+        "min": 0,
+        "max": 1000,
+        "decay": 0,
+        "thresholds": []
+      }
+    ],
+    "objectives": [
+      {
+        "id": "water-garden",
+        "type": "visit_zone",
+        "title": "Visit the garden",
+        "zone": "garden",
+        "points": 1,
+        "required": true
+      }
+    ],
+    "rules": [
+      {
+        "id": "pour",
+        "once": false,
+        "on": {
+          "on": "carried_into",
+          "object": "bucket",
+          "zone": "garden"
+        },
+        "actions": [
+          {
+            "do": "meter_add",
+            "meter": "water",
+            "amount": 10
+          }
+        ]
+      }
+    ]
+  },
+  "events": [
+    {
+      "verb": "took",
+      "type": "object",
+      "id": "bucket",
+      "scene": null,
+      "fraction": null,
+      "t": 0.25,
+      "related": "bucket"
+    },
+    {
+      "verb": "carried",
+      "type": "zone",
+      "id": "garden",
+      "scene": null,
+      "fraction": null,
+      "t": 0.5,
+      "related": "bucket"
+    },
+    {
+      "verb": "took",
+      "type": "object",
+      "id": "bucket",
+      "scene": null,
+      "fraction": null,
+      "t": 0.75,
+      "related": "bucket"
+    },
+    {
+      "verb": "carried",
+      "type": "zone",
+      "id": "garden",
+      "scene": null,
+      "fraction": null,
+      "t": 1.0,
+      "related": "bucket"
+    },
+    {
+      "verb": "took",
+      "type": "object",
+      "id": "bucket",
+      "scene": null,
+      "fraction": null,
+      "t": 1.25,
+      "related": "bucket"
+    },
+    {
+      "verb": "carried",
+      "type": "zone",
+      "id": "garden",
+      "scene": null,
+      "fraction": null,
+      "t": 1.5,
+      "related": "bucket"
+    },
+    {
+      "verb": "took",
+      "type": "object",
+      "id": "bucket",
+      "scene": null,
+      "fraction": null,
+      "t": 1.75,
+      "related": "bucket"
+    },
+    {
+      "verb": "carried",
+      "type": "zone",
+      "id": "garden",
+      "scene": null,
+      "fraction": null,
+      "t": 2.0,
+      "related": "bucket"
+    },
+    {
+      "verb": "took",
+      "type": "object",
+      "id": "bucket",
+      "scene": null,
+      "fraction": null,
+      "t": 2.25,
+      "related": "bucket"
+    },
+    {
+      "verb": "carried",
+      "type": "zone",
+      "id": "garden",
+      "scene": null,
+      "fraction": null,
+      "t": 2.5,
+      "related": "bucket"
+    },
+    {
+      "verb": "took",
+      "type": "object",
+      "id": "bucket",
+      "scene": null,
+      "fraction": null,
+      "t": 2.75,
+      "related": "bucket"
+    },
+    {
+      "verb": "carried",
+      "type": "zone",
+      "id": "garden",
+      "scene": null,
+      "fraction": null,
+      "t": 3.0,
+      "related": "bucket"
+    },
+    {
+      "verb": "took",
+      "type": "object",
+      "id": "bucket",
+      "scene": null,
+      "fraction": null,
+      "t": 3.25,
+      "related": "bucket"
+    },
+    {
+      "verb": "carried",
+      "type": "zone",
+      "id": "garden",
+      "scene": null,
+      "fraction": null,
+      "t": 3.5,
+      "related": "bucket"
+    },
+    {
+      "verb": "took",
+      "type": "object",
+      "id": "bucket",
+      "scene": null,
+      "fraction": null,
+      "t": 3.75,
+      "related": "bucket"
+    },
+    {
+      "verb": "carried",
+      "type": "zone",
+      "id": "garden",
+      "scene": null,
+      "fraction": null,
+      "t": 4.0,
+      "related": "bucket"
+    },
+    {
+      "verb": "took",
+      "type": "object",
+      "id": "bucket",
+      "scene": null,
+      "fraction": null,
+      "t": 4.25,
+      "related": "bucket"
+    },
+    {
+      "verb": "carried",
+      "type": "zone",
+      "id": "garden",
+      "scene": null,
+      "fraction": null,
+      "t": 4.5,
+      "related": "bucket"
+    },
+    {
+      "verb": "took",
+      "type": "object",
+      "id": "bucket",
+      "scene": null,
+      "fraction": null,
+      "t": 4.75,
+      "related": "bucket"
+    },
+    {
+      "verb": "carried",
+      "type": "zone",
+      "id": "garden",
+      "scene": null,
+      "fraction": null,
+      "t": 5.0,
+      "related": "bucket"
+    },
+    {
+      "verb": "took",
+      "type": "object",
+      "id": "bucket",
+      "scene": null,
+      "fraction": null,
+      "t": 5.25,
+      "related": "bucket"
+    },
+    {
+      "verb": "carried",
+      "type": "zone",
+      "id": "garden",
+      "scene": null,
+      "fraction": null,
+      "t": 5.5,
+      "related": "bucket"
+    },
+    {
+      "verb": "took",
+      "type": "object",
+      "id": "bucket",
+      "scene": null,
+      "fraction": null,
+      "t": 5.75,
+      "related": "bucket"
+    },
+    {
+      "verb": "carried",
+      "type": "zone",
+      "id": "garden",
+      "scene": null,
+      "fraction": null,
+      "t": 6.0,
+      "related": "bucket"
+    },
+    {
+      "verb": "took",
+      "type": "object",
+      "id": "bucket",
+      "scene": null,
+      "fraction": null,
+      "t": 6.25,
+      "related": "bucket"
+    },
+    {
+      "verb": "carried",
+      "type": "zone",
+      "id": "garden",
+      "scene": null,
+      "fraction": null,
+      "t": 6.5,
+      "related": "bucket"
+    },
+    {
+      "verb": "took",
+      "type": "object",
+      "id": "bucket",
+      "scene": null,
+      "fraction": null,
+      "t": 6.75,
+      "related": "bucket"
+    },
+    {
+      "verb": "carried",
+      "type": "zone",
+      "id": "garden",
+      "scene": null,
+      "fraction": null,
+      "t": 7.0,
+      "related": "bucket"
+    },
+    {
+      "verb": "took",
+      "type": "object",
+      "id": "bucket",
+      "scene": null,
+      "fraction": null,
+      "t": 7.25,
+      "related": "bucket"
+    },
+    {
+      "verb": "carried",
+      "type": "zone",
+      "id": "garden",
+      "scene": null,
+      "fraction": null,
+      "t": 7.5,
+      "related": "bucket"
+    },
+    {
+      "verb": "took",
+      "type": "object",
+      "id": "bucket",
+      "scene": null,
+      "fraction": null,
+      "t": 7.75,
+      "related": "bucket"
+    },
+    {
+      "verb": "carried",
+      "type": "zone",
+      "id": "garden",
+      "scene": null,
+      "fraction": null,
+      "t": 8.0,
+      "related": "bucket"
+    },
+    {
+      "verb": "took",
+      "type": "object",
+      "id": "bucket",
+      "scene": null,
+      "fraction": null,
+      "t": 8.25,
+      "related": "bucket"
+    },
+    {
+      "verb": "carried",
+      "type": "zone",
+      "id": "garden",
+      "scene": null,
+      "fraction": null,
+      "t": 8.5,
+      "related": "bucket"
+    },
+    {
+      "verb": "took",
+      "type": "object",
+      "id": "bucket",
+      "scene": null,
+      "fraction": null,
+      "t": 8.75,
+      "related": "bucket"
+    },
+    {
+      "verb": "carried",
+      "type": "zone",
+      "id": "garden",
+      "scene": null,
+      "fraction": null,
+      "t": 9.0,
+      "related": "bucket"
+    },
+    {
+      "verb": "took",
+      "type": "object",
+      "id": "bucket",
+      "scene": null,
+      "fraction": null,
+      "t": 9.25,
+      "related": "bucket"
+    },
+    {
+      "verb": "carried",
+      "type": "zone",
+      "id": "garden",
+      "scene": null,
+      "fraction": null,
+      "t": 9.5,
+      "related": "bucket"
+    },
+    {
+      "verb": "took",
+      "type": "object",
+      "id": "bucket",
+      "scene": null,
+      "fraction": null,
+      "t": 9.75,
+      "related": "bucket"
+    },
+    {
+      "verb": "carried",
+      "type": "zone",
+      "id": "garden",
+      "scene": null,
+      "fraction": null,
+      "t": 10.0,
+      "related": "bucket"
+    }
+  ],
+  "options": {
+    "now": 11
+  },
+  "expect": {
+    "eventstatus": [
+      "ignored",
+      "ignored",
+      "ignored",
+      "refused",
+      "ignored",
+      "refused",
+      "ignored",
+      "refused",
+      "ignored",
+      "refused",
+      "ignored",
+      "refused",
+      "ignored",
+      "refused",
+      "ignored",
+      "refused",
+      "ignored",
+      "refused",
+      "ignored",
+      "refused",
+      "ignored",
+      "ignored",
+      "ignored",
+      "refused",
+      "ignored",
+      "refused",
+      "ignored",
+      "refused",
+      "ignored",
+      "refused",
+      "ignored",
+      "refused",
+      "ignored",
+      "refused",
+      "ignored",
+      "refused",
+      "ignored",
+      "refused",
+      "ignored",
+      "refused"
+    ],
+    "meters": {
+      "water": 20
+    },
+    "effects": [],
+    "failed": null
+  }
+}

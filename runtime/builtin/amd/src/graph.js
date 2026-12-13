@@ -33,7 +33,14 @@ export const STATUS = Object.freeze({
     APPLIED: 'applied',
     IGNORED: 'ignored',
     LOCKED: 'locked',
+    REFUSED: 'refused',
 });
+
+/** @var {number} Seconds before the same piece's next delivery into the same zone counts, unless a trigger says. */
+export const DEFAULT_MIN_INTERVAL = 5;
+
+/** @var {number} A meter with max_rate rises at most max_rate times this many seconds at once (its bucket). */
+export const METER_WINDOW = 10;
 
 /** Objective statuses. */
 export const OBJECTIVE = Object.freeze({
@@ -48,9 +55,9 @@ export const TRIGGER_CAP = 100;
 const SCHEMA = 'vrroom-graph/1';
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const OBJECTIVE_TYPES = ['visit_zone', 'interact', 'answer_question', 'collect', 'sequence', 'meter_reached'];
-const TRIGGERS = ['start', 'event', 'objective_completed', 'objective_unlocked', 'all_required_completed', 'meter'];
+const TRIGGERS = ['start', 'event', 'objective_completed', 'objective_unlocked', 'all_required_completed', 'meter', 'carried_into'];
 const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add', 'meter_set',
-    'meter_decay', 'fail_attempt'];
+    'meter_decay', 'fail_attempt', 'remove_object'];
 const METER_SHOWN = ['none', 'bar', 'number'];
 const METER_SCOPES = ['personal', 'shared'];
 
@@ -62,8 +69,14 @@ export const MAX_THRESHOLDS = 8;
 
 /** @var {number} Longest reason a fail_attempt gives, in Unicode code points. */
 export const MAX_FAIL_REASON = 255;
+
+/** @var {RegExp} A thing that can be carried: an id, or one piece of a set, <id>#<n> (physics.set). */
+const PIECE_PATTERN = /^[A-Za-z0-9_-]{1,64}(#[1-9][0-9]{0,4})?$/;
+
+/** @var {number} Longest min_interval of a delivery, in seconds. */
+export const MAX_MIN_INTERVAL = 3600;
 const VERBS = ['launched', 'initialized', 'terminated', 'entered', 'exited', 'interacted', 'answered',
-    'completed', 'passed', 'failed', 'requested', 'reset'];
+    'completed', 'passed', 'failed', 'requested', 'reset', 'took', 'carried'];
 const OBJECT_TYPES = ['activity', 'scene', 'zone', 'object', 'question', 'objective', 'hint', 'rule'];
 const DIGITS_PATTERN = /^[0-9]+$/;
 
@@ -156,8 +169,43 @@ const normaliseEvent = (event) => {
         scene: scene === null ? null : str(scene),
         fraction: isNum(e.fraction) ? e.fraction : null,
         t: isNum(e.t) ? e.t : null,
+        related: str(e.related),
     };
 };
+
+/**
+ * The group a piece belongs to: "wood" for "wood#3", the id itself otherwise.
+ *
+ * @param {string} piece
+ * @returns {string}
+ */
+const groupOf = (piece) => {
+    const hash = piece.indexOf('#');
+    return hash === -1 ? piece : piece.slice(0, hash);
+};
+
+/**
+ * Whether an event counts for a collect task: a target touched, or (with into) one of them carried into its zone.
+ *
+ * @param {Object} objective normalised collect objective
+ * @param {Object} event normalised event
+ * @returns {boolean}
+ */
+const collectMatches = (objective, event) => {
+    if (objective.into === '') {
+        return event.verb === 'interacted' && event.type === 'object' && objective.targets.includes(event.id);
+    }
+    return event.verb === 'carried' && event.type === 'zone' && event.id === objective.into && event.related !== ''
+        && (objective.targets.includes(event.related) || objective.targets.includes(groupOf(event.related)));
+};
+
+/**
+ * A min_interval as given, or null when it is missing or not a number from 0 up.
+ *
+ * @param {*} value
+ * @returns {number|null}
+ */
+const interval = (value) => (isNum(value) && value >= 0 ? value : null);
 
 /**
  * A finite number, else a default.
@@ -208,6 +256,8 @@ const normaliseObjective = (raw) => {
         passFraction: isNum(raw.pass_fraction) ? raw.pass_fraction : null,
         meter: str(raw.meter),
         threshold: str(raw.threshold),
+        into: str(raw.into),
+        minInterval: interval(raw.min_interval),
     };
 };
 
@@ -262,6 +312,7 @@ const compile = (graph) => {
         const max = num(raw.max, 100);
         meters.set(str(raw.id), {min, max, start: Math.max(min, Math.min(max, num(raw.start, min))),
             decay: Math.max(0, num(raw.decay, 0)),
+            maxRate: num(raw.max_rate, 0) > 0 ? num(raw.max_rate, 0) : null,
             thresholds: asList(raw.thresholds).filter((t) => isObject(t) && t.id !== undefined && t.id !== null)
                 .map((t) => ({id: str(t.id), at: num(t.at, 0), up: t.direction === 'up'}))});
     });
@@ -286,6 +337,12 @@ class Run {
         this.clock = 0;
         this.failed = null;
         this.resetMeters();
+        // Deliveries: piece => index of the event that last took it; "scope|piece|zone" => {i, t} last counted.
+        this.tookAt = new Map();
+        this.delivered = new Map();
+        this.deliveryCounted = false;
+        this.deliveryRefused = false;
+        this.carriedPiece = null;
         this.retry = !!(options && options.retry);
         const penalty = options && isNum(options.retrypenalty) ? options.retrypenalty : 0;
         this.retryPenalty = this.retry ? Math.max(0, Math.min(1, penalty)) : 0;
@@ -338,8 +395,18 @@ class Run {
         if (event.type === 'rule') {
             this.houseRule(i, event);
         }
+        if (event.verb === 'took' && event.type === 'object') {
+            // The piece taken (related), or the object itself when it is not one of a set.
+            this.tookAt.set(event.related !== '' ? event.related : event.id, i);
+        }
+        const delivery = event.verb === 'carried' && event.type === 'zone' && event.related !== '';
+        this.deliveryCounted = false;
+        this.deliveryRefused = false;
         this.queue = [];
         this.queue.push({on: 'event', event});
+        if (delivery) {
+            this.queue.push({on: 'carried_into', piece: event.related, zone: event.id, t: event.t, i});
+        }
 
         if (status === STATUS.APPLIED) {
             const hintEvent = isHintEvent(event);
@@ -378,10 +445,7 @@ class Run {
                         break;
                     }
                     case 'collect':
-                        this.collected[pos].add(event.id);
-                        if (this.collected[pos].size >= objective.count) {
-                            this.complete(pos, objective.points);
-                        }
+                        this.collect(pos, objective, event, i);
                         break;
                 }
             });
@@ -395,6 +459,59 @@ class Run {
         }
 
         this.processQueue(i);
+        if (delivery && this.deliveryRefused && !this.deliveryCounted) {
+            this.eventStatus[this.eventStatus.length - 1] = STATUS.REFUSED;
+        }
+    }
+
+    /**
+     * A collect task's event: a target touched, or (with into) a counted delivery into its zone, each counting.
+     *
+     * @param {number} pos the objective's position
+     * @param {Object} objective the objective
+     * @param {Object} event the event
+     * @param {number} i its index
+     */
+    collect(pos, objective, event, i) {
+        if (objective.into !== '') {
+            const wait = objective.minInterval === null ? DEFAULT_MIN_INTERVAL : objective.minInterval;
+            if (!this.deliveryCounts(`o:${objective.id}`, event, wait, i)) {
+                return;
+            }
+            this.collected[pos].add(`#${i}`);
+        } else {
+            this.collected[pos].add(event.id);
+        }
+        if (this.collected[pos].size >= objective.count) {
+            this.complete(pos, objective.points);
+        }
+    }
+
+    /**
+     * Whether a delivery counts for one rule or task (its scope), and if so note it. It counts when the piece was
+     * taken after its last counted delivery into that zone for that scope, and min_interval seconds have passed since
+     * (by the events' times; without them, the taking alone). A delivery that does not count is refused.
+     *
+     * @param {string} scope "r:<rule position>" or "o:<objective id>"
+     * @param {Object} event the carried event (id: the zone, related: the piece, t)
+     * @param {number} wait min_interval in seconds
+     * @param {number} i the event's index
+     * @returns {boolean}
+     */
+    deliveryCounts(scope, event, wait, i) {
+        const piece = event.related;
+        const key = `${scope}|${piece}|${event.id}`;
+        const took = this.tookAt.has(piece) ? this.tookAt.get(piece) : null;
+        const last = this.delivered.has(key) ? this.delivered.get(key) : null;
+        const ok = took !== null && (last === null || (took > last.i
+            && (event.t === null || last.t === null || event.t - last.t >= wait - 1e-9)));
+        if (ok) {
+            this.delivered.set(key, {i, t: event.t});
+            this.deliveryCounted = true;
+        } else {
+            this.deliveryRefused = true;
+        }
+        return ok;
     }
 
     /**
@@ -476,8 +593,7 @@ class Run {
                         && event.id === objective.slot;
                     break;
                 case 'collect':
-                    match = event.verb === 'interacted' && event.type === 'object'
-                        && objective.targets.includes(event.id);
+                    match = collectMatches(objective, event);
                     break;
             }
             if (!match && objective.type !== 'sequence' && isHintEvent(event)) {
@@ -637,12 +753,21 @@ class Run {
                 if (rule.once && this.fired[rpos]) {
                     return;
                 }
+                if (trigger.on === 'carried_into') {
+                    const wait = interval(rule.on.min_interval);
+                    const event = {id: trigger.zone, related: trigger.piece, t: trigger.t};
+                    if (!this.deliveryCounts(`r:${rpos}`, event, wait === null ? DEFAULT_MIN_INTERVAL : wait, trigger.i)) {
+                        return;
+                    }
+                }
                 this.fired[rpos] = true;
+                this.carriedPiece = trigger.on === 'carried_into' ? trigger.piece : null;
                 rule.actions.forEach((action) => {
                     if (this.failed === null) {
                         this.runAction(i, rule.id, action);
                     }
                 });
+                this.carriedPiece = null;
             });
         }
         this.queue = [];
@@ -701,6 +826,23 @@ class Run {
             case 'fail_attempt':
                 this.failed = str(action.reason);
                 break;
+            case 'remove_object':
+                this.removeObject(i, ruleId, str(action.object));
+                break;
+        }
+    }
+
+    /**
+     * A remove_object action: the piece (or "carried", the piece of the carried_into trigger running it) is used up.
+     *
+     * @param {number} i event index
+     * @param {string} ruleId rule id
+     * @param {string} object the action's object
+     */
+    removeObject(i, ruleId, object) {
+        const piece = object === 'carried' ? this.carriedPiece : object;
+        if (piece !== null && piece !== '') {
+            this.effects.push({event: i, rule: ruleId, 'do': 'remove_object', target: piece});
         }
     }
 
@@ -709,7 +851,8 @@ class Run {
      */
     resetMeters() {
         this.meterState = new Map();
-        this.meters.forEach((meter, id) => this.meterState.set(id, {value: meter.start, rate: meter.decay}));
+        this.meters.forEach((meter, id) => this.meterState.set(id, {value: meter.start, rate: meter.decay,
+            bucket: meter.maxRate === null ? 0 : meter.maxRate * METER_WINDOW, filled: this.clock}));
     }
 
     /**
@@ -776,7 +919,16 @@ class Run {
         const meter = this.meters.get(id);
         const state = this.meterState.get(id);
         const old = state.value;
-        const now = round7(Math.max(meter.min, Math.min(meter.max, value)));
+        let now = round7(Math.max(meter.min, Math.min(meter.max, value)));
+        if (now > old && meter.maxRate !== null) {
+            // It rises no faster than max_rate: a bucket of max_rate x METER_WINDOW, refilled at max_rate a second.
+            state.bucket = Math.min(meter.maxRate * METER_WINDOW,
+                state.bucket + meter.maxRate * Math.max(0, this.clock - state.filled));
+            state.filled = this.clock;
+            const rise = Math.min(now - old, state.bucket);
+            state.bucket = round7(state.bucket - rise);
+            now = round7(old + rise);
+        }
         state.value = now;
         const passed = meter.thresholds.filter((t) => (t.up ? old < t.at && now >= t.at : old > t.at && now <= t.at));
         passed.sort((a, b) => (now >= old ? a.at - b.at : b.at - a.at));
@@ -886,6 +1038,10 @@ const triggerMatches = (trigger, on) => {
             return str(on.objective) === trigger.objective;
         case 'meter':
             return str(on.meter) === trigger.meter && str(on.threshold) === trigger.threshold;
+        case 'carried_into': {
+            const object = str(on.object);
+            return str(on.zone) === trigger.zone && (object === trigger.piece || object === groupOf(trigger.piece));
+        }
         case 'start':
         case 'all_required_completed':
             return true;
@@ -925,7 +1081,7 @@ export const evaluate = (graph, events, options = {}) => {
 };
 
 /**
- * Status a candidate event would get after the given events (§4.4.1 Classify).
+ * Status a candidate event would get after the given events (§4.4.1 Classify): the status evaluate() records for it.
  *
  * @param {Object} graph decoded, validated vrroom-graph/1
  * @param {Object[]} events events already accepted, in order
@@ -934,15 +1090,10 @@ export const evaluate = (graph, events, options = {}) => {
  * @returns {string} a STATUS value
  */
 export const classify = (graph, events, event, options = {}) => {
+    // Processed exactly as evaluate() would process it: a delivery's refusal depends on the run, not only on matches.
     const run = runEvents(graph, events, options);
-    const candidate = normaliseEvent(event);
-    if (candidate.t !== null) {
-        run.advance(candidate.t, asList(events).length);
-    }
-    if (run.failed !== null) {
-        return STATUS.IGNORED;
-    }
-    return run.classifyMatches(run.matching(candidate));
+    run.process(asList(events).length, normaliseEvent(event));
+    return run.eventStatus[run.eventStatus.length - 1];
 };
 
 /**
@@ -1072,6 +1223,69 @@ const validateTrigger = (on, where, types, meters, errors) => {
         case 'meter':
             validateMeterRef(on, where, meters, true, errors);
             break;
+        case 'carried_into':
+            validateCarriedInto(on, where, errors);
+            break;
+    }
+};
+
+/**
+ * Validate a carried_into trigger: a piece or group (object), a zone, an optional min_interval.
+ *
+ * @param {Object} on the trigger
+ * @param {string} where path for messages
+ * @param {string[]} errors errors, appended to
+ */
+const validateCarriedInto = (on, where, errors) => {
+    if (typeof on.object !== 'string' || !PIECE_PATTERN.test(on.object)) {
+        errors.push(`${where}.object is not a valid id`);
+    }
+    if (!isId(on.zone)) {
+        errors.push(`${where}.zone is not a valid id`);
+    }
+    validateMinInterval(on, where, errors);
+};
+
+/**
+ * Validate a collect task: its targets, its count and, when its pieces are delivered into a zone, that zone.
+ *
+ * @param {Object} objective the objective
+ * @param {string} where error prefix
+ * @param {string[]} errors collected errors
+ */
+const validateCollect = (objective, where, errors) => {
+    const targets = objective.targets;
+    if (!isIdList(targets, false)) {
+        errors.push(`${where}.targets must be a non-empty array of distinct ids`);
+        return;
+    }
+    // Delivered into a zone (into), each delivery counts: the count may exceed the targets.
+    const into = objective.into !== undefined && objective.into !== null;
+    const count = objective.count;
+    if (!Number.isInteger(count) || count < 1 || (!into && count > targets.length)) {
+        errors.push(into ? `${where}.count must be an integer >= 1`
+            : `${where}.count must be an integer from 1 to the number of targets`);
+    }
+    if (into && !isId(objective.into)) {
+        errors.push(`${where}.into is not a valid id`);
+    }
+    validateMinInterval(objective, where, errors);
+};
+
+/**
+ * Validate an optional min_interval: seconds before the same piece's next delivery into the same zone counts.
+ *
+ * @param {Object} node the trigger or objective
+ * @param {string} where path for messages
+ * @param {string[]} errors errors, appended to
+ */
+const validateMinInterval = (node, where, errors) => {
+    const value = node.min_interval;
+    if (value === undefined || value === null) {
+        return;
+    }
+    if (!isFiniteNumber(value) || value < 0 || value > MAX_MIN_INTERVAL) {
+        errors.push(`${where}.min_interval must be a number from 0 to ${MAX_MIN_INTERVAL}`);
     }
 };
 
@@ -1203,6 +1417,9 @@ const validateMeter = (meter, where, errors) => {
     if (has(meter, 'decay') && (!isFiniteNumber(meter.decay) || meter.decay < 0)) {
         errors.push(`${where}.decay must be a number >= 0`);
     }
+    if (has(meter, 'max_rate') && meter.max_rate !== null && (!isFiniteNumber(meter.max_rate) || meter.max_rate <= 0)) {
+        errors.push(`${where}.max_rate must be a number > 0`);
+    }
     if (has(meter, 'shown') && !METER_SHOWN.includes(meter.shown)) {
         errors.push(`${where}.shown is unknown`);
     }
@@ -1291,6 +1508,22 @@ const validateMechanicsAction = (action, what, where, meters, errors) => {
     validateMeterRef(action, where, meters, false, errors);
     if (!isFiniteNumber(action[field]) || (what === 'meter_decay' && action[field] < 0)) {
         errors.push(`${where}.${field} must be a number${what === 'meter_decay' ? ' >= 0' : ''}`);
+    }
+};
+
+/**
+ * Validate a remove_object's object: a piece, a group, or "carried" (the piece of a carried_into trigger).
+ *
+ * @param {*} object the object given
+ * @param {string} where path of the action
+ * @param {boolean} carried whether the rule's trigger is carried_into
+ * @param {string[]} errors errors, appended to
+ */
+const validateRemoveObject = (object, where, carried, errors) => {
+    if (object === 'carried' && !carried) {
+        errors.push(`${where}.object "carried" needs a carried_into trigger`);
+    } else if (object !== 'carried' && (typeof object !== 'string' || !PIECE_PATTERN.test(object))) {
+        errors.push(`${where}.object is not a valid id`);
     }
 };
 
@@ -1447,18 +1680,9 @@ const validateObjectiveTarget = (objective, where, slots, meters, errors) => {
             }
             break;
         }
-        case 'collect': {
-            const targets = objective.targets;
-            if (!isIdList(targets, false)) {
-                errors.push(`${where}.targets must be a non-empty array of distinct ids`);
-                break;
-            }
-            const count = objective.count;
-            if (!Number.isInteger(count) || count < 1 || count > targets.length) {
-                errors.push(`${where}.count must be an integer from 1 to the number of targets`);
-            }
+        case 'collect':
+            validateCollect(objective, where, errors);
             break;
-        }
         case 'sequence':
             if (!isIdList(objective.steps, false)) {
                 errors.push(`${where}.steps must be a non-empty array of distinct ids`);
@@ -1606,7 +1830,13 @@ export const validate = (graph) => {
             errors.push(`${where}.actions must be a non-empty array`);
             return;
         }
-        actions.forEach((action, a) => validateAction(action, `${where}.actions[${a}]`, types, slots, meters, errors));
+        const carried = isObject(rule.on) && rule.on.on === 'carried_into';
+        actions.forEach((action, a) => {
+            validateAction(action, `${where}.actions[${a}]`, types, slots, meters, errors);
+            if (isObject(action) && action.do === 'remove_object') {
+                validateRemoveObject(action.object, `${where}.actions[${a}]`, carried, errors);
+            }
+        });
     });
 
     return errors;

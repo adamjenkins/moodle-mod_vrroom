@@ -83,6 +83,7 @@ final class backup_restore_test extends \advanced_testcase {
         $attempt = $vrroomgen->create_attempt((int)$vrroom->id, (int)$student->id);
         $scene = instance_manager::get_scenes((int)$vrroom->id)[0];
         $vrroomgen->record_event($attempt, 'entered', 'zone', $scene['id'], $scene['zones'][0]['id']);
+        $vrroomgen->record_event($attempt, 'carried', 'zone', $scene['id'], $scene['zones'][0]['id'], true, null, 'wood#2');
         $vrroomgen->record_event(
             $attempt,
             'answered',
@@ -230,6 +231,8 @@ final class backup_restore_test extends \advanced_testcase {
         $newevents = $DB->get_records('vrroom_events', ['attemptid' => $newattempt->id], 'id ASC');
         $this->assertSame(array_column($oldevents, 'verb'), array_column($newevents, 'verb'));
         $this->assertSame(array_column($oldevents, 'objectid'), array_column($newevents, 'objectid'));
+        $this->assertSame(array_column($oldevents, 'relatedid'), array_column($newevents, 'relatedid'));
+        $this->assertContains('wood#2', array_column($newevents, 'relatedid'));
         $this->assertSame(array_column($oldevents, 'clientasserted'), array_column($newevents, 'clientasserted'));
         // Same site: every statement id collided with the original and was renewed.
         $this->assertEmpty(array_intersect(

@@ -135,6 +135,7 @@
         <FIELD NAME="objecttype" TYPE="char" LENGTH="20" NOTNULL="true" SEQUENCE="false" COMMENT="activity, scene, zone, object, question or objective."/>
         <FIELD NAME="sceneid" TYPE="char" LENGTH="36" NOTNULL="false" SEQUENCE="false" COMMENT="Scene id, when the object is in a scene."/>
         <FIELD NAME="objectid" TYPE="char" LENGTH="64" NOTNULL="false" SEQUENCE="false" COMMENT="Object id; null for the activity."/>
+        <FIELD NAME="relatedid" TYPE="char" LENGTH="72" NOTNULL="false" SEQUENCE="false" COMMENT="The piece taken (took) or put down in the zone (carried): a carryable thing's id, or &lt;id&gt;#&lt;n&gt; for one of a set."/>
         <FIELD NAME="resultjson" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="Result calculated by the server, as JSON."/>
         <FIELD NAME="clientasserted" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="1 when the browser reported the statement."/>
         <FIELD NAME="timestamp" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="When the client says it happened (clamped)."/>

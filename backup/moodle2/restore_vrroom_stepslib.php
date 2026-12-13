@@ -46,7 +46,7 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
     private array $packagemap = [];
 
     /** @var int[] Longest value of each vrroom_events text column (db/install.xml). */
-    private const EVENT_LENGTHS = ['verb' => 20, 'objecttype' => 20, 'sceneid' => 36, 'objectid' => 64];
+    private const EVENT_LENGTHS = ['verb' => 20, 'objecttype' => 20, 'sceneid' => 36, 'objectid' => 64, 'relatedid' => 72];
 
     /** @var stdClass|null The attempt read from the XML, waiting for its new usage id. */
     protected $currentattempt = null;
@@ -534,6 +534,9 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
             return;
         }
         $data->clientasserted = empty($data->clientasserted) ? 0 : 1;
+        // A piece as the handler accepts one (<id> or <id>#<n>); anything else is dropped.
+        $related = (string)($data->relatedid ?? '');
+        $data->relatedid = preg_match('/^[A-Za-z0-9_-]{1,64}(#[1-9][0-9]{0,4})?$/D', $related) === 1 ? $related : null;
         $data->resultjson = self::clean_result($data->resultjson ?? null);
         $data->statementid = strtolower((string)($data->statementid ?? ''));
         if (

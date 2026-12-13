@@ -77,11 +77,13 @@ final class graph_validator_test extends \advanced_testcase {
     }
 
     /**
-     * There are exactly the 9 validator fixtures the Phase 2 contract and the meters name (guards against a vacuous provider).
+     * There are exactly the 11 validator fixtures the Phase 2 contract, the meters and the deliveries name (guards against
+     * a vacuous provider).
      */
     public function test_validate_fixture_set_is_complete(): void {
         $this->resetAfterTest();
-        $expected = ['digit_objective_id', 'duplicate_hint_id', 'hints_invalid', 'hints_on_sequence',
+        $expected = ['carry_invalid', 'carry_valid', 'digit_objective_id', 'duplicate_hint_id', 'hints_invalid',
+            'hints_on_sequence',
             'meters_invalid', 'meters_valid', 'pass_fraction_invalid', 'timelimit_invalid', 'valid_extensions'];
         $this->assertSame($expected, array_keys(self::validate_fixture_provider()));
     }

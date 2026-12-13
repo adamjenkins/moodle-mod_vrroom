@@ -1,0 +1,90 @@
+{
+  "name": "carry_valid",
+  "intent": "carried_into, collect into a zone (a count above its targets), remove_object of the carried piece and of one piece, took as an event verb, max_rate: all valid.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "meters": [
+      {
+        "id": "fire",
+        "name": "The fire",
+        "start": 40,
+        "min": 0,
+        "max": 100,
+        "decay": 0,
+        "thresholds": [
+          {
+            "id": "full",
+            "at": 100,
+            "direction": "up"
+          }
+        ],
+        "max_rate": 3
+      }
+    ],
+    "objectives": [
+      {
+        "id": "stack",
+        "type": "collect",
+        "title": "Stack the wood",
+        "targets": [
+          "wood"
+        ],
+        "count": 12,
+        "into": "pit",
+        "min_interval": 2,
+        "points": 1
+      }
+    ],
+    "rules": [
+      {
+        "id": "feed",
+        "on": {
+          "on": "carried_into",
+          "object": "wood",
+          "zone": "pit",
+          "min_interval": 0
+        },
+        "actions": [
+          {
+            "do": "remove_object",
+            "object": "carried"
+          },
+          {
+            "do": "meter_add",
+            "meter": "fire",
+            "amount": 5
+          }
+        ]
+      },
+      {
+        "id": "tidy",
+        "on": {
+          "on": "start"
+        },
+        "actions": [
+          {
+            "do": "remove_object",
+            "object": "wood#3"
+          }
+        ]
+      },
+      {
+        "id": "watch",
+        "on": {
+          "on": "event",
+          "verb": "took",
+          "type": "object",
+          "id": "wood"
+        },
+        "actions": [
+          {
+            "do": "meter_add",
+            "meter": "fire",
+            "amount": 1
+          }
+        ]
+      }
+    ]
+  },
+  "errors": []
+}

@@ -47,6 +47,18 @@ final class evaluator {
     /** @var string Event matched only locked objectives (rejected by trust rule 3). */
     public const STATUS_LOCKED = 'locked';
 
+    /**
+     * @var string A delivery (carried) that counts for nothing it matched: the piece was not taken since its last
+     *     counted delivery into that zone, or came within min_interval of it. Stored, without effect.
+     */
+    public const STATUS_REFUSED = 'refused';
+
+    /** @var float Seconds before the same piece's next delivery into the same zone counts, unless a trigger says. */
+    public const DEFAULT_MIN_INTERVAL = 5.0;
+
+    /** @var float A meter with max_rate rises at most max_rate times this many seconds at once (its bucket). */
+    public const METER_WINDOW = 10.0;
+
     /** @var string Objective unlock conditions are not met yet. */
     public const OBJECTIVE_LOCKED = 'locked';
 
@@ -125,6 +137,21 @@ final class evaluator {
     /** @var string|null Run state: why a fail_attempt ended the attempt, or null. */
     private ?string $failed = null;
 
+    /** @var array Run state: piece id => index of the event that last took it. */
+    private array $tookat = [];
+
+    /** @var array Run state: "scope|piece|zone" => ['i' => event index, 't' => ?float] of the last counted delivery. */
+    private array $delivered = [];
+
+    /** @var bool Run state: whether the event being processed is a delivery that something counted. */
+    private bool $deliverycounted = false;
+
+    /** @var bool Run state: whether the event being processed is a delivery that something refused. */
+    private bool $deliveryrefused = false;
+
+    /** @var string|null Run state: the piece of the carried_into trigger whose rule is running, or null. */
+    private ?string $carriedpiece = null;
+
     /** @var float Option: how fast meters decay (the activity's time pressure, a student's own: 0 off, 0.5, 1). */
     private float $timepressure = 1.0;
 
@@ -165,7 +192,8 @@ final class evaluator {
             }
             $this->meters[self::str($raw['id'])] = ['min' => $min, 'max' => $max,
                 'start' => max($min, min($max, self::num($raw['start'] ?? $min, $min))),
-                'decay' => max(0.0, self::num($raw['decay'] ?? 0, 0.0)), 'thresholds' => $thresholds];
+                'decay' => max(0.0, self::num($raw['decay'] ?? 0, 0.0)), 'thresholds' => $thresholds,
+                'max_rate' => self::num($raw['max_rate'] ?? 0, 0.0) > 0 ? self::num($raw['max_rate'], 0.0) : null];
         }
         $this->retry = !empty($options['retry']);
         $penalty = $options['retrypenalty'] ?? 0;
@@ -219,7 +247,7 @@ final class evaluator {
     }
 
     /**
-     * Status the candidate event would get after $events (§4.4.1 Classify).
+     * Status the candidate event would get after $events (§4.4.1 Classify): the status evaluate() records for it.
      *
      * @param array[] $events §4.4.1 events already accepted, in order.
      * @param array $candidate the §4.4.1 event to classify.
@@ -232,14 +260,9 @@ final class evaluator {
             $this->process($i, self::normalise_event((array) $event));
             $i++;
         }
-        $candidate = self::normalise_event($candidate);
-        if ($candidate['t'] !== null) {
-            $this->advance($candidate['t'], $i);
-        }
-        if ($this->failed !== null) {
-            return self::STATUS_IGNORED;
-        }
-        return $this->classify_matches($this->matching($candidate));
+        // Processed exactly as evaluate() would process it: a delivery's refusal depends on the run, not only on matches.
+        $this->process($i, self::normalise_event($candidate));
+        return $this->eventstatus[count($this->eventstatus) - 1];
     }
 
     /**
@@ -265,7 +288,8 @@ final class evaluator {
             'id' => (string) ($record->objectid ?? ''),
             'scene' => ($scene === null || $scene === '') ? null : (string) $scene,
             'fraction' => $fraction,
-        ] + ($timestart === null ? [] : ['t' => (float)max(0, (int)($record->timecreated ?? 0) - $timestart)]);
+        ] + ($timestart === null ? [] : ['t' => (float)max(0, (int)($record->timecreated ?? 0) - $timestart)])
+            + (($record->relatedid ?? null) === null || $record->relatedid === '' ? [] : ['related' => (string)$record->relatedid]);
     }
 
     /**
@@ -305,6 +329,7 @@ final class evaluator {
             'scene' => ($scene === null) ? null : self::str($scene),
             'fraction' => (is_int($fraction) || is_float($fraction)) ? (float) $fraction : null,
             't' => (is_int($t) || is_float($t)) ? (float) $t : null,
+            'related' => self::str($event['related'] ?? ''),
         ];
     }
 
@@ -351,6 +376,8 @@ final class evaluator {
             'pass_fraction' => (is_int($passfraction) || is_float($passfraction)) ? (float) $passfraction : null,
             'meter' => self::str($raw['meter'] ?? ''),
             'threshold' => self::str($raw['threshold'] ?? ''),
+            'into' => self::str($raw['into'] ?? ''),
+            'min_interval' => self::interval($raw['min_interval'] ?? null),
         ];
     }
 
@@ -383,9 +410,11 @@ final class evaluator {
         $this->queue = [];
         $this->eventstatus = [];
         $this->houserules = [];
-        $this->reset_meters();
         $this->clock = 0.0;
+        $this->reset_meters();
         $this->failed = null;
+        $this->tookat = [];
+        $this->delivered = [];
 
         $this->unlock_pass(false);
         $this->queue[] = ['on' => 'start'];
@@ -416,8 +445,19 @@ final class evaluator {
         if ($event['type'] === 'rule') {
             $this->house_rule($i, $event);
         }
+        if ($event['verb'] === 'took' && $event['type'] === 'object') {
+            // The piece taken (related), or the object itself when it is not one of a set.
+            $this->tookat[$event['related'] !== '' ? $event['related'] : $event['id']] = $i;
+        }
+        $delivery = $event['verb'] === 'carried' && $event['type'] === 'zone' && $event['related'] !== '';
+        $this->deliverycounted = false;
+        $this->deliveryrefused = false;
         $this->queue = [];
         $this->queue[] = ['on' => 'event', 'event' => $event];
+        if ($delivery) {
+            $this->queue[] = ['on' => 'carried_into', 'piece' => $event['related'], 'zone' => $event['id'],
+                't' => $event['t'], 'i' => $i];
+        }
 
         if ($status === self::STATUS_APPLIED) {
             $hintevent = self::is_hint_event($event);
@@ -457,7 +497,16 @@ final class evaluator {
                         $this->complete($pos, self::round7($objective['points'] * $fraction));
                         break;
                     case 'collect':
-                        $this->collected[$pos][$event['id']] = true;
+                        if ($objective['into'] !== '') {
+                            // Delivered into its zone: each counted delivery counts.
+                            $interval = $objective['min_interval'] ?? self::DEFAULT_MIN_INTERVAL;
+                            if (!$this->delivery_counts('o:' . $objective['id'], $event, $interval, $i)) {
+                                break;
+                            }
+                            $this->collected[$pos]['#' . $i] = true;
+                        } else {
+                            $this->collected[$pos][$event['id']] = true;
+                        }
                         if (count($this->collected[$pos]) >= $objective['count']) {
                             $this->complete($pos, $objective['points']);
                         }
@@ -474,6 +523,57 @@ final class evaluator {
         }
 
         $this->process_queue($i);
+        if ($delivery && $this->deliveryrefused && !$this->deliverycounted) {
+            $this->eventstatus[count($this->eventstatus) - 1] = self::STATUS_REFUSED;
+        }
+    }
+
+    /**
+     * Whether a delivery counts for one rule or task (its scope), and if so note it. It counts when the piece was
+     * taken after its last counted delivery into that zone for that scope, and min_interval seconds have passed since
+     * (by the events' times; without them, the taking alone). A delivery that does not count is refused.
+     *
+     * @param string $scope "r:<rule position>" or "o:<objective id>"
+     * @param array $event the carried event (id: the zone, related: the piece, t)
+     * @param float $interval min_interval in seconds
+     * @param int $i the event's index
+     * @return bool
+     */
+    private function delivery_counts(string $scope, array $event, float $interval, int $i): bool {
+        $piece = $event['related'];
+        $key = $scope . '|' . $piece . '|' . $event['id'];
+        $took = $this->tookat[$piece] ?? null;
+        $last = $this->delivered[$key] ?? null;
+        $ok = $took !== null && ($last === null || ($took > $last['i']
+            && ($event['t'] === null || $last['t'] === null || $event['t'] - $last['t'] >= $interval - 1e-9)));
+        if ($ok) {
+            $this->delivered[$key] = ['i' => $i, 't' => $event['t']];
+            $this->deliverycounted = true;
+        } else {
+            $this->deliveryrefused = true;
+        }
+        return $ok;
+    }
+
+    /**
+     * The group a piece belongs to: "wood" for "wood#3", the id itself otherwise.
+     *
+     * @param string $piece
+     * @return string
+     */
+    private static function group_of(string $piece): string {
+        $hash = strpos($piece, '#');
+        return $hash === false ? $piece : substr($piece, 0, $hash);
+    }
+
+    /**
+     * A min_interval as given, or null when it is missing or not a number from 0 up.
+     *
+     * @param mixed $value
+     * @return float|null
+     */
+    private static function interval(mixed $value): ?float {
+        return (is_int($value) || is_float($value)) && $value >= 0 ? (float)$value : null;
     }
 
     /**
@@ -558,8 +658,12 @@ final class evaluator {
                         && $event['id'] === $objective['slot'];
                     break;
                 case 'collect':
-                    $match = $event['verb'] === 'interacted' && $event['type'] === 'object'
-                        && in_array($event['id'], $objective['targets'], true);
+                    $match = $objective['into'] === ''
+                        ? $event['verb'] === 'interacted' && $event['type'] === 'object'
+                            && in_array($event['id'], $objective['targets'], true)
+                        : $event['verb'] === 'carried' && $event['type'] === 'zone' && $event['id'] === $objective['into']
+                            && $event['related'] !== '' && (in_array($event['related'], $objective['targets'], true)
+                                || in_array(self::group_of($event['related']), $objective['targets'], true));
                     break;
             }
             if (!$match && $objective['type'] !== 'sequence' && self::is_hint_event($event)) {
@@ -727,12 +831,21 @@ final class evaluator {
                 if ($rule['once'] && $this->fired[$rpos]) {
                     continue;
                 }
+                if ($trigger['on'] === 'carried_into') {
+                    $interval = self::interval($rule['on']['min_interval'] ?? null) ?? self::DEFAULT_MIN_INTERVAL;
+                    $event = ['id' => $trigger['zone'], 'related' => $trigger['piece'], 't' => $trigger['t']];
+                    if (!$this->delivery_counts('r:' . $rpos, $event, $interval, $trigger['i'])) {
+                        continue;
+                    }
+                }
                 $this->fired[$rpos] = true;
+                $this->carriedpiece = $trigger['on'] === 'carried_into' ? $trigger['piece'] : null;
                 foreach ($rule['actions'] as $action) {
                     if ($this->failed === null) {
                         $this->run_action($i, $rule['id'], $action);
                     }
                 }
+                $this->carriedpiece = null;
             }
         }
         $this->queue = [];
@@ -767,6 +880,10 @@ final class evaluator {
             case 'meter':
                 return self::str($on['meter'] ?? '') === $trigger['meter']
                     && self::str($on['threshold'] ?? '') === $trigger['threshold'];
+            case 'carried_into':
+                $object = self::str($on['object'] ?? '');
+                return self::str($on['zone'] ?? '') === $trigger['zone']
+                    && ($object === $trigger['piece'] || $object === self::group_of($trigger['piece']));
             case 'start':
             case 'all_required_completed':
                 return true;
@@ -828,6 +945,13 @@ final class evaluator {
             case 'fail_attempt':
                 $this->failed = self::str($action['reason'] ?? '');
                 break;
+            case 'remove_object':
+                $object = self::str($action['object'] ?? '');
+                $piece = $object === 'carried' ? $this->carriedpiece : $object;
+                if ($piece !== null && $piece !== '') {
+                    $this->effects[] = ['event' => $i, 'rule' => $ruleid, 'do' => $do, 'target' => $piece];
+                }
+                break;
         }
     }
 
@@ -837,7 +961,8 @@ final class evaluator {
     private function reset_meters(): void {
         $this->meterstate = [];
         foreach ($this->meters as $id => $meter) {
-            $this->meterstate[$id] = ['value' => $meter['start'], 'rate' => $meter['decay']];
+            $this->meterstate[$id] = ['value' => $meter['start'], 'rate' => $meter['decay'],
+                'bucket' => $meter['max_rate'] === null ? 0.0 : $meter['max_rate'] * self::METER_WINDOW, 'filled' => $this->clock];
         }
     }
 
@@ -908,6 +1033,19 @@ final class evaluator {
         $meter = $this->meters[$id];
         $old = $this->meterstate[$id]['value'];
         $new = self::round7(max($meter['min'], min($meter['max'], $value)));
+        if ($new > $old && $meter['max_rate'] !== null) {
+            // It rises no faster than max_rate: a bucket of max_rate x METER_WINDOW, refilled at max_rate a second.
+            $state = &$this->meterstate[$id];
+            $state['bucket'] = min(
+                $meter['max_rate'] * self::METER_WINDOW,
+                $state['bucket'] + $meter['max_rate'] * max(0.0, $this->clock - $state['filled'])
+            );
+            $state['filled'] = $this->clock;
+            $rise = min($new - $old, $state['bucket']);
+            $state['bucket'] = self::round7($state['bucket'] - $rise);
+            $new = self::round7($old + $rise);
+            unset($state);
+        }
         $this->meterstate[$id]['value'] = $new;
         $passed = array_values(array_filter($meter['thresholds'], fn($t) => $t['up']
             ? $old < $t['at'] && $new >= $t['at'] : $old > $t['at'] && $new <= $t['at']));

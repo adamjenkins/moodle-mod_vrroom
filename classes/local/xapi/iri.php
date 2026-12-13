@@ -42,10 +42,13 @@ final class iri {
     /** @var string Context extension holding the channel the statement came through. */
     public const EXT_CHANNEL = self::EXT_BASE . 'channel';
 
+    /** @var string Context extension holding the piece a took or carried statement is about (<id> or <id>#<n>). */
+    public const EXT_PIECE = self::EXT_BASE . 'piece';
+
     /** @var string Vocabulary version. */
     public const VOCAB = 'vrroom-vocab/1';
 
-    /** @var string[] Short verb => verb IRI, all twelve verbs of vrroom-vocab/1 (reset: a house rule's, 2026-12-13). */
+    /** @var string[] Short verb => verb IRI, all fourteen verbs of vrroom-vocab/1 (reset: a house rule's; took and carried: a carryable piece's, 2026-12-13). */
     public const VERBS = [
         'launched' => 'http://adlnet.gov/expapi/verbs/launched',
         'initialized' => 'http://adlnet.gov/expapi/verbs/initialized',
@@ -59,11 +62,14 @@ final class iri {
         'failed' => 'http://adlnet.gov/expapi/verbs/failed',
         'requested' => 'https://wisecat.net/xapi/vrroom/verbs/requested',
         'reset' => 'https://wisecat.net/xapi/vrroom/verbs/reset',
+        'took' => 'https://wisecat.net/xapi/vrroom/verbs/took',
+        'carried' => 'https://wisecat.net/xapi/vrroom/verbs/carried',
     ];
 
     /**
      * @var array Verbs a client may send => object types allowed for that verb (hints are server-asserted). On a house
      *     rule (type rule): entered = a strike, interacted = cleared by someone in an enforcer's role, reset = the reset.
+     *     A carryable piece (its id in EXT_PIECE): took = picked up (on its object), carried = put down in a zone (on it).
      */
     public const CLIENT_VERBS = [
         'initialized' => ['activity'],
@@ -72,6 +78,8 @@ final class iri {
         'exited' => ['scene', 'zone'],
         'interacted' => ['object', 'zone', 'rule'],
         'reset' => ['rule'],
+        'took' => ['object'],
+        'carried' => ['zone'],
     ];
 
     /** @var string[] All object types of vrroom-vocab/1. */

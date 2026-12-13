@@ -1,0 +1,110 @@
+{
+  "name": "meter_max_rate",
+  "intent": "A meter with max_rate 2 rises at most 20 at once (its 10 s bucket), refilled at 2 a second: 15 at 0 s, then only 7 at 1 s and 2 at 2 s; after a long wait the full 15 again, crossing high.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "meters": [
+      {
+        "id": "pressure",
+        "name": "Pressure",
+        "start": 0,
+        "min": 0,
+        "max": 100,
+        "decay": 0,
+        "max_rate": 2,
+        "thresholds": [
+          {
+            "id": "high",
+            "at": 30,
+            "direction": "up"
+          }
+        ]
+      }
+    ],
+    "objectives": [
+      {
+        "id": "pump-up",
+        "type": "meter_reached",
+        "title": "Pump it up",
+        "meter": "pressure",
+        "threshold": "high",
+        "points": 1,
+        "required": true
+      }
+    ],
+    "rules": [
+      {
+        "id": "pump",
+        "once": false,
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "pump"
+        },
+        "actions": [
+          {
+            "do": "meter_add",
+            "meter": "pressure",
+            "amount": 15
+          }
+        ]
+      }
+    ]
+  },
+  "events": [
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "pump",
+      "scene": null,
+      "fraction": null,
+      "t": 0
+    },
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "pump",
+      "scene": null,
+      "fraction": null,
+      "t": 1
+    },
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "pump",
+      "scene": null,
+      "fraction": null,
+      "t": 2
+    },
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "pump",
+      "scene": null,
+      "fraction": null,
+      "t": 30
+    }
+  ],
+  "options": {
+    "now": 30
+  },
+  "expect": {
+    "eventstatus": [
+      "ignored",
+      "ignored",
+      "ignored",
+      "ignored"
+    ],
+    "meters": {
+      "pressure": 39
+    },
+    "objectives": {
+      "pump-up": {
+        "status": "completed",
+        "earned": 1
+      }
+    },
+    "score": 1
+  }
+}

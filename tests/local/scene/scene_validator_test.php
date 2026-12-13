@@ -783,6 +783,11 @@ JSON
             'fillmass beyond a 32-bit float' => [['container' => ['fillmass' => 1e39]], 'fillmass is too large'],
             'plate weight beyond a 32-bit float' => [['body' => 'fixed', 'plate' => ['weight' => 1e39, 'opens' => []]],
                 'plate.weight is too large'],
+            'respawn on a thing not carried' => [['respawn' => ['every' => 5]], 'respawn needs carry: true'],
+            'respawn every 0' => [['carry' => true, 'respawn' => ['every' => 0]], 'respawn.every must be a number of seconds'],
+            'respawn every an hour and a second' => [['carry' => true, 'respawn' => ['every' => 3601]],
+                'from 1 to 3600'],
+            'respawn as a number' => [['carry' => true, 'respawn' => 5], 'respawn.every must be'],
         ];
     }
 
@@ -802,12 +807,13 @@ JSON
 
     /**
      * Settings within the bounds are valid: 99,999 copies whose last stands within 1000 m, a plate opening a prop, a
-     * container, numbers up to a 32-bit float's largest.
+     * container, numbers up to a 32-bit float's largest, a carryable set that comes back an hour after it is used up.
      */
     public function test_physics_valid(): void {
         $scene = self::valid_scene();
         $scene['props'][0]['physics'] = ['body' => 'dynamic', 'mass' => 3.4e38, 'friction' => 0.5, 'bounce' => 1,
-            'set' => ['count' => 99999, 'spacing' => [0.01, 0, 0]], 'container' => ['capacity' => 3, 'fillmass' => 2]];
+            'set' => ['count' => 99999, 'spacing' => [0.01, 0, 0]], 'container' => ['capacity' => 3, 'fillmass' => 2],
+            'carry' => true, 'respawn' => ['every' => 3600]];
         $scene['props'][] = ['id' => 'p-2', 'shape' => 'box', 'position' => [0, 0, 0], 'size' => [1, 0.1, 1],
             'physics' => ['body' => 'fixed', 'plate' => ['weight' => 2, 'opens' => ['p-1']]]];
         $this->assertSame([], scene_validator::validate($scene));

@@ -227,6 +227,14 @@ class handler extends \core_xapi\handler {
             'scene' => $object['sceneid'],
             'fraction' => null,
         ];
+        if ($verb === 'took' || $verb === 'carried') {
+            // The piece, from its own extension: a set's copy is <id>#<n>, which an IRI path cannot carry.
+            $piece = $this->piece_of($activity['index'], $object, $ext[iri::EXT_PIECE] ?? null);
+            if ($piece === null) {
+                return false;
+            }
+            $event['related'] = $piece;
+        }
 
         // Trust rule 3: an event whose objectives are all still locked on the server is rejected.
         if (!isset($this->events[$attemptid])) {
@@ -234,6 +242,10 @@ class handler extends \core_xapi\handler {
         }
         $evaluator = $this->get_evaluator((int)$attempt->vrroomid, (int)$attempt->graphversion);
         if ($evaluator->classify($this->events[$attemptid], $event) === evaluator::STATUS_LOCKED) {
+            return false;
+        }
+        // A piece the room used up (remove_object) cannot be taken until it is back.
+        if ($verb === 'took' && $this->used_up($activity['index'], $object, $event['related'], $evaluator, $attempt)) {
             return false;
         }
 
@@ -257,6 +269,8 @@ class handler extends \core_xapi\handler {
             $lock->release();
         }
 
+        // As event_store::get_events() gives it: seconds into the attempt by the server's clock.
+        $event['t'] = (float)max(0, time() - (int)$attempt->timestart);
         $this->events[$attemptid][] = $event;
         $touched[$attemptid] = $attempt;
 
@@ -372,7 +386,7 @@ class handler extends \core_xapi\handler {
                     if ($sceneid === '') {
                         continue;
                     }
-                    $entry = ['zones' => [], 'objects' => [], 'rules' => []];
+                    $entry = ['zones' => [], 'objects' => [], 'rules' => [], 'pieces' => []];
                     foreach (\mod_vrroom\local\scene\room_houserules::of($scene) as $rule) {
                         $entry['rules'][(string)$rule['id']] = true;
                     }
@@ -393,10 +407,23 @@ class handler extends \core_xapi\handler {
                             }
                         }
                     }
-                    // A plate (a physical prop, 0.2.6) pressed down: "interacted" on its id.
+                    // A plate (a physical prop, 0.2.6) pressed down: "interacted" on its id. A carryable prop: "took" on
+                    // its id, for itself or one of its set (<id>#1 to <id>#<count - 1>, physics.js addCopies()).
                     foreach ($scene['props'] ?? [] as $prop) {
-                        if (isset($prop['id']) && is_array($prop['physics'] ?? null) && isset($prop['physics']['plate'])) {
+                        if (!isset($prop['id']) || !is_array($prop['physics'] ?? null)) {
+                            continue;
+                        }
+                        $physics = $prop['physics'];
+                        if (isset($physics['plate'])) {
                             $entry['objects'][(string)$prop['id']] = true;
+                        }
+                        if (($physics['carry'] ?? false) === true) {
+                            $entry['objects'][(string)$prop['id']] = true;
+                            $every = $physics['respawn']['every'] ?? null;
+                            $entry['pieces'][(string)$prop['id']] = [
+                                'count' => max(1, (int)($physics['set']['count'] ?? 1)),
+                                'every' => is_int($every) || is_float($every) ? (float)$every : null,
+                            ];
                         }
                     }
                     // A character is talked to: "interacted" on its id, and on <id>-<ending> for a dialogue's ending.
@@ -423,6 +450,57 @@ class handler extends \core_xapi\handler {
             }
         }
         return $this->activities[$vrroomid] ?: null;
+    }
+
+    /**
+     * The piece a took or carried statement names, if it is one of the scene's carryable things: the prop's own id, or
+     * <id>#<n> for a copy of its set (n from 1 to count - 1). A took names the prop as its object, so the piece must be
+     * of that prop.
+     *
+     * @param array $index scene id => ['pieces' => prop id => ['count' => int, 'every' => ?float], ...]
+     * @param array $object the parsed object IRI
+     * @param mixed $raw the piece extension's value
+     * @return string|null the piece, or null when it is none
+     */
+    private function piece_of(array $index, array $object, mixed $raw): ?string {
+        if (!is_string($raw) || !preg_match('/^([A-Za-z0-9_-]{1,64})(?:#([1-9][0-9]{0,4}))?$/D', $raw, $m)) {
+            return null;
+        }
+        $prop = $index[$object['sceneid']]['pieces'][$m[1]] ?? null;
+        if ($prop === null || (isset($m[2]) && (int)$m[2] >= $prop['count'])) {
+            return null;
+        }
+        if ($object['type'] === 'object' && $object['id'] !== $m[1]) {
+            return null;
+        }
+        return $raw;
+    }
+
+    /**
+     * Whether a piece is used up now: a remove_object of it (or of its whole prop) has run, and its prop does not
+     * respawn, or not yet (respawn.every seconds after the removal, by the server's clock).
+     *
+     * @param array $index the activity's scene index
+     * @param array $object the parsed object IRI (the prop)
+     * @param string $piece the piece
+     * @param evaluator $evaluator the attempt's evaluator
+     * @param \stdClass $attempt the attempt
+     * @return bool
+     */
+    private function used_up(array $index, array $object, string $piece, evaluator $evaluator, \stdClass $attempt): bool {
+        $events = $this->events[(int)$attempt->id];
+        $result = $evaluator->evaluate($events);
+        $removed = null;
+        foreach ($result->effects as $effect) {
+            if ($effect['do'] === 'remove_object' && ($effect['target'] === $piece || $effect['target'] === $object['id'])) {
+                $removed = (float)($events[$effect['event']]['t'] ?? 0);
+            }
+        }
+        if ($removed === null) {
+            return false;
+        }
+        $every = $index[$object['sceneid']]['pieces'][$object['id']]['every'] ?? null;
+        return $every === null || (float)(time() - (int)$attempt->timestart) < $removed + $every;
     }
 
     /**

@@ -893,6 +893,7 @@ $string['privacy:metadata:vrroom_events'] = 'The actions recorded during an atte
 $string['privacy:metadata:vrroom_events:clientasserted'] = 'Whether the browser or the server reported the action.';
 $string['privacy:metadata:vrroom_events:objectid'] = 'Which thing the action was about.';
 $string['privacy:metadata:vrroom_events:objecttype'] = 'What kind of thing the action was about.';
+$string['privacy:metadata:vrroom_events:relatedid'] = 'Which piece of a set the student took or put down.';
 $string['privacy:metadata:vrroom_events:resultjson'] = 'The result the server calculated for the action.';
 $string['privacy:metadata:vrroom_events:sceneid'] = 'Which scene of the room the action happened in.';
 $string['privacy:metadata:vrroom_events:statementid'] = 'The unique id of the recorded statement.';

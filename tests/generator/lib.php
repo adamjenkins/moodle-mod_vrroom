@@ -289,6 +289,7 @@ class mod_vrroom_generator extends testing_module_generator {
      * @param string|null $id object id
      * @param bool $clientasserted whether the browser reported it
      * @param array|null $result server result (e.g. ['fraction' => 1.0] for 'answered')
+     * @param string|null $related the piece a took or carried statement names
      * @return int the new vrroom_events id
      */
     public function record_event(
@@ -298,12 +299,14 @@ class mod_vrroom_generator extends testing_module_generator {
         ?string $sceneid,
         ?string $id,
         bool $clientasserted = true,
-        ?array $result = null
+        ?array $result = null,
+        ?string $related = null
     ): int {
         $eventid = event_store::insert(
             (int)$attempt->id,
             strtolower(\core\uuid::generate()),
-            ['verb' => $verb, 'type' => $type, 'id' => $id, 'scene' => $sceneid, 'fraction' => null],
+            ['verb' => $verb, 'type' => $type, 'id' => $id, 'scene' => $sceneid, 'fraction' => null,
+                'related' => $related],
             $clientasserted,
             $result,
             time()

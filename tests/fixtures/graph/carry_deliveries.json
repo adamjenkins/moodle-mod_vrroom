@@ -1,0 +1,200 @@
+{
+  "name": "carry_deliveries",
+  "intent": "Logs carried into the pit feed the fire and are used up; a delivery counts only when the piece was taken again since its last counted delivery and at least min_interval (5 s) after it; another zone does nothing; three counted deliveries complete the collect task.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "meters": [
+      {
+        "id": "fire",
+        "name": "The fire",
+        "start": 40,
+        "min": 0,
+        "max": 100,
+        "decay": 0,
+        "thresholds": [
+          {
+            "id": "full",
+            "at": 100,
+            "direction": "up"
+          }
+        ]
+      }
+    ],
+    "objectives": [
+      {
+        "id": "stack",
+        "type": "collect",
+        "title": "Put three logs on the fire",
+        "targets": [
+          "wood"
+        ],
+        "count": 3,
+        "into": "pit",
+        "points": 1,
+        "required": true
+      }
+    ],
+    "rules": [
+      {
+        "id": "feed",
+        "once": false,
+        "on": {
+          "on": "carried_into",
+          "object": "wood",
+          "zone": "pit"
+        },
+        "actions": [
+          {
+            "do": "meter_add",
+            "meter": "fire",
+            "amount": 15
+          },
+          {
+            "do": "remove_object",
+            "object": "carried"
+          }
+        ]
+      }
+    ]
+  },
+  "events": [
+    {
+      "verb": "took",
+      "type": "object",
+      "id": "wood",
+      "scene": null,
+      "fraction": null,
+      "t": 1,
+      "related": "wood#1"
+    },
+    {
+      "verb": "carried",
+      "type": "zone",
+      "id": "pit",
+      "scene": null,
+      "fraction": null,
+      "t": 3,
+      "related": "wood#1"
+    },
+    {
+      "verb": "carried",
+      "type": "zone",
+      "id": "pit",
+      "scene": null,
+      "fraction": null,
+      "t": 4,
+      "related": "wood#1"
+    },
+    {
+      "verb": "took",
+      "type": "object",
+      "id": "wood",
+      "scene": null,
+      "fraction": null,
+      "t": 5,
+      "related": "wood#1"
+    },
+    {
+      "verb": "carried",
+      "type": "zone",
+      "id": "pit",
+      "scene": null,
+      "fraction": null,
+      "t": 6,
+      "related": "wood#1"
+    },
+    {
+      "verb": "took",
+      "type": "object",
+      "id": "wood",
+      "scene": null,
+      "fraction": null,
+      "t": 7,
+      "related": "wood#2"
+    },
+    {
+      "verb": "carried",
+      "type": "zone",
+      "id": "tent",
+      "scene": null,
+      "fraction": null,
+      "t": 7.5,
+      "related": "wood#2"
+    },
+    {
+      "verb": "carried",
+      "type": "zone",
+      "id": "pit",
+      "scene": null,
+      "fraction": null,
+      "t": 8,
+      "related": "wood#2"
+    },
+    {
+      "verb": "took",
+      "type": "object",
+      "id": "wood",
+      "scene": null,
+      "fraction": null,
+      "t": 9,
+      "related": "wood#1"
+    },
+    {
+      "verb": "carried",
+      "type": "zone",
+      "id": "pit",
+      "scene": null,
+      "fraction": null,
+      "t": 10,
+      "related": "wood#1"
+    }
+  ],
+  "options": {
+    "now": 12
+  },
+  "expect": {
+    "eventstatus": [
+      "ignored",
+      "applied",
+      "refused",
+      "ignored",
+      "refused",
+      "ignored",
+      "ignored",
+      "applied",
+      "ignored",
+      "applied"
+    ],
+    "objectives": {
+      "stack": {
+        "status": "completed",
+        "earned": 1
+      }
+    },
+    "score": 1,
+    "meters": {
+      "fire": 85
+    },
+    "failed": null,
+    "effects": [
+      {
+        "event": 1,
+        "rule": "feed",
+        "do": "remove_object",
+        "target": "wood#1"
+      },
+      {
+        "event": 7,
+        "rule": "feed",
+        "do": "remove_object",
+        "target": "wood#2"
+      },
+      {
+        "event": 9,
+        "rule": "feed",
+        "do": "remove_object",
+        "target": "wood#1"
+      }
+    ]
+  }
+}

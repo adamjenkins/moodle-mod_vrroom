@@ -94,4 +94,36 @@ final class upgrade_test extends \advanced_testcase {
         $this->assertTrue($dbman->field_exists('vrroom_attempts', 'failreason'));
         $this->assertGreaterThanOrEqual(2026121300, (int)get_config('mod_vrroom', 'version'));
     }
+
+    /**
+     * 2026121301 adds the piece a statement is about (relatedid) to the stored statements; rows stored before it keep
+     * theirs, with none.
+     */
+    public function test_related_piece_added_to_statements(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $module = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id]);
+        $vrroom = $DB->get_record('vrroom', ['id' => $module->id], '*', MUST_EXIST);
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $cm = get_fast_modinfo($course)->get_cm($module->cmid);
+        [$attempt] = \mod_vrroom\local\attempt\attempt_manager::start_or_resume($cm, $vrroom, (int)$student->id);
+        $dbman = $DB->get_manager();
+        // As the table stood before the step.
+        $dbman->drop_field(new \xmldb_table('vrroom_events'), new \xmldb_field('relatedid'));
+        $DB->insert_record('vrroom_events', (object)['attemptid' => $attempt->id, 'statementid' => \core\uuid::generate(),
+            'verb' => 'entered', 'objecttype' => 'zone', 'sceneid' => 's1', 'objectid' => 'z1', 'clientasserted' => 1,
+            'timestamp' => time(), 'timecreated' => time()]);
+        set_config('version', 2026121300, 'mod_vrroom');
+
+        $this->assertTrue(xmldb_vrroom_upgrade(2026121300));
+
+        $this->assertTrue($dbman->field_exists('vrroom_events', 'relatedid'));
+        // The attempt's own launch and the row inserted above, both without a piece.
+        $rows = $DB->get_records('vrroom_events', ['attemptid' => $attempt->id], '', 'id, relatedid');
+        $related = array_column($rows, 'relatedid');
+        $this->assertCount(2, $related);
+        $this->assertSame([null, null], array_values($related));
+        $this->assertGreaterThanOrEqual(2026121301, (int)get_config('mod_vrroom', 'version'));
+    }
 }

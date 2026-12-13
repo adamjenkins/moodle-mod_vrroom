@@ -98,6 +98,7 @@ final class handler_test extends \advanced_testcase {
      * @param string $objectiri object IRI
      * @param int|string|null $attemptid attempt id extension (null = absent)
      * @param string|null $statementid statement id extension (null = fresh uuid)
+     * @param string|null $piece the piece extension of a took or carried statement (null = absent)
      * @return statement
      */
     private function statement(
@@ -105,7 +106,8 @@ final class handler_test extends \advanced_testcase {
         string $verb,
         string $objectiri,
         $attemptid,
-        ?string $statementid = null
+        ?string $statementid = null,
+        ?string $piece = null
     ): statement {
         global $CFG;
         $extensions = [
@@ -113,6 +115,9 @@ final class handler_test extends \advanced_testcase {
             iri::EXT_VOCAB => iri::VOCAB,
             iri::EXT_CHANNEL => 'builtin-3d',
         ];
+        if ($piece !== null) {
+            $extensions[iri::EXT_PIECE] = $piece;
+        }
         if ($attemptid !== null) {
             $extensions[iri::EXT_ATTEMPT] = $attemptid;
         }
@@ -216,6 +221,62 @@ final class handler_test extends \advanced_testcase {
         $this->assertFalse($result[1]);
         $this->assertTrue($DB->record_exists('vrroom_events', ['attemptid' => $attempt->id, 'verb' => 'interacted',
             'objectid' => 'tub']));
+    }
+
+    /**
+     * Carrying: a piece of a carryable set is taken (took, on its prop) and put down in a zone (carried, on the zone),
+     * each naming the piece; the row keeps it. A piece beyond the set, of another prop, or of a prop nobody can carry
+     * is refused, and so is a piece the room used up (remove_object) until its prop's respawn time has passed.
+     *
+     * @return void
+     */
+    public function test_carried_pieces_and_respawn(): void {
+        global $DB;
+        $fx = $this->setup_activity();
+        $zone = $fx->zones['Vase'] ?? reset($fx->zones);
+        $row = $DB->get_record('vrroom_scenes', ['vrroomid' => $fx->vrroom->id], '*', IGNORE_MULTIPLE);
+        $scene = json_decode($row->scenejson, true);
+        $scene['props'][] = ['id' => 'wood', 'shape' => 'box', 'position' => [0, 0, 0],
+            'physics' => ['body' => 'dynamic', 'carry' => true, 'set' => ['count' => 3, 'spacing' => [0.5, 0, 0]],
+                'respawn' => ['every' => 60]]];
+        $scene['props'][] = ['id' => 'shelf', 'shape' => 'box', 'position' => [1, 0, 0]];
+        $DB->set_field('vrroom_scenes', 'scenejson', json_encode($scene), ['id' => $row->id]);
+        $graph = ['schema' => 'vrroom-graph/1', 'objectives' => [], 'rules' => [
+            ['id' => 'burn', 'once' => false, 'on' => ['on' => 'carried_into', 'object' => 'wood', 'zone' => $zone],
+                'actions' => [['do' => 'remove_object', 'object' => 'carried']]],
+        ]];
+        $DB->set_field('vrroom_graphs', 'graphjson', json_encode($graph), ['vrroomid' => $fx->vrroom->id,
+            'version' => $fx->vrroom->graphversion]);
+        [$attempt] = attempt_manager::start_or_resume($fx->cm, $fx->vrroom, (int)$fx->student->id);
+        $id = (int)$attempt->id;
+        $this->setUser($fx->student);
+        $wood = iri::for_object((int)$fx->cm->id, 'object', $fx->sceneid, 'wood');
+        $shelf = iri::for_object((int)$fx->cm->id, 'object', $fx->sceneid, 'shelf');
+        $pit = iri::for_object((int)$fx->cm->id, 'zone', $fx->sceneid, $zone);
+        $result = handler::create('mod_vrroom')->process_statements([
+            $this->statement($fx->student, 'took', $wood, $id, null, 'wood#1'),
+            $this->statement($fx->student, 'carried', $pit, $id, null, 'wood#1'),
+            $this->statement($fx->student, 'took', $wood, $id, null, 'wood#1'),
+            $this->statement($fx->student, 'took', $wood, $id, null, 'wood#2'),
+            $this->statement($fx->student, 'took', $wood, $id, null, 'wood#3'),
+            $this->statement($fx->student, 'took', $wood, $id, null, 'shelf'),
+            $this->statement($fx->student, 'took', $shelf, $id, null, 'shelf'),
+            $this->statement($fx->student, 'took', $wood, $id),
+            $this->statement($fx->student, 'took', $wood, $id, null, 'wood'),
+        ]);
+        $this->assertSame([true, true, false, true, false, false, false, false, true], $result);
+        $this->assertTrue($DB->record_exists('vrroom_events', ['attemptid' => $id, 'verb' => 'carried',
+            'objecttype' => 'zone', 'objectid' => $zone, 'relatedid' => 'wood#1']));
+        $this->assertSame(1, $DB->count_records('vrroom_events', ['attemptid' => $id, 'verb' => 'took',
+            'relatedid' => 'wood#1']));
+
+        // A minute and a second later, by the server's clock, the piece is back.
+        $DB->execute('UPDATE {vrroom_events} SET timecreated = timecreated - 61 WHERE attemptid = ?', [$id]);
+        $DB->set_field('vrroom_attempts', 'timestart', (int)$attempt->timestart - 61, ['id' => $id]);
+        $result = handler::create('mod_vrroom')->process_statements([
+            $this->statement($fx->student, 'took', $wood, $id, null, 'wood#1'),
+        ]);
+        $this->assertSame([true], $result);
     }
 
     /**

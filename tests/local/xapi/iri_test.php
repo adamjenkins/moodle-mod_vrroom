@@ -145,7 +145,10 @@ final class iri_test extends \advanced_testcase {
      * @return void
      */
     public function test_verbs(): void {
-        $this->assertCount(12, iri::VERBS);
+        $this->assertCount(14, iri::VERBS);
+        // A carryable piece: taken on its object, put down on a zone.
+        $this->assertSame(['object'], iri::CLIENT_VERBS['took']);
+        $this->assertSame(['zone'], iri::CLIENT_VERBS['carried']);
         // A house rule's reset is the browser's to say; its strikes (entered) and let-throughs (interacted) too.
         $this->assertSame(['rule'], iri::CLIENT_VERBS['reset']);
         $this->assertContains('rule', iri::CLIENT_VERBS['entered']);

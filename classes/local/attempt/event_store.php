@@ -92,6 +92,7 @@ final class event_store {
             'objecttype' => $type,
             'sceneid' => $scene,
             'objectid' => $id,
+            'relatedid' => isset($event['related']) && $event['related'] !== '' ? (string)$event['related'] : null,
             'resultjson' => $result === null ? null : json_encode($result),
             'clientasserted' => $clientasserted ? 1 : 0,
             'timestamp' => $timestamp,

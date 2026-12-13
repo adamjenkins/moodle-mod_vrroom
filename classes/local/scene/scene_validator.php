@@ -109,6 +109,12 @@ final class scene_validator {
      * live/codec.js BODY_KEY), so a larger set could not be shared. A format bound, not a limit on content.
      */
     public const MAX_SET_COUNT = 99999;
+
+    /** @var int Shortest respawn of a used-up carryable thing, in seconds. */
+    public const MIN_RESPAWN = 1;
+
+    /** @var int Longest respawn of a used-up carryable thing, in seconds. */
+    public const MAX_RESPAWN = 3600;
     /** @var float The coordinate bound in metres: positions beyond it are not shared (live/codec.js LIMITS.maxcoord). */
     public const MAX_COORDINATE = 1000.0;
     /**
@@ -576,6 +582,19 @@ final class scene_validator {
         foreach (['calm', 'carry'] as $key) {
             if (array_key_exists($key, $physics) && !is_bool($physics[$key])) {
                 $errors[] = "{$where}.{$key} must be true or false";
+            }
+        }
+        // A carryable thing a room uses up (remove_object) comes back where it started, every seconds later.
+        if (array_key_exists('respawn', $physics)) {
+            $respawn = $physics['respawn'];
+            if (($physics['carry'] ?? false) !== true) {
+                $errors[] = "{$where}.respawn needs carry: true";
+            } else if (
+                !is_array($respawn) || ($respawn !== [] && array_is_list($respawn)) || !self::is_number($respawn['every'] ?? null)
+                    || $respawn['every'] < self::MIN_RESPAWN || $respawn['every'] > self::MAX_RESPAWN
+            ) {
+                $errors[] = "{$where}.respawn.every must be a number of seconds from " . self::MIN_RESPAWN . ' to '
+                    . self::MAX_RESPAWN;
             }
         }
         if (array_key_exists('set', $physics)) {

@@ -1,0 +1,91 @@
+{
+  "name": "carry_invalid",
+  "intent": "Each new field wrong once, in the order the validator reports.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "meters": [
+      {
+        "id": "fire",
+        "name": "The fire",
+        "start": 40,
+        "min": 0,
+        "max": 100,
+        "decay": 0,
+        "thresholds": [
+          {
+            "id": "full",
+            "at": 100,
+            "direction": "up"
+          }
+        ],
+        "max_rate": 0
+      }
+    ],
+    "objectives": [
+      {
+        "id": "stack",
+        "type": "collect",
+        "title": "Stack",
+        "targets": [
+          "wood"
+        ],
+        "count": 0,
+        "into": "the pit",
+        "min_interval": -1,
+        "points": 1
+      },
+      {
+        "id": "pick",
+        "type": "collect",
+        "title": "Pick",
+        "targets": [
+          "a",
+          "b"
+        ],
+        "count": 3,
+        "min_interval": 5000,
+        "points": 1
+      }
+    ],
+    "rules": [
+      {
+        "id": "feed",
+        "on": {
+          "on": "carried_into",
+          "object": "wood#0",
+          "zone": ""
+        },
+        "actions": [
+          {
+            "do": "remove_object",
+            "object": "wood##"
+          }
+        ]
+      },
+      {
+        "id": "tidy",
+        "on": {
+          "on": "start"
+        },
+        "actions": [
+          {
+            "do": "remove_object",
+            "object": "carried"
+          }
+        ]
+      }
+    ]
+  },
+  "errors": [
+    "meters[0].max_rate must be a number > 0",
+    "objectives[0].count must be an integer >= 1",
+    "objectives[0].into is not a valid id",
+    "objectives[0].min_interval must be a number from 0 to 3600",
+    "objectives[1].count must be an integer from 1 to the number of targets",
+    "objectives[1].min_interval must be a number from 0 to 3600",
+    "rules[0].on.object is not a valid id",
+    "rules[0].on.zone is not a valid id",
+    "rules[0].actions[0].object is not a valid id",
+    "rules[1].actions[0].object \"carried\" needs a carried_into trigger"
+  ]
+}

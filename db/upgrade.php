@@ -255,5 +255,15 @@ function xmldb_vrroom_upgrade(int $oldversion): bool {
         upgrade_mod_savepoint(true, 2026121300, 'vrroom');
     }
 
+    if ($oldversion < 2026121301) {
+        // The piece a statement is about: taken (took), or put down in a zone (carried).
+        $events = new xmldb_table('vrroom_events');
+        $field = new xmldb_field('relatedid', XMLDB_TYPE_CHAR, '72', null, null, null, null, 'objectid');
+        if (!$dbman->field_exists($events, $field)) {
+            $dbman->add_field($events, $field);
+        }
+        upgrade_mod_savepoint(true, 2026121301, 'vrroom');
+    }
+
     return true;
 }

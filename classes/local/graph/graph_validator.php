@@ -44,16 +44,22 @@ final class graph_validator {
     /** @var string Pattern for every id (objective, rule, zone, interactable, spawn, scene). */
     public const ID_PATTERN = '/^[A-Za-z0-9_-]{1,64}$/D';
 
+    /** @var string A thing that can be carried: an id, or one piece of a set, <id>#<n> (physics.set). */
+    public const PIECE_PATTERN = '/^[A-Za-z0-9_-]{1,64}(#[1-9][0-9]{0,4})?$/D';
+
+    /** @var float Longest min_interval of a delivery, in seconds. */
+    public const MAX_MIN_INTERVAL = 3600;
+
     /** @var string[] Objective types. */
     public const OBJECTIVE_TYPES = ['visit_zone', 'interact', 'answer_question', 'collect', 'sequence', 'meter_reached'];
 
     /** @var string[] Rule trigger kinds. */
     public const TRIGGERS = ['start', 'event', 'objective_completed', 'objective_unlocked', 'all_required_completed',
-        'meter'];
+        'meter', 'carried_into'];
 
     /** @var string[] Rule action kinds. */
     public const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add',
-        'meter_set', 'meter_decay', 'fail_attempt'];
+        'meter_set', 'meter_decay', 'fail_attempt', 'remove_object'];
 
     /** @var int Most meters in a graph. */
     public const MAX_METERS = 8;
@@ -72,7 +78,7 @@ final class graph_validator {
 
     /** @var string[] Short verbs of the vrroom-vocab/1 statement vocabulary (contract §4.3, Phase 2 §3.3). */
     public const VERBS = ['launched', 'initialized', 'terminated', 'entered', 'exited', 'interacted', 'answered',
-        'completed', 'passed', 'failed', 'requested', 'reset'];
+        'completed', 'passed', 'failed', 'requested', 'reset', 'took', 'carried'];
 
     /** @var string[] Object types of the vrroom-vocab/1 statement vocabulary (contract §4.3, Phase 2 §3.3). */
     public const OBJECT_TYPES = ['activity', 'scene', 'zone', 'object', 'question', 'objective', 'hint', 'rule'];
@@ -234,10 +240,17 @@ final class graph_validator {
                         $errors[] = "{$where}.targets must be a non-empty array of distinct ids";
                         break;
                     }
+                    // Delivered into a zone (into), each delivery counts: the count may exceed the targets.
+                    $into = array_key_exists('into', $objective) && $objective['into'] !== null;
                     $count = $objective['count'] ?? null;
-                    if (!self::is_integer($count) || $count < 1 || $count > count($targets)) {
-                        $errors[] = "{$where}.count must be an integer from 1 to the number of targets";
+                    if (!self::is_integer($count) || $count < 1 || (!$into && $count > count($targets))) {
+                        $errors[] = $into ? "{$where}.count must be an integer >= 1"
+                            : "{$where}.count must be an integer from 1 to the number of targets";
                     }
+                    if ($into && !self::is_id($objective['into'])) {
+                        $errors[] = "{$where}.into is not a valid id";
+                    }
+                    self::validate_min_interval($objective, $where, $errors);
                     break;
                 case 'sequence':
                     if (!self::is_id_list($objective['steps'] ?? null, false)) {
@@ -316,8 +329,17 @@ final class graph_validator {
                 $errors[] = "{$where}.actions must be a non-empty array";
                 continue;
             }
+            $carried = self::is_object($rule['on'] ?? null) && ($rule['on']['on'] ?? null) === 'carried_into';
             foreach ($actions as $a => $action) {
                 self::validate_action($action, "{$where}.actions[{$a}]", $types, $slots, $meters, $errors);
+                if (self::is_object($action) && ($action['do'] ?? null) === 'remove_object') {
+                    $object = $action['object'] ?? null;
+                    if ($object === 'carried' && !$carried) {
+                        $errors[] = "{$where}.actions[{$a}].object \"carried\" needs a carried_into trigger";
+                    } else if ($object !== 'carried' && (!is_string($object) || !preg_match(self::PIECE_PATTERN, $object))) {
+                        $errors[] = "{$where}.actions[{$a}].object is not a valid id";
+                    }
+                }
             }
         }
 
@@ -424,6 +446,32 @@ final class graph_validator {
             case 'meter':
                 self::validate_meter_ref($on, $where, $meters, true, $errors);
                 break;
+            case 'carried_into':
+                if (!is_string($on['object'] ?? null) || !preg_match(self::PIECE_PATTERN, $on['object'])) {
+                    $errors[] = "{$where}.object is not a valid id";
+                }
+                if (!self::is_id($on['zone'] ?? null)) {
+                    $errors[] = "{$where}.zone is not a valid id";
+                }
+                self::validate_min_interval($on, $where, $errors);
+                break;
+        }
+    }
+
+    /**
+     * Validate an optional min_interval: seconds before the same piece's next delivery into the same zone counts.
+     *
+     * @param array $node the trigger or objective
+     * @param string $where path for messages
+     * @param string[] $errors errors, appended to
+     */
+    private static function validate_min_interval(array $node, string $where, array &$errors): void {
+        if (!array_key_exists('min_interval', $node) || $node['min_interval'] === null) {
+            return;
+        }
+        $value = $node['min_interval'];
+        if (!self::is_number($value) || $value < 0 || $value > self::MAX_MIN_INTERVAL) {
+            $errors[] = "{$where}.min_interval must be a number from 0 to " . self::MAX_MIN_INTERVAL;
         }
     }
 
@@ -469,6 +517,12 @@ final class graph_validator {
             }
             if (array_key_exists('decay', $meter) && (!self::is_number($meter['decay']) || $meter['decay'] < 0)) {
                 $errors[] = "{$where}.decay must be a number >= 0";
+            }
+            if (
+                array_key_exists('max_rate', $meter) && $meter['max_rate'] !== null
+                    && (!self::is_number($meter['max_rate']) || $meter['max_rate'] <= 0)
+            ) {
+                $errors[] = "{$where}.max_rate must be a number > 0";
             }
             if (array_key_exists('shown', $meter) && !in_array($meter['shown'], self::METER_SHOWN, true)) {
                 $errors[] = "{$where}.shown is unknown";
