@@ -377,6 +377,33 @@ final class editor_manager_test extends \advanced_testcase {
     }
 
     /**
+     * A thing the student can pick up and carry (a prop with physics, as the logs of "put three logs on the fire") is
+     * something a collect task can name; a fixed prop or one that cannot be carried is not. Before, every prop was
+     * refused, so a room with such a task could not be saved, and a backup of it was restored with its room rebuilt
+     * from the template.
+     */
+    public function test_carryable_prop_is_collected(): void {
+        $scene = ['id' => 'r', 'props' => [
+            ['id' => 'logs', 'name' => 'Log', 'shape' => 'box', 'position' => [2.2, 0.1, 9.4], 'size' => [0.6, 0.15, 0.15],
+                'physics' => ['mass' => 2, 'set' => ['count' => 3, 'spacing' => [0, 0, 0.35]], 'respawn' => ['every' => 10]]],
+            ['id' => 'bench', 'name' => 'Bench', 'shape' => 'box', 'position' => [0, 0.2, 0], 'size' => [2, 0.4, 0.5],
+                'physics' => ['body' => 'fixed']],
+            ['id' => 'anvil', 'name' => 'Anvil', 'shape' => 'box', 'position' => [1, 0.2, 0], 'size' => [0.5, 0.4, 0.3],
+                'physics' => ['mass' => 50, 'carry' => false]],
+            ['id' => 'sign', 'name' => 'Sign', 'shape' => 'box', 'position' => [3, 1, 0], 'size' => [1, 1, 0.1]],
+        ]];
+        $graph = ['objectives' => [
+            ['id' => 'c', 'type' => 'collect', 'targets' => ['logs'], 'count' => 3, 'into' => 'pit'],
+            ['id' => 'd', 'type' => 'collect', 'targets' => ['bench', 'anvil', 'sign']],
+        ]];
+        $this->assertSame([
+            'objectives[1].targets[0] "bench" is not an object in any room',
+            'objectives[1].targets[1] "anvil" is not an object in any room',
+            'objectives[1].targets[2] "sign" is not an object in any room',
+        ], editor_manager::cross_check([$scene], $graph, []));
+    }
+
+    /**
      * A moved zone is stored and fires scene_updated only; the customised time is kept on later saves.
      */
     public function test_save_moved_zone(): void {

@@ -81,6 +81,7 @@ import {createSlowMeter} from 'vrroomruntime_builtin/live/driver';
 import {configureRenderer, createRenderPipeline} from 'vrroomruntime_builtin/render';
 import {createDirector, startAtView, reducedMotion} from 'vrroomruntime_builtin/arrival';
 import {createPersonView} from 'vrroomruntime_builtin/personview';
+import {createMeterHud, createMeterLooks, meterLine, shownMeters} from 'vrroomruntime_builtin/meterview';
 import {prime as primeSound, setMuted, isMuted, followMedia, bindSoundButton, playChime, playDoor}
     from 'vrroomruntime_builtin/sound';
 
@@ -3245,7 +3246,9 @@ const run = (p) => { // eslint-disable-line complexity
             if (wrist) {
                 // A live room that fell back to a solo room says so on the wrist too.
                 const solo = liveFallbackBrief(root);
-                wrist.setLines(solo ? lines.concat([solo]) : lines);
+                // The meters as bars of cells on the wrist: the page's bars cannot be seen in a headset.
+                const all = lines.concat(shownMeters(session.getMeters()).map(meterLine));
+                wrist.setLines(solo ? all.concat([solo]) : all);
             }
             return undefined;
         }).catch((error) => Log.debug(error));
@@ -3469,8 +3472,43 @@ const run = (p) => { // eslint-disable-line complexity
     }).catch((error) => Log.debug(error));
 
     // Session messages: state changes, effects and the end of the time.
+    // The room's meters (step 3): bars in the corner, read at thresholds only; objects sized and lit by a meter.
+    const meterhud = createMeterHud(root.querySelector('[data-region="vrroom-hud-pills"]'),
+        (meter, threshold) => getString('meterat', 'vrroomruntime_builtin',
+            {name: meter.name, value: Math.round(meter.value), max: meter.max, threshold: threshold.id}));
+    const looks = createMeterLooks(THREE);
+    const objectOf = (id) => (current.handle && typeof current.handle.objectOf === 'function' ? current.handle.objectOf(id)
+        : null);
+    // Sizes and lights set before this view (a rule at the start) hold from the start.
+    (session.local && Array.isArray(session.local.effects) ? session.local.effects : [])
+        .filter((effect) => effect.do === 'scale' || effect.do === 'light').forEach((effect) => looks.apply(effect));
+    meterhud.update(session.getMeters());
+    looks.frame(session.getMeters(), objectOf);
+
+    /**
+     * A say effect: one of the room's people says it in their bubble, or a notice says it (no one, or no such person).
+     *
+     * @param {Object} effect {target, text}
+     */
+    const sayEffect = (effect) => {
+        const text = String(effect.text || '');
+        if (!text) {
+            return;
+        }
+        if (effect.target && characters.warn(effect.target, text, '')) {
+            announce(root, text);
+            return;
+        }
+        notify(text, 'info');
+    };
+
     const unsubscribe = session.on((message) => {
         if (stopped) {
+            return;
+        }
+        if (message.type === 'meters') {
+            meterhud.update(message.meters);
+            looks.frame(message.meters, objectOf);
             return;
         }
         if (message.type === 'timeup') {
@@ -3524,8 +3562,19 @@ const run = (p) => { // eslint-disable-line complexity
                 if (record) {
                     playMedia(record);
                 }
+            } else if (effect.do === 'sound') {
+                const record = mediaOf(effect.target);
+                if (record) {
+                    record.media.loop = effect.loop === true;
+                    playMedia(record);
+                }
+            } else if (effect.do === 'say') {
+                sayEffect(effect);
+            } else if (effect.do === 'scale' || effect.do === 'light') {
+                looks.apply(effect);
             }
         });
+        looks.frame(session.getMeters(), objectOf);
     });
 
     // What changes between walkable rooms and 360° photos: walking, tilt, zoom, the phone toggle,
@@ -4135,6 +4184,8 @@ const run = (p) => { // eslint-disable-line complexity
             unstages.forEach((u) => (typeof u === 'function' ? u() : null));
             unactors.forEach((u) => (typeof u === 'function' ? u() : null));
             unsubscribe();
+            meterhud.destroy();
+            looks.dispose();
             stage.removeEventListener('click', onHudClick);
             stage.removeEventListener('pointerdown', primeSound);
             stage.removeEventListener('keydown', primeSound);

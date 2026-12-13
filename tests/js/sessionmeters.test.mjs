@@ -1,0 +1,115 @@
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+/**
+ * The session's meter clock (step 3): in a room with meters the page evaluates up to now, as the server does, so the
+ * bars run down between the student's actions; what a threshold does on the way down (a say, a failed attempt) comes
+ * once, as an event's effects do; a meter that fails the attempt closes the session with the room's reason.
+ * Run with `node --import ./tests/js/support/amd-names.mjs --test tests/js/sessionmeters.test.mjs`.
+ *
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+
+globalThis.window = Object.assign(globalThis.window || {}, {setInterval: () => 0, clearInterval: () => null,
+    setTimeout: () => 0, clearTimeout: () => null, addEventListener: () => null, removeEventListener: () => null});
+globalThis.document = globalThis.document || {addEventListener: () => null, removeEventListener: () => null,
+    visibilityState: 'visible'};
+const {createSession} = await import('../../runtime/builtin/amd/src/session.js');
+
+// The fire starts at 10 and loses 1 a second: low at 5 (a notice), out at 0 (the attempt fails).
+const GRAPH = {
+    schema: 'vrroom-graph/1',
+    meters: [{id: 'fire', name: 'The fire', start: 10, min: 0, max: 100, decay: 1, shown: 'number', thresholds: [
+        {id: 'low', at: 5, direction: 'down'}, {id: 'out', at: 0, direction: 'down'}]}],
+    objectives: [{id: 'o1', type: 'interact', title: 'Ring', target: 'bell', points: 1}],
+    rules: [
+        {id: 'warn', on: {on: 'meter', meter: 'fire', threshold: 'low'}, actions: [{do: 'say', text: 'The fire is low.'}]},
+        {id: 'dark', on: {on: 'meter', meter: 'fire', threshold: 'out'},
+            actions: [{do: 'fail_attempt', reason: 'The fire went out'}]},
+    ],
+};
+
+/**
+ * A preview session whose clock is moved by hand, and what it told its listeners.
+ *
+ * @param {Object} graph the graph
+ * @returns {Object} {session, messages, at(seconds)}
+ */
+const clocked = (graph = GRAPH) => {
+    const realnow = Date.now;
+    let ms = 1_000_000;
+    Date.now = () => ms;
+    const session = createSession({graph: graph, cmid: 1, attemptid: 0, contextid: 1, preview: true});
+    Date.now = realnow;
+    const messages = [];
+    session.on((message) => messages.push(message));
+    session.active = true;
+    return {session, messages, at: (seconds) => {
+        Date.now = () => 1_000_000 + seconds * 1000;
+        try {
+            session.tickMeters();
+        } finally {
+            Date.now = realnow;
+        }
+    }};
+};
+
+const said = (messages) => messages.filter((m) => m.type === 'change').flatMap((m) => m.effects)
+    .filter((e) => e.do === 'say').map((e) => e.text);
+
+test('the bars run down between the student\'s actions', () => {
+    const {session, messages, at} = clocked();
+    at(3);
+    const meters = messages.filter((m) => m.type === 'meters').pop().meters;
+    assert.deepEqual(meters.map((m) => [m.id, m.name, m.shown, m.value, m.min, m.max]),
+        [['fire', 'The fire', 'number', 7, 0, 100]]);
+    assert.deepEqual(meters[0].thresholds, [{id: 'low', at: 5, up: false}, {id: 'out', at: 0, up: false}]);
+    assert.equal(session.getMeters()[0].value, 7);
+    assert.deepEqual(said(messages), []);
+});
+
+test('a threshold passed with no event says its line once', () => {
+    const {messages, at} = clocked();
+    at(4);
+    at(6);
+    at(6.5);
+    at(8);
+    assert.deepEqual(said(messages), ['The fire is low.']);
+});
+
+test('a meter that runs out closes the session, with the room\'s reason', () => {
+    const {session, messages, at} = clocked();
+    at(9);
+    assert.equal(session.closed, false);
+    at(11);
+    assert.equal(session.closed, true);
+    assert.deepEqual(messages.filter((m) => m.type === 'closed'), [{type: 'closed', failed: 'The fire went out'}]);
+    // Once closed, the clock does nothing more.
+    const count = messages.length;
+    at(12);
+    assert.equal(messages.length, count);
+});
+
+test('a room without meters has no meter clock and nothing to show', () => {
+    const {session, messages, at} = clocked({schema: 'vrroom-graph/1', objectives: [], rules: []});
+    at(5);
+    assert.deepEqual(session.getMeters(), []);
+    assert.equal(session.hasMeters(), false);
+    assert.deepEqual(messages, []);
+});

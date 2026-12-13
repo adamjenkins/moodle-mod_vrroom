@@ -1880,6 +1880,21 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
         },
 
         /**
+         * The three.js object of an item or a prop, by id (a room's scale and light effects size and light it).
+         *
+         * @param {string} id The item's or prop's id.
+         * @returns {Object|null}
+         */
+        objectOf(id) {
+            const item = items.get(id);
+            if (item) {
+                return item.group;
+            }
+            const prop = props.get(id);
+            return prop ? prop.mesh : null;
+        },
+
+        /**
          * Set the hidden ids: invisible in the room, dimmed in the editor.
          *
          * @param {Set|string[]} set Hidden ids.

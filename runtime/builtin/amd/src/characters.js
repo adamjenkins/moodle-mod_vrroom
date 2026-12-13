@@ -986,13 +986,15 @@ export const createCharacters = (THREE, env) => {
 
         /**
          * A house rule's warning, said by one of its enforcers: the bubble opens by their head with the line and no
-         * replies (a dialog for screen readers, the line announced), with a shake of the head.
+         * replies (a dialog for screen readers, the line announced), with a shake of the head. A room's say effect uses
+         * it too, with no gesture.
          *
          * @param {string} id The character's id.
          * @param {string} line What they say.
+         * @param {string} gesture Their gesture as they say it ('' for none).
          * @returns {boolean} false when the room has no such character (the viewer shows a notice instead)
          */
-        warn(id, line) {
+        warn(id, line, gesture = 'shake') {
             const person = people.find((p) => p.avatar && String(p.data.id) === String(id));
             if (!person) {
                 return false;
@@ -1006,7 +1008,7 @@ export const createCharacters = (THREE, env) => {
                 person.warned = person.warned || {home: person.facing};
             }
             showTag(person, false);
-            show({text: String(line), gesture: 'shake', replies: [], ending: ''});
+            show({text: String(line), gesture: String(gesture || ''), replies: [], ending: ''});
             return true;
         },
 

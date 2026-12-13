@@ -1,0 +1,95 @@
+{
+  "name": "effects_valid",
+  "intent": "Step 3's effects, each well formed.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "meters": [
+      {
+        "id": "fire",
+        "name": "The fire",
+        "start": 40,
+        "min": 0,
+        "max": 100,
+        "decay": 0,
+        "shown": "bar",
+        "thresholds": [
+          {
+            "id": "low",
+            "at": 20,
+            "direction": "down"
+          }
+        ]
+      }
+    ],
+    "objectives": [
+      {
+        "id": "o1",
+        "type": "interact",
+        "title": "Ring the bell",
+        "target": "bell",
+        "points": 1
+      }
+    ],
+    "rules": [
+      {
+        "id": "look",
+        "on": {
+          "on": "start"
+        },
+        "actions": [
+          {
+            "do": "scale",
+            "object": "firepit",
+            "meter": "fire"
+          },
+          {
+            "do": "light",
+            "object": "firepit",
+            "meter": "fire",
+            "color": "#ff8020"
+          },
+          {
+            "do": "scale",
+            "object": "bell",
+            "value": 1.5
+          },
+          {
+            "do": "light",
+            "object": "lamp",
+            "meter": "fire"
+          }
+        ]
+      },
+      {
+        "id": "ring",
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "bell"
+        },
+        "actions": [
+          {
+            "do": "say",
+            "character": "c-guide",
+            "text": "Keep the fire going."
+          },
+          {
+            "do": "say",
+            "text": "The bell rings."
+          },
+          {
+            "do": "sound",
+            "media": "m-crackle",
+            "loop": true
+          },
+          {
+            "do": "sound",
+            "media": "m-bell"
+          }
+        ]
+      }
+    ]
+  },
+  "errors": []
+}

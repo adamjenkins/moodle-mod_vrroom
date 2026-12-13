@@ -715,6 +715,75 @@ html.vrroom-noscroll body {
     font-variant-numeric: tabular-nums;
 }
 
+/* A room's meters (room mechanics, step 3): a bar with the meter's name, its value when it shows one. */
+.vrroom-meter-track {
+    position: relative;
+    display: inline-block;
+    width: 6rem;
+    height: 0.5rem;
+    overflow: hidden;
+    background: rgba(255, 255, 255, 0.25);
+    border-radius: 999px;
+}
+
+.vrroom-meter-fill {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 0;
+    background: #ffb347;
+    border-radius: 999px;
+    transition: width 0.4s linear;
+}
+
+.vrroom-meter-low .vrroom-meter-fill {
+    background: #ff6b6b;
+}
+
+.vrroom-meter-value {
+    min-width: 2ch;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+
+/* In the list view: the same bars above the tasks, on the page's own colours. */
+.vrroom-list-meters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-bottom: 1rem;
+}
+
+.vrroom-list-meters .vrroom-meter {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.25rem 0.75rem;
+    color: inherit;
+    background: transparent;
+    border: 1px solid currentColor;
+    border-radius: 999px;
+}
+
+.vrroom-list-meters .vrroom-meter-track {
+    background: rgba(0, 0, 0, 0.15);
+}
+
+.vrroom-list-meters .vrroom-meter-fill {
+    background: #b35c00;
+}
+
+.vrroom-list-meters .vrroom-meter-low .vrroom-meter-fill {
+    background: #c00;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .vrroom-meter-fill {
+        transition: none;
+    }
+}
+
 /* Panels over the room. The stage prefix outweighs Bootstrap's .card and .alert, which set
    position: relative and come after plugin styles in the theme's sheet. */
 

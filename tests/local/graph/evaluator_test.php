@@ -47,7 +47,7 @@ final class evaluator_test extends \advanced_testcase {
     }
 
     /**
-     * There are exactly the 29 fixtures the contracts, the question modes, the meters and the deliveries name (guards
+     * There are exactly the 30 fixtures the contracts, the question modes, the meters and the deliveries name (guards
      * against a vacuous provider).
      */
     public function test_fixture_set_is_complete(): void {
@@ -57,7 +57,7 @@ final class evaluator_test extends \advanced_testcase {
             'empty_graph', 'escape_chain',
             'finish_on_all_required', 'gallery_ordered', 'hint_locked_completed', 'hint_penalty',
             'house_rule_cleared', 'house_rule_reset',
-            'interacted_zone_counts', 'locked_until_after', 'meter_kept_going', 'meter_max_rate', 'meter_runs_out',
+            'interacted_zone_counts', 'locked_until_after', 'meter_effects', 'meter_kept_going', 'meter_max_rate', 'meter_runs_out',
             'meter_time_pressure',
             'pass_fraction_retry', 'question_once_mode',
             'question_retry_mode', 'rules_show_hide', 'score_at_least',

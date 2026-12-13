@@ -59,7 +59,7 @@ final class graph_validator {
 
     /** @var string[] Rule action kinds. */
     public const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add',
-        'meter_set', 'meter_decay', 'fail_attempt', 'remove_object'];
+        'meter_set', 'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound'];
 
     /** @var int Most meters in a graph. */
     public const MAX_METERS = 8;
@@ -75,6 +75,15 @@ final class graph_validator {
 
     /** @var int Longest reason a fail_attempt gives, in Unicode code points. */
     public const MAX_FAIL_REASON = 255;
+
+    /** @var int Longest text a say effect speaks, in Unicode code points. */
+    public const MAX_SAY = 500;
+
+    /** @var float Largest fixed size a scale effect gives (times the object's own). */
+    public const MAX_SCALE = 100;
+
+    /** @var string A light effect's colour when it names none: firelight. */
+    public const DEFAULT_LIGHT_COLOR = '#ffa040';
 
     /** @var string[] Short verbs of the vrroom-vocab/1 statement vocabulary (contract §4.3, Phase 2 §3.3). */
     public const VERBS = ['launched', 'initialized', 'terminated', 'entered', 'exited', 'interacted', 'answered',
@@ -668,6 +677,69 @@ final class graph_validator {
                 if (!is_string($reason) || trim($reason) === '' || mb_strlen($reason, 'UTF-8') > self::MAX_FAIL_REASON) {
                     $errors[] = "{$where}.reason must be a non-empty string of at most " . self::MAX_FAIL_REASON
                         . ' characters';
+                }
+                break;
+            default:
+                self::validate_presentation_action($action, $do, $where, $meters, $errors);
+        }
+    }
+
+    /**
+     * Validate an action that changes only what the student sees or hears: scale and light (from a meter, or a fixed
+     * size), say and sound. They change no state the server keeps.
+     *
+     * @param array $action action definition
+     * @param string $do its action
+     * @param string $where path for messages
+     * @param array $meters meter id => [threshold id => true]
+     * @param string[] $errors errors, appended to
+     */
+    private static function validate_presentation_action(
+        array $action,
+        string $do,
+        string $where,
+        array $meters,
+        array &$errors
+    ): void {
+        switch ($do) {
+            case 'scale':
+            case 'light':
+                if (!self::is_id($action['object'] ?? null)) {
+                    $errors[] = "{$where}.object is not a valid id";
+                    break;
+                }
+                if ($do === 'scale' && array_key_exists('meter', $action) === array_key_exists('value', $action)) {
+                    $errors[] = "{$where} needs exactly one of meter and value";
+                } else if ($do === 'scale' && array_key_exists('value', $action)) {
+                    $value = $action['value'];
+                    if (!self::is_number($value) || $value <= 0 || $value > self::MAX_SCALE) {
+                        $errors[] = "{$where}.value must be a number above 0 and at most " . self::MAX_SCALE;
+                    }
+                } else {
+                    self::validate_meter_ref($action, $where, $meters, false, $errors);
+                }
+                if (
+                    $do === 'light' && array_key_exists('color', $action)
+                        && (!is_string($action['color']) || !preg_match('/^#[0-9a-fA-F]{6}$/D', $action['color']))
+                ) {
+                    $errors[] = "{$where}.color must be a colour #rrggbb";
+                }
+                break;
+            case 'say':
+                if (array_key_exists('character', $action) && !self::is_id($action['character'])) {
+                    $errors[] = "{$where}.character is not a valid id";
+                }
+                $text = $action['text'] ?? null;
+                if (!is_string($text) || trim($text) === '' || mb_strlen($text, 'UTF-8') > self::MAX_SAY) {
+                    $errors[] = "{$where}.text must be a non-empty string of at most " . self::MAX_SAY . ' characters';
+                }
+                break;
+            case 'sound':
+                if (!self::is_id($action['media'] ?? null)) {
+                    $errors[] = "{$where}.media is not a valid id";
+                }
+                if (array_key_exists('loop', $action) && !is_bool($action['loop'])) {
+                    $errors[] = "{$where}.loop must be true or false";
                 }
                 break;
         }

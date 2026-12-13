@@ -952,6 +952,24 @@ final class evaluator {
                     $this->effects[] = ['event' => $i, 'rule' => $ruleid, 'do' => $do, 'target' => $piece];
                 }
                 break;
+            case 'scale':
+                $this->effects[] = ['event' => $i, 'rule' => $ruleid, 'do' => $do,
+                    'target' => self::str($action['object'] ?? ''), 'meter' => self::str($action['meter'] ?? ''),
+                    'value' => array_key_exists('meter', $action) ? null : self::num($action['value'] ?? 1, 1.0)];
+                break;
+            case 'light':
+                $this->effects[] = ['event' => $i, 'rule' => $ruleid, 'do' => $do,
+                    'target' => self::str($action['object'] ?? ''), 'meter' => self::str($action['meter'] ?? ''),
+                    'color' => strtolower(self::str($action['color'] ?? graph_validator::DEFAULT_LIGHT_COLOR))];
+                break;
+            case 'say':
+                $this->effects[] = ['event' => $i, 'rule' => $ruleid, 'do' => $do,
+                    'target' => self::str($action['character'] ?? ''), 'text' => self::str($action['text'] ?? '')];
+                break;
+            case 'sound':
+                $this->effects[] = ['event' => $i, 'rule' => $ruleid, 'do' => $do,
+                    'target' => self::str($action['media'] ?? ''), 'loop' => ($action['loop'] ?? false) === true];
+                break;
         }
     }
 

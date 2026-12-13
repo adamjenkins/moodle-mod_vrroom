@@ -440,6 +440,12 @@ final class attempt_manager {
         $events = event_store::get_events((int)$attempt->id);
         $graph = instance_manager::get_graph((int)$attempt->vrroomid, (int)$attempt->graphversion);
         $result = (new evaluator($graph, self::evaluator_options($attempt)))->evaluate($events);
+        // A meter ran out (by the server's clock) while the student sent nothing: the attempt ends now as failed, as the
+        // next statement would end it. The runtime asks for the state when its own meter runs out.
+        if ($attempt->state === self::STATE_INPROGRESS && $result->failed !== null && !self::$finishing) {
+            self::recompute($attempt);
+            return self::get_state(self::get_attempt((int)$attempt->id));
+        }
         return self::build_state(
             (int)$attempt->id,
             (string)$attempt->state,

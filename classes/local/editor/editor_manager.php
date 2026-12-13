@@ -612,6 +612,7 @@ final class editor_manager {
         $interactables = [];
         $props = [];
         $plates = [];
+        $carryables = [];
         $spawns = [];
         foreach ($scenes as $scene) {
             $sceneid = (string)($scene['id'] ?? '');
@@ -669,6 +670,9 @@ final class editor_manager {
                 // (xapi handler: a prop with physics.plate is a known object). Not something to collect.
                 if (is_array($prop['physics'] ?? null) && isset($prop['physics']['plate'])) {
                     $plates[(string)$prop['id']] = true;
+                } else if (is_array($prop['physics'] ?? null) && scene_validator::carryable($prop['physics'])) {
+                    // A thing to pick up and carry (the logs for the fire) is something to collect.
+                    $carryables[(string)$prop['id']] = true;
                 }
             }
             foreach ($scene['spawn'] ?? [] as $spawn) {
@@ -724,7 +728,7 @@ final class editor_manager {
                 }
             } else if ($type === 'collect') {
                 foreach ($objective['targets'] ?? [] as $j => $target) {
-                    if (!isset($interactables[(string)$target])) {
+                    if (!isset($interactables[(string)$target]) && !isset($carryables[(string)$target])) {
                         $add(
                             "objectives[{$k}].targets[{$j}] \"{$target}\" is not an object in any room",
                             'erroreditorobjectivetarget',

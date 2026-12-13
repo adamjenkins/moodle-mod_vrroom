@@ -519,7 +519,7 @@ class Controller {
      */
     onSessionMessage(message) {
         if (message.type === 'closed') {
-            this.onClosed();
+            this.onClosed(message.failed ?? null);
             return;
         }
         if (message.type === 'failure') {
@@ -557,18 +557,29 @@ class Controller {
     /**
      * The attempt can no longer be worked on in this page (finished in another tab, deleted by a
      * teacher, the activity hidden or restricted, the session expired): close the room and the live
-     * room, and say so with a link to the activity page instead of an error dialog.
+     * room, and say so with a link to the activity page instead of an error dialog. When the room failed the attempt
+     * (a meter ran out), its reason is said instead.
+     *
+     * @param {string|null} failed The room's reason, when it failed the attempt.
      */
-    onClosed() {
+    onClosed(failed = null) {
         this.stopView();
         if (this.live) {
             const live = this.live;
             this.live = null;
             live.destroy().catch(() => undefined);
         }
-        const text = this.strings.attemptnotopen;
-        showMessageWithLink(this.root, text, this.strings.backtoactivity, this.config.finishurl, 'warning');
-        announce(this.root, text);
+        const show = (text) => {
+            showMessageWithLink(this.root, text, this.strings.backtoactivity, this.config.finishurl, 'warning');
+            announce(this.root, text);
+        };
+        if (failed === null) {
+            show(this.strings.attemptnotopen);
+            return;
+        }
+        // The room ended the attempt (a meter ran out): its reason, not "finished or deleted".
+        getString('attemptfailedroom', 'vrroomruntime_builtin', failed).then(show)
+            .catch(() => show(this.strings.attemptnotopen));
     }
 
     /**

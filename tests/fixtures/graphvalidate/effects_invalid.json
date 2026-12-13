@@ -1,0 +1,107 @@
+{
+  "name": "effects_invalid",
+  "intent": "Each of step 3's effects wrong once, in the order the validator reports.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "meters": [
+      {
+        "id": "fire",
+        "name": "The fire",
+        "start": 40,
+        "min": 0,
+        "max": 100,
+        "decay": 0,
+        "thresholds": []
+      }
+    ],
+    "objectives": [
+      {
+        "id": "o1",
+        "type": "interact",
+        "title": "Ring",
+        "target": "bell",
+        "points": 1
+      }
+    ],
+    "rules": [
+      {
+        "id": "r",
+        "on": {
+          "on": "start"
+        },
+        "actions": [
+          {
+            "do": "scale",
+            "object": "x y",
+            "meter": "fire"
+          },
+          {
+            "do": "scale",
+            "object": "pit"
+          },
+          {
+            "do": "scale",
+            "object": "pit",
+            "meter": "fire",
+            "value": 2
+          },
+          {
+            "do": "scale",
+            "object": "pit",
+            "value": 0
+          },
+          {
+            "do": "scale",
+            "object": "pit",
+            "meter": "water"
+          },
+          {
+            "do": "light",
+            "object": "pit"
+          },
+          {
+            "do": "light",
+            "object": "pit",
+            "meter": "fire",
+            "color": "red"
+          },
+          {
+            "do": "say",
+            "character": "a b",
+            "text": "Hi"
+          },
+          {
+            "do": "say",
+            "text": ""
+          },
+          {
+            "do": "say",
+            "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          },
+          {
+            "do": "sound"
+          },
+          {
+            "do": "sound",
+            "media": "m-1",
+            "loop": "yes"
+          }
+        ]
+      }
+    ]
+  },
+  "errors": [
+    "rules[0].actions[0].object is not a valid id",
+    "rules[0].actions[1] needs exactly one of meter and value",
+    "rules[0].actions[2] needs exactly one of meter and value",
+    "rules[0].actions[3].value must be a number above 0 and at most 100",
+    "rules[0].actions[4].meter refers to unknown meter \"water\"",
+    "rules[0].actions[5].meter is not a valid id",
+    "rules[0].actions[6].color must be a colour #rrggbb",
+    "rules[0].actions[7].character is not a valid id",
+    "rules[0].actions[8].text must be a non-empty string of at most 500 characters",
+    "rules[0].actions[9].text must be a non-empty string of at most 500 characters",
+    "rules[0].actions[10].media is not a valid id",
+    "rules[0].actions[11].loop must be true or false"
+  ]
+}

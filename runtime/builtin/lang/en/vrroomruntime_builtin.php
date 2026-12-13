@@ -27,6 +27,7 @@ defined('MOODLE_INTERNAL') || die();
 
 $string['allrequireddone'] = 'You have completed everything that is required. You can finish your attempt now or keep exploring.';
 $string['answeredonce'] = 'You have answered this question in this attempt. To answer it again, start a new attempt.';
+$string['attemptfailedroom'] = 'This attempt has ended: {$a}';
 $string['attemptnotopen'] = 'This room is no longer open for this attempt: the attempt was finished or deleted, or the activity is no longer available to you. Reload the page to continue.';
 $string['backtoactivity'] = 'Go to the activity page';
 $string['backtostart'] = 'Back to the start';
@@ -424,6 +425,7 @@ $string['loadingprogress'] = 'Loading the room: {$a}%';
 $string['locklooky'] = 'Lock up/down drag';
 $string['mediapause'] = 'Pause {$a}';
 $string['mediaplay'] = 'Play {$a}';
+$string['meterat'] = '{$a->name}: {$a->value} of {$a->max}';
 $string['modelinlist'] = 'This station has a 3D model, which can be seen in the 3D room.';
 $string['modelloadfailed'] = 'A model could not be loaded.';
 $string['moreactions'] = 'More';

@@ -152,6 +152,28 @@ final class failed_attempt_test extends \advanced_testcase {
     }
 
     /**
+     * A fire that runs out while the student sends nothing: the room's own check of its state (the runtime asks when its
+     * meter runs out) ends the attempt as failed, and says so, as the next statement would.
+     */
+    public function test_state_check_fails_a_run_out_attempt(): void {
+        $fx = $this->setup_campfire();
+        $attempt = $this->start($fx, 90);
+
+        $state = attempt_manager::get_state($attempt);
+
+        $this->assertSame(attempt_manager::STATE_FAILED, $state['state']);
+        $row = attempt_manager::get_attempt((int)$attempt->id);
+        $this->assertSame(attempt_manager::STATE_FAILED, $row->state);
+        $this->assertSame('The fire went out', $row->failreason);
+
+        // Still burning (30 s in): the check changes nothing.
+        $other = $this->getDataGenerator()->create_and_enrol($fx->course, 'student');
+        [$second] = attempt_manager::start_or_resume($fx->cm, $fx->vrroom, (int)$other->id);
+        $this->assertSame(attempt_manager::STATE_INPROGRESS, attempt_manager::get_state($second)['state']);
+        $this->assertSame(attempt_manager::STATE_INPROGRESS, attempt_manager::get_attempt((int)$second->id)->state);
+    }
+
+    /**
      * Wood before the fire runs out keeps the attempt going, by the server's clock: at 50 s the fire is at 10, wood
      * makes it 40, and at 80 s it is at 10 again.
      */

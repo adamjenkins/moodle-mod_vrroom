@@ -35,6 +35,7 @@ import {renderQuestion} from 'vrroomruntime_builtin/question';
 import {mediaItems} from 'vrroomruntime_builtin/media';
 import {valueAt, shown} from 'vrroomruntime_builtin/exhibitreadouts';
 import {BADGES, region, plainText, announce, showMessage, clearMessage, startScene} from 'vrroomruntime_builtin/util';
+import {createMeterHud, shownMeters} from 'vrroomruntime_builtin/meterview';
 
 /**
  * Ids the tasks ask the student to use: interact targets and collect targets.
@@ -277,6 +278,7 @@ export const start = (root, session, config) => {
     let stopped = false;
     let progress = null;
     let unsubscribe = () => null;
+    let meterhud = null;
     let lockedtimer = null;
     let listcontext = null;
     let wire = null;
@@ -624,12 +626,19 @@ export const start = (root, session, config) => {
                     announceStatus(root, objective.title, labels[objective.status]);
                 });
                 message.effects.forEach((effect) => {
-                    if (effect.do === 'play_media') {
+                    if (effect.do === 'play_media' || effect.do === 'sound') {
                         const media = listview.querySelector(
                             `[data-region="vrroom-media"][data-item="${CSS.escape(String(effect.target))}"]`);
                         if (media) {
+                            media.loop = effect.do === 'sound' && effect.loop === true;
                             playMedia(media);
                         }
+                        return;
+                    }
+                    if (effect.do === 'say' && effect.text) {
+                        // The room's line, as a message (the list has no speech bubbles).
+                        showMessage(root, String(effect.text), 'info');
+                        announce(root, String(effect.text));
                         return;
                     }
                     if (effect.do !== 'open_question') {
@@ -649,7 +658,20 @@ export const start = (root, session, config) => {
                     }
                 });
             };
+            // The room's meters, as bars above the tasks (read at thresholds only, as in the 3D room).
+            if (shownMeters(session.getMeters()).length) {
+                const meterbox = document.createElement('div');
+                meterbox.className = 'vrroom-list-meters';
+                meterbox.dataset.region = 'vrroom-list-meters';
+                listview.prepend(meterbox);
+                meterhud = createMeterHud(meterbox, (meter, threshold) => getString('meterat', 'vrroomruntime_builtin',
+                    {name: meter.name, value: Math.round(meter.value), max: meter.max, threshold: threshold.id}));
+                meterhud.update(session.getMeters());
+            }
             unsubscribe = session.on((message) => {
+                if (message.type === 'meters' && !stopped && meterhud) {
+                    meterhud.update(message.meters);
+                }
                 if (message.type === 'change' && !stopped) {
                     update(message);
                 }
@@ -686,6 +708,9 @@ export const start = (root, session, config) => {
                 }
                 stopped = true;
                 unsubscribe();
+                if (meterhud) {
+                    meterhud.destroy();
+                }
                 if (progress) {
                     progress.destroy();
                 }

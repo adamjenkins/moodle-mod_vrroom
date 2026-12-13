@@ -57,7 +57,7 @@ const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const OBJECTIVE_TYPES = ['visit_zone', 'interact', 'answer_question', 'collect', 'sequence', 'meter_reached'];
 const TRIGGERS = ['start', 'event', 'objective_completed', 'objective_unlocked', 'all_required_completed', 'meter', 'carried_into'];
 const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add', 'meter_set',
-    'meter_decay', 'fail_attempt', 'remove_object'];
+    'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound'];
 const METER_SHOWN = ['none', 'bar', 'number'];
 const METER_SCOPES = ['personal', 'shared'];
 
@@ -69,6 +69,15 @@ export const MAX_THRESHOLDS = 8;
 
 /** @var {number} Longest reason a fail_attempt gives, in Unicode code points. */
 export const MAX_FAIL_REASON = 255;
+
+/** @var {number} Longest text a say effect speaks, in Unicode code points. */
+export const MAX_SAY = 500;
+
+/** @var {number} Largest fixed size a scale effect gives (times the object's own). */
+export const MAX_SCALE = 100;
+
+/** @var {string} A light effect's colour when it names none: firelight. */
+export const DEFAULT_LIGHT_COLOR = '#ffa040';
 
 /** @var {RegExp} A thing that can be carried: an id, or one piece of a set, <id>#<n> (physics.set). */
 const PIECE_PATTERN = /^[A-Za-z0-9_-]{1,64}(#[1-9][0-9]{0,4})?$/;
@@ -829,7 +838,35 @@ class Run {
             case 'remove_object':
                 this.removeObject(i, ruleId, str(action.object));
                 break;
+            default:
+                this.presentationEffect(i, ruleId, what, action);
         }
+    }
+
+    /**
+     * An action that changes only what the student sees or hears (scale, light, say, sound): passed on as an effect.
+     *
+     * @param {number} i event index
+     * @param {string} ruleId rule id
+     * @param {string} what the action's do
+     * @param {Object} action the action
+     */
+    presentationEffect(i, ruleId, what, action) {
+        const effect = {event: i, rule: ruleId, 'do': what};
+        if (what === 'scale') {
+            Object.assign(effect, {target: str(action.object), meter: str(action.meter),
+                value: Object.hasOwn(action, 'meter') ? null : num(action.value, 1)});
+        } else if (what === 'light') {
+            Object.assign(effect, {target: str(action.object), meter: str(action.meter),
+                color: str(action.color ?? DEFAULT_LIGHT_COLOR).toLowerCase()});
+        } else if (what === 'say') {
+            Object.assign(effect, {target: str(action.character), text: str(action.text)});
+        } else if (what === 'sound') {
+            Object.assign(effect, {target: str(action.media), loop: action.loop === true});
+        } else {
+            return;
+        }
+        this.effects.push(effect);
     }
 
     /**
@@ -1485,6 +1522,67 @@ const validateAction = (action, where, types, slots, meters, errors) => {
 };
 
 /**
+ * Validate a scale or light action: an object, sized from a meter or a fixed value, lit from a meter in a colour.
+ *
+ * @param {Object} action the action
+ * @param {string} what scale or light
+ * @param {string} where path for messages
+ * @param {Map} meters meter id => Set of threshold ids
+ * @param {string[]} errors errors, appended to
+ */
+const validateLook = (action, what, where, meters, errors) => {
+    const has = (key) => Object.hasOwn(action, key);
+    if (!isId(action.object)) {
+        errors.push(`${where}.object is not a valid id`);
+        return;
+    }
+    if (what === 'scale' && has('meter') === has('value')) {
+        errors.push(`${where} needs exactly one of meter and value`);
+    } else if (what === 'scale' && has('value')) {
+        if (!isFiniteNumber(action.value) || action.value <= 0 || action.value > MAX_SCALE) {
+            errors.push(`${where}.value must be a number above 0 and at most ${MAX_SCALE}`);
+        }
+    } else {
+        validateMeterRef(action, where, meters, false, errors);
+    }
+    if (what === 'light' && has('color') && (typeof action.color !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(action.color))) {
+        errors.push(`${where}.color must be a colour #rrggbb`);
+    }
+};
+
+/**
+ * Validate an action that changes only what the student sees or hears: scale and light (from a meter, or a fixed
+ * size), say and sound.
+ *
+ * @param {Object} action the action
+ * @param {string} what its do
+ * @param {string} where path for messages
+ * @param {Map} meters meter id => Set of threshold ids
+ * @param {string[]} errors errors, appended to
+ */
+const validatePresentationAction = (action, what, where, meters, errors) => {
+    const has = (key) => Object.hasOwn(action, key);
+    if (what === 'scale' || what === 'light') {
+        validateLook(action, what, where, meters, errors);
+    } else if (what === 'say') {
+        if (has('character') && !isId(action.character)) {
+            errors.push(`${where}.character is not a valid id`);
+        }
+        const text = action.text;
+        if (typeof text !== 'string' || text.trim() === '' || Array.from(text).length > MAX_SAY) {
+            errors.push(`${where}.text must be a non-empty string of at most ${MAX_SAY} characters`);
+        }
+    } else if (what === 'sound') {
+        if (!isId(action.media)) {
+            errors.push(`${where}.media is not a valid id`);
+        }
+        if (has('loop') && typeof action.loop !== 'boolean') {
+            errors.push(`${where}.loop must be true or false`);
+        }
+    }
+};
+
+/**
  * Validate an action of a room's mechanics: a meter change, or failing the attempt.
  *
  * @param {Object} action the action
@@ -1503,6 +1601,7 @@ const validateMechanicsAction = (action, what, where, meters, errors) => {
     }
     const field = {'meter_add': 'amount', 'meter_set': 'value', 'meter_decay': 'rate'}[what];
     if (field === undefined) {
+        validatePresentationAction(action, what, where, meters, errors);
         return;
     }
     validateMeterRef(action, where, meters, false, errors);

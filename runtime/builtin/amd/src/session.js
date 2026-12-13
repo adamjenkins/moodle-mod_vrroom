@@ -42,6 +42,12 @@ const RESUME_INTERVAL = 10000;
 const TIMER_INTERVAL = 1000;
 
 /**
+ * @var {number} How often (ms) a room with meters re-reads them while a view runs: the bars, and what a meter's
+ * thresholds do as it runs down with no event (a meter that runs out fails the attempt).
+ */
+const METER_INTERVAL = 500;
+
+/**
  * The hints of the launch config as a Map objectiveid => {total, used: [{id, text}]}.
  *
  * The server sends an object keyed by objective id (an empty PHP array arrives as a list).
@@ -171,7 +177,9 @@ class Session {
         if (config.timepressure !== undefined && config.timepressure !== null && Number.isFinite(pressure)) {
             this.evaluatoroptions.timepressure = Math.max(0, Math.min(1, pressure));
         }
-        this.local = evaluate(this.graph, this.allEvents(), this.evaluatoroptions);
+        this.metertimer = null;
+        this.failasked = false;
+        this.local = this.evaluateLocal();
         this.effectsseen = this.local.effects.length;
         this.view = this.buildView();
         this.reconciling = null;
@@ -240,8 +248,9 @@ class Session {
      *
      * Listeners receive {type: 'change', state, previous, unlocked, completed, effects},
      * {type: 'failure', failing}, once {type: 'timeup'} when the attempt's time has run out, and once
-     * {type: 'closed'} when the server says the attempt can no longer be worked on in this page
-     * (finished elsewhere, deleted, the activity hidden, the session expired).
+     * {type: 'closed', failed} when the server says the attempt can no longer be worked on in this page
+     * (finished elsewhere, deleted, the activity hidden, the session expired; failed: the room's reason when its meters
+     * failed it, else null). In a room with meters, {type: 'meters', meters} every half second (getMeters()).
      * Listeners must ignore types they do not know.
      *
      * @param {Function} listener The listener.
@@ -359,13 +368,102 @@ class Session {
     }
 
     /**
+     * Whether the activity's graph has meters.
+     *
+     * @returns {boolean}
+     */
+    hasMeters() {
+        return Array.isArray(this.graph.meters) && this.graph.meters.length > 0;
+    }
+
+    /**
+     * Evaluate the events here: in a room with meters, up to now (as the server does), so a meter that ran down
+     * since the last event, and what its thresholds did, are seen. Rooms without meters are evaluated as before.
+     *
+     * @returns {Object} the evaluation
+     */
+    evaluateLocal() {
+        const options = this.hasMeters() ? {...this.evaluatoroptions, now: this.attemptSeconds()} : this.evaluatoroptions;
+        return evaluate(this.graph, this.allEvents(), options);
+    }
+
+    /**
+     * The meters to show, with their values now: [{id, name, min, max, shown, value, thresholds: [{id, at, up}]}].
+     *
+     * @returns {Object[]}
+     */
+    getMeters() {
+        const values = (this.local && this.local.meters) || {};
+        return (this.hasMeters() ? this.graph.meters : []).filter((m) => m && typeof m === 'object')
+            .map((m) => {
+                const min = Number.isFinite(Number(m.min)) ? Number(m.min) : 0;
+                const max = Number.isFinite(Number(m.max)) ? Number(m.max) : 100;
+                return {
+                    id: String(m.id), name: String(m.name || m.id), min, max,
+                    shown: ['none', 'bar', 'number'].includes(m.shown) ? m.shown : 'bar',
+                    value: Number.isFinite(Number(values[m.id])) ? Number(values[m.id]) : min,
+                    thresholds: (Array.isArray(m.thresholds) ? m.thresholds : []).filter((t) => t && typeof t === 'object')
+                        .map((t) => ({id: String(t.id), at: Number(t.at) || 0, up: t.direction === 'up'})),
+                };
+            });
+    }
+
+    /**
+     * Re-read the meters now: listeners get {type: 'meters', meters}, and whatever the meters' thresholds did since
+     * (a say, a sound, a failed attempt) comes as a change, as an event's effects do. A meter that failed the attempt
+     * asks the server, which ends it by its own clock.
+     */
+    tickMeters() {
+        if (this.closed || !this.active || !this.hasMeters()) {
+            return;
+        }
+        const local = this.evaluateLocal();
+        if (local.effects.length > this.effectsseen || local.failed !== this.local.failed) {
+            this.update(true);
+        } else {
+            this.local = local;
+        }
+        this.emit({type: 'meters', meters: this.getMeters()});
+        if (this.local.failed !== null && this.local.failed !== undefined && !this.failasked) {
+            this.failasked = true;
+            if (this.preview || !this.config.attemptid) {
+                // A preview has no attempt to fail: it stops here, saying why.
+                this.markClosed(String(this.local.failed));
+            } else {
+                this.flush().then(() => this.reconcile()).catch((error) => Log.debug(error));
+            }
+        }
+    }
+
+    /**
+     * Start the meter clock (a room with meters, while a view runs).
+     */
+    startMeters() {
+        if (this.metertimer || !this.hasMeters() || this.closed) {
+            return;
+        }
+        this.metertimer = window.setInterval(() => this.tickMeters(), METER_INTERVAL);
+        this.tickMeters();
+    }
+
+    /**
+     * Stop the meter clock.
+     */
+    stopMeters() {
+        if (this.metertimer) {
+            window.clearInterval(this.metertimer);
+            this.metertimer = null;
+        }
+    }
+
+    /**
      * Re-evaluate and notify listeners about what changed.
      *
      * @param {boolean} fireeffects Whether new effects are passed to listeners.
      */
     update(fireeffects) {
         const previous = this.view;
-        this.local = evaluate(this.graph, this.allEvents(), this.evaluatoroptions);
+        this.local = this.evaluateLocal();
         let effects = [];
         if (fireeffects && this.local.effects.length > this.effectsseen) {
             effects = this.local.effects.slice(this.effectsseen);
@@ -476,15 +574,21 @@ class Session {
     /**
      * The attempt can no longer be worked on in this page: stop recording, sending and saving, and
      * tell the listeners once.
+     *
+     * @param {string|null} failed The room's reason when it failed the attempt.
      */
-    markClosed() {
+    markClosed(failed = null) {
         if (this.closed) {
             return;
         }
         this.closed = true;
         this.active = false;
         this.destroy();
-        this.emit({type: 'closed'});
+        // Closed because the room failed the attempt (by its meters, here as on the server): say why, whichever
+        // request found it closed.
+        const own = this.local ? this.local.failed : null;
+        const local = own === null || own === undefined ? null : String(own);
+        this.emit({type: 'closed', failed: failed ?? local});
     }
 
     /**
@@ -557,8 +661,9 @@ class Session {
         this.reconciling = call('mod_vrroom_get_attempt_state', {attemptid: this.config.attemptid})
             .then((state) => {
                 if (state && state.state && state.state !== 'inprogress') {
-                    // Finished in another tab or by the deadline, or abandoned.
-                    this.markClosed();
+                    // Finished in another tab or by the deadline, or abandoned; or failed by the room (its reason is the
+                    // one this page's own evaluation has).
+                    this.markClosed(state.state === 'failed' ? String(this.local.failed || '') : null);
                     return state;
                 }
                 this.setServerState(state, this.pendingevents.length === 0 && pendingbefore === 0);
@@ -614,6 +719,7 @@ class Session {
         this.record('initialized', 'activity', null, null);
         this.record('entered', 'scene', sceneid, sceneid);
         this.startTimer();
+        this.startMeters();
     }
 
     /**
@@ -746,6 +852,7 @@ class Session {
         this.active = false;
         this.stopResume();
         this.stopTimer();
+        this.stopMeters();
         if (this.queue) {
             this.queue.flush();
         }
@@ -1089,6 +1196,7 @@ class Session {
     destroy() {
         this.stopResume();
         this.stopTimer();
+        this.stopMeters();
         window.removeEventListener('pagehide', this.onPageHide);
         document.removeEventListener('visibilitychange', this.onVisibilityChange);
         if (this.queue) {
