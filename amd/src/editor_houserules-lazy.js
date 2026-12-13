@@ -38,10 +38,49 @@ const STRINGS = ['editorhouserules', 'editorhouserules_help', 'editorhouseruleex
     'editorhouserulename', 'editorhouserulezone', 'editorhouseruleuntil', 'editorhouseruleenforcers',
     'editorhouserulestrikes', 'editorhouserulewarning', 'editorhouseruleshow', 'editorhouseruleshow_fade',
     'editorhouseruleshow_cutscene', 'editorhouserulelanding', 'editorhouserulelandingstart', 'editorhouseruleline',
-    'editorhouseruleremove', 'editorhouserulenozone', 'editorhouserulenew'];
+    'editorhouseruleremove', 'editorhouserulenozone', 'editorhouserulenew', 'editorhouseruletape',
+    'editorhouserulenountil', 'editorbarriername', 'editorbarrierwarning', 'editoraddbarrier', 'logicobjective'];
 
 /** @var {number} Most strikes of a rule (scene_validator::MAX_STRIKES). */
 export const MAX_STRIKES = 5;
+
+/** @var {number[]} A "No entry until..." block's size: 3 m across, 2.5 m high, 0.6 m deep (a slab across a way). */
+export const BARRIER_SIZE = [3, 2.5, 0.6];
+
+/**
+ * A "No entry until..." block: a slab zone standing on the floor at a point, and a house rule on it with the usual
+ * defaults (3 strikes, a warning before each of the first two, a fade back to the start point), nothing yet chosen to
+ * let them through, and no tape.
+ *
+ * @param {Object} o {zone, rule (ids), name, warning (text), centre (the floor point), landing (start point id or '')}
+ * @returns {{zone: Object, rule: Object}}
+ */
+export const barrierFor = (o) => {
+    const reset = {show: 'fade', line: ''};
+    if (o.landing) {
+        reset.landing = o.landing;
+    }
+    return {
+        zone: {id: o.zone, name: o.name, center: [o.centre[0], o.centre[1] + BARRIER_SIZE[1] / 2, o.centre[2]],
+            size: BARRIER_SIZE.slice()},
+        rule: {id: o.rule, name: o.name, zone: o.zone, until: [], enforcers: [], roles: [], strikes: 3,
+            warnings: o.warning ? [o.warning, o.warning] : [], reset: reset, tape: false},
+    };
+};
+
+/**
+ * When a zone is deleted, the house rules on it go too (a rule must name a zone of the room); a "No entry until..."
+ * block is its zone.
+ *
+ * @param {Object} scene The scene (changed in place).
+ * @param {string} zoneid The zone gone.
+ * @returns {number} how many rules went
+ */
+export const forgetZone = (scene, zoneid) => {
+    const before = Array.isArray(scene.houserules) ? scene.houserules : [];
+    scene.houserules = before.filter((r) => r.zone !== zoneid);
+    return before.length - scene.houserules.length;
+};
 
 /**
  * Whether a conversation ending's name says it went wrong ("Refused", "No_passport", "Not_flying", "Turned_away",
@@ -129,10 +168,19 @@ export const addExample = (scene, example) => {
  *
  * @param {Object} scene The scene.
  * @param {Object[]} spots Role-play places {spot, label}.
- * @returns {Object[]} [{key, condition, kind ('ending', 'object' or 'cleared'), label}]
+ * @param {Object[]} objectives The activity's tasks (graph.objectives), listed first.
+ * @param {string} untitled The label of a task without a title ("Task {$a}").
+ * @returns {Object[]} [{key, condition, kind ('objective', 'ending', 'object' or 'cleared'), label}]
  */
-export const clearersOf = (scene, spots) => {
+export const clearersOf = (scene, spots, objectives = [], untitled = 'Task {$a}') => {
     const list = [];
+    (Array.isArray(objectives) ? objectives : []).forEach((o, i) => {
+        if (o && typeof o.id === 'string' && o.id) {
+            const title = typeof o.title === 'string' ? o.title.trim() : '';
+            list.push({key: `objective:${o.id}`, condition: {objective: o.id}, kind: 'objective',
+                label: title || untitled.replace('{$a}', String(i + 1))});
+        }
+    });
     (Array.isArray(scene.characters) ? scene.characters : []).forEach((c) => {
         const lines = c.dialogue && c.dialogue.lines ? c.dialogue.lines : {};
         const endings = new Set();
@@ -364,7 +412,9 @@ export const init = (region, model, context, deps) => {
         }))));
         // What clears it, and who enforces it.
         const until = new Set((Array.isArray(rule.until) ? rule.until : []).map(keyOf));
-        li.append(checks(str.editorhouseruleuntil, clearersOf(scene, spotsOf(scene)), until, (item, on) => edit(rule.id,
+        const graph = (model.getDocument() || {}).graph || {};
+        li.append(checks(str.editorhouseruleuntil, clearersOf(scene, spotsOf(scene), graph.objectives,
+            str.logicobjective), until, (item, on) => edit(rule.id,
             (r) => {
                 const list = (Array.isArray(r.until) ? r.until : []).filter((c) => keyOf(c) !== item.key);
                 if (on) {
@@ -392,6 +442,29 @@ export const init = (region, model, context, deps) => {
                 }
                 r.enforcers = list;
             })));
+        // A block's tape line, shown to students until the rule lets them through.
+        const tape = document.createElement('label');
+        tape.className = 'form-check small me-2 mb-1';
+        const tapebox = document.createElement('input');
+        tapebox.type = 'checkbox';
+        tapebox.className = 'form-check-input';
+        tapebox.checked = rule.tape === true;
+        tapebox.dataset.key = k('tape');
+        tapebox.addEventListener('change', () => edit(rule.id, (r) => {
+            r.tape = tapebox.checked;
+        }));
+        const tapetext = document.createElement('span');
+        tapetext.className = 'form-check-label';
+        tapetext.textContent = str.editorhouseruletape;
+        tape.append(tapebox, tapetext);
+        li.append(tape);
+        if (!until.size) {
+            const none = document.createElement('p');
+            none.className = 'small text-warning-emphasis w-100 mb-1';
+            none.dataset.region = 'vrroom-houserule-nountil';
+            none.textContent = str.editorhouserulenountil;
+            li.append(none);
+        }
         const removebutton = document.createElement('button');
         removebutton.type = 'button';
         removebutton.className = 'btn btn-sm btn-outline-danger mb-1';
@@ -464,7 +537,56 @@ export const init = (region, model, context, deps) => {
         refresh();
         return null;
     }).catch(() => null);
-    model.on('change', refresh);
+    // Selecting a block's zone brings its rule into view.
+    const showRuleOf = () => {
+        const ref = model.getSelection();
+        region.querySelectorAll('[data-houserule]').forEach((li) => li.classList.remove('bg-primary-subtle'));
+        const scene = sceneNow();
+        if (!ref || ref.kind !== 'zone' || !scene) {
+            return;
+        }
+        const rule = rulesOf(scene).find((r) => r.zone === ref.id);
+        const li = rule ? region.querySelector(`[data-houserule="${CSS.escape(rule.id)}"]`) : null;
+        if (li) {
+            li.classList.add('bg-primary-subtle');
+            li.scrollIntoView({block: 'nearest'});
+        }
+    };
+
+    /**
+     * Add a "No entry until..." block standing at a floor point: its zone and its rule, the zone selected (to move and
+     * size it with the usual handles).
+     *
+     * @param {number[]} at The floor point.
+     * @returns {boolean} whether it was added
+     */
+    const addBarrier = (at) => {
+        const scene = sceneNow();
+        if (!scene || !ready) {
+            return false;
+        }
+        const spawns = Array.isArray(scene.spawn) ? scene.spawn : [];
+        const made = barrierFor({zone: model.newId('z'), rule: model.newId('hr'), name: str.editorbarriername,
+            warning: str.editorbarrierwarning, centre: at, landing: spawns.length ? spawns[0].id : ''});
+        const added = change(str.editoraddbarrier, (target) => {
+            target.zones = Array.isArray(target.zones) ? target.zones : [];
+            target.houserules = rulesOf(target);
+            target.zones.push(made.zone);
+            target.houserules.push(made.rule);
+            return true;
+        });
+        if (added) {
+            model.select({scene: scene.id, kind: 'zone', id: made.zone.id});
+            deps.announce(str.editoraddbarrier);
+        }
+        return added;
+    };
+
+    model.on('change', () => {
+        refresh();
+        showRuleOf();
+    });
     model.on('scene', refresh);
-    return {refresh: refresh};
+    model.on('select', showRuleOf);
+    return {refresh: refresh, addBarrier: addBarrier};
 };

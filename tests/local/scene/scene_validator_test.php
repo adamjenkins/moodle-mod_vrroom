@@ -353,6 +353,9 @@ JSON
         // The fade, no landing (the room's start) and an empty line are fine too.
         $scene['houserules'] = [array_merge($rule, ['reset' => ['show' => 'fade', 'line' => '']])];
         $this->assertSame([], scene_validator::validate($scene));
+        // A "No entry until..." block may show a tape line to students.
+        $scene['houserules'] = [array_merge($rule, ['tape' => true])];
+        $this->assertSame([], scene_validator::validate($scene));
 
         $broken = [
             'a zone the room lacks' => ['zone' => 'z-9'],
@@ -372,6 +375,7 @@ JSON
             'a cut scene without its name' => ['reset' => ['show' => 'cutscene']],
             'a bad cut scene name' => ['reset' => ['show' => 'cutscene', 'cutscene' => 'Airport Thrown Out']],
             'a landing the room lacks' => ['reset' => ['landing' => 'spawn-nowhere']],
+            'a tape that is not true or false' => ['tape' => 'yes'],
         ];
         foreach ($broken as $case => $change) {
             $scene['houserules'] = [array_merge($rule, $change)];

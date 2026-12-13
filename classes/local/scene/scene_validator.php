@@ -828,6 +828,10 @@ final class scene_validator {
                 $errors[] = "{$where}.zone must be a zone of the room";
             }
             self::check_houserule_lists($rule, $where, $characterids, $errors);
+            // A "No entry until..." block may show students a tape line across its zone.
+            if (array_key_exists('tape', $rule) && !is_bool($rule['tape'])) {
+                $errors[] = "{$where}.tape must be true or false";
+            }
             if (
                 array_key_exists('strikes', $rule) && (!is_int($rule['strikes'])
                     || $rule['strikes'] < self::MIN_STRIKES || $rule['strikes'] > self::MAX_STRIKES)

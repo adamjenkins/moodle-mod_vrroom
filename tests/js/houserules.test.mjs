@@ -27,13 +27,13 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {DEBOUNCE_MS, rulesOf, ruleStatus, nextStrike, stepBack, nearestEnforcer, createHouseRules}
+import {tapeLine, DEBOUNCE_MS, rulesOf, ruleStatus, nextStrike, stepBack, nearestEnforcer, createHouseRules}
     from '../../runtime/builtin/amd/src/houserules.js';
 import {encode, decode} from '../../runtime/builtin/amd/src/live/codec.js';
 import {pushOutOfSpheres} from '../../runtime/builtin/amd/src/controls.js';
-import {yawTowards, placesFit, doorwayPlan, lerp, cameraOf, createCutScene, BEATS}
+import {yawTowards, placesFit, doorwayPlan, lerp, cameraOf, createCutScene, BEATS, dollyAt, DOLLY}
     from '../../runtime/builtin/amd/src/cutscene.js';
-import {addExample, clearersOf} from '../../amd/src/editor_houserules-lazy.js';
+import {addExample, clearersOf, barrierFor, forgetZone} from '../../amd/src/editor_houserules-lazy.js';
 
 const RULE = {id: 'hr1', name: 'Security', zone: 'z1', until: [{ending: 'c1-ok'}, {objective: 'o1'}],
     enforcers: ['c1', 'c2'], roles: ['roleplay:checkin:a'], strikes: 3, warnings: ['Stop!', 'Last warning.'],
@@ -317,6 +317,8 @@ test("the airport cut scene walks the student out held by both guards, who shove
     // The room's own shots: one for the shove on the forecourt, 32° off the way out; one for the walk, badly placed.
     const SHOVECAM = [1.27, 2.0, 14.43];
     const WALKCAM = [-3, 1.7, 9];
+    // A rail for the walk camera, ahead of the walk's end and backing away towards the doors.
+    const RAIL = [[1.258, 1.8, 9.23], [0.223, 1.8, 11.5]];
     // A queue-barrier post 1 m high just ahead of where the student stands, a little to one side of the way out.
     const POST = [2.1, 7.6];
     const post = (a, b) => {
@@ -345,7 +347,9 @@ test("the airport cut scene walks the student out held by both guards, who shove
     const places = {cameras: [{name: 'hall_security', position: hallcam, look: [3.8, 1, 2]},
         {name: 'doors_outside', position: [3.6, 1.7, 16.5], look: [0, 0.9, 12.6]},
         {name: 'cutscene_shove', position: SHOVECAM, look: [0, 1, 12.4]},
-        {name: 'cutscene_walk_1', position: WALKCAM, look: [2, 1, 7]}],
+        {name: 'cutscene_walk_1', position: RAIL[0], look: [1.7, 1, 8.3]},
+        {name: 'cutscene_walk_1_end', position: RAIL[1], look: [1.7, 1, 8.3]},
+        {name: 'cutscene_walk_2', position: WALKCAM, look: [2, 1, 7]}],
     doors: [{name: 'front', clip: 'door:front', nodes: ['l', 'r'], duration: 1.2}]};
     const env = {
         camera: {fov: 60, aspect: 1.5, near: 0.1, far: 100},
@@ -379,6 +383,7 @@ test("the airport cut scene walks the student out held by both guards, who shove
         const unseen = [];
         let shoveat = null;
         let goneback = null;
+        let railed = false;
         const track = [];
         for (let t = 0; t < BEATS.end; t += 50) {
             now = 1000000 + t;
@@ -390,6 +395,19 @@ test("the airport cut scene walks the student out held by both guards, who shove
             const at = (c) => Math.hypot(eye[0] - c[0], eye[1] - c[1], eye[2] - c[2]) < 1e-6;
             if (at(WALKCAM)) {
                 unseen.push(`${t} ms: filmed from the walk camera that sees nothing`);
+            }
+            // On the rail: never nearer the student than 1.6 m, and once it has left its start no further than 2.2 m.
+            const ax = RAIL[1][0] - RAIL[0][0];
+            const az = RAIL[1][2] - RAIL[0][2];
+            const onrail = Math.abs((eye[0] - RAIL[0][0]) * az - (eye[2] - RAIL[0][2]) * ax) < 1e-6
+                && Math.abs(eye[1] - RAIL[0][1]) < 1e-6;
+            if (onrail) {
+                railed = true;
+                const away = Math.hypot(eye[0] - student.at[0], eye[2] - student.at[2]);
+                const moved = Math.hypot(eye[0] - RAIL[0][0], eye[2] - RAIL[0][2]) > 1e-6;
+                if (away < 1.6 - 1e-6 || (moved && away > 2.2)) {
+                    unseen.push(`${t} ms: the rail camera ${away.toFixed(2)} m from the student`);
+                }
             }
             if (t >= BEATS.shove - 300 && t < BEATS.back && !at(SHOVECAM)) {
                 unseen.push(`${t} ms: the shove not filmed from the room's own shove camera`);
@@ -463,6 +481,7 @@ test("the airport cut scene walks the student out held by both guards, who shove
         assert.ok(last[2] - shoveat[2] > 0.8, 'stumbled on out from where the shove came');
         Object.keys(guards).forEach((id) => assert.ok(placed[id][2] < DOORZ, `${id} goes back inside`));
         assert.deepEqual(unseen, [], 'every shot sees them');
+        assert.ok(railed, 'the walk is filmed from the rail');
     } finally {
         Date.now = realnow;
         if (!hadwindow) {
@@ -504,4 +523,64 @@ test("adding an example rule leaves out the person's endings that mean failure (
         enforcers: [], roles: [], warnings: [], reset: {show: 'fade'}}, zone: {id: 'z'}, spawn: null, interactables: []});
     const ends = scene.houserules[0].until.map((c) => c.ending).sort();
     assert.deepEqual(ends, ['c-sec-Hand_search', 'c-sec-Through_security']);
+});
+
+test("a \"No entry until...\" block is a slab zone across the way and a house rule on it, with the usual defaults", () => {
+    const made = barrierFor({zone: 'z-7', rule: 'hr-7', name: 'No entry', warning: 'Not yet.', centre: [2, 0, -3],
+        landing: 'spawn-main'});
+    assert.deepEqual(made.zone, {id: 'z-7', name: 'No entry', center: [2, 1.25, -3], size: [3, 2.5, 0.6]});
+    assert.deepEqual(made.rule, {id: 'hr-7', name: 'No entry', zone: 'z-7', until: [], enforcers: [], roles: [],
+        strikes: 3, warnings: ['Not yet.', 'Not yet.'], reset: {show: 'fade', landing: 'spawn-main', line: ''},
+        tape: false});
+    // No start point: the reset lands at the room's start.
+    assert.equal(barrierFor({zone: 'z', rule: 'r', name: 'n', warning: 'w', centre: [0, 0, 0], landing: ''}).rule.reset
+        .landing, undefined);
+});
+
+test("the activity's tasks can let them through a house rule", () => {
+    const list = clearersOf({characters: [], interactables: []}, [],
+        [{id: 'o-1', type: 'visit_zone', title: 'Find the library'}, {id: 'o-2', type: 'interact', title: ''}]);
+    const tasks = list.filter((c) => c.kind === 'objective');
+    assert.deepEqual(tasks.map((c) => c.condition), [{objective: 'o-1'}, {objective: 'o-2'}]);
+    assert.equal(tasks[0].label, 'Find the library');
+    assert.ok(tasks[1].label.length > 0, 'an untitled task still has a label');
+});
+
+test("a rule waiting on a task stops the student until the task is done, then lets them through", () => {
+    const rule = rulesOf({houserules: [{id: 'hr-b', name: 'No entry', zone: 'z-b', until: [{objective: 'o-1'}]}]})[0];
+    assert.equal(ruleStatus(rule, [], new Set()).cleared, false);
+    assert.equal(ruleStatus(rule, [], new Set(['o-2'])).cleared, false, 'another task does not');
+    assert.equal(ruleStatus(rule, [], new Set(['o-1'])).cleared, true);
+});
+
+test("a block's tape runs along its long side at waist height", () => {
+    assert.deepEqual(tapeLine({center: [2, 1.25, -3], size: [3, 2.5, 0.6]}),
+        {position: [2, 1, -3], length: 3, axis: 'x'});
+    assert.deepEqual(tapeLine({center: [0, 1.5, 0], size: [0.5, 3, 4]}), {position: [0, 1, 0], length: 4, axis: 'z'});
+});
+
+test("deleting a zone takes the house rules on it with it, so the room stays valid", () => {
+    const scene = {zones: [{id: 'z-1'}], houserules: [{id: 'hr-1', zone: 'z-1'}, {id: 'hr-2', zone: 'z-2'}]};
+    assert.equal(forgetZone(scene, 'z-1'), 1);
+    assert.deepEqual(scene.houserules.map((r) => r.id), ['hr-2']);
+});
+
+test("a dolly camera keeps its distance from the visitor along its rail, clamped to its ends", () => {
+    const start = [0, 1.8, 0];
+    const end = [0, 1.8, 4];
+    assert.deepEqual(dollyAt(start, end, [0, 0, -5], DOLLY), start, 'far off: at the start');
+    const mid = dollyAt(start, end, [0, 0, 0.5], DOLLY);
+    assert.ok(Math.abs(Math.hypot(mid[0], mid[2] - 0.5) - DOLLY) < 1e-9, 'coming up: 1.8 m away');
+    assert.ok(mid[2] > 0.5, 'backing away from them');
+    assert.deepEqual(dollyAt(start, end, [0, 0, 3.5], DOLLY), end, 'past the end: at the end');
+});
+
+test('every string the house rules panel asks for is in the language file', async() => {
+    const {readFile} = await import('node:fs/promises');
+    const src = await readFile(new URL('../../amd/src/editor_houserules-lazy.js', import.meta.url), 'utf8');
+    const lang = await readFile(new URL('../../lang/en/vrroom.php', import.meta.url), 'utf8');
+    const list = src.match(/const STRINGS = \[([^\]]*)\]/)[1].match(/'([a-z_]+)'/g).map((s) => s.slice(1, -1));
+    assert.ok(list.length > 20);
+    const missing = list.filter((key) => !lang.includes(`$string['${key}'] =`));
+    assert.deepEqual(missing, []);
 });

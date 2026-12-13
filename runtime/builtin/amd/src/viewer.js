@@ -62,7 +62,7 @@ import {createScreens} from 'vrroomruntime_builtin/screens';
 import {createExhibits, insideSceneId, insideEventId} from 'vrroomruntime_builtin/exhibit';
 import {createInside} from 'vrroomruntime_builtin/exhibitinside';
 import {createCharacters, attentionOf} from 'vrroomruntime_builtin/characters';
-import {createHouseRules, rulesOf} from 'vrroomruntime_builtin/houserules';
+import {createHouseRules, rulesOf, tapeLine} from 'vrroomruntime_builtin/houserules';
 import {createCutScene} from 'vrroomruntime_builtin/cutscene';
 import {createCreatures} from 'vrroomruntime_builtin/creatures';
 import {createPhysics} from 'vrroomruntime_builtin/physics';
@@ -2589,6 +2589,49 @@ const run = (p) => { // eslint-disable-line complexity
         busy: () => !!fade || !!switching || !!(cutscene && cutscene.playing()),
     });
 
+    // A "No entry until..." block's tape (houserules.js tapeLine()): a faint band at waist height across its zone, shown
+    // until the rule lets this student through. Rebuilt when the room or its rules change; checked twice a second.
+    const tapes = new THREE.Group();
+    tapes.name = 'vrroom-houserule-tapes';
+    scene3.add(tapes);
+    let tapekey = '';
+    let tapecheck = 0;
+    const updateTapes = () => {
+        const now = Date.now();
+        if (now - tapecheck < 500) {
+            return;
+        }
+        tapecheck = now;
+        const rules = rulesOf(current.doc).filter((r) => r.tape);
+        const zones = zonesOf(current.doc);
+        const key = sceneid() + '|' + JSON.stringify(rules.map((r) => [r.id, zones.find((z) => z.id === r.zone)]));
+        if (key !== tapekey) {
+            tapekey = key;
+            tapes.children.slice().forEach((m) => {
+                tapes.remove(m);
+                m.geometry.dispose();
+                m.material.dispose();
+            });
+            rules.forEach((r) => {
+                const zone = zones.find((z) => z.id === r.zone);
+                if (!zone || !Array.isArray(zone.center) || !Array.isArray(zone.size)) {
+                    return;
+                }
+                const line = tapeLine(zone);
+                const size = line.axis === 'x' ? [line.length, 0.06, 0.02] : [0.02, 0.06, line.length];
+                const mesh = new THREE.Mesh(new THREE.BoxGeometry(size[0], size[1], size[2]),
+                    new THREE.MeshBasicMaterial({color: 0xf2c200, transparent: true, opacity: 0.55, depthWrite: false}));
+                mesh.position.set(line.position[0], line.position[1], line.position[2]);
+                mesh.userData.rule = r.id;
+                tapes.add(mesh);
+            });
+        }
+        tapes.children.forEach((m) => {
+            const status = houserules.status(m.userData.rule);
+            m.visible = !(status && status.cleared);
+        });
+    };
+
     // Physical things (0.2.6, physics.js): the engine loads only for a room that has some. In a live room that
     // shares a world, one browser simulates and the others follow (live/worldsync); carry.js picks things up.
     const peerfeet = new Map();
@@ -3619,6 +3662,7 @@ const run = (p) => { // eslint-disable-line complexity
         updateCelebration(dt);
         followHead();
         houserules.update();
+        updateTapes();
         testZones();
         stations.update(dt, awaiting);
         checkApproach();

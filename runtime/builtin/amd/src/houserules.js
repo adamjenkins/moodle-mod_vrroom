@@ -42,6 +42,19 @@
 /** A strike within this many milliseconds of the last one of the same rule does not count. */
 export const DEBOUNCE_MS = 3000;
 
+/**
+ * Where a "No entry until..." block's tape runs: across its zone's longer side at waist height (1 m off the floor).
+ *
+ * @param {Object} zone The zone {center, size}.
+ * @returns {{position: number[], length: number, axis: string}} the tape's middle, length and the axis it runs along
+ */
+export const tapeLine = (zone) => {
+    const floor = zone.center[1] - zone.size[1] / 2;
+    const alongx = zone.size[0] >= zone.size[2];
+    return {position: [zone.center[0], floor + 1, zone.center[2]], length: alongx ? zone.size[0] : zone.size[2],
+        axis: alongx ? 'x' : 'z'};
+};
+
 /** Strikes of a rule that does not say (scene_validator::DEFAULT_STRIKES). */
 export const DEFAULT_STRIKES = 3;
 
@@ -49,8 +62,8 @@ export const DEFAULT_STRIKES = 3;
  * A scene's house rules, with the defaults filled in.
  *
  * @param {Object} doc The scene.
- * @returns {Object[]} [{id, name, zone, until, enforcers, roles, strikes, warnings, reset: {show, landing, cutscene,
- *     line}}]
+ * @returns {Object[]} [{id, name, zone, until, enforcers, roles, strikes, warnings, tape, reset: {show, landing,
+ *     cutscene, line}}]
  */
 export const rulesOf = (doc) => (doc && Array.isArray(doc.houserules) ? doc.houserules : [])
     .filter((r) => r && typeof r.id === 'string' && typeof r.zone === 'string')
@@ -65,6 +78,7 @@ export const rulesOf = (doc) => (doc && Array.isArray(doc.houserules) ? doc.hous
             roles: Array.isArray(r.roles) ? r.roles.map(String) : [],
             strikes: Number.isInteger(r.strikes) && r.strikes >= 1 && r.strikes <= 5 ? r.strikes : DEFAULT_STRIKES,
             warnings: Array.isArray(r.warnings) ? r.warnings.map(String) : [],
+            tape: r.tape === true,
             reset: {
                 show: reset.show === 'cutscene' ? 'cutscene' : 'fade',
                 landing: typeof reset.landing === 'string' ? reset.landing : '',

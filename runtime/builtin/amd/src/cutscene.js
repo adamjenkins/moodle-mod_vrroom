@@ -174,6 +174,37 @@ export const trackOffsets = (dir) => {
     return offsets;
 };
 
+/** @var {number} How far a dolly camera keeps from the visitor (m). */
+export const DOLLY = 1.8;
+
+/**
+ * Where a dolly camera stands for a visitor: on the straight rail from start to end, the first point that is `distance`
+ * from them (at the start while they are further off, at the end once they come nearer than that to it).
+ *
+ * @param {number[]} start The rail's start.
+ * @param {number[]} end The rail's end.
+ * @param {number[]} target The visitor's feet.
+ * @param {number} distance How far to keep (DOLLY).
+ * @returns {number[]} the camera's position
+ */
+export const dollyAt = (start, end, target, distance) => {
+    // Along the rail (on the ground): how far along the visitor is, and how far off it.
+    const dx = end[0] - start[0];
+    const dz = end[2] - start[2];
+    const length = Math.hypot(dx, dz);
+    if (length === 0) {
+        return start.slice();
+    }
+    const ux = dx / length;
+    const uz = dz / length;
+    const along = (target[0] - start[0]) * ux + (target[2] - start[2]) * uz;
+    const off = Math.abs((target[0] - start[0]) * uz - (target[2] - start[2]) * ux);
+    // The point ahead of them that is `distance` away, kept on the rail.
+    const ahead = along + Math.sqrt(Math.max(0, distance * distance - off * off));
+    const t = Math.min(1, Math.max(0, ahead / length));
+    return [start[0] + (end[0] - start[0]) * t, start[1] + (end[1] - start[1]) * t, start[2] + (end[2] - start[2]) * t];
+};
+
 /**
  * Where the shove is filmed from: out in front of the doors, about 32° to one side, so the nearer guard's arms are
  * seen in profile reaching the visitor's back and the lurch comes towards the camera (dead in front, the visitor's
@@ -294,12 +325,13 @@ export const createCutScene = (THREE, env) => {
         return [-dz / length, 0, dx / length];
     };
     const aside = (p, side, metres, height) => [p[0] + side[0] * metres, p[1] + height, p[2] + side[2] * metres];
-    // The visitor is seen whole: head, chest and waist, and either side of chest and waist (a thin barrier post, its
-    // tape or a sign edge in front of them is in the way), with nobody in front.
+    // The visitor is seen whole: head, chest, waist and knees, and either side of chest and waist (a thin barrier post,
+    // its tape or a sign edge in front of them is in the way), with nobody in front.
     const whole = (eye, p, others) => {
         const side = across(eye, p);
-        return [head(p), chest(p), [p[0], p[1] + 0.9, p[2]], aside(p, side, 0.22, 1.2), aside(p, side, -0.22, 1.2),
-            aside(p, side, 0.22, 0.9), aside(p, side, -0.22, 0.9)].every((q) => !env.blocked(eye, q))
+        return [head(p), chest(p), [p[0], p[1] + 0.9, p[2]], [p[0], p[1] + 0.45, p[2]], aside(p, side, 0.22, 1.2),
+            aside(p, side, -0.22, 1.2), aside(p, side, 0.22, 0.9), aside(p, side, -0.22, 0.9)]
+            .every((q) => !env.blocked(eye, q))
             && others.every((other) => !hides(eye, p, other));
     };
     // Nothing near the camera fills the edge of the frame (a pillar beside the lens): the lines to points 1.3 m
@@ -345,23 +377,25 @@ export const createCutScene = (THREE, env) => {
      *
      * @param {Object|null} named The camera.
      * @param {number[][][]} moments The people's feet at a few moments.
+     * @param {Function|null} eyeOf Where the camera stands for the visitor's feet (a dolly on its rail), or null.
      * @returns {Object|null} {named, aim: true, score, total}
      */
-    const authored = (named, moments) => {
+    const authored = (named, moments, eyeOf = null) => {
         if (!named || typeof env.blocked !== 'function') {
             return null;
         }
+        const eye = (people) => (eyeOf ? eyeOf(people[0]) : named.position);
         // The people only (the visitor whole, each guard, nobody by the lens): the rest of the frame is the room
         // author's choice.
         const total = moments.reduce((sum, people) => sum + best(people) - 1, 0);
-        const score = moments.reduce((sum, people) => sum + seen(named.position, people, false), 0);
+        const score = moments.reduce((sum, people) => sum + seen(eye(people), people, false), 0);
         if (score === total) {
             return {named: named, aim: true, score: score, total: total};
         }
         // Why not, kept for shots() (a room author placing cameras needs to know which moment and whom it misses).
         rejected.push({name: named.name, score: score, total: total, misses: moments.map((people) => ({
-            lens: byLens(named.position, people), visitor: whole(named.position, people[0], people.slice(1)),
-            guards: people.slice(1).map((p) => !env.blocked(named.position, chest(p)) && !env.blocked(named.position, head(p))),
+            lens: byLens(eye(people), people), visitor: whole(eye(people), people[0], people.slice(1)),
+            guards: people.slice(1).map((p) => !env.blocked(eye(people), chest(p)) && !env.blocked(eye(people), head(p))),
             at: people[0].map((v) => Math.round(v * 100) / 100)}))});
         return null;
     };
@@ -400,9 +434,11 @@ export const createCutScene = (THREE, env) => {
 
     const film = (pick, people) => {
         if (pick.named && pick.aim) {
-            // A room's own shot for this beat: where it stands is the room's, where it looks follows the people.
+            // A room's own shot for this beat: where it stands is the room's (or on its rail), where it looks follows
+            // the people.
             const centre = middle(people);
-            shot({position: pick.named.position, look: [centre[0], centre[1] + 1.0, centre[2]]});
+            const position = pick.rail ? dollyAt(pick.rail.start, pick.rail.end, people[0], DOLLY) : pick.named.position;
+            shot({position: position, look: [centre[0], centre[1] + 1.0, centre[2]]});
             return;
         }
         if (pick.named) {
@@ -455,8 +491,21 @@ export const createCutScene = (THREE, env) => {
         rejected = [];
         r.grabshot = authored(r.cameras.grab, [coming(0.25), coming(0.5), coming(0.75), trio(r.from, hdir)]);
         const parts = r.cameras.walk.length;
-        r.walkshots = r.cameras.walk.map((camera, i) => authored(camera, [0, 1, 2, 3].map((j) =>
-            trio(lerp(r.from, hallend, (i + j / 3) / parts), hdir))));
+        // The first walk camera may run on a rail to cutscene_walk_1_end (a dolly backing away as the three come,
+        // DOLLY from the visitor), checked at more moments since it moves; a rail through a wall is not used.
+        const rail = r.cameras.walkend && r.cameras.walk.length
+            && !env.blocked(r.cameras.walk[0].position, r.cameras.walkend.position)
+            && !env.blocked(r.cameras.walkend.position, r.cameras.walk[0].position)
+            ? {start: r.cameras.walk[0].position, end: r.cameras.walkend.position} : null;
+        r.walkshots = r.cameras.walk.map((camera, i) => {
+            const steps = rail && i === 0 ? [0, 1, 2, 3, 4, 5, 6, 7, 8].map((j) => j / 8) : [0, 1, 2, 3].map((j) => j / 3);
+            const moments = steps.map((j) => trio(lerp(r.from, hallend, (i + j) / parts), hdir));
+            if (rail && i === 0) {
+                const pick = authored(camera, moments, (p) => dollyAt(rail.start, rail.end, p, DOLLY));
+                return pick ? Object.assign(pick, {rail: rail}) : null;
+            }
+            return authored(camera, moments);
+        });
         lastshots = {hall: r.hallshot, out: r.outshot, grab: r.grabshot, walk: r.walkshots, rejected: rejected,
             from: r.from, hallend: hallend};
         const shoving = [trio(outend, plan.out), [lurched].concat(trio(outend, plan.out).slice(1))];
@@ -648,7 +697,8 @@ export const createCutScene = (THREE, env) => {
                 run = {rule: rule, avatar: avatar, guards: guards, from: from, fromyaw: fromyaw, across: across,
                     cameras: {hall: cameraOf(places, 'hall_security'), outside: cameraOf(places, 'doors_outside'),
                         grab: cameraOf(places, 'cutscene_grab'), shove: cameraOf(places, 'cutscene_shove'),
-                        walk: [1, 2, 3].map((n) => cameraOf(places, `cutscene_walk_${n}`)).filter((c) => c !== null)},
+                        walk: [1, 2, 3].map((n) => cameraOf(places, `cutscene_walk_${n}`)).filter((c) => c !== null),
+                        walkend: cameraOf(places, 'cutscene_walk_1_end')},
                     door: {clip: String(door.clip), duration: Number(door.duration) || 1.2},
                     plan: doorwayPlan(doorway, landat), line: String(rule.reset.line || ''), land: land,
                     start: Date.now(), resolve: resolve, ending: false};

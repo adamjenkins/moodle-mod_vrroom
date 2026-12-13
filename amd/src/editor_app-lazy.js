@@ -69,7 +69,7 @@ import {init as initView, isWebGLAvailable} from 'mod_vrroom/editor_view-lazy';
 import {init as initLogic} from 'mod_vrroom/editor_logic-lazy';
 import {init as initSlots} from 'mod_vrroom/editor_slots-lazy';
 import {init as initCharacters} from 'mod_vrroom/editor_characters-lazy';
-import {init as initHouseRules} from 'mod_vrroom/editor_houserules-lazy';
+import {init as initHouseRules, forgetZone} from 'mod_vrroom/editor_houserules-lazy';
 import {applyLabels, getLabelHTML, labelOf, setLabels} from 'mod_vrroom/editor_labels-lazy';
 
 /** Kind => lang string naming it. */
@@ -419,7 +419,8 @@ const kindAllowed = (features, kind, media) => {
     if (kind === 'media') {
         return features.kinds.includes('media') || (!!media && features.kinds.includes(media));
     }
-    return features.kinds.includes(kind);
+    // A "No entry until..." block is a zone with a rule on it.
+    return features.kinds.includes(kind === 'barrier' ? 'zone' : kind);
 };
 
 /**
@@ -603,6 +604,8 @@ const start = (root, api, response, strings) => {
     const redobutton = root.querySelector('[data-action="vrroom-editor-redo"]');
     const savebutton = root.querySelector('[data-action="vrroom-editor-save"]');
     let view = null;
+    // The house rules panel (editor_houserules): it also adds "No entry until..." blocks.
+    let houserules = null;
     let saving = false;
     let eversaved = false;
     // The toolbar's Add menu stays disabled until everything has loaded.
@@ -989,6 +992,21 @@ const start = (root, api, response, strings) => {
      * Add a role-play pair to the room being edited: two places 1.2 m apart facing each other, where the teacher is
      * looking, with roles to fill in. The room's own places are copied in first when it has not been edited.
      */
+    /**
+     * Add a "No entry until..." block (editor_houserules addBarrier()) where the next thing would go, in a walkable
+     * room with room for another zone; then a click places it, and the zone's handles move and size it.
+     */
+    const addBarrier = () => {
+        const scene = model.getActiveScene();
+        if (!scene || !houserules || isPhotoScene(scene) || !hasRoomFor(scene, 'zone')) {
+            return;
+        }
+        const p = view ? view.getPlacement() : roomCentre();
+        if (houserules.addBarrier([p[0], Number(p[1]) || 0, p[2]])) {
+            placeWithClick(false);
+        }
+    };
+
     const addRolePair = () => {
         const scene = model.getActiveScene();
         if (!scene || isPhotoScene(scene)) {
@@ -1060,8 +1078,10 @@ const start = (root, api, response, strings) => {
      * @param {string} [presetname] A physical thing of the Add menu (a PHYSICAL key; kind is its kind).
      */
     const addObject = (kind, media, trigger, presetname) => {
-        if (kind === 'roleplay') {
-            addRolePair();
+        // A role-play pair and a "No entry until..." block are added their own way.
+        const special = {roleplay: addRolePair, barrier: addBarrier}[kind];
+        if (special) {
+            special();
             return;
         }
         const scene = model.getActiveScene();
@@ -1205,6 +1225,9 @@ const start = (root, api, response, strings) => {
                     }
                 }
                 // Keep the room valid on its own: nothing may point at what is gone.
+                if (ref.kind === 'zone') {
+                    forgetZone(target, ref.id);
+                }
                 getCollection(target, 'interactable').forEach((item) => {
                     if (ref.kind === 'zone' && item.zone === ref.id) {
                         delete item.zone;
@@ -2161,7 +2184,7 @@ const start = (root, api, response, strings) => {
     // The people in the room (scripted characters).
     initCharacters(region(root, 'vrroom-editor-characters'), model, context, {view: view, announce: announce});
     // The room's house rules (a zone not to walk into yet: warnings, then a reset).
-    initHouseRules(region(root, 'vrroom-editor-houserules'), model, context, {announce: announce});
+    houserules = initHouseRules(region(root, 'vrroom-editor-houserules'), model, context, {announce: announce});
     let logic = Promise.resolve(null);
     if (features.logic) {
         const logicapi = initLogic(region(root, 'vrroom-editor-logic'), model, {
