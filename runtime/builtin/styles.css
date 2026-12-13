@@ -2049,7 +2049,7 @@ html.vrroom-noscroll body {
 /* An exhibit's readouts: one line each, the value read off its moment. */
 .vrroom-exhibit-readouts {
     display: grid;
-    grid-template-columns: auto 1fr;
+    grid-template-columns: minmax(8em, 1fr) auto;
     gap: 0.125rem 0.75rem;
     margin: 0 0 0.5rem;
 }
@@ -2061,6 +2061,7 @@ html.vrroom-noscroll body {
 .vrroom-exhibit-readouts dd {
     margin: 0;
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
 }
 
 .vrroom-exhibit-readouts dd.vrroom-exhibit-readout-focus {

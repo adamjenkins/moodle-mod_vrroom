@@ -2267,7 +2267,7 @@ const run = (p) => { // eslint-disable-line complexity
         if (follow && !fade) {
             if (!xrmode) {
                 followed = follow.id;
-                controls.carry(follow.position, follow.look);
+                controls.carry(follow.position, follow.look, follow.up, follow.anchor ? {orbit: follow.anchor} : null);
             } else if (follow.id === followed) {
                 controls.carry(follow.position, null);
             } else {
@@ -3627,6 +3627,8 @@ const run = (p) => { // eslint-disable-line complexity
     const testHooks = () => ({
         // The person menu (personview.js): its state, an action as its button does it, a head's place in the page.
         people: () => (personview ? personview.testState() : null),
+        // Stand at a floor position facing a yaw (degrees), as a start point does: for pictures from a set place.
+        teleport: (position, yaw) => controls.teleport(position, yaw),
         personAct: (action, peerid, text) => (personview ? personview.testAct(action, peerid, text) : null),
         headAt: (peerid) => (personview ? personview.testHeadAt(peerid) : null),
         // A touch on an item as a click on it does (a group talk orb: its prompt).

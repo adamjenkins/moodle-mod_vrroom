@@ -45,23 +45,28 @@ final class sim implements builtin_exhibit, module {
 
     /**
      * Its parameters, in the live record's order (amd/src/sim.js PARAMS). A parameter with choices is shown as buttons;
-     * a local one is each person's own and never sent to others.
+     * a local one is each person's own and never sent to others; order is where the panel shows it (the heat map
+     * first, then the view and the follow views, the sliders last).
      *
      * @return array
      */
     public function params(): array {
         return [
-            ['id' => 'day', 'unit' => '', 'min' => 1, 'max' => 365, 'default' => 1, 'step' => 1],
-            ['id' => 'view', 'unit' => '', 'min' => 0, 'max' => 1, 'default' => 0, 'step' => 1, 'choices' => [0, 1]],
-            ['id' => 'moon', 'unit' => '', 'min' => 0, 'max' => 1, 'default' => 1, 'step' => 1, 'choices' => [0, 1]],
+            ['id' => 'day', 'unit' => '', 'min' => 1, 'max' => 365, 'default' => 1, 'step' => 1, 'order' => 5],
+            ['id' => 'view', 'unit' => '', 'min' => 0, 'max' => 2, 'default' => 0, 'step' => 1, 'choices' => [0, 2, 1],
+                'order' => 1],
+            ['id' => 'moon', 'unit' => '', 'min' => 0, 'max' => 1, 'default' => 1, 'step' => 1, 'choices' => [0, 1],
+                'order' => 4],
             ['id' => 'latitude', 'unit' => '°', 'min' => -90, 'max' => 90, 'default' => self::DEFAULT_LATITUDE,
-                'step' => 0.1],
+                'step' => 0.1, 'order' => 6],
             ['id' => 'heat', 'unit' => '', 'min' => 0, 'max' => 2, 'default' => 2, 'step' => 1, 'choices' => [0, 1, 2],
-                'local' => true],
+                'local' => true, 'order' => 0],
             ['id' => 'longitude', 'unit' => '°', 'min' => -180, 'max' => 180, 'default' => self::DEFAULT_LONGITUDE,
-                'step' => 0.1],
-            ['id' => 'follow', 'unit' => '', 'min' => 0, 'max' => 3, 'default' => 0, 'step' => 1,
-                'choices' => [0, 1, 2, 3], 'local' => true],
+                'step' => 0.1, 'order' => 7],
+            ['id' => 'follow', 'unit' => '', 'min' => 0, 'max' => 5, 'default' => 0, 'step' => 1,
+                'choices' => [0, 1, 2, 3, 4, 5], 'rows' => [[0], [1, 2], [3, 4, 5]], 'local' => true, 'order' => 3],
+            ['id' => 'yearspin', 'unit' => '', 'min' => 0, 'max' => 1, 'default' => 0, 'step' => 1, 'choices' => [0, 1],
+                'order' => 2],
         ];
     }
 
@@ -81,6 +86,7 @@ final class sim implements builtin_exhibit, module {
             ['id' => 'daylight', 'unit' => 'h'],
             ['id' => 'insolation', 'unit' => 'W/m²'],
             ['id' => 'sunnow', 'unit' => '°'],
+            ['id' => 'moonage', 'unit' => 'days'],
         ];
     }
 
@@ -95,12 +101,13 @@ final class sim implements builtin_exhibit, module {
     }
 
     /**
-     * The most it draws: Sun, halo, orbit, Earth, axis, the pin's stick and knob, its shadow, Moon and label.
+     * The most it draws: Sun, halo, orbit, Earth, axis, the pin's stick and knob, its shadow, Moon, the ring round it,
+     * and two labels.
      *
      * @return array
      */
     public function budget(): array {
-        return ['objects' => 10, 'drawcalls' => 10];
+        return ['objects' => 12, 'drawcalls' => 12];
     }
 
     /**
@@ -122,7 +129,7 @@ final class sim implements builtin_exhibit, module {
         foreach ($this->outputs() as $o) {
             $range = [
                 'distance' => [146, 153], 'noonheight' => [0, 90], 'daylight' => [0, 24], 'insolation' => [0, 550],
-                'sunnow' => [-90, 90],
+                'sunnow' => [-90, 90], 'moonage' => [0, 30],
             ][$o['id']] ?? null;
             $readouts[] = ['id' => $o['id'], 'unit' => $o['unit'], 'output' => $o['id'], 'range' => $range,
                 'show' => ['card']];

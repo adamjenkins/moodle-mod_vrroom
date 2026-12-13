@@ -28,8 +28,9 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {PARAMS, ACCUMULATORS, YEAR_SECONDS, DAY_SECONDS, YEAR_DAYS, OBLIQUITY, AXIS, SOLAR_CONSTANT, MOON_TILT, clampValues,
     accumulate, rebase, dayOf, orbitAt, dayAt, seasonsAt, moonAt, earthAt, readings, SIDEREAL_DAY, gmst, earthBasis,
-    surfacePoint, sunHeight, subsolar, moonBasis, moonFacing, viewpointAt, spinDayOf, SIZES,
-    POLARIS} from '../../sim/orrery/amd/src/sim.js';
+    surfacePoint, sunHeight, subsolar, moonBasis, moonFacing, viewpointAt, spinOf, SIZES,
+    POLARIS, VIEW, FOLLOW, SYNODIC_MONTH, SIDEREAL_MONTH, MONTH_SECONDS, moonAge, solarGap, lunarGap,
+    ECLIPSE} from '../../sim/orrery/amd/src/sim.js';
 
 const near = (actual, expected, within, what) => assert.ok(Math.abs(actual - expected) <= within,
     `${what}: ${actual} is not within ${within} of ${expected}`);
@@ -128,7 +129,8 @@ test('The seasons in each hemisphere are opposite', () => {
 });
 
 test('The Moon stays within its 5.14° of the Earth\'s orbit and goes round in a sidereal month', () => {
-    const limit = Math.sin(MOON_TILT * Math.PI / 180);
+    // The tilt is 5.14° on average; the Sun's pull rocks it by about a sixth of a degree.
+    const limit = Math.sin((MOON_TILT + 0.25) * Math.PI / 180);
     for (let d = 0; d < 400; d += 0.7) {
         const m = moonAt(d);
         near(Math.hypot(...m), 1, 1e-9, 'unit');
@@ -136,12 +138,12 @@ test('The Moon stays within its 5.14° of the Earth\'s orbit and goes round in a
     }
     const a = moonAt(0);
     const b = moonAt(27.3217);
-    near(a[0] * b[0] + a[1] * b[1] + a[2] * b[2], 1, 0.0005, 'back after a month');
+    near(Math.acos(a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) * 180 / Math.PI, 0, 3, 'back after a month (within its wobble)');
 });
 
 test('The clock: a year a minute in the year view, a turn in 20 s in the day view; a new date starts from it', () => {
     assert.equal(ACCUMULATORS, 2);
-    assert.deepEqual(PARAMS, ['day', 'view', 'moon', 'latitude', 'heat', 'longitude', 'follow']);
+    assert.deepEqual(PARAMS, ['day', 'view', 'moon', 'latitude', 'heat', 'longitude', 'follow', 'yearspin']);
     const year = [1, 0, 1, 35.7, 2];
     const day = [1, 1, 1, 35.7, 1];
     near(accumulate([0, 0], year, YEAR_SECONDS)[0], YEAR_DAYS, 1e-9, 'a year');
@@ -150,8 +152,11 @@ test('The clock: a year a minute in the year view, a turn in 20 s in the day vie
     near(dayOf([YEAR_DAYS + 3, 0], year), 3, 1e-9, 'within one year');
     assert.deepEqual(rebase([40, 2.5], year, [172, 0, 1, 35.7, 2]), [0, 0]);
     assert.deepEqual(rebase([40, 2.5], year, [1, 1, 1, 35.7, 2]), [40, 2.5]);
-    assert.deepEqual(clampValues([0, 0.7, -1, 120, 9]), [1, 1, 0, 90, 2, 139.7, 0]);
-    assert.deepEqual(clampValues([0, 0.7, -1, 120, 9, 200, 7]), [1, 1, 0, 90, 2, 180, 3]);
+    assert.deepEqual(clampValues([0, 0.7, -1, 120, 9]), [1, 1, 0, 90, 2, 139.7, 0, 0]);
+    assert.deepEqual(clampValues([0, 0.7, -1, 120, 9, 200, 7, 0.6]), [1, 1, 0, 90, 2, 180, 5, 1]);
+    assert.equal(clampValues([1, 2.2])[1], VIEW.month);
+    // The month view: a synodic month a minute.
+    near(accumulate([0, 0], [1, VIEW.month], MONTH_SECONDS)[0], SYNODIC_MONTH, 1e-9, 'a month a minute');
 });
 
 test('The readouts are the same for the same record, and the record fits the live codec (at most 12 numbers)', () => {
@@ -228,12 +233,82 @@ test('the terminator: the Sun is on the horizon 90° from the subsolar point, an
     near(sunHeight(35.7, 139.7, 171 + 2.7 / 24), 77.7, 1.2, 'Tokyo at noon on the solstice');
     // The day view: the time runs with the turns; the readouts give the time and the Sun's height at the pin.
     const values = [172, 1, 1, 35.7, 2, 139.7, 0];
-    near(spinDayOf([0, 0.25], values), 171 + 0.25 * SIDEREAL_DAY, 1e-9, 'a quarter turn on');
+    near(spinOf([0, 0.25], values), gmst(171 + 0.25 * SIDEREAL_DAY), 1e-6, 'a quarter turn on: the true spin');
     const r = readings([0, 2.7 / 24 / SIDEREAL_DAY], values);
     assert.equal(r.minutes, 162);
     near(r.sunnow, 77.7, 1.2, 'the readout at noon in Tokyo');
-    // The year view shows each date at 12:00 UTC.
-    near(spinDayOf([0.3, 0], [172, 0, 1, 35.7, 2]), 171.5, 1e-9, 'the year view at noon UTC');
+});
+
+test('Year view: the pin faces the Sun (noon at its longitude) on every date, or is at midnight; no fixed 12:00 UTC', () => {
+    [139.7, -74, 0, 151.2].forEach((lon) => {
+        for (let t = 0; t < YEAR_DAYS; t += 7.3) {
+            const values = [1, VIEW.year, 1, 35.7, 2, lon, 0, 0];
+            const turn = spinOf([t, 0], values);
+            const d = dayOf([t, 0], values);
+            const under = subsolar(d, turn)[1];
+            near(Math.abs(((under - lon + 540) % 360) - 180), 0, 1e-6, `the Sun over longitude ${lon} on day ${t}`);
+            // The pin's Sun is at its noon height for the date: 90 − |latitude − declination|.
+            near(sunHeight(35.7, lon, d, turn), 90 - Math.abs(35.7 - orbitAt(d).declination), 1e-4, 'noon height');
+            const midnight = spinOf([t, 0], [1, VIEW.year, 1, 35.7, 2, lon, 0, 1]);
+            const far = subsolar(d, midnight)[1];
+            near(Math.abs(((far - lon + 360) % 360) - 180), 0, 1e-6, `midnight at longitude ${lon} on day ${t}`);
+        }
+    });
+    // Tokyo and New York are not both at noon: Africa no longer always faces the Sun.
+    const tokyo = subsolar(171, spinOf([170, 0], [1, VIEW.year, 1, 35.7, 2, 139.7]))[1];
+    const york = subsolar(171, spinOf([170, 0], [1, VIEW.year, 1, 40.7, 2, -74]))[1];
+    assert.ok(Math.abs(tokyo - york) > 100);
+});
+
+test('Month view: the Earth turns at its true rate against the Moon (sidereal day, sidereal and synodic months)', () => {
+    const values = [1, VIEW.month, 1, 35.7, 2, 139.7, 0, 0];
+    // Play the month view frame by frame (1/60 s) and count the Earth's turns by its unwrapped spin.
+    const play = (seconds) => {
+        let acc = [0, 0];
+        let turns = 0;
+        let last = spinOf(acc, values);
+        const days = [dayOf(acc, values)];
+        for (let i = 0; i < Math.round(seconds * 60); i++) {
+            acc = accumulate(acc, values, 1 / 60);
+            const now = spinOf(acc, values);
+            turns += (((now - last) % 360) + 540) % 360 - 180;
+            last = now;
+            days.push(dayOf(acc, values));
+        }
+        return {turns: turns / 360, days: days};
+    };
+    // Per sidereal month: the period's days over the sidereal day.
+    const lap = play(MONTH_SECONDS * SIDEREAL_MONTH / SYNODIC_MONTH);
+    near(lap.turns, SIDEREAL_MONTH / SIDEREAL_DAY, 0.01, 'turns per sidereal month');
+    // From one new Moon to the next (found from the Moon's age): turns = the days between over the sidereal day, and
+    // the days are the synodic month (within the real months' spread of a few tenths of a day).
+    const news = [];
+    for (let d = 0.05; d < 70; d += 0.05) {
+        if (moonAge(d) < moonAge(d - 0.05)) {
+            news.push(d);
+        }
+    }
+    assert.ok(news.length >= 2);
+    near(news[1] - news[0], SYNODIC_MONTH, 0.6, 'new Moon to new Moon');
+    const between = (news[1] - news[0]) / SIDEREAL_DAY;
+    near(between, SYNODIC_MONTH / SIDEREAL_DAY, 0.6, 'about 29.6 turns from new Moon to new Moon');
+    // At 1×, half a turn a second or so (not too fast to read).
+    const second = play(1);
+    assert.ok(second.turns > 0.4 && second.turns < 0.6, `turns a second: ${second.turns}`);
+});
+
+test('The Moon\'s phases and eclipses fall on their real 2026 dates', () => {
+    // New Moon 18 January 2026 19:52 UTC; full Moon 3 January 10:03 UTC.
+    assert.ok(Math.min(moonAge(17.83), SYNODIC_MONTH - moonAge(17.83)) < 0.5, `age at new Moon: ${moonAge(17.83)}`);
+    near(moonAge(2.42), SYNODIC_MONTH / 2, 0.6, 'full Moon');
+    // Total lunar eclipse 3 March 2026, greatest 11:34:52 TD; total solar eclipse 12 August 2026, greatest 17:47:05 TD
+    // (NASA, https://eclipse.gsfc.nasa.gov/LEdecade/LEdecade2021.html and .../SEdecade/SEdecade2021.html, read
+    // 2026-12-13). TD − UT is about 69 s, so 11:33:43 and 17:45:56 UT: days 61.4818 and 223.7402.
+    assert.ok(lunarGap(61.4818) < ECLIPSE.umbra - ECLIPSE.moon + 0.002, `in the umbra: ${lunarGap(61.4818)}`);
+    assert.ok(solarGap(223.7402) < ECLIPSE.discs + ECLIPSE.parallax, `the Moon over the Sun: ${solarGap(223.7402)}`);
+    // No eclipse at the January new Moon or the January full Moon.
+    assert.ok(solarGap(17.83) > ECLIPSE.discs + ECLIPSE.parallax, 'no solar eclipse in January');
+    assert.ok(lunarGap(2.42) > ECLIPSE.penumbra + ECLIPSE.moon, 'no lunar eclipse in January');
 });
 
 test('the Moon is tidally locked: the same face looks at the Earth all orbit, so it turns once per orbit', () => {
@@ -270,21 +345,69 @@ test('follow views: carried beside the Earth, near the Sun, or at the pin; free 
     const later = viewpointAt([30, 0], year.concat([1]));
     const e2 = earthAt(orbitAt(201));
     near(Math.hypot(...later.position.map((c, i) => c - e2[i])), away, 1e-9, 'the same distance from the Earth');
-    const sun = viewpointAt([0, 0], year.concat([2]));
+    assert.equal(ride.orbit, true);
+    assert.deepEqual(ride.anchor, e);
+    // Riding with the Moon: carried round with it, looking at it.
+    const moon = viewpointAt([0, 0], year.concat([FOLLOW.rideMoon]));
+    const mc = e.map((c, i) => c + moonAt(171)[i] * SIZES.moonOrbit);
+    assert.deepEqual(moon.anchor, mc);
+    assert.deepEqual(moon.look, mc);
+    assert.equal(moon.orbit, true);
+    // Watching the Moon from the Earth: just off the Earth on the Moon's side, the gaze on the Moon through a month.
+    for (let t = 0; t < 30; t += 1.5) {
+        const watch = viewpointAt([t, 0], [172, VIEW.month, 1, 35.7, 2, 139.7, FOLLOW.watchMoon]);
+        const d = dayOf([t, 0], [172, VIEW.month]);
+        const here = earthAt(orbitAt(d));
+        const m = moonAt(d);
+        const toMoon = here.map((c, i) => c + m[i] * SIZES.moonOrbit);
+        near(Math.hypot(...watch.look.map((c, i) => c - toMoon[i])), 0, 1e-9, 'looks at the Moon');
+        near(Math.hypot(...watch.position.map((c, i) => c - here[i])), SIZES.earth + 0.12, 1e-9, 'just off the Earth');
+        assert.equal(watch.marker, true);
+    }
+    const sun = viewpointAt([0, 0], year.concat([FOLLOW.sun]));
     near(Math.hypot(...sun.position.map((c, i) => c - e[i])), Math.hypot(4, 0.3), 1e-9, '4 m sunward of the Earth');
     assert.ok(Math.hypot(...sun.position) < Math.hypot(...e) - 3.9, 'between the Sun and the Earth');
     assert.deepEqual(sun.look, e);
-    // At the pin at Tokyo's noon (day view): just above the ground, looking at the Sun; at midnight, not at the Sun.
-    const noon = viewpointAt([0, 2.7 / 24 / SIDEREAL_DAY], [172, 1, 1, 35.7, 2, 139.7, 3]);
-    const ground = Math.hypot(...noon.position.map((c, i) => c - e[i]));
-    assert.ok(ground > SIZES.earth && ground < SIZES.earth * 1.2, `just above the ground: ${ground}`);
-    // Facing the Sun: the look turns towards the Sun's side of the sky, half-way up to its height (77.7° at noon).
-    const toSun = noon.position.map((c) => -c);
-    const gaze = noon.look.map((c, i) => c - noon.position[i]);
-    near(angle(gaze, toSun), 77.7 / 2, 1.5, 'half-way up to the Sun');
-    const night = viewpointAt([0, 15 / 24 / SIDEREAL_DAY], [172, 1, 1, 35.7, 2, 139.7, 3]);
-    assert.ok(angle(night.look.map((c, i) => c - night.position[i]), night.position.map((c) => -c)) > 90,
-        'at midnight it does not face the Sun');
+    // At the pin (day view), morning, noon and evening in Tokyo: eyes 12 cm over the ground beside the stick, the
+    // ground's vertical as up (a level horizon), the stick in view and, while the Sun is low, the Sun too.
+    const pinAt = (utc) => {
+        const acc = [0, (utc / 24 - 0) / SIDEREAL_DAY];
+        const vp = viewpointAt(acc, [173, 1, 1, 35.7, 2, 139.7, FOLLOW.pin]);
+        const d = 172 + utc / 24;
+        const earth = earthAt(orbitAt(d));
+        const ground = surfacePoint(35.7, 139.7, d);
+        const pin = earth.map((c, i) => c + ground[i] * SIZES.earth);
+        const gaze = vp.look.map((c, i) => c - vp.position[i]);
+        const stick = pin.map((c, i) => c + ground[i] * 0.035 - vp.position[i]);
+        const radial = vp.position.map((c, i) => c - earth[i]);
+        return {vp, gaze, stick, radial, sun: vp.position.map((c) => -c), height: sunHeight(35.7, 139.7, d)};
+    };
+    [22, 3, 8.5].forEach((utc) => {
+        const p = pinAt(utc);
+        assert.equal(p.vp.kind, FOLLOW.pin);
+        near(Math.hypot(...p.radial), SIZES.earth + 0.12, 1e-9, 'eyes 12 cm over the ground');
+        near(angle(p.vp.up, p.radial), 0, 1e-4, 'up is the ground\'s vertical');
+        assert.ok(angle(p.gaze, p.stick) <= 30.001, `the stick in view at ${utc}:00 UTC`);
+        // Where the Sun and the stick fall in a 70° (vertical) view 1.6 times as wide: the low Sun in the picture, the
+        // stick's top and foot as well.
+        const f = p.gaze.map((c) => c / Math.hypot(...p.gaze));
+        const right = [f[1] * p.vp.up[2] - f[2] * p.vp.up[1], f[2] * p.vp.up[0] - f[0] * p.vp.up[2],
+            f[0] * p.vp.up[1] - f[1] * p.vp.up[0]];
+        const r = right.map((c) => c / Math.hypot(...right));
+        const u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
+        const inFrame = (to) => {
+            const z = dot(to, f);
+            return z > 0 && Math.abs(Math.atan2(dot(to, r), z)) < 47 * Math.PI / 180
+                && Math.abs(Math.atan2(dot(to, u), z)) < 34 * Math.PI / 180;
+        };
+        assert.ok(inFrame(p.stick), `the stick in the picture at ${utc}:00 UTC`);
+        if (p.height > 0 && p.height < 35) {
+            assert.ok(inFrame(p.sun), `the low Sun in the picture at ${utc}:00 UTC (height ${p.height})`);
+        }
+    });
+    // At 15:00 UTC (midnight in Tokyo) the view does not face the Sun.
+    const night = pinAt(15);
+    assert.ok(angle(night.gaze, night.sun) > 90, 'at midnight it does not face the Sun');
     // Polaris is the axis's direction, within its 0.74° from the pole.
     near(angle(POLARIS, AXIS), 0.74, 0.1, 'Polaris and the pole');
 });

@@ -41,7 +41,7 @@ final class sim_test extends \advanced_testcase {
         $this->assertContains('orrery', registry::names());
         $module = registry::get('orrery');
         $this->assertInstanceOf(sim::class, $module);
-        $ids = ['day', 'view', 'moon', 'latitude', 'heat', 'longitude', 'follow'];
+        $ids = ['day', 'view', 'moon', 'latitude', 'heat', 'longitude', 'follow', 'yearspin'];
         $this->assertSame($ids, array_column($module->params(), 'id'));
         $js = file_get_contents(__DIR__ . '/../amd/src/sim.js');
         $this->assertStringContainsString("export const PARAMS = ['" . implode("', '", $ids) . "'];", $js);
@@ -50,12 +50,22 @@ final class sim_test extends \advanced_testcase {
         $this->assertTrue($described['available']);
         $params = array_column($described['params'], null, 'id');
         $this->assertSame(['Off', 'Now', 'Day average'], array_column($params['heat']['choices'], 'title'));
-        $this->assertSame(['Year', 'Day'], array_column($params['view']['choices'], 'title'));
+        $this->assertSame(['Year', 'Month', 'Day'], array_column($params['view']['choices'], 'title'));
+        $this->assertSame(['Pin faces the Sun', 'Pin at midnight'], array_column($params['yearspin']['choices'], 'title'));
         $this->assertArrayNotHasKey('choices', $params['latitude']);
         $this->assertSame(35.7, $params['latitude']['default']);
         $this->assertSame(['heat', 'follow'], array_keys(array_filter(array_column($described['params'], 'local', 'id'))));
-        $follow = ['Free flight', 'Ride with the Earth', 'From the Sun', 'From the pin'];
+        // The panel shows the heat map first, then the view, the follow views and the Moon, the sliders last.
+        $byorder = array_column($described['params'], 'order', 'id');
+        asort($byorder);
+        $this->assertSame(['heat', 'view', 'yearspin', 'follow', 'moon', 'day', 'latitude', 'longitude'], array_keys($byorder));
+        $follow = ['Free flight', 'Ride with the Earth', 'Ride with the Moon', 'From the Sun', 'From the pin',
+            'From the Earth, watch the Moon'];
         $this->assertSame($follow, array_column($params['follow']['choices'], 'title'));
+        // The follow views in three headed rows: free flight, riding along, looking from.
+        $this->assertSame([[0.0], [1.0, 2.0], [3.0, 4.0, 5.0]], array_column($params['follow']['rows'], 'values'));
+        $this->assertSame('Look from', $params['follow']['rows'][2]['title']);
+        $this->assertArrayNotHasKey('rows', $params['heat']);
         // The particles module (no choices) still describes as it did, with local false.
         $gas = registry::describe(['module' => 'particles', 'version' => 1, 'box' => null]);
         $this->assertFalse($gas['params'][0]['local']);
@@ -72,10 +82,12 @@ final class sim_test extends \advanced_testcase {
         $this->assertNull($ex['url']);
         $this->assertSame('The Sun, the Earth and the Moon', $ex['title']);
         $this->assertTrue($ex['sim']['available']);
-        $outputs = ['date', 'time', 'seasonnorth', 'seasonsouth', 'distance', 'noonheight', 'daylight', 'insolation', 'sunnow'];
+        $outputs = ['date', 'time', 'seasonnorth', 'seasonsouth', 'distance', 'noonheight', 'daylight', 'insolation', 'sunnow',
+            'moonage'];
         $this->assertSame($outputs, array_column($ex['readouts'], 'output'));
         $this->assertSame('Season, northern hemisphere', $ex['readouts'][2]['title']);
         $this->assertSame(exhibit_view::SIM_LOOP, $ex['time']['loop']);
+        $this->assertSame([0.25, 0.5, 1, 2, 4], $ex['time']['speeds']);
         $this->assertNull(exhibit_view::describe_builtin('particles'));
         $this->assertNull(exhibit_view::describe_builtin('nosuchsim'));
     }

@@ -989,9 +989,17 @@ export const createExhibits = (THREE, env) => {
         }
         note.classList.add('d-none');
         const values = x.record.sim ? x.record.sim.values : sim.params.map((p) => p.default);
+        // A simulation's controls come before its readouts, so its choices are in view when the panel opens.
+        const readouts = q('readouts');
+        if (readouts && box.nextElementSibling !== readouts) {
+            readouts.before(box);
+        }
         if (list.dataset.exhibit !== x.id) {
             list.dataset.exhibit = x.id;
-            list.replaceChildren(...sim.params.map((p, i) => {
+            // In the module's order for the panel (registry.php: order), not the record's.
+            const rank = (p, i) => (Number.isFinite(Number(p.order)) ? Number(p.order) : i);
+            const shown = sim.params.map((p, i) => ({p: p, i: i})).sort((a, b) => rank(a.p, a.i) - rank(b.p, b.i));
+            list.replaceChildren(...shown.map(({p, i}) => {
                 if (Array.isArray(p.choices) && p.choices.length) {
                     // A choice: a group of buttons, the chosen one pressed.
                     const group = document.createElement('div');
@@ -1002,20 +1010,32 @@ export const createExhibits = (THREE, env) => {
                     name.className = 'd-block';
                     name.id = `vrroom-exhibit-simchoice-${i}`;
                     group.setAttribute('aria-labelledby', name.id);
-                    const buttons = document.createElement('div');
-                    buttons.className = 'btn-group btn-group-sm flex-wrap';
-                    p.choices.forEach((c) => {
-                        const button = document.createElement('button');
-                        button.type = 'button';
-                        button.className = 'btn btn-outline-light';
-                        button.dataset.region = 'vrroom-exhibit-simchoice';
-                        button.dataset.action = 'vrroom-exhibit-simchoice';
-                        button.dataset.index = String(i);
-                        button.dataset.value = String(c.value);
-                        button.textContent = c.title;
-                        buttons.append(button);
+                    // Its buttons in one row, or in the module's headed rows (a long choice, grouped).
+                    const rows = Array.isArray(p.rows) && p.rows.length ? p.rows
+                        : [{title: '', values: p.choices.map((c) => c.value)}];
+                    group.append(name);
+                    rows.forEach((row) => {
+                        if (row.title) {
+                            const head = document.createElement('span');
+                            head.className = 'd-block small mt-1 vrroom-exhibit-choicerow';
+                            head.textContent = row.title;
+                            group.append(head);
+                        }
+                        const buttons = document.createElement('div');
+                        buttons.className = 'btn-group btn-group-sm flex-wrap';
+                        p.choices.filter((c) => row.values.includes(c.value)).forEach((c) => {
+                            const button = document.createElement('button');
+                            button.type = 'button';
+                            button.className = 'btn btn-outline-light';
+                            button.dataset.region = 'vrroom-exhibit-simchoice';
+                            button.dataset.action = 'vrroom-exhibit-simchoice';
+                            button.dataset.index = String(i);
+                            button.dataset.value = String(c.value);
+                            button.textContent = c.title;
+                            buttons.append(button);
+                        });
+                        group.append(buttons);
                     });
-                    group.append(name, buttons);
                     return group;
                 }
                 const label = document.createElement('label');
@@ -1720,7 +1740,9 @@ export const createExhibits = (THREE, env) => {
      * Where a simulation's follow view carries the visitor now (build sheet contract C3): the first exhibit whose module
      * offers viewpoint() and whose own (local) follow choice is not free flight.
      *
-     * @returns {Object|null} {position: [x, y, z] (the eyes, world), look: [x, y, z] (world) or null, id}
+     * @returns {Object|null} {position: [x, y, z] (the eyes, world), look: [x, y, z] (world) or null, up: the view's up
+     *     (world direction; screens only) or null, anchor: what is ridden round (world; a ride view once its glide is
+     *     over) or null, id}
      */
     const carryNow = () => {
         let found = null;
@@ -1738,7 +1760,10 @@ export const createExhibits = (THREE, env) => {
                 const v = new THREE.Vector3(p[0], p[1], p[2]).applyMatrix4(x.sim.parent.matrixWorld);
                 return [v.x, v.y, v.z];
             };
-            found = {position: world(vp.position), look: vp.look ? world(vp.look) : null, id: `${x.id}:${vp.kind || 0}`};
+            const up = vp.up ? new THREE.Vector3(vp.up[0], vp.up[1], vp.up[2]).transformDirection(x.sim.parent.matrixWorld)
+                : null;
+            found = {position: world(vp.position), look: vp.look ? world(vp.look) : null, up: up ? [up.x, up.y, up.z] : null,
+                anchor: vp.orbit && vp.anchor ? world(vp.anchor) : null, id: `${x.id}:${vp.kind || 0}`};
         });
         if (!found) {
             glide = null;
@@ -1756,6 +1781,8 @@ export const createExhibits = (THREE, env) => {
         if (f < 1) {
             const k = f * f * (3 - 2 * f);
             found.position = found.position.map((c, i) => glide.from[i] + (c - glide.from[i]) * k);
+            // The ride round it starts where the glide ends.
+            found.anchor = null;
         }
         return found;
     };

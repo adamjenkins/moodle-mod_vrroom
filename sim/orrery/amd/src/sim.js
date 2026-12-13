@@ -50,10 +50,19 @@
  */
 
 /** @var {string[]} The parameters, in the record's order (classes/sim.php params()). */
-export const PARAMS = ['day', 'view', 'moon', 'latitude', 'heat', 'longitude', 'follow'];
+export const PARAMS = ['day', 'view', 'moon', 'latitude', 'heat', 'longitude', 'follow', 'yearspin'];
 
-/** @var {number[]} The follow views (each person's own): free flight, ride with the Earth, from the Sun, from the pin. */
-export const FOLLOWS = [0, 1, 2, 3];
+/**
+ * @var {number[]} The follow views (each person's own): free flight, ride with the Earth, ride with the Moon, from
+ * the Sun, from the pin, from the Earth watching the Moon.
+ */
+export const FOLLOWS = [0, 1, 2, 3, 4, 5];
+
+/** @var {Object} The follow views by name. */
+export const FOLLOW = {free: 0, rideEarth: 1, rideMoon: 2, sun: 3, pin: 4, watchMoon: 5};
+
+/** @var {Object} The views by name: a year a minute, a day in DAY_SECONDS, a month a minute. */
+export const VIEW = {year: 0, day: 1, month: 2};
 
 /** @var {number} How many accumulators the record carries (days since the date was set, turns of the Earth). */
 export const ACCUMULATORS = 2;
@@ -63,6 +72,18 @@ export const YEAR_SECONDS = 60;
 
 /** @var {number} Seconds of the exhibit's clock for one turn of the Earth in the day view. */
 export const DAY_SECONDS = 20;
+
+/** @var {number} Days in a synodic month (new Moon to new Moon). */
+export const SYNODIC_MONTH = 29.530589;
+
+/** @var {number} Days in a sidereal month (once round against the stars). */
+export const SIDEREAL_MONTH = 27.321662;
+
+/**
+ * @var {number} Seconds of the exhibit's clock for a synodic month in the month view (the Earth turns at its true
+ * rate: about half a turn a second).
+ */
+export const MONTH_SECONDS = 60;
 
 /** @var {number} A sidereal day (one turn of the Earth) in days. */
 export const SIDEREAL_DAY = 0.99726958;
@@ -117,25 +138,44 @@ export const HEAT_TOP = 550;
  */
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
+/**
+ * @var {number} How far from the pin's stick (m along the ground) the pin's view stands: behind it and PIN_ASIDE to one
+ * side of the line from what is faced, so the stick's shadow falls across the view.
+ */
+const PIN_BACK = 0.2;
+
+/** @var {number} How high the eyes are over the ground in the pin's view (m; the stick is 0.07 m). */
+const PIN_EYES = 0.12;
+
+/** @var {number} The most the pin's view turns from the stick (radians): the stick stays in the picture. */
+const PIN_SPAN = 30 * Math.PI / 180;
+
+/** @var {number} The highest Sun the pin's view looks up to (radians); above it the view keeps to the ground. */
+const PIN_SKY = 45 * Math.PI / 180;
+
+/** @var {number} How far round from straight behind the stick the pin's view stands (radians). */
+const PIN_ASIDE = 40 * Math.PI / 180;
+
 /** @var {number[]} The pin's place unless the teacher sets another: Tokyo (35.7° N, 139.7° E). */
 export const PIN = [35.7, 139.7];
 
 /**
  * The values clamped to their ranges and choices.
  *
- * @param {number[]} values [day, view, moon, latitude, heat, longitude, follow] (the last two added in 2026-12: an
- *     older record without them gets Tokyo's longitude and free flight)
+ * @param {number[]} values [day, view, moon, latitude, heat, longitude, follow, yearspin] (the last three added in
+ *     2026-12: an older record without them gets Tokyo's longitude, free flight and the pin facing the Sun)
  * @returns {number[]}
  */
 export const clampValues = (values) => {
     const v = (i, d) => (Number.isFinite(Number(values[i])) ? Number(values[i]) : d);
-    return [clamp(Math.round(v(0, 1)), 1, 365), v(1, 0) >= 0.5 ? 1 : 0, v(2, 1) >= 0.5 ? 1 : 0, clamp(v(3, PIN[0]), -90, 90),
-        clamp(Math.round(v(4, 2)), 0, 2), clamp(v(5, PIN[1]), -180, 180), clamp(Math.round(v(6, 0)), 0, 3)];
+    return [clamp(Math.round(v(0, 1)), 1, 365), clamp(Math.round(v(1, 0)), 0, 2), v(2, 1) >= 0.5 ? 1 : 0,
+        clamp(v(3, PIN[0]), -90, 90), clamp(Math.round(v(4, 2)), 0, 2), clamp(v(5, PIN[1]), -180, 180),
+        clamp(Math.round(v(6, 0)), 0, 5), v(7, 0) >= 0.5 ? 1 : 0];
 };
 
 /**
- * Carry the accumulators on by dt seconds of the exhibit's clock: in the year view the date runs, in the day view the
- * Earth turns.
+ * Carry the accumulators on by dt seconds of the exhibit's clock: in the year view the date runs a year a minute, in
+ * the month view a synodic month a minute, in the day view the Earth turns once in DAY_SECONDS.
  *
  * @param {number[]} acc [days, turns]
  * @param {number[]} values The values.
@@ -146,8 +186,11 @@ export const accumulate = (acc, values, dt) => {
     const v = clampValues(values);
     const days = Number(acc[0]) || 0;
     const turns = Number(acc[1]) || 0;
-    if (v[1] === 1) {
+    if (v[1] === VIEW.day) {
         return [days, turns + dt / DAY_SECONDS];
+    }
+    if (v[1] === VIEW.month) {
+        return [days + SYNODIC_MONTH * dt / MONTH_SECONDS, turns];
     }
     return [days + YEAR_DAYS * dt / YEAR_SECONDS, turns];
 };
@@ -181,16 +224,38 @@ export const dayOf = (acc, values) => {
 };
 
 /**
- * The moment the Earth is drawn at: the date and time in the day view; 12:00 UTC of the date in the year view (its
- * daily spin left out).
+ * The Sun's right ascension seen from the Earth on day d (degrees, 0 to 360).
+ *
+ * @param {number} d Days after 1 January 2026 00:00 UTC.
+ * @returns {number}
+ */
+export const sunRightAscension = (d) => {
+    const e = earthAt(orbitAt(d));
+    const r = Math.hypot(...e);
+    const sun = e.map((c) => -c / r);
+    const eps = OBLIQUITY * RAD;
+    // The equator's axes in the room: to the March equinox (x) and 90° east of it.
+    const a = sun[0];
+    const b = -Math.sin(eps) * sun[1] - Math.cos(eps) * sun[2];
+    return ((Math.atan2(b, a) / RAD) % 360 + 360) % 360;
+};
+
+/**
+ * How far the Earth is turned (its sidereal angle: from the March equinox to the Greenwich meridian, eastwards). In the
+ * day and month views it is the true one for the moment (gmst()); in the year view it is chosen so the pin is at noon
+ * (yearspin 0, the pin's place facing the Sun all year) or at midnight (yearspin 1) on every date.
  *
  * @param {number[]} acc The accumulators.
  * @param {number[]} values The values.
- * @returns {number} Days after 1 January 00:00 UTC.
+ * @returns {number} Degrees.
  */
-export const spinDayOf = (acc, values) => {
+export const spinOf = (acc, values) => {
+    const v = clampValues(values);
     const d = dayOf(acc, values);
-    return clampValues(values)[1] === 1 ? d : Math.floor(d) + 0.5;
+    if (v[1] !== VIEW.year) {
+        return gmst(d);
+    }
+    return ((sunRightAscension(d) - v[5] + (v[7] === 1 ? 180 : 0)) % 360 + 360) % 360;
 };
 
 /**
@@ -206,14 +271,15 @@ export const gmst = (d) => (((280.46061837 + 360.98564736629 * (EPOCH_DAYS + d))
  * its y the North Pole (AXIS) and its z longitude 90° W, as three.js lays a sphere's texture.
  *
  * @param {number} d Days after 1 January 2026 00:00 UTC.
+ * @param {number} [turn] The sidereal angle (degrees); the true one for d when not given.
  * @returns {number[][]} [x, y, z] unit vectors in the room.
  */
-export const earthBasis = (d) => {
+export const earthBasis = (d, turn) => {
     const e = OBLIQUITY * RAD;
     // The equator's own axes in the room: towards the March equinox, 90° east of it, and the pole.
     const e1 = [1, 0, 0];
     const e2 = [0, -Math.sin(e), -Math.cos(e)];
-    const g = gmst(d) * RAD;
+    const g = (turn === undefined ? gmst(d) : turn) * RAD;
     const c = Math.cos(g);
     const s = Math.sin(g);
     const x = [c * e1[0] + s * e2[0], c * e1[1] + s * e2[1], c * e1[2] + s * e2[2]];
@@ -227,10 +293,11 @@ export const earthBasis = (d) => {
  * @param {number} latitude Degrees, north positive.
  * @param {number} longitude Degrees, east positive.
  * @param {number} d Days after 1 January 2026 00:00 UTC.
+ * @param {number} [turn] The sidereal angle (degrees); the true one for d when not given.
  * @returns {number[]} A unit vector.
  */
-export const surfacePoint = (latitude, longitude, d) => {
-    const [x, y, z] = earthBasis(d);
+export const surfacePoint = (latitude, longitude, d, turn) => {
+    const [x, y, z] = earthBasis(d, turn);
     const phi = latitude * RAD;
     const lam = longitude * RAD;
     const a = Math.cos(phi) * Math.cos(lam);
@@ -245,12 +312,13 @@ export const surfacePoint = (latitude, longitude, d) => {
  * @param {number} latitude Degrees.
  * @param {number} longitude Degrees east.
  * @param {number} d Days after 1 January 2026 00:00 UTC.
+ * @param {number} [turn] The sidereal angle (degrees); the true one for d when not given.
  * @returns {number} Degrees (negative: below the horizon).
  */
-export const sunHeight = (latitude, longitude, d) => {
+export const sunHeight = (latitude, longitude, d, turn) => {
     const e = earthAt(orbitAt(d));
     const r = Math.hypot(...e);
-    const n = surfacePoint(latitude, longitude, d);
+    const n = surfacePoint(latitude, longitude, d, turn);
     const k = -(n[0] * e[0] + n[1] * e[1] + n[2] * e[2]) / r;
     return Math.asin(clamp(k, -1, 1)) / RAD;
 };
@@ -259,13 +327,14 @@ export const sunHeight = (latitude, longitude, d) => {
  * Where the Sun is overhead at a moment.
  *
  * @param {number} d Days after 1 January 2026 00:00 UTC.
+ * @param {number} [turn] The sidereal angle (degrees); the true one for d when not given.
  * @returns {number[]} [latitude, longitude] in degrees (longitude −180 to 180, east positive).
  */
-export const subsolar = (d) => {
+export const subsolar = (d, turn) => {
     const e = earthAt(orbitAt(d));
     const r = Math.hypot(...e);
     const sun = e.map((c) => -c / r);
-    const [x, y, z] = earthBasis(d);
+    const [x, y, z] = earthBasis(d, turn);
     const dot = (u, w) => u[0] * w[0] + u[1] * w[1] + u[2] * w[2];
     const a = dot(sun, x);
     const b = dot(sun, y);
@@ -340,22 +409,78 @@ export const seasonsAt = (longitude) => {
 };
 
 /**
- * The Moon's place from the Earth on day d (mean motions: no perturbations), in the room's frame.
+ * The Moon's direction from the Earth on day d, in the room's frame (mean elements and the main periodic terms).
  *
  * @param {number} d Days after 1 January 2026 00:00.
  * @returns {number[]} A unit vector [x, y, z].
  */
 export const moonAt = (d) => {
     const days = EPOCH_DAYS + d;
-    const lon = (218.316 + 13.176396 * days) * RAD;
-    const node = (125.045 - 0.0529538 * days) * RAD;
-    const u = lon - node;
-    const tilt = MOON_TILT * RAD;
+    // Mean elements (degrees): longitude, anomaly, argument of latitude, elongation from the Sun; the Sun's anomaly.
+    const lm = 218.3165 + 13.17639648 * days;
+    const ma = (134.9634 + 13.06499295 * days) * RAD;
+    const f = (93.2721 + 13.22935024 * days) * RAD;
+    const el = (297.8502 + 12.19074912 * days) * RAD;
+    const ms = (357.5291 + 0.98560028 * days) * RAD;
+    // The main periodic terms (equation of the centre, evection, variation, annual equation; latitude), good to a few
+    // tenths of a degree, so new and full Moons fall on the right dates and eclipses where they really are.
+    const lon = (lm + 6.289 * Math.sin(ma) + 1.274 * Math.sin(2 * el - ma) + 0.658 * Math.sin(2 * el)
+        + 0.214 * Math.sin(2 * ma) - 0.186 * Math.sin(ms) - 0.114 * Math.sin(2 * f)) * RAD;
+    const lat = (5.128 * Math.sin(f) + 0.2806 * Math.sin(ma + f) + 0.2777 * Math.sin(ma - f)
+        + 0.1732 * Math.sin(2 * el - f)) * RAD;
     // Ecliptic coordinates (X to the equinox, Y to longitude 90°, Z north), then the room's (x = X, y = Z, z = −Y).
-    const ex = Math.cos(node) * Math.cos(u) - Math.sin(node) * Math.sin(u) * Math.cos(tilt);
-    const ey = Math.sin(node) * Math.cos(u) + Math.cos(node) * Math.sin(u) * Math.cos(tilt);
-    const ez = Math.sin(u) * Math.sin(tilt);
-    return [ex, ez, -ey];
+    return [Math.cos(lat) * Math.cos(lon), Math.sin(lat), -Math.cos(lat) * Math.sin(lon)];
+};
+
+/**
+ * @var {Object} Eclipse angles (radians, true sizes): the Earth's radius seen from the Moon (the Moon's parallax),
+ * the Sun's and the Moon's radii together, the Earth's umbra and penumbra at the Moon's distance, the Moon's radius.
+ */
+export const ECLIPSE = {parallax: 0.016592, discs: 0.0094, umbra: 0.0129, penumbra: 0.0222, moon: 0.0045};
+
+/**
+ * How far the Moon is from the Sun seen from the Earth's centre (radians): a solar eclipse somewhere on the Earth when
+ * below ECLIPSE.discs + ECLIPSE.parallax.
+ *
+ * @param {number} d Days after 1 January 2026 00:00.
+ * @returns {number}
+ */
+export const solarGap = (d) => {
+    const m = moonAt(d);
+    const e = earthAt(orbitAt(d));
+    const r = Math.hypot(...e);
+    return Math.acos(clamp(-(m[0] * e[0] + m[1] * e[1] + m[2] * e[2]) / r, -1, 1));
+};
+
+/**
+ * How far the Moon's centre is from the centre of the Earth's shadow (radians): a total lunar eclipse when below
+ * ECLIPSE.umbra − ECLIPSE.moon, a partial one below ECLIPSE.umbra + ECLIPSE.moon.
+ *
+ * @param {number} d Days after 1 January 2026 00:00.
+ * @returns {number}
+ */
+export const lunarGap = (d) => {
+    const m = moonAt(d);
+    const e = earthAt(orbitAt(d));
+    const r = Math.hypot(...e);
+    return Math.acos(clamp((m[0] * e[0] + m[1] * e[1] + m[2] * e[2]) / r, -1, 1));
+};
+
+/**
+ * The Moon's age: days since the last new Moon, from how far it has gone round from the Sun's direction (seen from the
+ * Earth, along the ecliptic).
+ *
+ * @param {number} d Days after 1 January 2026 00:00.
+ * @returns {number} 0 to SYNODIC_MONTH
+ */
+export const moonAge = (d) => {
+    const m = moonAt(d);
+    const e = earthAt(orbitAt(d));
+    // Ecliptic longitudes (room x, −z): the Moon's and the Sun's (the Sun seen from the Earth is −e).
+    const lm = Math.atan2(-m[2], m[0]);
+    const ls = Math.atan2(e[2], -e[0]);
+    const elongation = (((lm - ls) / RAD) % 360 + 360) % 360;
+    return elongation / 360 * SYNODIC_MONTH;
 };
 
 /**
@@ -413,7 +538,8 @@ export const earthAt = (orbit) => {
  * @param {number[]} acc The accumulators.
  * @param {number[]} values The values.
  * @returns {Object} {day, declination, distance (million km), noonheight, daylight, insolation, seasons: [n, s],
- *     minutes (the time drawn, minutes after 00:00 UTC), sunnow (the Sun's height at the pin then, degrees)}
+ *     minutes (minutes after 00:00 UTC; the day and month views), sunnow (the Sun's height at the pin as drawn, degrees),
+ *     moonage (days since the last new Moon)}
  */
 export const readings = (acc, values) => {
     const v = clampValues(values);
@@ -421,31 +547,38 @@ export const readings = (acc, values) => {
     const orbit = orbitAt(d);
     const day = dayAt(v[3], orbit.declination, orbit.distance);
     const round = (x, k) => Math.round(x * k) / k;
-    const t = spinDayOf(acc, values);
+    const turn = spinOf(acc, values);
     return {day: d, declination: round(orbit.declination, 10), distance: round(orbit.distance * AU_MKM, 10),
         noonheight: round(Math.max(day.noon, 0), 10), daylight: round(day.daylight, 10),
         insolation: Math.round(day.insolation), seasons: seasonsAt(orbit.longitude),
-        minutes: Math.floor((((t % 1) + 1) % 1) * 1440), sunnow: round(sunHeight(v[3], v[5], t), 10)};
+        minutes: Math.floor((((d % 1) + 1) % 1) * 1440), sunnow: round(sunHeight(v[3], v[5], d, turn), 10),
+        moonage: round(moonAge(d), 10)};
 };
 
 /**
  * Where a follow view puts the visitor's eyes, in the exhibit's frame (origin the Sun's centre), and what they look
  * at; null for free flight.
- * - 1, ride with the Earth: carried along beside the Earth on its sunny side, outside the Moon's orbit, not turning
- *   with its spin, looking at it.
- * - 2, from the Sun: on the line from the Sun, 4 m short of the Earth with the Sun behind, looking at its lit face
+ * - ride with the Earth / the Moon: carried along with it, starting on its sunny side and a little above, looking at
+ *   it; orbit: true (on a screen the visitor turns the view round it and zooms; in a headset only the place is
+ *   carried and the head turns freely).
+ * - from the Sun: on the line from the Sun, 4 m short of the Earth with the Sun behind, looking at its lit face
  *   (near enough to see the map, the tilt and the day's edge; from the Sun itself the Earth would be a dot).
- * - 3, from the pin: just above the ground a little behind the pin's stick, facing the Sun while it is up (else the
- *   Moon while it is up), looking half-way up to it so the horizon, the stick and its shadow are in view; when neither
- *   is up, straight up.
+ * - from the pin: eyes 12 cm over the ground 20 cm from the pin's stick, behind it and 40° to one side, facing the
+ *   Sun while it is up (else the Moon), looking across the stick and its shadow to the Sun while it is below 45° (and
+ *   the Moon when it is up near it), with the ground's own vertical as up so the horizon is level; when neither is
+ *   up, straight up at the sky.
+ * - from the Earth, watching the Moon: just off the Earth on the Moon's side, the gaze following the Moon round its
+ *   orbit (its phases, a new Moon between the Earth and the Sun); marker: true (a headset shows a ring round the Moon
+ *   instead of turning the head).
  *
  * @param {number[]} acc The accumulators.
  * @param {number[]} values The values.
- * @returns {Object|null} {kind (the follow choice), position: [x, y, z], look: [x, y, z]}
+ * @returns {Object|null} {kind (the follow choice), position: [x, y, z], look: [x, y, z], anchor (what is ridden, the
+ *     centre an orbiting view turns round), orbit, up: [x, y, z] (the pin's view only: the ground's vertical), marker}
  */
 export const viewpointAt = (acc, values) => {
     const v = clampValues(values);
-    if (v[6] === 0) {
+    if (v[6] === FOLLOW.free) {
         return null;
     }
     const d = dayOf(acc, values);
@@ -453,44 +586,82 @@ export const viewpointAt = (acc, values) => {
     const r = Math.hypot(...e);
     const out = e.map((c) => c / r);
     const add = (p, q, k) => p.map((c, i) => c + q[i] * k);
-    if (v[6] === 1) {
+    const side = [-out[2], 0, out[0]];
+    const moonCentre = add(e, moonAt(d), SIZES.moonOrbit);
+    if (v[6] === FOLLOW.rideEarth) {
         // Towards the Sun and to one side (the Earth's direction of travel), a little above: the day side, lit.
-        const side = [-out[2], 0, out[0]];
         const position = add(add(add(e, out, -2.4), side, 2.2), [0, 1, 0], 0.9);
-        return {kind: 1, position: position, look: e.slice()};
+        return {kind: FOLLOW.rideEarth, position: position, look: e.slice(), anchor: e.slice(), orbit: true};
     }
-    if (v[6] === 2) {
-        return {kind: 2, position: add(add(e, out, -4), [0, 1, 0], 0.3), look: e.slice()};
+    if (v[6] === FOLLOW.rideMoon) {
+        const position = add(add(add(moonCentre, out, -0.7), side, 0.6), [0, 1, 0], 0.25);
+        return {kind: FOLLOW.rideMoon, position: position, look: moonCentre.slice(), anchor: moonCentre.slice(), orbit: true};
     }
-    const t = spinDayOf(acc, values);
-    const n = surfacePoint(v[3], v[5], t);
+    if (v[6] === FOLLOW.sun) {
+        return {kind: FOLLOW.sun, position: add(add(e, out, -4), [0, 1, 0], 0.3), look: e.slice()};
+    }
+    if (v[6] === FOLLOW.watchMoon) {
+        const m = moonAt(d);
+        return {kind: FOLLOW.watchMoon, position: add(e, m, SIZES.earth + 0.12), look: moonCentre.slice(), marker: true};
+    }
+    const n = surfacePoint(v[3], v[5], d, spinOf(acc, values));
     const moon = add(e, moonAt(d), SIZES.moonOrbit);
-    // What to face: the Sun while it is up, else the Moon while it is up, else straight up.
-    const from = add(e, n, SIZES.earth * 1.12);
-    const toward = (target) => {
-        const w = target.map((c, i) => c - from[i]);
+    const pin = add(e, n, SIZES.earth);
+    const unit = (w) => {
         const k = Math.hypot(...w);
         return w.map((c) => c / k);
     };
+    const toward = (from, target) => unit(target.map((c, i) => c - from[i]));
     const height = (w) => w[0] * n[0] + w[1] * n[1] + w[2] * n[2];
-    let aim = null;
-    if (height(toward([0, 0, 0])) > 0) {
-        aim = toward([0, 0, 0]);
-    } else if (height(toward(moon)) > 0) {
-        aim = toward(moon);
+    const sun = toward(pin, [0, 0, 0]);
+    const lunar = toward(pin, moon);
+    const sunUp = height(sun) > 0;
+    const moonUp = height(lunar) > 0;
+    // What to face across the ground: the Sun while it is up, else the Moon while it is up; at night with neither,
+    // the sky straight up.
+    let faced = moonUp ? lunar : null;
+    if (sunUp) {
+        faced = sun;
     }
-    if (!aim) {
-        return {kind: 3, position: from, look: add(from, n, 1)};
+    if (!faced) {
+        const position = add(pin, n, 0.08);
+        const side = Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+        const skyUp = unit(side.map((c, i) => c - height(side) * n[i]));
+        return {kind: FOLLOW.pin, position: position, look: add(position, n, 1), up: skyUp};
     }
-    // Stand a little behind the stick (away from what is faced), so the stick and its shadow are in front, and look
-    // half-way up to it, so the horizon is in view too.
-    const h = Math.asin(Math.min(1, height(aim)));
-    let level = aim.map((c, i) => c - height(aim) * n[i]);
-    const kl = Math.hypot(...level);
-    level = kl > 1e-9 ? level.map((c) => c / kl) : [-n[1], n[0], 0];
-    const position = add(add(e, n, SIZES.earth + 0.05), level, -0.15);
-    const half = level.map((c, i) => c * Math.cos(h / 2) + n[i] * Math.sin(h / 2));
-    return {kind: 3, position: position, look: add(position, half, 1)};
+    let level = faced.map((c, i) => c - height(faced) * n[i]);
+    level = Math.hypot(...level) > 1e-9 ? unit(level) : unit([-n[1], n[0], 0]);
+    // Stand 20 cm from the stick, behind it and 40° to one side of the line from what is faced, with the eyes 12 cm
+    // over the ground: the stick below eye height in front (on a 1 m globe the ground falls away fast), its shadow
+    // running across the ground, the horizon level (up: the ground's own vertical there).
+    const across = unit([n[1] * level[2] - n[2] * level[1], n[2] * level[0] - n[0] * level[2],
+        n[0] * level[1] - n[1] * level[0]]);
+    const away = level.map((c, i) => -c * Math.cos(PIN_ASIDE) + across[i] * Math.sin(PIN_ASIDE));
+    const foot = unit(n.map((c, i) => c * SIZES.earth + away[i] * PIN_BACK));
+    const position = add(e, foot, SIZES.earth + PIN_EYES);
+    const up = foot;
+    // Look across the stick (its middle) and the Sun, and the Moon when it is up near enough to share the view.
+    const stick = toward(position, add(pin, n, 0.035));
+    // The stick counts double: the ground, the stick and its shadow fill the lower part, the low Sun the upper.
+    let gaze = stick.map((c) => c * 2);
+    // A Sun low enough to share the picture with the ground pulls the view up to it; a high one (above PIN_SKY)
+    // cannot, so the view stays on the stick and its short shadow.
+    if (sunUp && height(sun) < Math.sin(PIN_SKY)) {
+        gaze = gaze.map((c, i) => c + toward(position, [0, 0, 0])[i]);
+    }
+    const toMoon = toward(position, moon);
+    if (moonUp && (!sunUp || Math.acos(Math.min(1, toMoon[0] * sun[0] + toMoon[1] * sun[1] + toMoon[2] * sun[2])) < 1.6)) {
+        gaze = gaze.map((c, i) => c + toMoon[i]);
+    }
+    gaze = unit(gaze);
+    // The stick stays in view: no more than PIN_SPAN from the gaze.
+    const off = Math.acos(Math.min(1, gaze[0] * stick[0] + gaze[1] * stick[1] + gaze[2] * stick[2]));
+    if (off > PIN_SPAN) {
+        const k = Math.sin(off - PIN_SPAN) / Math.sin(off);
+        const m = Math.sin(PIN_SPAN) / Math.sin(off);
+        gaze = unit(stick.map((c, i) => c * k + gaze[i] * m));
+    }
+    return {kind: FOLLOW.pin, position: position, look: add(position, gaze, 1), up: up};
 };
 
 /**
@@ -534,6 +705,9 @@ uniform float uDecl;
 uniform float uDist;
 uniform float uPin;
 uniform float uTop;
+uniform float uEclipse;
+uniform vec3 uMoonDir;
+uniform vec3 uSunDir;
 varying vec3 vNormalW;
 varying vec2 vUv;
 vec3 ramp(float k) {
@@ -551,10 +725,19 @@ void main() {
     float lit = dot(n, normalize(uSun));
     float lat = asin(clamp(dot(n, normalize(uAxis)), -1.0, 1.0));
     vec3 surface = uHasMap > 0.5 ? texture2D(uMap, vUv).rgb : uBase;
-    // Day: the Sun's light falling at this angle; night: almost nothing (a faint trace keeps the map findable). The
-    // line between them is sharp, a fraction of a degree wide, as the Sun is nearly a point from here.
-    float day = smoothstep(-0.006, 0.006, lit);
-    float light = mix(0.035, 0.08 + 1.05 * max(lit, 0.0), day);
+    // The Earth's map: its deep oceans are near black, so in sunlight they are lifted to a sea blue (the land kept).
+    if (uGrid > 0.5) {
+        // A sea pixel: blue well above red and green (a ratio, as the map's deep oceans are near black), and dark (not
+        // bluish ice or cloud).
+        float blue = (surface.b - max(surface.r, surface.g)) / (surface.b + 0.01);
+        float sea = smoothstep(0.12, 0.35, blue) * (1.0 - smoothstep(0.25, 0.5, surface.b));
+        surface = mix(surface, vec3(0.10, 0.32, 0.72) + surface * 0.6, sea);
+    }
+    // Day: bright everywhere the Sun is up, brightest where it is overhead, so a whole sunlit face reads as day; a
+    // short twilight band (a few degrees); night: the map faint under a blue-black tint, darker than any lit part.
+    float day = smoothstep(-0.03, 0.03, lit);
+    float light = 0.62 + 0.5 * max(lit, 0.0);
+    vec3 night = surface * 0.07 + vec3(0.006, 0.012, 0.035);
     vec3 colour = surface;
     if (uMode > 0.5 && uMode < 1.5) {
         // Now: how directly the rays hit each point at this moment (none at night), over the map.
@@ -565,7 +748,24 @@ void main() {
         float q = 1361.0 / 3.14159265 / (uDist * uDist) * (h0 * sin(lat) * sin(uDecl) + cos(lat) * cos(uDecl) * sin(h0));
         colour = mix(surface, ramp(max(q, 0.0) / uTop), 0.55);
     }
-    colour *= light;
+    colour = mix(night, colour * light, day);
+    // Eclipses, from the true angles (sim.js ECLIPSE): uMoonDir and uSunDir are the Moon's and the Sun's directions from
+    // the Earth's centre. On the Earth (1), the Moon's shadow where it hides the Sun from that place (its parallax: the
+    // Earth's radius is 1/60.27 of the Moon's distance); on the Moon (2), the Earth's umbra, red, and penumbra.
+    vec3 sd = normalize(uSunDir);
+    vec3 md = normalize(uMoonDir);
+    if (uEclipse > 0.5 && uEclipse < 1.5 && dot(md, sd) > 0.0) {
+        vec3 p = n - dot(n, md) * md;
+        vec3 off = (md - dot(md, sd) * sd) - 0.016592 * (p - dot(p, sd) * sd);
+        colour *= 1.0 - 0.93 * pow(clamp(1.0 - length(off) / 0.0094, 0.0, 1.0), 1.3);
+    } else if (uEclipse > 1.5 && dot(md, sd) < 0.0) {
+        vec3 anti = -sd;
+        vec3 p = n - dot(n, md) * md;
+        float g = length((md - dot(md, anti) * anti) + 0.0045 * (p - dot(p, anti) * anti));
+        float umbra = 1.0 - smoothstep(0.0125, 0.0133, g);
+        float pen = 1.0 - smoothstep(0.0129, 0.0222, g);
+        colour = mix(colour * (1.0 - 0.45 * pen), colour * vec3(0.42, 0.14, 0.07), umbra * 0.92);
+    }
     if (uGrid > 0.5) {
         float deg = lat * 57.2957795;
         float w = fwidth(deg) * 1.2;
@@ -573,9 +773,9 @@ void main() {
         line = max(line, 1.0 - smoothstep(0.0, w, abs(deg)));
         line = max(line, 1.0 - smoothstep(0.0, w, abs(abs(deg) - 23.44)));
         line = max(line, 1.0 - smoothstep(0.0, w, abs(abs(deg) - 66.56)));
-        colour = mix(colour, vec3(0.95, 0.95, 0.95) * max(light, 0.25), line * 0.45);
+        colour = mix(colour, vec3(0.95, 0.95, 0.95) * max(day, 0.25), line * 0.45);
         float pin = 1.0 - smoothstep(0.0, w * 1.5, abs(deg - uPin));
-        colour = mix(colour, vec3(1.0, 0.2, 0.6) * max(light, 0.35), pin * 0.6);
+        colour = mix(colour, vec3(1.0, 0.2, 0.6) * max(day, 0.35), pin * 0.6);
     }
     gl_FragColor = vec4(colour, 1.0);
     #include <tonemapping_fragment>
@@ -628,7 +828,9 @@ export const create = (THREE, options) => {
     const root = options.wwwroot !== undefined ? options.wwwroot : page;
     const uniforms = (base, grid) => ({uMap: {value: null}, uHasMap: {value: 0}, uSun: {value: new THREE.Vector3(1, 0, 0)},
         uAxis: {value: new THREE.Vector3(...AXIS)}, uBase: {value: new THREE.Color(base)}, uMode: {value: 0},
-        uGrid: {value: grid}, uDecl: {value: 0}, uDist: {value: 1}, uPin: {value: PIN[0]}, uTop: {value: HEAT_TOP}});
+        uGrid: {value: grid}, uDecl: {value: 0}, uDist: {value: 1}, uPin: {value: PIN[0]}, uTop: {value: HEAT_TOP},
+        uEclipse: {value: grid ? 1 : 2}, uMoonDir: {value: new THREE.Vector3(1, 0, 0)},
+        uSunDir: {value: new THREE.Vector3(-1, 0, 0)}});
     const mapOnto = (material, file) => {
         if (typeof document === 'undefined') {
             return;
@@ -688,6 +890,20 @@ export const create = (THREE, options) => {
     const moon = new THREE.Mesh(keep(new THREE.SphereGeometry(SIZES.moon, 48, 24)), moonMaterial);
     moon.name = 'vrroomsim-orrery-moon';
     holder.add(moon);
+    // A ring round the Moon in the view watching it from the Earth: where to look (a headset does not turn the head).
+    const ring = new THREE.Mesh(keep(new THREE.RingGeometry(SIZES.moon * 1.45, SIZES.moon * 1.6, 48)),
+        keep(new THREE.MeshBasicMaterial({color: 0xffd54a, transparent: true, opacity: 0.85, depthWrite: false})));
+    ring.name = 'vrroomsim-orrery-moonring';
+    ring.raycast = () => null;
+    ring.visible = false;
+    const ringEyes = new THREE.Vector3();
+    ring.onBeforeRender = (renderer, scene, camera) => {
+        const xr = renderer.xr && renderer.xr.isPresenting ? renderer.xr.getCamera() : null;
+        (xr || camera).getWorldPosition(ringEyes);
+        ring.lookAt(ringEyes);
+        ring.updateMatrixWorld(true);
+    };
+    holder.add(ring);
     // Labels: each viewer's own copy faces their own eyes straight on and upright (no roll, even with a tilted head),
     // and grows with distance so it stays readable from across the room; nothing about it is sent.
     const eyes = new THREE.Vector3();
@@ -702,10 +918,12 @@ export const create = (THREE, options) => {
      * @param {number} width Metres at scale 1 (its height follows the canvas's shape).
      * @param {number[]} pixels The canvas's [width, height].
      * @param {THREE.Vector3} anchor Where it hangs, in the exhibit's frame.
-     * @param {number} lift How far above the anchor its centre sits, in label heights (negative: below).
+     * @param {Object} place {lift: how far above the anchor its centre sits, in label heights (negative: below);
+     *     clear: a radius (m) round the anchor to keep clear, putting the label beside it on the side away from away;
+     *     away: a point in the exhibit's frame (the Sun) the label keeps to the other side of}
      * @returns {Object|null} {mesh, canvas, texture}, null without a page.
      */
-    const makeLabel = (name, width, pixels, anchor, lift) => {
+    const makeLabel = (name, width, pixels, anchor, place) => {
         if (typeof document === 'undefined') {
             return null;
         }
@@ -726,7 +944,18 @@ export const create = (THREE, options) => {
             here.copy(anchor).applyMatrix4(mesh.parent.matrixWorld);
             const scale = clamp(Math.max(0.01, eyes.distanceTo(here)) / 5, 0.45, 4);
             // Off the anchor by its own height, so a big label does not cover what it names.
-            here.copy(anchor).setY(anchor.y + lift * height * scale);
+            here.copy(anchor).setY(anchor.y + (place.lift || 0) * height * scale);
+            if (place.clear) {
+                // Beside what it names, on the side away from the Sun as this viewer sees it (up-left or up-right), so it
+                // covers neither.
+                const world = here.clone().applyMatrix4(mesh.parent.matrixWorld);
+                const right = new THREE.Vector3().crossVectors(worldUp, eyes.clone().sub(world)).normalize();
+                const awayAt = place.away.clone().applyMatrix4(mesh.parent.matrixWorld).sub(world);
+                const sign = awayAt.dot(right) > 0 ? -1 : 1;
+                const parentInverse = new THREE.Matrix4().copy(mesh.parent.matrixWorld).invert();
+                here.add(right.multiplyScalar(sign).transformDirection(parentInverse)
+                    .multiplyScalar(place.clear + width * scale / 2 + 0.05));
+            }
             mesh.position.copy(here);
             here.applyMatrix4(mesh.parent.matrixWorld);
             const toEyes = eyes.clone().sub(here).normalize();
@@ -753,27 +982,33 @@ export const create = (THREE, options) => {
     };
     // The label over the Earth: the date and each hemisphere's season.
     const labelAt = new THREE.Vector3();
-    const earthLabel = makeLabel('vrroomsim-orrery-label', 1.6, [512, 160], labelAt, 0.5);
+    const earthLabel = makeLabel('vrroomsim-orrery-label', 1.6, [512, 160], labelAt,
+        {lift: 0.5, clear: SIZES.earth, away: new THREE.Vector3(0, 0, 0)});
     const label = earthLabel ? earthLabel.mesh : null;
     const canvas = earthLabel ? earthLabel.canvas : null;
     const texture = earthLabel ? earthLabel.texture : null;
     // Polaris's name, under the star on the room's sky (about 19 m out along its direction: the axis plus its 0.74°).
     const polarisAt = new THREE.Vector3(...POLARIS).multiplyScalar(19);
-    const polaris = makeLabel('vrroomsim-orrery-polaris', 1.6, [512, 160], polarisAt, -0.9);
+    const polaris = makeLabel('vrroomsim-orrery-polaris', 2.6, [512, 240], polarisAt, {lift: -0.75});
     const drawPolaris = () => {
         if (!polaris) {
             return;
         }
         const ctx = polaris.canvas.getContext('2d');
-        panel(ctx, 512, 160);
-        ctx.font = 'bold 50px sans-serif';
-        ctx.fillText(words.polaris, 256, 14, 492);
-        ctx.font = '30px sans-serif';
-        ctx.fillText(words.polarisnote, 256, 88, 492);
+        panel(ctx, 512, 240);
+        ctx.font = 'bold 64px sans-serif';
+        ctx.fillText(words.polaris, 256, 12, 492);
+        // The note on two lines, large enough to read from the room's start.
+        const note = String(words.polarisnote);
+        const cut = note.indexOf(': ');
+        const lines = cut > 0 ? [note.slice(0, cut + 1), note.slice(cut + 2)] : [note];
+        ctx.font = '40px sans-serif';
+        lines.forEach((line, i) => ctx.fillText(line, 256, 98 + i * 66, 492));
         polaris.texture.needsUpdate = true;
     };
     const words = Object.assign({spring: 'Spring', summer: 'Summer', autumn: 'Autumn', winter: 'Winter', north: 'North',
-        south: 'South', yeartime: '12:00 UTC (spin paused)', polaris: 'Polaris',
+        south: 'South', yearnoon: 'Pin at noon',
+        yearmidnight: 'Pin at midnight', polaris: 'Polaris',
         polarisnote: 'The North Star: the Earth\'s axis points here'}, options.strings || {});
     drawPolaris();
     const lang = options.lang || (typeof document !== 'undefined' && document.documentElement.lang) || 'en';
@@ -787,7 +1022,8 @@ export const create = (THREE, options) => {
     let drawnLabel = '';
     // The words in the user's language, when the page has Moodle's string loader (not in the node tests).
     if (!options.strings && typeof window !== 'undefined' && typeof window.require === 'function') {
-        const keys = ['spring', 'summer', 'autumn', 'winter', 'north', 'south', 'yeartime', 'polaris', 'polarisnote'];
+        const keys = ['spring', 'summer', 'autumn', 'winter', 'north', 'south', 'yearnoon', 'yearmidnight', 'polaris',
+            'polarisnote'];
         window.require(['core/str'], (str) => {
             str.getStrings(keys.map((key) => ({key: `label_${key}`, component: 'vrroomsim_orrery'}))).then((list) => {
                 const more = {};
@@ -814,11 +1050,11 @@ export const create = (THREE, options) => {
         draw(acc, values) {
             const v = clampValues(values);
             const d = dayOf(acc, values);
-            const t = spinDayOf(acc, values);
+            const turn = spinOf(acc, values);
             const at = orbitAt(d);
             const e = earthAt(at);
             earth.position.set(e[0], e[1], e[2]);
-            basis(earth, earthBasis(t));
+            basis(earth, earthBasis(d, turn));
             tilt.position.copy(earth.position);
             // The pin in the map's own frame (longitude 0 on x, 90° E on −z), standing up from the ground.
             const phi = v[3] * RAD;
@@ -827,7 +1063,7 @@ export const create = (THREE, options) => {
             pin.position.copy(local).multiplyScalar(SIZES.earth);
             pin.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), local);
             // Its shadow on the ground: away from the Sun, the stick's height over the tangent of the Sun's height.
-            const n = new THREE.Vector3(...surfacePoint(v[3], v[5], t));
+            const n = new THREE.Vector3(...surfacePoint(v[3], v[5], d, turn));
             const s = new THREE.Vector3(-e[0], -e[1], -e[2]).normalize();
             const up = s.dot(n);
             shadow.visible = up > 0.02;
@@ -857,14 +1093,22 @@ export const create = (THREE, options) => {
             u.uDist.value = at.distance;
             u.uPin.value = v[3];
             const m = moonAt(d);
+            // The eclipses' directions, from the Earth's centre, in the world.
+            const moonDir = new THREE.Vector3(...m).transformDirection(holder.matrixWorld);
+            [earthMaterial, moonMaterial].forEach((material) => {
+                material.uniforms.uMoonDir.value.copy(moonDir);
+                material.uniforms.uSunDir.value.copy(sunDir);
+            });
             moon.position.set(e[0] + SIZES.moonOrbit * m[0], e[1] + SIZES.moonOrbit * m[1], e[2] + SIZES.moonOrbit * m[2]);
             basis(moon, moonBasis(d));
             moon.visible = v[2] === 1;
+            ring.position.copy(moon.position);
+            ring.visible = moon.visible && v[6] === FOLLOW.watchMoon;
             const toSun = new THREE.Vector3(-moon.position.x, -moon.position.y, -moon.position.z).normalize()
                 .transformDirection(holder.matrixWorld);
             moonMaterial.uniforms.uSun.value.copy(toSun);
             if (label) {
-                labelAt.set(e[0], e[1] + SIZES.earth + 0.3, e[2]);
+                labelAt.set(e[0], e[1] + SIZES.earth * 0.6, e[2]);
                 label.position.copy(labelAt);
                 const seasons = seasonsAt(at.longitude);
                 const text = [dateText(d), `${words.north}: ${words[seasons[0]]}`, `${words.south}: ${words[seasons[1]]}`];
@@ -887,16 +1131,21 @@ export const create = (THREE, options) => {
          *
          * @param {number[]} acc The accumulators now.
          * @param {number[]} values The values.
-         * @returns {Object} {date, time, seasonnorth, seasonsouth, distance, noonheight, daylight, insolation, sunnow}
+         * @returns {Object} {date, time, seasonnorth, seasonsouth, distance, noonheight, daylight, insolation, sunnow,
+         *     moonage}
          */
         outputs(acc, values) {
             const r = readings(acc, values);
+            const v = clampValues(values);
             const hh = String(Math.floor(r.minutes / 60)).padStart(2, '0');
             const mm = String(r.minutes % 60).padStart(2, '0');
-            const time = clampValues(values)[1] === 1 ? `${hh}:${mm} UTC` : words.yeartime;
+            let time = `${hh}:${mm} UTC`;
+            if (v[1] === VIEW.year) {
+                time = v[7] === 1 ? words.yearmidnight : words.yearnoon;
+            }
             return {date: dateText(r.day), time: time, seasonnorth: words[r.seasons[0]], seasonsouth: words[r.seasons[1]],
                 distance: r.distance, noonheight: r.noonheight, daylight: r.daylight, insolation: r.insolation,
-                sunnow: r.sunnow};
+                sunnow: r.sunnow, moonage: r.moonage};
         },
 
         /**

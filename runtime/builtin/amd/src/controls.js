@@ -88,6 +88,16 @@ const PITCH = 80 * Math.PI / 180;
 /** Tilting speed of the up and down keys when walking is off, in radians per second. */
 const TILT = 1.2;
 
+/** An orbiting carry's nearest and furthest distance from what is ridden (m). */
+const ORBIT_NEAR = 0.8;
+const ORBIT_FAR = 12;
+
+/** An orbiting carry's distance change per wheel pixel (multiplied by exp(deltaY · ORBIT_WHEEL)). */
+const ORBIT_WHEEL = 0.0015;
+
+/** An orbiting carry's distance change per second while a forward key is held (multiplied by exp(−rate · s)). */
+const ORBIT_RATE = 0.9;
+
 /** Zoom factor per wheel pixel (the field of view is multiplied by exp(deltaY · WHEEL)). */
 const WHEEL = 0.0015;
 
@@ -460,8 +470,40 @@ export const attach = (camera, canvas, options = {}) => {
     let showny = 0;
     // Movement state, the states allowed, the touch up/down input and a running settle after flight.
     let movement = 'walk';
-    // Carried by an exhibit's follow view (contract C3): placed each frame, no collision, floor or keep-out meanwhile.
+    // Carried by an exhibit's follow view (contract C3): placed each frame, no collision, floor or keep-out meanwhile;
+    // carriedTurn: the whole turn of the view while carried with an up of its own (screens only), else null.
     let carried = false;
+    let carriedTurn = null;
+    // The orbit: while carried round a moving thing on a screen, {anchor: [x, y, z], distance}: the visitor's drag and
+    // turn keys aim the view, the eyes stay at distance from the anchor on the far side of the look (else null).
+    let orbit = null;
+
+    /**
+     * Put the eyes on the orbit: distance back from the anchor along the view (yaw and pitch).
+     */
+    const placeOrbit = () => {
+        const cp = Math.cos(pitch);
+        const ahead = [-Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp];
+        const a = orbit.anchor;
+        position.set(a[0] - ahead[0] * orbit.distance, a[1] - ahead[1] * orbit.distance - eye,
+            a[2] - ahead[2] * orbit.distance);
+        showny = position.y;
+    };
+
+    /**
+     * Nearer or further on the orbit (the wheel, a pinch, the forward keys).
+     *
+     * @param {number} factor The distance is multiplied by it.
+     * @returns {boolean} Whether an orbit took it.
+     */
+    const orbitZoom = (factor) => {
+        if (!carried || !orbit || !(factor > 0)) {
+            return false;
+        }
+        orbit.distance = Math.max(ORBIT_NEAR, Math.min(ORBIT_FAR, orbit.distance * factor));
+        placeOrbit();
+        return true;
+    };
     let allowed = MOVEMENTS.slice();
     // Whether the activity allows running (setAllowedPaces).
     let runallowed = true;
@@ -2325,13 +2367,19 @@ export const attach = (camera, canvas, options = {}) => {
         }
         if (rig) {
             rig.position.set(position.x + ox, showny, position.z + oz);
-            rig.rotation.set(0, yaw, 0);
+            rig.rotation.set(0, carriedTurn ? 0 : yaw, 0);
             camera.position.set(0, eye, 0);
             camera.rotation.set(pitch, 0, 0, 'YXZ');
+            if (carriedTurn) {
+                camera.quaternion.copy(carriedTurn);
+            }
             rig.updateMatrixWorld(true);
         } else {
             camera.position.set(position.x + ox, showny + eye, position.z + oz);
             camera.rotation.set(pitch, yaw, 0, 'YXZ');
+            if (carriedTurn) {
+                camera.quaternion.copy(carriedTurn);
+            }
             camera.updateMatrixWorld(true);
         }
     };
@@ -2700,20 +2748,26 @@ export const attach = (camera, canvas, options = {}) => {
         }
         canvas.focus({preventScroll: true});
     });
+    /**
+     * One move of a two-finger pinch: fingers apart (a longer distance) zoom in, a narrower view, or nearer on an orbit.
+     */
+    const pinchMove = () => {
+        if (touches.size < 2 || !enabled) {
+            return;
+        }
+        const [a, b] = Array.from(touches.values());
+        const distance = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+        if (!orbitZoom(pinch.distance / distance) && options.onZoom) {
+            options.onZoom(pinch.distance / distance);
+        }
+        pinch.distance = distance;
+    };
     listen(canvas, 'pointermove', (e) => {
         if (touches.has(e.pointerId)) {
             touches.set(e.pointerId, {x: e.clientX, y: e.clientY});
         }
         if (pinch) {
-            if (touches.size >= 2 && enabled) {
-                const [a, b] = Array.from(touches.values());
-                const distance = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
-                if (options.onZoom) {
-                    // Fingers apart (a longer distance) zoom in: a narrower view.
-                    options.onZoom(pinch.distance / distance);
-                }
-                pinch.distance = distance;
-            }
+            pinchMove();
             return;
         }
         if (!drag && e.pointerType !== 'touch') {
@@ -2793,6 +2847,10 @@ export const attach = (camera, canvas, options = {}) => {
     // The wheel holds a carried thing nearer or further (options.onWheel); it zooms while walking is off (it scrolls
     // the page otherwise).
     listen(canvas, 'wheel', (e) => {
+        if (enabled && orbitZoom(Math.exp(Math.max(-200, Math.min(200, Number(e.deltaY) || 0)) * ORBIT_WHEEL))) {
+            e.preventDefault();
+            return;
+        }
         if (enabled && typeof options.onWheel === 'function' && options.onWheel(e)) {
             e.preventDefault();
             return;
@@ -2976,6 +3034,13 @@ export const attach = (camera, canvas, options = {}) => {
             const step = Math.min(0.1, Math.max(0, dt));
             tick(step);
             if (carried) {
+                if (orbit) {
+                    // Riding along: the turn keys turn the view round, the forward keys come nearer or go further.
+                    const input = readKeys();
+                    turnBy(input.turn, step);
+                    orbitZoom(Math.exp(-ORBIT_RATE * input.forward * step));
+                    placeOrbit();
+                }
                 apply();
                 return;
             }
@@ -3478,23 +3543,41 @@ export const attach = (camera, canvas, options = {}) => {
          * Be carried by an exhibit's follow view (build sheet contract C3), or handed back.
          *
          * While carried the eyes are put at position each frame with no collision, floor or keep-out, and on a screen
-         * turned to look at look (in a headset look is null: the visitor's own head turns the view). carry(null) hands
-         * back where the carry left off: flying where flight is allowed (always in a fly-only room), else settled onto
-         * the floor below; keep-out applies again from the next frame.
+         * turned to look at look (in a headset look is null: the visitor's own head turns the view); with up as well
+         * (screens only), the view's up is that direction (a horizon kept level on a globe). carry(null) hands back
+         * where the carry left off, the view upright again: flying where flight is allowed (always in a fly-only room),
+         * else settled onto the floor below; keep-out applies again from the next frame.
+         * With opts.orbit (an anchor [x, y, z], screens only) the visitor rides round it: the first such call starts
+         * from at, facing look; after that the drag and turn keys aim the view, the wheel, a pinch and W/S set the
+         * distance (ORBIT_NEAR to ORBIT_FAR), and the eyes stay that far back from the anchor along the view, at and
+         * look ignored.
          *
          * @param {number[]|null} at The eyes' place [x, y, z] in the world, or null to hand back.
          * @param {number[]|null} look A point to look at, or null to keep the look.
+         * @param {number[]|null} up The view's up (a direction in the world), or null for the room's.
+         * @param {Object|null} opts {orbit: [x, y, z]} or null.
          */
-        carry(at, look) {
+        carry(at, look, up, opts) {
+            const anchor = opts && Array.isArray(opts.orbit) ? opts.orbit.map((c) => Number(c) || 0) : null;
             if (!at) {
+                orbit = null;
                 if (carried) {
                     carried = false;
+                    carriedTurn = null;
                     if (setMovement('fly') === 'walk') {
                         land();
                     }
                 }
                 return;
             }
+            if (anchor && orbit && carried) {
+                orbit.anchor = anchor;
+                carriedTurn = null;
+                placeOrbit();
+                apply();
+                return;
+            }
+            orbit = null;
             carried = true;
             route = null;
             turning = null;
@@ -3510,6 +3593,18 @@ export const attach = (camera, canvas, options = {}) => {
                     yaw = flat > 1e-6 ? Math.atan2(-dx, -dz) : yaw;
                     pitch = locky ? 0 : Math.max(-pitchlimit, Math.min(pitchlimit, Math.atan2(dy, flat)));
                 }
+            }
+            carriedTurn = null;
+            if (look && up) {
+                const m = new THREE.Matrix4().lookAt(new THREE.Vector3(at[0], at[1], at[2]),
+                    new THREE.Vector3(look[0], look[1], look[2]), new THREE.Vector3(up[0], up[1], up[2]).normalize());
+                carriedTurn = new THREE.Quaternion().setFromRotationMatrix(m);
+            }
+            if (anchor) {
+                // Start riding round the anchor from here, facing as asked.
+                const d = Math.hypot(at[0] - anchor[0], at[1] - anchor[1], at[2] - anchor[2]);
+                orbit = {anchor: anchor, distance: Math.max(ORBIT_NEAR, Math.min(ORBIT_FAR, d))};
+                carriedTurn = null;
             }
             apply();
         },

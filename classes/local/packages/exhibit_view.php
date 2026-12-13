@@ -35,6 +35,9 @@ final class exhibit_view {
     /** @var float The clock's loop (s) of an exhibit with a simulation and no clip: an hour (the live record's phase cap). */
     public const SIM_LOOP = 3600.0;
 
+    /** @var float[] A simulation's speeds: a quarter to four times. */
+    public const SIM_SPEEDS = [0.25, 0.5, 1, 2, 4];
+
     /**
      * The exhibit package an item names, when the activity may use it: its own copy, or (until the room is saved,
      * which pins it) one of the site library.
@@ -75,7 +78,8 @@ final class exhibit_view {
         if ($sim && !$time) {
             // A simulation runs on the exhibit's clock even with no clip: an hour's loop, played, paused and sped up as
             // a clip is (the time controls and the shared record are the same).
-            $time = ['clips' => [], 'loop' => self::SIM_LOOP, 'unit' => '', 'speeds' => [0.25, 0.5, 1, 2], 'markers' => []];
+            $time = ['clips' => [], 'loop' => self::SIM_LOOP, 'unit' => '', 'speeds' => self::SIM_SPEEDS,
+                'markers' => []];
         }
         return [
             'key' => environment_registry::PACKAGE_PREFIX . $row->id,
@@ -156,7 +160,7 @@ final class exhibit_view {
             'library' => false,
             'layers' => [],
             'parts' => [],
-            'time' => ['clips' => [], 'loop' => self::SIM_LOOP, 'unit' => '', 'speeds' => [0.25, 0.5, 1, 2], 'markers' => []],
+            'time' => ['clips' => [], 'loop' => self::SIM_LOOP, 'unit' => '', 'speeds' => self::SIM_SPEEDS, 'markers' => []],
             'cut' => null,
             'explode' => null,
             'open' => [],

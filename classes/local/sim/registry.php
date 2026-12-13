@@ -142,7 +142,23 @@ final class registry {
                     }
                 }
             }
+            // Rows: a long choice split into groups shown one under another, each headed by the module's
+            // choicerow_<id>_<n> (values outside the limits dropped, empty rows left out).
+            if (!empty($param['choices']) && !empty($p['rows'])) {
+                $allowed = array_column($param['choices'], 'value');
+                $param['rows'] = [];
+                foreach (array_values($p['rows']) as $n => $values) {
+                    $values = array_values(array_filter(array_map('floatval', $values), fn($v) => in_array($v, $allowed)));
+                    if ($values) {
+                        $param['rows'][] = ['title' => get_string("choicerow_{$p['id']}_{$n}", $component),
+                            'values' => $values];
+                    }
+                }
+            }
             $param['local'] = !empty($p['local']);
+            // Where the panel shows it among the controls (the record keeps its own order): the module's order, else
+            // its place in the record.
+            $param['order'] = isset($p['order']) ? (int)$p['order'] : count($view['params'] ?? []);
             $view['params'][] = $param;
         }
         foreach ($module->outputs() as $o) {
