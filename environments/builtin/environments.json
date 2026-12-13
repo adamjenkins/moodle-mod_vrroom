@@ -763,6 +763,7 @@
       "roleplay": [
         {
           "name": "lectern_question",
+          "label": "roleplay_raked_lecture_hall_lectern_question_label",
           "a": {
             "position": [
               3.6,
@@ -4826,6 +4827,7 @@
       "roleplay": [
         {
           "name": "counter_order",
+          "label": "roleplay_cafe_bar_counter_order_label",
           "a": {
             "position": [
               2.75,
@@ -4855,6 +4857,7 @@
         },
         {
           "name": "table_conversation",
+          "label": "roleplay_cafe_bar_table_conversation_label",
           "a": {
             "position": [
               0.0,
@@ -4884,6 +4887,7 @@
         },
         {
           "name": "terrace_waiter",
+          "label": "roleplay_cafe_bar_terrace_waiter_label",
           "a": {
             "position": [
               2.6,
@@ -5681,6 +5685,7 @@
       "roleplay": [
         {
           "name": "watch_desk",
+          "label": "roleplay_fire_station_watch_desk_label",
           "a": {
             "position": [
               4.1,
@@ -5710,6 +5715,7 @@
         },
         {
           "name": "kit_lockers",
+          "label": "roleplay_fire_station_kit_lockers_label",
           "a": {
             "position": [
               4.4,
@@ -5739,6 +5745,7 @@
         },
         {
           "name": "crew_table",
+          "label": "roleplay_fire_station_crew_table_label",
           "a": {
             "position": [
               1.9,
@@ -5768,6 +5775,7 @@
         },
         {
           "name": "station_door",
+          "label": "roleplay_fire_station_station_door_label",
           "a": {
             "position": [
               -4.3,
@@ -6421,6 +6429,7 @@
       "roleplay": [
         {
           "name": "checkin",
+          "label": "roleplay_airport_checkin_label",
           "a": {
             "position": [
               -8.4,
@@ -6451,6 +6460,7 @@
         },
         {
           "name": "security",
+          "label": "roleplay_airport_security_label",
           "a": {
             "position": [
               3.8,
@@ -6480,6 +6490,7 @@
         },
         {
           "name": "gate",
+          "label": "roleplay_airport_gate_label",
           "a": {
             "position": [
               -8.0,
@@ -6509,6 +6520,7 @@
         },
         {
           "name": "cafe",
+          "label": "roleplay_airport_cafe_label",
           "a": {
             "position": [
               12.3,
@@ -8204,6 +8216,7 @@
       "roleplay": [
         {
           "name": "island",
+          "label": "roleplay_home_kitchen_island_label",
           "a": {
             "position": [
               -1.9,
@@ -8233,6 +8246,7 @@
         },
         {
           "name": "dining_table",
+          "label": "roleplay_home_kitchen_dining_table_label",
           "a": {
             "position": [
               -1.8,
@@ -8262,6 +8276,7 @@
         },
         {
           "name": "front_door",
+          "label": "roleplay_home_kitchen_front_door_label",
           "a": {
             "position": [
               3.1,
@@ -8291,6 +8306,7 @@
         },
         {
           "name": "garden_washing_line",
+          "label": "roleplay_home_kitchen_garden_washing_line_label",
           "a": {
             "position": [
               0.5,
@@ -8868,6 +8884,7 @@
       "roleplay": [
         {
           "name": "host_stand_booking",
+          "label": "roleplay_restaurant_host_stand_booking_label",
           "a": {
             "position": [
               -6.3,
@@ -8897,6 +8914,7 @@
         },
         {
           "name": "table_ordering",
+          "label": "roleplay_restaurant_table_ordering_label",
           "a": {
             "position": [
               -1.9,
@@ -8926,6 +8944,7 @@
         },
         {
           "name": "kitchen_pass",
+          "label": "roleplay_restaurant_kitchen_pass_label",
           "a": {
             "position": [
               2.5,
@@ -8955,6 +8974,7 @@
         },
         {
           "name": "terrace_table",
+          "label": "roleplay_restaurant_terrace_table_label",
           "a": {
             "position": [
               0.44999999999999996,
@@ -10005,6 +10025,7 @@
       "roleplay": [
         {
           "name": "reception_check_in",
+          "label": "roleplay_hotel_reception_check_in_label",
           "a": {
             "position": [
               -0.5,
@@ -10034,6 +10055,7 @@
         },
         {
           "name": "concierge_corner",
+          "label": "roleplay_hotel_concierge_corner_label",
           "a": {
             "position": [
               5.5,
@@ -10063,6 +10085,7 @@
         },
         {
           "name": "guest_room_door",
+          "label": "roleplay_hotel_guest_room_door_label",
           "a": {
             "position": [
               1.05,
@@ -10642,6 +10665,7 @@
       "roleplay": [
         {
           "name": "counter_parcel",
+          "label": "roleplay_post_office_counter_parcel_label",
           "a": {
             "position": [
               -4.2,
@@ -10671,6 +10695,7 @@
         },
         {
           "name": "counter_bank",
+          "label": "roleplay_post_office_counter_bank_label",
           "a": {
             "position": [
               -1.2,
@@ -10700,6 +10725,7 @@
         },
         {
           "name": "manager_desk",
+          "label": "roleplay_post_office_manager_desk_label",
           "a": {
             "position": [
               -3.6,
@@ -11319,6 +11345,7 @@
       "roleplay": [
         {
           "name": "camp_briefing",
+          "label": "roleplay_campsite_camp_briefing_label",
           "a": {
             "position": [
               0,
@@ -11348,6 +11375,7 @@
         },
         {
           "name": "ranger",
+          "label": "roleplay_campsite_ranger_label",
           "a": {
             "position": [
               -6.4,
@@ -11378,6 +11406,7 @@
         },
         {
           "name": "first_aid",
+          "label": "roleplay_campsite_first_aid_label",
           "a": {
             "position": [
               8,
@@ -11407,6 +11436,7 @@
         },
         {
           "name": "cooking",
+          "label": "roleplay_campsite_cooking_label",
           "a": {
             "position": [
               20.6,

@@ -25,8 +25,8 @@ namespace mod_vrroom\local\scene;
  * @package    mod_vrroom
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- * @covers     \mod_vrroom\local\scene\environment_registry
  */
+#[\PHPUnit\Framework\Attributes\CoversClass(environment_registry::class)]
 final class environment_file_revision_test extends \advanced_testcase {
     /**
      * A copy of the fixture pack in a request directory, safe to change.

@@ -1980,7 +1980,8 @@ final class environment_registry {
 
     /**
      * Check a room's role-play spots (any number), each a name, two placements a and b inside
-     * bounds and optional roles (exactly two, each a name and a prompt).
+     * bounds, an optional label (the pair's display name: text or a string key) and optional roles
+     * (exactly two, each a name and a prompt).
      *
      * @param array $room manifest room
      * @param string[] $errors errors, appended to
@@ -2004,6 +2005,9 @@ final class environment_registry {
             }
             if (!is_string($spot['name'] ?? null) || preg_match(self::ROLEPLAY_NAME_PATTERN, $spot['name']) !== 1) {
                 $errors[] = "roleplay[{$i}].name must match " . self::ROLEPLAY_NAME_PATTERN;
+            }
+            if (array_key_exists('label', $spot) && !$istext($spot['label'])) {
+                $errors[] = "roleplay[{$i}].label must be text or a string key";
             }
             foreach (['a', 'b'] as $side) {
                 if (!self::is_placement($spot[$side] ?? null)) {
@@ -2188,12 +2192,14 @@ final class environment_registry {
     /**
      * The role-play spots a definition carries, role names and prompts as display text.
      *
-     * A role's name or prompt that is a string key of the pack (mod_vrroom for the bundled rooms, then
-     * mod_vrroom for any pack) is replaced by the string; anything else is shown as written.
+     * A pair's label (its display name, 2026-12-13) and a role's name or prompt that is a string key of the pack
+     * (mod_vrroom for the bundled rooms, then mod_vrroom for any pack) is replaced by the string; anything else is
+     * shown as written. A pair without a label has no 'label' key.
      *
      * @param string $pack pack name
      * @param array $raw manifest room (already checked)
-     * @return array list of ['name' => string, 'a' => placement, 'b' => placement, 'roles' => list of ['name', 'prompt']]
+     * @return array list of ['name' => string, 'label' => string if given, 'a' => placement, 'b' => placement,
+     *     'roles' => list of ['name', 'prompt']]
      */
     private static function def_roleplay(string $pack, array $raw): array {
         $spots = [];
@@ -2206,6 +2212,9 @@ final class environment_registry {
                     'staff' => !empty($spot['b']['staff'])],
                 'roles' => [],
             ];
+            if (isset($spot['label'])) {
+                $entry['label'] = self::display_text($pack, $spot['label']);
+            }
             foreach ($spot['roles'] ?? [] as $role) {
                 $entry['roles'][] = [
                     'name' => self::display_text($pack, $role['name']),
