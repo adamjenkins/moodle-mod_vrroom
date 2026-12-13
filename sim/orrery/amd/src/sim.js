@@ -118,6 +118,9 @@ export const EPOCH_DAYS = 9496.5;
 /** @var {Object} Sizes (m) in the room: not to scale (the activity's description says so). */
 export const SIZES = {sun: 1.0, earth: 0.5, orbit: 14, moon: 0.135, moonOrbit: 2.5};
 
+/** @var {number} How far the Sun's glow and corona reach (Sun radii): past the Moon's disc as the walking eye sees it. */
+export const CORONA = 3;
+
 /** @var {number[]} The Earth's axis in the room (towards Polaris): (0, cos ε, −sin ε). */
 const RAD = Math.PI / 180;
 export const AXIS = [0, Math.cos(OBLIQUITY * RAD), -Math.sin(OBLIQUITY * RAD)];
@@ -163,14 +166,15 @@ export const PIN = [35.7, 139.7];
  * The values clamped to their ranges and choices.
  *
  * @param {number[]} values [day, view, moon, latitude, heat, longitude, follow, yearspin] (the last three added in
- *     2026-12: an older record without them gets Tokyo's longitude, free flight and the true spin)
+ *     2026-12: an older record without them gets Tokyo's longitude, riding with the Earth and the true spin)
  * @returns {number[]}
  */
 export const clampValues = (values) => {
     const v = (i, d) => (Number.isFinite(Number(values[i])) ? Number(values[i]) : d);
     return [clamp(Math.round(v(0, 1)), 1, 365), clamp(Math.round(v(1, 0)), 0, 2), v(2, 1) >= 0.5 ? 1 : 0,
         clamp(v(3, PIN[0]), -90, 90), clamp(Math.round(v(4, 2)), 0, 2), clamp(v(5, PIN[1]), -180, 180),
-        clamp(Math.round(v(6, 0)), 0, 5), clamp(Math.round(v(7, 0)), 0, 2)];
+        clamp(Math.round(v(6, FOLLOW.rideEarth)), 0, 5),
+        clamp(Math.round(v(7, 0)), 0, 2)];
 };
 
 /**
@@ -276,6 +280,25 @@ export const shownSpin = (acc, values) => {
 
 /** @var {number} The Earth's turns in a solar day (sidereal turns: 366.2564 a year of 365.2564 days). */
 export const TURNS_PER_DAY = 360.98564736629 / 360;
+
+/** @var {number} The room's floor grid is whole within this distance across the floor from the viewer (m). */
+export const GRID_NEAR = 4;
+
+/** @var {number} The room's floor grid is gone beyond this distance across the floor from the viewer (m). */
+export const GRID_FAR = 11;
+
+/** @var {number} The pieces of the pin's shadow along the curved ground. */
+const SHADOW_STEPS = 16;
+
+/**
+ * The pin's shadow's length along the ground (m): the stick's height (0.07 m) over the tangent of the Sun's height, at
+ * most half the globe's radius, so a low Sun casts a long shadow that stays on the globe's near side.
+ *
+ * @param {number} up The sine of the Sun's height.
+ * @returns {number}
+ */
+export const shadowLength = (up) => (up > 0 ? Math.min(SIZES.earth * 0.5,
+    0.07 * Math.sqrt(Math.max(0, 1 - up * up)) / up) : 0);
 
 /** @var {number} A spin of more than this in a frame (radians, 20°) hides the pin's stick, which would only flicker. */
 export const FAST = 20 * RAD;
@@ -857,16 +880,37 @@ export const create = (THREE, options) => {
         disposables.push(thing);
         return thing;
     };
-    // The Sun: bright, unlit, with a soft halo.
+    // The Sun: bright, unlit, with its glow and corona: a pearly light fading out to three times its radius, always facing
+    // the viewer. Drawn behind anything nearer (the Moon at an eclipse hides the Sun's face and the corona shows round it).
     const sun = new THREE.Mesh(keep(new THREE.SphereGeometry(SIZES.sun, 48, 24)),
         keep(new THREE.MeshBasicMaterial({color: 0xffd36b})));
     sun.name = 'vrroomsim-orrery-sun';
-    const halo = new THREE.Mesh(keep(new THREE.SphereGeometry(SIZES.sun * 1.35, 32, 16)),
-        keep(new THREE.MeshBasicMaterial({color: 0xffb347, transparent: true, opacity: 0.18, side: THREE.BackSide,
-            depthWrite: false})));
-    halo.name = 'vrroomsim-orrery-halo';
-    halo.raycast = () => null;
-    holder.add(sun, halo);
+    holder.add(sun);
+    if (typeof document !== 'undefined') {
+        const glow = document.createElement('canvas');
+        glow.width = 256;
+        glow.height = 256;
+        const g = glow.getContext('2d');
+        // Radii as fractions of the sprite's half width, which is CORONA Sun radii.
+        const ring = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+        const at = (k) => k / CORONA;
+        ring.addColorStop(0, 'rgba(255, 250, 235, 1)');
+        ring.addColorStop(at(1), 'rgba(255, 246, 225, 1)');
+        ring.addColorStop(at(1.15), 'rgba(255, 238, 205, 0.85)');
+        ring.addColorStop(at(1.5), 'rgba(255, 226, 180, 0.42)');
+        ring.addColorStop(at(2.1), 'rgba(255, 210, 160, 0.14)');
+        ring.addColorStop(1, 'rgba(255, 200, 150, 0)');
+        g.fillStyle = ring;
+        g.fillRect(0, 0, 256, 256);
+        const map = keep(new THREE.CanvasTexture(glow));
+        map.colorSpace = THREE.SRGBColorSpace;
+        const corona = new THREE.Sprite(keep(new THREE.SpriteMaterial({map: map, transparent: true, depthWrite: false,
+            blending: THREE.AdditiveBlending})));
+        corona.name = 'vrroomsim-orrery-corona';
+        corona.scale.setScalar(2 * CORONA * SIZES.sun);
+        corona.raycast = () => null;
+        holder.add(corona);
+    }
     // The Earth's orbit: the real oval, faint.
     const points = [];
     for (let i = 0; i <= 256; i++) {
@@ -929,15 +973,27 @@ export const create = (THREE, options) => {
     const STICK = 0.07;
     const pin = new THREE.Group();
     pin.name = 'vrroomsim-orrery-pin';
-    const stick = new THREE.Mesh(keep(new THREE.CylinderGeometry(0.004, 0.004, STICK, 8)),
+    // Thin: 2 mm across, so from the pin's view (20 cm away) it is a line, not a post.
+    const stick = new THREE.Mesh(keep(new THREE.CylinderGeometry(0.001, 0.001, STICK, 8)),
         keep(new THREE.MeshBasicMaterial({color: 0xff3399})));
     stick.position.y = STICK / 2;
-    const knob = new THREE.Mesh(keep(new THREE.SphereGeometry(0.009, 10, 6)), keep(new THREE.MeshBasicMaterial({color: 0xff3399})));
+    const knob = new THREE.Mesh(keep(new THREE.SphereGeometry(0.003, 10, 6)), keep(new THREE.MeshBasicMaterial({color: 0xff3399})));
     knob.position.y = STICK;
     pin.add(stick, knob);
     earth.add(pin);
-    const shadow = new THREE.Mesh(keep(new THREE.BoxGeometry(1, 0.001, 1)),
-        keep(new THREE.MeshBasicMaterial({color: 0x000000, transparent: true, opacity: 0.75, depthWrite: false})));
+    // The shadow: a dark strip lying on the curved ground (SHADOW_STEPS pieces along it, 4 mm wide), from the stick's
+    // foot away from the Sun.
+    const shadowPoints = new Float32Array((SHADOW_STEPS + 1) * 2 * 3);
+    const shadowGeometry = keep(new THREE.BufferGeometry());
+    shadowGeometry.setAttribute('position', new THREE.BufferAttribute(shadowPoints, 3));
+    const strip = [];
+    for (let i = 0; i < SHADOW_STEPS; i++) {
+        strip.push(2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 1, 2 * i + 3, 2 * i + 2);
+    }
+    shadowGeometry.setIndex(strip);
+    const shadow = new THREE.Mesh(shadowGeometry, keep(new THREE.MeshBasicMaterial({color: 0x050505, transparent: true,
+        opacity: 0.85, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2})));
+    shadow.frustumCulled = false;
     shadow.name = 'vrroomsim-orrery-shadow';
     shadow.raycast = () => null;
     holder.add(shadow);
@@ -967,6 +1023,8 @@ export const create = (THREE, options) => {
     const eyes = new THREE.Vector3();
     const here = new THREE.Vector3();
     const worldUp = new THREE.Vector3(0, 1, 0);
+    const viewUp = new THREE.Vector3(0, 1, 0);
+    const viewTurn = new THREE.Quaternion();
     const facing = new THREE.Matrix4();
     const parentTurn = new THREE.Quaternion();
     /**
@@ -998,6 +1056,14 @@ export const create = (THREE, options) => {
         mesh.onBeforeRender = (renderer, scene, camera) => {
             const xr = renderer.xr && renderer.xr.isPresenting ? renderer.xr.getCamera() : null;
             (xr || camera).getWorldPosition(eyes);
+            // Upright as the viewer sees it: the screen's up (a ride or the pin turns the view's up away from the
+            // room's); in a headset the room's up.
+            if (xr) {
+                viewUp.copy(worldUp);
+            } else {
+                camera.getWorldQuaternion(viewTurn);
+                viewUp.set(0, 1, 0).applyQuaternion(viewTurn);
+            }
             mesh.parent.updateWorldMatrix(true, false);
             here.copy(anchor).applyMatrix4(mesh.parent.matrixWorld);
             const scale = clamp(Math.max(0.01, eyes.distanceTo(here)) / 5, 0.45, 4);
@@ -1007,7 +1073,7 @@ export const create = (THREE, options) => {
                 // Beside what it names, on the side away from the Sun as this viewer sees it (up-left or up-right), so it
                 // covers neither.
                 const world = here.clone().applyMatrix4(mesh.parent.matrixWorld);
-                const right = new THREE.Vector3().crossVectors(worldUp, eyes.clone().sub(world)).normalize();
+                const right = new THREE.Vector3().crossVectors(viewUp, eyes.clone().sub(world)).normalize();
                 const awayAt = place.away.clone().applyMatrix4(mesh.parent.matrixWorld).sub(world);
                 const sign = awayAt.dot(right) > 0 ? -1 : 1;
                 const parentInverse = new THREE.Matrix4().copy(mesh.parent.matrixWorld).invert();
@@ -1018,8 +1084,8 @@ export const create = (THREE, options) => {
             here.applyMatrix4(mesh.parent.matrixWorld);
             const toEyes = eyes.clone().sub(here).normalize();
             // Straight above or below: keep the last upright turn rather than spin about the view.
-            if (Math.abs(toEyes.dot(worldUp)) < 0.995) {
-                facing.lookAt(eyes, here, worldUp);
+            if (Math.abs(toEyes.dot(viewUp)) < 0.995) {
+                facing.lookAt(eyes, here, viewUp);
                 mesh.quaternion.setFromRotationMatrix(facing);
                 mesh.parent.getWorldQuaternion(parentTurn);
                 mesh.quaternion.premultiply(parentTurn.invert());
@@ -1098,6 +1164,57 @@ export const create = (THREE, options) => {
     const sunDir = new THREE.Vector3();
     const toWorld = new THREE.Vector3();
 
+    // The Space room's own floor grid and stars (contract C1, agreed with the room's builders 2026-12-13): the grid fades
+    // with the distance across the floor from the viewer (whole within GRID_NEAR, gone by GRID_FAR), so it never cuts
+    // across the sky round the poles; it is off where the view's up is not the room's (from the pin, watching the
+    // Moon). The stars are drawn round, not square. Looked for until the room has loaded; put back on dispose.
+    const room = {grid: null, points: [], looked: 0, saved: []};
+    const fadeGrid = (material) => {
+        room.saved.push({material, onBeforeCompile: material.onBeforeCompile, transparent: material.transparent,
+            depthWrite: material.depthWrite});
+        material.transparent = true;
+        material.depthWrite = false;
+        material.onBeforeCompile = (shader) => {
+            shader.vertexShader = shader.vertexShader.replace('void main() {', 'varying vec3 vGridAt;\nvoid main() {')
+                .replace('#include <project_vertex>',
+                    '#include <project_vertex>\nvGridAt = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+            shader.fragmentShader = shader.fragmentShader.replace('void main() {', 'varying vec3 vGridAt;\nvoid main() {')
+                .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a *= 1.0 - smoothstep('
+                    + `${GRID_NEAR.toFixed(1)}, ${GRID_FAR.toFixed(1)}, distance(vGridAt.xz, cameraPosition.xz));`);
+        };
+        material.needsUpdate = true;
+    };
+    const roundStars = (material) => {
+        room.saved.push({material, onBeforeCompile: material.onBeforeCompile});
+        material.onBeforeCompile = (shader) => {
+            shader.fragmentShader = shader.fragmentShader.replace('#include <clipping_planes_fragment>',
+                '#include <clipping_planes_fragment>\nif (dot(gl_PointCoord - 0.5, gl_PointCoord - 0.5) > 0.25) { discard; }');
+        };
+        material.needsUpdate = true;
+    };
+    const materialsOf = (node) => (Array.isArray(node.material) ? node.material : [node.material]);
+    const touchRoom = (v) => {
+        if (!room.grid && room.looked-- <= 0) {
+            room.looked = 60;
+            let top = holder;
+            while (top.parent) {
+                top = top.parent;
+            }
+            top.traverse((node) => {
+                if (node.name === 'floor-grid' && node.material && !room.grid) {
+                    room.grid = node;
+                    materialsOf(node).forEach(fadeGrid);
+                } else if (node.isPoints && node.material && !room.points.includes(node)) {
+                    room.points.push(node);
+                    materialsOf(node).forEach(roundStars);
+                }
+            });
+        }
+        if (room.grid) {
+            room.grid.visible = v[6] !== FOLLOW.pin && v[6] !== FOLLOW.watchMoon;
+        }
+    };
+
     return {
         /**
          * Place the bodies for these accumulators and values.
@@ -1107,6 +1224,7 @@ export const create = (THREE, options) => {
          */
         draw(acc, values) {
             const v = clampValues(values);
+            touchRoom(v);
             const d = dayOf(acc, values);
             const turn = shownSpin(acc, values);
             const at = orbitAt(d);
@@ -1138,16 +1256,26 @@ export const create = (THREE, options) => {
             shadow.visible = up > 0.02 && pin.visible;
             if (shadow.visible) {
                 const along = s.clone().addScaledVector(n, -up).multiplyScalar(-1);
-                const length = Math.min(0.35, STICK * Math.sqrt(Math.max(0, 1 - up * up)) / up);
+                const length = shadowLength(up);
                 if (along.lengthSq() < 1e-10) {
                     shadow.visible = false;
                 } else {
                     along.normalize();
-                    const side = new THREE.Vector3().crossVectors(along, n);
-                    shadow.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(along, n, side));
-                    shadow.scale.set(Math.max(length, 0.002), 1, 0.008);
-                    shadow.position.set(e[0], e[1], e[2]).addScaledVector(n, SIZES.earth + 0.0015)
-                        .addScaledVector(along, length / 2);
+                    const side = new THREE.Vector3().crossVectors(along, n).normalize();
+                    // Along the ground's great circle away from the Sun, 1.5 mm above it, 4 mm wide.
+                    const point = new THREE.Vector3();
+                    for (let i = 0; i <= SHADOW_STEPS; i++) {
+                        const a = length * i / SHADOW_STEPS / SIZES.earth;
+                        point.copy(n).multiplyScalar(Math.cos(a)).addScaledVector(along, Math.sin(a))
+                            .multiplyScalar(SIZES.earth + 0.0015);
+                        for (let k = 0; k < 2; k++) {
+                            const w = (k ? 1 : -1) * 0.002 * (1 - 0.4 * i / SHADOW_STEPS);
+                            shadowPoints[(2 * i + k) * 3] = e[0] + point.x + side.x * w;
+                            shadowPoints[(2 * i + k) * 3 + 1] = e[1] + point.y + side.y * w;
+                            shadowPoints[(2 * i + k) * 3 + 2] = e[2] + point.z + side.z * w;
+                        }
+                    }
+                    shadowGeometry.attributes.position.needsUpdate = true;
                 }
             }
             // The direction to the Sun from the Earth, in the world (the exhibit may be turned).
@@ -1243,6 +1371,13 @@ export const create = (THREE, options) => {
         dispose() {
             if (holder.parent) {
                 holder.parent.remove(holder);
+            }
+            room.saved.forEach(({material, ...was}) => {
+                Object.assign(material, was);
+                material.needsUpdate = true;
+            });
+            if (room.grid) {
+                room.grid.visible = true;
             }
             disposables.forEach((thing) => thing.dispose());
         },

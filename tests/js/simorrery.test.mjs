@@ -30,7 +30,7 @@ import {PARAMS, ACCUMULATORS, YEAR_SECONDS, DAY_SECONDS, YEAR_DAYS, OBLIQUITY, A
     accumulate, rebase, dayOf, orbitAt, dayAt, seasonsAt, moonAt, earthAt, readings, SIDEREAL_DAY, gmst, earthBasis,
     surfacePoint, sunHeight, subsolar, moonBasis, moonFacing, viewpointAt, spinOf, SIZES,
     POLARIS, VIEW, FOLLOW, SYNODIC_MONTH, SIDEREAL_MONTH, MONTH_SECONDS, moonAge, solarGap, lunarGap,
-    ECLIPSE, TURNS_PER_DAY, JUMP_DAYS, FAST, blurAngle, shownSpin} from '../../sim/orrery/amd/src/sim.js';
+    ECLIPSE, TURNS_PER_DAY, JUMP_DAYS, FAST, blurAngle, shownSpin, shadowLength, CORONA} from '../../sim/orrery/amd/src/sim.js';
 
 const near = (actual, expected, within, what) => assert.ok(Math.abs(actual - expected) <= within,
     `${what}: ${actual} is not within ${within} of ${expected}`);
@@ -152,7 +152,7 @@ test('The clock: a year a minute in the year view, a turn in 20 s in the day vie
     near(dayOf([YEAR_DAYS + 3, 0], year), 3, 1e-9, 'within one year');
     assert.deepEqual(rebase([40, 2.5], year, [172, 0, 1, 35.7, 2]), [0, 0]);
     assert.deepEqual(rebase([40, 2.5], year, [1, 1, 1, 35.7, 2]), [40, 2.5]);
-    assert.deepEqual(clampValues([0, 0.7, -1, 120, 9]), [1, 1, 0, 90, 2, 139.7, 0, 0]);
+    assert.deepEqual(clampValues([0, 0.7, -1, 120, 9]), [1, 1, 0, 90, 2, 139.7, FOLLOW.rideEarth, 0]);
     assert.deepEqual(clampValues([0, 0.7, -1, 120, 9, 200, 7, 0.6]), [1, 1, 0, 90, 2, 180, 5, 1]);
     assert.equal(clampValues([1, 2.2])[1], VIEW.month);
     // The month view: a synodic month a minute.
@@ -265,6 +265,7 @@ const RAD = Math.PI / 180;
 test('Year view, true spin (the default): 366.26 turns a year, smeared by the angle turned each frame', () => {
     const values = [1, VIEW.year, 1, 35.7, 2, 139.7, 0, 0];
     assert.equal(clampValues([1, VIEW.year])[7], 0, 'the true spin by default');
+    assert.equal(clampValues([1, VIEW.year])[6], FOLLOW.rideEarth, 'a fresh orrery opens riding with the Earth');
     // Play a whole year (a minute at 1x) in steps of 1/600 s and count the turns by the unwrapped spin.
     let acc = [0, 0];
     let last = spinOf(acc, values);
@@ -368,7 +369,7 @@ test('the Moon is tidally locked: the same face looks at the Earth all orbit, so
 test('follow views: carried beside the Earth, near the Sun, or at the pin; free flight carries nowhere', () => {
     const year = [172, 0, 1, 35.7, 2, 139.7];
     assert.equal(viewpointAt([0, 0], year.concat([0])), null);
-    assert.equal(viewpointAt([0, 0], year), null);
+    assert.equal(viewpointAt([0, 0], year).kind, FOLLOW.rideEarth, 'with no follow of its own it rides with the Earth');
     const e = earthAt(orbitAt(171));
     const ride = viewpointAt([0, 0], year.concat([1]));
     assert.equal(ride.kind, 1);
@@ -445,4 +446,30 @@ test('follow views: carried beside the Earth, near the Sun, or at the pin; free 
     assert.ok(angle(night.gaze, night.sun) > 90, 'at midnight it does not face the Sun');
     // Polaris is the axis's direction, within its 0.74° from the pole.
     near(angle(POLARIS, AXIS), 0.74, 0.1, 'Polaris and the pole');
+});
+
+test('From the pin: the stick\'s shadow is long when the Sun is low and short at noon, never off the globe\'s near side', () => {
+    const at = (degrees) => shadowLength(Math.sin(degrees * RAD));
+    near(at(30), 0.07 / Math.tan(30 * RAD), 1e-9, 'the stick over the tangent of the Sun\'s height');
+    near(at(77.4), 0.0156, 0.0005, 'short at Tokyo\'s June noon');
+    assert.ok(at(10) > 5 * at(60), 'long in the morning and evening');
+    near(at(3), SIZES.earth / 2, 1e-12, 'at most half the globe\'s radius');
+    assert.equal(shadowLength(-0.1), 0, 'none at night');
+});
+
+test('At the 12 August 2026 eclipse the Sun\'s corona reaches past the Moon\'s disc, seen from the walking eye', () => {
+    const d = 223.7402;
+    const e = earthAt(orbitAt(d));
+    const m = moonAt(d).map((c, i) => e[i] + c * SIZES.moonOrbit);
+    const toSun = m.map((c) => -c);
+    const k = Math.hypot(...toSun);
+    // Eyes behind the Moon on the line from the Sun, where its disc covers the Sun's face (within about 1.4 m; picture
+    // 27's walker stood 1 m back).
+    [0.8, 1, 1.3].forEach((back) => {
+        const eye = m.map((c, i) => c - toSun[i] / k * back);
+        const moonR = Math.asin(SIZES.moon / back);
+        const sunR = Math.asin(SIZES.sun / Math.hypot(...eye));
+        assert.ok(moonR > sunR, `the Moon covers the Sun's face from ${back} m`);
+        assert.ok(Math.atan(CORONA * SIZES.sun / Math.hypot(...eye)) > moonR * 1.3, `the corona shows round it from ${back} m`);
+    });
 });

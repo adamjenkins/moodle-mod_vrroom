@@ -63,7 +63,7 @@ final class sim implements builtin_exhibit, module {
                 'local' => true, 'order' => 0],
             ['id' => 'longitude', 'unit' => '°', 'min' => -180, 'max' => 180, 'default' => self::DEFAULT_LONGITUDE,
                 'step' => 0.1, 'order' => 7],
-            ['id' => 'follow', 'unit' => '', 'min' => 0, 'max' => 5, 'default' => 0, 'step' => 1,
+            ['id' => 'follow', 'unit' => '', 'min' => 0, 'max' => 5, 'default' => 1, 'step' => 1,
                 'choices' => [0, 1, 2, 3, 4, 5], 'rows' => [[0], [1, 2], [3, 4, 5]], 'local' => true, 'order' => 3],
             ['id' => 'yearspin', 'unit' => '', 'min' => 0, 'max' => 2, 'default' => 0, 'step' => 1,
                 'choices' => [0, 1, 2], 'order' => 2],
