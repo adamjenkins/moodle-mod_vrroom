@@ -399,6 +399,39 @@ final class instance_manager_test extends \advanced_testcase {
     }
 
     /**
+     * A new activity in the airport starts with its people and both house rules on; one in another room gets none.
+     */
+    public function test_add_instance_airport_house_rules_on(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $airport = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id, 'template' => 'escape',
+            'escape_environment' => 'vrroom/airport']);
+        $scene = self::start_scene((int)$airport->id);
+        $this->assertSame(['hr-security', 'hr-checkin-first'], array_column($scene['houserules'], 'id'));
+        $this->assertContains('c-airport-checkin', array_column($scene['characters'], 'id'));
+        $cafe = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id, 'template' => 'escape',
+            'escape_environment' => 'vrroom/cafe-bar']);
+        $this->assertArrayNotHasKey('houserules', self::start_scene((int)$cafe->id));
+    }
+
+    /**
+     * An activity's start scene.
+     *
+     * @param int $vrroomid The activity.
+     * @return array the scene document
+     */
+    private static function start_scene(int $vrroomid): array {
+        global $DB;
+        $json = $DB->get_field_sql(
+            'SELECT scenejson FROM {vrroom_scenes} WHERE vrroomid = ? ORDER BY sortorder, id',
+            [$vrroomid],
+            IGNORE_MULTIPLE
+        );
+        return json_decode($json, true);
+    }
+
+    /**
      * Live mode settings are saved on add, and the room size is clamped to 2..50.
      */
     public function test_live_settings_saved_on_add(): void {

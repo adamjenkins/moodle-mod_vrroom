@@ -24,6 +24,7 @@ use mod_vrroom\local\questions\mode;
 use mod_vrroom\local\questions\slots;
 use mod_vrroom\local\runtime\cleanup_scope;
 use mod_vrroom\local\runtime\registry as runtime_registry;
+use mod_vrroom\local\scene\room_houserules;
 use mod_vrroom\local\scene\scene_validator;
 use mod_vrroom\local\template\compiled_activity;
 use mod_vrroom\local\template\registry as template_registry;
@@ -119,6 +120,12 @@ final class instance_manager {
             $config = self::decode_config($vrroom->templateconfig) ?? new \stdClass();
 
             $compiled = $template->compile($config, $context);
+            // A new activity in a room with its house rules on by default (the airport) starts with them.
+            $compiled = new compiled_activity(
+                array_map([room_houserules::class, 'with_room_defaults'], $compiled->scenes),
+                $compiled->graph,
+                $compiled->slots
+            );
             self::validate_compiled($compiled);
             self::apply_compiled($vrroom, $context, $compiled);
             // A world package uploaded on the form becomes the activity's rooms and tasks (package_form::save()).

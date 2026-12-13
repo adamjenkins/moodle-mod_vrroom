@@ -58,7 +58,7 @@ final class room_houserules_test extends \advanced_testcase {
         $def = environment_registry::get_pack_room('vrroom', 'airport');
         $this->assertNotNull($def);
         $examples = room_houserules::examples_for($def);
-        $this->assertCount(1, $examples);
+        $this->assertCount(2, $examples);
         [$example] = $examples;
         $rule = $example['rule'];
         $this->assertSame('hr-security', $rule['id']);
@@ -69,6 +69,75 @@ final class room_houserules_test extends \advanced_testcase {
         $this->assertSame('cutscene', $rule['reset']['show']);
         $this->assertSame(get_string('houserule_airport_line', 'mod_vrroom'), $rule['reset']['line']);
         $this->assertSame([], scene_validator::validate(self::scene_with($def, $example)));
+    }
+
+    /**
+     * The airport's second rule: check in first, at the mouth of the security lane, cleared by the check-in agent's
+     * conversation or the agent's side of the check-in role-play, filmed with the room's "checkin" cameras.
+     */
+    public function test_airport_checkin_first(): void {
+        $def = environment_registry::get_pack_room('vrroom', 'airport');
+        [, $example] = room_houserules::examples_for($def);
+        $rule = $example['rule'];
+        $this->assertSame('hr-checkin-first', $rule['id']);
+        $this->assertSame('security_lane', $rule['zone']);
+        $this->assertSame([['ending' => 'c-airport-checkin-Checked_in'], ['cleared' => 'roleplay:checkin:b']], $rule['until']);
+        $this->assertSame(['roleplay:checkin:b'], $rule['roles']);
+        $this->assertSame('checkin', $rule['reset']['cameras']);
+        $this->assertSame('Have you checked in? Please go to the check-in desk first.', $rule['warnings'][0]);
+        $this->assertSame([], scene_validator::validate(self::scene_with($def, $example)));
+        // A camera set is a word.
+        $scene = self::scene_with($def, $example);
+        $scene['houserules'][0]['reset']['cameras'] = 'check in';
+        $this->assertContains('houserules[0].reset.cameras is not a camera set name', scene_validator::validate($scene));
+    }
+
+    /**
+     * A new airport scene gets the room's people and both rules switched on, the endings widened as the editor does,
+     * each added once; another room's scene is left as it is.
+     */
+    public function test_with_room_defaults(): void {
+        $def = environment_registry::get_pack_room('vrroom', 'airport');
+        $scene = scene_validator_test::valid_scene();
+        $scene['environment'] = ['type' => 'pack', 'pack' => 'vrroom', 'room' => 'airport', 'sky' => '#20242a',
+            'lights' => [], 'bounds' => $def['bounds']];
+        $with = room_houserules::with_room_defaults($scene);
+        $this->assertSame(['hr-security', 'hr-checkin-first'], array_column($with['houserules'], 'id'));
+        $this->assertSame(
+            array_column(room_characters::examples_for($scene['environment']), 'id'),
+            array_column($with['characters'], 'id')
+        );
+        $this->assertContains('airside', array_column($with['zones'], 'id'));
+        $this->assertContains('security_lane', array_column($with['zones'], 'id'));
+        $this->assertSame(['forecourt'], array_values(array_diff(
+            array_column($with['spawn'], 'id'),
+            array_column($scene['spawn'], 'id')
+        )));
+        $this->assertSame(['c-airport-security', 'c-airport-guard-2'], $with['houserules'][1]['enforcers']);
+        // The check-in agent's other endings are failures (Not_flying, No_passport): they clear nothing.
+        $this->assertSame(
+            [['ending' => 'c-airport-checkin-Checked_in'], ['cleared' => 'roleplay:checkin:b']],
+            $with['houserules'][1]['until']
+        );
+        $this->assertSame([], scene_validator::validate($with));
+        $this->assertSame($with, room_houserules::with_room_defaults($with));
+
+        // A scene's own security officer, with a hand search as a second good ending and a refusal: the hand search
+        // clears the security rule too, the refusal does not; the scene's own person is kept, not replaced.
+        $own = $scene;
+        $own['characters'] = [['id' => 'c-airport-security', 'name' => 'Officer', 'dialogue' => ['start' => 'a',
+            'lines' => ['a' => ['text' => 'Hello', 'replies' => [['text' => 'Scanner', 'end' => 'Through_security'],
+                ['text' => 'Search me', 'end' => 'Hand_search'], ['text' => 'No', 'end' => 'Refused']]]]]]];
+        $mine = room_houserules::with_room_defaults($own);
+        $this->assertSame('Officer', $mine['characters'][0]['name']);
+        $this->assertSame([['ending' => 'c-airport-security-Through_security'], ['ending' => 'c-airport-security-Hand_search'],
+            ['cleared' => 'roleplay:security:b']], $mine['houserules'][0]['until']);
+
+        $cafe = $scene;
+        $cafe['environment']['room'] = 'cafe-bar';
+        $this->assertSame($cafe, room_houserules::with_room_defaults($cafe));
+        $plain = scene_validator_test::valid_scene();
+        $this->assertSame($plain, room_houserules::with_room_defaults($plain));
     }
 
     /**

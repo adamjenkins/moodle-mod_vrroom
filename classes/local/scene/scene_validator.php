@@ -80,6 +80,9 @@ final class scene_validator {
     /** @var string Pattern of a cut scene's name. */
     public const CUTSCENE_PATTERN = '/^[a-z0-9]+(?:-[a-z0-9]+)*$/';
 
+    /** @var string Pattern of a cut scene's camera set: a word, as in the room's camera names cutscene_<set>_grab. */
+    public const CAMERA_SET_PATTERN = '/^[a-z][a-z0-9]{0,31}$/';
+
     /** @var int Most house rules in a room (a let-through names at most this many: live/codec.js MAX_RULES). */
     public const MAX_HOUSERULES = 8;
     /** @var string[] Interactable kinds. */
@@ -894,6 +897,13 @@ final class scene_validator {
                     || !preg_match(self::CUTSCENE_PATTERN, $reset['cutscene']))
             ) {
                 $errors[] = "{$where}.reset.cutscene is not a cut scene name";
+            }
+            // The room's camera set the cut scene films with (cutscene_<set>_grab ...), else its unprefixed cameras.
+            if (
+                isset($reset['cameras']) && (!is_string($reset['cameras'])
+                    || !preg_match(self::CAMERA_SET_PATTERN, $reset['cameras']))
+            ) {
+                $errors[] = "{$where}.reset.cameras is not a camera set name";
             }
             if (($reset['show'] ?? 'fade') === 'cutscene' && !isset($reset['cutscene'])) {
                 $errors[] = "{$where}.reset.cutscene names the cut scene to show";

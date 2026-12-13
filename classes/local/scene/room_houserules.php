@@ -58,6 +58,23 @@ final class room_houserules {
                     ],
                     'needs' => ['zone' => 'airside', 'landing' => 'forecourt'],
                 ],
+                [
+                    // Check in first: a passenger who has not is stopped at the mouth of the security lane, landside.
+                    'rule' => [
+                        'id' => 'hr-checkin-first',
+                        'name' => 'houserule_airport_checkin_name',
+                        'zone' => 'security_lane',
+                        'until' => [['ending' => 'c-airport-checkin-Checked_in'],
+                            ['cleared' => 'roleplay:checkin:b']],
+                        'enforcers' => ['c-airport-security', 'c-airport-guard-2'],
+                        'roles' => ['roleplay:checkin:b'],
+                        'strikes' => 3,
+                        'warnings' => ['houserule_airport_checkin_warning1', 'houserule_airport_checkin_warning2'],
+                        'reset' => ['show' => 'cutscene', 'landing' => 'forecourt', 'cutscene' => 'airport-thrown-out',
+                            'cameras' => 'checkin', 'line' => 'houserule_airport_line'],
+                    ],
+                    'needs' => ['zone' => 'security_lane', 'landing' => 'forecourt'],
+                ],
             ],
             'vrroom/fire-station' => [
                 [
@@ -146,6 +163,110 @@ final class room_houserules {
             ];
         }
         return $offered;
+    }
+
+    /** @var string[] Rooms whose new activities start with the room's example people and house rules switched on. */
+    public const DEFAULT_ON = ['vrroom/airport'];
+
+    /**
+     * A new activity's scene with its room's example house rules switched on, for the rooms in DEFAULT_ON (the airport):
+     * the room's example people (the rules' enforcers, and the check-in agent whose conversation clears one), each
+     * example rule, and the zone, landing start point and things it needs, each added only when the scene lacks it
+     * (as the editor's "Add this room's house rules" adds them). A teacher can untick or delete them in the editor.
+     * Another room's scene comes back as it is.
+     *
+     * @param array $scene A vrroom-scene/1 document.
+     * @return array the scene
+     */
+    public static function with_room_defaults(array $scene): array {
+        $environment = $scene['environment'] ?? null;
+        if (!is_array($environment) || ($environment['type'] ?? '') !== 'pack') {
+            return $scene;
+        }
+        $key = ($environment['pack'] ?? '') . '/' . ($environment['room'] ?? '');
+        $def = in_array($key, self::DEFAULT_ON, true) ? environment_registry::get($key) : null;
+        if ($def === null) {
+            return $scene;
+        }
+        // The scene as it is now (an arrow function would see it as it was when made).
+        $has = fn(array $scene, string $list, string $id): bool => in_array($id, array_map(
+            fn($entry) => is_array($entry) ? (string)($entry['id'] ?? '') : '',
+            is_array($scene[$list] ?? null) ? $scene[$list] : []
+        ), true);
+        foreach (room_characters::examples_for($environment) as $person) {
+            if (!$has($scene, 'characters', (string)$person['id'])) {
+                $scene['characters'][] = $person;
+            }
+        }
+        $people = array_map(fn($person) => (string)($person['id'] ?? ''), room_characters::of($scene));
+        foreach (self::examples_for($def) as $example) {
+            if ($has($scene, 'houserules', (string)$example['rule']['id'])) {
+                continue;
+            }
+            if (!$has($scene, 'zones', (string)$example['zone']['id'])) {
+                $scene['zones'][] = $example['zone'];
+            }
+            if (!$has($scene, 'spawn', (string)$example['spawn']['id'])) {
+                $scene['spawn'][] = $example['spawn'];
+            }
+            foreach ($example['interactables'] as $item) {
+                if (!$has($scene, 'interactables', (string)$item['id'])) {
+                    $scene['interactables'][] = $item;
+                }
+            }
+            $rule = $example['rule'];
+            $rule['enforcers'] = array_values(array_intersect($rule['enforcers'], $people));
+            $rule['until'] = self::every_ending(room_characters::of($scene), $rule['until']);
+            $scene['houserules'][] = $rule;
+        }
+        return $scene;
+    }
+
+    /**
+     * A rule's until conditions, each conversation ending widened to that person's other endings that don't mean failure
+     * (the security officer's hand search clears as the detector does; a refusal does not), as the editor adds an
+     * example (amd/src/editor_houserules-lazy.js everyEnding, failureEnding).
+     *
+     * @param array $people The scene's people.
+     * @param array $until The rule's conditions.
+     * @return array the conditions, each once
+     */
+    private static function every_ending(array $people, array $until): array {
+        $failure = '/(^|_)(no|not|never|refus\w*|fail\w*|denied|deny|reject\w*|turned|lost|wrong|bad)(_|$)/i';
+        $endsof = [];
+        foreach ($people as $person) {
+            $ends = [];
+            foreach ((array)($person['dialogue']['lines'] ?? []) as $line) {
+                foreach ((array)($line['replies'] ?? []) as $reply) {
+                    if (is_string($reply['end'] ?? null) && $reply['end'] !== '') {
+                        $ends[$reply['end']] = true;
+                    }
+                }
+            }
+            $endsof[(string)($person['id'] ?? '')] = array_keys($ends);
+        }
+        $out = [];
+        $push = function (array $condition) use (&$out): void {
+            if (!in_array($condition, $out, true)) {
+                $out[] = $condition;
+            }
+        };
+        foreach ($until as $condition) {
+            $push($condition);
+            $ending = is_string($condition['ending'] ?? null) ? $condition['ending'] : null;
+            foreach ($endsof as $id => $ends) {
+                if ($ending === null || !in_array($ending, array_map(fn($e) => "{$id}-{$e}", $ends), true)) {
+                    continue;
+                }
+                foreach ($ends as $end) {
+                    if (!preg_match($failure, preg_replace('/[\s-]+/', '_', (string)$end))) {
+                        $push(['ending' => "{$id}-{$end}"]);
+                    }
+                }
+                break;
+            }
+        }
+        return $out;
     }
 
     /**

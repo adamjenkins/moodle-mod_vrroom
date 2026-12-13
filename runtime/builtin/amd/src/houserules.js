@@ -83,6 +83,7 @@ export const rulesOf = (doc) => (doc && Array.isArray(doc.houserules) ? doc.hous
                 show: reset.show === 'cutscene' ? 'cutscene' : 'fade',
                 landing: typeof reset.landing === 'string' ? reset.landing : '',
                 cutscene: typeof reset.cutscene === 'string' ? reset.cutscene : '',
+                cameras: typeof reset.cameras === 'string' ? reset.cameras : '',
                 line: typeof reset.line === 'string' ? reset.line : '',
             },
         };

@@ -31,7 +31,7 @@ import {tapeLine, DEBOUNCE_MS, rulesOf, ruleStatus, nextStrike, stepBack, neares
     from '../../runtime/builtin/amd/src/houserules.js';
 import {encode, decode} from '../../runtime/builtin/amd/src/live/codec.js';
 import {pushOutOfSpheres} from '../../runtime/builtin/amd/src/controls.js';
-import {yawTowards, placesFit, doorwayPlan, lerp, cameraOf, createCutScene, BEATS, dollyAt, DOLLY}
+import {yawTowards, placesFit, doorwayPlan, lerp, cameraOf, cameraSet, createCutScene, BEATS, dollyAt, DOLLY}
     from '../../runtime/builtin/amd/src/cutscene.js';
 import {addExample, clearersOf, barrierFor, forgetZone, groupsOf, withMissing} from '../../amd/src/editor_houserules-lazy.js';
 
@@ -45,7 +45,7 @@ test('rulesOf fills in the defaults and leaves out a rule without an id or zone'
     const rules = rulesOf({houserules: [{id: 'a', zone: 'z', strikes: 9}, {zone: 'z'}, {id: 'b'}]});
     assert.equal(rules.length, 1);
     assert.equal(rules[0].strikes, 3);
-    assert.deepEqual(rules[0].reset, {show: 'fade', landing: '', cutscene: '', line: ''});
+    assert.deepEqual(rules[0].reset, {show: 'fade', landing: '', cutscene: '', cameras: '', line: ''});
     assert.deepEqual(rulesOf(null), []);
 });
 
@@ -914,4 +914,24 @@ test('a role-play spot is named by the room\'s own label for the place when it h
     const words = {roleplay: 'Role-play at {$a->place}: the {$a->role}\'s side'};
     assert.deepEqual(clearersOf({}, spots, [], 'Task {$a}', [], '{$a}', words).map((c) => c.label),
         ['Role-play at Check-in desk: the Check-in agent\'s side']);
+});
+
+test('a rule\'s camera set: its own cameras first, else the unprefixed ones; the dolly follows the set\'s walk', () => {
+    const cam = (name, x) => ({name: name, position: [x, 1.8, 0], look: [0, 1, 0]});
+    const places = {cameras: [cam('cutscene_grab', 1), cam('cutscene_shove', 2), cam('cutscene_walk_1', 3),
+        cam('cutscene_walk_1_end', 4), cam('cutscene_walk_2', 5),
+        cam('cutscene_checkin_grab', 11), cam('cutscene_checkin_walk_1', 13)]};
+    const plain = cameraSet(places, '');
+    assert.deepEqual([plain.grab.position[0], plain.shove.position[0], plain.walkend.position[0]], [1, 2, 4]);
+    assert.deepEqual(plain.walk.map((c) => c.position[0]), [3, 5]);
+    const checkin = cameraSet(places, 'checkin');
+    // The set's grab; no checkin shove, so the forecourt's.
+    assert.deepEqual([checkin.grab.position[0], checkin.shove.position[0]], [11, 2]);
+    // The set has a walk camera: its walk only, and no dolly end of another set's.
+    assert.deepEqual(checkin.walk.map((c) => c.position[0]), [13]);
+    assert.equal(checkin.walkend, null);
+    // A set the room lacks is the unprefixed cameras.
+    assert.deepEqual(cameraSet(places, 'nowhere'), plain);
+    assert.equal(rulesOf({zones: [{id: 'z1'}], houserules: [Object.assign({}, RULE,
+        {reset: {show: 'cutscene', cutscene: 'airport-thrown-out', cameras: 'checkin'}})]})[0].reset.cameras, 'checkin');
 });

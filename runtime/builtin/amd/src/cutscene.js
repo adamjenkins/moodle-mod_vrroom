@@ -121,6 +121,24 @@ export const cameraOf = (places, name) => {
 };
 
 /**
+ * A cut scene's own cameras from a room's set: each beat's camera named cutscene_<set>_<beat> first, then the room's
+ * unprefixed cutscene_<beat>. The walk is taken whole from one of them: the set's walk cameras and its dolly end when it
+ * has any walk camera, else the unprefixed ones, so a dolly never runs from one set's start to another's end.
+ *
+ * @param {Object|null} places The room's places.
+ * @param {string} set The rule's camera set (reset.cameras), or '' for the unprefixed cameras.
+ * @returns {Object} {grab, shove, walk: [camera], walkend}
+ */
+export const cameraSet = (places, set) => {
+    const prefixes = set ? [`cutscene_${set}_`, 'cutscene_'] : ['cutscene_'];
+    const beat = (name) => prefixes.map((prefix) => cameraOf(places, prefix + name)).find((c) => c !== null) || null;
+    const walksOf = (prefix) => [1, 2, 3].map((n) => cameraOf(places, `${prefix}walk_${n}`)).filter((c) => c !== null);
+    const walkprefix = prefixes.find((prefix) => walksOf(prefix).length > 0) || 'cutscene_';
+    return {grab: beat('grab'), shove: beat('shove'), walk: walksOf(walkprefix),
+        walkend: cameraOf(places, `${walkprefix}walk_1_end`)};
+};
+
+/**
  * Whether a room's places can show a scene.
  *
  * @param {string} name The scene.
@@ -739,10 +757,8 @@ export const createCutScene = (THREE, env) => {
                     g.home = env.characters.placeOf(g.id) || from;
                 });
                 run = {rule: rule, avatar: avatar, guards: guards, from: from, fromyaw: fromyaw, across: across,
-                    cameras: {hall: cameraOf(places, 'hall_security'), outside: cameraOf(places, 'doors_outside'),
-                        grab: cameraOf(places, 'cutscene_grab'), shove: cameraOf(places, 'cutscene_shove'),
-                        walk: [1, 2, 3].map((n) => cameraOf(places, `cutscene_walk_${n}`)).filter((c) => c !== null),
-                        walkend: cameraOf(places, 'cutscene_walk_1_end')},
+                    cameras: Object.assign({hall: cameraOf(places, 'hall_security'),
+                        outside: cameraOf(places, 'doors_outside')}, cameraSet(places, rule.reset.cameras)),
                     door: {clip: String(door.clip), duration: Number(door.duration) || 1.2},
                     plan: doorwayPlan(doorway, landat), line: String(rule.reset.line || ''), land: land,
                     start: Date.now(), resolve: resolve, ending: false};
