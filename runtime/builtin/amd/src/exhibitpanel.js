@@ -263,30 +263,40 @@ export const setTip = (control, text, id) => {
 };
 
 /**
- * Where a tooltip goes: clear of the row its control is in (above it, else below it), inside the panel, never over
- * the control or its neighbours.
+ * Where a tooltip goes: beside the panel (right of it, else left of it), level with its control and within the
+ * window, so it covers none of the panel's controls; only where there is no room beside the panel (a phone), clear of
+ * its control's row inside the panel (above it, else below it).
  *
  * @param {Object} row The row's box {left, top, right, bottom} (the control's own when it is in no row).
  * @param {Object} control The control's box.
  * @param {Object} tip The tooltip's size {width, height}.
- * @param {Object} bounds Where it must stay (the panel's box, within the window).
- * @returns {Object} {left, top}
+ * @param {Object} panel The panel's box.
+ * @param {Object} view The window's size {width, height}.
+ * @returns {Object} {left, top, beside (whether it is beside the panel)}
  */
-export const tipPlace = (row, control, tip, bounds) => {
-    const middle = (control.left + control.right) / 2;
-    const left = Math.min(Math.max(bounds.left + 4, middle - tip.width / 2), bounds.right - tip.width - 4);
+export const tipPlace = (row, control, tip, panel, view) => {
+    const middle = (control.top + control.bottom) / 2;
+    const level = Math.min(Math.max(4, middle - tip.height / 2), view.height - tip.height - 4);
+    if (view.width - panel.right >= tip.width + GAP + 4) {
+        return {left: panel.right + GAP, top: level, beside: true};
+    }
+    if (panel.left >= tip.width + GAP + 4) {
+        return {left: panel.left - GAP - tip.width, top: level, beside: true};
+    }
+    const bounds = {left: Math.max(0, panel.left), top: Math.max(0, panel.top), right: Math.min(view.width, panel.right)};
+    const centre = (control.left + control.right) / 2;
+    const left = Math.min(Math.max(bounds.left + 4, centre - tip.width / 2), bounds.right - tip.width - 4);
     const above = row.top - GAP - tip.height;
-    const top = above >= bounds.top + 4 ? above : row.bottom + GAP;
-    return {left: left, top: top};
+    return {left: left, top: above >= bounds.top + 4 ? above : row.bottom + GAP, beside: false};
 };
 
 /**
  * Show tooltips for the controls inside a panel that have one (setTip): after the pointer rests on one for half a
  * second, at once when one gets the keyboard's focus, and while a finger holds one (which then is not pressed). It
  * goes at once when the pointer leaves or presses, on a click and on Escape, and never shows while a button is held
- * down or a slider dragged. It never covers its control's row and takes no clicks itself (pointer-events: none), so a
- * click always reaches the button under the pointer. It is hidden from assistive technology: the control's
- * description says the same.
+ * down or a slider dragged. It sits beside the panel (tipPlace()), never over its controls, and takes no clicks itself
+ * (pointer-events: none), so a click always reaches the button under the pointer. It is hidden from assistive
+ * technology: the control's description says the same.
  *
  * @param {HTMLElement} panel The panel.
  * @returns {Function} Hide the tooltip now.
@@ -315,12 +325,11 @@ export const attachTips = (panel) => {
         tip.textContent = control.dataset.tip;
         tip.classList.remove('d-none');
         const view = doc.defaultView;
-        const box = panel.getBoundingClientRect();
-        const bounds = {left: Math.max(0, box.left), top: Math.max(0, box.top), right: Math.min(view.innerWidth, box.right),
-            bottom: Math.min(view.innerHeight, box.bottom)};
         const row = control.closest('.vrroom-exhibit-choices, .vrroom-exhibit-actions, .vrroom-exhibit-row') || control;
         const size = tip.getBoundingClientRect();
-        const at = tipPlace(row.getBoundingClientRect(), control.getBoundingClientRect(), size, bounds);
+        const area = {width: view.innerWidth, height: view.innerHeight};
+        const at = tipPlace(row.getBoundingClientRect(), control.getBoundingClientRect(), size,
+            panel.getBoundingClientRect(), area);
         tip.style.left = `${Math.round(at.left)}px`;
         tip.style.top = `${Math.round(at.top)}px`;
         // A glass panel (backdrop-filter) is the containing block of what is fixed inside it: correct by where the

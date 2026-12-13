@@ -199,22 +199,35 @@ test('The template: speed is a slider over the steps, and the toolbar has the co
     assert.match(html.slice(button - 200, button + 200), /aria-expanded="false" aria-controls="vrroom-exhibit-body-\{\{cmid\}\}"/);
 });
 
-test('A tooltip goes clear of its control\'s row (above, else below), inside the panel', () => {
+test('A tooltip goes beside the panel, level with its control; on a phone clear of its row', () => {
     const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-    const panel = {left: 10, top: 70, right: 394, bottom: 830};
     const tip = {width: 220, height: 40};
     const box = (at) => ({left: at.left, top: at.top, right: at.left + tip.width, bottom: at.top + tip.height});
-    // A row in the middle of the panel: above it, 8 px clear.
-    const row = {left: 22, top: 560, right: 382, bottom: 596};
-    const button = {left: 120, top: 560, right: 200, bottom: 596};
-    const above = tipPlace(row, button, tip, panel);
-    assert.equal(above.top, 560 - 8 - 40);
-    assert.ok(!overlaps(box(above), row) && !overlaps(box(above), button));
-    // A row at the panel's top edge: below it instead.
-    const top = {left: 22, top: 80, right: 382, bottom: 116};
-    const below = tipPlace(top, {left: 300, top: 80, right: 380, bottom: 116}, tip, panel);
-    assert.equal(below.top, 116 + 8);
-    assert.ok(!overlaps(box(below), top));
-    // Kept inside the panel's sides.
-    assert.ok(below.left >= panel.left && below.left + tip.width <= panel.right);
+    const desk = {width: 1440, height: 900};
+    // The panel at the left (exhibit's place): the tooltip right of it, covering nothing in it.
+    const panel = {left: 12, top: 72, right: 396, bottom: 828};
+    const row = {left: 25, top: 765, right: 383, bottom: 800};
+    const button = {left: 117, top: 765, right: 206, bottom: 800};
+    const at = tipPlace(row, button, tip, panel, desk);
+    assert.ok(at.beside);
+    assert.equal(at.left, 396 + 8);
+    assert.equal(at.top, 782.5 - 20);
+    assert.ok(!overlaps(box(at), panel), 'clear of the whole panel, so of every control in it');
+    // Near the window's foot: kept inside it.
+    const low = tipPlace(row, {left: 117, top: 880, right: 206, bottom: 898}, tip, panel, desk);
+    assert.equal(low.top, 900 - 40 - 4);
+    // A panel at the right: left of it.
+    const right = tipPlace(row, button, tip, {left: 1040, top: 72, right: 1424, bottom: 828}, desk);
+    assert.equal(right.left, 1040 - 8 - 220);
+    // A phone (no room either side): above its row, inside the panel, else below it at the panel's top edge.
+    const phone = {width: 360, height: 740};
+    const small = {left: 20, top: 214, right: 340, bottom: 625};
+    const mid = tipPlace({left: 33, top: 500, right: 327, bottom: 536}, {left: 100, top: 500, right: 160, bottom: 536}, tip,
+        small, phone);
+    assert.ok(!mid.beside);
+    assert.equal(mid.top, 500 - 8 - 40);
+    assert.ok(!overlaps(box(mid), {left: 33, top: 500, right: 327, bottom: 536}));
+    const top = tipPlace({left: 33, top: 230, right: 327, bottom: 266}, {left: 100, top: 230, right: 160, bottom: 266}, tip,
+        small, phone);
+    assert.equal(top.top, 266 + 8);
 });
