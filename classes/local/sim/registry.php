@@ -27,8 +27,8 @@ final class registry {
     /** @var string A module's name: the vrroomsim_<name> part. */
     public const NAME_PATTERN = '/^[a-z][a-z0-9]{0,29}$/';
 
-    /** @var int Most parameters a module may have (the live record carries their values). */
-    public const MAX_PARAMS = 6;
+    /** @var int Most parameters a module may have, and most values an exhibit may open on (live/codec.js MAX_SIM). */
+    public const MAX_PARAMS = 16;
 
     /**
      * The names of the installed modules.

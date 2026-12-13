@@ -426,4 +426,28 @@ final class exhibit_test extends \advanced_testcase {
             $this->assertStringContainsString($message, $errors);
         }
     }
+
+    /**
+     * A simulation may open on up to 16 values (an eclipse with the pin, the Moon and the view), each still checked.
+     */
+    public function test_exhibit_opens_with_sim_takes_sixteen_values(): void {
+        $item = ['id' => 'x-1', 'kind' => 'exhibit', 'name' => 'Orrery', 'position' => [0, 0, 0], 'package' => 'pkg7'];
+        $scene = ['id' => 'scene1', 'name' => 'Room', 'environment' => ['type' => 'preset', 'preset' => 'hall'],
+            'spawn' => [['id' => 's1', 'position' => [0, 0, 0], 'yaw' => 0]], 'interactables' => [$item]];
+        $errorsof = function (array $sim) use ($scene, $item): array {
+            $scene['interactables'][0] = $item + ['opens_with' => ['sim' => $sim]];
+            return array_values(array_filter(scene_validator::validate($scene), fn($e) => str_contains($e, 'opens_with.sim')));
+        };
+        $eclipse = ['day' => 203, 'year' => 2028, 'hour' => 2.6, 'latitude' => -33.87, 'longitude' => 151.21, 'follow' => 1,
+            'moon' => 1, 'view' => 2];
+        $this->assertSame([], $errorsof($eclipse), 'eight values: the eclipse over Sydney with the Moon and the view');
+        $sixteen = [];
+        foreach (range(1, 16) as $n) {
+            $sixteen['p' . $n] = $n;
+        }
+        $this->assertSame([], $errorsof($sixteen), 'sixteen values');
+        $this->assertNotEmpty($errorsof($sixteen + ['p17' => 17]), 'seventeen values are too many');
+        $this->assertNotEmpty($errorsof(['day' => 203, 'Bad-Key' => 1]), 'a key that is not a parameter id');
+        $this->assertNotEmpty($errorsof(['day' => 'noon']), 'a value that is not a number');
+    }
 }
