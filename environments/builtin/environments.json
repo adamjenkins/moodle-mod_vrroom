@@ -6415,7 +6415,8 @@
           0,
           11.7
         ],
-        "yaw": 180
+        "yaw": 180,
+        "drawdoor": false
       },
       "walk": "walk.glb",
       "levels": [

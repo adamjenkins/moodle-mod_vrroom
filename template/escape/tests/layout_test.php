@@ -83,6 +83,22 @@ final class layout_test extends \advanced_testcase {
     }
 
     /**
+     * A room whose exit is its own doorway (the airport's terminal doors, "drawdoor": false) gets no drawn door there:
+     * a red panel stood inside the glass doors of every escape activity in the airport.
+     */
+    public function test_exit_anchor_room_door(): void {
+        $airport = \mod_vrroom\local\scene\environment_registry::get('vrroom/airport');
+        $this->assertSame(
+            ['position' => [0.0, 0.0, 11.7], 'yaw' => 180.0, 'door' => false],
+            layout::exit_anchor($airport)
+        );
+        $this->assertSame(
+            ['position' => [1.0, 0.0, 2.0], 'yaw' => 0.0, 'door' => true],
+            layout::exit_anchor(['exit' => ['position' => [1, 0, 2], 'yaw' => 0, 'drawdoor' => true]])
+        );
+    }
+
+    /**
      * Without an exit anchor, the exit is 2 m ahead of the spawn point, facing it, without a door.
      */
     public function test_exit_anchor_fallback(): void {

@@ -86,7 +86,8 @@ final class layout {
     /**
      * Where the exit door goes.
      *
-     * With a preset "exit" anchor, that anchor (and 'door' true: a door prop is drawn). Without
+     * With a preset "exit" anchor, that anchor (and 'door' true: a door prop is drawn, unless the anchor says
+     * "drawdoor": false, a room whose exit is a doorway of its own, as the airport's terminal doors). Without
      * one, a point 2 m in front of the spawn point along its view direction (−sin θ, 0, −cos θ),
      * turned to face the spawn point (yaw = the spawn's yaw), with 'door' false.
      *
@@ -95,7 +96,8 @@ final class layout {
      */
     public static function exit_anchor(array $preset): array {
         if (isset($preset['exit']) && is_array($preset['exit'])) {
-            return self::clean_anchor($preset['exit']) + ['door' => true];
+            // A room whose exit is a doorway of its own (the airport's terminal doors) says "drawdoor": false.
+            return self::clean_anchor($preset['exit']) + ['door' => ($preset['exit']['drawdoor'] ?? true) !== false];
         }
         $spawn = self::spawn($preset);
         $rad = deg2rad($spawn['yaw']);
