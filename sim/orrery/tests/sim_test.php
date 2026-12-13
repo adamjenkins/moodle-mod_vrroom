@@ -80,9 +80,34 @@ final class sim_test extends \advanced_testcase {
         $this->assertSame('Look from', $params['follow']['rows'][2]['title']);
         $this->assertArrayNotHasKey('rows', $params['heat']);
         // The actions: "Now" in the play row, the next lunar and solar eclipses under the controls (sim.js act()).
-        $this->assertSame([['id' => 'now', 'title' => 'Now', 'place' => 'time'],
-            ['id' => 'nexteclipse', 'title' => 'Next lunar eclipse', 'place' => 'sim'],
-            ['id' => 'nextsolar', 'title' => 'Next solar eclipse', 'place' => 'sim']], $described['actions']);
+        $actions = array_map(function ($a) {
+            $a = array_diff_key($a, ['icon' => 1, 'tip' => 1]);
+            ksort($a);
+            return $a;
+        }, $described['actions']);
+        $expected = [
+            ['id' => 'now', 'place' => 'time', 'title' => 'Now'],
+            ['id' => 'nexteclipse', 'place' => 'sim', 'section' => 'time', 'title' => 'Next lunar eclipse'],
+            ['id' => 'nextsolar', 'place' => 'sim', 'section' => 'time', 'title' => 'Next solar eclipse'],
+        ];
+        $this->assertSame($expected, $actions);
+        $this->assertSame(['now', 'eclipse', 'solar'], array_column($described['actions'], 'icon'));
+        $lunar = 'Go to the greatest moment of the next eclipse of the Moon';
+        $this->assertStringStartsWith($lunar, $described['actions'][1]['tip']);
+        // The panel's look (registry::looks()): each control in a section with an icon, a choice's buttons each with
+        // its own, and a tooltip where the module has one.
+        $sections = ['day' => 'time', 'view' => 'time', 'moon' => 'show', 'latitude' => 'place', 'heat' => 'show',
+            'longitude' => 'place', 'follow' => 'view', 'yearspin' => 'view', 'pinlock' => 'view', 'shadows' => 'show'];
+        $this->assertSame($sections, array_column($described['params'], 'section', 'id'));
+        $this->assertCount(10, array_filter(array_column($described['params'], 'icon', 'id')));
+        $this->assertSame(['fly', 'earth', 'moon', 'sun', 'pin', 'orbit'], array_column($params['follow']['choices'], 'icon'));
+        $this->assertSame('Stand at the pin on the Earth and look at the sky.', $params['follow']['choices'][4]['tip']);
+        $this->assertSame('Draw the shadows of the Earth and the Moon as cones during an eclipse.', $params['shadows']['tip']);
+        $this->assertArrayNotHasKey('tip', $params['moon']);
+        foreach ($described['params'] as $param) {
+            $this->assertContains($param['icon'], registry::ICONS);
+            $this->assertContains($param['section'], registry::SECTIONS);
+        }
         $this->assertSame('Solar eclipse at the pin', array_column($described['outputs'], 'title', 'id')['solar']);
         // Shadow lines are shown unless the activity opens with them hidden.
         $this->assertSame(['Hidden', 'Shown'], array_column($params['shadows']['choices'], 'title'));
@@ -92,6 +117,10 @@ final class sim_test extends \advanced_testcase {
         $gas = registry::describe(['module' => 'particles', 'version' => 1, 'box' => null]);
         $this->assertFalse($gas['params'][0]['local']);
         $this->assertArrayNotHasKey('choices', $gas['params'][0]);
+        // ... and declares no section, icon or tooltip, so its panel is as it was: one group with no heading.
+        foreach ($gas['params'] as $param) {
+            $this->assertEmpty(array_intersect_key($param, ['section' => 1, 'icon' => 1, 'tip' => 1]));
+        }
     }
 
     /**

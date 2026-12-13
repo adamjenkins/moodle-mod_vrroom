@@ -30,6 +30,17 @@ final class registry {
     /** @var int Most parameters a module may have, and most values an exhibit may open on (live/codec.js MAX_SIM). */
     public const MAX_PARAMS = 16;
 
+    /** @var string[] The exhibit panel's sections a module may put a control or an action in, in the panel's order. */
+    public const SECTIONS = ['time', 'view', 'show', 'place'];
+
+    /**
+     * @var string[] The exhibit panel's icons a module may name for a control, a choice or an action (exhibit.js ICONS
+     *     draws them; tests/js/exhibitpanel.test.mjs checks the two lists agree).
+     */
+    public const ICONS = ['calendar', 'clock', 'eye', 'eyeoff', 'layers', 'pin', 'sun', 'moon', 'earth', 'orbit',
+        'heat', 'off', 'average', 'now', 'shadow', 'eclipse', 'solar', 'fly', 'lock', 'unlock', 'spin', 'midnight',
+        'year', 'month', 'day', 'latitude', 'longitude', 'count', 'temperature', 'volume', 'look', 'chevron'];
+
     /**
      * The names of the installed modules.
      *
@@ -105,12 +116,37 @@ final class registry {
     }
 
     /**
+     * How the panel shows a control, a choice or an action, as far as the module says: its section (one of SECTIONS),
+     * its icon (one of ICONS) and its tooltip (the module's <key>_tip string). Anything else is left out, so the panel
+     * shows what it always did.
+     *
+     * @param array $declared The module's declaration: section?, icon?.
+     * @param string $component The module's component.
+     * @param string $key Its title's string key (param_<id>, choice_<id>_<value>, action_<id>).
+     * @return array {section?, icon?, tip?}
+     */
+    private static function looks(array $declared, string $component, string $key): array {
+        $looks = [];
+        if (in_array($declared['section'] ?? null, self::SECTIONS, true)) {
+            $looks['section'] = $declared['section'];
+        }
+        if (in_array($declared['icon'] ?? null, self::ICONS, true)) {
+            $looks['icon'] = $declared['icon'];
+        }
+        if (get_string_manager()->string_exists("{$key}_tip", $component)) {
+            $looks['tip'] = get_string("{$key}_tip", $component);
+        }
+        return $looks;
+    }
+
+    /**
      * What the viewer and the editor need of an exhibit's simulation: whether the module is here, its parameters with
      * the package's limits and their titles, its outputs.
      *
      * @param array $sim The exhibit's sim block (package_reader).
-     * @return array {module, version, available, kind, box, params: [{id, title, unit, min, max, step, default}],
-     *     outputs: [{id, title, unit}], actions: [{id, title, place}], budget}
+     * @return array {module, version, available, kind, box, params: [{id, title, unit, min, max, step, default, section?,
+     *     icon?, tip?, choices?: [{value, title, icon?, tip?}]}], outputs: [{id, title, unit}], actions: [{id, title,
+     *     place, section?, icon?, tip?}], budget}
      */
     public static function describe(array $sim): array {
         $name = (string)($sim['module'] ?? '');
@@ -156,6 +192,12 @@ final class registry {
                 }
             }
             $param['local'] = !empty($p['local']);
+            $param += self::looks($p, $component, "param_{$p['id']}");
+            foreach ($param['choices'] ?? [] as $n => $choice) {
+                $value = $choice['value'] == (int)$choice['value'] ? (int)$choice['value'] : $choice['value'];
+                $look = ['icon' => $p['icons'][$value] ?? null];
+                $param['choices'][$n] += self::looks($look, $component, "choice_{$p['id']}_{$value}");
+            }
             // A choice that applies only while another parameter has one of some values is shown only then.
             if (!empty($param['choices']) && !empty($p['when']) && is_array($p['when'])) {
                 $other = (string)array_key_first($p['when']);
@@ -176,7 +218,7 @@ final class registry {
             foreach ($module->actions() as $a) {
                 // Where it shows: under the controls, or in the play row ('time': the orrery's "Now").
                 $view['actions'][] = ['id' => (string)$a['id'], 'title' => get_string('action_' . $a['id'], $component),
-                    'place' => ($a['place'] ?? '') === 'time' ? 'time' : 'sim'];
+                    'place' => ($a['place'] ?? '') === 'time' ? 'time' : 'sim'] + self::looks($a, $component, "action_{$a['id']}");
             }
         }
         return $view;

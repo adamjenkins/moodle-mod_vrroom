@@ -1467,7 +1467,7 @@ html.vrroom-noscroll body {
     position: absolute;
     top: var(--vrroom-bar-below, calc(0.75rem + 60px));
     right: 0.75rem;
-    z-index: 5;
+    z-index: 7;
     display: flex;
     flex-direction: column;
     gap: 0.125rem;
@@ -1935,7 +1935,7 @@ html.vrroom-noscroll body {
     z-index: 6;
     display: flex;
     flex-direction: column;
-    width: 20rem;
+    width: 24rem;
     max-width: calc(100% - 1.5rem);
     max-height: calc(100% - 9rem);
     padding: 0.75rem;
@@ -1948,6 +1948,167 @@ html.vrroom-noscroll body {
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
+}
+
+/* The panel's sections (exhibitpanel.js): a heading that folds each away, its controls under it. */
+.vrroom-exhibit-section {
+    margin-top: 0.375rem;
+    border-top: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.vrroom-exhibit-sectionhead {
+    margin: 0;
+    font-size: 0.9375rem;
+}
+
+.vrroom-exhibit-sectionbutton {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+    min-height: 2.25rem;
+    padding: 0.25rem 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font-weight: 600;
+    text-align: left;
+}
+
+.vrroom-exhibit-sectionbutton:focus-visible,
+.vrroom-exhibit-speed:focus-visible {
+    outline: 2px solid #ffc107;
+    outline-offset: 2px;
+}
+
+.vrroom-exhibit-sectionbutton .vrroom-exhibit-chevron {
+    margin-left: auto;
+    transition: transform 0.15s;
+}
+
+.vrroom-exhibit-sectionbutton[aria-expanded="false"] .vrroom-exhibit-chevron {
+    transform: rotate(-90deg);
+}
+
+.vrroom-exhibit-sectionbody {
+    padding-bottom: 0.375rem;
+}
+
+/* A control's name with its icon; a choice's buttons in one row that never wraps, each sharing the width. */
+.vrroom-exhibit-name {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+}
+
+.vrroom-exhibit-icon {
+    flex: 0 0 auto;
+}
+
+.vrroom-exhibit .vrroom-exhibit-choices {
+    display: flex;
+    flex-wrap: nowrap;
+    width: 100%;
+    margin-top: 0.125rem;
+}
+
+.vrroom-exhibit-choices .btn,
+.vrroom-exhibit-actions .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.25rem;
+    min-width: 0;
+    min-height: 2.25rem;
+}
+
+.vrroom-exhibit-choices .btn {
+    flex: 1 1 auto;
+}
+
+.vrroom-exhibit-words {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.vrroom-exhibit .vrroom-exhibit-actions {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 0.25rem;
+}
+
+.vrroom-exhibit-actions .btn {
+    flex: 1 1 0;
+}
+
+/* A row whose words do not all fit (exhibitpanel.js fitRows): only its icons; the name above says what is chosen and
+   each button's tooltip and accessible name its words. */
+.vrroom-exhibit-iconsonly .vrroom-exhibit-words {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+}
+
+/* The speed slider: one step per speed, 1x and 0 marked under it. */
+.vrroom-exhibit-speedbox {
+    margin-top: 0.375rem;
+}
+
+.vrroom-exhibit-speedlabel {
+    display: flex;
+    gap: 0.375rem;
+    margin: 0;
+}
+
+.vrroom-exhibit-speed {
+    display: block;
+    width: 100%;
+    margin: 0.25rem 0 0;
+}
+
+.vrroom-exhibit-speedticks {
+    position: relative;
+    height: 1.125rem;
+    margin: 0 0.5rem;
+    font-size: 0.8125rem;
+    line-height: 1;
+}
+
+.vrroom-exhibit-speedtick {
+    position: absolute;
+    top: 0;
+    transform: translateX(-50%);
+    padding-top: 0.25rem;
+}
+
+.vrroom-exhibit-speedtick::before {
+    content: "";
+    position: absolute;
+    top: -0.125rem;
+    left: 50%;
+    height: 0.3125rem;
+    border-left: 2px solid currentColor;
+}
+
+/* A tooltip (exhibitpanel.js attachTips): dark, clear of its control's row, and never in the way of a click. */
+.vrroom-exhibit-tip {
+    position: fixed;
+    pointer-events: none;
+    z-index: 20;
+    max-width: min(18rem, calc(100vw - 0.5rem));
+    padding: 0.375rem 0.5rem;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    border-radius: 6px;
+    background-color: #11151c;
+    color: #fff;
+    font-size: 0.875rem;
+    line-height: 1.35;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
 }
 
 .vrroom-exhibit.vrroom-exhibit-collapsed:not(.d-none) {
@@ -2030,7 +2191,8 @@ html.vrroom-noscroll body {
 }
 
 .vrroom-exhibit.vrroom-exhibit-collapsed .vrroom-exhibit-body,
-.vrroom-exhibit.vrroom-exhibit-collapsed .vrroom-exhibit-card {
+.vrroom-exhibit.vrroom-exhibit-collapsed .vrroom-exhibit-card,
+.vrroom-exhibit.vrroom-exhibit-collapsed .vrroom-exhibit-speedbox {
     display: none;
 }
 

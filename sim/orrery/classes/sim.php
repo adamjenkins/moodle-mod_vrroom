@@ -52,29 +52,35 @@ final class sim implements builtin_exhibit, module {
      */
     public function params(): array {
         return [
-            ['id' => 'day', 'unit' => '', 'min' => 1, 'max' => 365, 'default' => 1, 'step' => 1, 'order' => 7],
+            ['id' => 'day', 'unit' => '', 'min' => 1, 'max' => 365, 'default' => 1, 'step' => 1, 'order' => 7,
+                'section' => 'time', 'icon' => 'calendar'],
             ['id' => 'view', 'unit' => '', 'min' => 0, 'max' => 2, 'default' => 0, 'step' => 1, 'choices' => [0, 2, 1],
-                'order' => 1],
+                'order' => 1, 'section' => 'time', 'icon' => 'clock', 'icons' => [0 => 'year', 1 => 'day', 2 => 'month']],
             ['id' => 'moon', 'unit' => '', 'min' => 0, 'max' => 1, 'default' => 1, 'step' => 1, 'choices' => [0, 1],
-                'order' => 5],
+                'order' => 5, 'section' => 'show', 'icon' => 'moon', 'icons' => [0 => 'eyeoff', 1 => 'eye']],
             ['id' => 'latitude', 'unit' => '°', 'min' => -90, 'max' => 90, 'default' => self::DEFAULT_LATITUDE,
-                'step' => 0.1, 'order' => 8],
+                'step' => 0.1, 'order' => 8, 'section' => 'place', 'icon' => 'latitude'],
             ['id' => 'heat', 'unit' => '', 'min' => 0, 'max' => 2, 'default' => 2, 'step' => 1, 'choices' => [0, 1, 2],
-                'local' => true, 'order' => 0],
+                'local' => true, 'order' => 0, 'section' => 'show', 'icon' => 'heat',
+                'icons' => [0 => 'off', 1 => 'now', 2 => 'average']],
             ['id' => 'longitude', 'unit' => '°', 'min' => -180, 'max' => 180, 'default' => self::DEFAULT_LONGITUDE,
-                'step' => 0.1, 'order' => 9],
+                'step' => 0.1, 'order' => 9, 'section' => 'place', 'icon' => 'longitude'],
             ['id' => 'follow', 'unit' => '', 'min' => 0, 'max' => 5, 'default' => 1, 'step' => 1,
-                'choices' => [0, 1, 2, 3, 4, 5], 'rows' => [[0], [1, 2], [3, 4, 5]], 'local' => true, 'order' => 3],
+                'choices' => [0, 1, 2, 3, 4, 5], 'rows' => [[0], [1, 2], [3, 4, 5]], 'local' => true, 'order' => 3,
+                'section' => 'view', 'icon' => 'look',
+                'icons' => [0 => 'fly', 1 => 'earth', 2 => 'moon', 3 => 'sun', 4 => 'pin', 5 => 'orbit']],
             ['id' => 'yearspin', 'unit' => '', 'min' => 0, 'max' => 2, 'default' => 0, 'step' => 1,
-                'choices' => [0, 1, 2], 'order' => 2],
+                'choices' => [0, 1, 2], 'order' => 2, 'section' => 'view', 'icon' => 'spin',
+                'icons' => [0 => 'spin', 1 => 'sun', 2 => 'midnight']],
             // From the pin, what the view is held to while it is played: the sky (it stands still, the ground turns
             // under it) or the Earth (the view turns with the ground). Each person's own; shown only with the pin.
             ['id' => 'pinlock', 'unit' => '', 'min' => 0, 'max' => 1, 'default' => 0, 'step' => 1, 'choices' => [0, 1],
-                'local' => true, 'order' => 4, 'when' => ['follow' => [4]]],
+                'local' => true, 'order' => 4, 'when' => ['follow' => [4]], 'section' => 'view', 'icon' => 'lock',
+                'icons' => [0 => 'lock', 1 => 'earth']],
             // Shadow lines: the umbra and penumbra drawn while an eclipse happens (the Moon darkens in the Earth's shadow
             // whether they are drawn or not).
             ['id' => 'shadows', 'unit' => '', 'min' => 0, 'max' => 1, 'default' => 1, 'step' => 1, 'choices' => [0, 1],
-                'order' => 6],
+                'order' => 6, 'section' => 'show', 'icon' => 'shadow', 'icons' => [0 => 'eyeoff', 1 => 'eye']],
         ];
     }
 
@@ -84,7 +90,8 @@ final class sim implements builtin_exhibit, module {
      * @return array
      */
     public function actions(): array {
-        return [['id' => 'now', 'place' => 'time'], ['id' => 'nexteclipse'], ['id' => 'nextsolar']];
+        return [['id' => 'now', 'place' => 'time', 'icon' => 'now'], ['id' => 'nexteclipse', 'section' => 'time',
+            'icon' => 'eclipse'], ['id' => 'nextsolar', 'section' => 'time', 'icon' => 'solar']];
     }
 
     /**

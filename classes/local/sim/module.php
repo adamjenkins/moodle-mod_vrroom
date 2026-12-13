@@ -40,8 +40,10 @@ interface module {
      *
      * @return array [{id, unit, min, max, default, step}, and optionally choices (values shown as buttons), local (each
      *     person's own, never sent), rows (the choices' values split into headed groups: lang choicerow_<id>_<n>),
-     *     order (where the panel shows it) and when ([<id> => values]: a choice shown only while that other parameter
-     *     has one of the values)] (titles: the module's lang string param_<id>)
+     *     order (where the panel shows it), when ([<id> => values]: a choice shown only while that other parameter
+     *     has one of the values), section (the panel's section: registry::SECTIONS), icon (registry::ICONS) and icons
+     *     ([<value> => icon] for a choice's buttons)] (titles: the module's lang string param_<id>; tooltips, where it
+     *     has them: param_<id>_tip, choice_<id>_<value>_tip)
      */
     public function params(): array;
 

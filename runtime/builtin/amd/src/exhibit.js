@@ -41,6 +41,9 @@ import {createStrip} from 'vrroomruntime_builtin/exhibitxr';
 import {createGauges, withUnit} from 'vrroomruntime_builtin/exhibitreadouts';
 import {attachScrollCue} from 'vrroomruntime_builtin/scrollcue';
 import {placesFor, choosePlace} from 'vrroomruntime_builtin/exhibitplaces';
+import {attachTips, fitRows, iconFor, panelSections, setTip, speedChange, speedLabel, speedMarks, speedStep, speedSteps,
+    SECTION_ICONS}
+    from 'vrroomruntime_builtin/exhibitpanel';
 
 /** @var {number} Longest event id (scene_validator ID_PATTERN). */
 const ID_LENGTH = 64;
@@ -334,11 +337,31 @@ export const createExhibits = (THREE, env) => {
     let pointed = null;
     const recorded = new Set();
     const strings = {};
-    getStrings(['exhibitplay', 'exhibitpause', 'exhibitchoosepart', 'exhibitfollowingsomeone']
-        .map((key) => ({key: key, component: 'vrroomruntime_builtin'})))
-        .then(([play, pause, choose, someone]) => Object.assign(strings, {play: play, pause: pause, choose: choose,
-            someone: someone}))
+    getStrings(['exhibitplay', 'exhibitpause', 'exhibitchoosepart', 'exhibitfollowingsomeone', 'exhibitpanelshow',
+        'exhibitpanelhide', 'exhibitsection_time', 'exhibitsection_view', 'exhibitsection_show', 'exhibitsection_place',
+        'exhibitsection_more'].map((key) => ({key: key, component: 'vrroomruntime_builtin'})))
+        .then(([play, pause, choose, someone, panelshow, panelhide, time, view, show, place, more]) => {
+            Object.assign(strings, {play: play, pause: pause, choose: choose, someone: someone, panelshow: panelshow,
+                panelhide: panelhide, sections: {time: time, view: view, show: show, place: place, more: more}});
+            showReopen();
+            return null;
+        })
         .catch((e) => Log.debug(e));
+    // The speed slider's words for a screen reader ("2 times, backwards"), by speed.
+    const speedWords = new Map();
+    // The sections folded away (exhibitpanel.js panelSections), by module and section, kept between visits.
+    const folded = new Set((() => {
+        try {
+            return JSON.parse(window.localStorage.getItem('vrroom-exhibit-folded') || '[]');
+        } catch (e) {
+            return [];
+        }
+    })());
+    // The panel's tooltips (exhibitpanel.js): on hover, keyboard focus and a long press.
+    const hideTip = panel ? attachTips(panel) : () => null;
+    // The toolbar's button that shows the exhibit's controls again (the last exhibit opened, else the nearest).
+    const reopen = root.querySelector('[data-action="vrroom-exhibit-reopen"]');
+    let lastOpen = null;
     // The headset strip's labels (exhibitxr.js draws them when a headset is in use).
     const xrlabels = {};
     const XRKEYS = ['play', 'pause', 'slower', 'faster', 'prev', 'next', 'cut', 'cutless', 'cutmore', 'xray', 'apartless',
@@ -454,6 +477,7 @@ export const createExhibits = (THREE, env) => {
         x.marks = [];
         x.places = ex.builtin ? [] : buildPlaces(x, record);
         exhibits.set(x.id, x);
+        showReopen();
         loadSim(x);
         apply(x);
     };
@@ -778,18 +802,100 @@ export const createExhibits = (THREE, env) => {
     // The panel: title, time (play, speed, scrub, moments), layers, parts, following.
     const openPanel = (x) => {
         open = x;
+        lastOpen = x;
         once(x.id);
         showPanel(x);
         if (panel) {
             panel.classList.remove('d-none');
         }
+        showReopen();
     };
     const closePanel = () => {
         open = null;
+        hideTip();
         if (panel) {
             panel.classList.add('d-none');
         }
+        showReopen();
     };
+    /**
+     * Fold the panel away to its title, or open it out again.
+     *
+     * @param {boolean} fold Whether to fold it.
+     */
+    const foldPanel = (fold) => {
+        if (!panel) {
+            return;
+        }
+        panel.classList.toggle('vrroom-exhibit-collapsed', fold);
+        const button = panel.querySelector('[data-action="vrroom-exhibit-collapse"]');
+        if (button) {
+            button.setAttribute('aria-expanded', fold ? 'false' : 'true');
+        }
+        hideTip();
+        showReopen();
+    };
+    /**
+     * The toolbar's button for the exhibit's controls: there while the room has an exhibit, pressed while they are open
+     * and not folded away.
+     */
+    function showReopen() {
+        if (!reopen) {
+            return;
+        }
+        reopen.classList.toggle('d-none', !exhibits.size);
+        const shown = !!open && !!panel && !panel.classList.contains('vrroom-exhibit-collapsed');
+        reopen.setAttribute('aria-expanded', shown ? 'true' : 'false');
+        const words = shown ? strings.panelhide : strings.panelshow;
+        if (words) {
+            reopen.title = words;
+            const label = reopen.querySelector('[data-region="vrroom-exhibit-reopenlabel"]');
+            if (label) {
+                label.textContent = words;
+            }
+        }
+    }
+    /**
+     * The toolbar's button: hide the controls while they are open, open them out while folded, else open the last
+     * exhibit's (or the nearest one's) controls.
+     */
+    const onReopen = () => {
+        if (open && panel && !panel.classList.contains('vrroom-exhibit-collapsed')) {
+            closePanel();
+            canvas.focus({preventScroll: true});
+            return;
+        }
+        if (open) {
+            foldPanel(false);
+            return;
+        }
+        let x = lastOpen && exhibits.get(lastOpen.id) === lastOpen ? lastOpen : null;
+        const feet = typeof env.position === 'function' ? env.position() : null;
+        if (!x && Array.isArray(feet)) {
+            let best = Infinity;
+            const at = new THREE.Vector3();
+            exhibits.forEach((each) => {
+                each.group.getWorldPosition(at);
+                const far = Math.hypot(feet[0] - at.x, feet[1] - at.y, feet[2] - at.z);
+                if (far < best) {
+                    best = far;
+                    x = each;
+                }
+            });
+        }
+        x = x || exhibits.values().next().value || null;
+        if (x) {
+            openPanel(x);
+            foldPanel(false);
+            const first = panel.querySelector('[data-action="vrroom-exhibit-collapse"]');
+            if (first) {
+                first.focus({preventScroll: true});
+            }
+        }
+    };
+    if (reopen) {
+        reopen.addEventListener('click', onReopen);
+    }
     const showPanel = (x) => {
         if (!panel) {
             return;
@@ -1061,22 +1167,31 @@ export const createExhibits = (THREE, env) => {
         const playing = r.rate !== 0;
         panel.querySelector('[data-action="vrroom-exhibit-play"]').setAttribute('aria-pressed', playing ? 'true' : 'false');
         q('playlabel').textContent = playing ? (strings.pause || 'Pause') : (strings.play || 'Play');
+        // Speed: a slider, one step per speed (backwards marked ◀ when it goes both ways) and Stopped, which is Pause,
+        // with Stopped and 1× marked under it; a screen reader hears "2 times, backwards" or "Stopped".
         const speed = q('speed');
-        const options = time.speeds.map((v) => String(v)).join('|');
+        const steps = speedSteps(time.speeds);
+        const options = steps.map((v) => String(v)).join('|');
         if (speed.dataset.options !== options) {
             speed.dataset.options = options;
-            // Both ways: backwards marked ◀, forwards ▶.
-            const both = time.speeds.some((v) => v < 0);
-            speed.replaceChildren(...time.speeds.map((v) => {
-                const o = document.createElement('option');
-                o.value = String(v);
-                o.textContent = v < 0 ? `◀ ${-v}×` : `${both ? '▶ ' : ''}${v}×`;
-                return o;
+            speed.min = '0';
+            speed.max = String(Math.max(0, steps.length - 1));
+            q('speedticks').replaceChildren(...speedMarks(steps).map((m) => {
+                const mark = document.createElement('span');
+                mark.className = 'vrroom-exhibit-speedtick';
+                mark.style.left = `${m.at * 100}%`;
+                mark.textContent = m.text;
+                return mark;
             }));
         }
         // The clock's seconds, unless the exhibit shows its time otherwise (the orrery's date).
         q('clock').classList.toggle('d-none', time.clock === false);
-        speed.value = String(r.speed || 1);
+        if (document.activeElement !== speed || speed.dataset.rate !== String(r.rate)) {
+            // Pause and Play move it too: the slider and the play button are one state.
+            speed.dataset.rate = String(r.rate);
+            speed.value = String(speedStep(steps, r.rate, r.speed || 1));
+        }
+        showSpeed(time.speeds, steps[Number(speed.value)]);
         const scrub = q('scrub');
         // A simulation with no clip has no moments to scrub to: play, pause and speed only.
         scrub.classList.toggle('d-none', !time.clips.length);
@@ -1099,6 +1214,54 @@ export const createExhibits = (THREE, env) => {
     };
 
     /**
+     * The speed slider's value, as it shows it (◀ 2×) and as a screen reader hears it (2 times, backwards).
+     *
+     * @param {number[]} speeds The speeds.
+     * @param {number} value The speed shown.
+     */
+    const showSpeed = (speeds, value) => {
+        const speed = q('speed');
+        if (!speed || value === undefined) {
+            return;
+        }
+        const both = speeds.some((v) => v < 0);
+        const key = `${value}`;
+        if (!speedWords.has(key)) {
+            speedWords.set(key, null);
+            const words = value === 0 ? 'exhibitspeedstopped' : `exhibitspeed${Math.abs(value) === 1 ? 'normal' : ''}${value < 0
+                ? 'backwards' : 'forwards'}`;
+            getString(words, 'vrroomruntime_builtin', String(Math.abs(value))).then((said) => {
+                speedWords.set(key, said);
+                if (open && open.ex.time) {
+                    showSpeed(open.ex.time.speeds, speedSteps(open.ex.time.speeds)[Number(speed.value)]);
+                }
+                return null;
+            }).catch((e) => Log.debug(e));
+        }
+        const stopped = speedWords.get('0') || 'Stopped';
+        q('speedvalue').textContent = speedLabel(value, both, stopped);
+        speed.setAttribute('aria-valuetext', speedWords.get(key) || speedLabel(value, both, stopped));
+    };
+
+    /**
+     * A button with its icon (exhibitpanel.js ICONS) and its words, and its tooltip.
+     *
+     * @param {HTMLElement} button The button.
+     * @param {Object} what {title, icon?, tip?}
+     * @param {string} tipid A unique id for the tooltip's description.
+     */
+    const dress = (button, what, tipid) => {
+        const icon = what.icon ? iconFor(document, what.icon) : null;
+        const words = document.createElement('span');
+        words.className = 'vrroom-exhibit-words';
+        words.textContent = what.title;
+        button.replaceChildren(...(icon ? [icon] : []), words);
+        button.classList.toggle('vrroom-exhibit-withicon', !!icon);
+        // The tooltip: the module's, else (for a button whose words may be cut short) its title.
+        setTip(button, what.tip || (icon ? what.title : ''), tipid);
+    };
+
+    /**
      * A simulation's actions as buttons under its controls (registry.php: actions; the orrery's "Next lunar eclipse").
      *
      * @param {Object} sim The exhibit's sim (registry.php describe()).
@@ -1116,24 +1279,32 @@ export const createExhibits = (THREE, env) => {
                 button.className = 'vrroom-gbtn';
                 button.dataset.action = 'vrroom-exhibit-simaction';
                 button.dataset.id = String(a.id);
-                button.textContent = a.title;
                 play.after(button);
+                dress(button, a, `vrroom-exhibit-tip-action-${a.id}`);
             });
         }
-        const here = Array.isArray(sim.actions) ? sim.actions.filter((a) => a.place !== 'time') : [];
+    };
+
+    /**
+     * A section's actions: a row of buttons under its controls.
+     *
+     * @param {Object[]} here The actions.
+     * @returns {HTMLElement[]}
+     */
+    const actionRow = (here) => {
         if (!here.length) {
             return [];
         }
         const row = document.createElement('div');
-        row.className = 'vrroom-exhibit-parts d-flex flex-wrap';
+        row.className = 'vrroom-exhibit-parts vrroom-exhibit-actions';
         here.forEach((a) => {
             const button = document.createElement('button');
             button.type = 'button';
-            button.className = 'btn btn-sm btn-outline-light me-1 mb-1';
+            button.className = 'btn btn-sm btn-outline-light';
             button.dataset.action = 'vrroom-exhibit-simaction';
             button.dataset.id = String(a.id);
-            button.textContent = a.title;
             row.append(button);
+            dress(button, a, `vrroom-exhibit-tip-action-${a.id}`);
         });
         return [row];
     };
@@ -1163,6 +1334,81 @@ export const createExhibits = (THREE, env) => {
         x.simsentat = now;
         x.simunsent = false;
         change(x, {sim: {s: t, acc: done.acc.map(round), values: done.values}});
+    };
+
+    /**
+     * One of a simulation's controls: a choice as a group of buttons (each with its icon and words, in the module's
+     * headed rows where it has them), else a slider; each with its icon and tooltip where the module gives them.
+     *
+     * @param {Object} p The parameter (registry.php describe()).
+     * @param {number} i Its place in the record.
+     * @returns {HTMLElement}
+     */
+    const simControl = (p, i) => {
+        const name = document.createElement('span');
+        name.className = 'vrroom-exhibit-name';
+        const icon = p.icon ? iconFor(document, p.icon) : null;
+        const words = document.createElement('span');
+        words.className = 'vrroom-exhibit-nametext';
+        name.append(...(icon ? [icon] : []), words);
+        if (Array.isArray(p.choices) && p.choices.length) {
+            // A choice: a group of buttons, the chosen one pressed.
+            const group = document.createElement('div');
+            group.className = 'vrroom-exhibit-parts';
+            group.setAttribute('role', 'group');
+            group.dataset.index = String(i);
+            name.id = `vrroom-exhibit-simchoice-${i}`;
+            group.setAttribute('aria-labelledby', name.id);
+            group.append(name);
+            setTip(name, p.tip || '', `vrroom-exhibit-tip-param-${i}`);
+            if (p.tip) {
+                // The group's name is not focusable: its tooltip shows on hover and a long press, and the group is
+                // described by it for a screen reader.
+                group.setAttribute('aria-describedby', `vrroom-exhibit-tip-param-${i}`);
+            }
+            // Its buttons in one row, or in the module's headed rows (a long choice, grouped).
+            const rows = Array.isArray(p.rows) && p.rows.length ? p.rows
+                : [{title: '', values: p.choices.map((c) => c.value)}];
+            rows.forEach((row) => {
+                if (row.title) {
+                    const head = document.createElement('span');
+                    head.className = 'd-block small mt-1 vrroom-exhibit-choicerow';
+                    head.textContent = row.title;
+                    group.append(head);
+                }
+                const buttons = document.createElement('div');
+                buttons.className = 'btn-group btn-group-sm vrroom-exhibit-choices';
+                p.choices.filter((c) => row.values.includes(c.value)).forEach((c) => {
+                    const button = document.createElement('button');
+                    button.type = 'button';
+                    button.className = 'btn btn-outline-light';
+                    button.dataset.region = 'vrroom-exhibit-simchoice';
+                    button.dataset.action = 'vrroom-exhibit-simchoice';
+                    button.dataset.index = String(i);
+                    button.dataset.value = String(c.value);
+                    buttons.append(button);
+                    dress(button, c, `vrroom-exhibit-tip-choice-${i}-${String(c.value).replace(/\W/g, '_')}`);
+                });
+                group.append(buttons);
+            });
+            return group;
+        }
+        const label = document.createElement('label');
+        label.className = 'vrroom-exhibit-parts';
+        const input = document.createElement('input');
+        input.type = 'range';
+        input.className = 'vrroom-exhibit-scrub';
+        input.dataset.region = 'vrroom-exhibit-simparam';
+        input.dataset.index = String(i);
+        input.min = String(p.min);
+        input.max = String(p.max);
+        input.step = String(p.step || 'any');
+        label.append(name, input);
+        setTip(input, p.tip || '', `vrroom-exhibit-tip-param-${i}`);
+        if (p.tip) {
+            name.dataset.tip = p.tip;
+        }
+        return label;
     };
 
     /**
@@ -1200,69 +1446,55 @@ export const createExhibits = (THREE, env) => {
         note.classList.add('d-none');
         const values = x.record.sim ? x.record.sim.values : sim.params.map((p) => p.default);
         arrangePanel(q);
+        // Built again when another exhibit opens.
         if (list.dataset.exhibit !== x.id) {
             list.dataset.exhibit = x.id;
-            // In the module's order for the panel (registry.php: order), not the record's.
-            const rank = (p, i) => (Number.isFinite(Number(p.order)) ? Number(p.order) : i);
-            const shown = sim.params.map((p, i) => ({p: p, i: i})).sort((a, b) => rank(a.p, a.i) - rank(b.p, b.i));
-            list.replaceChildren(...shown.map(({p, i}) => {
-                if (Array.isArray(p.choices) && p.choices.length) {
-                    // A choice: a group of buttons, the chosen one pressed.
+            const sections = panelSections(sim.params, sim.actions);
+            hideTip();
+            simActions(sim);
+            list.replaceChildren(...sections.map((section) => {
+                const controls = section.params.map(({p, i}) => simControl(p, i)).concat(actionRow(section.actions));
+                if (!section.id) {
                     const group = document.createElement('div');
-                    group.className = 'vrroom-exhibit-parts';
-                    group.setAttribute('role', 'group');
-                    group.dataset.index = String(i);
-                    const name = document.createElement('span');
-                    name.className = 'd-block';
-                    name.id = `vrroom-exhibit-simchoice-${i}`;
-                    group.setAttribute('aria-labelledby', name.id);
-                    // Its buttons in one row, or in the module's headed rows (a long choice, grouped).
-                    const rows = Array.isArray(p.rows) && p.rows.length ? p.rows
-                        : [{title: '', values: p.choices.map((c) => c.value)}];
-                    group.append(name);
-                    rows.forEach((row) => {
-                        if (row.title) {
-                            const head = document.createElement('span');
-                            head.className = 'd-block small mt-1 vrroom-exhibit-choicerow';
-                            head.textContent = row.title;
-                            group.append(head);
-                        }
-                        const buttons = document.createElement('div');
-                        buttons.className = 'btn-group btn-group-sm flex-wrap';
-                        p.choices.filter((c) => row.values.includes(c.value)).forEach((c) => {
-                            const button = document.createElement('button');
-                            button.type = 'button';
-                            button.className = 'btn btn-outline-light';
-                            button.dataset.region = 'vrroom-exhibit-simchoice';
-                            button.dataset.action = 'vrroom-exhibit-simchoice';
-                            button.dataset.index = String(i);
-                            button.dataset.value = String(c.value);
-                            button.textContent = c.title;
-                            buttons.append(button);
-                        });
-                        group.append(buttons);
-                    });
+                    group.append(...controls);
                     return group;
                 }
-                const label = document.createElement('label');
-                label.className = 'vrroom-exhibit-parts';
-                const name = document.createElement('span');
-                const input = document.createElement('input');
-                input.type = 'range';
-                input.className = 'vrroom-exhibit-scrub';
-                input.dataset.region = 'vrroom-exhibit-simparam';
-                input.dataset.index = String(i);
-                input.min = String(p.min);
-                input.max = String(p.max);
-                input.step = String(p.step || 'any');
-                label.append(name, input);
-                return label;
-            }), ...simActions(sim));
+                // A section: its heading, a button that folds it away or opens it out, and its controls.
+                const key = `${sim.module}:${section.id}`;
+                const shut = folded.has(key);
+                const part = document.createElement('section');
+                part.className = 'vrroom-exhibit-section';
+                const head = document.createElement('h3');
+                head.className = 'vrroom-exhibit-sectionhead';
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'vrroom-exhibit-sectionbutton';
+                button.dataset.action = 'vrroom-exhibit-section';
+                button.dataset.key = key;
+                button.setAttribute('aria-expanded', shut ? 'false' : 'true');
+                const body = document.createElement('div');
+                body.className = 'vrroom-exhibit-sectionbody';
+                body.id = `vrroom-exhibit-section-${section.id}`;
+                body.hidden = shut;
+                button.setAttribute('aria-controls', body.id);
+                const words = document.createElement('span');
+                words.textContent = (strings.sections && strings.sections[section.id]) || section.id;
+                const chevron = iconFor(document, 'chevron');
+                chevron.classList.add('vrroom-exhibit-chevron');
+                button.append(iconFor(document, SECTION_ICONS[section.id]), words, chevron);
+                head.append(button);
+                body.append(...controls);
+                part.append(head, body);
+                return part;
+            }));
+            fitRows(list);
         }
         sim.params.forEach((p, i) => {
             if (Array.isArray(p.choices) && p.choices.length) {
                 const group = list.querySelector(`div[role="group"][data-index="${i}"]`);
-                group.firstElementChild.textContent = p.title;
+                // Its name, and what is chosen (the buttons' words may be cut short in a narrow panel).
+                const chosen = p.choices.find((c) => c.value === values[i]);
+                group.querySelector('.vrroom-exhibit-nametext').textContent = chosen ? `${p.title}: ${chosen.title}` : p.title;
                 // Shown only while another parameter has one of the values it applies to (registry.php: when).
                 const when = p.when && Array.isArray(p.when.values) ? sim.params.findIndex((o) => o.id === p.when.id) : -1;
                 group.classList.toggle('d-none', when >= 0 && !p.when.values.includes(values[when]));
@@ -1276,7 +1508,8 @@ export const createExhibits = (THREE, env) => {
             const input = list.querySelector(`input[data-index="${i}"]`);
             // While it is dragged it shows what is dragged; otherwise what the simulation shows now (simShown()).
             const value = document.activeElement !== input && x.simshown ? x.simshown[i] : values[i];
-            input.previousElementSibling.textContent = `${p.title}: ${withUnit(value, p.unit)}`;
+            input.previousElementSibling.querySelector('.vrroom-exhibit-nametext').textContent =
+                `${p.title}: ${withUnit(value, p.unit)}`;
             input.setAttribute('aria-valuetext', withUnit(value, p.unit));
             if (document.activeElement !== input) {
                 input.value = String(value);
@@ -1382,10 +1615,30 @@ export const createExhibits = (THREE, env) => {
                 q('card').classList.add('d-none');
                 change(x, {highlight: -1});
                 break;
-            case 'vrroom-exhibit-collapse': {
-                const folded = !panel.classList.contains('vrroom-exhibit-collapsed');
-                panel.classList.toggle('vrroom-exhibit-collapsed', folded);
-                target.setAttribute('aria-expanded', folded ? 'false' : 'true');
+            case 'vrroom-exhibit-collapse':
+                foldPanel(!panel.classList.contains('vrroom-exhibit-collapsed'));
+                break;
+            case 'vrroom-exhibit-section': {
+                // A section of a simulation's controls, folded away or opened out (and kept so between visits).
+                const key = target.dataset.key;
+                const fold = target.getAttribute('aria-expanded') === 'true';
+                target.setAttribute('aria-expanded', fold ? 'false' : 'true');
+                const body = document.getElementById(target.getAttribute('aria-controls'));
+                if (body) {
+                    body.hidden = fold;
+                    fitRows(body);
+                }
+                hideTip();
+                if (fold) {
+                    folded.add(key);
+                } else {
+                    folded.delete(key);
+                }
+                try {
+                    window.localStorage.setItem('vrroom-exhibit-folded', JSON.stringify([...folded]));
+                } catch (e) {
+                    Log.debug(e);
+                }
                 break;
             }
         }
@@ -1395,10 +1648,13 @@ export const createExhibits = (THREE, env) => {
      */
     const CHANGES = {
         speed: (x, t) => {
-            const speed = Number(t.value) || 1;
-            change(x, x.record.rate !== 0 ? {speed: speed, rate: speed} : {speed: speed, rate: 0});
-            // Said as the list shows it: backwards marked.
-            say('exhibitspeedset', speed < 0 ? `◀ ${-speed}×` : `${speed}×`);
+            // A step plays at its speed; Stopped pauses (Play goes on at the last moving speed). The moment shown now is
+            // kept (change()).
+            const steps = speedSteps(x.ex.time.speeds);
+            const next = speedChange(steps, Number(t.value), x.record.speed || 1);
+            change(x, next);
+            t.dataset.rate = String(next.rate);
+            showSpeed(x.ex.time.speeds, next.rate);
         },
         scrub: (x, t) => change(x, {phase: Number(t.value) || 0, marker: -1}),
         layer: (x, t) => {
@@ -1464,6 +1720,10 @@ export const createExhibits = (THREE, env) => {
         panel.addEventListener('change', onPanelChange);
         // A simulation's slider shows its effect while it is dragged (sent at most every SIM_SEND_EVERY ms).
         panel.addEventListener('input', (e) => {
+            if (open && open.ex.time && e.target.dataset.region === 'vrroom-exhibit-speed') {
+                showSpeed(open.ex.time.speeds, speedSteps(open.ex.time.speeds)[Math.round(Number(e.target.value))]);
+                return;
+            }
             if (open && e.target.dataset.region === 'vrroom-exhibit-simparam') {
                 changeSim(open, Number(e.target.dataset.index), Number(e.target.value), false);
                 showSim(open);
@@ -1473,6 +1733,10 @@ export const createExhibits = (THREE, env) => {
         // The controls that scroll in a short view say there is more (a fade and a chevron at the cut edge).
         if (q('body')) {
             attachScrollCue(q('body'));
+            // A panel that changes width (the window turned, a phone's bar shown) fits its rows of buttons again.
+            if (typeof ResizeObserver === 'function') {
+                new ResizeObserver(() => fitRows(q('body'))).observe(q('body'));
+            }
         }
     }
 
@@ -2018,6 +2282,7 @@ export const createExhibits = (THREE, env) => {
                 }
             });
             exhibits.clear();
+            lastOpen = null;
             closePanel();
             hovered = null;
         },

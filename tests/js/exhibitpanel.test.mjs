@@ -121,3 +121,100 @@ test('With a simulation, play stays above what scrolls; its controls and readout
     assert.equal(body.firstElementChild, q('sim'), 'the simulation controls first in the body');
     assert.equal(q('sim').nextElementSibling, q('readouts'), 'then its readouts');
 });
+
+// The panel's look for every simulation (exhibitpanel.js): sections, icons, the speed slider.
+const {ICONS, SECTIONS, panelSections, speedChange, speedLabel, speedMarks, speedStep, speedSteps, tipPlace} =
+    await import('../../runtime/builtin/amd/src/exhibitpanel.js');
+const {clockAt} = await import('../../runtime/builtin/amd/src/exhibit.js');
+
+test('The panel draws every icon and section a module may name (registry.php ICONS, SECTIONS)', () => {
+    const php = readFileSync(new URL('../../classes/local/sim/registry.php', import.meta.url), 'utf8');
+    const list = (name) => [...php.match(new RegExp(`const ${name} = \\[([^\\]]*)\\]`))[1].matchAll(/'([a-z]+)'/g)]
+        .map((m) => m[1]);
+    assert.deepEqual(list('ICONS').sort(), Object.keys(ICONS).sort());
+    assert.deepEqual(list('SECTIONS'), SECTIONS);
+});
+
+test('A module with sections gets them in the panel\'s order, More last; one without gets its old panel', () => {
+    // The orrery's (sim.php): its order for the panel kept within each section.
+    const orrery = [{id: 'day', order: 7, section: 'time'}, {id: 'view', order: 1, section: 'time'},
+        {id: 'moon', order: 5, section: 'show'}, {id: 'latitude', order: 8, section: 'place'},
+        {id: 'heat', order: 0, section: 'show'}, {id: 'longitude', order: 9, section: 'place'},
+        {id: 'follow', order: 3, section: 'view'}, {id: 'extra', order: 10}];
+    const actions = [{id: 'now', place: 'time'}, {id: 'nexteclipse', place: 'sim', section: 'time'}, {id: 'odd', place: 'sim'}];
+    const sections = panelSections(orrery, actions);
+    assert.deepEqual(sections.map((s) => s.id), ['time', 'view', 'show', 'place', 'more']);
+    assert.deepEqual(sections.map((s) => s.params.map(({p}) => p.id)),
+        [['view', 'day'], ['follow'], ['heat', 'moon'], ['latitude', 'longitude'], ['extra']]);
+    assert.deepEqual(sections.map((s) => s.actions.map((a) => a.id)), [['nexteclipse'], [], [], [], ['odd']]);
+    // The particles module (sim/particles: no sections): one group with no heading, in the record's order, as before.
+    const gas = panelSections([{id: 'particles'}, {id: 'temperature'}, {id: 'volume'}], []);
+    assert.deepEqual(gas.map((s) => s.id), ['']);
+    assert.deepEqual(gas[0].params.map(({p, i}) => `${i}:${p.id}`), ['0:particles', '1:temperature', '2:volume']);
+});
+
+test('The speed slider: Stopped among the speeds and marked, the same state as Pause, the moment kept', () => {
+    const both = [-4, -2, -1, -0.5, -0.25, 0.25, 0.5, 1, 2, 4];
+    const steps = speedSteps(both);
+    assert.deepEqual(steps, [-4, -2, -1, -0.5, -0.25, 0, 0.25, 0.5, 1, 2, 4]);
+    assert.deepEqual(speedSteps([0.25, 0.5, 1, 2, 4]), [0, 0.25, 0.5, 1, 2, 4]);
+    assert.deepEqual(speedMarks(steps), [{at: 0.5, text: '■'}, {at: 0.8, text: '1×'}]);
+    assert.equal(speedLabel(-2, true), '◀ 2×');
+    assert.equal(speedLabel(0.25, true), '▶ ¼×');
+    assert.equal(speedLabel(0.5, false), '½×');
+    assert.equal(speedLabel(0, true, 'Stopped'), 'Stopped');
+    // Pause shows Stopped; Play (rate back to the last moving speed) shows that speed again.
+    assert.equal(steps[speedStep(steps, 0, -2)], 0);
+    assert.equal(steps[speedStep(steps, -2, -2)], -2);
+    // The slider: Stopped pauses and keeps the last moving speed for Play; any other step plays at its speed.
+    assert.deepEqual(speedChange(steps, 5, -2), {rate: 0, speed: -2});
+    assert.deepEqual(speedChange(steps, 9, -2), {rate: 2, speed: 2});
+    assert.deepEqual(speedChange(steps, 1, 1), {rate: -2, speed: -2});
+    // ... and so Play after the slider stopped it goes on at -2 (exhibit.js: rate = speed).
+    const paused = speedChange(steps, 5, -2);
+    assert.equal(steps[speedStep(steps, paused.speed, paused.speed)], -2);
+    // The words a screen reader hears.
+    const lang = readFileSync(new URL('../../runtime/builtin/lang/en/vrroomruntime_builtin.php', import.meta.url), 'utf8');
+    assert.match(lang, /\$string\['exhibitspeedbackwards'\] = '\{\$a\} times, backwards';/);
+    assert.match(lang, /\$string\['exhibitspeedstopped'\] = 'Stopped';/);
+    // A new speed starts from the moment shown (exhibit.js change(): phase = clockAt(old), t0 = now); at Stopped the
+    // moment holds exactly.
+    const now = 1e6;
+    const old = {phase: 100, t0: now - 20000, rate: 1};
+    const stopped = {phase: clockAt(old, 3600, now), t0: now, rate: 0};
+    assert.equal(clockAt(stopped, 3600, now), 120);
+    assert.equal(clockAt(stopped, 3600, now + 60000), 120);
+    const back = {phase: clockAt(stopped, 3600, now + 60000), t0: now + 60000, rate: -2};
+    assert.equal(clockAt(back, 3600, now + 61000), 118);
+});
+
+test('The template: speed is a slider over the steps, and the toolbar has the controls\' button by the settings', () => {
+    const html = readFileSync(new URL('../../runtime/builtin/templates/shell.mustache', import.meta.url), 'utf8');
+    assert.match(html, /<input type="range" class="vrroom-exhibit-speed"[^>]*data-region="vrroom-exhibit-speed"/);
+    assert.doesNotMatch(html, /<select data-region="vrroom-exhibit-speed"/);
+    const settings = html.indexOf('data-action="vrroom-settings-toggle"');
+    const button = html.indexOf('data-action="vrroom-exhibit-reopen"');
+    const fullscreen = html.indexOf('data-action="vrroom-fullscreen"');
+    assert.ok(settings < button && button < fullscreen, 'between the settings and full screen');
+    assert.match(html.slice(button - 200, button + 200), /aria-expanded="false" aria-controls="vrroom-exhibit-body-\{\{cmid\}\}"/);
+});
+
+test('A tooltip goes clear of its control\'s row (above, else below), inside the panel', () => {
+    const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    const panel = {left: 10, top: 70, right: 394, bottom: 830};
+    const tip = {width: 220, height: 40};
+    const box = (at) => ({left: at.left, top: at.top, right: at.left + tip.width, bottom: at.top + tip.height});
+    // A row in the middle of the panel: above it, 8 px clear.
+    const row = {left: 22, top: 560, right: 382, bottom: 596};
+    const button = {left: 120, top: 560, right: 200, bottom: 596};
+    const above = tipPlace(row, button, tip, panel);
+    assert.equal(above.top, 560 - 8 - 40);
+    assert.ok(!overlaps(box(above), row) && !overlaps(box(above), button));
+    // A row at the panel's top edge: below it instead.
+    const top = {left: 22, top: 80, right: 382, bottom: 116};
+    const below = tipPlace(top, {left: 300, top: 80, right: 380, bottom: 116}, tip, panel);
+    assert.equal(below.top, 116 + 8);
+    assert.ok(!overlaps(box(below), top));
+    // Kept inside the panel's sides.
+    assert.ok(below.left >= panel.left && below.left + tip.width <= panel.right);
+});
