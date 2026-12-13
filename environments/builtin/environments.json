@@ -6214,6 +6214,58 @@
             0.9,
             12.6
           ]
+        },
+        {
+          "name": "cutscene_grab",
+          "position": [
+            3.2,
+            1.7,
+            -0.9
+          ],
+          "look": [
+            3.74,
+            1.1,
+            2.2
+          ]
+        },
+        {
+          "name": "cutscene_walk_1",
+          "position": [
+            2.9,
+            1.6,
+            7.8
+          ],
+          "look": [
+            3.4,
+            1.0,
+            5.0
+          ]
+        },
+        {
+          "name": "cutscene_walk_2",
+          "position": [
+            0.04,
+            1.6,
+            10.3
+          ],
+          "look": [
+            2.1,
+            1.0,
+            7.6
+          ]
+        },
+        {
+          "name": "cutscene_shove",
+          "position": [
+            1.27,
+            2.0,
+            14.29
+          ],
+          "look": [
+            0.0,
+            1.0,
+            12.6
+          ]
         }
       ],
       "doors": [
