@@ -41,6 +41,9 @@ export const SCROLL_KEYS = Object.freeze([' ', 'Spacebar', 'ArrowUp', 'ArrowDown
 /** @var {number} How long the hint shows in full before it fades (ms); hovering the room brings it back. */
 export const HINT_MS = 4000;
 
+/** @var {number} BACKDROP_MS How long Boost takes to close a drawer and take its backdrop away. */
+export const BACKDROP_MS = 400;
+
 /** @var {string} What a form field is: these keep their keys. */
 const FIELDS = 'input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="textbox"]';
 
@@ -264,6 +267,14 @@ export const createKeyCapture = (env) => {
             }, 0);
         }
     };
+    // A click on Boost's drawer backdrop (core/modal_backdrop) where the room is under it.
+    const overRoom = (e) => {
+        if (!e.target || typeof e.target.closest !== 'function' || !e.target.closest('.modal-backdrop')) {
+            return false;
+        }
+        const r = env.root.getBoundingClientRect();
+        return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+    };
     const onPointerDown = (e) => {
         pointed = env.root.contains(e.target) ? e.target : null;
         if (pointed) {
@@ -274,6 +285,42 @@ export const createKeyCapture = (env) => {
             if (e.target === env.canvas) {
                 setTimeout(() => env.canvas.focus({preventScroll: true}), 0);
             }
+        } else if (overRoom(e)) {
+            // Boost on a narrow screen lays a backdrop over the page while a drawer is open; a click on it only closes
+            // the drawer (and moves the focus, and the page, to the drawer's button). Over the room, the page goes
+            // back to where it was and the click goes on to what was under it, so it is not lost.
+            const under = (typeof doc.elementsFromPoint === 'function' ? doc.elementsFromPoint(e.clientX, e.clientY) : [])
+                .find((el) => env.root.contains(el));
+            // Closing the drawer moves the page (Boost focuses the drawer's button): the room goes back to where it was on
+            // the screen, by whichever of its ancestors scrolls.
+            const before = env.root.getBoundingClientRect().top;
+            const back = () => {
+                for (let box = env.root.parentElement; box; box = box.parentElement) {
+                    const moved = env.root.getBoundingClientRect().top - before;
+                    if (Math.abs(moved) < 2) {
+                        return;
+                    }
+                    box.scrollTop += moved;
+                }
+                doc.defaultView.scrollBy(0, env.root.getBoundingClientRect().top - before);
+            };
+            setTimeout(back, BACKDROP_MS * 2);
+            setTimeout(() => {
+                back();
+                if (!under) {
+                    return;
+                }
+                capture();
+                pointed = under;
+                const control = under === env.canvas ? null
+                    : under.closest('button, input, select, a[href], label, [role="button"]');
+                if (control && env.root.contains(control)) {
+                    control.focus({preventScroll: true});
+                    control.click();
+                } else {
+                    env.canvas.focus({preventScroll: true});
+                }
+            }, BACKDROP_MS);
         } else {
             release(false);
         }
