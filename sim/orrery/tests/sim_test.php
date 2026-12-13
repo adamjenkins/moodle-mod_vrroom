@@ -44,7 +44,7 @@ final class sim_test extends \advanced_testcase {
         $this->assertContains('orrery', registry::names());
         $module = registry::get('orrery');
         $this->assertInstanceOf(sim::class, $module);
-        $ids = ['day', 'view', 'moon', 'latitude', 'heat', 'longitude', 'follow', 'yearspin'];
+        $ids = ['day', 'view', 'moon', 'latitude', 'heat', 'longitude', 'follow', 'yearspin', 'pinlock'];
         $this->assertSame($ids, array_column($module->params(), 'id'));
         $js = file_get_contents(__DIR__ . '/../amd/src/sim.js');
         $this->assertStringContainsString("export const PARAMS = ['" . implode("', '", $ids) . "'];", $js);
@@ -59,11 +59,18 @@ final class sim_test extends \advanced_testcase {
         $this->assertSame(['True spin', 'Pin faces the Sun', 'Pin at midnight'], $spins);
         $this->assertArrayNotHasKey('choices', $params['latitude']);
         $this->assertSame(35.7, $params['latitude']['default']);
-        $this->assertSame(['heat', 'follow'], array_keys(array_filter(array_column($described['params'], 'local', 'id'))));
+        $locals = array_keys(array_filter(array_column($described['params'], 'local', 'id')));
+        $this->assertSame(['heat', 'follow', 'pinlock'], $locals);
         // The panel shows the heat map first, then the view, the follow views and the Moon, the sliders last.
         $byorder = array_column($described['params'], 'order', 'id');
         asort($byorder);
-        $this->assertSame(['heat', 'view', 'yearspin', 'follow', 'moon', 'day', 'latitude', 'longitude'], array_keys($byorder));
+        $panel = ['heat', 'view', 'yearspin', 'follow', 'pinlock', 'moon', 'day', 'latitude', 'longitude'];
+        $this->assertSame($panel, array_keys($byorder));
+        // Under the follow views, shown only while looking from the pin: lock the view to the sky (first) or the Earth.
+        $this->assertSame(['Lock to the sky', 'Lock to the Earth'], array_column($params['pinlock']['choices'], 'title'));
+        $this->assertEquals(0, $params['pinlock']['default']);
+        $this->assertSame(['id' => 'follow', 'values' => [4.0]], $params['pinlock']['when']);
+        $this->assertArrayNotHasKey('when', $params['follow']);
         $follow = ['Free flight', 'Ride with the Earth', 'Ride with the Moon', 'From the Sun', 'From the pin',
             'From the Earth, watch the Moon'];
         $this->assertSame($follow, array_column($params['follow']['choices'], 'title'));

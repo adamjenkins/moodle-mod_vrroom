@@ -156,6 +156,11 @@ final class registry {
                 }
             }
             $param['local'] = !empty($p['local']);
+            // A choice that applies only while another parameter has one of some values is shown only then.
+            if (!empty($param['choices']) && !empty($p['when']) && is_array($p['when'])) {
+                $other = (string)array_key_first($p['when']);
+                $param['when'] = ['id' => $other, 'values' => array_values(array_map('floatval', (array)$p['when'][$other]))];
+            }
             // Where the panel shows it among the controls (the record keeps its own order): the module's order, else
             // its place in the record.
             $param['order'] = isset($p['order']) ? (int)$p['order'] : count($view['params'] ?? []);

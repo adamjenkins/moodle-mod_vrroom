@@ -30,7 +30,8 @@ import {PARAMS, ACCUMULATORS, YEAR_SECONDS, DAY_SECONDS, YEAR_DAYS, OBLIQUITY, A
     accumulate, rebase, dayOf, orbitAt, dayAt, seasonsAt, moonAt, earthAt, readings, SIDEREAL_DAY, gmst, earthBasis,
     surfacePoint, sunHeight, subsolar, moonBasis, moonFacing, viewpointAt, spinOf, SIZES,
     POLARIS, VIEW, FOLLOW, SYNODIC_MONTH, SIDEREAL_MONTH, MONTH_SECONDS, moonAge, solarGap, lunarGap,
-    ECLIPSE, TURNS_PER_DAY, JUMP_DAYS, FAST, blurAngle, shownSpin, shadowLength, CORONA, PIN_STICK, SCP, SKY_LABELS, SKY_DISTANCE, labelSide, seasonEvent, skyDirection} from '../../sim/orrery/amd/src/sim.js';
+    ECLIPSE, TURNS_PER_DAY, JUMP_DAYS, FAST, blurAngle, shownSpin, shadowLength, CORONA, PIN_STICK, SCP, SKY_LABELS, SKY_DISTANCE, labelSide, seasonEvent, skyDirection,
+    basisQuaternion, PINLOCK} from '../../sim/orrery/amd/src/sim.js';
 
 const near = (actual, expected, within, what) => assert.ok(Math.abs(actual - expected) <= within,
     `${what}: ${actual} is not within ${within} of ${expected}`);
@@ -143,7 +144,7 @@ test('The Moon stays within its 5.14° of the Earth\'s orbit and goes round in a
 
 test('The clock: a year a minute in the year view, a turn in 20 s in the day view; a new date starts from it', () => {
     assert.equal(ACCUMULATORS, 2);
-    assert.deepEqual(PARAMS, ['day', 'view', 'moon', 'latitude', 'heat', 'longitude', 'follow', 'yearspin']);
+    assert.deepEqual(PARAMS, ['day', 'view', 'moon', 'latitude', 'heat', 'longitude', 'follow', 'yearspin', 'pinlock']);
     const year = [1, 0, 1, 35.7, 2];
     const day = [1, 1, 1, 35.7, 1];
     near(accumulate([0, 0], year, YEAR_SECONDS)[0], YEAR_DAYS, 1e-9, 'a year');
@@ -152,8 +153,8 @@ test('The clock: a year a minute in the year view, a turn in 20 s in the day vie
     near(dayOf([YEAR_DAYS + 3, 0], year), 3, 1e-9, 'within one year');
     assert.deepEqual(rebase([40, 2.5], year, [172, 0, 1, 35.7, 2]), [0, 0]);
     assert.deepEqual(rebase([40, 2.5], year, [1, 1, 1, 35.7, 2]), [40, 2.5]);
-    assert.deepEqual(clampValues([0, 0.7, -1, 120, 9]), [1, 1, 0, 90, 2, 139.7, FOLLOW.rideEarth, 0]);
-    assert.deepEqual(clampValues([0, 0.7, -1, 120, 9, 200, 7, 0.6]), [1, 1, 0, 90, 2, 180, 5, 1]);
+    assert.deepEqual(clampValues([0, 0.7, -1, 120, 9]), [1, 1, 0, 90, 2, 139.7, FOLLOW.rideEarth, 0, 0]);
+    assert.deepEqual(clampValues([0, 0.7, -1, 120, 9, 200, 7, 0.6, 3]), [1, 1, 0, 90, 2, 180, 5, 1, 1]);
     assert.equal(clampValues([1, 2.2])[1], VIEW.month);
     // The month view: a synodic month a minute.
     near(accumulate([0, 0], [1, VIEW.month], MONTH_SECONDS)[0], SYNODIC_MONTH, 1e-9, 'a month a minute');
@@ -634,4 +635,40 @@ test('Played backwards: a month at -1x takes the date and the Moon\'s age back a
     // The spin's blur is the same each way, and none while paused.
     assert.equal(blurAngle(0), 0, 'paused: no blur');
     near(blurAngle(-0.2), blurAngle(0.2), 1e-12, 'the same smear played backwards');
+});
+
+test('From the pin the view is held on the Earth: its turn as a quaternion, 360.99 degrees a solar day, locked to the sky by default', () => {
+    // A quaternion's turn of a vector.
+    const turned = ([x, y, z, w], v) => {
+        const t = [2 * (y * v[2] - z * v[1]), 2 * (z * v[0] - x * v[2]), 2 * (x * v[1] - y * v[0])];
+        return [v[0] + w * t[0] + y * t[2] - z * t[1], v[1] + w * t[1] + z * t[0] - x * t[2],
+            v[2] + w * t[2] + x * t[1] - y * t[0]];
+    };
+    [0, 37.5, 123.4, 200, 359.9].forEach((turn) => {
+        const b = earthBasis(171.3, turn);
+        const q = basisQuaternion(b);
+        near(Math.hypot(...q), 1, 1e-12, 'a unit quaternion');
+        [[1, 0, 0], [0, 1, 0], [0, 0, 1]].forEach((axis, i) => {
+            const got = turned(q, axis);
+            near(Math.hypot(...got.map((c, k) => c - b[i][k])), 0, 1e-9, `the room's axis ${i} goes to the Earth's at ${turn}`);
+        });
+    });
+    const values = (lock) => [173, VIEW.day, 1, 35.7, 2, 139.7, FOLLOW.pin, 0, lock];
+    assert.equal(clampValues(values(undefined).slice(0, 8))[8], PINLOCK.sky, 'an older record: locked to the sky');
+    assert.equal(clampValues(values(1))[8], PINLOCK.earth);
+    // The day view turns the Earth once in DAY_SECONDS (a sidereal day), so a quarter of a solar day (from noon to noon)
+    // turns it, and a view locked to it, by a quarter of 360.9856 degrees.
+    const acc = [0, 0.1];
+    const a = viewpointAt(acc, values(PINLOCK.earth));
+    const b = viewpointAt(accumulate(acc, values(PINLOCK.earth), DAY_SECONDS * TURNS_PER_DAY / 4), values(PINLOCK.earth));
+    assert.equal(a.body.lock, PINLOCK.earth);
+    assert.equal(viewpointAt(acc, values(PINLOCK.sky)).body.lock, PINLOCK.sky);
+    const relative = Math.abs(a.body.turn[0] * b.body.turn[0] + a.body.turn[1] * b.body.turn[1]
+        + a.body.turn[2] * b.body.turn[2] + a.body.turn[3] * b.body.turn[3]);
+    near(2 * Math.acos(Math.min(1, relative)) * 180 / Math.PI, 360.98564736629 / 4, 1e-4, 'a quarter day\'s turn');
+    assert.deepEqual(a.body.centre, earthAt(orbitAt(dayOf(acc, values(0)))), 'held on the Earth\'s centre');
+    // The other follow views are not held on a body.
+    [FOLLOW.rideEarth, FOLLOW.rideMoon, FOLLOW.sun, FOLLOW.watchMoon].forEach((follow) => {
+        assert.equal(viewpointAt(acc, [173, VIEW.day, 1, 35.7, 2, 139.7, follow, 0, 0]).body, undefined);
+    });
 });

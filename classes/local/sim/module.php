@@ -39,8 +39,9 @@ interface module {
      * Its parameters, in the order the live record carries their values.
      *
      * @return array [{id, unit, min, max, default, step}, and optionally choices (values shown as buttons), local (each
-     *     person's own, never sent), rows (the choices' values split into headed groups: lang choicerow_<id>_<n>) and
-     *     order (where the panel shows it)] (titles: the module's lang string param_<id>)
+     *     person's own, never sent), rows (the choices' values split into headed groups: lang choicerow_<id>_<n>),
+     *     order (where the panel shows it) and when ([<id> => values]: a choice shown only while that other parameter
+     *     has one of the values)] (titles: the module's lang string param_<id>)
      */
     public function params(): array;
 

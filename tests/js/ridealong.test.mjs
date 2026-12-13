@@ -21,7 +21,7 @@ globalThis.document = globalThis.document || {addEventListener: noop, removeEven
 
 const THREE = await import('../../runtime/builtin/amd/src/three.js');
 const {attach} = await import('../../runtime/builtin/amd/src/controls.js');
-const {accumulate, viewpointAt, FOLLOW, VIEW, YEAR_SECONDS} = await import('../../sim/orrery/amd/src/sim.js');
+const {accumulate, viewpointAt, FOLLOW, VIEW, YEAR_SECONDS, DAY_SECONDS, PINLOCK} = await import('../../sim/orrery/amd/src/sim.js');
 
 /**
  * Controls on a stub canvas in a fly-only room, with a way to fire its events.
@@ -108,6 +108,87 @@ test('Riding with the Earth through a played year: carried along, looking round 
     controls.update(1 / 60);
     assert.equal(controls.isCarried(), false);
     assert.ok(gap(eyes(camera), last) < 0.05, 'handed back where it was');
+});
+
+test('From the pin: the view is held to the sky (or the Earth) through a played day, the drag turns it and stays turned', () => {
+    const {controls, camera, fire} = rider();
+    const values = [173, VIEW.day, 1, 35.7, 2, 139.7, FOLLOW.pin, 0, PINLOCK.sky];
+    let acc = [0, 0.05];
+    const frame = () => {
+        const vp = viewpointAt(acc, values);
+        controls.carry(vp.position, vp.look, vp.up, {body: vp.body});
+        controls.update(1 / 60);
+        return vp;
+    };
+    const quat = () => camera.getWorldQuaternion(new THREE.Quaternion());
+    const turnOf = (vp) => new THREE.Quaternion(...vp.body.turn);
+    // Where the eyes are on the Earth (in its own frame).
+    const onEarth = (vp) => new THREE.Vector3(...eyes(camera)).sub(new THREE.Vector3(...vp.body.centre))
+        .applyQuaternion(turnOf(vp).invert());
+    // The start: where the pin's view puts the eyes, facing its look.
+    let vp = frame();
+    assert.ok(gap(eyes(camera), vp.position) < 1e-6, 'starts where the view puts it');
+    const toLook = vp.look.map((c, i) => c - vp.position[i]);
+    assert.ok(ahead(camera).reduce((t, c, i) => t + c * toLook[i], 0) / Math.hypot(...toLook) > 0.9999, 'facing it');
+    const start = quat();
+    const foot = onEarth(vp);
+    // A played day (20 s) locked to the sky: the view's turn in the room never changes; the eyes stay on the ground.
+    let worst = 0;
+    let drift = 0;
+    for (let i = 0; i < DAY_SECONDS * 60; i++) {
+        acc = accumulate(acc, values, 1 / 60);
+        vp = frame();
+        worst = Math.max(worst, start.angleTo(quat()));
+        drift = Math.max(drift, onEarth(vp).distanceTo(foot));
+    }
+    assert.ok(worst < 1e-6, `held to the sky all day (worst ${worst} rad)`);
+    assert.ok(drift < 1e-6, `the eyes stay on the ground where they stood (worst ${drift} m)`);
+    // Drag to look round: the view turns, and stays turned while it plays.
+    const before = ahead(camera);
+    fire('pointerdown', {pointerId: 1, pointerType: 'mouse', button: 0, clientX: 400, clientY: 300});
+    for (let x = 400; x <= 600; x += 10) {
+        fire('pointermove', {pointerId: 1, pointerType: 'mouse', clientX: x, clientY: 260});
+    }
+    fire('pointerup', {pointerId: 1, pointerType: 'mouse', button: 0, clientX: 600, clientY: 260});
+    vp = frame();
+    const dragged = quat();
+    assert.ok(ahead(camera).reduce((t, c, i) => t + c * before[i], 0) < 0.95, 'the drag turned the view');
+    for (let i = 0; i < 120; i++) {
+        acc = accumulate(acc, values, 1 / 60);
+        vp = frame();
+    }
+    assert.ok(dragged.angleTo(quat()) < 1e-6, 'the dragged view stays as it was while it plays');
+    // Lock to the Earth: no jump at the switch; then the view turns with the Earth, the same as it does.
+    const atSwitch = quat();
+    values[8] = PINLOCK.earth;
+    vp = frame();
+    assert.ok(atSwitch.angleTo(quat()) < 1e-6, 'no jump when the lock changes');
+    const earthFrom = turnOf(vp);
+    const inEarth = earthFrom.clone().invert().multiply(quat());
+    let held = 0;
+    for (let i = 0; i < DAY_SECONDS * 15; i++) {
+        acc = accumulate(acc, values, 1 / 60);
+        vp = frame();
+        held = Math.max(held, inEarth.angleTo(turnOf(vp).invert().multiply(quat())));
+    }
+    assert.ok(held < 1e-6, `turned with the Earth (worst ${held} rad)`);
+    near(atSwitch.angleTo(quat()) * 180 / Math.PI, earthFrom.angleTo(turnOf(vp)) * 180 / Math.PI, 1e-6,
+        'the view turned as far as the Earth');
+    assert.ok(atSwitch.angleTo(quat()) * 180 / Math.PI > 80, 'a quarter of a day: about 90 degrees');
+    // Back to the sky: no jump, and held still again.
+    const again = quat();
+    values[8] = PINLOCK.sky;
+    vp = frame();
+    assert.ok(again.angleTo(quat()) < 1e-6, 'no jump back to the sky');
+    acc = accumulate(acc, values, 2);
+    vp = frame();
+    assert.ok(again.angleTo(quat()) < 1e-6, 'held to the sky again');
+    // Free flight hands back facing the same way, upright.
+    const facing = ahead(camera);
+    controls.carry(null);
+    controls.update(1 / 60);
+    const flat = (v) => [v[0], 0, v[2]].map((c) => c / Math.hypot(v[0], v[2]));
+    assert.ok(flat(ahead(camera)).reduce((t, c, i) => t + c * flat(facing)[i], 0) > 0.999, 'handed back facing the same way');
 });
 
 /**

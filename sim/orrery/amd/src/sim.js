@@ -50,7 +50,7 @@
  */
 
 /** @var {string[]} The parameters, in the record's order (classes/sim.php params()). */
-export const PARAMS = ['day', 'view', 'moon', 'latitude', 'heat', 'longitude', 'follow', 'yearspin'];
+export const PARAMS = ['day', 'view', 'moon', 'latitude', 'heat', 'longitude', 'follow', 'yearspin', 'pinlock'];
 
 /**
  * @var {number[]} The follow views (each person's own): free flight, ride with the Earth, ride with the Moon, from
@@ -60,6 +60,9 @@ export const FOLLOWS = [0, 1, 2, 3, 4, 5];
 
 /** @var {Object} The follow views by name. */
 export const FOLLOW = {free: 0, rideEarth: 1, rideMoon: 2, sun: 3, pin: 4, watchMoon: 5};
+
+/** @var {Object} What the view from the pin is held to while played (each person's own): the sky, or the Earth. */
+export const PINLOCK = {sky: 0, earth: 1};
 
 /** @var {Object} The views by name: a year a minute, a day in DAY_SECONDS, a month a minute. */
 export const VIEW = {year: 0, day: 1, month: 2};
@@ -205,8 +208,9 @@ export const PIN = [35.7, 139.7];
 /**
  * The values clamped to their ranges and choices.
  *
- * @param {number[]} values [day, view, moon, latitude, heat, longitude, follow, yearspin] (the last three added in
- *     2026-12: an older record without them gets Tokyo's longitude, riding with the Earth and the true spin)
+ * @param {number[]} values [day, view, moon, latitude, heat, longitude, follow, yearspin, pinlock] (the last four added
+ *     in 2026-12: an older record without them gets Tokyo's longitude, riding with the Earth, the true spin and the
+ *     view from the pin locked to the sky)
  * @returns {number[]}
  */
 export const clampValues = (values) => {
@@ -214,7 +218,7 @@ export const clampValues = (values) => {
     return [clamp(Math.round(v(0, 1)), 1, 365), clamp(Math.round(v(1, 0)), 0, 2), v(2, 1) >= 0.5 ? 1 : 0,
         clamp(v(3, PIN[0]), -90, 90), clamp(Math.round(v(4, 2)), 0, 2), clamp(v(5, PIN[1]), -180, 180),
         clamp(Math.round(v(6, FOLLOW.rideEarth)), 0, 5),
-        clamp(Math.round(v(7, 0)), 0, 2)];
+        clamp(Math.round(v(7, 0)), 0, 2), clamp(Math.round(v(8, PINLOCK.sky)), 0, 1)];
 };
 
 /**
@@ -471,6 +475,34 @@ export const earthBasis = (d, turn) => {
     const x = [c * e1[0] + s * e2[0], c * e1[1] + s * e2[1], c * e1[2] + s * e2[2]];
     const z = [s * e1[0] - c * e2[0], s * e1[1] - c * e2[1], s * e1[2] - c * e2[2]];
     return [x, AXIS.slice(), z];
+};
+
+/**
+ * The turn that takes the room's axes to a basis (x, y, z: unit, at right angles, right-handed) as a quaternion.
+ *
+ * @param {number[][]} basis [x, y, z], each [x, y, z].
+ * @returns {number[]} [x, y, z, w]
+ */
+export const basisQuaternion = ([x, y, z]) => {
+    // The rotation matrix's columns are the basis; its quaternion as three.js reads one (Quaternion.setFromRotationMatrix).
+    const [m11, m12, m13] = [x[0], y[0], z[0]];
+    const [m21, m22, m23] = [x[1], y[1], z[1]];
+    const [m31, m32, m33] = [x[2], y[2], z[2]];
+    const trace = m11 + m22 + m33;
+    if (trace > 0) {
+        const s = 0.5 / Math.sqrt(trace + 1);
+        return [(m32 - m23) * s, (m13 - m31) * s, (m21 - m12) * s, 0.25 / s];
+    }
+    if (m11 > m22 && m11 > m33) {
+        const s = 2 * Math.sqrt(1 + m11 - m22 - m33);
+        return [0.25 * s, (m12 + m21) / s, (m13 + m31) / s, (m32 - m23) / s];
+    }
+    if (m22 > m33) {
+        const s = 2 * Math.sqrt(1 + m22 - m11 - m33);
+        return [(m12 + m21) / s, 0.25 * s, (m23 + m32) / s, (m13 - m31) / s];
+    }
+    const s = 2 * Math.sqrt(1 + m33 - m11 - m22);
+    return [(m13 + m31) / s, (m23 + m32) / s, 0.25 * s, (m21 - m12) / s];
 };
 
 /**
@@ -767,10 +799,12 @@ export const readings = (acc, values) => {
  *   carried and the head turns freely).
  * - from the Sun: on the line from the Sun, 4 m short of the Earth with the Sun behind, looking at its lit face
  *   (near enough to see the map, the tilt and the day's edge; from the Sun itself the Earth would be a dot).
- * - from the pin: eyes 12 cm over the ground 20 cm from the pin's stick, behind it and 40° to one side, facing the
+ * - from the pin: eyes 5 cm over the ground 9 cm from the pin's stick, behind it and 40° to one side, facing the
  *   Sun while it is up (else the Moon), looking across the stick and its shadow to the Sun while it is below 45° (and
  *   the Moon when it is up near it), with the ground's own vertical as up so the horizon is level; when neither is
- *   up, straight up at the sky.
+ *   up, straight up at the sky. That is where the view starts: body (the Earth's centre and turn, and the visitor's
+ *   pinlock) then holds the eyes on the ground there while it plays, the view held to the sky or to the Earth and
+ *   turned by the drag (on a screen; a headset carries the eyes only).
  * - from the Earth, watching the Moon: just off the Earth on the Moon's side, the gaze following the Moon round its
  *   orbit (its phases, a new Moon between the Earth and the Sun); marker: true (a headset shows a ring round the Moon
  *   instead of turning the head).
@@ -778,7 +812,8 @@ export const readings = (acc, values) => {
  * @param {number[]} acc The accumulators.
  * @param {number[]} values The values.
  * @returns {Object|null} {kind (the follow choice), position: [x, y, z], look: [x, y, z], anchor (what is ridden, the
- *     centre an orbiting view turns round), orbit, up: [x, y, z] (the pin's view only: the ground's vertical), marker}
+ *     centre an orbiting view turns round), orbit, up: [x, y, z] (the pin's view only: the ground's vertical), body:
+ *     {centre, turn: [x, y, z, w], lock} (the pin's view only: the Earth to hold the eyes on), marker}
  */
 export const viewpointAt = (acc, values) => {
     const v = clampValues(values);
@@ -808,7 +843,11 @@ export const viewpointAt = (acc, values) => {
         const m = moonAt(d);
         return {kind: FOLLOW.watchMoon, position: add(e, m, SIZES.earth + 0.12), look: moonCentre.slice(), marker: true};
     }
-    const n = surfacePoint(v[3], v[5], d, shownSpin(acc, values));
+    const spin = shownSpin(acc, values);
+    const n = surfacePoint(v[3], v[5], d, spin);
+    // Held on the Earth once there (contract C3, opts.body): the eyes stay where they stand on the ground; the view
+    // stays held to the sky or turns with the Earth, as the visitor chose, and the drag turns it.
+    const body = {centre: e.slice(), turn: basisQuaternion(earthBasis(d, spin)), lock: v[8]};
     const moon = add(e, moonAt(d), SIZES.moonOrbit);
     const pin = add(e, n, SIZES.earth);
     const unit = (w) => {
@@ -831,7 +870,7 @@ export const viewpointAt = (acc, values) => {
         const position = add(pin, n, 0.08);
         const side = Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
         const skyUp = unit(side.map((c, i) => c - height(side) * n[i]));
-        return {kind: FOLLOW.pin, position: position, look: add(position, n, 1), up: skyUp};
+        return {kind: FOLLOW.pin, position: position, look: add(position, n, 1), up: skyUp, body: body};
     }
     let level = faced.map((c, i) => c - height(faced) * n[i]);
     level = Math.hypot(...level) > 1e-9 ? unit(level) : unit([-n[1], n[0], 0]);
@@ -865,7 +904,7 @@ export const viewpointAt = (acc, values) => {
         const m = Math.sin(PIN_SPAN) / Math.sin(off);
         gaze = unit(stick.map((c, i) => c * k + gaze[i] * m));
     }
-    return {kind: FOLLOW.pin, position: position, look: add(position, gaze, 1), up: up};
+    return {kind: FOLLOW.pin, position: position, look: add(position, gaze, 1), up: up, body: body};
 };
 
 /**

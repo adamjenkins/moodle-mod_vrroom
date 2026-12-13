@@ -1109,6 +1109,9 @@ export const createExhibits = (THREE, env) => {
             if (Array.isArray(p.choices) && p.choices.length) {
                 const group = list.querySelector(`div[role="group"][data-index="${i}"]`);
                 group.firstElementChild.textContent = p.title;
+                // Shown only while another parameter has one of the values it applies to (registry.php: when).
+                const when = p.when && Array.isArray(p.when.values) ? sim.params.findIndex((o) => o.id === p.when.id) : -1;
+                group.classList.toggle('d-none', when >= 0 && !p.when.values.includes(values[when]));
                 group.querySelectorAll('button').forEach((button) => {
                     const on = Number(button.dataset.value) === values[i];
                     button.setAttribute('aria-pressed', on ? 'true' : 'false');
@@ -1795,7 +1798,8 @@ export const createExhibits = (THREE, env) => {
      *
      * @returns {Object|null} {position: [x, y, z] (the eyes, world), look: [x, y, z] (world) or null, up: the view's up
      *     (world direction; screens only) or null, anchor: what is ridden round (world; a ride view once its glide is
-     *     over) or null, id}
+     *     over) or null, body: {centre, turn: [x, y, z, w], lock} (world; a view held on a turning body once its glide
+     *     is over: lock 0 holds the view to the room's sky, 1 to the body) or null, id}
      */
     const carryNow = () => {
         let found = null;
@@ -1816,7 +1820,15 @@ export const createExhibits = (THREE, env) => {
             const up = vp.up ? new THREE.Vector3(vp.up[0], vp.up[1], vp.up[2]).transformDirection(x.sim.parent.matrixWorld)
                 : null;
             found = {position: world(vp.position), look: vp.look ? world(vp.look) : null, up: up ? [up.x, up.y, up.z] : null,
-                anchor: vp.orbit && vp.anchor ? world(vp.anchor) : null, id: `${x.id}:${vp.kind || 0}`};
+                anchor: vp.orbit && vp.anchor ? world(vp.anchor) : null, id: `${x.id}:${vp.kind || 0}`, body: null};
+            if (vp.body && Array.isArray(vp.body.centre) && Array.isArray(vp.body.turn) && vp.body.turn.length === 4) {
+                // Held on a turning body (the pin): its centre and turn in the world, and what the view is held to.
+                const turn = new THREE.Quaternion();
+                x.sim.parent.getWorldQuaternion(turn);
+                turn.multiply(new THREE.Quaternion(...vp.body.turn.map(Number)).normalize());
+                found.body = {centre: world(vp.body.centre), turn: [turn.x, turn.y, turn.z, turn.w],
+                    lock: vp.body.lock === 1 ? 1 : 0};
+            }
         });
         if (!found) {
             glide = null;
@@ -1834,8 +1846,9 @@ export const createExhibits = (THREE, env) => {
         if (f < 1) {
             const k = f * f * (3 - 2 * f);
             found.position = found.position.map((c, i) => glide.from[i] + (c - glide.from[i]) * k);
-            // The ride round it starts where the glide ends.
+            // The ride round it, or the hold on it, starts where the glide ends.
             found.anchor = null;
+            found.body = null;
         }
         return found;
     };

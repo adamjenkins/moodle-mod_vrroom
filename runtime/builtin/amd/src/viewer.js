@@ -2260,15 +2260,17 @@ const run = (p) => { // eslint-disable-line complexity
     });
     /**
      * An exhibit's follow view carries the visitor (contract C3), once a frame after exhibits.update(): a cut scene
-     * wins; in a headset the carry starts behind a fade and never turns the view; free flight (or the exhibit gone)
-     * hands the controls back.
+     * wins; on a screen a ride round something orbits it and a view held on a turning body (the orrery's pin) keeps
+     * the eyes on it with the view held to the sky or the body; in a headset the carry starts behind a fade and only
+     * moves the eyes, never turning the view; free flight (or the exhibit gone) hands the controls back.
      */
     const followStep = () => {
         const follow = cutscene && cutscene.playing() ? null : exhibits.carry();
         if (follow && !fade) {
             if (!xrmode) {
                 followed = follow.id;
-                controls.carry(follow.position, follow.look, follow.up, follow.anchor ? {orbit: follow.anchor} : null);
+                const how = follow.body ? {body: follow.body} : null;
+                controls.carry(follow.position, follow.look, follow.up, follow.anchor ? {orbit: follow.anchor} : how);
             } else if (follow.id === followed) {
                 controls.carry(follow.position, null);
             } else {

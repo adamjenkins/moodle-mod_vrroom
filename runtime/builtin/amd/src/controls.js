@@ -477,6 +477,10 @@ export const attach = (camera, canvas, options = {}) => {
     // The orbit: while carried round a moving thing on a screen, {anchor: [x, y, z], distance}: the visitor's drag and
     // turn keys aim the view, the eyes stay at distance from the anchor on the far side of the look (else null).
     let orbit = null;
+    // Held on a turning body (the orrery's pin): while carried on a screen with opts.body, {eyes: the eyes in the body's
+    // own frame, lock: 0 (the view held to the room's sky) or 1 (held to the body), look: the view in the held frame
+    // before the visitor's turn, frame: the held frame now}; the drag and the turn keys turn the view (yaw, pitch).
+    let body = null;
 
     /**
      * Put the eyes on the orbit: distance back from the anchor along the view (yaw and pitch).
@@ -2356,6 +2360,155 @@ export const attach = (camera, canvas, options = {}) => {
         }
     };
 
+    /**
+     * Whether a carry's opts.body is one to hold on: {centre: [x, y, z], turn: [x, y, z, w], lock}.
+     *
+     * @param {*} held The opts.body.
+     * @returns {boolean}
+     */
+    const heldBody = (held) => !!held && Array.isArray(held.centre) && held.centre.length === 3
+        && Array.isArray(held.turn) && held.turn.length === 4 && held.turn.every((c) => Number.isFinite(Number(c)));
+
+    /**
+     * A held body's turn now (a unit quaternion).
+     *
+     * @param {Object} held The opts.body.
+     * @returns {THREE.Quaternion}
+     */
+    const bodyTurn = (held) => new THREE.Quaternion(...held.turn.map(Number)).normalize();
+
+    /**
+     * A held body's centre now.
+     *
+     * @param {Object} held The opts.body.
+     * @returns {THREE.Vector3}
+     */
+    const bodyCentre = (held) => new THREE.Vector3(...held.centre.map((c) => Number(c) || 0));
+
+    /**
+     * The held view now: the held frame, the view in it, then the visitor's own turn (yaw round the view's up, then
+     * pitch).
+     */
+    const bodyView = () => {
+        carriedTurn = body.frame.clone().multiply(body.look)
+            .multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ')));
+    };
+
+    /**
+     * Carry to a place (carry() without a hold on a body): see carry().
+     *
+     * @param {number[]|null} at The eyes' place, or null to hand back.
+     * @param {number[]|null} look A point to look at, or null.
+     * @param {number[]|null} up The view's up, or null.
+     * @param {Object|null} opts {orbit} or null.
+     */
+    const carryTo = (at, look, up, opts) => {
+        const anchor = opts && Array.isArray(opts.orbit) ? opts.orbit.map((c) => Number(c) || 0) : null;
+        if (!at) {
+            orbit = null;
+            if (carried) {
+                carried = false;
+                carriedTurn = null;
+                if (setMovement('fly') === 'walk') {
+                    land();
+                }
+            }
+            return;
+        }
+        if (anchor && orbit && carried) {
+            orbit.anchor = anchor;
+            carriedTurn = null;
+            placeOrbit();
+            apply();
+            return;
+        }
+        orbit = null;
+        carried = true;
+        route = null;
+        turning = null;
+        ride = null;
+        position.set(Number(at[0]) || 0, (Number(at[1]) || 0) - eye, Number(at[2]) || 0);
+        showny = position.y;
+        if (look) {
+            const dx = look[0] - at[0];
+            const dy = look[1] - at[1];
+            const dz = look[2] - at[2];
+            const flat = Math.hypot(dx, dz);
+            if (flat > 1e-6 || Math.abs(dy) > 1e-6) {
+                yaw = flat > 1e-6 ? Math.atan2(-dx, -dz) : yaw;
+                pitch = locky ? 0 : Math.max(-pitchlimit, Math.min(pitchlimit, Math.atan2(dy, flat)));
+            }
+        }
+        carriedTurn = null;
+        if (look && up) {
+            const m = new THREE.Matrix4().lookAt(new THREE.Vector3(at[0], at[1], at[2]),
+                new THREE.Vector3(look[0], look[1], look[2]), new THREE.Vector3(up[0], up[1], up[2]).normalize());
+            carriedTurn = new THREE.Quaternion().setFromRotationMatrix(m);
+        }
+        if (anchor) {
+            // Start riding round the anchor from here, facing as asked.
+            const d = Math.hypot(at[0] - anchor[0], at[1] - anchor[1], at[2] - anchor[2]);
+            orbit = {anchor: anchor, distance: Math.max(ORBIT_NEAR, Math.min(ORBIT_FAR, d))};
+            carriedTurn = null;
+        }
+        apply();
+    };
+
+    /**
+     * Stop holding on a body (if held): facing where the held view faces, upright again.
+     */
+    const letGo = () => {
+        if (body && carriedTurn) {
+            const ahead = new THREE.Vector3(0, 0, -1).applyQuaternion(carriedTurn);
+            yaw = Math.atan2(-ahead.x, -ahead.z);
+            const rise = Math.asin(Math.max(-1, Math.min(1, ahead.y)));
+            pitch = locky ? 0 : Math.max(-pitchlimit, Math.min(pitchlimit, rise));
+        }
+        body = null;
+    };
+
+    /**
+     * Start holding on a body: the eyes where they are on it, the view as it is now; the visitor turns it from here.
+     *
+     * @param {Object} held The opts.body.
+     * @param {number[]} at The eyes' place now.
+     */
+    const startHold = (held, at) => {
+        const turn = bodyTurn(held);
+        const view = carriedTurn ? carriedTurn.clone()
+            : new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ'));
+        const frame = held.lock === 1 ? turn : new THREE.Quaternion();
+        const onBody = new THREE.Vector3(at[0], at[1], at[2]).sub(bodyCentre(held)).applyQuaternion(turn.clone().invert());
+        body = {eyes: onBody, lock: held.lock === 1 ? 1 : 0, look: frame.clone().invert().multiply(view), frame: frame};
+        yaw = 0;
+        pitch = 0;
+        carriedTurn = view;
+    };
+
+    /**
+     * Hold on a body this frame: the eyes go with it; the view stays held to the room's sky or to the body. A change of
+     * lock keeps what is in the middle of the view: the view now starts again in the new frame.
+     *
+     * @param {Object} held The opts.body.
+     */
+    const holdOnBody = (held) => {
+        const turn = bodyTurn(held);
+        const lock = held.lock === 1 ? 1 : 0;
+        const frame = lock === 1 ? turn : new THREE.Quaternion();
+        if (lock !== body.lock) {
+            bodyView();
+            body.look = frame.clone().invert().multiply(carriedTurn);
+            body.lock = lock;
+            yaw = 0;
+            pitch = 0;
+        }
+        body.frame = frame;
+        const eyes = body.eyes.clone().applyQuaternion(turn).add(bodyCentre(held));
+        position.set(eyes.x, eyes.y - eye, eyes.z);
+        showny = position.y;
+        bodyView();
+    };
+
     const apply = () => {
         // The bump: a short give-back, out and in again.
         let ox = 0;
@@ -3041,6 +3194,13 @@ export const attach = (camera, canvas, options = {}) => {
                     orbitZoom(Math.exp(-ORBIT_RATE * input.forward * step));
                     placeOrbit();
                 }
+                if (body) {
+                    // Held on a body: the turn keys turn the view, the forward keys tilt it.
+                    const input = readKeys();
+                    turnBy(input.turn, step);
+                    tiltByKeys(input.forward, step);
+                    bodyView();
+                }
                 apply();
                 return;
             }
@@ -3551,62 +3711,30 @@ export const attach = (camera, canvas, options = {}) => {
          * from at, facing look; after that the drag and turn keys aim the view, the wheel, a pinch and W/S set the
          * distance (ORBIT_NEAR to ORBIT_FAR), and the eyes stay that far back from the anchor along the view, at and
          * look ignored.
+         * With opts.body ({centre: [x, y, z], turn: [x, y, z, w] (the body's turn in the world), lock: 0 or 1}, screens
+         * only) the visitor is held on a turning body: the first such call starts from at, facing look (up as above);
+         * after that the eyes stay where they were on the body, and the view stays held to the room (lock 0: the sky
+         * stands still) or turns with the body (lock 1), turned by the drag and the turn keys (the forward keys tilt
+         * it); at and look are ignored. A change of lock keeps the middle of the view where it is.
          *
          * @param {number[]|null} at The eyes' place [x, y, z] in the world, or null to hand back.
          * @param {number[]|null} look A point to look at, or null to keep the look.
          * @param {number[]|null} up The view's up (a direction in the world), or null for the room's.
-         * @param {Object|null} opts {orbit: [x, y, z]} or null.
+         * @param {Object|null} opts {orbit: [x, y, z]}, {body: {centre, turn, lock}} or null.
          */
         carry(at, look, up, opts) {
-            const anchor = opts && Array.isArray(opts.orbit) ? opts.orbit.map((c) => Number(c) || 0) : null;
-            if (!at) {
-                orbit = null;
-                if (carried) {
-                    carried = false;
-                    carriedTurn = null;
-                    if (setMovement('fly') === 'walk') {
-                        land();
-                    }
-                }
-                return;
-            }
-            if (anchor && orbit && carried) {
-                orbit.anchor = anchor;
-                carriedTurn = null;
-                placeOrbit();
+            const held = at && opts && !opts.orbit && heldBody(opts.body) ? opts.body : null;
+            if (held && body && carried) {
+                holdOnBody(held);
                 apply();
                 return;
             }
-            orbit = null;
-            carried = true;
-            route = null;
-            turning = null;
-            ride = null;
-            position.set(Number(at[0]) || 0, (Number(at[1]) || 0) - eye, Number(at[2]) || 0);
-            showny = position.y;
-            if (look) {
-                const dx = look[0] - at[0];
-                const dy = look[1] - at[1];
-                const dz = look[2] - at[2];
-                const flat = Math.hypot(dx, dz);
-                if (flat > 1e-6 || Math.abs(dy) > 1e-6) {
-                    yaw = flat > 1e-6 ? Math.atan2(-dx, -dz) : yaw;
-                    pitch = locky ? 0 : Math.max(-pitchlimit, Math.min(pitchlimit, Math.atan2(dy, flat)));
-                }
+            letGo();
+            carryTo(at, look, up, opts);
+            if (held) {
+                startHold(held, at);
+                apply();
             }
-            carriedTurn = null;
-            if (look && up) {
-                const m = new THREE.Matrix4().lookAt(new THREE.Vector3(at[0], at[1], at[2]),
-                    new THREE.Vector3(look[0], look[1], look[2]), new THREE.Vector3(up[0], up[1], up[2]).normalize());
-                carriedTurn = new THREE.Quaternion().setFromRotationMatrix(m);
-            }
-            if (anchor) {
-                // Start riding round the anchor from here, facing as asked.
-                const d = Math.hypot(at[0] - anchor[0], at[1] - anchor[1], at[2] - anchor[2]);
-                orbit = {anchor: anchor, distance: Math.max(ORBIT_NEAR, Math.min(ORBIT_FAR, d))};
-                carriedTurn = null;
-            }
-            apply();
         },
 
         /**
