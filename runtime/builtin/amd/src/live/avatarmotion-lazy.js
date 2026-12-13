@@ -1604,23 +1604,33 @@ export const moveFrame = (name, elapsed, body = {}) => {
 };
 
 // Actions: what one person does to another in a scene (house rules' cut scenes, 2026-12-13): a guard holds someone's
-// arm and pushes them, and they fall on their backside and stand up again. Unlike a move, an action never moves the
+// arm and pushes them, and they fall on their backside and stand up again; two guards walk someone out by the arms
+// (forwards, or pulled backwards), shove them, and they stumble forwards into the fall. Unlike a move, an action never moves the
 // avatar across the floor (the scene moves the people) and one that holds stays at its last frame until it is ended.
 
 /**
  * The actions an avatar can play (the avatar builder's act()): how long each takes (ms); hold: it stays at its last
- * frame until it is ended (armhold holds a person's arm; fall stays sitting on the floor); after: it plays only from
- * that action's held frame (standup only after a fall).
+ * frame until it is ended (armhold holds a person's arm; fall and stumble stay sitting on the floor; heldwalk is held
+ * by the arms); after: it plays only from one of those actions' held frame (standup only after a fall or a stumble);
+ * beside: how far to each side of the person held a guard walks (m, heldwalk); contact: when a shove starts moving
+ * the person shoved (ms: start their stumble then); travel, lurch: the scene moves a stumbling person this far
+ * forwards (m) over this long (ms, actionTravel()), and the fall follows where they stop.
  */
 export const ACTIONS = Object.freeze({
     armhold: Object.freeze({duration: 300, hold: true}),
     push: Object.freeze({duration: 900}),
     fall: Object.freeze({duration: 1300, hold: true}),
-    standup: Object.freeze({duration: 1600, after: 'fall'}),
+    standup: Object.freeze({duration: 1600, after: Object.freeze(['fall', 'stumble'])}),
+    heldwalk: Object.freeze({duration: 300, hold: true, beside: 0.5}),
+    shove: Object.freeze({duration: 1100, contact: 300}),
+    stumble: Object.freeze({duration: 2000, hold: true, travel: 1.0, lurch: 850}),
 });
 
 /** How long an action ended before its end (or a held one) takes to fade out (ms). */
 export const ACT_STOP_MS = 250;
+
+/** How long one action takes to give way to the next played on top of it (ms): no snap between them. */
+export const ACT_BLEND_MS = 300;
 
 /**
  * Sitting on the floor after a fall: the spine leaning back (radians, + forwards), the feet this far in front of
@@ -1758,7 +1768,169 @@ const standup = (frame, t, end, b) => {
     frame.kneeup = 1 - rise;
 };
 
-const ACTS = {armhold, push, fall, standup};
+/**
+ * Being walked out by guards: the arms held a little back and out to the sides, where the guards hold them, the hands
+ * loose, the body bent a little and the head down; pulled backwards (facing away from the way they go) the arms are
+ * drawn further back and higher, and the head turns now and then to see where it is going. Each held arm tugs now and
+ * then. The legs are the walk's (the scene moves the person). Held.
+ */
+const HELD = Object.freeze({out: 0.14, back: 0.1, drop: 0.43, pulledback: 0.22, pulleddrop: 0.36});
+
+/**
+ * Being walked out by guards (above).
+ *
+ * @param {Object} frame
+ * @param {number} t Seconds.
+ * @param {number} end Seconds.
+ * @param {Object} b {sh}
+ * @param {Object} o {backwards (boolean), held ([left, right] booleans: that arm is held; default both)}
+ */
+const heldwalk = (frame, t, end, b, o) => {
+    frame.weight = ramp(t, 0, end);
+    const x = Math.abs(b.sh[0]);
+    const pulled = o.backwards ? 1 : 0;
+    const back = mixn(HELD.back, HELD.pulledback, pulled);
+    const drop = mixn(HELD.drop, HELD.pulleddrop, pulled);
+    const held = Array.isArray(o.held) ? o.held : [true, true];
+    frame.hands = [0, 1].map((side) => {
+        if (!held[side]) {
+            return null;
+        }
+        const tug = 0.025 * Math.sin(t * 5.1 + side * 2.3) * Math.max(0, Math.sin(t * 1.3 + side));
+        return reachTo(side, [x + HELD.out + tug, b.sh[1] - drop, back + tug], [0.6, 0, 1], {up: 0, forward: 0.3, grip: 0.4});
+    });
+    frame.lean = pulled ? 0.14 : 0.05;
+    frame.head.pitch = pulled ? 0.05 : 0.12;
+    frame.head.yaw = pulled ? 0.35 * Math.sin(t * 0.7) : 0.12 * Math.sin(t * 0.9);
+};
+
+/**
+ * A shove from holding someone's arm: the hands go from the arm to their back, shoot forwards with the body behind
+ * them, let go, and come down. With nobody to shove (or once let go) the hands are a push's, from the chest out.
+ * grip (s, the hands go from the arm to the back), push (s, start and end of the shove), release (s, they let go),
+ * letgo (s, how long letting go takes), reach (m, how far forwards the hands shove).
+ */
+const SHOVE = Object.freeze({grip: 0.3, push: [0.3, 0.45], release: 0.47, letgo: 0.45, reach: 0.32});
+
+/**
+ * A shove (above). Besides a frame's own: grip (0..1, how much the hands are on the person), to (0..1, from the arm
+ * to the back) and push (m forwards from there): the avatar builder puts the hands there.
+ *
+ * @param {Object} frame
+ * @param {number} t Seconds.
+ * @param {number} end Seconds.
+ * @param {Object} b {sh}
+ */
+const shove = (frame, t, end, b) => {
+    frame.weight = ramp(t, 0, 0.12) * (1 - ramp(t, end - 0.3, end));
+    const x = Math.abs(b.sh[0]);
+    const ready = [0, 1].map((side) => reachTo(side, [x + 0.01, b.sh[1] - 0.14, -0.2], [1, -0.6, 0.3],
+        {up: 1, forward: 0, grip: 0}));
+    const out = [0, 1].map((side) => reachTo(side, [x + 0.02, b.sh[1] - 0.1, -0.47], [1, -0.4, 0.2],
+        {up: 1, forward: 0, grip: 0}));
+    const go = ramp(t, SHOVE.push[0], SHOVE.push[1]);
+    const down = ramp(t, 0.65, end - 0.1);
+    frame.hands = [0, 1].map((side) => blendHand(blendHand(ready[side], out[side], go), hang(b.sh, side), down));
+    frame.lean = -0.04 * bump(t, 0, SHOVE.push[0]) + 0.24 * go * (1 - ramp(t, 0.6, end));
+    frame.head.pitch = -0.06 * go;
+    frame.grip = 1 - ramp(t, SHOVE.release, SHOVE.release + SHOVE.letgo);
+    frame.to = ramp(t, 0, SHOVE.grip);
+    frame.push = go * SHOVE.reach;
+};
+
+/**
+ * Shoved forwards into a fall: jolted, the head snaps back and the body pitches forwards ahead of the feet, the arms
+ * reaching out in front, low, to keep balance, for a couple of steps (the scene moves the person: actionTravel()); then the
+ * legs go and it is a fall onto the backside, held sitting on the floor. lean (radians forwards), arms (m: out beyond
+ * the shoulder, down from it, in front), the fall's first seconds left out (s), and the time it takes to go from one to
+ * the other (s).
+ */
+const STUMBLE = Object.freeze({lean: 0.32, arms: [0.12, 0.28, -0.34], skip: 0.15, blend: 0.3});
+
+/**
+ * Shoved forwards into a fall (above).
+ *
+ * @param {Object} frame
+ * @param {number} t Seconds.
+ * @param {number} end Seconds.
+ * @param {Object} b {sh, hipx, seat}
+ */
+const stumble = (frame, t, end, b) => {
+    const lurch = ACTIONS.stumble.lurch / 1000;
+    frame.weight = ramp(t, 0, 0.2);
+    const x = Math.abs(b.sh[0]);
+    frame.lean = STUMBLE.lean * ramp(t, 0, 0.18);
+    frame.head.pitch = -0.2 * bump(t, 0, 0.35) + 0.08 * ramp(t, 0.35, lurch);
+    frame.hands = [0, 1].map((side) => {
+        const wobble = 0.06 * Math.sin(t * 9 + side * 2.1);
+        return reachTo(side, [x + STUMBLE.arms[0], b.sh[1] - STUMBLE.arms[1] + wobble, STUMBLE.arms[2] - wobble],
+            [1, -0.3, 0.2], {up: 1, forward: 0, grip: 0});
+    });
+    const from = lurch - STUMBLE.blend / 2;
+    if (t <= from) {
+        return;
+    }
+    const fallen = {weight: 0, floor: 0, lean: 0, head: {yaw: 0, pitch: 0, roll: 0}, hands: [null, null], feet: null,
+        feetweight: 0, kneeup: 0};
+    fall(fallen, Math.min(t - from + STUMBLE.skip, ACTIONS.fall.duration / 1000), ACTIONS.fall.duration / 1000, b);
+    fallen.weight = 1;
+    const mixed = mixFrames(Object.assign({}, frame, {weight: 1}), fallen, ramp(t, from, from + STUMBLE.blend), b.sh);
+    Object.assign(frame, mixed, {weight: frame.weight});
+};
+
+const ACTS = {armhold, push, fall, standup, heldwalk, shove, stumble};
+
+/**
+ * Two frames of actions blended: the one ending giving way to the next (ACT_BLEND_MS), as drawn (each by its weight). A
+ * hand one of them leaves alone is taken as hanging at the side.
+ *
+ * @param {Object} a The frame giving way.
+ * @param {Object} b The frame coming in.
+ * @param {number} u 0 a .. 1 b.
+ * @param {number[]} shoulder Right shoulder [x, y, z] in the body's frame.
+ * @returns {Object} A frame (b's grip, to and push, if any).
+ */
+export const mixFrames = (a, b, u, shoulder = [0.15, 0.28, 0]) => {
+    const weight = mixn(a.weight, b.weight, u);
+    // How much of the pose drawn is b's.
+    const k = weight > 0 ? u * b.weight / weight : 1;
+    const scalar = (key) => mixn(Number(a[key]) || 0, Number(b[key]) || 0, k);
+    const frame = Object.assign({}, b, {
+        weight: weight,
+        floor: scalar('floor'),
+        lean: scalar('lean'),
+        kneeup: scalar('kneeup'),
+        head: {yaw: mixn(a.head.yaw, b.head.yaw, k), pitch: mixn(a.head.pitch, b.head.pitch, k),
+            roll: mixn(a.head.roll, b.head.roll, k)},
+        hands: [0, 1].map((side) => (a.hands[side] || b.hands[side] ? blendHand(a.hands[side] || hang(shoulder, side),
+            b.hands[side] || hang(shoulder, side), k) : null)),
+        feetweight: mixn(a.feet ? a.feetweight : 0, b.feet ? b.feetweight : 0, k),
+    });
+    if (a.feet && b.feet) {
+        frame.feet = [0, 1].map((side) => Object.assign({}, b.feet[side], {x: mixn(a.feet[side].x, b.feet[side].x, k),
+            z: mixn(a.feet[side].z, b.feet[side].z, k), pitch: mixn(a.feet[side].pitch, b.feet[side].pitch, k)}));
+    } else {
+        frame.feet = a.feet || b.feet || null;
+    }
+    return frame;
+};
+
+/**
+ * How far the scene moves a person along their facing during an action, so far (m): a stumble's couple of steps
+ * forwards, quick at first and slowing, over its lurch; nothing for the others.
+ *
+ * @param {string} name Action name.
+ * @param {number} elapsed ms since it started.
+ * @returns {number}
+ */
+export const actionTravel = (name, elapsed) => {
+    const action = Object.prototype.hasOwnProperty.call(ACTIONS, name) ? ACTIONS[name] : null;
+    if (!action || !action.travel || !(elapsed > 0)) {
+        return 0;
+    }
+    const u = Math.min(1, elapsed / action.lurch);
+    return action.travel * (1 - (1 - u) * (1 - u));
+};
 
 /**
  * The frame of an action.
@@ -1770,11 +1942,12 @@ const ACTS = {armhold, push, fall, standup};
  * @param {number} elapsed ms since it started.
  * @param {Object} body {shoulder: [x, y, z] of the right shoulder, hipx (m), seat (m, the body's centre above the floor
  *     when sitting on it)}
+ * @param {Object} options The action's options (heldwalk: {backwards, held}).
  * @returns {Object} {weight (0..1), floor (0..1, how far down onto the floor the body is), lean (radians, + forwards),
  *     head: {yaw, pitch, roll}, hands: [left, right] each null or a hand, feet: null or [left, right] {x, z, lift,
  *     pitch}, feetweight (0..1), kneeup (0..1, the knees bend upwards: legs in front on the floor)}
  */
-export const actionFrame = (name, elapsed, body = {}) => {
+export const actionFrame = (name, elapsed, body = {}, options = {}) => {
     const action = Object.prototype.hasOwnProperty.call(ACTIONS, name) ? ACTIONS[name] : null;
     const frame = {weight: 0, floor: 0, lean: 0, head: {yaw: 0, pitch: 0, roll: 0}, hands: [null, null], feet: null,
         feetweight: 0, kneeup: 0};
@@ -1789,7 +1962,7 @@ export const actionFrame = (name, elapsed, body = {}) => {
     }
     const b = {sh: body.shoulder || [0.15, 0.28, 0], hipx: Math.abs(body.hipx || 0.085),
         seat: Number(body.seat) > 0 ? Number(body.seat) : 0.34};
-    ACTS[name](frame, t, end, b);
+    ACTS[name](frame, t, end, b, options && typeof options === 'object' ? options : {});
     frame.hands = frame.hands.map((hand, side) => withinReach(hand, side, b.sh));
     return frame;
 };

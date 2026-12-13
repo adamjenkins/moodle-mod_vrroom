@@ -15,8 +15,9 @@
 
 /**
  * Tests of the avatar's actions for house rules' cut scenes (live/avatarmotion-lazy ACTIONS and actionFrame(),
- * live/avatarmodel-lazy act(), stopAct(), acting(), armPoints()): a guard holds an arm and pushes, the person pushed
- * falls on their backside, stays sitting, and stands up again where they fell.
+ * live/avatarmodel-lazy act(), stopAct(), acting(), actTravel(), armPoints()): a guard holds an arm and pushes, the
+ * person pushed falls on their backside, stays sitting, and stands up again where they fell; two guards walk someone
+ * out by the arms, one shoves, and they stumble forwards into the fall.
  *
  * Run from the repository root: node --import ./tests/js/support/amd-names.mjs --test tests/js/actions.test.mjs
  *
@@ -26,7 +27,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {ACTIONS, ACT_STOP_MS, actionFrame} from '../../runtime/builtin/amd/src/live/avatarmotion-lazy.js';
+import {ACTIONS, ACT_STOP_MS, ACT_BLEND_MS, actionFrame, actionTravel, mixFrames} from '../../runtime/builtin/amd/src/live/avatarmotion-lazy.js';
 import {createAvatar} from '../../runtime/builtin/amd/src/live/avatarmodel-lazy.js';
 
 /** A page for the avatar's canvases (its face, name tag): drawing on them does nothing. */
@@ -88,10 +89,33 @@ const bodyOf = (a) => a.group.getObjectByName('body').position.toArray();
 const headOf = (a) => a.group.getObjectByName('head').position.toArray();
 
 test('the actions are listed with their lengths, and a frame of each is sane', () => {
-    assert.deepEqual(Object.keys(ACTIONS), ['armhold', 'push', 'fall', 'standup']);
+    assert.deepEqual(Object.keys(ACTIONS), ['armhold', 'push', 'fall', 'standup', 'heldwalk', 'shove', 'stumble']);
     assert.equal(ACTIONS.fall.hold, true);
     assert.equal(ACTIONS.armhold.hold, true);
-    assert.equal(ACTIONS.standup.after, 'fall');
+    assert.equal(ACTIONS.heldwalk.hold, true);
+    assert.equal(ACTIONS.stumble.hold, true);
+    assert.deepEqual(ACTIONS.standup.after, ['fall', 'stumble']);
+    assert.ok(ACTIONS.shove.contact > 0 && ACTIONS.shove.contact < ACTIONS.shove.duration);
+    assert.equal(ACT_BLEND_MS, 300);
+    // A stumble ends sitting just as a fall does, so standing up starts from either.
+    const fallen = actionFrame('fall', 60000);
+    const stumbled = actionFrame('stumble', 60000);
+    assert.equal(stumbled.floor, 1);
+    assert.ok(Math.abs(stumbled.lean - fallen.lean) < 1e-9);
+    assert.ok(stumbled.hands.every((h, side) => Math.hypot(...h.wrist.map((v, k) => v - fallen.hands[side].wrist[k])) < 1e-6));
+    // The stumble's travel: none before, all of it by the end of the lurch, quick at first.
+    assert.equal(actionTravel('stumble', 0), 0);
+    assert.equal(actionTravel('push', 500), 0);
+    assert.equal(actionTravel('stumble', ACTIONS.stumble.lurch + 500), ACTIONS.stumble.travel);
+    assert.ok(actionTravel('stumble', ACTIONS.stumble.lurch / 2) > ACTIONS.stumble.travel * 0.7);
+    // Mixing two frames: all of one at 0, all of the other at 1.
+    const a = actionFrame('heldwalk', 1000);
+    const b = actionFrame('stumble', 200);
+    assert.ok(Math.abs(mixFrames(a, b, 0).lean - a.lean) < 1e-9);
+    assert.ok(Math.abs(mixFrames(a, b, 1).lean - b.lean) < 1e-9);
+    const half = mixFrames(a, b, 0.5).hands[1].wrist;
+    assert.ok(half.every((v, k) => v >= Math.min(a.hands[1].wrist[k], b.hands[1].wrist[k]) - 1e-9 &&
+        v <= Math.max(a.hands[1].wrist[k], b.hands[1].wrist[k]) + 1e-9), 'a hand half way between');
     assert.equal(actionFrame('nothing', 100).weight, 0, 'an unknown action is nothing');
     assert.equal(actionFrame('push', ACTIONS.push.duration + 1).weight, 0, 'a push is over at its end');
     const sat = actionFrame('fall', 60000);
@@ -340,5 +364,156 @@ test('sitting on the floor after a fall, and standing up, the hem of a top lies 
         const r = reachOf(outfit);
         assert.ok(r.fallen.most < 0.8, outfit + ' fallen: ' + r.fallen.most.toFixed(3) + ' m out');
         assert.ok(r.low > FLOOR - 0.01, outfit + ' fallen: the cloth at ' + r.low.toFixed(3) + ' m');
+    });
+});
+
+/** The distance between two points. */
+const apart = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+
+/**
+ * How far a guard's nearer hand is from where it holds the student's arm (the upper arm), and its other hand from the
+ * forearm.
+ *
+ * @param {Object} guard Avatar.
+ * @param {Object} student Avatar.
+ * @param {string} arm The student's arm held.
+ * @returns {number[]} [the hand on the upper arm, the one on the forearm] (m).
+ */
+const onArm = (guard, student, arm) => {
+    const p = student.armPoints(arm);
+    const w = ['left', 'right'].map((side) => guard.armPoints(side).wrist);
+    const upper = Math.min(apart(w[0], p.upper), apart(w[1], p.upper));
+    const fore = Math.min(apart(w[0], p.fore), apart(w[1], p.fore));
+    return [upper, fore];
+};
+
+test('walked out by two guards: a hand of each on each upper arm all the way, the arms back, the legs walking', () => {
+    [false, true].forEach((backwards) => {
+        withAvatars(3, ([student, left, right], step) => {
+            // Walking towards -Z; pulled backwards, the student faces +Z (turned half round) and the guards -Z.
+            let z = 0;
+            const turned = backwards ? [0, 1, 0, 0] : [0, 0, 0, 1];
+            const beside = ACTIONS.heldwalk.beside;
+            const poses = [() => [0, 1.6, z].concat(turned), () => standingAt(backwards ? beside : -beside, z),
+                () => standingAt(backwards ? -beside : beside, z)];
+            step(poses, 300);
+            // The guard on the student's left holds their left arm (pulled backwards, the student's left is at +X).
+            assert.equal(student.act('heldwalk', {by: [left, right], backwards: backwards}), ACTIONS.heldwalk.duration);
+            assert.equal(left.acting(), 'armhold', 'the left guard takes hold');
+            assert.equal(right.acting(), 'armhold', 'the right guard takes hold');
+            step(poses, 600);
+            const body = bodyOf(student);
+            ['left', 'right'].forEach((side) => {
+                const w = student.armPoints(side).wrist;
+                // Behind the body: +Z facing -Z, -Z facing +Z.
+                const behind = backwards ? body[2] - w[2] : w[2] - body[2];
+                assert.ok(behind > (backwards ? 0.15 : 0.05), side + ' hand held back: ' + behind.toFixed(3));
+            });
+            let worst = 0;
+            const depth = [];
+            const legs = student.group.getObjectByName('lowerbody');
+            for (let i = 0; i < 120; i++) {
+                z -= 1.2 / 60;
+                step(poses, DT);
+                worst = Math.max(worst, ...onArm(left, student, 'left'), ...onArm(right, student, 'right'));
+                const box = new THREE.Box3().setFromObject(legs);
+                depth.push(box.max.z - box.min.z);
+            }
+            assert.ok(worst < 0.16, (backwards ? 'backwards' : 'forwards') + ': hands on the arms, at worst ' +
+                worst.toFixed(3) + ' m off');
+            assert.ok(Math.max(...depth) - Math.min(...depth) > 0.15, 'the legs step: ' +
+                (Math.max(...depth) - Math.min(...depth)).toFixed(3));
+            assert.equal(student.acting(), 'heldwalk', 'held');
+        });
+    });
+});
+
+test('a shove goes from the arm to the back, shoves forwards and lets go, with no snap from the hold', () => {
+    withAvatars(2, ([student, guard], step) => {
+        const poses = [standingAt(0, 0), standingAt(-0.5, 0)];
+        step(poses, 300);
+        guard.act('armhold', {of: student, side: 'left'});
+        step(poses, 800);
+        const held = onArm(guard, student, 'left');
+        assert.ok(held[0] < 0.12 && held[1] < 0.16, 'holding the arm');
+        const hands = () => ['left', 'right'].map((side) => guard.armPoints(side).wrist);
+        let last = hands();
+        let jump = 0;
+        const track = (ms) => {
+            for (let t = 0; t < ms; t += DT) {
+                step(poses, DT);
+                const now = hands();
+                jump = Math.max(jump, apart(now[0], last[0]), apart(now[1], last[1]));
+                last = now;
+            }
+        };
+        assert.equal(guard.act('shove', {target: student, side: 'left'}), ACTIONS.shove.duration);
+        track(ACTIONS.shove.contact);
+        // At the back: one hand behind the student's left shoulder, the other in the middle of the back.
+        const back = student.armPoints('left').back;
+        const body = bodyOf(student);
+        assert.ok(back[2] > body[2] + 0.05, 'the back point is behind the body');
+        const onBack = Math.min(...hands().map((w) => apart(w, back)));
+        assert.ok(onBack < 0.12, 'a hand on the back: ' + onBack.toFixed(3));
+        const before = hands();
+        track(200);
+        const shoved = hands();
+        [0, 1].forEach((side) => assert.ok(before[side][2] - shoved[side][2] > 0.2, 'shoved forwards: ' +
+            (before[side][2] - shoved[side][2]).toFixed(3)));
+        track(ACTIONS.shove.duration);
+        assert.equal(guard.acting(), '', 'over');
+        assert.ok(jump < 0.06, 'the hands never jump: at most ' + jump.toFixed(3) + ' m in a frame');
+    });
+});
+
+test('stumbling forwards from a held walk: a couple of steps, sitting where they stop, facing on, up again there', () => {
+    withAvatars(1, ([a], step) => {
+        let z = 0;
+        const pose = [() => standingAt(0, z)];
+        step(pose, 300);
+        a.act('heldwalk');
+        for (let i = 0; i < 60; i++) {
+            z -= 1 / 60;
+            step(pose, DT);
+        }
+        const path = [];
+        const hands = [];
+        assert.equal(a.act('stumble'), ACTIONS.stumble.duration);
+        const from = z;
+        for (let t = 0; t < ACTIONS.stumble.duration + 1500; t += DT) {
+            // The scene moves them on as the stumble asks.
+            z = from - a.actTravel();
+            step(pose, DT);
+            path.push(bodyOf(a));
+            hands.push(['left', 'right'].map((side) => a.armPoints(side).wrist));
+        }
+        assert.equal(a.acting(), 'stumble', 'held sitting');
+        assert.ok(Math.abs(z - (from - ACTIONS.stumble.travel)) < 1e-9, 'moved on its travel');
+        const sat = bodyOf(a);
+        assert.ok(sat[1] > FLOOR + 0.25 && sat[1] < FLOOR + 0.45, 'on the floor: ' + sat[1].toFixed(3));
+        assert.ok(Math.hypot(sat[0], sat[2] - z) < 0.12, 'where it stopped');
+        // Still facing the way it went (-Z): the feet out in front of the body.
+        const feet = new THREE.Box3().setFromObject(a.group.getObjectByName('lowerbody'));
+        assert.ok(feet.min.z < sat[2] - 0.5, 'legs out in front: ' + (sat[2] - feet.min.z).toFixed(3));
+        // The arms out in front during the lurch.
+        const lurching = hands[Math.round(ACTIONS.stumble.lurch * 0.5 / DT)];
+        const then = path[Math.round(ACTIONS.stumble.lurch * 0.5 / DT)];
+        lurching.forEach((w) => assert.ok(then[2] - w[2] > 0.2, 'arms out in front: ' + (then[2] - w[2]).toFixed(3)));
+        let most = 0;
+        let fling = 0;
+        for (let i = 1; i < path.length; i++) {
+            const d = apart(path[i], path[i - 1]);
+            // The body is carried along by the travel: what is beyond it is a jump.
+            most = Math.max(most, d);
+            fling = Math.max(fling, apart(hands[i][0], hands[i - 1][0]) - d, apart(hands[i][1], hands[i - 1][1]) - d);
+        }
+        assert.ok(most < 0.07, 'the body never jumps: ' + most.toFixed(3));
+        // The arms are flung out at the shove and thrown back to break the fall: quick (up to 4 m/s), never a snap (a
+        // hand from one place to another in a frame or two, like a fidget caught halfway: 0.49 m in a frame).
+        assert.ok(fling < 0.075, 'the hands never jump: ' + fling.toFixed(3));
+        assert.equal(a.act('standup'), ACTIONS.standup.duration, 'standing up after a stumble');
+        step(pose, ACTIONS.standup.duration + 500);
+        assert.equal(a.acting(), '');
+        assert.ok(Math.hypot(bodyOf(a)[0], bodyOf(a)[2] - z) < 0.05, 'standing where it fell');
     });
 });

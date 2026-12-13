@@ -248,6 +248,12 @@ export const npcLook = (costume, seed) => {
 /** The sides of the body by name, in the order of the hands and arms (0 left, 1 right). */
 const SIDES = Object.freeze(['left', 'right']);
 
+/** How far behind the shoulders a hand on the back is (m, armPoints().back). */
+const BACK_DEPTH = 0.1;
+
+/** The actions whose hands hold another person (the hands on their arm or back, read every frame). */
+const HOLDING_ACTIONS = Object.freeze(['armhold', 'shove']);
+
 /** The gestures made with the head alone (they play while a hand is raised; the others do not). */
 const HEAD_GESTURES = Object.freeze(['nod', 'shake']);
 
@@ -2724,9 +2730,11 @@ export const createAvatar = (THREE, appearance, options) => {
     let dance = null;
     let danceframe = null;
     let dancehome = null;
-    // An action being played (act(): avatarmotion ACTIONS) {name, start, options, stopat?} and this frame of it.
+    // An action being played (act(): avatarmotion ACTIONS) {name, start, options, stopat?, pushed?} and this frame of
+    // it; the one it replaced, giving way to it until a time (ACT_BLEND_MS) {name, start, options, stopat?, until}.
     let action = null;
     let actframe = null;
+    let lastaction = null;
     let armpoles = [null, null];
     // Things held (setHolding()): per hand the room point it holds (or null), the last one (a hand letting go goes back
     // from there) and the blend 0..1.
@@ -4515,9 +4523,13 @@ export const createAvatar = (THREE, appearance, options) => {
         const hold = holds[hand.side];
         // A hand reaches for a thing held over HOLD.blend, and lets go as long; never while a move plays.
         // An action holds an arm with these hands (armhold) or has the hands to itself.
-        const holding = hold.point && !dance && !(action && action.name !== 'armhold') ? 1 : 0;
+        const holding = hold.point && !dance && !(action && HOLDING_ACTIONS.indexOf(action.name) < 0) ? 1 : 0;
         hold.weight = holding >= hold.weight ? Math.min(holding, hold.weight + dt / HOLD.blend) :
             Math.max(holding, hold.weight - dt / HOLD.blend);
+        if (actframe && action.name === 'shove' && !heldobjects.length) {
+            // A shove lets go as its frame says (the hands come off the person shoved into the push's own).
+            hold.weight = Math.min(hold.weight, actframe.grip);
+        }
         const visibility = Math.min(1, Math.max(0, Number(lastpose[key + 'v'])));
         if (hand.phone) {
             // Hidden unless gestureHand() shows it this frame (never on a tracked hand).
@@ -5174,7 +5186,10 @@ export const createAvatar = (THREE, appearance, options) => {
     function fidgetBusy(at) {
         const seating = seat ? seatweight < 1 : seatweight > 0;
         const raised = raise.on || raiseAmount(at) > 0;
-        return !!(dance || gesture || talking || at - spokeat < SPOKE_MS || raised || seating || (gait && gait.speed > 0.1));
+        // An action other than an arm hold has the body: a fidget caught halfway by it never jumps in when it ends.
+        const acted = !!action && action.name !== 'armhold';
+        return !!(dance || gesture || talking || at - spokeat < SPOKE_MS || raised || seating || acted ||
+            (gait && gait.speed > 0.1));
     }
 
     /**
@@ -6171,18 +6186,32 @@ export const createAvatar = (THREE, appearance, options) => {
      */
     function actionNow() {
         if (!action) {
+            lastaction = null;
             return null;
         }
         const spec = BODIES[bodyshape] || BODIES.capsule;
         const sp = shoulderPoint(spec, 0);
-        const elapsed = now() - action.start;
-        const frame = MOTION.actionFrame(action.name, elapsed, {shoulder: [-sp[0], sp[1], 0], hipx: hipPoint(spec)[0],
-            seat: seatLift(spec)});
-        if (action.stopat !== undefined) {
-            // Ended early, or a held one ended: it fades out from where it was.
-            frame.weight *= Math.max(0, 1 - (now() - action.stopat) / MOTION.ACT_STOP_MS);
+        const body = {shoulder: [-sp[0], sp[1], 0], hipx: hipPoint(spec)[0], seat: seatLift(spec)};
+        const at = now();
+        const frameOf = (played) => {
+            const frame = MOTION.actionFrame(played.name, at - played.start, body, played.options);
+            if (played.stopat !== undefined) {
+                // Ended early, or a held one ended: it fades out from where it was.
+                frame.weight *= Math.max(0, 1 - (at - played.stopat) / MOTION.ACT_STOP_MS);
+            }
+            return frame;
+        };
+        let frame = frameOf(action);
+        if (lastaction && at < lastaction.until) {
+            // The action it replaced gives way to it: the blend alone takes it from one to the other (its own fade in
+            // on top would hold it back, then rush it).
+            const u = 1 - (lastaction.until - at) / MOTION.ACT_BLEND_MS;
+            frame = MOTION.mixFrames(frameOf(lastaction), Object.assign({}, frame, {weight: 1}), u * u * (3 - 2 * u),
+                body.shoulder);
+        } else {
+            lastaction = null;
         }
-        if (!frame.weight && elapsed > 0) {
+        if (!frame.weight && at - action.start > 0) {
             endAction();
             return null;
         }
@@ -6193,11 +6222,12 @@ export const createAvatar = (THREE, appearance, options) => {
      * End the action at once (an armhold lets go of the arm).
      */
     function endAction() {
-        if (action && action.name === 'armhold' && !heldobjects.length) {
+        if (action && HOLDING_ACTIONS.indexOf(action.name) >= 0 && !heldobjects.length) {
             setHoldPoints([null, null]);
         }
         action = null;
         actframe = null;
+        lastaction = null;
     }
 
     /**
@@ -6258,46 +6288,140 @@ export const createAvatar = (THREE, appearance, options) => {
     }
 
     /**
+     * Another avatar's arms where hands take hold of them, in the room: [left, right] each {upper, fore, back} or null.
+     *
+     * @param {Object} of Their avatar.
+     * @returns {Array|null} Null for nobody (or ourselves).
+     */
+    function armsOf(of) {
+        if (!of || of === avatar || typeof of.armPoints !== 'function') {
+            return null;
+        }
+        const room = group.parent;
+        if (room) {
+            room.updateMatrixWorld();
+        }
+        const inRoom = (p) => {
+            if (!Array.isArray(p)) {
+                return null;
+            }
+            const v = new THREE.Vector3(p[0], p[1], p[2]);
+            if (room) {
+                room.worldToLocal(v);
+            }
+            return [v.x, v.y, v.z];
+        };
+        return [0, 1].map((side) => {
+            const p = of.armPoints(SIDES[side]);
+            return p ? {upper: inRoom(p.upper), fore: inRoom(p.fore), back: inRoom(p.back) || inRoom(p.upper)} : null;
+        });
+    }
+
+    /**
+     * Which of another's arms our hands take (the nearer, or the side asked for), and which of our hands is nearer it.
+     *
+     * @param {Array} arms As armsOf().
+     * @param {string} asked 'left' or 'right', or anything else for the nearer.
+     * @returns {Object|null} {side (theirs, 0 left), near (our hand, 0 left)} or null when that arm is not there.
+     */
+    function heldSide(arms, asked) {
+        const away = (arm) => (arm ? Math.hypot(arm.upper[0] - bodycentre[0], arm.upper[2] - bodycentre[2]) : Infinity);
+        let side = away(arms[0]) <= away(arms[1]) ? 0 : 1;
+        if (SIDES.indexOf(asked) >= 0) {
+            side = SIDES.indexOf(asked);
+        }
+        if (!arms[side]) {
+            return null;
+        }
+        return {side: side, near: toBody(arms[side].upper)[0] >= 0 ? 1 : 0};
+    }
+
+    /**
      * Where the hands hold the arm of the person held (armhold): the hand nearer them on the upper arm, the other on
      * the forearm; [null, null] when that person has no arms to hold.
      *
      * @returns {Array} [left, right] each [x, y, z] (room) or null.
      */
     function armholdPoints() {
-        const of = action && action.options ? action.options.of : null;
-        if (!of || of === avatar || typeof of.armPoints !== 'function') {
+        const opts = action && action.options ? action.options : {};
+        const arms = armsOf(opts.of);
+        const held = arms ? heldSide(arms, opts.side) : null;
+        if (!held) {
             return [null, null];
         }
-        const room = group.parent;
-        const inRoom = (p) => {
-            if (!p) {
-                return null;
-            }
-            const v = new THREE.Vector3(p[0], p[1], p[2]);
-            if (room) {
-                room.updateMatrixWorld();
-                room.worldToLocal(v);
-            }
-            return [v.x, v.y, v.z];
-        };
-        const arms = [0, 1].map((side) => {
-            const p = of.armPoints(side === 0 ? 'left' : 'right');
-            return p ? {upper: inRoom(p.upper), fore: inRoom(p.fore)} : null;
-        });
-        const away = (arm) => (arm ? Math.hypot(arm.upper[0] - bodycentre[0], arm.upper[2] - bodycentre[2]) : Infinity);
-        let side = away(arms[0]) <= away(arms[1]) ? 0 : 1;
-        if (SIDES.indexOf(action.options.side) >= 0) {
-            side = SIDES.indexOf(action.options.side);
-        }
-        const arm = arms[side];
-        if (!arm) {
-            return [null, null];
-        }
-        const near = toBody(arm.upper)[0] >= 0 ? 1 : 0;
         const points = [null, null];
-        points[near] = arm.upper;
-        points[1 - near] = arm.fore;
+        points[held.near] = arms[held.side].upper;
+        points[1 - held.near] = arms[held.side].fore;
         return points;
+    }
+
+    /**
+     * Where the hands are on the person shoved (shove): from where an arm hold has them (the near hand on the upper arm,
+     * the other on the forearm) to their back (the near hand behind that shoulder, the other in the middle of the back),
+     * then shoved forwards from where they were when the shove began; [null, null] once let go, or with nobody to shove.
+     *
+     * @returns {Array} [left, right] each [x, y, z] (room) or null.
+     */
+    function shovePoints() {
+        const opts = action && action.options ? action.options : {};
+        const arms = actframe && actframe.grip > 0 ? armsOf(opts.target) : null;
+        const held = arms ? heldSide(arms, opts.side) : null;
+        if (!held) {
+            return [null, null];
+        }
+        const arm = arms[held.side];
+        const other = arms[1 - held.side];
+        const middle = other ? arm.back.map((v, k) => (v + other.back[k]) / 2) : arm.back;
+        const mix = (a, b) => a.map((v, k) => v + (b[k] - v) * actframe.to);
+        const points = [null, null];
+        points[held.near] = mix(arm.upper, arm.back);
+        points[1 - held.near] = mix(arm.fore, middle);
+        if (!(actframe.push > 0)) {
+            action.pushed = null;
+            return points;
+        }
+        // Shoved on from where the hands were when the shove began (the person moves away under them).
+        action.pushed = action.pushed || points;
+        const ahead = [-Math.sin(yaw) * actframe.push, 0, -Math.cos(yaw) * actframe.push];
+        return action.pushed.map((p) => [p[0] + ahead[0], p[1], p[2] + ahead[2]]);
+    }
+
+    /**
+     * Whether an action can play now (act()).
+     *
+     * @param {string} name Action name.
+     * @param {Object} opts Its options.
+     * @param {number} ago How long ago it started (ms).
+     * @returns {boolean}
+     */
+    function canAct(name, opts, ago) {
+        if (!Object.prototype.hasOwnProperty.call(MOTION.ACTIONS, name) || seat || seatweight > 0 || outfit) {
+            return false;
+        }
+        const spec = MOTION.ACTIONS[name];
+        if (spec.after && !(action && spec.after.indexOf(action.name) >= 0 && action.stopat === undefined)) {
+            return false;
+        }
+        if (name === 'armhold' && !(opts.of && typeof opts.of.armPoints === 'function' && opts.of !== avatar)) {
+            return false;
+        }
+        return !!spec.hold || ago < spec.duration;
+    }
+
+    /**
+     * Being walked out (heldwalk): each guard given takes hold of its arm of ours, unless holding one already.
+     *
+     * @param {Array} by [the avatar holding our left arm, the one holding our right], either null.
+     * @returns {boolean[]} [left, right]: that arm is held.
+     */
+    function takenBy(by) {
+        return [0, 1].map((side) => {
+            const guard = by[side];
+            if (!guard || guard === avatar || typeof guard.act !== 'function') {
+                return false;
+            }
+            return guard.acting() === 'armhold' || guard.act('armhold', {of: avatar, side: SIDES[side]}) > 0;
+        });
     }
 
     /**
@@ -6306,15 +6430,19 @@ export const createAvatar = (THREE, appearance, options) => {
      * @returns {Object|null} As idleFidget().
      */
     function actionIdle() {
-        return actframe && action.name !== 'armhold' ? null : idleFidget(now());
+        // Asked every frame all the same, so it knows when the action began and ended (fidgetBusy()).
+        const idle = idleFidget(now());
+        return actframe && action.name !== 'armhold' ? null : idle;
     }
 
     /**
-     * Put the hands on the arm held (armhold), read again this frame.
+     * Put the hands on the arm held (armhold) or the person shoved (shove), read again this frame.
      */
     function holdArm() {
         if (actframe && action.name === 'armhold') {
             setHoldPoints(armholdPoints());
+        } else if (actframe && action.name === 'shove') {
+            setHoldPoints(shovePoints());
         }
     }
 
@@ -7276,42 +7404,64 @@ export const createAvatar = (THREE, appearance, options) => {
         },
 
         /**
-         * Play an action (MOTION.ACTIONS; house rules' cut scenes): 'armhold' holds a person's arm (options {of: their
-         * avatar, side?: 'left'|'right', default the arm nearer}), the near hand on the upper arm and the other on the
-         * forearm, read every frame, until ended; 'push' shoves with both hands; 'fall' stumbles back and lands sitting on
-         * the floor, and stays there; 'standup' gets up from there (only after a fall). The caller keeps giving the
-         * standing head pose (the feet and STANDING_HEAD_HEIGHT): the action lowers and raises the body itself, and never
-         * moves it across the floor (the hips land under the head pose's point). A new action replaces the one playing;
-         * it stops a move. As if it had started startedAgo ms ago (a live room).
+         * Play an action (MOTION.ACTIONS; house rules' cut scenes):
+         * - 'armhold' holds a person's arm (options {of: their avatar, side?: 'left'|'right', default the arm nearer}),
+         *   the near hand on the upper arm and the other on the forearm, read every frame, until ended;
+         * - 'heldwalk' is being walked out by the arms (options {by?: [the avatar holding our left arm, the one holding
+         *   our right], either null, backwards?: true when pulled along facing away from the way we go}): the arms
+         *   held a little back (further and higher pulled backwards), the legs walking as the scene moves us; each avatar
+         *   in by that is not holding an arm already is made to (its armhold of that arm), and an arm nobody holds
+         *   hangs free; held until ended;
+         * - 'push' shoves with both hands;
+         * - 'shove' (options {target?: the avatar shoved, side?: the arm held, as armhold}) goes from holding the
+         *   target's arm to their back, shoves forwards and lets go (MOTION.ACTIONS.shove.contact: when they start to
+         *   move);
+         * - 'fall' stumbles back and lands sitting on the floor, and stays there;
+         * - 'stumble' lurches forwards with the arms out (the scene moves us MOTION.ACTIONS.stumble.travel forwards
+         *   over its lurch, as actionTravel() says) and falls onto the backside there, and stays there;
+         * - 'standup' gets up from there (only after a fall or a stumble).
+         * The caller keeps giving the standing head pose (the feet and STANDING_HEAD_HEIGHT): the action lowers and
+         * raises the body itself, and never moves it across the floor (the hips land under the head pose's point). A new
+         * action replaces the one playing, which gives way to it over MOTION.ACT_BLEND_MS; it stops a move. As if it had
+         * started startedAgo ms ago (a live room).
          *
          * @param {string} name Action name.
-         * @param {Object} options {of, side} for armhold.
+         * @param {Object} options As above.
          * @param {number} startedAgo How long ago it started (ms, 0 now).
          * @returns {number} How long it takes (ms); 0 when it cannot play: an unknown name, seated on a seat, a costume
-         *     model of its own (a device, a body), standup without a fall, an armhold of nobody, or already over.
+         *     model of its own (a device, a body), standup without a fall or stumble, an armhold of nobody, or already
+         *     over.
          */
         act(name, options = {}, startedAgo = 0) {
-            if (!Object.prototype.hasOwnProperty.call(MOTION.ACTIONS, name) || seat || seatweight > 0 || outfit) {
+            const opts = options && typeof options === 'object' ? Object.assign({}, options) : {};
+            const ago = Math.max(0, Number(startedAgo) || 0);
+            if (!canAct(name, opts, ago)) {
                 return 0;
             }
             const spec = MOTION.ACTIONS[name];
-            if (spec.after && !(action && action.name === spec.after && action.stopat === undefined)) {
-                return 0;
+            if (name === 'heldwalk' && Array.isArray(opts.by)) {
+                opts.held = takenBy(opts.by);
             }
-            const opts = options && typeof options === 'object' ? options : {};
-            if (name === 'armhold' && !(opts.of && typeof opts.of.armPoints === 'function' && opts.of !== avatar)) {
-                return 0;
-            }
-            const ago = Math.max(0, Number(startedAgo) || 0);
-            if (!spec.hold && ago >= spec.duration) {
-                return 0;
-            }
+            // The action playing gives way to this one (from where it is now, fading as it was if it was ending).
+            const before = action && actframe && actframe.weight > 0 ? Object.assign({}, action,
+                {until: now() + MOTION.ACT_BLEND_MS}) : null;
             endAction();
+            lastaction = before;
             dance = null;
             danceframe = null;
             dancehome = null;
             action = {name: name, start: now() - ago, options: opts};
             return spec.duration;
+        },
+
+        /**
+         * How far the scene moves this avatar along its facing for the action playing, so far (m): a stumble's steps
+         * forwards; 0 for the others.
+         *
+         * @returns {number}
+         */
+        actTravel() {
+            return action ? MOTION.actionTravel(action.name, now() - action.start) : 0;
         },
 
         /**
@@ -7335,11 +7485,11 @@ export const createAvatar = (THREE, appearance, options) => {
 
         /**
          * Where another's hands take hold of this avatar's arm (armhold): the middle of the upper arm and of the forearm,
-         * and the wrist, in the world.
+         * and the wrist; and where they push on its back behind that shoulder (shove); in the world.
          *
          * @param {string} side 'left' or 'right'.
-         * @returns {Object|null} {upper: [x, y, z], fore: [x, y, z], wrist: [x, y, z]}; null without arms of ours (a
-         *     costume model) or a pose yet.
+         * @returns {Object|null} {upper: [x, y, z], fore: [x, y, z], wrist: [x, y, z], back: [x, y, z]}; null without
+         *     arms of ours (a costume model) or a pose yet.
          */
         armPoints(side) {
             const k = SIDES.indexOf(side);
@@ -7353,8 +7503,14 @@ export const createAvatar = (THREE, appearance, options) => {
                 group.localToWorld(v);
                 return [v.x, v.y, v.z];
             };
+            // Behind the shoulder, a little in and down: the shoulder blade (the body's back is up × its left-to-right).
+            const other = upperbody.joints[1 - k].shoulder;
+            const across = [joints.shoulder[0] - other[0], joints.shoulder[2] - other[2]].map((v) => (k === 1 ? v : -v));
+            const flat = Math.hypot(across[0], across[1]) || 1;
+            const blade = [0, 1, 2].map((i) => joints.shoulder[i] * 0.7 + other[i] * 0.3);
+            const back = [blade[0] - across[1] / flat * BACK_DEPTH, blade[1] - 0.07, blade[2] + across[0] / flat * BACK_DEPTH];
             return {upper: world(joints.shoulder, joints.elbow, 0.55), fore: world(joints.elbow, joints.wrist, 0.45),
-                wrist: world(joints.wrist, joints.wrist, 0)};
+                wrist: world(joints.wrist, joints.wrist, 0), back: world(back, back, 0)};
         },
 
         /**
