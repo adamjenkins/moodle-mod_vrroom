@@ -34,7 +34,7 @@ import {PARAMS, ACCUMULATORS, YEAR_SECONDS, DAY_SECONDS, YEAR_DAYS, OBLIQUITY, A
     basisQuaternion, PINLOCK, calendarYear, moonPlace, shadowSizes, lunarEclipseAt, lunarEclipseNear, nextLunarEclipse,
     LUNAR, act, ECLIPSE_LEAD, DATE_RANGE, deltaT, earthShadowAt, SOLAR, solarAt, solarEclipseNear,
     nextSolarEclipse, opening, goTo, groundShadowAt, projection, seasonMoments, seasonMarkers, AXIS_STUB,
-    AXIS_LENGTH} from '../../sim/orrery/amd/src/sim.js';
+    AXIS_LENGTH, sideBlocked} from '../../sim/orrery/amd/src/sim.js';
 import {orthoMatrix, orthoHalfHeight, lensMatrix, lensAt, LENS_MS} from '../../runtime/builtin/amd/src/exhibitlens.js';
 import {MAX_SIM} from '../../runtime/builtin/amd/src/live/codec.js';
 
@@ -1095,4 +1095,18 @@ test('The annotations change no instant: the diagram view, season markers and th
     }
     // Off and short unless set; an older record (ten values) reads them so.
     assert.deepEqual(clampValues([1, 0, 1, 35.7, 2, 139.7, 1, 0, 0, 1]).slice(10), [0, 0, 0]);
+});
+
+test('A label\'s place beside what it names is blocked where it would run off the screen', () => {
+    // The Overseer, 2026-12-13: the Earth's date label ("April 10") was cut off at the left edge of the view.
+    assert.equal(sideBlocked([-1.2, 0.2, -0.8, 0.4], [], null), true, 'off the left edge');
+    assert.equal(sideBlocked([0.8, 0.2, 1.1, 0.4], [], null), true, 'off the right edge');
+    assert.equal(sideBlocked([0.1, 0.9, 0.4, 1.05], [], null), true, 'off the top');
+    assert.equal(sideBlocked(null, [], null), true, 'behind the eye');
+    assert.equal(sideBlocked([-0.5, 0.2, -0.1, 0.4], [], null), false, 'inside');
+    assert.equal(sideBlocked([-0.5, 0.2, -0.1, 0.4], [[-0.3, 0.3, 0.2, 0.5]], null), true, 'over a sky name');
+    assert.equal(sideBlocked([-0.5, 0.2, -0.1, 0.4], [null], [-0.2, 0.1, 0.1, 0.3]), true, 'over the Moon');
+    // All four places blocked: labelSide() keeps the one it wanted.
+    const all = {'-1': true, 0: true, 1: true, 2: true};
+    assert.equal(labelSide({}, [0, 0, 1], [1, 0, 0], [0, 1, 0], 0, all).target, -1);
 });

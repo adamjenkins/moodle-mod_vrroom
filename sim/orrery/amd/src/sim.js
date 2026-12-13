@@ -519,6 +519,22 @@ export const GRID_GRAZE = [0.03, 0.09];
 export const GRID_FAR = 11;
 
 /**
+ * Whether a place beside a label is blocked (labelSide()'s blocked): where its rectangle on the screen would cover a
+ * sky name or what it must avoid (the Moon), or run off the screen (or is not wholly in front of the eye).
+ *
+ * @param {number[]|null} box The place's rectangle on the screen [left, bottom, right, top] (normalised device
+ *     coordinates), null when it is not wholly in front of the eye.
+ * @param {Array} others The sky names' rectangles (null for one not yet drawn).
+ * @param {number[]|null} avoid What it must not cover.
+ * @returns {boolean}
+ */
+export const sideBlocked = (box, others, avoid) => {
+    const overlaps = (a, b) => !!a && !!b && a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+    const off = !box || box[0] < -1 || box[2] > 1 || box[1] < -1 || box[3] > 1;
+    return off || others.some((other) => overlaps(box, other)) || overlaps(box, avoid);
+};
+
+/**
  * Which side of what it names a label sits on, as this viewer sees it: the side away from what it must not cover (the
  * Sun), so it covers neither; above it when the eye is near the line to what it must not cover (from the Sun, where
  * neither side is better). Never flickers (WCAG 2.3.1): a new side is taken only when it has been clearly better
@@ -2342,7 +2358,6 @@ export const create = (THREE, options) => {
         }
         return box;
     };
-    const overlaps = (a, b) => !!a && !!b && a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
     const makeLabel = (name, width, pixels, anchor, place) => {
         if (typeof document === 'undefined') {
             return null;
@@ -2420,8 +2435,8 @@ export const create = (THREE, options) => {
                     const centre = world.clone().addScaledVector(right, ax * aside).addScaledVector(viewUp, ay * over);
                     const box = screenBox(view, [-1, 1].flatMap((i) => [-1, 1].map((j) => centre.clone()
                         .addScaledVector(right, i * width * scale / 2).addScaledVector(viewUp, j * height * scale / 2))));
-                    blocked[key] = !!box && (skyLabels.some((other) => other.visible && overlaps(box, other.userData.box))
-                        || (avoidBox !== null && overlaps(box, avoidBox)));
+                    blocked[key] = sideBlocked(box, skyLabels.filter((other) => other.visible).map((other) => other.userData.box),
+                        avoidBox);
                 });
                 side = labelSide(side, eyes.clone().sub(world).toArray(), awayAt.toArray(), viewUp.toArray(),
                     side.at === undefined ? 0 : now - side.at, blocked);
