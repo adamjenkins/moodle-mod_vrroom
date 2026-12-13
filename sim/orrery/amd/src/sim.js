@@ -125,6 +125,22 @@ export const CORONA = 3;
 const RAD = Math.PI / 180;
 export const AXIS = [0, Math.cos(OBLIQUITY * RAD), -Math.sin(OBLIQUITY * RAD)];
 
+/** @var {number} How far the Earth's axis line runs each way from its centre (m). */
+export const AXIS_LENGTH = 5;
+
+/** @var {number} How far the sky's labels are from the eye (m): on the room's sky, which is centred on the eye. */
+export const SKY_DISTANCE = 19;
+
+/**
+ * @var {Object} The sky's labels' directions in the room (from the eye; the Space room's sky, agreed with its builders
+ * 2026-12-13): beside the south celestial pole, the Southern Cross and the Pointers, each clear of their stars.
+ */
+export const SKY_LABELS = {scp: [0.0367, -0.8964, 0.4418], crux: [-0.5355, -0.7865, 0.3078],
+    pointers: [-0.4418, -0.6461, 0.6224]};
+
+/** @var {number[]} The south celestial pole: the Earth's axis the other way. */
+export const SCP = [0, -0.9175, 0.3978];
+
 /** @var {number[]} Polaris's direction in the room: the axis plus the star's 0.74° from the pole (the Space room's sky). */
 export const POLARIS = [0.0101, 0.9143, -0.4050];
 
@@ -287,18 +303,82 @@ export const GRID_NEAR = 4;
 /** @var {number} The room's floor grid is gone beyond this distance across the floor from the viewer (m). */
 export const GRID_FAR = 11;
 
+/**
+ * Which side of what it names a label sits on, as this viewer sees it: the side away from what it must not cover (the
+ * Sun), so it covers neither; above it when the eye is near the line to what it must not cover (from the Sun, where
+ * neither side is better). Never flickers (WCAG 2.3.1): a new side is taken only when it has been clearly better
+ * (SIDE_MARGIN) for SIDE_HOLD seconds, and the label slides there in SIDE_SLIDE seconds.
+ *
+ * @param {Object} state The last frame's {target, shown, held} ({} at first).
+ * @param {number[]} toEye From the label's place to the eye.
+ * @param {number[]} toAway From the label's place to what it must not cover.
+ * @param {number[]} up The view's up.
+ * @param {number} dt Seconds since the last frame.
+ * @returns {Object} {target: -1 (left), 1 (right) or 0 (above), shown: where it is now, -1 to 1}
+ */
+export const labelSide = (state, toEye, toAway, up, dt) => {
+    const unit = (v) => {
+        const k = Math.hypot(v[0], v[1], v[2]) || 1;
+        return v.map((c) => c / k);
+    };
+    const eye = unit(toEye);
+    const away = unit(toAway);
+    const right = unit([up[1] * eye[2] - up[2] * eye[1], up[2] * eye[0] - up[0] * eye[2], up[0] * eye[1] - up[1] * eye[0]]);
+    const score = right[0] * away[0] + right[1] * away[1] + right[2] * away[2];
+    // How far the eye is from the line through the label to what it must not cover (either way along it), degrees.
+    const off = Math.acos(Math.min(1, Math.abs(eye[0] * away[0] + eye[1] * away[1] + eye[2] * away[2]))) / RAD;
+    let want;
+    if (off < SIDE_ALIGNED || (state.target === 0 && off < SIDE_ALIGNED + 5)) {
+        want = 0;
+    } else if (Math.abs(score) < SIDE_MARGIN && state.target !== undefined && state.target !== 0) {
+        want = state.target;
+    } else {
+        want = score > 0 ? -1 : 1;
+    }
+    if (state.target === undefined) {
+        return {target: want, shown: want, held: 0};
+    }
+    let target = state.target;
+    let held = 0;
+    if (want !== target) {
+        held = (state.held || 0) + dt;
+        if (held >= SIDE_HOLD) {
+            target = want;
+            held = 0;
+        }
+    }
+    const step = 2 / SIDE_SLIDE * dt;
+    const shown = state.shown + Math.max(-step, Math.min(step, target - state.shown));
+    return {target, shown, held};
+};
+
+/** @var {number} A label changes side only when the other is better by this much (the sine of the angle). */
+const SIDE_MARGIN = 0.15;
+
+/** @var {number} ... for this long (s). */
+const SIDE_HOLD = 1;
+
+/** @var {number} ... and slides from one side to the other in this time (s). */
+const SIDE_SLIDE = 0.5;
+
+/** @var {number} Within this angle of the line to what it must not cover (degrees), a label goes above instead. */
+const SIDE_ALIGNED = 20;
+
+/** @var {number} The pin's stick (a sundial's gnomon), m. */
+export const PIN_STICK = 0.018;
+
 /** @var {number} The pieces of the pin's shadow along the curved ground. */
 const SHADOW_STEPS = 16;
 
 /**
- * The pin's shadow's length along the ground (m): the stick's height (0.07 m) over the tangent of the Sun's height, at
+ * The pin's shadow's length along the ground (m): the stick's height (PIN_STICK) over the tangent of the Sun's height, at
  * most half the globe's radius, so a low Sun casts a long shadow that stays on the globe's near side.
  *
  * @param {number} up The sine of the Sun's height.
  * @returns {number}
  */
 export const shadowLength = (up) => (up > 0 ? Math.min(SIZES.earth * 0.5,
-    0.07 * Math.sqrt(Math.max(0, 1 - up * up)) / up) : 0);
+    PIN_STICK * Math.sqrt(Math.max(0, 1 - up * up)) / up) : 0);
 
 /** @var {number} A spin of more than this in a frame (radians, 20°) hides the pin's stick, which would only flicker. */
 export const FAST = 20 * RAD;
@@ -705,7 +785,7 @@ export const viewpointAt = (acc, values) => {
     const position = add(e, foot, SIZES.earth + PIN_EYES);
     const up = foot;
     // Look across the stick (its middle) and the Sun, and the Moon when it is up near enough to share the view.
-    const stick = toward(position, add(pin, n, 0.035));
+    const stick = toward(position, add(pin, n, PIN_STICK / 2));
     // The stick counts double: the ground, the stick and its shadow fill the lower part, the low Sun the upper.
     let gaze = stick.map((c) => c * 2);
     // A Sun low enough to share the picture with the ground pulls the view up to it; a high one (above PIN_SKY)
@@ -894,9 +974,11 @@ export const create = (THREE, options) => {
         // Radii as fractions of the sprite's half width, which is CORONA Sun radii.
         const ring = g.createRadialGradient(128, 128, 0, 128, 128, 128);
         const at = (k) => k / CORONA;
-        ring.addColorStop(0, 'rgba(255, 250, 235, 1)');
-        ring.addColorStop(at(1), 'rgba(255, 246, 225, 1)');
-        ring.addColorStop(at(1.15), 'rgba(255, 238, 205, 0.85)');
+        // Clear over the Sun's own disc (the sphere shows there, a clean disc), brightest at its edge.
+        ring.addColorStop(0, 'rgba(255, 246, 225, 0)');
+        ring.addColorStop(at(0.97), 'rgba(255, 246, 225, 0)');
+        ring.addColorStop(at(1.03), 'rgba(255, 244, 220, 0.9)');
+        ring.addColorStop(at(1.15), 'rgba(255, 238, 205, 0.75)');
         ring.addColorStop(at(1.5), 'rgba(255, 226, 180, 0.42)');
         ring.addColorStop(at(2.1), 'rgba(255, 210, 160, 0.14)');
         ring.addColorStop(1, 'rgba(255, 200, 150, 0)');
@@ -935,7 +1017,8 @@ export const create = (THREE, options) => {
         }
         new THREE.TextureLoader().load(root + TEXTURES + file, (map) => {
             map.colorSpace = THREE.SRGBColorSpace;
-            map.anisotropy = 4;
+            // Sharp close up (from the pin): the sharpest filtering the device has (three.js clamps it).
+            map.anisotropy = 16;
             // Round the longitudes (a smeared spin reads across the map's seam).
             map.wrapS = THREE.RepeatWrapping;
             keep(map);
@@ -962,26 +1045,29 @@ export const create = (THREE, options) => {
     // The axis through the poles, longer at the north end (it does not turn with the spin).
     const tilt = new THREE.Group();
     tilt.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(...AXIS));
-    const axisLine = new THREE.Line(keep(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, -SIZES.earth * 1.4, 0),
-        new THREE.Vector3(0, SIZES.earth * 1.9, 0)])), keep(new THREE.LineBasicMaterial({color: 0xffffff})));
+    // Long (AXIS_LENGTH each way), so from beside the Earth it visibly runs on to Polaris and to the south pole's ring.
+    const axisLine = new THREE.Line(keep(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, -AXIS_LENGTH, 0),
+        new THREE.Vector3(0, AXIS_LENGTH, 0)])), keep(new THREE.LineBasicMaterial({color: 0xffffff, transparent: true,
+        opacity: 0.7})));
     axisLine.name = 'vrroomsim-orrery-axis';
     axisLine.raycast = () => null;
     tilt.add(axisLine);
     holder.add(tilt);
     // The pin: a small upright stick (a gnomon) at the pin's place, turning with the Earth; its shadow is drawn on the
     // ground beside it, turning and shortening through the day.
-    const STICK = 0.07;
+    const STICK = PIN_STICK;
     const pin = new THREE.Group();
     pin.name = 'vrroomsim-orrery-pin';
-    // Thin: 2 mm across, so from the pin's view (20 cm away) it is a line, not a post.
+    // A sundial's gnomon: short and thin (2 mm across), magenta with a dark tip.
     const stick = new THREE.Mesh(keep(new THREE.CylinderGeometry(0.001, 0.001, STICK, 8)),
         keep(new THREE.MeshBasicMaterial({color: 0xff3399})));
     stick.position.y = STICK / 2;
-    const knob = new THREE.Mesh(keep(new THREE.SphereGeometry(0.003, 10, 6)), keep(new THREE.MeshBasicMaterial({color: 0xff3399})));
+    const knob = new THREE.Mesh(keep(new THREE.SphereGeometry(0.0025, 10, 6)),
+        keep(new THREE.MeshBasicMaterial({color: 0x1a1a1a})));
     knob.position.y = STICK;
     pin.add(stick, knob);
     earth.add(pin);
-    // The shadow: a dark strip lying on the curved ground (SHADOW_STEPS pieces along it, 4 mm wide), from the stick's
+    // The shadow: a dark strip lying on the curved ground (SHADOW_STEPS pieces along it, 8 mm wide), from the stick's
     // foot away from the Sun.
     const shadowPoints = new Float32Array((SHADOW_STEPS + 1) * 2 * 3);
     const shadowGeometry = keep(new THREE.BufferGeometry());
@@ -991,8 +1077,8 @@ export const create = (THREE, options) => {
         strip.push(2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 1, 2 * i + 3, 2 * i + 2);
     }
     shadowGeometry.setIndex(strip);
-    const shadow = new THREE.Mesh(shadowGeometry, keep(new THREE.MeshBasicMaterial({color: 0x050505, transparent: true,
-        opacity: 0.85, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2})));
+    const shadow = new THREE.Mesh(shadowGeometry, keep(new THREE.MeshBasicMaterial({color: 0x000000, transparent: true,
+        opacity: 0.95, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2})));
     shadow.frustumCulled = false;
     shadow.name = 'vrroomsim-orrery-shadow';
     shadow.raycast = () => null;
@@ -1053,6 +1139,8 @@ export const create = (THREE, options) => {
             keep(new THREE.MeshBasicMaterial({map: texture, transparent: true, depthWrite: false})));
         mesh.name = name;
         mesh.raycast = () => null;
+        // The side it sits on (labelSide()), carried from frame to frame.
+        let side = {};
         mesh.onBeforeRender = (renderer, scene, camera) => {
             const xr = renderer.xr && renderer.xr.isPresenting ? renderer.xr.getCamera() : null;
             (xr || camera).getWorldPosition(eyes);
@@ -1066,19 +1154,34 @@ export const create = (THREE, options) => {
             }
             mesh.parent.updateWorldMatrix(true, false);
             here.copy(anchor).applyMatrix4(mesh.parent.matrixWorld);
-            const scale = clamp(Math.max(0.01, eyes.distanceTo(here)) / 5, 0.45, 4);
-            // Off the anchor by its own height, so a big label does not cover what it names.
-            here.copy(anchor).setY(anchor.y + (place.lift || 0) * height * scale);
-            if (place.clear) {
+            const scale = place.sky ? place.scale : clamp(Math.max(0.01, eyes.distanceTo(here)) / 5, 0.45, 4);
+            if (place.sky) {
+                // On the sky, which is centred on the eye: the same direction from anywhere, SKY_DISTANCE out, off its
+                // direction by its own height (lift) so it covers no star.
+                mesh.parent.getWorldQuaternion(parentTurn);
+                here.set(...place.sky).applyQuaternion(parentTurn).multiplyScalar(SKY_DISTANCE).add(eyes);
+                here.y += (place.lift || 0) * height * scale;
+                here.applyMatrix4(new THREE.Matrix4().copy(mesh.parent.matrixWorld).invert());
+            } else {
+                // Off the anchor by its own height, so a big label does not cover what it names.
+                here.copy(anchor).setY(anchor.y + (place.lift || 0) * height * scale);
+            }
+            if (place.clear && !place.sky) {
                 // Beside what it names, on the side away from the Sun as this viewer sees it (up-left or up-right), so it
                 // covers neither.
                 const world = here.clone().applyMatrix4(mesh.parent.matrixWorld);
                 const right = new THREE.Vector3().crossVectors(viewUp, eyes.clone().sub(world)).normalize();
                 const awayAt = place.away.clone().applyMatrix4(mesh.parent.matrixWorld).sub(world);
-                const sign = awayAt.dot(right) > 0 ? -1 : 1;
+                const now = performance.now() / 1000;
+                side = labelSide(side, eyes.clone().sub(world).toArray(), awayAt.toArray(), viewUp.toArray(),
+                    side.at === undefined ? 0 : now - side.at);
+                side.at = now;
                 const parentInverse = new THREE.Matrix4().copy(mesh.parent.matrixWorld).invert();
-                here.add(right.multiplyScalar(sign).transformDirection(parentInverse)
-                    .multiplyScalar(place.clear + width * scale / 2 + 0.05));
+                const aside = place.clear + width * scale / 2 + 0.05;
+                // Beside (shown ±1) or above (0), sliding between.
+                const above = viewUp.clone().multiplyScalar((1 - Math.abs(side.shown)) * (place.clear + height * scale / 2));
+                here.add(right.multiplyScalar(side.shown * aside).add(above)
+                    .applyMatrix3(new THREE.Matrix3().setFromMatrix4(parentInverse)));
             }
             mesh.position.copy(here);
             here.applyMatrix4(mesh.parent.matrixWorld);
@@ -1111,9 +1214,36 @@ export const create = (THREE, options) => {
     const label = earthLabel ? earthLabel.mesh : null;
     const canvas = earthLabel ? earthLabel.canvas : null;
     const texture = earthLabel ? earthLabel.texture : null;
-    // Polaris's name, under the star on the room's sky (about 19 m out along its direction: the axis plus its 0.74°).
-    const polarisAt = new THREE.Vector3(...POLARIS).multiplyScalar(19);
-    const polaris = makeLabel('vrroomsim-orrery-polaris', 2.6, [512, 240], polarisAt, {lift: -0.75});
+    // Polaris's name, under the star on the room's sky (along its direction from the eye: the axis plus its 0.74°).
+    const polaris = makeLabel('vrroomsim-orrery-polaris', 2.6, [512, 240], new THREE.Vector3(),
+        {sky: POLARIS, scale: 1.6, lift: -0.75});
+    // The southern sky's names, beside what they name (SKY_LABELS), smaller: the stars there are close together.
+    const southern = {
+        scp: makeLabel('vrroomsim-orrery-scp', 2.6, [512, 240], new THREE.Vector3(), {sky: SKY_LABELS.scp, scale: 1}),
+        crux: makeLabel('vrroomsim-orrery-crux', 2.2, [512, 110], new THREE.Vector3(), {sky: SKY_LABELS.crux, scale: 1}),
+        pointers: makeLabel('vrroomsim-orrery-pointers', 2.2, [512, 110], new THREE.Vector3(),
+            {sky: SKY_LABELS.pointers, scale: 1}),
+    };
+    const drawSouthern = () => {
+        Object.keys(southern).forEach((key) => {
+            const label = southern[key];
+            if (!label) {
+                return;
+            }
+            const ctx = label.canvas.getContext('2d');
+            panel(ctx, 512, label.canvas.height);
+            ctx.font = 'bold 56px sans-serif';
+            ctx.fillText(words[key], 256, 14, 492);
+            if (key === 'scp') {
+                const note = String(words.scpnote);
+                const cut = note.indexOf(': ');
+                const lines = cut > 0 ? [note.slice(0, cut + 1), note.slice(cut + 2)] : [note];
+                ctx.font = '40px sans-serif';
+                lines.forEach((line, i) => ctx.fillText(line, 256, 98 + i * 66, 492));
+            }
+            label.texture.needsUpdate = true;
+        });
+    };
     const drawPolaris = () => {
         if (!polaris) {
             return;
@@ -1133,8 +1263,11 @@ export const create = (THREE, options) => {
     const words = Object.assign({spring: 'Spring', summer: 'Summer', autumn: 'Autumn', winter: 'Winter', north: 'North',
         south: 'South', yearnoon: 'Pin at noon',
         yearmidnight: 'Pin at midnight', polaris: 'Polaris',
-        polarisnote: 'The North Star: the Earth\'s axis points here'}, options.strings || {});
+        polarisnote: 'The North Star: the Earth\'s axis points here', scp: 'South Celestial Pole',
+        scpnote: 'The Earth\'s axis points here', crux: 'Southern Cross', pointers: 'The Pointers'},
+    options.strings || {});
     drawPolaris();
+    drawSouthern();
     const lang = options.lang || (typeof document !== 'undefined' && document.documentElement.lang) || 'en';
     let dateFormat = null;
     try {
@@ -1147,7 +1280,7 @@ export const create = (THREE, options) => {
     // The words in the user's language, when the page has Moodle's string loader (not in the node tests).
     if (!options.strings && typeof window !== 'undefined' && typeof window.require === 'function') {
         const keys = ['spring', 'summer', 'autumn', 'winter', 'north', 'south', 'yearnoon', 'yearmidnight', 'polaris',
-            'polarisnote'];
+            'polarisnote', 'scp', 'scpnote', 'crux', 'pointers'];
         window.require(['core/str'], (str) => {
             str.getStrings(keys.map((key) => ({key: `label_${key}`, component: 'vrroomsim_orrery'}))).then((list) => {
                 const more = {};
@@ -1168,7 +1301,54 @@ export const create = (THREE, options) => {
     // with the distance across the floor from the viewer (whole within GRID_NEAR, gone by GRID_FAR), so it never cuts
     // across the sky round the poles; it is off where the view's up is not the room's (from the pin, watching the
     // Moon). The stars are drawn round, not square. Looked for until the room has loaded; put back on dispose.
-    const room = {grid: null, points: [], looked: 0, saved: []};
+    const room = {grid: null, sky: null, points: [], looked: 0, saved: []};
+    // The sky at infinity (Stellarium's way): every piece of the room's sky ('space-sky') is drawn centred on the eye
+    // that sees it, turned with the room, and at the far end of the depth range, so it is behind everything and any
+    // direction in it (Polaris, the south pole) is the same from anywhere in the room.
+    const skyEye = new THREE.Vector3();
+    const toFar = (material) => {
+        const before = material.onBeforeCompile;
+        room.saved.push({material, onBeforeCompile: before});
+        material.onBeforeCompile = (shader, renderer) => {
+            if (before) {
+                before.call(material, shader, renderer);
+            }
+            shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>',
+                '#include <project_vertex>\ngl_Position.z = gl_Position.w * 0.99999;');
+        };
+        material.needsUpdate = true;
+    };
+    const centreSky = (sky) => {
+        const done = new Set();
+        sky.traverse((node) => {
+            if (!node.material) {
+                return;
+            }
+            node.frustumCulled = false;
+            materialsOf(node).forEach((material) => {
+                if (!done.has(material)) {
+                    done.add(material);
+                    toFar(material);
+                }
+            });
+            const before = node.onBeforeRender;
+            room.saved.push({node, onBeforeRender: before});
+            node.onBeforeRender = (renderer, scene, camera, ...rest) => {
+                camera.getWorldPosition(skyEye);
+                node.parent.updateWorldMatrix(true, false);
+                node.matrixWorld.multiplyMatrices(node.parent.matrixWorld, node.matrix);
+                // The sky's centre (the room's origin) moved to the eye.
+                const e = node.matrixWorld.elements;
+                const centre = new THREE.Vector3(0, 0, 0).applyMatrix4(sky.matrixWorld);
+                e[12] += skyEye.x - centre.x;
+                e[13] += skyEye.y - centre.y;
+                e[14] += skyEye.z - centre.z;
+                if (before) {
+                    before.call(node, renderer, scene, camera, ...rest);
+                }
+            };
+        });
+    };
     const fadeGrid = (material) => {
         room.saved.push({material, onBeforeCompile: material.onBeforeCompile, transparent: material.transparent,
             depthWrite: material.depthWrite});
@@ -1194,14 +1374,17 @@ export const create = (THREE, options) => {
     };
     const materialsOf = (node) => (Array.isArray(node.material) ? node.material : [node.material]);
     const touchRoom = (v) => {
-        if (!room.grid && room.looked-- <= 0) {
+        if ((!room.grid || !room.sky) && room.looked-- <= 0) {
             room.looked = 60;
             let top = holder;
             while (top.parent) {
                 top = top.parent;
             }
             top.traverse((node) => {
-                if (node.name === 'floor-grid' && node.material && !room.grid) {
+                if (node.name === 'space-sky' && !room.sky) {
+                    room.sky = node;
+                    centreSky(node);
+                } else if (node.name === 'floor-grid' && node.material && !room.grid) {
                     room.grid = node;
                     materialsOf(node).forEach(fadeGrid);
                 } else if (node.isPoints && node.material && !room.points.includes(node)) {
@@ -1242,7 +1425,8 @@ export const create = (THREE, options) => {
             const blur = trueSpin ? blurAngle(step) : 0;
             earthMaterial.uniforms.uBlur.value = blur / (2 * Math.PI);
             // The pin's stick would only flicker at that speed: it shows while the Earth turns less than FAST a frame.
-            pin.visible = blur < FAST;
+            // With a margin each way, so a frame rate near the limit cannot make it blink (WCAG 2.3.1).
+            pin.visible = blur < (pin.visible ? FAST * 1.2 : FAST * 0.8);
             // The pin in the map's own frame (longitude 0 on x, 90° E on −z), standing up from the ground.
             const phi = v[3] * RAD;
             const lam = v[5] * RAD;
@@ -1262,14 +1446,14 @@ export const create = (THREE, options) => {
                 } else {
                     along.normalize();
                     const side = new THREE.Vector3().crossVectors(along, n).normalize();
-                    // Along the ground's great circle away from the Sun, 1.5 mm above it, 4 mm wide.
+                    // Along the ground's great circle away from the Sun, 1.5 mm above it, 8 mm wide at the foot.
                     const point = new THREE.Vector3();
                     for (let i = 0; i <= SHADOW_STEPS; i++) {
                         const a = length * i / SHADOW_STEPS / SIZES.earth;
                         point.copy(n).multiplyScalar(Math.cos(a)).addScaledVector(along, Math.sin(a))
                             .multiplyScalar(SIZES.earth + 0.0015);
                         for (let k = 0; k < 2; k++) {
-                            const w = (k ? 1 : -1) * 0.002 * (1 - 0.4 * i / SHADOW_STEPS);
+                            const w = (k ? 1 : -1) * 0.004 * (1 - 0.5 * i / SHADOW_STEPS);
                             shadowPoints[(2 * i + k) * 3] = e[0] + point.x + side.x * w;
                             shadowPoints[(2 * i + k) * 3 + 1] = e[1] + point.y + side.y * w;
                             shadowPoints[(2 * i + k) * 3 + 2] = e[2] + point.z + side.z * w;
@@ -1372,9 +1556,11 @@ export const create = (THREE, options) => {
             if (holder.parent) {
                 holder.parent.remove(holder);
             }
-            room.saved.forEach(({material, ...was}) => {
-                Object.assign(material, was);
-                material.needsUpdate = true;
+            room.saved.forEach(({material, node, ...was}) => {
+                Object.assign(material || node, was);
+                if (material) {
+                    material.needsUpdate = true;
+                }
             });
             if (room.grid) {
                 room.grid.visible = true;

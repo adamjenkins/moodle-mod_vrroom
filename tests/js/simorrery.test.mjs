@@ -30,7 +30,7 @@ import {PARAMS, ACCUMULATORS, YEAR_SECONDS, DAY_SECONDS, YEAR_DAYS, OBLIQUITY, A
     accumulate, rebase, dayOf, orbitAt, dayAt, seasonsAt, moonAt, earthAt, readings, SIDEREAL_DAY, gmst, earthBasis,
     surfacePoint, sunHeight, subsolar, moonBasis, moonFacing, viewpointAt, spinOf, SIZES,
     POLARIS, VIEW, FOLLOW, SYNODIC_MONTH, SIDEREAL_MONTH, MONTH_SECONDS, moonAge, solarGap, lunarGap,
-    ECLIPSE, TURNS_PER_DAY, JUMP_DAYS, FAST, blurAngle, shownSpin, shadowLength, CORONA} from '../../sim/orrery/amd/src/sim.js';
+    ECLIPSE, TURNS_PER_DAY, JUMP_DAYS, FAST, blurAngle, shownSpin, shadowLength, CORONA, PIN_STICK, SCP, SKY_LABELS, SKY_DISTANCE, labelSide} from '../../sim/orrery/amd/src/sim.js';
 
 const near = (actual, expected, within, what) => assert.ok(Math.abs(actual - expected) <= within,
     `${what}: ${actual} is not within ${within} of ${expected}`);
@@ -450,10 +450,11 @@ test('follow views: carried beside the Earth, near the Sun, or at the pin; free 
 
 test('From the pin: the stick\'s shadow is long when the Sun is low and short at noon, never off the globe\'s near side', () => {
     const at = (degrees) => shadowLength(Math.sin(degrees * RAD));
-    near(at(30), 0.07 / Math.tan(30 * RAD), 1e-9, 'the stick over the tangent of the Sun\'s height');
-    near(at(77.4), 0.0156, 0.0005, 'short at Tokyo\'s June noon');
+    near(at(30), PIN_STICK / Math.tan(30 * RAD), 1e-9, 'the stick over the tangent of the Sun\'s height');
+    near(at(77.4), 0.004, 0.0005, 'short at Tokyo\'s June noon');
     assert.ok(at(10) > 5 * at(60), 'long in the morning and evening');
-    near(at(3), SIZES.earth / 2, 1e-12, 'at most half the globe\'s radius');
+    assert.ok(at(10) > 5 * PIN_STICK, 'five times the stick when the Sun is 10 degrees up');
+    near(at(1), SIZES.earth / 2, 1e-12, 'at most half the globe\'s radius');
     assert.equal(shadowLength(-0.1), 0, 'none at night');
 });
 
@@ -472,4 +473,61 @@ test('At the 12 August 2026 eclipse the Sun\'s corona reaches past the Moon\'s d
         assert.ok(moonR > sunR, `the Moon covers the Sun's face from ${back} m`);
         assert.ok(Math.atan(CORONA * SIZES.sun / Math.hypot(...eye)) > moonR * 1.3, `the corona shows round it from ${back} m`);
     });
+});
+
+test('The sky at infinity: Polaris and the south celestial pole lie along the Earth\'s axis from anywhere in the room', () => {
+    const angle = (a, b) => Math.acos(Math.min(1, Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2])
+        / Math.hypot(...a) / Math.hypot(...b))) / RAD;
+    const signed = (a, b) => Math.acos(Math.min(1, (a[0] * b[0] + a[1] * b[1] + a[2] * b[2])
+        / Math.hypot(...a) / Math.hypot(...b))) / RAD;
+    near(signed(SCP, AXIS.map((c) => -c)), 0, 0.01, 'the south pole is the axis the other way');
+    near(signed(POLARIS, AXIS), 0.74, 0.05, 'Polaris is 0.74 degrees from the pole, as in the real sky');
+    const e = earthAt(orbitAt(171));
+    const pin = surfacePoint(35.7, 139.7, 171).map((c, i) => e[i] + c * SIZES.earth);
+    // The start, beside the Earth and at the pin: the sky is centred on the eye, so the pole's point on it is the eye
+    // plus the axis direction (and the axis line, drawn through the Earth, runs towards it).
+    [[0, 0, 18], e.map((c, i) => c + [0, 0.3, 2.5][i]), pin].forEach((eye, k) => {
+        const north = AXIS.map((c, i) => eye[i] + c * SKY_DISTANCE);
+        const south = SCP.map((c, i) => eye[i] + c * SKY_DISTANCE);
+        assert.ok(signed(north.map((c, i) => c - eye[i]), AXIS) < 0.5, `the north pole along the axis from eye ${k}`);
+        assert.ok(signed(south.map((c, i) => c - eye[i]), AXIS.map((c) => -c)) < 0.5, `the south pole from eye ${k}`);
+    });
+    // Without it (a sky round the room's centre) the pole would be well off the axis from beside the Earth.
+    const beside = e.map((c, i) => c + [0, 0.3, 2.5][i]);
+    assert.ok(angle(AXIS.map((c, i) => c * 20 - beside[i]), AXIS) > 20, 'a sky round the room was off by tens of degrees');
+    // The labels sit beside what they name, clear of it: 3 to 7 degrees off.
+    const cross = [-0.5002, -0.7658, 0.4042];
+    const pointers = [-0.3992, -0.6871, 0.6071];
+    [[SKY_LABELS.scp, SCP], [SKY_LABELS.crux, cross], [SKY_LABELS.pointers, pointers]].forEach(([label, star]) => {
+        const off = signed(label, star);
+        assert.ok(off > 3 && off < 7, `a label ${off.toFixed(1)} degrees from what it names`);
+    });
+});
+
+test('Seen from the Sun while playing, the Earth\'s label keeps its side: no flicker (WCAG 2.3.1, at most 3 changes a second)', () => {
+    const values = [172, VIEW.month, 1, 35.7, 0, 139.7, FOLLOW.sun, 0];
+    let acc = [0, 0];
+    let state = {};
+    let changes = 0;
+    let flips = 0;
+    let last = null;
+    const dt = 1 / 72;
+    for (let i = 0; i < 720; i++) {
+        acc = accumulate(acc, values, dt);
+        const view = viewpointAt(acc, values);
+        const e = earthAt(orbitAt(dayOf(acc, values)));
+        // The label's place: above the Earth (lift), as the viewer draws it.
+        const at = [e[0], e[1] + 0.5, e[2]];
+        const before = state.target;
+        state = labelSide(state, view.position.map((c, k) => c - at[k]), at.map((c) => -c), [0, 1, 0], dt);
+        if (before !== undefined && state.target !== before) {
+            changes++;
+        }
+        if (last !== null && Math.abs(state.shown - last) > 0.25) {
+            flips++;
+        }
+        last = state.shown;
+    }
+    assert.ok(changes <= 1, `the side changed ${changes} times in 10 s`);
+    assert.equal(flips, 0, 'never jumps: it slides');
 });

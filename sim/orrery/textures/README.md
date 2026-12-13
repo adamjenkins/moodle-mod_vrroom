@@ -1,11 +1,11 @@
 # The orrery's maps
 
-Both maps are equirectangular, 2048 × 1024 JPEG, longitude 0° in the middle, north at the top: the layout three.js
+Both maps are equirectangular JPEG (the Earth 4096 × 2048, the Moon 2048 × 1024), longitude 0° in the middle, north at the top: the layout three.js
 lays on a sphere (sim.js draws longitude 0 on the map's x axis).
 
 | File | Source | Made from it by |
 | --- | --- | --- |
-| `earth.jpg` | NASA Earth Observatory, *Blue Marble: Next Generation* (Reto Stöckli, NASA Earth Observatory), April 2004 base map `world.200404.3x5400x2700.jpg`: https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-base/april/world.200404.3x5400x2700.jpg (listed on https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/ ) | ImageMagick: resized from 5400 × 2700 to 2048 × 1024, metadata stripped, quality 85 |
+| `earth.jpg` | NASA Earth Observatory, *Blue Marble: Next Generation* (Reto Stöckli, NASA Earth Observatory), April 2004 base map `world.200404.3x5400x2700.jpg`: https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-base/april/world.200404.3x5400x2700.jpg (listed on https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/ ) | Pillow: resized from 5400 × 2700 to 4096 × 2048 (Lanczos), metadata stripped, quality 86 (sharp from the pin's view, 2026-12-13) |
 | `moon.jpg` | NASA's Scientific Visualization Studio, *CGI Moon Kit* (Ernie Wright; data from the Lunar Reconnaissance Orbiter Camera, Noah Petro), `lroc_color_2k.jpg`: https://svs.gsfc.nasa.gov/vis/a000000/a004700/a004720/lroc_color_2k.jpg (page: https://svs.gsfc.nasa.gov/4720/ ) | ImageMagick: metadata stripped, quality 85 (already 2048 × 1024) |
 
 ## Terms
