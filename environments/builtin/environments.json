@@ -5510,6 +5510,43 @@
           13.5
         ]
       },
+      "zones": [
+        {
+          "name": "engine_bay",
+          "min": [
+            -8.0,
+            -0.2,
+            -6.0
+          ],
+          "max": [
+            -1.0,
+            2.5,
+            2.4
+          ]
+        }
+      ],
+      "spawns": [
+        {
+          "name": "yard",
+          "position": [
+            -5.3,
+            0,
+            7.4
+          ],
+          "yaw": 36
+        }
+      ],
+      "spots": [
+        {
+          "name": "helmet",
+          "position": [
+            -7.83,
+            1.93,
+            5.15
+          ],
+          "yaw": -90
+        }
+      ],
       "anchors": [
         {
           "position": [
@@ -6090,7 +6127,7 @@
       "category": "work",
       "file": "rooms/airport/room.glb",
       "preview": "rooms/airport/preview.jpg",
-      "bytes": 2672352,
+      "bytes": 2683984,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
@@ -6111,9 +6148,85 @@
         "max": [
           15.0,
           3.8,
-          12.0
+          18.2
         ]
       },
+      "spawns": [
+        {
+          "name": "forecourt",
+          "position": [
+            0.0,
+            0,
+            14.6
+          ],
+          "yaw": 0
+        }
+      ],
+      "zones": [
+        {
+          "name": "airside",
+          "min": [
+            -15.0,
+            -0.2,
+            -10.0
+          ],
+          "max": [
+            15.0,
+            4.2,
+            2.2
+          ]
+        }
+      ],
+      "spots": [
+        {
+          "name": "guard_2",
+          "position": [
+            2.5,
+            0,
+            2.9
+          ],
+          "yaw": 180
+        }
+      ],
+      "cameras": [
+        {
+          "name": "hall_security",
+          "position": [
+            1.0,
+            2.4,
+            9.0
+          ],
+          "look": [
+            3.8,
+            1.0,
+            2.0
+          ]
+        },
+        {
+          "name": "doors_outside",
+          "position": [
+            3.6,
+            1.7,
+            16.5
+          ],
+          "look": [
+            0.0,
+            0.9,
+            12.6
+          ]
+        }
+      ],
+      "doors": [
+        {
+          "name": "front",
+          "clip": "door:front",
+          "nodes": [
+            "door:front-left",
+            "door:front-right"
+          ],
+          "duration": 1.2
+        }
+      ],
       "anchors": [
         {
           "position": [
@@ -6418,8 +6531,8 @@
         }
       },
       "stats": {
-        "triangles": 32484,
-        "vertices": 44317,
+        "triangles": 32584,
+        "vertices": 44517,
         "textures": 11
       },
       "walkclear": 0.3,
@@ -11998,6 +12111,90 @@
           "node": "board-lookout-face"
         }
       ]
+    },
+    "space": {
+      "name": "room_space",
+      "category": "learning",
+      "file": "rooms/space/room.glb",
+      "preview": "rooms/space/preview.jpg",
+      "bytes": 718372,
+      "licence": "CC0-1.0",
+      "credit": "Made for VR room by Adam Jenkins",
+      "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
+      "start": {
+        "position": [
+          0.0,
+          1.5,
+          18.0
+        ],
+        "yaw": 0
+      },
+      "bounds": {
+        "min": [
+          -19.0,
+          -19.0,
+          -19.0
+        ],
+        "max": [
+          19.0,
+          19.0,
+          19.0
+        ]
+      },
+      "movement": "fly",
+      "keepout": [
+        {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 1.6
+        }
+      ],
+      "exhibits": [
+        {
+          "builtin": "orrery",
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "yaw": 0
+        }
+      ],
+      "view": {
+        "position": [
+          0.0,
+          3.1,
+          18.0
+        ],
+        "look": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "sky": "#03040a",
+      "lights": [
+        {
+          "type": "hemisphere",
+          "intensity": 0.35,
+          "skycolor": "#8090b0",
+          "groundcolor": "#101018"
+        }
+      ],
+      "lightmap": false,
+      "env": {
+        "sky": "#05070f",
+        "ground": "#020306",
+        "horizon": "#080b16"
+      },
+      "stats": {
+        "triangles": 15868,
+        "vertices": 16084,
+        "textures": 1
+      }
     }
   }
 }
