@@ -135,8 +135,6 @@ final class config_builder_test extends \advanced_testcase {
     /**
      * The config carries the user's time zone for the simulations' dates and times: the profile's, and the site's
      * when the profile says "server time zone" (99).
-     *
-     * @covers \mod_vrroom\local\launch\config_builder::build
      */
     public function test_timezone_in_config(): void {
         global $USER;

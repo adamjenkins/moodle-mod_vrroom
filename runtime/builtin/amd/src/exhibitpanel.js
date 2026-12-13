@@ -25,6 +25,26 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+/**
+ * Make the panel's scrolling body reachable from the keyboard (WCAG 2.1.1): in the tab order, so the arrow keys,
+ * Page Up and Page Down scroll it, a region named by the panel's title, with the room's focus ring (styles.css).
+ *
+ * @param {Object} body The scrolling element (.vrroom-exhibit-body).
+ * @param {string} name The panel's title (the exhibit's).
+ */
+export const keyboardScroll = (body, name) => {
+    if (!body) {
+        return;
+    }
+    body.tabIndex = 0;
+    body.setAttribute('role', 'region');
+    if (name) {
+        body.setAttribute('aria-label', name);
+    } else {
+        body.removeAttribute('aria-label');
+    }
+};
+
 /** @var {string[]} The sections, in the panel's order (registry.php SECTIONS); what a module leaves out goes last. */
 export const SECTIONS = ['time', 'view', 'show', 'place'];
 

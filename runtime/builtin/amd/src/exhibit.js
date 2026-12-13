@@ -42,8 +42,8 @@ import {createGauges, withUnit} from 'vrroomruntime_builtin/exhibitreadouts';
 import {createLens} from 'vrroomruntime_builtin/exhibitlens';
 import {attachScrollCue} from 'vrroomruntime_builtin/scrollcue';
 import {placesFor, choosePlace} from 'vrroomruntime_builtin/exhibitplaces';
-import {attachTips, fitRows, iconFor, panelSections, setTip, speedChange, speedLabel, speedMarks, speedStep, speedSteps,
-    SECTION_ICONS}
+import {attachTips, fitRows, iconFor, keyboardScroll, panelSections, setTip, speedChange, speedLabel, speedMarks,
+    speedStep, speedSteps, SECTION_ICONS}
     from 'vrroomruntime_builtin/exhibitpanel';
 
 /** @var {number} Longest event id (scene_validator ID_PATTERN). */
@@ -930,6 +930,8 @@ export const createExhibits = (THREE, env) => {
             return;
         }
         q('title').textContent = x.ex.title || x.item.name || '';
+        // Its controls scroll from the keyboard too, named by its title.
+        keyboardScroll(q('body'), q('title').textContent);
         showReadouts(x, Date.now());
         q('insidebox').classList.toggle('d-none', !x.ex.inside || !offers(x, 'inside'));
         showInsideCount(x);

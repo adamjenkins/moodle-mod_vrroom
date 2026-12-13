@@ -123,7 +123,8 @@ test('With a simulation, play stays above what scrolls; its controls and readout
 });
 
 // The panel's look for every simulation (exhibitpanel.js): sections, icons, the speed slider.
-const {ICONS, SECTIONS, panelSections, speedChange, speedLabel, speedMarks, speedStep, speedSteps, tipPlace} =
+const {ICONS, SECTIONS, keyboardScroll, panelSections, speedChange, speedLabel, speedMarks, speedStep, speedSteps,
+    tipPlace} =
     await import('../../runtime/builtin/amd/src/exhibitpanel.js');
 const {clockAt} = await import('../../runtime/builtin/amd/src/exhibit.js');
 
@@ -230,4 +231,23 @@ test('A tooltip goes beside the panel, level with its control; on a phone clear 
     const top = tipPlace({left: 33, top: 230, right: 327, bottom: 266}, {left: 100, top: 230, right: 160, bottom: 266}, tip,
         small, phone);
     assert.equal(top.top, 266 + 8);
+});
+
+test('The panel\'s scrolling body is reachable from the keyboard, named by the panel\'s title, with a focus ring', () => {
+    // WCAG 2.1.1: a scrolling region with no focusable control in view cannot be scrolled from the keyboard otherwise.
+    const attrs = {};
+    const body = {tabIndex: -1, setAttribute: (k, v) => {
+        attrs[k] = v;
+    }, removeAttribute: (k) => {
+        delete attrs[k];
+    }};
+    keyboardScroll(body, 'The Sun, the Earth and the Moon');
+    assert.equal(body.tabIndex, 0);
+    assert.equal(attrs.role, 'region');
+    assert.equal(attrs['aria-label'], 'The Sun, the Earth and the Moon');
+    keyboardScroll(body, '');
+    assert.equal(attrs['aria-label'], undefined);
+    keyboardScroll(null, 'x');
+    const css = readFileSync(new URL('../../runtime/builtin/styles.css', import.meta.url), 'utf8');
+    assert.match(css, /\.vrroom-exhibit-body:focus-visible \{\s*outline: 3px solid #ffc107;/);
 });
