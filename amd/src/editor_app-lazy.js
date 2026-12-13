@@ -70,6 +70,7 @@ import {init as initLogic} from 'mod_vrroom/editor_logic-lazy';
 import {init as initSlots} from 'mod_vrroom/editor_slots-lazy';
 import {init as initCharacters} from 'mod_vrroom/editor_characters-lazy';
 import {init as initHouseRules, forgetZone} from 'mod_vrroom/editor_houserules-lazy';
+import {init as initMechanics} from 'mod_vrroom/editor_mechanics-lazy';
 import {applyLabels, getLabelHTML, labelOf, setLabels} from 'mod_vrroom/editor_labels-lazy';
 
 /** Kind => lang string naming it. */
@@ -2187,6 +2188,22 @@ const start = (root, api, response, strings) => {
     houserules = initHouseRules(region(root, 'vrroom-editor-houserules'), model, context, {announce: announce});
     let logic = Promise.resolve(null);
     if (features.logic) {
+        // The Mechanics panel above the tasks: presets and meters. Its house-rule presets go to the room's house rules.
+        initMechanics(region(root, 'vrroom-editor-mechanics'), model, {
+            announce: announce,
+            houseRule: () => {
+                showTab('room');
+                const add = root.querySelector('[data-action="vrroom-houserule-add"]');
+                if (add) {
+                    add.scrollIntoView({block: 'center'});
+                    add.focus();
+                }
+            },
+            barrier: () => {
+                showTab('room');
+                addBarrier();
+            },
+        });
         const logicapi = initLogic(region(root, 'vrroom-editor-logic'), model, {
             questions: context.questions,
             presets: context.presets,

@@ -33,16 +33,28 @@ import Pending from 'core/pending';
 import {eventId} from 'vrroomruntime_builtin/exhibit';
 import Templates from 'core/templates';
 import {getStrings} from 'core/str';
+import {carryablesOf, lookablesOf} from 'mod_vrroom/editor_mechanics-lazy';
 import {validate} from 'vrroomruntime_builtin/graph';
 
 /** Objective types, in menu order. */
-const TYPES = ['visit_zone', 'interact', 'answer_question', 'collect', 'sequence'];
+const TYPES = ['visit_zone', 'interact', 'answer_question', 'collect', 'sequence', 'meter_reached'];
 
 /** Rule triggers, in menu order. */
-const TRIGGERS = ['start', 'event', 'objective_completed', 'objective_unlocked', 'all_required_completed'];
+const TRIGGERS = ['start', 'event', 'objective_completed', 'objective_unlocked', 'all_required_completed', 'meter',
+    'carried_into'];
 
 /** Rule actions, in menu order. */
-const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question'];
+const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add', 'meter_set',
+    'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound'];
+
+/** The actions of a room's mechanics, edited with fields (mechanicsFields()) rather than one target. */
+const FIELD_ACTIONS = ['meter_add', 'meter_set', 'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say',
+    'sound'];
+
+/** Strings of the mechanics' fields. */
+const FIELD_STRINGS = ['logicmeter', 'logicthreshold', 'logicthing', 'logicinto', 'logicmininterval', 'logicbuttonlabel',
+    'logicamount', 'logicvalue', 'logicrate', 'logicreason', 'logiccarried', 'logicobject', 'logicfixedsize', 'logicsize',
+    'logiccolor', 'logicperson', 'logicnotice', 'logictext', 'logicmedia', 'logicloop', 'logicanywhere'];
 
 /** Verbs an event trigger can name (the derived completed/passed/failed are never evaluated). */
 const EVENT_VERBS = ['entered', 'exited', 'interacted', 'answered', 'requested', 'initialized', 'terminated', 'launched'];
@@ -373,6 +385,112 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
         .map((item) => ({value: String(item.id), label: String(item.name || item.id)}));
     const spawnsOf = (scene) => list(scene.spawn).filter(isObject)
         .map((s) => ({value: String(s.id), label: String(s.name || s.id)}));
+    const metersOf = (doc) => list(doc.graph && doc.graph.meters).filter(isObject);
+    const peopleOptionsOf = (scene) => peopleOf(scene).filter(isObject)
+        .map((c) => ({value: String(c.id), label: String(c.name || c.id)}));
+    const thingsOf = (scene) => carryablesOf(scene).map((t) => ({value: t.value, label: t.label}));
+
+    /**
+     * One field of a trigger, action or task (mod_vrroom/editor_logic_field).
+     *
+     * @param {string} where trigger, action or objective
+     * @param {string} id the control's id
+     * @param {string} key the property it edits
+     * @param {string} label
+     * @param {Object} spec {select: groups} | {number: value, min, placeholder} | {text: value, maxlength} |
+     *     {color: value} | {checkbox: checked}; col
+     * @returns {Object}
+     */
+    const fieldOf = (where, id, key, label, spec) => ({
+        id: `${id}-${key}`, field: where, key, label, col: spec.col || 'col-12 col-md-4',
+        isselect: spec.select !== undefined, groups: spec.select,
+        isnumber: spec.number !== undefined, value: spec.number ?? spec.text ?? spec.color ?? '', step: 'any',
+        min: spec.min ?? '', placeholder: spec.placeholder ?? '',
+        istext: spec.text !== undefined, maxlength: spec.maxlength || 255,
+        iscolor: spec.color !== undefined,
+        ischeckbox: spec.checkbox !== undefined, checked: !!spec.checkbox,
+    });
+    const meterGroups = (doc, selected, none) => [{label: '', options: (none ? [{value: '', label: none,
+        selected: !selected}] : []).concat(metersOf(doc).map((m) => ({value: String(m.id), label: String(m.name || m.id),
+        selected: String(m.id) === selected})))
+        .concat(selected && !metersOf(doc).some((m) => String(m.id) === selected)
+            ? [{value: selected, label: selected, selected: true}] : [])}];
+    const thresholdGroups = (doc, meterid, selected) => {
+        const meter = metersOf(doc).find((m) => String(m.id) === meterid);
+        const options = list(meter && meter.thresholds).filter(isObject).map((t) => ({value: String(t.id),
+            label: `${t.id} (${t.direction === 'up' ? '\u2191' : '\u2193'} ${t.at})`, selected: String(t.id) === selected}));
+        if (selected && !options.some((o) => o.selected)) {
+            options.push({value: selected, label: selected, selected: true});
+        }
+        return [{label: '', options}];
+    };
+
+    /**
+     * The fields of a meter or carried_into trigger, a mechanics action or a collect or meter_reached task.
+     *
+     * @param {Object} doc The document.
+     * @param {string} where trigger, action or objective
+     * @param {string} id the id prefix of the controls
+     * @param {string} kind the trigger, action or task type
+     * @param {Object} node the trigger, action or task
+     * @returns {Object[]}
+     */
+    const mechanicsFields = (doc, where, id, kind, node) => { // eslint-disable-line complexity
+        const f = (key, label, spec) => fieldOf(where, id, key, label, spec);
+        const v = (key) => (node[key] === undefined || node[key] === null ? '' : String(node[key]));
+        const num = (key) => (Number.isFinite(node[key]) ? node[key] : '');
+        switch (kind) {
+            case 'meter':
+            case 'meter_reached':
+                return [f('meter', str.logicmeter, {select: meterGroups(doc, v('meter'))}),
+                    f('threshold', str.logicthreshold, {select: thresholdGroups(doc, v('meter'), v('threshold'))})];
+            case 'carried_into':
+                return [f('object', str.logicthing, {select: groups(doc, thingsOf, v('object') || null, false)}),
+                    f('zone', str.logicinto, {select: groups(doc, zonesOf, v('zone') || null, false)}),
+                    f('min_interval', str.logicmininterval, {number: num('min_interval'), min: 0, placeholder: 5,
+                        col: 'col-6 col-md-4'}),
+                    f('label', str.logicbuttonlabel, {text: v('label'), maxlength: 100, col: 'col-12 col-md-8'})];
+            case 'collect':
+                return [f('into', str.logicinto, {select: [{label: '', options: [{value: '', label: str.logicanywhere,
+                    selected: !v('into')}]}].concat(groups(doc, zonesOf, v('into') || null, false))})];
+            case 'meter_add':
+            case 'meter_set':
+            case 'meter_decay': {
+                const key = {'meter_add': 'amount', 'meter_set': 'value', 'meter_decay': 'rate'}[kind];
+                const label = {'meter_add': str.logicamount, 'meter_set': str.logicvalue, 'meter_decay': str.logicrate}[kind];
+                return [f('meter', str.logicmeter, {select: meterGroups(doc, v('meter'))}),
+                    f(key, label, {number: num(key), min: kind === 'meter_decay' ? 0 : '', col: 'col-6 col-md-3'})];
+            }
+            case 'fail_attempt':
+                return [f('reason', str.logicreason, {text: v('reason'), maxlength: 255, col: 'col-12'})];
+            case 'remove_object':
+                return [f('object', str.logicthing, {select: [{label: '', options: [{value: 'carried', label: str.logiccarried,
+                    selected: v('object') === 'carried'}]}].concat(groups(doc, thingsOf,
+                    v('object') === 'carried' ? null : v('object') || null, false))})];
+            case 'scale':
+            case 'light': {
+                const fields = [f('object', str.logicobject, {select: groups(doc, lookablesOf, v('object') || null, false)}),
+                    f('meter', str.logicmeter,
+                        {select: meterGroups(doc, v('meter'), kind === 'scale' ? str.logicfixedsize : null)})];
+                if (kind === 'scale' && !v('meter')) {
+                    fields.push(f('value', str.logicsize, {number: num('value'), min: 0, col: 'col-6 col-md-3'}));
+                }
+                if (kind === 'light') {
+                    fields.push(f('color', str.logiccolor, {color: v('color') || '#ffa040', col: 'col-6 col-md-3'}));
+                }
+                return fields;
+            }
+            case 'say':
+                return [f('character', str.logicperson, {select: [{label: '', options: [{value: '', label: str.logicnotice,
+                    selected: !v('character')}]}].concat(groups(doc, peopleOptionsOf, v('character') || null, false))}),
+                    f('text', str.logictext, {text: v('text'), maxlength: 500, col: 'col-12 col-md-8'})];
+            case 'sound':
+                return [f('media', str.logicmedia, {select: groups(doc, mediaOf, v('media') || null, false)}),
+                    f('loop', str.logicloop, {checkbox: node.loop === true})];
+        }
+        return [];
+    };
+
     const scenesAsOptions = (doc) => scenesOf(doc).map((s, i) => ({value: String(s.id), label: String(s.name || i + 1)}));
 
     const firstOf = (doc, pick) => {
@@ -439,8 +557,25 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                 }
             });
         });
+        // A thing carried into a zone is not: the list view has a button for it (listcarry.js).
+        if (o.type === 'collect' && typeof o.into === 'string' && o.into !== '') {
+            scenesOf(doc).forEach((scene) => carryablesOf(scene).forEach((t) => physical.delete(t.value)));
+        }
         const ids = list(o.targets).concat(o.target === undefined || o.target === null ? [] : [o.target]);
         return ids.some((id) => physical.has(String(id).split('#')[0]));
+    };
+
+    /**
+     * How many pieces a collect task's targets have: a set of carried things counts each piece.
+     *
+     * @param {Object} doc The document.
+     * @param {string[]} targets
+     * @returns {number}
+     */
+    const piecesIn = (doc, targets) => {
+        const pieces = new Map();
+        scenesOf(doc).forEach((scene) => carryablesOf(scene).forEach((t) => pieces.set(t.value, t.pieces)));
+        return targets.reduce((sum, t) => sum + (t.includes('#') ? 1 : pieces.get(t) || 1), 0);
     };
 
     const objectiveContext = (doc, o, index, count) => { // eslint-disable-line complexity
@@ -487,10 +622,14 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
         }
         if (ctx.iscollect) {
             const targets = list(o.targets).map(String);
-            ctx.targetsgroups = groups(doc, interactablesOf, new Set(targets), false);
+            // Objects, and things to carry (a set's pieces each count: "3 of the logs").
+            ctx.targetsgroups = groups(doc, (scene) => interactablesOf(scene).concat(thingsOf(scene)), new Set(targets),
+                false);
             ctx.count = Number.isInteger(o.count) ? o.count : 1;
-            ctx.countmax = Math.max(1, targets.length);
+            ctx.countmax = Math.max(1, piecesIn(doc, targets));
         }
+        ctx.objectivefields = type === 'collect' || type === 'meter_reached'
+            ? mechanicsFields(doc, 'objective', `vrroom-logic-${uid}-o${index}`, type, o) : [];
         if (ctx.isquestion) {
             const binding = Number.isInteger(o.slot) ? bindingFor(doc, o.slot) : null;
             const qbeid = binding ? Number(binding.questionbankentryid) || 0 : 0;
@@ -536,9 +675,12 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
             number: index + 1,
             uid: uid,
             dooptions: ACTIONS.map((a) => ({value: a, label: str[`logicaction_${a}`], selected: a === what})),
-            hastarget: what !== 'finish' && what !== '',
+            hastarget: what !== 'finish' && what !== '' && !FIELD_ACTIONS.includes(what),
             targetgroups: [],
+            fields: FIELD_ACTIONS.includes(what)
+                ? mechanicsFields(doc, 'action', `vrroom-logic-${uid}-r${ruleindex}-a${index}`, what, action) : [],
         };
+        ctx.hasfields = ctx.fields.length > 0;
         switch (what) {
             case 'show':
             case 'hide':
@@ -568,7 +710,7 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
         return ctx;
     };
 
-    const ruleContext = (doc, rule, index, count) => {
+    const ruleContext = (doc, rule, index, count) => { // eslint-disable-line complexity
         const on = isObject(rule.on) ? rule.on : {};
         const kind = String(on.on || '');
         const ctx = {
@@ -581,6 +723,8 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
             triggeroptions: TRIGGERS.map((t) => ({value: t, label: str[`logictrigger_${t}`], selected: t === kind})),
             isevent: kind === 'event',
             isobjectivetrigger: kind === 'objective_completed' || kind === 'objective_unlocked',
+            triggerfields: kind === 'meter' || kind === 'carried_into'
+                ? mechanicsFields(doc, 'trigger', `vrroom-logic-${uid}-r${index}`, kind, on) : [],
             actions: list(rule.actions).map((a, i) => actionContext(doc, a, i, index)),
         };
         if (ctx.isobjectivetrigger) {
@@ -711,7 +855,8 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
         if (o.type === 'answer_question' && type !== 'answer_question' && Number.isInteger(o.slot)) {
             removeSlot(draft, o.slot);
         }
-        ['zone', 'scene', 'target', 'targets', 'count', 'steps', 'slot', 'pass_fraction'].forEach((key) => {
+        ['zone', 'scene', 'target', 'targets', 'count', 'steps', 'slot', 'pass_fraction', 'into', 'min_interval', 'meter',
+            'threshold'].forEach((key) => {
             delete o[key];
         });
         o.type = type;
@@ -730,6 +875,12 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                 o.steps = [];
                 delete o.hints;
                 break;
+            case 'meter_reached': {
+                const meter = list(doc.graph && doc.graph.meters).find((m) => isObject(m) && list(m.thresholds).length);
+                o.meter = meter ? String(meter.id) : '';
+                o.threshold = meter ? String(list(meter.thresholds)[0].id) : '';
+                break;
+            }
             case 'answer_question': {
                 const slot = newSlot(draft);
                 o.slot = slot;
@@ -754,6 +905,9 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                 case 'title':
                     o.title = value.trim();
                     break;
+                case 'objectivefield':
+                    setField(draft, o, target);
+                    break;
                 case 'type':
                     if (TYPES.includes(value) && value !== o.type) {
                         setType(draft, o, value);
@@ -770,7 +924,8 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                     break;
                 case 'targets':
                     o.targets = selectedValues(target);
-                    o.count = Math.min(Math.max(1, Number.isInteger(o.count) ? o.count : 1), Math.max(1, o.targets.length));
+                    o.count = Math.min(Math.max(1, Number.isInteger(o.count) ? o.count : 1),
+                        Math.max(1, piecesIn(draft, o.targets)));
                     break;
                 case 'count':
                     o.count = Math.max(1, Math.round(numberFrom(value, 1)));
@@ -858,6 +1013,45 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
         });
     };
 
+    /**
+     * Set one property of a trigger, action or task from its field: an empty field removes it (an optional setting
+     * left out; a required one the problems list names). A meter changed resets its threshold, and a scale's size
+     * comes and goes with "a fixed size".
+     *
+     * @param {Object} draft The document being edited.
+     * @param {Object} node The trigger, action or task.
+     * @param {HTMLElement} target The field.
+     */
+    const setField = (draft, node, target) => {
+        const key = target.dataset.key;
+        const kind = target.dataset.kind;
+        const raw = kind === 'checkbox' ? '' : String(target.value).trim();
+        if (kind === 'checkbox') {
+            node[key] = target.checked;
+        } else if (raw === '') {
+            delete node[key];
+        } else if (kind === 'number') {
+            const n = Number(raw);
+            if (Number.isFinite(n)) {
+                node[key] = n;
+            }
+        } else {
+            node[key] = kind === 'text' ? String(target.value) : raw;
+        }
+        if (key === 'meter' && Object.hasOwn(node, 'threshold')) {
+            const meter = list(draft.graph && draft.graph.meters).find((m) => isObject(m) && String(m.id) === raw);
+            const first = meter ? list(meter.thresholds).find(isObject) : null;
+            node.threshold = first ? String(first.id) : '';
+        }
+        if (node.do === 'scale' && key === 'meter') {
+            if (raw === '') {
+                node.value = 1;
+            } else {
+                delete node.value;
+            }
+        }
+    };
+
     const onRuleChange = (field, target, index) => {
         edit('editorchange_edit', fill(str.logicrule, index + 1), (draft, graph) => { // eslint-disable-line complexity
             const rule = graph.rules.filter(isObject)[index];
@@ -876,6 +1070,15 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                     if (value === 'objective_completed' || value === 'objective_unlocked') {
                         const first = graph.objectives.find((o) => isObject(o) && typeof o.id === 'string');
                         rule.on.objective = first ? first.id : '';
+                    } else if (value === 'meter') {
+                        const meter = list(graph.meters).find((m) => isObject(m) && list(m.thresholds).length);
+                        rule.on.meter = meter ? String(meter.id) : '';
+                        rule.on.threshold = meter ? String(list(meter.thresholds)[0].id) : '';
+                        rule.once = false;
+                    } else if (value === 'carried_into') {
+                        rule.on.object = firstOf(draft, thingsOf);
+                        rule.on.zone = firstOf(draft, zonesOf);
+                        rule.once = false;
                     }
                     break;
                 case 'triggerobjective':
@@ -906,6 +1109,17 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                 case 'once':
                     rule.once = target.checked;
                     break;
+                case 'triggerfield':
+                    setField(draft, on, target);
+                    break;
+                case 'actionfield': {
+                    const a = Number(target.closest('[data-action-index]').dataset.actionIndex);
+                    const action = list(rule.actions)[a];
+                    if (isObject(action)) {
+                        setField(draft, action, target);
+                    }
+                    break;
+                }
                 case 'do':
                 case 'actiontarget': {
                     const a = Number(target.closest('[data-action-index]').dataset.actionIndex);
@@ -932,6 +1146,40 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
         });
     };
 
+    /**
+     * A new mechanics action's settings: the first meter, thing, object or media of the rooms.
+     *
+     * @param {Object} doc The document.
+     * @param {string} what Its do.
+     * @returns {Object}
+     */
+    const newMechanicsAction = (doc, what) => {
+        const meter = metersOf(doc)[0];
+        const meterid = meter ? String(meter.id) : '';
+        switch (what) {
+            case 'meter_add':
+                return {meter: meterid, amount: 10};
+            case 'meter_set':
+                return {meter: meterid, value: Number.isFinite(meter && meter.start) ? meter.start : 0};
+            case 'meter_decay':
+                return {meter: meterid, rate: 0};
+            case 'fail_attempt':
+                return {reason: ''};
+            case 'remove_object':
+                return {object: 'carried'};
+            case 'scale':
+                return meterid ? {object: firstOf(doc, lookablesOf), meter: meterid}
+                    : {object: firstOf(doc, lookablesOf), value: 1};
+            case 'light':
+                return {object: firstOf(doc, lookablesOf), meter: meterid, color: '#ffa040'};
+            case 'say':
+                return {text: ''};
+            case 'sound':
+                return {media: firstOf(doc, mediaOf), loop: false};
+        }
+        return {};
+    };
+
     const newAction = (doc, what) => {
         const action = {'do': ACTIONS.includes(what) ? what : 'show'};
         switch (action.do) {
@@ -956,6 +1204,8 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                 action.slot = first ? first.slot : 0;
                 break;
             }
+            default:
+                Object.assign(action, newMechanicsAction(doc, action.do));
         }
         return action;
     };
@@ -1207,6 +1457,7 @@ const setup = (container, model, context) => {
         ...TYPES.map((t) => `logictype_${t}`),
         ...TRIGGERS.map((t) => `logictrigger_${t}`),
         ...ACTIONS.map((a) => `logicaction_${a}`),
+        ...FIELD_STRINGS,
         ...EVENT_VERBS.map((v) => `verb_${v}`),
         ...EVENT_TYPES.map((t) => `objecttype_${t}`),
         'logicanything', 'logicnone', 'logicobjective', 'logicrule', 'logichint', 'logicsettings',

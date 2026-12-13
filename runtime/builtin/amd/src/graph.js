@@ -70,6 +70,9 @@ export const MAX_THRESHOLDS = 8;
 /** @var {number} Longest reason a fail_attempt gives, in Unicode code points. */
 export const MAX_FAIL_REASON = 255;
 
+/** @var {number} Longest label of a carried_into rule's list-view button, in Unicode code points. */
+export const MAX_CARRY_LABEL = 100;
+
 /** @var {number} Longest text a say effect speaks, in Unicode code points. */
 export const MAX_SAY = 500;
 
@@ -1267,7 +1270,7 @@ const validateTrigger = (on, where, types, meters, errors) => {
 };
 
 /**
- * Validate a carried_into trigger: a piece or group (object), a zone, an optional min_interval.
+ * Validate a carried_into trigger: a piece or group (object), a zone, an optional min_interval and list-view label.
  *
  * @param {Object} on the trigger
  * @param {string} where path for messages
@@ -1281,6 +1284,11 @@ const validateCarriedInto = (on, where, errors) => {
         errors.push(`${where}.zone is not a valid id`);
     }
     validateMinInterval(on, where, errors);
+    // What the list view's button says (else "Carry <thing> to <zone>").
+    if (Object.hasOwn(on, 'label') && (typeof on.label !== 'string' || on.label.trim() === ''
+            || Array.from(on.label).length > MAX_CARRY_LABEL)) {
+        errors.push(`${where}.label must be a non-empty string of at most ${MAX_CARRY_LABEL} characters`);
+    }
 };
 
 /**

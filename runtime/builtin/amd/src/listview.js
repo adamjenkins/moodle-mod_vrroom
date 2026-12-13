@@ -36,6 +36,7 @@ import {mediaItems} from 'vrroomruntime_builtin/media';
 import {valueAt, shown} from 'vrroomruntime_builtin/exhibitreadouts';
 import {BADGES, region, plainText, announce, showMessage, clearMessage, startScene} from 'vrroomruntime_builtin/util';
 import {createMeterHud, shownMeters} from 'vrroomruntime_builtin/meterview';
+import {carryActions, carryOnce} from 'vrroomruntime_builtin/listcarry';
 
 /**
  * Ids the tasks ask the student to use: interact targets and collect targets.
@@ -257,6 +258,73 @@ const announceStatus = (root, title, status) => {
  */
 const playMedia = (media) => {
     Promise.resolve(media.play()).catch(() => null);
+};
+
+/**
+ * Carrying in the list view: a button for each thing the room's rules take into a zone (listcarry.js), recording the
+ * same took and carried as walking it there, so the same rules count it, and refuse it as fast. Said as a message and
+ * to screen readers: carried, too soon, or none free until one is back.
+ *
+ * @param {HTMLElement} root The VR room root.
+ * @param {HTMLElement} listview The list view.
+ * @param {Object} session The session.
+ * @param {Object[]} scenes The rooms.
+ */
+const buildCarry = (root, listview, session, scenes) => {
+    const actions = carryActions(session.graph, scenes);
+    if (!actions.length) {
+        return;
+    }
+    const box = document.createElement('section');
+    box.className = 'vrroom-list-carry mb-3';
+    box.dataset.region = 'vrroom-list-carry';
+    const heading = document.createElement('h3');
+    heading.className = 'h5';
+    const row = document.createElement('div');
+    row.className = 'd-flex flex-wrap gap-2';
+    box.append(heading, row);
+    const meters = listview.querySelector('[data-region="vrroom-list-meters"]');
+    if (meters) {
+        meters.after(box);
+    } else {
+        listview.prepend(box);
+    }
+    const say = (key, a, level) => getString(key, 'vrroomruntime_builtin', a).then((text) => {
+        showMessage(root, text, level);
+        announce(root, text);
+        return undefined;
+    }).catch(() => undefined);
+    const buttons = actions.map((action) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn btn-secondary';
+        button.dataset.action = 'vrroom-list-carry';
+        button.dataset.rule = action.rule;
+        const names = {thing: action.thingname, zone: action.zonename};
+        button.addEventListener('click', () => {
+            const result = carryOnce(session, action, actions);
+            if (result.status === 'none') {
+                say('listcarrynone', action.thingname, 'warning');
+            } else if (result.status === 'refused') {
+                say('listcarryrefused', null, 'warning');
+            } else if (result.status === 'locked') {
+                say('listcarrylocked', null, 'warning');
+            } else if (result.status !== 'closed') {
+                say('listcarrydone', names, 'success');
+            }
+        });
+        row.append(button);
+        return button;
+    });
+    const requests = [{key: 'listcarryheading', component: 'vrroomruntime_builtin'}].concat(actions.map((action) => (
+        {key: 'listcarrylabel', component: 'vrroomruntime_builtin', param: {thing: action.thingname, zone: action.zonename}})));
+    getStrings(requests).then(([title, ...labels]) => {
+        heading.textContent = title;
+        buttons.forEach((button, i) => {
+            button.textContent = actions[i].label || labels[i];
+        });
+        return undefined;
+    }).catch(() => undefined);
 };
 
 /**
@@ -668,6 +736,7 @@ export const start = (root, session, config) => {
                     {name: meter.name, value: Math.round(meter.value), max: meter.max, threshold: threshold.id}));
                 meterhud.update(session.getMeters());
             }
+            buildCarry(root, listview, session, Array.isArray(config.scenes) ? config.scenes : []);
             unsubscribe = session.on((message) => {
                 if (message.type === 'meters' && !stopped && meterhud) {
                     meterhud.update(message.meters);

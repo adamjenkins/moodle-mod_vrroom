@@ -24,7 +24,8 @@
     * uid, index, heading, isfirst, islast, once
     * triggeroptions; isevent + verboptions, kindoptions, idgroups, hasid;
       isobjectivetrigger + objectiveoptions
-    * actions - list of {index, ruleindex, number, dooptions, hastarget, targetgroups}
+    * triggerfields - the fields of a meter or carried_into trigger (mod_vrroom/editor_logic_field)
+    * actions - list of {index, ruleindex, number, dooptions, hastarget, targetgroups, hasfields, fields}
     Option lists are {value, label, selected}; groups are {label, options}.
 
     Example context (json):
@@ -84,6 +85,7 @@
             </div>
             {{/hasid}}
             {{/isevent}}
+            {{#triggerfields}}{{> mod_vrroom/editor_logic_field }}{{/triggerfields}}
             <div class="col-12">
                 <div class="form-check">
                     <input type="checkbox" class="form-check-input" id="vrroom-logic-{{uid}}-r{{index}}-once"
@@ -116,6 +118,11 @@
                                     </select>
                                 </div>
                                 {{/hastarget}}
+                                {{#hasfields}}
+                                <div class="row g-2 w-100 mx-0">
+                                    {{#fields}}{{> mod_vrroom/editor_logic_field }}{{/fields}}
+                                </div>
+                                {{/hasfields}}
                                 <button type="button" class="btn btn-outline-secondary btn-sm" data-action="vrroom-logic-remove-action">{{#str}}logicremove, mod_vrroom{{/str}}</button>
                             </div>
                         </li>

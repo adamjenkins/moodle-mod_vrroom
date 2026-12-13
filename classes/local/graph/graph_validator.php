@@ -76,6 +76,9 @@ final class graph_validator {
     /** @var int Longest reason a fail_attempt gives, in Unicode code points. */
     public const MAX_FAIL_REASON = 255;
 
+    /** @var int Longest label of a carried_into rule's list-view button, in Unicode code points. */
+    public const MAX_CARRY_LABEL = 100;
+
     /** @var int Longest text a say effect speaks, in Unicode code points. */
     public const MAX_SAY = 500;
 
@@ -463,6 +466,13 @@ final class graph_validator {
                     $errors[] = "{$where}.zone is not a valid id";
                 }
                 self::validate_min_interval($on, $where, $errors);
+                // What the list view's button says (else "Carry <thing> to <zone>").
+                if (
+                    array_key_exists('label', $on) && (!is_string($on['label']) || trim($on['label']) === ''
+                        || mb_strlen($on['label'], 'UTF-8') > self::MAX_CARRY_LABEL)
+                ) {
+                    $errors[] = "{$where}.label must be a non-empty string of at most " . self::MAX_CARRY_LABEL . ' characters';
+                }
                 break;
         }
     }

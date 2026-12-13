@@ -24,6 +24,8 @@
     * uid, index, heading, title, typeoptions, points, required, isfirst, islast
     * onlyin3d - a required objective whose target is a physical thing: a warning that only the 3D room can do it
     * isvisit + zonegroups; isinteract + targetgroups; iscollect + targetsgroups, count, countmax
+    * objectivefields - the zone a collect task's things are carried into, a meter_reached task's meter and threshold
+      (mod_vrroom/editor_logic_field)
     * isquestion + questionoptions, passfraction; issequence + steps, canaddstep
     * aftergroups (options), score, unlockalways
     * canhints, hints ({index, objectiveindex, number, text, penalty}), canaddhint
@@ -102,6 +104,7 @@
                        value="{{count}}" data-field="count">
             </div>
             {{/iscollect}}
+            {{#objectivefields}}{{> mod_vrroom/editor_logic_field }}{{/objectivefields}}
 
             {{#isquestion}}
             <div class="col-12 col-md-6">

@@ -1,0 +1,69 @@
+{{!
+    This file is part of Moodle - https://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+}}
+{{!
+    @template mod_vrroom/editor_logic_field
+
+    One labelled field of a trigger, action or task of the logic editor (room mechanics: a meter, a thing carried, a
+    zone, an amount, a text...). Plain text labels.
+
+    Context variables required for this template:
+    * id - the control's id; field - trigger, action or objective; key - the property it edits; label
+    * one of isselect (+ groups of {label, options}), isnumber (+ value, min, step, placeholder), istext (+ value,
+      maxlength), iscolor (+ value), ischeckbox (+ checked)
+    * col - the column classes
+
+    Example context (json):
+    {
+        "id": "vrroom-logic-12-r0-a1-amount", "field": "action", "key": "amount", "label": "Amount", "col": "col-6 col-md-3",
+        "isnumber": true, "value": 15, "step": "any", "min": "", "placeholder": ""
+    }
+}}
+{{#ischeckbox}}
+<div class="{{col}} align-self-end">
+    <div class="form-check">
+        <input type="checkbox" class="form-check-input" id="{{id}}" data-field="{{field}}field" data-key="{{key}}"
+               data-kind="checkbox"{{#checked}} checked{{/checked}}>
+        <label class="form-check-label" for="{{id}}">{{label}}</label>
+    </div>
+</div>
+{{/ischeckbox}}
+{{^ischeckbox}}
+<div class="{{col}}">
+    <label class="form-label" for="{{id}}">{{label}}</label>
+    {{#isselect}}
+    <select class="form-select" id="{{id}}" data-field="{{field}}field" data-key="{{key}}" data-kind="select">
+        {{#groups}}
+        {{#label}}<optgroup label="{{label}}">{{/label}}
+        {{#options}}<option value="{{value}}"{{#selected}} selected{{/selected}}>{{label}}</option>{{/options}}
+        {{#label}}</optgroup>{{/label}}
+        {{/groups}}
+    </select>
+    {{/isselect}}
+    {{#isnumber}}
+    <input type="number" class="form-control" id="{{id}}" data-field="{{field}}field" data-key="{{key}}" data-kind="number"
+           value="{{value}}" step="{{step}}"{{#min}} min="{{min}}"{{/min}}{{#placeholder}} placeholder="{{placeholder}}"{{/placeholder}}>
+    {{/isnumber}}
+    {{#istext}}
+    <input type="text" class="form-control" id="{{id}}" data-field="{{field}}field" data-key="{{key}}" data-kind="text"
+           value="{{value}}" maxlength="{{maxlength}}">
+    {{/istext}}
+    {{#iscolor}}
+    <input type="color" class="form-control form-control-color" id="{{id}}" data-field="{{field}}field" data-key="{{key}}"
+           data-kind="text" value="{{value}}">
+    {{/iscolor}}
+</div>
+{{/ischeckbox}}

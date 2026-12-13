@@ -569,17 +569,64 @@ class Controller {
             this.live = null;
             live.destroy().catch(() => undefined);
         }
-        const show = (text) => {
-            showMessageWithLink(this.root, text, this.strings.backtoactivity, this.config.finishurl, 'warning');
-            announce(this.root, text);
-        };
         if (failed === null) {
-            show(this.strings.attemptnotopen);
+            showMessageWithLink(this.root, this.strings.attemptnotopen, this.strings.backtoactivity, this.config.finishurl,
+                'warning');
+            announce(this.root, this.strings.attemptnotopen);
             return;
         }
-        // The room ended the attempt (a meter ran out): its reason, not "finished or deleted".
-        getString('attemptfailedroom', 'vrroomruntime_builtin', failed).then(show)
-            .catch(() => show(this.strings.attemptnotopen));
+        // The room ended the attempt (a meter ran out): its reason, not "finished or deleted", in the room's place, in
+        // the same moment the room stops (no blank page meanwhile).
+        this.showEnded(this.strings.attemptfailedroom.replace('{reason}', failed));
+    }
+
+    /**
+     * In the room's place: why the attempt ended and the way back to the activity, out of fullscreen, the link focused.
+     *
+     * @param {string} text
+     */
+    showEnded(text) {
+        const shell = this.root.querySelector('[data-region="vrroom-shell"]');
+        if (shell) {
+            shell.classList.remove('vrroom-mode-3d');
+        }
+        const viewport = region(this.root, 'vrroom-viewport');
+        if (document.fullscreenElement && viewport && viewport.contains(document.fullscreenElement)) {
+            document.exitFullscreen().catch(() => undefined);
+        }
+        if (viewport) {
+            viewport.classList.remove('vrroom-pseudo-fullscreen');
+        }
+        let card = region(this.root, 'vrroom-ended');
+        if (!card) {
+            card = document.createElement('section');
+            card.className = 'vrroom-ended card mb-3';
+            card.dataset.region = 'vrroom-ended';
+            if (viewport) {
+                viewport.before(card);
+            } else {
+                this.root.append(card);
+            }
+        }
+        const body = document.createElement('div');
+        body.className = 'card-body';
+        const heading = document.createElement('h2');
+        heading.className = 'h4';
+        heading.textContent = text;
+        body.append(heading);
+        let link = null;
+        if (this.config.finishurl) {
+            link = document.createElement('a');
+            link.className = 'btn btn-primary';
+            link.href = this.config.finishurl;
+            link.textContent = this.strings.backtoactivity;
+            body.append(link);
+        }
+        card.replaceChildren(body);
+        announce(this.root, text);
+        if (link) {
+            link.focus();
+        }
     }
 
     /**
@@ -984,8 +1031,11 @@ export const init = (boot) => {
     let strings = null;
     const keys = ['previewnotice', 'webglunavailable', 'loadfailed', 'allrequireddone', 'statementsfailed',
         'attemptnotopen', 'backtoactivity', 'finishconfirmtitle', 'finishconfirm', 'finishattempt', 'exitpreview',
-        'headsetready'];
-    return getStrings(keys.map((key) => ({key: key, component: 'vrroomruntime_builtin'}))).then((values) => {
+        'headsetready', 'attemptfailedroom'];
+    // The failed attempt's message is filled with the room's reason when it comes ({reason}), at once: no blank page.
+    const params = {attemptfailedroom: '{reason}'};
+    return getStrings(keys.map((key) => ({key: key, component: 'vrroomruntime_builtin', param: params[key]})))
+    .then((values) => {
         strings = {};
         keys.forEach((key, i) => {
             strings[key] = values[i];

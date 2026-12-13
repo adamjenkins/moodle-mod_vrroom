@@ -87,6 +87,22 @@
             "loop": "yes"
           }
         ]
+      },
+      {
+        "id": "feed",
+        "on": {
+          "on": "carried_into",
+          "object": "logs",
+          "zone": "pit",
+          "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        },
+        "actions": [
+          {
+            "do": "meter_add",
+            "meter": "fire",
+            "amount": 10
+          }
+        ]
       }
     ]
   },
@@ -102,6 +118,7 @@
     "rules[0].actions[8].text must be a non-empty string of at most 500 characters",
     "rules[0].actions[9].text must be a non-empty string of at most 500 characters",
     "rules[0].actions[10].media is not a valid id",
-    "rules[0].actions[11].loop must be true or false"
+    "rules[0].actions[11].loop must be true or false",
+    "rules[1].on.label must be a non-empty string of at most 100 characters"
   ]
 }

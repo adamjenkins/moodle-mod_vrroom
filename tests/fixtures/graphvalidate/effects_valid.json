@@ -88,6 +88,22 @@
             "media": "m-bell"
           }
         ]
+      },
+      {
+        "id": "feed",
+        "on": {
+          "on": "carried_into",
+          "object": "logs",
+          "zone": "pit",
+          "label": "Put a log on the fire"
+        },
+        "actions": [
+          {
+            "do": "meter_add",
+            "meter": "fire",
+            "amount": 10
+          }
+        ]
       }
     ]
   },

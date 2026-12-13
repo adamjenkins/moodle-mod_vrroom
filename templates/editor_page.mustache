@@ -44,7 +44,7 @@
       "vrroom-editor-emptyadd", "vrroom-editor-emptylink"
     * data-region="vrroom-editor-status", "vrroom-editor-attempts", "vrroom-editor-room", "vrroom-editor-outline",
       "vrroom-editor-stage", "vrroom-editor-canvas", "vrroom-editor-message", "vrroom-editor-inspector",
-      "vrroom-editor-tasks", "vrroom-editor-logic", "vrroom-editor-live", "vrroom-editor-note", "vrroom-editor-notetext",
+      "vrroom-editor-tasks", "vrroom-editor-mechanics" (presets and meters, mod_vrroom/editor_mechanics), "vrroom-editor-logic", "vrroom-editor-live", "vrroom-editor-note", "vrroom-editor-notetext",
       "vrroom-editor-slots" (the picture slot list, mod_vrroom/editor_slots), "vrroom-editor-characters" (the people,
       mod_vrroom/editor_characters), "vrroom-editor-houserules" (the house rules, mod_vrroom/editor_houserules)
 
@@ -236,6 +236,6 @@
         <aside class="vrroom-editor-inspector" data-region="vrroom-editor-inspector" aria-label="{{#str}}editorinspector, mod_vrroom{{/str}}"></aside>
     </div>
     <div class="d-none" id="vrroom-editor-tasks-{{cmid}}" role="tabpanel" aria-labelledby="vrroom-editor-tab-tasks-{{cmid}}"
-         data-region="vrroom-editor-tasks"><div data-region="vrroom-editor-logic"></div></div>
+         data-region="vrroom-editor-tasks"><section class="vrroom-editor-mechanics mb-4" data-region="vrroom-editor-mechanics"></section><div data-region="vrroom-editor-logic"></div></div>
     <div class="visually-hidden" aria-live="polite" data-region="vrroom-editor-live"></div>
 </div>

@@ -46,6 +46,17 @@
     }
 }
 
+/* An attempt the room ended (a meter ran out): why, and the way back, where the room was. */
+.vrroom-ended .card-body {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+    min-height: 16rem;
+    text-align: center;
+}
+
 /* Under the room: holds the live room panel while the viewport is fullscreen; hidden with the stage. */
 .vrroom-stagebar {
     display: flex;
