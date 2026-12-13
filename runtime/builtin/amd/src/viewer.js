@@ -2232,6 +2232,8 @@ const run = (p) => { // eslint-disable-line complexity
         helpLines: Array.from(root.querySelectorAll('[data-guide-lectern]')),
     });
     // Exhibits (exhibit.js): parts, layers and time, shared in a live room like the slides.
+    // The follow view carrying the visitor now (its id), else null (contract C3, the frame loop).
+    let followed = null;
     const exhibits = createExhibits(THREE, {
         camera: camera, canvas: canvas, root: root, renderer: renderer,
         isXr: () => xrmode === 'vr',
@@ -2255,6 +2257,30 @@ const run = (p) => { // eslint-disable-line complexity
         mayPresent: (atexhibit) => !p.live || !!config.canpresent || (Number(config.presenters) === 1 && atexhibit),
         presentersAtExhibit: () => Number(config.presenters) === 1,
     });
+    /**
+     * An exhibit's follow view carries the visitor (contract C3), once a frame after exhibits.update(): a cut scene
+     * wins; in a headset the carry starts behind a fade and never turns the view; free flight (or the exhibit gone)
+     * hands the controls back.
+     */
+    const followStep = () => {
+        const follow = cutscene && cutscene.playing() ? null : exhibits.carry();
+        if (follow && !fade) {
+            if (!xrmode) {
+                followed = follow.id;
+                controls.carry(follow.position, follow.look);
+            } else if (follow.id === followed) {
+                controls.carry(follow.position, null);
+            } else {
+                fadeAround(() => {
+                    followed = follow.id;
+                    controls.carry(follow.position, null);
+                });
+            }
+        } else if (!follow && followed) {
+            followed = null;
+            controls.carry(null);
+        }
+    };
     // Inside an exhibit (slice 5, exhibitinside.js): its inside is its own small room, shown as a portal shows a room.
     // insideDocs: the inside rooms made so far, by room id; insideFrom: where one went in from ({scene, position, yaw,
     // exhibit}) while inside.
@@ -3541,6 +3567,7 @@ const run = (p) => { // eslint-disable-line complexity
         guide.update(dt);
         slides.update(dt);
         exhibits.update();
+        followStep();
         seats.update(dt);
         characters.update(dt, performance.now());
         creatures.update(dt, performance.now());
@@ -3582,7 +3609,8 @@ const run = (p) => { // eslint-disable-line complexity
     session.start('builtin-3d', sceneid());
     // The layout key ties the saved position to the room's surroundings and start point (see prepareRoom).
     const here = () => ({scene: sceneid(), position: controls.getPosition(), yaw: controls.getYaw(), key: layoutKey(current.doc)});
-    session.startResume(() => (xrmode ? null : here()));
+    // A place an exhibit's follow view carried the visitor to is not a place to come back to.
+    session.startResume(() => (xrmode || followed ? null : here()));
     if (p.loadbar) {
         p.loadbar.done();
     }

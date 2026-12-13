@@ -460,6 +460,8 @@ export const attach = (camera, canvas, options = {}) => {
     let showny = 0;
     // Movement state, the states allowed, the touch up/down input and a running settle after flight.
     let movement = 'walk';
+    // Carried by an exhibit's follow view (contract C3): placed each frame, no collision, floor or keep-out meanwhile.
+    let carried = false;
     let allowed = MOVEMENTS.slice();
     // Whether the activity allows running (setAllowedPaces).
     let runallowed = true;
@@ -2973,6 +2975,10 @@ export const attach = (camera, canvas, options = {}) => {
             }
             const step = Math.min(0.1, Math.max(0, dt));
             tick(step);
+            if (carried) {
+                apply();
+                return;
+            }
             if (ride) {
                 stepRide(step);
                 apply();
@@ -3467,6 +3473,53 @@ export const attach = (camera, canvas, options = {}) => {
         getPitch() {
             return pitch * 180 / Math.PI;
         },
+
+        /**
+         * Be carried by an exhibit's follow view (build sheet contract C3), or handed back.
+         *
+         * While carried the eyes are put at position each frame with no collision, floor or keep-out, and on a screen
+         * turned to look at look (in a headset look is null: the visitor's own head turns the view). carry(null) hands
+         * back where the carry left off: flying where flight is allowed (always in a fly-only room), else settled onto
+         * the floor below; keep-out applies again from the next frame.
+         *
+         * @param {number[]|null} at The eyes' place [x, y, z] in the world, or null to hand back.
+         * @param {number[]|null} look A point to look at, or null to keep the look.
+         */
+        carry(at, look) {
+            if (!at) {
+                if (carried) {
+                    carried = false;
+                    if (setMovement('fly') === 'walk') {
+                        land();
+                    }
+                }
+                return;
+            }
+            carried = true;
+            route = null;
+            turning = null;
+            ride = null;
+            position.set(Number(at[0]) || 0, (Number(at[1]) || 0) - eye, Number(at[2]) || 0);
+            showny = position.y;
+            if (look) {
+                const dx = look[0] - at[0];
+                const dy = look[1] - at[1];
+                const dz = look[2] - at[2];
+                const flat = Math.hypot(dx, dz);
+                if (flat > 1e-6 || Math.abs(dy) > 1e-6) {
+                    yaw = flat > 1e-6 ? Math.atan2(-dx, -dz) : yaw;
+                    pitch = locky ? 0 : Math.max(-pitchlimit, Math.min(pitchlimit, Math.atan2(dy, flat)));
+                }
+            }
+            apply();
+        },
+
+        /**
+         * Whether an exhibit's follow view is carrying the visitor.
+         *
+         * @returns {boolean}
+         */
+        isCarried: () => carried,
 
         /**
          * Current floor position.

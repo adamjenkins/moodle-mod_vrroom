@@ -63,6 +63,9 @@ const ON_PLACE = 0.4;
 /** @var {number} Least time (ms) between two records sent while a simulation's control is dragged. */
 const SIM_SEND_EVERY = 250;
 
+/** @var {number} Milliseconds of a follow view's glide to its place on a screen. */
+const GLIDE_MS = 1500;
+
 /** @var {number} How finely a simulation's record values are rounded (the sender keeps the same rounded values). */
 const SIM_ROUND = 1000;
 
@@ -167,6 +170,17 @@ export const insideEventId = (itemid) => `${String(itemid).slice(0, ID_LENGTH - 
  * @param {Object} b {n, from} (the one shown)
  * @returns {boolean}
  */
+/**
+ * The clock's rate when an exhibit opens: a simulation runs unless the teacher opens it paused; an animation stays
+ * still unless the teacher opens it playing.
+ *
+ * @param {Object} opens The item's opens_with.
+ * @param {boolean} sim Whether the exhibit is a simulation.
+ * @param {number} speed The opening speed.
+ * @returns {number}
+ */
+export const openingRate = (opens, sim, speed) => ((sim ? opens.paused !== true : opens.paused === false) ? speed : 0);
+
 export const newer = (a, b) => !b || a.n > b.n || (a.n === b.n && String(a.from) > String(b.from));
 
 /**
@@ -245,7 +259,7 @@ export const createExhibits = (THREE, env) => {
         const start = opens.sim && typeof opens.sim === 'object' ? opens.sim : {};
         const sim = x.ex.sim && x.ex.sim.available ? {s: 0, acc: [], values: x.ex.sim.params.map((p) => (Number.isFinite(
             Number(start[p.id])) ? Math.min(p.max, Math.max(p.min, Number(start[p.id]))) : p.default))} : null;
-        return {n: 0, from: '', phase: Number(opens.t) || 0, rate: opens.paused === false || sim ? speed : 0, speed: speed,
+        return {n: 0, from: '', phase: Number(opens.t) || 0, rate: openingRate(opens, !!sim, speed), speed: speed,
             t0: Date.now(), layers: mask, highlight: -1, marker: -1, plane: cut,
             explode: Math.min(1, Math.max(0, Number(opens.explode) || 0)), xray: see, sim: sim};
     };
@@ -337,7 +351,8 @@ export const createExhibits = (THREE, env) => {
             }
             // A room's own exhibit is all drawn by its module, into its (empty) model, so it is picked like a model.
             const parent = x.ex.builtin ? x.model : (x.model.parent || x.group);
-            x.sim = {module: module, run: module.create(THREE, {box: sim.box, seed: module.hashSeed(x.id), parent: parent})};
+            x.sim = {module: module, parent: parent,
+                run: module.create(THREE, {box: sim.box, seed: module.hashSeed(x.id), parent: parent})};
             x.simdrawn = '';
             apply(x);
         }, (e) => {
@@ -1698,7 +1713,61 @@ export const createExhibits = (THREE, env) => {
     };
     canvas.addEventListener('pointermove', hover);
 
+    // A follow view's glide on a screen: {id, from: [x, y, z], at: ms} (a headset fades instead, in the viewer).
+    let glide = null;
+
+    /**
+     * Where a simulation's follow view carries the visitor now (build sheet contract C3): the first exhibit whose module
+     * offers viewpoint() and whose own (local) follow choice is not free flight.
+     *
+     * @returns {Object|null} {position: [x, y, z] (the eyes, world), look: [x, y, z] (world) or null, id}
+     */
+    const carryNow = () => {
+        let found = null;
+        exhibits.forEach((x) => {
+            if (found || !x.sim || !x.record.sim || typeof x.sim.run.viewpoint !== 'function' || !x.group.visible) {
+                return;
+            }
+            const t = clockAt(x.record, x.ex.time.loop, Date.now());
+            const vp = x.sim.run.viewpoint(simAcc(x, x.record.sim, t), x.record.sim.values);
+            if (!vp) {
+                return;
+            }
+            x.sim.parent.updateWorldMatrix(true, false);
+            const world = (p) => {
+                const v = new THREE.Vector3(p[0], p[1], p[2]).applyMatrix4(x.sim.parent.matrixWorld);
+                return [v.x, v.y, v.z];
+            };
+            found = {position: world(vp.position), look: vp.look ? world(vp.look) : null, id: `${x.id}:${vp.kind || 0}`};
+        });
+        if (!found) {
+            glide = null;
+            return null;
+        }
+        const now = Date.now();
+        const still = (typeof env.isXr === 'function' && env.isXr())
+            || (typeof env.reducedMotion === 'function' && env.reducedMotion());
+        if (!glide || glide.id !== found.id) {
+            const eyes = new THREE.Vector3();
+            env.camera.getWorldPosition(eyes);
+            glide = {id: found.id, from: [eyes.x, eyes.y, eyes.z], at: now};
+        }
+        const f = still ? 1 : Math.min(1, (now - glide.at) / GLIDE_MS);
+        if (f < 1) {
+            const k = f * f * (3 - 2 * f);
+            found.position = found.position.map((c, i) => glide.from[i] + (c - glide.from[i]) * k);
+        }
+        return found;
+    };
+
     return {
+        /**
+         * Where a follow view carries the visitor now, or null (contract C3; the viewer moves the controls).
+         *
+         * @returns {Object|null} {position, look, id}
+         */
+        carry: () => carryNow(),
+
         /**
          * A new room: its exhibits are set up as their models arrive.
          *
@@ -1882,7 +1951,7 @@ export const createExhibits = (THREE, env) => {
                     free: !taken(p)})),
                 board: x.gauges.side,
                 readouts: x.gauges.values(timeOf(x, Date.now())).map((v) => ({id: v.id, value: v.value, text: v.text})),
-                simloaded: !!x.sim, simfail: !!x.simfail, simout: x.simout},
+                simloaded: !!x.sim, simfail: !!x.simfail, simout: x.simout, shown: x.group.visible, carry: carryNow()},
                 x.record) : null;
         },
 

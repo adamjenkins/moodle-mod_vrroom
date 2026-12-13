@@ -25,7 +25,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {clockAt, eventId, newer, insideSceneId, insideEventId} from '../../runtime/builtin/amd/src/exhibit.js';
+import {clockAt, eventId, newer, insideSceneId, insideEventId, openingRate} from '../../runtime/builtin/amd/src/exhibit.js';
 import {LIMITS, MAX_EXHIBITS, encode, decode, isSceneId} from '../../runtime/builtin/amd/src/live/codec.js';
 import {valueAt, shown, rangeOf} from '../../runtime/builtin/amd/src/exhibitreadouts.js';
 
@@ -163,4 +163,13 @@ test('a group\'s places round an exhibit: a front arc, a back row in its gaps, t
     assert.equal(front.row, 'front');
     assert.ok(front.x > 0);
     assert.equal(choosePlace([], [0, 0, 0], {}), null);
+});
+
+test('a simulation opened paused stays paused; otherwise it runs, and an animation runs only when told to', () => {
+    assert.equal(openingRate({paused: true}, true, 1), 0);
+    assert.equal(openingRate({}, true, 2), 2);
+    assert.equal(openingRate({paused: false}, true, 1), 1);
+    assert.equal(openingRate({}, false, 1), 0);
+    assert.equal(openingRate({paused: true}, false, 1), 0);
+    assert.equal(openingRate({paused: false}, false, 3), 3);
 });

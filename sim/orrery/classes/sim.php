@@ -31,6 +31,9 @@ final class sim implements builtin_exhibit, module {
     /** @var float The Pin's latitude by default: Tokyo (35.7° N). */
     public const DEFAULT_LATITUDE = 35.7;
 
+    /** @var float The Pin's longitude by default: Tokyo (139.7° E). */
+    public const DEFAULT_LONGITUDE = 139.7;
+
     /**
      * The module's major version.
      *
@@ -55,6 +58,10 @@ final class sim implements builtin_exhibit, module {
                 'step' => 0.1],
             ['id' => 'heat', 'unit' => '', 'min' => 0, 'max' => 2, 'default' => 2, 'step' => 1, 'choices' => [0, 1, 2],
                 'local' => true],
+            ['id' => 'longitude', 'unit' => '°', 'min' => -180, 'max' => 180, 'default' => self::DEFAULT_LONGITUDE,
+                'step' => 0.1],
+            ['id' => 'follow', 'unit' => '', 'min' => 0, 'max' => 3, 'default' => 0, 'step' => 1,
+                'choices' => [0, 1, 2, 3], 'local' => true],
         ];
     }
 
@@ -66,12 +73,14 @@ final class sim implements builtin_exhibit, module {
     public function outputs(): array {
         return [
             ['id' => 'date', 'unit' => ''],
+            ['id' => 'time', 'unit' => ''],
             ['id' => 'seasonnorth', 'unit' => ''],
             ['id' => 'seasonsouth', 'unit' => ''],
             ['id' => 'distance', 'unit' => 'million km'],
             ['id' => 'noonheight', 'unit' => '°'],
             ['id' => 'daylight', 'unit' => 'h'],
             ['id' => 'insolation', 'unit' => 'W/m²'],
+            ['id' => 'sunnow', 'unit' => '°'],
         ];
     }
 
@@ -86,12 +95,12 @@ final class sim implements builtin_exhibit, module {
     }
 
     /**
-     * The most it draws: Sun, halo, orbit, Earth, axis, pin, Moon and label.
+     * The most it draws: Sun, halo, orbit, Earth, axis, the pin's stick and knob, its shadow, Moon and label.
      *
      * @return array
      */
     public function budget(): array {
-        return ['objects' => 8, 'drawcalls' => 8];
+        return ['objects' => 10, 'drawcalls' => 10];
     }
 
     /**
@@ -113,6 +122,7 @@ final class sim implements builtin_exhibit, module {
         foreach ($this->outputs() as $o) {
             $range = [
                 'distance' => [146, 153], 'noonheight' => [0, 90], 'daylight' => [0, 24], 'insolation' => [0, 550],
+                'sunnow' => [-90, 90],
             ][$o['id']] ?? null;
             $readouts[] = ['id' => $o['id'], 'unit' => $o['unit'], 'output' => $o['id'], 'range' => $range,
                 'show' => ['card']];

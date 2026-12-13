@@ -41,9 +41,10 @@ final class sim_test extends \advanced_testcase {
         $this->assertContains('orrery', registry::names());
         $module = registry::get('orrery');
         $this->assertInstanceOf(sim::class, $module);
-        $this->assertSame(['day', 'view', 'moon', 'latitude', 'heat'], array_column($module->params(), 'id'));
+        $ids = ['day', 'view', 'moon', 'latitude', 'heat', 'longitude', 'follow'];
+        $this->assertSame($ids, array_column($module->params(), 'id'));
         $js = file_get_contents(__DIR__ . '/../amd/src/sim.js');
-        $this->assertStringContainsString("export const PARAMS = ['day', 'view', 'moon', 'latitude', 'heat'];", $js);
+        $this->assertStringContainsString("export const PARAMS = ['" . implode("', '", $ids) . "'];", $js);
         $this->assertSame('ideal', $module->kind());
         $described = registry::describe(['module' => 'orrery', 'version' => 1, 'box' => null]);
         $this->assertTrue($described['available']);
@@ -52,7 +53,9 @@ final class sim_test extends \advanced_testcase {
         $this->assertSame(['Year', 'Day'], array_column($params['view']['choices'], 'title'));
         $this->assertArrayNotHasKey('choices', $params['latitude']);
         $this->assertSame(35.7, $params['latitude']['default']);
-        $this->assertSame(['heat'], array_keys(array_filter(array_column($described['params'], 'local', 'id'))));
+        $this->assertSame(['heat', 'follow'], array_keys(array_filter(array_column($described['params'], 'local', 'id'))));
+        $follow = ['Free flight', 'Ride with the Earth', 'From the Sun', 'From the pin'];
+        $this->assertSame($follow, array_column($params['follow']['choices'], 'title'));
         // The particles module (no choices) still describes as it did, with local false.
         $gas = registry::describe(['module' => 'particles', 'version' => 1, 'box' => null]);
         $this->assertFalse($gas['params'][0]['local']);
@@ -69,9 +72,9 @@ final class sim_test extends \advanced_testcase {
         $this->assertNull($ex['url']);
         $this->assertSame('The Sun, the Earth and the Moon', $ex['title']);
         $this->assertTrue($ex['sim']['available']);
-        $outputs = ['date', 'seasonnorth', 'seasonsouth', 'distance', 'noonheight', 'daylight', 'insolation'];
+        $outputs = ['date', 'time', 'seasonnorth', 'seasonsouth', 'distance', 'noonheight', 'daylight', 'insolation', 'sunnow'];
         $this->assertSame($outputs, array_column($ex['readouts'], 'output'));
-        $this->assertSame('Season, northern hemisphere', $ex['readouts'][1]['title']);
+        $this->assertSame('Season, northern hemisphere', $ex['readouts'][2]['title']);
         $this->assertSame(exhibit_view::SIM_LOOP, $ex['time']['loop']);
         $this->assertNull(exhibit_view::describe_builtin('particles'));
         $this->assertNull(exhibit_view::describe_builtin('nosuchsim'));
