@@ -87,6 +87,111 @@ class overrides {
     }
 
     /**
+     * The students a teacher may give an override at an activity, by id (their full names): the enrolled users who may
+     * make an attempt there; in separate groups mode, for a teacher without moodle/site:accessallgroups, only those in
+     * the teacher's own groups (of the activity's grouping), as a quiz's user overrides are.
+     *
+     * @param \stdClass|\cm_info $cm The activity's course module.
+     * @param \context_module $context Its context.
+     * @return string[] user id => full name, by last name
+     */
+    public static function students($cm, \context_module $context): array {
+        global $USER;
+        $groupids = null;
+        if (self::groups_restricted($cm, $context)) {
+            $groupids = array_keys(groups_get_all_groups((int)$cm->course, (int)$USER->id, (int)($cm->groupingid ?? 0)));
+        }
+        $students = [];
+        foreach (get_enrolled_users($context, 'mod/vrroom:attempt', 0, 'u.*', 'u.lastname, u.firstname', 0, 0, true) as $user) {
+            if ($groupids !== null && !array_filter($groupids, fn($groupid) => groups_is_member($groupid, (int)$user->id))) {
+                continue;
+            }
+            $students[(int)$user->id] = fullname($user);
+        }
+        return $students;
+    }
+
+    /**
+     * Whether the current teacher sees only their own groups' students at an activity (separate groups, without
+     * moodle/site:accessallgroups).
+     *
+     * @param \stdClass|\cm_info $cm The activity's course module.
+     * @param \context_module $context Its context.
+     * @return bool
+     */
+    public static function groups_restricted($cm, \context_module $context): bool {
+        return groups_get_activity_groupmode($cm) == SEPARATEGROUPS && !has_capability('moodle/site:accessallgroups', $context);
+    }
+
+    /**
+     * Whether the current teacher may edit or delete a user's override at an activity: one of their students(), or,
+     * for a teacher who sees every group, someone no longer enrolled with an override left behind.
+     *
+     * @param \stdClass|\cm_info $cm The activity's course module.
+     * @param \context_module $context Its context.
+     * @param int $userid The user.
+     * @return bool
+     */
+    public static function may_manage($cm, \context_module $context, int $userid): bool {
+        if (isset(self::students($cm, $context)[$userid])) {
+            return true;
+        }
+        return !self::groups_restricted($cm, $context) && !is_enrolled($context, $userid, 'mod/vrroom:attempt', true);
+    }
+
+    /**
+     * A teacher saves a student's override (adds or changes it), logged as created or updated. Refused unless the user is
+     * one of the teacher's students() here: an id from another course, another group or a non-student is not trusted.
+     *
+     * @param \stdClass|\cm_info $cm The activity's course module.
+     * @param \context_module $context Its context.
+     * @param int $userid The student.
+     * @param mixed $timepressure Per cent.
+     * @return void
+     * @throws \moodle_exception overridenotstudent
+     */
+    public static function save($cm, \context_module $context, int $userid, $timepressure): void {
+        if (!isset(self::students($cm, $context)[$userid])) {
+            throw new \moodle_exception('overridenotstudent', 'mod_vrroom');
+        }
+        $vrroomid = (int)$cm->instance;
+        $existed = self::get($vrroomid, $userid) !== null;
+        self::set($vrroomid, $userid, $timepressure);
+        $row = self::get($vrroomid, $userid);
+        $class = $existed ? \mod_vrroom\event\user_override_updated::class : \mod_vrroom\event\user_override_created::class;
+        $class::create([
+            'objectid' => $row->id,
+            'context' => $context,
+            'relateduserid' => $userid,
+            'other' => ['vrroomid' => $vrroomid, 'timepressure' => (int)$row->timepressure],
+        ])->trigger();
+    }
+
+    /**
+     * A teacher deletes a user's override, logged. Refused unless may_manage() and the override is this activity's.
+     *
+     * @param \stdClass|\cm_info $cm The activity's course module.
+     * @param \context_module $context Its context.
+     * @param int $userid The user.
+     * @return void
+     * @throws \moodle_exception overridenotfound
+     */
+    public static function remove($cm, \context_module $context, int $userid): void {
+        $vrroomid = (int)$cm->instance;
+        $row = self::get($vrroomid, $userid);
+        if (!$row || !self::may_manage($cm, $context, $userid)) {
+            throw new \moodle_exception('overridenotfound', 'mod_vrroom');
+        }
+        self::delete($vrroomid, $userid);
+        \mod_vrroom\event\user_override_deleted::create([
+            'objectid' => $row->id,
+            'context' => $context,
+            'relateduserid' => $userid,
+            'other' => ['vrroomid' => $vrroomid, 'timepressure' => 0],
+        ])->trigger();
+    }
+
+    /**
      * A student's time pressure at an activity, per cent: their override, else the activity's.
      *
      * @param \stdClass $vrroom The activity row (id, timepressure).

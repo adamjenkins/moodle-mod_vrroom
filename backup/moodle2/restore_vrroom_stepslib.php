@@ -417,8 +417,10 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
         $data->usermodified = (int)$this->get_mappingid('user', (int)($data->usermodified ?? 0), 0);
         $data->timepressure = \mod_vrroom\local\attempt\mechanics::clean_timepressure($data->timepressure ?? null);
         $data->timemodified = (int)($data->timemodified ?? 0);
+        $oldid = (int)($data->id ?? 0);
         unset($data->id);
-        $DB->insert_record('vrroom_overrides', $data);
+        // Mapped, so the override events in the restored logs point at the restored row.
+        $this->set_mapping('vrroom_override', $oldid, $DB->insert_record('vrroom_overrides', $data));
     }
 
     /**

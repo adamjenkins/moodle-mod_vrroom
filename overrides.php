@@ -45,16 +45,15 @@ $PAGE->set_title(get_string('overrides', 'mod_vrroom'));
 $PAGE->set_heading(format_string($PAGE->course->fullname));
 $PAGE->activityheader->disable();
 
-// The activity's students: whoever may make an attempt at it here.
-$students = [];
-foreach (get_enrolled_users($context, 'mod/vrroom:attempt', 0, 'u.*', 'u.lastname, u.firstname', 0, 0, true) as $user) {
-    $students[(int)$user->id] = fullname($user);
-}
+// The activity's students this teacher may give an override (their own groups' only, in separate groups mode).
+$students = overrides::students($cm, $context);
 
 if ($action === 'delete' && $userid) {
-    $override = overrides::get((int)$vrroom->id, $userid) ?? throw new moodle_exception('overridenotfound', 'mod_vrroom');
+    if (!overrides::get((int)$vrroom->id, $userid) || !overrides::may_manage($cm, $context, $userid)) {
+        throw new moodle_exception('overridenotfound', 'mod_vrroom');
+    }
     if (optional_param('confirm', 0, PARAM_BOOL) && confirm_sesskey()) {
-        overrides::delete((int)$vrroom->id, $userid);
+        overrides::remove($cm, $context, $userid);
         redirect($url, get_string('overridedeleted', 'mod_vrroom'), null, \core\output\notification::NOTIFY_SUCCESS);
     }
     echo $OUTPUT->header();
@@ -73,7 +72,7 @@ if ($action === 'edit') {
     // students, chosen in the form (posted as userid, which therefore never says which override is being edited).
     $edit = optional_param('edit', 0, PARAM_INT);
     $override = $edit ? overrides::get((int)$vrroom->id, $edit) : null;
-    if ($edit && !$override) {
+    if ($edit && (!$override || !overrides::may_manage($cm, $context, $edit))) {
         throw new moodle_exception('overridenotfound', 'mod_vrroom');
     }
     $form = new user_override(
@@ -86,7 +85,8 @@ if ($action === 'edit') {
         redirect($url);
     }
     if ($data = $form->get_data()) {
-        overrides::set((int)$vrroom->id, $edit ?: (int)$data->userid, $data->timepressure);
+        // Refused (thrown) unless the student is one of this teacher's here, whatever the form's list held.
+        overrides::save($cm, $context, $edit ?: (int)$data->userid, $data->timepressure);
         redirect($url, get_string('overridesaved', 'mod_vrroom'), null, \core\output\notification::NOTIFY_SUCCESS);
     }
     echo $OUTPUT->header();
@@ -96,7 +96,11 @@ if ($action === 'edit') {
     exit;
 }
 
-$rows = array_values(overrides::get_all((int)$vrroom->id));
+// Only the overrides this teacher may manage (in separate groups mode, their own groups' students').
+$rows = array_values(array_filter(
+    overrides::get_all((int)$vrroom->id),
+    fn($row) => overrides::may_manage($cm, $context, (int)$row->userid)
+));
 $labels = mechanics::timepressure_options();
 $name = function (int $userid) use ($students): string {
     return $students[$userid] ?? get_string('overridenotenrolled', 'mod_vrroom');
