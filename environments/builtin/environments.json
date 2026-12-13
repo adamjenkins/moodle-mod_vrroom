@@ -12141,6 +12141,44 @@
           19.0
         ]
       },
+      "anchors": [
+        {
+          "position": [
+            0.0,
+            2.0,
+            18.0
+          ],
+          "yaw": 180,
+          "name": "june_solstice"
+        },
+        {
+          "position": [
+            18.0,
+            2.0,
+            0.0
+          ],
+          "yaw": -90,
+          "name": "september_equinox"
+        },
+        {
+          "position": [
+            0.0,
+            2.0,
+            -18.0
+          ],
+          "yaw": 0,
+          "name": "december_solstice"
+        },
+        {
+          "position": [
+            -18.0,
+            2.0,
+            0.0
+          ],
+          "yaw": 90,
+          "name": "march_equinox"
+        }
+      ],
       "movement": "fly",
       "keepout": [
         {
