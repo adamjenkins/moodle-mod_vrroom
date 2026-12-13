@@ -250,6 +250,28 @@ export const insideEventId = (itemid) => `${String(itemid).slice(0, ID_LENGTH - 
  * @returns {boolean}
  */
 /**
+ * A simulation's opening record once its module is here: a module with an opening(start, values) hook takes the
+ * teacher's opens_with.sim (the keys that are not its parameters too, such as the orrery's year and hour) and returns
+ * the accumulators and values to open at; the same in every browser, so a live room's opening records agree.
+ *
+ * @param {Object} module The sim module.
+ * @param {Object} opens The item's opens_with.
+ * @param {Object|null} sim The opening record's sim {s, acc, values}.
+ * @returns {Object|null} The sim to open with.
+ */
+export const openingSim = (module, opens, sim) => {
+    const start = opens && opens.sim && typeof opens.sim === 'object' ? opens.sim : {};
+    if (!sim || !module || typeof module.opening !== 'function') {
+        return sim;
+    }
+    const done = module.opening(start, sim.values.slice());
+    if (!done || !Array.isArray(done.acc) || !Array.isArray(done.values)) {
+        return sim;
+    }
+    return {s: sim.s, acc: done.acc.map((v) => Math.round(v * SIM_ROUND) / SIM_ROUND), values: done.values};
+};
+
+/**
  * The clock's rate when an exhibit opens: a simulation runs unless the teacher opens it paused; an animation stays
  * still unless the teacher opens it playing.
  *
@@ -458,6 +480,10 @@ export const createExhibits = (THREE, env) => {
             const parent = x.ex.builtin ? x.model : (x.model.parent || x.group);
             x.sim = {module: module, parent: parent,
                 run: module.create(THREE, {box: sim.box, seed: module.hashSeed(x.id), parent: parent})};
+            // The untouched opening record takes the module's opening moment (openingSim()).
+            if (x.record && x.record.n === 0 && x.record.from === '' && x.record.sim) {
+                x.record.sim = openingSim(module, x.item.opens_with || {}, x.record.sim);
+            }
             x.simdrawn = '';
             apply(x);
         }, (e) => {

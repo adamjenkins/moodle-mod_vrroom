@@ -44,9 +44,10 @@ final class sim_test extends \advanced_testcase {
         $this->assertContains('orrery', registry::names());
         $module = registry::get('orrery');
         $this->assertInstanceOf(sim::class, $module);
-        $ids = ['day', 'view', 'moon', 'latitude', 'heat', 'longitude', 'follow', 'yearspin', 'pinlock'];
+        $ids = ['day', 'view', 'moon', 'latitude', 'heat', 'longitude', 'follow', 'yearspin', 'pinlock', 'shadows'];
         $this->assertSame($ids, array_column($module->params(), 'id'));
-        $js = file_get_contents(__DIR__ . '/../amd/src/sim.js');
+        // The list as sim.js writes it, however it is wrapped.
+        $js = preg_replace('/\[\s+/', '[', preg_replace('/,\s+/', ', ', file_get_contents(__DIR__ . '/../amd/src/sim.js')));
         $this->assertStringContainsString("export const PARAMS = ['" . implode("', '", $ids) . "'];", $js);
         $this->assertSame('ideal', $module->kind());
         $described = registry::describe(['module' => 'orrery', 'version' => 1, 'box' => null]);
@@ -64,7 +65,7 @@ final class sim_test extends \advanced_testcase {
         // The panel shows the heat map first, then the view, the follow views and the Moon, the sliders last.
         $byorder = array_column($described['params'], 'order', 'id');
         asort($byorder);
-        $panel = ['heat', 'view', 'yearspin', 'follow', 'pinlock', 'moon', 'day', 'latitude', 'longitude'];
+        $panel = ['heat', 'view', 'yearspin', 'follow', 'pinlock', 'moon', 'shadows', 'day', 'latitude', 'longitude'];
         $this->assertSame($panel, array_keys($byorder));
         // Under the follow views, shown only while looking from the pin: lock the view to the sky (first) or the Earth.
         $this->assertSame(['Lock to the sky', 'Lock to the Earth'], array_column($params['pinlock']['choices'], 'title'));
@@ -78,9 +79,14 @@ final class sim_test extends \advanced_testcase {
         $this->assertSame([[0.0], [1.0, 2.0], [3.0, 4.0, 5.0]], array_column($params['follow']['rows'], 'values'));
         $this->assertSame('Look from', $params['follow']['rows'][2]['title']);
         $this->assertArrayNotHasKey('rows', $params['heat']);
-        // "Now" in the play row, "Next lunar eclipse" under the controls (sim.js act()).
+        // The actions: "Now" in the play row, the next lunar and solar eclipses under the controls (sim.js act()).
         $this->assertSame([['id' => 'now', 'title' => 'Now', 'place' => 'time'],
-            ['id' => 'nexteclipse', 'title' => 'Next lunar eclipse', 'place' => 'sim']], $described['actions']);
+            ['id' => 'nexteclipse', 'title' => 'Next lunar eclipse', 'place' => 'sim'],
+            ['id' => 'nextsolar', 'title' => 'Next solar eclipse', 'place' => 'sim']], $described['actions']);
+        $this->assertSame('Solar eclipse at the pin', array_column($described['outputs'], 'title', 'id')['solar']);
+        // Shadow lines are shown unless the activity opens with them hidden.
+        $this->assertSame(['Hidden', 'Shown'], array_column($params['shadows']['choices'], 'title'));
+        $this->assertEquals(1, $params['shadows']['default']);
         $this->assertSame('Lunar eclipse', array_column($described['outputs'], 'title', 'id')['eclipse']);
         // The particles module (no choices) still describes as it did, with local false.
         $gas = registry::describe(['module' => 'particles', 'version' => 1, 'box' => null]);
@@ -99,7 +105,7 @@ final class sim_test extends \advanced_testcase {
         $this->assertSame('The Sun, the Earth and the Moon', $ex['title']);
         $this->assertTrue($ex['sim']['available']);
         $outputs = ['date', 'time', 'seasonnorth', 'seasonsouth', 'distance', 'noonheight', 'daylight', 'insolation', 'sunnow',
-            'moonage', 'eclipse'];
+            'moonage', 'eclipse', 'solar'];
         $this->assertSame($outputs, array_column($ex['readouts'], 'output'));
         $this->assertSame('Season, northern hemisphere', $ex['readouts'][2]['title']);
         $this->assertSame(exhibit_view::SIM_LOOP, $ex['time']['loop']);

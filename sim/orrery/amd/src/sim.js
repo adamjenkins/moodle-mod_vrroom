@@ -50,7 +50,8 @@
  */
 
 /** @var {string[]} The parameters, in the record's order (classes/sim.php params()). */
-export const PARAMS = ['day', 'view', 'moon', 'latitude', 'heat', 'longitude', 'follow', 'yearspin', 'pinlock'];
+export const PARAMS = ['day', 'view', 'moon', 'latitude', 'heat', 'longitude', 'follow', 'yearspin', 'pinlock',
+    'shadows'];
 
 /**
  * @var {number[]} The follow views (each person's own): free flight, ride with the Earth, ride with the Moon, from
@@ -127,6 +128,15 @@ export const EPOCH_DAYS = 9496.5;
 
 /** @var {Object} Sizes (m) in the room: not to scale (the activity's description says so). */
 export const SIZES = {sun: 1.0, earth: 0.5, orbit: 14, moon: 0.135, moonOrbit: 2.5};
+
+/** @var {number} Seconds the shadow lines take to fade in as an eclipse begins, and out as it ends. */
+export const SHADOW_FADE = 1;
+
+/**
+ * @var {number} How much the Sun's and the Moon's discs are magnified in the view from the pin during a solar eclipse
+ * (both alike, and their distance apart): at their true half a degree they would be a few pixels across.
+ */
+export const ECLIPSE_ZOOM = 16;
 
 /** @var {number} How far the Sun's glow and corona reach (Sun radii): past the Moon's disc as the walking eye sees it. */
 export const CORONA = 3;
@@ -218,7 +228,7 @@ export const clampValues = (values) => {
     return [clamp(Math.round(v(0, 1)), 1, 365), clamp(Math.round(v(1, 0)), 0, 2), v(2, 1) >= 0.5 ? 1 : 0,
         clamp(v(3, PIN[0]), -90, 90), clamp(Math.round(v(4, 2)), 0, 2), clamp(v(5, PIN[1]), -180, 180),
         clamp(Math.round(v(6, FOLLOW.rideEarth)), 0, 5),
-        clamp(Math.round(v(7, 0)), 0, 2), clamp(Math.round(v(8, PINLOCK.sky)), 0, 1)];
+        clamp(Math.round(v(7, 0)), 0, 2), clamp(Math.round(v(8, PINLOCK.sky)), 0, 1), v(9, 1) >= 0.5 ? 1 : 0];
 };
 
 /**
@@ -972,9 +982,236 @@ export const nextLunarEclipse = (d, way = 1) => {
     let here = lunarGap(d + step);
     for (let t = d + step; Math.abs(t - d) < 1100; t += step) {
         const after = lunarGap(t + step);
-        if (here <= before && here <= after && here < 0.05) {
+        if (here <= before && here <= after && here < 0.12) {
             const e = lunarEclipseNear(t);
             if (e && (way < 0 ? e.contacts.P1 < d : e.contacts.P1 > d)) {
+                return e;
+            }
+        }
+        before = here;
+        here = after;
+    }
+    return null;
+};
+
+/**
+ * The Earth's shadow across the Moon's way, looking out from the Earth's centre along it (north the ecliptic's, x to
+ * the west as the sky is seen from the Earth): the Moon's offset from the shadow's centre and the true sizes, radians.
+ *
+ * @param {number} d Days after 1 January 2026 00:00 UTC.
+ * @returns {Object} {moon: [x, y], beyond (the Moon on the far side of the Earth from the Sun), radius (the Moon's),
+ *     umbra, penumbra, kind (LUNAR)}
+ */
+export const earthShadowAt = (d) => {
+    const e = earthAt(orbitAt(d));
+    const r = Math.hypot(...e);
+    const a = e.map((c) => c / r);
+    const el = Math.hypot(a[0], a[2]);
+    const east = [a[2] / el, 0, -a[0] / el];
+    const m = moonAt(d);
+    const sizes = shadowSizes(d);
+    return {moon: [-(m[0] * east[0] + m[2] * east[2]), m[1]], beyond: m[0] * a[0] + m[1] * a[1] + m[2] * a[2] > 0,
+        radius: sizes.moon, umbra: sizes.umbra, penumbra: sizes.penumbra, kind: lunarEclipseAt(d).kind};
+};
+
+/** @var {Object} True sizes (km): the Earth's equatorial radius, the Sun's and the Moon's radii, the astronomical unit. */
+export const KM = {earth: 6378.14, sun: 696000, moon: 1737.4, au: 149597870.7};
+
+/** @var {Object} The kinds of solar eclipse: at a place (none, partial, annular, total) and over the Earth (hybrid too). */
+export const SOLAR = {none: 0, partial: 1, annular: 2, total: 3, hybrid: 4};
+
+/**
+ * The Sun and the Moon from the Earth's centre on day d (km, in the room's frame).
+ *
+ * @param {number} d Days after 1 January 2026 00:00 UTC.
+ * @returns {Object} {sun: [x, y, z], moon: [x, y, z]}
+ */
+export const bodiesAt = (d) => {
+    const orbit = orbitAt(d);
+    const e = earthAt(orbit);
+    const r = Math.hypot(...e);
+    const m = moonAt(d);
+    const dm = moonPlace(d).distance;
+    return {sun: e.map((c) => -c / r * orbit.distance * KM.au), moon: m.map((c) => c * dm)};
+};
+
+const dot = (p, q) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
+const minus = (p, q) => [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
+const unitOf = (p) => {
+    const k = Math.hypot(...p);
+    return p.map((c) => c / k);
+};
+
+/**
+ * The Moon's shadow at the Earth (the Besselian elements' geometry): its axis (from the Sun through the Moon), where the
+ * axis passes the Earth's centre (gamma, in Earth radii; the offset), the penumbra's and the umbra's radii in the plane
+ * across the axis through the Earth's centre (l1, and l2: below 0 where the umbra still reaches there), the Moon's height
+ * above that plane and the umbra's length from the Moon (km).
+ *
+ * @param {number} d Days after 1 January 2026 00:00 UTC.
+ * @returns {Object} {axis, offset: [x, y, z] (km), gamma, l1, l2, height, umbraLength, touches (the penumbra reaches the
+ *     Earth)}
+ */
+export const moonShadowAt = (d) => {
+    const {sun, moon} = bodiesAt(d);
+    const axis = unitOf(minus(moon, sun));
+    const along = dot(moon, axis);
+    const offset = moon.map((c, i) => c - along * axis[i]);
+    const apart = Math.hypot(...minus(moon, sun));
+    const f1 = Math.asin((KM.sun + KM.moon) / apart);
+    const f2 = Math.asin((KM.sun - KM.moon) / apart);
+    const height = -along;
+    const l1 = height * Math.tan(f1) + KM.moon / Math.cos(f1);
+    const l2 = height * Math.tan(f2) - KM.moon / Math.cos(f2);
+    const gamma = Math.hypot(...offset) / KM.earth;
+    return {axis: axis, offset: offset, gamma: gamma, l1: l1, l2: l2, height: height, umbraLength: KM.moon / Math.sin(f2),
+        touches: height > 0 && gamma * KM.earth < KM.earth + l1};
+};
+
+/**
+ * A place's latitude and longitude from its direction from the Earth's centre in the room (the Earth a sphere).
+ *
+ * @param {number[]} p The direction (any length).
+ * @param {number} d Days after 1 January 2026 00:00 UTC.
+ * @returns {number[]} [latitude, longitude], degrees (east positive)
+ */
+export const placeOf = (p, d) => {
+    const [x, y, z] = earthBasis(d);
+    const u = unitOf(p);
+    return [Math.asin(clamp(dot(u, y), -1, 1)) / RAD, Math.atan2(-dot(u, z), dot(u, x)) / RAD];
+};
+
+/**
+ * A solar eclipse as seen from a place: the Sun's and the Moon's discs from there (topocentric), how far apart, and
+ * what kind of eclipse that is while the Sun is up. The magnitude is the share of the Sun's diameter covered, or, while
+ * total or annular, the Moon's diameter over the Sun's (NASA's definitions).
+ *
+ * @param {number} d Days after 1 January 2026 00:00 UTC.
+ * @param {number} latitude Degrees.
+ * @param {number} longitude Degrees east.
+ * @returns {Object} {kind (SOLAR, never hybrid), magnitude, up (the Sun above the horizon), sunRadius, moonRadius,
+ *     apart (radians), sun and moon (unit directions from the place, in the room)}
+ */
+export const solarAt = (d, latitude, longitude) => {
+    const {sun, moon} = bodiesAt(d);
+    const n = surfacePoint(latitude, longitude, d);
+    const place = n.map((c) => c * KM.earth);
+    const toSun = minus(sun, place);
+    const toMoon = minus(moon, place);
+    const sunRadius = Math.asin(KM.sun / Math.hypot(...toSun));
+    const moonRadius = Math.asin(KM.moon / Math.hypot(...toMoon));
+    const s = unitOf(toSun);
+    const m = unitOf(toMoon);
+    const apart = Math.acos(clamp(dot(s, m), -1, 1));
+    const up = dot(s, n) > 0;
+    const magnitude = (sunRadius + moonRadius - apart) / (2 * sunRadius);
+    let kind = SOLAR.none;
+    if (up && magnitude > 0) {
+        kind = SOLAR.partial;
+        if (apart < Math.abs(moonRadius - sunRadius)) {
+            kind = moonRadius > sunRadius ? SOLAR.total : SOLAR.annular;
+        }
+    }
+    return {kind: kind, magnitude: kind >= SOLAR.annular ? moonRadius / sunRadius : magnitude, up: up,
+        sunRadius: sunRadius, moonRadius: moonRadius, apart: apart, sun: s, moon: m};
+};
+
+/**
+ * Whether the view from the pin shows a solar eclipse: the Sun up there and the Moon within three times their radii
+ * together of it (the view then faces the Sun and draws their true discs).
+ *
+ * @param {number} d Days after 1 January 2026 00:00 UTC.
+ * @param {number} latitude Degrees.
+ * @param {number} longitude Degrees east.
+ * @returns {Object|null} solarAt()'s, or null
+ */
+export const eclipseInView = (d, latitude, longitude) => {
+    const at = solarAt(d, latitude, longitude);
+    return at.up && at.apart < (at.sunRadius + at.moonRadius) * 3 ? at : null;
+};
+
+/**
+ * Where the shadow's axis meets the Earth (the side facing the Sun), or, when it misses, the place nearest it, and
+ * whether the umbra reaches the ground there (total) or not (annular).
+ *
+ * @param {number} d Days after 1 January 2026 00:00 UTC.
+ * @returns {Object} {point (a unit direction from the Earth's centre), central (the axis meets the Earth), total}
+ */
+export const shadowPoint = (d) => {
+    const s = moonShadowAt(d);
+    const off = s.offset.map((c) => c / KM.earth);
+    const g = Math.min(s.gamma, 1);
+    const point = s.gamma < 1 ? off.map((c, i) => c - Math.sqrt(1 - g * g) * s.axis[i]) : unitOf(off);
+    // From the Moon along the axis to the ground there (km).
+    const reach = s.height + dot(point, s.axis) * KM.earth;
+    return {point: point, central: s.gamma < 1, total: s.umbraLength > reach};
+};
+
+/**
+ * The solar eclipse at the new Moon nearest a day (within 1.5 days), if any: its greatest moment (the shadow's axis
+ * nearest the Earth's centre), its kind over the Earth and the place of greatest eclipse (NASA's definitions).
+ *
+ * @param {number} d Days after 1 January 2026 00:00 UTC, near a new Moon.
+ * @returns {Object|null} {greatest, kind (SOLAR), gamma, latitude, longitude, at (solarAt() there)}
+ */
+export const solarEclipseNear = (d) => {
+    let lo = d - 1.5;
+    let hi = d + 1.5;
+    const gammaAt = (t) => {
+        const s = moonShadowAt(t);
+        return s.height > 0 ? s.gamma : 99;
+    };
+    for (let i = 0; i < 70; i++) {
+        const a = lo + (hi - lo) / 3;
+        const b = hi - (hi - lo) / 3;
+        if (gammaAt(a) < gammaAt(b)) {
+            hi = b;
+        } else {
+            lo = a;
+        }
+    }
+    const greatest = (lo + hi) / 2;
+    const s = moonShadowAt(greatest);
+    if (!s.touches) {
+        return null;
+    }
+    const here = shadowPoint(greatest);
+    const [latitude, longitude] = placeOf(here.point, greatest);
+    let kind = SOLAR.partial;
+    if (here.central || s.gamma * KM.earth < KM.earth + Math.abs(s.l2)) {
+        kind = here.total ? SOLAR.total : SOLAR.annular;
+        // Hybrid: total somewhere along the central track and annular somewhere else (each minute it crosses the Earth).
+        let total = false;
+        let annular = false;
+        for (let t = greatest - 0.15; t <= greatest + 0.15; t += 1 / 1440) {
+            const p = shadowPoint(t);
+            if (p.central) {
+                total = total || p.total;
+                annular = annular || !p.total;
+            }
+        }
+        if (total && annular) {
+            kind = SOLAR.hybrid;
+        }
+    }
+    return {greatest: greatest, kind: kind, gamma: s.gamma, latitude: latitude, longitude: longitude,
+        at: solarAt(greatest, latitude, longitude)};
+};
+
+/**
+ * The next solar eclipse after a day (its greatest moment after it).
+ *
+ * @param {number} d Days after 1 January 2026 00:00 UTC.
+ * @returns {Object|null} solarEclipseNear()'s, or null within three years
+ */
+export const nextSolarEclipse = (d) => {
+    let before = solarGap(d);
+    let here = solarGap(d + 0.5);
+    for (let t = d + 0.5; t - d < 1100; t += 0.5) {
+        const after = solarGap(t + 0.5);
+        if (here <= before && here <= after && here < 0.12) {
+            const e = solarEclipseNear(t);
+            if (e && e.greatest > d) {
                 return e;
             }
         }
@@ -1012,8 +1249,9 @@ export const ECLIPSE_LEAD = 1 / 24;
 
 /**
  * The panel's actions (sim.php actions()): "now" goes to this moment (the device's clock, UTC), all else as it
- * was; "nexteclipse" goes to an hour before the next lunar eclipse begins, in the
- * day view (its six hours then pass in half a minute at 1×), with the Moon shown.
+ * was; "nexteclipse" goes to an hour before the next lunar eclipse begins, in the day view (its six hours then pass in
+ * half a minute at 1×), with the Moon and the shadow lines shown; "nextsolar" goes to the next solar eclipse's greatest
+ * moment with the pin at the place of greatest eclipse, in the view from the pin (the day view, the Moon shown).
  *
  * @param {string} id The action.
  * @param {number[]} acc The accumulators now.
@@ -1024,6 +1262,20 @@ export const ECLIPSE_LEAD = 1 / 24;
 export const act = (id, acc, values, now = Date.now()) => {
     if (id === 'now') {
         return goTo(dayOfClock(now), values);
+    }
+    if (id === 'nextsolar') {
+        const e = nextSolarEclipse(dayOf(acc, values) + 0.01);
+        if (!e) {
+            return null;
+        }
+        const to = goTo(e.greatest, values);
+        to.values[1] = VIEW.day;
+        to.values[2] = 1;
+        to.values[3] = Math.round(e.latitude * 10) / 10;
+        to.values[5] = Math.round(e.longitude * 10) / 10;
+        to.values[6] = FOLLOW.pin;
+        to.values[9] = 1;
+        return to;
     }
     if (id !== 'nexteclipse') {
         return null;
@@ -1036,7 +1288,30 @@ export const act = (id, acc, values, now = Date.now()) => {
     const to = goTo(e.contacts.P1 - ECLIPSE_LEAD, values);
     to.values[1] = VIEW.day;
     to.values[2] = 1;
+    to.values[9] = 1;
     return to;
+};
+
+/**
+ * The opening moment a teacher chose (exhibit.js openingSim()): opens_with.sim's year (1800 to 2200) and hour (UTC, 0
+ * to 24, decimals for minutes) with its day (the date parameter: the day of that year), so a room can open on 12
+ * August 2026 at 17:45 UTC, or on 22 July 2028 in Sydney with the latitude, longitude and follow values beside them.
+ *
+ * @param {Object} start opens_with.sim
+ * @param {number[]} values The opening values (the teacher's parameters already in them).
+ * @returns {Object|null} {acc, values}, or null when neither year nor hour is given
+ */
+export const opening = (start, values) => {
+    const year = Number(start.year);
+    const hour = Number(start.hour);
+    if (!Number.isFinite(year) && !Number.isFinite(hour)) {
+        return null;
+    }
+    const y = Number.isFinite(year) ? clamp(Math.round(year), 1800, 2200) : 2026;
+    const v = clampValues(values);
+    const t = (Date.UTC(y, 0, 1) - Date.UTC(2026, 0, 1)) / 86400000 + v[0] - 1
+        + (Number.isFinite(hour) ? clamp(hour, 0, 24) : 0) / 24;
+    return goTo(Math.min(DATE_RANGE[1], Math.max(DATE_RANGE[0], t)), v);
 };
 
 /**
@@ -1137,6 +1412,7 @@ export const readings = (acc, values, hold = 0) => {
  *   carried and the head turns freely).
  * - from the Sun: on the line from the Sun, 4 m short of the Earth with the Sun behind, looking at its lit face
  *   (near enough to see the map, the tilt and the day's edge; from the Sun itself the Earth would be a dot).
+ * - from the pin during a solar eclipse there (eclipseInView()): at the pin, facing the Sun however high it is.
  * - from the pin: eyes 5 cm over the ground 9 cm from the pin's stick, behind it and 40° to one side, facing the
  *   Sun while it is up (else the Moon), looking across the stick and its shadow to the Sun while it is below 45° (and
  *   the Moon when it is up near it), with the ground's own vertical as up so the horizon is level; when neither is
@@ -1210,6 +1486,11 @@ export const viewpointAt = (acc, values, hold = 0) => {
         const side = Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
         const skyUp = unit(side.map((c, i) => c - height(side) * n[i]));
         return {kind: FOLLOW.pin, position: position, look: add(position, n, 1), up: skyUp, body: body};
+    }
+    // A solar eclipse there: face the Sun, however high it is (its true disc and the Moon's are drawn there).
+    if (sunUp && eclipseInView(d, v[3], v[5])) {
+        const eyes = add(pin, n, PIN_EYES);
+        return {kind: FOLLOW.pin, position: eyes, look: add(eyes, toward(eyes, [0, 0, 0]), 1), up: n.slice(), body: body};
     }
     let level = faced.map((c, i) => c - height(faced) * n[i]);
     level = Math.hypot(...level) > 1e-9 ? unit(level) : unit([-n[1], n[0], 0]);
@@ -1580,6 +1861,179 @@ export const create = (THREE, options) => {
         ring.updateMatrixWorld(true);
     };
     holder.add(ring);
+    // Shadow lines ("Shadow lines" shown), only while an eclipse is happening, fading in and out over SHADOW_FADE
+    // seconds: the Earth's umbra and penumbra from the Earth through the Moon (a lunar eclipse), the Moon's onto the Earth
+    // (a solar one). The drawn Moon is about twelve times too big for its distance, so the lines are drawn true to the
+    // drawn bodies' sizes, not to the drawn distances: the umbra and penumbra at the Moon are NASA's sizes against the
+    // drawn Moon, the Moon's offset from the shadow's centre is its true one at that scale, and the Moon's umbra ends
+    // above the ground (annular) or below it (total) where it truly does. Each is a light translucent cone with two faint
+    // lines along its outline as the viewer sees it.
+    const shadowGroup = new THREE.Group();
+    shadowGroup.name = 'vrroomsim-orrery-shadowlines';
+    shadowGroup.visible = false;
+    holder.add(shadowGroup);
+    const SEGMENTS = 48;
+    const shades = {};
+    const shade = (name, colour, fill, line) => {
+        const geometry = keep(new THREE.BufferGeometry());
+        geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array((SEGMENTS + 1) * 2 * 3), 3));
+        const index = [];
+        for (let i = 0; i < SEGMENTS; i++) {
+            const a = i * 2;
+            index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+        }
+        geometry.setIndex(index);
+        const fillMaterial = keep(new THREE.MeshBasicMaterial({color: colour, transparent: true, opacity: fill,
+            depthWrite: false, side: THREE.DoubleSide}));
+        const mesh = new THREE.Mesh(geometry, fillMaterial);
+        mesh.name = `vrroomsim-orrery-${name}`;
+        mesh.raycast = () => null;
+        mesh.frustumCulled = false;
+        const edgeGeometry = keep(new THREE.BufferGeometry());
+        edgeGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(4 * 3), 3));
+        const lineMaterial = keep(new THREE.LineBasicMaterial({color: colour, transparent: true, opacity: line,
+            depthWrite: false}));
+        const edges = new THREE.LineSegments(edgeGeometry, lineMaterial);
+        edges.name = `vrroomsim-orrery-${name}-lines`;
+        edges.raycast = () => null;
+        edges.frustumCulled = false;
+        const part = {mesh, edges, fillMaterial, lineMaterial, fill, line, a: new THREE.Vector3(), b: new THREE.Vector3(),
+            ra: 0, rb: 0, on: false};
+        // The outline as this viewer sees it: the two lines along the cone in the plane across the view.
+        const eye = new THREE.Vector3();
+        const inverse = new THREE.Matrix4();
+        edges.onBeforeRender = (renderer, scene, camera) => {
+            const xr = renderer.xr && renderer.xr.isPresenting ? renderer.xr.getCamera() : null;
+            (xr || camera).getWorldPosition(eye);
+            eye.applyMatrix4(inverse.copy(holder.matrixWorld).invert());
+            const along = part.b.clone().sub(part.a);
+            const mid = part.a.clone().add(part.b).multiplyScalar(0.5);
+            const across = new THREE.Vector3().crossVectors(along, eye.sub(mid));
+            if (across.lengthSq() < 1e-12) {
+                return;
+            }
+            across.normalize();
+            const p = edgeGeometry.attributes.position;
+            p.setXYZ(0, part.a.x + across.x * part.ra, part.a.y + across.y * part.ra, part.a.z + across.z * part.ra);
+            p.setXYZ(1, part.b.x + across.x * part.rb, part.b.y + across.y * part.rb, part.b.z + across.z * part.rb);
+            p.setXYZ(2, part.a.x - across.x * part.ra, part.a.y - across.y * part.ra, part.a.z - across.z * part.ra);
+            p.setXYZ(3, part.b.x - across.x * part.rb, part.b.y - across.y * part.rb, part.b.z - across.z * part.rb);
+            p.needsUpdate = true;
+        };
+        shadowGroup.add(mesh, edges);
+        shades[name] = part;
+        return part;
+    };
+    shade('earthpenumbra', 0x9fb0d6, 0.07, 0.45);
+    shade('earthumbra', 0x4a5a86, 0.16, 0.7);
+    shade('moonpenumbra', 0x9fb0d6, 0.07, 0.45);
+    shade('moonumbra', 0x4a5a86, 0.2, 0.75);
+    shade('moonantumbra', 0xc9a66b, 0.12, 0.6);
+    /**
+     * Shape a shadow cone from a (radius ra) to b (radius rb), in the exhibit's frame.
+     *
+     * @param {Object} part shade()'s
+     * @param {THREE.Vector3} a One end.
+     * @param {number} ra Its radius.
+     * @param {THREE.Vector3} b The other end.
+     * @param {number} rb Its radius.
+     */
+    const shapeShade = (part, a, ra, b, rb) => {
+        part.a.copy(a);
+        part.b.copy(b);
+        part.ra = Math.max(0, ra);
+        part.rb = Math.max(0, rb);
+        part.on = true;
+        const along = b.clone().sub(a).normalize();
+        const u = new THREE.Vector3(along.y, -along.x, 0);
+        if (u.lengthSq() < 1e-6) {
+            u.set(0, along.z, -along.y);
+        }
+        u.normalize();
+        const w = new THREE.Vector3().crossVectors(along, u);
+        const p = part.mesh.geometry.attributes.position;
+        for (let i = 0; i <= SEGMENTS; i++) {
+            const t = i / SEGMENTS * 2 * Math.PI;
+            const c = Math.cos(t);
+            const s = Math.sin(t);
+            p.setXYZ(i * 2, a.x + (u.x * c + w.x * s) * part.ra, a.y + (u.y * c + w.y * s) * part.ra,
+                a.z + (u.z * c + w.z * s) * part.ra);
+            p.setXYZ(i * 2 + 1, b.x + (u.x * c + w.x * s) * part.rb, b.y + (u.y * c + w.y * s) * part.rb,
+                b.z + (u.z * c + w.z * s) * part.rb);
+        }
+        p.needsUpdate = true;
+    };
+    let shadowFade = {lunar: 0, solar: 0};
+    let shadowAt = null;
+    // The solar eclipse seen from the pin (its view, the Sun up and the Moon near it): the Sun's and the Moon's discs at
+    // their true sizes and places from there, magnified ECLIPSE_ZOOM times alike, the drawn Sun and Moon (far too big,
+    // and seen from the wrong places for this) and the overlays hidden; the corona while it is total.
+    const eclipseSky = new THREE.Group();
+    eclipseSky.name = 'vrroomsim-orrery-eclipsesky';
+    eclipseSky.visible = false;
+    holder.add(eclipseSky);
+    const disc = (name, colour, order) => {
+        const mesh = new THREE.Mesh(keep(new THREE.CircleGeometry(1, 96)), keep(new THREE.MeshBasicMaterial({color: colour,
+            depthWrite: true})));
+        mesh.name = `vrroomsim-orrery-${name}`;
+        mesh.raycast = () => null;
+        mesh.frustumCulled = false;
+        mesh.renderOrder = order;
+        eclipseSky.add(mesh);
+        return mesh;
+    };
+    const skySun = disc('eclipsesun', 0xfff1c4, 5);
+    const skyMoon = disc('eclipsemoon', 0x16181d, 6);
+    let skyCorona = null;
+    if (typeof document !== 'undefined') {
+        const glow = document.createElement('canvas');
+        glow.width = 256;
+        glow.height = 256;
+        const g = glow.getContext('2d');
+        const halo = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+        halo.addColorStop(0, 'rgba(235, 240, 255, 0)');
+        halo.addColorStop(0.3, 'rgba(235, 240, 255, 0.85)');
+        halo.addColorStop(0.45, 'rgba(220, 230, 255, 0.35)');
+        halo.addColorStop(1, 'rgba(200, 215, 255, 0)');
+        g.fillStyle = halo;
+        g.fillRect(0, 0, 256, 256);
+        const map = keep(new THREE.CanvasTexture(glow));
+        map.colorSpace = THREE.SRGBColorSpace;
+        skyCorona = new THREE.Mesh(keep(new THREE.PlaneGeometry(1, 1)), keep(new THREE.MeshBasicMaterial({map: map,
+            transparent: true, depthWrite: false, blending: THREE.AdditiveBlending})));
+        skyCorona.name = 'vrroomsim-orrery-eclipsecorona';
+        skyCorona.raycast = () => null;
+        skyCorona.frustumCulled = false;
+        skyCorona.renderOrder = 7;
+        eclipseSky.add(skyCorona);
+    }
+    // Set by draw(): the Moon's offset from the Sun in the world (radians each way) and the true radii.
+    const skyState = {offset: new THREE.Vector3(), sun: 0, moon: 0, total: false};
+    const discEye = new THREE.Vector3();
+    const discSunAt = new THREE.Vector3();
+    skySun.onBeforeRender = (renderer, scene, camera) => {
+        const xr = renderer.xr && renderer.xr.isPresenting ? renderer.xr.getCamera() : null;
+        (xr || camera).getWorldPosition(discEye);
+        sun.getWorldPosition(discSunAt);
+        const toSun = discSunAt.clone().sub(discEye).normalize();
+        const far = SKY_DISTANCE * 0.9;
+        const toMoon = toSun.clone().addScaledVector(skyState.offset, ECLIPSE_ZOOM).normalize();
+        const place = (mesh, dir, distance, radius) => {
+            mesh.position.copy(discEye).addScaledVector(dir, distance);
+            mesh.parent.worldToLocal(mesh.position);
+            mesh.scale.setScalar(distance * Math.tan(radius * ECLIPSE_ZOOM));
+            mesh.lookAt(discEye);
+            mesh.updateMatrixWorld(true);
+        };
+        place(skySun, toSun, far, skyState.sun);
+        place(skyMoon, toMoon, far * 0.98, skyState.moon);
+        if (skyCorona) {
+            skyCorona.visible = skyState.total;
+            place(skyCorona, toSun, far * 1.01, skyState.sun * 4);
+            skyCorona.scale.multiplyScalar(2);
+        }
+        skySun.modelViewMatrix.multiplyMatrices(camera.matrixWorldInverse, skySun.matrixWorld);
+    };
     // Labels: each viewer's own copy faces their own eyes straight on and upright (no roll, even with a tilted head),
     // and grows with distance so it stays readable from across the room; nothing about it is sent.
     const eyes = new THREE.Vector3();
@@ -1598,7 +2052,8 @@ export const create = (THREE, options) => {
      * @param {THREE.Vector3} anchor Where it hangs, in the exhibit's frame.
      * @param {Object} place {lift: how far above the anchor its centre sits, in label heights (negative: below);
      *     clear: a radius (m) round the anchor to keep clear, putting the label beside it on the side away from away;
-     *     away: a point in the exhibit's frame (the Sun) the label keeps to the other side of}
+     *     away: a point in the exhibit's frame (the Sun) the label keeps to the other side of; avoid, avoidRadius: a mesh
+ *     (the Moon) and its radius the label must not cover on the screen}
      * @returns {Object|null} {mesh, canvas, texture}, null without a page.
      */
     // The sky's labels, and a rectangle's place on the screen (null when any corner is behind the eye).
@@ -1674,12 +2129,21 @@ export const create = (THREE, options) => {
                 // Each place's rectangle on the screen, against the sky's labels' (the date must not cover their names).
                 const view = xr || camera;
                 const blocked = {};
+                // What it must not cover on the screen besides the sky's labels (the Moon, from the date label).
+                let avoidBox = null;
+                if (place.avoid && place.avoid.visible) {
+                    const centre = place.avoid.getWorldPosition(new THREE.Vector3());
+                    const r = (place.avoidRadius || 0) * 1.2 * place.avoid.getWorldScale(new THREE.Vector3()).x;
+                    avoidBox = screenBox(view, [-1, 1].flatMap((i) => [-1, 1].map((j) => centre.clone()
+                        .addScaledVector(right, i * r).addScaledVector(viewUp, j * r))));
+                }
                 Object.keys(SIDE_PLACES).forEach((key) => {
                     const [ax, ay] = SIDE_PLACES[key];
                     const centre = world.clone().addScaledVector(right, ax * aside).addScaledVector(viewUp, ay * over);
                     const box = screenBox(view, [-1, 1].flatMap((i) => [-1, 1].map((j) => centre.clone()
                         .addScaledVector(right, i * width * scale / 2).addScaledVector(viewUp, j * height * scale / 2))));
-                    blocked[key] = !!box && skyLabels.some((other) => other.visible && overlaps(box, other.userData.box));
+                    blocked[key] = !!box && (skyLabels.some((other) => other.visible && overlaps(box, other.userData.box))
+                        || (avoidBox !== null && overlaps(box, avoidBox)));
                 });
                 side = labelSide(side, eyes.clone().sub(world).toArray(), awayAt.toArray(), viewUp.toArray(),
                     side.at === undefined ? 0 : now - side.at, blocked);
@@ -1724,7 +2188,7 @@ export const create = (THREE, options) => {
     // The label over the Earth: the date and each hemisphere's season.
     const labelAt = new THREE.Vector3();
     const earthLabel = makeLabel('vrroomsim-orrery-label', 2, [640, 160], labelAt,
-        {lift: 0.5, clear: SIZES.earth, away: new THREE.Vector3(0, 0, 0)});
+        {lift: 0.5, clear: SIZES.earth, away: new THREE.Vector3(0, 0, 0), avoid: moon, avoidRadius: SIZES.moon});
     const label = earthLabel ? earthLabel.mesh : null;
     const canvas = earthLabel ? earthLabel.canvas : null;
     const texture = earthLabel ? earthLabel.texture : null;
@@ -1782,7 +2246,8 @@ export const create = (THREE, options) => {
         polarisnote: 'The North Star: the Earth\'s axis points here', scp: 'South Celestial Pole',
         scpnote: 'The Earth\'s axis points here', crux: 'Southern Cross', pointers: 'The Pointers',
         event0: 'March equinox', event1: 'June solstice', event2: 'September equinox', event3: 'December solstice',
-        begins: '{$a} begins', eclipse0: 'None', eclipse1: 'Penumbral', eclipse2: 'Partial', eclipse3: 'Total'},
+        begins: '{$a} begins', eclipse0: 'None', eclipse1: 'Penumbral', eclipse2: 'Partial', eclipse3: 'Total',
+        solar0: 'None', solar1: 'Partial', solar2: 'Annular', solar3: 'Total'},
     options.strings || {});
     drawPolaris();
     drawSouthern();
@@ -1803,11 +2268,14 @@ export const create = (THREE, options) => {
     const dateText = (d) => (calendarYear(d).year === 2026 ? dateFormat : yearFormat)
         .format(new Date(Date.UTC(2026, 0, 1) + Math.floor(d) * 86400000));
     let drawnLabel = '';
+    // The solar eclipse at the pin: its kind and, while there is one, the share of the Sun's diameter covered.
+    const solarText = (at) => (at.kind === SOLAR.none ? words.solar0
+        : `${words[`solar${at.kind}`]} (${new Intl.NumberFormat(lang, {maximumFractionDigits: 3}).format(at.magnitude)})`);
     // The words in the user's language, when the page has Moodle's string loader (not in the node tests).
     if (!options.strings && typeof window !== 'undefined' && typeof window.require === 'function') {
         const keys = ['spring', 'summer', 'autumn', 'winter', 'north', 'south', 'yearnoon', 'yearmidnight', 'polaris',
             'polarisnote', 'scp', 'scpnote', 'crux', 'pointers', 'event0', 'event1', 'event2', 'event3', 'begins', 'eclipse0',
-            'eclipse1', 'eclipse2', 'eclipse3'];
+            'eclipse1', 'eclipse2', 'eclipse3', 'solar0', 'solar1', 'solar2', 'solar3'];
         window.require(['core/str'], (str) => {
             str.getStrings(keys.map((key) => ({key: `label_${key}`, component: 'vrroomsim_orrery'}))).then((list) => {
                 const more = {};
@@ -2027,6 +2495,94 @@ export const create = (THREE, options) => {
             moon.visible = v[2] === 1;
             ring.position.copy(moon.position);
             ring.visible = moon.visible && v[6] === FOLLOW.watchMoon;
+            // The shadow lines, faded in while an eclipse happens (and the Moon is shown).
+            const fadeClock = clock;
+            const fadeStep = shadowAt === null ? 1 : Math.min(0.1, Math.max(0, fadeClock - shadowAt)) / SHADOW_FADE;
+            shadowAt = fadeClock;
+            const lines = v[9] === 1 && moon.visible;
+            const solarShadow = moonShadowAt(d);
+            const want = {lunar: lines && lunarEclipseAt(d).kind > LUNAR.none ? 1 : 0, solar: lines && solarShadow.touches
+                ? 1 : 0};
+            shadowFade = {lunar: shadowFade.lunar + clamp(want.lunar - shadowFade.lunar, -fadeStep, fadeStep),
+                solar: shadowFade.solar + clamp(want.solar - shadowFade.solar, -fadeStep, fadeStep)};
+            Object.values(shades).forEach((part) => {
+                part.on = false;
+            });
+            const earthAtV = new THREE.Vector3(e[0], e[1], e[2]);
+            const out = earthAtV.clone().normalize();
+            if (shadowFade.lunar > 0) {
+                const sh = earthShadowAt(d);
+                const k = SIZES.moon / sh.radius;
+                const west = new THREE.Vector3(-out.z, 0, out.x).normalize();
+                const north = new THREE.Vector3(0, 1, 0);
+                // The shadow's centre where the Moon passes: the Moon's true offset from it, at the drawn Moon's scale.
+                const centre = moon.position.clone().addScaledVector(west, -sh.moon[0] * k)
+                    .addScaledVector(north, -sh.moon[1] * k);
+                const reach = centre.distanceTo(earthAtV);
+                const far = earthAtV.clone().lerp(centre, 1.3);
+                const widen = (r) => SIZES.earth + (r * k - SIZES.earth) * 1.3;
+                shapeShade(shades.earthumbra, earthAtV, SIZES.earth, far, widen(sh.umbra));
+                shapeShade(shades.earthpenumbra, earthAtV, SIZES.earth, far, widen(sh.penumbra));
+                shades.earthumbra.reach = reach;
+            }
+            if (shadowFade.solar > 0) {
+                const sh = solarShadow;
+                const scale = SIZES.earth / KM.earth;
+                // Where the axis crosses the plane through the Earth's centre, then from the drawn Moon to there.
+                const cross = earthAtV.clone().add(new THREE.Vector3(...sh.offset).multiplyScalar(scale));
+                const from = moon.position.clone();
+                const down = cross.clone().sub(from);
+                const span = down.length();
+                down.normalize();
+                const beyond = 0.35;
+                // The umbra's tip, true to the Earth's size near it: its height over the plane (km) at the Earth's scale.
+                const tip = cross.clone().addScaledVector(down, -(sh.height - sh.umbraLength) * scale);
+                shapeShade(shades.moonumbra, from, SIZES.moon, tip, 0);
+                if (sh.l2 > 0) {
+                    // Annular: past the tip the antumbra widens to the ground.
+                    const end = cross.clone().addScaledVector(down, beyond);
+                    const grow = sh.l2 * scale / Math.max(1e-6, tip.distanceTo(cross));
+                    shapeShade(shades.moonantumbra, tip, 0, end, grow * tip.distanceTo(end));
+                }
+                const penumbraEnd = cross.clone().addScaledVector(down, beyond);
+                const slope = (sh.l1 * scale - SIZES.moon) / span;
+                shapeShade(shades.moonpenumbra, from, SIZES.moon, penumbraEnd, SIZES.moon + slope * (span + beyond));
+            }
+            shadowGroup.visible = shadowFade.lunar > 0 || shadowFade.solar > 0;
+            Object.keys(shades).forEach((name) => {
+                const part = shades[name];
+                const k = name.startsWith('earth') ? shadowFade.lunar : shadowFade.solar;
+                part.mesh.visible = part.on && k > 0;
+                part.edges.visible = part.mesh.visible;
+                part.fillMaterial.opacity = part.fill * k;
+                part.lineMaterial.opacity = part.line * k;
+            });
+            // The solar eclipse from the pin: the true discs in place of the drawn Sun and Moon.
+            const fromPin = v[6] === FOLLOW.pin ? eclipseInView(d, v[3], v[5]) : null;
+            eclipseSky.visible = !!fromPin;
+            if (eclipseSky.visible) {
+                const holderTurn = new THREE.Quaternion();
+                holder.getWorldQuaternion(holderTurn);
+                skyState.offset.set(...fromPin.moon.map((c, i) => c - fromPin.sun[i])).applyQuaternion(holderTurn);
+                skyState.sun = fromPin.sunRadius;
+                skyState.moon = fromPin.moonRadius;
+                skyState.total = fromPin.kind === SOLAR.total;
+            }
+            [sun, moon, axisLine, orbit, ring, shadowGroup].forEach((thing) => {
+                if (eclipseSky.visible) {
+                    thing.visible = false;
+                }
+            });
+            if (!eclipseSky.visible) {
+                sun.visible = true;
+                axisLine.visible = true;
+                orbit.visible = true;
+            }
+            holder.children.forEach((child) => {
+                if (child.name === 'vrroomsim-orrery-corona' || skyLabels.includes(child) || child === label) {
+                    child.visible = !eclipseSky.visible;
+                }
+            });
             const toSun = new THREE.Vector3(-moon.position.x, -moon.position.y, -moon.position.z).normalize()
                 .transformDirection(holder.matrixWorld);
             moonMaterial.uniforms.uSun.value.copy(toSun);
@@ -2061,7 +2617,7 @@ export const create = (THREE, options) => {
          * @param {number[]} acc The accumulators now.
          * @param {number[]} values The values.
          * @returns {Object} {date, time, seasonnorth, seasonsouth, distance, noonheight, daylight, insolation, sunnow,
-         *     moonage}
+         *     moonage, eclipse, solar (the solar eclipse at the pin, with its magnitude)}
          */
         outputs(acc, values) {
             const r = readings(acc, values, hold);
@@ -2074,7 +2630,8 @@ export const create = (THREE, options) => {
             }
             return {date: dateText(r.day), time: time, seasonnorth: words[r.seasons[0]], seasonsouth: words[r.seasons[1]],
                 distance: r.distance, noonheight: r.noonheight, daylight: r.daylight, insolation: r.insolation,
-                sunnow: r.sunnow, moonage: r.moonage, eclipse: words[`eclipse${lunarEclipseAt(r.day).kind}`]};
+                sunnow: r.sunnow, moonage: r.moonage, eclipse: words[`eclipse${lunarEclipseAt(r.day).kind}`],
+                solar: solarText(solarAt(r.day, v[3], v[5]))};
         },
 
         /**

@@ -25,7 +25,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {clockAt, eventId, newer, insideSceneId, insideEventId, openingRate, simElapsed, carrySim} from
+import {clockAt, eventId, newer, insideSceneId, insideEventId, openingRate, simElapsed, carrySim, openingSim} from
     '../../runtime/builtin/amd/src/exhibit.js';
 import {LIMITS, MAX_EXHIBITS, encode, decode, isSceneId} from '../../runtime/builtin/amd/src/live/codec.js';
 import {valueAt, shown, rangeOf} from '../../runtime/builtin/amd/src/exhibitreadouts.js';
@@ -329,5 +329,16 @@ test('"Now" goes to the device\'s clock (UTC) and keeps everything else, the pla
     const later = carrySim(orrery, {s: 5, acc: to.acc, values: to.values}, 5, 3600, 1, to.values, null);
     assert.ok(Math.abs(dayOf(later.acc, later.values) - dayOf(to.acc, to.values)) * 86400 < 1);
     assert.equal(act('nothing', [0, 0], values), null);
+});
+
+test('A sim module\'s opening hook takes the teacher\'s opens_with.sim; a module without one opens as it was', () => {
+    const sim = {s: 0, acc: [], values: [1, 2]};
+    const module = {opening: (start, values) => (start.year ? {acc: [start.year / 3, 0], values: values.concat(9)} : null)};
+    assert.deepEqual(openingSim(module, {sim: {year: 2028}}, sim), {s: 0, acc: [676, 0], values: [1, 2, 9]});
+    assert.deepEqual(openingSim(module, {sim: {day: 4}}, sim), sim);
+    assert.deepEqual(openingSim({}, {sim: {year: 2028}}, sim), sim);
+    assert.equal(openingSim(module, {}, null), null);
+    // Rounded as every sent record is (SIM_ROUND).
+    assert.deepEqual(openingSim(module, {sim: {year: 1}}, sim).acc, [0.333333, 0]);
 });
 

@@ -52,17 +52,17 @@ final class sim implements builtin_exhibit, module {
      */
     public function params(): array {
         return [
-            ['id' => 'day', 'unit' => '', 'min' => 1, 'max' => 365, 'default' => 1, 'step' => 1, 'order' => 6],
+            ['id' => 'day', 'unit' => '', 'min' => 1, 'max' => 365, 'default' => 1, 'step' => 1, 'order' => 7],
             ['id' => 'view', 'unit' => '', 'min' => 0, 'max' => 2, 'default' => 0, 'step' => 1, 'choices' => [0, 2, 1],
                 'order' => 1],
             ['id' => 'moon', 'unit' => '', 'min' => 0, 'max' => 1, 'default' => 1, 'step' => 1, 'choices' => [0, 1],
                 'order' => 5],
             ['id' => 'latitude', 'unit' => '°', 'min' => -90, 'max' => 90, 'default' => self::DEFAULT_LATITUDE,
-                'step' => 0.1, 'order' => 7],
+                'step' => 0.1, 'order' => 8],
             ['id' => 'heat', 'unit' => '', 'min' => 0, 'max' => 2, 'default' => 2, 'step' => 1, 'choices' => [0, 1, 2],
                 'local' => true, 'order' => 0],
             ['id' => 'longitude', 'unit' => '°', 'min' => -180, 'max' => 180, 'default' => self::DEFAULT_LONGITUDE,
-                'step' => 0.1, 'order' => 8],
+                'step' => 0.1, 'order' => 9],
             ['id' => 'follow', 'unit' => '', 'min' => 0, 'max' => 5, 'default' => 1, 'step' => 1,
                 'choices' => [0, 1, 2, 3, 4, 5], 'rows' => [[0], [1, 2], [3, 4, 5]], 'local' => true, 'order' => 3],
             ['id' => 'yearspin', 'unit' => '', 'min' => 0, 'max' => 2, 'default' => 0, 'step' => 1,
@@ -71,16 +71,20 @@ final class sim implements builtin_exhibit, module {
             // under it) or the Earth (the view turns with the ground). Each person's own; shown only with the pin.
             ['id' => 'pinlock', 'unit' => '', 'min' => 0, 'max' => 1, 'default' => 0, 'step' => 1, 'choices' => [0, 1],
                 'local' => true, 'order' => 4, 'when' => ['follow' => [4]]],
+            // Shadow lines: the umbra and penumbra drawn while an eclipse happens (the Moon darkens in the Earth's shadow
+            // whether they are drawn or not).
+            ['id' => 'shadows', 'unit' => '', 'min' => 0, 'max' => 1, 'default' => 1, 'step' => 1, 'choices' => [0, 1],
+                'order' => 6],
         ];
     }
 
     /**
-     * The panel's actions (sim.js act()): go to now, in the play row; jump to the next lunar eclipse.
+     * The panel's actions (sim.js act()): go to now, in the play row; jump to the next lunar or solar eclipse.
      *
      * @return array
      */
     public function actions(): array {
-        return [['id' => 'now', 'place' => 'time'], ['id' => 'nexteclipse']];
+        return [['id' => 'now', 'place' => 'time'], ['id' => 'nexteclipse'], ['id' => 'nextsolar']];
     }
 
     /**
@@ -101,6 +105,7 @@ final class sim implements builtin_exhibit, module {
             ['id' => 'sunnow', 'unit' => '°'],
             ['id' => 'moonage', 'unit' => 'days'],
             ['id' => 'eclipse', 'unit' => ''],
+            ['id' => 'solar', 'unit' => ''],
         ];
     }
 

@@ -32,7 +32,8 @@ import {PARAMS, ACCUMULATORS, YEAR_SECONDS, DAY_SECONDS, YEAR_DAYS, OBLIQUITY, A
     POLARIS, VIEW, FOLLOW, SYNODIC_MONTH, SIDEREAL_MONTH, MONTH_SECONDS, moonAge, solarGap, lunarGap,
     ECLIPSE, TURNS_PER_DAY, JUMP_DAYS, FAST, blurAngle, shownSpin, shadowLength, CORONA, PIN_STICK, SCP, SKY_LABELS, SKY_DISTANCE, labelSide, seasonEvent, skyDirection,
     basisQuaternion, PINLOCK, calendarYear, moonPlace, shadowSizes, lunarEclipseAt, lunarEclipseNear, nextLunarEclipse,
-    LUNAR, act, ECLIPSE_LEAD, DATE_RANGE, deltaT} from '../../sim/orrery/amd/src/sim.js';
+    LUNAR, act, ECLIPSE_LEAD, DATE_RANGE, deltaT, earthShadowAt, SOLAR, solarAt, solarEclipseNear,
+    nextSolarEclipse, opening, goTo} from '../../sim/orrery/amd/src/sim.js';
 import {MAX_SIM} from '../../runtime/builtin/amd/src/live/codec.js';
 
 const near = (actual, expected, within, what) => assert.ok(Math.abs(actual - expected) <= within,
@@ -146,7 +147,8 @@ test('The Moon stays within its 5.14° of the Earth\'s orbit and goes round in a
 
 test('The clock: a year a minute in the year view, a turn in 20 s in the day view; a new date starts from it', () => {
     assert.equal(ACCUMULATORS, 2);
-    assert.deepEqual(PARAMS, ['day', 'view', 'moon', 'latitude', 'heat', 'longitude', 'follow', 'yearspin', 'pinlock']);
+    assert.deepEqual(PARAMS, ['day', 'view', 'moon', 'latitude', 'heat', 'longitude', 'follow', 'yearspin', 'pinlock',
+        'shadows']);
     const year = [1, 0, 1, 35.7, 2];
     const day = [1, 1, 1, 35.7, 1];
     near(accumulate([0, 0], year, YEAR_SECONDS)[0], YEAR_DAYS, 1e-9, 'a year');
@@ -158,8 +160,8 @@ test('The clock: a year a minute in the year view, a turn in 20 s in the day vie
     assert.deepEqual(rebase([400, 0], year, [172, 0, 1, 35.7, 2]), [365, 0]);
     assert.deepEqual(rebase([-20, 0], year, [172, 0, 1, 35.7, 2]), [-365, 0]);
     assert.deepEqual(rebase([40, 2.5], year, [1, 1, 1, 35.7, 2]), [40, 2.5]);
-    assert.deepEqual(clampValues([0, 0.7, -1, 120, 9]), [1, 1, 0, 90, 2, 139.7, FOLLOW.rideEarth, 0, 0]);
-    assert.deepEqual(clampValues([0, 0.7, -1, 120, 9, 200, 7, 0.6, 3]), [1, 1, 0, 90, 2, 180, 5, 1, 1]);
+    assert.deepEqual(clampValues([0, 0.7, -1, 120, 9]), [1, 1, 0, 90, 2, 139.7, FOLLOW.rideEarth, 0, 0, 1]);
+    assert.deepEqual(clampValues([0, 0.7, -1, 120, 9, 200, 7, 0.6, 3, 0.7]), [1, 1, 0, 90, 2, 180, 5, 1, 1, 1]);
     assert.equal(clampValues([1, 2.2])[1], VIEW.month);
     // The month view: a synodic month a minute.
     near(accumulate([0, 0], [1, VIEW.month], MONTH_SECONDS)[0], SYNODIC_MONTH, 1e-9, 'a month a minute');
@@ -764,13 +766,13 @@ test('The penumbral lunar eclipse of 20 February 2027: P1 and P4 within a minute
     near(Math.asin(6378.14 / moonPlace(e.greatest).distance) * 180 / Math.PI * 60, 60 + 21.5 / 60, 0.05, 'parallax (arcmin)');
 });
 
-test('"Next lunar eclipse" goes to an hour before the next one begins, in the day view, the Moon shown', () => {
+test('"Next lunar eclipse" goes to an hour before the next one begins, in the day view, the Moon and its shadow shown', () => {
     const values = [1, VIEW.year, 0, 35.7, 2, 139.7, FOLLOW.rideEarth, 0, 0];
     const first = act('nexteclipse', [0, 0], values);
     const march = lunarEclipseNear(utc(2026, 3, 3, '11:33:37'));
     near(dayOf(first.acc, first.values) * 86400, (march.contacts.P1 - ECLIPSE_LEAD) * 86400, 1, 'an hour before P1 (s)');
     assert.equal(first.values[0], 62, 'the date control: 3 March');
-    assert.deepEqual([first.values[1], first.values[2]], [VIEW.day, 1]);
+    assert.deepEqual([first.values[1], first.values[2], first.values[9]], [VIEW.day, 1, 1]);
     assert.deepEqual(first.values.slice(3, 9), values.slice(3, 9), 'the rest as it was');
     // Again: the one after (the partial eclipse of 28 August 2026), not the same one.
     const second = act('nexteclipse', first.acc, first.values);
@@ -863,5 +865,122 @@ test('The date stays within 1800 to 2200: played past either end it stops there'
     assert.equal(calendarYear(DATE_RANGE[1]).year, 2200);
     assert.equal(calendarYear(DATE_RANGE[0]).year, 1800);
     near(dayOf([1000, 0], values), 1000, 1e-9, 'inside: as it is');
+});
+
+test('The Earth\'s shadow across the Moon\'s way: the Moon wholly in the umbra at greatest eclipse on 3 March 2026', () => {
+    // NASA: greatest 11:33:43 TD, gamma −0.3765 (the Moon's centre south of the shadow's).
+    const total = earthShadowAt(61 + (11 * 3600 + 33 * 60 + 43 - 75) / 86400);
+    assert.ok(total.beyond);
+    assert.equal(total.kind, LUNAR.total);
+    assert.ok(Math.hypot(...total.moon) + total.radius < total.umbra, 'wholly in the umbra');
+    assert.ok(total.moon[1] < 0, 'south of the centre');
+    // 29 June 2026 23:57 UTC, a full Moon with no eclipse: 4° north, clear of the penumbra.
+    const miss = earthShadowAt((Date.UTC(2026, 5, 29, 23, 57) - Date.UTC(2026, 0, 1)) / 86400000);
+    assert.equal(miss.kind, LUNAR.none);
+    assert.ok(Math.hypot(...miss.moon) - miss.radius > miss.penumbra);
+});
+
+// NASA's Five Millennium Canon of solar eclipses (SEcat5/SE2001-2100.html, read 2026-12-13): [year, month, day, TD of
+// greatest eclipse, ΔT (s), type, latitude, longitude (east +) of greatest eclipse, magnitude]. All 929 eclipses of
+// 1801-2200 were checked the same way on 2026-12-13: greatest within 1.2 min, the place within 2.6° (the Earth taken
+// as a sphere; the worst near the poles), 8 borderline types differ (hybrids barely annular at an end, annulars of
+// magnitude 0.9999).
+const NASA_SUN = [
+    [2026, 8, 12, '17:47:06', 75, 'T', 65, -25, 1.0386],
+    [2024, 10, 2, '18:46:13', 74, 'A', -22, -114, 0.9326],
+    [2023, 4, 20, '04:17:56', 73, 'H', -10, 126, 1.0132],
+    [2025, 9, 21, '19:43:04', 75, 'P', -61, 154, 0.8550],
+    [2028, 7, 22, '02:56:40', 77, 'T', -16, 127, 1.0560],
+];
+
+test('Solar eclipses: NASA\'s greatest moment, place, kind and magnitude; partial off the path', () => {
+    const ut = ([y, mo, d, td, dt]) => (Date.UTC(y, mo - 1, d, ...td.split(':').map(Number)) - dt * 1000
+        - Date.UTC(2026, 0, 1)) / 86400000;
+    const kinds = {P: SOLAR.partial, A: SOLAR.annular, T: SOLAR.total, H: SOLAR.hybrid};
+    NASA_SUN.forEach((row) => {
+        const name = row.slice(0, 3).join('-');
+        const e = solarEclipseNear(ut(row));
+        assert.ok(e, `${name}: found`);
+        near(e.greatest, ut(row), 1.5 / 1440, `${name}: greatest`);
+        assert.equal(e.kind, kinds[row[5]], `${name}: kind`);
+        near(e.latitude, row[6], 1, `${name}: latitude`);
+        near(((e.longitude - row[7] + 540) % 360) - 180, 0, 1.2, `${name}: longitude`);
+        near(e.at.magnitude, row[8], 0.01, `${name}: magnitude`);
+        // At the place of greatest eclipse the pin sees its kind (a hybrid is total there).
+        const seen = {P: SOLAR.partial, A: SOLAR.annular, T: SOLAR.total, H: SOLAR.total}[row[5]];
+        assert.equal(solarAt(e.greatest, e.latitude, e.longitude).kind, seen, `${name}: seen there`);
+    });
+    // 12 August 2026 from Paris (48.9° N, 2.4° E), off the path of totality: partial at most, and deep.
+    let paris = 0;
+    for (let k = -0.2; k < 0.2; k += 0.001) {
+        const seen = solarAt(ut(NASA_SUN[0]) + k, 48.86, 2.35);
+        assert.ok(seen.kind <= SOLAR.partial, 'Paris: partial at most');
+        paris = Math.max(paris, seen.up ? seen.magnitude : 0);
+    }
+    assert.ok(paris > 0.85 && paris < 1, `Paris ${paris}`);
+    // Sydney (33.9° S, 151.2° E) on 22 July 2028 at about 04:03 UT: total (it lies on the path).
+    assert.equal(solarAt(ut(NASA_SUN[4]) + 0.046, -33.87, 151.21).kind, SOLAR.total);
+});
+
+test('"Next solar eclipse" goes to the greatest moment with the pin at its place, in the view from the pin', () => {
+    const values = [1, VIEW.year, 0, 35.7, 2, 139.7, FOLLOW.rideEarth, 0, 0, 0];
+    const to = act('nextsolar', [100, 0], values);
+    const t = dayOf(to.acc, to.values);
+    const e = nextSolarEclipse(100);
+    near(t, e.greatest, 1e-6, 'the moment');
+    // 12 August 2026.
+    assert.equal(new Date(Date.UTC(2026, 0, 1) + t * 86400000).toISOString().slice(0, 10), '2026-08-12');
+    assert.deepEqual([to.values[1], to.values[2], to.values[6], to.values[9]], [VIEW.day, 1, FOLLOW.pin, 1]);
+    near(to.values[3], 65.2, 1, 'latitude');
+    assert.equal(solarAt(t, to.values[3], to.values[5]).kind, SOLAR.total);
+});
+
+// NASA's catalogue (LEcat5, SEcat5 2001-2100), every eclipse from 2026 to 2035, the date of greatest eclipse (TD).
+const NASA_LUNAR_DATES = [
+    '2026-03-03', '2026-08-28', '2027-02-20', '2027-07-18', '2027-08-17', '2028-01-12', '2028-07-06', '2028-12-31',
+    '2029-06-26', '2029-12-20', '2030-06-15', '2030-12-09', '2031-05-07', '2031-06-05', '2031-10-30', '2032-04-25',
+    '2032-10-18', '2033-04-14', '2033-10-08', '2034-04-03', '2034-09-28', '2035-02-22', '2035-08-19'];
+const NASA_SOLAR_DATES = [
+    '2026-02-17', '2026-08-12', '2027-02-06', '2027-08-02', '2028-01-26', '2028-07-22', '2029-01-14', '2029-06-12',
+    '2029-07-11', '2029-12-05', '2030-06-01', '2030-11-25', '2031-05-21', '2031-11-14', '2032-05-09', '2032-11-03',
+    '2033-03-30', '2033-09-23', '2034-03-20', '2034-09-12', '2035-03-09', '2035-09-02'];
+
+test('"Next lunar eclipse" and "Next solar eclipse" step through every eclipse from 2026 to 2035, none skipped', () => {
+    const date = (t) => new Date(Date.UTC(2026, 0, 1) + t * 86400000).toISOString().slice(0, 10);
+    const lunar = [];
+    for (let e = nextLunarEclipse(-1); e && date(e.greatest) < '2036'; e = nextLunarEclipse(e.contacts.P4 + 0.01)) {
+        lunar.push(date(e.greatest));
+    }
+    assert.deepEqual(lunar, NASA_LUNAR_DATES);
+    const solar = [];
+    for (let e = nextSolarEclipse(-1); e && date(e.greatest) < '2036'; e = nextSolarEclipse(e.greatest + 0.01)) {
+        solar.push(date(e.greatest));
+    }
+    assert.deepEqual(solar, NASA_SOLAR_DATES);
+});
+
+test('A teacher opens the room at a moment: opens_with.sim year and hour with its day, the pin beside them', () => {
+    // 22 July 2028 (day 204 of a leap year) at 04:03 UTC, in Sydney: total there.
+    const values = clampValues([204, VIEW.day, 1, -33.87, 2, 151.21, FOLLOW.pin, 0, 0, 1]);
+    const to = opening({day: 204, year: 2028, hour: 4.05, latitude: -33.87, longitude: 151.21, follow: 4}, values);
+    const t = dayOf(to.acc, to.values);
+    assert.equal(new Date(Date.UTC(2026, 0, 1) + t * 86400000).toISOString().slice(0, 16), '2028-07-22T04:03');
+    assert.equal(solarAt(t, to.values[3], to.values[5]).kind, SOLAR.total);
+    // The hour alone: that hour of the day in 2026; neither: as it was.
+    near(dayOf(opening({hour: 12}, clampValues([62])).acc, clampValues([62])), 61.5, 1e-9, 'noon on 3 March 2026');
+    assert.equal(opening({day: 5}, clampValues([5])), null);
+});
+
+test('During a solar eclipse the view from the pin faces the Sun, even high overhead (2 October 2024, annular)', () => {
+    // Greatest 18:46:13 TD, ΔT 74 s, at 22° S 114° W with the Sun 69° up (NASA).
+    const t = (Date.UTC(2024, 9, 2, 18, 45, 0) - Date.UTC(2026, 0, 1)) / 86400000;
+    const values = clampValues([1, VIEW.day, 1, -21.9, 2, -114.4, FOLLOW.pin, 0, 0, 1]);
+    const to = goTo(t, values);
+    const view = viewpointAt(to.acc, to.values);
+    const look = view.look.map((c, i) => c - view.position[i]);
+    const sun = view.position.map((c) => -c);
+    const angle = Math.acos(look.reduce((a, c, i) => a + c * sun[i], 0) / Math.hypot(...look) / Math.hypot(...sun));
+    near(angle, 0, 1e-6, 'facing the Sun');
+    assert.equal(solarAt(t, -21.9, -114.4).kind, SOLAR.annular);
 });
 
