@@ -209,3 +209,24 @@ test('validator messages match the PHP validator', () => {
         'rules[1].actions[2].objective refers to unknown objective "nope"',
     ]);
 });
+
+test('real attempts replay as before the room mechanics', () => {
+    // Events of 35 real attempts in the showcase courses (no user data), with what the evaluator gave before meters
+    // existed. Replayed now, with each event's t and the attempt evaluated up to its end, nothing may change.
+    const file = path.join(here, '..', 'fixtures', 'replay-2026-12-13', 'attempts.json');
+    const attempts = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert.equal(attempts.length, 35);
+    attempts.forEach((a) => {
+        const r = evaluate(a.graph, a.events, {...a.options, now: a.end});
+        assert.ok(Math.abs(r.score - a.expect.score) < DELTA, `${a.name}: score ${r.score}, was ${a.expect.score}`);
+        assert.equal(r.finished, a.expect.finished, a.name);
+        assert.equal(r.allrequiredcompleted, a.expect.allrequiredcompleted, a.name);
+        assert.deepEqual(r.hidden, a.expect.hidden, a.name);
+        assert.deepEqual(r.eventstatus, a.expect.eventstatus, a.name);
+        Object.entries(a.expect.objectives).forEach(([id, o]) => {
+            assert.equal(r.objectives[id].status, o.status, `${a.name} ${id}`);
+            assert.ok(Math.abs(r.objectives[id].earned - o.earned) < DELTA, `${a.name} ${id} earned`);
+        });
+        assert.equal(r.failed, null, a.name);
+    });
+});

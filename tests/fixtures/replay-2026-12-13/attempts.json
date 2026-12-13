@@ -1,0 +1,7681 @@
+[
+  {
+    "name": "c148-1-01",
+    "room": "1. Home kitchen: a family, three cats and the stairs",
+    "state": "inprogress",
+    "storedscore": 0,
+    "storedrequireddone": 0,
+    "options": {
+      "retry": false,
+      "retrypenalty": 0
+    },
+    "graph": {
+      "schema": "vrroom-graph/1",
+      "hidden": [],
+      "objectives": [
+        {
+          "id": "talk-cook-helped-cook",
+          "type": "interact",
+          "title": "Help the cook make dinner",
+          "target": "c-home-kitchen-cook-Helped_cook",
+          "required": true,
+          "points": 1
+        },
+        {
+          "id": "talk-cook-set-table",
+          "type": "interact",
+          "title": "Optional: offer to set the table instead",
+          "target": "c-home-kitchen-cook-Set_table",
+          "required": false,
+          "points": 1
+        }
+      ],
+      "rules": []
+    },
+    "events": [
+      {
+        "verb": "launched",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 0
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 6
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "ceccfa54-3d4d-41a7-8f4b-f001b6fca28f",
+        "scene": "ceccfa54-3d4d-41a7-8f4b-f001b6fca28f",
+        "fraction": null,
+        "t": 6
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-home-kitchen-cook",
+        "scene": "ceccfa54-3d4d-41a7-8f4b-f001b6fca28f",
+        "fraction": null,
+        "t": 71
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 127
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "ceccfa54-3d4d-41a7-8f4b-f001b6fca28f",
+        "scene": "ceccfa54-3d4d-41a7-8f4b-f001b6fca28f",
+        "fraction": null,
+        "t": 127
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-home-kitchen-cook",
+        "scene": "ceccfa54-3d4d-41a7-8f4b-f001b6fca28f",
+        "fraction": null,
+        "t": 213
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 562
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "ceccfa54-3d4d-41a7-8f4b-f001b6fca28f",
+        "scene": "ceccfa54-3d4d-41a7-8f4b-f001b6fca28f",
+        "fraction": null,
+        "t": 562
+      }
+    ],
+    "end": 562,
+    "expect": {
+      "score": 0,
+      "finished": false,
+      "allrequiredcompleted": false,
+      "objectives": {
+        "talk-cook-helped-cook": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-cook-set-table": {
+          "status": "available",
+          "earned": 0
+        }
+      },
+      "hidden": [],
+      "eventstatus": [
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored"
+      ]
+    }
+  },
+  {
+    "name": "c148-1-02",
+    "room": "1. Home kitchen: a family, three cats and the stairs",
+    "state": "inprogress",
+    "storedscore": 0,
+    "storedrequireddone": 0,
+    "options": {
+      "retry": false,
+      "retrypenalty": 0
+    },
+    "graph": {
+      "schema": "vrroom-graph/1",
+      "hidden": [],
+      "objectives": [
+        {
+          "id": "talk-cook-helped-cook",
+          "type": "interact",
+          "title": "Help the cook make dinner",
+          "target": "c-home-kitchen-cook-Helped_cook",
+          "required": true,
+          "points": 1
+        },
+        {
+          "id": "talk-cook-set-table",
+          "type": "interact",
+          "title": "Optional: offer to set the table instead",
+          "target": "c-home-kitchen-cook-Set_table",
+          "required": false,
+          "points": 1
+        }
+      ],
+      "rules": []
+    },
+    "events": [
+      {
+        "verb": "launched",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 0
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 8
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "ceccfa54-3d4d-41a7-8f4b-f001b6fca28f",
+        "scene": "ceccfa54-3d4d-41a7-8f4b-f001b6fca28f",
+        "fraction": null,
+        "t": 8
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-home-kitchen-cook",
+        "scene": "ceccfa54-3d4d-41a7-8f4b-f001b6fca28f",
+        "fraction": null,
+        "t": 55
+      },
+      {
+        "verb": "exited",
+        "type": "scene",
+        "id": "ceccfa54-3d4d-41a7-8f4b-f001b6fca28f",
+        "scene": "ceccfa54-3d4d-41a7-8f4b-f001b6fca28f",
+        "fraction": null,
+        "t": 92
+      },
+      {
+        "verb": "terminated",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 92
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 438
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "ceccfa54-3d4d-41a7-8f4b-f001b6fca28f",
+        "scene": "ceccfa54-3d4d-41a7-8f4b-f001b6fca28f",
+        "fraction": null,
+        "t": 438
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-home-kitchen-cook",
+        "scene": "ceccfa54-3d4d-41a7-8f4b-f001b6fca28f",
+        "fraction": null,
+        "t": 489
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 3925
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "ceccfa54-3d4d-41a7-8f4b-f001b6fca28f",
+        "scene": "ceccfa54-3d4d-41a7-8f4b-f001b6fca28f",
+        "fraction": null,
+        "t": 3925
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-home-kitchen-cook",
+        "scene": "ceccfa54-3d4d-41a7-8f4b-f001b6fca28f",
+        "fraction": null,
+        "t": 3969
+      },
+      {
+        "verb": "exited",
+        "type": "scene",
+        "id": "ceccfa54-3d4d-41a7-8f4b-f001b6fca28f",
+        "scene": "ceccfa54-3d4d-41a7-8f4b-f001b6fca28f",
+        "fraction": null,
+        "t": 4017
+      },
+      {
+        "verb": "terminated",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 4017
+      }
+    ],
+    "end": 4017,
+    "expect": {
+      "score": 0,
+      "finished": false,
+      "allrequiredcompleted": false,
+      "objectives": {
+        "talk-cook-helped-cook": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-cook-set-table": {
+          "status": "available",
+          "earned": 0
+        }
+      },
+      "hidden": [],
+      "eventstatus": [
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored"
+      ]
+    }
+  },
+  {
+    "name": "c148-1-03",
+    "room": "1. Home kitchen: a family, three cats and the stairs",
+    "state": "inprogress",
+    "storedscore": 0,
+    "storedrequireddone": 0,
+    "options": {
+      "retry": false,
+      "retrypenalty": 0
+    },
+    "graph": {
+      "schema": "vrroom-graph/1",
+      "hidden": [],
+      "objectives": [
+        {
+          "id": "talk-cook-helped-cook",
+          "type": "interact",
+          "title": "Help the cook make dinner",
+          "target": "c-home-kitchen-cook-Helped_cook",
+          "required": true,
+          "points": 1
+        },
+        {
+          "id": "talk-cook-set-table",
+          "type": "interact",
+          "title": "Optional: offer to set the table instead",
+          "target": "c-home-kitchen-cook-Set_table",
+          "required": false,
+          "points": 0
+        }
+      ],
+      "rules": []
+    },
+    "events": [
+      {
+        "verb": "launched",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 0
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 2
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "ceccfa54-3d4d-41a7-8f4b-f001b6fca28f",
+        "scene": "ceccfa54-3d4d-41a7-8f4b-f001b6fca28f",
+        "fraction": null,
+        "t": 2
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-home-kitchen-teen",
+        "scene": "ceccfa54-3d4d-41a7-8f4b-f001b6fca28f",
+        "fraction": null,
+        "t": 15
+      },
+      {
+        "verb": "exited",
+        "type": "scene",
+        "id": "ceccfa54-3d4d-41a7-8f4b-f001b6fca28f",
+        "scene": "ceccfa54-3d4d-41a7-8f4b-f001b6fca28f",
+        "fraction": null,
+        "t": 144
+      },
+      {
+        "verb": "terminated",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 144
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 258
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "ceccfa54-3d4d-41a7-8f4b-f001b6fca28f",
+        "scene": "ceccfa54-3d4d-41a7-8f4b-f001b6fca28f",
+        "fraction": null,
+        "t": 258
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 317
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "ceccfa54-3d4d-41a7-8f4b-f001b6fca28f",
+        "scene": "ceccfa54-3d4d-41a7-8f4b-f001b6fca28f",
+        "fraction": null,
+        "t": 317
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 859
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "ceccfa54-3d4d-41a7-8f4b-f001b6fca28f",
+        "scene": "ceccfa54-3d4d-41a7-8f4b-f001b6fca28f",
+        "fraction": null,
+        "t": 859
+      }
+    ],
+    "end": 859,
+    "expect": {
+      "score": 0,
+      "finished": false,
+      "allrequiredcompleted": false,
+      "objectives": {
+        "talk-cook-helped-cook": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-cook-set-table": {
+          "status": "available",
+          "earned": 0
+        }
+      },
+      "hidden": [],
+      "eventstatus": [
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored"
+      ]
+    }
+  },
+  {
+    "name": "c148-10-04",
+    "room": "10. Escape lab: find the clues",
+    "state": "inprogress",
+    "storedscore": 0,
+    "storedrequireddone": 0,
+    "options": {
+      "retry": false,
+      "retrypenalty": 0
+    },
+    "graph": {
+      "schema": "vrroom-graph/1",
+      "hidden": [],
+      "objectives": [
+        {
+          "id": "talk-game-host-ready-to-play",
+          "type": "interact",
+          "title": "Hear the rules from the game host and start the game",
+          "target": "c-escape-lab-game-host-Ready_to_play",
+          "required": true,
+          "points": 1
+        },
+        {
+          "id": "talk-game-host-no-hints",
+          "type": "interact",
+          "title": "Optional: tell the game host you'll play without a hint",
+          "target": "c-escape-lab-game-host-No_hints",
+          "required": false,
+          "points": 1
+        },
+        {
+          "id": "find-clue",
+          "title": "Find the clue on the east wall",
+          "required": true,
+          "points": 1,
+          "type": "visit_zone",
+          "zone": "sc-zone-clue"
+        },
+        {
+          "id": "notebook-question",
+          "title": "Answer the question in the lab notebook",
+          "required": true,
+          "points": 1,
+          "type": "answer_question",
+          "slot": 1
+        }
+      ],
+      "rules": []
+    },
+    "events": [
+      {
+        "verb": "launched",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 0
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 3
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "3a26428d-e43e-4193-8656-d781b7ddec37",
+        "scene": "3a26428d-e43e-4193-8656-d781b7ddec37",
+        "fraction": null,
+        "t": 3
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-escape-lab-game-host",
+        "scene": "3a26428d-e43e-4193-8656-d781b7ddec37",
+        "fraction": null,
+        "t": 47
+      },
+      {
+        "verb": "exited",
+        "type": "scene",
+        "id": "3a26428d-e43e-4193-8656-d781b7ddec37",
+        "scene": "3a26428d-e43e-4193-8656-d781b7ddec37",
+        "fraction": null,
+        "t": 79
+      },
+      {
+        "verb": "terminated",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 79
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 461
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "3a26428d-e43e-4193-8656-d781b7ddec37",
+        "scene": "3a26428d-e43e-4193-8656-d781b7ddec37",
+        "fraction": null,
+        "t": 461
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-escape-lab-game-host",
+        "scene": "3a26428d-e43e-4193-8656-d781b7ddec37",
+        "fraction": null,
+        "t": 500
+      },
+      {
+        "verb": "exited",
+        "type": "scene",
+        "id": "3a26428d-e43e-4193-8656-d781b7ddec37",
+        "scene": "3a26428d-e43e-4193-8656-d781b7ddec37",
+        "fraction": null,
+        "t": 527
+      },
+      {
+        "verb": "terminated",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 527
+      }
+    ],
+    "end": 527,
+    "expect": {
+      "score": 0,
+      "finished": false,
+      "allrequiredcompleted": false,
+      "objectives": {
+        "talk-game-host-ready-to-play": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-game-host-no-hints": {
+          "status": "available",
+          "earned": 0
+        },
+        "find-clue": {
+          "status": "available",
+          "earned": 0
+        },
+        "notebook-question": {
+          "status": "available",
+          "earned": 0
+        }
+      },
+      "hidden": [],
+      "eventstatus": [
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored"
+      ]
+    }
+  },
+  {
+    "name": "c148-10-05",
+    "room": "10. Escape lab: find the clues",
+    "state": "inprogress",
+    "storedscore": 0,
+    "storedrequireddone": 0,
+    "options": {
+      "retry": false,
+      "retrypenalty": 0
+    },
+    "graph": {
+      "schema": "vrroom-graph/1",
+      "hidden": [],
+      "objectives": [
+        {
+          "id": "talk-game-host-ready-to-play",
+          "type": "interact",
+          "title": "Hear the rules from the game host and start the game",
+          "target": "c-escape-lab-game-host-Ready_to_play",
+          "required": true,
+          "points": 1
+        },
+        {
+          "id": "talk-game-host-no-hints",
+          "type": "interact",
+          "title": "Optional: tell the game host you'll play without a hint",
+          "target": "c-escape-lab-game-host-No_hints",
+          "required": false,
+          "points": 0
+        },
+        {
+          "id": "find-clue",
+          "title": "Find the clue on the east wall",
+          "required": true,
+          "points": 1,
+          "type": "visit_zone",
+          "zone": "sc-zone-clue"
+        },
+        {
+          "id": "notebook-question",
+          "title": "Answer the question in the lab notebook",
+          "required": true,
+          "points": 1,
+          "type": "answer_question",
+          "slot": 1
+        }
+      ],
+      "rules": []
+    },
+    "events": [
+      {
+        "verb": "launched",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 0
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 2
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "3a26428d-e43e-4193-8656-d781b7ddec37",
+        "scene": "3a26428d-e43e-4193-8656-d781b7ddec37",
+        "fraction": null,
+        "t": 2
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-escape-lab-game-host",
+        "scene": "3a26428d-e43e-4193-8656-d781b7ddec37",
+        "fraction": null,
+        "t": 4
+      },
+      {
+        "verb": "entered",
+        "type": "zone",
+        "id": "sc-zone-notebook",
+        "scene": "3a26428d-e43e-4193-8656-d781b7ddec37",
+        "fraction": null,
+        "t": 32
+      },
+      {
+        "verb": "exited",
+        "type": "zone",
+        "id": "sc-zone-notebook",
+        "scene": "3a26428d-e43e-4193-8656-d781b7ddec37",
+        "fraction": null,
+        "t": 32
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-escape-lab-student-stool",
+        "scene": "3a26428d-e43e-4193-8656-d781b7ddec37",
+        "fraction": null,
+        "t": 81
+      },
+      {
+        "verb": "exited",
+        "type": "scene",
+        "id": "3a26428d-e43e-4193-8656-d781b7ddec37",
+        "scene": "3a26428d-e43e-4193-8656-d781b7ddec37",
+        "fraction": null,
+        "t": 96
+      },
+      {
+        "verb": "terminated",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 96
+      }
+    ],
+    "end": 96,
+    "expect": {
+      "score": 0,
+      "finished": false,
+      "allrequiredcompleted": false,
+      "objectives": {
+        "talk-game-host-ready-to-play": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-game-host-no-hints": {
+          "status": "available",
+          "earned": 0
+        },
+        "find-clue": {
+          "status": "available",
+          "earned": 0
+        },
+        "notebook-question": {
+          "status": "available",
+          "earned": 0
+        }
+      },
+      "hidden": [],
+      "eventstatus": [
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored"
+      ]
+    }
+  },
+  {
+    "name": "c148-11-06",
+    "room": "11. Science lab: exhibits to explore",
+    "state": "inprogress",
+    "storedscore": 0,
+    "storedrequireddone": 0,
+    "options": {
+      "retry": false,
+      "retrypenalty": 0
+    },
+    "graph": {
+      "schema": "vrroom-graph/1",
+      "hidden": [],
+      "objectives": [
+        {
+          "id": "talk-technician-gauge-question",
+          "type": "interact",
+          "title": "Ask the lab technician how to read the pressure at delivery",
+          "target": "c-science-lab-technician-Gauge_question",
+          "required": true,
+          "points": 1
+        },
+        {
+          "id": "talk-technician-pump-explained",
+          "type": "interact",
+          "title": "Optional: let the lab technician show you round the pump and the other exhibits",
+          "target": "c-science-lab-technician-Pump_explained",
+          "required": false,
+          "points": 1
+        },
+        {
+          "id": "look-outlet",
+          "title": "Look at the outlet valve of the pump",
+          "required": false,
+          "points": 1,
+          "type": "interact",
+          "target": "x-showcase-test-pump-part-outletvalve"
+        },
+        {
+          "id": "pump-pressure",
+          "title": "Read the pressure at delivery",
+          "required": true,
+          "points": 1,
+          "type": "answer_question",
+          "slot": 1
+        },
+        {
+          "id": "go-inside",
+          "title": "Optional: go inside the vessel",
+          "required": false,
+          "points": 1,
+          "type": "interact",
+          "target": "x-showcase-test-vessel-inside"
+        },
+        {
+          "id": "gas-pressure",
+          "title": "Optional: read the pressure of the gas",
+          "required": false,
+          "points": 1,
+          "type": "interact",
+          "target": "x-showcase-test-gas-readout-pressure"
+        }
+      ],
+      "rules": []
+    },
+    "events": [
+      {
+        "verb": "launched",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 0
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 3
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "d0f35b6c-849f-40fe-8fa8-0e0786282e46",
+        "scene": "d0f35b6c-849f-40fe-8fa8-0e0786282e46",
+        "fraction": null,
+        "t": 3
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-science-lab-technician",
+        "scene": "d0f35b6c-849f-40fe-8fa8-0e0786282e46",
+        "fraction": null,
+        "t": 54
+      },
+      {
+        "verb": "exited",
+        "type": "scene",
+        "id": "d0f35b6c-849f-40fe-8fa8-0e0786282e46",
+        "scene": "d0f35b6c-849f-40fe-8fa8-0e0786282e46",
+        "fraction": null,
+        "t": 86
+      },
+      {
+        "verb": "terminated",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 86
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 452
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "d0f35b6c-849f-40fe-8fa8-0e0786282e46",
+        "scene": "d0f35b6c-849f-40fe-8fa8-0e0786282e46",
+        "fraction": null,
+        "t": 452
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-science-lab-technician",
+        "scene": "d0f35b6c-849f-40fe-8fa8-0e0786282e46",
+        "fraction": null,
+        "t": 494
+      },
+      {
+        "verb": "exited",
+        "type": "scene",
+        "id": "d0f35b6c-849f-40fe-8fa8-0e0786282e46",
+        "scene": "d0f35b6c-849f-40fe-8fa8-0e0786282e46",
+        "fraction": null,
+        "t": 539
+      },
+      {
+        "verb": "terminated",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 539
+      }
+    ],
+    "end": 539,
+    "expect": {
+      "score": 0,
+      "finished": false,
+      "allrequiredcompleted": false,
+      "objectives": {
+        "talk-technician-gauge-question": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-technician-pump-explained": {
+          "status": "available",
+          "earned": 0
+        },
+        "look-outlet": {
+          "status": "available",
+          "earned": 0
+        },
+        "pump-pressure": {
+          "status": "available",
+          "earned": 0
+        },
+        "go-inside": {
+          "status": "available",
+          "earned": 0
+        },
+        "gas-pressure": {
+          "status": "available",
+          "earned": 0
+        }
+      },
+      "hidden": [],
+      "eventstatus": [
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored"
+      ]
+    }
+  },
+  {
+    "name": "c148-12-07",
+    "room": "12. Lecture hall: what is new in VR room",
+    "state": "inprogress",
+    "storedscore": 0,
+    "storedrequireddone": 0,
+    "options": {
+      "retry": false,
+      "retrypenalty": 0
+    },
+    "graph": {
+      "schema": "vrroom-graph/1",
+      "hidden": [],
+      "objectives": [
+        {
+          "id": "talk-presenter-heard-about-features",
+          "type": "interact",
+          "title": "Hear from the presenter what is new in VR room 0.2",
+          "target": "c-raked-lecture-hall-presenter-Heard_about_features",
+          "required": true,
+          "points": 1
+        }
+      ],
+      "rules": []
+    },
+    "events": [
+      {
+        "verb": "launched",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 0
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 10
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "931d6d4c-218e-4f50-a3ea-5320995c9299",
+        "scene": "931d6d4c-218e-4f50-a3ea-5320995c9299",
+        "fraction": null,
+        "t": 10
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-raked-lecture-hall-presenter",
+        "scene": "931d6d4c-218e-4f50-a3ea-5320995c9299",
+        "fraction": null,
+        "t": 58
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 465
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "931d6d4c-218e-4f50-a3ea-5320995c9299",
+        "scene": "931d6d4c-218e-4f50-a3ea-5320995c9299",
+        "fraction": null,
+        "t": 465
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-raked-lecture-hall-presenter",
+        "scene": "931d6d4c-218e-4f50-a3ea-5320995c9299",
+        "fraction": null,
+        "t": 511
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 4069
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "931d6d4c-218e-4f50-a3ea-5320995c9299",
+        "scene": "931d6d4c-218e-4f50-a3ea-5320995c9299",
+        "fraction": null,
+        "t": 4069
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-raked-lecture-hall-presenter",
+        "scene": "931d6d4c-218e-4f50-a3ea-5320995c9299",
+        "fraction": null,
+        "t": 4121
+      }
+    ],
+    "end": 4121,
+    "expect": {
+      "score": 0,
+      "finished": false,
+      "allrequiredcompleted": false,
+      "objectives": {
+        "talk-presenter-heard-about-features": {
+          "status": "available",
+          "earned": 0
+        }
+      },
+      "hidden": [],
+      "eventstatus": [
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored"
+      ]
+    }
+  },
+  {
+    "name": "c148-13-08",
+    "room": "13. Sun, Earth and Moon: why we have seasons",
+    "state": "inprogress",
+    "storedscore": 0,
+    "storedrequireddone": 0,
+    "options": {
+      "retry": false,
+      "retrypenalty": 0
+    },
+    "graph": {
+      "schema": "vrroom-graph/1",
+      "hidden": [],
+      "objectives": [
+        {
+          "id": "read-daylight",
+          "title": "Read the hours of daylight at the pin",
+          "required": false,
+          "points": 0,
+          "type": "interact",
+          "target": "room-orrery-readout-daylight"
+        },
+        {
+          "id": "q-daylight",
+          "title": "Answer: daylight in Tokyo in June",
+          "required": true,
+          "points": 1,
+          "type": "answer_question",
+          "slot": 1
+        },
+        {
+          "id": "q-december",
+          "title": "Answer: longer days in December",
+          "required": true,
+          "points": 1,
+          "type": "answer_question",
+          "slot": 2
+        }
+      ],
+      "rules": []
+    },
+    "events": [
+      {
+        "verb": "launched",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 0
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 2
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "0db5b99b-c1bc-47b0-924d-4c9f6b0c4f14",
+        "scene": "0db5b99b-c1bc-47b0-924d-4c9f6b0c4f14",
+        "fraction": null,
+        "t": 2
+      },
+      {
+        "verb": "entered",
+        "type": "zone",
+        "id": "sc-zone-june",
+        "scene": "0db5b99b-c1bc-47b0-924d-4c9f6b0c4f14",
+        "fraction": null,
+        "t": 2
+      },
+      {
+        "verb": "exited",
+        "type": "zone",
+        "id": "sc-zone-june",
+        "scene": "0db5b99b-c1bc-47b0-924d-4c9f6b0c4f14",
+        "fraction": null,
+        "t": 2
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "room-orrery",
+        "scene": "0db5b99b-c1bc-47b0-924d-4c9f6b0c4f14",
+        "fraction": null,
+        "t": 17
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "sc-station-june",
+        "scene": "0db5b99b-c1bc-47b0-924d-4c9f6b0c4f14",
+        "fraction": null,
+        "t": 313
+      },
+      {
+        "verb": "entered",
+        "type": "zone",
+        "id": "sc-zone-june",
+        "scene": "0db5b99b-c1bc-47b0-924d-4c9f6b0c4f14",
+        "fraction": null,
+        "t": 338
+      },
+      {
+        "verb": "exited",
+        "type": "zone",
+        "id": "sc-zone-june",
+        "scene": "0db5b99b-c1bc-47b0-924d-4c9f6b0c4f14",
+        "fraction": null,
+        "t": 338
+      },
+      {
+        "verb": "exited",
+        "type": "scene",
+        "id": "0db5b99b-c1bc-47b0-924d-4c9f6b0c4f14",
+        "scene": "0db5b99b-c1bc-47b0-924d-4c9f6b0c4f14",
+        "fraction": null,
+        "t": 1025
+      },
+      {
+        "verb": "terminated",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 1025
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 1034
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "0db5b99b-c1bc-47b0-924d-4c9f6b0c4f14",
+        "scene": "0db5b99b-c1bc-47b0-924d-4c9f6b0c4f14",
+        "fraction": null,
+        "t": 1034
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "room-orrery",
+        "scene": "0db5b99b-c1bc-47b0-924d-4c9f6b0c4f14",
+        "fraction": null,
+        "t": 1039
+      },
+      {
+        "verb": "entered",
+        "type": "zone",
+        "id": "sc-zone-december",
+        "scene": "0db5b99b-c1bc-47b0-924d-4c9f6b0c4f14",
+        "fraction": null,
+        "t": 1596
+      },
+      {
+        "verb": "exited",
+        "type": "zone",
+        "id": "sc-zone-december",
+        "scene": "0db5b99b-c1bc-47b0-924d-4c9f6b0c4f14",
+        "fraction": null,
+        "t": 1596
+      },
+      {
+        "verb": "entered",
+        "type": "zone",
+        "id": "sc-zone-december",
+        "scene": "0db5b99b-c1bc-47b0-924d-4c9f6b0c4f14",
+        "fraction": null,
+        "t": 1600
+      },
+      {
+        "verb": "exited",
+        "type": "zone",
+        "id": "sc-zone-december",
+        "scene": "0db5b99b-c1bc-47b0-924d-4c9f6b0c4f14",
+        "fraction": null,
+        "t": 1602
+      },
+      {
+        "verb": "entered",
+        "type": "zone",
+        "id": "sc-zone-december",
+        "scene": "0db5b99b-c1bc-47b0-924d-4c9f6b0c4f14",
+        "fraction": null,
+        "t": 1626
+      },
+      {
+        "verb": "exited",
+        "type": "zone",
+        "id": "sc-zone-december",
+        "scene": "0db5b99b-c1bc-47b0-924d-4c9f6b0c4f14",
+        "fraction": null,
+        "t": 1626
+      },
+      {
+        "verb": "entered",
+        "type": "zone",
+        "id": "sc-zone-december",
+        "scene": "0db5b99b-c1bc-47b0-924d-4c9f6b0c4f14",
+        "fraction": null,
+        "t": 1652
+      },
+      {
+        "verb": "exited",
+        "type": "zone",
+        "id": "sc-zone-december",
+        "scene": "0db5b99b-c1bc-47b0-924d-4c9f6b0c4f14",
+        "fraction": null,
+        "t": 1652
+      }
+    ],
+    "end": 1652,
+    "expect": {
+      "score": 0,
+      "finished": false,
+      "allrequiredcompleted": false,
+      "objectives": {
+        "read-daylight": {
+          "status": "available",
+          "earned": 0
+        },
+        "q-daylight": {
+          "status": "available",
+          "earned": 0
+        },
+        "q-december": {
+          "status": "available",
+          "earned": 0
+        }
+      },
+      "hidden": [],
+      "eventstatus": [
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored"
+      ]
+    }
+  },
+  {
+    "name": "c148-2-09",
+    "room": "2. Café bar: order a drink",
+    "state": "inprogress",
+    "storedscore": 0,
+    "storedrequireddone": 0,
+    "options": {
+      "retry": false,
+      "retrypenalty": 0
+    },
+    "graph": {
+      "schema": "vrroom-graph/1",
+      "hidden": [],
+      "objectives": [
+        {
+          "id": "talk-barista-ordered-to-stay",
+          "type": "interact",
+          "title": "Order a drink from the barista to have in the café",
+          "target": "c-cafe-bar-barista-Ordered_to_stay",
+          "required": true,
+          "points": 1
+        },
+        {
+          "id": "talk-barista-ordered-to-go",
+          "type": "interact",
+          "title": "Optional: order a drink to take away",
+          "target": "c-cafe-bar-barista-Ordered_to_go",
+          "required": false,
+          "points": 1
+        }
+      ],
+      "rules": []
+    },
+    "events": [
+      {
+        "verb": "launched",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 0
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 4
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "2e3a5b94-a362-4d32-8b19-af73453792df",
+        "scene": "2e3a5b94-a362-4d32-8b19-af73453792df",
+        "fraction": null,
+        "t": 4
+      },
+      {
+        "verb": "exited",
+        "type": "scene",
+        "id": "2e3a5b94-a362-4d32-8b19-af73453792df",
+        "scene": "2e3a5b94-a362-4d32-8b19-af73453792df",
+        "fraction": null,
+        "t": 82
+      },
+      {
+        "verb": "terminated",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 82
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 764
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "2e3a5b94-a362-4d32-8b19-af73453792df",
+        "scene": "2e3a5b94-a362-4d32-8b19-af73453792df",
+        "fraction": null,
+        "t": 764
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-cafe-bar-barista",
+        "scene": "2e3a5b94-a362-4d32-8b19-af73453792df",
+        "fraction": null,
+        "t": 811
+      },
+      {
+        "verb": "exited",
+        "type": "scene",
+        "id": "2e3a5b94-a362-4d32-8b19-af73453792df",
+        "scene": "2e3a5b94-a362-4d32-8b19-af73453792df",
+        "fraction": null,
+        "t": 864
+      },
+      {
+        "verb": "terminated",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 864
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 3931
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "2e3a5b94-a362-4d32-8b19-af73453792df",
+        "scene": "2e3a5b94-a362-4d32-8b19-af73453792df",
+        "fraction": null,
+        "t": 3931
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-cafe-bar-barista",
+        "scene": "2e3a5b94-a362-4d32-8b19-af73453792df",
+        "fraction": null,
+        "t": 3977
+      },
+      {
+        "verb": "exited",
+        "type": "scene",
+        "id": "2e3a5b94-a362-4d32-8b19-af73453792df",
+        "scene": "2e3a5b94-a362-4d32-8b19-af73453792df",
+        "fraction": null,
+        "t": 4022
+      },
+      {
+        "verb": "terminated",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 4022
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 14090
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "2e3a5b94-a362-4d32-8b19-af73453792df",
+        "scene": "2e3a5b94-a362-4d32-8b19-af73453792df",
+        "fraction": null,
+        "t": 14090
+      }
+    ],
+    "end": 14090,
+    "expect": {
+      "score": 0,
+      "finished": false,
+      "allrequiredcompleted": false,
+      "objectives": {
+        "talk-barista-ordered-to-stay": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-barista-ordered-to-go": {
+          "status": "available",
+          "earned": 0
+        }
+      },
+      "hidden": [],
+      "eventstatus": [
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored"
+      ]
+    }
+  },
+  {
+    "name": "c148-2-10",
+    "room": "2. Café bar: order a drink",
+    "state": "inprogress",
+    "storedscore": 0,
+    "storedrequireddone": 0,
+    "options": {
+      "retry": false,
+      "retrypenalty": 0
+    },
+    "graph": {
+      "schema": "vrroom-graph/1",
+      "hidden": [],
+      "objectives": [
+        {
+          "id": "talk-barista-ordered-to-stay",
+          "type": "interact",
+          "title": "Order a drink from the barista to have in the café",
+          "target": "c-cafe-bar-barista-Ordered_to_stay",
+          "required": true,
+          "points": 1
+        },
+        {
+          "id": "talk-barista-ordered-to-go",
+          "type": "interact",
+          "title": "Optional: order a drink to take away",
+          "target": "c-cafe-bar-barista-Ordered_to_go",
+          "required": false,
+          "points": 0
+        }
+      ],
+      "rules": []
+    },
+    "events": [
+      {
+        "verb": "launched",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 0
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 5
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "2e3a5b94-a362-4d32-8b19-af73453792df",
+        "scene": "2e3a5b94-a362-4d32-8b19-af73453792df",
+        "fraction": null,
+        "t": 5
+      }
+    ],
+    "end": 5,
+    "expect": {
+      "score": 0,
+      "finished": false,
+      "allrequiredcompleted": false,
+      "objectives": {
+        "talk-barista-ordered-to-stay": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-barista-ordered-to-go": {
+          "status": "available",
+          "earned": 0
+        }
+      },
+      "hidden": [],
+      "eventstatus": [
+        "ignored",
+        "ignored",
+        "ignored"
+      ]
+    }
+  },
+  {
+    "name": "c148-3-11",
+    "room": "3. Restaurant: dinner with other diners",
+    "state": "inprogress",
+    "storedscore": 0,
+    "storedrequireddone": 0,
+    "options": {
+      "retry": false,
+      "retrypenalty": 0
+    },
+    "graph": {
+      "schema": "vrroom-graph/1",
+      "hidden": [],
+      "objectives": [
+        {
+          "id": "talk-waiter-ordered-meal",
+          "type": "interact",
+          "title": "Order a meal from the waiter",
+          "target": "c-restaurant-waiter-Ordered_meal",
+          "required": true,
+          "points": 1
+        },
+        {
+          "id": "talk-waiter-ordered-with-allergy",
+          "type": "interact",
+          "title": "Optional: tell the waiter about an allergy when you order",
+          "target": "c-restaurant-waiter-Ordered_with_allergy",
+          "required": false,
+          "points": 1
+        }
+      ],
+      "rules": []
+    },
+    "events": [
+      {
+        "verb": "launched",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 0
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 4
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "4e72f0df-9bf2-47e6-9077-c36315a77a68",
+        "scene": "4e72f0df-9bf2-47e6-9077-c36315a77a68",
+        "fraction": null,
+        "t": 4
+      },
+      {
+        "verb": "exited",
+        "type": "scene",
+        "id": "4e72f0df-9bf2-47e6-9077-c36315a77a68",
+        "scene": "4e72f0df-9bf2-47e6-9077-c36315a77a68",
+        "fraction": null,
+        "t": 70
+      },
+      {
+        "verb": "terminated",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 70
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 783
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "4e72f0df-9bf2-47e6-9077-c36315a77a68",
+        "scene": "4e72f0df-9bf2-47e6-9077-c36315a77a68",
+        "fraction": null,
+        "t": 783
+      },
+      {
+        "verb": "exited",
+        "type": "scene",
+        "id": "4e72f0df-9bf2-47e6-9077-c36315a77a68",
+        "scene": "4e72f0df-9bf2-47e6-9077-c36315a77a68",
+        "fraction": null,
+        "t": 882
+      },
+      {
+        "verb": "terminated",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 882
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 1254
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "4e72f0df-9bf2-47e6-9077-c36315a77a68",
+        "scene": "4e72f0df-9bf2-47e6-9077-c36315a77a68",
+        "fraction": null,
+        "t": 1254
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-restaurant-waiter",
+        "scene": "4e72f0df-9bf2-47e6-9077-c36315a77a68",
+        "fraction": null,
+        "t": 1300
+      },
+      {
+        "verb": "exited",
+        "type": "scene",
+        "id": "4e72f0df-9bf2-47e6-9077-c36315a77a68",
+        "scene": "4e72f0df-9bf2-47e6-9077-c36315a77a68",
+        "fraction": null,
+        "t": 1341
+      },
+      {
+        "verb": "terminated",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 1341
+      }
+    ],
+    "end": 1341,
+    "expect": {
+      "score": 0,
+      "finished": false,
+      "allrequiredcompleted": false,
+      "objectives": {
+        "talk-waiter-ordered-meal": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-waiter-ordered-with-allergy": {
+          "status": "available",
+          "earned": 0
+        }
+      },
+      "hidden": [],
+      "eventstatus": [
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored"
+      ]
+    }
+  },
+  {
+    "name": "c148-3-12",
+    "room": "3. Restaurant: dinner with other diners",
+    "state": "inprogress",
+    "storedscore": 0,
+    "storedrequireddone": 0,
+    "options": {
+      "retry": false,
+      "retrypenalty": 0
+    },
+    "graph": {
+      "schema": "vrroom-graph/1",
+      "hidden": [],
+      "objectives": [
+        {
+          "id": "talk-waiter-ordered-meal",
+          "type": "interact",
+          "title": "Order a meal from the waiter",
+          "target": "c-restaurant-waiter-Ordered_meal",
+          "required": true,
+          "points": 1
+        },
+        {
+          "id": "talk-waiter-ordered-with-allergy",
+          "type": "interact",
+          "title": "Optional: tell the waiter about an allergy when you order",
+          "target": "c-restaurant-waiter-Ordered_with_allergy",
+          "required": false,
+          "points": 0
+        }
+      ],
+      "rules": []
+    },
+    "events": [
+      {
+        "verb": "launched",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 0
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 3
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "4e72f0df-9bf2-47e6-9077-c36315a77a68",
+        "scene": "4e72f0df-9bf2-47e6-9077-c36315a77a68",
+        "fraction": null,
+        "t": 3
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 136
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "4e72f0df-9bf2-47e6-9077-c36315a77a68",
+        "scene": "4e72f0df-9bf2-47e6-9077-c36315a77a68",
+        "fraction": null,
+        "t": 136
+      }
+    ],
+    "end": 136,
+    "expect": {
+      "score": 0,
+      "finished": false,
+      "allrequiredcompleted": false,
+      "objectives": {
+        "talk-waiter-ordered-meal": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-waiter-ordered-with-allergy": {
+          "status": "available",
+          "earned": 0
+        }
+      },
+      "hidden": [],
+      "eventstatus": [
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored"
+      ]
+    }
+  },
+  {
+    "name": "c148-4-13",
+    "room": "4. Post office: send a parcel",
+    "state": "inprogress",
+    "storedscore": 0,
+    "storedrequireddone": 0,
+    "options": {
+      "retry": false,
+      "retrypenalty": 0
+    },
+    "graph": {
+      "schema": "vrroom-graph/1",
+      "hidden": [],
+      "objectives": [
+        {
+          "id": "talk-clerk-sent-parcel",
+          "type": "interact",
+          "title": "Send a parcel abroad at the parcel counter",
+          "target": "c-post-office-clerk-Sent_parcel",
+          "required": true,
+          "points": 1
+        },
+        {
+          "id": "talk-clerk-bought-stamps",
+          "type": "interact",
+          "title": "Optional: buy some stamps from the clerk",
+          "target": "c-post-office-clerk-Bought_stamps",
+          "required": false,
+          "points": 1
+        },
+        {
+          "id": "talk-clerk-asked-pickup",
+          "type": "interact",
+          "title": "Optional: ask where to pick up a parcel",
+          "target": "c-post-office-clerk-Asked_pickup",
+          "required": false,
+          "points": 1
+        }
+      ],
+      "rules": []
+    },
+    "events": [
+      {
+        "verb": "launched",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 0
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 9
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "a165ce36-b7e2-4932-86e8-03902cc5c8d9",
+        "scene": "a165ce36-b7e2-4932-86e8-03902cc5c8d9",
+        "fraction": null,
+        "t": 9
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-post-office-clerk",
+        "scene": "a165ce36-b7e2-4932-86e8-03902cc5c8d9",
+        "fraction": null,
+        "t": 53
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 815
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "a165ce36-b7e2-4932-86e8-03902cc5c8d9",
+        "scene": "a165ce36-b7e2-4932-86e8-03902cc5c8d9",
+        "fraction": null,
+        "t": 815
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-post-office-clerk",
+        "scene": "a165ce36-b7e2-4932-86e8-03902cc5c8d9",
+        "fraction": null,
+        "t": 857
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 1273
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "a165ce36-b7e2-4932-86e8-03902cc5c8d9",
+        "scene": "a165ce36-b7e2-4932-86e8-03902cc5c8d9",
+        "fraction": null,
+        "t": 1273
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-post-office-clerk",
+        "scene": "a165ce36-b7e2-4932-86e8-03902cc5c8d9",
+        "fraction": null,
+        "t": 1327
+      }
+    ],
+    "end": 1327,
+    "expect": {
+      "score": 0,
+      "finished": false,
+      "allrequiredcompleted": false,
+      "objectives": {
+        "talk-clerk-sent-parcel": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-clerk-bought-stamps": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-clerk-asked-pickup": {
+          "status": "available",
+          "earned": 0
+        }
+      },
+      "hidden": [],
+      "eventstatus": [
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored"
+      ]
+    }
+  },
+  {
+    "name": "c148-5-14",
+    "room": "5. Hotel: check in at reception",
+    "state": "finished",
+    "storedscore": 0.5,
+    "storedrequireddone": 1,
+    "options": {
+      "retry": false,
+      "retrypenalty": 0
+    },
+    "graph": {
+      "schema": "vrroom-graph/1",
+      "hidden": [],
+      "objectives": [
+        {
+          "id": "talk-receptionist-checked-in",
+          "type": "interact",
+          "title": "Check in at reception and get your room key",
+          "target": "c-hotel-receptionist-Checked_in",
+          "required": true,
+          "points": 1
+        },
+        {
+          "id": "talk-receptionist-looked-elsewhere",
+          "type": "interact",
+          "title": "Optional: ask about a cheaper room, then decide to look somewhere else",
+          "target": "c-hotel-receptionist-Looked_elsewhere",
+          "required": false,
+          "points": 1
+        }
+      ],
+      "rules": []
+    },
+    "events": [
+      {
+        "verb": "launched",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 0
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 3
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "b6b8d23c-6f1e-4c90-8431-5974876512fd",
+        "scene": "b6b8d23c-6f1e-4c90-8431-5974876512fd",
+        "fraction": null,
+        "t": 3
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-hotel-receptionist",
+        "scene": "b6b8d23c-6f1e-4c90-8431-5974876512fd",
+        "fraction": null,
+        "t": 65
+      },
+      {
+        "verb": "exited",
+        "type": "scene",
+        "id": "b6b8d23c-6f1e-4c90-8431-5974876512fd",
+        "scene": "b6b8d23c-6f1e-4c90-8431-5974876512fd",
+        "fraction": null,
+        "t": 96
+      },
+      {
+        "verb": "terminated",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 96
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 2168
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "b6b8d23c-6f1e-4c90-8431-5974876512fd",
+        "scene": "b6b8d23c-6f1e-4c90-8431-5974876512fd",
+        "fraction": null,
+        "t": 2168
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-hotel-receptionist",
+        "scene": "b6b8d23c-6f1e-4c90-8431-5974876512fd",
+        "fraction": null,
+        "t": 2190
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-hotel-receptionist-Checked_in",
+        "scene": "b6b8d23c-6f1e-4c90-8431-5974876512fd",
+        "fraction": null,
+        "t": 2214
+      },
+      {
+        "verb": "exited",
+        "type": "scene",
+        "id": "b6b8d23c-6f1e-4c90-8431-5974876512fd",
+        "scene": "b6b8d23c-6f1e-4c90-8431-5974876512fd",
+        "fraction": null,
+        "t": 2233
+      },
+      {
+        "verb": "terminated",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 2233
+      }
+    ],
+    "end": 2233,
+    "expect": {
+      "score": 0.5,
+      "finished": false,
+      "allrequiredcompleted": true,
+      "objectives": {
+        "talk-receptionist-checked-in": {
+          "status": "completed",
+          "earned": 1
+        },
+        "talk-receptionist-looked-elsewhere": {
+          "status": "available",
+          "earned": 0
+        }
+      },
+      "hidden": [],
+      "eventstatus": [
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "applied",
+        "ignored",
+        "ignored"
+      ]
+    }
+  },
+  {
+    "name": "c148-5-15",
+    "room": "5. Hotel: check in at reception",
+    "state": "finished",
+    "storedscore": 1,
+    "storedrequireddone": 1,
+    "options": {
+      "retry": false,
+      "retrypenalty": 0
+    },
+    "graph": {
+      "schema": "vrroom-graph/1",
+      "hidden": [],
+      "objectives": [
+        {
+          "id": "talk-receptionist-checked-in",
+          "type": "interact",
+          "title": "Check in at reception and get your room key",
+          "target": "c-hotel-receptionist-Checked_in",
+          "required": true,
+          "points": 1
+        },
+        {
+          "id": "talk-receptionist-looked-elsewhere",
+          "type": "interact",
+          "title": "Optional: ask about a cheaper room, then decide to look somewhere else",
+          "target": "c-hotel-receptionist-Looked_elsewhere",
+          "required": false,
+          "points": 0
+        }
+      ],
+      "rules": []
+    },
+    "events": [
+      {
+        "verb": "launched",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 0
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 2
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "b6b8d23c-6f1e-4c90-8431-5974876512fd",
+        "scene": "b6b8d23c-6f1e-4c90-8431-5974876512fd",
+        "fraction": null,
+        "t": 2
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-hotel-receptionist",
+        "scene": "b6b8d23c-6f1e-4c90-8431-5974876512fd",
+        "fraction": null,
+        "t": 47
+      },
+      {
+        "verb": "exited",
+        "type": "scene",
+        "id": "b6b8d23c-6f1e-4c90-8431-5974876512fd",
+        "scene": "b6b8d23c-6f1e-4c90-8431-5974876512fd",
+        "fraction": null,
+        "t": 88
+      },
+      {
+        "verb": "terminated",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 88
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 1206
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "b6b8d23c-6f1e-4c90-8431-5974876512fd",
+        "scene": "b6b8d23c-6f1e-4c90-8431-5974876512fd",
+        "fraction": null,
+        "t": 1206
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-hotel-receptionist",
+        "scene": "b6b8d23c-6f1e-4c90-8431-5974876512fd",
+        "fraction": null,
+        "t": 1212
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-hotel-receptionist-Checked_in",
+        "scene": "b6b8d23c-6f1e-4c90-8431-5974876512fd",
+        "fraction": null,
+        "t": 1217
+      },
+      {
+        "verb": "exited",
+        "type": "scene",
+        "id": "b6b8d23c-6f1e-4c90-8431-5974876512fd",
+        "scene": "b6b8d23c-6f1e-4c90-8431-5974876512fd",
+        "fraction": null,
+        "t": 1219
+      },
+      {
+        "verb": "terminated",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 1219
+      }
+    ],
+    "end": 1219,
+    "expect": {
+      "score": 1,
+      "finished": false,
+      "allrequiredcompleted": true,
+      "objectives": {
+        "talk-receptionist-checked-in": {
+          "status": "completed",
+          "earned": 1
+        },
+        "talk-receptionist-looked-elsewhere": {
+          "status": "available",
+          "earned": 0
+        }
+      },
+      "hidden": [],
+      "eventstatus": [
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "applied",
+        "ignored",
+        "ignored"
+      ]
+    }
+  },
+  {
+    "name": "c148-6-16",
+    "room": "6. Airport: check in, security and the gate",
+    "state": "inprogress",
+    "storedscore": 0,
+    "storedrequireddone": 0,
+    "options": {
+      "retry": false,
+      "retrypenalty": 0
+    },
+    "graph": {
+      "schema": "vrroom-graph/1",
+      "hidden": [],
+      "objectives": [
+        {
+          "id": "talk-checkin-agent-checked-in",
+          "type": "interact",
+          "title": "Check in for your flight with the check-in agent",
+          "target": "c-airport-checkin-agent-Checked_in",
+          "required": true,
+          "points": 1
+        },
+        {
+          "id": "talk-checkin-agent-meeting-someone",
+          "type": "interact",
+          "title": "Optional: tell the check-in agent you are meeting someone",
+          "target": "c-airport-checkin-agent-Meeting_someone",
+          "required": false,
+          "points": 1
+        },
+        {
+          "id": "talk-security-officer-through-security",
+          "type": "interact",
+          "title": "Go through security and walk through the metal detector",
+          "target": "c-airport-security-officer-Through_security",
+          "required": true,
+          "points": 1
+        },
+        {
+          "id": "talk-security-officer-hand-search",
+          "type": "interact",
+          "title": "Optional: ask the security officer for a hand search instead",
+          "target": "c-airport-security-officer-Hand_search",
+          "required": false,
+          "points": 1
+        },
+        {
+          "id": "talk-gate-agent-ready-to-board",
+          "type": "interact",
+          "title": "Show your boarding pass at the gate and find out when boarding starts",
+          "target": "c-airport-gate-agent-Ready_to_board",
+          "required": true,
+          "points": 1
+        },
+        {
+          "id": "talk-gate-agent-seat-changed",
+          "type": "interact",
+          "title": "Optional: change your seat at the gate to sit with a friend",
+          "target": "c-airport-gate-agent-Seat_changed",
+          "required": false,
+          "points": 1
+        },
+        {
+          "id": "talk-gate-agent-wrong-gate",
+          "type": "interact",
+          "title": "Optional: ask the gate agent about a different flight",
+          "target": "c-airport-gate-agent-Wrong_gate",
+          "required": false,
+          "points": 1
+        }
+      ],
+      "rules": []
+    },
+    "events": [
+      {
+        "verb": "launched",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 0
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 11
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 11
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-airport-checkin-agent",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 89
+      },
+      {
+        "verb": "exited",
+        "type": "scene",
+        "id": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 122
+      },
+      {
+        "verb": "terminated",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 122
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 1700
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1700
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 1785
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1785
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 1911
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1912
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 1213388
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1213388
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1213404
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1213412
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1213418
+      },
+      {
+        "verb": "reset",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1213418
+      }
+    ],
+    "end": 1213418,
+    "expect": {
+      "score": 0,
+      "finished": false,
+      "allrequiredcompleted": false,
+      "objectives": {
+        "talk-checkin-agent-checked-in": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-checkin-agent-meeting-someone": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-security-officer-through-security": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-security-officer-hand-search": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-gate-agent-ready-to-board": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-gate-agent-seat-changed": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-gate-agent-wrong-gate": {
+          "status": "available",
+          "earned": 0
+        }
+      },
+      "hidden": [],
+      "eventstatus": [
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored"
+      ]
+    }
+  },
+  {
+    "name": "c148-6-17",
+    "room": "6. Airport: check in, security and the gate",
+    "state": "inprogress",
+    "storedscore": 0,
+    "storedrequireddone": 0,
+    "options": {
+      "retry": false,
+      "retrypenalty": 0
+    },
+    "graph": {
+      "schema": "vrroom-graph/1",
+      "hidden": [],
+      "objectives": [
+        {
+          "id": "talk-checkin-agent-checked-in",
+          "type": "interact",
+          "title": "Check in for your flight with the check-in agent",
+          "target": "c-airport-checkin-agent-Checked_in",
+          "required": true,
+          "points": 1
+        },
+        {
+          "id": "talk-checkin-agent-meeting-someone",
+          "type": "interact",
+          "title": "Optional: tell the check-in agent you are meeting someone",
+          "target": "c-airport-checkin-agent-Meeting_someone",
+          "required": false,
+          "points": 0
+        },
+        {
+          "id": "talk-security-officer-through-security",
+          "type": "interact",
+          "title": "Go through security and walk through the metal detector",
+          "target": "c-airport-security-officer-Through_security",
+          "required": true,
+          "points": 1
+        },
+        {
+          "id": "talk-security-officer-hand-search",
+          "type": "interact",
+          "title": "Optional: ask the security officer for a hand search instead",
+          "target": "c-airport-security-officer-Hand_search",
+          "required": false,
+          "points": 0
+        },
+        {
+          "id": "talk-gate-agent-ready-to-board",
+          "type": "interact",
+          "title": "Show your boarding pass at the gate and find out when boarding starts",
+          "target": "c-airport-gate-agent-Ready_to_board",
+          "required": true,
+          "points": 1
+        },
+        {
+          "id": "talk-gate-agent-seat-changed",
+          "type": "interact",
+          "title": "Optional: change your seat at the gate to sit with a friend",
+          "target": "c-airport-gate-agent-Seat_changed",
+          "required": false,
+          "points": 0
+        },
+        {
+          "id": "talk-gate-agent-wrong-gate",
+          "type": "interact",
+          "title": "Optional: ask the gate agent about a different flight",
+          "target": "c-airport-gate-agent-Wrong_gate",
+          "required": false,
+          "points": 0
+        }
+      ],
+      "rules": []
+    },
+    "events": [
+      {
+        "verb": "launched",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 0
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 3
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 3
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-airport-checkin-agent",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 60
+      },
+      {
+        "verb": "exited",
+        "type": "scene",
+        "id": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 266
+      },
+      {
+        "verb": "terminated",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 266
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 3179
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 3179
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-airport-checkin-agent",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 3223
+      },
+      {
+        "verb": "exited",
+        "type": "scene",
+        "id": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 3275
+      },
+      {
+        "verb": "terminated",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 3275
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 1212591
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1212591
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1212682
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1212745
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1212853
+      },
+      {
+        "verb": "reset",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1212853
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 1213268
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1213268
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1213358
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1213421
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1213544
+      },
+      {
+        "verb": "reset",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1213544
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 1213952
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1213952
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 1214050
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1214050
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1214181
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1214254
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1214378
+      },
+      {
+        "verb": "reset",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1214378
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 1216833
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1216833
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1216949
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1217064
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1217252
+      },
+      {
+        "verb": "reset",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1217252
+      }
+    ],
+    "end": 1217252,
+    "expect": {
+      "score": 0,
+      "finished": false,
+      "allrequiredcompleted": false,
+      "objectives": {
+        "talk-checkin-agent-checked-in": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-checkin-agent-meeting-someone": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-security-officer-through-security": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-security-officer-hand-search": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-gate-agent-ready-to-board": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-gate-agent-seat-changed": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-gate-agent-wrong-gate": {
+          "status": "available",
+          "earned": 0
+        }
+      },
+      "hidden": [],
+      "eventstatus": [
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored"
+      ]
+    }
+  },
+  {
+    "name": "c148-6-18",
+    "room": "6. Airport: check in, security and the gate",
+    "state": "finished",
+    "storedscore": 0.66667,
+    "storedrequireddone": 0,
+    "options": {
+      "retry": false,
+      "retrypenalty": 0
+    },
+    "graph": {
+      "schema": "vrroom-graph/1",
+      "hidden": [],
+      "objectives": [
+        {
+          "id": "talk-checkin-agent-checked-in",
+          "type": "interact",
+          "title": "Check in for your flight with the check-in agent",
+          "target": "c-airport-checkin-agent-Checked_in",
+          "required": true,
+          "points": 1
+        },
+        {
+          "id": "talk-checkin-agent-meeting-someone",
+          "type": "interact",
+          "title": "Optional: tell the check-in agent you are meeting someone",
+          "target": "c-airport-checkin-agent-Meeting_someone",
+          "required": false,
+          "points": 0
+        },
+        {
+          "id": "talk-security-officer-through-security",
+          "type": "interact",
+          "title": "Go through security and walk through the metal detector",
+          "target": "c-airport-security-officer-Through_security",
+          "required": true,
+          "points": 1
+        },
+        {
+          "id": "talk-security-officer-hand-search",
+          "type": "interact",
+          "title": "Optional: ask the security officer for a hand search instead",
+          "target": "c-airport-security-officer-Hand_search",
+          "required": false,
+          "points": 0
+        },
+        {
+          "id": "talk-gate-agent-ready-to-board",
+          "type": "interact",
+          "title": "Show your boarding pass at the gate and find out when boarding starts",
+          "target": "c-airport-gate-agent-Ready_to_board",
+          "required": true,
+          "points": 1
+        },
+        {
+          "id": "talk-gate-agent-seat-changed",
+          "type": "interact",
+          "title": "Optional: change your seat at the gate to sit with a friend",
+          "target": "c-airport-gate-agent-Seat_changed",
+          "required": false,
+          "points": 0
+        },
+        {
+          "id": "talk-gate-agent-wrong-gate",
+          "type": "interact",
+          "title": "Optional: ask the gate agent about a different flight",
+          "target": "c-airport-gate-agent-Wrong_gate",
+          "required": false,
+          "points": 0
+        }
+      ],
+      "rules": []
+    },
+    "events": [
+      {
+        "verb": "launched",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 0
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 2
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 2
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-airport-cafe-server",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 99
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-airport-cafe-server",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 119
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-airport-traveller-2",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 158
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-airport-traveller-1",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 165
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-airport-traveller-4",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 171
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-airport-pilot",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 298
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-airport-traveller-2",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 304
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-airport-cabin-crew",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 313
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-airport-traveller-3",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 317
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-airport-cabin-crew",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 322
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-airport-gate-agent",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 364
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-airport-gate-agent",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 458
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-airport-gate-agent",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 459
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-airport-gate-agent",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 466
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-airport-cabin-crew",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 484
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-airport-cleaner",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 495
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-airport-security-officer-2",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 509
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-airport-security-officer",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 522
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-airport-security-officer",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 542
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-airport-checkin-agent",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 565
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-airport-checkin-agent-Meeting_someone",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 574
+      },
+      {
+        "verb": "exited",
+        "type": "scene",
+        "id": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 602
+      },
+      {
+        "verb": "terminated",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 602
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 1192942
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1192942
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1192986
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1192998
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-airport-security-officer-2",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1193003
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1193008
+      },
+      {
+        "verb": "reset",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1193008
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1193030
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1193036
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1193042
+      },
+      {
+        "verb": "reset",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1193042
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1193126
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1193130
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1193138
+      },
+      {
+        "verb": "reset",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1193138
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1193190
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1193196
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1193200
+      },
+      {
+        "verb": "reset",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1193200
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-airport-checkin-agent",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1193257
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-airport-checkin-agent-Checked_in",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1193272
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-airport-security-officer",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1193282
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-airport-security-officer-Hand_search",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1193297
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1193302
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-airport-security-officer-2",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1193308
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-airport-security-officer",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1193311
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-airport-security-officer-Through_security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1193324
+      },
+      {
+        "verb": "entered",
+        "type": "zone",
+        "id": "airside",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1193328
+      },
+      {
+        "verb": "exited",
+        "type": "zone",
+        "id": "airside",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1193388
+      },
+      {
+        "verb": "entered",
+        "type": "zone",
+        "id": "airside",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1193398
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-airport-security-officer-2",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1193407
+      },
+      {
+        "verb": "exited",
+        "type": "scene",
+        "id": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1193579
+      },
+      {
+        "verb": "terminated",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 1193579
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 1208224
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1208224
+      },
+      {
+        "verb": "entered",
+        "type": "zone",
+        "id": "airside",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1208224
+      },
+      {
+        "verb": "exited",
+        "type": "zone",
+        "id": "airside",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1208228
+      },
+      {
+        "verb": "exited",
+        "type": "scene",
+        "id": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 1208238
+      },
+      {
+        "verb": "terminated",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 1208238
+      }
+    ],
+    "end": 1208238,
+    "expect": {
+      "score": 0.66667,
+      "finished": false,
+      "allrequiredcompleted": false,
+      "objectives": {
+        "talk-checkin-agent-checked-in": {
+          "status": "completed",
+          "earned": 1
+        },
+        "talk-checkin-agent-meeting-someone": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-security-officer-through-security": {
+          "status": "completed",
+          "earned": 1
+        },
+        "talk-security-officer-hand-search": {
+          "status": "completed",
+          "earned": 0
+        },
+        "talk-gate-agent-ready-to-board": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-gate-agent-seat-changed": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-gate-agent-wrong-gate": {
+          "status": "available",
+          "earned": 0
+        }
+      },
+      "hidden": [],
+      "eventstatus": [
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "applied",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "applied",
+        "ignored",
+        "applied",
+        "ignored",
+        "ignored",
+        "ignored",
+        "applied",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored"
+      ]
+    }
+  },
+  {
+    "name": "c148-6-19",
+    "room": "6. Airport: check in, security and the gate",
+    "state": "inprogress",
+    "storedscore": 0,
+    "storedrequireddone": 0,
+    "options": {
+      "retry": false,
+      "retrypenalty": 0
+    },
+    "graph": {
+      "schema": "vrroom-graph/1",
+      "hidden": [],
+      "objectives": [
+        {
+          "id": "talk-checkin-agent-checked-in",
+          "type": "interact",
+          "title": "Check in for your flight with the check-in agent",
+          "target": "c-airport-checkin-agent-Checked_in",
+          "required": true,
+          "points": 1
+        },
+        {
+          "id": "talk-checkin-agent-meeting-someone",
+          "type": "interact",
+          "title": "Optional: tell the check-in agent you are meeting someone",
+          "target": "c-airport-checkin-agent-Meeting_someone",
+          "required": false,
+          "points": 0
+        },
+        {
+          "id": "talk-security-officer-through-security",
+          "type": "interact",
+          "title": "Go through security and walk through the metal detector",
+          "target": "c-airport-security-officer-Through_security",
+          "required": true,
+          "points": 1
+        },
+        {
+          "id": "talk-security-officer-hand-search",
+          "type": "interact",
+          "title": "Optional: ask the security officer for a hand search instead",
+          "target": "c-airport-security-officer-Hand_search",
+          "required": false,
+          "points": 0
+        },
+        {
+          "id": "talk-gate-agent-ready-to-board",
+          "type": "interact",
+          "title": "Show your boarding pass at the gate and find out when boarding starts",
+          "target": "c-airport-gate-agent-Ready_to_board",
+          "required": true,
+          "points": 1
+        },
+        {
+          "id": "talk-gate-agent-seat-changed",
+          "type": "interact",
+          "title": "Optional: change your seat at the gate to sit with a friend",
+          "target": "c-airport-gate-agent-Seat_changed",
+          "required": false,
+          "points": 0
+        },
+        {
+          "id": "talk-gate-agent-wrong-gate",
+          "type": "interact",
+          "title": "Optional: ask the gate agent about a different flight",
+          "target": "c-airport-gate-agent-Wrong_gate",
+          "required": false,
+          "points": 0
+        }
+      ],
+      "rules": []
+    },
+    "events": [
+      {
+        "verb": "launched",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 0
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 2
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 2
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 18
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 28
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 37
+      },
+      {
+        "verb": "reset",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 37
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 59
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-airport-cleaner",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 67
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 71
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 102
+      },
+      {
+        "verb": "reset",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 102
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 160
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 164
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 171
+      },
+      {
+        "verb": "reset",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 171
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-airport-security-officer",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 226
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 233
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 237
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 245
+      },
+      {
+        "verb": "reset",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 245
+      },
+      {
+        "verb": "exited",
+        "type": "scene",
+        "id": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 255
+      },
+      {
+        "verb": "terminated",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 255
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 267
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 267
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 275
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 281
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 288
+      },
+      {
+        "verb": "reset",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 288
+      },
+      {
+        "verb": "exited",
+        "type": "scene",
+        "id": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 314
+      },
+      {
+        "verb": "terminated",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 314
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 4286
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 4286
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 4294
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 4296
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 4302
+      },
+      {
+        "verb": "reset",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 4302
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 4396
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 4402
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 4408
+      },
+      {
+        "verb": "reset",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 4408
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 4430
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 4434
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 4440
+      },
+      {
+        "verb": "reset",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 4440
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 4466
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 4470
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 4478
+      },
+      {
+        "verb": "reset",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 4478
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 4536
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 4538
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 4544
+      },
+      {
+        "verb": "reset",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 4544
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 4554
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 4558
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 4565
+      },
+      {
+        "verb": "reset",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 4565
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 4599
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 4603
+      },
+      {
+        "verb": "entered",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 4605
+      },
+      {
+        "verb": "reset",
+        "type": "rule",
+        "id": "hr-security",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 4605
+      },
+      {
+        "verb": "exited",
+        "type": "scene",
+        "id": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "scene": "9c82456a-47af-4efc-926a-8299e6080b32",
+        "fraction": null,
+        "t": 4621
+      },
+      {
+        "verb": "terminated",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 4621
+      }
+    ],
+    "end": 4621,
+    "expect": {
+      "score": 0,
+      "finished": false,
+      "allrequiredcompleted": false,
+      "objectives": {
+        "talk-checkin-agent-checked-in": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-checkin-agent-meeting-someone": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-security-officer-through-security": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-security-officer-hand-search": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-gate-agent-ready-to-board": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-gate-agent-seat-changed": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-gate-agent-wrong-gate": {
+          "status": "available",
+          "earned": 0
+        }
+      },
+      "hidden": [],
+      "eventstatus": [
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored"
+      ]
+    }
+  },
+  {
+    "name": "c148-7-20",
+    "room": "7. Fire station: the crew and the fire pole",
+    "state": "inprogress",
+    "storedscore": 0,
+    "storedrequireddone": 0,
+    "options": {
+      "retry": false,
+      "retrypenalty": 0
+    },
+    "graph": {
+      "schema": "vrroom-graph/1",
+      "hidden": [],
+      "objectives": [
+        {
+          "id": "talk-crew-manager-briefed",
+          "type": "interact",
+          "title": "Listen to the crew manager's fire-safety briefing",
+          "target": "c-fire-station-crew-manager-Briefed",
+          "required": true,
+          "points": 1
+        },
+        {
+          "id": "talk-crew-manager-looked-around",
+          "type": "interact",
+          "title": "Optional: ask the crew manager about the fire engine",
+          "target": "c-fire-station-crew-manager-Looked_around",
+          "required": false,
+          "points": 1
+        }
+      ],
+      "rules": []
+    },
+    "events": [
+      {
+        "verb": "launched",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 0
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 2
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "252b296a-c1ba-4921-8be1-23273184d51c",
+        "scene": "252b296a-c1ba-4921-8be1-23273184d51c",
+        "fraction": null,
+        "t": 2
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-fire-station-crew-manager",
+        "scene": "252b296a-c1ba-4921-8be1-23273184d51c",
+        "fraction": null,
+        "t": 79
+      },
+      {
+        "verb": "exited",
+        "type": "scene",
+        "id": "252b296a-c1ba-4921-8be1-23273184d51c",
+        "scene": "252b296a-c1ba-4921-8be1-23273184d51c",
+        "fraction": null,
+        "t": 118
+      },
+      {
+        "verb": "terminated",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 118
+      }
+    ],
+    "end": 118,
+    "expect": {
+      "score": 0,
+      "finished": false,
+      "allrequiredcompleted": false,
+      "objectives": {
+        "talk-crew-manager-briefed": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-crew-manager-looked-around": {
+          "status": "available",
+          "earned": 0
+        }
+      },
+      "hidden": [],
+      "eventstatus": [
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored"
+      ]
+    }
+  },
+  {
+    "name": "c148-7-21",
+    "room": "7. Fire station: the crew and the fire pole",
+    "state": "inprogress",
+    "storedscore": 0,
+    "storedrequireddone": 0,
+    "options": {
+      "retry": false,
+      "retrypenalty": 0
+    },
+    "graph": {
+      "schema": "vrroom-graph/1",
+      "hidden": [],
+      "objectives": [
+        {
+          "id": "talk-crew-manager-briefed",
+          "type": "interact",
+          "title": "Listen to the crew manager's fire-safety briefing",
+          "target": "c-fire-station-crew-manager-Briefed",
+          "required": true,
+          "points": 1
+        },
+        {
+          "id": "talk-crew-manager-looked-around",
+          "type": "interact",
+          "title": "Optional: ask the crew manager about the fire engine",
+          "target": "c-fire-station-crew-manager-Looked_around",
+          "required": false,
+          "points": 0
+        }
+      ],
+      "rules": []
+    },
+    "events": [
+      {
+        "verb": "launched",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 0
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 4
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "252b296a-c1ba-4921-8be1-23273184d51c",
+        "scene": "252b296a-c1ba-4921-8be1-23273184d51c",
+        "fraction": null,
+        "t": 4
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-fire-station-crew-manager",
+        "scene": "252b296a-c1ba-4921-8be1-23273184d51c",
+        "fraction": null,
+        "t": 49
+      },
+      {
+        "verb": "exited",
+        "type": "scene",
+        "id": "252b296a-c1ba-4921-8be1-23273184d51c",
+        "scene": "252b296a-c1ba-4921-8be1-23273184d51c",
+        "fraction": null,
+        "t": 96
+      },
+      {
+        "verb": "terminated",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 96
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 3006
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "252b296a-c1ba-4921-8be1-23273184d51c",
+        "scene": "252b296a-c1ba-4921-8be1-23273184d51c",
+        "fraction": null,
+        "t": 3006
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-fire-station-crew-manager",
+        "scene": "252b296a-c1ba-4921-8be1-23273184d51c",
+        "fraction": null,
+        "t": 3052
+      },
+      {
+        "verb": "exited",
+        "type": "scene",
+        "id": "252b296a-c1ba-4921-8be1-23273184d51c",
+        "scene": "252b296a-c1ba-4921-8be1-23273184d51c",
+        "fraction": null,
+        "t": 3094
+      },
+      {
+        "verb": "terminated",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 3094
+      }
+    ],
+    "end": 3094,
+    "expect": {
+      "score": 0,
+      "finished": false,
+      "allrequiredcompleted": false,
+      "objectives": {
+        "talk-crew-manager-briefed": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-crew-manager-looked-around": {
+          "status": "available",
+          "earned": 0
+        }
+      },
+      "hidden": [],
+      "eventstatus": [
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored"
+      ]
+    }
+  },
+  {
+    "name": "c148-8-22",
+    "room": "8. Terrace garden: up to the lookout",
+    "state": "inprogress",
+    "storedscore": 0,
+    "storedrequireddone": 0,
+    "options": {
+      "retry": false,
+      "retrypenalty": 0
+    },
+    "graph": {
+      "schema": "vrroom-graph/1",
+      "hidden": [],
+      "objectives": [
+        {
+          "id": "talk-gardener-way-up",
+          "type": "interact",
+          "title": "Ask the gardener the way up to the lookout tower",
+          "target": "c-terrace-garden-gardener-Way_up",
+          "required": true,
+          "points": 1
+        },
+        {
+          "id": "talk-gardener-watered",
+          "type": "interact",
+          "title": "Optional: offer to help the gardener with the watering",
+          "target": "c-terrace-garden-gardener-Watered",
+          "required": false,
+          "points": 1
+        },
+        {
+          "id": "talk-gardener-talked-plants",
+          "type": "interact",
+          "title": "Optional: ask the gardener what grows on the terraces",
+          "target": "c-terrace-garden-gardener-Talked_plants",
+          "required": false,
+          "points": 1
+        }
+      ],
+      "rules": []
+    },
+    "events": [
+      {
+        "verb": "launched",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 0
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 2
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "435ce965-e5ed-4b33-ab48-06640e0716fd",
+        "scene": "435ce965-e5ed-4b33-ab48-06640e0716fd",
+        "fraction": null,
+        "t": 2
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-terrace-garden-gardener",
+        "scene": "435ce965-e5ed-4b33-ab48-06640e0716fd",
+        "fraction": null,
+        "t": 59
+      }
+    ],
+    "end": 59,
+    "expect": {
+      "score": 0,
+      "finished": false,
+      "allrequiredcompleted": false,
+      "objectives": {
+        "talk-gardener-way-up": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-gardener-watered": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-gardener-talked-plants": {
+          "status": "available",
+          "earned": 0
+        }
+      },
+      "hidden": [],
+      "eventstatus": [
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored"
+      ]
+    }
+  },
+  {
+    "name": "c148-8-23",
+    "room": "8. Terrace garden: up to the lookout",
+    "state": "inprogress",
+    "storedscore": 0,
+    "storedrequireddone": 0,
+    "options": {
+      "retry": false,
+      "retrypenalty": 0
+    },
+    "graph": {
+      "schema": "vrroom-graph/1",
+      "hidden": [],
+      "objectives": [
+        {
+          "id": "talk-gardener-way-up",
+          "type": "interact",
+          "title": "Ask the gardener the way up to the lookout tower",
+          "target": "c-terrace-garden-gardener-Way_up",
+          "required": true,
+          "points": 1
+        },
+        {
+          "id": "talk-gardener-watered",
+          "type": "interact",
+          "title": "Optional: offer to help the gardener with the watering",
+          "target": "c-terrace-garden-gardener-Watered",
+          "required": false,
+          "points": 0
+        },
+        {
+          "id": "talk-gardener-talked-plants",
+          "type": "interact",
+          "title": "Optional: ask the gardener what grows on the terraces",
+          "target": "c-terrace-garden-gardener-Talked_plants",
+          "required": false,
+          "points": 0
+        }
+      ],
+      "rules": []
+    },
+    "events": [
+      {
+        "verb": "launched",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 0
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 7
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "435ce965-e5ed-4b33-ab48-06640e0716fd",
+        "scene": "435ce965-e5ed-4b33-ab48-06640e0716fd",
+        "fraction": null,
+        "t": 7
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-terrace-garden-gardener",
+        "scene": "435ce965-e5ed-4b33-ab48-06640e0716fd",
+        "fraction": null,
+        "t": 48
+      }
+    ],
+    "end": 48,
+    "expect": {
+      "score": 0,
+      "finished": false,
+      "allrequiredcompleted": false,
+      "objectives": {
+        "talk-gardener-way-up": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-gardener-watered": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-gardener-talked-plants": {
+          "status": "available",
+          "earned": 0
+        }
+      },
+      "hidden": [],
+      "eventstatus": [
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored"
+      ]
+    }
+  },
+  {
+    "name": "c148-9-24",
+    "room": "9. Two-storey gallery: pictures of the rooms",
+    "state": "inprogress",
+    "storedscore": 0,
+    "storedrequireddone": 0,
+    "options": {
+      "retry": false,
+      "retrypenalty": 0
+    },
+    "graph": {
+      "schema": "vrroom-graph/1",
+      "hidden": [],
+      "objectives": [
+        {
+          "id": "talk-guide-tour-done",
+          "type": "interact",
+          "title": "Take the short tour with the gallery guide",
+          "target": "c-twostorey-gallery-guide-Tour_done",
+          "required": true,
+          "points": 1
+        },
+        {
+          "id": "talk-guide-sat-on-bench",
+          "type": "interact",
+          "title": "Optional: ask the guide where to sit, and stay on a bench",
+          "target": "c-twostorey-gallery-guide-Sat_on_bench",
+          "required": false,
+          "points": 1
+        }
+      ],
+      "rules": []
+    },
+    "events": [
+      {
+        "verb": "launched",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 0
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 4
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "c274e154-af8a-402a-9ff3-c115af212c89",
+        "scene": "c274e154-af8a-402a-9ff3-c115af212c89",
+        "fraction": null,
+        "t": 4
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-twostorey-gallery-guide",
+        "scene": "c274e154-af8a-402a-9ff3-c115af212c89",
+        "fraction": null,
+        "t": 53
+      },
+      {
+        "verb": "exited",
+        "type": "scene",
+        "id": "c274e154-af8a-402a-9ff3-c115af212c89",
+        "scene": "c274e154-af8a-402a-9ff3-c115af212c89",
+        "fraction": null,
+        "t": 82
+      },
+      {
+        "verb": "terminated",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 82
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 436
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "c274e154-af8a-402a-9ff3-c115af212c89",
+        "scene": "c274e154-af8a-402a-9ff3-c115af212c89",
+        "fraction": null,
+        "t": 436
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-twostorey-gallery-guide",
+        "scene": "c274e154-af8a-402a-9ff3-c115af212c89",
+        "fraction": null,
+        "t": 480
+      },
+      {
+        "verb": "exited",
+        "type": "scene",
+        "id": "c274e154-af8a-402a-9ff3-c115af212c89",
+        "scene": "c274e154-af8a-402a-9ff3-c115af212c89",
+        "fraction": null,
+        "t": 536
+      },
+      {
+        "verb": "terminated",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 536
+      }
+    ],
+    "end": 536,
+    "expect": {
+      "score": 0,
+      "finished": false,
+      "allrequiredcompleted": false,
+      "objectives": {
+        "talk-guide-tour-done": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-guide-sat-on-bench": {
+          "status": "available",
+          "earned": 0
+        }
+      },
+      "hidden": [],
+      "eventstatus": [
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored"
+      ]
+    }
+  },
+  {
+    "name": "c155-1-25",
+    "room": "1. Home kitchen: a family, three cats and the stairs",
+    "state": "inprogress",
+    "storedscore": 0,
+    "storedrequireddone": 0,
+    "options": {
+      "retry": false,
+      "retrypenalty": 0
+    },
+    "graph": {
+      "schema": "vrroom-graph/1",
+      "hidden": [],
+      "objectives": [
+        {
+          "id": "talk-cook-helped-cook",
+          "type": "interact",
+          "title": "Help the cook make dinner",
+          "target": "c-home-kitchen-cook-Helped_cook",
+          "required": true,
+          "points": 1
+        },
+        {
+          "id": "talk-cook-set-table",
+          "type": "interact",
+          "title": "Optional: offer to set the table instead",
+          "target": "c-home-kitchen-cook-Set_table",
+          "required": false,
+          "points": 0
+        }
+      ],
+      "rules": []
+    },
+    "events": [
+      {
+        "verb": "launched",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 0
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 4
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 4
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 108
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 108
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 1320
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 1320
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 1943
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 1943
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-home-kitchen-cook",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 1966
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 2115
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 2115
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-home-kitchen-cook",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 2134
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 871461
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 871461
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 871482
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 871482
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 871503
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 871503
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 872374
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 872374
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 872387
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 872387
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 872400
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 872400
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 874730
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 874730
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 874743
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 874743
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 874756
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 874756
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 877788
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 877788
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 877809
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 877809
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 877832
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 877832
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 879090
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 879090
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 879869
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 879869
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 879890
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 879890
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 879912
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 879912
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 880020
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 880020
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 880468
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 880468
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 880814
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 880814
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 880885
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 880885
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 881060
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 881060
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 881340
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 881340
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 885373
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 885373
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 885459
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 885459
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 886009
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 886009
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-home-kitchen-cook",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 886048
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 886652
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 886652
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-home-kitchen-cook",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 886671
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 886703
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 886703
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-home-kitchen-cook",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 886711
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 887242
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 887242
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-home-kitchen-cook",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 887261
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 887295
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 887295
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-home-kitchen-cook",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 887302
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 887350
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 887350
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-home-kitchen-cook",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 887383
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 887552
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 887552
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-home-kitchen-cook",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 887575
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 887611
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 887611
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-home-kitchen-cook",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 887619
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 888181
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 888181
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-home-kitchen-cook",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 888200
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 888233
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 888233
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-home-kitchen-cook",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 888240
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 888278
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 888278
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-home-kitchen-cook",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 888308
+      }
+    ],
+    "end": 888308,
+    "expect": {
+      "score": 0,
+      "finished": false,
+      "allrequiredcompleted": false,
+      "objectives": {
+        "talk-cook-helped-cook": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-cook-set-table": {
+          "status": "available",
+          "earned": 0
+        }
+      },
+      "hidden": [],
+      "eventstatus": [
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored"
+      ]
+    }
+  },
+  {
+    "name": "c155-1-26",
+    "room": "1. Home kitchen: a family, three cats and the stairs",
+    "state": "finished",
+    "storedscore": 1,
+    "storedrequireddone": 1,
+    "options": {
+      "retry": false,
+      "retrypenalty": 0
+    },
+    "graph": {
+      "schema": "vrroom-graph/1",
+      "hidden": [],
+      "objectives": [
+        {
+          "id": "talk-cook-helped-cook",
+          "type": "interact",
+          "title": "Help the cook make dinner",
+          "target": "c-home-kitchen-cook-Helped_cook",
+          "required": true,
+          "points": 1
+        },
+        {
+          "id": "talk-cook-set-table",
+          "type": "interact",
+          "title": "Optional: offer to set the table instead",
+          "target": "c-home-kitchen-cook-Set_table",
+          "required": false,
+          "points": 0
+        }
+      ],
+      "rules": []
+    },
+    "events": [
+      {
+        "verb": "launched",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 0
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 4
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 4
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-home-kitchen-cook",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 25
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-home-kitchen-cook-Helped_cook",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 40
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 69
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 69
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-home-kitchen-cook",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 87
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 264
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 264
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 297
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 297
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-home-kitchen-cook",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 318
+      },
+      {
+        "verb": "exited",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 334
+      },
+      {
+        "verb": "terminated",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 334
+      }
+    ],
+    "end": 334,
+    "expect": {
+      "score": 1,
+      "finished": false,
+      "allrequiredcompleted": true,
+      "objectives": {
+        "talk-cook-helped-cook": {
+          "status": "completed",
+          "earned": 1
+        },
+        "talk-cook-set-table": {
+          "status": "available",
+          "earned": 0
+        }
+      },
+      "hidden": [],
+      "eventstatus": [
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "applied",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored"
+      ]
+    }
+  },
+  {
+    "name": "c155-1-27",
+    "room": "1. Home kitchen: a family, three cats and the stairs",
+    "state": "inprogress",
+    "storedscore": 0,
+    "storedrequireddone": 0,
+    "options": {
+      "retry": false,
+      "retrypenalty": 0
+    },
+    "graph": {
+      "schema": "vrroom-graph/1",
+      "hidden": [],
+      "objectives": [
+        {
+          "id": "talk-cook-helped-cook",
+          "type": "interact",
+          "title": "Help the cook make dinner",
+          "target": "c-home-kitchen-cook-Helped_cook",
+          "required": true,
+          "points": 1
+        },
+        {
+          "id": "talk-cook-set-table",
+          "type": "interact",
+          "title": "Optional: offer to set the table instead",
+          "target": "c-home-kitchen-cook-Set_table",
+          "required": false,
+          "points": 0
+        }
+      ],
+      "rules": []
+    },
+    "events": [
+      {
+        "verb": "launched",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 0
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 4
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 4
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-home-kitchen-grandparent",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 6
+      },
+      {
+        "verb": "exited",
+        "type": "scene",
+        "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "scene": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+        "fraction": null,
+        "t": 15
+      },
+      {
+        "verb": "terminated",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 15
+      }
+    ],
+    "end": 15,
+    "expect": {
+      "score": 0,
+      "finished": false,
+      "allrequiredcompleted": false,
+      "objectives": {
+        "talk-cook-helped-cook": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-cook-set-table": {
+          "status": "available",
+          "earned": 0
+        }
+      },
+      "hidden": [],
+      "eventstatus": [
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored"
+      ]
+    }
+  },
+  {
+    "name": "c155-10-28",
+    "room": "10. Escape lab: find the clues",
+    "state": "inprogress",
+    "storedscore": 0,
+    "storedrequireddone": 0,
+    "options": {
+      "retry": false,
+      "retrypenalty": 0
+    },
+    "graph": {
+      "schema": "vrroom-graph/1",
+      "hidden": [],
+      "objectives": [
+        {
+          "id": "talk-game-host-ready-to-play",
+          "type": "interact",
+          "title": "Hear the rules from the game host and start the game",
+          "target": "c-escape-lab-game-host-Ready_to_play",
+          "required": true,
+          "points": 1
+        },
+        {
+          "id": "talk-game-host-no-hints",
+          "type": "interact",
+          "title": "Optional: tell the game host you'll play without a hint",
+          "target": "c-escape-lab-game-host-No_hints",
+          "required": false,
+          "points": 0
+        },
+        {
+          "id": "find-clue",
+          "title": "Find the clue on the east wall",
+          "required": true,
+          "points": 1,
+          "type": "visit_zone",
+          "zone": "sc-zone-clue"
+        },
+        {
+          "id": "notebook-question",
+          "title": "Answer the question in the lab notebook",
+          "required": true,
+          "points": 1,
+          "type": "answer_question",
+          "slot": 1
+        }
+      ],
+      "rules": []
+    },
+    "events": [
+      {
+        "verb": "launched",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 0
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 2
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "f992232b-5a3f-4242-8768-ccf20b0dec11",
+        "scene": "f992232b-5a3f-4242-8768-ccf20b0dec11",
+        "fraction": null,
+        "t": 2
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "x-mkt-gas",
+        "scene": "f992232b-5a3f-4242-8768-ccf20b0dec11",
+        "fraction": null,
+        "t": 21
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 883837
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "f992232b-5a3f-4242-8768-ccf20b0dec11",
+        "scene": "f992232b-5a3f-4242-8768-ccf20b0dec11",
+        "fraction": null,
+        "t": 883837
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "x-mkt-gas",
+        "scene": "f992232b-5a3f-4242-8768-ccf20b0dec11",
+        "fraction": null,
+        "t": 883866
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 884305
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "f992232b-5a3f-4242-8768-ccf20b0dec11",
+        "scene": "f992232b-5a3f-4242-8768-ccf20b0dec11",
+        "fraction": null,
+        "t": 884305
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "x-mkt-gas",
+        "scene": "f992232b-5a3f-4242-8768-ccf20b0dec11",
+        "fraction": null,
+        "t": 884325
+      }
+    ],
+    "end": 884325,
+    "expect": {
+      "score": 0,
+      "finished": false,
+      "allrequiredcompleted": false,
+      "objectives": {
+        "talk-game-host-ready-to-play": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-game-host-no-hints": {
+          "status": "available",
+          "earned": 0
+        },
+        "find-clue": {
+          "status": "available",
+          "earned": 0
+        },
+        "notebook-question": {
+          "status": "available",
+          "earned": 0
+        }
+      },
+      "hidden": [],
+      "eventstatus": [
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored"
+      ]
+    }
+  },
+  {
+    "name": "c155-11-29",
+    "room": "11. Science lab: exhibits to explore",
+    "state": "inprogress",
+    "storedscore": 0,
+    "storedrequireddone": 0,
+    "options": {
+      "retry": false,
+      "retrypenalty": 0
+    },
+    "graph": {
+      "schema": "vrroom-graph/1",
+      "hidden": [],
+      "objectives": [
+        {
+          "id": "talk-technician-gauge-question",
+          "type": "interact",
+          "title": "Ask the lab technician how to read the pressure at delivery",
+          "target": "c-science-lab-technician-Gauge_question",
+          "required": true,
+          "points": 1
+        },
+        {
+          "id": "talk-technician-pump-explained",
+          "type": "interact",
+          "title": "Optional: let the lab technician show you round the pump and the other exhibits",
+          "target": "c-science-lab-technician-Pump_explained",
+          "required": false,
+          "points": 0
+        },
+        {
+          "id": "look-outlet",
+          "title": "Look at the outlet valve of the pump",
+          "required": false,
+          "points": 0,
+          "type": "interact",
+          "target": "x-showcase-test-pump-part-outletvalve"
+        },
+        {
+          "id": "pump-pressure",
+          "title": "Read the pressure at delivery",
+          "required": true,
+          "points": 1,
+          "type": "answer_question",
+          "slot": 1
+        },
+        {
+          "id": "go-inside",
+          "title": "Optional: go inside the vessel",
+          "required": false,
+          "points": 0,
+          "type": "interact",
+          "target": "x-showcase-test-vessel-inside"
+        },
+        {
+          "id": "gas-pressure",
+          "title": "Optional: read the pressure of the gas",
+          "required": false,
+          "points": 0,
+          "type": "interact",
+          "target": "x-showcase-test-gas-readout-pressure"
+        }
+      ],
+      "rules": []
+    },
+    "events": [
+      {
+        "verb": "launched",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 0
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 2
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "3528228a-1f3d-4108-bd67-ae3411d7973f",
+        "scene": "3528228a-1f3d-4108-bd67-ae3411d7973f",
+        "fraction": null,
+        "t": 2
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "x-showcase-test-pump",
+        "scene": "3528228a-1f3d-4108-bd67-ae3411d7973f",
+        "fraction": null,
+        "t": 20
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 1058
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "3528228a-1f3d-4108-bd67-ae3411d7973f",
+        "scene": "3528228a-1f3d-4108-bd67-ae3411d7973f",
+        "fraction": null,
+        "t": 1058
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "x-showcase-test-pump",
+        "scene": "3528228a-1f3d-4108-bd67-ae3411d7973f",
+        "fraction": null,
+        "t": 1077
+      }
+    ],
+    "end": 1077,
+    "expect": {
+      "score": 0,
+      "finished": false,
+      "allrequiredcompleted": false,
+      "objectives": {
+        "talk-technician-gauge-question": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-technician-pump-explained": {
+          "status": "available",
+          "earned": 0
+        },
+        "look-outlet": {
+          "status": "available",
+          "earned": 0
+        },
+        "pump-pressure": {
+          "status": "available",
+          "earned": 0
+        },
+        "go-inside": {
+          "status": "available",
+          "earned": 0
+        },
+        "gas-pressure": {
+          "status": "available",
+          "earned": 0
+        }
+      },
+      "hidden": [],
+      "eventstatus": [
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored"
+      ]
+    }
+  },
+  {
+    "name": "c155-12-30",
+    "room": "12. Lecture hall: what is new in VR room",
+    "state": "inprogress",
+    "storedscore": 0,
+    "storedrequireddone": 0,
+    "options": {
+      "retry": false,
+      "retrypenalty": 0
+    },
+    "graph": {
+      "schema": "vrroom-graph/1",
+      "hidden": [],
+      "objectives": [
+        {
+          "id": "talk-presenter-heard-about-features",
+          "type": "interact",
+          "title": "Hear from the presenter what is new in VR room 0.2",
+          "target": "c-raked-lecture-hall-presenter-Heard_about_features",
+          "required": true,
+          "points": 1
+        }
+      ],
+      "rules": []
+    },
+    "events": [
+      {
+        "verb": "launched",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 0
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 3
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "de787911-1c8e-4e0f-8553-8084b7ea687d",
+        "scene": "de787911-1c8e-4e0f-8553-8084b7ea687d",
+        "fraction": null,
+        "t": 3
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 95
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "de787911-1c8e-4e0f-8553-8084b7ea687d",
+        "scene": "de787911-1c8e-4e0f-8553-8084b7ea687d",
+        "fraction": null,
+        "t": 95
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 1062
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "de787911-1c8e-4e0f-8553-8084b7ea687d",
+        "scene": "de787911-1c8e-4e0f-8553-8084b7ea687d",
+        "fraction": null,
+        "t": 1062
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 1559
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "de787911-1c8e-4e0f-8553-8084b7ea687d",
+        "scene": "de787911-1c8e-4e0f-8553-8084b7ea687d",
+        "fraction": null,
+        "t": 1559
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 885411
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "de787911-1c8e-4e0f-8553-8084b7ea687d",
+        "scene": "de787911-1c8e-4e0f-8553-8084b7ea687d",
+        "fraction": null,
+        "t": 885411
+      }
+    ],
+    "end": 885411,
+    "expect": {
+      "score": 0,
+      "finished": false,
+      "allrequiredcompleted": false,
+      "objectives": {
+        "talk-presenter-heard-about-features": {
+          "status": "available",
+          "earned": 0
+        }
+      },
+      "hidden": [],
+      "eventstatus": [
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored"
+      ]
+    }
+  },
+  {
+    "name": "c155-12-31",
+    "room": "12. Lecture hall: what is new in VR room",
+    "state": "inprogress",
+    "storedscore": 0,
+    "storedrequireddone": 0,
+    "options": {
+      "retry": false,
+      "retrypenalty": 0
+    },
+    "graph": {
+      "schema": "vrroom-graph/1",
+      "hidden": [],
+      "objectives": [
+        {
+          "id": "talk-presenter-heard-about-features",
+          "type": "interact",
+          "title": "Hear from the presenter what is new in VR room 0.2",
+          "target": "c-raked-lecture-hall-presenter-Heard_about_features",
+          "required": true,
+          "points": 1
+        }
+      ],
+      "rules": []
+    },
+    "events": [
+      {
+        "verb": "launched",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 0
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 2
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "de787911-1c8e-4e0f-8553-8084b7ea687d",
+        "scene": "de787911-1c8e-4e0f-8553-8084b7ea687d",
+        "fraction": null,
+        "t": 2
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-raked-lecture-hall-presenter",
+        "scene": "de787911-1c8e-4e0f-8553-8084b7ea687d",
+        "fraction": null,
+        "t": 8
+      },
+      {
+        "verb": "exited",
+        "type": "scene",
+        "id": "de787911-1c8e-4e0f-8553-8084b7ea687d",
+        "scene": "de787911-1c8e-4e0f-8553-8084b7ea687d",
+        "fraction": null,
+        "t": 153
+      },
+      {
+        "verb": "terminated",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 153
+      }
+    ],
+    "end": 153,
+    "expect": {
+      "score": 0,
+      "finished": false,
+      "allrequiredcompleted": false,
+      "objectives": {
+        "talk-presenter-heard-about-features": {
+          "status": "available",
+          "earned": 0
+        }
+      },
+      "hidden": [],
+      "eventstatus": [
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored"
+      ]
+    }
+  },
+  {
+    "name": "c155-2-32",
+    "room": "2. Café bar: order a drink",
+    "state": "inprogress",
+    "storedscore": 0,
+    "storedrequireddone": 0,
+    "options": {
+      "retry": false,
+      "retrypenalty": 0
+    },
+    "graph": {
+      "schema": "vrroom-graph/1",
+      "hidden": [],
+      "objectives": [
+        {
+          "id": "talk-barista-ordered-to-stay",
+          "type": "interact",
+          "title": "Order a drink from the barista to have in the café",
+          "target": "c-cafe-bar-barista-Ordered_to_stay",
+          "required": true,
+          "points": 1
+        },
+        {
+          "id": "talk-barista-ordered-to-go",
+          "type": "interact",
+          "title": "Optional: order a drink to take away",
+          "target": "c-cafe-bar-barista-Ordered_to_go",
+          "required": false,
+          "points": 0
+        }
+      ],
+      "rules": []
+    },
+    "events": [
+      {
+        "verb": "launched",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 0
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 4
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "e4338083-6ecc-4f43-9083-8700ee3bfcc4",
+        "scene": "e4338083-6ecc-4f43-9083-8700ee3bfcc4",
+        "fraction": null,
+        "t": 4
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 1049
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "e4338083-6ecc-4f43-9083-8700ee3bfcc4",
+        "scene": "e4338083-6ecc-4f43-9083-8700ee3bfcc4",
+        "fraction": null,
+        "t": 1049
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 885332
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "e4338083-6ecc-4f43-9083-8700ee3bfcc4",
+        "scene": "e4338083-6ecc-4f43-9083-8700ee3bfcc4",
+        "fraction": null,
+        "t": 885332
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 885789
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "e4338083-6ecc-4f43-9083-8700ee3bfcc4",
+        "scene": "e4338083-6ecc-4f43-9083-8700ee3bfcc4",
+        "fraction": null,
+        "t": 885789
+      }
+    ],
+    "end": 885789,
+    "expect": {
+      "score": 0,
+      "finished": false,
+      "allrequiredcompleted": false,
+      "objectives": {
+        "talk-barista-ordered-to-stay": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-barista-ordered-to-go": {
+          "status": "available",
+          "earned": 0
+        }
+      },
+      "hidden": [],
+      "eventstatus": [
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored"
+      ]
+    }
+  },
+  {
+    "name": "c155-2-33",
+    "room": "2. Café bar: order a drink",
+    "state": "inprogress",
+    "storedscore": 0,
+    "storedrequireddone": 0,
+    "options": {
+      "retry": false,
+      "retrypenalty": 0
+    },
+    "graph": {
+      "schema": "vrroom-graph/1",
+      "hidden": [],
+      "objectives": [
+        {
+          "id": "talk-barista-ordered-to-stay",
+          "type": "interact",
+          "title": "Order a drink from the barista to have in the café",
+          "target": "c-cafe-bar-barista-Ordered_to_stay",
+          "required": true,
+          "points": 1
+        },
+        {
+          "id": "talk-barista-ordered-to-go",
+          "type": "interact",
+          "title": "Optional: order a drink to take away",
+          "target": "c-cafe-bar-barista-Ordered_to_go",
+          "required": false,
+          "points": 0
+        }
+      ],
+      "rules": []
+    },
+    "events": [
+      {
+        "verb": "launched",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 0
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 3
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "e4338083-6ecc-4f43-9083-8700ee3bfcc4",
+        "scene": "e4338083-6ecc-4f43-9083-8700ee3bfcc4",
+        "fraction": null,
+        "t": 3
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 1052
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "e4338083-6ecc-4f43-9083-8700ee3bfcc4",
+        "scene": "e4338083-6ecc-4f43-9083-8700ee3bfcc4",
+        "fraction": null,
+        "t": 1052
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 874664
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "e4338083-6ecc-4f43-9083-8700ee3bfcc4",
+        "scene": "e4338083-6ecc-4f43-9083-8700ee3bfcc4",
+        "fraction": null,
+        "t": 874664
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 876426
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "e4338083-6ecc-4f43-9083-8700ee3bfcc4",
+        "scene": "e4338083-6ecc-4f43-9083-8700ee3bfcc4",
+        "fraction": null,
+        "t": 876426
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 879679
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "e4338083-6ecc-4f43-9083-8700ee3bfcc4",
+        "scene": "e4338083-6ecc-4f43-9083-8700ee3bfcc4",
+        "fraction": null,
+        "t": 879679
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 880558
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "e4338083-6ecc-4f43-9083-8700ee3bfcc4",
+        "scene": "e4338083-6ecc-4f43-9083-8700ee3bfcc4",
+        "fraction": null,
+        "t": 880558
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 880917
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "e4338083-6ecc-4f43-9083-8700ee3bfcc4",
+        "scene": "e4338083-6ecc-4f43-9083-8700ee3bfcc4",
+        "fraction": null,
+        "t": 880917
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 885343
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "e4338083-6ecc-4f43-9083-8700ee3bfcc4",
+        "scene": "e4338083-6ecc-4f43-9083-8700ee3bfcc4",
+        "fraction": null,
+        "t": 885343
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 885812
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "e4338083-6ecc-4f43-9083-8700ee3bfcc4",
+        "scene": "e4338083-6ecc-4f43-9083-8700ee3bfcc4",
+        "fraction": null,
+        "t": 885812
+      }
+    ],
+    "end": 885812,
+    "expect": {
+      "score": 0,
+      "finished": false,
+      "allrequiredcompleted": false,
+      "objectives": {
+        "talk-barista-ordered-to-stay": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-barista-ordered-to-go": {
+          "status": "available",
+          "earned": 0
+        }
+      },
+      "hidden": [],
+      "eventstatus": [
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored"
+      ]
+    }
+  },
+  {
+    "name": "c155-6-34",
+    "room": "6. Airport: check in, security and the gate",
+    "state": "inprogress",
+    "storedscore": 0,
+    "storedrequireddone": 0,
+    "options": {
+      "retry": false,
+      "retrypenalty": 0
+    },
+    "graph": {
+      "schema": "vrroom-graph/1",
+      "hidden": [],
+      "objectives": [
+        {
+          "id": "talk-checkin-agent-checked-in",
+          "type": "interact",
+          "title": "Check in for your flight with the check-in agent",
+          "target": "c-airport-checkin-agent-Checked_in",
+          "required": true,
+          "points": 1
+        },
+        {
+          "id": "talk-checkin-agent-meeting-someone",
+          "type": "interact",
+          "title": "Optional: tell the check-in agent you are meeting someone",
+          "target": "c-airport-checkin-agent-Meeting_someone",
+          "required": false,
+          "points": 0
+        },
+        {
+          "id": "talk-security-officer-through-security",
+          "type": "interact",
+          "title": "Go through security and walk through the metal detector",
+          "target": "c-airport-security-officer-Through_security",
+          "required": true,
+          "points": 1
+        },
+        {
+          "id": "talk-security-officer-hand-search",
+          "type": "interact",
+          "title": "Optional: ask the security officer for a hand search instead",
+          "target": "c-airport-security-officer-Hand_search",
+          "required": false,
+          "points": 0
+        },
+        {
+          "id": "talk-gate-agent-ready-to-board",
+          "type": "interact",
+          "title": "Show your boarding pass at the gate and find out when boarding starts",
+          "target": "c-airport-gate-agent-Ready_to_board",
+          "required": true,
+          "points": 1
+        },
+        {
+          "id": "talk-gate-agent-seat-changed",
+          "type": "interact",
+          "title": "Optional: change your seat at the gate to sit with a friend",
+          "target": "c-airport-gate-agent-Seat_changed",
+          "required": false,
+          "points": 0
+        },
+        {
+          "id": "talk-gate-agent-wrong-gate",
+          "type": "interact",
+          "title": "Optional: ask the gate agent about a different flight",
+          "target": "c-airport-gate-agent-Wrong_gate",
+          "required": false,
+          "points": 0
+        }
+      ],
+      "rules": []
+    },
+    "events": [
+      {
+        "verb": "launched",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 0
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 2
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "9a44bd4d-513e-4f46-80a2-ecc0e6b12148",
+        "scene": "9a44bd4d-513e-4f46-80a2-ecc0e6b12148",
+        "fraction": null,
+        "t": 2
+      },
+      {
+        "verb": "exited",
+        "type": "scene",
+        "id": "9a44bd4d-513e-4f46-80a2-ecc0e6b12148",
+        "scene": "9a44bd4d-513e-4f46-80a2-ecc0e6b12148",
+        "fraction": null,
+        "t": 25
+      },
+      {
+        "verb": "terminated",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 25
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 33
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "9a44bd4d-513e-4f46-80a2-ecc0e6b12148",
+        "scene": "9a44bd4d-513e-4f46-80a2-ecc0e6b12148",
+        "fraction": null,
+        "t": 33
+      },
+      {
+        "verb": "exited",
+        "type": "scene",
+        "id": "9a44bd4d-513e-4f46-80a2-ecc0e6b12148",
+        "scene": "9a44bd4d-513e-4f46-80a2-ecc0e6b12148",
+        "fraction": null,
+        "t": 8111
+      },
+      {
+        "verb": "terminated",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 8111
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 10969
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "9a44bd4d-513e-4f46-80a2-ecc0e6b12148",
+        "scene": "9a44bd4d-513e-4f46-80a2-ecc0e6b12148",
+        "fraction": null,
+        "t": 10969
+      },
+      {
+        "verb": "interacted",
+        "type": "object",
+        "id": "c-airport-security-officer",
+        "scene": "9a44bd4d-513e-4f46-80a2-ecc0e6b12148",
+        "fraction": null,
+        "t": 11019
+      },
+      {
+        "verb": "exited",
+        "type": "scene",
+        "id": "9a44bd4d-513e-4f46-80a2-ecc0e6b12148",
+        "scene": "9a44bd4d-513e-4f46-80a2-ecc0e6b12148",
+        "fraction": null,
+        "t": 11085
+      },
+      {
+        "verb": "terminated",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 11085
+      }
+    ],
+    "end": 11085,
+    "expect": {
+      "score": 0,
+      "finished": false,
+      "allrequiredcompleted": false,
+      "objectives": {
+        "talk-checkin-agent-checked-in": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-checkin-agent-meeting-someone": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-security-officer-through-security": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-security-officer-hand-search": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-gate-agent-ready-to-board": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-gate-agent-seat-changed": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-gate-agent-wrong-gate": {
+          "status": "available",
+          "earned": 0
+        }
+      },
+      "hidden": [],
+      "eventstatus": [
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored"
+      ]
+    }
+  },
+  {
+    "name": "c155-7-35",
+    "room": "7. Fire station: the crew and the fire pole",
+    "state": "inprogress",
+    "storedscore": 0,
+    "storedrequireddone": 0,
+    "options": {
+      "retry": false,
+      "retrypenalty": 0
+    },
+    "graph": {
+      "schema": "vrroom-graph/1",
+      "hidden": [],
+      "objectives": [
+        {
+          "id": "talk-crew-manager-briefed",
+          "type": "interact",
+          "title": "Listen to the crew manager's fire-safety briefing",
+          "target": "c-fire-station-crew-manager-Briefed",
+          "required": true,
+          "points": 1
+        },
+        {
+          "id": "talk-crew-manager-looked-around",
+          "type": "interact",
+          "title": "Optional: ask the crew manager about the fire engine",
+          "target": "c-fire-station-crew-manager-Looked_around",
+          "required": false,
+          "points": 0
+        }
+      ],
+      "rules": []
+    },
+    "events": [
+      {
+        "verb": "launched",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 0
+      },
+      {
+        "verb": "initialized",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 2
+      },
+      {
+        "verb": "entered",
+        "type": "scene",
+        "id": "f621fda5-efa4-4c75-a5f6-690fe6cd2333",
+        "scene": "f621fda5-efa4-4c75-a5f6-690fe6cd2333",
+        "fraction": null,
+        "t": 2
+      },
+      {
+        "verb": "exited",
+        "type": "scene",
+        "id": "f621fda5-efa4-4c75-a5f6-690fe6cd2333",
+        "scene": "f621fda5-efa4-4c75-a5f6-690fe6cd2333",
+        "fraction": null,
+        "t": 49
+      },
+      {
+        "verb": "terminated",
+        "type": "activity",
+        "id": "",
+        "scene": null,
+        "fraction": null,
+        "t": 49
+      }
+    ],
+    "end": 49,
+    "expect": {
+      "score": 0,
+      "finished": false,
+      "allrequiredcompleted": false,
+      "objectives": {
+        "talk-crew-manager-briefed": {
+          "status": "available",
+          "earned": 0
+        },
+        "talk-crew-manager-looked-around": {
+          "status": "available",
+          "earned": 0
+        }
+      },
+      "hidden": [],
+      "eventstatus": [
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored",
+        "ignored"
+      ]
+    }
+  }
+]
