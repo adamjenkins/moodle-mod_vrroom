@@ -2377,6 +2377,7 @@ const run = (p) => { // eslint-disable-line complexity
         }
     };
     // Scripted characters (characters.js): the avatar code loads only for a room that has some.
+    let cutsceneview = null;
     const characters = createCharacters(THREE, {
         camera: camera, canvas: canvas, stage: stage,
         // Quick clicks on a character whose bubble is open poke it (poke.js); false: they talk as before.
@@ -2409,6 +2410,8 @@ const run = (p) => { // eslint-disable-line complexity
             return n > 0 && (seats.current() === n
                 || !!(avatars && avatars.getPeerSeats && new Set(avatars.getPeerSeats()).has(n)));
         },
+        // While a cut scene plays the room is drawn from its camera (cutscene.js), and a bubble follows that.
+        view: () => (cutsceneview ? cutsceneview() : null),
     });
 
     // House rules (houserules.js): a zone not to walk into yet; warnings, a step back, then the reset (a fade, or the
@@ -2453,9 +2456,11 @@ const run = (p) => { // eslint-disable-line complexity
             avatarOf: (id) => characters.avatarOf(id),
             placeOf: (id) => characters.placeOf(id),
         },
-        say: (text) => notify(text, 'info'),
+        say: (text, at) => characters.say((config.selflook && config.selflook.name) || '', text, at),
+        hush: () => characters.hush(),
         finish: (land) => fadeAround(land, RESET_FADE),
     });
+    cutsceneview = () => (cutscene.playing() ? cutscene.camera() : null);
     const landOn = (rule) => {
         const spawns = spawnsOf(current.doc);
         const landing = spawns.find((sp) => sp.id === rule.reset.landing) || spawns[0];

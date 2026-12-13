@@ -361,11 +361,14 @@ const showTag = (person, shown) => {
  *     announce(text), record(objectid) (an 'interacted' statement), isXr(), onPosts() (the posts changed),
  *     loadModel() → Promise of live/avatarmodel-lazy, findPath(from, to) → {points} or null (the walker's paths),
  *     drives() (this browser runs the patrols), publish(actors or null), people() → [[x, y, z]] (everyone's feet,
- *     the visitor's first), seatHeld(name) (whether a visitor sits on that seat of the room now)}
+ *     the visitor's first), seatHeld(name) (whether a visitor sits on that seat of the room now), view() (the camera
+ *     the room is drawn from now, when not camera: a cut scene's)}
  * @returns {Object} {setRoom(root, doc, environment), click(ndc), activate(), posts(), seats(), close(),
- *     update(dt, nowms), applyRemote(list), state(), testBubble(), dispose()}
+ *     update(dt, nowms), applyRemote(list), state(), testBubble(), warn(id, line), say(name, line, at), hush(), dispose()}
  */
 export const createCharacters = (THREE, env) => {
+    // The camera the room is drawn from: a speech bubble follows a head as that camera sees it.
+    const viewing = () => (typeof env.view === 'function' && env.view()) || env.camera;
     const raycaster = new THREE.Raycaster();
     const corner = new THREE.Vector3();
     let people = [];
@@ -637,7 +640,7 @@ export const createCharacters = (THREE, env) => {
         if (open && open.person.avatar && open.person.avatar.setTalking) {
             open.person.avatar.setTalking(false);
         }
-        if (open && typeof env.onTalk === 'function') {
+        if (open && !open.said && typeof env.onTalk === 'function') {
             env.onTalk(open.person.data.id, false);
         }
         if (open) {
@@ -951,6 +954,30 @@ export const createCharacters = (THREE, env) => {
         },
 
         /**
+         * A line in the speech bubble by the head of someone who is not one of the room's people (the visitor's own
+         * avatar in a cut scene), standing at a point; it stays however far away the visitor's own place is.
+         *
+         * @param {string} name Who says it (the bubble's title).
+         * @param {string} line What they say.
+         * @param {number[]} at Their feet [x, y, z].
+         */
+        say(name, line, at) {
+            if (open) {
+                closeBubble();
+            }
+            const person = {name: String(name || ''), at: at.slice(0, 3), seated: false, avatar: null, data: {id: ''}};
+            open = {person: person, said: true, source: {start: () => null, choose: () => null}};
+            show({text: String(line), gesture: '', replies: [], ending: ''});
+        },
+
+        /** Close the speech bubble, if one is open. */
+        hush() {
+            if (open) {
+                closeBubble();
+            }
+        },
+
+        /**
          * Hand a character to a cut scene: it stands where it is told, facing as it is told, and does nothing of its own
          * (no turning to visitors, no patrol) until release().
          *
@@ -1064,14 +1091,14 @@ export const createCharacters = (THREE, env) => {
                 person.avatar.update(nowms);
             });
             if (open) {
-                if (distance(open.person) > AWAY) {
+                if (!open.said && distance(open.person) > AWAY) {
                     closeBubble();
                     return;
                 }
                 // Keep the bubble over the head.
                 const head = new THREE.Vector3(open.person.at[0], eyeOf(open.person.at, open.person.seated) + 0.45,
                     open.person.at[2]);
-                head.project(env.camera);
+                head.project(viewing());
                 const rect = env.canvas.getBoundingClientRect();
                 // Measured against what the bubble is positioned in (the stage's positioned box, in fullscreen too).
                 const stage = (bubble.offsetParent || env.stage).getBoundingClientRect();
@@ -1090,7 +1117,7 @@ export const createCharacters = (THREE, env) => {
                     face = {left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity};
                     const eye = eyeOf(open.person.at, open.person.seated);
                     [-0.15, 0.15].forEach((dx) => [-0.15, 0.15].forEach((dy) => [-0.15, 0.15].forEach((dz) => {
-                        corner.set(open.person.at[0] + dx, eye + dy, open.person.at[2] + dz).project(env.camera);
+                        corner.set(open.person.at[0] + dx, eye + dy, open.person.at[2] + dz).project(viewing());
                         const cx = rect.left - stage.left + (corner.x + 1) / 2 * rect.width;
                         const cy = rect.top - stage.top + (1 - corner.y) / 2 * rect.height;
                         face.left = Math.min(face.left, cx);
@@ -1254,7 +1281,7 @@ export const createCharacters = (THREE, env) => {
             const rect = env.canvas.getBoundingClientRect();
             const head = {left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity};
             [-0.15, 0.15].forEach((dx) => [-0.15, 0.15].forEach((dy) => [-0.15, 0.15].forEach((dz) => {
-                const v = new THREE.Vector3(p.at[0] + dx, y + dy, p.at[2] + dz).project(env.camera);
+                const v = new THREE.Vector3(p.at[0] + dx, y + dy, p.at[2] + dz).project(viewing());
                 const sx = rect.left + (v.x + 1) / 2 * rect.width;
                 const sy = rect.top + (1 - v.y) / 2 * rect.height;
                 head.left = Math.min(head.left, sx);

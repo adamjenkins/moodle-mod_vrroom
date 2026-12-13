@@ -134,8 +134,8 @@ export const doorwayPlan = (doorway, landing) => {
  * @param {Object} env {camera (the visitor's, for its lens), canvas, places() (the room's places or null), isXr(),
  *     standing() ({position [x, y, z] feet, yaw degrees}), spawnAt(id) ([x, y, z] or null), nodeAt(name) ([x, y, z] in
  *     the world, or null), door(clip, how, seconds), lend() (Promise of the own avatar), giveBack(), characters
- *     {script(id, at, yaw), release(id), avatarOf(id), placeOf(id)}, say(text), finish(land) (the end: land() behind a
- *     fade)}
+ *     {script(id, at, yaw), release(id), avatarOf(id), placeOf(id)}, say(text, at) (the line in a bubble by the visitor's
+ *     head, their feet at at), hush() (closes a speech bubble still open), finish(land) (the end: land() behind a fade)}
  * @returns {Object} {can(rule), play(rule, landing) → Promise, playing(), camera(), update(nowms), skip(), dispose()}
  */
 export const createCutScene = (THREE, env) => {
@@ -167,6 +167,7 @@ export const createCutScene = (THREE, env) => {
         ending.ending = true;
         env.canvas.removeEventListener('pointerdown', onSkip);
         window.removeEventListener('keydown', onKey, true);
+        hush();
         env.finish(() => {
             env.door(ending.door.clip, 'rest', 0);
             ending.guards.forEach((g) => env.characters.release(g.id));
@@ -175,6 +176,12 @@ export const createCutScene = (THREE, env) => {
             run = null;
             ending.resolve();
         });
+    };
+    // A warning still open, or the line, closes: the scene is not drawn from the camera a bubble follows.
+    const hush = () => {
+        if (typeof env.hush === 'function') {
+            env.hush();
+        }
     };
     const skippable = () => run && !run.ending && Date.now() - run.start >= SKIP_AFTER;
     const onSkip = () => {
@@ -255,7 +262,7 @@ export const createCutScene = (THREE, env) => {
         if (t >= BEATS.line && !r.said) {
             r.said = true;
             if (r.line) {
-                env.say(r.line);
+                env.say(r.line, plan.outside.slice());
             }
         }
         if (t >= BEATS.end) {
@@ -300,6 +307,7 @@ export const createCutScene = (THREE, env) => {
             const guards = rule.enforcers.map((id) => ({id: id, avatar: env.characters.avatarOf(id)}))
                 .filter((g) => g.avatar && typeof g.avatar.act === 'function').slice(0, 2)
                 .map((g, i) => Object.assign(g, {side: i === 0 ? 1 : -1, home: null, holding: false}));
+            hush();
             return env.lend().then((avatar) => new Promise((resolve) => {
                 guards.forEach((g) => {
                     g.home = env.characters.placeOf(g.id) || from;
@@ -340,8 +348,9 @@ export const createCutScene = (THREE, env) => {
                 }
                 return;
             }
+            const avatar = run.avatar;
             airport(Date.now() - run.start);
-            run.avatar.update(nowms);
+            avatar.update(nowms);
         },
 
         /** Skip to the end (it still lands), when it may be skipped. */

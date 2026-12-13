@@ -31,7 +31,8 @@ import {DEBOUNCE_MS, rulesOf, ruleStatus, nextStrike, stepBack, nearestEnforcer,
     from '../../runtime/builtin/amd/src/houserules.js';
 import {encode, decode} from '../../runtime/builtin/amd/src/live/codec.js';
 import {pushOutOfSpheres} from '../../runtime/builtin/amd/src/controls.js';
-import {yawTowards, placesFit, doorwayPlan, lerp, cameraOf} from '../../runtime/builtin/amd/src/cutscene.js';
+import {yawTowards, placesFit, doorwayPlan, lerp, cameraOf, createCutScene, BEATS}
+    from '../../runtime/builtin/amd/src/cutscene.js';
 import {addExample, clearersOf} from '../../amd/src/editor_houserules-lazy.js';
 
 const RULE = {id: 'hr1', name: 'Security', zone: 'z1', until: [{ending: 'c1-ok'}, {objective: 'o1'}],
@@ -182,4 +183,102 @@ test("the editor copies a room's example rule with what it needs, and only the p
     const keys = clearersOf(scene, [{spot: 'roleplay:checkin:a', label: 'checkin (a)'}, {spot: 'seat:x'}])
         .map((c) => c.key);
     assert.deepEqual(keys, ['ending:c1-Checked_in', 'object:h1', 'cleared:roleplay:checkin:a']);
+});
+
+/**
+ * A stand-in for the three.js the cut scene uses: a camera it can aim, and rotations it only passes on.
+ *
+ * @returns {Object}
+ */
+const fakeThree = () => {
+    const vector = () => ({set() {
+        return this;
+    }});
+    return {
+        PerspectiveCamera: class {
+            /** A camera with a position it can set and aim. */
+            constructor() {
+                this.position = vector();
+            }
+            /** Nothing to do. */
+            updateProjectionMatrix() {
+                return undefined;
+            }
+            /** Nothing to do. */
+            lookAt() {
+                return undefined;
+            }
+            /** Nothing to do. */
+            updateMatrixWorld() {
+                return undefined;
+            }
+        },
+        Quaternion: class {
+            /** A rotation of 0. */
+            constructor() {
+                Object.assign(this, {x: 0, y: 0, z: 0, w: 1});
+            }
+            /** @returns {Object} itself */
+            setFromEuler() {
+                return this;
+            }
+        },
+        Euler: class {},
+    };
+};
+
+test("the airport cut scene closes a warning still open, says the line by the student, and closes it at the end", async() => {
+    const calls = [];
+    const actor = () => ({act: () => 0, update: () => undefined, setPose: () => undefined, setGround: () => undefined});
+    const places = {cameras: [{name: 'hall_security', position: [1, 2.4, 9], look: [3.8, 1, 2]},
+        {name: 'doors_outside', position: [3.6, 1.7, 16.5], look: [0, 0.9, 12.6]}],
+    doors: [{name: 'front', clip: 'door:front', nodes: ['l', 'r'], duration: 1.2}]};
+    const env = {
+        camera: {fov: 60, aspect: 1.5, near: 0.1, far: 100},
+        canvas: {addEventListener: () => undefined, removeEventListener: () => undefined},
+        places: () => places, isXr: () => false,
+        standing: () => ({position: [2.5, 0, 1.2], yaw: 180}),
+        spawnAt: () => [0, 0, 14.6],
+        nodeAt: (n) => (n === 'l' ? [-0.8, 1, 12] : [0.8, 1, 12]),
+        door: () => undefined,
+        lend: () => Promise.resolve(actor()), giveBack: () => calls.push('giveback'),
+        characters: {script: () => true, release: () => true, avatarOf: () => actor(), placeOf: () => [3.8, 0, 2.7]},
+        hush: () => calls.push('hush'),
+        say: (text, at) => calls.push(['say', text, at]),
+        finish: (land) => {
+            calls.push('finish');
+            land();
+        },
+    };
+    const realnow = Date.now;
+    const hadwindow = 'window' in globalThis;
+    globalThis.window = globalThis.window || {addEventListener: () => undefined, removeEventListener: () => undefined};
+    let now = 1000000;
+    Date.now = () => now;
+    try {
+        const scene = createCutScene(fakeThree(), env);
+        const rule = {id: 'hr', enforcers: ['g1', 'g2'],
+            reset: {show: 'cutscene', cutscene: 'airport-thrown-out', landing: 'forecourt', line: 'Oh, again.'}};
+        assert.ok(scene.can(rule));
+        const done = scene.play(rule, 'forecourt', () => calls.push('land'));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        assert.equal(calls[0], 'hush', 'a warning bubble still open closes as the scene starts');
+        for (let t = 0; t <= BEATS.end; t += 100) {
+            now = 1000000 + t;
+            scene.update(t);
+        }
+        await done;
+        const said = calls.find((c) => Array.isArray(c) && c[0] === 'say');
+        assert.ok(said, 'the line is said');
+        assert.equal(said[1], 'Oh, again.');
+        assert.ok(Array.isArray(said[2]) && said[2].length === 3, 'said where the student stands, for the bubble');
+        assert.ok(Math.hypot(said[2][0], said[2][2] - 14.6) < 3, 'that is on the forecourt, outside the doors');
+        const last = calls.lastIndexOf('hush');
+        assert.ok(last > calls.indexOf(said) && last < calls.indexOf('finish'), 'the line closes before the last fade');
+    } finally {
+        Date.now = realnow;
+        if (!hadwindow) {
+            delete globalThis.window;
+        }
+    }
 });
