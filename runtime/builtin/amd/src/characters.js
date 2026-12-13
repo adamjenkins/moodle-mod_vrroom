@@ -263,6 +263,28 @@ export const besideSeat = (place) => ({position: place.approach.slice(), yaw: pl
  * @param {boolean} seated Whether it sits on a seat of the room.
  * @returns {number} y
  */
+/** @var {number} Time constant (s) of a warning enforcer's turn: eased this way it is all but done in 0.4 s. */
+const WARN_TURN = 0.12;
+
+/**
+ * One frame of an enforcer's turn for a warning: towards the visitor while their bubble is open, then back to their post.
+ *
+ * @param {number} facing Their yaw now (degrees, as an item's rotation y).
+ * @param {number} want The yaw facing the visitor.
+ * @param {number} home The yaw at their post.
+ * @param {boolean} speaking Whether their warning bubble is open.
+ * @param {number} dt Seconds.
+ * @returns {{facing: number, done: boolean}} done: back at the post, the turn over
+ */
+export const warnFacing = (facing, want, home, speaking, dt) => {
+    const goal = speaking ? want : home;
+    const delta = ((goal - facing) % 360 + 540) % 360 - 180;
+    if (!speaking && Math.abs(delta) < 0.5) {
+        return {facing: home, done: true};
+    }
+    return {facing: facing + delta * Math.min(1, dt / WARN_TURN), done: false};
+};
+
 export const eyeOf = (at, seated) => Number(at[1]) + (seated ? SEATED_EYE : HEAD);
 
 /**
@@ -616,6 +638,26 @@ export const createCharacters = (THREE, env) => {
         person.patrol.resume = true;
         pose(person);
     };
+    /**
+     * Turn an enforcer to the visitor for a house rule's warning, and back to their post once the bubble closes.
+     *
+     * @param {Object} person The character (person.warned = {home}).
+     * @param {number[]} p The visitor's feet.
+     * @param {number} dt Seconds.
+     */
+    const turnForWarning = (person, p, dt) => {
+        const speaking = !!open && open.person === person;
+        const want = Math.atan2(p[0] - person.at[0], p[2] - person.at[2]) * 180 / Math.PI;
+        const turned = warnFacing(person.facing, want, person.warned.home, speaking, dt);
+        person.facing = turned.facing;
+        if (person.avatar.lookAt) {
+            person.avatar.lookAt(speaking ? [p[0], p[1] + HEAD, p[2]] : null);
+        }
+        if (turned.done) {
+            person.warned = null;
+        }
+        pose(person);
+    };
     const distance = (person) => {
         const p = feet();
         return Math.hypot(p[0] - person.at[0], p[2] - person.at[2]);
@@ -948,6 +990,10 @@ export const createCharacters = (THREE, env) => {
                 closeBubble();
             }
             open = {person: person, source: {start: () => null, choose: () => null}};
+            // They turn to the visitor while they say it, and back to their post after (update(): warnFacing()).
+            if (!person.seated) {
+                person.warned = person.warned || {home: person.facing};
+            }
             showTag(person, false);
             show({text: String(line), gesture: 'shake', replies: [], ending: ''});
             return true;
@@ -1053,6 +1099,11 @@ export const createCharacters = (THREE, env) => {
                     return;
                 }
                 if (person.patrol && person.patrol.state === STATES.walking) {
+                    person.avatar.update(nowms);
+                    return;
+                }
+                if (person.warned) {
+                    turnForWarning(person, p, dt);
                     person.avatar.update(nowms);
                     return;
                 }

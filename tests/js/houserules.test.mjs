@@ -673,3 +673,25 @@ test('an avatar whose update throws never stops the cut scene: no frame throws, 
         }
     }
 });
+
+test('the guard who says a warning turns to the student in about 0.4 s, and back to his post once the bubble closes', async() => {
+    const {warnFacing} = await import('../../runtime/builtin/amd/src/characters.js');
+    // The guard at [2.5, 0, 2.9] faces yaw 180 (-z; an item's rotation y, 0 faces +z); the student stands behind him at
+    // [2.5, 0, 6.5]: facing them is yaw 0.
+    let facing = 180;
+    const home = 180;
+    const want = 0;
+    let t = 0;
+    for (; t < 0.4; t += 1 / 60) {
+        facing = warnFacing(facing, want, home, true, 1 / 60).facing;
+    }
+    const off = (f, w) => Math.abs(((f - w) % 360 + 540) % 360 - 180);
+    assert.ok(off(facing, want) < 10, `faces the student after 0.4 s (${facing})`);
+    // The bubble closes: back to the post, and done.
+    let done = false;
+    for (t = 0; t < 1 && !done; t += 1 / 60) {
+        ({facing, done} = warnFacing(facing, want, home, false, 1 / 60));
+    }
+    assert.ok(done, 'back at the post within a second');
+    assert.equal(facing, home);
+});
