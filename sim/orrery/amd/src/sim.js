@@ -321,14 +321,46 @@ export const spinOf = (acc, values) => {
 };
 
 /**
- * The Earth's turn as drawn: spinOf(), from every follow view alike (no view changes the moment or the turn shown;
- * from the pin in the year view's true spin the ground whirls under a view locked to the sky).
+ * The Earth's turn as drawn, from every follow view alike (no view changes the moment or the turn shown): its true turn,
+ * or, while the year view plays with the pin held at noon or midnight (yearspin 1, 2), spinOf()'s held one. hold is how
+ * far it is held: 1 playing, 0 paused (the true turn and time), between them for half a second as it eases from one to
+ * the other (HOLD_EASE).
  *
  * @param {number[]} acc The accumulators.
  * @param {number[]} values The values.
+ * @param {number} [hold] 0 to 1 (default 0: the true turn).
  * @returns {number} Degrees.
  */
-export const shownSpin = (acc, values) => spinOf(acc, values);
+export const shownSpin = (acc, values, hold = 0) => {
+    const truth = gmst(dayOf(acc, values));
+    const k = Math.min(1, Math.max(0, Number(hold) || 0));
+    if (k === 0) {
+        return truth;
+    }
+    const held = spinOf(acc, values);
+    const towards = ((held - truth) % 360 + 540) % 360 - 180;
+    return ((truth + k * towards) % 360 + 360) % 360;
+};
+
+/** @var {number} Seconds the held spin takes to ease to the true one on a pause, and back on play. */
+export const HOLD_EASE = 0.5;
+
+/**
+ * The next hold (shownSpin()): towards 1 while the year view plays with the pin held at noon or midnight, else
+ * towards 0, by dt / HOLD_EASE.
+ *
+ * @param {number} hold The hold now.
+ * @param {number[]} values The values.
+ * @param {boolean} playing Whether the date moved in the last frames.
+ * @param {number} dt Seconds since the last frame.
+ * @returns {number}
+ */
+export const nextHold = (hold, values, playing, dt) => {
+    const v = clampValues(values);
+    const target = playing && v[1] === VIEW.year && v[7] > 0 ? 1 : 0;
+    const step = Math.max(0, dt) / HOLD_EASE;
+    return target > hold ? Math.min(target, hold + step) : Math.max(target, hold - step);
+};
 
 /** @var {number} The Earth's turns in a solar day (sidereal turns: 366.2564 a year of 365.2564 days). */
 export const TURNS_PER_DAY = 360.98564736629 / 360;
@@ -782,17 +814,18 @@ export const earthAt = (orbit) => {
  *
  * @param {number[]} acc The accumulators.
  * @param {number[]} values The values.
+ * @param {number} [hold] How far the spin is held (shownSpin(); default 0: the true turn).
  * @returns {Object} {day, declination, distance (million km), noonheight, daylight, insolation, seasons: [n, s],
  *     minutes (minutes after 00:00 UTC; the day and month views), sunnow (the Sun's height at the pin as drawn, degrees),
  *     moonage (days since the last new Moon)}
  */
-export const readings = (acc, values) => {
+export const readings = (acc, values, hold = 0) => {
     const v = clampValues(values);
     const d = dayOf(acc, values);
     const orbit = orbitAt(d);
     const day = dayAt(v[3], orbit.declination, orbit.distance);
     const round = (x, k) => Math.round(x * k) / k;
-    const turn = spinOf(acc, values);
+    const turn = shownSpin(acc, values, hold);
     return {day: d, declination: round(orbit.declination, 10), distance: round(orbit.distance * AU_MKM, 10),
         noonheight: round(Math.max(day.noon, 0), 10), daylight: round(day.daylight, 10),
         insolation: Math.round(day.insolation), seasons: seasonsAt(orbit.longitude),
@@ -820,11 +853,12 @@ export const readings = (acc, values) => {
  *
  * @param {number[]} acc The accumulators.
  * @param {number[]} values The values.
+ * @param {number} [hold] How far the spin is held (shownSpin(); default 0: the true turn).
  * @returns {Object|null} {kind (the follow choice), position: [x, y, z], look: [x, y, z], anchor (what is ridden, the
  *     centre an orbiting view turns round), orbit, up: [x, y, z] (the pin's view only: the ground's vertical), body:
  *     {centre, turn: [x, y, z, w], lock} (the pin's view only: the Earth to hold the eyes on), marker}
  */
-export const viewpointAt = (acc, values) => {
+export const viewpointAt = (acc, values, hold = 0) => {
     const v = clampValues(values);
     if (v[6] === FOLLOW.free) {
         return null;
@@ -852,7 +886,7 @@ export const viewpointAt = (acc, values) => {
         const m = moonAt(d);
         return {kind: FOLLOW.watchMoon, position: add(e, m, SIZES.earth + 0.12), look: moonCentre.slice(), marker: true};
     }
-    const spin = shownSpin(acc, values);
+    const spin = shownSpin(acc, values, hold);
     const n = surfacePoint(v[3], v[5], d, spin);
     // Held on the Earth once there (contract C3, opts.body): the eyes stay where they stand on the ground; the view
     // stays held to the sky or turns with the Earth, as the visitor chose, and the drag turns it.
@@ -1164,6 +1198,11 @@ export const create = (THREE, options) => {
     const earth = new THREE.Mesh(keep(new THREE.SphereGeometry(SIZES.earth, 96, 48)), earthMaterial);
     // The day of the last frame drawn (null before the first): the spin since then is smeared (blurAngle()).
     let lastDay = null;
+    // The held spin's ease (shownSpin(), nextHold()): how far held, the day last drawn, when it last moved, the clock then.
+    let hold = 0;
+    let holdDay = null;
+    let movedAt = 0;
+    let holdAt = null;
     earth.name = 'vrroomsim-orrery-earth';
     holder.add(earth);
     // The axis through the poles, longer at the north end (it does not turn with the spin).
@@ -1601,7 +1640,15 @@ export const create = (THREE, options) => {
             const v = clampValues(values);
             touchRoom(v);
             const d = dayOf(acc, values);
-            const turn = shownSpin(acc, values);
+            // Playing while the date moved within the last fifth of a second; the held spin eases in and out.
+            const clock = typeof performance !== 'undefined' ? performance.now() / 1000 : Date.now() / 1000;
+            if (holdDay === null || Math.abs(d - holdDay) > 1e-9) {
+                movedAt = clock;
+            }
+            holdDay = d;
+            hold = nextHold(hold, values, clock - movedAt < 0.2, holdAt === null ? 0 : Math.min(0.1, clock - holdAt));
+            holdAt = clock;
+            const turn = shownSpin(acc, values, hold);
             const at = orbitAt(d);
             const e = earthAt(at);
             earth.position.set(e[0], e[1], e[2]);
@@ -1611,7 +1658,7 @@ export const create = (THREE, options) => {
             const step = lastDay === null ? 0 : d - lastDay;
             lastDay = d;
             // Only the true spin turns with the date; held at noon or midnight, the Earth turns once a year.
-            const trueSpin = v[1] !== VIEW.year || v[7] === 0;
+            const trueSpin = v[1] !== VIEW.year || v[7] === 0 || hold < 1;
             const blur = trueSpin ? blurAngle(step) : 0;
             earthMaterial.uniforms.uBlur.value = blur / (2 * Math.PI);
             // The pin's stick would only flicker at that speed: it shows while the Earth turns less than FAST a frame.
@@ -1712,12 +1759,12 @@ export const create = (THREE, options) => {
          *     moonage}
          */
         outputs(acc, values) {
-            const r = readings(acc, values);
+            const r = readings(acc, values, hold);
             const v = clampValues(values);
             const hh = String(Math.floor(r.minutes / 60)).padStart(2, '0');
             const mm = String(r.minutes % 60).padStart(2, '0');
             let time = `${hh}:${mm} UTC`;
-            if (v[1] === VIEW.year && v[7] > 0) {
+            if (v[1] === VIEW.year && v[7] > 0 && hold >= 0.5) {
                 time = v[7] === 2 ? words.yearmidnight : words.yearnoon;
             }
             return {date: dateText(r.day), time: time, seasonnorth: words[r.seasons[0]], seasonsouth: words[r.seasons[1]],
@@ -1733,7 +1780,7 @@ export const create = (THREE, options) => {
          * @returns {Object|null} {position, look}
          */
         viewpoint(acc, values) {
-            return viewpointAt(acc, values);
+            return viewpointAt(acc, values, hold);
         },
 
         /**

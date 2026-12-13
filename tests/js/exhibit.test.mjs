@@ -261,12 +261,14 @@ test('Every follow view in every span keeps the moment and the Earth\'s turn, pa
             const t = Math.round(7.2341234 * 1000) / 1000;
             const instant = dayOf(sim.acc, sim.values);
             Object.entries(FOLLOW).forEach(([name, follow]) => {
-                [0, 1].forEach((lock) => {
+                [[0, 0], [1, 0], [0, 1], [0, 2]].forEach(([lock, yearspin]) => {
                     const next = sim.values.slice();
                     next[6] = follow;
                     next[8] = lock;
+                    // The spin modes too: "Pin faces the Sun" and "Pin at midnight" hold the Earth only while playing.
+                    next[7] = yearspin;
                     sim = carrySim(orrery, sim, t, loop, 0, next, null);
-                    const what = `${when}, span ${span}, ${name}, lock ${lock}`;
+                    const what = `${when}, span ${span}, ${name}, lock ${lock}, spin mode ${yearspin}`;
                     assert.ok(Math.abs(dayOf(sim.acc, sim.values) - instant) * 86400 <= 1, `${what}: the moment moved`);
                     // The Earth is drawn turned as it truly is then (the true spin, yearspin 0).
                     const turn = shownSpin(sim.acc, sim.values);
@@ -276,5 +278,36 @@ test('Every follow view in every span keeps the moment and the Earth\'s turn, pa
             });
         });
     });
+});
+
+test('Held at noon or midnight only while the year view plays: on a pause the Earth eases to its true turn in half a second', async() => {
+    const {shownSpin, nextHold, spinOf, gmst, dayOf, VIEW, HOLD_EASE} = await import('../../sim/orrery/amd/src/sim.js');
+    const near = (a, b, within, what) => assert.ok(Math.abs(a - b) <= within, `${what}: ${a} not within ${within} of ${b}`);
+    const values = [191, VIEW.year, 1, 35.7, 2, 139.7, 4, 1, 0, 0];
+    const acc = [0.6, 0];
+    const truth = gmst(dayOf(acc, values));
+    const held = spinOf(acc, values);
+    const gap = Math.abs(((held - truth) % 360 + 540) % 360 - 180);
+    assert.ok(gap > 10, 'this moment is far from the pin\'s noon');
+    // Playing: held. Paused: eased over HOLD_EASE seconds in 60 Hz frames, never more than its share a frame.
+    let hold = 1;
+    let last = shownSpin(acc, values, hold);
+    near(Math.abs(((last - held) % 360 + 540) % 360 - 180), 0, 1e-9, 'playing: held');
+    let frames = 0;
+    while (hold > 0) {
+        hold = nextHold(hold, values, false, 1 / 60);
+        const now = shownSpin(acc, values, hold);
+        const moved = Math.abs(((now - last) % 360 + 540) % 360 - 180);
+        assert.ok(moved <= gap / (HOLD_EASE * 60) + 1e-6, `a frame moved ${moved} degrees`);
+        last = now;
+        frames++;
+    }
+    assert.equal(HOLD_EASE, 0.5);
+    assert.ok(frames >= 29 && frames <= 31, `${frames} frames`);
+    near(Math.abs(((last - truth) % 360 + 540) % 360 - 180), 0, 1e-9, 'paused: the true turn');
+    // Not held in the month or day span, or with the true spin, even playing.
+    assert.equal(nextHold(0, [191, VIEW.month, 1, 35.7, 2, 139.7, 4, 1], true, 1), 0);
+    assert.equal(nextHold(0, [191, VIEW.year, 1, 35.7, 2, 139.7, 4, 0], true, 1), 0);
+    assert.equal(nextHold(0, values, true, 1), 1);
 });
 
