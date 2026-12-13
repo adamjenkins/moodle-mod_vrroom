@@ -499,6 +499,10 @@ final class scene_formatter {
             return $environment;
         }
         $environment['url'] = $def['url'];
+        // The room's own current walkable area (a room that grew since the activity stored it).
+        if (is_array($def['bounds'] ?? null)) {
+            $environment['bounds'] = $def['bounds'];
+        }
         $environment['roomname'] = $def['name'];
         $environment['credit'] = environment_registry::credit_line($def);
         // The picture shown blurred behind the loading bar while the room downloads.

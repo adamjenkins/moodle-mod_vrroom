@@ -97,9 +97,9 @@ final class editor_manager {
         // Scenes and the graph are decoded as objects, so that empty JSON objects stay objects.
         $scenes = [];
         foreach ($DB->get_records('vrroom_scenes', ['vrroomid' => $vrroom->id], 'sortorder ASC, id ASC') as $row) {
-            $scenes[] = self::with_room_exhibits(
+            $scenes[] = self::with_current_bounds(self::with_room_exhibits(
                 self::with_roleplaces(json_decode((string)$row->scenejson, false, 512, JSON_THROW_ON_ERROR))
-            );
+            ));
         }
         $graph = null;
         if ((string)$vrroom->graphjson !== '') {
@@ -247,6 +247,24 @@ final class editor_manager {
     }
 
     /**
+     * A scene as stored (decoded to objects) with an installed pack room's current walkable area, so that the editor
+     * shows and checks the room as it is now, not as it was when the activity chose it.
+     *
+     * @param mixed $scene the decoded scene
+     * @return mixed the scene
+     */
+    private static function with_current_bounds($scene) {
+        if (!$scene instanceof \stdClass || !(($scene->environment ?? null) instanceof \stdClass)) {
+            return $scene;
+        }
+        $bounds = environment_registry::current_bounds(json_decode(json_encode($scene->environment), true));
+        if ($bounds !== null) {
+            $scene->environment->bounds = json_decode(json_encode($bounds));
+        }
+        return $scene;
+    }
+
+    /**
      * Validate an editor document and store it.
      *
      * Any failure throws and nothing is written. The check of the revision and the write happen under
@@ -295,6 +313,14 @@ final class editor_manager {
             }
             // A room of the site library becomes the activity's own copy before it is stored (the activity pins it).
             self::pin_library_rooms($document, (int)$vrroom->id, $context);
+            // A pack room that grew since the activity stored it: its current area is checked and stored.
+            if (is_array($document['scenes'] ?? null)) {
+                foreach ($document['scenes'] as $i => $scene) {
+                    if (is_array($scene) && is_array($scene['environment'] ?? null)) {
+                        $document['scenes'][$i]['environment'] = environment_registry::with_current_bounds($scene['environment']);
+                    }
+                }
+            }
             [$version, $versionbefore, $scenesupdated, $scenes, $customised] =
                 self::validate_and_store($cm, $context, $vrroom, $document);
         } finally {

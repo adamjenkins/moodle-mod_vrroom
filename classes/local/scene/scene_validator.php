@@ -163,7 +163,7 @@ final class scene_validator {
             $errors[] = 'roleplaces must be a list of places (none in a 360° photo)';
             return;
         }
-        $bounds = $scene['environment']['bounds'] ?? null;
+        $bounds = environment_registry::current_bounds($scene['environment'] ?? null) ?? ($scene['environment']['bounds'] ?? null);
         $vector = fn($v) => is_array($v) && array_is_list($v) && count($v) === 3
             && count(array_filter($v, fn($x) => self::is_number($x))) === 3;
         $box = is_array($bounds) && $vector($bounds['min'] ?? null) && $vector($bounds['max'] ?? null);
@@ -1135,7 +1135,8 @@ final class scene_validator {
         if (self::is_panorama($environment)) {
             return ['min' => [0.0, 0.0, 0.0], 'max' => [0.0, 0.0, 0.0]];
         }
-        $bounds = $environment['bounds'] ?? null;
+        // An installed pack room's own current area, not the copy the scene stored when the room was chosen.
+        $bounds = environment_registry::current_bounds($environment) ?? ($environment['bounds'] ?? null);
         if (is_array($bounds)) {
             $errors = [];
             if (

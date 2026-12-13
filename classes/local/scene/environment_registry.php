@@ -253,6 +253,40 @@ final class environment_registry {
     }
 
     /**
+     * The current walkable area of an environment block's pack room, when the room is installed.
+     *
+     * A scene stores its room's bounds when the room is chosen; a pack room (the built-in rooms among them) may grow
+     * later (the airport's forecourt), and then the room's own current bounds are the truth, not the stored copy.
+     *
+     * @param mixed $environment a scene's environment block
+     * @return array|null ['min' => [x, y, z], 'max' => [x, y, z]], or null when not a pack room or not installed
+     */
+    public static function current_bounds($environment): ?array {
+        if (!is_array($environment) || ($environment['type'] ?? null) !== 'pack') {
+            return null;
+        }
+        if (!is_string($environment['pack'] ?? null) || !is_string($environment['room'] ?? null)) {
+            return null;
+        }
+        $def = self::get_pack_room($environment['pack'], $environment['room']);
+        return $def !== null && is_array($def['bounds'] ?? null) ? $def['bounds'] : null;
+    }
+
+    /**
+     * A scene's environment block with an installed pack room's current bounds in place of the stored ones.
+     *
+     * @param mixed $environment a scene's environment block
+     * @return mixed the block, its bounds brought up to date when it is an installed pack room
+     */
+    public static function with_current_bounds($environment) {
+        $bounds = self::current_bounds($environment);
+        if ($bounds !== null) {
+            $environment['bounds'] = $bounds;
+        }
+        return $environment;
+    }
+
+    /**
      * One installed pack room.
      *
      * @param string $pack pack name ('rooms' for vrroomenv_rooms)
