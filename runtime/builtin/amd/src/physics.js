@@ -1030,7 +1030,8 @@ export const createPhysics = (THREE, options = {}) => {
          */
         take(key, who) {
             const e = bodies.get(key);
-            if (!e || !e.settings.carry || (e.holder && e.holder !== who)) {
+            // A thing used up (remove(), hidden) cannot be taken until it is back.
+            if (!e || !e.settings.carry || e.object.visible === false || (e.holder && e.holder !== who)) {
                 return false;
             }
             e.holder = String(who);
@@ -1288,6 +1289,39 @@ export const createPhysics = (THREE, options = {}) => {
          */
         keys() {
             return Array.from(bodies.keys());
+        },
+
+        /**
+         * A thing the room used up (a remove_object effect): it is let go of and hidden, and its body stops (drawBodies
+         * follows the object's visibility).
+         *
+         * @param {string} key
+         * @returns {boolean} whether it was there to remove
+         */
+        remove(key) {
+            const e = bodies.get(key);
+            if (!e || e.settings.body === 'fixed' || e.object.visible === false) {
+                return false;
+            }
+            e.holder = '';
+            e.object.visible = false;
+            return true;
+        },
+
+        /**
+         * A used-up thing comes back (its respawn): where it stood when the room was built, shown, still.
+         *
+         * @param {string} key
+         * @returns {boolean} whether it came back
+         */
+        restore(key) {
+            const e = bodies.get(key);
+            if (!e || e.object.visible !== false) {
+                return false;
+            }
+            sendHome(e);
+            e.object.visible = true;
+            return true;
         },
 
         /**

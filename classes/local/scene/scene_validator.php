@@ -110,6 +110,17 @@ final class scene_validator {
      */
     public const MAX_SET_COUNT = 99999;
 
+    /**
+     * Whether a physical thing can be picked up and carried, as physics.js decides: a dynamic body (the default) whose
+     * carry is not false.
+     *
+     * @param array $physics its physics
+     * @return bool
+     */
+    public static function carryable(array $physics): bool {
+        return ($physics['body'] ?? 'dynamic') === 'dynamic' && ($physics['carry'] ?? true) !== false;
+    }
+
     /** @var int Shortest respawn of a used-up carryable thing, in seconds. */
     public const MIN_RESPAWN = 1;
 
@@ -587,8 +598,8 @@ final class scene_validator {
         // A carryable thing a room uses up (remove_object) comes back where it started, every seconds later.
         if (array_key_exists('respawn', $physics)) {
             $respawn = $physics['respawn'];
-            if (($physics['carry'] ?? false) !== true) {
-                $errors[] = "{$where}.respawn needs carry: true";
+            if (!self::carryable($physics)) {
+                $errors[] = "{$where}.respawn needs a thing that can be carried";
             } else if (
                 !is_array($respawn) || ($respawn !== [] && array_is_list($respawn)) || !self::is_number($respawn['every'] ?? null)
                     || $respawn['every'] < self::MIN_RESPAWN || $respawn['every'] > self::MAX_RESPAWN

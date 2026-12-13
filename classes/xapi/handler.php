@@ -27,6 +27,7 @@ use mod_vrroom\local\instance_manager;
 use mod_vrroom\local\packages\exhibit_view;
 use mod_vrroom\local\launch\config_builder;
 use mod_vrroom\local\questions\mode;
+use mod_vrroom\local\scene\scene_validator;
 use mod_vrroom\local\xapi\iri;
 
 /**
@@ -407,20 +408,26 @@ class handler extends \core_xapi\handler {
                             }
                         }
                     }
-                    // A plate (a physical prop, 0.2.6) pressed down: "interacted" on its id. A carryable prop: "took" on
-                    // its id, for itself or one of its set (<id>#1 to <id>#<count - 1>, physics.js addCopies()).
-                    foreach ($scene['props'] ?? [] as $prop) {
-                        if (!isset($prop['id']) || !is_array($prop['physics'] ?? null)) {
+                    // A plate (a physical prop, 0.2.6) pressed down: "interacted" on its id. A carryable thing (a prop,
+                    // or a grabbable or model item, with physics): "interacted" and "took" on its id, for itself or one
+                    // of its set (<id>#1 to <id>#<count - 1>, physics.js addCopies()).
+                    $physical = array_merge(
+                        $scene['props'] ?? [],
+                        array_filter($scene['interactables'] ?? [], fn($item) => is_array($item)
+                            && in_array($item['kind'] ?? '', ['grabbable', 'model'], true))
+                    );
+                    foreach ($physical as $thing) {
+                        if (!is_array($thing) || !isset($thing['id']) || !is_array($thing['physics'] ?? null)) {
                             continue;
                         }
-                        $physics = $prop['physics'];
+                        $physics = $thing['physics'];
                         if (isset($physics['plate'])) {
-                            $entry['objects'][(string)$prop['id']] = true;
+                            $entry['objects'][(string)$thing['id']] = true;
                         }
-                        if (($physics['carry'] ?? false) === true) {
-                            $entry['objects'][(string)$prop['id']] = true;
+                        if (scene_validator::carryable($physics)) {
+                            $entry['objects'][(string)$thing['id']] = true;
                             $every = $physics['respawn']['every'] ?? null;
-                            $entry['pieces'][(string)$prop['id']] = [
+                            $entry['pieces'][(string)$thing['id']] = [
                                 'count' => max(1, (int)($physics['set']['count'] ?? 1)),
                                 'every' => is_int($every) || is_float($every) ? (float)$every : null,
                             ];
@@ -477,7 +484,7 @@ class handler extends \core_xapi\handler {
     }
 
     /**
-     * Whether a piece is used up now: a remove_object of it (or of its whole prop) has run, and its prop does not
+     * Whether a piece is used up now: a remove_object of it has run, and its thing does not
      * respawn, or not yet (respawn.every seconds after the removal, by the server's clock).
      *
      * @param array $index the activity's scene index
@@ -492,7 +499,8 @@ class handler extends \core_xapi\handler {
         $result = $evaluator->evaluate($events);
         $removed = null;
         foreach ($result->effects as $effect) {
-            if ($effect['do'] === 'remove_object' && ($effect['target'] === $piece || $effect['target'] === $object['id'])) {
+            // The effect names the one piece used up (a thing's own id is its first piece).
+            if ($effect['do'] === 'remove_object' && $effect['target'] === $piece) {
                 $removed = (float)($events[$effect['event']]['t'] ?? 0);
             }
         }

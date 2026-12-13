@@ -67,6 +67,7 @@ import {createCutScene} from 'vrroomruntime_builtin/cutscene';
 import {createCreatures} from 'vrroomruntime_builtin/creatures';
 import {createPhysics} from 'vrroomruntime_builtin/physics';
 import {createCarry} from 'vrroomruntime_builtin/carry';
+import {createDeliveries} from 'vrroomruntime_builtin/deliveries';
 import {keepClear} from 'vrroomruntime_builtin/hudlayout';
 import {createWorldSync} from 'vrroomruntime_builtin/live/worldsync';
 import {stairAt, stairTarget} from 'vrroomruntime_builtin/stairs';
@@ -1171,10 +1172,13 @@ const run = (p) => { // eslint-disable-line complexity
         applyPlacement();
     };
 
+    // The carried pieces used up now (deliveries.js, made with the physics further on).
+    let usedUpPieces = () => [];
     // Hidden objects and locked hotspots follow the state.
     const applyState = () => {
         obstacleversion++;
-        current.handle.setHidden(session.getState().hidden);
+        // With the pieces the room's rules used up: a set's first piece is the scene's own prop, which this would show.
+        current.handle.setHidden(new Set([...session.getState().hidden, ...usedUpPieces()]));
         current.handle.setLocked((item) => item.kind === 'hotspot' && !!item.zone && session.isZoneLocked(item.zone));
         if (typeof current.handle.setStates === 'function') {
             // Stations that have just turned done get their done moment (the card; sparks in scenebuilder).
@@ -2778,6 +2782,7 @@ const run = (p) => { // eslint-disable-line complexity
             carry.reset();
             physics.load(current.handle, current.doc, {restart: true}).then((on) => {
                 obstacleversion++;
+                replayDeliveries();
                 return on;
             }).catch((e) => Log.debug(e));
             getString('resetroomdone', 'vrroomruntime_builtin').then((text) => announce(root, text)).catch((e) => Log.debug(e));
@@ -2797,18 +2802,53 @@ const run = (p) => { // eslint-disable-line complexity
         // The first pick-up of a thing counts as using it (a "pick up the bucket" task); a locked one stays put.
         onTake: (key) => {
             const id = key.split('#')[0];
-            if (grabbed.has(id)) {
-                return true;
+            if (!grabbed.has(id)) {
+                const status = session.record('interacted', 'object', id, sceneid());
+                if (status === 'locked') {
+                    showLocked();
+                    return false;
+                }
+                grabbed.add(id);
             }
-            const status = session.record('interacted', 'object', id, sceneid());
-            if (status === 'locked') {
-                showLocked();
-                return false;
-            }
-            grabbed.add(id);
+            deliveries.taken(key);
             return true;
         },
+        // Each pick-up is a "took" of the piece, each let-go may become a delivery into a zone (deliveries.js).
+        onRelease: (key) => deliveries.released(key),
     });
+    // Carried pieces: took and carried, and the pieces the room's rules use up (remove_object) and bring back.
+    const deliveries = createDeliveries({
+        record: (verb, type, id, piece) => session.record(verb, type, id, sceneid(), piece),
+        zoneAt: (piece) => {
+            const body = physics.get(piece);
+            if (!body || !body.object || !current.handle.root) {
+                return null;
+            }
+            const at = current.handle.root.worldToLocal(body.object.getWorldPosition(new THREE.Vector3()));
+            const zone = zonesOf(current.doc).find((z) => zoneContains(z, [at.x, at.y, at.z]));
+            return zone ? zone.id : null;
+        },
+        remove: (piece) => physics.remove(piece),
+        restore: (piece) => physics.restore(piece),
+        pieces: () => physics.keys().filter((key) => {
+            const body = physics.get(key);
+            return !!(body && body.carry);
+        }),
+        respawnOf: (thing) => {
+            const things = (Array.isArray(current.doc.props) ? current.doc.props : [])
+                .concat(Array.isArray(current.doc.interactables) ? current.doc.interactables : []);
+            const prop = things.find((x) => x && x.id === thing);
+            const every = prop && prop.physics && prop.physics.respawn ? Number(prop.physics.respawn.every) : NaN;
+            return every > 0 ? every : null;
+        },
+        now: () => session.attemptSeconds(),
+    });
+    usedUpPieces = () => deliveries.usedUp();
+    // The pieces the attempt has used up and are not back yet, once the room's things are built.
+    const replayDeliveries = () => {
+        deliveries.reset();
+        deliveries.replay(session.local.effects, session.allEvents());
+    };
     // The buttons for a carried thing (touch, and the keyboard by Tab).
     carry.bindBar(region(root, 'vrroom-carrybar'));
     // Frames this slow in a row make a driving browser give up driving (its things would crawl for everyone).
@@ -2839,6 +2879,7 @@ const run = (p) => { // eslint-disable-line complexity
             }
             if (on) {
                 obstacleversion++;
+                replayDeliveries();
             }
             roomloaded = true;
             showResetRoom();
@@ -2871,6 +2912,7 @@ const run = (p) => { // eslint-disable-line complexity
             getString('worldnotshared', 'vrroomruntime_builtin').then((text) => notify(text, 'info')).catch((e) => Log.debug(e));
         }
         carry.update();
+        deliveries.step();
         worldsync.update();
         physics.step(dt);
     };
@@ -3471,6 +3513,7 @@ const run = (p) => { // eslint-disable-line complexity
                 arriveInZone(zone);
             }
         });
+        deliveries.effects(message.effects);
         message.effects.forEach((effect) => {
             if (effect.do === 'teleport') {
                 goToSpawn(effect.target);
@@ -3823,7 +3866,8 @@ const run = (p) => { // eslint-disable-line complexity
                 const at = b.object.position;
                 const q = b.object.quaternion;
                 return {key: key, at: [at.x, at.y, at.z].map((v) => Math.round(v * 1000) / 1000), holder: b.holder,
-                    fills: b.fills, q: [q.x, q.y, q.z, q.w].map((v) => Math.round(v * 10000) / 10000)};
+                    fills: b.fills, shown: b.object.visible !== false,
+                    q: [q.x, q.y, q.z, q.w].map((v) => Math.round(v * 10000) / 10000)};
             })}),
         carryTake: (key) => carry.take(key),
         // A test path no visitor can reach: a second thing held at once (the shared world allows two, MAX_HELD; the

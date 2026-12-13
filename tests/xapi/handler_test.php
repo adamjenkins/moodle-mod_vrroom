@@ -263,8 +263,12 @@ final class handler_test extends \advanced_testcase {
             $this->statement($fx->student, 'took', $shelf, $id, null, 'shelf'),
             $this->statement($fx->student, 'took', $wood, $id),
             $this->statement($fx->student, 'took', $wood, $id, null, 'wood'),
+            // The set's first piece is the prop's own id: using it up uses up that piece only.
+            $this->statement($fx->student, 'carried', $pit, $id, null, 'wood'),
+            $this->statement($fx->student, 'took', $wood, $id, null, 'wood#2'),
+            $this->statement($fx->student, 'took', $wood, $id, null, 'wood'),
         ]);
-        $this->assertSame([true, true, false, true, false, false, false, false, true], $result);
+        $this->assertSame([true, true, false, true, false, false, false, false, true, true, true, false], $result);
         $this->assertTrue($DB->record_exists('vrroom_events', ['attemptid' => $id, 'verb' => 'carried',
             'objecttype' => 'zone', 'objectid' => $zone, 'relatedid' => 'wood#1']));
         $this->assertSame(1, $DB->count_records('vrroom_events', ['attemptid' => $id, 'verb' => 'took',

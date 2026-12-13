@@ -105,9 +105,10 @@ export const objectIri = (activityiri, type, sceneid, id) => {
  * @param {string|null} id Object id.
  * @param {string} name Display name of the object (plain text), may be empty.
  * @param {string} channel builtin-3d or builtin-list.
+ * @param {string} [piece] The piece a took or carried statement is about (<id> or <id>#<n>), in its own extension.
  * @returns {Object}
  */
-export const buildStatement = (config, verb, type, sceneid, id, name, channel) => {
+export const buildStatement = (config, verb, type, sceneid, id, name, channel, piece = '') => {
     const statementid = uuid();
     const ext = config.extbase;
     const object = {
@@ -118,7 +119,7 @@ export const buildStatement = (config, verb, type, sceneid, id, name, channel) =
         object.definition = {name: {en: String(name)}};
     }
     const verbiri = (config.verbs && config.verbs[verb]) || verb;
-    return {
+    const statement = {
         id: statementid,
         actor: config.actor,
         verb: {id: verbiri, display: {en: verb}},
@@ -133,6 +134,10 @@ export const buildStatement = (config, verb, type, sceneid, id, name, channel) =
         },
         timestamp: new Date().toISOString(),
     };
+    if (piece) {
+        statement.context.extensions[`${ext}piece`] = String(piece);
+    }
+    return statement;
 };
 
 /**

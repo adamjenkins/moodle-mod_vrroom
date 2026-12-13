@@ -81,18 +81,28 @@ const hintCounts = (def, loc, srv) => {
 };
 
 /**
- * Normalise an event to the evaluator's shape (contract §4.4.1).
+ * Normalise an event to the evaluator's shape (contract §4.4.1), keeping its piece (related) and time (t) if any.
  *
  * @param {Object} event Raw event.
  * @returns {Object}
  */
-const normaliseEvent = (event) => ({
-    verb: String(event.verb || ''),
-    type: String(event.type || ''),
-    id: event.id === null || event.id === undefined ? '' : String(event.id),
-    scene: event.scene === undefined || event.scene === '' ? null : event.scene,
-    fraction: event.fraction === undefined || event.fraction === null ? null : Number(event.fraction),
-});
+const normaliseEvent = (event) => {
+    const out = {
+        verb: String(event.verb || ''),
+        type: String(event.type || ''),
+        id: event.id === null || event.id === undefined ? '' : String(event.id),
+        scene: event.scene === undefined || event.scene === '' ? null : event.scene,
+        fraction: event.fraction === undefined || event.fraction === null ? null : Number(event.fraction),
+    };
+    // A carried piece and the time in the attempt, when the event has them (the server's events, a took or carried).
+    if (event.related) {
+        out.related = String(event.related);
+    }
+    if (typeof event.t === 'number' && Number.isFinite(event.t)) {
+        out.t = event.t;
+    }
+    return out;
+};
 
 /**
  * Round like the evaluators do.
@@ -427,13 +437,20 @@ class Session {
      * @param {string} type activity, scene, zone or object.
      * @param {string|null} id Object id (the scene id for scene events).
      * @param {string|null} sceneid Scene id.
-     * @returns {string} applied, ignored, locked or closed.
+     * @param {string} [piece] The piece a took or carried event is about (<id> or <id>#<n>); such an event also carries
+     *     its time in the attempt (t), as the server gives it, so both evaluators count the same deliveries.
+     * @returns {string} applied, ignored, locked, refused or closed.
      */
-    record(verb, type, id, sceneid) {
+    record(verb, type, id, sceneid, piece = '') {
         if (this.closed) {
             return 'closed';
         }
-        const event = normaliseEvent({verb: verb, type: type, id: id, scene: sceneid || null, fraction: null});
+        const raw = {verb: verb, type: type, id: id, scene: sceneid || null, fraction: null};
+        if (piece) {
+            raw.related = String(piece);
+            raw.t = this.attemptSeconds();
+        }
+        const event = normaliseEvent(raw);
         const status = classify(this.graph, this.allEvents(), event, this.evaluatoroptions);
         if (status === STATUS.LOCKED) {
             return status;
@@ -441,7 +458,7 @@ class Session {
         let statementid = null;
         if (this.queue) {
             const statement = buildStatement(this.config, verb, type, sceneid, id,
-                this.nameFor(type, sceneid, id), this.channel);
+                this.nameFor(type, sceneid, id), this.channel, piece);
             statementid = statement.id;
             this.queue.push(statement);
         }
@@ -635,6 +652,18 @@ class Session {
             return null;
         }
         return timedue * 1000 - this.clockoffset;
+    }
+
+    /**
+     * Seconds (not whole) since the attempt started (config.timestart, server time), or since this page started the
+     * session when there is none (a preview): an event's t.
+     *
+     * @returns {number}
+     */
+    attemptSeconds() {
+        const start = Number(this.config.timestart) || 0;
+        const seconds = start > 0 ? (Date.now() + this.clockoffset) / 1000 - start : (Date.now() - this.createdat) / 1000;
+        return Math.max(0, seconds);
     }
 
     /**

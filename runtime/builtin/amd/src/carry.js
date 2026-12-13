@@ -121,7 +121,8 @@ export const tiltOf = (THREE, q) => {
  *
  * Options: camera; physics (physics.js API); sync (worldsync API); seated() → bool; surfaces() → Object3D[] a put-down
  * point may be on (the room and the bodies); say(key, a) (a notice, a vrroomruntime_builtin string); onTake(key) (the
- * first pick-up of a thing records 'interacted'); root() → the room's root (positions given to physics are in its frame).
+ * first pick-up of a thing records 'interacted'; false keeps it where it is); onRelease(key) (it was let go of: a delivery
+ * may follow, deliveries.js); root() → the room's root (positions given to physics are in its frame).
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object} o Options.
@@ -299,6 +300,17 @@ export const createCarry = (THREE, o) => {
         }
         const point = local(hit.point.clone());
         return [point.x, point.y, point.z];
+    };
+
+    /**
+     * A thing let go of (put down, dropped, thrown, pushed): told to options.onRelease(key), if given.
+     *
+     * @param {string} key
+     */
+    const letGoOf = (key) => {
+        if (typeof o.onRelease === 'function') {
+            o.onRelease(key);
+        }
     };
 
     /**
@@ -509,6 +521,7 @@ export const createCarry = (THREE, o) => {
             held = null;
             showBar();
             o.sync.release(key, {velocity: localDirection(ahead).multiplyScalar(speed).toArray()});
+            letGoOf(key);
             o.say('carrypushed');
         },
 
@@ -626,6 +639,7 @@ export const createCarry = (THREE, o) => {
                 held = null;
                 showBar();
                 o.sync.release(key, {velocity: v});
+                letGoOf(key);
             }
         },
 
@@ -642,6 +656,7 @@ export const createCarry = (THREE, o) => {
             held = null;
             showBar();
             o.sync.release(key, {put: point});
+            letGoOf(key);
             o.say('carryput');
         },
 
@@ -658,6 +673,7 @@ export const createCarry = (THREE, o) => {
             held = null;
             showBar();
             o.sync.release(key, {velocity: v});
+            letGoOf(key);
             o.say('carrydropped');
         },
 
