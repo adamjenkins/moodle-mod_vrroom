@@ -157,6 +157,7 @@ $string['exhibitplayingat'] = 'Playing from {$a}';
 $string['exhibitreadoutnow'] = '{$a->title}: {$a->value}';
 $string['exhibitreadouts'] = 'Readouts';
 $string['exhibitsim'] = 'Simulation';
+$string['exhibitsimaction'] = '{$a}: done';
 $string['exhibitsimlist'] = 'This exhibit is a simulation that runs in the 3D room. What can be changed there:';
 $string['exhibitsimneeds'] = 'This exhibit needs the simulation module "{$a}", which this site does not have. Ask your site administrator to install it; meanwhile the rest of the exhibit works.';
 $string['exhibitsimset'] = '{$a->title} set to {$a->value}';
