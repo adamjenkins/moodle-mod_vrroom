@@ -30,7 +30,7 @@ import {PARAMS, ACCUMULATORS, YEAR_SECONDS, DAY_SECONDS, YEAR_DAYS, OBLIQUITY, A
     accumulate, rebase, dayOf, orbitAt, dayAt, seasonsAt, moonAt, earthAt, readings, SIDEREAL_DAY, gmst, earthBasis,
     surfacePoint, sunHeight, subsolar, moonBasis, moonFacing, viewpointAt, spinOf, SIZES,
     POLARIS, VIEW, FOLLOW, SYNODIC_MONTH, SIDEREAL_MONTH, MONTH_SECONDS, moonAge, solarGap, lunarGap,
-    ECLIPSE, TURNS_PER_DAY, JUMP_DAYS, FAST, blurAngle, shownSpin, shadowLength, CORONA, PIN_STICK, SCP, SKY_LABELS, SKY_DISTANCE, labelSide} from '../../sim/orrery/amd/src/sim.js';
+    ECLIPSE, TURNS_PER_DAY, JUMP_DAYS, FAST, blurAngle, shownSpin, shadowLength, CORONA, PIN_STICK, SCP, SKY_LABELS, SKY_DISTANCE, labelSide, seasonEvent} from '../../sim/orrery/amd/src/sim.js';
 
 const near = (actual, expected, within, what) => assert.ok(Math.abs(actual - expected) <= within,
     `${what}: ${actual} is not within ${within} of ${expected}`);
@@ -404,7 +404,7 @@ test('follow views: carried beside the Earth, near the Sun, or at the pin; free 
     near(Math.hypot(...sun.position.map((c, i) => c - e[i])), Math.hypot(4, 0.3), 1e-9, '4 m sunward of the Earth');
     assert.ok(Math.hypot(...sun.position) < Math.hypot(...e) - 3.9, 'between the Sun and the Earth');
     assert.deepEqual(sun.look, e);
-    // At the pin (day view), morning, noon and evening in Tokyo: eyes 12 cm over the ground beside the stick, the
+    // At the pin (day view), morning, noon and evening in Tokyo: eyes 5 cm over the ground beside the stick, the
     // ground's vertical as up (a level horizon), the stick in view and, while the Sun is low, the Sun too.
     const pinAt = (utc) => {
         const acc = [0, (utc / 24 - 0) / SIDEREAL_DAY];
@@ -414,14 +414,14 @@ test('follow views: carried beside the Earth, near the Sun, or at the pin; free 
         const ground = surfacePoint(35.7, 139.7, d);
         const pin = earth.map((c, i) => c + ground[i] * SIZES.earth);
         const gaze = vp.look.map((c, i) => c - vp.position[i]);
-        const stick = pin.map((c, i) => c + ground[i] * 0.035 - vp.position[i]);
+        const stick = pin.map((c, i) => c + ground[i] * PIN_STICK / 2 - vp.position[i]);
         const radial = vp.position.map((c, i) => c - earth[i]);
         return {vp, gaze, stick, radial, sun: vp.position.map((c) => -c), height: sunHeight(35.7, 139.7, d)};
     };
     [22, 3, 8.5].forEach((utc) => {
         const p = pinAt(utc);
         assert.equal(p.vp.kind, FOLLOW.pin);
-        near(Math.hypot(...p.radial), SIZES.earth + 0.12, 1e-9, 'eyes 12 cm over the ground');
+        near(Math.hypot(...p.radial), SIZES.earth + 0.05, 1e-9, 'eyes 5 cm over the ground');
         near(angle(p.vp.up, p.radial), 0, 1e-4, 'up is the ground\'s vertical');
         assert.ok(angle(p.gaze, p.stick) <= 30.001, `the stick in view at ${utc}:00 UTC`);
         // Where the Sun and the stick fall in a 70° (vertical) view 1.6 times as wide: the low Sun in the picture, the
@@ -530,4 +530,65 @@ test('Seen from the Sun while playing, the Earth\'s label keeps its side: no fli
     }
     assert.ok(changes <= 1, `the side changed ${changes} times in 10 s`);
     assert.equal(flips, 0, 'never jumps: it slides');
+});
+
+test('The 2026 equinoxes and solstices fall at their real times (USNO: 20 Mar 14:46, 21 Jun 08:24, 23 Sep 00:05, 21 Dec 20:50 UT)', () => {
+    const real = [78 + (14 + 46 / 60) / 24, 171 + (8 + 24 / 60) / 24, 265 + (0 + 5 / 60) / 24, 354 + (20 + 50 / 60) / 24];
+    real.forEach((day, k) => {
+        // Where the Sun's longitude crosses k × 90 degrees, by bisection a few days either side.
+        let lo = day - 3;
+        let hi = day + 3;
+        const past = (d) => ((orbitAt(d).longitude - k * 90 + 540) % 360) - 180 >= 0;
+        for (let i = 0; i < 50; i++) {
+            const mid = (lo + hi) / 2;
+            if (past(mid)) {
+                hi = mid;
+            } else {
+                lo = mid;
+            }
+        }
+        assert.ok(Math.abs(lo - day) < 0.05, `event ${k} at day ${lo.toFixed(3)}, really ${day.toFixed(3)}`);
+    });
+});
+
+test('On the solstice and equinox days the label names the event, judged by the shown time\'s calendar day', () => {
+    assert.equal(seasonEvent(171.1), 1, 'the June solstice day, before the moment');
+    assert.equal(seasonEvent(171.9), 1, 'the June solstice day, after it');
+    assert.equal(seasonEvent(170.9), null);
+    assert.equal(seasonEvent(172.1), null);
+    assert.equal(seasonEvent(78.2), 0);
+    assert.equal(seasonEvent(265.5), 2);
+    assert.equal(seasonEvent(354.5), 3);
+    // 2027: 22 December (02:42 UT), day 720.
+    assert.equal(seasonEvent(720.5), 3, 'the next year too');
+    assert.equal(seasonEvent(719.5), null);
+});
+
+test('The date label keeps clear of the sky\'s labels: a covered place is passed over, by the same slow, smooth moves', () => {
+    // The Sun to the eye's left, so its own side is the right (1).
+    const toEye = [0, 0, 5];
+    const toSun = [-10, 0, 0];
+    const up = [0, 1, 0];
+    let state = labelSide({}, toEye, toSun, up, 0);
+    assert.equal(state.target, 1, 'away from the Sun');
+    state = labelSide({}, toEye, toSun, up, 0, {1: true});
+    assert.equal(state.target, -1, 'its side covered: the other side');
+    state = labelSide({}, toEye, toSun, up, 0, {1: true, '-1': true});
+    assert.equal(state.target, 0, 'both sides covered: above');
+    state = labelSide({}, toEye, toSun, up, 0, {1: true, '-1': true, 0: true});
+    assert.equal(state.target, 2, 'and below');
+    // Moving there: not at once, held for a second, then sliding.
+    let s = labelSide({}, toEye, toSun, up, 0);
+    let jumps = 0;
+    let last = [s.shown, s.shownY];
+    for (let i = 0; i < 2 * 72; i++) {
+        s = labelSide(s, toEye, toSun, up, 1 / 72, {1: true, '-1': true});
+        if (Math.hypot(s.shown - last[0], s.shownY - last[1]) > 0.1) {
+            jumps++;
+        }
+        last = [s.shown, s.shownY];
+    }
+    assert.equal(s.target, 0);
+    near(s.shownY, 1, 1e-9, 'above, after the hold and the slide');
+    assert.equal(jumps, 0);
 });

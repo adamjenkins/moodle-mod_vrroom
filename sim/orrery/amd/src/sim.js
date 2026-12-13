@@ -97,11 +97,18 @@ export const OBLIQUITY = 23.44;
 /** @var {number} The orbit's eccentricity. */
 export const ECCENTRICITY = 0.0167;
 
-/** @var {number} When the Earth is closest to the Sun: days after 1 January 00:00 (3 January 2026, about 17:00 UT). */
-export const PERIHELION_DAY = 2.7;
+/**
+ * @var {number} When the Earth's mean anomaly is 0 (its orbit's closest point, unperturbed): days after 1 January 2026
+ * 00:00. Meeus's mean anomaly 357.52911 + 35999.05029 T is 357.282 degrees at the year's start (T = 0.26), so 0 comes
+ * 2.76 days later (the Earth's actual closest pass, 3 January 17:15, is moved by the Moon).
+ */
+export const PERIHELION_DAY = 2.76;
 
-/** @var {number} The Sun's longitude seen from the Earth at the closest point (degrees). */
-export const PERIHELION_LONGITUDE = 282.94;
+/**
+ * @var {number} The Sun's longitude seen from the Earth at the closest point (degrees), for 2026 (Meeus: 282.937 at J2000
+ * plus 1.719 a century). With it the 2026 equinoxes and solstices fall within minutes of their real times (the test).
+ */
+export const PERIHELION_LONGITUDE = 283.38;
 
 /** @var {number} The solar constant (W/m²) at the mean distance. */
 export const SOLAR_CONSTANT = 1361;
@@ -124,9 +131,6 @@ export const CORONA = 3;
 /** @var {number[]} The Earth's axis in the room (towards Polaris): (0, cos ε, −sin ε). */
 const RAD = Math.PI / 180;
 export const AXIS = [0, Math.cos(OBLIQUITY * RAD), -Math.sin(OBLIQUITY * RAD)];
-
-/** @var {number} How far the Earth's axis line runs each way from its centre (m). */
-export const AXIS_LENGTH = 5;
 
 /** @var {number} How far the sky's labels are from the eye (m): on the room's sky, which is centred on the eye. */
 export const SKY_DISTANCE = 19;
@@ -161,10 +165,10 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
  * @var {number} How far from the pin's stick (m along the ground) the pin's view stands: behind it and PIN_ASIDE to one
  * side of the line from what is faced, so the stick's shadow falls across the view.
  */
-const PIN_BACK = 0.2;
+const PIN_BACK = 0.09;
 
-/** @var {number} How high the eyes are over the ground in the pin's view (m; the stick is 0.07 m). */
-const PIN_EYES = 0.12;
+/** @var {number} How high the eyes are over the ground in the pin's view (m; a little above the stick's tip). */
+const PIN_EYES = 0.05;
 
 /** @var {number} The most the pin's view turns from the stick (radians): the stick stays in the picture. */
 const PIN_SPAN = 30 * Math.PI / 180;
@@ -300,6 +304,13 @@ export const TURNS_PER_DAY = 360.98564736629 / 360;
 /** @var {number} The room's floor grid is whole within this distance across the floor from the viewer (m). */
 export const GRID_NEAR = 4;
 
+/**
+ * @var {number[]} The floor grid is gone where it is seen at less than the first slope (the sine of the angle between the
+ * sight line and the floor) and whole above the second: an eye in or near the floor's plane (a rider beside the Earth)
+ * would see its lines edge on, as wide bands across the view. A walker (1.6 m up) sees it whole out to GRID_FAR.
+ */
+export const GRID_GRAZE = [0.03, 0.09];
+
 /** @var {number} The room's floor grid is gone beyond this distance across the floor from the viewer (m). */
 export const GRID_FAR = 11;
 
@@ -314,9 +325,12 @@ export const GRID_FAR = 11;
  * @param {number[]} toAway From the label's place to what it must not cover.
  * @param {number[]} up The view's up.
  * @param {number} dt Seconds since the last frame.
- * @returns {Object} {target: -1 (left), 1 (right) or 0 (above), shown: where it is now, -1 to 1}
+ * @param {Object} blocked The places where it would cover another label on the screen: {'-1': true, '0': …, '1': …,
+ *     '2': …}. A blocked place is passed over for the next free one (the other side, above, below).
+ * @returns {Object} {target: -1 (left), 1 (right), 0 (above) or 2 (below), shown and shownY: where it is now (-1 to 1
+ *     across, -1 to 1 up)}
  */
-export const labelSide = (state, toEye, toAway, up, dt) => {
+export const labelSide = (state, toEye, toAway, up, dt, blocked = {}) => {
     const unit = (v) => {
         const k = Math.hypot(v[0], v[1], v[2]) || 1;
         return v.map((c) => c / k);
@@ -335,8 +349,11 @@ export const labelSide = (state, toEye, toAway, up, dt) => {
     } else {
         want = score > 0 ? -1 : 1;
     }
+    const order = want === 0 ? [0, 2, score > 0 ? -1 : 1, score > 0 ? 1 : -1] : [want, -want, 0, 2];
+    want = order.find((place) => !blocked[place]) ?? want;
+    const [wantX, wantY] = SIDE_PLACES[want];
     if (state.target === undefined) {
-        return {target: want, shown: want, held: 0};
+        return {target: want, shown: wantX, shownY: wantY, held: 0};
     }
     let target = state.target;
     let held = 0;
@@ -348,9 +365,14 @@ export const labelSide = (state, toEye, toAway, up, dt) => {
         }
     }
     const step = 2 / SIDE_SLIDE * dt;
-    const shown = state.shown + Math.max(-step, Math.min(step, target - state.shown));
-    return {target, shown, held};
+    const [toX, toY] = SIDE_PLACES[target];
+    const shown = state.shown + Math.max(-step, Math.min(step, toX - state.shown));
+    const shownY = (state.shownY ?? toY) + Math.max(-step, Math.min(step, toY - (state.shownY ?? toY)));
+    return {target, shown, shownY, held};
 };
+
+/** @var {Object} A label's places round what it names: [across, up] for left, above, right and below. */
+const SIDE_PLACES = {'-1': [-1, 0], '0': [0, 1], '1': [1, 0], '2': [0, -1]};
 
 /** @var {number} A label changes side only when the other is better by this much (the sine of the angle). */
 const SIDE_MARGIN = 0.15;
@@ -546,6 +568,24 @@ export const dayAt = (latitude, declination, distance) => {
  * @param {number} longitude The Sun's longitude (degrees).
  * @returns {string[]} [north, south], each spring, summer, autumn or winter
  */
+/**
+ * The equinox or solstice on a calendar day, if one falls on it (the shown time's day, so the label names it all day).
+ *
+ * @param {number} d Days after 1 January 2026 00:00.
+ * @returns {number|null} 0 the March equinox, 1 the June solstice, 2 the September equinox, 3 the December solstice
+ */
+export const seasonEvent = (d) => {
+    const day = Math.floor(d);
+    const a = orbitAt(day).longitude;
+    const span = (((orbitAt(day + 1).longitude - a) % 360) + 360) % 360;
+    for (let k = 0; k < 4; k++) {
+        if ((((k * 90 - a) % 360) + 360) % 360 < span) {
+            return k;
+        }
+    }
+    return null;
+};
+
 export const seasonsAt = (longitude) => {
     const names = ['spring', 'summer', 'autumn', 'winter'];
     const k = Math.floor((((longitude % 360) + 360) % 360) / 90);
@@ -1061,10 +1101,21 @@ export const create = (THREE, options) => {
     // The axis through the poles, longer at the north end (it does not turn with the spin).
     const tilt = new THREE.Group();
     tilt.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(...AXIS));
-    // Long (AXIS_LENGTH each way), so from beside the Earth it visibly runs on to Polaris and to the south pole's ring.
-    const axisLine = new THREE.Line(keep(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, -AXIS_LENGTH, 0),
-        new THREE.Vector3(0, AXIS_LENGTH, 0)])), keep(new THREE.LineBasicMaterial({color: 0xffffff, transparent: true,
-        opacity: 0.7})));
+    // From each pole out to infinity: its far ends are points at infinity (w = 0), drawn at the far end of the depth range,
+    // so from anywhere the line runs on to its vanishing point, which is the pole's place on the sky (Polaris's ring,
+    // the south pole's ring), as the sky is at infinity too.
+    const axisGeometry = keep(new THREE.BufferGeometry());
+    axisGeometry.setAttribute('position', new THREE.Float32BufferAttribute([0, SIZES.earth, 0, 0, 1, 0,
+        0, -SIZES.earth, 0, 0, -1, 0], 3));
+    axisGeometry.setAttribute('far', new THREE.Float32BufferAttribute([0, 1, 0, 1], 1));
+    const axisLine = new THREE.LineSegments(axisGeometry, keep(new THREE.ShaderMaterial({
+        transparent: true, depthWrite: false,
+        vertexShader: 'attribute float far;\nvoid main() {\n'
+            + '    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0 - far);\n'
+            + '    if (far > 0.5) { gl_Position.z = gl_Position.w * 0.99999; }\n}',
+        fragmentShader: 'void main() { gl_FragColor = vec4(1.0, 1.0, 1.0, 0.7); }',
+    })));
+    axisLine.frustumCulled = false;
     axisLine.name = 'vrroomsim-orrery-axis';
     axisLine.raycast = () => null;
     tilt.add(axisLine);
@@ -1141,6 +1192,23 @@ export const create = (THREE, options) => {
      *     away: a point in the exhibit's frame (the Sun) the label keeps to the other side of}
      * @returns {Object|null} {mesh, canvas, texture}, null without a page.
      */
+    // The sky's labels, and a rectangle's place on the screen (null when any corner is behind the eye).
+    const skyLabels = [];
+    const screenBox = (view, corners) => {
+        const box = [Infinity, Infinity, -Infinity, -Infinity];
+        for (const corner of corners) {
+            const p = corner.clone().project(view);
+            if (p.z > 1 || p.z < -1) {
+                return null;
+            }
+            box[0] = Math.min(box[0], p.x);
+            box[1] = Math.min(box[1], p.y);
+            box[2] = Math.max(box[2], p.x);
+            box[3] = Math.max(box[3], p.y);
+        }
+        return box;
+    };
+    const overlaps = (a, b) => !!a && !!b && a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
     const makeLabel = (name, width, pixels, anchor, place) => {
         if (typeof document === 'undefined') {
             return null;
@@ -1191,14 +1259,24 @@ export const create = (THREE, options) => {
                 const right = new THREE.Vector3().crossVectors(viewUp, eyes.clone().sub(world)).normalize();
                 const awayAt = place.away.clone().applyMatrix4(mesh.parent.matrixWorld).sub(world);
                 const now = performance.now() / 1000;
+                const aside = place.clear + width * scale / 2 + 0.05;
+                const over = place.clear + height * scale / 2;
+                // Each place's rectangle on the screen, against the sky's labels' (the date must not cover their names).
+                const view = xr || camera;
+                const blocked = {};
+                Object.keys(SIDE_PLACES).forEach((key) => {
+                    const [ax, ay] = SIDE_PLACES[key];
+                    const centre = world.clone().addScaledVector(right, ax * aside).addScaledVector(viewUp, ay * over);
+                    const box = screenBox(view, [-1, 1].flatMap((i) => [-1, 1].map((j) => centre.clone()
+                        .addScaledVector(right, i * width * scale / 2).addScaledVector(viewUp, j * height * scale / 2))));
+                    blocked[key] = !!box && skyLabels.some((other) => other.visible && overlaps(box, other.userData.box));
+                });
                 side = labelSide(side, eyes.clone().sub(world).toArray(), awayAt.toArray(), viewUp.toArray(),
-                    side.at === undefined ? 0 : now - side.at);
+                    side.at === undefined ? 0 : now - side.at, blocked);
                 side.at = now;
                 const parentInverse = new THREE.Matrix4().copy(mesh.parent.matrixWorld).invert();
-                const aside = place.clear + width * scale / 2 + 0.05;
-                // Beside (shown ±1) or above (0), sliding between.
-                const above = viewUp.clone().multiplyScalar((1 - Math.abs(side.shown)) * (place.clear + height * scale / 2));
-                here.add(right.multiplyScalar(side.shown * aside).add(above)
+                // Beside, above or below, sliding between.
+                here.add(right.clone().multiplyScalar(side.shown * aside).addScaledVector(viewUp, side.shownY * over)
                     .applyMatrix3(new THREE.Matrix3().setFromMatrix4(parentInverse)));
             }
             mesh.position.copy(here);
@@ -1213,7 +1291,15 @@ export const create = (THREE, options) => {
             }
             mesh.scale.setScalar(scale);
             mesh.updateMatrixWorld(true);
+            if (place.sky) {
+                // Where it is on the screen, for the date label to keep clear of (this frame's, or the last).
+                mesh.userData.box = screenBox(xr || camera, [-1, 1].flatMap((i) => [-1, 1].map((j) =>
+                    new THREE.Vector3(i * width / 2, j * height / 2, 0).applyMatrix4(mesh.matrixWorld))));
+            }
         };
+        if (place.sky) {
+            skyLabels.push(mesh);
+        }
         holder.add(mesh);
         return {mesh, canvas, texture};
     };
@@ -1227,7 +1313,7 @@ export const create = (THREE, options) => {
     };
     // The label over the Earth: the date and each hemisphere's season.
     const labelAt = new THREE.Vector3();
-    const earthLabel = makeLabel('vrroomsim-orrery-label', 1.6, [512, 160], labelAt,
+    const earthLabel = makeLabel('vrroomsim-orrery-label', 2, [640, 160], labelAt,
         {lift: 0.5, clear: SIZES.earth, away: new THREE.Vector3(0, 0, 0)});
     const label = earthLabel ? earthLabel.mesh : null;
     const canvas = earthLabel ? earthLabel.canvas : null;
@@ -1282,7 +1368,9 @@ export const create = (THREE, options) => {
         south: 'South', yearnoon: 'Pin at noon',
         yearmidnight: 'Pin at midnight', polaris: 'Polaris',
         polarisnote: 'The North Star: the Earth\'s axis points here', scp: 'South Celestial Pole',
-        scpnote: 'The Earth\'s axis points here', crux: 'Southern Cross', pointers: 'The Pointers'},
+        scpnote: 'The Earth\'s axis points here', crux: 'Southern Cross', pointers: 'The Pointers',
+        event0: 'March equinox', event1: 'June solstice', event2: 'September equinox', event3: 'December solstice',
+        begins: '{$a} begins'},
     options.strings || {});
     drawPolaris();
     drawSouthern();
@@ -1298,7 +1386,7 @@ export const create = (THREE, options) => {
     // The words in the user's language, when the page has Moodle's string loader (not in the node tests).
     if (!options.strings && typeof window !== 'undefined' && typeof window.require === 'function') {
         const keys = ['spring', 'summer', 'autumn', 'winter', 'north', 'south', 'yearnoon', 'yearmidnight', 'polaris',
-            'polarisnote', 'scp', 'scpnote', 'crux', 'pointers'];
+            'polarisnote', 'scp', 'scpnote', 'crux', 'pointers', 'event0', 'event1', 'event2', 'event3', 'begins'];
         window.require(['core/str'], (str) => {
             str.getStrings(keys.map((key) => ({key: `label_${key}`, component: 'vrroomsim_orrery'}))).then((list) => {
                 const more = {};
@@ -1317,8 +1405,9 @@ export const create = (THREE, options) => {
 
     // The Space room's own floor grid and stars (contract C1, agreed with the room's builders 2026-12-13): the grid fades
     // with the distance across the floor from the viewer (whole within GRID_NEAR, gone by GRID_FAR), so it never cuts
-    // across the sky round the poles; it is off where the view's up is not the room's (from the pin, watching the
-    // Moon). The stars are drawn round, not square. Looked for until the room has loaded; put back on dispose.
+    // across the sky round the poles, seen edge on (GRID_GRAZE) or from beneath; it is off in the views that travel
+    // with the Earth or the Moon. The stars are drawn round, not square. Looked for until the room has loaded;
+    // put back on dispose.
     const room = {grid: null, sky: null, points: [], looked: 0, saved: []};
     // The sky at infinity (Stellarium's way): every piece of the room's sky ('space-sky') is drawn centred on the eye
     // that sees it, turned with the room, and at the far end of the depth range, so it is behind everything and any
@@ -1378,7 +1467,11 @@ export const create = (THREE, options) => {
                     '#include <project_vertex>\nvGridAt = (modelMatrix * vec4(transformed, 1.0)).xyz;');
             shader.fragmentShader = shader.fragmentShader.replace('void main() {', 'varying vec3 vGridAt;\nvoid main() {')
                 .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a *= 1.0 - smoothstep('
-                    + `${GRID_NEAR.toFixed(1)}, ${GRID_FAR.toFixed(1)}, distance(vGridAt.xz, cameraPosition.xz));`);
+                    + `${GRID_NEAR.toFixed(1)}, ${GRID_FAR.toFixed(1)}, distance(vGridAt.xz, cameraPosition.xz));\n`
+                    + `gl_FragColor.a *= smoothstep(${GRID_GRAZE[0].toFixed(3)}, ${GRID_GRAZE[1].toFixed(3)}, `
+                    + 'abs(vGridAt.y - cameraPosition.y) / max(distance(vGridAt, cameraPosition), 0.001));\n'
+                    // From beneath (a rider by the Earth is below the floor), none: it would lie over the Earth.
+                    + 'gl_FragColor.a *= smoothstep(0.0, 0.3, cameraPosition.y - vGridAt.y);');
         };
         material.needsUpdate = true;
     };
@@ -1412,7 +1505,9 @@ export const create = (THREE, options) => {
             });
         }
         if (room.grid) {
-            room.grid.visible = v[6] !== FOLLOW.pin && v[6] !== FOLLOW.watchMoon;
+            // Off wherever the eye travels with the Earth or the Moon: their views' up is not the room's (the pin,
+            // watching the Moon), or the floor lies over the southern sky round the Earth (the rides).
+            room.grid.visible = ![FOLLOW.pin, FOLLOW.watchMoon, FOLLOW.rideEarth, FOLLOW.rideMoon].includes(v[6]);
         }
     };
 
@@ -1510,7 +1605,13 @@ export const create = (THREE, options) => {
                 labelAt.set(e[0], e[1] + SIZES.earth * 0.6, e[2]);
                 label.position.copy(labelAt);
                 const seasons = seasonsAt(at.longitude);
-                const text = [dateText(d), `${words.north}: ${words[seasons[0]]}`, `${words.south}: ${words[seasons[1]]}`];
+                // On an equinox or solstice day: its name, and the seasons beginning (not the one ending, before the moment).
+                const event = seasonEvent(d);
+                const begin = (season) => String(words.begins).replace('{$a}', words[season]);
+                const text = event === null
+                    ? [dateText(d), `${words.north}: ${words[seasons[0]]}`, `${words.south}: ${words[seasons[1]]}`]
+                    : [`${dateText(d)} · ${words[`event${event}`]}`, `${words.north}: ${begin(['spring', 'summer', 'autumn',
+                        'winter'][event])}`, `${words.south}: ${begin(['autumn', 'winter', 'spring', 'summer'][event])}`];
                 const key = text.join('|');
                 if (key !== drawnLabel) {
                     drawnLabel = key;
