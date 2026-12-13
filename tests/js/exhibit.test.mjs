@@ -190,3 +190,24 @@ test('A simulation\'s time runs backwards with a negative rate: its step from th
     // Paused at the start: nothing.
     assert.equal(simElapsed(100, 100, loop, 0), 0);
 });
+
+test('A received simulation record keeps each person\'s own choices, and one from another version of the module is not taken', async () => {
+    const {simFromRecord} = await import('../../runtime/builtin/amd/src/exhibit.js');
+    // The orrery's parameters as the page gives them (9: the last, the pin's lock, added 2026-12-13), local ones its own.
+    const ids = ['day', 'view', 'moon', 'latitude', 'heat', 'longitude', 'follow', 'yearspin', 'pinlock'];
+    const local = ['heat', 'follow', 'pinlock'];
+    const params = ids.map((id) => ({id, min: -1000, max: 1000, default: id === 'follow' ? 1 : 0, local: local.includes(id)}));
+    const own = [172, 1, 1, 35.7, 0, 139.7, 4, 0, 1];
+    // A record from someone on the same version: [start, days, turns, ...values], the local ones sent as defaults.
+    const got = simFromRecord(params, [12, 171.5, 3.25, 172, 2, 1, 35.7, 0, 139.7, 1, 0, 0], own, 2);
+    assert.deepEqual(got, {s: 12, acc: [171.5, 3.25], values: [172, 2, 1, 35.7, 0, 139.7, 4, 0, 1]},
+        'the shared values taken, this person\'s heat map, follow view and lock kept');
+    // No values of one's own yet: the starting values (defaults) for the local ones.
+    assert.equal(simFromRecord(params, [12, 171.5, 3.25, 172, 2, 1, 35.7, 0, 139.7, 1, 0, 0], null, 2).values[6], 1);
+    // A record from someone whose page has the module before the lock was added (8 values): read with 9, its turns
+    // would be taken as the date and every value shifted by one. It is not taken; the exhibit keeps its own record.
+    assert.equal(simFromRecord(params, [12, 171.5, 3.25, 172, 2, 1, 35.7, 0, 139.7, 1, 0], own, 2), null,
+        'a record with the wrong number of accumulators is not taken');
+    // Before the module has loaded (its accumulator count not known yet) it is read as before.
+    assert.deepEqual(simFromRecord(params, [12, 171.5, 3.25, 172, 2, 1, 35.7, 0, 139.7, 1, 0, 0], own).acc, [171.5, 3.25]);
+});

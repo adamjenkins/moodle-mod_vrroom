@@ -115,6 +115,34 @@ export const eventId = (itemid, what, name) => {
 };
 
 /**
+ * A received record's simulation, read with this exhibit's parameters: {s, acc, values}, or null (none to take).
+ * Each person's own (local) values stay theirs (or the starting values, until they change them).
+ *
+ * @param {Object[]|null} params The simulation's parameters (exhibit_view.php), or null without one.
+ * @param {number[]|undefined} v The record's v: [start, ...accumulators, ...values].
+ * @param {number[]|null} own This person's values now, or null.
+ * @param {number} [accumulators] How many accumulators the module keeps (its ACCUMULATORS), once it is loaded.
+ * @returns {Object|null}
+ */
+export const simFromRecord = (params, v, own, accumulators) => {
+    if (!params || !Array.isArray(v)) {
+        return null;
+    }
+    const count = v.length - 1 - params.length;
+    // A record from a page with another version of the module (another number of values) would be read shifted.
+    if (count < 0 || (Number.isInteger(accumulators) && count !== accumulators)) {
+        return null;
+    }
+    const values = v.slice(1 + count).map((value, i) => {
+        if (params[i].local) {
+            return own && Number.isFinite(own[i]) ? own[i] : params[i].default;
+        }
+        return Math.min(params[i].max, Math.max(params[i].min, value));
+    });
+    return {s: v[0], acc: v.slice(1, 1 + count), values: values};
+};
+
+/**
  * A simulation's parameter values as its panel shows them: the module's shown() where it has one (the orrery's date
  * slider follows its running clock), else the values as they are.
  *
@@ -1364,25 +1392,8 @@ export const createExhibits = (THREE, env) => {
      * @param {number[]|undefined} v The record's v.
      * @returns {Object|null} {s, acc, values}
      */
-    const simOf = (x, v) => {
-        const params = x.ex.sim && x.ex.sim.available ? x.ex.sim.params : null;
-        if (!params || !Array.isArray(v)) {
-            return null;
-        }
-        const count = v.length - 1 - params.length;
-        if (count < 0) {
-            return null;
-        }
-        const own = x.record && x.record.sim ? x.record.sim.values : null;
-        const values = v.slice(1 + count).map((value, i) => {
-            if (params[i].local) {
-                // Each person's own value stays theirs (or the starting value, until they change it).
-                return own && Number.isFinite(own[i]) ? own[i] : params[i].default;
-            }
-            return Math.min(params[i].max, Math.max(params[i].min, value));
-        });
-        return {s: v[0], acc: v.slice(1, 1 + count), values: values};
-    };
+    const simOf = (x, v) => simFromRecord(x.ex.sim && x.ex.sim.available ? x.ex.sim.params : null, v,
+        x.record && x.record.sim ? x.record.sim.values : null, x.sim ? x.sim.module.ACCUMULATORS : undefined);
 
     // Records from the live room.
     const heads = new Map();
