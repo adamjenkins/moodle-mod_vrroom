@@ -22,7 +22,8 @@ namespace mod_vrroom\local\graph;
  * tests/fixtures/replay-2026-12-13/attempts.json holds the events of 35 attempts in the plugin author's showcase
  * courses, read on 2026-12-13 with no user data (each attempt is named by room and number only), the graph version and
  * question mode each ran under, and what the evaluator gave before the mechanics (graph.js at fa3cad2, which shares
- * its golden fixtures with this evaluator).
+ * its golden fixtures with this evaluator). synthetic.json holds 44 made-up complete attempts in the 28 showcase rooms,
+ * with that evaluator's whole result for each.
  *
  * @package    mod_vrroom
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -69,11 +70,43 @@ final class real_attempts_replay_test extends \basic_testcase {
     }
 
     /**
+     * Synthetic complete attempts in every showcase room.
+     *
+     * @return array name => [attempt]
+     */
+    public static function synthetic(): array {
+        $file = __DIR__ . '/../../fixtures/replay-2026-12-13/synthetic.json';
+        $list = json_decode(file_get_contents($file), true, 512, JSON_THROW_ON_ERROR);
+        $attempts = [];
+        foreach ($list as $attempt) {
+            $attempts[$attempt['name']] = [$attempt];
+        }
+        return $attempts;
+    }
+
+    /**
+     * A synthetic complete attempt (every task done, questions wrong and right, hints, house rules struck, cleared and
+     * reset) gives the whole result it gave before the mechanics, with no meters and no fail added.
+     *
+     * @param array $attempt the synthetic attempt, with the old evaluator's whole result
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('synthetic')]
+    public function test_synthetic_attempt_unchanged(array $attempt): void {
+        $result = (new evaluator($attempt['graph'], $attempt['options'] + ['now' => (float)$attempt['end']]))
+            ->evaluate($attempt['events'])->to_array();
+        $this->assertSame([], $result['meters'], $attempt['name']);
+        $this->assertNull($result['failed'], $attempt['name']);
+        unset($result['meters'], $result['failed']);
+        $this->assertEqualsWithDelta($attempt['expect'], $result, 1e-6, $attempt['name']);
+    }
+
+    /**
      * The recording is all there, and its finished attempts give the scores stored on the site.
      */
     public function test_recording_complete(): void {
         $attempts = self::attempts();
         $this->assertCount(35, $attempts);
+        $this->assertCount(44, self::synthetic());
         foreach ($attempts as [$attempt]) {
             if ($attempt['state'] === 'finished') {
                 $this->assertEqualsWithDelta($attempt['storedscore'], $attempt['expect']['score'], 1e-5, $attempt['name']);
