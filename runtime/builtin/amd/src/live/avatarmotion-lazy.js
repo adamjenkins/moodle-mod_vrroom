@@ -1603,6 +1603,197 @@ export const moveFrame = (name, elapsed, body = {}) => {
     return frame;
 };
 
+// Actions: what one person does to another in a scene (house rules' cut scenes, 2026-12-13): a guard holds someone's
+// arm and pushes them, and they fall on their backside and stand up again. Unlike a move, an action never moves the
+// avatar across the floor (the scene moves the people) and one that holds stays at its last frame until it is ended.
+
+/**
+ * The actions an avatar can play (the avatar builder's act()): how long each takes (ms); hold: it stays at its last
+ * frame until it is ended (armhold holds a person's arm; fall stays sitting on the floor); after: it plays only from
+ * that action's held frame (standup only after a fall).
+ */
+export const ACTIONS = Object.freeze({
+    armhold: Object.freeze({duration: 300, hold: true}),
+    push: Object.freeze({duration: 900}),
+    fall: Object.freeze({duration: 1300, hold: true}),
+    standup: Object.freeze({duration: 1600, after: 'fall'}),
+});
+
+/** How long an action ended before its end (or a held one) takes to fade out (ms). */
+export const ACT_STOP_MS = 250;
+
+/**
+ * Sitting on the floor after a fall: the spine leaning back (radians, + forwards), the feet this far in front of
+ * the hips' place (m) and this far apart beyond the hips, the hands propped behind (m behind the body's centre, out
+ * beyond the shoulders) and the wrists this high over the floor.
+ */
+const FLOOR_SIT = Object.freeze({lean: -0.45, feet: 0.66, apart: 0.05, behind: 0.2, out: 0.11, wrist: 0.06});
+
+/**
+ * A foot of an action's frame: planted at [x, z] from the place the avatar stands or sits on (the body's frame), a
+ * planted heel's toe up by pitch.
+ *
+ * @param {number} x Across (m).
+ * @param {number} z Forwards is negative (m).
+ * @param {number} pitch Toe up positive (radians).
+ * @returns {Object} {x, z, lift, pitch}
+ */
+const actFoot = (x, z, pitch = 0) => ({x: x, z: z, lift: 0, pitch: pitch});
+
+/**
+ * The hands propped on the floor behind the body (sitting after a fall), right-arm values mirrored per side.
+ *
+ * @param {Object} b {sh, seat}
+ * @param {number} side 0 left, 1 right.
+ * @returns {Object} A hand of a frame.
+ */
+const propped = (b, side) => reachTo(side, [Math.abs(b.sh[0]) + FLOOR_SIT.out, FLOOR_SIT.wrist - b.seat, FLOOR_SIT.behind],
+    [0.4, 0.3, -1], {up: 0, forward: 1, grip: 0.1});
+
+/**
+ * The feet of someone sitting on the floor: in front, a little apart, the heels down and the toes up.
+ *
+ * @param {Object} b {hipx}
+ * @param {number} reach How far in front of the place (m).
+ * @returns {Object[]} [left, right]
+ */
+const sittingFeet = (b, reach) => [0, 1].map((side) => actFoot((side === 1 ? 1 : -1) * (b.hipx + FLOOR_SIT.apart), -reach,
+    0.35));
+
+/**
+ * Holding someone's arm: only the blend in and a slight lean towards them (the avatar builder puts the hands on the
+ * arm, read every frame).
+ *
+ * @param {Object} frame
+ * @param {number} t Seconds.
+ * @param {number} end Seconds.
+ */
+const armhold = (frame, t, end) => {
+    frame.weight = ramp(t, 0, end);
+    frame.lean = 0.06;
+};
+
+/**
+ * A two-handed shove: the hands come up to the chest, shoot out at chest height with the body leaning in, stay a
+ * moment and come back down.
+ *
+ * @param {Object} frame
+ * @param {number} t Seconds.
+ * @param {number} end Seconds.
+ * @param {Object} b {sh}
+ */
+const push = (frame, t, end, b) => {
+    frame.weight = gestureWeight(t * 1000, end * 1000);
+    const x = Math.abs(b.sh[0]);
+    const ready = [0, 1].map((side) => reachTo(side, [x + 0.01, b.sh[1] - 0.14, -0.2], [1, -0.6, 0.3],
+        {up: 1, forward: 0, grip: 0}));
+    const out = [0, 1].map((side) => reachTo(side, [x + 0.02, b.sh[1] - 0.1, -0.47], [1, -0.4, 0.2],
+        {up: 1, forward: 0, grip: 0}));
+    const shove = ramp(t, 0.25, 0.42);
+    frame.hands = [0, 1].map((side) => blendHand(ready[side], out[side], shove));
+    frame.lean = -0.05 * bump(t, 0, 0.3) + 0.24 * shove * (1 - ramp(t, 0.6, end));
+    frame.head.pitch = -0.06 * shove;
+};
+
+/**
+ * A stumble back and a fall on the backside: the arms fly up as the body tips back, the body drops onto the floor,
+ * the legs out in front, and the hands land propped behind; a small nod as it lands. Held sitting.
+ *
+ * @param {Object} frame
+ * @param {number} t Seconds.
+ * @param {number} end Seconds.
+ * @param {Object} b {sh, hipx, seat}
+ */
+const fall = (frame, t, end, b) => {
+    frame.weight = ramp(t, 0, 0.15);
+    const x = Math.abs(b.sh[0]);
+    const drop = ramp(t, 0.42, 0.95);
+    frame.floor = drop;
+    frame.lean = -0.25 * ramp(t, 0, 0.4) + (FLOOR_SIT.lean + 0.25) * drop;
+    // The arms fly up and out as it tips back, then come down behind to break the fall.
+    const flail = [0, 1].map((side) => {
+        const wobble = 0.05 * Math.sin(t * Math.PI * 7 + side * 1.7);
+        return reachTo(side, [x + 0.24, b.sh[1] + 0.2 + wobble, -0.12], [1, 0.2, 0.4], {up: 1, forward: 0, grip: 0});
+    });
+    const up = ramp(t, 0, 0.3);
+    const down = ramp(t, 0.55, 1.0);
+    frame.hands = [0, 1].map((side) => blendHand(blendHand(hang(b.sh, side), flail[side], up), propped(b, side), down,
+        [x + 0.3, b.sh[1] - 0.1, 0.05]));
+    frame.head.pitch = 0.2 * bump(t, 0.05, 0.7) - 0.12 * bump(t, 0.9, end) - 0.03 * ramp(t, 1.0, end);
+    frame.feet = sittingFeet(b, FLOOR_SIT.feet);
+    frame.feetweight = drop;
+    frame.kneeup = drop;
+};
+
+/**
+ * Standing up from the floor: the hands push off beside the hips as the feet come in and the body leans forwards,
+ * the body rises over the feet, and the hands brush the seat of the trousers.
+ *
+ * @param {Object} frame
+ * @param {number} t Seconds.
+ * @param {number} end Seconds.
+ * @param {Object} b {sh, hipx, seat}
+ */
+const standup = (frame, t, end, b) => {
+    // From the fall's last frame (weight 1 at once), out at the end.
+    frame.weight = 1 - ramp(t, end - 0.25, end);
+    const x = Math.abs(b.sh[0]);
+    const tuck = ramp(t, 0, 0.45);
+    const rise = ramp(t, 0.4, 1.15);
+    frame.floor = 1 - rise;
+    frame.lean = FLOOR_SIT.lean * (1 - tuck) + 0.4 * tuck - 0.4 * ramp(t, 0.75, 1.3);
+    const beside = [0, 1].map((side) => reachTo(side, [x + 0.12, FLOOR_SIT.wrist - b.seat, -0.04], [1, 0.4, 0.5],
+        {up: 0, forward: 1, grip: 0}));
+    const brush = [0, 1].map((side) => reachTo(side, [x - 0.02, -0.28 + 0.03 * Math.sin(t * Math.PI * 9 + side * Math.PI),
+        0.13], [1, -0.2, -0.6], {up: 0.3, forward: 0, grip: 0}));
+    frame.hands = [0, 1].map((side) => {
+        const pushed = blendHand(propped(b, side), beside[side], tuck);
+        const up = blendHand(pushed, hang(b.sh, side), ramp(t, 0.7, 1.05));
+        return blendHand(up, brush[side], bump(t, 1.05, end - 0.05));
+    });
+    frame.head.pitch = -0.1 * tuck * (1 - ramp(t, 0.8, 1.2));
+    // The feet come in under the knees, then stay where they stand.
+    frame.feet = sittingFeet(b, FLOOR_SIT.feet * (1 - tuck) + 0.3 * tuck);
+    frame.feetweight = 1 - ramp(t, 0.9, 1.2);
+    frame.kneeup = 1 - rise;
+};
+
+const ACTS = {armhold, push, fall, standup};
+
+/**
+ * The frame of an action.
+ *
+ * Positions are in the body's frame (the avatar looks along -Z, its right is +X), from the body's centre for the
+ * hands and from the place it stands or sits on for the feet; the avatar builder blends the frame by its weight.
+ *
+ * @param {string} name Action name (ACTIONS).
+ * @param {number} elapsed ms since it started.
+ * @param {Object} body {shoulder: [x, y, z] of the right shoulder, hipx (m), seat (m, the body's centre above the floor
+ *     when sitting on it)}
+ * @returns {Object} {weight (0..1), floor (0..1, how far down onto the floor the body is), lean (radians, + forwards),
+ *     head: {yaw, pitch, roll}, hands: [left, right] each null or a hand, feet: null or [left, right] {x, z, lift,
+ *     pitch}, feetweight (0..1), kneeup (0..1, the knees bend upwards: legs in front on the floor)}
+ */
+export const actionFrame = (name, elapsed, body = {}) => {
+    const action = Object.prototype.hasOwnProperty.call(ACTIONS, name) ? ACTIONS[name] : null;
+    const frame = {weight: 0, floor: 0, lean: 0, head: {yaw: 0, pitch: 0, roll: 0}, hands: [null, null], feet: null,
+        feetweight: 0, kneeup: 0};
+    if (!action || !(elapsed >= 0)) {
+        return frame;
+    }
+    const end = action.duration / 1000;
+    // A held action stays at its last frame.
+    const t = action.hold ? Math.min(elapsed / 1000, end) : elapsed / 1000;
+    if (!action.hold && t >= end) {
+        return frame;
+    }
+    const b = {sh: body.shoulder || [0.15, 0.28, 0], hipx: Math.abs(body.hipx || 0.085),
+        seat: Number(body.seat) > 0 ? Number(body.seat) : 0.34};
+    ACTS[name](frame, t, end, b);
+    frame.hands = frame.hands.map((hand, side) => withinReach(hand, side, b.sh));
+    return frame;
+};
+
 /**
  * Small things people do while idle (an avatar no one is moving): name → {duration (ms), seated, standing (whether it
  * is done in a chair, standing), needs ('hat' or 'glasses': only when worn), not ('audience': never there, the fidget

@@ -176,6 +176,9 @@ export const restPole = (side) => {
 /** Which way the knee bends, in the body's frame: forwards and a little out (left leg; x is mirrored). */
 const KNEE_POLE = Object.freeze([-0.12, 0, -1]);
 
+/** How far up the knees' pole turns for legs in front on the floor (kneeup 1: sitting on the floor). */
+const KNEE_UP = 2.5;
+
 /**
  * Neck: a bent tube from inside the top of the body to deep inside the head, rebuilt each frame (createUpperBody()).
  * - radius (m, times neckThickness()), and overlap: how deep its foot is in the body (m);
@@ -2032,7 +2035,8 @@ export const createLowerBody = (THREE, materials) => {
          *     the seated feet follow; optional, all of them), depth and sway (bodyIdle()), cross (0..1, crossed
          *     ankles when seated), feet: [left, right] each {at: [x, z] (room), lift (m),
          *     pitch (radians, toe up positive; optional, default 0), weight (0..1)} or null: a foot planted
-         *     there (a move's step) instead of under the hip, fly (0..1, optional): the legs hang from the hips
+         *     there (a move's step) instead of under the hip, kneeup (0..1, optional): the knees bend upwards (an action's
+         *     legs in front on the floor), fly (0..1, optional): the legs hang from the hips
          *     together, trailing back, the toes pointing (flyingAnkle())}
          */
         update(state) {
@@ -2046,6 +2050,7 @@ export const createLowerBody = (THREE, materials) => {
             const ground = Number(state.ground) || 0;
             const seated = state.seat ? clamp(Number(state.seat.weight) || 0, 0, 1) : 0;
             const fly = seated ? 0 : clamp(Number(state.fly) || 0, 0, 1);
+            const kneeup = seated ? 0 : clamp(Number(state.kneeup) || 0, 0, 1);
             const hp = hipPoint(body);
             legs.forEach((leg) => {
                 const sign = leg.side === 0 ? -1 : 1;
@@ -2081,7 +2086,8 @@ export const createLowerBody = (THREE, materials) => {
                     // The foot points on along the shin (which trails back by the leg's trail and the body's lean).
                     footpitch = footpitch * (1 - fly) - (FLY_LEGS.point + FLY_LEGS.trail[leg.side] + lean) * fly;
                 }
-                const kpole = bodyPoint([0, 0, 0], yaw, [sign * -KNEE_POLE[0], seated * 0.6, KNEE_POLE[2]]);
+                // Seated, or sitting on the floor with the legs in front (kneeup, an action's), the knees bend upwards.
+                const kpole = bodyPoint([0, 0, 0], yaw, [sign * -KNEE_POLE[0], seated * 0.6 + kneeup * KNEE_UP, KNEE_POLE[2]]);
                 const solved = solveArm(hip, ankle, LEG.thigh, LEG.shin, kpole, 1);
                 place(leg.hip, hip, LEG.hipradius * thick);
                 lay(leg.thigh, hip, solved.elbow, LEG.thighradius * thick);

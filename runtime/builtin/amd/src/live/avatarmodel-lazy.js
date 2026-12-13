@@ -245,6 +245,9 @@ export const npcLook = (costume, seed) => {
         hat: WARDROBE.COSTUME_HATS[costume] || 'none'};
 };
 
+/** The sides of the body by name, in the order of the hands and arms (0 left, 1 right). */
+const SIDES = Object.freeze(['left', 'right']);
+
 /** The gestures made with the head alone (they play while a hand is raised; the others do not). */
 const HEAD_GESTURES = Object.freeze(['nod', 'shake']);
 
@@ -2721,6 +2724,9 @@ export const createAvatar = (THREE, appearance, options) => {
     let dance = null;
     let danceframe = null;
     let dancehome = null;
+    // An action being played (act(): avatarmotion ACTIONS) {name, start, options, stopat?} and this frame of it.
+    let action = null;
+    let actframe = null;
     let armpoles = [null, null];
     // Things held (setHolding()): per hand the room point it holds (or null), the last one (a hand letting go goes back
     // from there) and the blend 0..1.
@@ -4508,7 +4514,8 @@ export const createAvatar = (THREE, appearance, options) => {
         const key = hand.side === 0 ? 'l' : 'r';
         const hold = holds[hand.side];
         // A hand reaches for a thing held over HOLD.blend, and lets go as long; never while a move plays.
-        const holding = hold.point && !dance ? 1 : 0;
+        // An action holds an arm with these hands (armhold) or has the hands to itself.
+        const holding = hold.point && !dance && !(action && action.name !== 'armhold') ? 1 : 0;
         hold.weight = holding >= hold.weight ? Math.min(holding, hold.weight + dt / HOLD.blend) :
             Math.max(holding, hold.weight - dt / HOLD.blend);
         const visibility = Math.min(1, Math.max(0, Number(lastpose[key + 'v'])));
@@ -4860,11 +4867,13 @@ export const createAvatar = (THREE, appearance, options) => {
                 turn.roll += frame.head.roll * frame.weight;
             }
         }
-        if (danceframe) {
-            turn.yaw += danceframe.head.yaw * danceframe.weight;
-            turn.pitch += danceframe.head.pitch * danceframe.weight;
-            turn.roll += danceframe.head.roll * danceframe.weight;
-        }
+        [danceframe, actframe].forEach((frame) => {
+            if (frame) {
+                turn.yaw += frame.head.yaw * frame.weight;
+                turn.pitch += frame.head.pitch * frame.weight;
+                turn.roll += frame.head.roll * frame.weight;
+            }
+        });
         if (lookpoint) {
             const look = MOTION.lookAngles([h[0], h[1], h[2]], yaw, lookpoint);
             yaw += look.shoulders;
@@ -4930,6 +4939,9 @@ export const createAvatar = (THREE, appearance, options) => {
      * @returns {Object} {target (or null), weight (0..1), arc (0..1)}
      */
     function handTarget(hand, at) {
+        if (actframe && actframe.hands[hand.side]) {
+            return {target: actframe.hands[hand.side], weight: actframe.weight, arc: 0};
+        }
         if (danceframe && danceframe.hands[hand.side]) {
             return {target: danceframe.hands[hand.side], weight: danceframe.weight, arc: 0};
         }
@@ -6124,7 +6136,7 @@ export const createAvatar = (THREE, appearance, options) => {
      * @returns {string[]}
      */
     function availableMoves() {
-        if (raise.on) {
+        if (raise.on || action) {
             return [];
         }
         if (seat || seatweight > 0) {
@@ -6150,6 +6162,178 @@ export const createAvatar = (THREE, appearance, options) => {
             pitch: f.pitch || 0,
             weight: danceframe.weight,
         } : null));
+    }
+
+    /**
+     * The frame of the action being played (act()), or null; ends the action when it is over (an armhold lets go).
+     *
+     * @returns {Object|null} MOTION.actionFrame()
+     */
+    function actionNow() {
+        if (!action) {
+            return null;
+        }
+        const spec = BODIES[bodyshape] || BODIES.capsule;
+        const sp = shoulderPoint(spec, 0);
+        const elapsed = now() - action.start;
+        const frame = MOTION.actionFrame(action.name, elapsed, {shoulder: [-sp[0], sp[1], 0], hipx: hipPoint(spec)[0],
+            seat: seatLift(spec)});
+        if (action.stopat !== undefined) {
+            // Ended early, or a held one ended: it fades out from where it was.
+            frame.weight *= Math.max(0, 1 - (now() - action.stopat) / MOTION.ACT_STOP_MS);
+        }
+        if (!frame.weight && elapsed > 0) {
+            endAction();
+            return null;
+        }
+        return frame;
+    }
+
+    /**
+     * End the action at once (an armhold lets go of the arm).
+     */
+    function endAction() {
+        if (action && action.name === 'armhold' && !heldobjects.length) {
+            setHoldPoints([null, null]);
+        }
+        action = null;
+        actframe = null;
+    }
+
+    /**
+     * Where the body's centre is when it sits on the floor at the place the head pose stands on.
+     *
+     * @param {number[]} raw The head pose given (standing).
+     * @returns {number[]} [x, y, z]
+     */
+    function floorCentre(raw) {
+        const spec = BODIES[bodyshape] || BODIES.capsule;
+        let floor = raw[1] - STANDING_HEAD_HEIGHT;
+        if (givenground !== null) {
+            floor = givenground;
+        } else if (ground !== null) {
+            floor = ground;
+        }
+        return [raw[0], floor + seatLift(spec), raw[2]];
+    }
+
+    /**
+     * The head pose with the action being played: down on the floor (a fall), the head on the leaning spine of a body
+     * sitting at the place.
+     *
+     * @param {number[]} h Head pose (with a move's offset).
+     * @param {number[]} raw The head pose given (standing).
+     * @returns {number[]} Head pose to draw.
+     */
+    function actedHead(h, raw) {
+        if (!actframe || !(actframe.floor > 0)) {
+            return h;
+        }
+        const f = actframe.floor * actframe.weight;
+        quaternion.set(h[3], h[4], h[5], h[6]).normalize();
+        forward.set(0, 0, -1).applyQuaternion(quaternion);
+        const facing = Math.hypot(forward.x, forward.z) > MIN_YAW_LENGTH ? Math.atan2(-forward.x, -forward.z) : yaw;
+        const top = bodyPoint(floorCentre(raw), facing, torsoFrame([0, bodydrop, 0], 0, actframe.lean * actframe.weight));
+        return [h[0] + (top[0] - h[0]) * f, h[1] + (top[1] - h[1]) * f, h[2] + (top[2] - h[2]) * f, h[3], h[4], h[5], h[6]];
+    }
+
+    /**
+     * Where the action being played plants the feet (room [x, z]), from the place the head pose stands on, or null.
+     *
+     * @returns {Object[]|null} [left, right] {at, lift, pitch, weight} or null each.
+     */
+    function actFeet() {
+        if (!actframe || !actframe.feet || !(actframe.feetweight > 0) || seat || seatweight > 0 || !lastpose) {
+            return null;
+        }
+        const raw = lastpose.h;
+        const c = Math.cos(yaw);
+        const s = Math.sin(yaw);
+        return actframe.feet.map((f) => (f ? {
+            at: [raw[0] + f.x * c + f.z * s, raw[2] - f.x * s + f.z * c],
+            lift: f.lift || 0,
+            pitch: f.pitch || 0,
+            weight: actframe.feetweight * actframe.weight,
+        } : null));
+    }
+
+    /**
+     * Where the hands hold the arm of the person held (armhold): the hand nearer them on the upper arm, the other on
+     * the forearm; [null, null] when that person has no arms to hold.
+     *
+     * @returns {Array} [left, right] each [x, y, z] (room) or null.
+     */
+    function armholdPoints() {
+        const of = action && action.options ? action.options.of : null;
+        if (!of || of === avatar || typeof of.armPoints !== 'function') {
+            return [null, null];
+        }
+        const room = group.parent;
+        const inRoom = (p) => {
+            if (!p) {
+                return null;
+            }
+            const v = new THREE.Vector3(p[0], p[1], p[2]);
+            if (room) {
+                room.updateMatrixWorld();
+                room.worldToLocal(v);
+            }
+            return [v.x, v.y, v.z];
+        };
+        const arms = [0, 1].map((side) => {
+            const p = of.armPoints(side === 0 ? 'left' : 'right');
+            return p ? {upper: inRoom(p.upper), fore: inRoom(p.fore)} : null;
+        });
+        const away = (arm) => (arm ? Math.hypot(arm.upper[0] - bodycentre[0], arm.upper[2] - bodycentre[2]) : Infinity);
+        let side = away(arms[0]) <= away(arms[1]) ? 0 : 1;
+        if (SIDES.indexOf(action.options.side) >= 0) {
+            side = SIDES.indexOf(action.options.side);
+        }
+        const arm = arms[side];
+        if (!arm) {
+            return [null, null];
+        }
+        const near = toBody(arm.upper)[0] >= 0 ? 1 : 0;
+        const points = [null, null];
+        points[near] = arm.upper;
+        points[1 - near] = arm.fore;
+        return points;
+    }
+
+    /**
+     * The idle fidget to play now: none while an action has the body (all but an armhold).
+     *
+     * @returns {Object|null} As idleFidget().
+     */
+    function actionIdle() {
+        return actframe && action.name !== 'armhold' ? null : idleFidget(now());
+    }
+
+    /**
+     * Put the hands on the arm held (armhold), read again this frame.
+     */
+    function holdArm() {
+        if (actframe && action.name === 'armhold') {
+            setHoldPoints(armholdPoints());
+        }
+    }
+
+    /**
+     * Where a move or an action plants the feet, or null.
+     *
+     * @returns {Object[]|null} As danceFeet().
+     */
+    function plantedFeet() {
+        return danceFeet() || actFeet();
+    }
+
+    /**
+     * How far up the knees bend for legs in front on the floor (an action's), 0..1.
+     *
+     * @returns {number}
+     */
+    function kneeUp() {
+        return actframe ? actframe.kneeup * actframe.weight : 0;
     }
 
     /**
@@ -6187,9 +6371,10 @@ export const createAvatar = (THREE, appearance, options) => {
      */
     function applyPose() {
         const raw = lastpose.h;
-        idleframe = idleFidget(now());
+        actframe = actionNow();
+        idleframe = actionIdle();
         choosePosture();
-        const h = pokedHead(seatedHead(dancedHead(raw)));
+        const h = pokedHead(seatedHead(actedHead(dancedHead(raw), raw)));
         // A device has no head to grow (its screen is big already); a body costume scales the head.
         const device = !!outfit && outfit.layout !== 'body';
         const grown = device ? {scale: 1, lift: 0} : videoHeadScale(headgrow);
@@ -6225,6 +6410,7 @@ export const createAvatar = (THREE, appearance, options) => {
         const dt = handclock === null ? 0 : Math.min(0.5, Math.max(0, (at - handclock) / 1000));
         handclock = at;
         holdObjects(h);
+        holdArm();
         hands.forEach((hand) => placeHand(hand, immersive, at, dt));
         pokeHands(immersive);
         placeArms(h, grown.scale * headscale * designed, immersive, at);
@@ -6433,7 +6619,8 @@ export const createAvatar = (THREE, appearance, options) => {
                 tilt: tilt,
                 planttilt: shifts.planttilt + flybank * flyBlend(),
                 plantlean: bodylean - shifts.idlelean,
-                feet: danceFeet(),
+                feet: plantedFeet(),
+                kneeup: kneeUp(),
                 fly: flyBlend(),
             });
             if (garment && garment.cloth) {
@@ -6521,7 +6708,7 @@ export const createAvatar = (THREE, appearance, options) => {
             lastseat = seat;
         }
         // Flying blends in and out over FLY.blend; never while seated or while a move plays.
-        const flytarget = flying && !seat && !dance && walkdemo === 0 ? 1 : 0;
+        const flytarget = flying && !seat && !dance && !action && walkdemo === 0 ? 1 : 0;
         flyweight = flytarget >= flyweight ? Math.min(flytarget, flyweight + dt / FLY.blend) :
             Math.max(flytarget, flyweight - dt / FLY.blend);
         if (walkdemo > 0) {
@@ -6600,6 +6787,15 @@ export const createAvatar = (THREE, appearance, options) => {
             chestturn = 0;
             if (danceframe) {
                 bodylean += danceframe.lean * danceframe.weight;
+            }
+            if (actframe) {
+                bodylean += actframe.lean * actframe.weight;
+                if (actframe.floor > 0) {
+                    // Down on the floor (a fall): the seat of the body on the floor under the place.
+                    const f = actframe.floor * actframe.weight;
+                    const sat = floorCentre(raw);
+                    bodycentre = bodycentre.map((v, i) => v + (sat[i] - v) * f);
+                }
             }
             if (flyweight > 0) {
                 // Into the flight: the body leans along the head's motion and banks into a sideways one, pivoting
@@ -6877,6 +7073,7 @@ export const createAvatar = (THREE, appearance, options) => {
             dance = null;
             danceframe = null;
             dancehome = null;
+            endAction();
         },
 
         /** Stand up from a seat (blended out over SIT_BLEND). */
@@ -7058,6 +7255,88 @@ export const createAvatar = (THREE, appearance, options) => {
             if (gesture && Object.prototype.hasOwnProperty.call(MOTION.MOVES, gesture.name) && (seat || seatweight > 0)) {
                 gesture = null;
             }
+        },
+
+        /**
+         * Play an action (MOTION.ACTIONS; house rules' cut scenes): 'armhold' holds a person's arm (options {of: their
+         * avatar, side?: 'left'|'right', default the arm nearer}), the near hand on the upper arm and the other on the
+         * forearm, read every frame, until ended; 'push' shoves with both hands; 'fall' stumbles back and lands sitting on
+         * the floor, and stays there; 'standup' gets up from there (only after a fall). The caller keeps giving the
+         * standing head pose (the feet and STANDING_HEAD_HEIGHT): the action lowers and raises the body itself, and never
+         * moves it across the floor (the hips land under the head pose's point). A new action replaces the one playing;
+         * it stops a move. As if it had started startedAgo ms ago (a live room).
+         *
+         * @param {string} name Action name.
+         * @param {Object} options {of, side} for armhold.
+         * @param {number} startedAgo How long ago it started (ms, 0 now).
+         * @returns {number} How long it takes (ms); 0 when it cannot play: an unknown name, seated on a seat, a costume
+         *     model of its own (a device, a body), standup without a fall, an armhold of nobody, or already over.
+         */
+        act(name, options = {}, startedAgo = 0) {
+            if (!Object.prototype.hasOwnProperty.call(MOTION.ACTIONS, name) || seat || seatweight > 0 || outfit) {
+                return 0;
+            }
+            const spec = MOTION.ACTIONS[name];
+            if (spec.after && !(action && action.name === spec.after && action.stopat === undefined)) {
+                return 0;
+            }
+            const opts = options && typeof options === 'object' ? options : {};
+            if (name === 'armhold' && !(opts.of && typeof opts.of.armPoints === 'function' && opts.of !== avatar)) {
+                return 0;
+            }
+            const ago = Math.max(0, Number(startedAgo) || 0);
+            if (!spec.hold && ago >= spec.duration) {
+                return 0;
+            }
+            endAction();
+            dance = null;
+            danceframe = null;
+            dancehome = null;
+            action = {name: name, start: now() - ago, options: opts};
+            return spec.duration;
+        },
+
+        /**
+         * End the action being played: it fades out over MOTION.ACT_STOP_MS from where it was (sitting on the floor, the
+         * body comes up quickly; an armhold lets go).
+         */
+        stopAct() {
+            if (action && action.stopat === undefined) {
+                action.stopat = now();
+            }
+        },
+
+        /**
+         * The action being played, held or ending.
+         *
+         * @returns {string} Its name, or '' for none.
+         */
+        acting() {
+            return action ? action.name : '';
+        },
+
+        /**
+         * Where another's hands take hold of this avatar's arm (armhold): the middle of the upper arm and of the forearm,
+         * and the wrist, in the world.
+         *
+         * @param {string} side 'left' or 'right'.
+         * @returns {Object|null} {upper: [x, y, z], fore: [x, y, z], wrist: [x, y, z]}; null without arms of ours (a
+         *     costume model) or a pose yet.
+         */
+        armPoints(side) {
+            const k = SIDES.indexOf(side);
+            const joints = upperbody && !outfit && lastpose && k >= 0 ? upperbody.joints[k] : null;
+            if (!joints || !Array.isArray(joints.shoulder) || !Array.isArray(joints.elbow) || !Array.isArray(joints.wrist)) {
+                return null;
+            }
+            group.updateMatrixWorld();
+            const world = (a, b, t) => {
+                const v = new THREE.Vector3(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t);
+                group.localToWorld(v);
+                return [v.x, v.y, v.z];
+            };
+            return {upper: world(joints.shoulder, joints.elbow, 0.55), fore: world(joints.elbow, joints.wrist, 0.45),
+                wrist: world(joints.wrist, joints.wrist, 0)};
         },
 
         /**
