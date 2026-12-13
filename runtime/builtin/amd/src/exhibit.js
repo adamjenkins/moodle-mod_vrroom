@@ -66,8 +66,11 @@ const SIM_SEND_EVERY = 250;
 /** @var {number} Milliseconds of a follow view's glide to its place on a screen. */
 const GLIDE_MS = 1500;
 
-/** @var {number} How finely a simulation's record values are rounded (the sender keeps the same rounded values). */
-const SIM_ROUND = 1000;
+/**
+ * @var {number} How finely a simulation's record values are rounded (the sender keeps the same rounded values; the live
+ * codec rounds the same): a millionth, so the orrery's days hold the moment to a tenth of a second.
+ */
+const SIM_ROUND = 1e6;
 
 /** @var {number} How long (ms) a walk goal counts as a place taken, the walker's own and others'. */
 const GOAL_MS = 15000;
@@ -187,6 +190,12 @@ export const clockAt = (record, loop, now) => {
  */
 export const simElapsed = (t, start, loop, rate) => {
     const dt = t - start;
+    // The clock is read to the millisecond and a start may not be: a step under that is none (either way; the wrong way
+    // it would be a whole loop round: a change made while paused took the orrery months on, and at a month a minute a
+    // tenth of a millisecond is four seconds of sky).
+    if (Math.abs(dt) < 0.002) {
+        return 0;
+    }
     if (rate < 0 && dt > 0) {
         return dt - loop;
     }
@@ -194,6 +203,26 @@ export const simElapsed = (t, start, loop, rate) => {
         return dt + loop;
     }
     return dt;
+};
+
+/**
+ * A simulation carried on to the clock's time t and started again there with new values (a parameter changed): its
+ * accumulators at t at the old values (rounded to SIM_ROUND for sending), then the module's rebase() if it has one.
+ *
+ * @param {Object} module The simulation module (its sim.js: accumulate, rebase?).
+ * @param {Object} sim The record's sim {s, acc, values}.
+ * @param {number} t The exhibit's clock now (s).
+ * @param {number} loop The clock's loop (s).
+ * @param {number} rate The clock's rate the sim ran at since its start.
+ * @param {number[]} values The new values.
+ * @param {number[]} box The exhibit's sim box size (for the particles).
+ * @returns {Object} {s, acc, values}
+ */
+export const carrySim = (module, sim, t, loop, rate, values, box) => {
+    const round = (v) => Math.round(v * SIM_ROUND) / SIM_ROUND;
+    const acc = module.accumulate(sim.acc, sim.values, simElapsed(t, sim.s, loop, rate), box).map(round);
+    const carried = typeof module.rebase === 'function' ? module.rebase(acc, sim.values, values).map(round) : acc;
+    return {s: t, acc: carried, values: values};
 };
 
 /**
@@ -502,14 +531,10 @@ export const createExhibits = (THREE, env) => {
         }
         const now = Date.now();
         const t = Math.round(clockAt(x.record, x.ex.time.loop, now) * 1000) / 1000;
-        const round = (v) => Math.round(v * SIM_ROUND) / SIM_ROUND;
-        const acc = simAcc(x, x.record.sim, t).map(round);
         const values = x.record.sim.values.slice();
         values[index] = value;
         // A module may start its accumulators again on a change (the orrery's date: the day set is the day shown).
-        const carried = typeof x.sim.module.rebase === 'function'
-            ? x.sim.module.rebase(acc, x.record.sim.values, values).map(round) : acc;
-        const sim = {s: t, acc: carried, values: values};
+        const sim = carrySim(x.sim.module, x.record.sim, t, x.ex.time.loop, x.record.rate, values, x.ex.sim.box.size);
         const p = x.ex.sim.params[index];
         if (final) {
             const choice = Array.isArray(p.choices) && p.choices.some((c) => c.value === value);
@@ -603,8 +628,8 @@ export const createExhibits = (THREE, env) => {
             if (x.sim && x.record.sim && !('sim' in change)) {
                 // The simulation carried on to now at the old rate and started again from here, so its step from the
                 // start always has the clock's direction (a rate may turn negative).
-                record.sim = Object.assign({}, x.record.sim, {s: record.phase,
-                    acc: simAcc(x, x.record.sim, record.phase, x.record.rate).map((v) => Math.round(v * SIM_ROUND) / SIM_ROUND)});
+                record.sim = carrySim(x.sim.module, x.record.sim, record.phase, x.ex.time.loop, x.record.rate,
+                    x.record.sim.values, x.ex.sim.box.size);
             }
         }
         if ('phase' in change) {
@@ -1048,6 +1073,57 @@ export const createExhibits = (THREE, env) => {
     };
 
     /**
+     * A simulation's actions as buttons under its controls (registry.php: actions; the orrery's "Next lunar eclipse").
+     *
+     * @param {Object} sim The exhibit's sim (registry.php describe()).
+     * @returns {HTMLElement[]}
+     */
+    const simActions = (sim) => {
+        if (!Array.isArray(sim.actions) || !sim.actions.length) {
+            return [];
+        }
+        const row = document.createElement('div');
+        row.className = 'vrroom-exhibit-parts d-flex flex-wrap';
+        sim.actions.forEach((a) => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'btn btn-sm btn-outline-light me-1 mb-1';
+            button.dataset.action = 'vrroom-exhibit-simaction';
+            button.dataset.id = String(a.id);
+            button.textContent = a.title;
+            row.append(button);
+        });
+        return [row];
+    };
+
+    /**
+     * Do a simulation's action (its module's act(id, acc, values): the values and accumulators it leads to, or null):
+     * shown at once and sent to everyone as a change of the simulation, the local values kept as this person's own.
+     *
+     * @param {Object} x The exhibit.
+     * @param {string} id The action.
+     */
+    const actSim = (x, id) => {
+        if (!x.sim || !x.record.sim || typeof x.sim.module.act !== 'function') {
+            return;
+        }
+        const now = Date.now();
+        const t = Math.round(clockAt(x.record, x.ex.time.loop, now) * 1000) / 1000;
+        const round = (v) => Math.round(v * SIM_ROUND) / SIM_ROUND;
+        const acc = simAcc(x, x.record.sim, t).map(round);
+        const done = x.sim.module.act(id, acc, x.record.sim.values.slice());
+        if (!done || !Array.isArray(done.acc) || !Array.isArray(done.values)
+            || done.values.length !== x.record.sim.values.length) {
+            return;
+        }
+        const action = (x.ex.sim.actions || []).find((a) => a.id === id);
+        say('exhibitsimaction', action ? action.title : id);
+        x.simsentat = now;
+        x.simunsent = false;
+        change(x, {sim: {s: t, acc: done.acc.map(round), values: done.values}});
+    };
+
+    /**
      * The panel's simulation: a slider per parameter within the package's limits (keyboard-operable, its value said when
      * set), or why there is none ("needs the simulation module X").
      *
@@ -1131,7 +1207,7 @@ export const createExhibits = (THREE, env) => {
                 input.step = String(p.step || 'any');
                 label.append(name, input);
                 return label;
-            }));
+            }), ...simActions(sim));
         }
         sim.params.forEach((p, i) => {
             if (Array.isArray(p.choices) && p.choices.length) {
@@ -1219,6 +1295,11 @@ export const createExhibits = (THREE, env) => {
             case 'vrroom-exhibit-simchoice':
                 // A simulation's choice (shown as buttons): applied and said at once.
                 changeSim(x, Number(target.dataset.index), Number(target.dataset.value), true);
+                showSim(x);
+                break;
+            case 'vrroom-exhibit-simaction':
+                // A simulation's action (the orrery's "Next lunar eclipse"): done, shown and sent at once.
+                actSim(x, target.dataset.id);
                 showSim(x);
                 break;
             case 'vrroom-exhibit-close':

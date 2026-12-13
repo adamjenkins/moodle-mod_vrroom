@@ -25,7 +25,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {clockAt, eventId, newer, insideSceneId, insideEventId, openingRate, simElapsed} from
+import {clockAt, eventId, newer, insideSceneId, insideEventId, openingRate, simElapsed, carrySim} from
     '../../runtime/builtin/amd/src/exhibit.js';
 import {LIMITS, MAX_EXHIBITS, encode, decode, isSceneId} from '../../runtime/builtin/amd/src/live/codec.js';
 import {valueAt, shown, rangeOf} from '../../runtime/builtin/amd/src/exhibitreadouts.js';
@@ -211,3 +211,39 @@ test('A received simulation record keeps each person\'s own choices, and one fro
     // Before the module has loaded (its accumulator count not known yet) it is read as before.
     assert.deepEqual(simFromRecord(params, [12, 171.5, 3.25, 172, 2, 1, 35.7, 0, 139.7, 1, 0, 0], own).acc, [171.5, 3.25]);
 });
+
+test('Changing anything but the date keeps the moment shown, to the second, paused or playing (the owner\'s eclipse jumped months)', async() => {
+    const orrery = await import('../../sim/orrery/amd/src/sim.js');
+    const {dayOf, VIEW, accumulate} = orrery;
+    const loop = 3600;
+    // Paused on 3 March 2026 11:34 UTC in the month view; the pause left the clock at a moment between milliseconds.
+    const values = [62, VIEW.month, 1, 35.7, 2, 139.7, 1, 0, 0, 0];
+    const pausedAt = 41.2341234;
+    let sim = {s: pausedAt, acc: [(11 * 60 + 34) / 1440, 0], values: values};
+    const instant = (r) => dayOf(r.acc, r.values) * 86400;
+    const start = instant(sim);
+    // The panel's time of a change: the clock now, to the millisecond (exhibit.js changeSim()).
+    const t = Math.round(clockAt({phase: pausedAt, rate: 0, t0: 0}, loop, 5000) * 1000) / 1000;
+    const changes = [[1, VIEW.day], [1, VIEW.year], [1, VIEW.month], [6, 0], [6, 4], [8, 1], [7, 2], [7, 0], [4, 0],
+        [2, 0], [2, 1], [3, -33.9], [5, 151.2], [9, 1], [9, 0]];
+    changes.forEach(([index, value]) => {
+        const next = sim.values.slice();
+        next[index] = value;
+        sim = carrySim(orrery, sim, t, loop, 0, next, null);
+        assert.ok(Math.abs(instant(sim) - start) <= 1,
+            `parameter ${index} set to ${value}: the moment moved ${((instant(sim) - start) / 86400).toFixed(3)} days`);
+    });
+    // A new speed while paused (change(): carried on at the old rate, started again from here).
+    sim = carrySim(orrery, sim, pausedAt, loop, 0, sim.values, null);
+    assert.ok(Math.abs(instant(sim) - start) <= 1, 'a new speed');
+    // Playing at 1x in the month view: a change 10.0004 s on moves the moment by those 10 s of the clock, no more.
+    const playing = {s: 100.0006, acc: [(11 * 60 + 34) / 1440, 0], values: values};
+    const later = Math.round(110.0002 * 1000) / 1000;
+    const expected = dayOf(accumulate(playing.acc, values, 110.0002 - 100.0006), values) * 86400;
+    const next = values.slice();
+    next[1] = VIEW.day;
+    const carried = carrySim(orrery, playing, later, loop, 1, next, null);
+    // One frame at 60 Hz in the month view is about 41 s of sky time.
+    assert.ok(Math.abs(instant(carried) - expected) <= 41, `playing: moved ${instant(carried) - expected} s more`);
+});
+

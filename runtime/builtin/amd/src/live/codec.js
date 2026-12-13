@@ -131,7 +131,7 @@ export const MAX_PAGE = 1000;
 export const MAX_EXHIBITS = 3;
 
 /** Most numbers of an exhibit record's simulation (v: start, accumulators, parameter values). */
-export const MAX_SIM = 12;
+export const MAX_SIM = 16;
 
 /** Largest part index and marker index of an exhibit record (package_reader MAX_PARTS, MAX_MARKERS). */
 export const MAX_PART = 63;
@@ -703,7 +703,8 @@ const exhibitRecord = (r) => {
         if (!exhibitSimOk(r.v)) {
             return null;
         }
-        record.v = r.v.map((n) => Math.round(n * 1000) / 1000);
+        // A millionth, as the sender rounds them (exhibit.js SIM_ROUND): the orrery's days hold the second.
+        record.v = r.v.map((n) => Math.round(n * 1e6) / 1e6);
     }
     return record;
 };
