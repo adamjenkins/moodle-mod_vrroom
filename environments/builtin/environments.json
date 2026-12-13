@@ -12117,14 +12117,14 @@
       "category": "learning",
       "file": "rooms/space/room.glb",
       "preview": "rooms/space/preview.jpg",
-      "bytes": 548292,
+      "bytes": 570512,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
       "start": {
         "position": [
           0.0,
-          1.5,
+          -1.6,
           18.0
         ],
         "yaw": 0
@@ -12145,7 +12145,7 @@
         {
           "position": [
             0.0,
-            2.0,
+            -1.6,
             18.0
           ],
           "yaw": 180,
@@ -12154,7 +12154,7 @@
         {
           "position": [
             18.0,
-            2.0,
+            -1.6,
             0.0
           ],
           "yaw": -90,
@@ -12163,7 +12163,7 @@
         {
           "position": [
             0.0,
-            2.0,
+            -1.6,
             -18.0
           ],
           "yaw": 0,
@@ -12172,14 +12172,20 @@
         {
           "position": [
             -18.0,
-            2.0,
+            -1.6,
             0.0
           ],
           "yaw": 90,
           "name": "march_equinox"
         }
       ],
-      "movement": "fly",
+      "walk": "walk.glb",
+      "levels": [
+        {
+          "name": "level_space_ecliptic",
+          "y": -1.6
+        }
+      ],
       "keepout": [
         {
           "position": [
@@ -12204,7 +12210,7 @@
       "view": {
         "position": [
           0.0,
-          3.1,
+          0.0,
           18.0
         ],
         "look": [
@@ -12229,8 +12235,8 @@
         "horizon": "#080b16"
       },
       "stats": {
-        "triangles": 15852,
-        "vertices": 16052,
+        "triangles": 16248,
+        "vertices": 16844,
         "textures": 0
       }
     }
