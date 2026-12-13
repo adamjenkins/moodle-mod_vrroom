@@ -12117,7 +12117,7 @@
       "category": "learning",
       "file": "rooms/space/room.glb",
       "preview": "rooms/space/preview.jpg",
-      "bytes": 583396,
+      "bytes": 939860,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
@@ -12235,8 +12235,8 @@
         "horizon": "#080b16"
       },
       "stats": {
-        "triangles": 16522,
-        "vertices": 17242,
+        "triangles": 27006,
+        "vertices": 27726,
         "textures": 0
       }
     }
