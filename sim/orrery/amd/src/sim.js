@@ -142,6 +142,26 @@ export const SKY_DISTANCE = 19;
 export const SKY_LABELS = {scp: [0.0367, -0.8964, 0.4418], crux: [-0.5355, -0.7865, 0.3078],
     pointers: [-0.4418, -0.6461, 0.6224]};
 
+/**
+ * A direction on the sky moved down the sky (towards the room's horizon below it) by an angle.
+ *
+ * @param {number[]} raw A direction.
+ * @param {number} degrees How far.
+ * @returns {number[]} A unit direction.
+ */
+export const skyDirection = (raw, degrees) => {
+    const dir = raw.map((c) => c / Math.hypot(...raw));
+    const along = -dir[1];
+    let down = [-dir[0] * along, -1 - dir[1] * along, -dir[2] * along];
+    const k = Math.hypot(...down);
+    if (k < 1e-9 || !degrees) {
+        return dir.slice();
+    }
+    down = down.map((c) => c / k);
+    const a = degrees * RAD;
+    return dir.map((c, i) => c * Math.cos(a) + down[i] * Math.sin(a));
+};
+
 /** @var {number[]} The south celestial pole: the Earth's axis the other way. */
 export const SCP = [0, -0.9175, 0.3978];
 
@@ -1245,7 +1265,8 @@ export const create = (THREE, options) => {
                 // On the sky, which is centred on the eye: the same direction from anywhere, SKY_DISTANCE out, off its
                 // direction by its own height (lift) so it covers no star.
                 mesh.parent.getWorldQuaternion(parentTurn);
-                here.set(...place.sky).applyQuaternion(parentTurn).multiplyScalar(SKY_DISTANCE).add(eyes);
+                here.set(...skyDirection(place.sky, place.drop || 0)).applyQuaternion(parentTurn)
+                    .multiplyScalar(SKY_DISTANCE).add(eyes);
                 here.y += (place.lift || 0) * height * scale;
                 here.applyMatrix4(new THREE.Matrix4().copy(mesh.parent.matrixWorld).invert());
             } else {
@@ -1319,8 +1340,10 @@ export const create = (THREE, options) => {
     const canvas = earthLabel ? earthLabel.canvas : null;
     const texture = earthLabel ? earthLabel.texture : null;
     // Polaris's name, under the star on the room's sky (along its direction from the eye: the axis plus its 0.74°).
+    // Below its ring along the sky (an angle, not the room's down: the star is nearly overhead, where the room's down is
+    // along the sight line), so the axis is seen to end on the ring.
     const polaris = makeLabel('vrroomsim-orrery-polaris', 2.6, [512, 240], new THREE.Vector3(),
-        {sky: POLARIS, scale: 1.6, lift: -0.75});
+        {sky: POLARIS, scale: 1.6, drop: 5.5});
     // The southern sky's names, beside what they name (SKY_LABELS), smaller: the stars there are close together.
     const southern = {
         scp: makeLabel('vrroomsim-orrery-scp', 2.6, [512, 240], new THREE.Vector3(), {sky: SKY_LABELS.scp, scale: 1.6, lift: -0.6}),
