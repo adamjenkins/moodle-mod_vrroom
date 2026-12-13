@@ -39,7 +39,8 @@ final class registry {
      */
     public const ICONS = ['calendar', 'clock', 'eye', 'eyeoff', 'layers', 'pin', 'sun', 'moon', 'earth', 'orbit',
         'heat', 'off', 'average', 'now', 'shadow', 'eclipse', 'solar', 'fly', 'lock', 'unlock', 'spin', 'midnight',
-        'year', 'month', 'day', 'latitude', 'longitude', 'count', 'temperature', 'volume', 'look', 'chevron'];
+        'year', 'month', 'day', 'latitude', 'longitude', 'count', 'temperature', 'volume', 'look', 'chevron', 'diagram',
+        'perspective', 'markers', 'axis', 'short', 'long'];
 
     /**
      * The names of the installed modules.
@@ -145,7 +146,7 @@ final class registry {
      *
      * @param array $sim The exhibit's sim block (package_reader).
      * @return array {module, version, available, kind, box, params: [{id, title, unit, min, max, step, default, section?,
-     *     icon?, tip?, choices?: [{value, title, icon?, tip?}]}], outputs: [{id, title, unit}], actions: [{id, title,
+     *     icon?, tip?, screenonly?, choices?: [{value, title, icon?, tip?}]}], outputs: [{id, title, unit}], actions: [{id, title,
      *     place, section?, icon?, tip?}], budget}
      */
     public static function describe(array $sim): array {
@@ -192,6 +193,11 @@ final class registry {
                 }
             }
             $param['local'] = !empty($p['local']);
+            // A choice only a screen can show (the orrery's diagram view: a projection a headset cannot have) is greyed
+            // out in a headset.
+            if (!empty($p['screenonly'])) {
+                $param['screenonly'] = true;
+            }
             $param += self::looks($p, $component, "param_{$p['id']}");
             foreach ($param['choices'] ?? [] as $n => $choice) {
                 $value = $choice['value'] == (int)$choice['value'] ? (int)$choice['value'] : $choice['value'];

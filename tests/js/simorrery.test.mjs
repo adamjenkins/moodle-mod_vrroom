@@ -33,7 +33,9 @@ import {PARAMS, ACCUMULATORS, YEAR_SECONDS, DAY_SECONDS, YEAR_DAYS, OBLIQUITY, A
     ECLIPSE, TURNS_PER_DAY, JUMP_DAYS, FAST, blurAngle, shownSpin, shadowLength, CORONA, PIN_STICK, SCP, SKY_LABELS, SKY_DISTANCE, labelSide, seasonEvent, skyDirection,
     basisQuaternion, PINLOCK, calendarYear, moonPlace, shadowSizes, lunarEclipseAt, lunarEclipseNear, nextLunarEclipse,
     LUNAR, act, ECLIPSE_LEAD, DATE_RANGE, deltaT, earthShadowAt, SOLAR, solarAt, solarEclipseNear,
-    nextSolarEclipse, opening, goTo, groundShadowAt} from '../../sim/orrery/amd/src/sim.js';
+    nextSolarEclipse, opening, goTo, groundShadowAt, projection, seasonMoments, seasonMarkers, AXIS_STUB,
+    AXIS_LENGTH} from '../../sim/orrery/amd/src/sim.js';
+import {orthoMatrix, orthoHalfHeight, lensMatrix, lensAt, LENS_MS} from '../../runtime/builtin/amd/src/exhibitlens.js';
 import {MAX_SIM} from '../../runtime/builtin/amd/src/live/codec.js';
 
 const near = (actual, expected, within, what) => assert.ok(Math.abs(actual - expected) <= within,
@@ -148,7 +150,7 @@ test('The Moon stays within its 5.14° of the Earth\'s orbit and goes round in a
 test('The clock: a year a minute in the year view, a turn in 20 s in the day view; a new date starts from it', () => {
     assert.equal(ACCUMULATORS, 2);
     assert.deepEqual(PARAMS, ['day', 'view', 'moon', 'latitude', 'heat', 'longitude', 'follow', 'yearspin', 'pinlock',
-        'shadows']);
+        'shadows', 'diagram', 'seasons', 'axis']);
     const year = [1, 0, 1, 35.7, 2];
     const day = [1, 1, 1, 35.7, 1];
     near(accumulate([0, 0], year, YEAR_SECONDS)[0], YEAR_DAYS, 1e-9, 'a year');
@@ -160,8 +162,9 @@ test('The clock: a year a minute in the year view, a turn in 20 s in the day vie
     assert.deepEqual(rebase([400, 0], year, [172, 0, 1, 35.7, 2]), [365, 0]);
     assert.deepEqual(rebase([-20, 0], year, [172, 0, 1, 35.7, 2]), [-365, 0]);
     assert.deepEqual(rebase([40, 2.5], year, [1, 1, 1, 35.7, 2]), [40, 2.5]);
-    assert.deepEqual(clampValues([0, 0.7, -1, 120, 9]), [1, 1, 0, 90, 2, 139.7, FOLLOW.rideEarth, 0, 0, 1]);
-    assert.deepEqual(clampValues([0, 0.7, -1, 120, 9, 200, 7, 0.6, 3, 0.7]), [1, 1, 0, 90, 2, 180, 5, 1, 1, 1]);
+    assert.deepEqual(clampValues([0, 0.7, -1, 120, 9]), [1, 1, 0, 90, 2, 139.7, FOLLOW.rideEarth, 0, 0, 1, 0, 0, 0]);
+    assert.deepEqual(clampValues([0, 0.7, -1, 120, 9, 200, 7, 0.6, 3, 0.7, 0.6, 2, -1]),
+        [1, 1, 0, 90, 2, 180, 5, 1, 1, 1, 1, 1, 0]);
     assert.equal(clampValues([1, 2.2])[1], VIEW.month);
     // The month view: a synodic month a minute.
     near(accumulate([0, 0], [1, VIEW.month], MONTH_SECONDS)[0], SYNODIC_MONTH, 1e-9, 'a month a minute');
@@ -1003,3 +1006,93 @@ test('The Moon\'s shadow on the ground: the umbra at the place of greatest eclip
     assert.ok(ring.umbra > 0 && ring.r < ring.umbra, 'inside the antumbra (annular)');
 });
 
+
+/**
+ * Where a frame point falls on the screen through a camera at eye looking at a point (up the room's y), with a
+ * projection (16 elements, column-major): normalised device x, y.
+ *
+ * @param {number[]} p The point.
+ * @param {number[]} eye The eye.
+ * @param {number[]} at What it looks at.
+ * @param {number[]} m The projection.
+ * @returns {number[]}
+ */
+const onScreen = (p, eye, at, m) => {
+    const sub = (a, b) => a.map((c, i) => c - b[i]);
+    const unit = (a) => a.map((c) => c / Math.hypot(...a));
+    const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const back = unit(sub(eye, at));
+    const right = unit(cross([0, 1, 0], back));
+    const up = cross(back, right);
+    const r = sub(p, eye);
+    const v = [dot(r, right), dot(r, up), dot(r, back), 1];
+    const out = [0, 1, 2, 3].map((row) => [0, 1, 2, 3].reduce((sum, col) => sum + m[col * 4 + row] * v[col], 0));
+    return [out[0] / out[3], out[1] / out[3]];
+};
+
+test('Season markers: the equinoxes and solstices of the year shown, each with its axis stub', () => {
+    const moments = seasonMoments(2026);
+    const iso = (t) => new Date(Date.UTC(2026, 0, 1) + t * 86400000).toISOString().slice(0, 16);
+    // 2026: March equinox 20 March 14:46 UTC, June solstice 21 June 08:24, September 23 September 00:05, December 21
+    // December 20:50 (USNO); the orrery's Sun (orbitAt(), about 0.005°) puts them within ten minutes.
+    const usno = ['2026-03-20T14:46', '2026-06-21T08:24', '2026-09-23T00:05', '2026-12-21T20:50'];
+    moments.forEach((t, k) => near((Date.parse(`${iso(t)}Z`) - Date.parse(`${usno[k]}Z`)) / 60000, 0, 10, `event ${k}`));
+    const markers = seasonMarkers(2026);
+    assert.deepEqual(markers.map((m) => m.event), [0, 1, 2, 3]);
+    markers.forEach((m) => {
+        // The stub runs through the Earth's centre along the axis, AXIS_STUB radii each way (1.5 diameters in all).
+        const length = Math.hypot(...m.stub[0].map((c, i) => c - m.stub[1][i]));
+        near(length, 2 * AXIS_STUB * SIZES.earth, 1e-9, 'stub length');
+        near(length / (2 * SIZES.earth), 1.5, 1e-9, 'diameters');
+        near(Math.hypot(...m.centre), SIZES.orbit * orbitAt(m.moment).distance, 1e-9, 'on the orbit');
+    });
+    assert.equal(AXIS_LENGTH.short, 0);
+});
+
+test('In the diagram view the four markers\' axis stubs are parallel on the screen, from above the plane', () => {
+    assert.equal(projection([1, 0, 1, 35.7, 2, 139.7, 1, 0, 0, 1, 1, 1, 0]), 'orthographic');
+    assert.equal(projection([1, 0, 1, 35.7, 2, 139.7, 1, 0, 0, 1, 0, 1, 0]), 'perspective');
+    assert.equal(projection([1, 0, 1]), 'perspective', 'an older record has no diagram value');
+    const markers = seasonMarkers(2026);
+    const fov = 60;
+    const aspect = 16 / 9;
+    // From above the plane of the orbit, off to one side and looking down at the Sun (as the owner saw it).
+    for (const eye of [[0, 30, 6], [8, 22, -10], [-12, 40, 3]]) {
+        const at = [0, 0, 0];
+        const distance = Math.hypot(...eye);
+        const ortho = orthoMatrix(orthoHalfHeight(distance, fov), aspect, 0.05, 500);
+        const f = 1 / Math.tan(fov * Math.PI / 360);
+        const persp = [f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, -500.05 / 499.95, -1, 0, 0, -2 * 500 * 0.05 / 499.95, 0];
+        const angles = (m) => markers.map((mk) => {
+            const a = onScreen(mk.stub[0], eye, at, m);
+            const b = onScreen(mk.stub[1], eye, at, m);
+            return Math.atan2((b[1] - a[1]), (b[0] - a[0]) * aspect) / RAD;
+        });
+        const spread = (list) => Math.max(...list) - Math.min(...list);
+        assert.ok(spread(angles(ortho)) <= 0.5, `diagram view from ${eye}: ${angles(ortho)}`);
+        // With perspective they are not (the owner's report: the axis seems to swing through the year).
+        assert.ok(spread(angles(persp)) > 0.5, `perspective from ${eye}: ${angles(persp)}`);
+        // Halfway the lens is between them; at the end it is the orthographic one.
+        assert.deepEqual(lensMatrix(persp, ortho, 1), ortho);
+        assert.deepEqual(lensMatrix(persp, ortho, 0), persp);
+    }
+    assert.equal(lensAt(0, 1, LENS_MS), 1);
+    assert.equal(lensAt(0, 1, LENS_MS / 2), 0.5);
+    assert.equal(lensAt(0, 1, 0, true), 1, 'reduced motion or a headset: at once');
+});
+
+test('The annotations change no instant: the diagram view, season markers and the axis length', () => {
+    const before = clampValues([200, 0, 1, 35.7, 2, 139.7, 1, 0, 0, 1, 0, 0, 0]);
+    const acc = [12.345678, 3.25];
+    for (const [index, value] of [[10, 1], [11, 1], [12, 1]]) {
+        const after = before.slice();
+        after[index] = value;
+        assert.deepEqual(rebase(acc, before, after), acc, `parameter ${index}`);
+        assert.equal(dayOf(rebase(acc, before, after), after), dayOf(acc, before));
+        assert.deepEqual(accumulate(acc, after, 1.5), accumulate(acc, before, 1.5));
+        assert.equal(clampValues(after)[index], value);
+    }
+    // Off and short unless set; an older record (ten values) reads them so.
+    assert.deepEqual(clampValues([1, 0, 1, 35.7, 2, 139.7, 1, 0, 0, 1]).slice(10), [0, 0, 0]);
+});

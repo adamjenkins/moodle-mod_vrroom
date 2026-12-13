@@ -39,6 +39,7 @@ import {getString, getStrings} from 'core/str';
 import {createTools} from 'vrroomruntime_builtin/exhibittools';
 import {createStrip} from 'vrroomruntime_builtin/exhibitxr';
 import {createGauges, withUnit} from 'vrroomruntime_builtin/exhibitreadouts';
+import {createLens} from 'vrroomruntime_builtin/exhibitlens';
 import {attachScrollCue} from 'vrroomruntime_builtin/scrollcue';
 import {placesFor, choosePlace} from 'vrroomruntime_builtin/exhibitplaces';
 import {attachTips, fitRows, iconFor, panelSections, setTip, speedChange, speedLabel, speedMarks, speedStep, speedSteps,
@@ -340,6 +341,10 @@ export const arrangePanel = (q) => {
 };
 
 export const createExhibits = (THREE, env) => {
+    // The screen's lens: without perspective while a shown simulation asks (its module's projection(): the orrery's
+    // diagram view), with perspective again otherwise and always in a headset.
+    const lens = createLens(env.camera);
+    const focusAt = new THREE.Vector3();
     const {camera, canvas, root} = env;
     const raycaster = new THREE.Raycaster();
     const tools = createTools(THREE, env.renderer || null);
@@ -1534,10 +1539,18 @@ export const createExhibits = (THREE, env) => {
                 // Shown only while another parameter has one of the values it applies to (registry.php: when).
                 const when = p.when && Array.isArray(p.when.values) ? sim.params.findIndex((o) => o.id === p.when.id) : -1;
                 group.classList.toggle('d-none', when >= 0 && !p.when.values.includes(values[when]));
+                // A choice only a screen can show (registry.php screenonly: the diagram view) is greyed out in a headset.
+                const off = !!p.screenonly && typeof env.isXr === 'function' && env.isXr();
+                group.classList.toggle('opacity-50', off);
                 group.querySelectorAll('button').forEach((button) => {
                     const on = Number(button.dataset.value) === values[i];
                     button.setAttribute('aria-pressed', on ? 'true' : 'false');
                     button.classList.toggle('active', on);
+                    if (off) {
+                        button.setAttribute('aria-disabled', 'true');
+                    } else {
+                        button.removeAttribute('aria-disabled');
+                    }
                 });
                 return;
             }
@@ -1612,7 +1625,10 @@ export const createExhibits = (THREE, env) => {
         }
         switch (target.dataset.action) {
             case 'vrroom-exhibit-simchoice':
-                // A simulation's choice (shown as buttons): applied and said at once.
+                // A simulation's choice (shown as buttons): applied and said at once (not one greyed out in a headset).
+                if (target.getAttribute('aria-disabled') === 'true') {
+                    break;
+                }
                 changeSim(x, Number(target.dataset.index), Number(target.dataset.value), true);
                 showSim(x);
                 break;
@@ -2359,6 +2375,18 @@ export const createExhibits = (THREE, env) => {
                     countInside(x);
                 }
             });
+            let want = null;
+            exhibits.forEach((x) => {
+                if (!want && x.sim && x.record.sim && x.group.visible && typeof x.sim.module.projection === 'function'
+                    && x.sim.module.projection(x.record.sim.values) === 'orthographic') {
+                    want = x;
+                }
+            });
+            if (want) {
+                want.group.getWorldPosition(focusAt);
+            }
+            lens.update(!!want && !xr, want ? focusAt.toArray() : null, now,
+                xr || (typeof env.reducedMotion === 'function' && env.reducedMotion()));
             if (open) {
                 showReadouts(open, now);
             }

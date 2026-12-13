@@ -81,6 +81,17 @@ final class sim implements builtin_exhibit, module {
             // whether they are drawn or not).
             ['id' => 'shadows', 'unit' => '', 'min' => 0, 'max' => 1, 'default' => 1, 'step' => 1, 'choices' => [0, 1],
                 'order' => 6, 'section' => 'show', 'icon' => 'shadow', 'icons' => [0 => 'eyeoff', 1 => 'eye']],
+            // Diagram view: the screen's camera without perspective (sim.js projection()), so parallel axes stay
+            // parallel from anywhere; not in a headset. Season markers: ghost Earths at the year's solstices and
+            // equinoxes. Axis length: a short stub through the Earth, or the line out to the sky's poles. Each person's
+            // own; a teacher may set where they start (opens_with.sim).
+            ['id' => 'diagram', 'unit' => '', 'min' => 0, 'max' => 1, 'default' => 0, 'step' => 1, 'choices' => [0, 1],
+                'local' => true, 'screenonly' => true, 'order' => 10, 'section' => 'view', 'icon' => 'diagram',
+                'icons' => [0 => 'perspective', 1 => 'diagram']],
+            ['id' => 'seasons', 'unit' => '', 'min' => 0, 'max' => 1, 'default' => 0, 'step' => 1, 'choices' => [0, 1],
+                'local' => true, 'order' => 11, 'section' => 'show', 'icon' => 'markers', 'icons' => [0 => 'eyeoff', 1 => 'eye']],
+            ['id' => 'axis', 'unit' => '', 'min' => 0, 'max' => 1, 'default' => 0, 'step' => 1, 'choices' => [0, 1],
+                'local' => true, 'order' => 12, 'section' => 'show', 'icon' => 'axis', 'icons' => [0 => 'short', 1 => 'long']],
         ];
     }
 

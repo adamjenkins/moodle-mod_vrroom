@@ -44,7 +44,8 @@ final class sim_test extends \advanced_testcase {
         $this->assertContains('orrery', registry::names());
         $module = registry::get('orrery');
         $this->assertInstanceOf(sim::class, $module);
-        $ids = ['day', 'view', 'moon', 'latitude', 'heat', 'longitude', 'follow', 'yearspin', 'pinlock', 'shadows'];
+        $ids = ['day', 'view', 'moon', 'latitude', 'heat', 'longitude', 'follow', 'yearspin', 'pinlock', 'shadows', 'diagram',
+            'seasons', 'axis'];
         $this->assertSame($ids, array_column($module->params(), 'id'));
         // The list as sim.js writes it, however it is wrapped.
         $js = preg_replace('/\[\s+/', '[', preg_replace('/,\s+/', ', ', file_get_contents(__DIR__ . '/../amd/src/sim.js')));
@@ -61,11 +62,12 @@ final class sim_test extends \advanced_testcase {
         $this->assertArrayNotHasKey('choices', $params['latitude']);
         $this->assertSame(35.7, $params['latitude']['default']);
         $locals = array_keys(array_filter(array_column($described['params'], 'local', 'id')));
-        $this->assertSame(['heat', 'follow', 'pinlock'], $locals);
+        $this->assertSame(['heat', 'follow', 'pinlock', 'diagram', 'seasons', 'axis'], $locals);
         // The panel shows the heat map first, then the view, the follow views and the Moon, the sliders last.
         $byorder = array_column($described['params'], 'order', 'id');
         asort($byorder);
-        $panel = ['heat', 'view', 'yearspin', 'follow', 'pinlock', 'moon', 'shadows', 'day', 'latitude', 'longitude'];
+        $panel = ['heat', 'view', 'yearspin', 'follow', 'pinlock', 'moon', 'shadows', 'day', 'latitude', 'longitude',
+            'diagram', 'seasons', 'axis'];
         $this->assertSame($panel, array_keys($byorder));
         // Under the follow views, shown only while looking from the pin: lock the view to the sky (first) or the Earth.
         $this->assertSame(['Lock to the sky', 'Lock to the Earth'], array_column($params['pinlock']['choices'], 'title'));
@@ -97,9 +99,22 @@ final class sim_test extends \advanced_testcase {
         // The panel's look (registry::looks()): each control in a section with an icon, a choice's buttons each with
         // its own, and a tooltip where the module has one.
         $sections = ['day' => 'time', 'view' => 'time', 'moon' => 'show', 'latitude' => 'place', 'heat' => 'show',
-            'longitude' => 'place', 'follow' => 'view', 'yearspin' => 'view', 'pinlock' => 'view', 'shadows' => 'show'];
+            'longitude' => 'place', 'follow' => 'view', 'yearspin' => 'view', 'pinlock' => 'view', 'shadows' => 'show',
+            'diagram' => 'view', 'seasons' => 'show', 'axis' => 'show'];
         $this->assertSame($sections, array_column($described['params'], 'section', 'id'));
-        $this->assertCount(10, array_filter(array_column($described['params'], 'icon', 'id')));
+        $this->assertCount(13, array_filter(array_column($described['params'], 'icon', 'id')));
+        // The annotations (owner, 2026-12-13): the diagram view, greyed out in a headset (the only screen-only choice),
+        // season markers and the axis's length, each person's own and off or short to start with.
+        $this->assertSame(['diagram'], array_keys(array_filter(array_column($described['params'], 'screenonly', 'id'))));
+        $this->assertSame(['Perspective', 'Diagram'], array_column($params['diagram']['choices'], 'title'));
+        $this->assertSame(['perspective', 'diagram'], array_column($params['diagram']['choices'], 'icon'));
+        $this->assertSame(['Short', 'To the poles'], array_column($params['axis']['choices'], 'title'));
+        $this->assertSame(['Hidden', 'Shown'], array_column($params['seasons']['choices'], 'title'));
+        foreach (['diagram', 'seasons', 'axis'] as $id) {
+            $this->assertEquals(0, $params[$id]['default']);
+            $this->assertNotEmpty($params[$id]['tip']);
+        }
+        $this->assertStringContainsString('not in a headset', $params['diagram']['tip']);
         $this->assertSame(['fly', 'earth', 'moon', 'sun', 'pin', 'orbit'], array_column($params['follow']['choices'], 'icon'));
         $this->assertSame('Stand at the pin on the Earth and look at the sky.', $params['follow']['choices'][4]['tip']);
         $this->assertSame('Draw the shadows of the Earth and the Moon as cones during an eclipse.', $params['shadows']['tip']);

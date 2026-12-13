@@ -51,7 +51,13 @@
 
 /** @var {string[]} The parameters, in the record's order (classes/sim.php params()). */
 export const PARAMS = ['day', 'view', 'moon', 'latitude', 'heat', 'longitude', 'follow', 'yearspin', 'pinlock',
-    'shadows'];
+    'shadows', 'diagram', 'seasons', 'axis'];
+
+/** @var {Object} The axis lengths by name (each person's own): a short stub through the Earth, or out to the sky's poles. */
+export const AXIS_LENGTH = {short: 0, poles: 1};
+
+/** @var {number} How far the short axis reaches from the Earth's centre, in its radii (1.5 diameters end to end). */
+export const AXIS_STUB = 1.5;
 
 /**
  * @var {number[]} The follow views (each person's own): free flight, ride with the Earth, ride with the Moon, from
@@ -228,8 +234,58 @@ export const clampValues = (values) => {
     return [clamp(Math.round(v(0, 1)), 1, 365), clamp(Math.round(v(1, 0)), 0, 2), v(2, 1) >= 0.5 ? 1 : 0,
         clamp(v(3, PIN[0]), -90, 90), clamp(Math.round(v(4, 2)), 0, 2), clamp(v(5, PIN[1]), -180, 180),
         clamp(Math.round(v(6, FOLLOW.rideEarth)), 0, 5),
-        clamp(Math.round(v(7, 0)), 0, 2), clamp(Math.round(v(8, PINLOCK.sky)), 0, 1), v(9, 1) >= 0.5 ? 1 : 0];
+        clamp(Math.round(v(7, 0)), 0, 2), clamp(Math.round(v(8, PINLOCK.sky)), 0, 1), v(9, 1) >= 0.5 ? 1 : 0,
+        v(10, 0) >= 0.5 ? 1 : 0, v(11, 0) >= 0.5 ? 1 : 0, v(12, AXIS_LENGTH.short) >= 0.5 ? 1 : 0];
 };
+
+/**
+ * The projection the screen's camera shows the room in (exhibit.js applies it; a headset keeps its own): without
+ * perspective in the diagram view, so parallel lines (the Earth's axis through the year) stay parallel from anywhere.
+ *
+ * @param {number[]} values The values.
+ * @returns {string} orthographic or perspective
+ */
+export const projection = (values) => (clampValues(values)[10] === 1 ? 'orthographic' : 'perspective');
+
+/**
+ * The moments of a year's March equinox, June solstice, September equinox and December solstice: when the Sun's
+ * longitude (orbitAt()) is 0°, 90°, 180° and 270°, to about a second.
+ *
+ * @param {number} year The calendar year (1800 to 2200).
+ * @returns {number[]} Days after 1 January 2026 00:00 UTC.
+ */
+export const seasonMoments = (year) => {
+    const start = (Date.UTC(year, 0, 1) - Date.UTC(2026, 0, 1)) / 86400000;
+    // Each about where the mean Sun puts it, then found by halving a day either side.
+    return [79, 171, 265, 354].map((guess, k) => {
+        const off = (d) => ((((orbitAt(d).longitude - k * 90) % 360) + 540) % 360) - 180;
+        let lo = start + guess - 3;
+        let hi = start + guess + 3;
+        for (let i = 0; i < 40; i++) {
+            const mid = (lo + hi) / 2;
+            if (off(mid) < 0) {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        return (lo + hi) / 2;
+    });
+};
+
+/**
+ * The season markers of a year (shown with the parameter seasons): where the Earth is at each equinox and solstice,
+ * and its axis there, a stub AXIS_STUB radii each way from its centre (in the exhibit's frame: the Sun at the origin).
+ *
+ * @param {number} year The calendar year.
+ * @returns {Object[]} [{event (0 to 3: seasonEvent()), moment, centre, stub: [north end, south end]}]
+ */
+export const seasonMarkers = (year) => seasonMoments(year).map((moment, event) => {
+    const centre = earthAt(orbitAt(moment));
+    const reach = SIZES.earth * AXIS_STUB;
+    return {event: event, moment: moment, centre: centre,
+        stub: [1, -1].map((sign) => centre.map((c, i) => c + sign * reach * AXIS[i]))};
+});
 
 /**
  * Carry the accumulators on by dt seconds of the exhibit's clock: in the year view the date runs a year a minute, in
@@ -1954,11 +2010,14 @@ export const create = (THREE, options) => {
     axisGeometry.setAttribute('position', new THREE.Float32BufferAttribute([0, SIZES.earth, 0, 0, 1, 0,
         0, -SIZES.earth, 0, 0, -1, 0], 3));
     axisGeometry.setAttribute('far', new THREE.Float32BufferAttribute([0, 1, 0, 1], 1));
+    // Its reach (uReach, in the frame's units): 0 to infinity; else its far ends that far out (the short stub; the line to
+    // the poles in the diagram view, whose projection has no vanishing point).
     const axisLine = new THREE.LineSegments(axisGeometry, keep(new THREE.ShaderMaterial({
-        transparent: true, depthWrite: false,
-        vertexShader: 'attribute float far;\nvoid main() {\n'
-            + '    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0 - far);\n'
-            + '    if (far > 0.5) { gl_Position.z = gl_Position.w * 0.99999; }\n}',
+        transparent: true, depthWrite: false, uniforms: {uReach: {value: 0}},
+        vertexShader: 'attribute float far;\nuniform float uReach;\nvoid main() {\n'
+            + '    vec4 p = far > 0.5 && uReach > 0.0 ? vec4(position * uReach, 1.0) : vec4(position, 1.0 - far);\n'
+            + '    gl_Position = projectionMatrix * modelViewMatrix * p;\n'
+            + '    if (far > 0.5 && uReach <= 0.0) { gl_Position.z = gl_Position.w * 0.99999; }\n}',
         fragmentShader: 'void main() { gl_FragColor = vec4(1.0, 1.0, 1.0, 0.7); }',
     })));
     axisLine.frustumCulled = false;
@@ -2257,6 +2316,18 @@ export const create = (THREE, options) => {
      */
     // The sky's labels, and a rectangle's place on the screen (null when any corner is behind the eye).
     const skyLabels = [];
+    const labelSun = new THREE.Vector3();
+    // What is drawn at infinity (the room's sky, the names on it) keeps the perspective in the diagram view
+    // (exhibitlens.js: camera.userData.perspective while the lens is on), so the sky stays the sky, not a disc.
+    const skyPerspective = {value: new THREE.Matrix4()};
+    const skyLens = (shader, far) => {
+        shader.uniforms.uSkyPerspective = skyPerspective;
+        shader.vertexShader = 'uniform mat4 uSkyPerspective;\n' + shader.vertexShader.replace('#include <project_vertex>',
+            '#include <project_vertex>\ngl_Position = uSkyPerspective * mvPosition;'
+            + (far ? '\ngl_Position.z = gl_Position.w * 0.99999;' : ''));
+    };
+    const skyCamera = (camera) => skyPerspective.value.copy((camera.userData && camera.userData.perspective)
+        || camera.projectionMatrix);
     const screenBox = (view, corners) => {
         const box = [Infinity, Infinity, -Infinity, -Infinity];
         for (const corner of corners) {
@@ -2290,8 +2361,12 @@ export const create = (THREE, options) => {
         mesh.renderOrder = 2;
         // The side it sits on (labelSide()), carried from frame to frame.
         let side = {};
+        if (place.sky) {
+            mesh.material.onBeforeCompile = (shader) => skyLens(shader, false);
+        }
         mesh.onBeforeRender = (renderer, scene, camera) => {
             const xr = renderer.xr && renderer.xr.isPresenting ? renderer.xr.getCamera() : null;
+            skyCamera(camera);
             (xr || camera).getWorldPosition(eyes);
             // Upright as the viewer sees it: the screen's up (a ride or the pin turns the view's up away from the
             // room's); in a headset the room's up.
@@ -2303,7 +2378,11 @@ export const create = (THREE, options) => {
             }
             mesh.parent.updateWorldMatrix(true, false);
             here.copy(anchor).applyMatrix4(mesh.parent.matrixWorld);
-            const scale = place.sky ? place.scale : clamp(Math.max(0.01, eyes.distanceTo(here)) / 5, 0.45, 4);
+            // In the diagram view (no perspective: exhibitlens.js) every label faces along the view and is sized for the
+            // distance to the Sun, as nothing there grows or shrinks with distance.
+            const ortho = !xr && !!camera.isOrthographicCamera;
+            const sized = ortho ? eyes.distanceTo(holder.getWorldPosition(labelSun)) : eyes.distanceTo(here);
+            const scale = place.sky ? place.scale : clamp(Math.max(0.01, sized) / 5, 0.45, 4);
             if (place.sky) {
                 // On the sky, which is centred on the eye: the same direction from anywhere, SKY_DISTANCE out, off its
                 // direction by its own height (lift) so it covers no star.
@@ -2354,10 +2433,11 @@ export const create = (THREE, options) => {
             }
             mesh.position.copy(here);
             here.applyMatrix4(mesh.parent.matrixWorld);
-            const toEyes = eyes.clone().sub(here).normalize();
+            const faceFrom = ortho ? here.clone().sub(camera.getWorldDirection(new THREE.Vector3())) : eyes;
+            const toEyes = faceFrom.clone().sub(here).normalize();
             // Straight above or below: keep the last upright turn rather than spin about the view.
             if (Math.abs(toEyes.dot(viewUp)) < 0.995) {
-                facing.lookAt(eyes, here, viewUp);
+                facing.lookAt(faceFrom, here, viewUp);
                 mesh.quaternion.setFromRotationMatrix(facing);
                 mesh.parent.getWorldQuaternion(parentTurn);
                 mesh.quaternion.premultiply(parentTurn.invert());
@@ -2458,6 +2538,60 @@ export const create = (THREE, options) => {
     // The date where the user is; with its year once played on into another year than 2026.
     const dateText = (d) => texts.date(d);
     let drawnLabel = '';
+    // The season markers (seasonMarkers(), each person's own): a faint Earth at each equinox and solstice of the year
+    // shown, its axis as a short stub, and a small label with the event and its date (as the Earth's label: upright,
+    // facing the viewer, beside what it names, away from the Sun). Laid again when the year or the words change.
+    const markers = new THREE.Group();
+    markers.name = 'vrroomsim-orrery-seasonmarkers';
+    markers.visible = false;
+    holder.add(markers);
+    const ghostGeometry = keep(new THREE.SphereGeometry(SIZES.earth, 32, 16));
+    const ghostMaterial = keep(new THREE.MeshBasicMaterial({color: 0x9fc0ea, transparent: true, opacity: 0.22,
+        depthWrite: false}));
+    const ghosts = [0, 1, 2, 3].map(() => {
+        const ghost = new THREE.Mesh(ghostGeometry, ghostMaterial);
+        ghost.name = 'vrroomsim-orrery-seasonghost';
+        ghost.raycast = () => null;
+        markers.add(ghost);
+        return ghost;
+    });
+    const stubGeometry = keep(new THREE.BufferGeometry());
+    stubGeometry.setAttribute('position', new THREE.Float32BufferAttribute(new Array(24).fill(0), 3));
+    const stubs = new THREE.LineSegments(stubGeometry, keep(new THREE.LineBasicMaterial({color: 0xffffff,
+        transparent: true, opacity: 0.6, depthWrite: false})));
+    stubs.name = 'vrroomsim-orrery-seasonstubs';
+    stubs.frustumCulled = false;
+    stubs.raycast = () => null;
+    markers.add(stubs);
+    const markerAt = [0, 1, 2, 3].map(() => new THREE.Vector3());
+    const markerLabels = markerAt.map((anchor) => makeLabel('vrroomsim-orrery-seasonlabel', 1.1, [384, 104], anchor,
+        {lift: 0.5, clear: SIZES.earth, away: new THREE.Vector3(0, 0, 0)}));
+    let markersLaid = '';
+    const layMarkers = (year) => {
+        const key = `${year}|${words.event0}|${words.event1}`;
+        if (key === markersLaid) {
+            return;
+        }
+        markersLaid = key;
+        const ends = [];
+        seasonMarkers(year).forEach((m, k) => {
+            ghosts[k].position.set(...m.centre);
+            ends.push(...m.stub[0], ...m.stub[1]);
+            markerAt[k].set(m.centre[0], m.centre[1] + SIZES.earth * 0.6, m.centre[2]);
+            const made = markerLabels[k];
+            if (made) {
+                const ctx = made.canvas.getContext('2d');
+                panel(ctx, made.canvas.width, made.canvas.height);
+                ctx.font = 'bold 36px sans-serif';
+                ctx.fillText(words[`event${m.event}`], made.canvas.width / 2, 10, made.canvas.width - 16);
+                ctx.font = '32px sans-serif';
+                ctx.fillText(texts.date(m.moment), made.canvas.width / 2, 56, made.canvas.width - 16);
+                made.texture.needsUpdate = true;
+            }
+        });
+        stubGeometry.attributes.position.array.set(ends);
+        stubGeometry.attributes.position.needsUpdate = true;
+    };
     // The solar eclipse at the pin: its kind and, while there is one, the share of the Sun's diameter covered.
     const solarText = (at) => (at.kind === SOLAR.none ? words.solar0
         : `${words[`solar${at.kind}`]} (${new Intl.NumberFormat(lang, {maximumFractionDigits: 3}).format(at.magnitude)})`);
@@ -2474,6 +2608,7 @@ export const create = (THREE, options) => {
                 });
                 Object.assign(words, more);
                 drawnLabel = '';
+                markersLaid = '';
                 drawPolaris();
                 return null;
             }).catch(() => null);
@@ -2499,8 +2634,7 @@ export const create = (THREE, options) => {
             if (before) {
                 before.call(material, shader, renderer);
             }
-            shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>',
-                '#include <project_vertex>\ngl_Position.z = gl_Position.w * 0.99999;');
+            skyLens(shader, true);
         };
         material.needsUpdate = true;
     };
@@ -2520,6 +2654,7 @@ export const create = (THREE, options) => {
             const before = node.onBeforeRender;
             room.saved.push({node, onBeforeRender: before});
             node.onBeforeRender = (renderer, scene, camera, ...rest) => {
+                skyCamera(camera);
                 camera.getWorldPosition(skyEye);
                 node.parent.updateWorldMatrix(true, false);
                 node.matrixWorld.multiplyMatrices(node.parent.matrixWorld, node.matrix);
@@ -2779,6 +2914,20 @@ export const create = (THREE, options) => {
                 axisLine.visible = true;
                 orbit.visible = true;
             }
+            // The season markers and the axis's length (each person's own annotations; the moment is not touched).
+            markers.visible = v[11] === 1 && !eclipseSky.visible;
+            if (markers.visible) {
+                layMarkers(calendarYear(localDay(d)).year);
+            }
+            markerLabels.forEach((made) => {
+                if (made) {
+                    made.mesh.visible = markers.visible;
+                }
+            });
+            // Short: a stub through the Earth; to the poles: to infinity, or far out in the diagram view (no vanishing
+            // point there).
+            axisLine.material.uniforms.uReach.value = v[12] === AXIS_LENGTH.short ? SIZES.earth * AXIS_STUB
+                : (v[10] === 1 ? SIZES.orbit * 40 : 0);
             holder.children.forEach((child) => {
                 if (child.name === 'vrroomsim-orrery-corona' || skyLabels.includes(child) || child === label) {
                     child.visible = !eclipseSky.visible;
@@ -2856,6 +3005,7 @@ export const create = (THREE, options) => {
         setStrings(more) {
             Object.assign(words, more || {});
             drawnLabel = '';
+            markersLaid = '';
             drawPolaris();
         },
 
