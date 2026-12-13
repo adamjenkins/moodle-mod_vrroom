@@ -286,6 +286,40 @@ export const calendarYear = (d) => {
 };
 
 /**
+ * The values and accumulators that show a moment: the date control at its day of the year (at most 365), the rest of
+ * the moment in the first accumulator; everything else as it was.
+ *
+ * @param {number} t The moment: days after 1 January 2026 00:00 UTC.
+ * @param {number[]} values The values now.
+ * @returns {Object} {acc, values}
+ */
+export const goTo = (t, values) => {
+    const v = clampValues(values);
+    const day = Math.min(365, calendarYear(t).day);
+    v[0] = day;
+    return {acc: [t - (day - 1), 0], values: v};
+};
+
+/**
+ * The moment of a clock reading: days after 1 January 2026 00:00 UTC.
+ *
+ * @param {number} ms Milliseconds since 1970 (Date.now()).
+ * @returns {number}
+ */
+export const dayOfClock = (ms) => (ms - Date.UTC(2026, 0, 1)) / 86400000;
+
+/**
+ * The panel's actions (sim.php actions()): "now" goes to this moment (the device's clock, UTC), all else as it was.
+ *
+ * @param {string} id The action.
+ * @param {number[]} acc The accumulators now.
+ * @param {number[]} values The values now.
+ * @param {number} [now] The clock (ms since 1970; default Date.now()).
+ * @returns {Object|null} {acc, values} to go to, or null (no such action)
+ */
+export const act = (id, acc, values, now = Date.now()) => (id === 'now' ? goTo(dayOfClock(now), values) : null);
+
+/**
  * The Sun's right ascension seen from the Earth on day d (degrees, 0 to 360).
  *
  * @param {number} d Days after 1 January 2026 00:00 UTC.

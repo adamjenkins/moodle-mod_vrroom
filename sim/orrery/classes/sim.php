@@ -75,6 +75,15 @@ final class sim implements builtin_exhibit, module {
     }
 
     /**
+     * The panel's actions (sim.js act()): go to now, in the play row.
+     *
+     * @return array
+     */
+    public function actions(): array {
+        return [['id' => 'now', 'place' => 'time']];
+    }
+
+    /**
      * Its outputs: the date and seasons as text, the rest as numbers.
      *
      * @return array

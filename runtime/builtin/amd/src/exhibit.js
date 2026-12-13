@@ -1079,12 +1079,28 @@ export const createExhibits = (THREE, env) => {
      * @returns {HTMLElement[]}
      */
     const simActions = (sim) => {
-        if (!Array.isArray(sim.actions) || !sim.actions.length) {
+        // Those for the play row (place 'time': the orrery's "Now") go there, after the play button.
+        const timeRow = q('time') ? q('time').querySelector('.vrroom-exhibit-row') : null;
+        if (timeRow) {
+            timeRow.querySelectorAll('[data-action="vrroom-exhibit-simaction"]').forEach((b) => b.remove());
+            const play = timeRow.querySelector('[data-action="vrroom-exhibit-play"]');
+            (Array.isArray(sim.actions) ? sim.actions : []).filter((a) => a.place === 'time').reverse().forEach((a) => {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'vrroom-gbtn';
+                button.dataset.action = 'vrroom-exhibit-simaction';
+                button.dataset.id = String(a.id);
+                button.textContent = a.title;
+                play.after(button);
+            });
+        }
+        const here = Array.isArray(sim.actions) ? sim.actions.filter((a) => a.place !== 'time') : [];
+        if (!here.length) {
             return [];
         }
         const row = document.createElement('div');
         row.className = 'vrroom-exhibit-parts d-flex flex-wrap';
-        sim.actions.forEach((a) => {
+        here.forEach((a) => {
             const button = document.createElement('button');
             button.type = 'button';
             button.className = 'btn btn-sm btn-outline-light me-1 mb-1';
@@ -1133,7 +1149,14 @@ export const createExhibits = (THREE, env) => {
         const box = q('sim');
         const sim = x.ex.sim;
         box.classList.toggle('d-none', !sim);
+        const clearTimeActions = () => {
+            const list = q('simlist');
+            delete list.dataset.exhibit;
+            q('time').querySelectorAll('[data-action="vrroom-exhibit-simaction"]').forEach((b) => b.remove());
+        };
         if (!sim) {
+            // Another exhibit's play-row actions (the orrery's "Now") go with it.
+            clearTimeActions();
             return;
         }
         const note = q('simnote');
@@ -1144,6 +1167,7 @@ export const createExhibits = (THREE, env) => {
                 note.textContent = text;
                 return null;
             }).catch((e) => Log.debug(e));
+            clearTimeActions();
             list.replaceChildren();
             return;
         }

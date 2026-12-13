@@ -311,3 +311,23 @@ test('Held at noon or midnight only while the year view plays: on a pause the Ea
     assert.equal(nextHold(0, values, true, 1), 1);
 });
 
+test('"Now" goes to the device\'s clock (UTC) and keeps everything else, the playing or pause with it', async() => {
+    const orrery = await import('../../sim/orrery/amd/src/sim.js');
+    const {act, dayOf, VIEW, FOLLOW} = orrery;
+    const values = [191, VIEW.year, 1, 35.7, 2, 139.7, FOLLOW.pin, 1, 1];
+    // On 10 July 2087, now 13 December 2026 10:00 UTC.
+    const far = (Date.UTC(2087, 6, 10, 15, 20) - Date.UTC(2026, 0, 1)) / 86400000;
+    const to = act('now', [far - 190, 0], values, Date.UTC(2026, 11, 13, 10, 0));
+    assert.ok(Math.abs(dayOf(to.acc, to.values) - (346 + 10 / 24)) * 86400 < 1, 'the moment is now');
+    assert.equal(to.values[0], 347, 'the date control: 13 December');
+    assert.deepEqual(to.values.slice(1, 9), values.slice(1, 9), 'the span, view, pin and modes as they were');
+    // The last day of a leap year (366 days): the control at 365, the moment still exact.
+    const leap = act('now', [0, 0], values, Date.UTC(2028, 11, 31, 12, 0));
+    assert.equal(leap.values[0], 365);
+    assert.ok(Math.abs(dayOf(leap.acc, leap.values) - (Date.UTC(2028, 11, 31, 12) - Date.UTC(2026, 0, 1)) / 86400000) * 86400 < 1);
+    // Carried as any change is (exhibit.js carrySim()): played on, it runs on from now.
+    const later = carrySim(orrery, {s: 5, acc: to.acc, values: to.values}, 5, 3600, 1, to.values, null);
+    assert.ok(Math.abs(dayOf(later.acc, later.values) - dayOf(to.acc, to.values)) * 86400 < 1);
+    assert.equal(act('nothing', [0, 0], values), null);
+});
+

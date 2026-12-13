@@ -110,13 +110,13 @@ final class registry {
      *
      * @param array $sim The exhibit's sim block (package_reader).
      * @return array {module, version, available, kind, box, params: [{id, title, unit, min, max, step, default}],
-     *     outputs: [{id, title, unit}], budget}
+     *     outputs: [{id, title, unit}], actions: [{id, title, place}], budget}
      */
     public static function describe(array $sim): array {
         $name = (string)($sim['module'] ?? '');
         $module = self::get($name);
         $view = ['module' => $name, 'version' => (int)($sim['version'] ?? 0), 'available' => false, 'kind' => '',
-            'box' => $sim['box'] ?? null, 'params' => [], 'outputs' => [], 'budget' => null];
+            'box' => $sim['box'] ?? null, 'params' => [], 'outputs' => [], 'actions' => [], 'budget' => null];
         if (!$module || $module->version() !== $view['version']) {
             return $view;
         }
@@ -169,6 +169,15 @@ final class registry {
         foreach ($module->outputs() as $o) {
             $view['outputs'][] = ['id' => $o['id'], 'title' => get_string('output_' . $o['id'], $component),
                 'unit' => (string)$o['unit']];
+        }
+        // Buttons a module may offer under its controls (the orrery's "Next lunar eclipse"): its actions(), each titled
+        // by its action_<id> string and done by its sim.js act(); optional, so a module without them needs nothing.
+        if (method_exists($module, 'actions')) {
+            foreach ($module->actions() as $a) {
+                // Where it shows: under the controls, or in the play row ('time': the orrery's "Now").
+                $view['actions'][] = ['id' => (string)$a['id'], 'title' => get_string('action_' . $a['id'], $component),
+                    'place' => ($a['place'] ?? '') === 'time' ? 'time' : 'sim'];
+            }
         }
         return $view;
     }

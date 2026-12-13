@@ -78,6 +78,8 @@ final class sim_test extends \advanced_testcase {
         $this->assertSame([[0.0], [1.0, 2.0], [3.0, 4.0, 5.0]], array_column($params['follow']['rows'], 'values'));
         $this->assertSame('Look from', $params['follow']['rows'][2]['title']);
         $this->assertArrayNotHasKey('rows', $params['heat']);
+        // "Now" in the play row (sim.js act('now')).
+        $this->assertSame([['id' => 'now', 'title' => 'Now', 'place' => 'time']], $described['actions']);
         // The particles module (no choices) still describes as it did, with local false.
         $gas = registry::describe(['module' => 'particles', 'version' => 1, 'box' => null]);
         $this->assertFalse($gas['params'][0]['local']);

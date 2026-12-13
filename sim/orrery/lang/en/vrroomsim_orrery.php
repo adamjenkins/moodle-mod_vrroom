@@ -24,6 +24,7 @@
 
 defined('MOODLE_INTERNAL') || die();
 
+$string['action_now'] = 'Now';
 $string['choice_follow_0'] = 'Free flight';
 $string['choice_follow_1'] = 'Ride with the Earth';
 $string['choice_follow_2'] = 'Ride with the Moon';
