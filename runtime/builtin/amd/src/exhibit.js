@@ -38,7 +38,7 @@ import Log from 'core/log';
 import {getString, getStrings} from 'core/str';
 import {createTools} from 'vrroomruntime_builtin/exhibittools';
 import {createStrip} from 'vrroomruntime_builtin/exhibitxr';
-import {createGauges} from 'vrroomruntime_builtin/exhibitreadouts';
+import {createGauges, withUnit} from 'vrroomruntime_builtin/exhibitreadouts';
 import {attachScrollCue} from 'vrroomruntime_builtin/scrollcue';
 import {placesFor, choosePlace} from 'vrroomruntime_builtin/exhibitplaces';
 
@@ -109,6 +109,25 @@ export const eventId = (itemid, what, name) => {
     let slug = String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || what;
     slug = slug.slice(0, Math.max(1, ID_LENGTH - prefix.length)).replace(/-+$/, '') || what[0];
     return prefix + slug;
+};
+
+/**
+ * A simulation's parameter values as its panel shows them: the module's shown() where it has one (the orrery's date
+ * slider follows its running clock), else the values as they are.
+ *
+ * @param {Object} module The simulation module (its sim.js).
+ * @param {number[]} acc The accumulators now.
+ * @param {number[]} values The parameter values.
+ * @returns {number[]}
+ */
+export const simShown = (module, acc, values) => {
+    if (module && typeof module.shown === 'function') {
+        const list = module.shown(acc, values);
+        if (Array.isArray(list) && list.length === values.length && list.every((v) => Number.isFinite(v))) {
+            return list;
+        }
+    }
+    return values.slice();
 };
 
 /**
@@ -364,6 +383,7 @@ export const createExhibits = (THREE, env) => {
             x.simdrawn = key;
         }
         x.simout = x.sim.run.outputs(acc, x.record.sim.values);
+        x.simshown = simShown(x.sim.module, acc, x.record.sim.values);
     };
 
     /**
@@ -403,7 +423,8 @@ export const createExhibits = (THREE, env) => {
         const sim = {s: t, acc: carried, values: values};
         const p = x.ex.sim.params[index];
         if (final) {
-            say('exhibitsimset', {title: p.title, value: `${choiceTitle(p, value)} ${p.unit}`.trim()});
+            const choice = Array.isArray(p.choices) && p.choices.some((c) => c.value === value);
+            say('exhibitsimset', {title: p.title, value: choice ? choiceTitle(p, value) : withUnit(value, p.unit)});
         }
         if (p.local) {
             // Each person's own (the heat map): shown here only, never sent, kept when the others' records come.
@@ -459,6 +480,12 @@ export const createExhibits = (THREE, env) => {
             x.mixer.setTime(t);
         }
         stepSim(x, t);
+        // The panel's sliders follow what the simulation shows now (the orrery's date runs on).
+        const shownkey = x.simshown ? x.simshown.join('|') : '';
+        if (open === x && shownkey !== x.simshownkey) {
+            x.simshownkey = shownkey;
+            showSim(x);
+        }
         tools.update(x, x.record);
         if (x.record.rate !== 0 && x.last !== undefined) {
             (x.ex.time.markers || []).forEach((m) => {
@@ -1003,11 +1030,12 @@ export const createExhibits = (THREE, env) => {
                 return;
             }
             const input = list.querySelector(`input[data-index="${i}"]`);
-            const text = `${p.title}: ${values[i]} ${p.unit}`.trim();
-            input.previousElementSibling.textContent = text;
-            input.setAttribute('aria-valuetext', `${values[i]} ${p.unit}`.trim());
+            // While it is dragged it shows what is dragged; otherwise what the simulation shows now (simShown()).
+            const value = document.activeElement !== input && x.simshown ? x.simshown[i] : values[i];
+            input.previousElementSibling.textContent = `${p.title}: ${withUnit(value, p.unit)}`;
+            input.setAttribute('aria-valuetext', withUnit(value, p.unit));
             if (document.activeElement !== input) {
-                input.value = String(values[i]);
+                input.value = String(value);
             }
         });
     };

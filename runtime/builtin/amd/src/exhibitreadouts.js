@@ -84,6 +84,22 @@ export const shown = (v) => {
 };
 
 /**
+ * A value with its unit, as a readout or a slider says it: a degree, minute or second sign right after the number
+ * ("66.9°"), a unit in letters after a space ("14.4 h", "342 W/m²").
+ *
+ * @param {number|string|null} v The value.
+ * @param {string} unit Its unit ('' for none).
+ * @returns {string}
+ */
+export const withUnit = (v, unit) => {
+    const u = String(unit || '').trim();
+    if (u === '') {
+        return shown(v);
+    }
+    return /^[°′″]/.test(u) ? `${shown(v)}${u}` : `${shown(v)} ${u}`;
+};
+
+/**
  * A dial's range: from the table's least to its greatest value, widened to round numbers.
  *
  * @param {number[][]} table The rows.
@@ -163,7 +179,7 @@ const draw = (canvas, readout, range, value, t, loop) => {
     ctx.fillStyle = '#f4f6f8';
     ctx.font = 'bold 44px sans-serif';
     // Below the dial's ends, clear of their numbers.
-    ctx.fillText(`${shown(value)} ${readout.unit || ''}`.trim(), cx, cy + 80);
+    ctx.fillText(withUnit(value, readout.unit), cx, cy + 80);
     if (!(readout.show || []).includes('graph') || h <= 400) {
         return;
     }
@@ -345,7 +361,7 @@ export const createGauges = (THREE, x, record, room = null) => {
         values(t) {
             return readouts.map((r) => {
                 const value = valueOf(r, t);
-                return {id: r.id, title: r.title, unit: r.unit, value: value, text: `${shown(value)} ${r.unit || ''}`.trim(),
+                return {id: r.id, title: r.title, unit: r.unit, value: value, text: withUnit(value, r.unit),
                     card: (r.show || []).includes('card')};
             });
         },

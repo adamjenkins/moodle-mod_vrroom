@@ -161,6 +161,20 @@ export const dayOf = (acc, values) => {
 };
 
 /**
+ * The values as the panel shows them: the date slider follows the running clock (the day of the year now), so it
+ * reads the date shown; dragging it sets the date (rebase() then starts the days again from it).
+ *
+ * @param {number[]} acc The accumulators.
+ * @param {number[]} values The values.
+ * @returns {number[]}
+ */
+export const shown = (acc, values) => {
+    const list = clampValues(values);
+    list[0] = Math.min(365, Math.floor(dayOf(acc, values)) + 1);
+    return list;
+};
+
+/**
  * Where the Earth is on its orbit on day d.
  *
  * @param {number} d Days after 1 January 00:00.

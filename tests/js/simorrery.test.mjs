@@ -160,3 +160,29 @@ test('The readouts are the same for the same record, and the record fits the liv
     assert.deepEqual(a.seasons, ['summer', 'winter']);
     assert.ok(1 + ACCUMULATORS + PARAMS.length <= 12);
 });
+
+test('The panel\'s date slider follows the running clock in the year view, and a set date starts from itself', async() => {
+    const {simShown} = await import('../../runtime/builtin/amd/src/exhibit.js');
+    const orrery = await import('../../sim/orrery/amd/src/sim.js');
+    const values = [1, 0, 1, 35.7, 2];
+    // 100 days run on from 1 January: the slider reads 11 April (day 101), not the start day.
+    assert.equal(simShown(orrery, [100, 0], values)[0], 101);
+    // Past the end of the year it comes round again.
+    assert.equal(simShown(orrery, [YEAR_DAYS + 9, 0], values)[0], 10);
+    // The other parameters are shown as they are.
+    assert.deepEqual(simShown(orrery, [100, 0], values).slice(1), values.slice(1));
+    // Dragging the slider to 21 June sets the date there: the days run again from 0.
+    const set = [172, 0, 1, 35.7, 2];
+    assert.equal(simShown(orrery, rebase([100, 0], values, set), set)[0], 172);
+});
+
+test('A degree sign follows its number with no space; a unit in letters keeps its space', async() => {
+    const {withUnit} = await import('../../runtime/builtin/amd/src/exhibitreadouts.js');
+    assert.equal(withUnit(66.94, '°'), '66.9°');
+    assert.equal(withUnit(35.7, '°'), '35.7°');
+    assert.equal(withUnit(14.43, 'h'), '14.4 h');
+    assert.equal(withUnit(342, 'W/m²'), '342 W/m²');
+    assert.equal(withUnit(150.2, 'million km'), '150 million km');
+    assert.equal(withUnit(12, ''), '12');
+    assert.equal(withUnit('June 21', ''), 'June 21');
+});
