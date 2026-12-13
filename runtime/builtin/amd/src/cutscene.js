@@ -236,11 +236,27 @@ export const shoveOffsets = (dir) => {
  *     {script(id, at, yaw), release(id), avatarOf(id), placeOf(id)}, say(text, at) (the line in a bubble by the visitor's
  *     head, their feet at at), hush() (closes a speech bubble still open), finish(land) (the end: land() behind a fade),
  *     blocked(a, b) (optional: whether a wall or a fixed thing is between two points; without it the room's named
- *     cameras are used)}
+ *     cameras are used), log(error) (optional: told once when the own avatar's update throws)}
  * @returns {Object} {can(rule), play(rule, landing) → Promise, playing(), camera(), update(nowms), skip(), dispose()}
  */
 export const createCutScene = (THREE, env) => {
     const view = new THREE.PerspectiveCamera(env.camera.fov, env.camera.aspect, env.camera.near, env.camera.far);
+    // An avatar whose update threw (a part of its look that breaks): kept still from then on, so the scene still plays
+    // and every frame is still drawn. Logged once.
+    let frozen = null;
+    const tick = (avatar, nowms) => {
+        if (!avatar || avatar === frozen) {
+            return;
+        }
+        try {
+            avatar.update(nowms);
+        } catch (error) {
+            frozen = avatar;
+            if (typeof env.log === 'function') {
+                env.log(error);
+            }
+        }
+    };
     let run = null;
 
     const shot = (camera) => {
@@ -736,13 +752,13 @@ export const createCutScene = (THREE, env) => {
         update(nowms) {
             if (!run || run.ending) {
                 if (run && run.avatar) {
-                    run.avatar.update(nowms);
+                    tick(run.avatar, nowms);
                 }
                 return;
             }
             const avatar = run.avatar;
             airport(Date.now() - run.start);
-            avatar.update(nowms);
+            tick(avatar, nowms);
         },
 
         /** Skip to the end (it still lands), when it may be skipped. */

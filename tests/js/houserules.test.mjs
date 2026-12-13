@@ -584,3 +584,92 @@ test('every string the house rules panel asks for is in the language file', asyn
     const missing = list.filter((key) => !lang.includes(`$string['${key}'] =`));
     assert.deepEqual(missing, []);
 });
+
+test('after a warning the step back turns the student to the guard who said it, or keeps their heading', () => {
+    const run = (places, heading) => {
+        const events = [];
+        const backs = [];
+        let feet = [0, 0, 5];
+        const rules = createHouseRules({
+            rules: () => rulesOf({houserules: [RULE]}),
+            events: () => events,
+            completed: () => new Set(),
+            zone: () => ({id: 'z1', center: [0, 1, 0], size: [2, 2, 2]}),
+            inside: (zone, p) => Math.abs(p[0]) < 1 && Math.abs(p[2]) < 1,
+            feet: () => feet,
+            heading: () => heading,
+            record: (verb, id) => events.push({type: 'rule', verb: verb, id: id}),
+            placeOf: (id) => places[id] || null,
+            warn: () => null,
+            back: (place) => backs.push(place),
+            reset: () => null,
+            now: () => 100000,
+            busy: () => false,
+        });
+        rules.update();
+        feet = [0, 0, 0];
+        rules.entered('z1');
+        return backs[0];
+    };
+    // The guard c2 stands east of where the student is stepped back to ([0, 0, 5]): facing +x is yaw -90.
+    const guard = run({c2: [4, 0, 5]}, 30);
+    assert.deepEqual(guard.position, [0, 0, 5]);
+    const off = ((guard.yaw - -90) % 360 + 540) % 360 - 180;
+    assert.ok(Math.abs(off) <= 10, `yaw ${guard.yaw} points at the guard`);
+    assert.equal(guard.turn, true);
+    // No enforcer in the room: the student keeps the heading they had.
+    assert.equal(run({}, 30).yaw, 30);
+});
+
+test('an avatar whose update throws never stops the cut scene: no frame throws, it plays through and lands', async() => {
+    const calls = [];
+    const actor = () => ({act: () => 0, update: () => undefined, setPose: () => undefined, setGround: () => undefined});
+    const broken = () => Object.assign(actor(), {update: () => {
+        throw new Error('a broken item');
+    }});
+    const places = {cameras: [{name: 'hall_security', position: [1, 2.4, 9], look: [3.8, 1, 2]},
+        {name: 'doors_outside', position: [3.6, 1.7, 16.5], look: [0, 0.9, 12.6]}],
+    doors: [{name: 'front', clip: 'door:front', nodes: ['l', 'r'], duration: 1.2}]};
+    const env = {
+        camera: {fov: 60, aspect: 1.5, near: 0.1, far: 100},
+        canvas: {addEventListener: () => undefined, removeEventListener: () => undefined},
+        places: () => places, isXr: () => false,
+        standing: () => ({position: [2.5, 0, 1.2], yaw: 180}),
+        spawnAt: () => [0, 0, 14.6],
+        nodeAt: (n) => (n === 'l' ? [-0.8, 1, 12] : [0.8, 1, 12]),
+        door: () => undefined,
+        lend: () => Promise.resolve(broken()), giveBack: () => undefined,
+        characters: {script: () => true, release: () => true, avatarOf: () => actor(), placeOf: () => [3.8, 0, 2.7]},
+        hush: () => undefined, say: () => undefined,
+        finish: (land) => land(),
+    };
+    const realnow = Date.now;
+    const hadwindow = 'window' in globalThis;
+    globalThis.window = globalThis.window || {addEventListener: () => undefined, removeEventListener: () => undefined};
+    let now = 1000000;
+    Date.now = () => now;
+    try {
+        const scene = createCutScene(fakeThree(), env);
+        const rule = {id: 'hr', enforcers: ['g1', 'g2'],
+            reset: {show: 'cutscene', cutscene: 'airport-thrown-out', landing: 'forecourt', line: ''}};
+        const done = scene.play(rule, 'forecourt', () => calls.push('land'));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        let threw = 0;
+        for (let t = 0; t <= BEATS.end; t += 100) {
+            now = 1000000 + t;
+            try {
+                scene.update(t);
+            } catch (e) {
+                threw++;
+            }
+        }
+        assert.equal(threw, 0, 'no frame of the scene throws');
+        await done;
+        assert.deepEqual(calls, ['land']);
+    } finally {
+        Date.now = realnow;
+        if (!hadwindow) {
+            delete globalThis.window;
+        }
+    }
+});

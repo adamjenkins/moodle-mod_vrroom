@@ -125,6 +125,9 @@ const FADE_TIME = 0.15;
 /** Seconds to black, and back, around a house rule's reset. */
 const RESET_FADE = 0.5;
 
+/** @var {number} Seconds the view takes to turn to the enforcer who warned, after a step back (house rules). */
+const TURN_TIME = 0.4;
+
 /** Radius of a link pad's ring (m); standing this close to its centre counts as standing on it. */
 const PAD_RADIUS = 0.45;
 
@@ -2516,6 +2519,8 @@ const run = (p) => { // eslint-disable-line complexity
         say: (text, at) => characters.say((config.selflook && config.selflook.name) || '', text, at),
         hush: () => characters.hush(),
         finish: (land) => fadeAround(land, RESET_FADE),
+        log: (error) => Log.warn(['cutscene: the own avatar stopped moving: ' + error,
+            (config.selflook && config.selflook.appearance) || ''].join(' ')),
         blocked: (a, b) => {
             const from = new THREE.Vector3(a[0], a[1], a[2]);
             const way = new THREE.Vector3(b[0], b[1], b[2]).sub(from);
@@ -2560,13 +2565,20 @@ const run = (p) => { // eslint-disable-line complexity
                 notify(line, 'warning');
             }
         },
-        back: (place) => fadeAround(() => {
-            if (xrmode === 'vr' && xrinput) {
-                xrinput.moveHeadTo(place.position, place.yaw);
-            } else if (!xrmode) {
-                controls.teleport(place.position, place.yaw);
-            }
-        }),
+        // Stepped back behind a fade, then turned in view to the enforcer who said the warning (in a headset at once,
+        // behind the fade: a turn the visitor did not make is not shown there).
+        back: (place) => {
+            const keep = xrmode ? place.yaw : controls.getYaw();
+            fadeAround(() => {
+                if (xrmode === 'vr' && xrinput) {
+                    xrinput.moveHeadTo(place.position, place.yaw);
+                } else if (!xrmode) {
+                    controls.teleport(place.position, keep);
+                    turnview = place.turn ? {from: keep, to: place.yaw, t: 0} : null;
+                }
+            });
+        },
+        heading: () => (xrmode ? null : controls.getYaw()),
         reset: (rule) => {
             const landing = landOn(rule);
             const land = () => {
@@ -2576,7 +2588,8 @@ const run = (p) => { // eslint-disable-line complexity
             };
             if (rule.reset.show === 'cutscene' && cutscene && cutscene.can(rule)) {
                 cutscene.play(rule, landing, land).then(() => resetNotice(rule)).catch((e) => {
-                    Log.debug(e);
+                    // Shown in the console: why a rule's cut scene was not played (the visitor lands at once).
+                    Log.warn('cutscene: not shown: ' + e);
                     land();
                     resetNotice(rule);
                 });
@@ -3661,6 +3674,7 @@ const run = (p) => { // eslint-disable-line complexity
         duckAmbient();
         updateCelebration(dt);
         followHead();
+        updateTurn(dt);
         houserules.update();
         updateTapes();
         testZones();
@@ -3710,6 +3724,21 @@ const run = (p) => { // eslint-disable-line complexity
     };
 
     let framefailed = false;
+    // A turn of the view after a step back (house rules): {from, to, t} in degrees, t from 0 to 1 over TURN_TIME.
+    let turnview = null;
+    const updateTurn = (dt) => {
+        if (!turnview || fade) {
+            return;
+        }
+        turnview.t = Math.min(1, turnview.t + dt / TURN_TIME);
+        const delta = ((turnview.to - turnview.from) % 360 + 540) % 360 - 180;
+        const eased = turnview.t * turnview.t * (3 - 2 * turnview.t);
+        controls.setLook(turnview.from + delta * eased, controls.getLook().pitch * 180 / Math.PI);
+        if (turnview.t >= 1) {
+            turnview = null;
+        }
+    };
+    let updatefailed = false;
     renderer.setAnimationLoop((time, frame) => {
         timer.update(time);
         const dt = timer.getDelta();
@@ -3726,8 +3755,17 @@ const run = (p) => { // eslint-disable-line complexity
         // the glow at high quality, straight to the screen or the headset otherwise (render.js).
         director.beforeRender();
         try {
-            selfview.update(performance.now());
-            cutscene.update(performance.now());
+            // Apart from the drawing: a part of an avatar that throws must never leave the frame undrawn (the room would
+            // look frozen on the last frame while a cut scene ran on its own clock).
+            try {
+                selfview.update(performance.now());
+                cutscene.update(performance.now());
+            } catch (error) {
+                if (!updatefailed) {
+                    updatefailed = true;
+                    Log.warn(error);
+                }
+            }
             let drawfrom = selfview.active() ? selfview.camera() : camera;
             sceneOnly(cutscene.playing());
             if (cutscene.playing()) {

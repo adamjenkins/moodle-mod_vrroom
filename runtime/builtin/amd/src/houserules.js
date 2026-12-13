@@ -163,6 +163,28 @@ export const stepBack = (zone, last) => {
 };
 
 /**
+ * Where a visitor stepped back after a warning looks: at the enforcer who said it (yaw only, eased by the viewer), or, with
+ * no enforcer in the room, the way they already faced.
+ *
+ * @param {number[]} at Where they are stepped back to.
+ * @param {number[]|null} speaker Where the enforcer who said it stands, or null.
+ * @param {number|null} heading Their own yaw (degrees), or null to face away from the zone.
+ * @param {Object} away stepBack() (facing away from the zone).
+ * @returns {{position: number[], yaw: number, turn: boolean}} turn: ease the turn in view
+ */
+export const turnedBack = (at, speaker, heading, away) => {
+    if (Array.isArray(speaker)) {
+        const dx = speaker[0] - at[0];
+        const dz = speaker[2] - at[2];
+        if (Math.hypot(dx, dz) > 1e-6) {
+            return {position: away.position, yaw: Math.round(Math.atan2(-dx, -dz) * 1800 / Math.PI) / 10, turn: true};
+        }
+    }
+    const yaw = Number.isFinite(heading) ? heading : away.yaw;
+    return {position: away.position, yaw: yaw, turn: true};
+};
+
+/**
  * The enforcer who says a warning: the nearest of the rule's enforcers the room has.
  *
  * @param {Object} rule A rule of rulesOf().
@@ -193,8 +215,8 @@ export const nearestEnforcer = (rule, placeOf, p) => {
  * @param {Object} env What the viewer gives: rules() (the current room's rulesOf()), events() (the attempt's events),
  *     completed() (Set of completed objective ids), zone(id) (the zone or null), inside(zone, p) (whether p is in it),
  *     feet() ([x, y, z]), record(verb, ruleid), placeOf(characterid) ([x, y, z] or null), warn(rule, text, enforcerid)
- *     (show the warning), back(place) (step
- *     back with a fade), reset(rule) (show the reset and land; record() of the reset is done here first), now() (ms),
+ *     (show the warning), back(place) (step back with a fade, then turning to place.yaw), heading() (optional: the
+ *     visitor's yaw in degrees), reset(rule) (show the reset and land; record() of the reset is done here first), now() (ms),
  *     busy() (true while something else moves the visitor: a jump, a cut scene).
  * @returns {Object} {update(), entered(zoneid) → boolean (a strike happened: the visit does not count), status(ruleid)}
  */
@@ -202,6 +224,15 @@ export const createHouseRules = (env) => {
     const last = new Map();
     let outside = null;
     const statusOf = (rule) => ruleStatus(rule, env.events(), env.completed());
+    // Stepped back to where they last stood outside, turned to the enforcer who says the warning (houserules: turnedBack).
+    const stepOut = (rule, zone) => {
+        const p = env.feet() || [0, 0, 0];
+        const placeOf = env.placeOf || (() => null);
+        const speaker = nearestEnforcer(rule, placeOf, p);
+        const away = stepBack(zone, outside);
+        const heading = typeof env.heading === 'function' ? env.heading() : null;
+        env.back(turnedBack(away.position, speaker ? placeOf(speaker) : null, heading, away));
+    };
 
     return {
         /**
@@ -241,7 +272,7 @@ export const createHouseRules = (env) => {
             if (now - (last.get(rule.id) || -Infinity) < DEBOUNCE_MS) {
                 // The same step on the line: no new strike, but the visitor still goes back.
                 if (zone && outside) {
-                    env.back(stepBack(zone, outside));
+                    stepOut(rule, zone);
                 }
                 return true;
             }
@@ -256,7 +287,7 @@ export const createHouseRules = (env) => {
             const p = env.feet() || [0, 0, 0];
             env.warn(rule, strike.warning, nearestEnforcer(rule, env.placeOf || (() => null), p));
             if (zone && outside) {
-                env.back(stepBack(zone, outside));
+                stepOut(rule, zone);
             }
             return true;
         },
