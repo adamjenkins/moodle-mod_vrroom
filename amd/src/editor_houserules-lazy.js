@@ -44,8 +44,19 @@ const STRINGS = ['editorhouserules', 'editorhouserules_help', 'editorhouseruleex
 export const MAX_STRIKES = 5;
 
 /**
- * A rule's until conditions, with each conversation ending widened to all of that person's endings: a conversation
- * that ends another way (the security officer's hand search instead of the detector) still lets the visitor through.
+ * Whether a conversation ending's name says it went wrong ("Refused", "No_passport", "Not_flying", "Turned_away",
+ * "Failed_check"). Endings carry no mark of their own, so the name is all there is; the teacher can still tick one.
+ *
+ * @param {string} end The ending's name.
+ * @returns {boolean}
+ */
+export const failureEnding = (end) => /(^|_)(no|not|never|refus\w*|fail\w*|denied|deny|reject\w*|turned|lost|wrong|bad)(_|$)/i
+    .test(String(end).replace(/[\s-]+/g, '_'));
+
+/**
+ * A rule's until conditions, with each conversation ending widened to that person's other endings that don't mean
+ * failure: a conversation that ends another way (the security officer's hand search instead of the detector) still
+ * lets the visitor through, and one that ends in a refusal does not.
  *
  * @param {Object} scene The scene.
  * @param {Object[]} until The rule's conditions.
@@ -55,7 +66,8 @@ export const everyEnding = (scene, until) => {
     // Each person's own endings, as conditions name them ("<person id>-<ending>").
     const byperson = (Array.isArray(scene.characters) ? scene.characters : []).map((person) => {
         const ends = clearersOf({characters: [person]}, []).map((c) => c.condition.ending);
-        return {id: String(person.id), ends: ends};
+        const good = ends.filter((e) => !failureEnding(e.slice(String(person.id).length + 1)));
+        return {id: String(person.id), ends: ends, good: good};
     });
     const out = [];
     const seen = new Set();
@@ -70,7 +82,7 @@ export const everyEnding = (scene, until) => {
         push(c);
         const person = c && typeof c.ending === 'string' ? byperson.find((p) => p.ends.includes(c.ending)) : null;
         if (person) {
-            person.ends.forEach((e) => push({ending: e}));
+            person.good.forEach((e) => push({ending: e}));
         }
     });
     return out;

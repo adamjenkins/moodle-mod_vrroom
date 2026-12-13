@@ -166,7 +166,7 @@ export const trackOffsets = (dir) => {
     const perp = [-dir[2], 0, dir[0]];
     const offsets = [];
     [[3.6, 1.5], [3.6, 2.3], [2.8, 1.5], [2.8, 2.3], [4.5, 2.3], [2.0, 1.6]].forEach(([distance, height]) =>
-        [1, -1].forEach((side) => [[0.75, 0.65], [1, 0], [0.4, 0.9]].forEach(([across, ahead]) => {
+        [1, -1].forEach((side) => [[0.75, 0.65], [0.4, 0.9], [0.95, 0.3], [0, 1]].forEach(([across, ahead]) => {
             const v = [perp[0] * side * across + dir[0] * ahead, 0, perp[2] * side * across + dir[2] * ahead];
             const length = Math.hypot(v[0], v[2]) || 1;
             offsets.push([v[0] / length * distance, height, v[2] / length * distance]);
@@ -175,9 +175,9 @@ export const trackOffsets = (dir) => {
 };
 
 /**
- * Where the shove is filmed from: high, out in front of the doors and to one side, so both guards beside the visitor,
- * their arms coming forwards and the lurch towards the camera all show (side-on, the three stand in a row and hide
- * one another).
+ * Where the shove is filmed from: out in front of the doors, about 32° to one side, so the nearer guard's arms are
+ * seen in profile reaching the visitor's back and the lurch comes towards the camera (dead in front, the visitor's
+ * body hides the hands; side-on, the three stand in a row and hide one another).
  *
  * @param {number[]} dir The way they go [x, 0, z] (a unit).
  * @returns {number[][]} offsets [x, y, z] in the order to try
@@ -185,8 +185,9 @@ export const trackOffsets = (dir) => {
 export const shoveOffsets = (dir) => {
     const perp = [-dir[2], 0, dir[0]];
     const offsets = [];
-    [[3.4, 2.4], [2.8, 2.2], [4.0, 2.6], [3.4, 1.8]].forEach(([distance, height]) => [1, -1].forEach((side) =>
-        [[0.45, 0.9], [0.65, 0.75], [0.25, 1]].forEach(([across, ahead]) => {
+    // About 32° off the way out (tan 32° = 0.62), then 26° and 38°; close enough that they fill half the frame.
+    [[2.4, 2.0], [2.1, 1.9], [2.8, 2.2], [2.4, 1.7]].forEach(([distance, height]) => [1, -1].forEach((side) =>
+        [[0.53, 0.85], [0.44, 0.9], [0.62, 0.79]].forEach(([across, ahead]) => {
             const v = [perp[0] * side * across + dir[0] * ahead, 0, perp[2] * side * across + dir[2] * ahead];
             const length = Math.hypot(v[0], v[2]) || 1;
             offsets.push([v[0] / length * distance, height, v[2] / length * distance]);
@@ -252,6 +253,8 @@ export const createCutScene = (THREE, env) => {
             env.hush();
         }
     };
+    let lastshots = null;
+    let rejected = [];
     const skippable = () => run && !run.ending && Date.now() - run.start >= SKIP_AFTER;
     const onSkip = () => {
         if (skippable()) {
@@ -283,15 +286,47 @@ export const createCutScene = (THREE, env) => {
     // How well a camera sees the people: each seen (chest and head clear) counts, the first (the visitor) twice, and
     // only if nobody else stands in front of them.
     const head = (p) => [p[0], p[1] + 1.6, p[2]];
-    const seen = (eye, points) => points.reduce((score, p, i) => {
-        // The visitor is seen whole: their waist too (a barrier post or a sign in front of them is in the way).
-        const clear = !env.blocked(eye, chest(p)) && !env.blocked(eye, head(p))
-            && (i > 0 || (!env.blocked(eye, [p[0], p[1] + 0.9, p[2]])
-                && points.slice(1).every((other) => !hides(eye, p, other))));
-        const worth = i === 0 ? 2 : 1;
-        return score + (clear ? worth : 0);
-    }, 0);
-    const best = (points) => points.length + 1;
+    // Across the line of sight from the eye to p, a unit on the ground.
+    const across = (eye, p) => {
+        const dx = p[0] - eye[0];
+        const dz = p[2] - eye[2];
+        const length = Math.hypot(dx, dz) || 1;
+        return [-dz / length, 0, dx / length];
+    };
+    const aside = (p, side, metres, height) => [p[0] + side[0] * metres, p[1] + height, p[2] + side[2] * metres];
+    // The visitor is seen whole: head, chest and waist, and either side of chest and waist (a thin barrier post, its
+    // tape or a sign edge in front of them is in the way), with nobody in front.
+    const whole = (eye, p, others) => {
+        const side = across(eye, p);
+        return [head(p), chest(p), [p[0], p[1] + 0.9, p[2]], aside(p, side, 0.22, 1.2), aside(p, side, -0.22, 1.2),
+            aside(p, side, 0.22, 0.9), aside(p, side, -0.22, 0.9)].every((q) => !env.blocked(eye, q))
+            && others.every((other) => !hides(eye, p, other));
+    };
+    // Nothing near the camera fills the edge of the frame (a pillar beside the lens): the lines to points 1.3 m
+    // either side of the group are clear.
+    const edges = (eye, points) => {
+        const centre = middle(points);
+        const side = across(eye, centre);
+        return [1, -1].filter((s) => !env.blocked(eye, aside(centre, side, 1.3 * s, 1.2))).length / 2;
+    };
+    // Someone else right by the lens (a guard walking past it) fills the frame however clear the lines are.
+    const NEAR_LENS = 1.6;
+    const byLens = (eye, points) => points.slice(1).some((p) => Math.hypot(p[0] - eye[0], p[2] - eye[2]) < NEAR_LENS);
+    // The visitor seen whole counts most (4), then each guard (1), then a clear frame edge (1/2 each): no clean edge
+    // makes up for losing the visitor.
+    const VISITOR = 4;
+    const seen = (eye, points, framed = true) => {
+        if (byLens(eye, points)) {
+            return 0;
+        }
+        return points.reduce((score, p, i) => {
+            if (i === 0) {
+                return score + (whole(eye, p, points.slice(1)) ? VISITOR : 0);
+            }
+            return score + (!env.blocked(eye, chest(p)) && !env.blocked(eye, head(p)) ? 1 : 0);
+        }, framed ? edges(eye, points) : 0);
+    };
+    const best = (points) => VISITOR + points.length - 1 + 1;
 
     /**
      * The shot for a stretch of the scene: a named camera that sees everyone at each moment given, or a tracking
@@ -304,6 +339,33 @@ export const createCutScene = (THREE, env) => {
      * @param {number[][]} offsets The tracking offsets to try (trackOffsets() by default).
      * @returns {Object} {named} or {offset}
      */
+    /**
+     * A room's own camera for a beat (cutscene_grab, cutscene_walk_N, cutscene_shove), if it sees everyone at each
+     * moment given; else null, and the beat's scored shot is used.
+     *
+     * @param {Object|null} named The camera.
+     * @param {number[][][]} moments The people's feet at a few moments.
+     * @returns {Object|null} {named, aim: true, score, total}
+     */
+    const authored = (named, moments) => {
+        if (!named || typeof env.blocked !== 'function') {
+            return null;
+        }
+        // The people only (the visitor whole, each guard, nobody by the lens): the rest of the frame is the room
+        // author's choice.
+        const total = moments.reduce((sum, people) => sum + best(people) - 1, 0);
+        const score = moments.reduce((sum, people) => sum + seen(named.position, people, false), 0);
+        if (score === total) {
+            return {named: named, aim: true, score: score, total: total};
+        }
+        // Why not, kept for shots() (a room author placing cameras needs to know which moment and whom it misses).
+        rejected.push({name: named.name, score: score, total: total, misses: moments.map((people) => ({
+            lens: byLens(named.position, people), visitor: whole(named.position, people[0], people.slice(1)),
+            guards: people.slice(1).map((p) => !env.blocked(named.position, chest(p)) && !env.blocked(named.position, head(p))),
+            at: people[0].map((v) => Math.round(v * 100) / 100)}))});
+        return null;
+    };
+
     const pickShot = (named, moments, dir, namedfirst, offsets = null) => {
         if (typeof env.blocked !== 'function') {
             return {named: named};
@@ -316,7 +378,16 @@ export const createCutScene = (THREE, env) => {
         // The first that sees everyone at every moment, else the one that sees most.
         let pick = named ? {named: named, score: namedscore} : null;
         for (const offset of offsets || trackOffsets(dir)) {
-            const score = moments.reduce((sum, people) => sum + seen(add(middle(people), offset), people), 0);
+            // Stop counting once this camera can no longer beat the best so far (each moment is many rays).
+            let score = 0;
+            let left = total;
+            for (const people of moments) {
+                if (pick && score + left <= pick.score) {
+                    break;
+                }
+                score += seen(add(middle(people), offset), people);
+                left -= best(people);
+            }
             if (!pick || score > pick.score) {
                 pick = {offset: offset, score: score};
             }
@@ -324,10 +395,16 @@ export const createCutScene = (THREE, env) => {
                 break;
             }
         }
-        return pick || {named: named};
+        return Object.assign(pick || {named: named}, {total: total});
     };
 
     const film = (pick, people) => {
+        if (pick.named && pick.aim) {
+            // A room's own shot for this beat: where it stands is the room's, where it looks follows the people.
+            const centre = middle(people);
+            shot({position: pick.named.position, look: [centre[0], centre[1] + 1.0, centre[2]]});
+            return;
+        }
         if (pick.named) {
             shot(pick.named);
             return;
@@ -366,14 +443,25 @@ export const createCutScene = (THREE, env) => {
         r.hallend = hallend;
         r.outstart = outstart;
         r.outend = outend;
-        // While the guards come up (half way), holding at the start, and at the end of the walk.
-        const coming = [r.from].concat(r.guards.map((g) => lerp(g.home, besideOf(r.from, hdir, g.side), 0.5)));
-        r.hallshot = pickShot(r.cameras.hall, [coming, trio(r.from, hdir), trio(lerp(r.from, hallend, 0.5), hdir),
-            trio(hallend, hdir)], hdir, false);
+        // While the guards come up (a quarter, half and three quarters of the way), holding at the start, and every
+        // eighth of the walk (a thin post can cross the line between two samples further apart).
+        const coming = (k) => [r.from].concat(r.guards.map((g) => lerp(g.home, besideOf(r.from, hdir, g.side), k)));
+        r.hallshot = pickShot(r.cameras.hall, [coming(0.25), coming(0.5), coming(0.75)].concat(
+            [0, 1, 2, 3, 4, 5, 6, 7, 8].map((k) => trio(lerp(r.from, hallend, k / 8), hdir))), hdir, false);
         r.outshot = pickShot(r.cameras.outside, [trio(outend, plan.out), [landed]], plan.out, false);
         const lurched = along(plan, WALK_OUT[1] + STUMBLE.travel / 2);
-        r.shoveshot = pickShot(null, [trio(outend, plan.out), [lurched].concat(trio(outend, plan.out).slice(1))],
-            plan.out, false, shoveOffsets(plan.out));
+        // The room's own shots, where it names them and they see everyone: the grab, each stretch of the walk, the
+        // shove.
+        rejected = [];
+        r.grabshot = authored(r.cameras.grab, [coming(0.25), coming(0.5), coming(0.75), trio(r.from, hdir)]);
+        const parts = r.cameras.walk.length;
+        r.walkshots = r.cameras.walk.map((camera, i) => authored(camera, [0, 1, 2, 3].map((j) =>
+            trio(lerp(r.from, hallend, (i + j / 3) / parts), hdir))));
+        lastshots = {hall: r.hallshot, out: r.outshot, grab: r.grabshot, walk: r.walkshots, rejected: rejected,
+            from: r.from, hallend: hallend};
+        const shoving = [trio(outend, plan.out), [lurched].concat(trio(outend, plan.out).slice(1))];
+        r.shoveshot = lastshots.shove = authored(r.cameras.shove, shoving)
+            || pickShot(null, shoving, plan.out, false, shoveOffsets(plan.out));
     };
 
     const heldwalk = (r) => {
@@ -392,6 +480,15 @@ export const createCutScene = (THREE, env) => {
      * @param {Object} r The run.
      * @param {number} t Milliseconds since it began.
      */
+    // The shot at a moment in the hall: the room's own for the grab or the stretch of the walk, else the scored one.
+    const hallShot = (r, t) => {
+        if (t < BEATS.grab) {
+            return r.grabshot || r.hallshot;
+        }
+        const k = Math.min(0.999, Math.max(0, (t - BEATS.grab) / (BEATS.hall - BEATS.grab)));
+        return r.walkshots[Math.floor(k * r.walkshots.length)] || r.hallshot;
+    };
+
     const inHall = (r, t) => {
         const dir = r.hdir;
         const yaw = yawTowards([0, 0, 0], dir);
@@ -410,7 +507,7 @@ export const createCutScene = (THREE, env) => {
             heldwalk(r);
         }
         // While the guards come up from their posts the shot keeps the visitor in the middle.
-        film(r.hallshot, t < BEATS.grab ? [self] : people);
+        film(hallShot(r, t), t < BEATS.grab ? [self] : people);
     };
 
     /**
@@ -480,7 +577,7 @@ export const createCutScene = (THREE, env) => {
             }
         });
         // The shove from the side, from just before it lands until the guards turn back.
-        const shoving = t >= BEATS.shove - HALT && t < BEATS.back && r.shoveshot && r.shoveshot.offset;
+        const shoving = t >= BEATS.shove - HALT && t < BEATS.back && r.shoveshot && (r.shoveshot.offset || r.shoveshot.aim);
         if (shoving) {
             film(r.shoveshot, [r.outend].concat(r.guards.map((g) => besideOf(r.outend, plan.out, g.side))));
         } else {
@@ -549,7 +646,9 @@ export const createCutScene = (THREE, env) => {
                     g.home = env.characters.placeOf(g.id) || from;
                 });
                 run = {rule: rule, avatar: avatar, guards: guards, from: from, fromyaw: fromyaw, across: across,
-                    cameras: {hall: cameraOf(places, 'hall_security'), outside: cameraOf(places, 'doors_outside')},
+                    cameras: {hall: cameraOf(places, 'hall_security'), outside: cameraOf(places, 'doors_outside'),
+                        grab: cameraOf(places, 'cutscene_grab'), shove: cameraOf(places, 'cutscene_shove'),
+                        walk: [1, 2, 3].map((n) => cameraOf(places, `cutscene_walk_${n}`)).filter((c) => c !== null)},
                     door: {clip: String(door.clip), duration: Number(door.duration) || 1.2},
                     plan: doorwayPlan(doorway, landat), line: String(rule.reset.line || ''), land: land,
                     start: Date.now(), resolve: resolve, ending: false};
@@ -564,6 +663,13 @@ export const createCutScene = (THREE, env) => {
          * @returns {boolean}
          */
         playing: () => !!run,
+
+        /**
+         * The shots the last scene chose, with how well each saw the people (for tests and checks of a room).
+         *
+         * @returns {Object|null} {hall, out, shove}, each {named} or {offset}, with score and total
+         */
+        shots: () => lastshots,
 
         /**
          * The camera to draw from while playing.

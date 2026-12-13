@@ -3713,6 +3713,8 @@ const run = (p) => { // eslint-disable-line complexity
         people: () => (personview ? personview.testState() : null),
         // Stand at a floor position facing a yaw (degrees), as a start point does: for pictures from a set place.
         teleport: (position, yaw) => controls.teleport(position, yaw),
+        // The shots the last cut scene chose, with their scores (cutscene.js shots()).
+        cutsceneShots: () => cutscene.shots(),
         personAct: (action, peerid, text) => (personview ? personview.testAct(action, peerid, text) : null),
         headAt: (peerid) => (personview ? personview.testHeadAt(peerid) : null),
         // A touch on an item as a click on it does (a group talk orb: its prompt).

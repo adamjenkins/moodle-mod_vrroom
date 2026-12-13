@@ -191,7 +191,8 @@ test("the editor copies a room's example rule with what it needs, and only the p
  * @returns {Object}
  */
 const fakeThree = () => {
-    const vector = () => ({set() {
+    const vector = () => ({x: 0, y: 0, z: 0, set(x, y, z) {
+        Object.assign(this, {x: x, y: y, z: z});
         return this;
     }});
     return {
@@ -313,8 +314,26 @@ test("the airport cut scene walks the student out held by both guards, who shove
     // The hall's named camera looks through a departures board; the building's front (z = DOORZ) is a wall but for
     // its doorway (|x| < 0.8).
     const hallcam = [1, 2.4, 9];
+    // The room's own shots: one for the shove on the forecourt, 32° off the way out; one for the walk, badly placed.
+    const SHOVECAM = [1.27, 2.0, 14.43];
+    const WALKCAM = [-3, 1.7, 9];
+    // A queue-barrier post 1 m high just ahead of where the student stands, a little to one side of the way out.
+    const POST = [2.1, 7.6];
+    const post = (a, b) => {
+        const dx = b[0] - a[0];
+        const dz = b[2] - a[2];
+        const u = Math.max(0, Math.min(1, ((POST[0] - a[0]) * dx + (POST[1] - a[2]) * dz) / (dx * dx + dz * dz || 1)));
+        return Math.hypot(a[0] + dx * u - POST[0], a[2] + dz * u - POST[1]) < 0.06 && a[1] + (b[1] - a[1]) * u < 1.0;
+    };
     const blocked = (a, b) => {
         if (a[0] === hallcam[0] && a[1] === hallcam[1] && a[2] === hallcam[2]) {
+            return true;
+        }
+        if (post(a, b)) {
+            return true;
+        }
+        // The room's walk camera was put behind a wall: it sees nothing.
+        if (a[0] === WALKCAM[0] && a[1] === WALKCAM[1] && a[2] === WALKCAM[2]) {
             return true;
         }
         if ((a[2] - DOORZ) * (b[2] - DOORZ) >= 0) {
@@ -324,7 +343,9 @@ test("the airport cut scene walks the student out held by both guards, who shove
         return Math.abs(a[0] + (b[0] - a[0]) * k) >= 0.8;
     };
     const places = {cameras: [{name: 'hall_security', position: hallcam, look: [3.8, 1, 2]},
-        {name: 'doors_outside', position: [3.6, 1.7, 16.5], look: [0, 0.9, 12.6]}],
+        {name: 'doors_outside', position: [3.6, 1.7, 16.5], look: [0, 0.9, 12.6]},
+        {name: 'cutscene_shove', position: SHOVECAM, look: [0, 1, 12.4]},
+        {name: 'cutscene_walk_1', position: WALKCAM, look: [2, 1, 7]}],
     doors: [{name: 'front', clip: 'door:front', nodes: ['l', 'r'], duration: 1.2}]};
     const env = {
         camera: {fov: 60, aspect: 1.5, near: 0.1, far: 100},
@@ -365,8 +386,32 @@ test("the airport cut scene walks the student out held by both guards, who shove
             const cam = scene.camera().position;
             const eye = [cam.x, cam.y, cam.z];
             track.push({t: t, student: student.at.slice()});
+            assert.ok(eye.every(Number.isFinite), 'the camera is placed');
+            const at = (c) => Math.hypot(eye[0] - c[0], eye[1] - c[1], eye[2] - c[2]) < 1e-6;
+            if (at(WALKCAM)) {
+                unseen.push(`${t} ms: filmed from the walk camera that sees nothing`);
+            }
+            if (t >= BEATS.shove - 300 && t < BEATS.back && !at(SHOVECAM)) {
+                unseen.push(`${t} ms: the shove not filmed from the room's own shove camera`);
+            }
             if (blocked(eye, chest(student.at))) {
                 unseen.push(`${t} ms: the student`);
+            }
+            // While they are in the hall, nothing stands across the student's body: the post is below the chest, so
+            // the lines to the waist, and either side of it, are the ones it can cut.
+            if (t < BEATS.hall) {
+                // No guard right by the lens, filling the frame.
+                Object.keys(guards).filter((id) => placed[id] && Math.hypot(placed[id][0] - eye[0], placed[id][2] - eye[2]) < 1.6)
+                    .forEach((id) => unseen.push(`${t} ms: ${id} by the lens`));
+                const dx = student.at[0] - eye[0];
+                const dz = student.at[2] - eye[2];
+                const l = Math.hypot(dx, dz) || 1;
+                [0, 0.2, -0.2].forEach((k) => {
+                    const waist = [student.at[0] - dz / l * k, student.at[1] + 0.9, student.at[2] + dx / l * k];
+                    if (post(eye, waist)) {
+                        unseen.push(`${t} ms: the post across the student`);
+                    }
+                });
             }
             const shove = acts.find((a) => a.what === 'shove');
             if (shove && shoveat === null) {
@@ -378,7 +423,8 @@ test("the airport cut scene walks the student out held by both guards, who shove
             if (back && goneback === null) {
                 goneback = t;
             }
-            if (holding && !back) {
+            // Coming up from their posts, too: a guard must not walk across the shot in front of the student.
+            if ((holding || t < BEATS.grab) && !back) {
                 Object.keys(guards).forEach((id) => {
                     if (placed[id] && blocked(eye, chest(placed[id]))) {
                         unseen.push(`${t} ms: ${id}`);
@@ -445,4 +491,17 @@ test("adding the airport example to a scene whose officer has two endings: eithe
     assert.ok(until.some((c) => c.cleared === 'roleplay:security:b'));
     assert.ok(!until.some((c) => c.ending === 'c-airport-security-officer-Trays'), 'not another person\'s ending');
     assert.equal(until.length, 3, 'each once');
+});
+
+test("adding an example rule leaves out the person's endings that mean failure (refused, no passport, not flying)", () => {
+    const officer = {id: 'c-sec', name: 'Officer', dialogue: {start: 'a', lines: {
+        a: {text: 'Hello.', replies: [{text: 'Yes.', end: 'Through_security'}, {text: 'Search me.', end: 'Hand_search'},
+            {text: 'No.', end: 'Refused'}, {text: 'Lost it.', end: 'No_passport'}, {text: 'Bye.', end: 'Not_flying'},
+            {text: 'Hm.', end: 'Turned_away'}, {text: 'Argh.', end: 'Failed_check'}]},
+    }}};
+    const scene = {characters: [officer]};
+    addExample(scene, {rule: {id: 'hr-x', name: 'X', zone: 'z', until: [{ending: 'c-sec-Through_security'}],
+        enforcers: [], roles: [], warnings: [], reset: {show: 'fade'}}, zone: {id: 'z'}, spawn: null, interactables: []});
+    const ends = scene.houserules[0].until.map((c) => c.ending).sort();
+    assert.deepEqual(ends, ['c-sec-Hand_search', 'c-sec-Through_security']);
 });
