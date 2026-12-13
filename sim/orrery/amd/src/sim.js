@@ -865,28 +865,20 @@ vec3 ramp(float k) {
     if (k < 0.66) { return mix(c1, c2, (k - 0.33) / 0.33); }
     return mix(c2, c3, (k - 0.66) / 0.34);
 }
-// The Earth's map: its deep oceans are near black, so in sunlight they are lifted to a sea blue (the land kept). A sea
-// pixel: blue well above red and green (a ratio, as the map's deep oceans are near black), and dark (not bluish ice or
-// cloud).
-vec3 seaLift(vec3 c) {
-    if (uGrid < 0.5) { return c; }
-    float blue = (c.b - max(c.r, c.g)) / (c.b + 0.01);
-    float sea = smoothstep(0.12, 0.35, blue) * (1.0 - smoothstep(0.25, 0.5, c.b));
-    return mix(c, vec3(0.10, 0.32, 0.72) + c * 0.6, sea);
-}
 void main() {
     vec3 n = normalize(vNormalW);
     float lit = dot(n, normalize(uSun));
     float lat = asin(clamp(dot(n, normalize(uAxis)), -1.0, 1.0));
-    vec3 surface = uHasMap > 0.5 ? seaLift(texture2D(uMap, vUv).rgb) : uBase;
+    vec3 surface = uHasMap > 0.5 ? texture2D(uMap, vUv).rgb : uBase;
     // A fast spin: the map averaged over the angle turned this frame (uBlur, a fraction of a turn), along the
     // longitudes only, so the day and night, the latitudes and the axis stay sharp. Each sample is read from a coarser
-    // level of the map as the samples spread (no steps between them), and lifted to sea blue before the average.
+    // level of the map as the samples spread (no steps between them). The map's seas are sea blue already
+    // (textures/README.md), so the average keeps them blue.
     if (uHasMap > 0.5 && uBlur > 0.002) {
         vec3 sum = vec3(0.0);
         float bias = clamp(log2(uBlur * 4096.0 / 48.0), 0.0, 6.0);
         for (int i = 0; i < 48; i++) {
-            sum += seaLift(texture2D(uMap, vec2(vUv.x + ((float(i) + 0.5) / 48.0 - 0.5) * uBlur, vUv.y), bias).rgb);
+            sum += texture2D(uMap, vec2(vUv.x + ((float(i) + 0.5) / 48.0 - 0.5) * uBlur, vUv.y), bias).rgb;
         }
         surface = sum / 48.0;
     }
@@ -942,6 +934,9 @@ void main() {
 /** @var {string} Where the maps are, under the site's address (sim/orrery/textures, see its README). */
 const TEXTURES = '/mod/vrroom/sim/orrery/textures/';
 
+/** @var {string} Changed with the maps, so browsers fetch the new ones at once. */
+const MAPS_REVISION = '2026121302';
+
 /**
  * Draw the Sun, the Earth and the Moon in an exhibit.
  *
@@ -974,23 +969,44 @@ export const create = (THREE, options) => {
         // Radii as fractions of the sprite's half width, which is CORONA Sun radii.
         const ring = g.createRadialGradient(128, 128, 0, 128, 128, 128);
         const at = (k) => k / CORONA;
-        // Clear over the Sun's own disc (the sphere shows there, a clean disc), brightest at its edge.
+        // Clear over the Sun's own disc (the sphere shows there, a clean disc), then an even glow falling off from its
+        // edge: no bright ring, which would show as a crescent wherever the sphere's outline and the glow differ.
         ring.addColorStop(0, 'rgba(255, 246, 225, 0)');
-        ring.addColorStop(at(0.97), 'rgba(255, 246, 225, 0)');
-        ring.addColorStop(at(1.03), 'rgba(255, 244, 220, 0.9)');
-        ring.addColorStop(at(1.15), 'rgba(255, 238, 205, 0.75)');
-        ring.addColorStop(at(1.5), 'rgba(255, 226, 180, 0.42)');
+        ring.addColorStop(at(0.9), 'rgba(255, 246, 225, 0)');
+        ring.addColorStop(at(1.0), 'rgba(255, 240, 210, 0.55)');
+        ring.addColorStop(at(1.5), 'rgba(255, 226, 180, 0.34)');
         ring.addColorStop(at(2.1), 'rgba(255, 210, 160, 0.14)');
         ring.addColorStop(1, 'rgba(255, 200, 150, 0)');
         g.fillStyle = ring;
         g.fillRect(0, 0, 256, 256);
         const map = keep(new THREE.CanvasTexture(glow));
         map.colorSpace = THREE.SRGBColorSpace;
-        const corona = new THREE.Sprite(keep(new THREE.SpriteMaterial({map: map, transparent: true, depthWrite: false,
-            blending: THREE.AdditiveBlending})));
+        // A disc turned to face the eye (not the screen, as a sprite is): its circle and the sphere's outline are then the
+        // same cone of sight lines round the eye-Sun line, so they match anywhere in the view (a screen-facing glow is off
+        // the sphere's outline near the view's edges, a crescent on one side).
+        const corona = new THREE.Mesh(keep(new THREE.PlaneGeometry(1, 1)), keep(new THREE.MeshBasicMaterial({map: map,
+            transparent: true, depthWrite: false, blending: THREE.AdditiveBlending})));
         corona.name = 'vrroomsim-orrery-corona';
         corona.scale.setScalar(2 * CORONA * SIZES.sun);
         corona.raycast = () => null;
+        corona.frustumCulled = false;
+        // A sphere seen from near looks larger than its radius (its outline is where the sight lines touch it): the glow
+        // grows to match, so it starts at the disc's edge from any distance.
+        const sunAt = new THREE.Vector3();
+        const eyeAt = new THREE.Vector3();
+        corona.onBeforeRender = (renderer, scene, camera) => {
+            camera.getWorldPosition(eyeAt);
+            sun.getWorldPosition(sunAt);
+            const scale = new THREE.Vector3();
+            sun.matrixWorld.decompose(new THREE.Vector3(), new THREE.Quaternion(), scale);
+            const r = SIZES.sun * scale.x;
+            const d = Math.max(eyeAt.distanceTo(sunAt), r * 1.05);
+            const grow = d / Math.sqrt(d * d - r * r);
+            corona.scale.setScalar(2 * CORONA * SIZES.sun * grow);
+            corona.lookAt(eyeAt);
+            corona.updateMatrixWorld();
+            corona.modelViewMatrix.multiplyMatrices(camera.matrixWorldInverse, corona.matrixWorld);
+        };
         holder.add(corona);
     }
     // The Earth's orbit: the real oval, faint.
@@ -1015,7 +1031,7 @@ export const create = (THREE, options) => {
         if (typeof document === 'undefined') {
             return;
         }
-        new THREE.TextureLoader().load(root + TEXTURES + file, (map) => {
+        new THREE.TextureLoader().load(root + TEXTURES + file + '?v=' + MAPS_REVISION, (map) => {
             map.colorSpace = THREE.SRGBColorSpace;
             // Sharp close up (from the pin): the sharpest filtering the device has (three.js clamps it).
             map.anisotropy = 16;
@@ -1139,6 +1155,8 @@ export const create = (THREE, options) => {
             keep(new THREE.MeshBasicMaterial({map: texture, transparent: true, depthWrite: false})));
         mesh.name = name;
         mesh.raycast = () => null;
+        // After the lines (the Earth's axis), so its backing covers them.
+        mesh.renderOrder = 2;
         // The side it sits on (labelSide()), carried from frame to frame.
         let side = {};
         mesh.onBeforeRender = (renderer, scene, camera) => {
@@ -1201,7 +1219,7 @@ export const create = (THREE, options) => {
     };
     const panel = (ctx, w, h) => {
         ctx.clearRect(0, 0, w, h);
-        ctx.fillStyle = 'rgba(18, 22, 28, 0.85)';
+        ctx.fillStyle = 'rgba(18, 22, 28, 0.94)';
         ctx.fillRect(0, 0, w, h);
         ctx.fillStyle = '#f4f6f8';
         ctx.textAlign = 'center';
@@ -1219,10 +1237,10 @@ export const create = (THREE, options) => {
         {sky: POLARIS, scale: 1.6, lift: -0.75});
     // The southern sky's names, beside what they name (SKY_LABELS), smaller: the stars there are close together.
     const southern = {
-        scp: makeLabel('vrroomsim-orrery-scp', 2.6, [512, 240], new THREE.Vector3(), {sky: SKY_LABELS.scp, scale: 1}),
-        crux: makeLabel('vrroomsim-orrery-crux', 2.2, [512, 110], new THREE.Vector3(), {sky: SKY_LABELS.crux, scale: 1}),
+        scp: makeLabel('vrroomsim-orrery-scp', 2.6, [512, 240], new THREE.Vector3(), {sky: SKY_LABELS.scp, scale: 1.6, lift: -0.6}),
+        crux: makeLabel('vrroomsim-orrery-crux', 2.2, [512, 110], new THREE.Vector3(), {sky: SKY_LABELS.crux, scale: 1.4}),
         pointers: makeLabel('vrroomsim-orrery-pointers', 2.2, [512, 110], new THREE.Vector3(),
-            {sky: SKY_LABELS.pointers, scale: 1}),
+            {sky: SKY_LABELS.pointers, scale: 1.4}),
     };
     const drawSouthern = () => {
         Object.keys(southern).forEach((key) => {
