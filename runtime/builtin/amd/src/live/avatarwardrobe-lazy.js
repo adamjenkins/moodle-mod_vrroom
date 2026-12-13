@@ -642,7 +642,8 @@ const hangingCloth = (kit, material, spec) => {
          * Shape the cloth for this frame.
          *
          * @param {Object} state {centre [x, y, z], yaw, body {radius, length, waistradius (m), depth},
-         *     legs: [{hip, knee, ankle} world points], thick (limb radius factor), seat: {weight, top (y)} or null}
+         *     legs: [{hip, knee, ankle} world points], thick (limb radius factor), seat: {weight, top (y)} or null,
+         *     floor (y, optional: the cloth never hangs below it, as a long skirt would from knees low over the floor)}
          */
         // eslint-disable-next-line complexity
         update(state) {
@@ -653,6 +654,7 @@ const hangingCloth = (kit, material, spec) => {
             const top = spec.top * half;
             const seated = state.seat ? state.seat.weight : 0;
             const seattop = state.seat ? state.seat.top - centre[1] : -Infinity;
+            const floor = Number.isFinite(state.floor) ? state.floor - centre[1] + CLOTH_GAP : -Infinity;
             // Leg samples in the body's frame: [x, y, z, radius, 1 on a thigh or 0 on a shin].
             const samples = [];
             (state.legs || []).forEach((leg) => {
@@ -742,6 +744,7 @@ const hangingCloth = (kit, material, spec) => {
                     if (seated > 0 && dz > -0.35 && y < seattop) {
                         y += (seattop - y) * seated;
                     }
+                    y = Math.max(y, floor);
                     const at = (r * columns + i) * 3;
                     positions[at] = dx * radius;
                     positions[at + 1] = y;

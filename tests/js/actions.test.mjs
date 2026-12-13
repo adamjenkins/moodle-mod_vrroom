@@ -253,3 +253,92 @@ test('an arm hold puts the near hand on the upper arm and the other on the forea
         assert.ok(near(right, 'right', 'left') > 0.15, 'let go');
     });
 });
+
+/**
+ * How far a costume's hanging cloth (a shirt's hem, a skirt, a coat's tails) reaches from the body's middle.
+ *
+ * @param {Object} a Avatar.
+ * @returns {Object} {most (m, any way), side (m, out to the sides)}
+ */
+const clothReach = (a) => {
+    let most = 0;
+    let side = 0;
+    a.group.traverse((o) => {
+        if (o.name === 'costumecloth' && o.visible) {
+            const p = o.geometry.attributes.position;
+            for (let i = 0; i < p.count; i++) {
+                const r = Math.hypot(p.getX(i), p.getZ(i));
+                most = Math.max(most, r);
+                if (Math.abs(p.getX(i)) > 0.9 * r) {
+                    side = Math.max(side, r);
+                }
+            }
+        }
+    });
+    return {most, side};
+};
+
+/**
+ * The lowest point of a costume's hanging cloth (room y).
+ *
+ * @param {Object} a Avatar.
+ * @returns {number}
+ */
+const clothLow = (a) => {
+    let low = Infinity;
+    const v = new THREE.Vector3();
+    a.group.updateMatrixWorld(true);
+    a.group.traverse((o) => {
+        if (o.name === 'costumecloth' && o.visible) {
+            const p = o.geometry.attributes.position;
+            for (let i = 0; i < p.count; i++) {
+                low = Math.min(low, v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld).y);
+            }
+        }
+    });
+    return low;
+};
+
+test('sitting on the floor after a fall, and standing up, the hem of a top lies as on a chair, never a brim', () => {
+    // Overseer, 2026-12-13, from 3-fallen.png: the top's hem flared out flat at the hips, over the trousers. The cloth
+    // was not told the body sat (only a seat did that), so it spread over the legs stretched out on the floor.
+    const reachOf = (outfit) => {
+        const look = {schema: 'vrroom-avatar/1', outfit: outfit};
+        const out = {};
+        withAvatars(1, ([chair], step) => {
+            chair.setAppearance(look, '', {});
+            chair.sit({position: [0, 0.46, 0], yaw: 0});
+            step([[0, 1.28, 0, 0, 0, 0, 1]], 2000);
+            out.chair = clothReach(chair);
+        });
+        withAvatars(1, ([a], step) => {
+            a.setAppearance(look, '', {});
+            const pose = [standingAt(0, 0)];
+            step(pose, 500);
+            a.act('fall');
+            step(pose, 2000);
+            out.fallen = clothReach(a);
+            out.low = clothLow(a);
+            a.act('standup');
+            step(pose, 700);
+            out.rising = clothReach(a);
+        });
+        return out;
+    };
+    // Tops: the hem as sitting on a chair (bunched on the lap), in the fall and getting up.
+    ['none', 'summer', 'hoodie', 'suit'].forEach((outfit) => {
+        const r = reachOf(outfit);
+        [['fallen', r.fallen], ['standing up', r.rising]].forEach(([when, got]) => {
+            assert.ok(got.most <= r.chair.most + 0.02, outfit + ' ' + when + ': ' + got.most.toFixed(3) + ' m out, on a chair ' +
+                r.chair.most.toFixed(3));
+            assert.ok(got.side <= r.chair.side + 0.02, outfit + ' ' + when + ', to the sides: ' + got.side.toFixed(3) +
+                ' m, on a chair ' + r.chair.side.toFixed(3));
+        });
+    });
+    // Skirts and coats lie over the legs stretched out: no further than the feet, and never through the floor.
+    ['dress', 'skirt', 'gown', 'labcoat', 'kilt', 'detective'].forEach((outfit) => {
+        const r = reachOf(outfit);
+        assert.ok(r.fallen.most < 0.8, outfit + ' fallen: ' + r.fallen.most.toFixed(3) + ' m out');
+        assert.ok(r.low > FLOOR - 0.01, outfit + ' fallen: the cloth at ' + r.low.toFixed(3) + ' m');
+    });
+});

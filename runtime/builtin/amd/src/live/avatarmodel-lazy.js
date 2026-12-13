@@ -6328,6 +6328,24 @@ export const createAvatar = (THREE, appearance, options) => {
     }
 
     /**
+     * What a costume's hanging cloth sits on: the seat while seated, the floor while sitting on it after a fall (so a
+     * shirt's hem bunches on the lap and a skirt lies over the thighs, as in a chair, not out to the feet like a brim).
+     *
+     * @returns {Object|null} {weight (0..1), top (y it rests on)} or null standing.
+     */
+    function clothSeat() {
+        if (seatweight > 0 && lastseat) {
+            return {weight: seatweight, top: lastseat.position[1]};
+        }
+        if (actframe && actframe.floor > 0 && lastpose) {
+            const spec = BODIES[bodyshape] || BODIES.capsule;
+            // Sitting until the body is half way up (getting up, the knees are as high as seated).
+            return {weight: Math.min(1, 2 * actframe.floor) * actframe.weight, top: floorCentre(lastpose.h)[1] - seatLift(spec)};
+        }
+        return null;
+    }
+
+    /**
      * How far up the knees bend for legs in front on the floor (an action's), 0..1.
      *
      * @returns {number}
@@ -6628,7 +6646,7 @@ export const createAvatar = (THREE, appearance, options) => {
                     body: {radius: spec.radius, length: spec.length, depth: TORSO_DEPTH, radiusAt: (y) => torsoRadiusAt(spec, y),
                         waistradius: torsoRadiusAt(spec, WAIST * (spec.length / 2 + spec.radius)) + 0.006},
                     legs: lowerbody.joints,
-                    seat: seatweight > 0 && lastseat ? {weight: seatweight, top: lastseat.position[1]} : null});
+                    seat: clothSeat(), floor: ground === null ? undefined : ground});
             }
         }
     }
