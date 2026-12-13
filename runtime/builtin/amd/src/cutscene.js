@@ -15,7 +15,8 @@
 
 /**
  * A house rule's cut scene (the rule's reset show 'cutscene'; plan 6.5): a few seconds told in fixed shots, then the
- * visitor lands on the rule's start point. One scene so far, 'airport-thrown-out': the airport's guards walk up and take
+ * visitor lands on the rule's start point. Scenes are scripts (data: see THROWN_OUT) in a registry, played by one
+ * player; one so far, 'airport-thrown-out': the airport's guards walk up and take
  * the visitor by the arms (seen from a camera in the hall), and outside the front doors (a second camera) the doors open,
  * the guards push the visitor out, the visitor falls and sits on the pavement, the guards go back in, the doors shut, and
  * the visitor gets up and says the rule's line.
@@ -41,40 +42,213 @@ const EYE = 1.6;
 /** @var {number} How far beside the visitor a guard holds their arm (m), as the avatar's ACTIONS.heldwalk.beside. */
 const BESIDE = 0.5;
 
-/** @var {number} When a shove starts to move the one shoved (ms), as the avatar's ACTIONS.shove.contact. */
-const CONTACT = 300;
-
 /** @var {number} How far a stumble carries the visitor (m) and over how long (ms), as ACTIONS.stumble. */
 const STUMBLE = Object.freeze({travel: 1.0, lurch: 850});
 
 /** @var {number} How far the guards walk the visitor towards the doors in the hall at most (m). */
 const HALL_WALK = 2.0;
 
-/** @var {number[]} Where the walk out begins and ends, along the way out from the doorway (m: inside < 0 < outside). */
+/** @var {number[]} Where the walk out begins and ends by default, along the way out from the doorway (m: inside < 0 < outside). */
 const WALK_OUT = Object.freeze([-2.4, 0.4]);
-
-/** @var {number} How long the three stand still at the doors before the shove (ms). */
-const HALT = 300;
-
-/** @var {number} Where the guards go back to inside the doorway (m). */
-const BACK_INSIDE = 1.4;
 
 /** @var {number} How fast a guard turns (degrees a second): never a snap, at any frame rate. */
 const GUARD_TURN = 360;
 
 /**
- * The airport scene's beats (ms from the start): the guards take the visitor's arms (grab), walk them towards the
- * doors in the hall (hall), then outside through the opening doors to the shove; the visitor stumbles out and lands
- * sitting, facing away; the guards go back in (back, inside) and the doors shut; the visitor gets up and says the line.
+ * A cut scene as data (a script): what the room must have, the places it uses, who moves where and how they face, what
+ * they do when, and which shot films each stretch. Times are ms from the start.
+ *
+ * - needs: {cameras: [names], doors: n}: the room's places it cannot play without.
+ * - marks: points worked out as it starts. {along: m}: on the way out through the doors (inside < 0 < outside);
+ *   {walk: m}: from where the visitor stands towards the doors, at most m, stopping 3 m short and halving until the
+ *   way is clear. Always there: start (the visitor's feet), post (each guard's own place).
+ * - dirs: the way they go, used for facing and for "beside": hall (the visitor to the doors) and out (through them).
+ * - moves: {who: visitor|guards, from, to, path: [a] or [a, b], over (ms for the path; to - from by default), face}.
+ *   The visitor and the guards each have a move from 0; a move lasts until the next of theirs begins. A path point
+ *   is a mark, or {beside: visitor|<mark>, dir} (side by side: a guard at its own side), or for the visitor
+ *   {stumble: mark, dir} (from the mark along the dir as far as the stumble carries them). Face: a dir (its heading),
+ *   {turn: dir} (from their own heading to the dir's over the move), {going: dir} (towards where they go while still
+ *   on their way along the path, then the dir), {back: dir} (the dir's heading turned round). Guards turn at most
+ *   GUARD_TURN a second; the visitor turns as the face says.
+ * - cues: {at, who, act, when}: a pose (act: heldwalk held by the guards, shove on the visitor, stumble, standup), or
+ *   {at, door: open|close|shut, instant}, {at, say: line}, {at, end: true}. A cue runs once, the first frame at or after
+ *   its time, before the moves of that frame, or after them (when: after).
+ * - shots: {from, to, shot}: grab (the room's grab camera, else the hall shot, on the visitor), walk (each stretch of
+ *   the walk's camera, else the hall shot, on everyone), outside (the shot outside, fixed at the doors), shove (from
+ *   the side, else outside). Who is filmed outside: the visitor, and the guards until guardsout.
+ */
+export const THROWN_OUT = Object.freeze({
+    name: 'airport-thrown-out',
+    needs: {cameras: ['hall_security', 'doors_outside'], doors: 1},
+    marks: {hallend: {walk: 2.0}, outstart: {along: -2.4}, outend: {along: 0.4}, inside: {along: -1.4}},
+    guardsout: 6300,
+    moves: [
+        // The guards take the visitor's arms, then walk them towards the doors in the hall.
+        {who: 'visitor', from: 0, to: 1500, path: ['start'], face: {turn: 'hall'}},
+        {who: 'guards', from: 0, to: 3300, over: 1500, path: ['post', {beside: 'visitor', dir: 'hall'}], face: {going: 'hall'}},
+        {who: 'visitor', from: 1500, to: 3300, path: ['start', 'hallend'], face: 'hall'},
+        // Outside through the opening doors, held, to the shove; the visitor stumbles out and sits, facing away.
+        {who: 'visitor', from: 3300, to: 5600, over: 1700, path: ['outstart', 'outend'], face: 'out'},
+        {who: 'visitor', from: 5600, to: 11200, path: [{stumble: 'outend', dir: 'out'}], face: 'out'},
+        {who: 'guards', from: 3300, to: 5300, path: [{beside: 'visitor', dir: 'out'}], face: 'out'},
+        {who: 'guards', from: 5300, to: 6300, path: [{beside: 'outend', dir: 'out'}], face: 'out'},
+        // The guards go back in.
+        {who: 'guards', from: 6300, to: 11200, over: 1200, path: [{beside: 'outend', dir: 'out'}, {beside: 'inside', dir: 'out'}],
+            face: {back: 'out'}},
+    ],
+    cues: [
+        {at: 1500, who: 'visitor', act: 'heldwalk', when: 'after'},
+        {at: 3300, door: 'close', instant: true},
+        {at: 3300, door: 'open'},
+        {at: 5300, who: 'guards', act: 'shove'},
+        {at: 5600, who: 'visitor', act: 'stumble'},
+        {at: 7600, door: 'shut', when: 'after'},
+        {at: 9000, who: 'visitor', act: 'standup', when: 'after'},
+        {at: 9800, say: 'line', when: 'after'},
+        {at: 11200, end: true, when: 'after'},
+    ],
+    shots: [
+        {from: 0, to: 1500, shot: 'grab'},
+        {from: 1500, to: 3300, shot: 'walk'},
+        {from: 3300, to: 5000, shot: 'outside'},
+        {from: 5000, to: 6300, shot: 'shove'},
+        {from: 6300, to: 11200, shot: 'outside'},
+    ],
+});
+
+/** @var {Map} The cut scenes, by name: their scripts (the registry). */
+const SCENES = new Map([['airport-thrown-out', THROWN_OUT]]);
+
+/**
+ * A cut scene's script by name, or null.
+ *
+ * @param {string} name
+ * @returns {Object|null}
+ */
+export const sceneOf = (name) => SCENES.get(String(name)) || null;
+
+/**
+ * The airport scene's beats (ms from the start), from its script: the guards take the visitor's arms (grab), walk them
+ * towards the doors in the hall (hall), then outside to the shove; the guards go back in (back, inside) and the doors
+ * shut; the visitor gets up and says the line.
  */
 export const BEATS = Object.freeze({
     grab: 1500, hall: 3300, shove: 5300, back: 6300, inside: 7500, shut: 7600, standup: 9000, line: 9800, end: 11200,
 });
 
-/** @var {Object} The scenes, by name: the places each needs. */
-export const SCENES = Object.freeze({
-    'airport-thrown-out': {cameras: ['hall_security', 'doors_outside'], doors: 1},
-});
+/** @var {string[]} The poses a cue can ask for (VR Avatar's act()). */
+const ACTS = ['heldwalk', 'shove', 'stumble', 'standup'];
+
+/** @var {string[]} The shots a script can name. */
+const SHOTS = ['grab', 'walk', 'outside', 'shove'];
+
+/**
+ * Check a script: the problems in it, or [] when it can be played.
+ *
+ * @param {*} script
+ * @returns {string[]}
+ */
+export const validateScript = (script) => {
+    const errors = [];
+    const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+    const isTime = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 60000;
+    if (!isObj(script)) {
+        return ['the script must be an object'];
+    }
+    const needs = isObj(script.needs) ? script.needs : {};
+    if (!Array.isArray(needs.cameras) || !Number.isInteger(needs.doors) || needs.doors < 0) {
+        errors.push('needs must name its cameras and doors');
+    }
+    const marks = new Set(['start', 'post']);
+    Object.entries(isObj(script.marks) ? script.marks : {}).forEach(([name, mark]) => {
+        if (!isObj(mark) || (typeof mark.along !== 'number' && typeof mark.walk !== 'number')) {
+            errors.push(`marks.${name} must be {along} or {walk}`);
+        }
+        marks.add(name);
+    });
+    const dirs = ['hall', 'out'];
+    const point = (p, where) => {
+        if (typeof p === 'string') {
+            if (!marks.has(p)) {
+                errors.push(`${where} names no mark "${p}"`);
+            }
+        } else if (isObj(p) && (p.beside !== undefined || p.stumble !== undefined)) {
+            const at = p.beside !== undefined ? p.beside : p.stumble;
+            if (at !== 'visitor' && !marks.has(at)) {
+                errors.push(`${where} names no mark "${at}"`);
+            }
+            if (!dirs.includes(p.dir)) {
+                errors.push(`${where}.dir must be hall or out`);
+            }
+        } else {
+            errors.push(`${where} must be a mark, {beside, dir} or {stumble, dir}`);
+        }
+    };
+    const facing = (f, where) => {
+        const dir = isObj(f) ? f.turn || f.going || f.back : f;
+        if (!dirs.includes(dir)) {
+            errors.push(`${where}.face must be a dir, {turn}, {going} or {back}`);
+        }
+    };
+    (Array.isArray(script.moves) ? script.moves : [null]).forEach((m, i) => {
+        const where = `moves[${i}]`;
+        if (!isObj(m) || !['visitor', 'guards'].includes(m.who) || !isTime(m.from) || !isTime(m.to) || m.to <= m.from
+            || (m.over !== undefined && !(isTime(m.over) && m.over > 0))) {
+            errors.push(`${where} needs who (visitor or guards) and from < to`);
+            return;
+        }
+        if (!Array.isArray(m.path) || m.path.length < 1 || m.path.length > 2) {
+            errors.push(`${where}.path must have one or two points`);
+        } else {
+            m.path.forEach((p, j) => point(p, `${where}.path[${j}]`));
+        }
+        facing(m.face, where);
+    });
+    ['visitor', 'guards'].forEach((who) => {
+        if (!(Array.isArray(script.moves) && script.moves.some((m) => isObj(m) && m.who === who && m.from === 0))) {
+            errors.push(`the ${who} need a move from 0`);
+        }
+    });
+    (Array.isArray(script.cues) ? script.cues : []).forEach((c, i) => {
+        const where = `cues[${i}]`;
+        if (!isObj(c) || !isTime(c.at)) {
+            errors.push(`${where} needs at`);
+            return;
+        }
+        const kinds = ['act', 'door', 'say', 'end'].filter((k) => c[k] !== undefined);
+        if (kinds.length !== 1) {
+            errors.push(`${where} must be one of act, door, say and end`);
+        } else if (c.act !== undefined && (!ACTS.includes(c.act) || !['visitor', 'guards'].includes(c.who))) {
+            errors.push(`${where}.act must be a pose of the visitor or the guards`);
+        } else if (c.door !== undefined && !['open', 'close', 'shut'].includes(c.door)) {
+            errors.push(`${where}.door must be open, close or shut`);
+        }
+    });
+    if (!(Array.isArray(script.cues) && script.cues.some((c) => isObj(c) && c.end === true))) {
+        errors.push('the script must end (a cue {end: true})');
+    }
+    (Array.isArray(script.shots) ? script.shots : [null]).forEach((sh, i) => {
+        if (!isObj(sh) || !SHOTS.includes(sh.shot) || !isTime(sh.from) || !isTime(sh.to) || sh.to <= sh.from) {
+            errors.push(`shots[${i}] needs a shot (grab, walk, outside or shove) and from < to`);
+        }
+    });
+    return errors;
+};
+
+/**
+ * Add a cut scene to the registry, or replace one: only a script that validates.
+ *
+ * @param {string} name A word, as a rule's reset.cutscene names it.
+ * @param {Object} script
+ * @returns {string[]} the script's problems; [] when registered
+ */
+export const registerScene = (name, script) => {
+    const errors = /^[a-z][a-z0-9_-]{0,63}$/.test(String(name)) ? validateScript(script) : ['the name must be a word'];
+    if (!errors.length) {
+        SCENES.set(String(name), script);
+    }
+    return errors;
+};
 
 /**
  * Yaw (degrees) that faces from one floor point to another (forward is (−sin yaw, −cos yaw)).
@@ -146,12 +320,12 @@ export const cameraSet = (places, set) => {
  * @returns {boolean}
  */
 export const placesFit = (name, places) => {
-    const scene = Object.prototype.hasOwnProperty.call(SCENES, name) ? SCENES[name] : null;
-    if (!scene || !places || typeof places !== 'object') {
+    const script = sceneOf(name);
+    if (!script || !places || typeof places !== 'object') {
         return false;
     }
     const doors = Array.isArray(places.doors) ? places.doors : [];
-    return scene.cameras.every((c) => cameraOf(places, c) !== null) && doors.length >= scene.doors;
+    return script.needs.cameras.every((c) => cameraOf(places, c) !== null) && doors.length >= script.needs.doors;
 };
 
 /**
@@ -503,15 +677,21 @@ export const createCutScene = (THREE, env) => {
         const todoor = [plan.doorway[0] - r.from[0], 0, plan.doorway[2] - r.from[2]];
         const far = Math.hypot(todoor[0], todoor[2]) || 1;
         const hdir = [todoor[0] / far, 0, todoor[2] / far];
-        let walk = Math.max(0, Math.min(HALL_WALK, far - 3));
+        const walkmark = Object.values(r.script.marks).find((m) => typeof m.walk === 'number');
+        let walk = Math.max(0, Math.min(walkmark ? walkmark.walk : HALL_WALK, far - 3));
         const knee = (p) => [p[0], p[1] + 0.5, p[2]];
         const reach = (m) => [r.from[0] + hdir[0] * m, r.from[1], r.from[2] + hdir[2] * m];
         while (walk > 0.3 && typeof env.blocked === 'function' && env.blocked(knee(r.from), knee(reach(walk)))) {
             walk /= 2;
         }
         const hallend = reach(walk);
-        const outstart = along(plan, WALK_OUT[0]);
-        const outend = along(plan, WALK_OUT[1]);
+        // The marks: on the way out through the doors, and the walk's end.
+        r.marks = {start: r.from};
+        Object.entries(r.script.marks).forEach(([name, mark]) => {
+            r.marks[name] = typeof mark.walk === 'number' ? hallend : along(plan, mark.along);
+        });
+        const outstart = r.marks.outstart || along(plan, WALK_OUT[0]);
+        const outend = r.marks.outend || along(plan, WALK_OUT[1]);
         const landed = along(plan, WALK_OUT[1] + STUMBLE.travel);
         const trio = (p, dir) => [p, besideOf(p, dir, 1), besideOf(p, dir, -1)];
         r.hdir = hdir;
@@ -562,18 +742,9 @@ export const createCutScene = (THREE, env) => {
         r.avatar.act('heldwalk', {by: [left ? left.avatar : null, right ? right.avatar : null], backwards: false});
     };
 
-    /**
-     * A frame in the hall: the guards take the visitor's arms, then walk them towards the doors.
-     *
-     * @param {Object} r The run.
-     * @param {number} t Milliseconds since it began.
-     */
     // The shot at a moment in the hall: the room's own for the grab or the stretch of the walk, else the scored one.
-    const hallShot = (r, t) => {
-        if (t < BEATS.grab) {
-            return r.grabshot || r.hallshot;
-        }
-        const k = Math.min(0.999, Math.max(0, (t - BEATS.grab) / (BEATS.hall - BEATS.grab)));
+    const hallShot = (r, t, stretch) => {
+        const k = Math.min(0.999, Math.max(0, (t - stretch.from) / (stretch.to - stretch.from)));
         return r.walkshots[Math.floor(k * r.walkshots.length)] || r.hallshot;
     };
 
@@ -600,118 +771,184 @@ export const createCutScene = (THREE, env) => {
         env.characters.script(g.id, at, yaw + 180);
     };
 
-    const inHall = (r, t) => {
-        const dir = r.hdir;
-        const yaw = yawTowards([0, 0, 0], dir);
-        const self = t < BEATS.grab ? r.from : lerp(r.from, r.hallend, (t - BEATS.grab) / (BEATS.hall - BEATS.grab));
-        poseSelf(r.avatar, self, t < BEATS.grab ? r.fromyaw + angleTo(r.fromyaw, yaw) * Math.min(1, t / BEATS.grab)
-            : yaw);
-        const people = [self];
-        r.guards.forEach((g) => {
-            const target = besideOf(self, dir, g.side);
-            const at = t < BEATS.grab ? lerp(g.home, target, t / BEATS.grab) : target;
-            faceGuard(r, g, at, t < BEATS.grab && Math.hypot(target[0] - at[0], target[2] - at[2]) > 0.05
-                ? yawTowards(at, target) : yaw, t);
-            people.push(at);
-        });
-        if (t >= BEATS.grab) {
-            heldwalk(r);
-        }
-        // While the guards come up from their posts the shot keeps the visitor in the middle.
-        film(hallShot(r, t), t < BEATS.grab ? [self] : people);
-    };
-
     /**
-     * Where the visitor is outside: walked out, then stumbling on from the shove, then where they sat.
+     * The move of someone at a moment: the last of theirs that has begun (a move holds its end until the next).
      *
      * @param {Object} r The run.
-     * @param {number} t Milliseconds since it began.
-     * @returns {number[]} feet
+     * @param {string} who visitor or guards
+     * @param {number} t
+     * @returns {Object|null}
      */
-    const outsideAt = (r, t) => {
-        const plan = r.plan;
-        if (t >= BEATS.shove && !r.shoved) {
-            r.shoved = true;
-            r.guards.forEach((g) => g.avatar.act('shove', {target: r.avatar, side: g.side > 0 ? 'right' : 'left'}));
-        }
-        if (t >= BEATS.shove + CONTACT && !r.stumbled) {
-            r.stumbled = true;
-            r.stumbling = r.avatar.act('stumble') > 0;
-        }
-        if (!r.stumbled) {
-            return lerp(r.outstart, r.outend, (t - BEATS.hall) / (BEATS.shove - HALT - BEATS.hall));
-        }
-        // Kept once they sit: standing up there travels no further.
+    const moveAt = (r, who, t) => {
+        let found = null;
+        r.script.moves.forEach((m) => {
+            if (m.who === who && t >= m.from && (!found || m.from >= found.from)) {
+                found = m;
+            }
+        });
+        return found;
+    };
+
+    const dirOf = (r, name) => (name === 'hall' ? r.hdir : r.plan.out);
+    const progress = (m, t) => (t - m.from) / (m.over || m.to - m.from);
+
+    /**
+     * How far the visitor's stumble has carried them: by their avatar's own lurch, or over STUMBLE's time; kept once
+     * they stand up.
+     *
+     * @param {Object} r The run.
+     * @param {number} t
+     * @param {number} from When the stumble began.
+     * @returns {number}
+     */
+    const stumbled = (r, t, from) => {
         if (!r.stood) {
             r.travel = r.stumbling && typeof r.avatar.actTravel === 'function' ? r.avatar.actTravel()
-                : STUMBLE.travel * Math.min(1, (t - BEATS.shove - CONTACT) / STUMBLE.lurch);
+                : STUMBLE.travel * Math.min(1, (t - from) / STUMBLE.lurch);
         }
-        return [r.outend[0] + plan.out[0] * r.travel, r.outend[1], r.outend[2] + plan.out[2] * r.travel];
+        return r.travel;
     };
 
     /**
-     * One frame of the airport scene.
+     * Where a path puts someone at a moment.
+     *
+     * @param {Object} r The run.
+     * @param {Object} m The move.
+     * @param {number} t
+     * @param {Object|null} g The guard, or null for the visitor.
+     * @param {number[]} self The visitor's feet this frame (for "beside the visitor").
+     * @returns {number[]}
+     */
+    const pathAt = (r, m, t, g, self) => {
+        const point = (p) => {
+            if (typeof p === 'string') {
+                return p === 'post' ? g.home : r.marks[p];
+            }
+            if (p.stumble !== undefined) {
+                const base = r.marks[p.stumble];
+                const dir = dirOf(r, p.dir);
+                const travel = stumbled(r, t, m.from);
+                return [base[0] + dir[0] * travel, base[1], base[2] + dir[2] * travel];
+            }
+            return besideOf(p.beside === 'visitor' ? self : r.marks[p.beside], dirOf(r, p.dir), g ? g.side : 0);
+        };
+        const a = point(m.path[0]);
+        return m.path.length > 1 ? lerp(a, point(m.path[1]), progress(m, t)) : a;
+    };
+
+    /**
+     * The yaw a move's face asks for.
+     *
+     * @param {Object} r The run.
+     * @param {Object} m The move.
+     * @param {number} t
+     * @param {number[]} at Where they are.
+     * @param {number[]|null} going Where they go (a path's end), for {going}.
+     * @returns {number}
+     */
+    const faceAt = (r, m, t, at, going) => {
+        const f = m.face;
+        if (typeof f === 'string') {
+            return yawTowards([0, 0, 0], dirOf(r, f));
+        }
+        if (f.back) {
+            const dir = dirOf(r, f.back);
+            return yawTowards([0, 0, 0], [-dir[0], 0, -dir[2]]);
+        }
+        const yaw = yawTowards([0, 0, 0], dirOf(r, f.turn || f.going));
+        if (f.turn) {
+            return r.fromyaw + angleTo(r.fromyaw, yaw) * Math.min(1, (t - m.from) / (m.to - m.from));
+        }
+        return progress(m, t) < 1 && going && Math.hypot(going[0] - at[0], going[2] - at[2]) > 0.05 ? yawTowards(at, going) : yaw;
+    };
+
+    /**
+     * Run the cues that are due: those at or before now, of this phase, once each.
+     *
+     * @param {Object} r The run.
+     * @param {number} t
+     * @param {string} phase before or after (the moves)
+     * @param {number[]} self The visitor's feet (for the line).
+     */
+    const cues = (r, t, phase, self) => {
+        r.script.cues.forEach((c, i) => {
+            if (r.cued[i] || t < c.at || (c.when === 'after' ? 'after' : 'before') !== phase || r.ending) {
+                return;
+            }
+            r.cued[i] = true;
+            if (c.act === 'heldwalk') {
+                heldwalk(r);
+            } else if (c.act === 'shove') {
+                r.guards.forEach((g) => g.avatar.act('shove', {target: r.avatar, side: g.side > 0 ? 'right' : 'left'}));
+            } else if (c.act === 'stumble') {
+                r.stumbling = r.avatar.act('stumble') > 0;
+            } else if (c.act === 'standup') {
+                r.stood = true;
+                r.avatar.act('standup');
+            } else if (c.door) {
+                env.door(r.door.clip, c.door, c.instant ? 0 : r.door.duration);
+            } else if (c.say === 'line') {
+                if (r.line) {
+                    env.say(r.line, self.slice());
+                }
+            } else if (c.end) {
+                end();
+            }
+        });
+    };
+
+    /**
+     * The shot of the stretch now, and who it films.
+     *
+     * @param {Object} r The run.
+     * @param {number} t
+     * @param {number[]} self The visitor's feet.
+     * @param {number[][]} guards Where the guards are, in order.
+     */
+    const filmAt = (r, t, self, guards) => {
+        const stretch = r.script.shots.find((sh) => t >= sh.from && t < sh.to) || r.script.shots[r.script.shots.length - 1];
+        const people = [self].concat(t < r.script.guardsout ? guards : []);
+        const outend = r.marks.outend;
+        switch (stretch.shot) {
+            case 'grab':
+                film(r.grabshot || r.hallshot, [self]);
+                return;
+            case 'walk':
+                film(hallShot(r, t, stretch), people);
+                return;
+            case 'shove':
+                if (r.shoveshot && (r.shoveshot.offset || r.shoveshot.aim)) {
+                    film(r.shoveshot, [outend].concat(r.guards.map((g) => besideOf(outend, r.plan.out, g.side))));
+                    return;
+                }
+        }
+        // Fixed where it was chosen (at the doors), not following them from inside the building.
+        film(r.outshot, r.outshot.offset ? [outend] : people);
+    };
+
+    /**
+     * One frame of a scene: the cues due, everyone placed and turned as their moves say, the shot, the later cues.
      *
      * @param {number} t Milliseconds since it began.
      */
-    const airport = (t) => {
+    const frame = (t) => {
         const r = run;
-        const plan = r.plan;
         if (!r.hallshot) {
             stage(r);
         }
-        if (t < BEATS.hall) {
-            inHall(r, t);
-            return;
-        }
-        if (!r.outside) {
-            r.outside = true;
-            heldwalk(r);
-            env.door(r.door.clip, 'close', 0);
-            env.door(r.door.clip, 'open', r.door.duration);
-        }
-        const outyaw = yawTowards(plan.inside, plan.outside);
-        const inyaw = yawTowards(plan.outside, plan.inside);
-        // Out through the doors, held; the shove; the stumble out onto the forecourt, landing sitting, facing away.
-        const self = outsideAt(r, t);
-        poseSelf(r.avatar, self, outyaw);
-        const people = [self];
-        r.guards.forEach((g) => {
-            const front = besideOf(t < BEATS.shove ? self : r.outend, plan.out, g.side);
-            if (t < BEATS.back) {
-                faceGuard(r, g, front, outyaw, t);
-                people.push(front);
-            } else {
-                const home = besideOf(along(plan, -BACK_INSIDE), plan.out, g.side);
-                const at = lerp(besideOf(r.outend, plan.out, g.side), home, (t - BEATS.back) / (BEATS.inside - BEATS.back));
-                faceGuard(r, g, at, inyaw, t);
-            }
+        cues(r, t, 'before', null);
+        const vm = moveAt(r, 'visitor', t);
+        const self = pathAt(r, vm, t, null, null);
+        poseSelf(r.avatar, self, faceAt(r, vm, t, self, null));
+        const gm = moveAt(r, 'guards', t);
+        const guards = r.guards.map((g) => {
+            const at = pathAt(r, gm, t, g, self);
+            const going = gm.path.length > 1 ? pathAt(r, Object.assign({}, gm, {path: [gm.path[1]]}), t, g, self) : null;
+            faceGuard(r, g, at, faceAt(r, gm, t, at, going), t);
+            return at;
         });
-        // The shove from the side, from just before it lands until the guards turn back.
-        const shoving = t >= BEATS.shove - HALT && t < BEATS.back && r.shoveshot && (r.shoveshot.offset || r.shoveshot.aim);
-        if (shoving) {
-            film(r.shoveshot, [r.outend].concat(r.guards.map((g) => besideOf(r.outend, plan.out, g.side))));
-        } else {
-            // Fixed where it was chosen (at the doors), not following them from inside the building.
-            film(r.outshot, r.outshot.offset ? [r.outend] : people);
-        }
-        if (t >= BEATS.shut && !r.shut) {
-            r.shut = true;
-            env.door(r.door.clip, 'shut', r.door.duration);
-        }
-        if (t >= BEATS.standup && !r.stood) {
-            r.stood = true;
-            r.avatar.act('standup');
-        }
-        if (t >= BEATS.line && !r.said) {
-            r.said = true;
-            if (r.line) {
-                env.say(r.line, self.slice());
-            }
-        }
-        if (t >= BEATS.end) {
-            end();
-        }
+        filmAt(r, t, self, guards);
+        cues(r, t, 'after', self);
     };
 
     return {
@@ -756,7 +993,8 @@ export const createCutScene = (THREE, env) => {
                 guards.forEach((g) => {
                     g.home = env.characters.placeOf(g.id) || from;
                 });
-                run = {rule: rule, avatar: avatar, guards: guards, from: from, fromyaw: fromyaw, across: across,
+                run = {rule: rule, script: sceneOf(rule.reset.cutscene), cued: [], avatar: avatar, guards: guards,
+                    from: from, fromyaw: fromyaw, across: across,
                     cameras: Object.assign({hall: cameraOf(places, 'hall_security'),
                         outside: cameraOf(places, 'doors_outside')}, cameraSet(places, rule.reset.cameras)),
                     door: {clip: String(door.clip), duration: Number(door.duration) || 1.2},
@@ -801,7 +1039,7 @@ export const createCutScene = (THREE, env) => {
                 return;
             }
             const avatar = run.avatar;
-            airport(Date.now() - run.start);
+            frame(Date.now() - run.start);
             tick(avatar, nowms);
         },
 
