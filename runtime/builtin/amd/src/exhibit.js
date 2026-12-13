@@ -1618,83 +1618,89 @@ export const createExhibits = (THREE, env) => {
         }));
     };
 
+    /**
+     * Fold a section of a simulation's controls away or open it out, and keep it so between visits.
+     *
+     * @param {HTMLElement} target The section's button.
+     */
+    const toggleSection = (target) => {
+        const key = target.dataset.key;
+        const fold = target.getAttribute('aria-expanded') === 'true';
+        target.setAttribute('aria-expanded', fold ? 'false' : 'true');
+        const body = document.getElementById(target.getAttribute('aria-controls'));
+        if (body) {
+            body.hidden = fold;
+            fitRows(body);
+        }
+        hideTip();
+        if (fold) {
+            folded.add(key);
+        } else {
+            folded.delete(key);
+        }
+        try {
+            window.localStorage.setItem('vrroom-exhibit-folded', JSON.stringify([...folded]));
+        } catch (e) {
+            Log.debug(e);
+        }
+    };
+
+    /**
+     * The panel's buttons, by their data-action: each is given the open exhibit and the button.
+     */
+    const ACTIONS = {
+        // A simulation's choice (shown as buttons): applied and said at once (not one greyed out in a headset).
+        'vrroom-exhibit-simchoice': (x, target) => {
+            if (target.getAttribute('aria-disabled') !== 'true') {
+                changeSim(x, Number(target.dataset.index), Number(target.dataset.value), true);
+                showSim(x);
+            }
+        },
+        // A simulation's action (the orrery's "Next lunar eclipse"): done, shown and sent at once.
+        'vrroom-exhibit-simaction': (x, target) => {
+            actSim(x, target.dataset.id);
+            showSim(x);
+        },
+        'vrroom-exhibit-close': () => {
+            closePanel();
+            canvas.focus({preventScroll: true});
+        },
+        'vrroom-exhibit-play': (x) => {
+            const playing = x.record.rate !== 0;
+            change(x, {rate: playing ? 0 : (x.record.speed || 1)});
+            const t = clockAt(x.record, x.ex.time.loop, Date.now());
+            say(playing ? 'exhibitpausedat' : 'exhibitplayingat', momentOf(x, t));
+        },
+        'vrroom-exhibit-marker': (x, target) => {
+            const marker = (x.ex.time.markers || [])[Number(target.dataset.index)];
+            if (marker) {
+                change(x, {phase: marker.t, marker: Number(target.dataset.index)});
+                once(eventId(x.id, 'marker', marker.id));
+                say('exhibitjumped', marker.title || marker.id);
+            }
+        },
+        'vrroom-exhibit-inside': (x) => {
+            if (x.ex.inside && offers(x, 'inside') && typeof env.goInside === 'function') {
+                closePanel();
+                env.goInside(x);
+            }
+        },
+        'vrroom-exhibit-cardclose': (x) => {
+            q('card').classList.add('d-none');
+            change(x, {highlight: -1});
+        },
+        'vrroom-exhibit-collapse': () => foldPanel(!panel.classList.contains('vrroom-exhibit-collapsed')),
+        'vrroom-exhibit-section': (x, target) => toggleSection(target),
+    };
+
     // The panel's controls.
     const onPanelClick = (e) => {
         const target = e.target.closest('[data-action]');
         const x = open;
-        if (!target || !x) {
-            return;
-        }
-        switch (target.dataset.action) {
-            case 'vrroom-exhibit-simchoice':
-                // A simulation's choice (shown as buttons): applied and said at once (not one greyed out in a headset).
-                if (target.getAttribute('aria-disabled') === 'true') {
-                    break;
-                }
-                changeSim(x, Number(target.dataset.index), Number(target.dataset.value), true);
-                showSim(x);
-                break;
-            case 'vrroom-exhibit-simaction':
-                // A simulation's action (the orrery's "Next lunar eclipse"): done, shown and sent at once.
-                actSim(x, target.dataset.id);
-                showSim(x);
-                break;
-            case 'vrroom-exhibit-close':
-                closePanel();
-                canvas.focus({preventScroll: true});
-                break;
-            case 'vrroom-exhibit-play': {
-                const playing = x.record.rate !== 0;
-                change(x, {rate: playing ? 0 : (x.record.speed || 1)});
-                const t = clockAt(x.record, x.ex.time.loop, Date.now());
-                say(playing ? 'exhibitpausedat' : 'exhibitplayingat', momentOf(x, t));
-                break;
-            }
-            case 'vrroom-exhibit-marker': {
-                const marker = (x.ex.time.markers || [])[Number(target.dataset.index)];
-                if (marker) {
-                    change(x, {phase: marker.t, marker: Number(target.dataset.index)});
-                    once(eventId(x.id, 'marker', marker.id));
-                    say('exhibitjumped', marker.title || marker.id);
-                }
-                break;
-            }
-            case 'vrroom-exhibit-inside':
-                if (x.ex.inside && offers(x, 'inside') && typeof env.goInside === 'function') {
-                    closePanel();
-                    env.goInside(x);
-                }
-                break;
-            case 'vrroom-exhibit-cardclose':
-                q('card').classList.add('d-none');
-                change(x, {highlight: -1});
-                break;
-            case 'vrroom-exhibit-collapse':
-                foldPanel(!panel.classList.contains('vrroom-exhibit-collapsed'));
-                break;
-            case 'vrroom-exhibit-section': {
-                // A section of a simulation's controls, folded away or opened out (and kept so between visits).
-                const key = target.dataset.key;
-                const fold = target.getAttribute('aria-expanded') === 'true';
-                target.setAttribute('aria-expanded', fold ? 'false' : 'true');
-                const body = document.getElementById(target.getAttribute('aria-controls'));
-                if (body) {
-                    body.hidden = fold;
-                    fitRows(body);
-                }
-                hideTip();
-                if (fold) {
-                    folded.add(key);
-                } else {
-                    folded.delete(key);
-                }
-                try {
-                    window.localStorage.setItem('vrroom-exhibit-folded', JSON.stringify([...folded]));
-                } catch (e) {
-                    Log.debug(e);
-                }
-                break;
-            }
+        const action = target && Object.prototype.hasOwnProperty.call(ACTIONS, target.dataset.action)
+            ? ACTIONS[target.dataset.action] : null;
+        if (action && x) {
+            action(x, target);
         }
     };
     /**
