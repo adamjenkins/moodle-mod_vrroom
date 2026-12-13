@@ -110,6 +110,9 @@ final class evaluator {
     /** @var string[] Run state: status per processed event. */
     private array $eventstatus = [];
 
+    /** @var array Run state: house rule id => ['strikes' => int, 'resets' => int, 'cleared' => bool], first named first. */
+    private array $houserules = [];
+
     /** @var bool Option: questions are retried until fully correct (activity question mode retry). */
     private bool $retry = false;
 
@@ -324,6 +327,7 @@ final class evaluator {
         $this->fired = array_fill(0, count($this->rules), false);
         $this->queue = [];
         $this->eventstatus = [];
+        $this->houserules = [];
 
         $this->unlock_pass(false);
         $this->queue[] = ['on' => 'start'];
@@ -342,6 +346,9 @@ final class evaluator {
         $this->eventstatus[] = $status;
         if ($status === self::STATUS_LOCKED) {
             return;
+        }
+        if ($event['type'] === 'rule') {
+            $this->house_rule($i, $event);
         }
         $this->queue = [];
         $this->queue[] = ['on' => 'event', 'event' => $event];
@@ -400,6 +407,63 @@ final class evaluator {
             $this->queue[] = ['on' => 'all_required_completed'];
         }
 
+        $this->process_queue($i);
+    }
+
+    /**
+     * A house rule's event: a strike (entered), cleared by someone in an enforcer's role (interacted), or the reset.
+     *
+     * @param int $i event index
+     * @param array $event normalised event of type rule
+     */
+    private function house_rule(int $i, array $event): void {
+        $id = $event['id'];
+        if (!array_key_exists($id, $this->houserules)) {
+            $this->houserules[$id] = ['strikes' => 0, 'resets' => 0, 'cleared' => false];
+        }
+        if ($event['verb'] === 'entered' && !$this->houserules[$id]['cleared']) {
+            $this->houserules[$id]['strikes']++;
+        } else if ($event['verb'] === 'interacted') {
+            $this->houserules[$id]['cleared'] = true;
+        } else if ($event['verb'] === 'reset') {
+            $this->houserules[$id]['resets']++;
+            $this->restart($i);
+        }
+    }
+
+    /**
+     * A house rule's reset: the room starts again within the same attempt, as if just entered.
+     *
+     * Kept: questions already answered (an answer_question objective completed keeps its answer and mark, so a reset can
+     * never be used to answer again for a better mark), hints already taken and what they cost, and a finish. Everything
+     * else starts again: objectives, things collected, sequences, what is shown and hidden, rules that fired, and every
+     * house rule's strikes and clearance.
+     *
+     * @param int $i index of the reset event
+     */
+    private function restart(int $i): void {
+        foreach ($this->objectives as $pos => $objective) {
+            if ($objective['type'] === 'answer_question' && $this->status[$pos] === self::OBJECTIVE_COMPLETED) {
+                continue;
+            }
+            $this->status[$pos] = self::OBJECTIVE_LOCKED;
+            $this->earned[$pos] = 0.0;
+            $this->collected[$pos] = [];
+            $this->pointer[$pos] = 0;
+        }
+        $this->hidden = [];
+        foreach ($this->initialhidden as $hiddenid) {
+            $this->hidden[$hiddenid] = true;
+        }
+        $this->allreqfired = false;
+        $this->fired = array_fill(0, count($this->rules), false);
+        foreach ($this->houserules as $ruleid => $rule) {
+            $this->houserules[$ruleid]['strikes'] = 0;
+            $this->houserules[$ruleid]['cleared'] = false;
+        }
+        $this->queue = [];
+        $this->unlock_pass(false);
+        $this->queue[] = ['on' => 'start'];
         $this->process_queue($i);
     }
 
@@ -719,6 +783,7 @@ final class evaluator {
             allrequiredcompleted: $total > 0 && $done === $total,
             hidden: $hidden,
             effects: $this->effects,
+            houserules: $this->houserules,
         );
     }
 

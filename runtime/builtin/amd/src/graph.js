@@ -51,8 +51,8 @@ const OBJECTIVE_TYPES = ['visit_zone', 'interact', 'answer_question', 'collect',
 const TRIGGERS = ['start', 'event', 'objective_completed', 'objective_unlocked', 'all_required_completed'];
 const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question'];
 const VERBS = ['launched', 'initialized', 'terminated', 'entered', 'exited', 'interacted', 'answered',
-    'completed', 'passed', 'failed', 'requested'];
-const OBJECT_TYPES = ['activity', 'scene', 'zone', 'object', 'question', 'objective', 'hint'];
+    'completed', 'passed', 'failed', 'requested', 'reset'];
+const OBJECT_TYPES = ['activity', 'scene', 'zone', 'object', 'question', 'objective', 'hint', 'rule'];
 const DIGITS_PATTERN = /^[0-9]+$/;
 
 /** Longest time limit in seconds (seven days). */
@@ -255,6 +255,7 @@ class Run {
         this.pointer = this.objectives.map(() => 0);
         this.hintsUsed = this.objectives.map(() => new Set());
         this.penalty = this.objectives.map(() => 0);
+        this.initialHidden = compiled.hidden;
         this.hidden = new Set(compiled.hidden);
         this.finished = false;
         this.effects = [];
@@ -262,6 +263,8 @@ class Run {
         this.fired = this.rules.map(() => false);
         this.queue = [];
         this.eventStatus = [];
+        // House rules (scene houserules): rule id => {strikes, resets, cleared}, in the order first named.
+        this.houseRules = new Map();
 
         this.unlockPass(false);
         this.queue.push({on: 'start'});
@@ -280,6 +283,9 @@ class Run {
         this.eventStatus.push(status);
         if (status === STATUS.LOCKED) {
             return;
+        }
+        if (event.type === 'rule') {
+            this.houseRule(i, event);
         }
         this.queue = [];
         this.queue.push({on: 'event', event});
@@ -337,6 +343,60 @@ class Run {
             this.queue.push({on: 'all_required_completed'});
         }
 
+        this.processQueue(i);
+    }
+
+    /**
+     * A house rule's event: a strike (entered), cleared by someone in an enforcer's role (interacted), or the reset.
+     *
+     * @param {number} i event index
+     * @param {Object} event normalised event of type rule
+     */
+    houseRule(i, event) {
+        if (!this.houseRules.has(event.id)) {
+            this.houseRules.set(event.id, {strikes: 0, resets: 0, cleared: false});
+        }
+        const rule = this.houseRules.get(event.id);
+        if (event.verb === 'entered' && !rule.cleared) {
+            rule.strikes++;
+        } else if (event.verb === 'interacted') {
+            rule.cleared = true;
+        } else if (event.verb === 'reset') {
+            rule.resets++;
+            this.restart(i);
+        }
+    }
+
+    /**
+     * A house rule's reset: the room starts again within the same attempt, as if just entered.
+     *
+     * Kept: questions already answered (an answer_question objective completed keeps its answer and mark, so a reset can
+     * never be used to answer again for a better mark), hints already taken and what they cost, and a finish. Everything
+     * else starts again: objectives, things collected, sequences, what is shown and hidden, rules that fired, and every
+     * house rule's strikes and clearance.
+     *
+     * @param {number} i index of the reset event
+     */
+    restart(i) {
+        this.objectives.forEach((objective, pos) => {
+            if (objective.type === 'answer_question' && this.status[pos] === OBJECTIVE.COMPLETED) {
+                return;
+            }
+            this.status[pos] = OBJECTIVE.LOCKED;
+            this.earned[pos] = 0;
+            this.collected[pos] = new Set();
+            this.pointer[pos] = 0;
+        });
+        this.hidden = new Set(this.initialHidden);
+        this.allReqFired = false;
+        this.fired = this.rules.map(() => false);
+        this.houseRules.forEach((rule) => {
+            rule.strikes = 0;
+            rule.cleared = false;
+        });
+        this.queue = [];
+        this.unlockPass(false);
+        this.queue.push({on: 'start'});
         this.processQueue(i);
     }
 
@@ -615,6 +675,7 @@ class Run {
             allrequiredcompleted: total > 0 && done === total,
             hidden,
             effects: this.effects.slice(),
+            houserules: Object.fromEntries(Array.from(this.houseRules, ([id, rule]) => [id, {...rule}])),
         };
     }
 }

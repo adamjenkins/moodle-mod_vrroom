@@ -61,6 +61,8 @@ import {createScreens} from 'vrroomruntime_builtin/screens';
 import {createExhibits, insideSceneId, insideEventId} from 'vrroomruntime_builtin/exhibit';
 import {createInside} from 'vrroomruntime_builtin/exhibitinside';
 import {createCharacters, attentionOf} from 'vrroomruntime_builtin/characters';
+import {createHouseRules, rulesOf} from 'vrroomruntime_builtin/houserules';
+import {createCutScene} from 'vrroomruntime_builtin/cutscene';
 import {createCreatures} from 'vrroomruntime_builtin/creatures';
 import {createPhysics} from 'vrroomruntime_builtin/physics';
 import {createCarry} from 'vrroomruntime_builtin/carry';
@@ -119,6 +121,8 @@ const XR_REACH = 30;
 
 /** Seconds of each half of the fade around a jump (a link pad, or a click on another level). */
 const FADE_TIME = 0.15;
+/** Seconds to black, and back, around a house rule's reset. */
+const RESET_FADE = 0.5;
 
 /** Radius of a link pad's ring (m); standing this close to its centre counts as standing on it. */
 const PAD_RADIUS = 0.45;
@@ -929,6 +933,10 @@ const run = (p) => { // eslint-disable-line complexity
     };
     // Walking into a zone: a station's open visit waits for a deliberate act; anything else counts at once.
     const arriveInZone = (zone) => {
+        // A house rule's zone while the rule is not cleared: a strike, not a visit (houserules.js).
+        if (houserules.entered(zone.id)) {
+            return;
+        }
         if (instantzones.delete(zone.id) || !zoneOpen(zone.id) || !stations.isStationZone(zone.id)) {
             enterZone(zone);
             return;
@@ -1453,12 +1461,13 @@ const run = (p) => { // eslint-disable-line complexity
      * Fade out, run move, fade in.
      *
      * @param {Function} move Called when the view is black.
+     * @param {number} [length] Seconds each way (FADE_TIME when not given).
      */
-    const fadeAround = (move) => {
+    const fadeAround = (move, length = FADE_TIME) => {
         if (fade) {
             return;
         }
-        fade = {time: 0, move: move, moved: false};
+        fade = {time: 0, move: move, moved: false, length: length};
         veil.visible = true;
     };
     /**
@@ -1471,7 +1480,7 @@ const run = (p) => { // eslint-disable-line complexity
             return;
         }
         fade.time += Math.min(0.1, Math.max(0, dt));
-        if (!fade.moved && fade.time >= FADE_TIME) {
+        if (!fade.moved && fade.time >= fade.length) {
             fade.moved = true;
             try {
                 fade.move();
@@ -1479,7 +1488,7 @@ const run = (p) => { // eslint-disable-line complexity
                 Log.debug(error);
             }
         }
-        const t = fade.time / FADE_TIME;
+        const t = fade.time / fade.length;
         veil.material.opacity = t <= 1 ? t : Math.max(0, 2 - t);
         if (t >= 2) {
             fade = null;
@@ -2376,6 +2385,102 @@ const run = (p) => { // eslint-disable-line complexity
         },
     });
 
+    // House rules (houserules.js): a zone not to walk into yet; warnings, a step back, then the reset (a fade, or the
+    // rule's cut scene: cutscene.js).
+    const hrwords = {};
+    getStrings([{key: 'houserulewarning', component: 'vrroomruntime_builtin'},
+        {key: 'houserulereset', component: 'vrroomruntime_builtin', param: '{name}'}])
+        .then(([warning, reset]) => Object.assign(hrwords, {warning: warning, reset: reset})).catch((e) => Log.debug(e));
+    // A node of the room's model by its glTF name (GLTFLoader keeps it in userData.name), in the world.
+    const nodeAt = (name) => {
+        let found = null;
+        if (current.handle && current.handle.root) {
+            current.handle.root.traverse((node) => {
+                if (!found && node.userData && node.userData.name === name) {
+                    found = node;
+                }
+            });
+        }
+        if (!found) {
+            return null;
+        }
+        const v = new THREE.Vector3();
+        found.getWorldPosition(v);
+        return [v.x, v.y, v.z];
+    };
+    const cutscene = createCutScene(THREE, {
+        camera: camera, canvas: canvas,
+        places: () => ((current.doc && current.doc.environment) || {}).places || null,
+        isXr: () => !!xrmode,
+        standing: () => ({position: controls.getPosition(), yaw: controls.getLook().yaw * 180 / Math.PI}),
+        spawnAt: (id) => {
+            const spawn = spawnsOf(current.doc).find((sp) => sp.id === id);
+            return spawn && Array.isArray(spawn.position) ? spawn.position.map(Number) : null;
+        },
+        nodeAt: nodeAt,
+        door: (clip, how, seconds) => look3d.door(clip, how, seconds),
+        lend: () => selfview.lend(),
+        giveBack: () => selfview.giveBack(),
+        characters: {
+            script: (id, at, yaw) => characters.script(id, at, yaw),
+            release: (id) => characters.release(id),
+            avatarOf: (id) => characters.avatarOf(id),
+            placeOf: (id) => characters.placeOf(id),
+        },
+        say: (text) => notify(text, 'info'),
+        finish: (land) => fadeAround(land, RESET_FADE),
+    });
+    const landOn = (rule) => {
+        const spawns = spawnsOf(current.doc);
+        const landing = spawns.find((sp) => sp.id === rule.reset.landing) || spawns[0];
+        return landing ? landing.id : null;
+    };
+    const resetNotice = (rule) => notify((hrwords.reset || '').replace('{name}', rule.name), 'info');
+    const houserules = createHouseRules({
+        rules: () => rulesOf(current.doc),
+        events: () => session.allEvents(),
+        completed: () => new Set((session.getState().objectives || []).filter((o) => o.status === 'completed')
+            .map((o) => o.id)),
+        zone: (id) => zonesOf(current.doc).find((z) => z.id === id) || null,
+        inside: (zone, p) => zoneContains(zone, p),
+        feet: () => zonePoint(),
+        record: (verb, ruleid) => session.record(verb, 'rule', ruleid, sceneid()),
+        placeOf: (id) => characters.placeOf(id),
+        warn: (rule, text, enforcer) => {
+            const line = text || hrwords.warning || '';
+            if (!enforcer || !characters.warn(enforcer, line)) {
+                notify(line, 'warning');
+            }
+        },
+        back: (place) => fadeAround(() => {
+            if (xrmode === 'vr' && xrinput) {
+                xrinput.moveHeadTo(place.position, place.yaw);
+            } else if (!xrmode) {
+                controls.teleport(place.position, place.yaw);
+            }
+        }),
+        reset: (rule) => {
+            const landing = landOn(rule);
+            const land = () => {
+                if (landing) {
+                    placeAtSpawn(landing);
+                }
+            };
+            if (rule.reset.show === 'cutscene' && cutscene && cutscene.can(rule)) {
+                cutscene.play(rule, landing, land).then(() => resetNotice(rule)).catch((e) => {
+                    Log.debug(e);
+                    land();
+                    resetNotice(rule);
+                });
+                return;
+            }
+            fadeAround(land, RESET_FADE);
+            setTimeout(() => resetNotice(rule), RESET_FADE * 2000);
+        },
+        now: () => Date.now(),
+        busy: () => !!fade || !!switching || !!(cutscene && cutscene.playing()),
+    });
+
     // Physical things (0.2.6, physics.js): the engine loads only for a room that has some. In a live room that
     // shares a world, one browser simulates and the others follow (live/worldsync); carry.js picks things up.
     const peerfeet = new Map();
@@ -2410,6 +2515,28 @@ const run = (p) => { // eslint-disable-line complexity
         },
         // In a headset (or AR without the page's overlay) the menu is an in-world bar (xrbar.js).
         xr: {active: () => worldPanels(), scene: scene3, rays: () => (xrinput ? xrinput.getRays() : [])},
+        // House rules a student at one of their role-play places lets others through (the guard at the scanner).
+        letThrough: {
+            rules: (peerid) => {
+                const here = roleplay.spotHere();
+                return here && peerfeet.has(peerid)
+                    ? rulesOf(current.doc).filter((r) => r.roles.includes(here)).map((r) => r.id) : [];
+            },
+            // Taken only while the sender stands at a role-play place of the rule; recorded once a rule.
+            received: (from, ruleids) => {
+                const feet = (peerfeet.get(from) || {}).feet;
+                const spot = feet ? roleplay.spotAt(feet) : '';
+                const rules = spot ? rulesOf(current.doc).filter((r) => ruleids.includes(r.id) && r.roles.includes(spot))
+                    : [];
+                rules.forEach((r) => {
+                    const status = houserules.status(r.id);
+                    if (status && !status.cleared) {
+                        session.record('interacted', 'rule', r.id, sceneid());
+                    }
+                });
+                return rules.length > 0;
+            },
+        },
     }) : null;
     const peerName = (peerid) => {
         const peer = p.live ? (p.live.getPeers() || []).find((x) => x.peerid === peerid) : null;
@@ -3192,6 +3319,10 @@ const run = (p) => { // eslint-disable-line complexity
     const applyRoomKind = () => {
         const panorama = isPanorama();
         controls.setWalk(!panorama);
+        // A fly-only room (the Space room) and the spheres a flier is kept out of (the room's movement and keepout).
+        const roomenv = current.doc.environment || {};
+        controls.setFlyOnly(!panorama && roomenv.movement === 'fly');
+        controls.setKeepout(panorama ? [] : roomenv.keepout);
         controls.setPitchLimit(panorama ? PANORAMA_PITCH : ROOM_PITCH);
         zoomfov = null;
         // The camera sees the whole room, its sky and far scenery included (in a headset too: three.js
@@ -3343,7 +3474,10 @@ const run = (p) => { // eslint-disable-line complexity
     const updateFrame = (dt, frame) => {
         tickPeople();
         if (!xrmode) {
-            controls.update(dt);
+            // A cut scene holds the visitor still.
+            if (!cutscene.playing()) {
+                controls.update(dt);
+            }
         } else {
             if ((xrmode === 'ar' || xrmode === 'mr') && !placed) {
                 lasthit = xr.getHitPose(frame);
@@ -3370,6 +3504,7 @@ const run = (p) => { // eslint-disable-line complexity
         duckAmbient();
         updateCelebration(dt);
         followHead();
+        houserules.update();
         testZones();
         stations.update(dt, awaiting);
         checkApproach();
@@ -3433,7 +3568,12 @@ const run = (p) => { // eslint-disable-line complexity
         director.beforeRender();
         try {
             selfview.update(performance.now());
-            look3d.render(scene3, selfview.active() ? selfview.camera() : camera);
+            cutscene.update(performance.now());
+            let drawfrom = selfview.active() ? selfview.camera() : camera;
+            if (cutscene.playing()) {
+                drawfrom = cutscene.camera();
+            }
+            look3d.render(scene3, drawfrom);
         } finally {
             director.afterRender();
         }
@@ -3727,6 +3867,7 @@ const run = (p) => { // eslint-disable-line complexity
             characters.dispose();
             document.removeEventListener('visibilitychange', onVisibility);
             creatures.dispose();
+            cutscene.dispose();
             selfview.dispose();
             if (personview) {
                 personview.dispose();

@@ -952,7 +952,8 @@ class MeshTransport extends Transport {
      * The mesh carries the gestures ("hands1"), the seat ("seats1") and the shared actors ("actors1") of a pose and the
      * slide ("slides1"), the exhibits ("exhibit1"), the raised hands and the floor ("floor1") and the dance ("dance1")
      * and the walk goal ("goal1") of a state, the shared world ("world1", 0.2.6), and how one flies ("fly1") and the last
-     * poke ("poke1", 0.2.6) of a state: browsers decode them with the same codec.
+     * poke ("poke1", 0.2.6) of a state, and a house rule's let-through ("rule1", 0.2.8): browsers decode them with the
+     * same codec.
      *
      * @param {string} name Feature name.
      * @returns {boolean}
@@ -961,7 +962,7 @@ class MeshTransport extends Transport {
         return name === 'hands1' || name === 'seats1' || name === 'slides1' || name === 'actors1' || name === 'exhibit1'
             || name === 'floor1' || name === 'dance1' || name === 'goal1' || name === 'world1' || name === 'fly1'
             || name === 'poke1' || name === 'follow1' || name === 'message1' || name === 'moderate1' || name === 'onetoone1'
-            || name === 'group1';
+            || name === 'group1' || name === 'rule1';
     }
 
     /**

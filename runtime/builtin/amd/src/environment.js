@@ -953,7 +953,10 @@ const CLOCK_HAND = /^clock:(hour|minute|second)(:.+)?$/;
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object|null} environment The built environment (model, animations).
- * @returns {Object} {update(dt), dispose()}
+ * Doors (the room's doors entry) are clips too: time 0 closed, the end open; untouched, a door stays in its rest pose
+ * (open). door() moves one, for a cut scene.
+ *
+ * @returns {Object} {update(dt), door(clip, how, seconds), dispose()}
  */
 export const createRoomLife = (THREE, environment) => {
     const model = environment && environment.model ? environment.model : null;
@@ -1019,6 +1022,46 @@ export const createRoomLife = (THREE, environment) => {
                     showTime();
                 }
             }
+        },
+
+        /**
+         * Move a door: 'close' shuts it at once and holds it shut, 'open' plays it open from shut over the seconds
+         * given, 'shut' plays it shut, 'rest' lets it go back to its rest pose (open).
+         *
+         * @param {string} name The door's clip.
+         * @param {string} how 'close', 'open', 'shut' or 'rest'.
+         * @param {number} seconds How long opening or shutting takes.
+         * @returns {boolean} whether the room has that clip
+         */
+        door(name, how, seconds) {
+            const clip = model ? clips.find((c) => c && c.name === name) : null;
+            if (!clip) {
+                return false;
+            }
+            if (!mixer) {
+                mixer = new THREE.AnimationMixer(model);
+            }
+            const action = mixer.clipAction(clip);
+            if (how === 'rest') {
+                action.stop();
+                return true;
+            }
+            action.setLoop(THREE.LoopOnce, 1);
+            action.clampWhenFinished = true;
+            const length = Math.max(0.1, Number(seconds) || clip.duration);
+            action.reset();
+            if (how === 'close') {
+                action.time = 0;
+                action.timeScale = 0;
+            } else if (how === 'open') {
+                action.time = 0;
+                action.timeScale = clip.duration / length;
+            } else {
+                action.time = clip.duration;
+                action.timeScale = -clip.duration / length;
+            }
+            action.play();
+            return true;
         },
 
         /** Stop the animations. */

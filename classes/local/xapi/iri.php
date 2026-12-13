@@ -45,7 +45,7 @@ final class iri {
     /** @var string Vocabulary version. */
     public const VOCAB = 'vrroom-vocab/1';
 
-    /** @var string[] Short verb => verb IRI, all eleven verbs of vrroom-vocab/1. */
+    /** @var string[] Short verb => verb IRI, all twelve verbs of vrroom-vocab/1 (reset: a house rule's, 2026-12-13). */
     public const VERBS = [
         'launched' => 'http://adlnet.gov/expapi/verbs/launched',
         'initialized' => 'http://adlnet.gov/expapi/verbs/initialized',
@@ -58,19 +58,24 @@ final class iri {
         'passed' => 'http://adlnet.gov/expapi/verbs/passed',
         'failed' => 'http://adlnet.gov/expapi/verbs/failed',
         'requested' => 'https://wisecat.net/xapi/vrroom/verbs/requested',
+        'reset' => 'https://wisecat.net/xapi/vrroom/verbs/reset',
     ];
 
-    /** @var array Verbs a client may send => object types allowed for that verb (hints are server-asserted). */
+    /**
+     * @var array Verbs a client may send => object types allowed for that verb (hints are server-asserted). On a house
+     *     rule (type rule): entered = a strike, interacted = cleared by someone in an enforcer's role, reset = the reset.
+     */
     public const CLIENT_VERBS = [
         'initialized' => ['activity'],
         'terminated' => ['activity'],
-        'entered' => ['scene', 'zone'],
+        'entered' => ['scene', 'zone', 'rule'],
         'exited' => ['scene', 'zone'],
-        'interacted' => ['object', 'zone'],
+        'interacted' => ['object', 'zone', 'rule'],
+        'reset' => ['rule'],
     ];
 
     /** @var string[] All object types of vrroom-vocab/1. */
-    public const OBJECT_TYPES = ['activity', 'scene', 'zone', 'object', 'question', 'objective', 'hint'];
+    public const OBJECT_TYPES = ['activity', 'scene', 'zone', 'object', 'question', 'objective', 'hint', 'rule'];
 
     /** @var string Pattern every scene, zone, object, objective and hint id must match. */
     public const ID_PATTERN = '/^[A-Za-z0-9_-]{1,64}$/';
@@ -109,6 +114,7 @@ final class iri {
                 return $act . '/scene/' . $scene;
             case 'zone':
             case 'object':
+            case 'rule':
                 self::require_id($sceneid);
                 self::require_id($id);
                 return $act . '/scene/' . $sceneid . '/' . $type . '/' . $id;
@@ -148,6 +154,7 @@ final class iri {
             'scene' => '~^(\d+)/scene/' . $idp . '$~',
             'zone' => '~^(\d+)/scene/' . $idp . '/zone/' . $idp . '$~',
             'object' => '~^(\d+)/scene/' . $idp . '/object/' . $idp . '$~',
+            'rule' => '~^(\d+)/scene/' . $idp . '/rule/' . $idp . '$~',
             'question' => '~^(\d+)/question/(\d+)$~',
             'objective' => '~^(\d+)/objective/' . $idp . '$~',
             'hint' => '~^(\d+)/hint/' . $idp . '$~',
@@ -167,6 +174,7 @@ final class iri {
                     return ['cmid' => $cmid, 'type' => $type, 'sceneid' => $m[2], 'id' => $m[2]];
                 case 'zone':
                 case 'object':
+                case 'rule':
                     return ['cmid' => $cmid, 'type' => $type, 'sceneid' => $m[2], 'id' => $m[3]];
                 default:
                     return ['cmid' => $cmid, 'type' => $type, 'sceneid' => null, 'id' => $m[2]];

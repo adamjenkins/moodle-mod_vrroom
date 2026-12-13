@@ -237,6 +237,13 @@ export const createPersonLive = (controller) => {
                 applyVoice();
                 return true;
             }
+            if (message.t === 'r') {
+                // A let-through: the viewer checks that the sender stands at a role-play place of each rule.
+                if (message.to === controller.selfId()) {
+                    emit('personrule', {from: peerid, rules: message.r.slice()});
+                }
+                return true;
+            }
             if (message.t === 'o') {
                 const what = people.acceptTalk(peerid, message, now);
                 if (what) {
@@ -275,6 +282,27 @@ export const createPersonLive = (controller) => {
             const group = people.ownGroup();
             if (group && group.sc === state.sc && controller.carries('group1')) {
                 state.go = group.go;
+            }
+        },
+
+        /**
+         * Whether a let-through can be sent here (the transport carries "rule1").
+         *
+         * @returns {boolean}
+         */
+        canLetThrough() {
+            return !!controller.joined && controller.carries('rule1');
+        },
+
+        /**
+         * Let a person through house rules (a student at a rule's role-play place).
+         *
+         * @param {string} peerid Peer id.
+         * @param {string[]} ruleids The rules.
+         */
+        letThrough(peerid, ruleids) {
+            if (api.canLetThrough() && ruleids.length) {
+                send(peerid, {t: 'r', 'do': 'clear', to: peerid, r: ruleids.slice(0, 8), n: next()});
             }
         },
 

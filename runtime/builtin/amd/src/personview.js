@@ -49,7 +49,8 @@ const KEYS = [
     'orbwalkedaway', 'orbnotlive', 'orbsteacher', 'orbcount', 'orbsnone', 'grouppanellabel', 'grouppaneltitle', 'groupyou',
     'groupteacher', 'groupspeaking', 'groupjoined', 'groupleft', 'groupnameteacher', 'personxrmessage', 'personxrmessageto',
     'personxrcancel', 'personquickcomehere', 'personquickhelp',
-    'personquickthanks', 'personquickfollowme', 'personquickmoment',
+    'personquickthanks', 'personquickfollowme', 'personquickmoment', 'personletthrough', 'personxrletthrough',
+    'personletthroughdone', 'personletyouthrough',
 ];
 
 /** Hovering this long over a person shows their menu (ms). */
@@ -82,7 +83,7 @@ const LABELS_XR = Object.freeze({message: 'personxrmessage', follow: 'personxrfo
     invite: 'personxrinvite',
     endtalk: 'personxrendtalk', clear: 'personxrclear', normal: 'personxrnormal', mute: 'personxrmute',
     unmute: 'personxrunmute', report: 'personxrreport', silence: 'personxrsilence', unsilence: 'personxrunsilence',
-    remove: 'personxrremove'});
+    remove: 'personxrremove', letthrough: 'personxrletthrough'});
 
 /** How often the group talk is looked at (walk-away, the panel's names and speaking dots), ms. */
 const GROUP_EVERY = 300;
@@ -103,7 +104,9 @@ const BRING_NEAR = 1.6;
  * @param {Object} options {stage, canvas, camera, live (the live controller), config, avatars: () => the avatar layer or
  *     null, controls, sceneid: () => string, peerFeet: (peerid) => [x, y, z] or null, goTo(scene, spawn, after),
  *     travel(fn) (move with the fade), orbColour: (orbid) => '#rrggbb' or null, xr: {active: () => boolean, scene, rays:
- *     () => THREE.Ray[]} (a headset: the in-world bar, xrbar.js)}
+ *     () => THREE.Ray[]} (a headset: the in-world bar, xrbar.js), letThrough: {rules(peerid) → the house rule ids this
+ *     student may let that person through (standing at one of their role-play places), received(from, ruleids) →
+ *     boolean (cleared: checked and recorded by the viewer)}}
  * @returns {Object} {openFor(peerid, opener), roomAction(action), contextMenu(event), tick(now), selfMutedMark(),
  *     selfTalkMark(), selfGroupMark(), dispose()}
  */
@@ -134,6 +137,13 @@ export const createPersonView = (THREE, options) => {
     let hinted = false;
 
     const layer = () => (typeof options.avatars === 'function' ? options.avatars() : null);
+    // A student at a house rule's role-play place may let others through it ("rule1").
+    const letRules = (peerid) => (options.letThrough && typeof persons.canLetThrough === 'function'
+        && persons.canLetThrough() ? options.letThrough.rules(peerid) : []);
+    const actionsFor = (peerid) => {
+        const actions = people.actionsFor(peerid);
+        return letRules(peerid).length ? actions.concat(['letthrough']) : actions;
+    };
     const name = (peerid) => people.nameOf(peerid) || live.getPeerName(peerid);
 
     /**
@@ -199,6 +209,10 @@ export const createPersonView = (THREE, options) => {
                 return persons.moderate('unmute', peerid);
             case 'remove':
                 return persons.moderate('remove', peerid);
+            case 'letthrough':
+                persons.letThrough(peerid, letRules(peerid));
+                menu.announce(str('personletthroughdone', name(peerid)));
+                return undefined;
             default:
                 return undefined;
         }
@@ -206,7 +220,7 @@ export const createPersonView = (THREE, options) => {
 
     const domenu = createPersonMenu(options.stage, {
         str: str,
-        actionsFor: (peerid) => people.actionsFor(peerid),
+        actionsFor: actionsFor,
         nameOf: name,
         messageUrlOf: (peerid) => (people.peer(peerid) || {}).messageurl || '',
         onAction: onAction,
@@ -391,6 +405,12 @@ export const createPersonView = (THREE, options) => {
             [{label: str('personreply'), run: () => (inXr() ? showQuick(from)
                 : menu.open(from, headOnStage(from), null, 'message'))}])),
         live.on('personmoderate', onModerate),
+        // Let through a house rule by a student at its role-play place: the viewer checks where they stand.
+        live.on('personrule', ({from, rules}) => {
+            if (options.letThrough && options.letThrough.received(from, rules)) {
+                menu.toast(str('personletyouthrough', name(from)));
+            }
+        }),
         // Removed by a teacher: said in the room too (the live panel is not in view in full screen or a headset).
         live.on('state', ({state, reason}) => (state === 'left' && reason === 'removed' ? menu.toast(str('liveremoved'))
             : undefined)),
@@ -568,7 +588,7 @@ export const createPersonView = (THREE, options) => {
         return point;
     };
     const showXrBar = (peerid) => {
-        const items = people.actionsFor(peerid).filter((action) => PAGE_ONLY.indexOf(action) === -1)
+        const items = actionsFor(peerid).filter((action) => PAGE_ONLY.indexOf(action) === -1)
             .map((action) => ({id: action, label: str(LABELS_XR[action] || 'person' + action, name(peerid)),
                 pressed: ['unfollow', 'endtalk', 'normal', 'unmute', 'unsilence'].indexOf(action) !== -1}));
         if (!items.length) {
@@ -799,7 +819,7 @@ export const createPersonView = (THREE, options) => {
                     peerid: peer.peerid,
                     name: name(peer.peerid),
                     moderate: !!(people.peer(peer.peerid) || {}).moderate,
-                    actions: people.actionsFor(peer.peerid),
+                    actions: actionsFor(peer.peerid),
                     mark: people.mutedMarkFor(peer.peerid),
                     talk: people.talkMarkFor(peer.peerid),
                     heard: people.hearsPeer(peer.peerid),

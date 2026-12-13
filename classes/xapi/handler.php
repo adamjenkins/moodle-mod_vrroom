@@ -372,7 +372,10 @@ class handler extends \core_xapi\handler {
                     if ($sceneid === '') {
                         continue;
                     }
-                    $entry = ['zones' => [], 'objects' => []];
+                    $entry = ['zones' => [], 'objects' => [], 'rules' => []];
+                    foreach (\mod_vrroom\local\scene\room_houserules::of($scene) as $rule) {
+                        $entry['rules'][(string)$rule['id']] = true;
+                    }
                     foreach ($scene['zones'] ?? [] as $zone) {
                         if (isset($zone['id'])) {
                             $entry['zones'][(string)$zone['id']] = true;
@@ -439,6 +442,8 @@ class handler extends \core_xapi\handler {
                 return isset($index[$object['sceneid']]['zones'][$object['id']]);
             case 'object':
                 return isset($index[$object['sceneid']]['objects'][$object['id']]);
+            case 'rule':
+                return isset($index[$object['sceneid']]['rules'][$object['id']]);
         }
         return false;
     }

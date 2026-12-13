@@ -1,0 +1,424 @@
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+/**
+ * The room editor's house rules (the scene's 'houserules'; runtime houserules.js): a zone of the room a student must
+ * not walk into until something has happened, with warnings and then a reset.
+ *
+ * Below the people of the room, each rule is a row: its name, its zone (one of the room's zones), what clears it
+ * (endings of the room's people's conversations, things to use, a role-play place whose player lets people through),
+ * who enforces it (the room's people: the nearest says the warning), the strikes (1-5: the last brings the reset), a
+ * warning for each strike before the last, and the reset: a fade, or a cut scene the room offers, the start point to
+ * land on and a line to say. A room with example rules (room_houserules: the airport's, the fire station's) offers "Add
+ * this room's house rules", which copies a rule in with the zone, the landing start point and anything else it needs
+ * that the room lacks. Every change is one undoable step of the editor model; the save checks the whole room.
+ *
+ * @module     mod_vrroom/editor_houserules-lazy
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+import {getStrings} from 'core/str';
+import {findScene} from 'mod_vrroom/editor_model-lazy';
+
+/** @var {string[]} Lang strings (mod_vrroom). */
+const STRINGS = ['editorhouserules', 'editorhouserules_help', 'editorhouseruleexamples', 'editorhouseruleadd',
+    'editorhouserulename', 'editorhouserulezone', 'editorhouseruleuntil', 'editorhouseruleenforcers',
+    'editorhouserulestrikes', 'editorhouserulewarning', 'editorhouseruleshow', 'editorhouseruleshow_fade',
+    'editorhouseruleshow_cutscene', 'editorhouserulelanding', 'editorhouserulelandingstart', 'editorhouseruleline',
+    'editorhouseruleremove', 'editorhouserulenozone', 'editorhouserulenew'];
+
+/** @var {number} Most strikes of a rule (scene_validator::MAX_STRIKES). */
+export const MAX_STRIKES = 5;
+
+/**
+ * Copy one of the room's example rules into a scene: the rule, and the zone, landing start point and things it needs
+ * that the scene lacks. Enforcers the scene has no person for are left out (the warning then comes as a notice).
+ *
+ * @param {Object} scene The scene (changed in place).
+ * @param {Object} example {rule, zone, spawn, interactables} (room_houserules::examples_for()).
+ * @returns {boolean} false when the scene has the rule already
+ */
+export const addExample = (scene, example) => {
+    scene.houserules = Array.isArray(scene.houserules) ? scene.houserules : [];
+    if (scene.houserules.some((r) => r.id === example.rule.id)) {
+        return false;
+    }
+    const copy = (v) => JSON.parse(JSON.stringify(v));
+    scene.zones = Array.isArray(scene.zones) ? scene.zones : [];
+    if (example.zone && !scene.zones.some((z) => z.id === example.zone.id)) {
+        scene.zones.push(copy(example.zone));
+    }
+    scene.spawn = Array.isArray(scene.spawn) ? scene.spawn : [];
+    if (example.spawn && !scene.spawn.some((s) => s.id === example.spawn.id)) {
+        scene.spawn.push(copy(example.spawn));
+    }
+    scene.interactables = Array.isArray(scene.interactables) ? scene.interactables : [];
+    (example.interactables || []).forEach((item) => {
+        if (!scene.interactables.some((i) => i.id === item.id)) {
+            scene.interactables.push(copy(item));
+        }
+    });
+    const people = new Set((Array.isArray(scene.characters) ? scene.characters : []).map((c) => c.id));
+    const rule = copy(example.rule);
+    rule.enforcers = (rule.enforcers || []).filter((id) => people.has(id));
+    scene.houserules.push(rule);
+    return true;
+};
+
+/**
+ * What can clear a rule in a scene: each ending of its people's conversations, each thing to use, each role-play place.
+ *
+ * @param {Object} scene The scene.
+ * @param {Object[]} spots Role-play places {spot, label}.
+ * @returns {Object[]} [{key, condition, kind ('ending', 'object' or 'cleared'), label}]
+ */
+export const clearersOf = (scene, spots) => {
+    const list = [];
+    (Array.isArray(scene.characters) ? scene.characters : []).forEach((c) => {
+        const lines = c.dialogue && c.dialogue.lines ? c.dialogue.lines : {};
+        const endings = new Set();
+        Object.values(lines).forEach((line) => (Array.isArray(line.replies) ? line.replies : []).forEach((r) => {
+            if (typeof r.end === 'string' && r.end) {
+                endings.add(r.end);
+            }
+        }));
+        endings.forEach((end) => {
+            const id = `${c.id}-${end}`;
+            list.push({key: `ending:${id}`, condition: {ending: id}, kind: 'ending',
+                label: `${c.name || c.id}: ${end.replace(/_/g, ' ')}`});
+        });
+    });
+    (Array.isArray(scene.interactables) ? scene.interactables : []).forEach((i) => {
+        if (i && i.id && i.kind !== 'orb') {
+            list.push({key: `object:${i.id}`, condition: {object: i.id}, kind: 'object', label: String(i.name || i.id)});
+        }
+    });
+    (spots || []).filter((s) => String(s.spot).startsWith('roleplay:')).forEach((s) => {
+        list.push({key: `cleared:${s.spot}`, condition: {cleared: s.spot}, kind: 'cleared', label: String(s.label || s.spot)});
+    });
+    return list;
+};
+
+/**
+ * The key of an until condition (as clearersOf() names them).
+ *
+ * @param {Object} c The condition.
+ * @returns {string}
+ */
+const keyOf = (c) => {
+    if (c.ending) {
+        return `ending:${c.ending}`;
+    }
+    if (c.object) {
+        return `object:${c.object}`;
+    }
+    if (c.objective) {
+        return `objective:${c.objective}`;
+    }
+    return `cleared:${c.cleared}`;
+};
+
+/**
+ * Set up the house rules list.
+ *
+ * @param {HTMLElement} region Where it goes.
+ * @param {Object} model The editor model.
+ * @param {Object} context The editor context {presets}.
+ * @param {Object} deps {announce(text)}
+ * @returns {{refresh: Function}}
+ */
+export const init = (region, model, context, deps) => {
+    const str = {};
+    let ready = false;
+    const sceneNow = () => model.getActiveScene();
+    const defOf = (scene) => {
+        const env = scene && scene.environment;
+        return env && env.type === 'pack' ? (context.presets || {})[`${env.pack}/${env.room}`] || null : null;
+    };
+    const rulesOf = (scene) => (Array.isArray(scene.houserules) ? scene.houserules : []);
+    const offerOf = (scene) => {
+        const def = defOf(scene);
+        const examples = def && Array.isArray(def.houserules) ? def.houserules : [];
+        return examples.filter((e) => !rulesOf(scene).some((r) => r.id === e.rule.id));
+    };
+    const spotsOf = (scene) => {
+        const def = defOf(scene);
+        const spots = def && Array.isArray(def.spots) ? def.spots : [];
+        if (Array.isArray(scene.roleplaces)) {
+            return scene.roleplaces.filter((p) => p && p.pair && p.side)
+                .map((p) => ({spot: `roleplay:${p.pair}:${p.side}`, label: `${p.pair} (${p.side})`}));
+        }
+        return spots;
+    };
+    const change = (label, mutate) => {
+        const scene = sceneNow();
+        if (!scene) {
+            return false;
+        }
+        return model.transact(label, (draft) => {
+            const target = findScene(draft, scene.id);
+            return target ? mutate(target) : false;
+        });
+    };
+    const edit = (id, mutate) => change(str.editorhouserules, (target) => {
+        const rule = rulesOf(target).find((r) => r.id === id);
+        return rule ? mutate(rule, target) !== false : false;
+    });
+
+    const addExamples = () => {
+        const offer = offerOf(sceneNow());
+        if (offer.length && change(str.editorhouseruleexamples, (target) => {
+            let added = false;
+            offer.forEach((e) => {
+                added = addExample(target, e) || added;
+            });
+            return added;
+        })) {
+            deps.announce(`${str.editorhouseruleexamples}: ${offer.map((e) => e.rule.name).join(', ')}`);
+        }
+    };
+    const addRule = () => {
+        const scene = sceneNow();
+        const zones = Array.isArray(scene.zones) ? scene.zones : [];
+        if (!zones.length) {
+            deps.announce(str.editorhouserulenozone);
+            return;
+        }
+        change(str.editorhouseruleadd, (target) => {
+            target.houserules = rulesOf(target);
+            target.houserules.push({id: model.newId('hr'), name: str.editorhouserulenew, zone: zones[0].id, until: [],
+                enforcers: [], roles: [], strikes: 3, warnings: [], reset: {show: 'fade', line: ''}});
+            return true;
+        });
+    };
+    const remove = (id) => change(str.editorhouseruleremove, (target) => {
+        const i = rulesOf(target).findIndex((r) => r.id === id);
+        if (i < 0) {
+            return false;
+        }
+        target.houserules.splice(i, 1);
+        return true;
+    });
+
+    const field = (labeltext, input) => {
+        const wrap = document.createElement('label');
+        wrap.className = 'd-flex flex-column small me-2 mb-1';
+        wrap.append(labeltext, input);
+        return wrap;
+    };
+    const input = (key, value, onchange, type = 'text') => {
+        const el = document.createElement('input');
+        el.type = type;
+        el.className = 'form-control form-control-sm';
+        el.value = value;
+        el.dataset.key = key;
+        el.addEventListener('change', () => onchange(el.value));
+        return el;
+    };
+    const select = (key, options, value, onchange) => {
+        const el = document.createElement('select');
+        el.className = 'form-select form-select-sm';
+        el.dataset.key = key;
+        options.forEach(([v, label]) => el.add(new Option(label, v, false, v === value)));
+        el.addEventListener('change', () => onchange(el.value));
+        return el;
+    };
+    const checks = (legendtext, items, chosen, onchange) => {
+        const box = document.createElement('fieldset');
+        box.className = 'small me-2 mb-1';
+        const legend = document.createElement('legend');
+        legend.className = 'small mb-0 fs-6';
+        legend.textContent = legendtext;
+        box.append(legend);
+        items.forEach((item) => {
+            const label = document.createElement('label');
+            label.className = 'form-check';
+            const cb = document.createElement('input');
+            cb.type = 'checkbox';
+            cb.className = 'form-check-input';
+            cb.checked = chosen.has(item.key);
+            cb.dataset.key = item.key;
+            cb.addEventListener('change', () => onchange(item, cb.checked));
+            const text = document.createElement('span');
+            text.className = 'form-check-label';
+            text.textContent = item.label;
+            label.append(cb, text);
+            box.append(label);
+        });
+        return box;
+    };
+
+    const row = (rule, scene) => {
+        const li = document.createElement('li');
+        li.className = 'd-flex flex-wrap align-items-end py-1 border-bottom';
+        li.dataset.houserule = rule.id;
+        const k = (name) => `${rule.id}-${name}`;
+        li.append(field(str.editorhouserulename, input(k('name'), rule.name || '', (v) => edit(rule.id, (r) => {
+            r.name = v;
+        }))));
+        const zones = (Array.isArray(scene.zones) ? scene.zones : []).map((z) => [z.id, z.name || z.id]);
+        li.append(field(str.editorhouserulezone, select(k('zone'), zones, rule.zone, (v) => edit(rule.id, (r) => {
+            r.zone = v;
+        }))));
+        const strikes = [];
+        for (let n = 1; n <= MAX_STRIKES; n++) {
+            strikes.push([String(n), String(n)]);
+        }
+        const count = Number.isInteger(rule.strikes) ? rule.strikes : 3;
+        li.append(field(str.editorhouserulestrikes, select(k('strikes'), strikes, String(count), (v) => edit(rule.id, (r) => {
+            r.strikes = Number(v);
+            r.warnings = (r.warnings || []).slice(0, r.strikes - 1);
+        }))));
+        for (let n = 0; n < count - 1; n++) {
+            const warnings = Array.isArray(rule.warnings) ? rule.warnings : [];
+            li.append(field(str.editorhouserulewarning.replace('{$a}', String(n + 1)), input(k(`warning${n}`),
+                warnings[n] || '', (v) => edit(rule.id, (r) => {
+                    r.warnings = Array.isArray(r.warnings) ? r.warnings : [];
+                    while (r.warnings.length < n) {
+                        r.warnings.push(r.warnings[r.warnings.length - 1] || v);
+                    }
+                    r.warnings[n] = v;
+                    r.warnings = r.warnings.filter((w) => w.trim() !== '');
+                }))));
+        }
+        const reset = rule.reset || {};
+        const shows = [['fade', str.editorhouseruleshow_fade]];
+        if (reset.cutscene) {
+            shows.push(['cutscene', str.editorhouseruleshow_cutscene]);
+        }
+        li.append(field(str.editorhouseruleshow, select(k('show'), shows, reset.show || 'fade', (v) => edit(rule.id, (r) => {
+            r.reset = Object.assign({}, r.reset, {show: v});
+        }))));
+        const landings = [['', str.editorhouserulelandingstart]]
+            .concat((Array.isArray(scene.spawn) ? scene.spawn : []).map((s) => [s.id, s.name || s.id]));
+        li.append(field(str.editorhouserulelanding, select(k('landing'), landings, reset.landing || '', (v) => edit(rule.id,
+            (r) => {
+                r.reset = Object.assign({}, r.reset);
+                if (v) {
+                    r.reset.landing = v;
+                } else {
+                    delete r.reset.landing;
+                }
+            }))));
+        li.append(field(str.editorhouseruleline, input(k('line'), reset.line || '', (v) => edit(rule.id, (r) => {
+            r.reset = Object.assign({}, r.reset, {line: v});
+        }))));
+        // What clears it, and who enforces it.
+        const until = new Set((Array.isArray(rule.until) ? rule.until : []).map(keyOf));
+        li.append(checks(str.editorhouseruleuntil, clearersOf(scene, spotsOf(scene)), until, (item, on) => edit(rule.id,
+            (r) => {
+                const list = (Array.isArray(r.until) ? r.until : []).filter((c) => keyOf(c) !== item.key);
+                if (on) {
+                    list.push(item.condition);
+                }
+                r.until = list;
+                // A role-play place that clears the rule is also one whose player enforces it.
+                if (item.kind === 'cleared') {
+                    const roles = new Set(Array.isArray(r.roles) ? r.roles : []);
+                    if (on) {
+                        roles.add(item.condition.cleared);
+                    } else {
+                        roles.delete(item.condition.cleared);
+                    }
+                    r.roles = Array.from(roles);
+                }
+            })));
+        const people = (Array.isArray(scene.characters) ? scene.characters : [])
+            .map((c) => ({key: c.id, label: c.name || c.id}));
+        li.append(checks(str.editorhouseruleenforcers, people, new Set(rule.enforcers || []), (item, on) => edit(rule.id,
+            (r) => {
+                const list = (Array.isArray(r.enforcers) ? r.enforcers : []).filter((id) => id !== item.key);
+                if (on) {
+                    list.push(item.key);
+                }
+                r.enforcers = list;
+            })));
+        const removebutton = document.createElement('button');
+        removebutton.type = 'button';
+        removebutton.className = 'btn btn-sm btn-outline-danger mb-1';
+        removebutton.dataset.action = 'vrroom-houserule-remove';
+        removebutton.textContent = str.editorhouseruleremove;
+        removebutton.addEventListener('click', () => remove(rule.id));
+        li.append(removebutton);
+        return li;
+    };
+
+    const refresh = () => {
+        if (!ready) {
+            return;
+        }
+        const scene = sceneNow();
+        const env = scene && scene.environment;
+        const room = !!env && env.type !== 'panorama';
+        const focused = region.contains(document.activeElement) && document.activeElement.dataset
+            ? document.activeElement.dataset.key : '';
+        region.classList.toggle('d-none', !room);
+        region.replaceChildren();
+        if (!room) {
+            return;
+        }
+        const heading = document.createElement('h3');
+        heading.className = 'h6 mt-2 mb-1';
+        heading.id = (region.id || 'vrroom-editor-houserules') + '-heading';
+        region.setAttribute('aria-labelledby', heading.id);
+        heading.textContent = str.editorhouserules;
+        const help = document.createElement('p');
+        help.className = 'small text-body-secondary mb-1';
+        help.textContent = str.editorhouserules_help;
+        const list = document.createElement('ul');
+        list.className = 'list-unstyled mb-2';
+        list.setAttribute('aria-labelledby', heading.id);
+        rulesOf(scene).forEach((rule) => list.append(row(rule, scene)));
+        const buttons = document.createElement('div');
+        buttons.className = 'd-flex flex-wrap gap-2';
+        const add = document.createElement('button');
+        add.type = 'button';
+        add.className = 'btn btn-sm btn-secondary';
+        add.dataset.action = 'vrroom-houserule-add';
+        add.textContent = str.editorhouseruleadd;
+        add.addEventListener('click', addRule);
+        buttons.append(add);
+        const offer = offerOf(scene);
+        if (offer.length) {
+            const examples = document.createElement('button');
+            examples.type = 'button';
+            examples.className = 'btn btn-sm btn-outline-secondary';
+            examples.dataset.action = 'vrroom-houserule-examples';
+            examples.textContent = `${str.editorhouseruleexamples} (${offer.map((e) => e.rule.name).join(', ')})`;
+            examples.addEventListener('click', addExamples);
+            buttons.append(examples);
+        }
+        region.append(heading, help, list, buttons);
+        if (focused) {
+            const again = region.querySelector(`[data-key="${CSS.escape(focused)}"]`);
+            if (again) {
+                again.focus();
+            }
+        }
+    };
+
+    getStrings(STRINGS.map((key) => ({key: key, component: 'mod_vrroom'}))).then((values) => {
+        STRINGS.forEach((key, i) => {
+            str[key] = values[i];
+        });
+        ready = true;
+        refresh();
+        return null;
+    }).catch(() => null);
+    model.on('change', refresh);
+    model.on('scene', refresh);
+    return {refresh: refresh};
+};

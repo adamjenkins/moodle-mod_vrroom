@@ -29,6 +29,7 @@
     * heading, user, state, score, grade, timestart, timefinish - plain text
     * objectives - rows: id, title (HTML-safe), status, statuslabel, badgeclass, required, earned, points
     * statements - rows: time, verb, objecttype, objectname (HTML-safe), result, clientasserted, source
+    * houserules - rows: name (HTML-safe), counts (plain text: warnings and resets), for the house rules the attempt broke
     * clienthelp - rendered help icon (HTML)
     * backurl, candelete, deleteurl
 
@@ -55,6 +56,10 @@
             {"time": "Thursday, 8 October 2026, 10:02 AM", "verb": "answered", "objecttype": "question",
              "objectname": "Answer the question at The Vase", "result": "1.00 / 1.00", "clientasserted": false,
              "source": "Server"}
+        ],
+        "hashouserules": true,
+        "houserules": [
+            {"name": "Go through security properly", "counts": "2 warnings, 1 reset"}
         ],
         "clienthelp": "",
         "backurl": "https://example.com/mod/vrroom/report.php?id=12",
@@ -100,6 +105,15 @@
         </table>
     </div>
     {{/hasobjectives}}
+
+    {{#hashouserules}}
+    <h4>{{#str}}reporthouserules, mod_vrroom{{/str}}</h4>
+    <ul data-region="vrroom-report-houserules">
+        {{#houserules}}
+        <li>{{{name}}}: {{counts}}</li>
+        {{/houserules}}
+    </ul>
+    {{/hashouserules}}
 
     <h4>{{#str}}reportstatements, mod_vrroom{{/str}}</h4>
     {{#hasstatements}}

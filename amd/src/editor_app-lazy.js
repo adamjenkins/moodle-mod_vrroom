@@ -69,6 +69,7 @@ import {init as initView, isWebGLAvailable} from 'mod_vrroom/editor_view-lazy';
 import {init as initLogic} from 'mod_vrroom/editor_logic-lazy';
 import {init as initSlots} from 'mod_vrroom/editor_slots-lazy';
 import {init as initCharacters} from 'mod_vrroom/editor_characters-lazy';
+import {init as initHouseRules} from 'mod_vrroom/editor_houserules-lazy';
 import {applyLabels, getLabelHTML, labelOf, setLabels} from 'mod_vrroom/editor_labels-lazy';
 
 /** Kind => lang string naming it. */
@@ -2159,6 +2160,8 @@ const start = (root, api, response, strings) => {
         announce: announce, showMessage: showMessage, cmid: api.own ? api.cmid : 0});
     // The people in the room (scripted characters).
     initCharacters(region(root, 'vrroom-editor-characters'), model, context, {view: view, announce: announce});
+    // The room's house rules (a zone not to walk into yet: warnings, then a reset).
+    initHouseRules(region(root, 'vrroom-editor-houserules'), model, context, {announce: announce});
     let logic = Promise.resolve(null);
     if (features.logic) {
         const logicapi = initLogic(region(root, 'vrroom-editor-logic'), model, {

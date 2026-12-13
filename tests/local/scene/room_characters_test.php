@@ -33,13 +33,14 @@ require_once(__DIR__ . '/scene_validator_test.php');
 #[\PHPUnit\Framework\Attributes\CoversClass(room_characters::class)]
 final class room_characters_test extends \advanced_testcase {
     /**
-     * The airport's examples (the editor's offer): two people with their texts from the lang file, at the room's staff
-     * sides; any other room has none. A scene's characters are only the people it holds.
+     * The airport's examples (the editor's offer): three people (the second guard enforces the house rule), with their
+     * texts from the lang file, at the room's staff sides; any other room has none. A scene's characters are only the
+     * people it holds.
      */
     public function test_examples_and_own_list(): void {
         $airport = ['type' => 'pack', 'pack' => 'vrroom', 'room' => 'airport'];
         $people = room_characters::examples_for($airport);
-        $this->assertSame(['c-airport-checkin', 'c-airport-security'], array_column($people, 'id'));
+        $this->assertSame(['c-airport-checkin', 'c-airport-security', 'c-airport-guard-2'], array_column($people, 'id'));
         $this->assertSame('Check-in agent', $people[0]['name']);
         $this->assertSame(get_string('npc_airport_checkin_a', 'mod_vrroom'), $people[0]['dialogue']['lines']['a']['text']);
         $this->assertSame('To Paris.', $people[0]['dialogue']['lines']['a']['replies'][0]['text']);

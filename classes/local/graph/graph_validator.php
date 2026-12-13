@@ -55,10 +55,10 @@ final class graph_validator {
 
     /** @var string[] Short verbs of the vrroom-vocab/1 statement vocabulary (contract §4.3, Phase 2 §3.3). */
     public const VERBS = ['launched', 'initialized', 'terminated', 'entered', 'exited', 'interacted', 'answered',
-        'completed', 'passed', 'failed', 'requested'];
+        'completed', 'passed', 'failed', 'requested', 'reset'];
 
     /** @var string[] Object types of the vrroom-vocab/1 statement vocabulary (contract §4.3, Phase 2 §3.3). */
-    public const OBJECT_TYPES = ['activity', 'scene', 'zone', 'object', 'question', 'objective', 'hint'];
+    public const OBJECT_TYPES = ['activity', 'scene', 'zone', 'object', 'question', 'objective', 'hint', 'rule'];
 
     /** @var int Longest time limit in seconds (seven days). */
     public const MAX_TIMELIMIT = 604800;

@@ -1,0 +1,70 @@
+{
+  "name": "house_rule_cleared",
+  "intent": "A house rule's strikes count walk-ins until someone at its role-play place lets the visitor through (interacted); after that a walk-in is no strike. Rule events complete no objective.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "objectives": [
+      {
+        "id": "v1",
+        "type": "visit_zone",
+        "title": "Visit the hall",
+        "zone": "z1",
+        "points": 1,
+        "required": true
+      }
+    ],
+    "rules": []
+  },
+  "events": [
+    {
+      "verb": "entered",
+      "type": "rule",
+      "id": "hr1",
+      "scene": null,
+      "fraction": null
+    },
+    {
+      "verb": "interacted",
+      "type": "rule",
+      "id": "hr1",
+      "scene": null,
+      "fraction": null
+    },
+    {
+      "verb": "entered",
+      "type": "rule",
+      "id": "hr1",
+      "scene": null,
+      "fraction": null
+    }
+  ],
+  "expect": {
+    "eventstatus": [
+      "ignored",
+      "ignored",
+      "ignored"
+    ],
+    "objectives": {
+      "v1": {
+        "status": "available",
+        "earned": 0
+      }
+    },
+    "earnedpoints": 0,
+    "maxpoints": 1,
+    "score": 0,
+    "requireddone": 0,
+    "requiredtotal": 1,
+    "finished": false,
+    "allrequiredcompleted": false,
+    "hidden": [],
+    "effects": [],
+    "houserules": {
+      "hr1": {
+        "strikes": 1,
+        "resets": 0,
+        "cleared": true
+      }
+    }
+  }
+}

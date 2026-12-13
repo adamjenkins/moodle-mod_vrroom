@@ -285,6 +285,39 @@ export const motionLookAvailable = () => {
     }
 };
 
+/** Height of a flier's middle above their feet, the point kept out of keep-out spheres. */
+export const KEEPOUT_BODY = 0.9;
+
+/**
+ * Push a point out of keep-out spheres (a room's keepout: the Sun of the Space room): a point inside one goes to its
+ * surface along the line from its centre (straight up from the centre itself).
+ *
+ * @param {number[]} point [x, y, z]
+ * @param {Object[]} spheres [{position: [x, y, z], radius}]
+ * @returns {{point: number[], pushed: boolean, away: number[]}} away: the direction pushed (unit), [0, 0, 0] if not
+ */
+export const pushOutOfSpheres = (point, spheres) => {
+    let p = point.slice(0, 3);
+    let pushed = false;
+    let away = [0, 0, 0];
+    (Array.isArray(spheres) ? spheres : []).forEach((sphere) => {
+        const c = sphere && Array.isArray(sphere.position) ? sphere.position : null;
+        const r = sphere ? Number(sphere.radius) : 0;
+        if (!c || !(r > 0)) {
+            return;
+        }
+        const d = [p[0] - c[0], p[1] - c[1], p[2] - c[2]];
+        const length = Math.hypot(d[0], d[1], d[2]);
+        if (length >= r) {
+            return;
+        }
+        away = length < 1e-9 ? [0, 1, 0] : d.map((v) => v / length);
+        p = [c[0] + away[0] * r, c[1] + away[1] * r, c[2] + away[2] * r];
+        pushed = true;
+    });
+    return {point: p, pushed: pushed, away: away};
+};
+
 /**
  * The ways an activity lets visitors move (0.2.6): config.movement {run, fly, noclip} (the settings Running, Flying and
  * Flying through walls, capped on the server by the graph's limit), else, from a config before them, allowfly (0:
@@ -434,6 +467,10 @@ export const attach = (camera, canvas, options = {}) => {
     let run = false;
     let flyrise = 0;
     let settle = null;
+    // A fly-only room (the room's movement "fly": the Space room): flying is the only pace, no landing, no floor.
+    let flyonly = false;
+    // The room's keep-out spheres (keepout): a flier is pushed softly out of them.
+    let keepout = [];
     // Paths round the furniture (made lazily, in idle time, per room).
     const nav = createNav(THREE, {
         obstacles: obstacles,
@@ -1241,6 +1278,21 @@ export const attach = (camera, canvas, options = {}) => {
             position.y += verticalFree(dy);
         }
         clamp(position);
+        keepOut();
+    };
+
+    /**
+     * Keep the flier's middle out of the room's keep-out spheres, with the soft bump walls give.
+     */
+    const keepOut = () => {
+        if (!keepout.length) {
+            return;
+        }
+        const out = pushOutOfSpheres([position.x, position.y + KEEPOUT_BODY, position.z], keepout);
+        if (out.pushed) {
+            position.set(out.point[0], out.point[1] - KEEPOUT_BODY, out.point[2]);
+            bump(-out.away[0], -out.away[2]);
+        }
     };
 
     /**
@@ -1248,6 +1300,9 @@ export const attach = (camera, canvas, options = {}) => {
      * at the nearest spot a person fits; when there is none, the start point (onHome).
      */
     const land = () => {
+        if (flyonly) {
+            return;
+        }
         const wm = walkmesh();
         let level = 0;
         if (wm) {
@@ -1271,7 +1326,10 @@ export const attach = (camera, canvas, options = {}) => {
      * @returns {string} the state now
      */
     const setMovement = (mode, landing = true) => {
-        const next = allowed.includes(mode) && walk ? mode : 'walk';
+        let next = allowed.includes(mode) && walk ? mode : 'walk';
+        if (flyonly) {
+            next = 'fly';
+        }
         if (next === movement) {
             return movement;
         }
@@ -1318,8 +1376,8 @@ export const attach = (camera, canvas, options = {}) => {
      * @param {string} pace
      * @returns {boolean}
      */
-    const paceAllowed = (pace) => pace === 'walk' || (pace === 'run' && runallowed)
-        || ((pace === 'fly' || pace === 'noclip') && allowed.includes(pace) && walk);
+    const paceAllowed = (pace) => (flyonly ? pace === 'fly' : pace === 'walk' || (pace === 'run' && runallowed)
+        || ((pace === 'fly' || pace === 'noclip') && allowed.includes(pace) && walk));
 
     /**
      * The nearest pace the activity allows: the pace itself, else the other flight, else running, else walking.
@@ -1327,7 +1385,7 @@ export const attach = (camera, canvas, options = {}) => {
      * @param {string} pace 'walk', 'run', 'fly' or 'noclip' (anything else: walk).
      * @returns {string}
      */
-    const nearestPace = (pace) => (NEAREST[pace] || NEAREST.walk).find(paceAllowed) || 'walk';
+    const nearestPace = (pace) => (flyonly ? 'fly' : (NEAREST[pace] || NEAREST.walk).find(paceAllowed) || 'walk');
 
     /**
      * Take a pace, or the nearest one the activity allows (a flight from walking or the other flight; on foot, landing
@@ -1390,6 +1448,9 @@ export const attach = (camera, canvas, options = {}) => {
      * @returns {string} 'fly', 'noclip' or 'walk'
      */
     const nextFlight = () => {
+        if (flyonly) {
+            return 'fly';
+        }
         const flights = ['fly', 'noclip'].filter(paceAllowed);
         return flights[flights.indexOf(movement) + 1] || 'walk';
     };
@@ -1400,6 +1461,9 @@ export const attach = (camera, canvas, options = {}) => {
      * @returns {string}
      */
     const nextMovement = () => {
+        if (flyonly) {
+            return 'fly';
+        }
         const list = MOVEMENTS.filter((m) => allowed.includes(m));
         const at = list.indexOf(movement);
         return list[(at + 1) % list.length] || 'walk';
@@ -2939,7 +3003,8 @@ export const attach = (camera, canvas, options = {}) => {
          * Move to a floor position and face a yaw.
          *
          * On a walk mesh the walker stands on the walk floor under (x, z) nearest to y (a missing y
-         * counts as 0, the ground: an old saved position); on the flat floor y is 0.
+         * counts as 0, the ground: an old saved position); on the flat floor y is 0; in a fly-only room the flier
+         * hangs at y and keeps flying.
          *
          * @param {number[]} pos [x, y, z]
          * @param {number|null} yawdeg Yaw in degrees (null keeps the current one).
@@ -2949,7 +3014,7 @@ export const attach = (camera, canvas, options = {}) => {
             settle = null;
             ride = null;
             leaveSeat('teleport');
-            if (movement !== 'walk') {
+            if (movement !== 'walk' && !flyonly) {
                 setMovement('walk', false);
             }
             if (Array.isArray(pos) && pos.length === 3) {
@@ -2971,8 +3036,10 @@ export const attach = (camera, canvas, options = {}) => {
                     lastgood = null;
                     held = null;
                 } else {
-                    position.set(Number(pos[0]) || 0, 0, Number(pos[2]) || 0);
+                    // A fly-only room has no floor: the point is where the flier hangs.
+                    position.set(Number(pos[0]) || 0, flyonly ? Number(pos[1]) || 0 : 0, Number(pos[2]) || 0);
                     clamp(position);
+                    keepOut();
                 }
                 showny = position.y;
             }
@@ -3662,6 +3729,35 @@ export const attach = (camera, canvas, options = {}) => {
             if (!allowed.includes(movement)) {
                 setPace(movement);
             }
+        },
+
+        /**
+         * A fly-only room (the room's movement "fly", the Space room): flying is the only pace, the walk and land keys
+         * do nothing and the flier never settles onto a floor; off again in any other room (back on foot, where the
+         * caller places the walker).
+         *
+         * @param {boolean} on Whether the room is fly-only.
+         */
+        setFlyOnly(on) {
+            if (!!on === flyonly) {
+                return;
+            }
+            flyonly = !!on;
+            if (flyonly) {
+                run = false;
+                setMovement('fly');
+            } else {
+                setMovement('walk', false);
+            }
+        },
+
+        /**
+         * The room's keep-out spheres (keepout: [{position, radius}]): a flier is pushed softly out of them.
+         *
+         * @param {Object[]} spheres The spheres, or none.
+         */
+        setKeepout(spheres) {
+            keepout = Array.isArray(spheres) ? spheres.slice() : [];
         },
 
         /**

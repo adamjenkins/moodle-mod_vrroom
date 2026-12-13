@@ -113,7 +113,16 @@ final class environment_registry {
     public const FLOOR_KEYS = ['walk', 'levels', 'links'];
     /** @var string[] Every optional key a room keeps working without: a bad one is dropped, never the room. */
     public const OPTIONAL_KEYS = ['walk', 'levels', 'links', 'view', 'ambient', 'env', 'roleplay', 'slides', 'slots', 'seats',
-        'lecterns', 'walkclear', 'stages', 'creatures', 'floor', 'stairs', 'audience'];
+        'lecterns', 'walkclear', 'stages', 'creatures', 'floor', 'stairs', 'audience', 'movement', 'keepout', 'spawns',
+        'zones', 'spots', 'cameras', 'doors', 'exhibits'];
+    /** @var string[] A room's movement: "fly" makes flying the only pace (no walking, no landing, no floor). */
+    public const MOVEMENTS = ['fly'];
+    /** @var string[] The room keys of named places for house rules and cut scenes (VRRoom, 2026-12-13). */
+    public const PLACE_KEYS = ['spawns', 'zones', 'spots', 'cameras', 'doors'];
+    /** @var float Largest keep-out sphere's radius, in metres. */
+    public const MAX_KEEPOUT_RADIUS = 100.0;
+    /** @var float Longest door animation, in seconds. */
+    public const MAX_DOOR_SECONDS = 10.0;
     /** @var string Pattern of an ambient sound file name (a file in the room's own folder). */
     public const AMBIENT_PATTERN = '/^[a-z0-9][a-z0-9_-]{0,39}\.(ogg|mp3|wav)$/';
     /** @var string Pattern of an environment map image file name (a file in the room's own folder). */
@@ -986,6 +995,7 @@ final class environment_registry {
         self::check_lecterns($room, $errors);
         self::check_stages($room, $errors);
         self::check_creatures($room, $errors);
+        self::check_places($room, $errors);
         self::check_stairs($room, $errors);
         self::check_exhibits($room, $errors);
         if (array_key_exists('walkclear', $room)) {
@@ -1596,6 +1606,78 @@ final class environment_registry {
                     || count(array_filter($nodes, fn($n) => is_string($n) && $n !== '')) !== count($nodes)
             ) {
                 $errors[] = "{$where}.nodes must be a list of node names";
+            }
+        }
+    }
+
+    /**
+     * Check a room's movement, keep-out spheres and named places (house rules and cut scenes, 2026-12-13):
+     * movement one of MOVEMENTS; keepout a list of {position, radius 0-MAX_KEEPOUT_RADIUS}; spawns and spots lists of
+     * {name, position inside the bounds, yaw}; zones a list of {name, min, max} boxes; cameras a list of {name, position,
+     * look}; doors a list of {name, clip, nodes, duration 0-MAX_DOOR_SECONDS}. Names match SLOT_NAME_PATTERN and are
+     * unique in their list.
+     *
+     * @param array $room manifest room
+     * @param string[] $errors errors, appended to
+     */
+    private static function check_places(array $room, array &$errors): void {
+        if (array_key_exists('movement', $room) && !in_array($room['movement'], self::MOVEMENTS, true)) {
+            $errors[] = 'movement must be one of ' . implode(', ', self::MOVEMENTS);
+        }
+        if (array_key_exists('keepout', $room)) {
+            $keepout = $room['keepout'];
+            if (!is_array($keepout) || !array_is_list($keepout)) {
+                $errors[] = 'keepout must be a list';
+            } else {
+                foreach ($keepout as $i => $sphere) {
+                    $radius = is_array($sphere) ? ($sphere['radius'] ?? null) : null;
+                    if (
+                        !is_array($sphere) || !self::is_vector($sphere['position'] ?? null)
+                            || !(is_int($radius) || is_float($radius)) || $radius <= 0 || $radius > self::MAX_KEEPOUT_RADIUS
+                    ) {
+                        $errors[] = "keepout[{$i}] must be {position, radius greater than 0 and at most "
+                            . self::MAX_KEEPOUT_RADIUS . '}';
+                    }
+                }
+            }
+        }
+        $bounds = $room['bounds'] ?? null;
+        $okbounds = self::is_box($bounds);
+        $inside = fn($point) => self::is_vector($point) && (!$okbounds || self::in_bounds($point, $bounds));
+        $number = fn($v) => (is_int($v) || is_float($v)) && is_finite((float)$v);
+        foreach (self::PLACE_KEYS as $key) {
+            if (!array_key_exists($key, $room)) {
+                continue;
+            }
+            $list = $room[$key];
+            if (!is_array($list) || !array_is_list($list)) {
+                $errors[] = "{$key} must be a list";
+                continue;
+            }
+            $names = [];
+            foreach ($list as $i => $entry) {
+                $where = "{$key}[{$i}]";
+                $name = is_array($entry) ? ($entry['name'] ?? null) : null;
+                if (!is_string($name) || preg_match(self::SLOT_NAME_PATTERN, $name) !== 1 || isset($names[$name])) {
+                    $errors[] = "{$where}.name must be a unique name matching " . self::SLOT_NAME_PATTERN;
+                    continue;
+                }
+                $names[$name] = true;
+                $ok = match ($key) {
+                    'spawns', 'spots' => $inside($entry['position'] ?? null)
+                        && (!array_key_exists('yaw', $entry) || $number($entry['yaw'])),
+                    'zones' => self::is_box(['min' => $entry['min'] ?? null, 'max' => $entry['max'] ?? null]),
+                    'cameras' => self::is_vector($entry['position'] ?? null) && self::is_vector($entry['look'] ?? null),
+                    'doors' => is_string($entry['clip'] ?? null) && preg_match(self::SLIDE_NAME_PATTERN, $entry['clip'])
+                        && is_array($entry['nodes'] ?? null) && array_is_list($entry['nodes'])
+                        && count(array_filter($entry['nodes'], fn($n) => is_string($n)
+                            && preg_match(self::SLIDE_NAME_PATTERN, $n))) === count($entry['nodes'])
+                        && $number($entry['duration'] ?? null) && $entry['duration'] > 0
+                        && $entry['duration'] <= self::MAX_DOOR_SECONDS,
+                };
+                if (!$ok) {
+                    $errors[] = "{$where} is not a valid entry of {$key}";
+                }
             }
         }
     }
@@ -2253,6 +2335,12 @@ final class environment_registry {
             'walkurl' => isset($raw['walk']) ? self::file_url($pack, $room, $raw['walk'])->out(false) : null,
             'floorurl' => isset($raw['floor']) ? self::file_url($pack, $room, $raw['floor'])->out(false) : null,
             'creatures' => self::def_creatures($raw),
+            // A fly-only room (the Space room), the spheres a flier is kept out of, and the named places house rules
+            // and cut scenes use (landing start points, zones, character spots, cut-scene cameras, doors that open).
+            'movement' => (string)($raw['movement'] ?? ''),
+            'keepout' => array_map(fn($k) => ['position' => array_map('floatval', $k['position']),
+                'radius' => (float)$k['radius']], $raw['keepout'] ?? []),
+            'places' => array_intersect_key($raw, array_flip(self::PLACE_KEYS)),
             'stairs' => array_map(
                 fn($f) => ['name' => $f['name'], 'foot' => array_map('floatval', $f['foot']),
                 'head' => array_map('floatval', $f['head']), 'width' => (float)$f['width'], 'nodes' => $f['nodes'] ?? []],

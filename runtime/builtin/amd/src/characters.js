@@ -929,6 +929,70 @@ export const createCharacters = (THREE, env) => {
         close: closeBubble,
 
         /**
+         * A house rule's warning, said by one of its enforcers: the bubble opens by their head with the line and no
+         * replies (a dialog for screen readers, the line announced), with a shake of the head.
+         *
+         * @param {string} id The character's id.
+         * @param {string} line What they say.
+         * @returns {boolean} false when the room has no such character (the viewer shows a notice instead)
+         */
+        warn(id, line) {
+            const person = people.find((p) => p.avatar && String(p.data.id) === String(id));
+            if (!person) {
+                return false;
+            }
+            if (open) {
+                closeBubble();
+            }
+            open = {person: person, source: {start: () => null, choose: () => null}};
+            showTag(person, false);
+            show({text: String(line), gesture: 'shake', replies: [], ending: ''});
+            return true;
+        },
+
+        /**
+         * Hand a character to a cut scene: it stands where it is told, facing as it is told, and does nothing of its own
+         * (no turning to visitors, no patrol) until release().
+         *
+         * @param {string} id The character's id.
+         * @param {number[]} at Where its feet are [x, y, z].
+         * @param {number} facing Its yaw in degrees (an item's rotation y).
+         * @returns {boolean} false when the room has no such character
+         */
+        script(id, at, facing) {
+            const person = people.find((p) => p.avatar && String(p.data.id) === String(id));
+            if (!person) {
+                return false;
+            }
+            if (!person.scripted) {
+                person.scripted = {at: person.at.slice(), facing: person.facing};
+            }
+            person.at = at.slice();
+            person.facing = facing;
+            pose(person);
+            return true;
+        },
+
+        /**
+         * Give a character back from a cut scene: it returns to where it stood before.
+         *
+         * @param {string} id The character's id.
+         */
+        release(id) {
+            const person = people.find((p) => p.avatar && String(p.data.id) === String(id));
+            if (!person || !person.scripted) {
+                return;
+            }
+            person.at = person.scripted.at;
+            person.facing = person.scripted.facing;
+            person.scripted = null;
+            if (person.avatar.stopAct) {
+                person.avatar.stopAct();
+            }
+            pose(person);
+        },
+
+        /**
          * Turn to visitors, keep the bubble by the head, close it when the visitor walks away.
          *
          * @param {number} dt Seconds.
@@ -937,7 +1001,7 @@ export const createCharacters = (THREE, env) => {
         update(dt, nowms) {
             const p = feet();
             const driving = typeof env.drives !== 'function' || env.drives();
-            const walkers = people.filter((person) => person.patrol);
+            const walkers = people.filter((person) => person.patrol && !person.scripted);
             walkers.forEach((person) => (driving ? drive(person, dt, nowms) : follow(person, dt)));
             if (walkers.length) {
                 if (typeof env.publish === 'function') {
@@ -954,6 +1018,11 @@ export const createCharacters = (THREE, env) => {
             }
             people.forEach((person) => {
                 if (!person.avatar) {
+                    return;
+                }
+                if (person.scripted) {
+                    // A cut scene moves it (script()).
+                    person.avatar.update(nowms);
                     return;
                 }
                 if (person.patrol && person.patrol.state === STATES.walking) {

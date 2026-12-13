@@ -330,6 +330,64 @@ JSON
     }
 
     /**
+     * House rules (2026-12-13): a zone of the room, what clears it, who enforces it, the strikes, warnings and reset.
+     */
+    public function test_houserules(): void {
+        $scene = self::valid_scene();
+        $scene['characters'] = [[
+            'id' => 'c-guard', 'name' => 'Guard', 'look' => ['costume' => 'security'],
+            'place' => ['position' => [0, 0, 5], 'yaw' => 180], 'routine' => ['kind' => 'stand'],
+            'dialogue' => ['start' => 'a', 'lines' => ['a' => ['text' => 'This way, please.']]],
+        ]];
+        $rule = [
+            'id' => 'hr-security', 'name' => 'Go through security', 'zone' => 'z-1',
+            'until' => [['ending' => 'c-guard-ok'], ['object' => 'h-1'], ['objective' => 'v-1'],
+                ['cleared' => 'roleplay:checkin:a']],
+            'enforcers' => ['c-guard'], 'roles' => ['roleplay:checkin:a'], 'strikes' => 3,
+            'warnings' => ['Stop!', 'Last warning.'],
+            'reset' => ['show' => 'cutscene', 'cutscene' => 'airport-thrown-out', 'landing' => 'spawn-main',
+                'line' => 'Oh, maybe we should try that again.'],
+        ];
+        $scene['houserules'] = [$rule];
+        $this->assertSame([], scene_validator::validate($scene));
+        // The fade, no landing (the room's start) and an empty line are fine too.
+        $scene['houserules'] = [array_merge($rule, ['reset' => ['show' => 'fade', 'line' => '']])];
+        $this->assertSame([], scene_validator::validate($scene));
+
+        $broken = [
+            'a zone the room lacks' => ['zone' => 'z-9'],
+            'an id of digits' => ['id' => '123'],
+            'no name' => ['name' => ' '],
+            'two conditions in one' => ['until' => [['ending' => 'a', 'object' => 'b']]],
+            'an unknown condition' => ['until' => [['visited' => 'z-1']]],
+            'a role place that is not one' => ['until' => [['cleared' => 'seat:chair']]],
+            'an enforcer the room lacks' => ['enforcers' => ['c-nobody']],
+            'a bad role' => ['roles' => ['roleplay:Check In:c']],
+            'no strikes' => ['strikes' => 0],
+            'too many strikes' => ['strikes' => 6],
+            'strikes as text' => ['strikes' => '3'],
+            'a warning not text' => ['warnings' => [3]],
+            'too many warnings' => ['warnings' => ['a', 'b', 'c', 'd', 'e', 'f']],
+            'an unknown show' => ['reset' => ['show' => 'explode']],
+            'a cut scene without its name' => ['reset' => ['show' => 'cutscene']],
+            'a bad cut scene name' => ['reset' => ['show' => 'cutscene', 'cutscene' => 'Airport Thrown Out']],
+            'a landing the room lacks' => ['reset' => ['landing' => 'spawn-nowhere']],
+        ];
+        foreach ($broken as $case => $change) {
+            $scene['houserules'] = [array_merge($rule, $change)];
+            $this->assertNotEmpty(scene_validator::validate($scene), $case);
+        }
+        $scene['houserules'] = [$rule, $rule];
+        $this->assertNotEmpty(scene_validator::validate($scene), 'a repeated id');
+        $many = [];
+        for ($n = 0; $n <= scene_validator::MAX_HOUSERULES; $n++) {
+            $many[] = array_merge($rule, ['id' => 'hr-' . $n]);
+        }
+        $scene['houserules'] = $many;
+        $this->assertNotEmpty(scene_validator::validate($scene), 'too many rules');
+    }
+
+    /**
      * An unknown kind is reported as reserved or unknown.
      */
     public function test_unknown_kind_message(): void {

@@ -59,7 +59,8 @@ const textOf = (value) => (typeof value === 'string' ? value.trim() : '');
  * The spots of a room's role-play entries.
  *
  * @param {Array} entries The roleplay entries (anything else gives none).
- * @returns {Object[]} [{x, y, z, role: {name, prompt}|null, key}]
+ * @returns {Object[]} [{x, y, z, role: {name, prompt}|null, key, spot ("roleplay:<pair name>:<side>", the id a house rule
+ *     names)}]
  */
 export const spotsOf = (entries) => {
     const spots = [];
@@ -82,6 +83,7 @@ export const spotsOf = (entries) => {
                 z: num(p[2], 0),
                 role: name ? {name: name, prompt: role ? textOf(role.prompt) : ''} : null,
                 key: `${index}-${side}`,
+                spot: `roleplay:${textOf(entry.name)}:${side}`,
             });
         });
     });
@@ -92,7 +94,8 @@ export const spotsOf = (entries) => {
  * Create the role-play layer of a 3D stage.
  *
  * @param {HTMLElement} root The viewer root (holding the vrroom-rolebadge and vrroom-rolecard regions).
- * @returns {Object} {setRoom(parent, ...environments), update(position), setCompact(on), isOpen(), hide(), dispose()}
+ * @returns {Object} {setRoom(parent, ...environments), update(position), setCompact(on), isOpen(), hide(), spotHere(),
+ *     spotAt(position), dispose()}
  */
 export const createRolePlay = (root) => {
     const badge = region(root, 'vrroom-rolebadge');
@@ -251,6 +254,32 @@ export const createRolePlay = (root) => {
                 closedkey = null;
             }
             show(best);
+        },
+
+        /**
+         * The role-play place the student stands at (its role shows), or ''.
+         *
+         * @returns {string} "roleplay:<pair name>:<side>"
+         */
+        spotHere() {
+            return shown && shown.spot ? shown.spot : '';
+        },
+
+        /**
+         * The role-play place someone stands at (within NEAR of it on the floor), or '' (a room position).
+         *
+         * @param {number[]} position [x, y, z] in world space.
+         * @returns {string} "roleplay:<pair name>:<side>"
+         */
+        spotAt(position) {
+            if (!spots.length || !parent || !Array.isArray(position)) {
+                return '';
+            }
+            const at = new THREE.Vector3(num(position[0], 0), num(position[1], 0), num(position[2], 0));
+            parent.worldToLocal(at);
+            const near = spots.find((spot) => Math.abs(at.y - spot.y) <= NEAR_HEIGHT
+                && Math.hypot(at.x - spot.x, at.z - spot.z) <= NEAR);
+            return near ? near.spot : '';
         },
 
         /**

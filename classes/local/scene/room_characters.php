@@ -82,6 +82,23 @@ final class room_characters {
                         ]],
                     ]],
                 ],
+                // The second guard, just past the scanner (the room's spot guard_2): with the officer, enforces the
+                // airport's house rule (room_houserules).
+                [
+                    'id' => 'c-airport-guard-2',
+                    'name' => 'npc_airport_guard2_name',
+                    'look' => ['avatar' => ['schema' => 'vrroom-avatar/1', 'outfit' => 'security', 'face' => 'drawn',
+                        'hands' => 'cartoon', 'handcolor' => 'skin', 'body' => 'broad', 'skin' => 'dark', 'hair' => 'short',
+                        'haircolor' => 'black', 'eyes' => 'round', 'brows' => 'thick', 'nose' => 'round', 'color' => 'indigo',
+                        'accent' => 'white', 'hat' => 'none']],
+                    'place' => ['position' => [2.5, 0, 2.9], 'yaw' => 180],
+                    'routine' => ['kind' => 'stand'],
+                    'dialogue' => ['start' => 'a', 'lines' => [
+                        'a' => ['text' => 'npc_airport_guard2_a', 'gesture' => 'point', 'replies' => [
+                            ['text' => 'npc_airport_guard2_a_r1', 'end' => 'Pointed_to_scanner'],
+                        ]],
+                    ]],
+                ],
             ],
         ];
     }

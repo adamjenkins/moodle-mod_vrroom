@@ -1,0 +1,261 @@
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+/**
+ * House rules in the built-in viewer: a zone a visitor must not walk into until something has happened (talked to the
+ * security officer, put on a helmet), with warnings and then a reset (dev-docs mavr PLAN-airport-guards-and-orrery
+ * §7).
+ *
+ * A scene's houserules ({id, name, zone, until, enforcers, roles, strikes, warnings, reset}; scene_validator) work so:
+ * walking into the rule's zone while it is not cleared is a strike (one per entry; a strike within DEBOUNCE_MS of the
+ * last does not count, so stepping on the line is one strike). Before the last strike the visitor is warned (by the
+ * nearest of the rule's enforcers in their speech bubble, else by a notice) and stepped back to where they were just
+ * before, turned away from the zone, with a short fade. The last strike is the reset: the room starts again within the
+ * same attempt (graph.js restart()), shown as a fade or as the rule's cut scene, and the visitor lands on the rule's
+ * landing start point (else the room's start).
+ *
+ * Strikes, clearances and resets are events on the rule (xAPI object type rule: entered = a strike, interacted =
+ * cleared by someone playing an enforcer's role, reset), so the server counts the same and a reload keeps them. A rule
+ * is cleared, until the next reset, by any one of its until conditions: an ending of a conversation or a thing used
+ * ({ending} or {object}: an interacted object event), a task done ({objective}), or a person in the role-play spot named
+ * by {cleared} letting the visitor through.
+ *
+ * Dependency-free so that node --test loads it.
+ *
+ * @module     vrroomruntime_builtin/houserules
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+/** A strike within this many milliseconds of the last one of the same rule does not count. */
+export const DEBOUNCE_MS = 3000;
+
+/** Strikes of a rule that does not say (scene_validator::DEFAULT_STRIKES). */
+export const DEFAULT_STRIKES = 3;
+
+/**
+ * A scene's house rules, with the defaults filled in.
+ *
+ * @param {Object} doc The scene.
+ * @returns {Object[]} [{id, name, zone, until, enforcers, roles, strikes, warnings, reset: {show, landing, cutscene,
+ *     line}}]
+ */
+export const rulesOf = (doc) => (doc && Array.isArray(doc.houserules) ? doc.houserules : [])
+    .filter((r) => r && typeof r.id === 'string' && typeof r.zone === 'string')
+    .map((r) => {
+        const reset = r.reset && typeof r.reset === 'object' ? r.reset : {};
+        return {
+            id: r.id,
+            name: String(r.name || ''),
+            zone: r.zone,
+            until: Array.isArray(r.until) ? r.until : [],
+            enforcers: Array.isArray(r.enforcers) ? r.enforcers.map(String) : [],
+            roles: Array.isArray(r.roles) ? r.roles.map(String) : [],
+            strikes: Number.isInteger(r.strikes) && r.strikes >= 1 && r.strikes <= 5 ? r.strikes : DEFAULT_STRIKES,
+            warnings: Array.isArray(r.warnings) ? r.warnings.map(String) : [],
+            reset: {
+                show: reset.show === 'cutscene' ? 'cutscene' : 'fade',
+                landing: typeof reset.landing === 'string' ? reset.landing : '',
+                cutscene: typeof reset.cutscene === 'string' ? reset.cutscene : '',
+                line: typeof reset.line === 'string' ? reset.line : '',
+            },
+        };
+    });
+
+/**
+ * Where a rule stands after some events: its strikes since the last reset and whether it is cleared.
+ *
+ * Any rule's reset starts every rule again (the room starts again), as in graph.js.
+ *
+ * @param {Object} rule A rule of rulesOf().
+ * @param {Object[]} events The attempt's events in order ({verb, type, id}).
+ * @param {Set<string>} completed Ids of the objectives completed now.
+ * @returns {{strikes: number, cleared: boolean, resets: number}}
+ */
+export const ruleStatus = (rule, events, completed) => {
+    let strikes = 0;
+    let resets = 0;
+    let cleared = false;
+    let used = new Set();
+    (Array.isArray(events) ? events : []).forEach((e) => {
+        if (!e) {
+            return;
+        }
+        if (e.type === 'rule' && e.verb === 'reset') {
+            strikes = 0;
+            cleared = false;
+            used = new Set();
+            if (e.id === rule.id) {
+                resets++;
+            }
+        } else if (e.type === 'rule' && e.id === rule.id && e.verb === 'entered' && !cleared) {
+            strikes++;
+        } else if (e.type === 'rule' && e.id === rule.id && e.verb === 'interacted') {
+            cleared = true;
+        } else if (e.type === 'object' && e.verb === 'interacted') {
+            used.add(e.id);
+        }
+    });
+    const done = completed instanceof Set ? completed : new Set();
+    const met = rule.until.some((c) => c && ((typeof c.ending === 'string' && used.has(c.ending))
+        || (typeof c.object === 'string' && used.has(c.object))
+        || (typeof c.objective === 'string' && done.has(c.objective))));
+    return {strikes: strikes, cleared: cleared || met, resets: resets};
+};
+
+/**
+ * What the next strike of a rule brings.
+ *
+ * @param {Object} rule A rule of rulesOf().
+ * @param {{strikes: number}} status Its ruleStatus().
+ * @returns {{number: number, reset: boolean, warning: string}} warning '' = the viewer's own words
+ */
+export const nextStrike = (rule, status) => {
+    const number = status.strikes + 1;
+    return {number: number, reset: number >= rule.strikes, warning: rule.warnings[status.strikes] || ''};
+};
+
+/**
+ * Where a visitor is stepped back to: where they last stood outside the zone, turned to face away from it.
+ *
+ * Yaw as the controls take it: 0 looks along -z, forward is (-sin yaw, -cos yaw), in degrees.
+ *
+ * @param {Object} zone The zone ({center, size}).
+ * @param {number[]} last Where the visitor last stood outside it [x, y, z].
+ * @returns {{position: number[], yaw: number}}
+ */
+export const stepBack = (zone, last) => {
+    const c = Array.isArray(zone.center) ? zone.center : [0, 0, 0];
+    let dx = last[0] - c[0];
+    let dz = last[2] - c[2];
+    if (Math.hypot(dx, dz) < 1e-6) {
+        dz = 1;
+        dx = 0;
+    }
+    const yaw = Math.atan2(-dx, -dz) * 180 / Math.PI;
+    return {position: last.slice(0, 3), yaw: Math.round(yaw * 10) / 10};
+};
+
+/**
+ * The enforcer who says a warning: the nearest of the rule's enforcers the room has.
+ *
+ * @param {Object} rule A rule of rulesOf().
+ * @param {Function} placeOf Character id → [x, y, z] or null.
+ * @param {number[]} p Where the visitor is.
+ * @returns {string} a character id, or '' when none is in the room
+ */
+export const nearestEnforcer = (rule, placeOf, p) => {
+    let best = '';
+    let bestd = Infinity;
+    rule.enforcers.forEach((id) => {
+        const at = placeOf(id);
+        if (!at) {
+            return;
+        }
+        const d = Math.hypot(at[0] - p[0], at[2] - p[2]);
+        if (d < bestd) {
+            best = id;
+            bestd = d;
+        }
+    });
+    return best;
+};
+
+/**
+ * The house rules of the room a visitor is in.
+ *
+ * @param {Object} env What the viewer gives: rules() (the current room's rulesOf()), events() (the attempt's events),
+ *     completed() (Set of completed objective ids), zone(id) (the zone or null), inside(zone, p) (whether p is in it),
+ *     feet() ([x, y, z]), record(verb, ruleid), placeOf(characterid) ([x, y, z] or null), warn(rule, text, enforcerid)
+ *     (show the warning), back(place) (step
+ *     back with a fade), reset(rule) (show the reset and land; record() of the reset is done here first), now() (ms),
+ *     busy() (true while something else moves the visitor: a jump, a cut scene).
+ * @returns {Object} {update(), entered(zoneid) → boolean (a strike happened: the visit does not count), status(ruleid)}
+ */
+export const createHouseRules = (env) => {
+    const last = new Map();
+    let outside = null;
+    const statusOf = (rule) => ruleStatus(rule, env.events(), env.completed());
+
+    return {
+        /**
+         * Each frame: remember where the visitor last stood outside every rule's zone.
+         */
+        update() {
+            const rules = env.rules();
+            if (!rules.length || env.busy()) {
+                return;
+            }
+            const p = env.feet();
+            if (!p) {
+                return;
+            }
+            const inany = rules.some((rule) => {
+                const zone = env.zone(rule.zone);
+                return zone && env.inside(zone, p);
+            });
+            if (!inany) {
+                outside = p.slice(0, 3);
+            }
+        },
+
+        /**
+         * The visitor walked into a zone: a strike for each rule of that zone not cleared.
+         *
+         * @param {string} zoneid The zone.
+         * @returns {boolean} true when a rule took it (the walk-in is not a visit)
+         */
+        entered(zoneid) {
+            const rule = env.rules().find((r) => r.zone === zoneid && !statusOf(r).cleared);
+            if (!rule) {
+                return false;
+            }
+            const now = env.now();
+            const zone = env.zone(rule.zone);
+            if (now - (last.get(rule.id) || -Infinity) < DEBOUNCE_MS) {
+                // The same step on the line: no new strike, but the visitor still goes back.
+                if (zone && outside) {
+                    env.back(stepBack(zone, outside));
+                }
+                return true;
+            }
+            last.set(rule.id, now);
+            const strike = nextStrike(rule, statusOf(rule));
+            env.record('entered', rule.id);
+            if (strike.reset) {
+                env.record('reset', rule.id);
+                env.reset(rule);
+                return true;
+            }
+            const p = env.feet() || [0, 0, 0];
+            env.warn(rule, strike.warning, nearestEnforcer(rule, env.placeOf || (() => null), p));
+            if (zone && outside) {
+                env.back(stepBack(zone, outside));
+            }
+            return true;
+        },
+
+        /**
+         * A rule's status now.
+         *
+         * @param {string} ruleid The rule.
+         * @returns {Object|null} ruleStatus(), or null for a rule this room has not
+         */
+        status(ruleid) {
+            const rule = env.rules().find((r) => r.id === ruleid);
+            return rule ? statusOf(rule) : null;
+        },
+    };
+};

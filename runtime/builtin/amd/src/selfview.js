@@ -70,7 +70,7 @@ const DANCER_DISTANCE = 3;
  *     [{key, object}] what the visitor holds (the own avatar's hands reach for it: setHeldObjects, VR Avatar's),
  *     avatars() → the live avatar layer or null (it chooses the own avatar's glances: watchSelf, VR Avatar's)}
  * @returns {Object} {active(), camera(), setSeated(seated), toggle(), dance(name), stopDance(), moves(), dancing(),
- *     update(nowms), dispose()}
+ *     lend(), giveBack(), update(nowms), dispose()}
  */
 export const createSelfView = (THREE, env) => {
     const view = new THREE.PerspectiveCamera(env.camera.fov, env.camera.aspect, env.camera.near, env.camera.far);
@@ -90,6 +90,8 @@ export const createSelfView = (THREE, env) => {
     let flew = null;
     // What the own avatar was last told it holds: [{key, object}] (null: not told yet).
     let toldheld = null;
+    // The own avatar is lent to a cut scene (cutscene.js), which places, poses and updates it.
+    let lent = false;
 
     const setButton = () => {
         // The outside view hides the reticle (it would sit on the back of one's own head).
@@ -133,7 +135,7 @@ export const createSelfView = (THREE, env) => {
      * dance, or the list of standing moves, starts from a fresh one and not from one still in the chair.
      */
     const unseat = () => {
-        if (!seated && satdown && avatar && !on) {
+        if (!seated && satdown && avatar && !on && !lent) {
             dropAvatar();
             satdown = false;
         }
@@ -398,6 +400,38 @@ export const createSelfView = (THREE, env) => {
 
         /** End the dance shown now (and the view it turned on). */
         stopDance: () => endDance(),
+
+        /**
+         * Lend the own avatar to a cut scene: the view and any dance end, and it stands, shown, for the scene to place,
+         * pose and update (its act()s are VR Avatar's) until giveBack().
+         *
+         * @returns {Promise<Object>} the avatar (live/avatarmodel-lazy createAvatar())
+         */
+        lend() {
+            endDance();
+            stop(true);
+            unseat();
+            lent = true;
+            return ensureAvatar().then(() => {
+                if (avatar.stand) {
+                    avatar.stand();
+                }
+                tellAvatar(true);
+                avatar.group.visible = true;
+                return avatar;
+            });
+        },
+
+        /** The cut scene is over: the own avatar is hidden again, its act stopped. */
+        giveBack() {
+            lent = false;
+            if (avatar) {
+                if (typeof avatar.stopAct === 'function') {
+                    avatar.stopAct();
+                }
+                avatar.group.visible = false;
+            }
+        },
 
         /**
          * Whether the own avatar is dancing.

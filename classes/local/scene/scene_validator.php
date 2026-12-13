@@ -67,6 +67,21 @@ final class scene_validator {
     /** @var int Most patrolling characters in a room: they and the creatures (MAX_CREATURES) share the live room's 12 actors
      * (codec.js MAX_ACTORS; viewer.js drops any past the 12th). */
     public const MAX_PATROLS = 6;
+    /** @var int Fewest strikes of a house rule (1: the reset comes at once, no warning). */
+    public const MIN_STRIKES = 1;
+    /** @var int Most strikes of a house rule. */
+    public const MAX_STRIKES = 5;
+    /** @var int A house rule's strikes when it does not say. */
+    public const DEFAULT_STRIKES = 3;
+    /** @var string[] How a house rule's reset looks: a fade (the default) or a cut scene the room offers. */
+    public const RESET_SHOWS = ['fade', 'cutscene'];
+    /** @var string Pattern of a role-play spot a house rule names ("roleplay:<pair>:<side>"). */
+    public const ROLE_SPOT_PATTERN = '/^roleplay:[a-z0-9_]{1,60}:[ab]$/';
+    /** @var string Pattern of a cut scene's name. */
+    public const CUTSCENE_PATTERN = '/^[a-z0-9]+(?:-[a-z0-9]+)*$/';
+
+    /** @var int Most house rules in a room (a let-through names at most this many: live/codec.js MAX_RULES). */
+    public const MAX_HOUSERULES = 8;
     /** @var string[] Interactable kinds. */
     public const KINDS = ['hotspot', 'model', 'image', 'text', 'portal', 'grabbable', 'media', 'exhibit', 'orb'];
 
@@ -491,6 +506,15 @@ final class scene_validator {
         }
 
         self::validate_characters($scene['characters'] ?? [], $checkid, $errors);
+        if (array_key_exists('houserules', $scene)) {
+            $spawnids = [];
+            foreach ($spawns as $spawn) {
+                if (is_array($spawn) && self::is_id($spawn['id'] ?? null)) {
+                    $spawnids[$spawn['id']] = true;
+                }
+            }
+            self::validate_houserules($scene['houserules'], $scene, $zoneids, $spawnids, $checkid, $errors);
+        }
         if (array_key_exists('creatures', $scene)) {
             self::validate_creatures($scene['creatures'], $errors);
         }
@@ -749,6 +773,146 @@ final class scene_validator {
             if ($coat !== null && $coat !== 'surprise' && !in_array($coat, environment_registry::CREATURE_COATS, true)) {
                 $errors[] = "creatures[{$i}].coat must be one of " . implode(', ', environment_registry::CREATURE_COATS)
                     . ' or surprise';
+            }
+        }
+    }
+
+    /**
+     * Check a scene's house rules (dev-docs mavr PLAN-airport-guards-and-orrery-2026-12-12 §7.1): a zone of the scene a
+     * visitor must not walk into until one of `until` happened, the characters who enforce it, the role-play spots whose
+     * players may clear it, how many strikes bring the reset (MIN_STRIKES to MAX_STRIKES, default DEFAULT_STRIKES), the
+     * warnings, and the reset (a fade or a cut scene the room offers, the start point to land on, a line to say). Ids
+     * share the scene's id space.
+     *
+     * @param mixed $rules the scene's houserules
+     * @param array $scene the scene (its characters are what enforcers name)
+     * @param array $zoneids zone id => true
+     * @param array $spawnids start point id => true
+     * @param callable $checkid id checker (unique in the scene)
+     * @param string[] $errors collected errors
+     */
+    private static function validate_houserules(
+        $rules,
+        array $scene,
+        array $zoneids,
+        array $spawnids,
+        callable $checkid,
+        array &$errors
+    ): void {
+        if (!is_array($rules) || !array_is_list($rules) || count($rules) > self::MAX_HOUSERULES) {
+            $errors[] = 'houserules must be a list of at most ' . self::MAX_HOUSERULES . ' rules';
+            return;
+        }
+        $characterids = [];
+        foreach (is_array($scene['characters'] ?? null) ? $scene['characters'] : [] as $c) {
+            if (is_array($c) && self::is_id($c['id'] ?? null)) {
+                $characterids[$c['id']] = true;
+            }
+        }
+        $text = fn($v, bool $empty = false) => is_string($v) && ($empty || trim($v) !== '')
+            && \core_text::strlen($v) <= self::MAX_LINE_TEXT;
+        foreach ($rules as $i => $rule) {
+            $where = "houserules[{$i}]";
+            if (!is_array($rule) || array_is_list($rule)) {
+                $errors[] = "{$where}: not an object";
+                continue;
+            }
+            $checkid($rule['id'] ?? null, $where);
+            if (self::is_id($rule['id'] ?? null) && preg_match('/^[0-9]+$/', $rule['id'])) {
+                $errors[] = "{$where}.id must not be all digits";
+            }
+            if (!$text($rule['name'] ?? null)) {
+                $errors[] = "{$where}.name must be text";
+            }
+            if (!self::is_id($rule['zone'] ?? null) || !isset($zoneids[$rule['zone']])) {
+                $errors[] = "{$where}.zone must be a zone of the room";
+            }
+            self::check_houserule_lists($rule, $where, $characterids, $errors);
+            if (
+                array_key_exists('strikes', $rule) && (!is_int($rule['strikes'])
+                    || $rule['strikes'] < self::MIN_STRIKES || $rule['strikes'] > self::MAX_STRIKES)
+            ) {
+                $errors[] = "{$where}.strikes must be a whole number from " . self::MIN_STRIKES . ' to ' . self::MAX_STRIKES;
+            }
+            $warnings = $rule['warnings'] ?? [];
+            if (!is_array($warnings) || !array_is_list($warnings) || count($warnings) > self::MAX_STRIKES) {
+                $errors[] = "{$where}.warnings must be a list of at most " . self::MAX_STRIKES . ' texts';
+            } else {
+                foreach ($warnings as $j => $warning) {
+                    if (!$text($warning)) {
+                        $errors[] = "{$where}.warnings[{$j}] must be text";
+                    }
+                }
+            }
+            $reset = $rule['reset'] ?? [];
+            if (!is_array($reset) || ($reset !== [] && array_is_list($reset))) {
+                $errors[] = "{$where}.reset must be an object";
+                continue;
+            }
+            if (isset($reset['show']) && !in_array($reset['show'], self::RESET_SHOWS, true)) {
+                $errors[] = "{$where}.reset.show must be fade or cutscene";
+            }
+            if (isset($reset['landing']) && (!self::is_id($reset['landing']) || !isset($spawnids[$reset['landing']]))) {
+                $errors[] = "{$where}.reset.landing must be a start point of the room";
+            }
+            if (
+                isset($reset['cutscene']) && (!is_string($reset['cutscene'])
+                    || !preg_match(self::CUTSCENE_PATTERN, $reset['cutscene']))
+            ) {
+                $errors[] = "{$where}.reset.cutscene is not a cut scene name";
+            }
+            if (($reset['show'] ?? 'fade') === 'cutscene' && !isset($reset['cutscene'])) {
+                $errors[] = "{$where}.reset.cutscene names the cut scene to show";
+            }
+            if (isset($reset['line']) && !$text($reset['line'], true)) {
+                $errors[] = "{$where}.reset.line must be text";
+            }
+        }
+    }
+
+    /**
+     * Check a house rule's until, enforcers and roles lists.
+     *
+     * @param array $rule the house rule
+     * @param string $where path for messages
+     * @param array $characterids the scene's character ids => true
+     * @param string[] $errors collected errors
+     */
+    private static function check_houserule_lists(array $rule, string $where, array $characterids, array &$errors): void {
+        $until = $rule['until'] ?? [];
+        if (!is_array($until) || !array_is_list($until)) {
+            $errors[] = "{$where}.until must be a list";
+            $until = [];
+        }
+        foreach ($until as $j => $condition) {
+            $ok = is_array($condition) && count($condition) === 1 && (
+                (isset($condition['ending']) && self::is_id($condition['ending']))
+                || (isset($condition['object']) && self::is_id($condition['object']))
+                || (isset($condition['objective']) && self::is_id($condition['objective']))
+                || (isset($condition['cleared']) && is_string($condition['cleared'])
+                    && preg_match(self::ROLE_SPOT_PATTERN, $condition['cleared'])));
+            if (!$ok) {
+                $errors[] = "{$where}.until[{$j}] must be {ending}, {object}, {objective} or {cleared}";
+            }
+        }
+        $enforcers = $rule['enforcers'] ?? [];
+        if (!is_array($enforcers) || !array_is_list($enforcers)) {
+            $errors[] = "{$where}.enforcers must be a list";
+        } else {
+            foreach ($enforcers as $j => $id) {
+                if (!is_string($id) || !isset($characterids[$id])) {
+                    $errors[] = "{$where}.enforcers[{$j}] must be a character of the room";
+                }
+            }
+        }
+        $roles = $rule['roles'] ?? [];
+        if (!is_array($roles) || !array_is_list($roles)) {
+            $errors[] = "{$where}.roles must be a list";
+        } else {
+            foreach ($roles as $j => $spot) {
+                if (!is_string($spot) || !preg_match(self::ROLE_SPOT_PATTERN, $spot)) {
+                    $errors[] = "{$where}.roles[{$j}] must be a role-play spot";
+                }
             }
         }
     }

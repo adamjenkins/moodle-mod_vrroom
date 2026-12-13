@@ -83,6 +83,9 @@ final class iri_test extends \advanced_testcase {
         $this->assertSame($act . '/objective/v-1', iri::for_object(7, 'objective', null, 'v-1'));
         $this->assertSame($act . '/hint/hn-1', iri::for_object(7, 'hint', null, 'hn-1'));
         $this->assertContains('hint', iri::OBJECT_TYPES);
+        $this->assertSame($act . '/scene/s/rule/hr-1', iri::for_object(7, 'rule', 's', 'hr-1'));
+        $parsed = iri::parse($act . '/scene/s/rule/hr-1');
+        $this->assertSame(['cmid' => 7, 'type' => 'rule', 'sceneid' => 's', 'id' => 'hr-1'], $parsed);
     }
 
     /**
@@ -142,7 +145,11 @@ final class iri_test extends \advanced_testcase {
      * @return void
      */
     public function test_verbs(): void {
-        $this->assertCount(11, iri::VERBS);
+        $this->assertCount(12, iri::VERBS);
+        // A house rule's reset is the browser's to say; its strikes (entered) and let-throughs (interacted) too.
+        $this->assertSame(['rule'], iri::CLIENT_VERBS['reset']);
+        $this->assertContains('rule', iri::CLIENT_VERBS['entered']);
+        $this->assertContains('rule', iri::CLIENT_VERBS['interacted']);
         $this->assertSame('https://wisecat.net/xapi/vrroom/verbs/requested', iri::verb_iri('requested'));
         $this->assertSame('requested', iri::verb_short('https://wisecat.net/xapi/vrroom/verbs/requested'));
         foreach (iri::VERBS as $short => $verbiri) {

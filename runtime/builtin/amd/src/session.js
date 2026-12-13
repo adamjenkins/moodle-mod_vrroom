@@ -414,7 +414,8 @@ class Session {
         if (type === 'scene') {
             return plainText(scene.name);
         }
-        const list = type === 'zone' ? scene.zones : scene.interactables;
+        const lists = {zone: scene.zones, rule: scene.houserules};
+        const list = lists[type] || scene.interactables;
         const item = (Array.isArray(list) ? list : []).find((x) => x.id === id);
         return item ? plainText(item.name || '') : '';
     }

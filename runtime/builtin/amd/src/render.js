@@ -371,7 +371,7 @@ const createBloom = (THREE, renderer) => {
  * @param {Object} scene The room's THREE.Scene.
  * @param {Object} [options] Options.
  * @returns {Object} {setRoom(handle, doc), update(dt), render(scene, camera), getQuality(), setQuality(q),
- *     isLow(), bindQualityControl(select), dispose()}
+ *     isLow(), bindQualityControl(select), door(clip, how ('close', 'open', 'shut' or 'rest'), seconds), dispose()}
  */
 export const createRenderPipeline = (THREE, renderer, scene, options = {}) => {
     const isPanorama = typeof options.isPanorama === 'function' ? options.isPanorama : () => false;
@@ -625,6 +625,18 @@ export const createRenderPipeline = (THREE, renderer, scene, options = {}) => {
                 life.update(dt);
             }
             measure(dt);
+        },
+
+        /**
+         * Move one of the room's doors (its clip, the room's doors entry): createRoomLife's door().
+         *
+         * @param {string} clip The clip's name ("door:front").
+         * @param {string} how 'close', 'open', 'shut' or 'rest'.
+         * @param {number} seconds How long it takes.
+         * @returns {boolean} whether the room has that clip
+         */
+        door(clip, how, seconds) {
+            return life ? life.door(clip, how, seconds) : false;
         },
 
         /**

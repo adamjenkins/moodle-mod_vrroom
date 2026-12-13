@@ -1,0 +1,150 @@
+{
+  "name": "house_rule_reset",
+  "intent": "A house rule's reset starts the room again within the attempt: visits and their points go, the answered question keeps its answer and mark, rules fire again, and the strikes go back to zero.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "objectives": [
+      {
+        "id": "v1",
+        "type": "visit_zone",
+        "title": "Visit the hall",
+        "zone": "z1",
+        "points": 0,
+        "required": true
+      },
+      {
+        "id": "q1",
+        "type": "answer_question",
+        "title": "Answer the hall question",
+        "slot": 1,
+        "points": 2,
+        "required": true,
+        "unlock": {
+          "after": [
+            "v1"
+          ]
+        }
+      },
+      {
+        "id": "v2",
+        "type": "visit_zone",
+        "title": "Visit the gate",
+        "zone": "z2",
+        "points": 2,
+        "required": true
+      }
+    ],
+    "rules": [
+      {
+        "id": "r1",
+        "on": {
+          "on": "objective_completed",
+          "objective": "v1"
+        },
+        "actions": [
+          {
+            "do": "open_question",
+            "slot": 1
+          }
+        ]
+      }
+    ]
+  },
+  "events": [
+    {
+      "verb": "entered",
+      "type": "zone",
+      "id": "z1",
+      "scene": null,
+      "fraction": null
+    },
+    {
+      "verb": "answered",
+      "type": "question",
+      "id": "1",
+      "scene": null,
+      "fraction": 1
+    },
+    {
+      "verb": "entered",
+      "type": "zone",
+      "id": "z2",
+      "scene": null,
+      "fraction": null
+    },
+    {
+      "verb": "entered",
+      "type": "rule",
+      "id": "hr1",
+      "scene": null,
+      "fraction": null
+    },
+    {
+      "verb": "reset",
+      "type": "rule",
+      "id": "hr1",
+      "scene": null,
+      "fraction": null
+    },
+    {
+      "verb": "entered",
+      "type": "zone",
+      "id": "z1",
+      "scene": null,
+      "fraction": null
+    }
+  ],
+  "expect": {
+    "eventstatus": [
+      "applied",
+      "applied",
+      "applied",
+      "ignored",
+      "ignored",
+      "applied"
+    ],
+    "objectives": {
+      "v1": {
+        "status": "completed",
+        "earned": 0
+      },
+      "q1": {
+        "status": "completed",
+        "earned": 2
+      },
+      "v2": {
+        "status": "available",
+        "earned": 0
+      }
+    },
+    "earnedpoints": 2,
+    "maxpoints": 4,
+    "score": 0.5,
+    "requireddone": 2,
+    "requiredtotal": 3,
+    "finished": false,
+    "allrequiredcompleted": false,
+    "hidden": [],
+    "effects": [
+      {
+        "event": 0,
+        "rule": "r1",
+        "do": "open_question",
+        "target": "1"
+      },
+      {
+        "event": 5,
+        "rule": "r1",
+        "do": "open_question",
+        "target": "1"
+      }
+    ],
+    "houserules": {
+      "hr1": {
+        "strikes": 0,
+        "resets": 1,
+        "cleared": false
+      }
+    }
+  }
+}

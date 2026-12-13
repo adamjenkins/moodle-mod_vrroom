@@ -41,7 +41,7 @@ const LABELS = Object.freeze({
     follow: 'personfollow', unfollow: 'personunfollow', message: 'personmessage', moodlemessage: 'personmoodlemessage',
     invite: 'personinvite', endtalk: 'personendtalk', clear: 'personclear', normal: 'personnormal',
     mute: 'personmute', unmute: 'personunmute', report: 'personreport', silence: 'personsilence',
-    unsilence: 'personunsilence', remove: 'personremove',
+    unsilence: 'personunsilence', remove: 'personremove', letthrough: 'personletthrough',
 });
 
 /** Actions that are on/off states (aria-pressed). */

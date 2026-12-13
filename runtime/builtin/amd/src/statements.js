@@ -74,7 +74,7 @@ export const uuid = () => {
  * Build the object IRI for a statement object (contract §4.3).
  *
  * @param {string} activityiri The activity IRI (config.activityiri).
- * @param {string} type activity, scene, zone or object.
+ * @param {string} type activity, scene, zone, object or rule (a house rule).
  * @param {string|null} sceneid Scene id.
  * @param {string|null} id Object id.
  * @returns {string}
@@ -88,6 +88,8 @@ export const objectIri = (activityiri, type, sceneid, id) => {
             return `${activityiri}/scene/${enc(sceneid)}/zone/${enc(id)}`;
         case 'object':
             return `${activityiri}/scene/${enc(sceneid)}/object/${enc(id)}`;
+        case 'rule':
+            return `${activityiri}/scene/${enc(sceneid)}/rule/${enc(id)}`;
         default:
             return activityiri;
     }

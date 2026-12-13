@@ -1496,6 +1496,8 @@ final class editor_manager {
             // The room's example people (room_characters), shown until a teacher edits the people of the room.
             'characters' => \mod_vrroom\local\scene\room_characters::examples_for(['type' => 'pack', 'pack' => $def['pack'],
                 'room' => $def['room']]),
+            // The room's example house rules (room_houserules), offered as "Add this room's house rules".
+            'houserules' => \mod_vrroom\local\scene\room_houserules::examples_for($def),
             // The room's own role-play places ("Reset to the room's own places" in the editor).
             'roleplaces' => roleplaces::from_room($def['roleplay'] ?? []),
             // The room's creature templates (a teacher chooses how many cats, 0-6, and their coats).

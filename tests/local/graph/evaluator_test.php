@@ -47,13 +47,14 @@ final class evaluator_test extends \advanced_testcase {
     }
 
     /**
-     * There are exactly the 21 fixtures the contracts and the question modes name (guards against a vacuous provider).
+     * There are exactly the 23 fixtures the contracts and the question modes name (guards against a vacuous provider).
      */
     public function test_fixture_set_is_complete(): void {
         $this->resetAfterTest();
         $expected = [
             'answer_while_locked', 'collect_keys_lock', 'collect_n_of_set', 'empty_graph', 'escape_chain',
             'finish_on_all_required', 'gallery_ordered', 'hint_locked_completed', 'hint_penalty',
+            'house_rule_cleared', 'house_rule_reset',
             'interacted_zone_counts', 'locked_until_after', 'pass_fraction_retry', 'question_once_mode',
             'question_retry_mode', 'rules_show_hide', 'score_at_least',
             'sequence_strict', 'single_visit', 'unlock_action_cascade', 'visit_then_question',

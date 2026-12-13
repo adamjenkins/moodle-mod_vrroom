@@ -43,6 +43,9 @@ class report_attempt implements renderable, templatable {
     /** @var array<string, string> scene id => name, zone/interactable id => name (raw). */
     protected array $names = [];
 
+    /** @var array House rule id => the strike that brings its reset. */
+    protected array $rulestrikes = [];
+
     /** @var array<string, string> objective id => title (raw). */
     protected array $objectivetitles = [];
 
@@ -86,6 +89,7 @@ class report_attempt implements renderable, templatable {
         $this->load_names();
         $objectives = $this->export_objectives();
         $statements = $this->export_statements();
+        $houserules = $this->export_houserules();
 
         $baseurl = new \moodle_url('/mod/vrroom/report.php', ['id' => $this->cm->id]);
         $candelete = has_capability('mod/vrroom:deleteattempts', $this->context);
@@ -108,6 +112,8 @@ class report_attempt implements renderable, templatable {
             'objectives' => $objectives,
             'hasstatements' => !empty($statements),
             'statements' => $statements,
+            'hashouserules' => !empty($houserules),
+            'houserules' => $houserules,
             'clienthelp' => $output->help_icon('reportclientasserted', 'mod_vrroom'),
             'backurl' => $baseurl->out(false),
             'candelete' => $candelete,
@@ -158,18 +164,60 @@ class report_attempt implements renderable, templatable {
      */
     protected function export_statements(): array {
         $rows = [];
+        // A house rule's strikes since the last reset (any rule's reset starts every rule again, as in the evaluator).
+        $strikes = [];
         foreach (event_store::get_rows((int)$this->attempt->id) as $row) {
             $verb = (string)$row->verb;
             $type = (string)$row->objecttype;
             $client = (int)$row->clientasserted === 1;
+            $result = $this->result_text($verb, $type, $row->resultjson);
+            if ($type === 'rule' && $verb === 'reset') {
+                $strikes = [];
+            } else if ($type === 'rule' && $verb === 'entered') {
+                $id = (string)$row->objectid;
+                $strikes[$id] = ($strikes[$id] ?? 0) + 1;
+                $result = get_string('reportrulestrike', 'mod_vrroom', (object)['n' => $strikes[$id],
+                    'of' => $this->rulestrikes[$id] ?? \mod_vrroom\local\scene\scene_validator::DEFAULT_STRIKES]);
+            }
             $rows[] = [
                 'time' => userdate((int)$row->timestamp),
-                'verb' => self::label('verb_' . $verb, $verb),
+                'verb' => $type === 'rule' ? self::label('ruleverb_' . $verb, $verb) : self::label('verb_' . $verb, $verb),
                 'objecttype' => self::label('objecttype_' . $type, $type),
                 'objectname' => $this->object_name($type, $row->sceneid, $row->objectid),
-                'result' => $this->result_text($verb, $type, $row->resultjson),
+                'result' => $result,
                 'clientasserted' => $client,
                 'source' => get_string($client ? 'reportclientasserted' : 'reportserverasserted', 'mod_vrroom'),
+            ];
+        }
+        return $rows;
+    }
+
+    /**
+     * The house rules this attempt broke: each with how many warnings and resets it brought.
+     *
+     * @return array[] rows: name (HTML-safe), counts (plain text)
+     */
+    protected function export_houserules(): array {
+        $counts = [];
+        foreach (event_store::get_rows((int)$this->attempt->id) as $row) {
+            if ((string)$row->objecttype !== 'rule') {
+                continue;
+            }
+            $id = (string)$row->objectid;
+            $counts[$id] = $counts[$id] ?? ['strikes' => 0, 'resets' => 0];
+            if ((string)$row->verb === 'entered') {
+                $counts[$id]['strikes']++;
+            } else if ((string)$row->verb === 'reset') {
+                $counts[$id]['resets']++;
+            }
+        }
+        $rows = [];
+        foreach ($counts as $id => $count) {
+            $rows[] = [
+                'name' => $this->object_name('rule', null, (string)$id),
+                // Every strike but the one that brought a reset was a warning.
+                'counts' => get_string('reporthouserulecounts', 'mod_vrroom', (object)[
+                    'warnings' => max(0, $count['strikes'] - $count['resets']), 'resets' => $count['resets']]),
             ];
         }
         return $rows;
@@ -191,6 +239,11 @@ class report_attempt implements renderable, templatable {
                         $this->names[(string)$item['id']] = (string)$item['name'];
                     }
                 }
+            }
+            // House rules by their names, and the strikes each brings its reset on.
+            foreach (\mod_vrroom\local\scene\room_houserules::of($scene) as $rule) {
+                $this->names[(string)$rule['id']] = (string)($rule['name'] ?? $rule['id']);
+                $this->rulestrikes[(string)$rule['id']] = (int)$rule['strikes'];
             }
             // People, and each ending of their conversations by the name the teacher gave it ("Agent: Checked in").
             foreach (\mod_vrroom\local\scene\room_characters::of($scene) as $character) {
@@ -247,6 +300,7 @@ class report_attempt implements renderable, templatable {
                 break;
             case 'zone':
             case 'object':
+            case 'rule':
                 $raw = $this->names[(string)$objectid] ?? null;
                 break;
             case 'question':

@@ -55,6 +55,9 @@
  *       a moderator (the server's roster says so).
  * one-to-one talk (on the state channel, "onetoone1", 0.2.6) {t: 'o', do: 'invite'|'accept'|'decline'|'end', to:
  *       peer id, n}: sent to that person only.
+ * let through (on the state channel, "rule1", 0.2.8) {t: 'r', do: 'clear', to: peer id, r: [house rule ids (1..MAX_RULES)],
+ *       n}: a student at a house rule's role-play place lets that person through; sent to that person only, who takes
+ *       it only while the sender stands at such a place.
  * world (on the state channel, "world1", 0.2.6) {t: 'w', sc: scene id, n: the sender's counter (0..2^31-1)
  *       [, f: 1 the last message of a full snapshot (alone, or with its last bodies)][, aw: 1 the sender stops
  *       driving now (its tab is hidden, its headset off or its frames too slow): the others pass it over at once]
@@ -589,6 +592,25 @@ const buildTalk = (message) => (isObject(message) && message.t === 'o' && TALK_A
     && isPeerId(message.to) && intWithin(message.n, 0, 2147483647) ? {t: 'o', 'do': message.do, to: message.to, n: message.n}
     : null);
 
+/** Most house rules one let-through names (a room has at most scene_validator::MAX_HOUSERULES). */
+export const MAX_RULES = 8;
+
+/**
+ * A let-through ("rule1", 0.2.8), or null: a student at a house rule's role-play place clears those rules (r) for one
+ * person (to), with a counter (n).
+ *
+ * @param {*} message
+ * @returns {Object|null}
+ */
+const buildLetThrough = (message) => {
+    if (!isObject(message) || message.t !== 'r' || message.do !== 'clear' || !isPeerId(message.to)
+            || !intWithin(message.n, 0, 2147483647) || !Array.isArray(message.r) || !message.r.length
+            || message.r.length > MAX_RULES || !message.r.every(isItemId)) {
+        return null;
+    }
+    return {t: 'r', 'do': 'clear', to: message.to, r: message.r.slice(), n: message.n};
+};
+
 /**
  * A teacher's action on the room ("moderate1", 0.2.6), or null: what (do: a MODERATE_ACTIONS key), to whom (to: for
  * mute, unmute and remove only), where (sc and at: for bring, the teacher's room and place; sc for follow) and a
@@ -954,7 +976,7 @@ export const decode = (channel, data) => {
     if (channel === 'pose') {
         return buildPose(parsed);
     }
-    if (isObject(parsed) && (parsed.t === 'w' || parsed.t === 'm' || parsed.t === 'x' || parsed.t === 'o')) {
+    if (isObject(parsed) && ['w', 'm', 'x', 'o', 'r'].includes(parsed.t)) {
         return byteLength(data) <= (parsed.t === 'm' ? LIMITS.message : LIMITS.world) ? buildStateChannel(parsed) : null;
     }
     return byteLength(data) <= LIMITS.state ? buildState(parsed) : null;
@@ -962,7 +984,8 @@ export const decode = (channel, data) => {
 
 /**
  * Rebuild a message of the state channel by its type: a state (s), a world (w, "world1"), a message to one person (m,
- * "message1"), a teacher's action (x, "moderate1") or a one-to-one talk's message (o, "onetoone1").
+ * "message1"), a teacher's action (x, "moderate1"), a one-to-one talk's message (o, "onetoone1") or a let-through (r,
+ * "rule1").
  *
  * @param {*} message
  * @returns {Object|null}
@@ -980,6 +1003,9 @@ const buildStateChannel = (message) => {
     }
     if (type === 'o') {
         return buildTalk(message);
+    }
+    if (type === 'r') {
+        return buildLetThrough(message);
     }
     return buildState(message);
 };

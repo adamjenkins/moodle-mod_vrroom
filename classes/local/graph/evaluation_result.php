@@ -52,6 +52,8 @@ final class evaluation_result {
      * @param string[] $hidden ids of hidden interactables, sorted ascending (byte order)
      * @param array[] $effects client effects ['event' => int, 'rule' => string, 'do' => string,
      *     'target' => string], in the order they were produced
+     * @param array $houserules house rule id => ['strikes' => int (since the last reset), 'resets' => int,
+     *     'cleared' => bool], in the order the events first named them
      */
     public function __construct(
         /** @var string[] status of each input event, in input order */
@@ -76,6 +78,8 @@ final class evaluation_result {
         public readonly array $hidden,
         /** @var array[] client effects in production order */
         public readonly array $effects,
+        /** @var array house rule id => strikes (since the last reset), resets, cleared; first named first */
+        public readonly array $houserules = [],
     ) {
     }
 
@@ -97,6 +101,7 @@ final class evaluation_result {
             'allrequiredcompleted' => $this->allrequiredcompleted,
             'hidden' => array_values($this->hidden),
             'effects' => array_values($this->effects),
+            'houserules' => $this->houserules,
         ];
     }
 
