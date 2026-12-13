@@ -78,8 +78,10 @@ final class sim_test extends \advanced_testcase {
         $this->assertSame([[0.0], [1.0, 2.0], [3.0, 4.0, 5.0]], array_column($params['follow']['rows'], 'values'));
         $this->assertSame('Look from', $params['follow']['rows'][2]['title']);
         $this->assertArrayNotHasKey('rows', $params['heat']);
-        // "Now" in the play row (sim.js act('now')).
-        $this->assertSame([['id' => 'now', 'title' => 'Now', 'place' => 'time']], $described['actions']);
+        // "Now" in the play row, "Next lunar eclipse" under the controls (sim.js act()).
+        $this->assertSame([['id' => 'now', 'title' => 'Now', 'place' => 'time'],
+            ['id' => 'nexteclipse', 'title' => 'Next lunar eclipse', 'place' => 'sim']], $described['actions']);
+        $this->assertSame('Lunar eclipse', array_column($described['outputs'], 'title', 'id')['eclipse']);
         // The particles module (no choices) still describes as it did, with local false.
         $gas = registry::describe(['module' => 'particles', 'version' => 1, 'box' => null]);
         $this->assertFalse($gas['params'][0]['local']);
@@ -97,7 +99,7 @@ final class sim_test extends \advanced_testcase {
         $this->assertSame('The Sun, the Earth and the Moon', $ex['title']);
         $this->assertTrue($ex['sim']['available']);
         $outputs = ['date', 'time', 'seasonnorth', 'seasonsouth', 'distance', 'noonheight', 'daylight', 'insolation', 'sunnow',
-            'moonage'];
+            'moonage', 'eclipse'];
         $this->assertSame($outputs, array_column($ex['readouts'], 'output'));
         $this->assertSame('Season, northern hemisphere', $ex['readouts'][2]['title']);
         $this->assertSame(exhibit_view::SIM_LOOP, $ex['time']['loop']);

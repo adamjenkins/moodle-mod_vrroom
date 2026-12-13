@@ -31,7 +31,9 @@ import {PARAMS, ACCUMULATORS, YEAR_SECONDS, DAY_SECONDS, YEAR_DAYS, OBLIQUITY, A
     surfacePoint, sunHeight, subsolar, moonBasis, moonFacing, viewpointAt, spinOf, SIZES,
     POLARIS, VIEW, FOLLOW, SYNODIC_MONTH, SIDEREAL_MONTH, MONTH_SECONDS, moonAge, solarGap, lunarGap,
     ECLIPSE, TURNS_PER_DAY, JUMP_DAYS, FAST, blurAngle, shownSpin, shadowLength, CORONA, PIN_STICK, SCP, SKY_LABELS, SKY_DISTANCE, labelSide, seasonEvent, skyDirection,
-    basisQuaternion, PINLOCK, calendarYear} from '../../sim/orrery/amd/src/sim.js';
+    basisQuaternion, PINLOCK, calendarYear, moonPlace, shadowSizes, lunarEclipseAt, lunarEclipseNear, nextLunarEclipse,
+    LUNAR, act, ECLIPSE_LEAD, DATE_RANGE, deltaT} from '../../sim/orrery/amd/src/sim.js';
+import {MAX_SIM} from '../../runtime/builtin/amd/src/live/codec.js';
 
 const near = (actual, expected, within, what) => assert.ok(Math.abs(actual - expected) <= within,
     `${what}: ${actual} is not within ${within} of ${expected}`);
@@ -163,14 +165,14 @@ test('The clock: a year a minute in the year view, a turn in 20 s in the day vie
     near(accumulate([0, 0], [1, VIEW.month], MONTH_SECONDS)[0], SYNODIC_MONTH, 1e-9, 'a month a minute');
 });
 
-test('The readouts are the same for the same record, and the record fits the live codec (at most 12 numbers)', () => {
+test('The readouts are the same for the same record, and the record fits the live codec (at most 16 numbers)', () => {
     const values = [180, 0, 1, 35.7, 2];
     const a = readings([0, 0], values);
     const b = readings([0, 0], values.slice());
     assert.deepEqual(a, b);
     near(a.daylight, 14.4, 0.05, 'Tokyo on 29 June');
     assert.deepEqual(a.seasons, ['summer', 'winter']);
-    assert.ok(1 + ACCUMULATORS + PARAMS.length <= 12);
+    assert.ok(1 + ACCUMULATORS + PARAMS.length <= MAX_SIM);
 });
 
 test('The panel\'s date slider follows the running clock in the year view, and a set date starts from itself', async() => {
@@ -717,3 +719,149 @@ test('The date runs on past 1 January both ways: the year shows, and the Moon\'s
     // The shown date control: a day of the year it is in.
     assert.equal(simShown(orrery, [1, 0], v)[0], 1, '1 January 2027 shows day 1');
 });
+
+/**
+ * A moment as days after 1 January 2026 00:00 UTC.
+ *
+ * @param {number} y Year.
+ * @param {number} mo Month (1-12).
+ * @param {number} d Day.
+ * @param {string} hms 'hh:mm:ss' UTC.
+ * @returns {number}
+ */
+const utc = (y, mo, d, hms) => {
+    const [h, m, sec] = hms.split(':').map(Number);
+    return (Date.UTC(y, mo - 1, d, h, m, sec) - Date.UTC(2026, 0, 1)) / 86400000;
+};
+
+// NASA's figures, read from F. Espenak's plots (eclipse.gsfc.nasa.gov/LEplot/LEplot2001/LE2026Mar03T.pdf and
+// LE2027Feb20N.pdf, contacts in UT, Danjon's rule); the Moon's horizontal parallax at greatest eclipse from the same.
+test('The total lunar eclipse of 3 March 2026: all seven contacts within a minute and a half of NASA\'s, its magnitudes', () => {
+    const e = lunarEclipseNear(utc(2026, 3, 3, '11:33:37'));
+    assert.equal(e.kind, LUNAR.total);
+    const nasa = {P1: '08:44:22', U1: '09:50:00', U2: '11:04:26', U3: '12:02:45', U4: '13:17:10', P4: '14:22:59'};
+    Object.entries(nasa).forEach(([k, hms]) => near(e.contacts[k] * 1440, utc(2026, 3, 3, hms) * 1440, 1.5, k + ' (min)'));
+    near(e.greatest * 1440, utc(2026, 3, 3, '11:33:37') * 1440, 1.5, 'greatest (min)');
+    near(e.umbral, 1.1507, 0.01, 'umbral magnitude');
+    near(e.penumbral, 2.1838, 0.01, 'penumbral magnitude');
+    // The Moon's distance: horizontal parallax 57\' 18.7".
+    near(Math.asin(6378.14 / moonPlace(e.greatest).distance) * 180 / Math.PI * 60, 57 + 18.7 / 60, 0.05, 'parallax (arcmin)');
+    // In the umbra at greatest, red; out of it before U1; in the penumbra only between P1 and U1.
+    assert.equal(lunarEclipseAt(e.greatest).kind, LUNAR.total);
+    assert.equal(lunarEclipseAt(e.contacts.U1 - 0.01).kind, LUNAR.penumbral);
+    assert.equal(lunarEclipseAt(e.contacts.P1 - 0.01).kind, LUNAR.none);
+});
+
+test('The penumbral lunar eclipse of 20 February 2027: P1 and P4 within a minute of NASA\'s, never in the umbra', () => {
+    const e = lunarEclipseNear(utc(2027, 2, 20, '23:12:50'));
+    assert.equal(e.kind, LUNAR.penumbral);
+    near(e.contacts.P1 * 1440, utc(2027, 2, 20, '21:12:20') * 1440, 1, 'P1 (min)');
+    near(e.greatest * 1440, utc(2027, 2, 20, '23:12:50') * 1440, 1, 'greatest (min)');
+    near(e.contacts.P4 * 1440, utc(2027, 2, 21, '01:13:19') * 1440, 1, 'P4 (min)');
+    ['U1', 'U2', 'U3', 'U4'].forEach((k) => assert.equal(e.contacts[k], null, k));
+    near(e.penumbral, 0.9266, 0.01, 'penumbral magnitude');
+    near(e.umbral, -0.0569, 0.01, 'umbral magnitude');
+    near(Math.asin(6378.14 / moonPlace(e.greatest).distance) * 180 / Math.PI * 60, 60 + 21.5 / 60, 0.05, 'parallax (arcmin)');
+});
+
+test('"Next lunar eclipse" goes to an hour before the next one begins, in the day view, the Moon shown', () => {
+    const values = [1, VIEW.year, 0, 35.7, 2, 139.7, FOLLOW.rideEarth, 0, 0];
+    const first = act('nexteclipse', [0, 0], values);
+    const march = lunarEclipseNear(utc(2026, 3, 3, '11:33:37'));
+    near(dayOf(first.acc, first.values) * 86400, (march.contacts.P1 - ECLIPSE_LEAD) * 86400, 1, 'an hour before P1 (s)');
+    assert.equal(first.values[0], 62, 'the date control: 3 March');
+    assert.deepEqual([first.values[1], first.values[2]], [VIEW.day, 1]);
+    assert.deepEqual(first.values.slice(3, 9), values.slice(3, 9), 'the rest as it was');
+    // Again: the one after (the partial eclipse of 28 August 2026), not the same one.
+    const second = act('nexteclipse', first.acc, first.values);
+    const next = nextLunarEclipse(march.contacts.P4);
+    near(dayOf(second.acc, second.values), next.contacts.P1 - ECLIPSE_LEAD, 1e-6, 'the next one');
+    assert.equal(calendarYear(next.greatest).day, 240);
+    assert.equal(next.kind, LUNAR.partial);
+    // Backwards from April 2026: 3 March.
+    near(nextLunarEclipse(100, -1).greatest, march.greatest, 1e-6, 'the last one before');
+    assert.equal(act('other', [0, 0], values), null);
+    // Shadow sizes at the Moon on 3 March 2026 (NASA: umbra radius 0.6983 deg, penumbra 1.2361 deg).
+    const sizes = shadowSizes(march.greatest);
+    near(sizes.umbra * 180 / Math.PI, 0.6983, 0.002, 'umbra radius (deg)');
+    near(sizes.penumbra * 180 / Math.PI, 1.2361, 0.002, 'penumbra radius (deg)');
+});
+
+// NASA's Five Millennium Canon (F. Espenak, eclipse.gsfc.nasa.gov/LEcat5/LE1801-1900.html ... LE2101-2200.html and
+// SEcat5/SE1801-1900.html ... SE2101-2200.html, read 2026-12-13): the first lunar and the first solar eclipse of each
+// decade, [year, month, day, TD of greatest eclipse, ΔT (s), type]. Every one of the 1873 in those pages was checked
+// the same way on 2026-12-13: the greatest moment within 1.1 min of NASA's; three borderline lunar types differ (umbral
+// magnitudes within 0.006 of 0 or 1: 1856 Oct 13, 1890 Nov 26, 2155 Sep 11).
+const NASA_LUNAR = [
+    [1801, 3, 30, '05:24:05', 13, 'T+'], [1810, 3, 21, '02:54:49', 12, 'N'], [1820, 3, 29, '18:42:43', 12, 'P'],
+    [1830, 3, 9, '13:42:57', 7, 'T-'], [1840, 2, 17, '14:02:34', 5, 'P'], [1850, 1, 28, '01:06:06', 7, 'N'],
+    [1860, 2, 7, '02:29:45', 8, 'P'], [1870, 1, 17, '14:46:33', 1, 'T-'], [1880, 6, 22, '13:50:27', -5, 'T'],
+    [1890, 1, 6, '05:21:26', -6, 'N'], [1900, 6, 13, '03:27:37', -2, 'Nx'], [1910, 5, 24, '05:34:16', 11, 'T'],
+    [1920, 5, 3, '01:51:08', 21, 'T'], [1930, 4, 13, '05:58:54', 24, 'P'], [1940, 3, 23, '19:48:19', 24, 'N'],
+    [1950, 4, 2, '20:44:34', 29, 'T'], [1960, 3, 13, '08:28:21', 33, 'T-'], [1970, 2, 21, '08:30:43', 40, 'P'],
+    [1980, 3, 1, '20:46:03', 51, 'N'], [1990, 2, 9, '19:12:02', 57, 'T'], [2000, 1, 21, '04:44:34', 64, 'T'],
+    [2010, 6, 26, '11:39:34', 67, 'P'], [2020, 1, 10, '19:11:11', 72, 'N'], [2030, 6, 15, '18:34:34', 78, 'P'],
+    [2040, 5, 26, '11:46:22', 85, 'T-'], [2050, 5, 6, '22:32:02', 94, 'T'], [2060, 4, 15, '21:37:04', 114, 'N'],
+    [2070, 4, 25, '09:21:24', 135, 'Nx'], [2080, 4, 4, '11:23:38', 157, 'T'], [2090, 3, 15, '23:48:31', 180, 'T'],
+    [2100, 2, 24, '15:05:11', 203, 'N'], [2110, 3, 6, '13:37:20', 227, 'N'], [2120, 2, 14, '15:17:20', 251, 'T'],
+    [2130, 1, 24, '09:10:19', 276, 'P'], [2140, 1, 4, '09:55:16', 302, 'N'], [2150, 1, 13, '08:31:35', 328, 'P'],
+    [2160, 6, 18, '19:10:10', 350, 'P'], [2170, 5, 30, '00:55:17', 372, 'T+'], [2180, 5, 9, '16:05:58', 395, 'P'],
+    [2190, 4, 20, '08:03:22', 418, 'N'], [2200, 4, 30, '04:44:34', 442, 'P']];
+const NASA_SOLAR = [
+    [1801, 3, 14, '15:45:35', 13, 'P'], [1810, 4, 4, '01:41:19', 12, 'A'], [1820, 3, 14, '13:37:15', 12, 'T'],
+    [1830, 2, 23, '05:04:13', 7, 'P'], [1840, 3, 4, '03:58:22', 5, 'A'], [1850, 2, 12, '06:29:37', 7, 'A'],
+    [1860, 1, 23, '00:27:31', 8, 'A'], [1870, 1, 31, '15:26:25', 1, 'P'], [1880, 1, 11, '22:34:25', -5, 'T'],
+    [1890, 6, 17, '09:55:05', -6, 'A'], [1900, 5, 28, '14:53:56', -2, 'T'], [1910, 5, 9, '05:42:13', 11, 'T'],
+    [1920, 5, 18, '06:14:55', 21, 'P'], [1930, 4, 28, '19:03:34', 24, 'H'], [1940, 4, 7, '20:21:21', 24, 'A'],
+    [1950, 3, 18, '15:32:01', 29, 'A-'], [1960, 3, 27, '07:25:07', 33, 'P'], [1970, 3, 7, '17:38:30', 40, 'T'],
+    [1980, 2, 16, '08:54:01', 51, 'T'], [1990, 1, 26, '19:31:24', 57, 'A'], [2000, 2, 5, '12:50:27', 64, 'P'],
+    [2010, 1, 15, '07:07:39', 67, 'A'], [2020, 6, 21, '06:41:15', 72, 'Am'], [2030, 6, 1, '06:29:13', 78, 'A'],
+    [2040, 5, 11, '03:43:02', 85, 'P'], [2050, 5, 20, '20:42:50', 94, 'H'], [2060, 4, 30, '10:10:00', 114, 'T'],
+    [2070, 4, 11, '02:36:09', 135, 'T'], [2080, 3, 21, '12:20:15', 157, 'P'], [2090, 3, 31, '03:38:08', 180, 'P'],
+    [2100, 3, 10, '22:28:11', 203, 'A'], [2110, 2, 18, '23:31:35', 227, 'A'], [2120, 1, 30, '11:09:56', 251, 'P'],
+    [2130, 2, 8, '12:35:23', 276, 'T'], [2140, 1, 20, '00:23:11', 302, 'A'], [2150, 6, 25, '00:17:25', 329, 'T'],
+    [2160, 6, 4, '16:58:36', 350, 'T'], [2170, 5, 16, '01:18:33', 372, 'P'], [2180, 5, 24, '14:34:28', 395, 'A'],
+    [2190, 5, 4, '10:56:30', 418, 'A'], [2200, 4, 14, '15:49:57', 442, 'T']];
+
+test('Eclipses from 1800 to 2200 fall within two minutes of NASA\'s catalogue, lunar ones of NASA\'s type', () => {
+    const ut = ([y, mo, d, td, dt]) => (Date.UTC(y, mo - 1, d, ...td.split(':').map(Number)) - dt * 1000
+        - Date.UTC(2026, 0, 1)) / 86400000;
+    const kinds = {N: LUNAR.penumbral, P: LUNAR.partial, T: LUNAR.total};
+    let worst = 0;
+    NASA_LUNAR.forEach((row) => {
+        const e = lunarEclipseNear(ut(row));
+        assert.ok(e, `${row[0]}: found`);
+        worst = Math.max(worst, Math.abs(e.greatest - ut(row)) * 1440);
+        assert.equal(e.kind, kinds[row[5][0]], `${row.slice(0, 3).join(' ')}: ${row[5]}`);
+    });
+    NASA_SOLAR.forEach((row) => {
+        // The least gap between the Sun and the Moon seen from the Earth's centre, near NASA's greatest eclipse.
+        let lo = ut(row) - 0.5;
+        let hi = ut(row) + 0.5;
+        for (let i = 0; i < 60; i++) {
+            const a = lo + (hi - lo) / 3;
+            const b = hi - (hi - lo) / 3;
+            if (solarGap(a) < solarGap(b)) {
+                hi = b;
+            } else {
+                lo = a;
+            }
+        }
+        worst = Math.max(worst, Math.abs((lo + hi) / 2 - ut(row)) * 1440);
+    });
+    assert.ok(worst < 2, `worst ${worst.toFixed(2)} min`);
+    // ΔT as NASA's catalogue gives it at the ends and now.
+    near(deltaT(ut([1801, 1, 1, '00:00:00', 0])), 13, 1, 'ΔT 1801');
+    near(deltaT(ut([2026, 3, 3, '00:00:00', 0])), 75, 1, 'ΔT 2026');
+    near(deltaT(ut([2200, 12, 1, '00:00:00', 0])), 443, 2, 'ΔT 2200');
+});
+
+test('The date stays within 1800 to 2200: played past either end it stops there', () => {
+    const values = [1, VIEW.year, 1, 35.7, 2, 139.7, FOLLOW.rideEarth, 0, 0];
+    near(dayOf([DATE_RANGE[1] + 500, 0], values), DATE_RANGE[1], 1e-9, 'the end of 2200');
+    near(dayOf([DATE_RANGE[0] - 500, 0], values), DATE_RANGE[0], 1e-9, '1 January 1800');
+    assert.equal(calendarYear(DATE_RANGE[1]).year, 2200);
+    assert.equal(calendarYear(DATE_RANGE[0]).year, 1800);
+    near(dayOf([1000, 0], values), 1000, 1e-9, 'inside: as it is');
+});
+

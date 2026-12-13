@@ -75,12 +75,12 @@ final class sim implements builtin_exhibit, module {
     }
 
     /**
-     * The panel's actions (sim.js act()): go to now, in the play row.
+     * The panel's actions (sim.js act()): go to now, in the play row; jump to the next lunar eclipse.
      *
      * @return array
      */
     public function actions(): array {
-        return [['id' => 'now', 'place' => 'time']];
+        return [['id' => 'now', 'place' => 'time'], ['id' => 'nexteclipse']];
     }
 
     /**
@@ -100,6 +100,7 @@ final class sim implements builtin_exhibit, module {
             ['id' => 'insolation', 'unit' => 'W/m²'],
             ['id' => 'sunnow', 'unit' => '°'],
             ['id' => 'moonage', 'unit' => 'days'],
+            ['id' => 'eclipse', 'unit' => ''],
         ];
     }
 

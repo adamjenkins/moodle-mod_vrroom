@@ -24,6 +24,7 @@
 
 defined('MOODLE_INTERNAL') || die();
 
+$string['action_nexteclipse'] = 'Next lunar eclipse';
 $string['action_now'] = 'Now';
 $string['choice_follow_0'] = 'Free flight';
 $string['choice_follow_1'] = 'Ride with the Earth';
@@ -47,11 +48,15 @@ $string['choice_yearspin_2'] = 'Pin at midnight';
 $string['choicerow_follow_0'] = 'Move freely';
 $string['choicerow_follow_1'] = 'Ride along (drag to look round, wheel to come closer)';
 $string['choicerow_follow_2'] = 'Look from';
-$string['exhibit_summary'] = 'The Earth goes round the Sun with its axis tilted towards Polaris, and the Moon goes round the Earth with the same face always towards it. The maps are NASA\'s, and every motion runs at its real rate: the Earth turns once in 23 h 56 min, the Moon goes round in 27.3 days, 29.5 days from new Moon to new Moon. Year view: a year a minute, the Earth spinning at its true rate (366 turns, so fast its map blurs into bands), or held with the pin at noon (or midnight) on each date. Month view: a month a minute, the Earth turning about 27 times while the Moon goes round once. Day view: one turn in 20 seconds. Follow views carry only you: ride with the Earth or the Moon (drag to look round, wheel to come closer), look from the Sun, stand at the pin (drag to look round, with the view locked to the sky, which then stands still while the ground turns, or to the Earth, turning with it), or watch the Moon from the Earth. Eclipses show on their real dates. Maps: NASA Earth Observatory (Blue Marble: Next Generation, Reto Stöckli) and NASA\'s Scientific Visualization Studio (CGI Moon Kit, LRO).';
+$string['exhibit_summary'] = 'The Earth goes round the Sun with its axis tilted towards Polaris, and the Moon goes round the Earth with the same face always towards it. The maps are NASA\'s, and every motion runs at its real rate: the Earth turns once in 23 h 56 min, the Moon goes round in 27.3 days, 29.5 days from new Moon to new Moon. Year view: a year a minute, the Earth spinning at its true rate (366 turns, so fast its map blurs into bands), or held with the pin at noon (or midnight) on each date. Month view: a month a minute, the Earth turning about 27 times while the Moon goes round once. Day view: one turn in 20 seconds. Follow views carry only you: ride with the Earth or the Moon (drag to look round, wheel to come closer), look from the Sun, stand at the pin (drag to look round, with the view locked to the sky, which then stands still while the ground turns, or to the Earth, turning with it), or watch the Moon from the Earth. Eclipses show on their real dates, the Moon dimming in the Earth\'s penumbra and turning copper-red in its umbra, and "Next lunar eclipse" goes to an hour before the next one begins; "Now" comes back to this moment. The date runs from 1800 to 2200, where every eclipse in NASA\'s catalogue falls within about a minute of NASA\'s time (the Moon and the Sun after Meeus, Astronomical Algorithms; ΔT after Espenak and Meeus). Maps: NASA Earth Observatory (Blue Marble: Next Generation, Reto Stöckli) and NASA\'s Scientific Visualization Studio (CGI Moon Kit, LRO).';
 $string['exhibit_title'] = 'The Sun, the Earth and the Moon';
 $string['label_autumn'] = 'Autumn';
 $string['label_begins'] = '{$a} begins';
 $string['label_crux'] = 'Southern Cross';
+$string['label_eclipse0'] = 'None';
+$string['label_eclipse1'] = 'Penumbral';
+$string['label_eclipse2'] = 'Partial';
+$string['label_eclipse3'] = 'Total';
 $string['label_event0'] = 'March equinox';
 $string['label_event1'] = 'June solstice';
 $string['label_event2'] = 'September equinox';
@@ -71,6 +76,7 @@ $string['label_yearnoon'] = 'Pin at noon';
 $string['output_date'] = 'Date';
 $string['output_daylight'] = 'Daylight at the pin (formula)';
 $string['output_distance'] = 'Distance from the Sun';
+$string['output_eclipse'] = 'Lunar eclipse';
 $string['output_insolation'] = 'Energy reaching the ground at the pin (day average)';
 $string['output_moonage'] = 'Moon\'s age (days since new Moon)';
 $string['output_noonheight'] = 'Sun\'s height at noon at the pin';

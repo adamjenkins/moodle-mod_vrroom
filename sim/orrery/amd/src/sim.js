@@ -261,16 +261,24 @@ export const rebase = (acc, before, after) => {
 
 /**
  * The date and time: days after 1 January 2026 00:00 UTC, running on past the year's end into the next year and
- * back past its start into the last (the date parameter is the day of 2026 it starts from; the days run in the year
- * and month views; in the day view each turn of the Earth is a sidereal day of time). The Moon, the eclipses and the
- * spin are worked from it, so they run on unbroken across 1 January.
+ * back past its start into the last, within DATE_RANGE (the date parameter is the day of the year it starts from; the
+ * days run in the year and month views; in the day view each turn of the Earth is a sidereal day of time). The Moon,
+ * the eclipses and the spin are worked from it, so they run on unbroken across 1 January.
  *
  * @param {number[]} acc The accumulators.
  * @param {number[]} values The values.
  * @returns {number}
  */
-export const dayOf = (acc, values) => clampValues(values)[0] - 1 + (Number(acc[0]) || 0)
-    + (Number(acc[1]) || 0) * SIDEREAL_DAY;
+export const dayOf = (acc, values) => Math.min(DATE_RANGE[1], Math.max(DATE_RANGE[0], clampValues(values)[0] - 1
+    + (Number(acc[0]) || 0) + (Number(acc[1]) || 0) * SIDEREAL_DAY));
+
+/**
+ * @var {number[]} The moments the date may reach (days after 1 January 2026): 1 January 1800 to the end of 2200, the
+ * years over which every lunar and solar eclipse in NASA's catalogue falls within about a minute of NASA's time
+ * (tests/js/simorrery.test.mjs); played past an end, it stays there.
+ */
+export const DATE_RANGE = [(Date.UTC(1800, 0, 1) - Date.UTC(2026, 0, 1)) / 86400000,
+    (Date.UTC(2201, 0, 1) - Date.UTC(2026, 0, 1)) / 86400000 - 1 / 86400];
 
 /**
  * The calendar year a day falls in (UTC), and the day its 1 January starts.
@@ -284,40 +292,6 @@ export const calendarYear = (d) => {
     const start = Math.round((Date.UTC(year, 0, 1) - base) / 86400000);
     return {year: year, start: start, day: Math.floor(d) - start + 1};
 };
-
-/**
- * The values and accumulators that show a moment: the date control at its day of the year (at most 365), the rest of
- * the moment in the first accumulator; everything else as it was.
- *
- * @param {number} t The moment: days after 1 January 2026 00:00 UTC.
- * @param {number[]} values The values now.
- * @returns {Object} {acc, values}
- */
-export const goTo = (t, values) => {
-    const v = clampValues(values);
-    const day = Math.min(365, calendarYear(t).day);
-    v[0] = day;
-    return {acc: [t - (day - 1), 0], values: v};
-};
-
-/**
- * The moment of a clock reading: days after 1 January 2026 00:00 UTC.
- *
- * @param {number} ms Milliseconds since 1970 (Date.now()).
- * @returns {number}
- */
-export const dayOfClock = (ms) => (ms - Date.UTC(2026, 0, 1)) / 86400000;
-
-/**
- * The panel's actions (sim.php actions()): "now" goes to this moment (the device's clock, UTC), all else as it was.
- *
- * @param {string} id The action.
- * @param {number[]} acc The accumulators now.
- * @param {number[]} values The values now.
- * @param {number} [now] The clock (ms since 1970; default Date.now()).
- * @returns {Object|null} {acc, values} to go to, or null (no such action)
- */
-export const act = (id, acc, values, now = Date.now()) => (id === 'now' ? goTo(dayOfClock(now), values) : null);
 
 /**
  * The Sun's right ascension seen from the Earth on day d (degrees, 0 to 360).
@@ -651,22 +625,25 @@ export const shown = (acc, values) => {
 };
 
 /**
- * Where the Earth is on its orbit on day d.
+ * Where the Earth is on its orbit on day d: the Sun's place seen from it by Meeus's solar theory (Astronomical
+ * Algorithms, 2nd ed., chapter 25: the mean longitude and anomaly with their secular terms, the equation of the centre,
+ * the eccentricity shrinking; on TT, deltaT(); aberration taken off), good to about 0.01° from 1950 to 2100, so the
+ * eclipses keep their times across the range the date can reach.
  *
- * @param {number} d Days after 1 January 00:00.
+ * @param {number} d Days after 1 January 2026 00:00 UTC.
  * @returns {Object} {longitude: the Sun's seen from the Earth (degrees, 0 at the March equinox), distance: in mean
  *     distances (au), declination (degrees)}
  */
 export const orbitAt = (d) => {
-    const mean = 2 * Math.PI * (d - PERIHELION_DAY) / YEAR_DAYS;
-    // Kepler's equation E − e sin E = M, by Newton's method (converges in a few steps for e = 0.0167).
-    let ecc = mean;
-    for (let i = 0; i < 8; i++) {
-        ecc -= (ecc - ECCENTRICITY * Math.sin(ecc) - mean) / (1 - ECCENTRICITY * Math.cos(ecc));
-    }
-    const nu = 2 * Math.atan2(Math.sqrt(1 + ECCENTRICITY) * Math.sin(ecc / 2), Math.sqrt(1 - ECCENTRICITY) * Math.cos(ecc / 2));
-    const longitude = (((nu / RAD + PERIHELION_LONGITUDE) % 360) + 360) % 360;
-    const distance = 1 - ECCENTRICITY * Math.cos(ecc);
+    const t = (EPOCH_DAYS + d + deltaT(d) / 86400) / 36525;
+    const l0 = 280.46646 + 36000.76983 * t + 0.0003032 * t * t;
+    const m = (357.52911 + 35999.05029 * t - 0.0001537 * t * t) * RAD;
+    const e = 0.016708634 - 0.000042037 * t - 0.0000001267 * t * t;
+    const c = (1.914602 - 0.004817 * t - 0.000014 * t * t) * Math.sin(m) + (0.019993 - 0.000101 * t) * Math.sin(2 * m)
+        + 0.000289 * Math.sin(3 * m);
+    const nu = m + c * RAD;
+    const longitude = (((l0 + c - 0.00569) % 360) + 360) % 360;
+    const distance = 1.000001018 * (1 - e * e) / (1 + e * Math.cos(nu));
     const declination = Math.asin(Math.sin(OBLIQUITY * RAD) * Math.sin(longitude * RAD)) / RAD;
     return {longitude, distance, declination};
 };
@@ -720,25 +697,140 @@ export const seasonsAt = (longitude) => {
 };
 
 /**
- * The Moon's direction from the Earth on day d, in the room's frame (mean elements and the main periodic terms).
+ * TT − UT on day d (seconds), the polynomials NASA's eclipse catalogues use (Espenak and Meeus, Five Millennium Canon,
+ * eclipse.gsfc.nasa.gov/SEcat5/deltatpoly.html): the Moon's theory runs on TT, the orrery's days on UTC. About 13 s in
+ * 1800, 29 s in 1950, 75 s in 2026, 203 s in 2100, 442 s in 2200.
  *
- * @param {number} d Days after 1 January 2026 00:00.
+ * @param {number} d Days after 1 January 2026 00:00 UTC.
+ * @returns {number} Seconds.
+ */
+export const deltaT = (d) => {
+    const y = 2026 + (d + 0.5) / 365.2425;
+    if (y < 1860) {
+        const t = y - 1800;
+        return 13.72 - 0.332447 * t + 0.0068612 * t ** 2 + 0.0041116 * t ** 3 - 0.00037436 * t ** 4
+            + 0.0000121272 * t ** 5 - 0.0000001699 * t ** 6 + 0.000000000875 * t ** 7;
+    }
+    if (y < 1900) {
+        const t = y - 1860;
+        return 7.62 + 0.5737 * t - 0.251754 * t ** 2 + 0.01680668 * t ** 3 - 0.0004473624 * t ** 4 + t ** 5 / 233174;
+    }
+    if (y < 1920) {
+        const t = y - 1900;
+        return -2.79 + 1.494119 * t - 0.0598939 * t ** 2 + 0.0061966 * t ** 3 - 0.000197 * t ** 4;
+    }
+    if (y < 1941) {
+        const t = y - 1920;
+        return 21.20 + 0.84493 * t - 0.076100 * t * t + 0.0020936 * t * t * t;
+    }
+    if (y < 1961) {
+        const t = y - 1950;
+        return 29.07 + 0.407 * t - t * t / 233 + t * t * t / 2547;
+    }
+    if (y < 1986) {
+        const t = y - 1975;
+        return 45.45 + 1.067 * t - t * t / 260 - t * t * t / 718;
+    }
+    if (y < 2005) {
+        const t = y - 2000;
+        return 63.86 + 0.3345 * t - 0.060374 * t ** 2 + 0.0017275 * t ** 3 + 0.000651814 * t ** 4 + 0.00002373599 * t ** 5;
+    }
+    if (y < 2050) {
+        const t = y - 2000;
+        return 62.92 + 0.32217 * t + 0.005589 * t * t;
+    }
+    if (y < 2150) {
+        return -20 + 32 * ((y - 1820) / 100) ** 2 - 0.5628 * (2150 - y);
+    }
+    return -20 + 32 * ((y - 1820) / 100) ** 2;
+};
+
+/**
+ * @var {number[][]} The Moon's longitude (sine) and distance (cosine) terms, Meeus, Astronomical Algorithms (2nd ed.)
+ * table 47.A, from Chapront's ELP-2000/82: [D, M, M', F, longitude (1e-6 degrees), distance (m)]; the largest 46.
+ */
+const MOON_LR = [
+    [0, 0, 1, 0, 6288774, -20905355], [2, 0, -1, 0, 1274027, -3699111], [2, 0, 0, 0, 658314, -2955968],
+    [0, 0, 2, 0, 213618, -569925], [0, 1, 0, 0, -185116, 48888], [0, 0, 0, 2, -114332, -3149],
+    [2, 0, -2, 0, 58793, 246158], [2, -1, -1, 0, 57066, -152138], [2, 0, 1, 0, 53322, -170733],
+    [2, -1, 0, 0, 45758, -204586], [0, 1, -1, 0, -40923, -129620], [1, 0, 0, 0, -34720, 108743],
+    [0, 1, 1, 0, -30383, 104755], [2, 0, 0, -2, 15327, 10321], [0, 0, 1, 2, -12528, 0],
+    [0, 0, 1, -2, 10980, 79661], [4, 0, -1, 0, 10675, -34782], [0, 0, 3, 0, 10034, -23210],
+    [4, 0, -2, 0, 8548, -21636], [2, 1, -1, 0, -7888, 24208], [2, 1, 0, 0, -6766, 30824],
+    [1, 0, -1, 0, -5163, -8379], [1, 1, 0, 0, 4987, -16675], [2, -1, 1, 0, 4036, -12831],
+    [2, 0, 2, 0, 3994, -10445], [4, 0, 0, 0, 3861, -11650], [2, 0, -3, 0, 3665, 14403],
+    [0, 1, -2, 0, -2689, -7003], [2, 0, -1, 2, -2602, 0], [2, -1, -2, 0, 2390, 10056],
+    [1, 0, 1, 0, -2348, 6322], [2, -2, 0, 0, 2236, -9884], [0, 1, 2, 0, -2120, 5751],
+    [0, 2, 0, 0, -2069, 0], [2, -2, -1, 0, 2048, -4950], [2, 0, 1, -2, -1773, 4130],
+    [2, 0, 0, 2, -1595, 0], [4, -1, -1, 0, 1215, -3958], [0, 0, 2, 2, -1110, 0],
+    [3, 0, -1, 0, -892, 3258], [2, 1, 1, 0, -810, 2616], [4, -1, -2, 0, 759, -1897],
+    [0, 2, -1, 0, -713, -2117], [2, 2, -1, 0, -700, 2354], [2, 1, -2, 0, 691, 0],
+    [2, -1, 0, -2, 596, 0], [4, 0, 1, 0, 549, -1423], [0, 0, 4, 0, 537, -1117],
+    [4, -1, 0, 0, 520, -1571], [1, 0, -2, 0, -487, -1739], [0, 0, 2, -2, -381, -4421],
+    [0, 2, 1, 0, -323, 1165], [2, 0, -1, -2, 0, 8752],
+];
+
+/** @var {number[][]} The Moon's latitude terms, Meeus table 47.B: [D, M, M', F, latitude (1e-6 degrees)]; the largest 30. */
+const MOON_B = [
+    [0, 0, 0, 1, 5128122], [0, 0, 1, 1, 280602], [0, 0, 1, -1, 277693], [2, 0, 0, -1, 173237],
+    [2, 0, -1, 1, 55413], [2, 0, -1, -1, 46271], [2, 0, 0, 1, 32573], [0, 0, 2, 1, 17198],
+    [2, 0, 1, -1, 9266], [0, 0, 2, -1, 8822], [2, -1, 0, -1, 8216], [2, 0, -2, -1, 4324],
+    [2, 0, 1, 1, 4200], [2, 1, 0, -1, -3359], [2, -1, -1, 1, 2463], [2, -1, 0, 1, 2211],
+    [2, -1, -1, -1, 2065], [0, 1, -1, -1, -1870], [4, 0, -1, -1, 1828], [0, 1, 0, 1, -1794],
+    [0, 0, 0, 3, -1749], [0, 1, -1, 1, -1565], [1, 0, 0, 1, -1491], [0, 1, 1, 1, -1475],
+    [0, 1, 1, -1, -1410], [0, 1, 0, -1, -1344], [1, 0, 0, -1, -1335], [0, 0, 3, 1, 1107],
+    [4, 0, 0, -1, 1021], [4, 0, -1, 1, 833],
+];
+
+/**
+ * The Moon's place on day d: its ecliptic longitude and latitude (of date) and its distance from the Earth's centre,
+ * from the main terms of ELP-2000/82 as Meeus gives them (chapter 47): good to about 10″ and a few tens of km, so the
+ * eclipses' contacts fall within a minute or two of NASA's.
+ *
+ * @param {number} d Days after 1 January 2026 00:00 UTC.
+ * @returns {Object} {longitude, latitude (radians), distance (km)}
+ */
+export const moonPlace = (d) => {
+    const t = (EPOCH_DAYS + d + deltaT(d) / 86400) / 36525;
+    const deg = (a) => (a % 360) * RAD;
+    const lm = 218.3164477 + 481267.88123421 * t - 0.0015786 * t * t;
+    const el = deg(297.8501921 + 445267.1114034 * t - 0.0018819 * t * t);
+    const ms = deg(357.5291092 + 35999.0502909 * t - 0.0001536 * t * t);
+    const ma = deg(134.9633964 + 477198.8675055 * t + 0.0087414 * t * t);
+    const f = deg(93.2720950 + 483202.0175233 * t - 0.0036539 * t * t);
+    const ecc = 1 - 0.002516 * t - 0.0000074 * t * t;
+    let sl = 0;
+    let sr = 0;
+    MOON_LR.forEach(([a, b, c, e, l, r]) => {
+        const arg = a * el + b * ms + c * ma + e * f;
+        const k = Math.abs(b) === 1 ? ecc : (Math.abs(b) === 2 ? ecc * ecc : 1);
+        sl += l * k * Math.sin(arg);
+        sr += r * k * Math.cos(arg);
+    });
+    let sb = 0;
+    MOON_B.forEach(([a, b, c, e, l]) => {
+        const k = Math.abs(b) === 1 ? ecc : (Math.abs(b) === 2 ? ecc * ecc : 1);
+        sb += l * k * Math.sin(a * el + b * ms + c * ma + e * f);
+    });
+    // The additive terms (Venus, Jupiter, the Earth's flattening).
+    const a1 = deg(119.75 + 131.849 * t);
+    const a2 = deg(53.09 + 479264.290 * t);
+    const a3 = deg(313.45 + 481266.484 * t);
+    const lp = deg(lm);
+    sl += 3958 * Math.sin(a1) + 1962 * Math.sin(lp - f) + 318 * Math.sin(a2);
+    sb += -2235 * Math.sin(lp) + 382 * Math.sin(a3) + 175 * Math.sin(a1 - f) + 175 * Math.sin(a1 + f)
+        + 127 * Math.sin(lp - ma) - 115 * Math.sin(lp + ma);
+    return {longitude: (lm + sl / 1e6) * RAD, latitude: sb / 1e6 * RAD, distance: 385000.56 + sr / 1000};
+};
+
+/**
+ * The Moon's direction from the Earth on day d, in the room's frame (moonPlace()).
+ *
+ * @param {number} d Days after 1 January 2026 00:00 UTC.
  * @returns {number[]} A unit vector [x, y, z].
  */
 export const moonAt = (d) => {
-    const days = EPOCH_DAYS + d;
-    // Mean elements (degrees): longitude, anomaly, argument of latitude, elongation from the Sun; the Sun's anomaly.
-    const lm = 218.3165 + 13.17639648 * days;
-    const ma = (134.9634 + 13.06499295 * days) * RAD;
-    const f = (93.2721 + 13.22935024 * days) * RAD;
-    const el = (297.8502 + 12.19074912 * days) * RAD;
-    const ms = (357.5291 + 0.98560028 * days) * RAD;
-    // The main periodic terms (equation of the centre, evection, variation, annual equation; latitude), good to a few
-    // tenths of a degree, so new and full Moons fall on the right dates and eclipses where they really are.
-    const lon = (lm + 6.289 * Math.sin(ma) + 1.274 * Math.sin(2 * el - ma) + 0.658 * Math.sin(2 * el)
-        + 0.214 * Math.sin(2 * ma) - 0.186 * Math.sin(ms) - 0.114 * Math.sin(2 * f)) * RAD;
-    const lat = (5.128 * Math.sin(f) + 0.2806 * Math.sin(ma + f) + 0.2777 * Math.sin(ma - f)
-        + 0.1732 * Math.sin(2 * el - f)) * RAD;
+    const {longitude: lon, latitude: lat} = moonPlace(d);
     // Ecliptic coordinates (X to the equinox, Y to longitude 90°, Z north), then the room's (x = X, y = Z, z = −Y).
     return [Math.cos(lat) * Math.cos(lon), Math.sin(lat), -Math.cos(lat) * Math.sin(lon)];
 };
@@ -775,6 +867,176 @@ export const lunarGap = (d) => {
     const e = earthAt(orbitAt(d));
     const r = Math.hypot(...e);
     return Math.acos(clamp((m[0] * e[0] + m[1] * e[1] + m[2] * e[2]) / r, -1, 1));
+};
+
+/** @var {number} One second of arc in radians. */
+const ARCSEC = Math.PI / 180 / 3600;
+
+/**
+ * The Earth's shadow at the Moon's distance and the Moon's size, by the Danjon rule NASA's eclipse tables use (the
+ * Earth's radius 0.99834 of its equator's, the shadow enlarged by 1/85 for the air): umbra = (1 + 1/85)(0.99834 π☾ +
+ * π☉) − s☉, penumbra the same + s☉; the Moon's radius 0.272481 π☾.
+ *
+ * @param {number} d Days after 1 January 2026 00:00 UTC.
+ * @returns {Object} {umbra, penumbra, moon, parallax (the Moon's horizontal parallax), sun (the Sun's radius)}, radians
+ */
+export const shadowSizes = (d) => {
+    const parallax = Math.asin(6378.14 / moonPlace(d).distance);
+    const r = orbitAt(d).distance;
+    const sun = 959.63 * ARCSEC / r;
+    const base = (1 + 1 / 85) * (0.998340 * parallax + 8.794 * ARCSEC / r);
+    return {umbra: base - sun, penumbra: base + sun, moon: 0.272481 * parallax, parallax: parallax, sun: sun};
+};
+
+/** @var {Object} The kinds of lunar eclipse. */
+export const LUNAR = {none: 0, penumbral: 1, partial: 2, total: 3};
+
+/**
+ * A lunar eclipse at a moment: how deep the Moon is in the Earth's shadow.
+ *
+ * @param {number} d Days after 1 January 2026 00:00 UTC.
+ * @returns {Object} {kind (LUNAR), umbral and penumbral magnitudes (the share of the Moon's diameter inside the
+ *     umbra or penumbra; below 0 when outside), gap (lunarGap()), sizes (shadowSizes())}
+ */
+export const lunarEclipseAt = (d) => {
+    const sizes = shadowSizes(d);
+    const gap = lunarGap(d);
+    const umbral = (sizes.umbra + sizes.moon - gap) / (2 * sizes.moon);
+    const penumbral = (sizes.penumbra + sizes.moon - gap) / (2 * sizes.moon);
+    let kind = penumbral > 0 ? LUNAR.penumbral : LUNAR.none;
+    if (umbral > 0) {
+        kind = umbral >= 1 ? LUNAR.total : LUNAR.partial;
+    }
+    return {kind: kind, umbral: umbral, penumbral: penumbral, gap: gap, sizes: sizes};
+};
+
+/**
+ * The lunar eclipse at the full Moon nearest a day (within 0.6 days of it), if there is one: its greatest moment and
+ * its contacts (P1 the penumbra first touched, U1 the umbra, U2 totality begins, U3 ends, U4 the umbra left, P4 the
+ * penumbra; those it does not reach are null).
+ *
+ * @param {number} d Days after 1 January 2026 00:00 UTC, near a full Moon.
+ * @returns {Object|null} {greatest, kind, umbral, penumbral, contacts: {P1, U1, U2, U3, U4, P4}}
+ */
+export const lunarEclipseNear = (d) => {
+    let lo = d - 0.6;
+    let hi = d + 0.6;
+    for (let i = 0; i < 60; i++) {
+        const a = lo + (hi - lo) / 3;
+        const b = hi - (hi - lo) / 3;
+        if (lunarGap(a) < lunarGap(b)) {
+            hi = b;
+        } else {
+            lo = a;
+        }
+    }
+    const greatest = (lo + hi) / 2;
+    const at = lunarEclipseAt(greatest);
+    if (at.kind === LUNAR.none) {
+        return null;
+    }
+    const s = at.sizes;
+    // Where the gap crosses a radius, before or after the greatest moment (about 4 hours either side at most).
+    const cross = (radius, after) => {
+        if (at.gap >= radius) {
+            return null;
+        }
+        let near = greatest;
+        let far = greatest + (after ? 0.3 : -0.3);
+        for (let i = 0; i < 50; i++) {
+            const mid = (near + far) / 2;
+            if (lunarGap(mid) < radius) {
+                near = mid;
+            } else {
+                far = mid;
+            }
+        }
+        return (near + far) / 2;
+    };
+    return {greatest: greatest, kind: at.kind, umbral: at.umbral, penumbral: at.penumbral, contacts: {
+        P1: cross(s.penumbra + s.moon, false), U1: cross(s.umbra + s.moon, false), U2: cross(s.umbra - s.moon, false),
+        U3: cross(s.umbra - s.moon, true), U4: cross(s.umbra + s.moon, true), P4: cross(s.penumbra + s.moon, true)}};
+};
+
+/**
+ * The next lunar eclipse whose penumbra is first touched after a day (or, way −1, the last before it).
+ *
+ * @param {number} d Days after 1 January 2026 00:00 UTC.
+ * @param {number} [way] 1 forwards (default), −1 backwards.
+ * @returns {Object|null} lunarEclipseNear()'s, or null within three years
+ */
+export const nextLunarEclipse = (d, way = 1) => {
+    // Step half a day at a time to each full Moon (where the gap from the shadow's centre is least), and look there.
+    const step = 0.5 * (way < 0 ? -1 : 1);
+    let before = lunarGap(d);
+    let here = lunarGap(d + step);
+    for (let t = d + step; Math.abs(t - d) < 1100; t += step) {
+        const after = lunarGap(t + step);
+        if (here <= before && here <= after && here < 0.05) {
+            const e = lunarEclipseNear(t);
+            if (e && (way < 0 ? e.contacts.P1 < d : e.contacts.P1 > d)) {
+                return e;
+            }
+        }
+        before = here;
+        here = after;
+    }
+    return null;
+};
+
+/**
+ * The values and accumulators that show a moment: the date control at its day of the year (at most 365), the rest of
+ * the moment in the first accumulator; everything else as it was.
+ *
+ * @param {number} t The moment: days after 1 January 2026 00:00 UTC.
+ * @param {number[]} values The values now.
+ * @returns {Object} {acc, values}
+ */
+export const goTo = (t, values) => {
+    const v = clampValues(values);
+    const day = Math.min(365, calendarYear(t).day);
+    v[0] = day;
+    return {acc: [t - (day - 1), 0], values: v};
+};
+
+/**
+ * The moment of a clock reading: days after 1 January 2026 00:00 UTC.
+ *
+ * @param {number} ms Milliseconds since 1970 (Date.now()).
+ * @returns {number}
+ */
+export const dayOfClock = (ms) => (ms - Date.UTC(2026, 0, 1)) / 86400000;
+
+/** @var {number} How long before a lunar eclipse's first contact (P1) "Next lunar eclipse" goes to (days: an hour). */
+export const ECLIPSE_LEAD = 1 / 24;
+
+/**
+ * The panel's actions (sim.php actions()): "now" goes to this moment (the device's clock, UTC), all else as it
+ * was; "nexteclipse" goes to an hour before the next lunar eclipse begins, in the
+ * day view (its six hours then pass in half a minute at 1×), with the Moon shown.
+ *
+ * @param {string} id The action.
+ * @param {number[]} acc The accumulators now.
+ * @param {number[]} values The values now.
+ * @param {number} [now] The clock (ms since 1970; default Date.now()).
+ * @returns {Object|null} {acc, values} to go to, or null (no such action, or no eclipse within three years)
+ */
+export const act = (id, acc, values, now = Date.now()) => {
+    if (id === 'now') {
+        return goTo(dayOfClock(now), values);
+    }
+    if (id !== 'nexteclipse') {
+        return null;
+    }
+    const d = dayOf(acc, values);
+    const e = nextLunarEclipse(d + ECLIPSE_LEAD + 0.01);
+    if (!e) {
+        return null;
+    }
+    const to = goTo(e.contacts.P1 - ECLIPSE_LEAD, values);
+    to.values[1] = VIEW.day;
+    to.values[2] = 1;
+    return to;
 };
 
 /**
@@ -1028,6 +1290,7 @@ uniform float uTop;
 uniform float uEclipse;
 uniform vec3 uMoonDir;
 uniform vec3 uSunDir;
+uniform vec3 uShadow;
 uniform float uBlur;
 varying vec3 vNormalW;
 varying vec2 vUv;
@@ -1084,12 +1347,17 @@ void main() {
         vec3 off = (md - dot(md, sd) * sd) - 0.016592 * (p - dot(p, sd) * sd);
         colour *= 1.0 - 0.93 * pow(clamp(1.0 - length(off) / 0.0094, 0.0, 1.0), 1.3);
     } else if (uEclipse > 1.5 && dot(md, sd) < 0.0) {
+        // g: how far this point of the Moon is from the shadow's axis, seen from the Earth's centre (uShadow: the
+        // umbra's and the penumbra's radii and the Moon's, true angles of the moment, sim.js shadowSizes()). The
+        // penumbra dims the Moon more and more towards the umbra; the umbra's edge is a sharp curve across it (part of
+        // a circle three times the Moon's size); inside, the Moon is copper-red, darkest towards the shadow's centre.
         vec3 anti = -sd;
         vec3 p = n - dot(n, md) * md;
-        float g = length((md - dot(md, anti) * anti) + 0.0045 * (p - dot(p, anti) * anti));
-        float umbra = 1.0 - smoothstep(0.0125, 0.0133, g);
-        float pen = 1.0 - smoothstep(0.0129, 0.0222, g);
-        colour = mix(colour * (1.0 - 0.45 * pen), colour * vec3(0.42, 0.14, 0.07), umbra * 0.92);
+        float g = length((md - dot(md, anti) * anti) + uShadow.z * (p - dot(p, anti) * anti));
+        float umbra = 1.0 - smoothstep(uShadow.x - 0.00022, uShadow.x + 0.00022, g);
+        float depth = clamp((uShadow.y - g) / (uShadow.y - uShadow.x), 0.0, 1.0);
+        vec3 copper = vec3(0.55, 0.19, 0.08) * (0.45 + 0.55 * clamp(g / uShadow.x, 0.0, 1.0));
+        colour = mix(colour * (1.0 - 0.8 * depth * depth), colour * copper, umbra);
     }
     if (uGrid > 0.5) {
         float deg = lat * 57.2957795;
@@ -1202,7 +1470,7 @@ export const create = (THREE, options) => {
         uAxis: {value: new THREE.Vector3(...AXIS)}, uBase: {value: new THREE.Color(base)}, uMode: {value: 0},
         uGrid: {value: grid}, uDecl: {value: 0}, uDist: {value: 1}, uPin: {value: PIN[0]}, uTop: {value: HEAT_TOP},
         uEclipse: {value: grid ? 1 : 2}, uBlur: {value: 0}, uMoonDir: {value: new THREE.Vector3(1, 0, 0)},
-        uSunDir: {value: new THREE.Vector3(-1, 0, 0)}});
+        uSunDir: {value: new THREE.Vector3(-1, 0, 0)}, uShadow: {value: new THREE.Vector3(0.0125, 0.0222, 0.0045)}});
     const mapOnto = (material, file) => {
         if (typeof document === 'undefined') {
             return;
@@ -1514,7 +1782,7 @@ export const create = (THREE, options) => {
         polarisnote: 'The North Star: the Earth\'s axis points here', scp: 'South Celestial Pole',
         scpnote: 'The Earth\'s axis points here', crux: 'Southern Cross', pointers: 'The Pointers',
         event0: 'March equinox', event1: 'June solstice', event2: 'September equinox', event3: 'December solstice',
-        begins: '{$a} begins'},
+        begins: '{$a} begins', eclipse0: 'None', eclipse1: 'Penumbral', eclipse2: 'Partial', eclipse3: 'Total'},
     options.strings || {});
     drawPolaris();
     drawSouthern();
@@ -1538,7 +1806,8 @@ export const create = (THREE, options) => {
     // The words in the user's language, when the page has Moodle's string loader (not in the node tests).
     if (!options.strings && typeof window !== 'undefined' && typeof window.require === 'function') {
         const keys = ['spring', 'summer', 'autumn', 'winter', 'north', 'south', 'yearnoon', 'yearmidnight', 'polaris',
-            'polarisnote', 'scp', 'scpnote', 'crux', 'pointers', 'event0', 'event1', 'event2', 'event3', 'begins'];
+            'polarisnote', 'scp', 'scpnote', 'crux', 'pointers', 'event0', 'event1', 'event2', 'event3', 'begins', 'eclipse0',
+            'eclipse1', 'eclipse2', 'eclipse3'];
         window.require(['core/str'], (str) => {
             str.getStrings(keys.map((key) => ({key: `label_${key}`, component: 'vrroomsim_orrery'}))).then((list) => {
                 const more = {};
@@ -1747,10 +2016,12 @@ export const create = (THREE, options) => {
             const m = moonAt(d);
             // The eclipses' directions, from the Earth's centre, in the world.
             const moonDir = new THREE.Vector3(...m).transformDirection(holder.matrixWorld);
+            const shadowNow = shadowSizes(d);
             [earthMaterial, moonMaterial].forEach((material) => {
                 material.uniforms.uMoonDir.value.copy(moonDir);
                 material.uniforms.uSunDir.value.copy(sunDir);
             });
+            moonMaterial.uniforms.uShadow.value.set(shadowNow.umbra, shadowNow.penumbra, shadowNow.moon);
             moon.position.set(e[0] + SIZES.moonOrbit * m[0], e[1] + SIZES.moonOrbit * m[1], e[2] + SIZES.moonOrbit * m[2]);
             basis(moon, moonBasis(d));
             moon.visible = v[2] === 1;
@@ -1803,7 +2074,7 @@ export const create = (THREE, options) => {
             }
             return {date: dateText(r.day), time: time, seasonnorth: words[r.seasons[0]], seasonsouth: words[r.seasons[1]],
                 distance: r.distance, noonheight: r.noonheight, daylight: r.daylight, insolation: r.insolation,
-                sunnow: r.sunnow, moonage: r.moonage};
+                sunnow: r.sunnow, moonage: r.moonage, eclipse: words[`eclipse${lunarEclipseAt(r.day).kind}`]};
         },
 
         /**
