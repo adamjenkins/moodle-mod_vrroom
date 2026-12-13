@@ -609,6 +609,18 @@ final class editor_manager {
                     ) {
                         $interactables[$eventid] = $interactables[$eventid] ?? 'exhibitpart';
                     }
+                } else if (($item['kind'] ?? '') === 'exhibit' && is_string($item['builtin'] ?? null)) {
+                    foreach (self::builtin_event_ids((string)$item['id'], $item['builtin']) as $eventid) {
+                        $interactables[$eventid] = $interactables[$eventid] ?? 'exhibitpart';
+                    }
+                }
+            }
+            // The room's own exhibits the scene has no saved copy of: the viewer adds them (scene_formatter), so their
+            // readouts can be named too (contract C1).
+            foreach (self::unsaved_room_exhibits($scene) as $item) {
+                $interactables[$item['id']] = $interactables[$item['id']] ?? 'exhibit';
+                foreach (self::builtin_event_ids($item['id'], $item['builtin']) as $eventid) {
+                    $interactables[$eventid] = $interactables[$eventid] ?? 'exhibitpart';
                 }
             }
             // A character is something to talk to: "talk to X" is an interact objective on its id (the room's example
@@ -1508,6 +1520,35 @@ final class editor_manager {
             // The room's own exhibits (contract C1), as the items the editor adds when the room is chosen.
             'exhibits' => self::room_exhibit_items($def),
         ];
+    }
+
+    /**
+     * The event ids a simulation module's own exhibit sends when placed as itemid (its readouts read, as for an
+     * uploaded exhibit: exhibit_view::event_ids()); [] when no installed module of that name brings one.
+     *
+     * @param string $itemid The placed exhibit's id.
+     * @param string $name The module's name (the item's builtin).
+     * @return string[]
+     */
+    private static function builtin_event_ids(string $itemid, string $name): array {
+        $described = \mod_vrroom\local\packages\exhibit_view::describe_builtin($name);
+        return $described ? \mod_vrroom\local\packages\exhibit_view::event_ids($itemid, ['exhibit' => $described]) : [];
+    }
+
+    /**
+     * The room's own exhibits (contract C1) a decoded scene holds no saved copy of, as the items the viewer adds.
+     *
+     * @param array $scene The scene (arrays).
+     * @return array[]
+     */
+    private static function unsaved_room_exhibits(array $scene): array {
+        $env = $scene['environment'] ?? null;
+        if (!is_array($env) || ($env['type'] ?? '') !== 'pack') {
+            return [];
+        }
+        $have = array_column(array_filter($scene['interactables'] ?? [], 'is_array'), 'builtin');
+        $def = environment_registry::get_pack_room((string)($env['pack'] ?? ''), (string)($env['room'] ?? ''));
+        return array_values(array_filter(self::room_exhibit_items($def), fn($i) => !in_array($i['builtin'], $have, true)));
     }
 
     /**

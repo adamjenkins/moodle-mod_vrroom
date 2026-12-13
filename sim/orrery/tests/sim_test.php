@@ -16,6 +16,8 @@
 
 namespace vrroomsim_orrery;
 
+use mod_vrroom\local\editor\editor_manager;
+use mod_vrroom\local\graph\evaluator;
 use mod_vrroom\local\launch\scene_formatter;
 use mod_vrroom\local\packages\exhibit_view;
 use mod_vrroom\local\scene\environment_registry;
@@ -32,6 +34,7 @@ use mod_vrroom\local\sim\registry;
  */
 #[\PHPUnit\Framework\Attributes\CoversClass(sim::class)]
 #[\PHPUnit\Framework\Attributes\CoversMethod(exhibit_view::class, 'describe_builtin')]
+#[\PHPUnit\Framework\Attributes\CoversMethod(editor_manager::class, 'cross_check')]
 final class sim_test extends \advanced_testcase {
     /**
      * The module is installed, found by its name, and declares the parameters the browser side reads, in its order; the
@@ -147,5 +150,36 @@ final class sim_test extends \advanced_testcase {
         $scene['environment']['room'] = 'airport';
         $scene['interactables'] = [];
         $this->assertSame([], scene_formatter::prepare_scene($scene, $context)['interactables'] ?? []);
+    }
+
+    /**
+     * A task can name a room exhibit's readout ("read the hours of daylight"): the editor's check accepts it whether
+     * the scene holds the teacher's saved copy of the orrery or only the room's own, refuses a readout it lacks, and
+     * the evaluator completes the task on the event the viewer sends (exhibit.js readReadout).
+     */
+    public function test_task_on_a_room_exhibit_readout(): void {
+        $this->resetAfterTest();
+        $target = exhibit_view::event_id('room-orrery', 'readout', 'daylight');
+        $this->assertSame('room-orrery-readout-daylight', $target);
+        $space = ['type' => 'pack', 'pack' => environment_registry::BUILTIN_PACK, 'room' => 'space'];
+        $def = environment_registry::get_pack_room(environment_registry::BUILTIN_PACK, 'space');
+        $saved = ['id' => 'scene1', 'environment' => $space,
+            'interactables' => [scene_formatter::room_exhibit_item($def['exhibits'][0])]];
+        $unsaved = ['id' => 'scene1', 'environment' => $space, 'interactables' => []];
+        $graph = ['schema' => 'vrroom-graph/1', 'rules' => [], 'objectives' => [
+            ['id' => 'day', 'type' => 'interact', 'title' => 'Read the hours of daylight', 'target' => $target,
+                'required' => true],
+        ]];
+        $this->assertSame([], editor_manager::cross_check([$saved], $graph, []));
+        $this->assertSame([], editor_manager::cross_check([$unsaved], $graph, []));
+        $bad = $graph;
+        $bad['objectives'][0]['target'] = exhibit_view::event_id('room-orrery', 'readout', 'nosuchreadout');
+        $missing = 'objectives[0].target "room-orrery-readout-nosuchreadout" is not an object in any room';
+        $this->assertSame([$missing], editor_manager::cross_check([$saved], $bad, []));
+
+        $evaluator = new evaluator($graph);
+        $read = ['verb' => 'interacted', 'type' => 'object', 'id' => $target, 'scene' => 'scene1', 'fraction' => null];
+        $this->assertSame(evaluator::STATUS_APPLIED, $evaluator->classify([], $read));
+        $this->assertSame(['day'], $evaluator->evaluate([$read])->completed_ids());
     }
 }

@@ -341,16 +341,20 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
         .map((z) => ({value: String(z.id), label: String(z.name || z.id)}));
     const interactablesOf = (scene) => list(scene.interactables).filter(isObject)
         .map((item) => ({value: String(item.id), label: String(item.name || item.id)}));
-    // An exhibit's parts ("looked at the outlet valve") and marked moments ("reached delivery"), as their events.
+    // An exhibit's parts ("looked at the outlet valve"), marked moments ("reached delivery") and readouts ("read the
+    // hours of daylight"), as their events; a room's own exhibit (builtin) as well as an uploaded one.
     const exhibitTargetsOf = (scene) => {
         const found = [];
         list(scene.interactables).filter((i) => isObject(i) && i.kind === 'exhibit').forEach((item) => {
-            const ex = list(exhibits()).find((e) => e.key === item.package);
-            const name = String(item.name || item.id);
+            const key = item.builtin ? `builtin:${item.builtin}` : item.package;
+            const ex = list(exhibits()).find((e) => e.key === key);
+            const name = String(item.name || (ex && ex.title) || item.id);
             list(ex && ex.parts).forEach((part) => found.push({value: eventId(String(item.id), 'part', part.node),
                 label: `${name}: ${part.title || part.node}`}));
             list(ex && ex.time && ex.time.markers).forEach((m) => found.push({value: eventId(String(item.id), 'marker', m.id),
                 label: `${name}: ${m.title || m.id}`}));
+            list(ex && ex.readouts).forEach((r) => found.push({value: eventId(String(item.id), 'readout', r.id),
+                label: `${name}: ${r.title || r.id}`}));
         });
         return found;
     };
