@@ -63,10 +63,14 @@ export const valueAt = (table, t) => {
 /**
  * A value as read: three significant figures at most, no trailing zeros (240, 61.3, 0.125).
  *
- * @param {number|null} v The value.
+ * @param {number|string|null} v The value (a simulation's text output as it is).
  * @returns {string}
  */
 export const shown = (v) => {
+    if (typeof v === 'string' && v !== '') {
+        // A simulation's text output (the orrery's date and seasons) is shown as it is.
+        return v;
+    }
     if (v === null || !Number.isFinite(v)) {
         return '-';
     }
@@ -143,7 +147,7 @@ const draw = (canvas, readout, range, value, t, loop) => {
         ctx.stroke();
         ctx.fillText(shown(v), cx + Math.cos(a) * (radius - 40), cy + Math.sin(a) * (radius - 40) - 10);
     }
-    if (value !== null) {
+    if (typeof value === 'number') {
         const a = at(value);
         ctx.lineWidth = 6;
         ctx.strokeStyle = '#ffc107';
@@ -267,7 +271,10 @@ export const createGauges = (THREE, x, record, room = null) => {
     const isSim = (r) => r.source === 'sim';
     const readouts = (x.ex.readouts || []).map((readout) => Object.assign({}, readout,
         {range: isSim(readout) && Array.isArray(readout.range) ? readout.range : rangeOf(readout.table || [])}));
-    const simValue = (r) => (x.simout && Number.isFinite(x.simout[r.output]) ? x.simout[r.output] : null);
+    const simValue = (r) => {
+        const v = x.simout ? x.simout[r.output] : null;
+        return Number.isFinite(v) || (typeof v === 'string' && v !== '') ? v : null;
+    };
     const valueOf = (r, t) => (isSim(r) ? simValue(r) : valueAt(r.table, t));
     const shownas = readouts.filter((r) => (r.show || []).includes('gauge'));
     const front = record.viewDistance || 1.7;

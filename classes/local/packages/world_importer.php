@@ -703,7 +703,8 @@ final class world_importer {
         $kept = [];
         foreach (is_array($scene['interactables'] ?? null) ? $scene['interactables'] : [] as $item) {
             $id = (string)($item['id'] ?? '');
-            if (($item['kind'] ?? null) === 'exhibit') {
+            if (($item['kind'] ?? null) === 'exhibit' && !array_key_exists('builtin', $item)) {
+                // A room's own exhibit (builtin) is kept as it is: its room brings it.
                 $package = (string)($item['package'] ?? '');
                 if (isset($this->exhibitmap[$package])) {
                     $item['package'] = $this->exhibitmap[$package];

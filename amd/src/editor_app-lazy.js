@@ -879,7 +879,8 @@ const start = (root, api, response, strings) => {
      * @returns {Promise<Object|null>} The exhibit's description (exhibit_view::describe()), or null.
      */
     const chooseExhibit = (trigger) => {
-        const exhibits = Array.isArray(context.info.exhibits) ? context.info.exhibits : [];
+        // A room's own exhibits (builtin) come with their room, never from Add > Exhibit.
+        const exhibits = (Array.isArray(context.info.exhibits) ? context.info.exhibits : []).filter((e) => !e.builtin);
         const upload = () => context.actions.uploadPackage(trigger, 'exhibit').then((result) => (result && result.exhibit) || null);
         if (!exhibits.length && features.packages) {
             return upload();

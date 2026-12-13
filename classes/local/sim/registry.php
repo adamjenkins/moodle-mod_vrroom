@@ -129,8 +129,21 @@ final class registry {
         $view['kind'] = $module->kind();
         $view['budget'] = $module->budget();
         foreach ($module->params() as $p) {
-            $view['params'][] = ['id' => $p['id'], 'title' => get_string('param_' . $p['id'], $component),
+            $param = ['id' => $p['id'], 'title' => get_string('param_' . $p['id'], $component),
                 'unit' => (string)$p['unit'], 'step' => (float)$p['step']] + $limits[$p['id']];
+            // A choice parameter is shown as buttons (titles: the module's choice_<id>_<value>), within its limits; a
+            // local one is each person's own, never sent to the others in a live room.
+            if (!empty($p['choices'])) {
+                $param['choices'] = [];
+                foreach ($p['choices'] as $value) {
+                    if ($value >= $param['min'] && $value <= $param['max']) {
+                        $param['choices'][] = ['value' => (float)$value,
+                            'title' => get_string("choice_{$p['id']}_{$value}", $component)];
+                    }
+                }
+            }
+            $param['local'] = !empty($p['local']);
+            $view['params'][] = $param;
         }
         foreach ($module->outputs() as $o) {
             $view['outputs'][] = ['id' => $o['id'], 'title' => get_string('output_' . $o['id'], $component),

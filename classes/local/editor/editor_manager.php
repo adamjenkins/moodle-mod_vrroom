@@ -97,7 +97,9 @@ final class editor_manager {
         // Scenes and the graph are decoded as objects, so that empty JSON objects stay objects.
         $scenes = [];
         foreach ($DB->get_records('vrroom_scenes', ['vrroomid' => $vrroom->id], 'sortorder ASC, id ASC') as $row) {
-            $scenes[] = self::with_roleplaces(json_decode((string)$row->scenejson, false, 512, JSON_THROW_ON_ERROR));
+            $scenes[] = self::with_room_exhibits(
+                self::with_roleplaces(json_decode((string)$row->scenejson, false, 512, JSON_THROW_ON_ERROR))
+            );
         }
         $graph = null;
         if ((string)$vrroom->graphjson !== '') {
@@ -191,7 +193,10 @@ final class editor_manager {
                 // Upload a room file (.vrpack) into this activity.
                 'packages' => has_capability('mod/vrroom:uploadpackage', $context)],
             // The exhibits this activity may place (its own, then the site library's), for Add > Exhibit.
-            'exhibits' => array_map(fn($row) => self::client_exhibit($row), package_store::exhibits((int)$vrroom->id)),
+            'exhibits' => array_merge(
+                array_map(fn($row) => self::client_exhibit($row), package_store::exhibits((int)$vrroom->id)),
+                self::builtin_exhibits()
+            ),
             // The way back, always on the toolbar (mod_vrroom/editor_app asks to save unsaved changes first).
             'exit' => [
                 'label' => get_string('editorbacktoactivity', 'mod_vrroom'),
@@ -1358,7 +1363,8 @@ final class editor_manager {
         foreach ($document['scenes'] ?? [] as $i => $scene) {
             // Exhibits of the library placed in the room: the activity's own copy too.
             foreach (is_array($scene) && is_array($scene['interactables'] ?? null) ? $scene['interactables'] : [] as $j => $item) {
-                if (!is_array($item) || ($item['kind'] ?? null) !== 'exhibit') {
+                if (!is_array($item) || ($item['kind'] ?? null) !== 'exhibit' || array_key_exists('builtin', $item)) {
+                    // A room's own exhibit (builtin) has no package to copy.
                     continue;
                 }
                 $row = \mod_vrroom\local\packages\exhibit_view::package_of($item['package'] ?? null, $vrroomid);
@@ -1497,7 +1503,70 @@ final class editor_manager {
                 fn($c) => ['name' => $c['name'], 'kind' => $c['kind'], 'coat' => $c['coat']],
                 $def['creatures'] ?? []
             ),
+            // The room's own exhibits (contract C1), as the items the editor adds when the room is chosen.
+            'exhibits' => self::room_exhibit_items($def),
         ];
+    }
+
+    /**
+     * A room's own exhibits (contract C1) as exhibit items, for the modules this site has.
+     *
+     * @param array|null $def The room (environment_registry).
+     * @return array[]
+     */
+    private static function room_exhibit_items(?array $def): array {
+        $items = [];
+        foreach (is_array($def['exhibits'] ?? null) ? $def['exhibits'] : [] as $exhibit) {
+            $name = is_array($exhibit) ? (string)($exhibit['builtin'] ?? '') : '';
+            if ($name !== '' && \mod_vrroom\local\packages\exhibit_view::describe_builtin($name)) {
+                $items[] = \mod_vrroom\local\launch\scene_formatter::room_exhibit_item($exhibit);
+            }
+        }
+        return $items;
+    }
+
+    /**
+     * The exhibits installed simulation modules bring themselves, in the editor's list (key builtin:<module>).
+     *
+     * @return array[]
+     */
+    private static function builtin_exhibits(): array {
+        $list = [];
+        foreach (\mod_vrroom\local\sim\registry::names() as $name) {
+            $described = \mod_vrroom\local\packages\exhibit_view::describe_builtin($name);
+            if ($described) {
+                $list[] = $described;
+            }
+        }
+        return $list;
+    }
+
+    /**
+     * A stored scene with its room's own exhibits added when it has not got them (contract C1): the editor shows them
+     * as items the teacher sets up; the viewer adds them the same way (scene_formatter).
+     *
+     * @param mixed $scene The decoded scene (objects).
+     * @return mixed
+     */
+    private static function with_room_exhibits($scene) {
+        $env = $scene instanceof \stdClass ? ($scene->environment ?? null) : null;
+        if (!$env instanceof \stdClass || ($env->type ?? '') !== 'pack') {
+            return $scene;
+        }
+        $def = environment_registry::get_pack_room((string)($env->pack ?? ''), (string)($env->room ?? ''));
+        $items = self::room_exhibit_items($def);
+        if (!$items) {
+            return $scene;
+        }
+        $list = isset($scene->interactables) && is_array($scene->interactables) ? $scene->interactables : [];
+        foreach ($items as $item) {
+            $have = array_filter($list, fn($i) => $i instanceof \stdClass && ($i->builtin ?? null) === $item['builtin']);
+            if (!$have) {
+                $list[] = json_decode(json_encode($item));
+            }
+        }
+        $scene->interactables = $list;
+        return $scene;
     }
 
     /**

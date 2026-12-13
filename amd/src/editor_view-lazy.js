@@ -754,7 +754,7 @@ export const init = (stage, model, context) => {
             editor: true,
             // An exhibit's package, from the editor's list of exhibits (its model's address and size).
             exhibit: (item) => (Array.isArray(context.info.exhibits) ? context.info.exhibits : [])
-                .find((e) => e.key === item.package) || null,
+                .find((e) => e.key === (item.builtin ? `builtin:${item.builtin}` : item.package)) || null,
             maxTextureSize: renderer.capabilities.maxTextureSize,
             hidden: hiddenSet(),
             roomName: (sceneid) => {

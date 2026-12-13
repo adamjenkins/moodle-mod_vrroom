@@ -146,6 +146,8 @@ final class environment_registry {
      *     (runtime/builtin/amd/src/creaturechase.js MAX_CREATURES) and the live wire carries at most 12 actors (codec.js).
      */
     public const MAX_CREATURES = 6;
+    /** @var int Most exhibits a room carries itself (contract C1). */
+    public const MAX_EXHIBITS = 4;
 
     /** @var float Farthest (m) across from a perch the floor spot it is jumped up to from may be. */
     public const PERCH_ACROSS = 1.6;
@@ -985,6 +987,7 @@ final class environment_registry {
         self::check_stages($room, $errors);
         self::check_creatures($room, $errors);
         self::check_stairs($room, $errors);
+        self::check_exhibits($room, $errors);
         if (array_key_exists('walkclear', $room)) {
             // How far the room's walk mesh is cut back from its own geometry: paths keep only the rest of their
             // clearance from it (nav.js). Only with a walk mesh.
@@ -1746,6 +1749,49 @@ final class environment_registry {
     }
 
     /**
+     * A room's own exhibits (contract C1): [{builtin, position, yaw}], at most MAX_EXHIBITS, each naming a simulation
+     * module that brings its own exhibit (checked again when the room is shown: a site without the module shows none).
+     *
+     * @param array $room The room.
+     * @param array $errors Errors so far.
+     */
+    private static function check_exhibits(array $room, array &$errors): void {
+        if (!array_key_exists('exhibits', $room)) {
+            return;
+        }
+        $exhibits = $room['exhibits'];
+        if (!is_array($exhibits) || !array_is_list($exhibits) || count($exhibits) > self::MAX_EXHIBITS) {
+            $errors[] = 'exhibits must be a list of at most ' . self::MAX_EXHIBITS . ' exhibits';
+            return;
+        }
+        $seen = [];
+        foreach ($exhibits as $i => $exhibit) {
+            $where = "exhibits[{$i}]";
+            if (!is_array($exhibit) || array_is_list($exhibit)) {
+                $errors[] = "{$where} must be an object {builtin, position, yaw}";
+                continue;
+            }
+            $name = $exhibit['builtin'] ?? null;
+            $named = is_string($name) && preg_match(\mod_vrroom\local\sim\registry::NAME_PATTERN, $name) === 1;
+            if (!$named || isset($seen[$name])) {
+                $errors[] = "{$where}.builtin must name a simulation module (a-z, 0-9), once per room";
+                continue;
+            }
+            $seen[$name] = true;
+            $position = $exhibit['position'] ?? null;
+            $inroom = fn($v) => (is_int($v) || is_float($v)) && abs($v) <= 1000;
+            $point = is_array($position) && array_is_list($position) && count($position) === 3;
+            if (!$point || count(array_filter($position, $inroom)) !== 3) {
+                $errors[] = "{$where}.position must be [x, y, z] in metres";
+            }
+            $yaw = $exhibit['yaw'] ?? 0;
+            if (!is_int($yaw) && !is_float($yaw)) {
+                $errors[] = "{$where}.yaw must be degrees";
+            }
+        }
+    }
+
+    /**
      * Check a room's stages (any number), each a unique name and a box [min, max] (min below max on every axis)
      * inside the room's bounds. Someone standing in a stage is heard by everyone in a live room (as a PA).
      *
@@ -2221,6 +2267,9 @@ final class environment_registry {
             'seats' => self::def_seats($raw),
             'lecterns' => self::def_lecterns($raw),
             'walkclear' => (float)($raw['walkclear'] ?? 0),
+            // The room's own exhibits (contract C1): a simulation module's exhibit each, at a place in the room.
+            'exhibits' => array_map(fn($e) => ['builtin' => (string)$e['builtin'],
+                'position' => array_map('floatval', $e['position']), 'yaw' => (float)($e['yaw'] ?? 0)], $raw['exhibits'] ?? []),
             'stages' => array_map(fn($st) => ['name' => $st['name'], 'min' => array_map('floatval', $st['min']),
                 'max' => array_map('floatval', $st['max'])], $raw['stages'] ?? []),
             'pack' => $pack,

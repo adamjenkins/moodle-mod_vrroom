@@ -63,6 +63,7 @@ const STRINGKEYS = [
     'editorexhibittool_time', 'editorexhibitopenat', 'editorexhibitopenspeed', 'editorexhibitopenpaused',
     'editorexhibitopenlayer', 'editorexhibitfollow', 'editorexhibittool_cut', 'editorexhibittool_xray',
     'editorexhibittool_readouts', 'editorexhibittool_explode', 'editorexhibitopencut', 'editorexhibitopenexplode',
+    'editorexhibitopensim', 'editorexhibitroom',
     'editorexhibitopenxray', 'editorexhibitplinth', 'editorexhibitopenparts', 'editorexhibittool_inside',
     'editorphysical', 'editorphysicalon', 'editorphysicsbody', 'editorphysicsbody_dynamic', 'editorphysicsbody_fixed',
     'editorphysicsmass', 'editorphysicsshape', 'editorphysicsshape_item', 'editorphysicscalm', 'editorphysicscarry',
@@ -328,6 +329,14 @@ const getPath = (object, path) => path.split('.').reduce((o, key) => (o === null
     object);
 
 /**
+ * The key of an exhibit item's description in the editor's list: its package's, or builtin:<module> for a room's own.
+ *
+ * @param {Object} item The exhibit item.
+ * @returns {string}
+ */
+const exhibitKey = (item) => (item && item.builtin ? `builtin:${item.builtin}` : (item && item.package) || '');
+
+/**
  * Write a value at a dot path, creating objects and 3-vectors on the way.
  *
  * @param {Object} object Object.
@@ -434,15 +443,21 @@ const start = (container, model, context, str) => {
      */
     const exhibitFields = (object) => {
         const exhibits = Array.isArray(context.info.exhibits) ? context.info.exhibits : [];
-        const ex = exhibits.find((e) => e.key === object.package) || null;
+        const ex = exhibits.find((e) => e.key === exhibitKey(object)) || null;
         const list = [];
-        const options = exhibits.map((e) => option(e.key, `${e.title} (${e.version})`, e.key === object.package));
-        if (!ex) {
-            options.unshift(option(object.package || '', str.editorexhibitmissing, true));
+        if (object.builtin) {
+            // The room's own exhibit (contract C1): no package to choose; removing it keeps it out of this room.
+            list.push(field('exhibit-room', str.editorexhibitroom, '', 'heading'));
+        } else {
+            const options = exhibits.filter((e) => !e.builtin)
+                .map((e) => option(e.key, `${e.title} (${e.version})`, e.key === object.package));
+            if (!ex) {
+                options.unshift(option(object.package || '', str.editorexhibitmissing, true));
+            }
+            // The chosen exhibit's file, to download as it was uploaded (packagedownload.php).
+            list.push(selectField(str.editorexhibitpackage, 'package', 'select', options,
+                ex && ex.downloadurl ? {download: {url: ex.downloadurl, label: `${str.packagedownload}: ${ex.title}`}} : {}));
         }
-        // The chosen exhibit's file, to download as it was uploaded (packagedownload.php).
-        list.push(selectField(str.editorexhibitpackage, 'package', 'select', options,
-            ex && ex.downloadurl ? {download: {url: ex.downloadurl, label: `${str.packagedownload}: ${ex.title}`}} : {}));
         const tools = object.tools || {};
         const has = {parts: !ex || ex.parts.length > 0, layers: !ex || ex.layers.length > 0, time: !ex || !!ex.time,
             cut: !ex || !!ex.cut, xray: !ex || ex.layers.some((l) => l.xray), explode: !ex || !!ex.explode,
@@ -496,6 +511,19 @@ const start = (container, model, context, str) => {
                 list.push(numberField(str.editorexhibitopenexplode, 'opens_with.explode', num(opens.explode, 0), '0.05',
                     {min: '0', max: '1'}));
             }
+            // A simulation's starting values: buttons' choices as a list, numbers within the parameter's limits.
+            const start = opens.sim && typeof opens.sim === 'object' ? opens.sim : {};
+            (ex.sim && ex.sim.available ? ex.sim.params : []).forEach((p) => {
+                const label = str.editorexhibitopensim.replace('{$a}', p.title);
+                const value = Number.isFinite(Number(start[p.id])) ? Number(start[p.id]) : p.default;
+                if (Array.isArray(p.choices) && p.choices.length) {
+                    list.push(selectField(label, `opens_with.sim.${p.id}`, 'selectint',
+                        p.choices.map((c) => option(String(c.value), c.title, c.value === value))));
+                } else {
+                    list.push(numberField(label, `opens_with.sim.${p.id}`, String(value), String(p.step || 'any'),
+                        {min: String(p.min), max: String(p.max)}));
+                }
+            });
         }
         return list;
     };
@@ -1020,7 +1048,7 @@ const start = (container, model, context, str) => {
                 // default layers, the see-through list empty.
                 const [, which, id] = path.split('.');
                 const ex = (Array.isArray(context.info.exhibits) ? context.info.exhibits : [])
-                    .find((e) => e.key === target.package);
+                    .find((e) => e.key === exhibitKey(target));
                 const opens = target.opens_with && typeof target.opens_with === 'object' ? target.opens_with : {};
                 const defaults = ex && which === 'layers' ? ex.layers.filter((l) => l.default).map((l) => l.id) : [];
                 let shown = Array.isArray(opens[which]) ? opens[which].slice() : defaults;
@@ -1031,7 +1059,7 @@ const start = (container, model, context, str) => {
             case 'exhibitcut': {
                 // Opens cut: at the middle of its plane's range (students move it from there).
                 const ex = (Array.isArray(context.info.exhibits) ? context.info.exhibits : [])
-                    .find((e) => e.key === target.package);
+                    .find((e) => e.key === exhibitKey(target));
                 const range = ex && ex.cut ? ex.cut.planes[0] : null;
                 const opens = target.opens_with && typeof target.opens_with === 'object' ? target.opens_with : {};
                 setPath(target, 'opens_with', Object.assign({}, opens, {cut: raw && range ? (range.min + range.max) / 2 : null}));
@@ -1120,6 +1148,13 @@ const start = (container, model, context, str) => {
             const env = scene.environment || {};
             const preset = env.type === 'pack' ? context.presets[`${env.pack}/${env.room}`] : null;
             scene.roleplaces = preset && Array.isArray(preset.roleplaces) ? JSON.parse(JSON.stringify(preset.roleplaces)) : [];
+            // Their own exhibits too (contract C1): the old room's go, the new room's come (each once).
+            const items = Array.isArray(scene.interactables) ? scene.interactables : [];
+            const own = preset && Array.isArray(preset.exhibits) ? preset.exhibits : [];
+            scene.interactables = items.filter((i) => !(i && i.kind === 'exhibit' && i.builtin)
+                || own.some((o) => o.builtin === i.builtin))
+                .concat(own.filter((o) => !items.some((i) => i && i.builtin === o.builtin))
+                    .map((o) => JSON.parse(JSON.stringify(o))));
             if (wasphoto) {
                 // Positions stand; directions only mean something in a photo room.
                 dropPlacements(scene);

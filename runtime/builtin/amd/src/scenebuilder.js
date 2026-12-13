@@ -859,6 +859,21 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
             stand.name = 'vrroom-exhibit-plinth';
             record.group.add(stand);
         }
+        // A room's own exhibit (builtin, contract C1): its simulation module draws all of it into an empty model, and
+        // it has no ring (a visitor flies round it).
+        if (described && described.builtin && !editor) {
+            record.viewDistance = exhibitViewDistance(size);
+            record.standAt = null;
+            const model = new THREE.Group();
+            model.name = 'vrroom-exhibit-model';
+            mount.add(model);
+            record.model = model;
+            record.clips = [];
+            if (typeof options.onExhibit === 'function') {
+                options.onExhibit(record);
+            }
+            return;
+        }
         // Where a visitor stands to look at it: a ring on the floor in front (its +z), as at a station, far enough
         // back to see all of it.
         const front = exhibitViewDistance(size);

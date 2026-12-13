@@ -1,0 +1,136 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace vrroomsim_orrery;
+
+use mod_vrroom\local\launch\scene_formatter;
+use mod_vrroom\local\packages\exhibit_view;
+use mod_vrroom\local\scene\environment_registry;
+use mod_vrroom\local\scene\scene_validator;
+use mod_vrroom\local\sim\registry;
+
+/**
+ * Tests of the Sun, Earth and Moon module: what it declares, its exhibit, and the Space room carrying it (contract C1).
+ *
+ * @package    vrroomsim_orrery
+ * @category   test
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+#[\PHPUnit\Framework\Attributes\CoversClass(sim::class)]
+#[\PHPUnit\Framework\Attributes\CoversMethod(exhibit_view::class, 'describe_builtin')]
+final class sim_test extends \advanced_testcase {
+    /**
+     * The module is installed, found by its name, and declares the parameters the browser side reads, in its order; the
+     * choices have titles and only the heat map is each person's own.
+     */
+    public function test_declared_and_found(): void {
+        $this->assertContains('orrery', registry::names());
+        $module = registry::get('orrery');
+        $this->assertInstanceOf(sim::class, $module);
+        $this->assertSame(['day', 'view', 'moon', 'latitude', 'heat'], array_column($module->params(), 'id'));
+        $js = file_get_contents(__DIR__ . '/../amd/src/sim.js');
+        $this->assertStringContainsString("export const PARAMS = ['day', 'view', 'moon', 'latitude', 'heat'];", $js);
+        $this->assertSame('ideal', $module->kind());
+        $described = registry::describe(['module' => 'orrery', 'version' => 1, 'box' => null]);
+        $this->assertTrue($described['available']);
+        $params = array_column($described['params'], null, 'id');
+        $this->assertSame(['Off', 'Now', 'Day average'], array_column($params['heat']['choices'], 'title'));
+        $this->assertSame(['Year', 'Day'], array_column($params['view']['choices'], 'title'));
+        $this->assertArrayNotHasKey('choices', $params['latitude']);
+        $this->assertSame(35.7, $params['latitude']['default']);
+        $this->assertSame(['heat'], array_keys(array_filter(array_column($described['params'], 'local', 'id'))));
+        // The particles module (no choices) still describes as it did, with local false.
+        $gas = registry::describe(['module' => 'particles', 'version' => 1, 'box' => null]);
+        $this->assertFalse($gas['params'][0]['local']);
+        $this->assertArrayNotHasKey('choices', $gas['params'][0]);
+    }
+
+    /**
+     * Its exhibit is described like a package's, with no model and every output as a readout; a module without its own
+     * exhibit, or none at all, describes as nothing.
+     */
+    public function test_builtin_exhibit(): void {
+        $ex = exhibit_view::describe_builtin('orrery');
+        $this->assertSame('orrery', $ex['builtin']);
+        $this->assertNull($ex['url']);
+        $this->assertSame('The Sun, the Earth and the Moon', $ex['title']);
+        $this->assertTrue($ex['sim']['available']);
+        $outputs = ['date', 'seasonnorth', 'seasonsouth', 'distance', 'noonheight', 'daylight', 'insolation'];
+        $this->assertSame($outputs, array_column($ex['readouts'], 'output'));
+        $this->assertSame('Season, northern hemisphere', $ex['readouts'][1]['title']);
+        $this->assertSame(exhibit_view::SIM_LOOP, $ex['time']['loop']);
+        $this->assertNull(exhibit_view::describe_builtin('particles'));
+        $this->assertNull(exhibit_view::describe_builtin('nosuchsim'));
+    }
+
+    /**
+     * A room's own exhibit item passes the scene's checks with starting values; a package as well, a bad name or bad
+     * starting values do not.
+     */
+    public function test_item_validated(): void {
+        $item = scene_formatter::room_exhibit_item(['builtin' => 'orrery', 'position' => [0, 0, 0], 'yaw' => 0]);
+        $this->assertSame('room-orrery', $item['id']);
+        $item['opens_with'] = ['sim' => ['heat' => 0, 'latitude' => -33.9]];
+        $scene = ['id' => 'scene1', 'name' => 'Room', 'environment' => ['type' => 'preset', 'preset' => 'hall'],
+            'spawn' => [['id' => 's1', 'position' => [0, 0, 0], 'yaw' => 0]], 'interactables' => [$item]];
+        $errors = fn($scene) => array_values(array_filter(
+            scene_validator::validate($scene),
+            fn($e) => str_contains($e, 'interactables')
+        ));
+        $this->assertSame([], $errors($scene));
+        $bad = $scene;
+        $bad['interactables'][0]['package'] = 'pkg7';
+        $this->assertStringContainsString('builtin must name a simulation module', implode("\n", $errors($bad)));
+        $bad = $scene;
+        $bad['interactables'][0]['builtin'] = '../orrery';
+        $this->assertStringContainsString('builtin must name a simulation module', implode("\n", $errors($bad)));
+        $bad = $scene;
+        $bad['interactables'][0]['opens_with'] = ['sim' => ['heat' => 'hot']];
+        $this->assertStringContainsString('opens_with.sim', implode("\n", $errors($bad)));
+    }
+
+    /**
+     * The Space room carries the orrery (contract C1): a room that names it shows it with no upload, and the teacher's
+     * saved copy (with its starting values) is shown in its place, once.
+     */
+    public function test_space_room_shows_the_orrery(): void {
+        $this->resetAfterTest();
+        $def = environment_registry::get_pack_room(environment_registry::BUILTIN_PACK, 'space');
+        $this->assertNotNull($def, 'the bundled Space room');
+        $this->assertSame('orrery', $def['exhibits'][0]['builtin']);
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $vrroom = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id]);
+        $context = \context_module::instance($vrroom->cmid);
+        $scene = ['id' => 'scene1', 'name' => 'Space', 'environment' => ['type' => 'pack',
+            'pack' => environment_registry::BUILTIN_PACK, 'room' => 'space'], 'interactables' => []];
+        $shown = scene_formatter::prepare_scene($scene, $context);
+        $items = array_values(array_filter($shown['interactables'], fn($i) => ($i['builtin'] ?? '') === 'orrery'));
+        $this->assertCount(1, $items);
+        $this->assertSame('room-orrery', $items[0]['id']);
+        $this->assertSame('orrery', $items[0]['exhibit']['sim']['module']);
+        $own = scene_formatter::room_exhibit_item($def['exhibits'][0]) + ['opens_with' => ['sim' => ['heat' => 1]]];
+        $scene['interactables'] = [$own];
+        $shown = scene_formatter::prepare_scene($scene, $context);
+        $items = array_values(array_filter($shown['interactables'], fn($i) => ($i['builtin'] ?? '') === 'orrery'));
+        $this->assertCount(1, $items);
+        $this->assertSame(['sim' => ['heat' => 1]], $items[0]['opens_with']);
+        // A room with no exhibits of its own gets none.
+        $scene['environment']['room'] = 'airport';
+        $scene['interactables'] = [];
+        $this->assertSame([], scene_formatter::prepare_scene($scene, $context)['interactables'] ?? []);
+    }
+}

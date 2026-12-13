@@ -635,7 +635,15 @@ final class scene_validator {
      * @param string[] $errors Errors, appended to.
      */
     private static function validate_exhibit(array $item, string $where, array &$errors): void {
-        if (!is_string($item['package'] ?? null) || preg_match(self::PACKAGE_PATTERN, $item['package']) !== 1) {
+        // A placed package's exhibit (pkg<id>), or a room's own (builtin: a simulation module that brings one, C1).
+        if (array_key_exists('builtin', $item)) {
+            if (
+                array_key_exists('package', $item) || !is_string($item['builtin'])
+                    || preg_match(\mod_vrroom\local\sim\registry::NAME_PATTERN, $item['builtin']) !== 1
+            ) {
+                $errors[] = "{$where}.builtin must name a simulation module (a-z, 0-9), with no package";
+            }
+        } else if (!is_string($item['package'] ?? null) || preg_match(self::PACKAGE_PATTERN, $item['package']) !== 1) {
             $errors[] = "{$where}.package must name an exhibit package (pkg<id>)";
         }
         // The teacher's choices (amendment b): which tools students have, the state it opens in, following.
@@ -677,6 +685,18 @@ final class scene_validator {
                     || array_filter($layers, fn($l) => !is_string($l) || !preg_match('/^[a-z0-9][a-z0-9-]{0,39}$/', $l))
             ) {
                 $errors[] = "{$where}.opens_with.{$key} must list layer ids";
+            }
+        }
+        // A simulation's starting values: {parameter id: number} (kept within the parameter's limits when shown).
+        if (array_key_exists('sim', $opens)) {
+            $values = $opens['sim'];
+            if (
+                !is_array($values) || (array_is_list($values) && $values !== [])
+                    || count($values) > \mod_vrroom\local\sim\registry::MAX_PARAMS
+                    || array_filter(array_keys($values), fn($k) => !preg_match('/^[a-z][a-z0-9]{0,29}$/', (string)$k))
+                    || array_filter($values, fn($v) => !self::is_number($v) || abs($v) > 1e6)
+            ) {
+                $errors[] = "{$where}.opens_with.sim must be an object {parameter: number}";
             }
         }
         // The cutting plane's offset (null: not cut) and how far apart it opens exploded (0..1).

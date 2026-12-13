@@ -222,7 +222,10 @@ export const createExhibits = (THREE, env) => {
         });
         const cut = x.ex.cut && opens.cut !== undefined && opens.cut !== null ? Number(opens.cut) : null;
         // A simulation starts at its parameters' defaults (the package's), its clock at the start, and runs.
-        const sim = x.ex.sim && x.ex.sim.available ? {s: 0, acc: [], values: x.ex.sim.params.map((p) => p.default)} : null;
+        // The teacher's starting values (opens_with.sim) where given, within the parameter's limits.
+        const start = opens.sim && typeof opens.sim === 'object' ? opens.sim : {};
+        const sim = x.ex.sim && x.ex.sim.available ? {s: 0, acc: [], values: x.ex.sim.params.map((p) => (Number.isFinite(
+            Number(start[p.id])) ? Math.min(p.max, Math.max(p.min, Number(start[p.id]))) : p.default))} : null;
         return {n: 0, from: '', phase: Number(opens.t) || 0, rate: opens.paused === false || sim ? speed : 0, speed: speed,
             t0: Date.now(), layers: mask, highlight: -1, marker: -1, plane: cut,
             explode: Math.min(1, Math.max(0, Number(opens.explode) || 0)), xray: see, sim: sim};
@@ -287,7 +290,9 @@ export const createExhibits = (THREE, env) => {
         x.insideLabel = null;
         x.insideCount = 0;
         // Where a group stands round it (exhibitplaces.js), clear of the room's furniture, marked on the floor.
-        x.places = buildPlaces(x, record);
+        // (A room's own exhibit, which a visitor flies round, has no standing places.)
+        x.marks = [];
+        x.places = ex.builtin ? [] : buildPlaces(x, record);
         exhibits.set(x.id, x);
         loadSim(x);
         apply(x);
@@ -311,7 +316,8 @@ export const createExhibits = (THREE, env) => {
             if (!exhibits.has(x.id)) {
                 return;
             }
-            const parent = x.model.parent || x.group;
+            // A room's own exhibit is all drawn by its module, into its (empty) model, so it is picked like a model.
+            const parent = x.ex.builtin ? x.model : (x.model.parent || x.group);
             x.sim = {module: module, run: module.create(THREE, {box: sim.box, seed: module.hashSeed(x.id), parent: parent})};
             x.simdrawn = '';
             apply(x);
@@ -361,6 +367,18 @@ export const createExhibits = (THREE, env) => {
     };
 
     /**
+     * A parameter's value as shown: a choice's title, else the number.
+     *
+     * @param {Object} p The parameter.
+     * @param {number} value Its value.
+     * @returns {string}
+     */
+    const choiceTitle = (p, value) => {
+        const choice = Array.isArray(p.choices) ? p.choices.find((c) => c.value === value) : null;
+        return choice ? choice.title : String(value);
+    };
+
+    /**
      * Change a simulation's parameter: the accumulators carried on to now at the old values, the new value from now (so
      * the same particles go on). Shown at once; while a control is dragged, sent at most every SIM_SEND_EVERY ms.
      *
@@ -379,10 +397,19 @@ export const createExhibits = (THREE, env) => {
         const acc = simAcc(x, x.record.sim, t).map(round);
         const values = x.record.sim.values.slice();
         values[index] = value;
-        const sim = {s: t, acc: acc, values: values};
+        // A module may start its accumulators again on a change (the orrery's date: the day set is the day shown).
+        const carried = typeof x.sim.module.rebase === 'function'
+            ? x.sim.module.rebase(acc, x.record.sim.values, values).map(round) : acc;
+        const sim = {s: t, acc: carried, values: values};
         const p = x.ex.sim.params[index];
         if (final) {
-            say('exhibitsimset', {title: p.title, value: `${value} ${p.unit}`.trim()});
+            say('exhibitsimset', {title: p.title, value: `${choiceTitle(p, value)} ${p.unit}`.trim()});
+        }
+        if (p.local) {
+            // Each person's own (the heat map): shown here only, never sent, kept when the others' records come.
+            x.record = Object.assign({}, x.record, {sim: sim});
+            apply(x);
+            return;
         }
         if (!final && now - (x.simsentat || 0) < SIM_SEND_EVERY) {
             // Shown now, sent with the next one.
@@ -475,7 +502,10 @@ export const createExhibits = (THREE, env) => {
             }
             if (record.sim) {
                 // The simulation: [its start, its accumulators, its values] (sim.js ACCUMULATORS, PARAMS).
-                sent.v = [record.sim.s].concat(record.sim.acc, record.sim.values);
+                // A local parameter's value is never sent: its default goes in its place.
+                const params = x.ex.sim.params;
+                sent.v = [record.sim.s].concat(record.sim.acc,
+                    record.sim.values.map((value, i) => (params[i] && params[i].local ? params[i].default : value)));
             }
             live.setExhibit(sent);
         } else if (live && !onlyLooking(change) && x.item.follow !== false) {
@@ -920,6 +950,32 @@ export const createExhibits = (THREE, env) => {
         if (list.dataset.exhibit !== x.id) {
             list.dataset.exhibit = x.id;
             list.replaceChildren(...sim.params.map((p, i) => {
+                if (Array.isArray(p.choices) && p.choices.length) {
+                    // A choice: a group of buttons, the chosen one pressed.
+                    const group = document.createElement('div');
+                    group.className = 'vrroom-exhibit-parts';
+                    group.setAttribute('role', 'group');
+                    group.dataset.index = String(i);
+                    const name = document.createElement('span');
+                    name.className = 'd-block';
+                    name.id = `vrroom-exhibit-simchoice-${i}`;
+                    group.setAttribute('aria-labelledby', name.id);
+                    const buttons = document.createElement('div');
+                    buttons.className = 'btn-group btn-group-sm flex-wrap';
+                    p.choices.forEach((c) => {
+                        const button = document.createElement('button');
+                        button.type = 'button';
+                        button.className = 'btn btn-outline-light';
+                        button.dataset.region = 'vrroom-exhibit-simchoice';
+                        button.dataset.action = 'vrroom-exhibit-simchoice';
+                        button.dataset.index = String(i);
+                        button.dataset.value = String(c.value);
+                        button.textContent = c.title;
+                        buttons.append(button);
+                    });
+                    group.append(name, buttons);
+                    return group;
+                }
                 const label = document.createElement('label');
                 label.className = 'vrroom-exhibit-parts';
                 const name = document.createElement('span');
@@ -936,6 +992,16 @@ export const createExhibits = (THREE, env) => {
             }));
         }
         sim.params.forEach((p, i) => {
+            if (Array.isArray(p.choices) && p.choices.length) {
+                const group = list.querySelector(`div[role="group"][data-index="${i}"]`);
+                group.firstElementChild.textContent = p.title;
+                group.querySelectorAll('button').forEach((button) => {
+                    const on = Number(button.dataset.value) === values[i];
+                    button.setAttribute('aria-pressed', on ? 'true' : 'false');
+                    button.classList.toggle('active', on);
+                });
+                return;
+            }
             const input = list.querySelector(`input[data-index="${i}"]`);
             const text = `${p.title}: ${values[i]} ${p.unit}`.trim();
             input.previousElementSibling.textContent = text;
@@ -1004,6 +1070,11 @@ export const createExhibits = (THREE, env) => {
             return;
         }
         switch (target.dataset.action) {
+            case 'vrroom-exhibit-simchoice':
+                // A simulation's choice (shown as buttons): applied and said at once.
+                changeSim(x, Number(target.dataset.index), Number(target.dataset.value), true);
+                showSim(x);
+                break;
             case 'vrroom-exhibit-close':
                 closePanel();
                 canvas.focus({preventScroll: true});
@@ -1183,7 +1254,14 @@ export const createExhibits = (THREE, env) => {
         if (count < 0) {
             return null;
         }
-        const values = v.slice(1 + count).map((value, i) => Math.min(params[i].max, Math.max(params[i].min, value)));
+        const own = x.record && x.record.sim ? x.record.sim.values : null;
+        const values = v.slice(1 + count).map((value, i) => {
+            if (params[i].local) {
+                // Each person's own value stays theirs (or the starting value, until they change it).
+                return own && Number.isFinite(own[i]) ? own[i] : params[i].default;
+            }
+            return Math.min(params[i].max, Math.max(params[i].min, value));
+        });
         return {s: v[0], acc: v.slice(1, 1 + count), values: values};
     };
 

@@ -123,6 +123,52 @@ final class exhibit_view {
     }
 
     /**
+     * What the editor and the viewer need of an exhibit a simulation module brings itself (a room's "exhibits", contract
+     * C1): the same shape as describe(), with no model (the module draws everything) and builtin naming the module.
+     *
+     * @param string $name The module's name (vrroomsim_<name>).
+     * @return array|null null when no installed module of that name brings an exhibit
+     */
+    public static function describe_builtin(string $name): ?array {
+        $module = \mod_vrroom\local\sim\registry::get($name);
+        if (!$module instanceof \mod_vrroom\local\sim\builtin_exhibit) {
+            return null;
+        }
+        $exhibit = $module->exhibit();
+        $component = "vrroomsim_{$name}";
+        $sm = get_string_manager();
+        $title = $sm->string_exists('exhibit_title', $component) ? get_string('exhibit_title', $component)
+            : get_string('pluginname', $component);
+        $summary = $sm->string_exists('exhibit_summary', $component) ? get_string('exhibit_summary', $component) : '';
+        $sim = \mod_vrroom\local\sim\registry::describe(['module' => $name, 'version' => $module->version(),
+            'box' => $exhibit['box'], 'params' => null]);
+        $titles = array_column($sim['outputs'], 'title', 'id');
+        return [
+            'key' => 'builtin:' . $name,
+            'id' => 'vrroom.' . $name,
+            'version' => (string)$module->version(),
+            'title' => $title,
+            'summary' => $summary,
+            'size' => array_map('floatval', $exhibit['size']),
+            'url' => null,
+            'builtin' => $name,
+            'previewurl' => null,
+            'library' => false,
+            'layers' => [],
+            'parts' => [],
+            'time' => ['clips' => [], 'loop' => self::SIM_LOOP, 'unit' => '', 'speeds' => [0.25, 0.5, 1, 2], 'markers' => []],
+            'cut' => null,
+            'explode' => null,
+            'open' => [],
+            'readouts' => array_map(fn($r) => ['id' => $r['id'], 'title' => $titles[$r['output']] ?? $r['id'],
+                'unit' => (string)$r['unit'], 'source' => 'sim', 'table' => [], 'output' => $r['output'],
+                'range' => $r['range'], 'show' => array_values($r['show'])], $exhibit['readouts']),
+            'sim' => $sim,
+            'inside' => null,
+        ];
+    }
+
+    /**
      * The event ids a placed exhibit sends (as 'interacted' with an object): the exhibit itself, each part, each
      * marker reached, each readout read (its gauge or line opened), going inside (<exhibit>-inside) and each ride
      * ridden to its end.

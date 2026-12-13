@@ -133,6 +133,8 @@ final class scene_formatter {
                 $scene[$list][$i] = $item;
             }
         }
+        // The room's own exhibits (contract C1), unless the teacher's saved copy of one is in the scene already.
+        $scene = self::add_room_exhibits($scene, $context);
         // The scene's people, or its room's example people while it has none of its own (room_characters).
         $characters = \mod_vrroom\local\scene\room_characters::of($scene);
         if ($characters) {
@@ -155,6 +157,18 @@ final class scene_formatter {
             $cm = get_coursemodule_from_id('vrroom', $context->instanceid);
             $vrroomid = $cm ? (int)$cm->instance : 0;
         }
+        if (array_key_exists('builtin', $item)) {
+            // A room's own exhibit: described by its simulation module, missing when this site does not have it.
+            $described = is_string($item['builtin'])
+                ? \mod_vrroom\local\packages\exhibit_view::describe_builtin($item['builtin']) : null;
+            if (!$described) {
+                $item['missing'] = true;
+                unset($item['exhibit']);
+                return $item;
+            }
+            $item['exhibit'] = $described;
+            return $item;
+        }
         $row = $vrroomid ? \mod_vrroom\local\packages\exhibit_view::package_of($item['package'] ?? null, $vrroomid) : null;
         if (!$row) {
             $item['missing'] = true;
@@ -163,6 +177,61 @@ final class scene_formatter {
         }
         $item['exhibit'] = \mod_vrroom\local\packages\exhibit_view::describe($row);
         return $item;
+    }
+
+    /**
+     * The exhibits a pack room carries itself ("exhibits" in its manifest, contract C1), as exhibit items: id
+     * room-<module>, at the room's position and yaw. A scene that holds the teacher's saved copy (same builtin) keeps
+     * it instead; a module this site lacks gives nothing.
+     *
+     * @param array $scene The scene, its interactables already prepared.
+     * @param \context $context The activity's context.
+     * @return array
+     */
+    private static function add_room_exhibits(array $scene, \context $context): array {
+        $env = $scene['environment'] ?? null;
+        if (!is_array($env) || ($env['type'] ?? '') !== 'pack' || !empty($env['missing'])) {
+            return $scene;
+        }
+        $def = \mod_vrroom\local\scene\environment_registry::get_pack_room(
+            (string)($env['pack'] ?? ''),
+            (string)($env['room'] ?? ''),
+            self::vrroom_of($context)
+        );
+        $exhibits = is_array($def['exhibits'] ?? null) ? $def['exhibits'] : [];
+        if (!$exhibits) {
+            return $scene;
+        }
+        $have = [];
+        foreach ($scene['interactables'] ?? [] as $item) {
+            if (is_array($item) && isset($item['builtin']) && is_string($item['builtin'])) {
+                $have[$item['builtin']] = true;
+            }
+        }
+        foreach ($exhibits as $exhibit) {
+            $name = (string)($exhibit['builtin'] ?? '');
+            if ($name === '' || isset($have[$name])) {
+                continue;
+            }
+            $item = self::prepare_exhibit(self::room_exhibit_item($exhibit), $context);
+            if (empty($item['missing'])) {
+                $scene['interactables'][] = $item;
+            }
+        }
+        return $scene;
+    }
+
+    /**
+     * A room's own exhibit as the exhibit item the editor saves and the viewer shows (contract C1).
+     *
+     * @param array $exhibit {builtin, position, yaw} from the room's manifest.
+     * @return array
+     */
+    public static function room_exhibit_item(array $exhibit): array {
+        $name = (string)($exhibit['builtin'] ?? '');
+        return ['id' => 'room-' . $name, 'kind' => 'exhibit', 'builtin' => $name,
+            'name' => '', 'position' => array_map('floatval', $exhibit['position'] ?? [0, 0, 0]),
+            'rotation' => [0.0, (float)($exhibit['yaw'] ?? 0), 0.0]];
     }
 
     /**

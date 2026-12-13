@@ -270,7 +270,8 @@ final class world_exporter {
     private static function add_exhibits(\ZipArchive $zip, array $scene, string $work, array &$done, int $vrroomid): array {
         $leftout = [];
         foreach (is_array($scene['interactables'] ?? null) ? $scene['interactables'] : [] as $item) {
-            if (($item['kind'] ?? null) !== 'exhibit') {
+            if (($item['kind'] ?? null) !== 'exhibit' || array_key_exists('builtin', $item)) {
+                // A room's own exhibit (builtin) travels with its room: no package.
                 continue;
             }
             $package = (string)($item['package'] ?? '');
