@@ -133,6 +133,24 @@ final class config_builder_test extends \advanced_testcase {
     }
 
     /**
+     * The config carries the user's time zone for the simulations' dates and times: the profile's, and the site's
+     * when the profile says "server time zone" (99).
+     *
+     * @covers \mod_vrroom\local\launch\config_builder::build
+     */
+    public function test_timezone_in_config(): void {
+        global $USER;
+        [, $vrroom, $cm, $context] = $this->preview_config();
+        $this->setTimezone('Europe/London');
+        $USER->timezone = 'Asia/Tokyo';
+        $this->assertSame('Asia/Tokyo', config_builder::build($cm, $context, $vrroom, null, $USER)['timezone']);
+        $USER->timezone = 'Australia/Sydney';
+        $this->assertSame('Australia/Sydney', config_builder::build($cm, $context, $vrroom, null, $USER)['timezone']);
+        $USER->timezone = '99';
+        $this->assertSame('Europe/London', config_builder::build($cm, $context, $vrroom, null, $USER)['timezone']);
+    }
+
+    /**
      * The browser tests' hooks are on only where config.php sets $CFG->vrroomtesthooks (or on a Behat site), never just
      * because developer debugging is on.
      */

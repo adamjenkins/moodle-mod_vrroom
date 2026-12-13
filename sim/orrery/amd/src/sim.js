@@ -265,8 +265,14 @@ export const accumulate = (acc, values, dt) => {
 export const rebase = (acc, before, after) => {
     const b = clampValues(before);
     const a = clampValues(after);
-    // A new date is a day of the year shown now: it starts from 1 January of that year (2025, 2027, ... once played on).
-    return b[0] !== a[0] ? [calendarYear(dayOf(acc, before)).start, 0] : acc.slice();
+    // A new date is a day of the year shown now, in the user's time zone: it starts at that day's local midnight
+    // (2025, 2027, ... once played on). In UTC: 1 January's start of that year, as the date control's day counts on.
+    if (b[0] === a[0]) {
+        return acc.slice();
+    }
+    const year = calendarYear(localDay(dayOf(acc, before)));
+    const midnight = fromLocalDay(year.start + a[0] - 1);
+    return [Math.round((midnight - (a[0] - 1)) * 1e9) / 1e9, 0];
 };
 
 /**
@@ -301,6 +307,66 @@ export const calendarYear = (d) => {
     const year = new Date(base + Math.floor(d) * 86400000).getUTCFullYear();
     const start = Math.round((Date.UTC(year, 0, 1) - base) / 86400000);
     return {year: year, start: start, day: Math.floor(d) - start + 1};
+};
+
+/**
+ * @var {Object} The time zone the dates and times are shown in (setZone(): the user's Moodle time zone), and its
+ *     offset reader. The moment itself, the live record and opens_with stay in UTC.
+ */
+const zone = {name: 'UTC', parts: null};
+
+/**
+ * Show the dates and times in a time zone (exhibit.js: the user's Moodle time zone, core_date::get_user_timezone()).
+ *
+ * @param {string} name An IANA time zone (Asia/Tokyo); one this browser does not know leaves UTC.
+ * @returns {string} The zone now used.
+ */
+export const setZone = (name) => {
+    try {
+        zone.parts = new Intl.DateTimeFormat('en-US', {timeZone: String(name), hourCycle: 'h23', year: 'numeric',
+            month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric'});
+        zone.name = String(name);
+    } catch (e) {
+        zone.parts = null;
+        zone.name = 'UTC';
+    }
+    return zone.name;
+};
+
+/**
+ * How far the zone's clocks are ahead of UTC at a moment (days; DST included).
+ *
+ * @param {number} d Days after 1 January 2026 00:00 UTC.
+ * @returns {number}
+ */
+export const zoneOffset = (d) => {
+    if (!zone.parts) {
+        return 0;
+    }
+    const ms = Date.UTC(2026, 0, 1) + d * 86400000;
+    const at = Math.floor(ms / 1000) * 1000;
+    const p = Object.fromEntries(zone.parts.formatToParts(new Date(at)).map((x) => [x.type, Number(x.value)]));
+    return (Date.UTC(p.year, p.month - 1, p.day, p.hour % 24, p.minute, p.second) - at) / 86400000;
+};
+
+/**
+ * The moment as the zone's clocks read it (days after their 1 January 2026 00:00): calendarYear() of it is the date
+ * there.
+ *
+ * @param {number} d Days after 1 January 2026 00:00 UTC.
+ * @returns {number}
+ */
+export const localDay = (d) => d + zoneOffset(d);
+
+/**
+ * The moment the zone's clocks read a local time (localDay() undone, across a change of offset).
+ *
+ * @param {number} local Days after the zone's 1 January 2026 00:00.
+ * @returns {number} Days after 1 January 2026 00:00 UTC.
+ */
+export const fromLocalDay = (local) => {
+    const first = local - zoneOffset(local);
+    return local - zoneOffset(first);
 };
 
 /**
@@ -629,8 +695,9 @@ export const subsolar = (d, turn) => {
 export const shown = (acc, values) => {
     // As many as the record carries (an older record has no longitude or follow choice).
     const list = clampValues(values).slice(0, values.length);
-    // The day of the year it is in (the date control is a day of the shown year; its last day of a leap year shows 365).
-    list[0] = Math.min(365, calendarYear(dayOf(acc, values)).day);
+    // The day of the year it is in where the user is (the date control is a day of the shown year; its last day of a
+    // leap year shows 365).
+    list[0] = Math.min(365, calendarYear(localDay(dayOf(acc, values))).day);
     return list;
 };
 
@@ -1250,7 +1317,8 @@ export const nextSolarEclipse = (d) => {
  */
 export const goTo = (t, values) => {
     const v = clampValues(values);
-    const day = Math.min(365, calendarYear(t).day);
+    // The date control at the day where the user is (shown()), so setting it again to that day changes nothing.
+    const day = Math.min(365, calendarYear(localDay(t)).day);
     v[0] = day;
     return {acc: [t - (day - 1), 0], values: v};
 };
@@ -1699,11 +1767,61 @@ const TEXTURES = '/mod/vrroom/sim/orrery/textures/';
 const MAPS_REVISION = '2026121302';
 
 /**
+ * The words for a moment in the zone shown (setZone()), in a language: the date (March 3, with its year outside 2026),
+ * the time (20:34 JST: the zone's short name, else its offset from UTC), the same in UTC (11:34 UTC) and all of it
+ * (March 3, 2026, 20:34 JST).
+ *
+ * @param {string} lang The user's language (Moodle's: en, ja, pt_br).
+ * @returns {Object} {date(d), time(d), utc(d), full(d)}
+ */
+export const clockTexts = (lang) => {
+    const tag = String(lang || 'en').replace('_', '-');
+    const make = (language, opts) => {
+        try {
+            return new Intl.DateTimeFormat(language, opts);
+        } catch (e) {
+            return new Intl.DateTimeFormat('en', opts);
+        }
+    };
+    const where = zone.name;
+    const day = make(tag, {month: 'long', day: 'numeric', timeZone: where});
+    const year = make(tag, {year: 'numeric', month: 'long', day: 'numeric', timeZone: where});
+    const clock = make(tag, {hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: where});
+    const utc = make(tag, {hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'UTC'});
+    // The zone's short name: the language's, else English's (EST, AEDT), else a few common ones Intl gives only as
+    // offsets (JST), else the offset itself (UTC+9).
+    const known = {'Asia/Tokyo': 'JST', 'Asia/Seoul': 'KST', 'Asia/Kolkata': 'IST', 'Asia/Hong_Kong': 'HKT'};
+    const names = [tag, 'en-US', 'en-AU', 'en-GB'].map((language) => make(language, {timeZoneName: 'short', timeZone: where}));
+    const offsetName = (d) => {
+        const minutes = Math.round(zoneOffset(d) * 1440);
+        const h = Math.floor(Math.abs(minutes) / 60);
+        const m = Math.abs(minutes) % 60;
+        return minutes === 0 ? 'UTC' : `UTC${minutes < 0 ? '−' : '+'}${h}${m ? `:${String(m).padStart(2, '0')}` : ''}`;
+    };
+    const short = (d) => {
+        const at = new Date(Date.UTC(2026, 0, 1) + d * 86400000);
+        for (const format of names) {
+            const name = (format.formatToParts(at).find((p) => p.type === 'timeZoneName') || {}).value || '';
+            if (name && !/^(GMT|UTC)[+−-]/.test(name)) {
+                return name;
+            }
+        }
+        return known[where] || offsetName(d);
+    };
+    const at = (d) => new Date(Date.UTC(2026, 0, 1) + d * 86400000);
+    const time = (d) => `${clock.format(at(d))} ${short(d)}`;
+    const date = (d) => (calendarYear(localDay(d)).year === 2026 ? day : year).format(at(d));
+    return {date: date, time: time, utc: (d) => `${utc.format(at(d))} UTC`,
+        full: (d) => `${year.format(at(d))}, ${time(d)}`};
+};
+
+/**
  * Draw the Sun, the Earth and the Moon in an exhibit.
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object} options {parent (the exhibit's frame, origin the Sun's centre), strings (optional words for the
- *     label: {spring, summer, autumn, winter, north, south}), lang (for the date), wwwroot (the site's address, for
+ *     label: {spring, summer, autumn, winter, north, south}), lang (for the date), timezone (the user's, IANA:
+ *     the dates and times are shown in it, setZone()), wwwroot (the site's address, for
  *     the maps; else the page's)}
  * @returns {Object} {draw(acc, values), outputs(acc, values), viewpoint(acc, values), dispose()}
  */
@@ -2333,21 +2451,12 @@ export const create = (THREE, options) => {
     drawPolaris();
     drawSouthern();
     const lang = options.lang || (typeof document !== 'undefined' && document.documentElement.lang) || 'en';
-    let dateFormat = null;
-    try {
-        dateFormat = new Intl.DateTimeFormat(lang, {month: 'long', day: 'numeric', timeZone: 'UTC'});
-    } catch (e) {
-        dateFormat = new Intl.DateTimeFormat('en', {month: 'long', day: 'numeric', timeZone: 'UTC'});
+    if (options.timezone) {
+        setZone(options.timezone);
     }
-    let yearFormat = null;
-    try {
-        yearFormat = new Intl.DateTimeFormat(lang, {year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC'});
-    } catch (e) {
-        yearFormat = new Intl.DateTimeFormat('en', {year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC'});
-    }
-    // The date; with its year once played on into another year than 2026.
-    const dateText = (d) => (calendarYear(d).year === 2026 ? dateFormat : yearFormat)
-        .format(new Date(Date.UTC(2026, 0, 1) + Math.floor(d) * 86400000));
+    const texts = clockTexts(lang);
+    // The date where the user is; with its year once played on into another year than 2026.
+    const dateText = (d) => texts.date(d);
     let drawnLabel = '';
     // The solar eclipse at the pin: its kind and, while there is one, the share of the Sun's diameter covered.
     const solarText = (at) => (at.kind === SOLAR.none ? words.solar0
@@ -2714,16 +2823,18 @@ export const create = (THREE, options) => {
         outputs(acc, values) {
             const r = readings(acc, values, hold);
             const v = clampValues(values);
-            const hh = String(Math.floor(r.minutes / 60)).padStart(2, '0');
-            const mm = String(r.minutes % 60).padStart(2, '0');
-            let time = `${hh}:${mm} UTC`;
+            // The time where the user is (20:34 JST), with UTC as its tooltip (exhibit.js: an output's tip).
+            const moment = dayOf(acc, values);
+            let time = texts.time(moment);
+            const tips = {time: texts.utc(moment), date: `${texts.full(moment)} (${texts.utc(moment)})`};
             if (v[1] === VIEW.year && v[7] > 0 && hold >= 0.5) {
                 time = v[7] === 2 ? words.yearmidnight : words.yearnoon;
+                delete tips.time;
             }
-            return {date: dateText(r.day), time: time, seasonnorth: words[r.seasons[0]], seasonsouth: words[r.seasons[1]],
+            return {date: dateText(moment), time: time, seasonnorth: words[r.seasons[0]], seasonsouth: words[r.seasons[1]],
                 distance: r.distance, noonheight: r.noonheight, daylight: r.daylight, insolation: r.insolation,
                 sunnow: r.sunnow, moonage: r.moonage, eclipse: words[`eclipse${lunarEclipseAt(r.day).kind}`],
-                solar: solarText(solarAt(r.day, v[3], v[5]))};
+                solar: solarText(solarAt(r.day, v[3], v[5])), tips: tips};
         },
 
         /**

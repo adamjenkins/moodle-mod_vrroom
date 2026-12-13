@@ -285,6 +285,24 @@ export const openingSim = (module, opens, sim) => {
  */
 export const openingRate = (opens, sim, speed) => ((sim ? opens.paused !== true : opens.paused === false) ? speed : 0);
 
+/**
+ * The time zone the simulations show their dates and times in: the user's Moodle one (the room's config,
+ * core_date::get_user_timezone(): the site's when the profile says "server time zone"), else the browser's, else UTC.
+ *
+ * @param {string} [given] The user's Moodle time zone (IANA: Asia/Tokyo).
+ * @returns {string}
+ */
+export const zoneShown = (given) => {
+    if (given) {
+        return String(given);
+    }
+    try {
+        return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    } catch (e) {
+        return 'UTC';
+    }
+};
+
 export const newer = (a, b) => !b || a.n > b.n || (a.n === b.n && String(a.from) > String(b.from));
 
 /**
@@ -502,8 +520,14 @@ export const createExhibits = (THREE, env) => {
             }
             // A room's own exhibit is all drawn by its module, into its (empty) model, so it is picked like a model.
             const parent = x.ex.builtin ? x.model : (x.model.parent || x.group);
+            // Its dates and times in the user's time zone (the moment itself stays UTC).
+            const timezone = zoneShown(env.timezone);
+            if (typeof module.setZone === 'function') {
+                module.setZone(timezone);
+            }
             x.sim = {module: module, parent: parent,
-                run: module.create(THREE, {box: sim.box, seed: module.hashSeed(x.id), parent: parent})};
+                run: module.create(THREE, {box: sim.box, seed: module.hashSeed(x.id), parent: parent,
+                    timezone: timezone})};
             // The untouched opening record takes the module's opening moment (openingSim()).
             if (x.record && x.record.n === 0 && x.record.from === '' && x.record.sim) {
                 x.record.sim = openingSim(module, x.item.opens_with || {}, x.record.sim);
@@ -1036,10 +1060,22 @@ export const createExhibits = (THREE, env) => {
                 return [dt, dd];
             }));
         }
+        // A simulation may give an output a tooltip (outputs().tips: the orrery's time in UTC).
+        const tips = x.simout && x.simout.tips ? x.simout.tips : {};
         values.forEach((v) => {
             const dd = list.querySelector(`dd[data-readout="${v.id}"]`);
             if (dd && dd.textContent !== v.text) {
                 dd.textContent = v.text;
+            }
+            const readout = (x.ex.readouts || []).find((r) => r.id === v.id);
+            const tip = readout && readout.source === 'sim' ? tips[readout.output] : '';
+            if (dd && (dd.dataset.tip || '') !== (tip || '')) {
+                if (tip) {
+                    setTip(dd, tip, `vrroom-exhibit-tip-readout-${v.id}`);
+                } else {
+                    delete dd.dataset.tip;
+                    dd.removeAttribute('aria-describedby');
+                }
             }
         });
     };

@@ -173,6 +173,9 @@ final class config_builder {
             'canresetroom' => has_capability('mod/vrroom:manage', $context, $user),
             // How solid an avatar flying through walls looks, in percent (site setting, 30 to 90; VR avatar's ghost).
             'ghostopacity' => min(90, max(30, (int)(get_config('mod_vrroom', 'ghostopacity') ?: 50))),
+            // The user's time zone (IANA; the site's when the profile says "server time zone"): a simulation shows its
+            // dates and times in it (the orrery's 20:34 JST), its moments staying in UTC.
+            'timezone' => \core_date::get_user_timezone($user),
             // The activity's template (the viewer's default movement depended on it before allowfly).
             'template' => (string)($vrroom->template ?? ''),
             // The finish card in the room: the escape time counts from the attempt's start, the grade is
