@@ -6774,7 +6774,7 @@ export const createAvatar = (THREE, appearance, options) => {
                     body: {radius: spec.radius, length: spec.length, depth: TORSO_DEPTH, radiusAt: (y) => torsoRadiusAt(spec, y),
                         waistradius: torsoRadiusAt(spec, WAIST * (spec.length / 2 + spec.radius)) + 0.006},
                     legs: lowerbody.joints,
-                    seat: clothSeat(), floor: ground === null ? undefined : ground});
+                    seat: clothSeat(), floor: ground === null ? undefined : ground, lean: bodylean});
             }
         }
     }
@@ -7511,6 +7511,28 @@ export const createAvatar = (THREE, appearance, options) => {
             const back = [blade[0] - across[1] / flat * BACK_DEPTH, blade[1] - 0.07, blade[2] + across[0] / flat * BACK_DEPTH];
             return {upper: world(joints.shoulder, joints.elbow, 0.55), fore: world(joints.elbow, joints.wrist, 0.45),
                 wrist: world(joints.wrist, joints.wrist, 0), back: world(back, back, 0)};
+        },
+
+        /**
+         * Where this avatar's leg is (the hip, knee and ankle joints, in the world), as the clothes hanging over it see it.
+         *
+         * @param {string} side 'left' or 'right'.
+         * @returns {Object|null} {hip, knee, ankle} each [x, y, z]; null without legs of ours (a costume model) or a pose
+         *     yet.
+         */
+        legPoints(side) {
+            const k = SIDES.indexOf(side);
+            const joints = lowerbody && !outfit && lastpose && k >= 0 ? lowerbody.joints[k] : null;
+            if (!joints || !Array.isArray(joints.hip) || !Array.isArray(joints.knee) || !Array.isArray(joints.ankle)) {
+                return null;
+            }
+            group.updateMatrixWorld();
+            const world = (p) => {
+                const v = new THREE.Vector3(p[0], p[1], p[2]);
+                group.localToWorld(v);
+                return [v.x, v.y, v.z];
+            };
+            return {hip: world(joints.hip), knee: world(joints.knee), ankle: world(joints.ankle)};
         },
 
         /**

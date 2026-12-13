@@ -517,3 +517,219 @@ test('stumbling forwards from a held walk: a couple of steps, sitting where they
         assert.ok(Math.hypot(bodyOf(a)[0], bodyOf(a)[2] - z) < 0.05, 'standing where it fell');
     });
 });
+
+/**
+ * The costume's hanging cloth shown (a shirt's hem, a skirt, a coat's tails).
+ *
+ * @param {Object} a Avatar.
+ * @returns {Object|null} Its mesh, matrices up to date.
+ */
+const shownCloth = (a) => {
+    let found = null;
+    a.group.traverse((o) => {
+        if (o.name === 'costumecloth' && o.visible && !found) {
+            found = o;
+        }
+    });
+    a.group.updateMatrixWorld(true);
+    return found;
+};
+
+/** Columns and rings of a hanging cloth's vertices (avatarwardrobe CLOTH: 28 segments, 7 rings). */
+const CLOTH_GRID = {columns: 29, rings: 8};
+
+/**
+ * How far the cloth's worst vertex stands out from the middle of its two neighbours in its ring (m): a fin or a sliver
+ * of cloth sticking out alone.
+ *
+ * @param {Object} a Avatar.
+ * @returns {number}
+ */
+const clothFin = (a) => {
+    const mesh = shownCloth(a);
+    const pos = mesh.geometry.attributes.position;
+    const at = (r, i) => new THREE.Vector3().fromBufferAttribute(pos, r * CLOTH_GRID.columns + i);
+    let most = 0;
+    for (let r = 1; r < CLOTH_GRID.rings; r++) {
+        for (let i = 1; i < CLOTH_GRID.columns - 1; i++) {
+            most = Math.max(most, at(r, i).distanceTo(at(r, i - 1).add(at(r, i + 1)).multiplyScalar(0.5)));
+        }
+    }
+    return most;
+};
+
+/**
+ * How far a world point is inside the torso (m, < 0 outside): against the torso mesh's own vertices near it in height and
+ * direction, in the torso's frame (whatever its lean).
+ *
+ * @param {Object} a Avatar.
+ * @returns {Function} (point: THREE.Vector3) => number
+ */
+const torsoDepth = (a) => {
+    let torso = null;
+    a.group.getObjectByName('body').traverse((o) => {
+        if (o.isMesh && !torso) {
+            torso = o;
+        }
+    });
+    torso.updateMatrixWorld(true);
+    const inverse = torso.matrixWorld.clone().invert();
+    const pos = torso.geometry.attributes.position;
+    const verts = Array.from({length: pos.count}, (_, k) => new THREE.Vector3().fromBufferAttribute(pos, k));
+    return (point) => {
+        const p = point.clone().applyMatrix4(inverse);
+        const flat = Math.hypot(p.x, p.z);
+        if (flat < 1e-6) {
+            return 0;
+        }
+        const dir = [p.x / flat, p.z / flat];
+        let surface = -Infinity;
+        verts.forEach((v) => {
+            const r = Math.hypot(v.x, v.z);
+            if (Math.abs(v.y - p.y) < 0.025 && r > 1e-6 && (v.x * dir[0] + v.z * dir[1]) / r > Math.cos(0.25)) {
+                surface = Math.max(surface, v.x * dir[0] + v.z * dir[1]);
+            }
+        });
+        return surface - flat;
+    };
+};
+
+/**
+ * How deep the cloth goes inside the torso (m, at worst over its vertices).
+ *
+ * @param {Object} a Avatar.
+ * @returns {number}
+ */
+const clothInTorso = (a) => {
+    const mesh = shownCloth(a);
+    const depth = torsoDepth(a);
+    const pos = mesh.geometry.attributes.position;
+    let most = -Infinity;
+    for (let k = 0; k < pos.count; k++) {
+        most = Math.max(most, depth(new THREE.Vector3().fromBufferAttribute(pos, k).applyMatrix4(mesh.matrixWorld)));
+    }
+    return most;
+};
+
+/**
+ * How deep a leg comes through the cloth where it shows (m, at worst): the cloth's triangles against slim legs (thigh
+ * 0.07 m, shin 0.05 m round the joints' line), leaving out cloth on or in the torso (within 0.03 m of its surface: the
+ * waist band, where a thigh drawn up against the belly in a crouch meets the body itself, not the cloth).
+ *
+ * @param {Object} a Avatar.
+ * @returns {number}
+ */
+const legThroughCloth = (a) => {
+    const mesh = shownCloth(a);
+    const inTorso = torsoDepth(a);
+    const pos = mesh.geometry.attributes.position;
+    const index = mesh.geometry.index.array;
+    const legs = ['left', 'right'].map((side) => a.legPoints(side));
+    const into = (p, from, to, radius) => {
+        const s = new THREE.Vector3(...from);
+        const d = new THREE.Vector3(...to).sub(s);
+        const t = Math.max(0, Math.min(1, p.clone().sub(s).dot(d) / d.lengthSq()));
+        return radius - p.distanceTo(s.add(d.multiplyScalar(t)));
+    };
+    let most = 0;
+    for (let k = 0; k < index.length; k += 3) {
+        const c = new THREE.Vector3();
+        [0, 1, 2].forEach((j) => c.add(new THREE.Vector3().fromBufferAttribute(pos, index[k + j])));
+        c.multiplyScalar(1 / 3).applyMatrix4(mesh.matrixWorld);
+        if (inTorso(c) > -0.03) {
+            continue;
+        }
+        legs.forEach((leg) => {
+            most = Math.max(most, into(c, leg.hip, leg.knee, 0.07), into(c, leg.knee, leg.ankle, 0.05));
+        });
+    }
+    return most;
+};
+
+/**
+ * Play one avatar in a costume through some steps, measuring every frame.
+ *
+ * @param {string} outfit Costume.
+ * @param {Function} script (avatar, step(ms, speed m/s forwards, measure?)) the steps.
+ * @param {Function} measure (avatar) => number.
+ * @returns {number} The most measured.
+ */
+const worstIn = (outfit, script, measure) => {
+    let most = -Infinity;
+    const real = globalThis.performance.now;
+    let at = 1000;
+    globalThis.performance.now = () => at;
+    const room = new THREE.Group();
+    const a = createAvatar(THREE, {schema: 'vrroom-avatar/1', outfit: outfit, body: 'capsule', color: 'orange'},
+        {seed: 'cloth', mode: 'npc'});
+    room.add(a.group);
+    a.setGround(FLOOR);
+    let z = 0;
+    try {
+        script(a, (ms, speed = 0, measuring = true) => {
+            for (let t = 0; t < ms; t += DT) {
+                at += DT;
+                z -= speed * DT / 1000;
+                a.setPose({h: standingAt(0, z), l: null, r: null}, '3d');
+                if (measuring) {
+                    most = Math.max(most, measure(a));
+                }
+            }
+        });
+    } finally {
+        globalThis.performance.now = real;
+        a.dispose();
+    }
+    return most;
+};
+
+const TOPS = ['none', 'hoodie', 'suit'];
+const LONG = ['labcoat', 'kilt', 'dress'];
+
+test('leaning, walked out or stumbling, the hem leans with the body: never inside it, no ragged edge at the back', () => {
+    TOPS.concat(['labcoat']).forEach((outfit) => {
+        const back = worstIn(outfit, (a, step) => {
+            step(300, 0, false);
+            a.act('heldwalk', {backwards: true});
+            step(1500, -1.0);
+        }, clothInTorso);
+        const lurch = worstIn(outfit, (a, step) => {
+            step(300, 0, false);
+            a.act('stumble');
+            step(700);
+        }, clothInTorso);
+        assert.ok(back < 0.012, outfit + ' pulled backwards: the cloth ' + back.toFixed(3) + ' m inside the body');
+        assert.ok(lurch < 0.012, outfit + ' stumbling: the cloth ' + lurch.toFixed(3) + ' m inside the body');
+    });
+});
+
+test('falling, sitting on the floor and getting up, no fin of cloth stands out alone (between the knees, by them)', () => {
+    // A long open coat (the lab coat) keeps lying over the thighs below the waist only (tented over a raised knee its
+    // front edges stood up in sheets): its edges are not measured here.
+    TOPS.concat(['kilt', 'dress', 'skirt']).forEach((outfit) => {
+        const fin = worstIn(outfit, (a, step) => {
+            step(300, 0, false);
+            a.act('fall');
+            step(2500);
+            a.act('standup');
+            step(ACTIONS.standup.duration + 200);
+        }, clothFin);
+        // About as in walking and on a chair: a top's hem 0.03 m at most there, a long garment's 0.08 m (its pleats alone
+        // put a column up to 0.04 m off its neighbours). Before (a fin by a raised knee): 0.11 to 0.15 m.
+        const most = TOPS.indexOf(outfit) >= 0 ? 0.05 : 0.1;
+        assert.ok(fin < most, outfit + ': a fin ' + fin.toFixed(3) + ' m out');
+    });
+});
+
+test('sitting on the floor, the raised knees never come through a skirt or coat (it lies over them)', () => {
+    LONG.forEach((outfit) => {
+        const through = worstIn(outfit, (a, step) => {
+            step(300, 0, false);
+            a.act('fall');
+            step(ACTIONS.fall.duration + 100, 0, false);
+            step(1500);
+        }, legThroughCloth);
+        // The cloth runs straight from column to column over the round of a knee: 2 cm into a slim leg at most.
+        assert.ok(through < 0.02, outfit + ': a leg ' + through.toFixed(3) + ' m through the cloth');
+    });
+});

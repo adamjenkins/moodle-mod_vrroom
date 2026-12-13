@@ -571,23 +571,68 @@ const cloth = (kit, colour, map = null, extra = {}) => kit.bm(new kit.THREE.Mesh
 const LEG_FILL = Object.freeze({thigh: [0.078, 0.1], thightaper: [0.25, 0.34], shin: [0.058, 0.072], shintaper: [0.25, 0.3]});
 
 /**
- * How far out the legs reach in one direction between two heights (hangingCloth()), with the cloth's gap.
+ * How far out the legs under the cloth reach in one direction between two heights (hangingCloth()), with the cloth's
+ * gap: a leg counts only where its near side is inside the cloth (the cloth would cut it); one wholly beyond it (a shin
+ * out in front of a short hem) leaves it alone, or the one column facing it would jump out to it.
  *
  * @param {number[][]} samples Leg samples [x, y, z, radius, ...] in the body's frame.
  * @param {number} top The upper height (m, not included).
  * @param {number} bottom The lower height (m).
  * @param {number} dx The direction's x.
  * @param {number} dz The direction's z.
+ * @param {number} radius How far out the cloth is there (m).
  * @returns {number} m (0 if no sample lies there).
  */
-const legsOut = (samples, top, bottom, dx, dz) => {
+const legsOut = (samples, top, bottom, dx, dz, radius) => {
     let out = 0;
     samples.forEach(([sx, sy, sz, sr]) => {
-        if (sy < top && sy >= bottom) {
-            out = Math.max(out, sx * dx + sz * dz + sr + CLOTH_GAP);
+        const along = sx * dx + sz * dz;
+        if (sy < top && sy >= bottom && along - sr - CLOTH_GAP < radius) {
+            out = Math.max(out, along + sr + CLOTH_GAP);
         }
     });
     return out;
+};
+
+/** Seated, how much of a column's lie over a leg the next column takes (and so on round, less each time). */
+const LAP_SPREAD = 0.7;
+
+/**
+ * Seated, spread where the cloth lies out over a leg to the columns either side, less with each column (hangingCloth()):
+ * a raised knee tents the cloth round it, never one column standing out alone like a fin with the next ones hanging from
+ * the waist. A column over a leg of its own goes as far out and as high as either.
+ *
+ * @param {Object[]} cols Each column {r0, waist, reach, lap} (reach and lap changed in place).
+ * @param {boolean} ring The columns go all round (the last is the first); otherwise never across the opening.
+ */
+const spreadLap = (cols, ring) => {
+    const n = ring ? cols.length - 1 : cols.length;
+    const lies = cols.map((col) => (col.reach > col.r0 + 0.01 ? {out: col.reach - col.r0, up: col.lap - col.waist} :
+        {out: 0, up: 0}));
+    // One way and back (twice round a ring): each column takes a share of the one before it.
+    const order = [];
+    for (let k = 0; k < (ring ? 2 * n : n); k++) {
+        order.push(k % n);
+    }
+    [order, order.slice().reverse()].forEach((pass) => {
+        for (let k = 1; k < pass.length; k++) {
+            const from = lies[pass[k - 1]];
+            const to = lies[pass[k]];
+            if (from.out * LAP_SPREAD > 0.01) {
+                to.up = to.out > 0 ? Math.max(to.up, from.up * LAP_SPREAD) : from.up * LAP_SPREAD;
+                to.out = Math.max(to.out, from.out * LAP_SPREAD);
+            }
+        }
+    });
+    if (ring) {
+        lies[n] = lies[0];
+    }
+    cols.forEach((col, i) => {
+        if (lies[i].out > 0.01) {
+            col.reach = col.r0 + lies[i].out;
+            col.lap = col.waist + lies[i].up;
+        }
+    });
 };
 
 /**
@@ -643,7 +688,8 @@ const hangingCloth = (kit, material, spec) => {
          *
          * @param {Object} state {centre [x, y, z], yaw, body {radius, length, waistradius (m), depth},
          *     legs: [{hip, knee, ankle} world points], thick (limb radius factor), seat: {weight, top (y)} or null,
-         *     floor (y, optional: the cloth never hangs below it, as a long skirt would from knees low over the floor)}
+         *     floor (y, optional: the cloth never hangs below it, as a long skirt would from knees low over the floor),
+         *     lean (radians forwards, optional: the torso's lean about the body's centre; the waist follows it)}
          */
         // eslint-disable-next-line complexity
         update(state) {
@@ -651,6 +697,7 @@ const hangingCloth = (kit, material, spec) => {
             const s = Math.sin(state.yaw);
             const centre = state.centre;
             const half = state.body.length / 2 + state.body.radius;
+            const lean = Number(state.lean) || 0;
             const top = spec.top * half;
             const seated = state.seat ? state.seat.weight : 0;
             const seattop = state.seat ? state.seat.top - centre[1] : -Infinity;
@@ -691,7 +738,11 @@ const hangingCloth = (kit, material, spec) => {
             // A shirt's hem bunches on the lap when seated (it would stand out over the thighs like a brim); skirts and
             // coats keep their length to drape over the knees.
             const length = spec.length <= CLOTH.hem ? spec.length * (1 - CLOTH.bunch * seated) : spec.length;
-            for (let i = 0; i < columns; i++) {
+            // Seated, the cloth tents over a knee drawn up above the waist; but a long open coat's front edges would
+            // stand up from the knees in sheets, so it (and cloth on part of the ring: an apron, a cape) lies over the
+            // thighs below the waist only.
+            const tents = !spec.arc && (!open || spec.length <= CLOTH.hem);
+            const cols = Array.from({length: columns}, (_, i) => {
                 // Angle 0 is the front (-Z), growing towards the avatar's left; the opening is left out.
                 const angle = spec.arc ? spec.arc[0] + (spec.arc[1] - spec.arc[0]) * i / segments :
                     open + (Math.PI * 2 - 2 * open) * i / segments;
@@ -700,21 +751,34 @@ const hangingCloth = (kit, material, spec) => {
                 const pleat = spec.pleats ? 1 + 0.05 * Math.cos(angle * spec.pleats) : 1;
                 // The waist, flattened front to back like the torso.
                 const flat = 1 / Math.sqrt(dx * dx + (dz / state.body.depth) * (dz / state.body.depth));
-                const r0 = (spec.hug && state.body.radiusAt ? state.body.radiusAt(top) + 0.008 :
+                const upright = (spec.hug && state.body.radiusAt ? state.body.radiusAt(top) + 0.008 :
                     state.body.waistradius) * flat + (spec.gap || 0);
+                // The waist leans with the torso about the body's centre (avatarbody torsoFrame()): below the centre it
+                // goes back as the body leans forwards, so the hem stays on the body all round (never a ring standing off
+                // it in front and cut by it behind); the cloth still hangs straight down from there.
+                const r0 = upright * (dx * dx + dz * dz * Math.cos(lean)) - dz * top * Math.sin(lean);
+                const waist = top * Math.cos(lean) + dz * upright * Math.sin(lean);
                 // The outermost part of the legs in this direction, and its top. Seated, of the thighs only: a foot
                 // set forwards would draw the lap down to the ankles and open it between the knees (the cloth spans
-                // the knees and hangs over the shins below them).
+                // the knees and hangs over the shins below them); for cloth all round, all of each thigh, a knee drawn up
+                // above the waist too (sitting on the floor, getting up from it), or the thigh would rise through it.
                 let reach = 0;
-                let lap = top;
+                let lap = waist;
                 samples.forEach(([sx, sy, sz, sr, onthigh]) => {
                     const out = sx * dx + sz * dz + sr + CLOTH_GAP;
-                    if (out > reach && sy < top && (onthigh || seated === 0)) {
+                    if (out > reach && (seated > 0 ? onthigh && (tents || sy < waist) : sy < waist)) {
                         reach = out;
                         lap = sy + sr + CLOTH_GAP;
                     }
                 });
-                const across = reach > r0 + 0.01 ? Math.hypot(reach - r0, top - lap) : 0;
+                return {dx: dx, dz: dz, pleat: pleat, flat: flat, r0: r0, waist: waist, reach: reach, lap: lap};
+            });
+            if (seated > 0 && tents) {
+                spreadLap(cols, !open);
+            }
+            for (let i = 0; i < columns; i++) {
+                const {dx, dz, pleat, flat, r0, waist, reach, lap} = cols[i];
+                const across = reach > r0 + 0.01 ? Math.hypot(reach - r0, waist - lap) : 0;
                 for (let r = 0; r <= rings; r++) {
                     const f = r / rings;
                     const d = length * f;
@@ -722,15 +786,15 @@ const hangingCloth = (kit, material, spec) => {
                     let y;
                     if (across > 0 && d <= across) {
                         radius = r0 + (reach - r0) * d / across;
-                        y = top + (lap - top) * d / across;
+                        y = waist + (lap - waist) * d / across;
                     } else {
                         radius = across ? reach : r0;
-                        y = (across ? lap : top) - (d - across);
+                        y = (across ? lap : waist) - (d - across);
                         if (seated > 0) {
                             // Hanging from the lap, outside any part of the legs between it and here (a shin going
                             // forwards, crossed or stretched out), and down to the next ring (the cloth runs straight
                             // between rings, so a shin between two would come through).
-                            radius = Math.max(radius, legsOut(samples, lap, y - length / rings, dx, dz));
+                            radius = Math.max(radius, legsOut(samples, lap, y - length / rings, dx, dz, radius));
                         }
                     }
                     // Its own flare and pleats, fading out where the cloth lies out over a leg (a seated shirt's hem would
@@ -738,7 +802,9 @@ const hangingCloth = (kit, material, spec) => {
                     const over = across > 0 ? Math.min(1, d / across) : 0;
                     radius = Math.max(radius, (r0 + spec.flare * Math.pow(f, 0.85) * (1 - over)) * pleat);
                     if (state.body.radiusAt) {
-                        radius = Math.max(radius, state.body.radiusAt(y) * flat + 0.006 + (spec.gap || 0));
+                        // The leaning torso's axis is off the upright one by -y sin(lean) front to back.
+                        radius = Math.max(radius, state.body.radiusAt(y) * flat + 0.006 + (spec.gap || 0) -
+                            dz * y * Math.sin(lean));
                     }
                     // Seated: behind and beside the legs the cloth rests on the seat.
                     if (seated > 0 && dz > -0.35 && y < seattop) {
