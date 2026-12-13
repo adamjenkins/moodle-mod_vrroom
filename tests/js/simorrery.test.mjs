@@ -293,10 +293,10 @@ test('Year view, true spin (the default): 366.26 turns a year, smeared by the an
     assert.equal(blurAngle(JUMP_DAYS + 1), 0, 'a date moved by its slider: sharp');
     near(blurAngle(1.4), 2 * Math.PI, 1e-12, 'a whole turn at most');
     assert.ok(frame(1) > FAST / RAD, 'the pin\'s stick is hidden at a year a minute');
-    // From the pin the view does not whirl: it stays at the pin's noon.
+    // From the pin, too, the Earth is drawn at its true turn (the owner: no view may change the moment); a view locked
+    // to the sky stands still while the ground whirls.
     const pinview = [1, VIEW.year, 1, 35.7, 2, 139.7, FOLLOW.pin, 0];
-    const held = [1, VIEW.year, 1, 35.7, 2, 139.7, FOLLOW.pin, 1];
-    near(shownSpin([50, 0], pinview), spinOf([50, 0], held), 1e-9, 'pin view held at noon');
+    near(shownSpin([50, 0], pinview), spinOf([50, 0], pinview), 1e-9, 'pin view: the true spin');
     near(shownSpin([50, 0], values), spinOf([50, 0], values), 1e-9, 'otherwise the true spin');
 });
 

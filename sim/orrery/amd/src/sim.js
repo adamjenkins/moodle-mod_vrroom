@@ -321,20 +321,14 @@ export const spinOf = (acc, values) => {
 };
 
 /**
- * The Earth's turn as drawn: spinOf(), except from the pin in the year view's true spin, where the view would whirl six
- * times a second; there the pin stays at its noon (as with yearspin 1).
+ * The Earth's turn as drawn: spinOf(), from every follow view alike (no view changes the moment or the turn shown;
+ * from the pin in the year view's true spin the ground whirls under a view locked to the sky).
  *
  * @param {number[]} acc The accumulators.
  * @param {number[]} values The values.
  * @returns {number} Degrees.
  */
-export const shownSpin = (acc, values) => {
-    const v = clampValues(values);
-    if (v[1] === VIEW.year && v[7] === 0 && v[6] === FOLLOW.pin) {
-        return spinOf(acc, v.map((x, i) => (i === 7 ? 1 : x)));
-    }
-    return spinOf(acc, values);
-};
+export const shownSpin = (acc, values) => spinOf(acc, values);
 
 /** @var {number} The Earth's turns in a solar day (sidereal turns: 366.2564 a year of 365.2564 days). */
 export const TURNS_PER_DAY = 360.98564736629 / 360;
@@ -1617,7 +1611,7 @@ export const create = (THREE, options) => {
             const step = lastDay === null ? 0 : d - lastDay;
             lastDay = d;
             // Only the true spin turns with the date; held at noon or midnight, the Earth turns once a year.
-            const trueSpin = v[1] !== VIEW.year || (v[7] === 0 && v[6] !== FOLLOW.pin);
+            const trueSpin = v[1] !== VIEW.year || v[7] === 0;
             const blur = trueSpin ? blurAngle(step) : 0;
             earthMaterial.uniforms.uBlur.value = blur / (2 * Math.PI);
             // The pin's stick would only flicker at that speed: it shows while the Earth turns less than FAST a frame.

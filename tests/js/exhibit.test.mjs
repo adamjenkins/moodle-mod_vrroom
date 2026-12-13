@@ -247,3 +247,34 @@ test('Changing anything but the date keeps the moment shown, to the second, paus
     assert.ok(Math.abs(instant(carried) - expected) <= 41, `playing: moved ${instant(carried) - expected} s more`);
 });
 
+test('Every follow view in every span keeps the moment and the Earth\'s turn, paused on 10 July 2087 and on 3 March 2026', async() => {
+    const orrery = await import('../../sim/orrery/amd/src/sim.js');
+    const {dayOf, VIEW, FOLLOW, shownSpin, gmst, calendarYear} = orrery;
+    const loop = 3600;
+    const days = {'10 July 2087 15:20': (Date.UTC(2087, 6, 10, 15, 20) - Date.UTC(2026, 0, 1)) / 86400000,
+        '3 March 2026 11:34': (Date.UTC(2026, 2, 3, 11, 34) - Date.UTC(2026, 0, 1)) / 86400000};
+    Object.entries(days).forEach(([when, d]) => {
+        [VIEW.year, VIEW.month, VIEW.day].forEach((span) => {
+            const cal = calendarYear(d);
+            const day = Math.min(365, cal.day);
+            let sim = {s: 7.2341234, acc: [d - (day - 1), 0], values: [day, span, 1, 35.7, 2, 139.7, FOLLOW.free, 0, 0, 0]};
+            const t = Math.round(7.2341234 * 1000) / 1000;
+            const instant = dayOf(sim.acc, sim.values);
+            Object.entries(FOLLOW).forEach(([name, follow]) => {
+                [0, 1].forEach((lock) => {
+                    const next = sim.values.slice();
+                    next[6] = follow;
+                    next[8] = lock;
+                    sim = carrySim(orrery, sim, t, loop, 0, next, null);
+                    const what = `${when}, span ${span}, ${name}, lock ${lock}`;
+                    assert.ok(Math.abs(dayOf(sim.acc, sim.values) - instant) * 86400 <= 1, `${what}: the moment moved`);
+                    // The Earth is drawn turned as it truly is then (the true spin, yearspin 0).
+                    const turn = shownSpin(sim.acc, sim.values);
+                    const off = Math.abs(((turn - gmst(instant)) % 360 + 540) % 360 - 180);
+                    assert.ok(off < 0.01, `${what}: the Earth drawn turned ${off.toFixed(2)} degrees from its true turn`);
+                });
+            });
+        });
+    });
+});
+
