@@ -1,0 +1,25 @@
+<?xml version="1.0"?>
+<libraries>
+  <library>
+    <location>textures/earth.jpg</location>
+    <name>Blue Marble: Next Generation (April 2004 base map)</name>
+    <description>The Earth's map: world.200404.3x5400x2700.jpg, resized to 4096 x 2048 with its deep oceans lifted to a sea blue (textures/README.md). Source page: https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/ ("Anyone using or republishing Blue Marble: Next Generation please credit NASA Earth Observatory").</description>
+    <version>April 2004 (base map, 8 km per pixel)</version>
+    <license>Public domain (NASA content, not subject to copyright in the United States: NASA Images and Media Usage Guidelines, https://www.nasa.gov/nasa-brand-center/images-and-media/)</license>
+    <repository>https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-base/april/world.200404.3x5400x2700.jpg</repository>
+    <copyrights>
+      <copyright>NASA Earth Observatory (NASA Goddard Space Flight Center); produced by Reto Stöckli</copyright>
+    </copyrights>
+  </library>
+  <library>
+    <location>textures/moon.jpg</location>
+    <name>CGI Moon Kit (LROC colour map, 2k)</name>
+    <description>The Moon's map: lroc_color_2k.jpg, metadata stripped (textures/README.md). Source page: https://svs.gsfc.nasa.gov/4720/ ("Please give credit for this item to: NASA's Scientific Visualization Studio").</description>
+    <version>2k colour map (2048 x 1024)</version>
+    <license>Public domain (NASA's Scientific Visualization Studio: "All of our content is in the public domain (unless otherwise noted)", https://svs.gsfc.nasa.gov/help/)</license>
+    <repository>https://svs.gsfc.nasa.gov/vis/a000000/a004700/a004720/lroc_color_2k.jpg</repository>
+    <copyrights>
+      <copyright>NASA's Scientific Visualization Studio; visualizer Ernie Wright, scientist Noah Petro (NASA/GSFC); LROC WAC colour mosaic collected by Arizona State University</copyright>
+    </copyrights>
+  </library>
+</libraries>
