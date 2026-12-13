@@ -30,7 +30,7 @@ import {PARAMS, ACCUMULATORS, YEAR_SECONDS, DAY_SECONDS, YEAR_DAYS, OBLIQUITY, A
     accumulate, rebase, dayOf, orbitAt, dayAt, seasonsAt, moonAt, earthAt, readings, SIDEREAL_DAY, gmst, earthBasis,
     surfacePoint, sunHeight, subsolar, moonBasis, moonFacing, viewpointAt, spinOf, SIZES,
     POLARIS, VIEW, FOLLOW, SYNODIC_MONTH, SIDEREAL_MONTH, MONTH_SECONDS, moonAge, solarGap, lunarGap,
-    ECLIPSE} from '../../sim/orrery/amd/src/sim.js';
+    ECLIPSE, TURNS_PER_DAY, JUMP_DAYS, FAST, blurAngle, shownSpin} from '../../sim/orrery/amd/src/sim.js';
 
 const near = (actual, expected, within, what) => assert.ok(Math.abs(actual - expected) <= within,
     `${what}: ${actual} is not within ${within} of ${expected}`);
@@ -239,25 +239,60 @@ test('the terminator: the Sun is on the horizon 90° from the subsolar point, an
     near(r.sunnow, 77.7, 1.2, 'the readout at noon in Tokyo');
 });
 
-test('Year view: the pin faces the Sun (noon at its longitude) on every date, or is at midnight; no fixed 12:00 UTC', () => {
+test('Year view held: the pin faces the Sun (noon at its longitude) on every date, or is at midnight', () => {
     [139.7, -74, 0, 151.2].forEach((lon) => {
         for (let t = 0; t < YEAR_DAYS; t += 7.3) {
-            const values = [1, VIEW.year, 1, 35.7, 2, lon, 0, 0];
+            const values = [1, VIEW.year, 1, 35.7, 2, lon, 0, 1];
             const turn = spinOf([t, 0], values);
             const d = dayOf([t, 0], values);
             const under = subsolar(d, turn)[1];
             near(Math.abs(((under - lon + 540) % 360) - 180), 0, 1e-6, `the Sun over longitude ${lon} on day ${t}`);
             // The pin's Sun is at its noon height for the date: 90 − |latitude − declination|.
             near(sunHeight(35.7, lon, d, turn), 90 - Math.abs(35.7 - orbitAt(d).declination), 1e-4, 'noon height');
-            const midnight = spinOf([t, 0], [1, VIEW.year, 1, 35.7, 2, lon, 0, 1]);
+            const midnight = spinOf([t, 0], [1, VIEW.year, 1, 35.7, 2, lon, 0, 2]);
             const far = subsolar(d, midnight)[1];
             near(Math.abs(((far - lon + 360) % 360) - 180), 0, 1e-6, `midnight at longitude ${lon} on day ${t}`);
         }
     });
     // Tokyo and New York are not both at noon: Africa no longer always faces the Sun.
-    const tokyo = subsolar(171, spinOf([170, 0], [1, VIEW.year, 1, 35.7, 2, 139.7]))[1];
-    const york = subsolar(171, spinOf([170, 0], [1, VIEW.year, 1, 40.7, 2, -74]))[1];
+    const tokyo = subsolar(171, spinOf([170, 0], [1, VIEW.year, 1, 35.7, 2, 139.7, 0, 1]))[1];
+    const york = subsolar(171, spinOf([170, 0], [1, VIEW.year, 1, 40.7, 2, -74, 0, 1]))[1];
     assert.ok(Math.abs(tokyo - york) > 100);
+});
+
+const RAD = Math.PI / 180;
+
+test('Year view, true spin (the default): 366.26 turns a year, smeared by the angle turned each frame', () => {
+    const values = [1, VIEW.year, 1, 35.7, 2, 139.7, 0, 0];
+    assert.equal(clampValues([1, VIEW.year])[7], 0, 'the true spin by default');
+    // Play a whole year (a minute at 1x) in steps of 1/600 s and count the turns by the unwrapped spin.
+    let acc = [0, 0];
+    let last = spinOf(acc, values);
+    let turns = 0;
+    for (let i = 0; i < YEAR_SECONDS * 600; i++) {
+        acc = accumulate(acc, values, 1 / 600);
+        const now = spinOf(acc, values);
+        turns += (((now - last) % 360) + 540) % 360 - 180;
+        last = now;
+    }
+    near(turns / 360, YEAR_DAYS * TURNS_PER_DAY, 0.3, 'sidereal turns in a year');
+    near(YEAR_DAYS * TURNS_PER_DAY, 366.24, 0.03, 'a year is one more turn than its days');
+    near(spinOf([100.3, 0], values), gmst(dayOf([100.3, 0], values)), 1e-9, 'the true angle');
+    // The blur per frame at 72 Hz: about 30 degrees at 1x, 120 at 4x, 7.6 at 0.25x (Month at 4x is about 10).
+    const frame = (speed) => blurAngle(YEAR_DAYS * speed / YEAR_SECONDS / 72) / RAD;
+    near(frame(1), 30.5, 0.3, 'blur at 1x');
+    near(frame(4), 122, 1, 'blur at 4x');
+    near(frame(0.25), 7.6, 0.1, 'blur at 0.25x');
+    near(blurAngle(4 * SYNODIC_MONTH / MONTH_SECONDS / 72) / RAD, 9.9, 0.2, 'Month at 4x');
+    assert.equal(blurAngle(0), 0, 'paused: sharp');
+    assert.equal(blurAngle(JUMP_DAYS + 1), 0, 'a date moved by its slider: sharp');
+    near(blurAngle(1.4), 2 * Math.PI, 1e-12, 'a whole turn at most');
+    assert.ok(frame(1) > FAST / RAD, 'the pin\'s stick is hidden at a year a minute');
+    // From the pin the view does not whirl: it stays at the pin's noon.
+    const pinview = [1, VIEW.year, 1, 35.7, 2, 139.7, FOLLOW.pin, 0];
+    const held = [1, VIEW.year, 1, 35.7, 2, 139.7, FOLLOW.pin, 1];
+    near(shownSpin([50, 0], pinview), spinOf([50, 0], held), 1e-9, 'pin view held at noon');
+    near(shownSpin([50, 0], values), spinOf([50, 0], values), 1e-9, 'otherwise the true spin');
 });
 
 test('Month view: the Earth turns at its true rate against the Moon (sidereal day, sidereal and synodic months)', () => {

@@ -163,14 +163,14 @@ export const PIN = [35.7, 139.7];
  * The values clamped to their ranges and choices.
  *
  * @param {number[]} values [day, view, moon, latitude, heat, longitude, follow, yearspin] (the last three added in
- *     2026-12: an older record without them gets Tokyo's longitude, free flight and the pin facing the Sun)
+ *     2026-12: an older record without them gets Tokyo's longitude, free flight and the true spin)
  * @returns {number[]}
  */
 export const clampValues = (values) => {
     const v = (i, d) => (Number.isFinite(Number(values[i])) ? Number(values[i]) : d);
     return [clamp(Math.round(v(0, 1)), 1, 365), clamp(Math.round(v(1, 0)), 0, 2), v(2, 1) >= 0.5 ? 1 : 0,
         clamp(v(3, PIN[0]), -90, 90), clamp(Math.round(v(4, 2)), 0, 2), clamp(v(5, PIN[1]), -180, 180),
-        clamp(Math.round(v(6, 0)), 0, 5), v(7, 0) >= 0.5 ? 1 : 0];
+        clamp(Math.round(v(6, 0)), 0, 5), clamp(Math.round(v(7, 0)), 0, 2)];
 };
 
 /**
@@ -241,9 +241,9 @@ export const sunRightAscension = (d) => {
 };
 
 /**
- * How far the Earth is turned (its sidereal angle: from the March equinox to the Greenwich meridian, eastwards). In the
- * day and month views it is the true one for the moment (gmst()); in the year view it is chosen so the pin is at noon
- * (yearspin 0, the pin's place facing the Sun all year) or at midnight (yearspin 1) on every date.
+ * How far the Earth is turned (its sidereal angle: from the March equinox to the Greenwich meridian, eastwards): the
+ * true one for the moment (gmst()), in the year view too (yearspin 0: 366.26 turns a year); or in the year view chosen
+ * so the pin is at noon (yearspin 1, the pin's place facing the Sun all year) or at midnight (yearspin 2) on every date.
  *
  * @param {number[]} acc The accumulators.
  * @param {number[]} values The values.
@@ -252,10 +252,51 @@ export const sunRightAscension = (d) => {
 export const spinOf = (acc, values) => {
     const v = clampValues(values);
     const d = dayOf(acc, values);
-    if (v[1] !== VIEW.year) {
+    if (v[1] !== VIEW.year || v[7] === 0) {
         return gmst(d);
     }
-    return ((sunRightAscension(d) - v[5] + (v[7] === 1 ? 180 : 0)) % 360 + 360) % 360;
+    return ((sunRightAscension(d) - v[5] + (v[7] === 2 ? 180 : 0)) % 360 + 360) % 360;
+};
+
+/**
+ * The Earth's turn as drawn: spinOf(), except from the pin in the year view's true spin, where the view would whirl six
+ * times a second; there the pin stays at its noon (as with yearspin 1).
+ *
+ * @param {number[]} acc The accumulators.
+ * @param {number[]} values The values.
+ * @returns {number} Degrees.
+ */
+export const shownSpin = (acc, values) => {
+    const v = clampValues(values);
+    if (v[1] === VIEW.year && v[7] === 0 && v[6] === FOLLOW.pin) {
+        return spinOf(acc, v.map((x, i) => (i === 7 ? 1 : x)));
+    }
+    return spinOf(acc, values);
+};
+
+/** @var {number} The Earth's turns in a solar day (sidereal turns: 366.2564 a year of 365.2564 days). */
+export const TURNS_PER_DAY = 360.98564736629 / 360;
+
+/** @var {number} A spin of more than this in a frame (radians, 20°) hides the pin's stick, which would only flicker. */
+export const FAST = 20 * RAD;
+
+/** @var {number} A change of more days than this in one frame is a jump, not time running (4x a year a minute at 20 Hz). */
+export const JUMP_DAYS = 1.5;
+
+/**
+ * How far the Earth's map is smeared along its longitudes in one frame (radians): the angle it turned since the last
+ * frame, so a fast spin reads as motion (continents and clouds drawn out into bands) and never as a strobe; none for a
+ * jump of the date (more than JUMP_DAYS in one frame: a slider moved, not time running), a whole turn at most.
+ *
+ * @param {number} days The days from the last frame's moment to this one's.
+ * @returns {number}
+ */
+export const blurAngle = (days) => {
+    const step = Math.abs(Number(days) || 0);
+    if (step > JUMP_DAYS) {
+        return 0;
+    }
+    return Math.min(2 * Math.PI, step * TURNS_PER_DAY * 2 * Math.PI);
 };
 
 /**
@@ -604,7 +645,7 @@ export const viewpointAt = (acc, values) => {
         const m = moonAt(d);
         return {kind: FOLLOW.watchMoon, position: add(e, m, SIZES.earth + 0.12), look: moonCentre.slice(), marker: true};
     }
-    const n = surfacePoint(v[3], v[5], d, spinOf(acc, values));
+    const n = surfacePoint(v[3], v[5], d, shownSpin(acc, values));
     const moon = add(e, moonAt(d), SIZES.moonOrbit);
     const pin = add(e, n, SIZES.earth);
     const unit = (w) => {
@@ -708,6 +749,7 @@ uniform float uTop;
 uniform float uEclipse;
 uniform vec3 uMoonDir;
 uniform vec3 uSunDir;
+uniform float uBlur;
 varying vec3 vNormalW;
 varying vec2 vUv;
 vec3 ramp(float k) {
@@ -720,18 +762,30 @@ vec3 ramp(float k) {
     if (k < 0.66) { return mix(c1, c2, (k - 0.33) / 0.33); }
     return mix(c2, c3, (k - 0.66) / 0.34);
 }
+// The Earth's map: its deep oceans are near black, so in sunlight they are lifted to a sea blue (the land kept). A sea
+// pixel: blue well above red and green (a ratio, as the map's deep oceans are near black), and dark (not bluish ice or
+// cloud).
+vec3 seaLift(vec3 c) {
+    if (uGrid < 0.5) { return c; }
+    float blue = (c.b - max(c.r, c.g)) / (c.b + 0.01);
+    float sea = smoothstep(0.12, 0.35, blue) * (1.0 - smoothstep(0.25, 0.5, c.b));
+    return mix(c, vec3(0.10, 0.32, 0.72) + c * 0.6, sea);
+}
 void main() {
     vec3 n = normalize(vNormalW);
     float lit = dot(n, normalize(uSun));
     float lat = asin(clamp(dot(n, normalize(uAxis)), -1.0, 1.0));
-    vec3 surface = uHasMap > 0.5 ? texture2D(uMap, vUv).rgb : uBase;
-    // The Earth's map: its deep oceans are near black, so in sunlight they are lifted to a sea blue (the land kept).
-    if (uGrid > 0.5) {
-        // A sea pixel: blue well above red and green (a ratio, as the map's deep oceans are near black), and dark (not
-        // bluish ice or cloud).
-        float blue = (surface.b - max(surface.r, surface.g)) / (surface.b + 0.01);
-        float sea = smoothstep(0.12, 0.35, blue) * (1.0 - smoothstep(0.25, 0.5, surface.b));
-        surface = mix(surface, vec3(0.10, 0.32, 0.72) + surface * 0.6, sea);
+    vec3 surface = uHasMap > 0.5 ? seaLift(texture2D(uMap, vUv).rgb) : uBase;
+    // A fast spin: the map averaged over the angle turned this frame (uBlur, a fraction of a turn), along the
+    // longitudes only, so the day and night, the latitudes and the axis stay sharp. Each sample is read from a coarser
+    // level of the map as the samples spread (no steps between them), and lifted to sea blue before the average.
+    if (uHasMap > 0.5 && uBlur > 0.002) {
+        vec3 sum = vec3(0.0);
+        float bias = clamp(log2(uBlur * 4096.0 / 48.0), 0.0, 6.0);
+        for (int i = 0; i < 48; i++) {
+            sum += seaLift(texture2D(uMap, vec2(vUv.x + ((float(i) + 0.5) / 48.0 - 0.5) * uBlur, vUv.y), bias).rgb);
+        }
+        surface = sum / 48.0;
     }
     // Day: bright everywhere the Sun is up, brightest where it is overhead, so a whole sunlit face reads as day; a
     // short twilight band (a few degrees); night: the map faint under a blue-black tint, darker than any lit part.
@@ -829,7 +883,7 @@ export const create = (THREE, options) => {
     const uniforms = (base, grid) => ({uMap: {value: null}, uHasMap: {value: 0}, uSun: {value: new THREE.Vector3(1, 0, 0)},
         uAxis: {value: new THREE.Vector3(...AXIS)}, uBase: {value: new THREE.Color(base)}, uMode: {value: 0},
         uGrid: {value: grid}, uDecl: {value: 0}, uDist: {value: 1}, uPin: {value: PIN[0]}, uTop: {value: HEAT_TOP},
-        uEclipse: {value: grid ? 1 : 2}, uMoonDir: {value: new THREE.Vector3(1, 0, 0)},
+        uEclipse: {value: grid ? 1 : 2}, uBlur: {value: 0}, uMoonDir: {value: new THREE.Vector3(1, 0, 0)},
         uSunDir: {value: new THREE.Vector3(-1, 0, 0)}});
     const mapOnto = (material, file) => {
         if (typeof document === 'undefined') {
@@ -838,6 +892,8 @@ export const create = (THREE, options) => {
         new THREE.TextureLoader().load(root + TEXTURES + file, (map) => {
             map.colorSpace = THREE.SRGBColorSpace;
             map.anisotropy = 4;
+            // Round the longitudes (a smeared spin reads across the map's seam).
+            map.wrapS = THREE.RepeatWrapping;
             keep(map);
             material.uniforms.uMap.value = map;
             material.uniforms.uHasMap.value = 1;
@@ -855,6 +911,8 @@ export const create = (THREE, options) => {
         fragmentShader: FRAGMENT}));
     mapOnto(earthMaterial, 'earth.jpg');
     const earth = new THREE.Mesh(keep(new THREE.SphereGeometry(SIZES.earth, 96, 48)), earthMaterial);
+    // The day of the last frame drawn (null before the first): the spin since then is smeared (blurAngle()).
+    let lastDay = null;
     earth.name = 'vrroomsim-orrery-earth';
     holder.add(earth);
     // The axis through the poles, longer at the north end (it does not turn with the spin).
@@ -1050,12 +1108,23 @@ export const create = (THREE, options) => {
         draw(acc, values) {
             const v = clampValues(values);
             const d = dayOf(acc, values);
-            const turn = spinOf(acc, values);
+            const turn = shownSpin(acc, values);
             const at = orbitAt(d);
             const e = earthAt(at);
             earth.position.set(e[0], e[1], e[2]);
             basis(earth, earthBasis(d, turn));
             tilt.position.copy(earth.position);
+            // A fast spin smeared over the angle turned since the last frame (blurAngle()); the date read across the
+            // year's end the short way round.
+            let step = lastDay === null ? 0 : d - lastDay;
+            step -= Math.round(step / YEAR_DAYS) * YEAR_DAYS;
+            lastDay = d;
+            // Only the true spin turns with the date; held at noon or midnight, the Earth turns once a year.
+            const trueSpin = v[1] !== VIEW.year || (v[7] === 0 && v[6] !== FOLLOW.pin);
+            const blur = trueSpin ? blurAngle(step) : 0;
+            earthMaterial.uniforms.uBlur.value = blur / (2 * Math.PI);
+            // The pin's stick would only flicker at that speed: it shows while the Earth turns less than FAST a frame.
+            pin.visible = blur < FAST;
             // The pin in the map's own frame (longitude 0 on x, 90° E on −z), standing up from the ground.
             const phi = v[3] * RAD;
             const lam = v[5] * RAD;
@@ -1066,7 +1135,7 @@ export const create = (THREE, options) => {
             const n = new THREE.Vector3(...surfacePoint(v[3], v[5], d, turn));
             const s = new THREE.Vector3(-e[0], -e[1], -e[2]).normalize();
             const up = s.dot(n);
-            shadow.visible = up > 0.02;
+            shadow.visible = up > 0.02 && pin.visible;
             if (shadow.visible) {
                 const along = s.clone().addScaledVector(n, -up).multiplyScalar(-1);
                 const length = Math.min(0.35, STICK * Math.sqrt(Math.max(0, 1 - up * up)) / up);
@@ -1140,8 +1209,8 @@ export const create = (THREE, options) => {
             const hh = String(Math.floor(r.minutes / 60)).padStart(2, '0');
             const mm = String(r.minutes % 60).padStart(2, '0');
             let time = `${hh}:${mm} UTC`;
-            if (v[1] === VIEW.year) {
-                time = v[7] === 1 ? words.yearmidnight : words.yearnoon;
+            if (v[1] === VIEW.year && v[7] > 0) {
+                time = v[7] === 2 ? words.yearmidnight : words.yearnoon;
             }
             return {date: dateText(r.day), time: time, seasonnorth: words[r.seasons[0]], seasonsouth: words[r.seasons[1]],
                 distance: r.distance, noonheight: r.noonheight, daylight: r.daylight, insolation: r.insolation,

@@ -54,7 +54,8 @@ final class sim_test extends \advanced_testcase {
         $params = array_column($described['params'], null, 'id');
         $this->assertSame(['Off', 'Now', 'Day average'], array_column($params['heat']['choices'], 'title'));
         $this->assertSame(['Year', 'Month', 'Day'], array_column($params['view']['choices'], 'title'));
-        $this->assertSame(['Pin faces the Sun', 'Pin at midnight'], array_column($params['yearspin']['choices'], 'title'));
+        $spins = array_column($params['yearspin']['choices'], 'title');
+        $this->assertSame(['True spin', 'Pin faces the Sun', 'Pin at midnight'], $spins);
         $this->assertArrayNotHasKey('choices', $params['latitude']);
         $this->assertSame(35.7, $params['latitude']['default']);
         $this->assertSame(['heat', 'follow'], array_keys(array_filter(array_column($described['params'], 'local', 'id'))));
