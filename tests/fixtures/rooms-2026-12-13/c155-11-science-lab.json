@@ -1,0 +1,462 @@
+{
+    "name": "11. Science lab: exhibits to explore",
+    "graph": {
+        "schema": "vrroom-graph/1",
+        "hidden": [],
+        "objectives": [
+            {
+                "id": "talk-technician-gauge-question",
+                "type": "interact",
+                "title": "Ask the lab technician how to read the pressure at delivery",
+                "target": "c-science-lab-technician-Gauge_question",
+                "required": true,
+                "points": 1
+            },
+            {
+                "id": "talk-technician-pump-explained",
+                "type": "interact",
+                "title": "Optional: let the lab technician show you round the pump and the other exhibits",
+                "target": "c-science-lab-technician-Pump_explained",
+                "required": false,
+                "points": 0
+            },
+            {
+                "id": "look-outlet",
+                "title": "Look at the outlet valve of the pump",
+                "required": false,
+                "points": 0,
+                "type": "interact",
+                "target": "x-showcase-test-pump-part-outletvalve"
+            },
+            {
+                "id": "pump-pressure",
+                "title": "Read the pressure at delivery",
+                "required": true,
+                "points": 1,
+                "type": "answer_question",
+                "slot": 1
+            },
+            {
+                "id": "go-inside",
+                "title": "Optional: go inside the vessel",
+                "required": false,
+                "points": 0,
+                "type": "interact",
+                "target": "x-showcase-test-vessel-inside"
+            },
+            {
+                "id": "gas-pressure",
+                "title": "Optional: read the pressure of the gas",
+                "required": false,
+                "points": 0,
+                "type": "interact",
+                "target": "x-showcase-test-gas-readout-pressure"
+            }
+        ],
+        "rules": []
+    },
+    "scenes": [
+        {
+            "idnumber": "3528228a-1f3d-4108-bd67-ae3411d7973f",
+            "name": "Room 1",
+            "schemaversion": 0,
+            "scene": {
+                "schema": "vrroom-scene/1",
+                "id": "3528228a-1f3d-4108-bd67-ae3411d7973f",
+                "name": "Room 1",
+                "environment": {
+                    "type": "pack",
+                    "pack": "rooms",
+                    "room": "science-lab",
+                    "sky": "#c9dceb",
+                    "lights": [
+                        {
+                            "type": "ambient",
+                            "intensity": 0.6
+                        },
+                        {
+                            "type": "hemisphere",
+                            "intensity": 1,
+                            "skycolor": "#ffffff",
+                            "groundcolor": "#c8ccd0"
+                        },
+                        {
+                            "type": "directional",
+                            "intensity": 0.6,
+                            "position": [
+                                4,
+                                10,
+                                6
+                            ]
+                        }
+                    ],
+                    "bounds": {
+                        "min": [
+                            -6.6,
+                            0,
+                            -5.6
+                        ],
+                        "max": [
+                            6.6,
+                            0,
+                            5.6
+                        ]
+                    }
+                },
+                "spawn": [
+                    {
+                        "id": "s-start",
+                        "position": [
+                            0,
+                            0,
+                            4.6
+                        ],
+                        "yaw": 0
+                    }
+                ],
+                "zones": [
+                    {
+                        "id": "sc-zone-gauge",
+                        "name": "Pump gauge",
+                        "center": [
+                            1.9,
+                            1.49,
+                            1.6
+                        ],
+                        "size": [
+                            1.4,
+                            3,
+                            1.4
+                        ]
+                    }
+                ],
+                "props": [],
+                "interactables": [
+                    {
+                        "id": "x-showcase-test-pump",
+                        "kind": "exhibit",
+                        "name": "Test pump",
+                        "position": [
+                            0,
+                            0,
+                            1.2
+                        ],
+                        "rotation": [
+                            0,
+                            0,
+                            0
+                        ],
+                        "package": "pkg40",
+                        "plinth": 0
+                    },
+                    {
+                        "id": "x-showcase-test-vessel",
+                        "kind": "exhibit",
+                        "name": "Test vessel",
+                        "position": [
+                            -3.6,
+                            0,
+                            1.2
+                        ],
+                        "rotation": [
+                            0,
+                            0,
+                            0
+                        ],
+                        "package": "pkg41",
+                        "plinth": 0.95
+                    },
+                    {
+                        "id": "x-showcase-test-gas",
+                        "kind": "exhibit",
+                        "name": "Test gas",
+                        "position": [
+                            3.2,
+                            0,
+                            1.2
+                        ],
+                        "rotation": [
+                            0,
+                            0,
+                            0
+                        ],
+                        "package": "pkg42",
+                        "plinth": 0.75
+                    },
+                    {
+                        "id": "sc-station-gauge",
+                        "kind": "hotspot",
+                        "name": "Pump gauge",
+                        "zone": "sc-zone-gauge",
+                        "position": [
+                            1.9,
+                            1.4,
+                            1.2
+                        ],
+                        "rotation": [
+                            0,
+                            0,
+                            0
+                        ],
+                        "content": {
+                            "title": "Pump gauge",
+                            "text": "<p>Read the pressure off the gauge by the pump.</p>",
+                            "textformat": "1",
+                            "media": [],
+                            "question": 1
+                        }
+                    }
+                ],
+                "characters": [
+                    {
+                        "id": "c-science-lab-technician",
+                        "name": "Lab technician",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "labcoat",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "oval",
+                                "eyes": "dots",
+                                "brows": "arched",
+                                "nose": "pointed",
+                                "color": "green",
+                                "accent": "grey",
+                                "body": "slim",
+                                "skin": "medium",
+                                "hair": "ponytail",
+                                "haircolor": "black",
+                                "glasses": true
+                            }
+                        },
+                        "dialogue": {
+                            "start": "hello",
+                            "lines": {
+                                "hello": {
+                                    "text": "Hi there. This is our test pump. It's a plain model, but it really works. Would you like me to show you how to look at it?",
+                                    "gesture": "wave",
+                                    "replies": [
+                                        {
+                                            "text": "Yes, please.",
+                                            "next": "stand"
+                                        },
+                                        {
+                                            "text": "What does a pump like this do?",
+                                            "next": "how"
+                                        },
+                                        {
+                                            "text": "I'm just passing through, thanks.",
+                                            "end": "Passing_through"
+                                        }
+                                    ]
+                                },
+                                "how": {
+                                    "text": "It moves liquid along. In each cycle it takes liquid in, then pushes it out through the outlet valve. That push out is called delivery.",
+                                    "gesture": "point",
+                                    "replies": [
+                                        {
+                                            "text": "How can I watch that happen?",
+                                            "next": "stand"
+                                        },
+                                        {
+                                            "text": "And what is the gauge for?",
+                                            "next": "gauge"
+                                        }
+                                    ]
+                                },
+                                "stand": {
+                                    "text": "First, stand in one of the rings on the floor in front of it. From there you can see the whole pump and the gauge. Then press play and watch it run. You can pause it or slow it down, too.",
+                                    "gesture": "point",
+                                    "replies": [
+                                        {
+                                            "text": "But I can't see inside it.",
+                                            "next": "views"
+                                        },
+                                        {
+                                            "text": "What is the gauge for?",
+                                            "next": "gauge"
+                                        }
+                                    ]
+                                },
+                                "views": {
+                                    "text": "That's what the views are for. Cut it open and you see a slice through the middle, even while it runs. Make it see-through and the casing goes clear. Or pull it apart, and the parts move away from each other. Point at any part to see its name and what it does.",
+                                    "replies": [
+                                        {
+                                            "text": "Which part should I look at?",
+                                            "next": "valve"
+                                        },
+                                        {
+                                            "text": "Now the gauge, please.",
+                                            "next": "gauge"
+                                        }
+                                    ]
+                                },
+                                "valve": {
+                                    "text": "Find the outlet valve. Point at the parts until you see its name, then watch it in the cut view as the pump delivers.",
+                                    "gesture": "nod",
+                                    "replies": [
+                                        {
+                                            "text": "Got it. And the gauge?",
+                                            "next": "gauge"
+                                        },
+                                        {
+                                            "text": "I think I understand it now, thanks.",
+                                            "next": "bye"
+                                        }
+                                    ]
+                                },
+                                "gauge": {
+                                    "text": "The gauge beside the pump shows the pressure as it runs. There's a question there: what is the pressure at delivery? Jump to the Delivery moment, read the gauge and type in the number.",
+                                    "gesture": "point",
+                                    "replies": [
+                                        {
+                                            "text": "OK, I'll read it now.",
+                                            "end": "Gauge_question"
+                                        },
+                                        {
+                                            "text": "Can't I just guess?",
+                                            "next": "guess"
+                                        },
+                                        {
+                                            "text": "What about the vessel over there?",
+                                            "next": "bye"
+                                        }
+                                    ]
+                                },
+                                "guess": {
+                                    "text": "You could, but Moodle marks the answer, so a guess won't get you far. Stop it at Delivery and the gauge holds still while you read it.",
+                                    "gesture": "shake",
+                                    "replies": [
+                                        {
+                                            "text": "Fine, I'll read it properly.",
+                                            "end": "Gauge_question"
+                                        },
+                                        {
+                                            "text": "Can you explain the views again?",
+                                            "next": "views"
+                                        }
+                                    ]
+                                },
+                                "bye": {
+                                    "text": "Any time. The test vessel is worth a look too: you can go inside it. And try the gas simulation: push the piston in and read the pressure.",
+                                    "gesture": "point",
+                                    "replies": [
+                                        {
+                                            "text": "Thanks, I'll have a look.",
+                                            "end": "Pump_explained"
+                                        },
+                                        {
+                                            "text": "First, tell me about the gauge question.",
+                                            "next": "gauge"
+                                        }
+                                    ]
+                                }
+                            }
+                        },
+                        "place": {
+                            "position": [
+                                3.3,
+                                0,
+                                -4.6
+                            ],
+                            "yaw": 180
+                        },
+                        "routine": {
+                            "kind": "stand"
+                        }
+                    },
+                    {
+                        "id": "c-science-lab-student-a",
+                        "name": "Student",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "hoodie",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "square",
+                                "eyes": "sleepy",
+                                "brows": "thick",
+                                "nose": "round",
+                                "color": "purple",
+                                "accent": "black",
+                                "body": "capsule",
+                                "skin": "fair",
+                                "hair": "curly",
+                                "haircolor": "blonde"
+                            }
+                        },
+                        "dialogue": {
+                            "start": "a",
+                            "lines": {
+                                "a": {
+                                    "text": "I've just been inside the vessel. It grows all round you, and everyone out here can see you're in there."
+                                }
+                            }
+                        },
+                        "place": {
+                            "position": [
+                                -1.8,
+                                0,
+                                3.6
+                            ],
+                            "yaw": -150
+                        },
+                        "routine": {
+                            "kind": "stand"
+                        }
+                    },
+                    {
+                        "id": "c-science-lab-student-b",
+                        "name": "Student",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "tracksuit",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "heart",
+                                "eyes": "almond",
+                                "brows": "thin",
+                                "nose": "small",
+                                "color": "teal",
+                                "accent": "yellow",
+                                "body": "broad",
+                                "skin": "deep",
+                                "hair": "short",
+                                "haircolor": "black"
+                            }
+                        },
+                        "dialogue": {
+                            "start": "a",
+                            "lines": {
+                                "a": {
+                                    "text": "Have you tried the gas? Push the piston in and watch the pressure go up."
+                                }
+                            }
+                        },
+                        "place": {
+                            "position": [
+                                1.8,
+                                0,
+                                3.6
+                            ],
+                            "yaw": 150
+                        },
+                        "routine": {
+                            "kind": "stand"
+                        }
+                    }
+                ],
+                "creatures": []
+            }
+        }
+    ]
+}

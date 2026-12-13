@@ -71,12 +71,21 @@ foreach ($attempts as $attempt) {
     if ($attempt->state === 'inprogress') {
         $hasinprogress = true;
     }
-    $hasscore = $attempt->score !== null && $attempt->state === 'finished';
+    $hasscore = $attempt->score !== null && in_array($attempt->state, ['finished', 'failed'], true);
+    $state = get_string('state_' . $attempt->state, 'vrroom');
+    if ($attempt->state === 'failed' && trim((string)$attempt->failreason) !== '') {
+        $state = get_string('state_failedreason', 'vrroom', format_string(
+            $attempt->failreason,
+            true,
+            ['context' => $context]
+        ));
+    }
+    $attemptscore = $hasscore ? grader::attempt_score($vrroom, $attempt) : 0.0;
     $attemptrows[] = [
         'attempt' => (int)$attempt->attempt,
-        'state' => get_string('state_' . $attempt->state, 'vrroom'),
+        'state' => $state,
         'score' => $hasscore ? get_string('percents', 'moodle', format_float((float)$attempt->score * 100, 2)) : '-',
-        'grade' => ($hasscore && (int)$vrroom->grade > 0) ? grader::format_grade($vrroom, (float)$attempt->score) : '-',
+        'grade' => ($hasscore && (int)$vrroom->grade > 0) ? grader::format_grade($vrroom, $attemptscore) : '-',
         'timefinish' => $attempt->timefinish ? userdate($attempt->timefinish) : '-',
     ];
 }

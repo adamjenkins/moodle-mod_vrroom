@@ -115,6 +115,9 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
             $data->retrypenalty ?? \mod_vrroom\local\questions\mode::DEFAULT_PENALTY
         );
         $data->completionobjectives = empty($data->completionobjectives) ? 0 : 1;
+        $data->timepressure = \mod_vrroom\local\attempt\mechanics::clean_timepressure($data->timepressure ?? null);
+        $data->failgrade = \mod_vrroom\local\attempt\mechanics::clean_failgrade($data->failgrade ?? null);
+        $data->failretry = \mod_vrroom\local\attempt\mechanics::clean_failretry($data->failretry ?? null);
         $data->customised = max(0, (int)($data->customised ?? 0));
         $data->livemaxusers = min(50, max(2, (int)($data->livemaxusers ?? 6)));
         $data->graphversion = max(0, (int)($data->graphversion ?? 0));
@@ -467,10 +470,13 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
      */
     private static function clean_attempt(stdClass $data): void {
         $manager = \mod_vrroom\local\attempt\attempt_manager::class;
-        $states = [$manager::STATE_INPROGRESS, $manager::STATE_FINISHED, $manager::STATE_ABANDONED];
+        $states = [$manager::STATE_INPROGRESS, $manager::STATE_FINISHED, $manager::STATE_FAILED, $manager::STATE_ABANDONED];
         if (!in_array((string)($data->state ?? ''), $states, true)) {
             $data->state = $manager::STATE_ABANDONED;
         }
+        // A fail reason is text a room wrote; only a failed attempt keeps one.
+        $reason = $data->state === $manager::STATE_FAILED ? trim(clean_param((string)($data->failreason ?? ''), PARAM_TEXT)) : '';
+        $data->failreason = $reason === '' ? null : core_text::substr($reason, 0, 255);
         if (isset($data->score) && $data->score !== '' && $data->score !== null) {
             $score = (float)$data->score;
             $data->score = is_finite($score) ? min(1.0, max(0.0, $score)) : null;

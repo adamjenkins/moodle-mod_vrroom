@@ -54,6 +54,8 @@ final class evaluation_result {
      *     'target' => string], in the order they were produced
      * @param array $houserules house rule id => ['strikes' => int (since the last reset), 'resets' => int,
      *     'cleared' => bool], in the order the events first named them
+     * @param array $meters meter id => its value now, in graph order
+     * @param string|null $failed why a fail_attempt ended the attempt, or null
      */
     public function __construct(
         /** @var string[] status of each input event, in input order */
@@ -80,6 +82,10 @@ final class evaluation_result {
         public readonly array $effects,
         /** @var array house rule id => strikes (since the last reset), resets, cleared; first named first */
         public readonly array $houserules = [],
+        /** @var array meter id => value now, graph order */
+        public readonly array $meters = [],
+        /** @var string|null why a fail_attempt ended the attempt, or null */
+        public readonly ?string $failed = null,
     ) {
     }
 
@@ -102,6 +108,8 @@ final class evaluation_result {
             'hidden' => array_values($this->hidden),
             'effects' => array_values($this->effects),
             'houserules' => $this->houserules,
+            'meters' => $this->meters,
+            'failed' => $this->failed,
         ];
     }
 

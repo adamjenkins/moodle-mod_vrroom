@@ -45,6 +45,12 @@ final class attempt_manager {
     /** @var string Attempt finished. */
     public const STATE_FINISHED = 'finished';
 
+    /** @var string Attempt ended early as failed by the room (a fail_attempt action): finished, ending badly. */
+    public const STATE_FAILED = 'failed';
+
+    /** @var bool Whether finish() is running, so recompute() does not finish the attempt again inside it. */
+    private static bool $finishing = false;
+
     /** @var string Attempt abandoned (reserved). */
     public const STATE_ABANDONED = 'abandoned';
 
@@ -160,6 +166,14 @@ final class attempt_manager {
         if ((int)$vrroom->maxattempts > 0 && $count >= (int)$vrroom->maxattempts) {
             throw new \moodle_exception('errornomoreattempts', 'mod_vrroom');
         }
+        // After a failed attempt, the activity may wait for a teacher to delete it.
+        if (
+            mechanics::clean_failretry($vrroom->failretry ?? null) === mechanics::FAILRETRY_TEACHER
+                && $DB->record_exists('vrroom_attempts', ['vrroomid' => $vrroom->id, 'userid' => $userid,
+                    'state' => self::STATE_FAILED])
+        ) {
+            throw new \moodle_exception('errorfailedwaitteacher', 'mod_vrroom');
+        }
         // Attempt numbers continue after the highest one, so a deleted attempt never causes a clash.
         $last = (int)$DB->get_field_sql(
             'SELECT MAX(attempt) FROM {vrroom_attempts} WHERE vrroomid = :vrroomid AND userid = :userid',
@@ -178,6 +192,7 @@ final class attempt_manager {
                 'userid' => $userid,
                 'attempt' => $last + 1,
                 'state' => self::STATE_INPROGRESS,
+                'failreason' => null,
                 'uniqueid' => (int)$qubaid,
                 'slotmap' => json_encode((object)$slotmap),
                 'graphversion' => (int)$vrroom->graphversion,
@@ -366,6 +381,12 @@ final class attempt_manager {
         $attempt->requireddone = $update->requireddone;
         $attempt->timemodified = $now;
 
+        // The room failed the attempt (a fail_attempt action): it ends now, as failed.
+        if ($result->failed !== null && !self::$finishing && $attempt->state === self::STATE_INPROGRESS) {
+            $attempt = self::finish($attempt, $now);
+            return self::evaluate($attempt);
+        }
+
         $recorded = $DB->get_fieldset_select(
             'vrroom_events',
             'objectid',
@@ -393,8 +414,20 @@ final class attempt_manager {
      */
     public static function evaluate(\stdClass $attempt): evaluation_result {
         $graph = instance_manager::get_graph((int)$attempt->vrroomid, (int)$attempt->graphversion);
-        $options = mode::evaluator_options_for((int)$attempt->vrroomid);
-        return (new evaluator($graph, $options))->evaluate(event_store::get_events((int)$attempt->id));
+        return (new evaluator($graph, self::evaluator_options($attempt)))->evaluate(event_store::get_events((int)$attempt->id));
+    }
+
+    /**
+     * The evaluator's options for an attempt: the activity's question mode, and for its meters the time pressure and the
+     * time the attempt is evaluated up to (its finish, else now).
+     *
+     * @param \stdClass $attempt vrroom_attempts row
+     * @return array
+     */
+    public static function evaluator_options(\stdClass $attempt): array {
+        global $DB;
+        $vrroom = $DB->get_record('vrroom', ['id' => $attempt->vrroomid], 'id, timepressure') ?: (object)[];
+        return mode::evaluator_options_for((int)$attempt->vrroomid) + mechanics::evaluator_options($vrroom, $attempt);
     }
 
     /**
@@ -406,7 +439,7 @@ final class attempt_manager {
     public static function get_state(\stdClass $attempt): array {
         $events = event_store::get_events((int)$attempt->id);
         $graph = instance_manager::get_graph((int)$attempt->vrroomid, (int)$attempt->graphversion);
-        $result = (new evaluator($graph, mode::evaluator_options_for((int)$attempt->vrroomid)))->evaluate($events);
+        $result = (new evaluator($graph, self::evaluator_options($attempt)))->evaluate($events);
         return self::build_state(
             (int)$attempt->id,
             (string)$attempt->state,
@@ -497,11 +530,21 @@ final class attempt_manager {
             [$vrroom, $cm, $context] = self::load_activity($attempt);
 
             usage::finish($attempt, $timenow);
-            $result = self::recompute($attempt);
+            // Meters run until the attempt ends (the deadline, when its time ran out), not until this request.
+            $attempt->timefinish = $timenow;
+            self::$finishing = true;
+            try {
+                $result = self::recompute($attempt);
+            } finally {
+                self::$finishing = false;
+            }
 
+            // The room may have failed it: a fail_attempt action, or a meter that ran out before now.
+            $failed = $result->failed !== null;
             $DB->update_record('vrroom_attempts', (object) [
                 'id' => (int)$attempt->id,
-                'state' => self::STATE_FINISHED,
+                'state' => $failed ? self::STATE_FAILED : self::STATE_FINISHED,
+                'failreason' => $failed ? \core_text::substr((string)$result->failed, 0, 255) : null,
                 'timefinish' => $timenow,
                 'timemodified' => $timenow,
             ]);
@@ -510,7 +553,7 @@ final class attempt_manager {
         }
         $attempt = self::get_attempt((int)$attempt->id);
 
-        $score = (float)$result->score;
+        $score = grader::attempt_score($vrroom, $attempt);
         $grade = round($score * (float)$vrroom->grade, 5);
         $completedresult = ['score' => $score, 'grade' => $grade];
         if ($timeup) {

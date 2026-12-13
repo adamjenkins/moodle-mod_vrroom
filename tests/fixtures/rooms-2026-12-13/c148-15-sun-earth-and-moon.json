@@ -1,0 +1,138 @@
+{
+    "name": "15. Sun, Earth and Moon: the Moon and its far side",
+    "graph": {
+        "schema": "vrroom-graph/1",
+        "hidden": [],
+        "objectives": [
+            {
+                "id": "q-farside",
+                "title": "Answer: the far side of the Moon",
+                "required": true,
+                "points": 1,
+                "type": "answer_question",
+                "slot": 1
+            }
+        ],
+        "rules": []
+    },
+    "scenes": [
+        {
+            "idnumber": "b04d5a12-3e2b-449b-93f0-2ea6a49bc7f3",
+            "name": "Room 1",
+            "schemaversion": 0,
+            "scene": {
+                "schema": "vrroom-scene/1",
+                "id": "b04d5a12-3e2b-449b-93f0-2ea6a49bc7f3",
+                "name": "Room 1",
+                "environment": {
+                    "type": "pack",
+                    "pack": "vrroom",
+                    "room": "space",
+                    "sky": "#03040a",
+                    "lights": [
+                        {
+                            "type": "hemisphere",
+                            "intensity": 0.35,
+                            "skycolor": "#8090b0",
+                            "groundcolor": "#101018"
+                        }
+                    ],
+                    "bounds": {
+                        "min": [
+                            -19,
+                            -19,
+                            -19
+                        ],
+                        "max": [
+                            19,
+                            19,
+                            19
+                        ]
+                    }
+                },
+                "spawn": [
+                    {
+                        "id": "s-start",
+                        "position": [
+                            0,
+                            -1.6,
+                            18
+                        ],
+                        "yaw": 0
+                    }
+                ],
+                "zones": [
+                    {
+                        "id": "sc-zone-farside",
+                        "name": "The far side",
+                        "center": [
+                            17.15,
+                            -0.11000000000000018,
+                            5.2047488963762513e-17
+                        ],
+                        "size": [
+                            1.6,
+                            3,
+                            1.6
+                        ]
+                    }
+                ],
+                "props": [],
+                "interactables": [
+                    {
+                        "id": "room-orrery",
+                        "kind": "exhibit",
+                        "builtin": "orrery",
+                        "name": "",
+                        "position": [
+                            0,
+                            0,
+                            0
+                        ],
+                        "rotation": [
+                            0,
+                            0,
+                            0
+                        ],
+                        "opens_with": {
+                            "paused": false,
+                            "sim": {
+                                "view": 1,
+                                "heat": 0,
+                                "moon": 1,
+                                "day": 172,
+                                "follow": 1
+                            }
+                        }
+                    },
+                    {
+                        "id": "sc-station-farside",
+                        "kind": "hotspot",
+                        "name": "The far side",
+                        "zone": "sc-zone-farside",
+                        "position": [
+                            17.95,
+                            -0.20000000000000018,
+                            3.061616997868383e-18
+                        ],
+                        "rotation": [
+                            0,
+                            -90,
+                            0
+                        ],
+                        "content": {
+                            "title": "The far side",
+                            "text": "<p>Why do we never see this side of the Moon from the Earth?</p>",
+                            "textformat": "1",
+                            "media": [],
+                            "question": 1
+                        }
+                    }
+                ],
+                "characters": [],
+                "creatures": [],
+                "houserules": []
+            }
+        }
+    ]
+}

@@ -1,0 +1,145 @@
+{
+    "name": "16. Sun, Earth and Moon: is it the distance?",
+    "graph": {
+        "schema": "vrroom-graph/1",
+        "hidden": [],
+        "objectives": [
+            {
+                "id": "read-distance",
+                "title": "Read the Earth's distance from the Sun",
+                "required": false,
+                "points": 0,
+                "type": "interact",
+                "target": "room-orrery-readout-distance"
+            },
+            {
+                "id": "q-closest",
+                "title": "Answer: when the Earth is closest",
+                "required": true,
+                "points": 1,
+                "type": "answer_question",
+                "slot": 1
+            }
+        ],
+        "rules": []
+    },
+    "scenes": [
+        {
+            "idnumber": "509ff614-4384-412e-a041-e4607aea3e35",
+            "name": "Room 1",
+            "schemaversion": 0,
+            "scene": {
+                "schema": "vrroom-scene/1",
+                "id": "509ff614-4384-412e-a041-e4607aea3e35",
+                "name": "Room 1",
+                "environment": {
+                    "type": "pack",
+                    "pack": "vrroom",
+                    "room": "space",
+                    "sky": "#03040a",
+                    "lights": [
+                        {
+                            "type": "hemisphere",
+                            "intensity": 0.35,
+                            "skycolor": "#8090b0",
+                            "groundcolor": "#101018"
+                        }
+                    ],
+                    "bounds": {
+                        "min": [
+                            -19,
+                            -19,
+                            -19
+                        ],
+                        "max": [
+                            19,
+                            19,
+                            19
+                        ]
+                    }
+                },
+                "spawn": [
+                    {
+                        "id": "s-start",
+                        "position": [
+                            0,
+                            -1.6,
+                            18
+                        ],
+                        "yaw": 0
+                    }
+                ],
+                "zones": [
+                    {
+                        "id": "sc-zone-closest",
+                        "name": "Closest to the Sun",
+                        "center": [
+                            0,
+                            -0.11000000000000018,
+                            -17.15
+                        ],
+                        "size": [
+                            1.6,
+                            3,
+                            1.6
+                        ]
+                    }
+                ],
+                "props": [],
+                "interactables": [
+                    {
+                        "id": "room-orrery",
+                        "kind": "exhibit",
+                        "builtin": "orrery",
+                        "name": "",
+                        "position": [
+                            0,
+                            0,
+                            0
+                        ],
+                        "rotation": [
+                            0,
+                            0,
+                            0
+                        ],
+                        "opens_with": {
+                            "paused": false,
+                            "sim": {
+                                "view": 0,
+                                "heat": 2,
+                                "day": 3,
+                                "follow": 1
+                            }
+                        }
+                    },
+                    {
+                        "id": "sc-station-closest",
+                        "kind": "hotspot",
+                        "name": "Closest to the Sun",
+                        "zone": "sc-zone-closest",
+                        "position": [
+                            0,
+                            -0.20000000000000018,
+                            -17.95
+                        ],
+                        "rotation": [
+                            0,
+                            0,
+                            0
+                        ],
+                        "content": {
+                            "title": "Closest to the Sun",
+                            "text": "<p>When is the Earth closest to the Sun, and what does that tell us about the seasons?</p>",
+                            "textformat": "1",
+                            "media": [],
+                            "question": 1
+                        }
+                    }
+                ],
+                "characters": [],
+                "creatures": [],
+                "houserules": []
+            }
+        }
+    ]
+}

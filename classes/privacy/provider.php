@@ -66,6 +66,7 @@ class provider implements
             'userid' => 'privacy:metadata:vrroom_attempts:userid',
             'attempt' => 'privacy:metadata:vrroom_attempts:attempt',
             'state' => 'privacy:metadata:vrroom_attempts:state',
+            'failreason' => 'privacy:metadata:vrroom_attempts:failreason',
             'score' => 'privacy:metadata:vrroom_attempts:score',
             'requireddone' => 'privacy:metadata:vrroom_attempts:requireddone',
             'timestart' => 'privacy:metadata:vrroom_attempts:timestart',
@@ -341,6 +342,11 @@ class provider implements
         $data = (object)[
             'attempt' => (int)$attempt->attempt,
             'state' => (string)$attempt->state,
+            'failreason' => $attempt->failreason === null ? null : format_string(
+                $attempt->failreason,
+                true,
+                ['context' => $context]
+            ),
             'score' => $attempt->score === null ? null : (float)$attempt->score,
             'requireddone' => transform::yesno((int)$attempt->requireddone === 1),
             'timestart' => transform::datetime($attempt->timestart),

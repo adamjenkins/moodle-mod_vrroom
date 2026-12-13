@@ -1,0 +1,101 @@
+{
+  "name": "meters_invalid",
+  "intent": "Each meter field, reference and new action value is checked, in graph order.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "meters": [
+      {
+        "id": "fire",
+        "name": "Fire",
+        "start": 150,
+        "min": 0,
+        "max": 100,
+        "decay": -1,
+        "shown": "gauge",
+        "thresholds": [
+          {
+            "id": "out",
+            "at": 0,
+            "direction": "down"
+          },
+          {
+            "id": "out",
+            "at": 200,
+            "direction": "sideways"
+          }
+        ]
+      },
+      {
+        "id": "fire",
+        "name": "Again",
+        "start": 0,
+        "min": 10,
+        "max": 5
+      }
+    ],
+    "objectives": [
+      {
+        "id": "keep",
+        "type": "meter_reached",
+        "title": "Keep it",
+        "meter": "wind",
+        "threshold": "full"
+      },
+      {
+        "id": "keep2",
+        "type": "meter_reached",
+        "title": "K2",
+        "meter": "fire",
+        "threshold": "full"
+      }
+    ],
+    "rules": [
+      {
+        "id": "r1",
+        "on": {
+          "on": "meter",
+          "meter": "fire",
+          "threshold": "gone"
+        },
+        "actions": [
+          {
+            "do": "meter_add",
+            "meter": "fire",
+            "amount": "lots"
+          },
+          {
+            "do": "meter_decay",
+            "meter": "fire",
+            "rate": -2
+          },
+          {
+            "do": "fail_attempt",
+            "reason": ""
+          },
+          {
+            "do": "meter_set",
+            "meter": "smoke",
+            "value": 1
+          }
+        ]
+      }
+    ]
+  },
+  "errors": [
+    "meters[0].start must be from min to max",
+    "meters[0].decay must be a number >= 0",
+    "meters[0].shown is unknown",
+    "duplicate threshold id \"out\" in meters[0]",
+    "meters[0].thresholds[1].at must be from min to max",
+    "meters[0].thresholds[1].direction must be up or down",
+    "duplicate meter id \"fire\"",
+    "meters[1].min must be less than max",
+    "objectives[0].meter refers to unknown meter \"wind\"",
+    "objectives[1].threshold refers to unknown threshold \"full\" of meter \"fire\"",
+    "rules[0].on.threshold refers to unknown threshold \"gone\" of meter \"fire\"",
+    "rules[0].actions[0].amount must be a number",
+    "rules[0].actions[1].rate must be a number >= 0",
+    "rules[0].actions[2].reason must be a non-empty string of at most 255 characters",
+    "rules[0].actions[3].meter refers to unknown meter \"smoke\""
+  ]
+}

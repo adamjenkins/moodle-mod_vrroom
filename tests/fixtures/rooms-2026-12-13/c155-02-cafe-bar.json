@@ -1,0 +1,429 @@
+{
+    "name": "2. Café bar: order a drink",
+    "graph": {
+        "schema": "vrroom-graph/1",
+        "hidden": [],
+        "objectives": [
+            {
+                "id": "talk-barista-ordered-to-stay",
+                "type": "interact",
+                "title": "Order a drink from the barista to have in the café",
+                "target": "c-cafe-bar-barista-Ordered_to_stay",
+                "required": true,
+                "points": 1
+            },
+            {
+                "id": "talk-barista-ordered-to-go",
+                "type": "interact",
+                "title": "Optional: order a drink to take away",
+                "target": "c-cafe-bar-barista-Ordered_to_go",
+                "required": false,
+                "points": 0
+            }
+        ],
+        "rules": []
+    },
+    "scenes": [
+        {
+            "idnumber": "e4338083-6ecc-4f43-9083-8700ee3bfcc4",
+            "name": "Room 1",
+            "schemaversion": 0,
+            "scene": {
+                "schema": "vrroom-scene/1",
+                "id": "e4338083-6ecc-4f43-9083-8700ee3bfcc4",
+                "name": "Room 1",
+                "environment": {
+                    "type": "pack",
+                    "pack": "vrroom",
+                    "room": "cafe-bar",
+                    "sky": "#b7d3ea",
+                    "lights": [
+                        {
+                            "type": "hemisphere",
+                            "intensity": 3.4,
+                            "skycolor": "#eef2fb",
+                            "groundcolor": "#c8b08c"
+                        },
+                        {
+                            "type": "directional",
+                            "intensity": 1.6,
+                            "color": "#ffe2b4",
+                            "position": [
+                                -6,
+                                12,
+                                14
+                            ]
+                        }
+                    ],
+                    "bounds": {
+                        "min": [
+                            -7,
+                            0,
+                            -5
+                        ],
+                        "max": [
+                            7,
+                            5.6,
+                            10
+                        ]
+                    }
+                },
+                "spawn": [
+                    {
+                        "id": "s-start",
+                        "position": [
+                            -1.4,
+                            0,
+                            3.6
+                        ],
+                        "yaw": -40
+                    }
+                ],
+                "zones": [],
+                "props": [],
+                "interactables": [],
+                "characters": [
+                    {
+                        "id": "c-cafe-bar-barista",
+                        "name": "Alex, the barista",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "barista",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "oval",
+                                "eyes": "dots",
+                                "brows": "arched",
+                                "nose": "pointed",
+                                "color": "green",
+                                "accent": "grey",
+                                "body": "slim",
+                                "skin": "medium",
+                                "hair": "mohawk",
+                                "haircolor": "pink"
+                            }
+                        },
+                        "dialogue": {
+                            "start": "hello",
+                            "lines": {
+                                "hello": {
+                                    "text": "Hi there! What can I get you?",
+                                    "gesture": "wave",
+                                    "replies": [
+                                        {
+                                            "text": "A latte, please.",
+                                            "next": "size"
+                                        },
+                                        {
+                                            "text": "A cup of tea, please.",
+                                            "next": "tea"
+                                        },
+                                        {
+                                            "text": "What do you recommend?",
+                                            "next": "recommend"
+                                        },
+                                        {
+                                            "text": "Sorry, I'm still deciding.",
+                                            "next": "recommend"
+                                        }
+                                    ]
+                                },
+                                "recommend": {
+                                    "text": "Our flat white is very popular, and the hot chocolate is great on a cold day. We also have tea.",
+                                    "gesture": "point",
+                                    "replies": [
+                                        {
+                                            "text": "A flat white sounds good.",
+                                            "next": "size"
+                                        },
+                                        {
+                                            "text": "I'll have a hot chocolate.",
+                                            "next": "size"
+                                        },
+                                        {
+                                            "text": "Just a tea, then.",
+                                            "next": "tea"
+                                        }
+                                    ]
+                                },
+                                "tea": {
+                                    "text": "Sure. We've got English breakfast, green tea and mint. Which one would you like?",
+                                    "replies": [
+                                        {
+                                            "text": "English breakfast, please.",
+                                            "next": "milk"
+                                        },
+                                        {
+                                            "text": "Green tea, please.",
+                                            "next": "food"
+                                        },
+                                        {
+                                            "text": "Mint, please.",
+                                            "next": "food"
+                                        }
+                                    ]
+                                },
+                                "size": {
+                                    "text": "Small, medium or large?",
+                                    "replies": [
+                                        {
+                                            "text": "Small, please.",
+                                            "next": "milk"
+                                        },
+                                        {
+                                            "text": "Medium, please.",
+                                            "next": "milk"
+                                        },
+                                        {
+                                            "text": "Large, please.",
+                                            "next": "milk"
+                                        }
+                                    ]
+                                },
+                                "milk": {
+                                    "text": "And what kind of milk would you like? We have regular, oat or soy.",
+                                    "replies": [
+                                        {
+                                            "text": "Regular, please.",
+                                            "next": "food"
+                                        },
+                                        {
+                                            "text": "Oat milk, please.",
+                                            "next": "food"
+                                        },
+                                        {
+                                            "text": "No milk, thanks.",
+                                            "next": "food"
+                                        }
+                                    ]
+                                },
+                                "food": {
+                                    "text": "Anything to eat with that? The croissants are fresh this morning, and we have banana bread.",
+                                    "gesture": "point",
+                                    "replies": [
+                                        {
+                                            "text": "A croissant, please.",
+                                            "next": "stay"
+                                        },
+                                        {
+                                            "text": "Is the banana bread vegan?",
+                                            "next": "vegan"
+                                        },
+                                        {
+                                            "text": "Just the drink, thanks.",
+                                            "next": "stay"
+                                        }
+                                    ]
+                                },
+                                "vegan": {
+                                    "text": "Sorry, it isn't. It has eggs in it. The fruit salad is vegan, though.",
+                                    "gesture": "shake",
+                                    "replies": [
+                                        {
+                                            "text": "OK, a fruit salad, then.",
+                                            "next": "stay"
+                                        },
+                                        {
+                                            "text": "No thanks, just the drink.",
+                                            "next": "stay"
+                                        }
+                                    ]
+                                },
+                                "stay": {
+                                    "text": "Is that to have here or to take away?",
+                                    "replies": [
+                                        {
+                                            "text": "To have here, please.",
+                                            "next": "pay_here"
+                                        },
+                                        {
+                                            "text": "To take away, please.",
+                                            "next": "pay_away"
+                                        }
+                                    ]
+                                },
+                                "pay_here": {
+                                    "text": "Lovely. Your total is on the screen, and you can pay by card on the machine. Find a seat and I'll bring it over to you.",
+                                    "gesture": "nod",
+                                    "replies": [
+                                        {
+                                            "text": "Here you go. Thank you!",
+                                            "end": "Ordered_to_stay"
+                                        },
+                                        {
+                                            "text": "Sorry, can I change my order?",
+                                            "next": "hello"
+                                        }
+                                    ]
+                                },
+                                "pay_away": {
+                                    "text": "No problem. Your total is on the screen, and you can pay by card on the machine. It'll be ready at the end of the counter in two minutes.",
+                                    "gesture": "point",
+                                    "replies": [
+                                        {
+                                            "text": "Great, thanks!",
+                                            "end": "Ordered_to_go"
+                                        },
+                                        {
+                                            "text": "Sorry, can I change my order?",
+                                            "next": "hello"
+                                        }
+                                    ]
+                                }
+                            }
+                        },
+                        "place": {
+                            "position": [
+                                5.3,
+                                0,
+                                -1.6
+                            ],
+                            "yaw": -90
+                        },
+                        "routine": {
+                            "kind": "stand"
+                        }
+                    },
+                    {
+                        "id": "c-cafe-bar-customer-reading",
+                        "name": "Café customer",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "office",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "square",
+                                "eyes": "sleepy",
+                                "brows": "thick",
+                                "nose": "round",
+                                "color": "purple",
+                                "accent": "black",
+                                "body": "capsule",
+                                "skin": "dark",
+                                "hair": "braids",
+                                "haircolor": "black",
+                                "glasses": true
+                            }
+                        },
+                        "dialogue": {
+                            "start": "a",
+                            "lines": {
+                                "a": {
+                                    "text": "This is my favourite table. It's quiet in the mornings, and I can read in peace."
+                                }
+                            }
+                        },
+                        "place": {
+                            "spot": "seat:cafe_chairs_7",
+                            "position": [
+                                -4.8,
+                                0.47,
+                                -1.77
+                            ],
+                            "yaw": -180
+                        },
+                        "routine": {
+                            "kind": "sit"
+                        }
+                    },
+                    {
+                        "id": "c-cafe-bar-customer-sofa",
+                        "name": "Café customer",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "summer",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "heart",
+                                "eyes": "almond",
+                                "brows": "thin",
+                                "nose": "small",
+                                "color": "teal",
+                                "accent": "yellow",
+                                "body": "broad",
+                                "skin": "porcelain",
+                                "hair": "sidepart",
+                                "haircolor": "blonde"
+                            }
+                        },
+                        "dialogue": {
+                            "start": "a",
+                            "lines": {
+                                "a": {
+                                    "text": "Have you tried the banana bread here? Honestly, I only come in for that."
+                                }
+                            }
+                        },
+                        "place": {
+                            "spot": "seat:cafe_chairs_10",
+                            "position": [
+                                -2,
+                                0.47,
+                                -3.03
+                            ],
+                            "yaw": 0
+                        },
+                        "routine": {
+                            "kind": "sit"
+                        }
+                    },
+                    {
+                        "id": "c-cafe-bar-friend-gallery",
+                        "name": "Friend",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "hoodie",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "round",
+                                "eyes": "round",
+                                "brows": "arched",
+                                "nose": "pointed",
+                                "color": "brown",
+                                "accent": "white",
+                                "body": "slim",
+                                "skin": "light",
+                                "hair": "buzz",
+                                "haircolor": "brown",
+                                "beard": "goatee"
+                            }
+                        },
+                        "dialogue": {
+                            "start": "a",
+                            "lines": {
+                                "a": {
+                                    "text": "Hey, we're up here! Get your drink and come and sit with us."
+                                }
+                            }
+                        },
+                        "place": {
+                            "spot": "seat:gallery_chairs_2",
+                            "position": [
+                                -3.9,
+                                3.47,
+                                -3.14
+                            ],
+                            "yaw": -180
+                        },
+                        "routine": {
+                            "kind": "sit"
+                        }
+                    }
+                ],
+                "creatures": []
+            }
+        }
+    ]
+}

@@ -43,7 +43,8 @@ class backup_vrroom_activity_structure_step extends backup_questions_activity_st
             'name', 'intro', 'introformat', 'runtime', 'template', 'templateconfig', 'graphjson',
             'graphversion', 'grade', 'grademethod', 'maxattempts', 'questionmode', 'retrypenalty', 'completionobjectives',
             'customised', 'livemode', 'livemaxusers', 'liverooms', 'livevideo', 'presenters', 'stagevoice', 'livedance',
-            'allowfly', 'allowrun', 'allownoclip', 'allowpoke', 'teachermute', 'onetoone', 'timecreated', 'timemodified',
+            'allowfly', 'allowrun', 'allownoclip', 'allowpoke', 'teachermute', 'onetoone', 'timepressure', 'failgrade',
+            'failretry', 'timecreated', 'timemodified',
         ]);
 
         $scenes = new backup_nested_element('scenes');
@@ -77,7 +78,7 @@ class backup_vrroom_activity_structure_step extends backup_questions_activity_st
 
         $attempts = new backup_nested_element('attempts');
         $attempt = new backup_nested_element('attempt', ['id'], [
-            'userid', 'attemptnum', 'state', 'uniqueid', 'slotmap', 'graphversion', 'score',
+            'userid', 'attemptnum', 'state', 'failreason', 'uniqueid', 'slotmap', 'graphversion', 'score',
             'requireddone', 'timestart', 'timefinish', 'timedue', 'timemodified',
         ]);
         // Added before the statements, so each usage precedes its attempt's events in the XML

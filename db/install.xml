@@ -36,6 +36,9 @@
         <FIELD NAME="allowpoke" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="1" SEQUENCE="false" COMMENT="Whether avatars react when someone pokes them (1) or not (0)."/>
         <FIELD NAME="teachermute" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Whether a teacher may mute another teacher for everyone in a live room (1) or not (0)."/>
         <FIELD NAME="onetoone" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="1" SEQUENCE="false" COMMENT="Whether two people may hold a one-to-one talk in a live room (1) or not (0)."/>
+        <FIELD NAME="timepressure" TYPE="int" LENGTH="3" NOTNULL="true" DEFAULT="100" SEQUENCE="false" COMMENT="How fast the room's meters run down, percent of the room's own decay: 100, 50 or 0 (off)."/>
+        <FIELD NAME="failgrade" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="A failed attempt's grade: 0 (zero) or 1 (what its tasks earned)."/>
+        <FIELD NAME="failretry" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="1" SEQUENCE="false" COMMENT="After a failed attempt: 1, another may start at once (within the attempts allowed); 0, only once a teacher deletes the failed one."/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
       </FIELDS>
@@ -100,7 +103,8 @@
         <FIELD NAME="vrroomid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="The activity."/>
         <FIELD NAME="userid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="The user making the attempt."/>
         <FIELD NAME="attempt" TYPE="int" LENGTH="6" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Attempt number per user, 1 upwards."/>
-        <FIELD NAME="state" TYPE="char" LENGTH="16" NOTNULL="true" DEFAULT="inprogress" SEQUENCE="false" COMMENT="inprogress, finished or abandoned."/>
+        <FIELD NAME="state" TYPE="char" LENGTH="16" NOTNULL="true" DEFAULT="inprogress" SEQUENCE="false" COMMENT="inprogress, finished, failed or abandoned."/>
+        <FIELD NAME="failreason" TYPE="char" LENGTH="255" NOTNULL="false" SEQUENCE="false" COMMENT="Why a failed attempt failed, as the room's fail_attempt action said it."/>
         <FIELD NAME="uniqueid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="The question usage of this attempt."/>
         <FIELD NAME="slotmap" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="JSON map from graph slot number to question usage slot number."/>
         <FIELD NAME="graphversion" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Graph version the attempt is played under."/>

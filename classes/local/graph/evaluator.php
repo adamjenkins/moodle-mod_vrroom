@@ -113,6 +113,24 @@ final class evaluator {
     /** @var array Run state: house rule id => ['strikes' => int, 'resets' => int, 'cleared' => bool], first named first. */
     private array $houserules = [];
 
+    /** @var array[] Normalised meters, in graph order: id => {start, min, max, decay, thresholds [{id, at, up}]}. */
+    private array $meters = [];
+
+    /** @var array Run state: meter id => ['value' => float, 'rate' => float (decay a second, before time pressure)]. */
+    private array $meterstate = [];
+
+    /** @var float Run state: the time the meters stand at (seconds into the attempt). */
+    private float $clock = 0.0;
+
+    /** @var string|null Run state: why a fail_attempt ended the attempt, or null. */
+    private ?string $failed = null;
+
+    /** @var float Option: how fast meters decay (the activity's time pressure, a student's own: 0 off, 0.5, 1). */
+    private float $timepressure = 1.0;
+
+    /** @var float|null Option: evaluate up to this time (seconds into the attempt) after the events; null: the last. */
+    private ?float $now = null;
+
     /** @var bool Option: questions are retried until fully correct (activity question mode retry). */
     private bool $retry = false;
 
@@ -124,9 +142,31 @@ final class evaluator {
      *
      * @param array $graph decoded, validated vrroom-graph/1 (assoc arrays). Pure: no DB, no globals.
      * @param array $options ['retry' => bool, 'retrypenalty' => float] from the activity's question mode
-     *     (\mod_vrroom\local\questions\mode::evaluator_options()); none = one try per question.
+     *     (\mod_vrroom\local\questions\mode::evaluator_options()); none = one try per question. Also 'timepressure'
+     *     (float 0..1: how fast meters decay; default 1) and 'now' (seconds into the attempt to evaluate up to).
      */
     public function __construct(array $graph, array $options = []) {
+        $pressure = $options['timepressure'] ?? 1;
+        $this->timepressure = is_numeric($pressure) ? max(0.0, min(1.0, (float)$pressure)) : 1.0;
+        $now = $options['now'] ?? null;
+        $this->now = is_int($now) || is_float($now) ? (float)$now : null;
+        foreach (self::as_list($graph['meters'] ?? []) as $raw) {
+            if (!is_array($raw) || !isset($raw['id']) || array_key_exists(self::str($raw['id']), $this->meters)) {
+                continue;
+            }
+            $min = self::num($raw['min'] ?? 0, 0.0);
+            $max = self::num($raw['max'] ?? 100, 100.0);
+            $thresholds = [];
+            foreach (self::as_list($raw['thresholds'] ?? []) as $t) {
+                if (is_array($t) && isset($t['id'])) {
+                    $thresholds[] = ['id' => self::str($t['id']), 'at' => self::num($t['at'] ?? 0, 0.0),
+                        'up' => ($t['direction'] ?? '') === 'up'];
+                }
+            }
+            $this->meters[self::str($raw['id'])] = ['min' => $min, 'max' => $max,
+                'start' => max($min, min($max, self::num($raw['start'] ?? $min, $min))),
+                'decay' => max(0.0, self::num($raw['decay'] ?? 0, 0.0)), 'thresholds' => $thresholds];
+        }
         $this->retry = !empty($options['retry']);
         $penalty = $options['retrypenalty'] ?? 0;
         $this->retrypenalty = $this->retry && is_numeric($penalty) ? max(0.0, min(1.0, (float)$penalty)) : 0.0;
@@ -172,6 +212,9 @@ final class evaluator {
             $this->process($i, self::normalise_event((array) $event));
             $i++;
         }
+        if ($this->now !== null) {
+            $this->advance($this->now, $i);
+        }
         return $this->build_result();
     }
 
@@ -190,16 +233,24 @@ final class evaluator {
             $i++;
         }
         $candidate = self::normalise_event($candidate);
+        if ($candidate['t'] !== null) {
+            $this->advance($candidate['t'], $i);
+        }
+        if ($this->failed !== null) {
+            return self::STATUS_IGNORED;
+        }
         return $this->classify_matches($this->matching($candidate));
     }
 
     /**
-     * Convert a vrroom_events row into a §4.4.1 event (fraction from resultjson for 'answered').
+     * Convert a vrroom_events row into a §4.4.1 event (fraction from resultjson for 'answered'). Given the attempt's start,
+     * the event carries t, seconds into the attempt by the server's clock (timecreated), for meters that run down.
      *
-     * @param \stdClass $record vrroom_events row (verb, objecttype, sceneid, objectid, resultjson)
-     * @return array {verb, type, id, scene, fraction}
+     * @param \stdClass $record vrroom_events row (verb, objecttype, sceneid, objectid, resultjson, timecreated)
+     * @param int|null $timestart the attempt's timestart, or null for an event without t
+     * @return array {verb, type, id, scene, fraction} and t when timestart is given
      */
-    public static function event_from_record(\stdClass $record): array {
+    public static function event_from_record(\stdClass $record, ?int $timestart = null): array {
         $fraction = null;
         if (($record->verb ?? '') === 'answered' && isset($record->resultjson) && $record->resultjson !== '') {
             $result = json_decode((string) $record->resultjson, true);
@@ -214,7 +265,7 @@ final class evaluator {
             'id' => (string) ($record->objectid ?? ''),
             'scene' => ($scene === null || $scene === '') ? null : (string) $scene,
             'fraction' => $fraction,
-        ];
+        ] + ($timestart === null ? [] : ['t' => (float)max(0, (int)($record->timecreated ?? 0) - $timestart)]);
     }
 
     /**
@@ -246,12 +297,14 @@ final class evaluator {
     private static function normalise_event(array $event): array {
         $fraction = $event['fraction'] ?? null;
         $scene = $event['scene'] ?? null;
+        $t = $event['t'] ?? null;
         return [
             'verb' => self::str($event['verb'] ?? ''),
             'type' => self::str($event['type'] ?? ''),
             'id' => self::str($event['id'] ?? ''),
             'scene' => ($scene === null) ? null : self::str($scene),
             'fraction' => (is_int($fraction) || is_float($fraction)) ? (float) $fraction : null,
+            't' => (is_int($t) || is_float($t)) ? (float) $t : null,
         ];
     }
 
@@ -296,6 +349,8 @@ final class evaluator {
             'hints' => $hints,
             'penalties' => $penalties,
             'pass_fraction' => (is_int($passfraction) || is_float($passfraction)) ? (float) $passfraction : null,
+            'meter' => self::str($raw['meter'] ?? ''),
+            'threshold' => self::str($raw['threshold'] ?? ''),
         ];
     }
 
@@ -328,6 +383,9 @@ final class evaluator {
         $this->queue = [];
         $this->eventstatus = [];
         $this->houserules = [];
+        $this->reset_meters();
+        $this->clock = 0.0;
+        $this->failed = null;
 
         $this->unlock_pass(false);
         $this->queue[] = ['on' => 'start'];
@@ -341,6 +399,14 @@ final class evaluator {
      * @param array $event normalised event
      */
     private function process(int $i, array $event): void {
+        if ($event['t'] !== null) {
+            $this->advance($event['t'], $i);
+        }
+        if ($this->failed !== null) {
+            // The attempt failed: nothing after that counts.
+            $this->eventstatus[] = self::STATUS_IGNORED;
+            return;
+        }
         $matches = $this->matching($event);
         $status = $this->classify_matches($matches);
         $this->eventstatus[] = $status;
@@ -461,6 +527,7 @@ final class evaluator {
             $this->houserules[$ruleid]['strikes'] = 0;
             $this->houserules[$ruleid]['cleared'] = false;
         }
+        $this->reset_meters();
         $this->queue = [];
         $this->unlock_pass(false);
         $this->queue[] = ['on' => 'start'];
@@ -650,7 +717,7 @@ final class evaluator {
      */
     private function process_queue(int $i): void {
         $processed = 0;
-        while ($this->queue && $processed < self::TRIGGER_CAP) {
+        while ($this->queue && $processed < self::TRIGGER_CAP && $this->failed === null) {
             $trigger = array_shift($this->queue);
             $processed++;
             foreach ($this->rules as $rpos => $rule) {
@@ -662,7 +729,9 @@ final class evaluator {
                 }
                 $this->fired[$rpos] = true;
                 foreach ($rule['actions'] as $action) {
-                    $this->run_action($i, $rule['id'], $action);
+                    if ($this->failed === null) {
+                        $this->run_action($i, $rule['id'], $action);
+                    }
                 }
             }
         }
@@ -695,6 +764,9 @@ final class evaluator {
             case 'objective_completed':
             case 'objective_unlocked':
                 return self::str($on['objective'] ?? '') === $trigger['objective'];
+            case 'meter':
+                return self::str($on['meter'] ?? '') === $trigger['meter']
+                    && self::str($on['threshold'] ?? '') === $trigger['threshold'];
             case 'start':
             case 'all_required_completed':
                 return true;
@@ -737,6 +809,138 @@ final class evaluator {
                 $this->effects[] = ['event' => $i, 'rule' => $ruleid, 'do' => $do,
                     'target' => self::slot_string($action['slot'] ?? null)];
                 break;
+            case 'meter_add':
+            case 'meter_set':
+                $id = self::str($action['meter'] ?? '');
+                if (array_key_exists($id, $this->meterstate)) {
+                    $value = $do === 'meter_add'
+                        ? $this->meterstate[$id]['value'] + self::num($action['amount'] ?? 0, 0.0)
+                        : self::num($action['value'] ?? 0, 0.0);
+                    $this->change_meter($id, $value);
+                }
+                break;
+            case 'meter_decay':
+                $id = self::str($action['meter'] ?? '');
+                if (array_key_exists($id, $this->meterstate)) {
+                    $this->meterstate[$id]['rate'] = max(0.0, self::num($action['rate'] ?? 0, 0.0));
+                }
+                break;
+            case 'fail_attempt':
+                $this->failed = self::str($action['reason'] ?? '');
+                break;
+        }
+    }
+
+    /**
+     * Put every meter back at its start, decaying at its own rate.
+     */
+    private function reset_meters(): void {
+        $this->meterstate = [];
+        foreach ($this->meters as $id => $meter) {
+            $this->meterstate[$id] = ['value' => $meter['start'], 'rate' => $meter['decay']];
+        }
+    }
+
+    /**
+     * Let time run to a moment: meters decay (time pressure applied), and each threshold passed on the way down fires
+     * its trigger at the moment it is passed, in time order, so what a crossing does (a meter_decay, a fail) acts from
+     * then on. Never backwards; nothing after a fail.
+     *
+     * @param float $to Seconds into the attempt.
+     * @param int $i Index of the event about to be processed (the number of events, after them).
+     */
+    private function advance(float $to, int $i): void {
+        while ($this->failed === null && $to > $this->clock) {
+            $next = null;
+            foreach ($this->meters as $id => $meter) {
+                $rate = $this->meterstate[$id]['rate'] * $this->timepressure;
+                $value = $this->meterstate[$id]['value'];
+                if ($rate <= 0) {
+                    continue;
+                }
+                foreach ($meter['thresholds'] as $threshold) {
+                    if ($threshold['up'] || $threshold['at'] >= $value || $threshold['at'] < $meter['min']) {
+                        continue;
+                    }
+                    $when = $this->clock + ($value - $threshold['at']) / $rate;
+                    if ($when <= $to && ($next === null || $when < $next['when'] - 1e-9)) {
+                        $next = ['when' => $when, 'meter' => $id, 'threshold' => $threshold];
+                    }
+                }
+            }
+            $until = $next === null ? $to : $next['when'];
+            $this->decay_meters($until - $this->clock);
+            $this->clock = $until;
+            if ($next === null) {
+                return;
+            }
+            $this->meterstate[$next['meter']]['value'] = $next['threshold']['at'];
+            $this->queue = [];
+            $this->crossed($next['meter'], $next['threshold']['id']);
+            $this->process_queue($i);
+        }
+    }
+
+    /**
+     * Every meter down by its decay over some seconds (time pressure applied), never below its minimum.
+     *
+     * @param float $seconds How long.
+     */
+    private function decay_meters(float $seconds): void {
+        foreach ($this->meters as $id => $meter) {
+            $rate = $this->meterstate[$id]['rate'] * $this->timepressure;
+            if ($rate > 0 && $seconds > 0) {
+                $this->meterstate[$id]['value'] = self::round7(max(
+                    $meter['min'],
+                    $this->meterstate[$id]['value'] - $rate * $seconds
+                ));
+            }
+        }
+    }
+
+    /**
+     * Set a meter (kept within its range); each threshold it passes, in the order passed, fires its trigger.
+     *
+     * @param string $id The meter.
+     * @param float $value Its new value.
+     */
+    private function change_meter(string $id, float $value): void {
+        $meter = $this->meters[$id];
+        $old = $this->meterstate[$id]['value'];
+        $new = self::round7(max($meter['min'], min($meter['max'], $value)));
+        $this->meterstate[$id]['value'] = $new;
+        $passed = array_values(array_filter($meter['thresholds'], fn($t) => $t['up']
+            ? $old < $t['at'] && $new >= $t['at'] : $old > $t['at'] && $new <= $t['at']));
+        usort($passed, fn($a, $b) => $new >= $old ? $a['at'] <=> $b['at'] : $b['at'] <=> $a['at']);
+        foreach ($passed as $threshold) {
+            $this->crossed($id, $threshold['id']);
+        }
+    }
+
+    /**
+     * A meter passed a threshold: its trigger, and any meter_reached task waiting on it completes.
+     *
+     * @param string $meter The meter.
+     * @param string $threshold The threshold.
+     */
+    private function crossed(string $meter, string $threshold): void {
+        $this->queue[] = ['on' => 'meter', 'meter' => $meter, 'threshold' => $threshold];
+        $done = false;
+        foreach ($this->objectives as $pos => $objective) {
+            if (
+                $objective['type'] === 'meter_reached' && $objective['meter'] === $meter
+                    && $objective['threshold'] === $threshold && $this->status[$pos] === self::OBJECTIVE_AVAILABLE
+            ) {
+                $this->complete($pos, $objective['points']);
+                $done = true;
+            }
+        }
+        if ($done) {
+            $this->unlock_pass(true);
+            if (!$this->allreqfired && $this->all_required_completed()) {
+                $this->allreqfired = true;
+                $this->queue[] = ['on' => 'all_required_completed'];
+            }
         }
     }
 
@@ -770,6 +974,10 @@ final class evaluator {
         }
         $hidden = array_map('strval', array_keys($this->hidden));
         sort($hidden, SORT_STRING);
+        $meters = [];
+        foreach ($this->meterstate as $id => $state) {
+            $meters[(string)$id] = self::round7($state['value']);
+        }
 
         return new evaluation_result(
             eventstatus: $this->eventstatus,
@@ -784,6 +992,8 @@ final class evaluator {
             hidden: $hidden,
             effects: $this->effects,
             houserules: $this->houserules,
+            meters: $meters,
+            failed: $this->failed,
         );
     }
 
@@ -795,6 +1005,17 @@ final class evaluator {
      */
     private static function as_list(mixed $value): array {
         return is_array($value) ? array_values($value) : [];
+    }
+
+    /**
+     * A JSON number as a float, else a default.
+     *
+     * @param mixed $value
+     * @param float $default
+     * @return float
+     */
+    private static function num(mixed $value, float $default): float {
+        return (is_int($value) || is_float($value)) && is_finite((float)$value) ? (float)$value : $default;
     }
 
     /**

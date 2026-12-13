@@ -26,6 +26,7 @@ defined('MOODLE_INTERNAL') || die();
 
 require_once($CFG->dirroot . '/course/moodleform_mod.php');
 
+use mod_vrroom\local\attempt\mechanics;
 use mod_vrroom\local\grading\grader;
 use mod_vrroom\local\instance_manager;
 use mod_vrroom\local\live_settings;
@@ -220,6 +221,24 @@ class mod_vrroom_mod_form extends moodleform_mod {
         if ($questionslocked) {
             $mform->addElement('static', 'questionmodelocked', '', get_string('questionmodelockedattempts', 'vrroom'));
         }
+
+        // A room's mechanics: meters that run down (a time limit, so it can be slowed or switched off), and an attempt
+        // that can fail (the fire goes out).
+        $mform->addElement('select', 'timepressure', get_string('timepressure', 'vrroom'), mechanics::timepressure_options());
+        $mform->setDefault('timepressure', mechanics::TIMEPRESSURE_DEFAULT);
+        $mform->addHelpButton('timepressure', 'timepressure', 'vrroom');
+        $mform->addElement('select', 'failgrade', get_string('failgrade', 'vrroom'), [
+            mechanics::FAILGRADE_ZERO => get_string('failgrade_zero', 'vrroom'),
+            mechanics::FAILGRADE_EARNED => get_string('failgrade_earned', 'vrroom'),
+        ]);
+        $mform->setDefault('failgrade', mechanics::FAILGRADE_ZERO);
+        $mform->addHelpButton('failgrade', 'failgrade', 'vrroom');
+        $mform->addElement('select', 'failretry', get_string('failretry', 'vrroom'), [
+            mechanics::FAILRETRY_NOW => get_string('failretry_now', 'vrroom'),
+            mechanics::FAILRETRY_TEACHER => get_string('failretry_teacher', 'vrroom'),
+        ]);
+        $mform->setDefault('failretry', mechanics::FAILRETRY_NOW);
+        $mform->addHelpButton('failretry', 'failretry', 'vrroom');
 
         $this->standard_grading_coursemodule_elements();
 

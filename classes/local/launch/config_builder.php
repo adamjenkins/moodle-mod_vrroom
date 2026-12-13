@@ -81,7 +81,8 @@ final class config_builder {
             $slotmap = [];
         } else {
             $events = event_store::get_events((int)$attempt->id);
-            $result = (new evaluator($graph, $evaluatoroptions))->evaluate($events);
+            // Meters run down until now (time pressure applied), as the attempt's evaluation does.
+            $result = (new evaluator($graph, attempt_manager::evaluator_options($attempt)))->evaluate($events);
             $state = attempt_manager::build_state(
                 (int)$attempt->id,
                 (string)$attempt->state,

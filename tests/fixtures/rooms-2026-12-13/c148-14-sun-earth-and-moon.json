@@ -1,0 +1,145 @@
+{
+    "name": "14. Sun, Earth and Moon: day and night",
+    "graph": {
+        "schema": "vrroom-graph/1",
+        "hidden": [],
+        "objectives": [
+            {
+                "id": "read-noon",
+                "title": "Read the Sun's noon height at the pin",
+                "required": false,
+                "points": 0,
+                "type": "interact",
+                "target": "room-orrery-readout-noonheight"
+            },
+            {
+                "id": "q-noon",
+                "title": "Answer: the noon Sun over Tokyo in June",
+                "required": true,
+                "points": 1,
+                "type": "answer_question",
+                "slot": 1
+            }
+        ],
+        "rules": []
+    },
+    "scenes": [
+        {
+            "idnumber": "25074203-3c67-4d9b-93d3-0ac640cacf71",
+            "name": "Room 1",
+            "schemaversion": 0,
+            "scene": {
+                "schema": "vrroom-scene/1",
+                "id": "25074203-3c67-4d9b-93d3-0ac640cacf71",
+                "name": "Room 1",
+                "environment": {
+                    "type": "pack",
+                    "pack": "vrroom",
+                    "room": "space",
+                    "sky": "#03040a",
+                    "lights": [
+                        {
+                            "type": "hemisphere",
+                            "intensity": 0.35,
+                            "skycolor": "#8090b0",
+                            "groundcolor": "#101018"
+                        }
+                    ],
+                    "bounds": {
+                        "min": [
+                            -19,
+                            -19,
+                            -19
+                        ],
+                        "max": [
+                            19,
+                            19,
+                            19
+                        ]
+                    }
+                },
+                "spawn": [
+                    {
+                        "id": "s-start",
+                        "position": [
+                            0,
+                            -1.6,
+                            18
+                        ],
+                        "yaw": 0
+                    }
+                ],
+                "zones": [
+                    {
+                        "id": "sc-zone-noon",
+                        "name": "The noon Sun",
+                        "center": [
+                            1.0409497792752503e-16,
+                            -0.11000000000000018,
+                            17.15
+                        ],
+                        "size": [
+                            1.6,
+                            3,
+                            1.6
+                        ]
+                    }
+                ],
+                "props": [],
+                "interactables": [
+                    {
+                        "id": "room-orrery",
+                        "kind": "exhibit",
+                        "builtin": "orrery",
+                        "name": "",
+                        "position": [
+                            0,
+                            0,
+                            0
+                        ],
+                        "rotation": [
+                            0,
+                            0,
+                            0
+                        ],
+                        "opens_with": {
+                            "paused": false,
+                            "sim": {
+                                "view": 1,
+                                "heat": 1,
+                                "day": 172,
+                                "follow": 1
+                            }
+                        }
+                    },
+                    {
+                        "id": "sc-station-noon",
+                        "kind": "hotspot",
+                        "name": "The noon Sun",
+                        "zone": "sc-zone-noon",
+                        "position": [
+                            6.123233995736766e-18,
+                            -0.20000000000000018,
+                            17.95
+                        ],
+                        "rotation": [
+                            0,
+                            180,
+                            0
+                        ],
+                        "content": {
+                            "title": "The noon Sun",
+                            "text": "<p>How high does the Sun climb over Tokyo at noon on 21 June?</p>",
+                            "textformat": "1",
+                            "media": [],
+                            "question": 1
+                        }
+                    }
+                ],
+                "characters": [],
+                "creatures": [],
+                "houserules": []
+            }
+        }
+    ]
+}

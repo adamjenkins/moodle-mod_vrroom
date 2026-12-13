@@ -1,0 +1,597 @@
+{
+    "name": "3. Restaurant: dinner with other diners",
+    "graph": {
+        "schema": "vrroom-graph/1",
+        "hidden": [],
+        "objectives": [
+            {
+                "id": "talk-waiter-ordered-meal",
+                "type": "interact",
+                "title": "Order a meal from the waiter",
+                "target": "c-restaurant-waiter-Ordered_meal",
+                "required": true,
+                "points": 1
+            },
+            {
+                "id": "talk-waiter-ordered-with-allergy",
+                "type": "interact",
+                "title": "Optional: tell the waiter about an allergy when you order",
+                "target": "c-restaurant-waiter-Ordered_with_allergy",
+                "required": false,
+                "points": 0
+            }
+        ],
+        "rules": []
+    },
+    "scenes": [
+        {
+            "idnumber": "e9cd2765-fb9d-4b62-ae35-ae9f4c4e848e",
+            "name": "Room 1",
+            "schemaversion": 0,
+            "scene": {
+                "schema": "vrroom-scene/1",
+                "id": "e9cd2765-fb9d-4b62-ae35-ae9f4c4e848e",
+                "name": "Room 1",
+                "environment": {
+                    "type": "pack",
+                    "pack": "vrroom",
+                    "room": "restaurant",
+                    "sky": "#b7d3ea",
+                    "lights": [
+                        {
+                            "type": "hemisphere",
+                            "intensity": 3.2,
+                            "skycolor": "#eef2fb",
+                            "groundcolor": "#c8b08c"
+                        },
+                        {
+                            "type": "directional",
+                            "intensity": 1.5,
+                            "color": "#ffe2b4",
+                            "position": [
+                                -6,
+                                12,
+                                14
+                            ]
+                        }
+                    ],
+                    "bounds": {
+                        "min": [
+                            -10,
+                            0,
+                            -6
+                        ],
+                        "max": [
+                            10,
+                            5.8,
+                            10
+                        ]
+                    }
+                },
+                "spawn": [
+                    {
+                        "id": "s-start",
+                        "position": [
+                            -4.6,
+                            0,
+                            4.6
+                        ],
+                        "yaw": -46.8
+                    }
+                ],
+                "zones": [],
+                "props": [],
+                "interactables": [],
+                "characters": [
+                    {
+                        "id": "c-restaurant-waiter",
+                        "name": "Jo, the waiter",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "waiter",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "oval",
+                                "eyes": "dots",
+                                "brows": "arched",
+                                "nose": "pointed",
+                                "color": "green",
+                                "accent": "grey",
+                                "body": "slim",
+                                "skin": "brown",
+                                "hair": "short",
+                                "haircolor": "black",
+                                "beard": "moustache"
+                            }
+                        },
+                        "dialogue": {
+                            "start": "hello",
+                            "lines": {
+                                "hello": {
+                                    "text": "Good evening! Are you ready to order, or would you like a few more minutes?",
+                                    "gesture": "wave",
+                                    "replies": [
+                                        {
+                                            "text": "I'm ready, thanks.",
+                                            "next": "drink"
+                                        },
+                                        {
+                                            "text": "Could I have a few more minutes?",
+                                            "next": "wait"
+                                        }
+                                    ]
+                                },
+                                "wait": {
+                                    "text": "Of course, take your time. I'll come back in a moment.",
+                                    "gesture": "nod",
+                                    "replies": [
+                                        {
+                                            "text": "Actually, I'm ready now.",
+                                            "next": "drink"
+                                        },
+                                        {
+                                            "text": "Thanks, I'll wave when I'm ready.",
+                                            "end": "Needed_time"
+                                        }
+                                    ]
+                                },
+                                "drink": {
+                                    "text": "Great. What would you like to drink?",
+                                    "replies": [
+                                        {
+                                            "text": "Sparkling water, please.",
+                                            "next": "starter"
+                                        },
+                                        {
+                                            "text": "An orange juice, please.",
+                                            "next": "starter"
+                                        },
+                                        {
+                                            "text": "What drinks do you have?",
+                                            "next": "drink_list"
+                                        }
+                                    ]
+                                },
+                                "drink_list": {
+                                    "text": "We have water, fruit juices and soft drinks, and wine and beer from the bar.",
+                                    "gesture": "point",
+                                    "replies": [
+                                        {
+                                            "text": "Sparkling water, please.",
+                                            "next": "starter"
+                                        },
+                                        {
+                                            "text": "An orange juice, please.",
+                                            "next": "starter"
+                                        },
+                                        {
+                                            "text": "A lemonade, please.",
+                                            "next": "starter"
+                                        }
+                                    ]
+                                },
+                                "starter": {
+                                    "text": "And would you like a starter? The tomato soup and the garlic bread are both popular.",
+                                    "replies": [
+                                        {
+                                            "text": "The tomato soup, please.",
+                                            "next": "main"
+                                        },
+                                        {
+                                            "text": "Garlic bread, please.",
+                                            "next": "main"
+                                        },
+                                        {
+                                            "text": "No starter for me, thanks.",
+                                            "next": "main"
+                                        }
+                                    ]
+                                },
+                                "main": {
+                                    "text": "And for your main course?",
+                                    "replies": [
+                                        {
+                                            "text": "The chicken curry, please.",
+                                            "next": "allergy"
+                                        },
+                                        {
+                                            "text": "The vegetable lasagne, please.",
+                                            "next": "allergy"
+                                        },
+                                        {
+                                            "text": "Are there any specials today?",
+                                            "next": "specials"
+                                        }
+                                    ]
+                                },
+                                "specials": {
+                                    "text": "Tonight we have grilled fish with lemon and potatoes, and a mushroom risotto. Both are very good.",
+                                    "replies": [
+                                        {
+                                            "text": "I'll have the fish.",
+                                            "next": "allergy"
+                                        },
+                                        {
+                                            "text": "The risotto, please.",
+                                            "next": "allergy"
+                                        },
+                                        {
+                                            "text": "I think I'll have the lasagne.",
+                                            "next": "allergy"
+                                        }
+                                    ]
+                                },
+                                "allergy": {
+                                    "text": "Good choice. Do you have any allergies I should tell the kitchen about?",
+                                    "replies": [
+                                        {
+                                            "text": "No, none.",
+                                            "next": "confirm"
+                                        },
+                                        {
+                                            "text": "Yes, I'm allergic to nuts.",
+                                            "next": "nuts"
+                                        },
+                                        {
+                                            "text": "I can't eat gluten.",
+                                            "next": "gluten"
+                                        }
+                                    ]
+                                },
+                                "nuts": {
+                                    "text": "Thank you for telling me. Your dish has no nuts in it, but I'll ask the chef to take extra care.",
+                                    "gesture": "nod",
+                                    "replies": [
+                                        {
+                                            "text": "Thank you, that's kind.",
+                                            "next": "confirm_safe"
+                                        }
+                                    ]
+                                },
+                                "gluten": {
+                                    "text": "Thanks for telling me. The chef can make your main course without gluten, and if you ordered the garlic bread, I can bring you a salad instead.",
+                                    "replies": [
+                                        {
+                                            "text": "A salad is fine, thanks.",
+                                            "next": "confirm_safe"
+                                        },
+                                        {
+                                            "text": "That's great, thanks.",
+                                            "next": "confirm_safe"
+                                        }
+                                    ]
+                                },
+                                "confirm": {
+                                    "text": "Perfect. Your drink will be here in a minute, and the food will take about twenty minutes. Enjoy your evening!",
+                                    "gesture": "nod",
+                                    "replies": [
+                                        {
+                                            "text": "Thank you very much.",
+                                            "end": "Ordered_meal"
+                                        },
+                                        {
+                                            "text": "Sorry, can I change my main course?",
+                                            "next": "main"
+                                        }
+                                    ]
+                                },
+                                "confirm_safe": {
+                                    "text": "I've written it on your order, so the kitchen knows. Your drink will be here in a minute, and the food in about twenty minutes.",
+                                    "gesture": "nod",
+                                    "replies": [
+                                        {
+                                            "text": "Thank you very much.",
+                                            "end": "Ordered_with_allergy"
+                                        },
+                                        {
+                                            "text": "Sorry, can I change my main course?",
+                                            "next": "main"
+                                        }
+                                    ]
+                                }
+                            }
+                        },
+                        "place": {
+                            "position": [
+                                -2.6,
+                                0,
+                                3.2
+                            ],
+                            "yaw": 98.5
+                        },
+                        "routine": {
+                            "kind": "patrol",
+                            "points": [
+                                [
+                                    -2.6,
+                                    0,
+                                    3.2
+                                ],
+                                [
+                                    3.4,
+                                    0,
+                                    2.3
+                                ],
+                                [
+                                    2.85,
+                                    0,
+                                    -1.37
+                                ]
+                            ],
+                            "pause": 6
+                        }
+                    },
+                    {
+                        "id": "c-restaurant-host",
+                        "name": "Host",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "suit",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "square",
+                                "eyes": "sleepy",
+                                "brows": "thick",
+                                "nose": "round",
+                                "color": "purple",
+                                "accent": "black",
+                                "body": "capsule",
+                                "skin": "deep",
+                                "hair": "afro",
+                                "haircolor": "black"
+                            }
+                        },
+                        "dialogue": {
+                            "start": "a",
+                            "lines": {
+                                "a": {
+                                    "text": "Welcome! Please sit wherever you like. Your waiter will be with you in a moment."
+                                }
+                            }
+                        },
+                        "place": {
+                            "position": [
+                                -2.7,
+                                0,
+                                5.4
+                            ],
+                            "yaw": -135
+                        },
+                        "routine": {
+                            "kind": "stand"
+                        }
+                    },
+                    {
+                        "id": "c-restaurant-bartender",
+                        "name": "Guest at the bar",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "waiter",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "heart",
+                                "eyes": "almond",
+                                "brows": "thin",
+                                "nose": "small",
+                                "color": "teal",
+                                "accent": "yellow",
+                                "body": "broad",
+                                "skin": "fair",
+                                "hair": "topknot",
+                                "haircolor": "red"
+                            }
+                        },
+                        "dialogue": {
+                            "start": "a",
+                            "lines": {
+                                "a": {
+                                    "text": "I always have a drink at the bar while I wait for my table. The lemonade here is home-made."
+                                }
+                            }
+                        },
+                        "place": {
+                            "spot": "seat:bar_stools_3",
+                            "position": [
+                                -3.9,
+                                0.78,
+                                -3.3
+                            ],
+                            "yaw": -180
+                        },
+                        "routine": {
+                            "kind": "sit"
+                        }
+                    },
+                    {
+                        "id": "c-restaurant-diner-a",
+                        "name": "Diner",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "dress",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "round",
+                                "eyes": "round",
+                                "brows": "arched",
+                                "nose": "pointed",
+                                "color": "brown",
+                                "accent": "white",
+                                "body": "slim",
+                                "skin": "tan",
+                                "hair": "long",
+                                "haircolor": "brown"
+                            }
+                        },
+                        "dialogue": {
+                            "start": "a",
+                            "lines": {
+                                "a": {
+                                    "text": "Shall we share a dessert? The chocolate cake looks amazing."
+                                }
+                            }
+                        },
+                        "place": {
+                            "spot": "seat:dining_chairs_1",
+                            "position": [
+                                -3.8,
+                                0.47,
+                                -0.67
+                            ],
+                            "yaw": -180
+                        },
+                        "routine": {
+                            "kind": "sit"
+                        }
+                    },
+                    {
+                        "id": "c-restaurant-diner-b",
+                        "name": "Diner",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "suit",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "oval",
+                                "eyes": "dots",
+                                "brows": "thick",
+                                "nose": "round",
+                                "color": "orange",
+                                "accent": "grey",
+                                "body": "broad",
+                                "skin": "medium",
+                                "hair": "short",
+                                "haircolor": "grey",
+                                "beard": "full"
+                            }
+                        },
+                        "dialogue": {
+                            "start": "a",
+                            "lines": {
+                                "a": {
+                                    "text": "Only a small piece for me. I'm already full from the pasta."
+                                }
+                            }
+                        },
+                        "place": {
+                            "spot": "seat:dining_chairs_2",
+                            "position": [
+                                -3.8,
+                                0.47,
+                                -1.93
+                            ],
+                            "yaw": 0
+                        },
+                        "routine": {
+                            "kind": "sit"
+                        }
+                    },
+                    {
+                        "id": "c-restaurant-diner-c",
+                        "name": "Diner",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "kurta",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "square",
+                                "eyes": "sleepy",
+                                "brows": "thin",
+                                "nose": "small",
+                                "color": "indigo",
+                                "accent": "black",
+                                "body": "capsule",
+                                "skin": "brown",
+                                "hair": "sidepart",
+                                "haircolor": "black",
+                                "glasses": true
+                            }
+                        },
+                        "dialogue": {
+                            "start": "a",
+                            "lines": {
+                                "a": {
+                                    "text": "I come here every Friday after work. The risotto is always good."
+                                }
+                            }
+                        },
+                        "place": {
+                            "spot": "seat:dining_chairs_13",
+                            "position": [
+                                4.8,
+                                0.47,
+                                1.23
+                            ],
+                            "yaw": -180
+                        },
+                        "routine": {
+                            "kind": "sit"
+                        }
+                    },
+                    {
+                        "id": "c-restaurant-diner-d",
+                        "name": "Diner",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "sari",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "heart",
+                                "eyes": "almond",
+                                "brows": "arched",
+                                "nose": "pointed",
+                                "color": "grey",
+                                "accent": "yellow",
+                                "body": "slim",
+                                "skin": "dark",
+                                "hair": "bun",
+                                "haircolor": "black"
+                            }
+                        },
+                        "dialogue": {
+                            "start": "a",
+                            "lines": {
+                                "a": {
+                                    "text": "It's lovely out here on the terrace. I could sit here all evening."
+                                }
+                            }
+                        },
+                        "place": {
+                            "spot": "seat:dining_chairs_23",
+                            "position": [
+                                2,
+                                0.47,
+                                3.96
+                            ],
+                            "yaw": -180
+                        },
+                        "routine": {
+                            "kind": "sit"
+                        }
+                    }
+                ],
+                "creatures": []
+            }
+        }
+    ]
+}

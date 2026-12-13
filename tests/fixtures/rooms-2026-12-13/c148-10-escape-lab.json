@@ -1,0 +1,448 @@
+{
+    "name": "10. Escape lab: find the clues",
+    "graph": {
+        "schema": "vrroom-graph/1",
+        "hidden": [],
+        "objectives": [
+            {
+                "id": "talk-game-host-ready-to-play",
+                "type": "interact",
+                "title": "Hear the rules from the game host and start the game",
+                "target": "c-escape-lab-game-host-Ready_to_play",
+                "required": true,
+                "points": 1
+            },
+            {
+                "id": "talk-game-host-no-hints",
+                "type": "interact",
+                "title": "Optional: tell the game host you'll play without a hint",
+                "target": "c-escape-lab-game-host-No_hints",
+                "required": false,
+                "points": 0
+            },
+            {
+                "id": "find-clue",
+                "title": "Find the clue on the east wall",
+                "required": true,
+                "points": 1,
+                "type": "visit_zone",
+                "zone": "sc-zone-clue"
+            },
+            {
+                "id": "notebook-question",
+                "title": "Answer the question in the lab notebook",
+                "required": true,
+                "points": 1,
+                "type": "answer_question",
+                "slot": 1
+            }
+        ],
+        "rules": []
+    },
+    "scenes": [
+        {
+            "idnumber": "3a26428d-e43e-4193-8656-d781b7ddec37",
+            "name": "Room 1",
+            "schemaversion": 0,
+            "scene": {
+                "schema": "vrroom-scene/1",
+                "id": "3a26428d-e43e-4193-8656-d781b7ddec37",
+                "name": "Room 1",
+                "environment": {
+                    "type": "pack",
+                    "pack": "vrroom",
+                    "room": "escape-lab",
+                    "sky": "#b7d3ea",
+                    "lights": [
+                        {
+                            "type": "hemisphere",
+                            "intensity": 3,
+                            "skycolor": "#eef2fb",
+                            "groundcolor": "#c8b08c"
+                        },
+                        {
+                            "type": "directional",
+                            "intensity": 1.4,
+                            "color": "#ffe2b4",
+                            "position": [
+                                4,
+                                10,
+                                8
+                            ]
+                        }
+                    ],
+                    "bounds": {
+                        "min": [
+                            -5.5,
+                            0,
+                            -6.5
+                        ],
+                        "max": [
+                            5.5,
+                            5.4,
+                            6.5
+                        ]
+                    }
+                },
+                "spawn": [
+                    {
+                        "id": "s-start",
+                        "position": [
+                            2.6,
+                            0,
+                            4.9
+                        ],
+                        "yaw": 25
+                    }
+                ],
+                "zones": [
+                    {
+                        "id": "sc-zone-clue",
+                        "name": "The clue",
+                        "center": [
+                            4.6000000000000005,
+                            1.49,
+                            0.5
+                        ],
+                        "size": [
+                            1.6,
+                            3,
+                            1.6
+                        ]
+                    },
+                    {
+                        "id": "sc-zone-notebook",
+                        "name": "Lab notebook",
+                        "center": [
+                            4,
+                            1.49,
+                            -5.6000000000000005
+                        ],
+                        "size": [
+                            1.6,
+                            3,
+                            1.6
+                        ]
+                    }
+                ],
+                "props": [],
+                "interactables": [
+                    {
+                        "id": "sc-station-clue",
+                        "kind": "hotspot",
+                        "name": "The clue",
+                        "zone": "sc-zone-clue",
+                        "position": [
+                            5.4,
+                            1.4,
+                            0.5
+                        ],
+                        "rotation": [
+                            0,
+                            -90,
+                            0
+                        ],
+                        "content": {
+                            "title": "The clue",
+                            "text": "<p>The clue: <em>the reaction only starts when the temperature is above room temperature, and the colour changes to blue.</em> Take it to the lab notebook.</p>",
+                            "textformat": "1",
+                            "media": []
+                        }
+                    },
+                    {
+                        "id": "sc-station-notebook",
+                        "kind": "hotspot",
+                        "name": "Lab notebook",
+                        "zone": "sc-zone-notebook",
+                        "position": [
+                            4,
+                            1.4,
+                            -6.4
+                        ],
+                        "rotation": [
+                            0,
+                            0,
+                            0
+                        ],
+                        "content": {
+                            "title": "Lab notebook",
+                            "text": "<p>The last page of the lab notebook asks one question.</p>",
+                            "textformat": "1",
+                            "media": [],
+                            "question": 1
+                        }
+                    }
+                ],
+                "characters": [
+                    {
+                        "id": "c-escape-lab-game-host",
+                        "name": "Game host",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "detective",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "oval",
+                                "eyes": "dots",
+                                "brows": "arched",
+                                "nose": "pointed",
+                                "color": "green",
+                                "accent": "grey",
+                                "body": "broad",
+                                "skin": "brown",
+                                "hair": "short",
+                                "haircolor": "black",
+                                "beard": "moustache"
+                            }
+                        },
+                        "dialogue": {
+                            "start": "welcome",
+                            "lines": {
+                                "welcome": {
+                                    "text": "Welcome to the escape lab! Your job is to find the clues hidden around this room and solve the question at the end. Ready for the rules?",
+                                    "gesture": "wave",
+                                    "replies": [
+                                        {
+                                            "text": "Yes, tell me the rules.",
+                                            "next": "rules"
+                                        },
+                                        {
+                                            "text": "How long do I have?",
+                                            "next": "time"
+                                        },
+                                        {
+                                            "text": "I've done one of these before.",
+                                            "next": "skip_rules"
+                                        }
+                                    ]
+                                },
+                                "rules": {
+                                    "text": "Three rules. One: look everywhere, down here and up in the loft. Two: each clue is a station; walk up to it and look closely. Three: one station asks a question, and you need the right answer.",
+                                    "gesture": "point",
+                                    "replies": [
+                                        {
+                                            "text": "How do I know what's left to find?",
+                                            "next": "tasks"
+                                        },
+                                        {
+                                            "text": "What if I get stuck?",
+                                            "next": "hint"
+                                        },
+                                        {
+                                            "text": "Got it. Let's start!",
+                                            "next": "ready"
+                                        }
+                                    ]
+                                },
+                                "time": {
+                                    "text": "As long as you need. I'm not timing anyone today, so look carefully rather than quickly.",
+                                    "gesture": "nod",
+                                    "replies": [
+                                        {
+                                            "text": "OK. What are the rules?",
+                                            "next": "rules"
+                                        },
+                                        {
+                                            "text": "Great, then I'll just start.",
+                                            "next": "ready"
+                                        }
+                                    ]
+                                },
+                                "tasks": {
+                                    "text": "Open the task list. Everything you still have to find is there, and each one is marked when you've done it.",
+                                    "replies": [
+                                        {
+                                            "text": "And if I can't find one?",
+                                            "next": "hint"
+                                        },
+                                        {
+                                            "text": "Thanks, that helps.",
+                                            "next": "ready"
+                                        }
+                                    ]
+                                },
+                                "hint": {
+                                    "text": "Then here's my hint: look up. Not every clue is on the ground floor, and the stairs to the loft are there for a reason. If you're really lost, press \"Take me there\" on a task and you'll walk straight to it.",
+                                    "gesture": "point",
+                                    "replies": [
+                                        {
+                                            "text": "Isn't that cheating?",
+                                            "next": "cheating"
+                                        },
+                                        {
+                                            "text": "Thanks! I'm ready.",
+                                            "next": "ready"
+                                        }
+                                    ]
+                                },
+                                "cheating": {
+                                    "text": "Not at all! You still have to study the clue and answer the question yourself. The walk is free; the thinking isn't.",
+                                    "gesture": "shrug",
+                                    "replies": [
+                                        {
+                                            "text": "Fair enough. Let's go.",
+                                            "next": "ready"
+                                        },
+                                        {
+                                            "text": "Then I won't use it. No help for me.",
+                                            "end": "No_hints"
+                                        }
+                                    ]
+                                },
+                                "ready": {
+                                    "text": "Good luck! I'll be here by the door if you need me.",
+                                    "gesture": "wave",
+                                    "replies": [
+                                        {
+                                            "text": "Thanks, see you on the way out!",
+                                            "end": "Ready_to_play"
+                                        },
+                                        {
+                                            "text": "Wait, can I have a hint first?",
+                                            "next": "hint"
+                                        }
+                                    ]
+                                },
+                                "skip_rules": {
+                                    "text": "Then you know the idea: find the clues, answer the question, and you're out. Would you like a hint anyway, or will you play without one?",
+                                    "gesture": "shrug",
+                                    "replies": [
+                                        {
+                                            "text": "A hint, please.",
+                                            "next": "hint"
+                                        },
+                                        {
+                                            "text": "Remind me of the rules, actually.",
+                                            "next": "rules"
+                                        },
+                                        {
+                                            "text": "No hints, thanks.",
+                                            "end": "No_hints"
+                                        }
+                                    ]
+                                }
+                            }
+                        },
+                        "place": {
+                            "position": [
+                                0.2,
+                                0,
+                                3.5
+                            ],
+                            "yaw": 180
+                        },
+                        "routine": {
+                            "kind": "stand"
+                        }
+                    },
+                    {
+                        "id": "c-escape-lab-student-stool",
+                        "name": "Student",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "hoodie",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "square",
+                                "eyes": "sleepy",
+                                "brows": "thick",
+                                "nose": "round",
+                                "color": "purple",
+                                "accent": "black",
+                                "body": "slim",
+                                "skin": "porcelain",
+                                "hair": "pigtails",
+                                "haircolor": "red"
+                            }
+                        },
+                        "dialogue": {
+                            "start": "a",
+                            "lines": {
+                                "a": {
+                                    "text": "I've found two clues already, but I still can't work out the question at that station."
+                                }
+                            }
+                        },
+                        "place": {
+                            "spot": "seat:stools_6",
+                            "position": [
+                                2.42,
+                                0.68,
+                                -1.4
+                            ],
+                            "yaw": -90
+                        },
+                        "routine": {
+                            "kind": "sit"
+                        }
+                    },
+                    {
+                        "id": "c-escape-lab-lab-assistant",
+                        "name": "Lab assistant",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "labcoat",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "heart",
+                                "eyes": "almond",
+                                "brows": "thin",
+                                "nose": "small",
+                                "color": "teal",
+                                "accent": "yellow",
+                                "body": "capsule",
+                                "skin": "dark",
+                                "hair": "bun",
+                                "haircolor": "black",
+                                "glasses": true
+                            }
+                        },
+                        "dialogue": {
+                            "start": "a",
+                            "lines": {
+                                "a": {
+                                    "text": "Don't forget the loft upstairs. People always forget the loft."
+                                }
+                            }
+                        },
+                        "place": {
+                            "position": [
+                                -2.6,
+                                0,
+                                -0.5
+                            ],
+                            "yaw": 116.6
+                        },
+                        "routine": {
+                            "kind": "patrol",
+                            "points": [
+                                [
+                                    -2.6,
+                                    0,
+                                    -0.5
+                                ],
+                                [
+                                    2.6,
+                                    0,
+                                    -3.1
+                                ]
+                            ],
+                            "pause": 6
+                        }
+                    }
+                ],
+                "creatures": [],
+                "houserules": []
+            }
+        }
+    ]
+}

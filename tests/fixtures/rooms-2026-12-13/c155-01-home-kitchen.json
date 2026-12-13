@@ -1,0 +1,513 @@
+{
+    "name": "1. Home kitchen: a family, three cats and the stairs",
+    "graph": {
+        "schema": "vrroom-graph/1",
+        "hidden": [],
+        "objectives": [
+            {
+                "id": "talk-cook-helped-cook",
+                "type": "interact",
+                "title": "Help the cook make dinner",
+                "target": "c-home-kitchen-cook-Helped_cook",
+                "required": true,
+                "points": 1
+            },
+            {
+                "id": "talk-cook-set-table",
+                "type": "interact",
+                "title": "Optional: offer to set the table instead",
+                "target": "c-home-kitchen-cook-Set_table",
+                "required": false,
+                "points": 0
+            }
+        ],
+        "rules": []
+    },
+    "scenes": [
+        {
+            "idnumber": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+            "name": "Room 1",
+            "schemaversion": 0,
+            "scene": {
+                "schema": "vrroom-scene/1",
+                "id": "52fbcfe0-cfa8-4f9b-8160-65d9da76de81",
+                "name": "Room 1",
+                "environment": {
+                    "type": "pack",
+                    "pack": "vrroom",
+                    "room": "home-kitchen",
+                    "sky": "#b7d3ea",
+                    "lights": [
+                        {
+                            "type": "hemisphere",
+                            "intensity": 2.4,
+                            "skycolor": "#eef2fb",
+                            "groundcolor": "#c8b08c"
+                        },
+                        {
+                            "type": "directional",
+                            "intensity": 1.5,
+                            "color": "#ffe2b4",
+                            "position": [
+                                6,
+                                10,
+                                8
+                            ]
+                        }
+                    ],
+                    "bounds": {
+                        "min": [
+                            -8,
+                            0,
+                            -15
+                        ],
+                        "max": [
+                            8,
+                            5.2,
+                            10
+                        ]
+                    }
+                },
+                "spawn": [
+                    {
+                        "id": "s-start",
+                        "position": [
+                            0.9,
+                            0,
+                            1
+                        ],
+                        "yaw": 45
+                    }
+                ],
+                "zones": [],
+                "props": [],
+                "interactables": [
+                    {
+                        "id": "sc-picture-picture-1",
+                        "kind": "image",
+                        "name": "The terrace garden",
+                        "slot": "picture_1",
+                        "alt": "The terrace garden",
+                        "file": {
+                            "area": "media",
+                            "itemid": 0,
+                            "filepath": "/showcase/",
+                            "filename": "terrace-garden.jpg"
+                        },
+                        "position": [
+                            -4.923,
+                            1.55,
+                            1.05
+                        ],
+                        "rotation": [
+                            0,
+                            90,
+                            0
+                        ],
+                        "width": 0.55
+                    },
+                    {
+                        "id": "sc-picture-picture-2",
+                        "kind": "image",
+                        "name": "The café bar",
+                        "slot": "picture_2",
+                        "alt": "The café bar",
+                        "file": {
+                            "area": "media",
+                            "itemid": 0,
+                            "filepath": "/showcase/",
+                            "filename": "cafe-bar.jpg"
+                        },
+                        "position": [
+                            2.257,
+                            4.35,
+                            2.52
+                        ],
+                        "rotation": [
+                            0,
+                            90,
+                            0
+                        ],
+                        "width": 0.7
+                    }
+                ],
+                "characters": [
+                    {
+                        "id": "c-home-kitchen-cook",
+                        "name": "Sam, the cook",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "chef",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "oval",
+                                "eyes": "dots",
+                                "brows": "arched",
+                                "nose": "pointed",
+                                "color": "green",
+                                "accent": "grey",
+                                "body": "broad",
+                                "skin": "tan",
+                                "hair": "short",
+                                "haircolor": "black",
+                                "beard": "stubble"
+                            }
+                        },
+                        "dialogue": {
+                            "start": "hello",
+                            "lines": {
+                                "hello": {
+                                    "text": "Oh, hi! You're just in time. I'm making dinner for everyone tonight. Do you want to help?",
+                                    "gesture": "wave",
+                                    "replies": [
+                                        {
+                                            "text": "Yes, I'd love to help.",
+                                            "next": "what_cook"
+                                        },
+                                        {
+                                            "text": "What are you making?",
+                                            "next": "what_cook"
+                                        },
+                                        {
+                                            "text": "Sorry, I'm a bit busy right now.",
+                                            "next": "busy"
+                                        }
+                                    ]
+                                },
+                                "busy": {
+                                    "text": "No problem. Dinner is at seven, so come back later if you have a minute. And please don't let the cats out when you open the door!",
+                                    "replies": [
+                                        {
+                                            "text": "Actually, I can help for a few minutes.",
+                                            "next": "what_cook"
+                                        },
+                                        {
+                                            "text": "OK, see you at seven.",
+                                            "end": "Later"
+                                        }
+                                    ]
+                                },
+                                "what_cook": {
+                                    "text": "I can't decide. I've got tomatoes, onions and some pasta, or I could make a vegetable soup. What do you think?",
+                                    "gesture": "shrug",
+                                    "replies": [
+                                        {
+                                            "text": "Pasta, please. Everyone likes pasta.",
+                                            "next": "pasta"
+                                        },
+                                        {
+                                            "text": "Soup sounds good. It's cold today.",
+                                            "next": "soup"
+                                        },
+                                        {
+                                            "text": "Why not pizza?",
+                                            "next": "pizza"
+                                        }
+                                    ]
+                                },
+                                "pizza": {
+                                    "text": "Pizza would be great, but we haven't got any cheese, and the shop is closed now. So it's pasta or soup tonight.",
+                                    "gesture": "shake",
+                                    "replies": [
+                                        {
+                                            "text": "OK, pasta then.",
+                                            "next": "pasta"
+                                        },
+                                        {
+                                            "text": "Let's make the soup.",
+                                            "next": "soup"
+                                        }
+                                    ]
+                                },
+                                "pasta": {
+                                    "text": "Pasta it is. Could you chop the onions for me? The knife and the board are next to the sink.",
+                                    "gesture": "point",
+                                    "replies": [
+                                        {
+                                            "text": "Sure. How small should I cut them?",
+                                            "next": "chop_size"
+                                        },
+                                        {
+                                            "text": "I don't like chopping onions. They make me cry!",
+                                            "next": "other_job"
+                                        }
+                                    ]
+                                },
+                                "soup": {
+                                    "text": "Good idea. Could you wash and peel the carrots? The peeler is in the top drawer.",
+                                    "gesture": "point",
+                                    "replies": [
+                                        {
+                                            "text": "OK. How many carrots do you need?",
+                                            "next": "carrots"
+                                        },
+                                        {
+                                            "text": "Can I do something else?",
+                                            "next": "other_job"
+                                        }
+                                    ]
+                                },
+                                "chop_size": {
+                                    "text": "Quite small, about the size of a pea. Take your time, and keep your fingers away from the knife.",
+                                    "gesture": "nod",
+                                    "replies": [
+                                        {
+                                            "text": "Done. What's next?",
+                                            "next": "taste"
+                                        },
+                                        {
+                                            "text": "Is this small enough?",
+                                            "next": "taste"
+                                        }
+                                    ]
+                                },
+                                "carrots": {
+                                    "text": "Four should be enough. Then cut them into rounds and put them in the pot.",
+                                    "replies": [
+                                        {
+                                            "text": "Done. What's next?",
+                                            "next": "taste"
+                                        }
+                                    ]
+                                },
+                                "other_job": {
+                                    "text": "That's fine. You can set the table instead. We need five plates, five forks and five glasses. The plates are in the cupboard over there.",
+                                    "gesture": "point",
+                                    "replies": [
+                                        {
+                                            "text": "OK, I'll set the table.",
+                                            "end": "Set_table"
+                                        },
+                                        {
+                                            "text": "Actually, I'll help with the cooking after all.",
+                                            "next": "what_cook"
+                                        }
+                                    ]
+                                },
+                                "taste": {
+                                    "text": "Thanks, that's a big help. Here, taste this. Does it need more salt?",
+                                    "gesture": "handover",
+                                    "replies": [
+                                        {
+                                            "text": "No, it's perfect.",
+                                            "end": "Helped_cook"
+                                        },
+                                        {
+                                            "text": "A little more salt, I think.",
+                                            "next": "salt"
+                                        },
+                                        {
+                                            "text": "It's too hot to taste!",
+                                            "next": "hot"
+                                        }
+                                    ]
+                                },
+                                "hot": {
+                                    "text": "Sorry! Blow on the spoon first. Better now?",
+                                    "replies": [
+                                        {
+                                            "text": "Yes. It's perfect.",
+                                            "end": "Helped_cook"
+                                        },
+                                        {
+                                            "text": "Mm. A little more salt, maybe.",
+                                            "next": "salt"
+                                        }
+                                    ]
+                                },
+                                "salt": {
+                                    "text": "You're right. Just a pinch... there. Dinner will be ready in ten minutes. Thanks for your help!",
+                                    "gesture": "nod",
+                                    "replies": [
+                                        {
+                                            "text": "You're welcome. It smells great.",
+                                            "end": "Helped_cook"
+                                        }
+                                    ]
+                                }
+                            }
+                        },
+                        "place": {
+                            "position": [
+                                -3.93,
+                                0,
+                                -3.03
+                            ],
+                            "yaw": -90
+                        },
+                        "routine": {
+                            "kind": "stand"
+                        }
+                    },
+                    {
+                        "id": "c-home-kitchen-grandparent",
+                        "name": "Grandparent",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "cardigan",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "square",
+                                "eyes": "sleepy",
+                                "brows": "thick",
+                                "nose": "round",
+                                "color": "purple",
+                                "accent": "black",
+                                "body": "slim",
+                                "skin": "fair",
+                                "hair": "bun",
+                                "haircolor": "white",
+                                "glasses": true
+                            }
+                        },
+                        "dialogue": {
+                            "start": "a",
+                            "lines": {
+                                "a": {
+                                    "text": "Is dinner nearly ready? I've been sitting here since six, and something smells very good."
+                                }
+                            }
+                        },
+                        "place": {
+                            "spot": "seat:chairs_5",
+                            "position": [
+                                -3.06,
+                                0.47,
+                                2.5
+                            ],
+                            "yaw": 90
+                        },
+                        "routine": {
+                            "kind": "sit"
+                        }
+                    },
+                    {
+                        "id": "c-home-kitchen-teen",
+                        "name": "Teenager",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "hoodie",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "heart",
+                                "eyes": "almond",
+                                "brows": "thin",
+                                "nose": "small",
+                                "color": "teal",
+                                "accent": "yellow",
+                                "body": "slim",
+                                "skin": "brown",
+                                "hair": "curly",
+                                "haircolor": "black"
+                            }
+                        },
+                        "dialogue": {
+                            "start": "a",
+                            "lines": {
+                                "a": {
+                                    "text": "I'm not playing games, I promise. I'm just checking what time my bus goes tomorrow."
+                                }
+                            }
+                        },
+                        "place": {
+                            "spot": "seat:window_seat_1",
+                            "position": [
+                                2.95,
+                                3.3,
+                                -4.2
+                            ],
+                            "yaw": 0
+                        },
+                        "routine": {
+                            "kind": "sit"
+                        }
+                    },
+                    {
+                        "id": "c-home-kitchen-neighbour",
+                        "name": "Neighbour",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "wintercoat",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "round",
+                                "eyes": "round",
+                                "brows": "arched",
+                                "nose": "pointed",
+                                "color": "brown",
+                                "accent": "white",
+                                "body": "capsule",
+                                "skin": "light",
+                                "hair": "ponytail",
+                                "haircolor": "auburn"
+                            }
+                        },
+                        "dialogue": {
+                            "start": "a",
+                            "lines": {
+                                "a": {
+                                    "text": "Hello! Your tomatoes are doing really well this year. The snails ate all of mine."
+                                }
+                            }
+                        },
+                        "place": {
+                            "position": [
+                                -4.5,
+                                -0.02,
+                                -7.5
+                            ],
+                            "yaw": -168.7
+                        },
+                        "routine": {
+                            "kind": "patrol",
+                            "points": [
+                                [
+                                    -4.5,
+                                    -0.02,
+                                    -7.5
+                                ],
+                                [
+                                    -5.5,
+                                    -0.02,
+                                    -12.5
+                                ],
+                                [
+                                    4.5,
+                                    -0.02,
+                                    -12
+                                ]
+                            ],
+                            "pause": 8
+                        }
+                    }
+                ],
+                "creatures": [
+                    {
+                        "template": "cat",
+                        "coat": "tabby"
+                    },
+                    {
+                        "template": "cat",
+                        "coat": "black"
+                    },
+                    {
+                        "template": "cat",
+                        "coat": "ginger"
+                    }
+                ]
+            }
+        }
+    ]
+}

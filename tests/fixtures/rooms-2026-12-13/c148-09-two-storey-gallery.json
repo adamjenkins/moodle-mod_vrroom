@@ -1,0 +1,915 @@
+{
+    "name": "9. Two-storey gallery: pictures of the rooms",
+    "graph": {
+        "schema": "vrroom-graph/1",
+        "hidden": [],
+        "objectives": [
+            {
+                "id": "talk-guide-tour-done",
+                "type": "interact",
+                "title": "Take the short tour with the gallery guide",
+                "target": "c-twostorey-gallery-guide-Tour_done",
+                "required": true,
+                "points": 1
+            },
+            {
+                "id": "talk-guide-sat-on-bench",
+                "type": "interact",
+                "title": "Optional: ask the guide where to sit, and stay on a bench",
+                "target": "c-twostorey-gallery-guide-Sat_on_bench",
+                "required": false,
+                "points": 0
+            }
+        ],
+        "rules": []
+    },
+    "scenes": [
+        {
+            "idnumber": "c274e154-af8a-402a-9ff3-c115af212c89",
+            "name": "Room 1",
+            "schemaversion": 0,
+            "scene": {
+                "schema": "vrroom-scene/1",
+                "id": "c274e154-af8a-402a-9ff3-c115af212c89",
+                "name": "Room 1",
+                "environment": {
+                    "type": "pack",
+                    "pack": "vrroom",
+                    "room": "twostorey-gallery",
+                    "sky": "#b7d3ea",
+                    "lights": [
+                        {
+                            "type": "hemisphere",
+                            "intensity": 3,
+                            "skycolor": "#eef2fb",
+                            "groundcolor": "#c8b08c"
+                        },
+                        {
+                            "type": "directional",
+                            "intensity": 1.61,
+                            "color": "#ffe2b4",
+                            "position": [
+                                -6,
+                                14,
+                                10
+                            ]
+                        }
+                    ],
+                    "bounds": {
+                        "min": [
+                            -10,
+                            0,
+                            -7
+                        ],
+                        "max": [
+                            10,
+                            8,
+                            7
+                        ]
+                    }
+                },
+                "spawn": [
+                    {
+                        "id": "s-start",
+                        "position": [
+                            -5,
+                            0,
+                            6.2
+                        ],
+                        "yaw": -40
+                    }
+                ],
+                "zones": [],
+                "props": [],
+                "interactables": [
+                    {
+                        "id": "sc-picture-picture-1",
+                        "kind": "image",
+                        "name": "The airport room",
+                        "slot": "picture_1",
+                        "alt": "The airport room",
+                        "file": {
+                            "area": "media",
+                            "itemid": 0,
+                            "filepath": "/showcase/",
+                            "filename": "airport.jpg"
+                        },
+                        "position": [
+                            -3.6,
+                            1.6,
+                            -1.297
+                        ],
+                        "rotation": [
+                            0,
+                            -180,
+                            0
+                        ],
+                        "width": 1.4
+                    },
+                    {
+                        "id": "sc-picture-picture-2",
+                        "kind": "image",
+                        "name": "The art gallery room",
+                        "slot": "picture_2",
+                        "alt": "The art gallery room",
+                        "file": {
+                            "area": "media",
+                            "itemid": 0,
+                            "filepath": "/showcase/",
+                            "filename": "art-gallery.jpg"
+                        },
+                        "position": [
+                            3.6,
+                            1.6,
+                            -1.297
+                        ],
+                        "rotation": [
+                            0,
+                            -180,
+                            0
+                        ],
+                        "width": 1.4
+                    },
+                    {
+                        "id": "sc-picture-picture-3",
+                        "kind": "image",
+                        "name": "The atrium room",
+                        "slot": "picture_3",
+                        "alt": "The atrium room",
+                        "file": {
+                            "area": "media",
+                            "itemid": 0,
+                            "filepath": "/showcase/",
+                            "filename": "atrium.jpg"
+                        },
+                        "position": [
+                            -6.5,
+                            1.7,
+                            6.943
+                        ],
+                        "rotation": [
+                            0,
+                            -180,
+                            0
+                        ],
+                        "width": 1.6
+                    },
+                    {
+                        "id": "sc-picture-picture-4",
+                        "kind": "image",
+                        "name": "The cafe bar room",
+                        "slot": "picture_4",
+                        "alt": "The cafe bar room",
+                        "file": {
+                            "area": "media",
+                            "itemid": 0,
+                            "filepath": "/showcase/",
+                            "filename": "cafe-bar.jpg"
+                        },
+                        "position": [
+                            -3.4,
+                            1.7,
+                            6.943
+                        ],
+                        "rotation": [
+                            0,
+                            -180,
+                            0
+                        ],
+                        "width": 1.6
+                    },
+                    {
+                        "id": "sc-picture-picture-5",
+                        "kind": "image",
+                        "name": "The cave room",
+                        "slot": "picture_5",
+                        "alt": "The cave room",
+                        "file": {
+                            "area": "media",
+                            "itemid": 0,
+                            "filepath": "/showcase/",
+                            "filename": "cave.jpg"
+                        },
+                        "position": [
+                            -9.943,
+                            1.7,
+                            3.6
+                        ],
+                        "rotation": [
+                            0,
+                            90,
+                            0
+                        ],
+                        "width": 1.8
+                    },
+                    {
+                        "id": "sc-picture-picture-6",
+                        "kind": "image",
+                        "name": "The classroom room",
+                        "slot": "picture_6",
+                        "alt": "The classroom room",
+                        "file": {
+                            "area": "media",
+                            "itemid": 0,
+                            "filepath": "/showcase/",
+                            "filename": "classroom.jpg"
+                        },
+                        "position": [
+                            9.943,
+                            1.7,
+                            3.6
+                        ],
+                        "rotation": [
+                            0,
+                            -90,
+                            0
+                        ],
+                        "width": 1.8
+                    },
+                    {
+                        "id": "sc-picture-picture-7",
+                        "kind": "image",
+                        "name": "The escape lab room",
+                        "slot": "picture_7",
+                        "alt": "The escape lab room",
+                        "file": {
+                            "area": "media",
+                            "itemid": 0,
+                            "filepath": "/showcase/",
+                            "filename": "escape-lab.jpg"
+                        },
+                        "position": [
+                            -8.6,
+                            5.3,
+                            -6.943
+                        ],
+                        "rotation": [
+                            0,
+                            0,
+                            0
+                        ],
+                        "width": 1.2
+                    },
+                    {
+                        "id": "sc-picture-picture-8",
+                        "kind": "image",
+                        "name": "The fire station room",
+                        "slot": "picture_8",
+                        "alt": "The fire station room",
+                        "file": {
+                            "area": "media",
+                            "itemid": 0,
+                            "filepath": "/showcase/",
+                            "filename": "fire-station.jpg"
+                        },
+                        "position": [
+                            8.6,
+                            5.3,
+                            -6.943
+                        ],
+                        "rotation": [
+                            0,
+                            0,
+                            0
+                        ],
+                        "width": 1.2
+                    },
+                    {
+                        "id": "sc-picture-picture-9",
+                        "kind": "image",
+                        "name": "The forest camp room",
+                        "slot": "picture_9",
+                        "alt": "The forest camp room",
+                        "file": {
+                            "area": "media",
+                            "itemid": 0,
+                            "filepath": "/showcase/",
+                            "filename": "forest-camp.jpg"
+                        },
+                        "position": [
+                            9.943,
+                            5.5,
+                            5.3
+                        ],
+                        "rotation": [
+                            0,
+                            -90,
+                            0
+                        ],
+                        "width": 2.2
+                    },
+                    {
+                        "id": "sc-picture-partition-west",
+                        "kind": "image",
+                        "name": "The home kitchen room",
+                        "slot": "partition_west",
+                        "alt": "The home kitchen room",
+                        "file": {
+                            "area": "media",
+                            "itemid": 0,
+                            "filepath": "/showcase/",
+                            "filename": "home-kitchen.jpg"
+                        },
+                        "position": [
+                            -3.6,
+                            1.6,
+                            -0.963
+                        ],
+                        "rotation": [
+                            0,
+                            0,
+                            0
+                        ],
+                        "width": 1.6
+                    },
+                    {
+                        "id": "sc-picture-partition-east",
+                        "kind": "image",
+                        "name": "The hotel room",
+                        "slot": "partition_east",
+                        "alt": "The hotel room",
+                        "file": {
+                            "area": "media",
+                            "itemid": 0,
+                            "filepath": "/showcase/",
+                            "filename": "hotel.jpg"
+                        },
+                        "position": [
+                            3.6,
+                            1.6,
+                            -0.963
+                        ],
+                        "rotation": [
+                            0,
+                            0,
+                            0
+                        ],
+                        "width": 1.6
+                    },
+                    {
+                        "id": "sc-picture-west-wall",
+                        "kind": "image",
+                        "name": "The house room",
+                        "slot": "west_wall",
+                        "alt": "The house room",
+                        "file": {
+                            "area": "media",
+                            "itemid": 0,
+                            "filepath": "/showcase/",
+                            "filename": "house.jpg"
+                        },
+                        "position": [
+                            -9.943,
+                            1.6,
+                            -2.4
+                        ],
+                        "rotation": [
+                            0,
+                            90,
+                            0
+                        ],
+                        "width": 1.6
+                    },
+                    {
+                        "id": "sc-picture-east-wall",
+                        "kind": "image",
+                        "name": "The kitchen room",
+                        "slot": "east_wall",
+                        "alt": "The kitchen room",
+                        "file": {
+                            "area": "media",
+                            "itemid": 0,
+                            "filepath": "/showcase/",
+                            "filename": "kitchen.jpg"
+                        },
+                        "position": [
+                            9.943,
+                            1.6,
+                            -2.4
+                        ],
+                        "rotation": [
+                            0,
+                            -90,
+                            0
+                        ],
+                        "width": 1.6
+                    },
+                    {
+                        "id": "sc-picture-mezzanine-north-1",
+                        "kind": "image",
+                        "name": "The lake room",
+                        "slot": "mezzanine_north_1",
+                        "alt": "The lake room",
+                        "file": {
+                            "area": "media",
+                            "itemid": 0,
+                            "filepath": "/showcase/",
+                            "filename": "lake.jpg"
+                        },
+                        "position": [
+                            -6,
+                            5.2,
+                            -6.943
+                        ],
+                        "rotation": [
+                            0,
+                            0,
+                            0
+                        ],
+                        "width": 1.6
+                    },
+                    {
+                        "id": "sc-picture-mezzanine-north-2",
+                        "kind": "image",
+                        "name": "The lecture theatre room",
+                        "slot": "mezzanine_north_2",
+                        "alt": "The lecture theatre room",
+                        "file": {
+                            "area": "media",
+                            "itemid": 0,
+                            "filepath": "/showcase/",
+                            "filename": "lecture-theatre.jpg"
+                        },
+                        "position": [
+                            -2.7,
+                            5.2,
+                            -6.943
+                        ],
+                        "rotation": [
+                            0,
+                            0,
+                            0
+                        ],
+                        "width": 1.6
+                    },
+                    {
+                        "id": "sc-picture-mezzanine-north-3",
+                        "kind": "image",
+                        "name": "The library room",
+                        "slot": "mezzanine_north_3",
+                        "alt": "The library room",
+                        "file": {
+                            "area": "media",
+                            "itemid": 0,
+                            "filepath": "/showcase/",
+                            "filename": "library.jpg"
+                        },
+                        "position": [
+                            2.7,
+                            5.2,
+                            -6.943
+                        ],
+                        "rotation": [
+                            0,
+                            0,
+                            0
+                        ],
+                        "width": 1.6
+                    },
+                    {
+                        "id": "sc-picture-mezzanine-north-4",
+                        "kind": "image",
+                        "name": "The meeting room room",
+                        "slot": "mezzanine_north_4",
+                        "alt": "The meeting room room",
+                        "file": {
+                            "area": "media",
+                            "itemid": 0,
+                            "filepath": "/showcase/",
+                            "filename": "meeting-room.jpg"
+                        },
+                        "position": [
+                            6,
+                            5.2,
+                            -6.943
+                        ],
+                        "rotation": [
+                            0,
+                            0,
+                            0
+                        ],
+                        "width": 1.6
+                    },
+                    {
+                        "id": "sc-picture-mezzanine-west-1",
+                        "kind": "image",
+                        "name": "The mini market room",
+                        "slot": "mezzanine_west_1",
+                        "alt": "The mini market room",
+                        "file": {
+                            "area": "media",
+                            "itemid": 0,
+                            "filepath": "/showcase/",
+                            "filename": "mini-market.jpg"
+                        },
+                        "position": [
+                            -9.943,
+                            5.2,
+                            1
+                        ],
+                        "rotation": [
+                            0,
+                            90,
+                            0
+                        ],
+                        "width": 1.4
+                    },
+                    {
+                        "id": "sc-picture-mezzanine-west-2",
+                        "kind": "image",
+                        "name": "The museum entrance room",
+                        "slot": "mezzanine_west_2",
+                        "alt": "The museum entrance room",
+                        "file": {
+                            "area": "media",
+                            "itemid": 0,
+                            "filepath": "/showcase/",
+                            "filename": "museum-entrance.jpg"
+                        },
+                        "position": [
+                            -9.943,
+                            5.2,
+                            5
+                        ],
+                        "rotation": [
+                            0,
+                            90,
+                            0
+                        ],
+                        "width": 1.6
+                    },
+                    {
+                        "id": "sc-picture-mezzanine-east",
+                        "kind": "image",
+                        "name": "The post office room",
+                        "slot": "mezzanine_east",
+                        "alt": "The post office room",
+                        "file": {
+                            "area": "media",
+                            "itemid": 0,
+                            "filepath": "/showcase/",
+                            "filename": "post-office.jpg"
+                        },
+                        "position": [
+                            9.943,
+                            5.2,
+                            1
+                        ],
+                        "rotation": [
+                            0,
+                            -90,
+                            0
+                        ],
+                        "width": 1.4
+                    }
+                ],
+                "characters": [
+                    {
+                        "id": "c-twostorey-gallery-guide",
+                        "name": "Gallery guide",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "guide",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "oval",
+                                "eyes": "dots",
+                                "brows": "arched",
+                                "nose": "pointed",
+                                "color": "green",
+                                "accent": "grey",
+                                "body": "slim",
+                                "skin": "tan",
+                                "hair": "bob",
+                                "haircolor": "purple",
+                                "glasses": true
+                            }
+                        },
+                        "dialogue": {
+                            "start": "hello",
+                            "lines": {
+                                "hello": {
+                                    "text": "Welcome to the gallery! There are two floors: this one, and the mezzanine upstairs. Would you like a short tour?",
+                                    "gesture": "wave",
+                                    "replies": [
+                                        {
+                                            "text": "Yes, please.",
+                                            "next": "pictures"
+                                        },
+                                        {
+                                            "text": "How do I get upstairs?",
+                                            "next": "upstairs"
+                                        },
+                                        {
+                                            "text": "No thanks, I'll look around on my own.",
+                                            "end": "Looking_alone"
+                                        }
+                                    ]
+                                },
+                                "pictures": {
+                                    "text": "The frames on these walls hold the pictures for this course. Walk up to one and take a close look. Shall we start with the pictures down here, or go up to the mezzanine?",
+                                    "gesture": "point",
+                                    "replies": [
+                                        {
+                                            "text": "The pictures down here.",
+                                            "next": "downstairs"
+                                        },
+                                        {
+                                            "text": "Let's go upstairs.",
+                                            "next": "upstairs"
+                                        }
+                                    ]
+                                },
+                                "downstairs": {
+                                    "text": "Take your time with each one. Every picture sits neatly in its frame, whatever its shape. Is there anything you'd like to know?",
+                                    "gesture": "nod",
+                                    "replies": [
+                                        {
+                                            "text": "Who chooses the pictures?",
+                                            "next": "frames"
+                                        },
+                                        {
+                                            "text": "Can I sit down somewhere?",
+                                            "next": "benches"
+                                        },
+                                        {
+                                            "text": "Now upstairs, please.",
+                                            "next": "upstairs"
+                                        }
+                                    ]
+                                },
+                                "frames": {
+                                    "text": "Your teacher does. In the room editor, they drop a picture onto an empty frame and it fits itself. This gallery has twenty frames, so a few may still be empty.",
+                                    "replies": [
+                                        {
+                                            "text": "Thanks. What's upstairs?",
+                                            "next": "upstairs"
+                                        },
+                                        {
+                                            "text": "Can I sit down for a moment?",
+                                            "next": "benches"
+                                        }
+                                    ]
+                                },
+                                "upstairs": {
+                                    "text": "Take the stairs up to the mezzanine. From the top you can look down over the whole room, and there are more frames along the walls up there.",
+                                    "gesture": "beckon",
+                                    "replies": [
+                                        {
+                                            "text": "Great, I'll go up and have a look.",
+                                            "end": "Tour_done"
+                                        },
+                                        {
+                                            "text": "Can I sit down first?",
+                                            "next": "benches"
+                                        },
+                                        {
+                                            "text": "Wait, can you tell me about the pictures first?",
+                                            "next": "pictures"
+                                        }
+                                    ]
+                                },
+                                "benches": {
+                                    "text": "Of course. Click a bench and you walk over and sit down. Then press \"See yourself\": the camera steps outside, and you can see your own avatar sitting on the bench.",
+                                    "gesture": "point",
+                                    "replies": [
+                                        {
+                                            "text": "That sounds fun. I'll try it now.",
+                                            "next": "selfview"
+                                        },
+                                        {
+                                            "text": "Maybe later. Back to the pictures.",
+                                            "next": "pictures"
+                                        }
+                                    ]
+                                },
+                                "selfview": {
+                                    "text": "Enjoy it! When you want to stand up again, just take a step. And don't miss the mezzanine before you leave.",
+                                    "gesture": "nod",
+                                    "replies": [
+                                        {
+                                            "text": "Thanks for the tour!",
+                                            "end": "Tour_done"
+                                        },
+                                        {
+                                            "text": "I'll stay on the bench for a while.",
+                                            "end": "Sat_on_bench"
+                                        },
+                                        {
+                                            "text": "Sorry, how do I get upstairs again?",
+                                            "next": "upstairs"
+                                        }
+                                    ]
+                                }
+                            }
+                        },
+                        "place": {
+                            "position": [
+                                -9.2,
+                                0,
+                                2.7
+                            ],
+                            "yaw": 90
+                        },
+                        "routine": {
+                            "kind": "stand"
+                        }
+                    },
+                    {
+                        "id": "c-twostorey-gallery-attendant",
+                        "name": "Gallery attendant",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "office",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "square",
+                                "eyes": "sleepy",
+                                "brows": "thick",
+                                "nose": "round",
+                                "color": "purple",
+                                "accent": "black",
+                                "body": "capsule",
+                                "skin": "light",
+                                "hair": "short",
+                                "haircolor": "brown"
+                            }
+                        },
+                        "dialogue": {
+                            "start": "a",
+                            "lines": {
+                                "a": {
+                                    "text": "Hello, and enjoy the pictures. The benches are free if you'd like to sit for a while."
+                                }
+                            }
+                        },
+                        "place": {
+                            "spot": "seat:attendants_chair_1",
+                            "position": [
+                                6.8,
+                                0.47,
+                                -6.51
+                            ],
+                            "yaw": 0
+                        },
+                        "routine": {
+                            "kind": "sit"
+                        }
+                    },
+                    {
+                        "id": "c-twostorey-gallery-visitor-bench",
+                        "name": "Visitor",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "dress",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "heart",
+                                "eyes": "almond",
+                                "brows": "thin",
+                                "nose": "small",
+                                "color": "teal",
+                                "accent": "yellow",
+                                "body": "slim",
+                                "skin": "dark",
+                                "hair": "braids",
+                                "haircolor": "black"
+                            }
+                        },
+                        "dialogue": {
+                            "start": "a",
+                            "lines": {
+                                "a": {
+                                    "text": "I could sit here all day. Try \"See yourself\" on a bench: you end up looking like part of the exhibition."
+                                }
+                            }
+                        },
+                        "place": {
+                            "spot": "seat:bench_2",
+                            "position": [
+                                -0.3,
+                                0.46,
+                                4.4
+                            ],
+                            "yaw": -180
+                        },
+                        "routine": {
+                            "kind": "sit"
+                        }
+                    },
+                    {
+                        "id": "c-twostorey-gallery-visitor-upstairs",
+                        "name": "Visitor",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "yukata",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "round",
+                                "eyes": "round",
+                                "brows": "arched",
+                                "nose": "pointed",
+                                "color": "brown",
+                                "accent": "white",
+                                "body": "capsule",
+                                "skin": "fair",
+                                "hair": "topknot",
+                                "haircolor": "black"
+                            }
+                        },
+                        "dialogue": {
+                            "start": "a",
+                            "lines": {
+                                "a": {
+                                    "text": "The view from up here is lovely. You can see the whole ground floor over the railing."
+                                }
+                            }
+                        },
+                        "place": {
+                            "position": [
+                                -8.5,
+                                3.6,
+                                4
+                            ],
+                            "yaw": 149.9
+                        },
+                        "routine": {
+                            "kind": "patrol",
+                            "points": [
+                                [
+                                    -8.5,
+                                    3.6,
+                                    4
+                                ],
+                                [
+                                    -3,
+                                    3.6,
+                                    -5.5
+                                ]
+                            ],
+                            "pause": 10
+                        }
+                    },
+                    {
+                        "id": "c-twostorey-gallery-visitor-looking",
+                        "name": "Visitor",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "wintercoat",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "oval",
+                                "eyes": "dots",
+                                "brows": "thick",
+                                "nose": "round",
+                                "color": "orange",
+                                "accent": "grey",
+                                "body": "broad",
+                                "skin": "medium",
+                                "hair": "sidepart",
+                                "haircolor": "grey",
+                                "beard": "full"
+                            }
+                        },
+                        "dialogue": {
+                            "start": "a",
+                            "lines": {
+                                "a": {
+                                    "text": "This one is the airport, I think. I'd like to see the real room after this."
+                                }
+                            }
+                        },
+                        "place": {
+                            "position": [
+                                -8,
+                                0,
+                                3.9
+                            ],
+                            "yaw": -90
+                        },
+                        "routine": {
+                            "kind": "stand"
+                        }
+                    }
+                ],
+                "creatures": [],
+                "houserules": []
+            }
+        }
+    ]
+}

@@ -1,0 +1,396 @@
+{
+    "name": "8. Terrace garden: up to the lookout",
+    "graph": {
+        "schema": "vrroom-graph/1",
+        "hidden": [],
+        "objectives": [
+            {
+                "id": "talk-gardener-way-up",
+                "type": "interact",
+                "title": "Ask the gardener the way up to the lookout tower",
+                "target": "c-terrace-garden-gardener-Way_up",
+                "required": true,
+                "points": 1
+            },
+            {
+                "id": "talk-gardener-watered",
+                "type": "interact",
+                "title": "Optional: offer to help the gardener with the watering",
+                "target": "c-terrace-garden-gardener-Watered",
+                "required": false,
+                "points": 0
+            },
+            {
+                "id": "talk-gardener-talked-plants",
+                "type": "interact",
+                "title": "Optional: ask the gardener what grows on the terraces",
+                "target": "c-terrace-garden-gardener-Talked_plants",
+                "required": false,
+                "points": 0
+            }
+        ],
+        "rules": []
+    },
+    "scenes": [
+        {
+            "idnumber": "435ce965-e5ed-4b33-ab48-06640e0716fd",
+            "name": "Room 1",
+            "schemaversion": 0,
+            "scene": {
+                "schema": "vrroom-scene/1",
+                "id": "435ce965-e5ed-4b33-ab48-06640e0716fd",
+                "name": "Room 1",
+                "environment": {
+                    "type": "pack",
+                    "pack": "vrroom",
+                    "room": "terrace-garden",
+                    "sky": "#a9cde8",
+                    "lights": [
+                        {
+                            "type": "hemisphere",
+                            "intensity": 1.6,
+                            "skycolor": "#eef2fb",
+                            "groundcolor": "#c8b08c"
+                        },
+                        {
+                            "type": "directional",
+                            "intensity": 1.6,
+                            "color": "#ffe2b4",
+                            "position": [
+                                30,
+                                40,
+                                20
+                            ]
+                        }
+                    ],
+                    "bounds": {
+                        "min": [
+                            -16,
+                            0,
+                            -16
+                        ],
+                        "max": [
+                            16,
+                            6.6,
+                            16.2
+                        ]
+                    }
+                },
+                "spawn": [
+                    {
+                        "id": "s-start",
+                        "position": [
+                            -3,
+                            0,
+                            15
+                        ],
+                        "yaw": -22
+                    }
+                ],
+                "zones": [],
+                "props": [],
+                "interactables": [],
+                "characters": [
+                    {
+                        "id": "c-terrace-garden-gardener",
+                        "name": "Gardener",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "farmer",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "sunhat",
+                                "head": "oval",
+                                "eyes": "dots",
+                                "brows": "arched",
+                                "nose": "pointed",
+                                "color": "green",
+                                "accent": "grey",
+                                "body": "capsule",
+                                "skin": "medium",
+                                "hair": "short",
+                                "haircolor": "grey"
+                            }
+                        },
+                        "dialogue": {
+                            "start": "hello",
+                            "lines": {
+                                "hello": {
+                                    "text": "Morning! Lovely day for it. Are you having a look round the garden?",
+                                    "gesture": "wave",
+                                    "replies": [
+                                        {
+                                            "text": "Yes. What grows here?",
+                                            "next": "plants"
+                                        },
+                                        {
+                                            "text": "How do I get up to the lookout tower?",
+                                            "next": "way_up"
+                                        },
+                                        {
+                                            "text": "Can I help with anything?",
+                                            "next": "watering"
+                                        }
+                                    ]
+                                },
+                                "plants": {
+                                    "text": "This terrace is all herbs: rosemary, thyme and mint. Lower down there are vegetables, and the top terrace has fruit trees, because it gets the most sun. Do you grow anything at home?",
+                                    "replies": [
+                                        {
+                                            "text": "Just a few plants by the window.",
+                                            "next": "window"
+                                        },
+                                        {
+                                            "text": "No, I haven't got a garden.",
+                                            "next": "window"
+                                        }
+                                    ]
+                                },
+                                "window": {
+                                    "text": "A sunny window is enough for herbs. Basil and mint grow fast, and you can cook with them.",
+                                    "gesture": "nod",
+                                    "replies": [
+                                        {
+                                            "text": "Good idea. How do I get up to the tower?",
+                                            "next": "way_up"
+                                        },
+                                        {
+                                            "text": "Thanks for the tip. Bye!",
+                                            "end": "Talked_plants"
+                                        }
+                                    ]
+                                },
+                                "way_up": {
+                                    "text": "Take the stone steps at the end of this terrace, by the lemon tree. They go up two more terraces, and the tower stairs are on your left. Mind the last flight, it's steep.",
+                                    "gesture": "point",
+                                    "replies": [
+                                        {
+                                            "text": "Thanks, I'll go up now.",
+                                            "end": "Way_up"
+                                        },
+                                        {
+                                            "text": "Is there a way with fewer steps?",
+                                            "next": "path"
+                                        }
+                                    ]
+                                },
+                                "path": {
+                                    "text": "Yes, there's a gentle path that zigzags up the other side, past the benches. It's longer, but there are no steps until the tower itself.",
+                                    "gesture": "point",
+                                    "replies": [
+                                        {
+                                            "text": "I'll take the path, then. Thanks!",
+                                            "end": "Way_up"
+                                        },
+                                        {
+                                            "text": "I'll try the steps after all.",
+                                            "end": "Way_up"
+                                        }
+                                    ]
+                                },
+                                "watering": {
+                                    "text": "That's kind of you! The tomatoes on the bottom terrace need water. Water the soil, not the leaves, and do it in the morning or evening, never in the midday sun. Why do you think that is?",
+                                    "replies": [
+                                        {
+                                            "text": "Because the water dries up fast in the sun.",
+                                            "next": "water_right"
+                                        },
+                                        {
+                                            "text": "So the plants can sleep?",
+                                            "next": "water_wrong"
+                                        }
+                                    ]
+                                },
+                                "water_right": {
+                                    "text": "That's it. In the heat, most of it dries up before the roots can drink it. The watering can is by the tap at the bottom.",
+                                    "gesture": "nod",
+                                    "replies": [
+                                        {
+                                            "text": "I'll do it now.",
+                                            "end": "Watered"
+                                        }
+                                    ]
+                                },
+                                "water_wrong": {
+                                    "text": "Not quite! It's because the sun dries the water up before the roots can drink it. The watering can is by the tap at the bottom.",
+                                    "gesture": "shake",
+                                    "replies": [
+                                        {
+                                            "text": "Oh, I see. I'll do it now.",
+                                            "end": "Watered"
+                                        }
+                                    ]
+                                }
+                            }
+                        },
+                        "place": {
+                            "position": [
+                                2,
+                                1.5,
+                                0.5
+                            ],
+                            "yaw": 180
+                        },
+                        "routine": {
+                            "kind": "stand"
+                        }
+                    },
+                    {
+                        "id": "c-terrace-garden-bench-reader",
+                        "name": "Reader",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "cardigan",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "square",
+                                "eyes": "sleepy",
+                                "brows": "thick",
+                                "nose": "round",
+                                "color": "purple",
+                                "accent": "black",
+                                "body": "slim",
+                                "skin": "deep",
+                                "hair": "long",
+                                "haircolor": "black"
+                            }
+                        },
+                        "dialogue": {
+                            "start": "a",
+                            "lines": {
+                                "a": {
+                                    "text": "I come here every lunchtime to read. It's the only quiet place near the office."
+                                }
+                            }
+                        },
+                        "place": {
+                            "spot": "seat:bench_5",
+                            "position": [
+                                -4,
+                                0.46,
+                                12.5
+                            ],
+                            "yaw": 90
+                        },
+                        "routine": {
+                            "kind": "sit"
+                        }
+                    },
+                    {
+                        "id": "c-terrace-garden-bench-pair",
+                        "name": "Visitors",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "summer",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "heart",
+                                "eyes": "almond",
+                                "brows": "thin",
+                                "nose": "small",
+                                "color": "teal",
+                                "accent": "yellow",
+                                "body": "broad",
+                                "skin": "fair",
+                                "hair": "curly",
+                                "haircolor": "auburn"
+                            }
+                        },
+                        "dialogue": {
+                            "start": "a",
+                            "lines": {
+                                "a": {
+                                    "text": "We've stopped for a rest halfway up. The view from the tower is meant to be wonderful on a clear day."
+                                }
+                            }
+                        },
+                        "place": {
+                            "spot": "seat:bench_8",
+                            "position": [
+                                4,
+                                0.46,
+                                12.5
+                            ],
+                            "yaw": -90
+                        },
+                        "routine": {
+                            "kind": "sit"
+                        }
+                    },
+                    {
+                        "id": "c-terrace-garden-jogger",
+                        "name": "Jogger",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "athlete",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "round",
+                                "eyes": "round",
+                                "brows": "arched",
+                                "nose": "pointed",
+                                "color": "brown",
+                                "accent": "white",
+                                "body": "slim",
+                                "skin": "brown",
+                                "hair": "ponytail",
+                                "haircolor": "black"
+                            }
+                        },
+                        "dialogue": {
+                            "start": "a",
+                            "lines": {
+                                "a": {
+                                    "text": "Three times round the plaza, then up all the steps to the tower. Want to join me?",
+                                    "gesture": "wave"
+                                }
+                            }
+                        },
+                        "place": {
+                            "position": [
+                                -2.8,
+                                0,
+                                10.5
+                            ],
+                            "yaw": 90
+                        },
+                        "routine": {
+                            "kind": "patrol",
+                            "points": [
+                                [
+                                    -2.8,
+                                    0,
+                                    10.5
+                                ],
+                                [
+                                    2.8,
+                                    0,
+                                    10.5
+                                ],
+                                [
+                                    2,
+                                    0,
+                                    14
+                                ]
+                            ],
+                            "pause": 4
+                        }
+                    }
+                ],
+                "creatures": [],
+                "houserules": []
+            }
+        }
+    ]
+}

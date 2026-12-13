@@ -1,0 +1,1123 @@
+{
+    "name": "6. Airport: check in, security and the gate",
+    "graph": {
+        "schema": "vrroom-graph/1",
+        "hidden": [],
+        "objectives": [
+            {
+                "id": "talk-checkin-agent-checked-in",
+                "type": "interact",
+                "title": "Check in for your flight with the check-in agent",
+                "target": "c-airport-checkin-agent-Checked_in",
+                "required": true,
+                "points": 1
+            },
+            {
+                "id": "talk-checkin-agent-meeting-someone",
+                "type": "interact",
+                "title": "Optional: tell the check-in agent you are meeting someone",
+                "target": "c-airport-checkin-agent-Meeting_someone",
+                "required": false,
+                "points": 0
+            },
+            {
+                "id": "talk-security-officer-through-security",
+                "type": "interact",
+                "title": "Go through security and walk through the metal detector",
+                "target": "c-airport-security-officer-Through_security",
+                "required": true,
+                "points": 1
+            },
+            {
+                "id": "talk-security-officer-hand-search",
+                "type": "interact",
+                "title": "Optional: ask the security officer for a hand search instead",
+                "target": "c-airport-security-officer-Hand_search",
+                "required": false,
+                "points": 0
+            },
+            {
+                "id": "talk-gate-agent-ready-to-board",
+                "type": "interact",
+                "title": "Show your boarding pass at the gate and find out when boarding starts",
+                "target": "c-airport-gate-agent-Ready_to_board",
+                "required": true,
+                "points": 1
+            },
+            {
+                "id": "talk-gate-agent-seat-changed",
+                "type": "interact",
+                "title": "Optional: change your seat at the gate to sit with a friend",
+                "target": "c-airport-gate-agent-Seat_changed",
+                "required": false,
+                "points": 0
+            },
+            {
+                "id": "talk-gate-agent-wrong-gate",
+                "type": "interact",
+                "title": "Optional: ask the gate agent about a different flight",
+                "target": "c-airport-gate-agent-Wrong_gate",
+                "required": false,
+                "points": 0
+            }
+        ],
+        "rules": []
+    },
+    "scenes": [
+        {
+            "idnumber": "9c82456a-47af-4efc-926a-8299e6080b32",
+            "name": "Room 1",
+            "schemaversion": 0,
+            "scene": {
+                "schema": "vrroom-scene/1",
+                "id": "9c82456a-47af-4efc-926a-8299e6080b32",
+                "name": "Room 1",
+                "environment": {
+                    "type": "pack",
+                    "pack": "vrroom",
+                    "room": "airport",
+                    "sky": "#b7d3ea",
+                    "lights": [
+                        {
+                            "type": "hemisphere",
+                            "intensity": 1.7,
+                            "skycolor": "#ffffff",
+                            "groundcolor": "#d0ccc4"
+                        },
+                        {
+                            "type": "directional",
+                            "intensity": 1.1,
+                            "position": [
+                                6,
+                                12,
+                                -6
+                            ]
+                        }
+                    ],
+                    "bounds": {
+                        "min": [
+                            -15,
+                            0,
+                            -10
+                        ],
+                        "max": [
+                            15,
+                            3.8,
+                            18.2
+                        ]
+                    }
+                },
+                "spawn": [
+                    {
+                        "id": "s-start",
+                        "position": [
+                            2.5,
+                            0,
+                            10.8
+                        ],
+                        "yaw": 48
+                    },
+                    {
+                        "id": "forecourt",
+                        "name": "forecourt",
+                        "position": [
+                            0,
+                            0,
+                            14.6
+                        ],
+                        "yaw": 0
+                    }
+                ],
+                "zones": [
+                    {
+                        "id": "airside",
+                        "name": "Go through security properly",
+                        "center": [
+                            0,
+                            2,
+                            -3.9
+                        ],
+                        "size": [
+                            30,
+                            4.4,
+                            12.2
+                        ]
+                    }
+                ],
+                "props": [],
+                "interactables": [],
+                "characters": [
+                    {
+                        "id": "c-airport-checkin-agent",
+                        "name": "Check-in agent",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "groundstaff",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "oval",
+                                "eyes": "dots",
+                                "brows": "arched",
+                                "nose": "pointed",
+                                "color": "green",
+                                "accent": "grey",
+                                "body": "capsule",
+                                "skin": "brown",
+                                "hair": "short",
+                                "haircolor": "black"
+                            }
+                        },
+                        "dialogue": {
+                            "start": "hello",
+                            "lines": {
+                                "hello": {
+                                    "text": "Good morning! Where are you flying to today?",
+                                    "gesture": "wave",
+                                    "replies": [
+                                        {
+                                            "text": "To Lisbon, please.",
+                                            "next": "passport"
+                                        },
+                                        {
+                                            "text": "To Madrid.",
+                                            "next": "passport"
+                                        },
+                                        {
+                                            "text": "I'm not flying. I'm here to meet someone.",
+                                            "next": "meeting"
+                                        }
+                                    ]
+                                },
+                                "meeting": {
+                                    "text": "No problem. Arrivals are downstairs, and the screens there show when each flight lands.",
+                                    "gesture": "point",
+                                    "replies": [
+                                        {
+                                            "text": "Thanks for your help.",
+                                            "end": "Meeting_someone"
+                                        }
+                                    ]
+                                },
+                                "passport": {
+                                    "text": "Lovely. Can I see your passport, please?",
+                                    "replies": [
+                                        {
+                                            "text": "Here you are.",
+                                            "next": "bags"
+                                        },
+                                        {
+                                            "text": "Do I need it? I have my ID card.",
+                                            "next": "id_card"
+                                        }
+                                    ]
+                                },
+                                "id_card": {
+                                    "text": "An ID card from an EU country is fine for this flight. If yours isn't, I'll need your passport.",
+                                    "replies": [
+                                        {
+                                            "text": "Here's my ID card.",
+                                            "next": "bags"
+                                        },
+                                        {
+                                            "text": "I'll give you my passport, then.",
+                                            "next": "bags"
+                                        }
+                                    ]
+                                },
+                                "bags": {
+                                    "text": "Thank you. Are you checking in any bags today, or is it just hand luggage?",
+                                    "replies": [
+                                        {
+                                            "text": "One suitcase, please.",
+                                            "next": "weigh"
+                                        },
+                                        {
+                                            "text": "Just this small bag.",
+                                            "next": "seat"
+                                        }
+                                    ]
+                                },
+                                "weigh": {
+                                    "text": "Please put it on the belt. It's twenty-six kilos, and the limit is twenty-three. You can pay a fee of forty euros, or move a few things into your hand luggage.",
+                                    "replies": [
+                                        {
+                                            "text": "I'll pay the fee.",
+                                            "next": "seat"
+                                        },
+                                        {
+                                            "text": "I'll take some things out.",
+                                            "next": "repack"
+                                        }
+                                    ]
+                                },
+                                "repack": {
+                                    "text": "Good idea. Twenty-two kilos now, so that's fine. Your suitcase will go straight to Lisbon.",
+                                    "gesture": "nod",
+                                    "replies": [
+                                        {
+                                            "text": "Great.",
+                                            "next": "seat"
+                                        }
+                                    ]
+                                },
+                                "seat": {
+                                    "text": "Would you like a window seat or an aisle seat?",
+                                    "replies": [
+                                        {
+                                            "text": "A window seat, please.",
+                                            "next": "boarding_pass"
+                                        },
+                                        {
+                                            "text": "An aisle seat, please.",
+                                            "next": "boarding_pass"
+                                        },
+                                        {
+                                            "text": "I don't mind.",
+                                            "next": "boarding_pass"
+                                        }
+                                    ]
+                                },
+                                "boarding_pass": {
+                                    "text": "Here's your boarding pass, with your seat number on it. Boarding starts at ten forty at gate 5. Security is straight ahead.",
+                                    "gesture": "handover",
+                                    "replies": [
+                                        {
+                                            "text": "Thank you!",
+                                            "end": "Checked_in"
+                                        },
+                                        {
+                                            "text": "Where is gate 5?",
+                                            "next": "gate_where"
+                                        }
+                                    ]
+                                },
+                                "gate_where": {
+                                    "text": "Go through security, then follow the signs. Gate 5 is just past the café. Have a good flight!",
+                                    "gesture": "point",
+                                    "replies": [
+                                        {
+                                            "text": "Thanks, bye!",
+                                            "end": "Checked_in"
+                                        }
+                                    ]
+                                }
+                            }
+                        },
+                        "place": {
+                            "spot": "seat:agent_chair_1_1",
+                            "position": [
+                                -11.2,
+                                0.47,
+                                6
+                            ],
+                            "yaw": 0
+                        },
+                        "routine": {
+                            "kind": "sit"
+                        }
+                    },
+                    {
+                        "id": "c-airport-security-officer",
+                        "name": "Security officer",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "security",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "square",
+                                "eyes": "sleepy",
+                                "brows": "thick",
+                                "nose": "round",
+                                "color": "purple",
+                                "accent": "black",
+                                "body": "slim",
+                                "skin": "light",
+                                "hair": "ponytail",
+                                "haircolor": "auburn"
+                            }
+                        },
+                        "dialogue": {
+                            "start": "hello",
+                            "lines": {
+                                "hello": {
+                                    "text": "Hello. Please put your bag in a tray. Do you have any liquids with you?",
+                                    "gesture": "beckon",
+                                    "replies": [
+                                        {
+                                            "text": "Just a bottle of water.",
+                                            "next": "water"
+                                        },
+                                        {
+                                            "text": "Yes, small bottles of shampoo and toothpaste in a clear bag.",
+                                            "next": "liquids_ok"
+                                        },
+                                        {
+                                            "text": "No, nothing.",
+                                            "next": "laptop"
+                                        }
+                                    ]
+                                },
+                                "water": {
+                                    "text": "Sorry, drinks can't go through. You can finish it now or leave it in the bin here, and fill the bottle again after security.",
+                                    "gesture": "point",
+                                    "replies": [
+                                        {
+                                            "text": "I'll drink it now.",
+                                            "next": "laptop"
+                                        },
+                                        {
+                                            "text": "OK, I'll leave it.",
+                                            "next": "laptop"
+                                        }
+                                    ]
+                                },
+                                "liquids_ok": {
+                                    "text": "Good, small bottles in a clear bag are fine. Put the bag in the tray on its own, please.",
+                                    "gesture": "nod",
+                                    "replies": [
+                                        {
+                                            "text": "OK.",
+                                            "next": "laptop"
+                                        }
+                                    ]
+                                },
+                                "laptop": {
+                                    "text": "Have you got a laptop or a tablet? Those go in a tray of their own.",
+                                    "replies": [
+                                        {
+                                            "text": "Yes, a laptop.",
+                                            "next": "laptop_tray"
+                                        },
+                                        {
+                                            "text": "No, just my phone.",
+                                            "next": "pockets"
+                                        }
+                                    ]
+                                },
+                                "laptop_tray": {
+                                    "text": "Take it out of its case and lay it flat in a separate tray, please.",
+                                    "replies": [
+                                        {
+                                            "text": "Done.",
+                                            "next": "pockets"
+                                        }
+                                    ]
+                                },
+                                "pockets": {
+                                    "text": "Now empty your pockets: keys, coins and your phone go in the tray, and your belt and coat too.",
+                                    "replies": [
+                                        {
+                                            "text": "Do I need to take my shoes off?",
+                                            "next": "shoes"
+                                        },
+                                        {
+                                            "text": "Everything's in the tray.",
+                                            "next": "walk"
+                                        }
+                                    ]
+                                },
+                                "shoes": {
+                                    "text": "Not today. Keep them on, unless the detector beeps.",
+                                    "gesture": "shake",
+                                    "replies": [
+                                        {
+                                            "text": "OK, everything's in the tray now.",
+                                            "next": "walk"
+                                        }
+                                    ]
+                                },
+                                "walk": {
+                                    "text": "Thank you. Now walk through the metal detector, slowly, one person at a time. Off you go.",
+                                    "gesture": "beckon",
+                                    "replies": [
+                                        {
+                                            "text": "I've walked through.",
+                                            "next": "through"
+                                        },
+                                        {
+                                            "text": "It beeped!",
+                                            "next": "beep"
+                                        },
+                                        {
+                                            "text": "I'd rather not go through the detector.",
+                                            "next": "hand_search"
+                                        }
+                                    ]
+                                },
+                                "beep": {
+                                    "text": "Don't worry, it's often a watch or a coin. Check your pockets, put anything metal in a tray, and walk through again.",
+                                    "replies": [
+                                        {
+                                            "text": "I found a coin. I'll go through again.",
+                                            "next": "through"
+                                        }
+                                    ]
+                                },
+                                "hand_search": {
+                                    "text": "That's fine. I can do a hand search instead. Please stand here with your arms out. It only takes a minute.",
+                                    "gesture": "point",
+                                    "replies": [
+                                        {
+                                            "text": "OK, thank you.",
+                                            "end": "Hand_search"
+                                        }
+                                    ]
+                                },
+                                "through": {
+                                    "text": "All clear. Your trays come out at the end of the belt, where my colleague is standing. Have a good flight!",
+                                    "gesture": "wave",
+                                    "replies": [
+                                        {
+                                            "text": "Thank you!",
+                                            "end": "Through_security"
+                                        }
+                                    ]
+                                }
+                            }
+                        },
+                        "place": {
+                            "position": [
+                                2.6,
+                                0,
+                                4.7
+                            ],
+                            "yaw": 90
+                        },
+                        "routine": {
+                            "kind": "stand"
+                        }
+                    },
+                    {
+                        "id": "c-airport-security-officer-2",
+                        "name": "Security officer",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "security",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "heart",
+                                "eyes": "almond",
+                                "brows": "thin",
+                                "nose": "small",
+                                "color": "teal",
+                                "accent": "yellow",
+                                "body": "broad",
+                                "skin": "deep",
+                                "hair": "buzz",
+                                "haircolor": "black",
+                                "beard": "goatee"
+                            }
+                        },
+                        "dialogue": {
+                            "start": "a",
+                            "lines": {
+                                "a": {
+                                    "text": "Your trays will come out here. Take your time, and don't forget your laptop and your belt.",
+                                    "gesture": "point"
+                                }
+                            }
+                        },
+                        "place": {
+                            "position": [
+                                2.45,
+                                0,
+                                2.6
+                            ],
+                            "yaw": 90
+                        },
+                        "routine": {
+                            "kind": "stand"
+                        }
+                    },
+                    {
+                        "id": "c-airport-gate-agent",
+                        "name": "Gate agent",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "groundstaff",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "round",
+                                "eyes": "round",
+                                "brows": "arched",
+                                "nose": "pointed",
+                                "color": "brown",
+                                "accent": "white",
+                                "body": "slim",
+                                "skin": "tan",
+                                "hair": "bob",
+                                "haircolor": "black"
+                            }
+                        },
+                        "dialogue": {
+                            "start": "hello",
+                            "lines": {
+                                "hello": {
+                                    "text": "Good morning. This is gate 5, for the flight to Lisbon. May I see your boarding pass?",
+                                    "replies": [
+                                        {
+                                            "text": "Here it is.",
+                                            "next": "delay"
+                                        },
+                                        {
+                                            "text": "Oh no, I can't find it!",
+                                            "next": "lost_pass"
+                                        },
+                                        {
+                                            "text": "Is this the flight to Madrid?",
+                                            "next": "wrong_gate"
+                                        }
+                                    ]
+                                },
+                                "wrong_gate": {
+                                    "text": "No, Madrid leaves from gate 9, at the end of this hall. This gate is for Lisbon.",
+                                    "gesture": "point",
+                                    "replies": [
+                                        {
+                                            "text": "Oh, I'm going to Lisbon. Here's my boarding pass.",
+                                            "next": "delay"
+                                        },
+                                        {
+                                            "text": "Thanks, I'll go to gate 9.",
+                                            "end": "Wrong_gate"
+                                        }
+                                    ]
+                                },
+                                "lost_pass": {
+                                    "text": "Don't worry. Can I see your passport? I can find your name on the list.",
+                                    "replies": [
+                                        {
+                                            "text": "Here's my passport.",
+                                            "next": "delay"
+                                        },
+                                        {
+                                            "text": "Wait, it's on my phone. Here.",
+                                            "next": "delay"
+                                        }
+                                    ]
+                                },
+                                "delay": {
+                                    "text": "Thank you. I'm afraid the flight is about twenty minutes late, because the plane came in late from Paris. Boarding will start at eleven.",
+                                    "gesture": "shrug",
+                                    "replies": [
+                                        {
+                                            "text": "That's OK.",
+                                            "next": "anything_else"
+                                        },
+                                        {
+                                            "text": "Will I miss my connection in Lisbon?",
+                                            "next": "connection"
+                                        }
+                                    ]
+                                },
+                                "connection": {
+                                    "text": "The pilot expects to make up some time in the air, so most connections will be fine. If you do miss yours, the desk in Lisbon will put you on the next flight at no cost.",
+                                    "replies": [
+                                        {
+                                            "text": "OK, that's good to know.",
+                                            "next": "anything_else"
+                                        }
+                                    ]
+                                },
+                                "anything_else": {
+                                    "text": "Is there anything else I can help you with?",
+                                    "replies": [
+                                        {
+                                            "text": "Could I change my seat? I'd like to sit with my friend.",
+                                            "next": "seat_change"
+                                        },
+                                        {
+                                            "text": "No, thanks. I'll wait over there.",
+                                            "end": "Ready_to_board"
+                                        }
+                                    ]
+                                },
+                                "seat_change": {
+                                    "text": "Let me look. There are two seats together in row 22, by the window. Shall I move you both?",
+                                    "replies": [
+                                        {
+                                            "text": "Yes, please.",
+                                            "next": "new_pass"
+                                        },
+                                        {
+                                            "text": "No, I'll keep my seat. Thanks.",
+                                            "end": "Ready_to_board"
+                                        }
+                                    ]
+                                },
+                                "new_pass": {
+                                    "text": "Here's your new boarding pass, seat 22A. Your friend is next to you in 22B.",
+                                    "gesture": "handover",
+                                    "replies": [
+                                        {
+                                            "text": "Thank you so much!",
+                                            "end": "Seat_changed"
+                                        }
+                                    ]
+                                }
+                            }
+                        },
+                        "place": {
+                            "position": [
+                                -6.5,
+                                0,
+                                -9.3
+                            ],
+                            "yaw": 0
+                        },
+                        "routine": {
+                            "kind": "stand"
+                        }
+                    },
+                    {
+                        "id": "c-airport-cafe-server",
+                        "name": "Café server",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "barista",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "oval",
+                                "eyes": "dots",
+                                "brows": "thick",
+                                "nose": "round",
+                                "color": "orange",
+                                "accent": "grey",
+                                "body": "capsule",
+                                "skin": "fair",
+                                "hair": "pigtails",
+                                "haircolor": "blonde"
+                            }
+                        },
+                        "dialogue": {
+                            "start": "a",
+                            "lines": {
+                                "a": {
+                                    "text": "Hi there! Coffee before your flight? We do sandwiches too, and you can take them on board.",
+                                    "gesture": "wave"
+                                }
+                            }
+                        },
+                        "place": {
+                            "position": [
+                                13.95,
+                                3.8,
+                                -7.4
+                            ],
+                            "yaw": -90
+                        },
+                        "routine": {
+                            "kind": "stand"
+                        }
+                    },
+                    {
+                        "id": "c-airport-traveller-1",
+                        "name": "Traveller",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "summer",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "square",
+                                "eyes": "sleepy",
+                                "brows": "thin",
+                                "nose": "small",
+                                "color": "indigo",
+                                "accent": "black",
+                                "body": "broad",
+                                "skin": "medium",
+                                "hair": "curly",
+                                "haircolor": "brown"
+                            }
+                        },
+                        "dialogue": {
+                            "start": "a",
+                            "lines": {
+                                "a": {
+                                    "text": "My flight is two hours late. I've read my whole book already, so I'm just watching the planes now.",
+                                    "gesture": "shrug"
+                                }
+                            }
+                        },
+                        "place": {
+                            "spot": "seat:seat_rows_31",
+                            "position": [
+                                -7.36,
+                                0.45,
+                                -4.35
+                            ],
+                            "yaw": 0
+                        },
+                        "routine": {
+                            "kind": "sit"
+                        }
+                    },
+                    {
+                        "id": "c-airport-traveller-2",
+                        "name": "Traveller",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "hoodie",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "heart",
+                                "eyes": "almond",
+                                "brows": "arched",
+                                "nose": "pointed",
+                                "color": "grey",
+                                "accent": "yellow",
+                                "body": "slim",
+                                "skin": "porcelain",
+                                "hair": "long",
+                                "haircolor": "red"
+                            }
+                        },
+                        "dialogue": {
+                            "start": "a",
+                            "lines": {
+                                "a": {
+                                    "text": "It's my first time flying, and I'm a bit nervous. Do you know if they give you a drink on the plane?"
+                                }
+                            }
+                        },
+                        "place": {
+                            "spot": "seat:seat_rows_43",
+                            "position": [
+                                -6.2,
+                                0.45,
+                                -0.95
+                            ],
+                            "yaw": 0
+                        },
+                        "routine": {
+                            "kind": "sit"
+                        }
+                    },
+                    {
+                        "id": "c-airport-traveller-3",
+                        "name": "Traveller",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "office",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "round",
+                                "eyes": "round",
+                                "brows": "thick",
+                                "nose": "round",
+                                "color": "blue",
+                                "accent": "white",
+                                "body": "capsule",
+                                "skin": "dark",
+                                "hair": "short",
+                                "haircolor": "grey",
+                                "glasses": true
+                            }
+                        },
+                        "dialogue": {
+                            "start": "a",
+                            "lines": {
+                                "a": {
+                                    "text": "I've got a meeting in Lisbon at three, so I'm going over my notes. I'll be back home tonight."
+                                }
+                            }
+                        },
+                        "place": {
+                            "spot": "seat:seat_rows_61",
+                            "position": [
+                                -1.24,
+                                0.45,
+                                -1.6
+                            ],
+                            "yaw": -180
+                        },
+                        "routine": {
+                            "kind": "sit"
+                        }
+                    },
+                    {
+                        "id": "c-airport-traveller-4",
+                        "name": "Traveller",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "sari",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "oval",
+                                "eyes": "dots",
+                                "brows": "thin",
+                                "nose": "small",
+                                "color": "green",
+                                "accent": "grey",
+                                "body": "slim",
+                                "skin": "brown",
+                                "hair": "braids",
+                                "haircolor": "black"
+                            }
+                        },
+                        "dialogue": {
+                            "start": "a",
+                            "lines": {
+                                "a": {
+                                    "text": "I'm waiting for my family. Their flight lands in twenty minutes, and I haven't seen them for a year!"
+                                }
+                            }
+                        },
+                        "place": {
+                            "spot": "seat:seat_rows_20",
+                            "position": [
+                                -8.84,
+                                0.45,
+                                -0.95
+                            ],
+                            "yaw": 0
+                        },
+                        "routine": {
+                            "kind": "sit"
+                        }
+                    },
+                    {
+                        "id": "c-airport-cleaner",
+                        "name": "Cleaner",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "porter",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "square",
+                                "eyes": "sleepy",
+                                "brows": "arched",
+                                "nose": "pointed",
+                                "color": "purple",
+                                "accent": "black",
+                                "body": "capsule",
+                                "skin": "tan",
+                                "hair": "topknot",
+                                "haircolor": "brown"
+                            }
+                        },
+                        "dialogue": {
+                            "start": "a",
+                            "lines": {
+                                "a": {
+                                    "text": "Careful, the floor's a bit wet just here. The toilets are over by the gates, on the right.",
+                                    "gesture": "point"
+                                }
+                            }
+                        },
+                        "place": {
+                            "position": [
+                                -3,
+                                0,
+                                9.4
+                            ],
+                            "yaw": 97.6
+                        },
+                        "routine": {
+                            "kind": "patrol",
+                            "points": [
+                                [
+                                    -3,
+                                    0,
+                                    9.4
+                                ],
+                                [
+                                    7.5,
+                                    0,
+                                    8
+                                ],
+                                [
+                                    9,
+                                    0,
+                                    -1
+                                ]
+                            ],
+                            "pause": 8
+                        }
+                    },
+                    {
+                        "id": "c-airport-pilot",
+                        "name": "Pilot",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "pilot",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "heart",
+                                "eyes": "almond",
+                                "brows": "thick",
+                                "nose": "round",
+                                "color": "teal",
+                                "accent": "yellow",
+                                "body": "broad",
+                                "skin": "light",
+                                "hair": "short",
+                                "haircolor": "grey",
+                                "beard": "full"
+                            }
+                        },
+                        "dialogue": {
+                            "start": "a",
+                            "lines": {
+                                "a": {
+                                    "text": "Morning! We're just heading to the plane. The weather in Lisbon is sunny, so it should be a smooth flight.",
+                                    "gesture": "wave"
+                                }
+                            }
+                        },
+                        "place": {
+                            "position": [
+                                -1,
+                                0,
+                                -3
+                            ],
+                            "yaw": -117.5
+                        },
+                        "routine": {
+                            "kind": "patrol",
+                            "points": [
+                                [
+                                    -1,
+                                    0,
+                                    -3
+                                ],
+                                [
+                                    -6,
+                                    0,
+                                    -5.6
+                                ]
+                            ],
+                            "pause": 10
+                        }
+                    },
+                    {
+                        "id": "c-airport-cabin-crew",
+                        "name": "Cabin crew",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "cabincrew",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "round",
+                                "eyes": "round",
+                                "brows": "thin",
+                                "nose": "small",
+                                "color": "brown",
+                                "accent": "white",
+                                "body": "slim",
+                                "skin": "deep",
+                                "hair": "bun",
+                                "haircolor": "black"
+                            }
+                        },
+                        "dialogue": {
+                            "start": "a",
+                            "lines": {
+                                "a": {
+                                    "text": "See you on board! We'll be serving drinks and snacks once we're in the air."
+                                }
+                            }
+                        },
+                        "place": {
+                            "position": [
+                                -1,
+                                0,
+                                -2.4
+                            ],
+                            "yaw": -117.5
+                        },
+                        "routine": {
+                            "kind": "patrol",
+                            "points": [
+                                [
+                                    -1,
+                                    0,
+                                    -2.4
+                                ],
+                                [
+                                    -6,
+                                    0,
+                                    -5
+                                ]
+                            ],
+                            "pause": 10
+                        }
+                    }
+                ],
+                "creatures": [],
+                "houserules": [
+                    {
+                        "id": "hr-security",
+                        "name": "Go through security properly",
+                        "zone": "airside",
+                        "until": [
+                            {
+                                "ending": "c-airport-security-officer-Through_security"
+                            },
+                            {
+                                "ending": "c-airport-security-officer-Hand_search"
+                            },
+                            {
+                                "cleared": "roleplay:security:b"
+                            }
+                        ],
+                        "enforcers": [
+                            "c-airport-security-officer",
+                            "c-airport-security-officer-2"
+                        ],
+                        "roles": [
+                            "roleplay:security:b"
+                        ],
+                        "strikes": 3,
+                        "warnings": [
+                            "Stop! You can't go through there. Please come back.",
+                            "Last warning. Come back through the scanner properly."
+                        ],
+                        "reset": {
+                            "show": "cutscene",
+                            "landing": "forecourt",
+                            "cutscene": "airport-thrown-out",
+                            "line": "Oh, maybe we should try that again."
+                        }
+                    }
+                ]
+            }
+        }
+    ]
+}

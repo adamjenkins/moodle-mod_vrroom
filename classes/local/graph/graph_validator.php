@@ -45,13 +45,30 @@ final class graph_validator {
     public const ID_PATTERN = '/^[A-Za-z0-9_-]{1,64}$/D';
 
     /** @var string[] Objective types. */
-    public const OBJECTIVE_TYPES = ['visit_zone', 'interact', 'answer_question', 'collect', 'sequence'];
+    public const OBJECTIVE_TYPES = ['visit_zone', 'interact', 'answer_question', 'collect', 'sequence', 'meter_reached'];
 
     /** @var string[] Rule trigger kinds. */
-    public const TRIGGERS = ['start', 'event', 'objective_completed', 'objective_unlocked', 'all_required_completed'];
+    public const TRIGGERS = ['start', 'event', 'objective_completed', 'objective_unlocked', 'all_required_completed',
+        'meter'];
 
     /** @var string[] Rule action kinds. */
-    public const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question'];
+    public const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add',
+        'meter_set', 'meter_decay', 'fail_attempt'];
+
+    /** @var int Most meters in a graph. */
+    public const MAX_METERS = 8;
+
+    /** @var int Most thresholds on one meter. */
+    public const MAX_THRESHOLDS = 8;
+
+    /** @var string[] How a meter is shown to the student. */
+    public const METER_SHOWN = ['none', 'bar', 'number'];
+
+    /** @var string[] Whose a meter is in a live room: each student's own, or one for the room. */
+    public const METER_SCOPES = ['personal', 'shared'];
+
+    /** @var int Longest reason a fail_attempt gives, in Unicode code points. */
+    public const MAX_FAIL_REASON = 255;
 
     /** @var string[] Short verbs of the vrroom-vocab/1 statement vocabulary (contract §4.3, Phase 2 §3.3). */
     public const VERBS = ['launched', 'initialized', 'terminated', 'entered', 'exited', 'interacted', 'answered',
@@ -116,6 +133,9 @@ final class graph_validator {
                 $rules = $graph['rules'];
             }
         }
+
+        // Meters: meter id => [threshold id => true], the first of a repeated id kept.
+        $meters = array_key_exists('meters', $graph) ? self::validate_meters($graph['meters'], $errors) : [];
 
         // Pass 1: objective ids, types and fields.
         $types = [];
@@ -224,6 +244,9 @@ final class graph_validator {
                         $errors[] = "{$where}.steps must be a non-empty array of distinct ids";
                     }
                     break;
+                case 'meter_reached':
+                    self::validate_meter_ref($objective, $where, $meters, true, $errors);
+                    break;
             }
         }
 
@@ -287,14 +310,14 @@ final class graph_validator {
             if (array_key_exists('once', $rule) && !is_bool($rule['once'])) {
                 $errors[] = "{$where}.once must be true or false";
             }
-            self::validate_trigger($rule['on'] ?? null, "{$where}.on", $types, $errors);
+            self::validate_trigger($rule['on'] ?? null, "{$where}.on", $types, $meters, $errors);
             $actions = $rule['actions'] ?? null;
             if (!self::is_list($actions) || !$actions) {
                 $errors[] = "{$where}.actions must be a non-empty array";
                 continue;
             }
             foreach ($actions as $a => $action) {
-                self::validate_action($action, "{$where}.actions[{$a}]", $types, $slots, $errors);
+                self::validate_action($action, "{$where}.actions[{$a}]", $types, $slots, $meters, $errors);
             }
         }
 
@@ -358,9 +381,10 @@ final class graph_validator {
      * @param mixed $on trigger definition
      * @param string $where path for messages
      * @param array $types objective id => type
+     * @param array $meters meter id => [threshold id => true]
      * @param string[] $errors errors, appended to
      */
-    private static function validate_trigger(mixed $on, string $where, array $types, array &$errors): void {
+    private static function validate_trigger(mixed $on, string $where, array $types, array $meters, array &$errors): void {
         if (!self::is_object($on)) {
             $errors[] = "{$where} must be an object";
             return;
@@ -397,6 +421,128 @@ final class graph_validator {
                     $errors[] = "{$where}.objective refers to unknown objective \"{$ref}\"";
                 }
                 break;
+            case 'meter':
+                self::validate_meter_ref($on, $where, $meters, true, $errors);
+                break;
+        }
+    }
+
+    /**
+     * Validate the graph's meters.
+     *
+     * @param mixed $list the meters value
+     * @param string[] $errors errors, appended to
+     * @return array meter id => [threshold id => true], the first of a repeated meter or threshold id kept
+     */
+    private static function validate_meters(mixed $list, array &$errors): array {
+        $meters = [];
+        if (!self::is_list($list) || count($list) > self::MAX_METERS) {
+            $errors[] = 'meters must be an array of at most ' . self::MAX_METERS . ' meters';
+            return $meters;
+        }
+        foreach ($list as $k => $meter) {
+            $where = "meters[{$k}]";
+            if (!self::is_object($meter)) {
+                $errors[] = "{$where} must be an object";
+                continue;
+            }
+            $id = $meter['id'] ?? null;
+            $thresholds = [];
+            $first = false;
+            if (!self::is_id($id)) {
+                $errors[] = "{$where}.id is not a valid id";
+            } else if (array_key_exists($id, $meters)) {
+                $errors[] = "duplicate meter id \"{$id}\"";
+            } else {
+                $first = true;
+            }
+            if (!is_string($meter['name'] ?? null)) {
+                $errors[] = "{$where}.name must be a string";
+            }
+            $min = $meter['min'] ?? 0;
+            $max = $meter['max'] ?? 100;
+            $range = self::is_number($min) && self::is_number($max) && $min < $max;
+            if (!$range) {
+                $errors[] = "{$where}.min must be less than max";
+            } else if (!self::is_number($meter['start'] ?? null) || $meter['start'] < $min || $meter['start'] > $max) {
+                $errors[] = "{$where}.start must be from min to max";
+            }
+            if (array_key_exists('decay', $meter) && (!self::is_number($meter['decay']) || $meter['decay'] < 0)) {
+                $errors[] = "{$where}.decay must be a number >= 0";
+            }
+            if (array_key_exists('shown', $meter) && !in_array($meter['shown'], self::METER_SHOWN, true)) {
+                $errors[] = "{$where}.shown is unknown";
+            }
+            if (array_key_exists('scope', $meter) && !in_array($meter['scope'], self::METER_SCOPES, true)) {
+                $errors[] = "{$where}.scope is unknown";
+            }
+            $list = $meter['thresholds'] ?? [];
+            if (!self::is_list($list) || count($list) > self::MAX_THRESHOLDS) {
+                $errors[] = "{$where}.thresholds must be an array of at most " . self::MAX_THRESHOLDS . ' thresholds';
+                $list = [];
+            }
+            foreach ($list as $j => $threshold) {
+                $at = "{$where}.thresholds[{$j}]";
+                if (!self::is_object($threshold)) {
+                    $errors[] = "{$at} must be an object";
+                    continue;
+                }
+                $tid = $threshold['id'] ?? null;
+                if (!self::is_id($tid)) {
+                    $errors[] = "{$at}.id is not a valid id";
+                } else if (array_key_exists($tid, $thresholds)) {
+                    $errors[] = "duplicate threshold id \"{$tid}\" in {$where}";
+                } else {
+                    $thresholds[$tid] = true;
+                }
+                $value = $threshold['at'] ?? null;
+                if (!self::is_number($value) || ($range && ($value < $min || $value > $max))) {
+                    $errors[] = "{$at}.at must be from min to max";
+                }
+                if (!in_array($threshold['direction'] ?? null, ['up', 'down'], true)) {
+                    $errors[] = "{$at}.direction must be up or down";
+                }
+            }
+            if ($first) {
+                $meters[$id] = $thresholds;
+            }
+        }
+        return $meters;
+    }
+
+    /**
+     * Validate a reference to a meter (and to one of its thresholds).
+     *
+     * @param array $node the objective, trigger or action holding meter (and threshold)
+     * @param string $where path for messages
+     * @param array $meters meter id => [threshold id => true]
+     * @param bool $threshold whether a threshold is named too
+     * @param string[] $errors errors, appended to
+     */
+    private static function validate_meter_ref(
+        array $node,
+        string $where,
+        array $meters,
+        bool $threshold,
+        array &$errors
+    ): void {
+        $ref = $node['meter'] ?? null;
+        if (!self::is_id($ref)) {
+            $errors[] = "{$where}.meter is not a valid id";
+            return;
+        }
+        if (!array_key_exists($ref, $meters)) {
+            $errors[] = "{$where}.meter refers to unknown meter \"{$ref}\"";
+            return;
+        }
+        if (!$threshold) {
+            return;
+        }
+        $tid = $node['threshold'] ?? null;
+        if (!self::is_id($tid)) {
+            $errors[] = "{$where}.threshold is not a valid id";
+        } else if (!array_key_exists($tid, $meters[$ref])) {
+            $errors[] = "{$where}.threshold refers to unknown threshold \"{$tid}\" of meter \"{$ref}\"";
         }
     }
 
@@ -407,6 +553,7 @@ final class graph_validator {
      * @param string $where path for messages
      * @param array $types objective id => type
      * @param array $slots question slot => true
+     * @param array $meters meter id => [threshold id => true]
      * @param string[] $errors errors, appended to
      */
     private static function validate_action(
@@ -414,6 +561,7 @@ final class graph_validator {
         string $where,
         array $types,
         array $slots,
+        array $meters,
         array &$errors
     ): void {
         if (!self::is_object($action)) {
@@ -448,6 +596,24 @@ final class graph_validator {
                     $errors[] = "{$where}.slot must be an integer >= 1";
                 } else if (!array_key_exists((int) $slot, $slots)) {
                     $errors[] = "{$where}.slot " . (int) $slot . ' has no answer_question objective';
+                }
+                break;
+            case 'meter_add':
+            case 'meter_set':
+            case 'meter_decay':
+                self::validate_meter_ref($action, $where, $meters, false, $errors);
+                $field = ['meter_add' => 'amount', 'meter_set' => 'value', 'meter_decay' => 'rate'][$do];
+                if (!self::is_number($action[$field] ?? null)) {
+                    $errors[] = "{$where}.{$field} must be a number" . ($do === 'meter_decay' ? ' >= 0' : '');
+                } else if ($do === 'meter_decay' && $action[$field] < 0) {
+                    $errors[] = "{$where}.{$field} must be a number >= 0";
+                }
+                break;
+            case 'fail_attempt':
+                $reason = $action['reason'] ?? null;
+                if (!is_string($reason) || trim($reason) === '' || mb_strlen($reason, 'UTF-8') > self::MAX_FAIL_REASON) {
+                    $errors[] = "{$where}.reason must be a non-empty string of at most " . self::MAX_FAIL_REASON
+                        . ' characters';
                 }
                 break;
         }

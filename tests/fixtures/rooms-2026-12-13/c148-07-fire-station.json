@@ -1,0 +1,526 @@
+{
+    "name": "7. Fire station: the crew and the fire pole",
+    "graph": {
+        "schema": "vrroom-graph/1",
+        "hidden": [],
+        "objectives": [
+            {
+                "id": "talk-crew-manager-briefed",
+                "type": "interact",
+                "title": "Listen to the crew manager's fire-safety briefing",
+                "target": "c-fire-station-crew-manager-Briefed",
+                "required": true,
+                "points": 1
+            },
+            {
+                "id": "talk-crew-manager-looked-around",
+                "type": "interact",
+                "title": "Optional: ask the crew manager about the fire engine",
+                "target": "c-fire-station-crew-manager-Looked_around",
+                "required": false,
+                "points": 0
+            },
+            {
+                "id": "rule-hr-helmet",
+                "type": "interact",
+                "title": "Put on your helmet",
+                "target": "fs-helmet",
+                "required": false,
+                "points": 0
+            }
+        ],
+        "rules": []
+    },
+    "scenes": [
+        {
+            "idnumber": "252b296a-c1ba-4921-8be1-23273184d51c",
+            "name": "Room 1",
+            "schemaversion": 0,
+            "scene": {
+                "schema": "vrroom-scene/1",
+                "id": "252b296a-c1ba-4921-8be1-23273184d51c",
+                "name": "Room 1",
+                "environment": {
+                    "type": "pack",
+                    "pack": "vrroom",
+                    "room": "fire-station",
+                    "sky": "#b7d3ea",
+                    "lights": [
+                        {
+                            "type": "hemisphere",
+                            "intensity": 3.1,
+                            "skycolor": "#eef2fb",
+                            "groundcolor": "#c8b08c"
+                        },
+                        {
+                            "type": "directional",
+                            "intensity": 1.5,
+                            "color": "#ffe2b4",
+                            "position": [
+                                4,
+                                10,
+                                8
+                            ]
+                        }
+                    ],
+                    "bounds": {
+                        "min": [
+                            -12,
+                            0,
+                            -6
+                        ],
+                        "max": [
+                            10,
+                            6.4,
+                            13.5
+                        ]
+                    }
+                },
+                "spawn": [
+                    {
+                        "id": "s-start",
+                        "position": [
+                            -4.3,
+                            0,
+                            12
+                        ],
+                        "yaw": 0
+                    },
+                    {
+                        "id": "yard",
+                        "name": "yard",
+                        "position": [
+                            -5.3,
+                            0,
+                            7.4
+                        ],
+                        "yaw": 36
+                    }
+                ],
+                "zones": [
+                    {
+                        "id": "engine_bay",
+                        "name": "Helmet in the engine bay",
+                        "center": [
+                            -4.5,
+                            1.15,
+                            -1.8
+                        ],
+                        "size": [
+                            7,
+                            2.7,
+                            8.4
+                        ]
+                    }
+                ],
+                "props": [],
+                "interactables": [
+                    {
+                        "id": "fs-helmet",
+                        "kind": "hotspot",
+                        "name": "Fire helmet",
+                        "position": [
+                            -7.83,
+                            1.93,
+                            5.15
+                        ],
+                        "rotation": [
+                            0,
+                            -90,
+                            0
+                        ],
+                        "content": {
+                            "title": "Fire helmet",
+                            "text": "<p>Put on a helmet before you go into the engine bay.</p>",
+                            "textformat": "1",
+                            "media": [],
+                            "question": null
+                        }
+                    }
+                ],
+                "characters": [
+                    {
+                        "id": "c-fire-station-crew-manager",
+                        "name": "Crew manager",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "firefighter",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "oval",
+                                "eyes": "dots",
+                                "brows": "arched",
+                                "nose": "pointed",
+                                "color": "green",
+                                "accent": "grey",
+                                "body": "broad",
+                                "skin": "brown",
+                                "hair": "short",
+                                "haircolor": "black",
+                                "beard": "stubble"
+                            }
+                        },
+                        "dialogue": {
+                            "start": "hello",
+                            "lines": {
+                                "hello": {
+                                    "text": "Hello, welcome to the station! I'm the crew manager. Would you like a quick fire-safety talk while the engine's in?",
+                                    "gesture": "wave",
+                                    "replies": [
+                                        {
+                                            "text": "Yes, please.",
+                                            "next": "topics"
+                                        },
+                                        {
+                                            "text": "Can I look at the fire engine first?",
+                                            "next": "engine"
+                                        }
+                                    ]
+                                },
+                                "engine": {
+                                    "text": "Of course. It carries water, hoses, ladders and breathing sets, and my colleague is checking the kit right now. Would you like the safety talk too?",
+                                    "gesture": "point",
+                                    "replies": [
+                                        {
+                                            "text": "Yes, go on.",
+                                            "next": "topics"
+                                        },
+                                        {
+                                            "text": "No, thanks. I'll just look around.",
+                                            "end": "Looked_around"
+                                        }
+                                    ]
+                                },
+                                "topics": {
+                                    "text": "Great. What would you like to hear about: smoke alarms, an escape plan, or what to do if there's a fire?",
+                                    "replies": [
+                                        {
+                                            "text": "Smoke alarms.",
+                                            "next": "alarms"
+                                        },
+                                        {
+                                            "text": "An escape plan.",
+                                            "next": "plan"
+                                        },
+                                        {
+                                            "text": "What to do if there's a fire.",
+                                            "next": "fire_do"
+                                        }
+                                    ]
+                                },
+                                "alarms": {
+                                    "text": "Have a smoke alarm on every floor of your home, and press the test button once a month. If it chirps every so often, the battery is low. How often do you test yours?",
+                                    "replies": [
+                                        {
+                                            "text": "Every month.",
+                                            "next": "alarms_good"
+                                        },
+                                        {
+                                            "text": "I've never tested it.",
+                                            "next": "alarms_test"
+                                        }
+                                    ]
+                                },
+                                "alarms_good": {
+                                    "text": "That's just right. A working alarm gives you the minutes you need to get out.",
+                                    "gesture": "nod",
+                                    "replies": [
+                                        {
+                                            "text": "Good to know.",
+                                            "next": "more"
+                                        }
+                                    ]
+                                },
+                                "alarms_test": {
+                                    "text": "Then try it tonight. Hold the button until it beeps loudly. It takes five seconds and it could save your life.",
+                                    "replies": [
+                                        {
+                                            "text": "I will.",
+                                            "next": "more"
+                                        }
+                                    ]
+                                },
+                                "plan": {
+                                    "text": "Know two ways out of every room, and agree on a meeting place outside. Keep your keys near the door so you can find them in the dark. Where would your household meet?",
+                                    "replies": [
+                                        {
+                                            "text": "Outside, by the front gate.",
+                                            "next": "more"
+                                        },
+                                        {
+                                            "text": "In the kitchen.",
+                                            "next": "plan_inside"
+                                        }
+                                    ]
+                                },
+                                "plan_inside": {
+                                    "text": "Not inside! Pick a place outside and away from the building, so everyone can get out and be counted.",
+                                    "gesture": "shake",
+                                    "replies": [
+                                        {
+                                            "text": "OK, by the front gate, then.",
+                                            "next": "more"
+                                        }
+                                    ]
+                                },
+                                "fire_do": {
+                                    "text": "Get out, stay out, and call the fire service. Don't stop to take things. Stay low under smoke, and feel a door with the back of your hand: if it's hot, use another way out. If your clothes catch fire, what do you do?",
+                                    "replies": [
+                                        {
+                                            "text": "Run outside.",
+                                            "next": "fire_wrong"
+                                        },
+                                        {
+                                            "text": "Stop, drop and roll.",
+                                            "next": "fire_right"
+                                        }
+                                    ]
+                                },
+                                "fire_wrong": {
+                                    "text": "No, running makes the flames bigger. Stop where you are, drop to the floor and roll, with your hands over your face.",
+                                    "gesture": "shake",
+                                    "replies": [
+                                        {
+                                            "text": "Stop, drop and roll. Got it.",
+                                            "next": "more"
+                                        }
+                                    ]
+                                },
+                                "fire_right": {
+                                    "text": "Exactly. Stop, drop and roll, and cover your face with your hands.",
+                                    "gesture": "nod",
+                                    "replies": [
+                                        {
+                                            "text": "Got it.",
+                                            "next": "more"
+                                        }
+                                    ]
+                                },
+                                "more": {
+                                    "text": "Good. Is there anything else you'd like to hear about?",
+                                    "replies": [
+                                        {
+                                            "text": "Smoke alarms.",
+                                            "next": "alarms"
+                                        },
+                                        {
+                                            "text": "An escape plan.",
+                                            "next": "plan"
+                                        },
+                                        {
+                                            "text": "What to do if there's a fire.",
+                                            "next": "fire_do"
+                                        },
+                                        {
+                                            "text": "That's all, thank you.",
+                                            "next": "goodbye"
+                                        }
+                                    ]
+                                },
+                                "goodbye": {
+                                    "text": "Thanks for listening! The crew room is upstairs, and you're welcome to come back down the fire pole, the way we do on a call. Hold on with your hands and feet.",
+                                    "gesture": "point",
+                                    "replies": [
+                                        {
+                                            "text": "I'll try the pole!",
+                                            "end": "Briefed"
+                                        },
+                                        {
+                                            "text": "Thanks. I think I'll use the stairs.",
+                                            "end": "Briefed"
+                                        }
+                                    ]
+                                }
+                            }
+                        },
+                        "place": {
+                            "position": [
+                                -2.5,
+                                0,
+                                2
+                            ],
+                            "yaw": 0
+                        },
+                        "routine": {
+                            "kind": "stand"
+                        }
+                    },
+                    {
+                        "id": "c-fire-station-firefighter-upstairs",
+                        "name": "Firefighter",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "firefighter",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "square",
+                                "eyes": "sleepy",
+                                "brows": "thick",
+                                "nose": "round",
+                                "color": "purple",
+                                "accent": "black",
+                                "body": "slim",
+                                "skin": "fair",
+                                "hair": "ponytail",
+                                "haircolor": "blonde"
+                            }
+                        },
+                        "dialogue": {
+                            "start": "a",
+                            "lines": {
+                                "a": {
+                                    "text": "This is where we rest between calls. When the bell goes, we're down that pole and on the engine in under a minute."
+                                }
+                            }
+                        },
+                        "place": {
+                            "spot": "seat:sofa_2",
+                            "position": [
+                                3.55,
+                                4.12,
+                                1.33
+                            ],
+                            "yaw": 90
+                        },
+                        "routine": {
+                            "kind": "sit"
+                        }
+                    },
+                    {
+                        "id": "c-fire-station-watch-officer",
+                        "name": "Watch officer",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "office",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "heart",
+                                "eyes": "almond",
+                                "brows": "thin",
+                                "nose": "small",
+                                "color": "teal",
+                                "accent": "yellow",
+                                "body": "capsule",
+                                "skin": "dark",
+                                "hair": "afro",
+                                "haircolor": "black",
+                                "glasses": true
+                            }
+                        },
+                        "dialogue": {
+                            "start": "a",
+                            "lines": {
+                                "a": {
+                                    "text": "I take the calls and send the crew out. It's been a quiet morning so far, which is just how we like it."
+                                }
+                            }
+                        },
+                        "place": {
+                            "spot": "seat:chairs_1",
+                            "position": [
+                                1.5,
+                                4.07,
+                                2.11
+                            ],
+                            "yaw": 0
+                        },
+                        "routine": {
+                            "kind": "sit"
+                        }
+                    },
+                    {
+                        "id": "c-fire-station-firefighter-bay",
+                        "name": "Firefighter",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "firefighter",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "round",
+                                "eyes": "round",
+                                "brows": "arched",
+                                "nose": "pointed",
+                                "color": "brown",
+                                "accent": "white",
+                                "body": "broad",
+                                "skin": "tan",
+                                "hair": "buzz",
+                                "haircolor": "brown"
+                            }
+                        },
+                        "dialogue": {
+                            "start": "a",
+                            "lines": {
+                                "a": {
+                                    "text": "I'm checking the hoses and the breathing sets. We do it at the start of every shift, so everything works when we need it.",
+                                    "gesture": "point"
+                                }
+                            }
+                        },
+                        "place": {
+                            "position": [
+                                -6,
+                                0,
+                                -1.5
+                            ],
+                            "yaw": 4.8
+                        },
+                        "routine": {
+                            "kind": "patrol",
+                            "points": [
+                                [
+                                    -6,
+                                    0,
+                                    -1.5
+                                ],
+                                [
+                                    -5.5,
+                                    0,
+                                    4.5
+                                ]
+                            ],
+                            "pause": 8
+                        }
+                    }
+                ],
+                "creatures": [],
+                "houserules": [
+                    {
+                        "id": "hr-helmet",
+                        "name": "Helmet in the engine bay",
+                        "zone": "engine_bay",
+                        "until": [
+                            {
+                                "object": "fs-helmet"
+                            }
+                        ],
+                        "enforcers": [],
+                        "roles": [],
+                        "strikes": 3,
+                        "warnings": [
+                            "Helmet first, please.",
+                            "No helmet, no engine bay. Take one from the pegs."
+                        ],
+                        "reset": {
+                            "show": "fade",
+                            "landing": "yard",
+                            "line": ""
+                        }
+                    }
+                ]
+            }
+        }
+    ]
+}

@@ -1,0 +1,120 @@
+{
+  "name": "meters_valid",
+  "intent": "Meters, a meter_reached task, the meter trigger and the meter and fail actions, all valid.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "meters": [
+      {
+        "id": "fire",
+        "name": "The fire",
+        "start": 60,
+        "min": 0,
+        "max": 100,
+        "decay": 1,
+        "shown": "bar",
+        "thresholds": [
+          {
+            "id": "full",
+            "at": 100,
+            "direction": "up"
+          },
+          {
+            "id": "low",
+            "at": 20,
+            "direction": "down"
+          },
+          {
+            "id": "out",
+            "at": 0,
+            "direction": "down"
+          }
+        ]
+      }
+    ],
+    "objectives": [
+      {
+        "id": "keep-fire",
+        "type": "meter_reached",
+        "title": "Keep the fire going until it is fully built",
+        "meter": "fire",
+        "threshold": "full",
+        "points": 1,
+        "required": true
+      }
+    ],
+    "rules": [
+      {
+        "id": "r-wood",
+        "once": false,
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "wood"
+        },
+        "actions": [
+          {
+            "do": "meter_add",
+            "meter": "fire",
+            "amount": 30
+          }
+        ]
+      },
+      {
+        "id": "r-full",
+        "on": {
+          "on": "meter",
+          "meter": "fire",
+          "threshold": "full"
+        },
+        "actions": [
+          {
+            "do": "meter_decay",
+            "meter": "fire",
+            "rate": 0
+          }
+        ]
+      },
+      {
+        "id": "r-low",
+        "on": {
+          "on": "meter",
+          "meter": "fire",
+          "threshold": "low"
+        },
+        "actions": [
+          {
+            "do": "play_media",
+            "target": "warn"
+          }
+        ]
+      },
+      {
+        "id": "r-out",
+        "on": {
+          "on": "meter",
+          "meter": "fire",
+          "threshold": "out"
+        },
+        "actions": [
+          {
+            "do": "fail_attempt",
+            "reason": "The fire went out"
+          }
+        ]
+      },
+      {
+        "id": "r-done",
+        "on": {
+          "on": "all_required_completed"
+        },
+        "actions": [
+          {
+            "do": "finish"
+          }
+        ]
+      }
+    ]
+  },
+  "errors": []
+}

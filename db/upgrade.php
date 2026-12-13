@@ -233,5 +233,27 @@ function xmldb_vrroom_upgrade(int $oldversion): bool {
         upgrade_mod_savepoint(true, 2026120502, 'vrroom');
     }
 
+    if ($oldversion < 2026121300) {
+        // A room's mechanics: how fast meters run down, a failed attempt's grade, and what comes after one.
+        $vrroom = new xmldb_table('vrroom');
+        $fields = [
+            new xmldb_field('timepressure', XMLDB_TYPE_INTEGER, '3', null, XMLDB_NOTNULL, null, '100', 'onetoone'),
+            new xmldb_field('failgrade', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '0', 'timepressure'),
+            new xmldb_field('failretry', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '1', 'failgrade'),
+        ];
+        foreach ($fields as $field) {
+            if (!$dbman->field_exists($vrroom, $field)) {
+                $dbman->add_field($vrroom, $field);
+            }
+        }
+        // Why a failed attempt failed.
+        $attempts = new xmldb_table('vrroom_attempts');
+        $field = new xmldb_field('failreason', XMLDB_TYPE_CHAR, '255', null, null, null, null, 'state');
+        if (!$dbman->field_exists($attempts, $field)) {
+            $dbman->add_field($attempts, $field);
+        }
+        upgrade_mod_savepoint(true, 2026121300, 'vrroom');
+    }
+
     return true;
 }

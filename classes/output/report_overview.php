@@ -228,6 +228,10 @@ class report_overview implements renderable, templatable {
      * @return string
      */
     public static function format_attempt_grade(\stdClass $vrroom, string $state, ?float $score): string {
+        if ($state === attempt_manager::STATE_FAILED && $score !== null) {
+            // A failed attempt counts with 0 or with what its tasks earned, as the activity grades it.
+            return grader::format_grade($vrroom, grader::attempt_score($vrroom, (object)['state' => $state, 'score' => $score]));
+        }
         if ($state !== attempt_manager::STATE_FINISHED) {
             return '-';
         }

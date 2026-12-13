@@ -17,6 +17,7 @@
 namespace mod_vrroom\local;
 
 use mod_vrroom\local\attempt\attempt_manager;
+use mod_vrroom\local\attempt\mechanics;
 use mod_vrroom\local\grading\grader;
 use mod_vrroom\local\graph\graph_validator;
 use mod_vrroom\local\questions\mode;
@@ -93,6 +94,10 @@ final class instance_manager {
         // The person menu: teachers muting teachers off, one-to-one talks on, unless set.
         $vrroom->teachermute = isset($data->teachermute) ? (empty($data->teachermute) ? 0 : 1) : 0;
         $vrroom->onetoone = isset($data->onetoone) ? (empty($data->onetoone) ? 0 : 1) : 1;
+        // A room's mechanics (mechanics): full time pressure, a failed attempt graded 0, another attempt at once.
+        $vrroom->timepressure = mechanics::clean_timepressure($data->timepressure ?? null);
+        $vrroom->failgrade = mechanics::clean_failgrade($data->failgrade ?? null);
+        $vrroom->failretry = mechanics::clean_failretry($data->failretry ?? null);
         $vrroom->customised = 0;
         $vrroom->timecreated = $now;
         $vrroom->timemodified = $now;
@@ -260,6 +265,11 @@ final class instance_manager {
             }
             $vrroom->$setting = (int)!empty($vrroom->$setting ?? $default);
         }
+        foreach (['timepressure', 'failgrade', 'failretry'] as $setting) {
+            $clean = 'clean_' . $setting;
+            $vrroom->$setting = mechanics::$clean(property_exists($data, $setting) ? $data->$setting
+                : ($vrroom->$setting ?? null));
+        }
         $vrroom->timemodified = time();
 
         $cmid = $data->coursemodule
@@ -295,6 +305,9 @@ final class instance_manager {
                     'allowpoke' => $vrroom->allowpoke,
                     'teachermute' => $vrroom->teachermute,
                     'onetoone' => $vrroom->onetoone,
+                    'timepressure' => $vrroom->timepressure,
+                    'failgrade' => $vrroom->failgrade,
+                    'failretry' => $vrroom->failretry,
                     'timemodified' => $vrroom->timemodified,
                 ]);
             } else {

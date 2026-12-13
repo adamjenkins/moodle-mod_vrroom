@@ -1,0 +1,474 @@
+{
+    "name": "4. Post office: send a parcel",
+    "graph": {
+        "schema": "vrroom-graph/1",
+        "hidden": [],
+        "objectives": [
+            {
+                "id": "talk-clerk-sent-parcel",
+                "type": "interact",
+                "title": "Send a parcel abroad at the parcel counter",
+                "target": "c-post-office-clerk-Sent_parcel",
+                "required": true,
+                "points": 1
+            },
+            {
+                "id": "talk-clerk-bought-stamps",
+                "type": "interact",
+                "title": "Optional: buy some stamps from the clerk",
+                "target": "c-post-office-clerk-Bought_stamps",
+                "required": false,
+                "points": 0
+            },
+            {
+                "id": "talk-clerk-asked-pickup",
+                "type": "interact",
+                "title": "Optional: ask where to pick up a parcel",
+                "target": "c-post-office-clerk-Asked_pickup",
+                "required": false,
+                "points": 0
+            }
+        ],
+        "rules": []
+    },
+    "scenes": [
+        {
+            "idnumber": "f5366743-65e0-4d79-9b68-0ebd09150e3b",
+            "name": "Room 1",
+            "schemaversion": 0,
+            "scene": {
+                "schema": "vrroom-scene/1",
+                "id": "f5366743-65e0-4d79-9b68-0ebd09150e3b",
+                "name": "Room 1",
+                "environment": {
+                    "type": "pack",
+                    "pack": "vrroom",
+                    "room": "post-office",
+                    "sky": "#b7d3ea",
+                    "lights": [
+                        {
+                            "type": "hemisphere",
+                            "intensity": 3.1,
+                            "skycolor": "#eef2fb",
+                            "groundcolor": "#c8b08c"
+                        },
+                        {
+                            "type": "directional",
+                            "intensity": 1.5,
+                            "color": "#ffe2b4",
+                            "position": [
+                                -6,
+                                12,
+                                14
+                            ]
+                        }
+                    ],
+                    "bounds": {
+                        "min": [
+                            -8,
+                            -0.6,
+                            -6
+                        ],
+                        "max": [
+                            8,
+                            5.6,
+                            12
+                        ]
+                    }
+                },
+                "spawn": [
+                    {
+                        "id": "s-start",
+                        "position": [
+                            0,
+                            0,
+                            4.7
+                        ],
+                        "yaw": 8
+                    }
+                ],
+                "zones": [],
+                "props": [],
+                "interactables": [],
+                "characters": [
+                    {
+                        "id": "c-post-office-clerk",
+                        "name": "Post office clerk",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "postal",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "oval",
+                                "eyes": "dots",
+                                "brows": "arched",
+                                "nose": "pointed",
+                                "color": "green",
+                                "accent": "grey",
+                                "body": "capsule",
+                                "skin": "light",
+                                "hair": "bob",
+                                "haircolor": "auburn",
+                                "glasses": true
+                            }
+                        },
+                        "dialogue": {
+                            "start": "hello",
+                            "lines": {
+                                "hello": {
+                                    "text": "Hello, next please! How can I help?",
+                                    "gesture": "beckon",
+                                    "replies": [
+                                        {
+                                            "text": "I'd like to send this parcel abroad.",
+                                            "next": "where"
+                                        },
+                                        {
+                                            "text": "I'd like to buy some stamps.",
+                                            "next": "stamps"
+                                        },
+                                        {
+                                            "text": "Where can I pick up a parcel?",
+                                            "next": "pickup"
+                                        }
+                                    ]
+                                },
+                                "stamps": {
+                                    "text": "You can buy stamps for letters here or at the machine by the door. How many would you like?",
+                                    "gesture": "point",
+                                    "replies": [
+                                        {
+                                            "text": "Five, please. That's all, thanks.",
+                                            "end": "Bought_stamps"
+                                        },
+                                        {
+                                            "text": "Five, please. And I'd also like to send a parcel abroad.",
+                                            "next": "where"
+                                        }
+                                    ]
+                                },
+                                "pickup": {
+                                    "text": "Pick-up is at the window on the left. Bring the card we left at your door and some ID.",
+                                    "gesture": "point",
+                                    "replies": [
+                                        {
+                                            "text": "Thanks, I'll go there.",
+                                            "end": "Asked_pickup"
+                                        },
+                                        {
+                                            "text": "Thanks. And I'd like to send this parcel abroad, too.",
+                                            "next": "where"
+                                        }
+                                    ]
+                                },
+                                "where": {
+                                    "text": "Sure. Put it on the scale, please. Where is it going?",
+                                    "gesture": "point",
+                                    "replies": [
+                                        {
+                                            "text": "To Canada.",
+                                            "next": "inside"
+                                        },
+                                        {
+                                            "text": "To Japan.",
+                                            "next": "inside"
+                                        },
+                                        {
+                                            "text": "To my friend.",
+                                            "next": "where_country"
+                                        }
+                                    ]
+                                },
+                                "where_country": {
+                                    "text": "That's nice! But which country does your friend live in?",
+                                    "replies": [
+                                        {
+                                            "text": "Canada.",
+                                            "next": "inside"
+                                        },
+                                        {
+                                            "text": "Japan.",
+                                            "next": "inside"
+                                        }
+                                    ]
+                                },
+                                "inside": {
+                                    "text": "It weighs just over a kilo. What's inside?",
+                                    "replies": [
+                                        {
+                                            "text": "Some books and a T-shirt.",
+                                            "next": "speed"
+                                        },
+                                        {
+                                            "text": "A birthday present: some chocolates.",
+                                            "next": "speed"
+                                        },
+                                        {
+                                            "text": "A bottle of perfume.",
+                                            "next": "perfume"
+                                        }
+                                    ]
+                                },
+                                "perfume": {
+                                    "text": "Sorry, we can't send perfume abroad. It can catch fire on a plane. Can you take it out?",
+                                    "gesture": "shake",
+                                    "replies": [
+                                        {
+                                            "text": "Oh, OK. I'll take it out. The rest is just clothes.",
+                                            "next": "speed"
+                                        },
+                                        {
+                                            "text": "Then I'll send it another day.",
+                                            "end": "Not_sent"
+                                        }
+                                    ]
+                                },
+                                "speed": {
+                                    "text": "How fast should it get there? Standard takes about a week. Express takes two or three days, but it costs more.",
+                                    "replies": [
+                                        {
+                                            "text": "Standard is fine.",
+                                            "next": "insurance"
+                                        },
+                                        {
+                                            "text": "Express, please.",
+                                            "next": "insurance"
+                                        },
+                                        {
+                                            "text": "How much more is express?",
+                                            "next": "express_price"
+                                        }
+                                    ]
+                                },
+                                "express_price": {
+                                    "text": "About twice as much. For this parcel, standard is sixteen and express is thirty-two.",
+                                    "replies": [
+                                        {
+                                            "text": "Standard, then.",
+                                            "next": "insurance"
+                                        },
+                                        {
+                                            "text": "Express, please. It's a birthday present.",
+                                            "next": "insurance"
+                                        }
+                                    ]
+                                },
+                                "insurance": {
+                                    "text": "Would you like insurance? It pays you back if the parcel is lost or damaged.",
+                                    "replies": [
+                                        {
+                                            "text": "Yes, please.",
+                                            "next": "form"
+                                        },
+                                        {
+                                            "text": "No, thanks.",
+                                            "next": "form"
+                                        },
+                                        {
+                                            "text": "How much does it cost?",
+                                            "next": "insurance_cost"
+                                        }
+                                    ]
+                                },
+                                "insurance_cost": {
+                                    "text": "Three more, and it covers things worth up to two hundred.",
+                                    "replies": [
+                                        {
+                                            "text": "OK, yes, please.",
+                                            "next": "form"
+                                        },
+                                        {
+                                            "text": "No, thanks. It's not very valuable.",
+                                            "next": "form"
+                                        }
+                                    ]
+                                },
+                                "form": {
+                                    "text": "Last thing. Please fill in this customs form: what's inside, what it's worth, and your signature at the bottom.",
+                                    "gesture": "handover",
+                                    "replies": [
+                                        {
+                                            "text": "Done. Here you are.",
+                                            "next": "pay"
+                                        },
+                                        {
+                                            "text": "What does \"value\" mean here?",
+                                            "next": "value"
+                                        }
+                                    ]
+                                },
+                                "value": {
+                                    "text": "It means how much the things inside are worth. Just write about how much you paid for them.",
+                                    "gesture": "nod",
+                                    "replies": [
+                                        {
+                                            "text": "OK, done. Here you are.",
+                                            "next": "pay"
+                                        }
+                                    ]
+                                },
+                                "pay": {
+                                    "text": "Thank you, that's everything. Here's your receipt. The tracking number is at the top, so you can follow your parcel online.",
+                                    "gesture": "handover",
+                                    "replies": [
+                                        {
+                                            "text": "Great, thank you!",
+                                            "end": "Sent_parcel"
+                                        }
+                                    ]
+                                }
+                            }
+                        },
+                        "place": {
+                            "spot": "seat:staff_stools_3",
+                            "position": [
+                                2.35,
+                                0.75,
+                                -2.9
+                            ],
+                            "yaw": 0
+                        },
+                        "routine": {
+                            "kind": "sit"
+                        }
+                    },
+                    {
+                        "id": "c-post-office-queue-customer",
+                        "name": "Customer in the queue",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "wintercoat",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "square",
+                                "eyes": "sleepy",
+                                "brows": "thick",
+                                "nose": "round",
+                                "color": "purple",
+                                "accent": "black",
+                                "body": "broad",
+                                "skin": "deep",
+                                "hair": "buzz",
+                                "haircolor": "black",
+                                "beard": "stubble"
+                            }
+                        },
+                        "dialogue": {
+                            "start": "a",
+                            "lines": {
+                                "a": {
+                                    "text": "This queue is so slow today, and I only need one stamp!"
+                                }
+                            }
+                        },
+                        "place": {
+                            "position": [
+                                3.2,
+                                0,
+                                1.4
+                            ],
+                            "yaw": 180
+                        },
+                        "routine": {
+                            "kind": "stand"
+                        }
+                    },
+                    {
+                        "id": "c-post-office-writer",
+                        "name": "Customer filling in a form",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "cardigan",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "heart",
+                                "eyes": "almond",
+                                "brows": "thin",
+                                "nose": "small",
+                                "color": "teal",
+                                "accent": "yellow",
+                                "body": "slim",
+                                "skin": "fair",
+                                "hair": "curly",
+                                "haircolor": "grey"
+                            }
+                        },
+                        "dialogue": {
+                            "start": "a",
+                            "lines": {
+                                "a": {
+                                    "text": "Do you know if I need to write the address in capital letters? This form doesn't say."
+                                }
+                            }
+                        },
+                        "place": {
+                            "position": [
+                                -6.8,
+                                0,
+                                4.6
+                            ],
+                            "yaw": -90
+                        },
+                        "routine": {
+                            "kind": "stand"
+                        }
+                    },
+                    {
+                        "id": "c-post-office-waiting",
+                        "name": "Waiting customer",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "tracksuit",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "round",
+                                "eyes": "round",
+                                "brows": "arched",
+                                "nose": "pointed",
+                                "color": "brown",
+                                "accent": "white",
+                                "body": "slim",
+                                "skin": "tan",
+                                "hair": "ponytail",
+                                "haircolor": "black"
+                            }
+                        },
+                        "dialogue": {
+                            "start": "a",
+                            "lines": {
+                                "a": {
+                                    "text": "I'm waiting for my number. They said ten minutes, but that was twenty minutes ago."
+                                }
+                            }
+                        },
+                        "place": {
+                            "spot": "seat:waiting_chairs_1",
+                            "position": [
+                                -5.6,
+                                0.47,
+                                5.51
+                            ],
+                            "yaw": -180
+                        },
+                        "routine": {
+                            "kind": "sit"
+                        }
+                    }
+                ],
+                "creatures": []
+            }
+        }
+    ]
+}

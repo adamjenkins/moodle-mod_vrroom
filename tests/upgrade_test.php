@@ -66,4 +66,32 @@ final class upgrade_test extends \advanced_testcase {
         // The step's savepoint (later steps run too, so the version is at least this one's).
         $this->assertGreaterThanOrEqual(2026120501, (int)get_config('mod_vrroom', 'version'));
     }
+
+    /**
+     * 2026121300 adds a room's mechanics settings: an activity made before it runs at full time pressure, grades a failed
+     * attempt 0 and lets another attempt start at once; and an attempt's fail reason.
+     */
+    public function test_mechanics_settings_added_with_their_defaults(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $vrroom = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id]);
+        // As the table stood before the step.
+        $dbman = $DB->get_manager();
+        $table = new \xmldb_table('vrroom');
+        foreach (['failretry', 'failgrade', 'timepressure'] as $name) {
+            $dbman->drop_field($table, new \xmldb_field($name));
+        }
+        $dbman->drop_field(new \xmldb_table('vrroom_attempts'), new \xmldb_field('failreason'));
+        set_config('version', 2026121100, 'mod_vrroom');
+
+        $this->assertTrue(xmldb_vrroom_upgrade(2026121100));
+
+        $this->assertEquals(
+            (object)['timepressure' => 100, 'failgrade' => 0, 'failretry' => 1],
+            $DB->get_record('vrroom', ['id' => $vrroom->id], 'timepressure, failgrade, failretry')
+        );
+        $this->assertTrue($dbman->field_exists('vrroom_attempts', 'failreason'));
+        $this->assertGreaterThanOrEqual(2026121300, (int)get_config('mod_vrroom', 'version'));
+    }
 }

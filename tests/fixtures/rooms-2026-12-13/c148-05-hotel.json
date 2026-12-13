@@ -1,0 +1,404 @@
+{
+    "name": "5. Hotel: check in at reception",
+    "graph": {
+        "schema": "vrroom-graph/1",
+        "hidden": [],
+        "objectives": [
+            {
+                "id": "talk-receptionist-checked-in",
+                "type": "interact",
+                "title": "Check in at reception and get your room key",
+                "target": "c-hotel-receptionist-Checked_in",
+                "required": true,
+                "points": 1
+            },
+            {
+                "id": "talk-receptionist-looked-elsewhere",
+                "type": "interact",
+                "title": "Optional: ask about a cheaper room, then decide to look somewhere else",
+                "target": "c-hotel-receptionist-Looked_elsewhere",
+                "required": false,
+                "points": 0
+            }
+        ],
+        "rules": []
+    },
+    "scenes": [
+        {
+            "idnumber": "b6b8d23c-6f1e-4c90-8431-5974876512fd",
+            "name": "Room 1",
+            "schemaversion": 0,
+            "scene": {
+                "schema": "vrroom-scene/1",
+                "id": "b6b8d23c-6f1e-4c90-8431-5974876512fd",
+                "name": "Room 1",
+                "environment": {
+                    "type": "pack",
+                    "pack": "vrroom",
+                    "room": "hotel",
+                    "sky": "#b7d3ea",
+                    "lights": [
+                        {
+                            "type": "hemisphere",
+                            "intensity": 3,
+                            "skycolor": "#eef2fb",
+                            "groundcolor": "#c8b08c"
+                        },
+                        {
+                            "type": "directional",
+                            "intensity": 1.5,
+                            "color": "#ffe2b4",
+                            "position": [
+                                -6,
+                                12,
+                                14
+                            ]
+                        }
+                    ],
+                    "bounds": {
+                        "min": [
+                            -8,
+                            -0.45,
+                            -10
+                        ],
+                        "max": [
+                            8,
+                            6.6,
+                            10
+                        ]
+                    }
+                },
+                "spawn": [
+                    {
+                        "id": "s-start",
+                        "position": [
+                            0.3,
+                            0,
+                            3.2
+                        ],
+                        "yaw": 7.5
+                    }
+                ],
+                "zones": [],
+                "props": [],
+                "interactables": [],
+                "characters": [
+                    {
+                        "id": "c-hotel-receptionist",
+                        "name": "Receptionist",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "receptionist",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "oval",
+                                "eyes": "dots",
+                                "brows": "arched",
+                                "nose": "pointed",
+                                "color": "green",
+                                "accent": "grey",
+                                "body": "slim",
+                                "skin": "medium",
+                                "hair": "bun",
+                                "haircolor": "brown"
+                            }
+                        },
+                        "dialogue": {
+                            "start": "hello",
+                            "lines": {
+                                "hello": {
+                                    "text": "Good evening, and welcome. Do you have a booking with us?",
+                                    "gesture": "wave",
+                                    "replies": [
+                                        {
+                                            "text": "Yes, it's under the name Garcia.",
+                                            "next": "found"
+                                        },
+                                        {
+                                            "text": "No. Do you have a room for tonight?",
+                                            "next": "walkin"
+                                        }
+                                    ]
+                                },
+                                "found": {
+                                    "text": "Here it is: a double room for two nights, arriving today. Is that right?",
+                                    "gesture": "nod",
+                                    "replies": [
+                                        {
+                                            "text": "Yes, that's right.",
+                                            "next": "breakfast"
+                                        },
+                                        {
+                                            "text": "Actually, could I stay three nights?",
+                                            "next": "extra_night"
+                                        }
+                                    ]
+                                },
+                                "extra_night": {
+                                    "text": "Let me check. Yes, the room is free on Thursday too, so I've added a third night to your booking.",
+                                    "gesture": "nod",
+                                    "replies": [
+                                        {
+                                            "text": "Thank you.",
+                                            "next": "breakfast"
+                                        }
+                                    ]
+                                },
+                                "walkin": {
+                                    "text": "Let me look. We have one double room left tonight, on the third floor, for ninety euros. Would you like it?",
+                                    "replies": [
+                                        {
+                                            "text": "Yes, please.",
+                                            "next": "breakfast"
+                                        },
+                                        {
+                                            "text": "That's more than I wanted to pay.",
+                                            "next": "cheaper"
+                                        }
+                                    ]
+                                },
+                                "cheaper": {
+                                    "text": "I understand. There's also a small single room at the back for seventy euros. It's quiet, but it has no view.",
+                                    "gesture": "shrug",
+                                    "replies": [
+                                        {
+                                            "text": "I'll take that one.",
+                                            "next": "breakfast"
+                                        },
+                                        {
+                                            "text": "No, thanks. I'll try somewhere else.",
+                                            "end": "Looked_elsewhere"
+                                        }
+                                    ]
+                                },
+                                "breakfast": {
+                                    "text": "Breakfast is from seven to ten in the lounge, and it's twelve euros a day. Would you like to add it?",
+                                    "replies": [
+                                        {
+                                            "text": "Yes, please.",
+                                            "next": "key"
+                                        },
+                                        {
+                                            "text": "No, thank you.",
+                                            "next": "key"
+                                        },
+                                        {
+                                            "text": "Is there anywhere to eat nearby?",
+                                            "next": "nearby"
+                                        }
+                                    ]
+                                },
+                                "nearby": {
+                                    "text": "Lots of places. The concierge by the city map can show you a good café for breakfast, just two streets away.",
+                                    "gesture": "point",
+                                    "replies": [
+                                        {
+                                            "text": "Great, I'll ask. No breakfast here, then.",
+                                            "next": "key"
+                                        },
+                                        {
+                                            "text": "Actually, I'll have breakfast here.",
+                                            "next": "key"
+                                        }
+                                    ]
+                                },
+                                "key": {
+                                    "text": "Here is your key card. Your room is 312, on the third floor. The lifts are just behind you, on the left.",
+                                    "gesture": "handover",
+                                    "replies": [
+                                        {
+                                            "text": "Thank you. What's the wifi password?",
+                                            "next": "wifi"
+                                        },
+                                        {
+                                            "text": "Thanks. I'll go up now.",
+                                            "end": "Checked_in"
+                                        }
+                                    ]
+                                },
+                                "wifi": {
+                                    "text": "It's on the little card inside your key wallet. The network is Hotel Guest and the password is blue garden. Enjoy your stay!",
+                                    "gesture": "point",
+                                    "replies": [
+                                        {
+                                            "text": "Thank you!",
+                                            "end": "Checked_in"
+                                        }
+                                    ]
+                                }
+                            }
+                        },
+                        "place": {
+                            "position": [
+                                0.65,
+                                0,
+                                -3.73
+                            ],
+                            "yaw": 0
+                        },
+                        "routine": {
+                            "kind": "stand"
+                        }
+                    },
+                    {
+                        "id": "c-hotel-porter",
+                        "name": "Porter",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "porter",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "square",
+                                "eyes": "sleepy",
+                                "brows": "thick",
+                                "nose": "round",
+                                "color": "purple",
+                                "accent": "black",
+                                "body": "broad",
+                                "skin": "dark",
+                                "hair": "short",
+                                "haircolor": "black"
+                            }
+                        },
+                        "dialogue": {
+                            "start": "a",
+                            "lines": {
+                                "a": {
+                                    "text": "Can I help with your bags? I'll take them up to your room once you have your key.",
+                                    "gesture": "nod"
+                                }
+                            }
+                        },
+                        "place": {
+                            "position": [
+                                -3,
+                                0,
+                                3.4
+                            ],
+                            "yaw": 85.9
+                        },
+                        "routine": {
+                            "kind": "patrol",
+                            "points": [
+                                [
+                                    -3,
+                                    0,
+                                    3.4
+                                ],
+                                [
+                                    2.6,
+                                    0,
+                                    3.8
+                                ],
+                                [
+                                    2.6,
+                                    0,
+                                    -0.3
+                                ]
+                            ],
+                            "pause": 6
+                        }
+                    },
+                    {
+                        "id": "c-hotel-guest-lounge",
+                        "name": "Guest",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "suit",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "heart",
+                                "eyes": "almond",
+                                "brows": "thin",
+                                "nose": "small",
+                                "color": "teal",
+                                "accent": "yellow",
+                                "body": "capsule",
+                                "skin": "fair",
+                                "hair": "sidepart",
+                                "haircolor": "blonde",
+                                "glasses": true
+                            }
+                        },
+                        "dialogue": {
+                            "start": "a",
+                            "lines": {
+                                "a": {
+                                    "text": "I'm waiting for a taxi to the station. This armchair is so comfortable I might miss it!"
+                                }
+                            }
+                        },
+                        "place": {
+                            "spot": "seat:armchairs_mustard_1",
+                            "position": [
+                                5,
+                                0.5,
+                                0.82
+                            ],
+                            "yaw": 0
+                        },
+                        "routine": {
+                            "kind": "sit"
+                        }
+                    },
+                    {
+                        "id": "c-hotel-concierge",
+                        "name": "Concierge",
+                        "look": {
+                            "avatar": {
+                                "schema": "vrroom-avatar/1",
+                                "outfit": "tailcoat",
+                                "face": "drawn",
+                                "hands": "cartoon",
+                                "handcolor": "skin",
+                                "hat": "none",
+                                "head": "round",
+                                "eyes": "round",
+                                "brows": "arched",
+                                "nose": "pointed",
+                                "color": "brown",
+                                "accent": "white",
+                                "body": "slim",
+                                "skin": "tan",
+                                "hair": "short",
+                                "haircolor": "grey",
+                                "beard": "moustache"
+                            }
+                        },
+                        "dialogue": {
+                            "start": "a",
+                            "lines": {
+                                "a": {
+                                    "text": "Looking for something to do? The old town is ten minutes' walk that way, and the museum is free on Sundays.",
+                                    "gesture": "point"
+                                }
+                            }
+                        },
+                        "place": {
+                            "position": [
+                                6.5,
+                                0,
+                                -0.85
+                            ],
+                            "yaw": -90
+                        },
+                        "routine": {
+                            "kind": "stand"
+                        }
+                    }
+                ],
+                "creatures": [],
+                "houserules": []
+            }
+        }
+    ]
+}

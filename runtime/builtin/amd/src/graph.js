@@ -47,9 +47,21 @@ export const TRIGGER_CAP = 100;
 
 const SCHEMA = 'vrroom-graph/1';
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
-const OBJECTIVE_TYPES = ['visit_zone', 'interact', 'answer_question', 'collect', 'sequence'];
-const TRIGGERS = ['start', 'event', 'objective_completed', 'objective_unlocked', 'all_required_completed'];
-const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question'];
+const OBJECTIVE_TYPES = ['visit_zone', 'interact', 'answer_question', 'collect', 'sequence', 'meter_reached'];
+const TRIGGERS = ['start', 'event', 'objective_completed', 'objective_unlocked', 'all_required_completed', 'meter'];
+const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add', 'meter_set',
+    'meter_decay', 'fail_attempt'];
+const METER_SHOWN = ['none', 'bar', 'number'];
+const METER_SCOPES = ['personal', 'shared'];
+
+/** @var {number} Most meters in a graph. */
+export const MAX_METERS = 8;
+
+/** @var {number} Most thresholds on one meter. */
+export const MAX_THRESHOLDS = 8;
+
+/** @var {number} Longest reason a fail_attempt gives, in Unicode code points. */
+export const MAX_FAIL_REASON = 255;
 const VERBS = ['launched', 'initialized', 'terminated', 'entered', 'exited', 'interacted', 'answered',
     'completed', 'passed', 'failed', 'requested', 'reset'];
 const OBJECT_TYPES = ['activity', 'scene', 'zone', 'object', 'question', 'objective', 'hint', 'rule'];
@@ -143,8 +155,18 @@ const normaliseEvent = (event) => {
         id: str(e.id),
         scene: scene === null ? null : str(scene),
         fraction: isNum(e.fraction) ? e.fraction : null,
+        t: isNum(e.t) ? e.t : null,
     };
 };
+
+/**
+ * A finite number, else a default.
+ *
+ * @param {*} value
+ * @param {number} fallback
+ * @returns {number}
+ */
+const num = (value, fallback) => (isNum(value) && Number.isFinite(value) ? value : fallback);
 
 /**
  * Normalise one objective, applying the §4.4 defaults.
@@ -184,6 +206,8 @@ const normaliseObjective = (raw) => {
         hints,
         penalties,
         passFraction: isNum(raw.pass_fraction) ? raw.pass_fraction : null,
+        meter: str(raw.meter),
+        threshold: str(raw.threshold),
     };
 };
 
@@ -229,7 +253,19 @@ const compile = (graph) => {
         });
     });
     const hidden = asList(g.hidden).map(str);
-    return {objectives, index, rules, hidden};
+    const meters = new Map();
+    asList(g.meters).forEach((raw) => {
+        if (!isObject(raw) || raw.id === undefined || raw.id === null || meters.has(str(raw.id))) {
+            return;
+        }
+        const min = num(raw.min, 0);
+        const max = num(raw.max, 100);
+        meters.set(str(raw.id), {min, max, start: Math.max(min, Math.min(max, num(raw.start, min))),
+            decay: Math.max(0, num(raw.decay, 0)),
+            thresholds: asList(raw.thresholds).filter((t) => isObject(t) && t.id !== undefined && t.id !== null)
+                .map((t) => ({id: str(t.id), at: num(t.at, 0), up: t.direction === 'up'}))});
+    });
+    return {objectives, index, rules, hidden, meters};
 };
 
 /**
@@ -240,9 +276,16 @@ class Run {
      * Initialise the run state (§4.4.1 Initialisation).
      *
      * @param {Object} compiled result of compile()
-     * @param {Object} options {retry, retrypenalty}: the activity's question mode (none = one try per question)
+     * @param {Object} options {retry, retrypenalty}: the activity's question mode (none = one try per question); also
+     *     timepressure (0..1: how fast meters decay, default 1)
      */
     constructor(compiled, options = {}) {
+        const pressure = options && isNum(options.timepressure) ? options.timepressure : 1;
+        this.timePressure = Math.max(0, Math.min(1, pressure));
+        this.meters = compiled.meters;
+        this.clock = 0;
+        this.failed = null;
+        this.resetMeters();
         this.retry = !!(options && options.retry);
         const penalty = options && isNum(options.retrypenalty) ? options.retrypenalty : 0;
         this.retryPenalty = this.retry ? Math.max(0, Math.min(1, penalty)) : 0;
@@ -278,6 +321,14 @@ class Run {
      * @param {Object} event normalised event
      */
     process(i, event) {
+        if (event.t !== null) {
+            this.advance(event.t, i);
+        }
+        if (this.failed !== null) {
+            // The attempt failed: nothing after that counts.
+            this.eventStatus.push(STATUS.IGNORED);
+            return;
+        }
         const matches = this.matching(event);
         const status = this.classifyMatches(matches);
         this.eventStatus.push(status);
@@ -394,6 +445,7 @@ class Run {
             rule.strikes = 0;
             rule.cleared = false;
         });
+        this.resetMeters();
         this.queue = [];
         this.unlockPass(false);
         this.queue.push({on: 'start'});
@@ -575,7 +627,7 @@ class Run {
      */
     processQueue(i) {
         let processed = 0;
-        while (this.queue.length > 0 && processed < TRIGGER_CAP) {
+        while (this.queue.length > 0 && processed < TRIGGER_CAP && this.failed === null) {
             const trigger = this.queue.shift();
             processed++;
             this.rules.forEach((rule, rpos) => {
@@ -586,7 +638,11 @@ class Run {
                     return;
                 }
                 this.fired[rpos] = true;
-                rule.actions.forEach((action) => this.runAction(i, rule.id, action));
+                rule.actions.forEach((action) => {
+                    if (this.failed === null) {
+                        this.runAction(i, rule.id, action);
+                    }
+                });
             });
         }
         this.queue = [];
@@ -626,6 +682,129 @@ class Run {
             case 'open_question':
                 this.effects.push({event: i, rule: ruleId, 'do': what, target: slotString(action.slot)});
                 break;
+            case 'meter_add':
+            case 'meter_set': {
+                const id = str(action.meter);
+                if (this.meterState.has(id)) {
+                    this.changeMeter(id, what === 'meter_add' ? this.meterState.get(id).value + num(action.amount, 0)
+                        : num(action.value, 0));
+                }
+                break;
+            }
+            case 'meter_decay': {
+                const id = str(action.meter);
+                if (this.meterState.has(id)) {
+                    this.meterState.get(id).rate = Math.max(0, num(action.rate, 0));
+                }
+                break;
+            }
+            case 'fail_attempt':
+                this.failed = str(action.reason);
+                break;
+        }
+    }
+
+    /**
+     * Put every meter back at its start, decaying at its own rate.
+     */
+    resetMeters() {
+        this.meterState = new Map();
+        this.meters.forEach((meter, id) => this.meterState.set(id, {value: meter.start, rate: meter.decay}));
+    }
+
+    /**
+     * Let time run to a moment: meters decay (time pressure applied), and each threshold passed on the way down fires
+     * its trigger at the moment it is passed, in time order. Never backwards; nothing after a fail.
+     *
+     * @param {number} to Seconds into the attempt.
+     * @param {number} i Index of the event about to be processed (the number of events, after them).
+     */
+    advance(to, i) {
+        while (this.failed === null && to > this.clock) {
+            let next = null;
+            this.meters.forEach((meter, id) => {
+                const state = this.meterState.get(id);
+                const rate = state.rate * this.timePressure;
+                if (rate <= 0) {
+                    return;
+                }
+                meter.thresholds.forEach((threshold) => {
+                    if (threshold.up || threshold.at >= state.value || threshold.at < meter.min) {
+                        return;
+                    }
+                    const when = this.clock + (state.value - threshold.at) / rate;
+                    if (when <= to && (next === null || when < next.when - 1e-9)) {
+                        next = {when, meter: id, threshold};
+                    }
+                });
+            });
+            const until = next === null ? to : next.when;
+            this.decayMeters(until - this.clock);
+            this.clock = until;
+            if (next === null) {
+                return;
+            }
+            this.meterState.get(next.meter).value = next.threshold.at;
+            this.queue = [];
+            this.crossed(next.meter, next.threshold.id);
+            this.processQueue(i);
+        }
+    }
+
+    /**
+     * Every meter down by its decay over some seconds (time pressure applied), never below its minimum.
+     *
+     * @param {number} seconds How long.
+     */
+    decayMeters(seconds) {
+        this.meters.forEach((meter, id) => {
+            const state = this.meterState.get(id);
+            const rate = state.rate * this.timePressure;
+            if (rate > 0 && seconds > 0) {
+                state.value = round7(Math.max(meter.min, state.value - rate * seconds));
+            }
+        });
+    }
+
+    /**
+     * Set a meter (kept within its range); each threshold it passes, in the order passed, fires its trigger.
+     *
+     * @param {string} id The meter.
+     * @param {number} value Its new value.
+     */
+    changeMeter(id, value) {
+        const meter = this.meters.get(id);
+        const state = this.meterState.get(id);
+        const old = state.value;
+        const now = round7(Math.max(meter.min, Math.min(meter.max, value)));
+        state.value = now;
+        const passed = meter.thresholds.filter((t) => (t.up ? old < t.at && now >= t.at : old > t.at && now <= t.at));
+        passed.sort((a, b) => (now >= old ? a.at - b.at : b.at - a.at));
+        passed.forEach((threshold) => this.crossed(id, threshold.id));
+    }
+
+    /**
+     * A meter passed a threshold: its trigger, and any meter_reached task waiting on it completes.
+     *
+     * @param {string} meter The meter.
+     * @param {string} threshold The threshold.
+     */
+    crossed(meter, threshold) {
+        this.queue.push({on: 'meter', meter, threshold});
+        let done = false;
+        this.objectives.forEach((objective, pos) => {
+            if (objective.type === 'meter_reached' && objective.meter === meter && objective.threshold === threshold
+                    && this.status[pos] === OBJECTIVE.AVAILABLE) {
+                this.complete(pos, objective.points);
+                done = true;
+            }
+        });
+        if (done) {
+            this.unlockPass(true);
+            if (!this.allReqFired && this.allRequiredCompleted()) {
+                this.allReqFired = true;
+                this.queue.push({on: 'all_required_completed'});
+            }
         }
     }
 
@@ -676,6 +855,8 @@ class Run {
             hidden,
             effects: this.effects.slice(),
             houserules: Object.fromEntries(Array.from(this.houseRules, ([id, rule]) => [id, {...rule}])),
+            meters: Object.fromEntries(Array.from(this.meterState, ([id, state]) => [id, round7(state.value)])),
+            failed: this.failed,
         };
     }
 }
@@ -703,6 +884,8 @@ const triggerMatches = (trigger, on) => {
         case 'objective_completed':
         case 'objective_unlocked':
             return str(on.objective) === trigger.objective;
+        case 'meter':
+            return str(on.meter) === trigger.meter && str(on.threshold) === trigger.threshold;
         case 'start':
         case 'all_required_completed':
             return true;
@@ -720,7 +903,8 @@ const triggerMatches = (trigger, on) => {
  */
 const runEvents = (graph, events, options = {}) => {
     const run = new Run(compile(graph), options);
-    asList(events).forEach((event, i) => run.process(i, normaliseEvent(event)));
+    const list = asList(events);
+    list.forEach((event, i) => run.process(i, normaliseEvent(event)));
     return run;
 };
 
@@ -732,7 +916,13 @@ const runEvents = (graph, events, options = {}) => {
  * @param {Object} options {retry, retrypenalty}: the activity's question mode (none = one try per question)
  * @returns {Object} same shape as \mod_vrroom\local\graph\evaluation_result::to_array()
  */
-export const evaluate = (graph, events, options = {}) => runEvents(graph, events, options).result();
+export const evaluate = (graph, events, options = {}) => {
+    const run = runEvents(graph, events, options);
+    if (options && isNum(options.now)) {
+        run.advance(options.now, asList(events).length);
+    }
+    return run.result();
+};
 
 /**
  * Status a candidate event would get after the given events (§4.4.1 Classify).
@@ -745,7 +935,14 @@ export const evaluate = (graph, events, options = {}) => runEvents(graph, events
  */
 export const classify = (graph, events, event, options = {}) => {
     const run = runEvents(graph, events, options);
-    return run.classifyMatches(run.matching(normaliseEvent(event)));
+    const candidate = normaliseEvent(event);
+    if (candidate.t !== null) {
+        run.advance(candidate.t, asList(events).length);
+    }
+    if (run.failed !== null) {
+        return STATUS.IGNORED;
+    }
+    return run.classifyMatches(run.matching(candidate));
 };
 
 /**
@@ -841,9 +1038,10 @@ const validateHints = (hints, type, where, hintIds, errors) => {
  * @param {*} on trigger definition
  * @param {string} where path for messages
  * @param {Map} types objective id => type
+ * @param {Map} meters meter id => Set of threshold ids
  * @param {string[]} errors errors, appended to
  */
-const validateTrigger = (on, where, types, errors) => {
+const validateTrigger = (on, where, types, meters, errors) => {
     if (!isObject(on)) {
         errors.push(`${where} must be an object`);
         return;
@@ -868,16 +1066,160 @@ const validateTrigger = (on, where, types, errors) => {
             break;
         case 'objective_completed':
         case 'objective_unlocked': {
-            const ref = on.objective;
-            if (!isId(ref)) {
-                errors.push(`${where}.objective is not a valid id`);
-            } else if (!types.has(ref)) {
-                errors.push(`${where}.objective refers to unknown objective "${ref}"`);
-            }
+            validateObjectiveRef(on.objective, where, types, errors);
             break;
         }
+        case 'meter':
+            validateMeterRef(on, where, meters, true, errors);
+            break;
     }
 };
+
+/**
+ * Validate a reference to a meter (and to one of its thresholds).
+ *
+ * @param {Object} node the objective, trigger or action holding meter (and threshold)
+ * @param {string} where path for messages
+ * @param {Map} meters meter id => Set of threshold ids
+ * @param {boolean} threshold whether a threshold is named too
+ * @param {string[]} errors errors, appended to
+ */
+const validateMeterRef = (node, where, meters, threshold, errors) => {
+    const ref = node.meter;
+    if (!isId(ref)) {
+        errors.push(`${where}.meter is not a valid id`);
+        return;
+    }
+    if (!meters.has(ref)) {
+        errors.push(`${where}.meter refers to unknown meter "${ref}"`);
+        return;
+    }
+    if (!threshold) {
+        return;
+    }
+    const tid = node.threshold;
+    if (!isId(tid)) {
+        errors.push(`${where}.threshold is not a valid id`);
+    } else if (!meters.get(ref).has(tid)) {
+        errors.push(`${where}.threshold refers to unknown threshold "${tid}" of meter "${ref}"`);
+    }
+};
+
+/**
+ * Validate one meter's thresholds.
+ *
+ * @param {*} list the thresholds value
+ * @param {string} where path of the meter
+ * @param {boolean} range whether min and max are good (each at is checked against them)
+ * @param {number} min
+ * @param {number} max
+ * @param {string[]} errors errors, appended to
+ * @returns {Set} the threshold ids, the first of a repeated one kept
+ */
+const validateThresholds = (list, where, range, min, max, errors) => {
+    const ids = new Set();
+    if (!Array.isArray(list) || list.length > MAX_THRESHOLDS) {
+        errors.push(`${where}.thresholds must be an array of at most ${MAX_THRESHOLDS} thresholds`);
+        return ids;
+    }
+    list.forEach((threshold, j) => {
+        const at = `${where}.thresholds[${j}]`;
+        if (!isObject(threshold)) {
+            errors.push(`${at} must be an object`);
+            return;
+        }
+        if (!isId(threshold.id)) {
+            errors.push(`${at}.id is not a valid id`);
+        } else if (ids.has(threshold.id)) {
+            errors.push(`duplicate threshold id "${threshold.id}" in ${where}`);
+        } else {
+            ids.add(threshold.id);
+        }
+        if (!isFiniteNumber(threshold.at) || (range && (threshold.at < min || threshold.at > max))) {
+            errors.push(`${at}.at must be from min to max`);
+        }
+        if (threshold.direction !== 'up' && threshold.direction !== 'down') {
+            errors.push(`${at}.direction must be up or down`);
+        }
+    });
+    return ids;
+};
+
+/**
+ * Validate the graph's meters.
+ *
+ * @param {*} list the meters value
+ * @param {string[]} errors errors, appended to
+ * @returns {Map} meter id => Set of threshold ids, the first of a repeated meter id kept
+ */
+const validateMeters = (list, errors) => {
+    const meters = new Map();
+    if (!Array.isArray(list) || list.length > MAX_METERS) {
+        errors.push(`meters must be an array of at most ${MAX_METERS} meters`);
+        return meters;
+    }
+    list.forEach((meter, k) => {
+        const where = `meters[${k}]`;
+        if (!isObject(meter)) {
+            errors.push(`${where} must be an object`);
+            return;
+        }
+        let first = false;
+        if (!isId(meter.id)) {
+            errors.push(`${where}.id is not a valid id`);
+        } else if (meters.has(meter.id)) {
+            errors.push(`duplicate meter id "${meter.id}"`);
+        } else {
+            first = true;
+        }
+        const thresholds = validateMeter(meter, where, errors);
+        if (first) {
+            meters.set(meter.id, thresholds);
+        }
+    });
+    return meters;
+};
+
+/**
+ * Validate one meter's fields after its id: name, range, start, decay, shown, scope, thresholds.
+ *
+ * @param {Object} meter the meter
+ * @param {string} where its path
+ * @param {string[]} errors errors, appended to
+ * @returns {Set} its threshold ids
+ */
+const validateMeter = (meter, where, errors) => {
+    if (typeof meter.name !== 'string') {
+        errors.push(`${where}.name must be a string`);
+    }
+    const min = orDefault(meter.min, 0);
+    const max = orDefault(meter.max, 100);
+    const range = isFiniteNumber(min) && isFiniteNumber(max) && min < max;
+    if (!range) {
+        errors.push(`${where}.min must be less than max`);
+    } else if (!isFiniteNumber(meter.start) || meter.start < min || meter.start > max) {
+        errors.push(`${where}.start must be from min to max`);
+    }
+    if (has(meter, 'decay') && (!isFiniteNumber(meter.decay) || meter.decay < 0)) {
+        errors.push(`${where}.decay must be a number >= 0`);
+    }
+    if (has(meter, 'shown') && !METER_SHOWN.includes(meter.shown)) {
+        errors.push(`${where}.shown is unknown`);
+    }
+    if (has(meter, 'scope') && !METER_SCOPES.includes(meter.scope)) {
+        errors.push(`${where}.scope is unknown`);
+    }
+    return validateThresholds(orDefault(meter.thresholds, []), where, range, min, max, errors);
+};
+
+/**
+ * A value, or a default when it is missing (undefined or null), as PHP's ?? reads it.
+ *
+ * @param {*} value
+ * @param {*} fallback
+ * @returns {*}
+ */
+const orDefault = (value, fallback) => (value === undefined || value === null ? fallback : value);
 
 /**
  * Validate a rule action.
@@ -886,9 +1228,10 @@ const validateTrigger = (on, where, types, errors) => {
  * @param {string} where path for messages
  * @param {Map} types objective id => type
  * @param {Set} slots question slots in use
+ * @param {Map} meters meter id => Set of threshold ids
  * @param {string[]} errors errors, appended to
  */
-const validateAction = (action, where, types, slots, errors) => {
+const validateAction = (action, where, types, slots, meters, errors) => {
     if (!isObject(action)) {
         errors.push(`${where} must be an object`);
         return;
@@ -907,15 +1250,9 @@ const validateAction = (action, where, types, slots, errors) => {
                 errors.push(`${where}.target is not a valid id`);
             }
             break;
-        case 'unlock': {
-            const ref = action.objective;
-            if (!isId(ref)) {
-                errors.push(`${where}.objective is not a valid id`);
-            } else if (!types.has(ref)) {
-                errors.push(`${where}.objective refers to unknown objective "${ref}"`);
-            }
+        case 'unlock':
+            validateObjectiveRef(action.objective, where, types, errors);
             break;
-        }
         case 'open_question': {
             const slot = action.slot;
             if (!Number.isInteger(slot) || slot < 1) {
@@ -925,6 +1262,51 @@ const validateAction = (action, where, types, slots, errors) => {
             }
             break;
         }
+        default:
+            validateMechanicsAction(action, what, where, meters, errors);
+    }
+};
+
+/**
+ * Validate an action of a room's mechanics: a meter change, or failing the attempt.
+ *
+ * @param {Object} action the action
+ * @param {string} what its do
+ * @param {string} where path for messages
+ * @param {Map} meters meter id => Set of threshold ids
+ * @param {string[]} errors errors, appended to
+ */
+const validateMechanicsAction = (action, what, where, meters, errors) => {
+    if (what === 'fail_attempt') {
+        const reason = action.reason;
+        if (typeof reason !== 'string' || reason.trim() === '' || Array.from(reason).length > MAX_FAIL_REASON) {
+            errors.push(`${where}.reason must be a non-empty string of at most ${MAX_FAIL_REASON} characters`);
+        }
+        return;
+    }
+    const field = {'meter_add': 'amount', 'meter_set': 'value', 'meter_decay': 'rate'}[what];
+    if (field === undefined) {
+        return;
+    }
+    validateMeterRef(action, where, meters, false, errors);
+    if (!isFiniteNumber(action[field]) || (what === 'meter_decay' && action[field] < 0)) {
+        errors.push(`${where}.${field} must be a number${what === 'meter_decay' ? ' >= 0' : ''}`);
+    }
+};
+
+/**
+ * Validate a reference to an objective.
+ *
+ * @param {*} ref the objective id given
+ * @param {string} where path of the node holding it
+ * @param {Map} types objective id => type
+ * @param {string[]} errors errors, appended to
+ */
+const validateObjectiveRef = (ref, where, types, errors) => {
+    if (!isId(ref)) {
+        errors.push(`${where}.objective is not a valid id`);
+    } else if (!types.has(ref)) {
+        errors.push(`${where}.objective refers to unknown objective "${ref}"`);
     }
 };
 
@@ -1036,9 +1418,10 @@ const validatePassFraction = (objective, where, errors) => {
  * @param {Object} objective the objective
  * @param {string} where error prefix
  * @param {Set} slots question slots seen so far, filled here
+ * @param {Map} meters meter id => Set of threshold ids
  * @param {string[]} errors collected errors
  */
-const validateObjectiveTarget = (objective, where, slots, errors) => {
+const validateObjectiveTarget = (objective, where, slots, meters, errors) => {
     switch (objective.type) {
         case 'visit_zone':
             if (!isId(objective.zone)) {
@@ -1080,6 +1463,9 @@ const validateObjectiveTarget = (objective, where, slots, errors) => {
             if (!isIdList(objective.steps, false)) {
                 errors.push(`${where}.steps must be a non-empty array of distinct ids`);
             }
+            break;
+        case 'meter_reached':
+            validateMeterRef(objective, where, meters, true, errors);
             break;
     }
 };
@@ -1135,6 +1521,9 @@ export const validate = (graph) => {
         }
     }
 
+    // Meters: meter id => Set of threshold ids.
+    const meters = has(graph, 'meters') ? validateMeters(graph.meters, errors) : new Map();
+
     // Pass 1: objective ids, types and fields.
     const types = new Map();
     const slots = new Set();
@@ -1150,7 +1539,7 @@ export const validate = (graph) => {
             validateHints(objective.hints, objective.type, where, hintIds, errors);
         }
         validatePassFraction(objective, where, errors);
-        validateObjectiveTarget(objective, where, slots, errors);
+        validateObjectiveTarget(objective, where, slots, meters, errors);
     });
 
     // Pass 2: objective references.
@@ -1211,13 +1600,13 @@ export const validate = (graph) => {
         if (has(rule, 'once') && typeof rule.once !== 'boolean') {
             errors.push(`${where}.once must be true or false`);
         }
-        validateTrigger(rule.on, `${where}.on`, types, errors);
+        validateTrigger(rule.on, `${where}.on`, types, meters, errors);
         const actions = rule.actions;
         if (!Array.isArray(actions) || actions.length === 0) {
             errors.push(`${where}.actions must be a non-empty array`);
             return;
         }
-        actions.forEach((action, a) => validateAction(action, `${where}.actions[${a}]`, types, slots, errors));
+        actions.forEach((action, a) => validateAction(action, `${where}.actions[${a}]`, types, slots, meters, errors));
     });
 
     return errors;

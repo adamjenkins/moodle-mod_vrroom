@@ -16,6 +16,8 @@
 
 namespace mod_vrroom\local\grading;
 
+use mod_vrroom\local\attempt\mechanics;
+
 /**
  * Gradebook integration: attempt scores to grades by grading method.
  *
@@ -54,18 +56,39 @@ final class grader {
      *
      * @param \stdClass $vrroom vrroom row
      * @param int $userid
-     * @return float|null null when the user has no finished attempt with a score
+     * @return float|null null when the user has no finished (or failed) attempt with a score
      */
     public static function calculate_user_score(\stdClass $vrroom, int $userid): ?float {
         global $DB;
-        $scores = $DB->get_records_select_menu(
+        $rows = $DB->get_records_select(
             'vrroom_attempts',
-            'vrroomid = :vrroomid AND userid = :userid AND state = :state AND score IS NOT NULL',
-            ['vrroomid' => $vrroom->id, 'userid' => $userid, 'state' => 'finished'],
+            "vrroomid = :vrroomid AND userid = :userid AND state IN ('finished', 'failed') AND score IS NOT NULL",
+            ['vrroomid' => $vrroom->id, 'userid' => $userid],
             'attempt ASC',
-            'attempt, score'
+            'attempt, state, score'
         );
-        return self::combine($vrroom, array_map('floatval', $scores));
+        $scores = [];
+        foreach ($rows as $row) {
+            $scores[(int)$row->attempt] = self::attempt_score($vrroom, $row);
+        }
+        return self::combine($vrroom, $scores);
+    }
+
+    /**
+     * The score an attempt counts with: its own, or 0 for a failed attempt when the activity grades those 0.
+     *
+     * @param \stdClass $vrroom vrroom row (failgrade)
+     * @param \stdClass $attempt vrroom_attempts row (state, score)
+     * @return float 0..1
+     */
+    public static function attempt_score(\stdClass $vrroom, \stdClass $attempt): float {
+        if (
+            (string)$attempt->state === 'failed'
+                && mechanics::clean_failgrade($vrroom->failgrade ?? null) === mechanics::FAILGRADE_ZERO
+        ) {
+            return 0.0;
+        }
+        return (float)$attempt->score;
     }
 
     /**
@@ -77,8 +100,8 @@ final class grader {
      */
     public static function get_user_grades(\stdClass $vrroom, int $userid = 0): array {
         global $DB;
-        $params = ['vrroomid' => $vrroom->id, 'state' => 'finished'];
-        $where = 'vrroomid = :vrroomid AND state = :state AND score IS NOT NULL';
+        $params = ['vrroomid' => $vrroom->id];
+        $where = "vrroomid = :vrroomid AND state IN ('finished', 'failed') AND score IS NOT NULL";
         if ($userid) {
             $where .= ' AND userid = :userid';
             $params['userid'] = $userid;
@@ -88,11 +111,11 @@ final class grader {
             $where,
             $params,
             'userid ASC, attempt ASC',
-            'id, userid, attempt, score'
+            'id, userid, attempt, state, score'
         );
         $byuser = [];
         foreach ($rs as $row) {
-            $byuser[(int)$row->userid][(int)$row->attempt] = (float)$row->score;
+            $byuser[(int)$row->userid][(int)$row->attempt] = self::attempt_score($vrroom, $row);
         }
         $rs->close();
 

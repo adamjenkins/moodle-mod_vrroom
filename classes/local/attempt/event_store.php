@@ -136,18 +136,21 @@ final class event_store {
      * The attempt's events in evaluation order, as §4.4.1 events.
      *
      * Rows with a derived verb (completed, passed, failed) are outputs of the evaluation and are
-     * left out, so recording them never changes the next replay.
+     * left out, so recording them never changes the next replay. Each carries t, seconds into the attempt.
      *
      * @param int $attemptid
      * @return array[]
      */
     public static function get_events(int $attemptid): array {
+        global $DB;
+        $timestart = $DB->get_field('vrroom_attempts', 'timestart', ['id' => $attemptid]);
+        $timestart = $timestart === false ? null : (int)$timestart;
         $events = [];
         foreach (self::get_rows($attemptid) as $row) {
             if (in_array($row->verb, self::DERIVED_VERBS, true)) {
                 continue;
             }
-            $events[] = evaluator::event_from_record($row);
+            $events[] = evaluator::event_from_record($row, $timestart);
         }
         return $events;
     }
