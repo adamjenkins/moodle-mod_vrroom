@@ -394,9 +394,9 @@ final class evaluator_roles_test extends \basic_testcase {
         $graph['roles'][1]['max'] = 2;
         $shared = $here + ['meters' => [], 'objectives' => [], 'others' => [self::claim('waiter', 5, 'a2')]];
         $roomy = (new evaluator($graph, ['now' => 200.0, 'shared' => $shared]))->evaluate([]);
-        $this->assertSame([], $roomy->roles['full']);
+        $this->assertArrayNotHasKey('full', $roomy->roles);
         // Not in the room now (present until 100, now 200): none.
         $left = self::run_kitchen([], self::LIVE + ['others' => [self::claim('waiter', 5, 'a2')]]);
-        $this->assertSame([], $left->roles['full']);
+        $this->assertArrayNotHasKey('full', $left->roles);
     }
 }

@@ -2996,8 +2996,13 @@ final class evaluator {
             sort($notyours, SORT_STRING);
             // The role taken (null before a claim) and whether the run is alone (never in a live room): the browser
             // offers every role not taken, and knows the server's 'alone' may only be that it has not yet seen the page.
-            $roles = ['held' => $held, 'notyours' => $notyours, 'claimed' => $this->claimed, 'alone' => $this->alone,
-                'full' => $this->full_roles()];
+            $roles = ['held' => $held, 'notyours' => $notyours, 'claimed' => $this->claimed, 'alone' => $this->alone];
+            // The roles full for this attempt now, only when there are some (the browser's twin has no word of the
+            // others' claims, and the shared fixtures keep the shape both give).
+            $full = $this->full_roles();
+            if ($full !== []) {
+                $roles['full'] = $full;
+            }
         }
 
         return new evaluation_result(
