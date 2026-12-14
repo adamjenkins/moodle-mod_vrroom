@@ -1851,6 +1851,7 @@ final class evaluator {
      * @param mixed $raw the option as given
      * @param array $meters the graph's normalised meters
      * @param array $objectives the graph's normalised objectives (room collect tasks are those with into)
+     * @param bool $roles whether the graph has roles (the option is kept then, even without room meters or counts)
      * @return array|null
      */
     private static function normalise_shared(mixed $raw, array $meters, array $objectives, bool $roles = false): ?array {

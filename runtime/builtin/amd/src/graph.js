@@ -1114,12 +1114,6 @@ class Run {
             case 'remove_object':
                 this.removeObject(i, ruleId, str(action.object));
                 break;
-            case 'weather':
-                // The weather in effect from now on (as the server's evaluator), and an effect so it can fade in.
-                this.weather = str(action.to ?? 'clear');
-                this.effects.push({event: i, rule: ruleId, 'do': what, target: this.weather,
-                    fade: Math.max(0, Math.min(MAX_WEATHER_FADE, num(action.fade, 0)))});
-                break;
             default:
                 this.presentationEffect(i, ruleId, what, action);
         }
@@ -1147,7 +1141,9 @@ class Run {
     }
 
     /**
-     * An action that changes only what the student sees or hears (scale, light, say, sound): passed on as an effect.
+     * An action that changes only what the student sees or hears (scale, light, say, sound, weather): passed on as an
+     * effect. A weather is also kept as the weather in effect from now on (as the server's evaluator), and its effect
+     * carries the fade.
      *
      * @param {number} i event index
      * @param {string} ruleId rule id
@@ -1166,6 +1162,9 @@ class Run {
             Object.assign(effect, {target: str(action.character), text: str(action.text), from: str(action.from)});
         } else if (what === 'sound') {
             Object.assign(effect, {target: str(action.media), loop: action.loop === true});
+        } else if (what === 'weather') {
+            this.weather = str(action.to ?? 'clear');
+            Object.assign(effect, {target: this.weather, fade: Math.max(0, Math.min(MAX_WEATHER_FADE, num(action.fade, 0)))});
         } else {
             return;
         }

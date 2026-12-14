@@ -305,6 +305,10 @@ final class evaluator_roles_test extends \basic_testcase {
         $this->assertGreaterThanOrEqual(30, count($files));
         foreach ($files as $file) {
             $fixture = json_decode(file_get_contents($file), true, 512, JSON_THROW_ON_ERROR);
+            if (array_key_exists('roles', $fixture['graph'])) {
+                // A fixture about roles (roles_weather): not one of the graphs without roles this is about.
+                continue;
+            }
             $options = $fixture['options'] ?? [];
             $today = (new evaluator($fixture['graph'], $options))->evaluate($fixture['events'])->to_array();
             $this->assertArrayNotHasKey('roles', $today, $fixture['name']);

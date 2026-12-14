@@ -61,6 +61,8 @@ final class evaluation_result {
      *     ids of the room meters this attempt contributed to while present, 'room' => room meter id => the room's value
      *     while a session is open]; null without the option
      * @param string[] $items ids of the items the student holds, sorted ascending (byte order; DESIGN-carry-and-show)
+     * @param array|null $roles roles held at the end and the tasks not the student's (['held' => ids, 'notyours' => ids],
+     *     sorted); null without roles
      * @param string|null $weather the weather the rules set last (clear, rain, snow, autumn), null while none has: the
      *     activity's own weather holds
      */

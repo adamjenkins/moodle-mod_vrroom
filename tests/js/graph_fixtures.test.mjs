@@ -97,7 +97,7 @@ test('the fixture set is complete', () => {
         'locked_until_after', 'meter_effects', 'meter_kept_going', 'meter_max_rate', 'meter_runs_out',
         'meter_time_pressure',
         'pass_fraction_retry', 'question_once_mode',
-        'question_retry_mode', 'rules_show_hide', 'score_at_least',
+        'question_retry_mode', 'roles_weather', 'rules_show_hide', 'score_at_least',
         'sequence_strict', 'single_visit', 'unlock_action_cascade', 'visit_then_question', 'weather_reset_clears',
         'weather_rules',
         'zero_points_required_ratio',

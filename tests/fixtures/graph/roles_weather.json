@@ -1,0 +1,137 @@
+{
+  "name": "roles_weather",
+  "intent": "Where roles and weather meet (DESIGN-shared-state \u00a76 and DESIGN-weather-moods stage 4): alone with roles_alone one, a student who took the cook's role completes the cook's task and its rule turns the weather to rain; the waiter's task is not theirs, so its rule (snow) never fires. Both evaluators give the same roles and weather.",
+  "options": {
+    "now": 200
+  },
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "roles_alone": "one",
+    "roles": [
+      {
+        "id": "cook",
+        "name": "Cook",
+        "prompt": "You cook."
+      },
+      {
+        "id": "waiter",
+        "name": "Waiter",
+        "max": 1
+      }
+    ],
+    "objectives": [
+      {
+        "id": "chop",
+        "type": "interact",
+        "title": "Chop",
+        "target": "knife",
+        "points": 2,
+        "required": true,
+        "roles": [
+          "cook"
+        ]
+      },
+      {
+        "id": "serve",
+        "type": "visit_zone",
+        "title": "Serve",
+        "zone": "table",
+        "points": 2,
+        "required": true,
+        "roles": [
+          "waiter"
+        ]
+      }
+    ],
+    "rules": [
+      {
+        "id": "r-chopped",
+        "on": {
+          "on": "objective_completed",
+          "objective": "chop"
+        },
+        "actions": [
+          {
+            "do": "weather",
+            "to": "rain",
+            "fade": 15
+          }
+        ]
+      },
+      {
+        "id": "r-served",
+        "on": {
+          "on": "objective_completed",
+          "objective": "serve"
+        },
+        "actions": [
+          {
+            "do": "weather",
+            "to": "snow"
+          }
+        ]
+      }
+    ]
+  },
+  "events": [
+    {
+      "verb": "took_role",
+      "type": "role",
+      "id": "cook",
+      "scene": null,
+      "fraction": null,
+      "t": 1
+    },
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "knife",
+      "scene": null,
+      "fraction": null,
+      "t": 2
+    },
+    {
+      "verb": "entered",
+      "type": "zone",
+      "id": "table",
+      "scene": null,
+      "fraction": null,
+      "t": 3
+    }
+  ],
+  "expect": {
+    "eventstatus": [
+      "applied",
+      "applied",
+      "ignored"
+    ],
+    "objectives": {
+      "chop": {
+        "status": "completed",
+        "earned": 2
+      },
+      "serve": {
+        "status": "locked",
+        "earned": 0
+      }
+    },
+    "effects": [
+      {
+        "event": 1,
+        "rule": "r-chopped",
+        "do": "weather",
+        "target": "rain",
+        "fade": 15
+      }
+    ],
+    "roles": {
+      "held": [
+        "cook"
+      ],
+      "notyours": [
+        "serve"
+      ]
+    },
+    "weather": "rain"
+  }
+}
