@@ -177,3 +177,17 @@ test('two followers sent to the same spot behind their leader stand apart there,
     assert.ok(Math.min(apart(feet(a), [0, 0, 0]), apart(feet(b), [0, 0, 0])) < 0.3, 'one of them got there');
     assert.equal(a.walker.isWalking() || b.walker.isWalking(), false, 'neither keeps walking into the other');
 });
+
+test('someone sitting is a smaller space round their seat: a walker stops nearer, but still does not walk through', () => {
+    // A seated person ([x, y, z, r]: the viewer gives the seat and a smaller space, 0.35 m).
+    const seated = [0, 0, 0, 0.35];
+    const a = visitor(-2, 0, -90, () => [seated]);
+    a.down('KeyW');
+    let closest = Infinity;
+    for (let i = 0; i < 3 * 60; i++) {
+        a.walker.update(1 / 60);
+        closest = Math.min(closest, apart(feet(a), seated));
+    }
+    assert.ok(closest >= 0.34, `walked to ${closest.toFixed(3)} m from the seat, into them`);
+    assert.ok(closest < APART - 0.05, `stopped ${closest.toFixed(3)} m away: as far as from someone standing`);
+});

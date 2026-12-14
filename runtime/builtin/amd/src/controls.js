@@ -396,8 +396,9 @@ export const movementAllowed = (config) => {
  * walkToView) when a clicked floor point is at a station, so the walk ends at its viewing spot, or null;
  * walkclear() → metres the room's walk mesh is already cut back from its own geometry (paths then keep only the
  * rest of their clearance from it) and isRoom(mesh) → whether an obstacle mesh is the room's own;
- * people() → [[x, y, z], ...] the feet of the other people in the room (live peers, scripted characters): the
- * walker's own moves keep PERSON_APART from each and slide round them (keepApart()); nobody else is ever moved.
+ * people() → [[x, y, z, r?], ...] the feet of the other people in the room (live peers): the walker's own moves keep
+ * r (default PERSON_APART; less for someone seated, round their seat) from each and slide round them (keepApart());
+ * nobody else is ever moved.
  *
  * @param {Object} camera THREE.PerspectiveCamera.
  * @param {HTMLCanvasElement} canvas The canvas.
@@ -984,12 +985,13 @@ export const attach = (camera, canvas, options = {}) => {
                         || (Number.isFinite(q[1]) && Math.abs(q[1] - position.y) >= BODY)) {
                     continue;
                 }
+                const space = spaceOf(q);
                 const rx = position.x - q[0];
                 const rz = position.z - q[2];
                 const now = Math.hypot(rx, rz);
                 const after = Math.hypot(rx + dx, rz + dz);
                 // Not nearer, or from their very centre (any way out is as good): the move stays as it is.
-                if (after >= PERSON_APART || after >= now || now < 1e-6) {
+                if (after >= space || after >= now || now < 1e-6) {
                     continue;
                 }
                 const ux = rx / now;
@@ -1003,14 +1005,22 @@ export const attach = (camera, canvas, options = {}) => {
                 const ex = rx + dx;
                 const ez = rz + dz;
                 const end = Math.hypot(ex, ez);
-                if (now >= PERSON_APART && end < PERSON_APART && end > 1e-9) {
-                    dx = ex / end * PERSON_APART - rx;
-                    dz = ez / end * PERSON_APART - rz;
+                if (now >= space && end < space && end > 1e-9) {
+                    dx = ex / end * space - rx;
+                    dz = ez / end * space - rz;
                 }
             }
         }
         return [dx, dz];
     };
+
+    /**
+     * How far (m) the walker keeps from a person of options.people(): their own r, else PERSON_APART.
+     *
+     * @param {number[]} q [x, y, z, r?]
+     * @returns {number}
+     */
+    const spaceOf = (q) => (Number.isFinite(q[3]) && q[3] > 0 ? q[3] : PERSON_APART);
 
     /**
      * Whether the walker stands at the edge of the personal space of someone who stands on point (within PERSON_APART
@@ -1025,8 +1035,8 @@ export const attach = (camera, canvas, options = {}) => {
         }
         return (options.people() || []).some((q) => Array.isArray(q) && Number.isFinite(q[0]) && Number.isFinite(q[2])
             && !(Number.isFinite(q[1]) && Math.abs(q[1] - position.y) >= BODY)
-            && Math.hypot(q[0] - point.x, q[2] - point.z) < PERSON_APART
-            && Math.hypot(q[0] - position.x, q[2] - position.z) <= PERSON_APART + 0.05);
+            && Math.hypot(q[0] - point.x, q[2] - point.z) < spaceOf(q)
+            && Math.hypot(q[0] - position.x, q[2] - position.z) <= spaceOf(q) + 0.05);
     };
 
     /**

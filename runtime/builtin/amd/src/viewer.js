@@ -100,6 +100,12 @@ const REACH = 6;
 /** Eye height of the desktop camera (m). */
 const EYE = 1.6;
 
+/** A peer whose head is this near (m, level) a seat someone sits on is the one sitting there. */
+const SEATED_NEAR = 0.4;
+
+/** How far (m) a walker keeps from the seat of someone sitting on it (a standing person: controls PERSON_APART). */
+const SEATED_SPACE = 0.35;
+
 /** How long the "locked" message stays (ms). */
 const MESSAGE_TIME = 4000;
 
@@ -2051,6 +2057,28 @@ const run = (p) => { // eslint-disable-line complexity
         roomplaced = Array.isArray(position) && position.length >= 3
             ? [Number(position[0]), Number(position[1]), Number(position[2])] : null;
     };
+    /**
+     * The live peers in this room, for the walker to keep clear of: a peer's drawn head (getPeerPositions3D(), already
+     * smoothed) on the floor under it (a seated, short or tall avatar's head is not an eye's height above their feet).
+     * Someone sitting on a seat is a smaller space round the seat (SEATED_SPACE), so aisles between seats stay open.
+     *
+     * @returns {number[][]} [[x, y, z, r?], ...]
+     */
+    const peerFeet = () => {
+        if (!avatars || typeof avatars.getPeerPositions3D !== 'function') {
+            return [];
+        }
+        const taken = typeof avatars.getPeerSeats === 'function' ? Array.from(avatars.getPeerSeats()) : [];
+        const seated = taken.map((number) => seats.seatOf(number)).filter((seat) => seat && seat.position);
+        return avatars.getPeerPositions3D().map((h) => {
+            const seat = seated.find((one) => Math.hypot(one.position[0] - h[0], one.position[2] - h[2]) < SEATED_NEAR);
+            if (seat) {
+                return [seat.position[0], seat.floor, seat.position[2], SEATED_SPACE];
+            }
+            const floor = controls.floorAt(h[0], h[2], h[1] - EYE);
+            return [h[0], Number.isFinite(floor) ? floor : h[1] - EYE, h[2]];
+        });
+    };
     const controls = attach(camera, canvas, {
         obstacles: obstacleMeshes,
         // X, Backspace, P, V, the turn and hold keys carry things (carry.js); only on the canvas, never in a field.
@@ -2059,9 +2087,8 @@ const run = (p) => { // eslint-disable-line complexity
         holding: () => carry.holdingInView(),
         onDragTurn: (dx, dy) => carry.dragTurn(dx, dy),
         onWheel: (e) => carry.wheel(e),
-        // Scripted characters are posts (stationPosts); live peers are people the walker keeps clear of (feet: a peer's
-        // pose gives the head, an eye's height above them).
-        people: () => (avatars ? avatars.getPeerPositions3D().map((h) => [h[0], h[1] - EYE, h[2]]) : []),
+        // Scripted characters are posts (stationPosts); live peers are people the walker keeps clear of (peerFeet()).
+        people: () => peerFeet(),
         posts: stationPosts,
         // A pack room's walk mesh already cut back from the room's own geometry ('walkclear').
         walkclear: () => Number((current.doc.environment || {}).walkclear) || 0,
