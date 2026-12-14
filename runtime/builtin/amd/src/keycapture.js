@@ -163,9 +163,13 @@ export const createKeyCapture = (env) => {
         .filter((el) => el.getClientRects().length > 0 && !el.closest('[hidden], [inert]'));
 
     // The room's notices sit at the bottom in the middle ("Click the floor to walk there"): on a narrow stage the hint
-    // would run into them, so it moves up above them while they show.
+    // would run into them, so it moves up above them while they show. Only where hudlayout.js is not placing the foot.
     const notices = env.stage ? env.stage.querySelector('[data-region="vrroom-notices"]') : null;
     const place = () => {
+        // Where hudlayout.js places the chip (the stage carries its mark), clearing it here would undo that raise.
+        if (env.stage && env.stage.dataset && env.stage.dataset.vrroomHudlayout) {
+            return;
+        }
         hint.style.bottom = '';
         if (hint.hidden || !notices || !env.stage) {
             return;

@@ -21,7 +21,8 @@
  * when it would meet them (a seat at 1280 px, a phone). The stage gets
  * --vrroom-bar-below and --vrroom-pill-below, where the popovers under the bar and under the pill open (0.2.7).
  * At the foot, in one order: the bars (Stand up, the lectern's) stay, the keyboard chip clears them, and the room's
- * notices (bottom centre) clear both, so a notice is never under the Stand up bar.
+ * notices (bottom centre) clear both, so a notice is never under the Stand up bar. While it runs, the stage carries
+ * data-vrroom-hudlayout and keycapture.js does not place the chip itself (one placer, 2026-12-15).
  *
  * @module     vrroomruntime_builtin/hudlayout
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -100,6 +101,9 @@ export const keepClear = (stage) => {
     if (!bar || !corner || typeof window.ResizeObserver !== 'function') {
         return () => null;
     }
+    // The foot is placed here from now on: keycapture.js leaves the keyboard chip alone while the stage carries this
+    // mark (it used to clear the chip's place whenever the notices moved, undoing the raise below).
+    stage.dataset.vrroomHudlayout = '1';
     let busy = false;
     const layout = () => {
         if (busy) {
@@ -181,6 +185,7 @@ export const keepClear = (stage) => {
     watchFoot();
     layout();
     return () => {
+        delete stage.dataset.vrroomHudlayout;
         resize.disconnect();
         text.disconnect();
         foot.disconnect();
