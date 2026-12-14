@@ -50,6 +50,8 @@ const GROUPS = [
     ['media', 'interactable', 'editoraddmedia'],
     ['exhibit', 'interactable', 'editoraddexhibit'],
     ['orb', 'interactable', 'editoraddorb'],
+    // The room's labels that face the viewer (scene.labels, editor_roomlabels), each by its text.
+    ['roomlabel', 'roomlabel', 'editoraddroomlabel'],
 ];
 
 /** Groups a photo-only editor leaves out: a photo is its own surroundings, and visitors start at its centre. */
@@ -224,7 +226,7 @@ const start = (container, model, context, headings, texts) => {
                         .map((item, n) => ({kind: kind, id: item.id, object: item, number: n + 1,
                             selected: isSelected(kind, item.id)}));
                 } else {
-                    const key = {spawn: 'spawn', zone: 'zones', prop: 'props', roleplace: 'roleplaces'}[kind];
+                    const key = {spawn: 'spawn', zone: 'zones', prop: 'props', roleplace: 'roleplaces', roomlabel: 'labels'}[kind];
                     items = (Array.isArray(active[key]) ? active[key] : [])
                         .filter((object) => object && object.id)
                         .map((object, n) => ({kind: kind, id: object.id, object: object, number: n + 1,

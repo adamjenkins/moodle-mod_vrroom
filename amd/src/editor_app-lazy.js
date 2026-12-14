@@ -75,6 +75,8 @@ import {init as initCutscenes} from 'mod_vrroom/editor_cutscenes-lazy';
 import {init as initMechanics} from 'mod_vrroom/editor_mechanics-lazy';
 import {init as initStory} from 'mod_vrroom/editor_story-lazy';
 import {applyLabels, getLabelHTML, labelOf, setLabels} from 'mod_vrroom/editor_labels-lazy';
+import {KIND as ROOMLABEL, MAX_LABELS, NEW_HEIGHT, addLabel, duplicateLabel, labelsOf, removeLabel}
+    from 'mod_vrroom/editor_roomlabels-lazy';
 
 /** Kind => lang string naming it. */
 const KINDLABELS = {
@@ -1035,6 +1037,109 @@ const start = (root, api, response, strings) => {
         }
     };
 
+    /**
+     * Add a room label (DESIGN-room-labels §5): "Label 1", "Label 2", ... two metres over the floor where the next thing
+     * would go; then a click in the 3D view places it, as an object is placed, and its text field takes the keyboard.
+     * Not in a photo room, which has no room metres to stand a label in.
+     */
+    const addRoomLabel = () => {
+        const scene = model.getActiveScene();
+        if (!scene || isPhotoScene(scene)) {
+            return;
+        }
+        if (labelsOf(scene).length >= MAX_LABELS) {
+            noteString('editorroomlabeltoomany', MAX_LABELS);
+            return;
+        }
+        const p = view ? view.getPlacement() : roomCentre();
+        const position = [Number(p[0]) || 0, (Number(p[1]) || 0) + NEW_HEIGHT, Number(p[2]) || 0];
+        const state = {text: ''};
+        getString('editorroomlabeldefault', 'mod_vrroom', labelsOf(scene).length + 1).then((text) => {
+            state.text = text;
+            return getString('editorchange_add', 'mod_vrroom', text);
+        }).then((label) => {
+            let added = null;
+            const done = model.transact(label, (draft) => {
+                const target = findScene(draft, scene.id);
+                added = target ? addLabel(target, position, state.text) : null;
+                if (!added) {
+                    return false;
+                }
+                keepInside(ROOMLABEL, added, boundsOf(target));
+                return true;
+            });
+            if (!done || !added) {
+                // Another label arrived meanwhile and the room is full.
+                if (labelsOf(model.getActiveScene()).length >= MAX_LABELS) {
+                    noteString('editorroomlabeltoomany', MAX_LABELS);
+                }
+                return null;
+            }
+            // Keyboard users carry on in the new label's text field.
+            if (context.actions.focusField) {
+                context.actions.focusField('text');
+            }
+            model.select({scene: scene.id, kind: ROOMLABEL, id: added.id});
+            placeWithClick(false);
+            announce(label);
+            return null;
+        }).catch(Notification.exception);
+    };
+
+    /**
+     * Delete a room label (a room left with none has no labels key, as before it had any).
+     *
+     * @param {Object} ref The selection.
+     * @param {Object} object The label.
+     */
+    const deleteRoomLabel = (ref, object) => {
+        getString('editorchange_delete', 'mod_vrroom', displayName(object)).then((label) => {
+            const deleted = model.transact(label, (draft) => {
+                const target = findScene(draft, ref.scene);
+                return target ? removeLabel(target, ref.id) : false;
+            });
+            if (deleted) {
+                model.select(null);
+                announce(label);
+            }
+            return null;
+        }).catch(Notification.exception);
+    };
+
+    /**
+     * Copy a room label half a metre to the side, with the next free id.
+     *
+     * @param {Object} ref The selection.
+     * @param {Object} object The label.
+     */
+    const duplicateRoomLabel = (ref, object) => {
+        const scene = findScene(model.getDocument(), ref.scene);
+        if (!scene) {
+            return;
+        }
+        if (labelsOf(scene).length >= MAX_LABELS) {
+            noteString('editorroomlabeltoomany', MAX_LABELS);
+            return;
+        }
+        getString('editorchange_add', 'mod_vrroom', displayName(object)).then((label) => {
+            let copy = null;
+            model.transact(label, (draft) => {
+                const target = findScene(draft, ref.scene);
+                copy = target ? duplicateLabel(target, ref.id) : null;
+                if (!copy) {
+                    return false;
+                }
+                keepInside(ROOMLABEL, copy, boundsOf(target));
+                return true;
+            });
+            if (copy) {
+                model.select({scene: ref.scene, kind: ROOMLABEL, id: copy.id});
+                announce(label);
+            }
+            return null;
+        }).catch(Notification.exception);
+    };
+
     const addRolePair = () => {
         const scene = model.getActiveScene();
         if (!scene || isPhotoScene(scene)) {
@@ -1107,7 +1212,7 @@ const start = (root, api, response, strings) => {
      */
     const addObject = (kind, media, trigger, presetname) => {
         // A role-play pair and a "No entry until..." block are added their own way.
-        const special = {roleplay: addRolePair, barrier: addBarrier}[kind];
+        const special = {roleplay: addRolePair, barrier: addBarrier, roomlabel: addRoomLabel}[kind];
         if (special) {
             special();
             return;
@@ -1223,6 +1328,10 @@ const start = (root, api, response, strings) => {
         if (!ref || !object || ref.kind === 'environment') {
             return;
         }
+        if (ref.kind === ROOMLABEL) {
+            deleteRoomLabel(ref, object);
+            return;
+        }
         const scene = findScene(doc, ref.scene);
         if (ref.kind === 'spawn' && (!Array.isArray(scene.spawn) || scene.spawn.length < 2)) {
             return;
@@ -1294,6 +1403,10 @@ const start = (root, api, response, strings) => {
         const ref = model.getSelection();
         const object = findRef(model.getDocument(), ref);
         if (!ref || !object || ref.kind === 'environment') {
+            return;
+        }
+        if (ref.kind === ROOMLABEL) {
+            duplicateRoomLabel(ref, object);
             return;
         }
         const kind = ref.kind === 'interactable' ? object.kind : ref.kind;

@@ -49,6 +49,8 @@ import {displayName} from 'mod_vrroom/editor_inspector-lazy';
 import {boundsOf, keepInside, moveStation} from 'mod_vrroom/editor_layout-lazy';
 import {EYE, directionToAngles, isPhotoScene, placementOf, setPlacement} from 'mod_vrroom/editor_photo-lazy';
 import {createNavigator} from 'mod_vrroom/editor_navigate-lazy';
+import {KIND as ROOMLABEL, clampPosition, drawnKey, labelIdOf, labelObject, labelsOf, positionsOf}
+    from 'mod_vrroom/editor_roomlabels-lazy';
 
 /** Least size (px across on the screen) of a role-play place's ring in the editor. */
 const ROLEPLACE_PX = 26;
@@ -68,6 +70,8 @@ const MODES = Object.freeze({
     prop: ['translate', 'rotate', 'scale'],
     hotspot: ['translate'],
     interactable: ['translate', 'rotate', 'scale'],
+    // A room label faces the viewer by itself, and its size is a field: it only moves.
+    roomlabel: ['translate'],
 });
 
 /** Things that hang on a wall when placed on one (a picture, a text board, a video screen). */
@@ -174,6 +178,12 @@ const writeTransform = (draft, ref, t, mode, report) => { // eslint-disable-line
     const scene = findScene(draft, ref.scene);
     const bounds = boundsOf(scene);
     const position = t.position.map(r3);
+    if (ref.kind === ROOMLABEL) {
+        // A room label: its centre, inside the room and within the server's limits (room_labels).
+        object.position = clampPosition(position);
+        report.clamped = keepInside(ROOMLABEL, object, bounds);
+        return true;
+    }
     const rotation = t.rotation.map((v) => Math.round(v * 10) / 10);
     const scale = t.scale.map((v) => Math.max(0.01, Math.abs(v)));
     if (ref.kind === 'zone') {
@@ -275,7 +285,7 @@ export const init = (stage, model, context) => {
     let destroyed = false;
     let handle = null;
     let token = 0;
-    let built = {sceneid: null, environment: '', objects: new Map(), hidden: ''};
+    let built = {sceneid: null, environment: '', objects: new Map(), hidden: '', labels: '', labelmap: new Map()};
     let mode = 'translate';
     let selectionbox = null;
     // The selected exhibit's standing places, drawn on its floor while it is selected (exhibitplaces.js).
@@ -398,6 +408,9 @@ export const init = (stage, model, context) => {
             case 'roleplace':
                 record = handle.roleplaces ? handle.roleplaces.get(ref.id) : null;
                 return record ? record.helper : null;
+            case ROOMLABEL:
+                // Drawn by buildScene() with userData.vrroomRoomLabel (scenebuilder.js).
+                return labelObject(handle.root, ref.id);
         }
         return null;
     };
@@ -513,7 +526,8 @@ export const init = (stage, model, context) => {
      */
     const snapshot = (scene) => {
         const objects = new Map();
-        Object.keys(COLLECTIONS).forEach((kind) => {
+        // Room labels are drawn with the room (built.labels): update() draws the room again when they change.
+        Object.keys(COLLECTIONS).filter((kind) => kind !== ROOMLABEL).forEach((kind) => {
             (Array.isArray(scene[COLLECTIONS[kind]]) ? scene[COLLECTIONS[kind]] : []).forEach((object) => {
                 if (object && object.id) {
                     objects.set(`${kind}:${object.id}`, JSON.stringify(object));
@@ -536,7 +550,7 @@ export const init = (stage, model, context) => {
             handle.dispose();
             handle = null;
         }
-        built = {sceneid: null, environment: '', objects: new Map(), hidden: ''};
+        built = {sceneid: null, environment: '', objects: new Map(), hidden: '', labels: '', labelmap: new Map()};
     };
 
     /**
@@ -721,6 +735,60 @@ export const init = (stage, model, context) => {
     };
 
     /**
+     * What is drawn of each room label, to compare (id => JSON).
+     *
+     * @param {Object} scene Scene document.
+     * @returns {Map<string, string>}
+     */
+    const labelSnapshot = (scene) => {
+        const labels = new Map();
+        labelsOf(scene).forEach((label) => {
+            if (label && typeof label.id === 'string') {
+                labels.set(label.id, JSON.stringify(label));
+            }
+        });
+        return labels;
+    };
+
+    /**
+     * Put the drawn room labels where the document has them (only their positions changed since the room was drawn).
+     *
+     * @param {Object} scene Scene document.
+     */
+    const moveLabels = (scene) => {
+        if (!handle) {
+            return;
+        }
+        handle.root.updateMatrixWorld(true);
+        positionsOf(scene).forEach((p, id) => {
+            const object3d = labelObject(handle.root, id);
+            if (!object3d) {
+                return;
+            }
+            const world = handle.root.localToWorld(new THREE.Vector3(p[0], p[1], p[2]));
+            const local = object3d.parent ? object3d.parent.worldToLocal(world) : world;
+            if (local.distanceToSquared(object3d.position) > 1e-8) {
+                object3d.position.copy(local);
+                object3d.updateMatrixWorld(true);
+            }
+        });
+    };
+
+    /**
+     * Where a drawn thing stands in room metres (a room label may be drawn inside a group of its own).
+     *
+     * @param {Object} object3d THREE.Object3D
+     * @returns {number[]} [x, y, z]
+     */
+    const roomPoint = (object3d) => {
+        const world = new THREE.Vector3();
+        object3d.updateMatrixWorld(true);
+        object3d.getWorldPosition(world);
+        const p = handle ? handle.root.worldToLocal(world) : world;
+        return [r3(p.x), r3(p.y), r3(p.z)];
+    };
+
+    /**
      * Draw the active room from scratch.
      *
      * @param {boolean} movecamera Whether to put the camera at the room's start.
@@ -787,6 +855,8 @@ export const init = (stage, model, context) => {
                 environment: JSON.stringify(scene.environment || null),
                 objects: snapshot(scene),
                 hidden: JSON.stringify(Array.from(hiddenSet())),
+                labels: drawnKey(scene),
+                labelmap: labelSnapshot(scene),
             };
             if (photo) {
                 if (movecamera || switched) {
@@ -819,9 +889,37 @@ export const init = (stage, model, context) => {
         if (JSON.stringify(scene.environment || null) !== built.environment) {
             return rebuild(false);
         }
+        // Room labels: drawn one by one where the built room offers it (handle.labels, addOrUpdate('label')); else the
+        // room is drawn again when one is added, removed, re-worded or resized, and only moved when it is moved.
+        const onebyone = handle.labels instanceof Map;
+        if (!onebyone && drawnKey(scene) !== built.labels) {
+            return rebuild(false);
+        }
+        if (!onebyone) {
+            moveLabels(scene);
+        }
         const now = snapshot(scene);
         const work = [];
         const selection = model.getSelection();
+        const labelsnow = labelSnapshot(scene);
+        if (onebyone) {
+            labelsnow.forEach((json, id) => {
+                if (built.labelmap.get(id) !== json) {
+                    if (selection && selection.kind === ROOMLABEL && selection.id === id) {
+                        // The gizmo must not hold a sprite that leaves the room; attachGizmo() puts it on the new one.
+                        gizmo.detach();
+                    }
+                    work.push(handle.addOrUpdate('label', JSON.parse(json)));
+                }
+            });
+            built.labelmap.forEach((json, id) => {
+                if (!labelsnow.has(id)) {
+                    handle.remove('label', id);
+                }
+            });
+        }
+        built.labelmap = labelsnow;
+        built.labels = drawnKey(scene);
         now.forEach((json, key) => {
             if (built.objects.get(key) !== json) {
                 const [kind, ...rest] = key.split(':');
@@ -878,6 +976,9 @@ export const init = (stage, model, context) => {
             return;
         }
         const t = readTransform(object);
+        if (ref.kind === ROOMLABEL) {
+            t.position = roomPoint(object);
+        }
         const gizmomode = mode;
         const target = findRef(model.getDocument(), ref);
         const report = {clamped: false};
@@ -1089,6 +1190,9 @@ export const init = (stage, model, context) => {
      */
     const commitPlace = (ref, object3d) => {
         const t = readTransform(object3d);
+        if (ref.kind === ROOMLABEL) {
+            t.position = roomPoint(object3d);
+        }
         const target = findRef(model.getDocument(), ref);
         const report = {clamped: false};
         getString('editorchange_move', 'mod_vrroom', displayName(target)).then((label) => {
@@ -1153,6 +1257,12 @@ export const init = (stage, model, context) => {
         // (the station is chosen in the list, the Overview or the Plan).
         const walkingnow = mover.getView() === 'walk' && !photomode;
         for (const hit of hits) {
+            // A room label (its sprite carries userData.vrroomRoomLabel).
+            const labelid = labelIdOf(hit.object);
+            if (labelid !== null && scene) {
+                model.select({scene: scene.id, kind: ROOMLABEL, id: labelid});
+                return true;
+            }
             const picked = handle.findPickable(hit.object);
             if (picked && walkingnow && picked.kind === 'zone') {
                 continue;

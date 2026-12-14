@@ -39,13 +39,16 @@ import {findRef, findScene} from 'mod_vrroom/editor_model-lazy';
 import {assetsOfKind, findAsset, parseKey, refKey, toRef} from 'mod_vrroom/editor_assets-lazy';
 import {boundsOf, envKey, fitToEnvironment, keepInside, moveStation} from 'mod_vrroom/editor_layout-lazy';
 import {LIMITS, dropPlacements, isPhotoScene, makePhotoScene, placementOf, setPlacement} from 'mod_vrroom/editor_photo-lazy';
+import {KIND as ROOMLABEL, MAX_COORD, MAX_SIZE, MAX_TEXT, MIN_SIZE, clampSize, setLabelField}
+    from 'mod_vrroom/editor_roomlabels-lazy';
 
 /** Lang strings the inspector uses, by key (component mod_vrroom unless given). */
 const STRINGKEYS = [
     'editorname', 'editorpositionx', 'editorpositiony', 'editorpositionz', 'editorrotationx', 'editorrotationy',
     'editorrotationz', 'editorscalex', 'editorscaley', 'editorscalez', 'editorcentrex', 'editorcentrey', 'editorcentrez',
     'editorsizex', 'editorsizey', 'editorsizez', 'editoryaw', 'editortitle', 'editortext', 'editortextformat',
-    'editororblabel', 'editororbhelp',
+    'editororblabel', 'editororbhelp', 'editoraddroomlabel', 'editorroomlabelhelp', 'editorroomlabelsize',
+    'editorroomlabeltext',
     'editorquestion', 'editornoquestion', 'editorzone', 'editornozone', 'editoropens', 'editornothing', 'editorfile',
     'editornofile', 'editorfit', 'editorwidth', 'editorheight', 'editorshape', 'editorshape_box', 'editorshape_cylinder',
     'editorshape_sphere', 'editorcolour', 'editortargetscene', 'editortargetspawn', 'editormedia', 'editormedia_audio',
@@ -384,6 +387,10 @@ export const displayName = (object) => {
     if (typeof object.pair === 'string' && (object.side === 'a' || object.side === 'b')) {
         return `${object.pair} (${object.side})`;
     }
+    // A room label (no kind, unlike an object): its text.
+    if (object.kind === undefined && typeof object.text === 'string' && object.text.trim() !== '') {
+        return object.text;
+    }
     return String(object.id || '');
 };
 
@@ -445,7 +452,7 @@ const start = (container, model, context, str) => {
         roleplace: str.editorroleplace,
         hotspot: str.editoraddhotspot, model: str.editoraddmodel, image: str.editoraddimage, text: str.editoraddtext,
         portal: str.editoraddportal, grabbable: str.editoraddgrabbable, media: str.editoraddmedia,
-        exhibit: str.editoraddexhibit,
+        exhibit: str.editoraddexhibit, roomlabel: str.editoraddroomlabel,
     };
 
     /**
@@ -835,6 +842,19 @@ const start = (container, model, context, str) => {
             return {heading: kindlabels.roleplace, fields: fields, candelete: true, canduplicate: false};
         }
 
+        if (ref.kind === ROOMLABEL) {
+            // A room label (DESIGN-room-labels §2): its text, its height and where its centre is, within room_labels'
+            // limits; every field goes through editor_roomlabels setLabelField().
+            fields.push(field('text', str.editorroomlabeltext, 'text', ROOMLABEL, {istext: true, value: object.text || '',
+                maxlength: MAX_TEXT, hint: str.editorroomlabelhelp, hintid: 'vrroom-insp-roomlabel-hint'}));
+            fields.push(field('size', str.editorroomlabelsize, 'size', ROOMLABEL, {isnumber: true,
+                value: String(clampSize(object.size)), step: '0.05', min: String(MIN_SIZE), max: String(MAX_SIZE)}));
+            POSITION.forEach((label, i) => fields.push(field(`position-${i}`, label, `position.${i}`, ROOMLABEL,
+                {isnumber: true, value: num(Array.isArray(object.position) ? object.position[i] : undefined, 0), step: '0.1',
+                    min: String(-MAX_COORD), max: String(MAX_COORD)})));
+            return {heading: kindlabels.roomlabel, fields: fields, candelete: true, canduplicate: true};
+        }
+
         if (ref.kind === 'zone') {
             fields.push(textField(str.editorname, 'name', object.name));
             fields.push(...vectorFields(CENTRE, 'center', object.center, [0, 1.5, 0]));
@@ -995,6 +1015,16 @@ const start = (container, model, context, str) => {
             return false;
         }
         switch (type) {
+            case ROOMLABEL: {
+                if (!setLabelField(target, path, raw)) {
+                    return false;
+                }
+                if (path.startsWith('position.')) {
+                    // Keep it inside the room.
+                    report.clamped = keepInside(ROOMLABEL, target, boundsOf(scene));
+                }
+                return true;
+            }
             case 'number': {
                 const value = Number(raw);
                 if (raw === '' || !Number.isFinite(value)) {

@@ -39,6 +39,8 @@ export const COLLECTIONS = Object.freeze({
     interactable: 'interactables',
     // The room's role-play places as this activity has them (scene.roleplaces; the room's own until edited).
     roleplace: 'roleplaces',
+    // The room's labels that face the viewer (scene.labels, editor_roomlabels; not drawn one by one: editor_view).
+    roomlabel: 'labels',
 });
 
 /**
