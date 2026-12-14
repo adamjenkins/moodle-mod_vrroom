@@ -116,7 +116,7 @@
  */
 
 import {createUpperBody, createLowerBody, createTorso, newGait, stepGait, armSwing, walkLean, shoulderPoint,
-    armDrop, armReach, seatLift, bodyPoint, torsoFrame, bodyIdle, footStep, hipPoint, seatedKnee, LEG, neckRadius}
+    armDrop, armReach, seatLift, bodyPoint, torsoFrame, bodyIdle, footStep, hipPoint, seatedKnee, LEG, neckOuterRadius}
     from 'vrroomruntime_builtin/live/avatarbody-lazy';
 import * as HEAD from 'vrroomruntime_builtin/live/avatarhead-lazy';
 import * as FACE from 'vrroomruntime_builtin/live/avatarface-lazy';
@@ -3532,7 +3532,7 @@ export const createAvatar = (THREE, appearance, options) => {
         bt: (texture) => keep(built.textures, texture),
         hairCoversEars: hairCoversEars,
         torsoRadius: (y) => torsoRadiusAt(BODIES[bodyshape] || BODIES.capsule, y),
-        neckRadius: () => neckRadius((BODIES[bodyshape] || BODIES.capsule).radius),
+        neckRadius: () => neckOuterRadius((BODIES[bodyshape] || BODIES.capsule).radius),
         lastGeometry: (size, base, back) => lastGeometry(THREE, size, base, back),
         mixHex: mixHex, rgba: rgba, colours: COLOURS, haircolours: HAIR_COLOURS, skintones: SKIN_TONES,
         consts: Object.assign({HEAD_RADIUS: HEAD_RADIUS, HEAD_HALF: HEAD_HALF, EYE_X: EYE_X, EYE_Y: EYE_Y, NOSE_Y: NOSE_Y,

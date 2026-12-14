@@ -1118,8 +1118,36 @@ const layer = (kit, half, spec) => grid(kit, spec.cols || 28, spec.rows || 8, (a
     return [p[0], p[1], p[2], phi / TAU, (t + 1) / 2];
 });
 
-/** How far a collar keeps from the neck at least (m; neckBand()). */
-const COLLAR_CLEAR = 0.005;
+/**
+ * The radius of a ring round the neck (a collar's piping, a rolled hood, a scarf's roll: a torus squashed front to back)
+ * so that its inside clears the neck by COLLAR_CLEAR across: the radius it was made with unless that is too tight.
+ * Their insides were 1-12 mm into the neck at the back, or within 2 mm of it, where the two flicker at a distance (the
+ * depth buffer); ringSquash() keeps them clear front to back.
+ *
+ * @param {Object} kit The avatar's kit.
+ * @param {number} radius The radius it was made with (m).
+ * @param {number} tube Its tube's radius (m).
+ * @returns {number} The radius to make it with (m).
+ */
+const ringRadius = (kit, radius, tube) => Math.max(radius, kit.neckRadius ? kit.neckRadius() + COLLAR_CLEAR + tube : 0);
+
+/**
+ * How much to squash a ring round the neck front to back: as it was made, unless that brings its inside nearer the
+ * neck than COLLAR_CLEAR, when it is rounder (never wider: a wider ring stood out past its collar).
+ *
+ * @param {Object} kit The avatar's kit.
+ * @param {Object} ring Its THREE.TorusGeometry (its parameters: radius, tube).
+ * @param {number} squash The squash it was made with.
+ * @returns {number} The scale front to back.
+ */
+const ringSquash = (kit, ring, squash) => {
+    const inside = ring.parameters.radius - ring.parameters.tube;
+    const least = kit.neckRadius ? kit.neckRadius() + COLLAR_CLEAR : 0;
+    return Math.min(1, Math.max(squash, inside > 0 ? least / inside : squash));
+};
+
+/** How far a collar keeps from the neck at least (m; neckBand()): 3 mm and more are clear of depth-buffer flicker. */
+const COLLAR_CLEAR = 0.006;
 
 /**
  * A band round the neck (a stand collar, a turned-down collar, a scarf's roll): rings from the
@@ -1133,9 +1161,10 @@ const COLLAR_CLEAR = 0.005;
  */
 const neckBand = (kit, f, spec) => {
     const gap = spec.gap || 0;
-    // Never narrower than the neck and COLLAR_CLEAR, front to back too (the band is squashed in depth to 0.96 at its
-    // top): a collar tighter than the neck had the neck through it (the explorer's by 8 mm, the qipao's by 2).
-    const rtop = Math.max(spec.rtop, kit.neckRadius ? (kit.neckRadius() + COLLAR_CLEAR) / 0.96 : 0);
+    // Never nearer the neck than COLLAR_CLEAR, front to back too (the band is squashed in depth): a collar within 2 mm
+    // of the neck flickered with it at a distance (the depth buffer), and one tighter than the neck had it through.
+    const least = kit.neckRadius ? kit.neckRadius() + COLLAR_CLEAR : 0;
+    const rtop = Math.max(spec.rtop, least);
     return grid(kit, spec.cols || 24, spec.rows || 3, (a, b) => {
         const phi = Math.PI + gap + (TAU - 2 * gap) * a;
         // How near the front edge this column is (1 at the edge).
@@ -1145,7 +1174,7 @@ const neckBand = (kit, f, spec) => {
         const torso = kit.torsoRadius(y);
         const r = Math.max(rtop * (1 - b) + (torso + spec.off) * b, rtop, torso + spec.off * 0.6) +
             (spec.bulge || 0) * Math.sin(Math.PI * b);
-        return [r * Math.sin(phi), y, r * Math.cos(phi) * (0.86 + 0.1 * (1 - b))];
+        return [r * Math.sin(phi), y, Math.cos(phi) * Math.max(r * (0.86 + 0.1 * (1 - b)), Math.min(r, least))];
     });
 };
 
@@ -1803,12 +1832,10 @@ const lanyard = (kit, f, low, off = 0.008, width = 0.011, size = 1) => {
 const neckerchief = (kit, f, side = -1, size = 1) => {
     const THREE = kit.THREE;
     const tube = 0.014 * size;
-    // Round the neck with COLLAR_CLEAR inside the roll (squashed to 0.9 front to back, its inside cut into the neck by
-    // 8 mm at the back until 2026-12-15).
-    const inner = kit.neckRadius ? (kit.neckRadius() + COLLAR_CLEAR) / 0.9 : 0;
-    const roll = new THREE.TorusGeometry(Math.max(0.058 * f.thick + 0.012, inner + tube), tube, 6, 24);
+    // Its inside cut into the neck by 8 mm at the back until 2026-12-15 (ringRadius()).
+    const roll = new THREE.TorusGeometry(ringRadius(kit, 0.058 * f.thick + 0.012, tube), tube, 6, 24);
     roll.rotateX(Math.PI / 2);
-    roll.scale(1, 1, 0.9);
+    roll.scale(1, 1, ringSquash(kit, roll, 0.9));
     roll.translate(0, f.half * 0.95, 0);
     const x = side * 0.04;
     const knot = stick(kit, new THREE.SphereGeometry(0.019 * size, 8, 6), x, f.half * 0.9, 0.012 * size);
@@ -2299,8 +2326,9 @@ const MAKERS = {
             p.band(-0.9, -0.88, mix(gold, '#000000', 0.3));
             p.shade(0.08);
         });
-        w.part(base, ribbon(kit, overShoulder(kit, f, -f.radius * 0.6, 0.35, Math.PI - 0.35, 0.012), 0.1));
-        w.part(gold, [-1, 1].map((s) => ribbon(kit, overShoulder(kit, f, -f.radius * 0.6 + s * 0.048, 0.35, Math.PI - 0.35,
+        // Its inner edge clear of the neck (at -0.6 of the radius it lay 2 mm off it, where the two flicker).
+        w.part(base, ribbon(kit, overShoulder(kit, f, -f.radius * 0.66, 0.35, Math.PI - 0.35, 0.012), 0.1));
+        w.part(gold, [-1, 1].map((s) => ribbon(kit, overShoulder(kit, f, -f.radius * 0.66 + s * 0.048, 0.35, Math.PI - 0.35,
             0.014), 0.012)));
         const fabric = w.fabric(1, base, 0.5);
         return w.done({
@@ -2341,10 +2369,11 @@ const MAKERS = {
         });
         w.part(base, neckBand(kit, f, {top: 1.07, bottom: 0.95, rtop: 0.058 * f.thick + 0.01, off: 0.006, gap: 0.07, rows: 2,
             cols: 22}));
-        const edge = new kit.THREE.TorusGeometry(0.058 * f.thick + 0.011, 0.0035, 4, 28, TAU - 0.3);
+        const edge = new kit.THREE.TorusGeometry(ringRadius(kit, 0.058 * f.thick + 0.011, 0.0035),
+            0.0035, 4, 28, TAU - 0.3);
         edge.rotateX(Math.PI / 2);
         edge.rotateY(Math.PI / 2 - 0.15);
-        edge.scale(1, 1, 0.9);
+        edge.scale(1, 1, ringSquash(kit, edge, 0.9));
         edge.translate(0, f.half * 1.07, 0);
         w.part(gold, edge);
         w.add(w.metal(gold), buttons(kit, [0.84, 0.7, 0.56, 0.42].map((t) => [0, f.half * t]), 0.006));
@@ -2430,9 +2459,9 @@ const MAKERS = {
         });
         w.part(base, neckBand(kit, f, {top: 1.1, bottom: 0.95, rtop: 0.058 * f.thick + 0.008, off: 0.005, gap: 0.05, rows: 2,
             cols: 22}));
-        const pipe = new kit.THREE.TorusGeometry(0.058 * f.thick + 0.009, 0.003, 4, 28);
+        const pipe = new kit.THREE.TorusGeometry(ringRadius(kit, 0.058 * f.thick + 0.009, 0.003), 0.003, 4, 28);
         pipe.rotateX(Math.PI / 2);
-        pipe.scale(1, 1, 0.9);
+        pipe.scale(1, 1, ringSquash(kit, pipe, 0.9));
         pipe.translate(0, f.half * 1.1, 0);
         w.part(trim, [pipe, ...closure.slice(1).map(([u, t]) => {
             const g = new kit.THREE.TorusGeometry(0.008, 0.003, 4, 8);
@@ -2481,9 +2510,9 @@ const MAKERS = {
         w.part('#3b6fb6', [-1, 1].map((s) => cord(kit, [castOut(kit, [s * 0.085, f.half * 0.16, 0], [0, 0, -1], 0.03),
             castOut(kit, [s * 0.13, f.half * 0.02, 0], [0, 0, -1], 0.03), castOut(kit, [s * 0.12, -f.half * 0.2, 0], [0, 0, -1],
                 0.012)], 0.009, 10)));
-        const ring = new kit.THREE.TorusGeometry(0.062 * f.thick + 0.022, 0.016, 8, 28);
+        const ring = new kit.THREE.TorusGeometry(ringRadius(kit, 0.062 * f.thick + 0.022, 0.016), 0.016, 8, 28);
         ring.rotateX(Math.PI / 2);
-        ring.scale(1, 1, 0.92);
+        ring.scale(1, 1, ringSquash(kit, ring, 0.92));
         ring.translate(0, f.half * 0.98, 0);
         const metal = w.metal('#aeb4bb', 0.8, 0.3);
         w.add(metal, ring);
@@ -2754,8 +2783,9 @@ const MAKERS = {
             p.shade(0.14);
         });
         // The hood lying on the back: a pillow on the upper back and a roll round the neck.
-        w.part(mix(top, '#000000', 0.08), layer(kit, f.half, {from: -0.95, to: 0.95, t0: 0.3, t1: 0.98, cols: 14, rows: 10,
-            off: (t, phi) => 0.006 + 0.05 * Math.pow(Math.sin(Math.PI * (t - 0.3) / 0.68), 0.7) *
+        // Its top under the roll, clear of the neck (at 0.98 it came within 2 mm of it).
+        w.part(mix(top, '#000000', 0.08), layer(kit, f.half, {from: -0.95, to: 0.95, t0: 0.3, t1: 0.95, cols: 14, rows: 10,
+            off: (t, phi) => 0.006 + 0.05 * Math.pow(Math.sin(Math.PI * (t - 0.3) / 0.65), 0.7) *
                 Math.cos(phi / 0.95 * Math.PI / 2)}));
         w.part(rib, neckBand(kit, f, {top: 1.03, bottom: 0.84, rtop: 0.06 * f.thick + 0.016, off: 0.026, gap: 0.32,
             bulge: 0.02, rows: 4, cols: 24}));
@@ -2819,9 +2849,9 @@ const MAKERS = {
             p.shade(0.12);
         });
         w.part(mix(wool, '#000000', 0.1), lapelPair(kit, f, 0.45, 0.62, 0.016));
-        const roll = new kit.THREE.TorusGeometry(0.058 * f.thick + 0.024, 0.026, 8, 24);
+        const roll = new kit.THREE.TorusGeometry(ringRadius(kit, 0.058 * f.thick + 0.024, 0.026), 0.026, 8, 24);
         roll.rotateX(Math.PI / 2);
-        roll.scale(1, 1, 0.88);
+        roll.scale(1, 1, ringSquash(kit, roll, 0.88));
         roll.translate(0, f.half * 0.93, 0);
         w.part(scarf, roll);
         // Two ends hanging down the front, striped.
@@ -3177,9 +3207,9 @@ const MAKERS = {
         });
         w.part(blue, neckBand(kit, f, {top: 1.06, bottom: 0.94, rtop: 0.058 * f.thick + 0.01, off: 0.006, gap: 0.12, rows: 2,
             cols: 22}));
-        const pipe = new kit.THREE.TorusGeometry(0.058 * f.thick + 0.011, 0.0035, 4, 28);
+        const pipe = new kit.THREE.TorusGeometry(ringRadius(kit, 0.058 * f.thick + 0.011, 0.0035), 0.0035, 4, 28);
         pipe.rotateX(Math.PI / 2);
-        pipe.scale(1, 1, 0.9);
+        pipe.scale(1, 1, ringSquash(kit, pipe, 0.9));
         pipe.translate(0, f.half * 1.06, 0);
         w.part('#ffffff', [pipe, ...[0.72, 0.5, 0.28, 0.06, -0.16].map((t) => {
             const y = f.half * t;
@@ -3717,9 +3747,9 @@ const MAKERS = {
             return cord(kit, points, 0.0035, 12);
         }), ...buttons(kit, rows.flatMap((t) => [[-0.07, f.half * t], [0.07, f.half * t]]), 0.009),
         ...shoulderBoards(kit, f, 0.01)]);
-        const top = new kit.THREE.TorusGeometry(0.058 * f.thick + 0.012, 0.004, 4, 28);
+        const top = new kit.THREE.TorusGeometry(ringRadius(kit, 0.058 * f.thick + 0.012, 0.004), 0.004, 4, 28);
         top.rotateX(Math.PI / 2);
-        top.scale(1, 1, 0.9);
+        top.scale(1, 1, ringSquash(kit, top, 0.9));
         top.translate(0, f.half * 1.07, 0);
         w.add(gold, top);
         return w.done({

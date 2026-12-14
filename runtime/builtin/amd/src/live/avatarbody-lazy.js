@@ -200,7 +200,7 @@ const KNEE_UP = 2.5;
  *   underside of the head, not like a wall facing the light (it read paler than the face).
  */
 const NECK = Object.freeze({radius: 0.056, overlap: 0.03, depth: 0.55, behind: 0.06, follow: 0.5, thinnest: 0.92,
-    aside: 0.03, inside: 0.2, rise: 0.5, enter: 0.3, stem: 0.055, stemshare: 0.6,
+    aside: 0.03, inside: 0.2, rise: 0.5, enter: 0.3, stem: 0.072, stemshare: 0.6,
     flare: [[0, 1.24], [0.01, 1.17], [0.022, 1.08], [0.034, 1.02], [0.046, 1.0]],
     sides: 18, rings: [0, 0.08, 0.16, 0.25, 0.35, 0.45, 0.55, 0.66, 0.78, 0.9, 1], shade: [0.35, 0.95]});
 
@@ -219,6 +219,15 @@ export const neckThickness = (radius) => Math.max(NECK.thinnest, limbThickness(r
  * @returns {number}
  */
 export const neckRadius = (radius) => NECK.radius * neckThickness(radius);
+
+/**
+ * The neck's widest radius where it shows, where it leaves the top of the body (its flare there): what a collar keeps
+ * clear of (avatarwardrobe neckBand(), through the kit's neckRadius()).
+ *
+ * @param {number} radius The body's radius (m).
+ * @returns {number}
+ */
+export const neckOuterRadius = (radius) => neckRadius(radius) * neckFlare(NECK.overlap);
 
 /**
  * The neck's radius at a distance up from its foot (in neck radii).

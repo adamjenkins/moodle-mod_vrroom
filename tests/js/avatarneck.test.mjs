@@ -14,7 +14,7 @@
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 /**
- * The neck stays inside the collar (owner, 2026-12-15: the tailcoat seated on a bench, "the neck fading in and out of
+ * The neck stays inside the collar, 3 mm off it (owner, 2026-12-15: the tailcoat seated on a bench, "the neck fading in and out of
  * the collar").
  *
  * Run from the repository root:
@@ -95,13 +95,17 @@ const pointsIn = (mesh, frame) => {
 
 const BINS = 36;
 
+/** The least gap between the neck and the collar (m): nearer, the two flicker at a distance (the depth buffer). */
+const GAP = 0.003;
+
 /**
- * How far the neck is outside the collar now (m, the most; below 0 inside it all round), in the torso's frame: the
+ * How far the neck is outside the collar now (m, the most; below 0 inside it all round) and the least gap between them
+ * (m, out's opposite at the nearest point), in the torso's frame: the
  * collar is the costume's ring at its top (3.5 cm deep), in 36 sectors round the neck; only the neck above the top of
  * the body counts (below it the neck flares into the shoulders, under the cloth).
  *
  * @param {Object} a The avatar.
- * @returns {?{out: number, at: number[]}} Null without a costume.
+ * @returns {?{out: number, at: number[], gap: number, gapat: number[]}} Null without a costume.
  */
 const outside = (a) => {
     const costumes = [];
@@ -126,6 +130,8 @@ const outside = (a) => {
     band.forEach((p) => bins[sector(p)].push([p[1], Math.hypot(p[0], p[2])]));
     let out = -Infinity;
     let at = null;
+    let gap = Infinity;
+    let gapat = null;
     for (const p of pointsIn(neck, torso)) {
         const list = bins[sector(p)];
         if (p[1] < Math.max(low, bodytop) || p[1] > top || !list.length) {
@@ -134,12 +140,16 @@ const outside = (a) => {
         // The collar's radius at this height: the innermost of the three collar points nearest in height.
         const near = list.map((c) => [Math.abs(c[0] - p[1]), c[1]]).sort((x, y) => x[0] - y[0]).slice(0, 3);
         const e = Math.hypot(p[0], p[2]) - Math.min(...near.map((c) => c[1]));
+        if (-e < gap) {
+            gap = -e;
+            gapat = [sector(p) * 360 / BINS - 180, +(p[1] - top).toFixed(3)];
+        }
         if (e > out) {
             out = e;
             at = [sector(p) * 360 / BINS - 180, p[1] - top];
         }
     }
-    return {out: out, at: at};
+    return {out: out, at: at, gap: gap, gapat: gapat};
 };
 
 test('the tailcoat seated back on a bench reading its watch: the trunk stays under the head, the neck in the collar', () => {
@@ -149,7 +159,7 @@ test('the tailcoat seated back on a bench reading its watch: the trunk stays und
     // at most otherwise, in 16 seeds of a minute).
     let far = 0;
     let when = 0;
-    let worst = {out: -Infinity};
+    let worst = {gap: Infinity};
     play({outfit: 'tailcoat', hat: 'tophat'}, 'neck-n', {...SEAT, way: 'back'}, 14, (a, t) => {
         const torso = a.group.getObjectByName('torso');
         const head = a.group.getObjectByName('head').getWorldPosition(new THREE.Vector3())
@@ -160,28 +170,32 @@ test('the tailcoat seated back on a bench reading its watch: the trunk stays und
             when = t;
         }
         const o = outside(a);
-        if (o && o.out > worst.out) {
+        if (o && o.gap < worst.gap) {
             worst = {...o, t: t};
         }
     });
     assert.ok(far < 0.06, `the head ${(far * 100).toFixed(1)} cm off the trunk's axis at ${when.toFixed(1)} s`);
-    assert.ok(worst.out <= 0.002, `the neck ${(worst.out * 1000).toFixed(1)} mm outside the collar at ${worst.t} s ` +
-        `(${JSON.stringify(worst.at)})`);
+    assert.ok(worst.gap >= GAP, `the neck ${(worst.gap * 1000).toFixed(1)} mm inside the collar at ${worst.t} s ` +
+        `(${JSON.stringify(worst.gapat)})`);
 });
 
-test('every costume\'s collar goes round the neck in every way of sitting: never more than 2 mm of neck outside it', () => {
+test('every costume\'s collar keeps 3 mm off the neck in every way of sitting, through a watch or phone check', () => {
     const bad = [];
     const ways = [undefined, ...MOTION.SEAT_POSTURES.map((p) => p.name)];
     for (const outfit of WARD.COSTUMES) {
-        let worst = {out: -Infinity};
-        ways.forEach((way) => play({outfit: outfit}, 'neck-b', {...SEAT, way: way}, 5, (a, t) => {
-            const o = outside(a);
-            if (o && o.out > worst.out) {
-                worst = {...o, t: t, way: way || 'default'};
-            }
-        }));
-        if (worst.out > 0.002) {
-            bad.push(`${outfit} ${(worst.out * 1000).toFixed(1)} mm sitting ${worst.way} at ${JSON.stringify(worst.at)}`);
+        let worst = {gap: Infinity};
+        ways.forEach((way) => {
+            // Seed neck-n's watch or phone check comes at 8-11 s from a fresh clock.
+            clock = 1000;
+            play({outfit: outfit}, 'neck-n', {...SEAT, way: way}, 12, (a, t) => {
+                const o = outside(a);
+                if (o && o.gap < worst.gap) {
+                    worst = {...o, t: t, way: way || 'default'};
+                }
+            });
+        });
+        if (worst.gap < GAP) {
+            bad.push(`${outfit} ${(worst.gap * 1000).toFixed(1)} mm sitting ${worst.way} at ${JSON.stringify(worst.gapat)}`);
         }
     }
     assert.deepEqual(bad, []);
