@@ -129,7 +129,10 @@ export const createSelfView = (THREE, env) => {
     let lent = false;
     // The follow view is chosen (the preference: 0 off, 1 over the right shoulder, 2 over the left), over which shoulder
     // (1 right, -1 left), and whether it draws the room now (standing, the avatar ready).
-    const chosen = FOLLOW_CHOICES.includes(Number(env.follow)) ? Number(env.follow) : (env.follow === true ? 1 : 0);
+    let chosen = env.follow === true ? 1 : 0;
+    if (FOLLOW_CHOICES.includes(Number(env.follow))) {
+        chosen = Number(env.follow);
+    }
     let follow = chosen > 0;
     let shoulder = chosen === 2 ? -1 : 1;
     let following = false;
@@ -412,7 +415,12 @@ export const createSelfView = (THREE, env) => {
      *
      * @returns {number} 0, 1 or 2 (FOLLOW_CHOICES)
      */
-    const choice = () => (!follow ? 0 : (shoulder < 0 ? 2 : 1));
+    const choice = () => {
+        if (!follow) {
+            return 0;
+        }
+        return shoulder < 0 ? 2 : 1;
+    };
 
     /**
      * Whether the follow view should draw the room now: chosen, standing (not seated, not lent to a cut scene, no dance
@@ -421,6 +429,44 @@ export const createSelfView = (THREE, env) => {
      * @returns {boolean}
      */
     const followWanted = () => follow && !seated && !lent && !env.isXr() && !(dance && dance.opened) && !on;
+
+    /**
+     * Where the follow camera should be: over the chosen shoulder (the look's right, yaw θ: (cos θ, 0, −sin θ), or its
+     * left); a wall on that side (a pillar beside the visitor) tries the other shoulder, then straight behind, before
+     * it brings the camera in. Flying through walls it stays over the chosen shoulder (the walls fade instead).
+     *
+     * @param {Object} head THREE.Vector3 the own avatar's head.
+     * @param {Object} ahead THREE.Vector3 the look (unit).
+     * @param {number} yaw The look's yaw (radians).
+     * @param {boolean} ghost Flying through walls.
+     * @returns {Object} {aside (THREE.Vector3), way (unit, from the head), length (m, a full step), reach (m, what the
+     *     walls leave), hits (what is in the way)}
+     */
+    const followPlace = (head, ahead, yaw, ghost) => {
+        const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+        const own = avatar.group;
+        const mine = (h) => !isIn(h.object, own);
+        let best = null;
+        for (const side of ghost ? [shoulder] : [shoulder, -shoulder, 0]) {
+            const aside = right.clone().multiplyScalar(FOLLOW.side * side);
+            const want = head.clone().addScaledVector(ahead, -FOLLOW.back).add(aside);
+            want.y += FOLLOW.rise;
+            const way = want.clone().sub(head);
+            const length = way.length();
+            way.normalize();
+            raycaster.set(head, way);
+            raycaster.far = length + MARGIN;
+            const hits = raycaster.intersectObjects(env.obstacles(), true).filter(mine);
+            const reach = ghost || !hits.length ? length : Math.max(FOLLOW.least, Math.min(length, hits[0].distance - MARGIN));
+            if (!best || reach > best.reach + 0.05) {
+                best = {aside, way, length, reach, hits};
+            }
+            if (reach >= length * FOLLOW.clear) {
+                break;
+            }
+        }
+        return best;
+    };
 
     /**
      * Place the own avatar where the visitor stands, walks or flies, looking where they look, and the follow camera a
@@ -451,45 +497,11 @@ export const createSelfView = (THREE, env) => {
         // Yaw θ looks toward (−sin θ, −cos θ): the camera behind that, above the head, looking past it.
         const head = new THREE.Vector3(feet[0], feet[1] + STANDING_EYE, feet[2]);
         const ahead = new THREE.Vector3(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
-        // Over the chosen shoulder: the look's right (yaw θ: (cos θ, 0, −sin θ)) or its left. A wall on that side (a
-        // pillar beside the visitor) tries the other shoulder, then straight behind, before it brings the camera in.
-        const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
         const ghost = typeof env.movement === 'function' && env.movement() === 'noclip';
-        let best = null;
-        for (const side of ghost ? [shoulder] : [shoulder, -shoulder, 0]) {
-            const aside = right.clone().multiplyScalar(FOLLOW.side * side);
-            const want = head.clone().addScaledVector(ahead, -FOLLOW.back).add(aside);
-            want.y += FOLLOW.rise;
-            const way = want.clone().sub(head);
-            const length = way.length();
-            way.normalize();
-            raycaster.set(head, way);
-            raycaster.far = length + MARGIN;
-            const hits = raycaster.intersectObjects(env.obstacles(), true).filter((h) => !isIn(h.object, avatar.group));
-            const reach = ghost || !hits.length ? length : Math.max(FOLLOW.least, Math.min(length, hits[0].distance - MARGIN));
-            if (!best || reach > best.reach + 0.05) {
-                best = {aside, way, length, reach, hits};
-            }
-            if (reach >= length * FOLLOW.clear) {
-                break;
-            }
-        }
+        const best = followPlace(head, ahead, yaw, ghost);
         const {aside, way, length, reach} = best;
         fadeWalls(ghost ? best.hits.filter((h) => h.distance <= length) : []);
-        const target = head.clone().addScaledVector(way, reach);
-        const reduced = typeof env.reduced === 'function' && !!env.reduced();
-        const dt = followms ? Math.max(0, (nowms - followms) / 1000) : 0;
-        followms = nowms;
-        if (!followat || reduced || !dt) {
-            followat = target.clone();
-        } else {
-            followat.lerp(target, 1 - Math.exp(-dt / FOLLOW.ease));
-        }
-        // Never further out than a wall lets it (easing out must not take it through one).
-        const out = followat.clone().sub(head);
-        if (reach < length && out.length() > reach) {
-            followat.copy(head).addScaledVector(out.normalize(), reach);
-        }
+        easeFollow(head, head.clone().addScaledVector(way, reach), reach < length ? reach : Infinity, nowms);
         avatar.group.visible = followat.distanceTo(head) >= FOLLOW.hide;
         view.position.copy(followat);
         view.aspect = env.camera.aspect;
@@ -499,6 +511,60 @@ export const createSelfView = (THREE, env) => {
         towards.y += FOLLOW.lift;
         view.lookAt(towards);
         view.updateMatrixWorld(true);
+    };
+
+    /**
+     * Move the follow camera towards where it should be: eased (FOLLOW.ease), at once with reduced motion, and never
+     * further out from the head than a wall lets it (easing out must not take it through one).
+     *
+     * @param {Object} head THREE.Vector3
+     * @param {Object} target THREE.Vector3 where it should be.
+     * @param {number} reach How far out a wall lets it (m; Infinity: no wall).
+     * @param {number} nowms Milliseconds.
+     */
+    const easeFollow = (head, target, reach, nowms) => {
+        const reduced = typeof env.reduced === 'function' && !!env.reduced();
+        const dt = followms ? Math.max(0, (nowms - followms) / 1000) : 0;
+        followms = nowms;
+        if (!followat || reduced || !dt) {
+            followat = target.clone();
+        } else {
+            followat.lerp(target, 1 - Math.exp(-dt / FOLLOW.ease));
+        }
+        const out = followat.clone().sub(head);
+        if (out.length() > reach) {
+            followat.copy(head).addScaledVector(out.normalize(), reach);
+        }
+    };
+
+    /**
+     * The follow view's part of update(): draw from behind the own avatar if the follow view is wanted now.
+     *
+     * @param {number} nowms Milliseconds.
+     * @returns {boolean} Whether the follow view took the frame.
+     */
+    const updateFollow = (nowms) => {
+        if (on || !followWanted()) {
+            return false;
+        }
+        const stand = env.standing();
+        if (!stand || !avatar) {
+            leaveFollow();
+            if (stand && !loading) {
+                unseat();
+                ensureAvatar().catch((e) => Log.debug(e));
+            }
+            return true;
+        }
+        placeFollow(stand, nowms);
+        if (!following) {
+            following = true;
+            if (typeof avatar.setLabelShown === 'function') {
+                avatar.setLabelShown(false);
+            }
+            setButton();
+        }
+        return true;
     };
 
     /**
@@ -786,24 +852,7 @@ export const createSelfView = (THREE, env) => {
             if (dance && Date.now() >= dance.ends) {
                 endDance();
             }
-            if (!on && followWanted()) {
-                const stand = env.standing();
-                if (!stand || !avatar) {
-                    leaveFollow();
-                    if (stand && !loading) {
-                        unseat();
-                        ensureAvatar().catch((e) => Log.debug(e));
-                    }
-                    return;
-                }
-                placeFollow(stand, nowms);
-                if (!following) {
-                    following = true;
-                    if (typeof avatar.setLabelShown === 'function') {
-                        avatar.setLabelShown(false);
-                    }
-                    setButton();
-                }
+            if (updateFollow(nowms)) {
                 return;
             }
             leaveFollow();
