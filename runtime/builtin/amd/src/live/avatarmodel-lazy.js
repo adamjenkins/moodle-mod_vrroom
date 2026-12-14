@@ -1770,10 +1770,12 @@ const GESTURE_CODES = Object.freeze({open: 0, point: 1, grip: 2, pinch: 3});
 const FINGER_LIFE = Object.freeze({rest: 0.06, perspeed: 0.14, most: 0.32, top: 3, ease: 0.15, spread: 0.85});
 
 /**
- * How far a wrist may bend in a pose made here (a move, a gesture, a fidget, holding; never a tracked hand): towards the
- * palm or the back of the hand, and sideways (radians).
+ * How far a wrist may bend in a pose made here (a move, a gesture, a fidget, holding; never a tracked hand), radians:
+ * towards the palm (flex), towards the back of the hand (extend: less, as a wrist does; it was 70° both ways until
+ * 2026-12-15, and the dances sat at 70° back; not under 65°, where a seated hand rests on the lap at about 63°, so the
+ * limit never moves a resting hand) and sideways.
  */
-const WRIST_LIMIT = Object.freeze({flex: 70 * Math.PI / 180, side: 30 * Math.PI / 180});
+const WRIST_LIMIT = Object.freeze({flex: 75 * Math.PI / 180, extend: 65 * Math.PI / 180, side: 30 * Math.PI / 180});
 
 /** Size of the styled hands relative to life size (a little over: they are seen across a room, but arms reach them). */
 const HAND_SCALE = 1.0;
@@ -2113,12 +2115,13 @@ const makePhone = (THREE, geometries, materials) => {
 /**
  * The pocket watch the phone fidget takes out in a tailcoat (MOTION watchCheck()), m: a round brass case with a pale
  * dial, lying in the palm with its dial away from it (-Y) and its bow towards the wrist (+Z), where the chain hangs from;
+ * at: its middle, the case's back on the middle of the cupped palm (2.5 cm out beyond the fingers until 2026-12-15);
  * a chain from the bow to the waistcoat's middle (chain: its radius, and how long it is, for its sag).
  */
 /** The outfit (WARDROBE) with which the phone fidget takes out a pocket watch: the owner's "coat tails costume". */
 const WATCH_OUTFIT = 'tailcoat';
 
-const WATCH = Object.freeze({radius: 0.021, depth: 0.008, dial: 0.0175, at: [0, -0.04, -0.035], bow: 0.0045,
+export const WATCH = Object.freeze({radius: 0.021, depth: 0.008, dial: 0.0175, at: [0, -0.016, 0.008], bow: 0.0045,
     chain: {radius: 0.0016, length: 0.34, points: 14, sides: 6, anchor: [-0.015, -0.03]}});
 
 /**
@@ -5309,7 +5312,10 @@ export const createAvatar = (THREE, appearance, options) => {
 
     /**
      * Turn handturn for a target with facing: the fingers along the given direction (body frame), the back of the hand
-     * up (holding), then turned over about the fingers by target.palm (radians: the palm up to the face, a phone in it).
+     * up (holding), then turned over about the fingers by target.palm (radians: the palm up to the face, a phone in it),
+     * the way a forearm turns a palm up (supination: the thumb rises and goes outwards). It turned the other way until
+     * 2026-12-15, through the thumb pointing down, so a watch on its way out of the pocket was held in a palm-down fist
+     * facing away (owner: "the hand is twisting in the wrong direction").
      *
      * @param {Object} hand Hand entry.
      * @param {Object} target {facing, palm}
@@ -5318,7 +5324,7 @@ export const createAvatar = (THREE, appearance, options) => {
         const f = target.facing;
         handturn.copy(yawturn).multiply(holdturn.setFromUnitVectors(minusz, holdfacing.set(f[0], f[1], f[2])));
         if (target.palm) {
-            handturn.multiply(holdturn.setFromAxisAngle(zaxis, (hand.side === 1 ? 1 : -1) * target.palm));
+            handturn.multiply(holdturn.setFromAxisAngle(zaxis, (hand.side === 1 ? -1 : 1) * target.palm));
         }
     }
 
@@ -5326,7 +5332,7 @@ export const createAvatar = (THREE, appearance, options) => {
      * Blend a hand (placed at rest or by an earlier target) towards a frame's hand.
      *
      * @param {Object} hand Hand entry.
-     * @param {Object} target {wrist, up, roll, twist, point, grip, pole} in the body's frame.
+     * @param {Object} target {wrist, up, roll, twist, point, grip, cup (0..1: fingers part-curled), pole} in the body's frame.
      * @param {number} weight 0..1
      * @param {Object} result {code, amount} the hand's shape (changed).
      * @param {number} arc How far (0..1) the way there bows forwards and out (a hand going from the lap to the head
@@ -5388,12 +5394,26 @@ export const createAvatar = (THREE, appearance, options) => {
             // the end of every gesture, move and fidget), from where it points now.
             armpoles[hand.side] = blendPole(armpoles[hand.side] || restPole(hand.side), target.pole, weight);
         }
+        targetShape(target, weight, result);
+    }
+
+    /**
+     * A frame hand's shape (reachHand()): pointing, a fist (any grip), or cupped (a pocket watch lying in the palm: the
+     * fingers curled part of the way round, the way a resting hand's are).
+     *
+     * @param {Object} target {point, grip, cup}
+     * @param {number} weight 0..1
+     * @param {Object} result {code, amount, rest} the hand's shape (changed).
+     */
+    function targetShape(target, weight, result) {
         if (target.point) {
             result.code = GESTURE_CODES.point;
             result.amount = target.point * weight;
         } else if (target.grip) {
             result.code = GESTURE_CODES.grip;
             result.amount = target.grip * weight;
+        } else if (target.cup) {
+            result.rest = {curl: Math.max(target.cup * weight, (result.rest && result.rest.curl) || 0), spread: 0};
         }
     }
 
@@ -6621,7 +6641,7 @@ export const createAvatar = (THREE, appearance, options) => {
         }
         const flex = Math.atan2(up, ahead);
         const side = Math.atan2(limitfore.x, ahead);
-        const bentflex = Math.max(-WRIST_LIMIT.flex, Math.min(WRIST_LIMIT.flex, flex));
+        const bentflex = Math.max(-WRIST_LIMIT.extend, Math.min(WRIST_LIMIT.flex, flex));
         const bentside = Math.max(-WRIST_LIMIT.side, Math.min(WRIST_LIMIT.side, side));
         hand.wristfold = bentflex === flex ? 0 : Math.sign(bentflex);
         if (bentflex === flex && bentside === side) {

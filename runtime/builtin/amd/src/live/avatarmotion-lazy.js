@@ -2289,6 +2289,12 @@ export const seatSettleAt = (seed, now) => {
 const WATCH_VIEW = Object.freeze({x: 0.06, below: 0.42, ahead: 0.1});
 
 /**
+ * How far the fingers curl round the pocket watch lying in the palm (0 open, 1 as far as the grip's fist): cupped under
+ * the case, not a fist round it (a grip held it outside the fingers until 2026-12-15).
+ */
+const WATCH_CUP = 0.55;
+
+/**
  * The phone fidget in a tailcoat (body.prop 'watch'): the right hand to the waistcoat pocket at the waist, a pocket
  * watch out (frame.watch), held up in the palm at chest height, the head bowed to read it, a shorter look than the
  * phone's (no scrolling: one small tilt of the hand to the light), and back to the pocket; at rest for the end of the
@@ -2311,7 +2317,7 @@ const watchCheck = (frame, t, end, b) => {
     const tip = up * bump(t, 2.1, 2.9);
     // The fingers into the pocket, then the palm up under the watch, turned a little towards the face.
     const facing = [-0.25 * up, -0.6 + 0.85 * up + 0.08 * tip, -0.8 + 0.1 * up];
-    frame.hands[1] = reachTo(1, wrist, [1, -0.6, 0.5 - 0.3 * up], {facing: facing, palm: 2.6 * up, grip: 0.3});
+    frame.hands[1] = reachTo(1, wrist, [1, -0.6, 0.5 - 0.3 * up], {facing: facing, palm: 2.6 * up, cup: WATCH_CUP});
     frame.head.pitch = -0.1 * ramp(t, 0.2, 0.7) * (1 - up) - (0.5 + 0.4 * back) * up;
     frame.head.yaw = 0.04 * up;
     frame.lean = (0.04 + 0.7 * back) * up;
