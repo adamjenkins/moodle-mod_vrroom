@@ -369,6 +369,7 @@ class Session {
             requireddone: requireddone,
             allrequiredcompleted: requiredtotal > 0 && requireddone === requiredtotal,
             finished: !!local.finished || !!(server && server.finished),
+            ended: !!local.ended || !!(server && server.ended),
             hidden: new Set(hidden),
         };
     }

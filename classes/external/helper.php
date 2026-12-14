@@ -46,6 +46,12 @@ final class helper {
             'earnedpoints' => new external_value(PARAM_FLOAT, 'Points earned'),
             'maxpoints' => new external_value(PARAM_FLOAT, 'Points available'),
             'finished' => new external_value(PARAM_BOOL, 'Whether a finish rule fired'),
+            'ended' => new external_value(
+                PARAM_BOOL,
+                'Whether an end_attempt rule ended the attempt as complete',
+                VALUE_DEFAULT,
+                false
+            ),
             'allrequiredcompleted' => new external_value(PARAM_BOOL, 'Whether every required objective is completed'),
             'objectives' => new external_multiple_structure(
                 new external_single_structure([

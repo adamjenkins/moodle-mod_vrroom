@@ -61,7 +61,7 @@ final class graph_validator {
 
     /** @var string[] Rule action kinds. */
     public const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add',
-        'meter_set', 'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound'];
+        'meter_set', 'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound', 'end_attempt'];
 
     /** @var int Most meters in a graph. */
     public const MAX_METERS = 8;
@@ -768,6 +768,10 @@ final class graph_validator {
             case 'say':
                 if (array_key_exists('character', $action) && !self::is_id($action['character'])) {
                     $errors[] = "{$where}.character is not a valid id";
+                }
+                // An announcement from a named spot of the room (an airport's "pa"): a banner, read once, and a chime there.
+                if (array_key_exists('from', $action) && !self::is_id($action['from'])) {
+                    $errors[] = "{$where}.from is not the name of a spot";
                 }
                 $text = $action['text'] ?? null;
                 if (!is_string($text) || trim($text) === '' || mb_strlen($text, 'UTF-8') > self::MAX_SAY) {

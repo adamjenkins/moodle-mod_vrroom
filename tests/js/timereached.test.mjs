@@ -123,3 +123,21 @@ test('the session gives the evaluator the scene\'s clock and writes its times in
     assert.deepEqual(session.clockTimes(), {});
     assert.deepEqual(says(session.local), []);
 });
+
+test('end_attempt ends the attempt as complete: nothing after it counts, and the deadline then fails nothing', () => {
+    const graph = JSON.parse(JSON.stringify(GRAPH));
+    graph.rules.push({id: 'boarded', on: {on: 'objective_completed', objective: 'board'},
+        actions: [{do: 'end_attempt'}, {do: 'fail_attempt', reason: 'In the same rule'}]});
+    assert.deepEqual(validate(graph), []);
+    const times = {boarding: 480, departure: 720};
+    const events = [{verb: 'entered', type: 'zone', id: 'boarding', t: 500}, {verb: 'entered', type: 'zone', id: 'cafe', t: 600}];
+    for (const now of [undefined, 721, 5000]) {
+        const result = evaluate(graph, events, {times: times, now: now});
+        assert.equal(result.ended, true);
+        assert.equal(result.failed, null);
+        assert.deepEqual(result.eventStatus || result.eventstatus, ['applied', 'ignored']);
+    }
+    const without = evaluate(GRAPH, events, {times: times, now: 721});
+    assert.equal(without.ended, false);
+    assert.equal(without.failed, 'You missed your flight');
+});

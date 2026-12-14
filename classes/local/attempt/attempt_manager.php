@@ -528,6 +528,7 @@ final class attempt_manager {
             'earnedpoints' => (float)$result->earnedpoints,
             'maxpoints' => (float)$result->maxpoints,
             'finished' => (bool)$result->finished,
+            'ended' => (bool)$result->ended,
             'allrequiredcompleted' => (bool)$result->allrequiredcompleted,
             'objectives' => $objectives,
             'hidden' => array_values(array_map('strval', $result->hidden)),

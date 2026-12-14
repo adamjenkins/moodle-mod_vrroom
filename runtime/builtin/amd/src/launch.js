@@ -109,6 +109,19 @@ const clockText = (seconds) => {
 /**
  * Drives one VR room root element.
  */
+/**
+ * Whether a session change ends the attempt by itself: an end_attempt rule ran (any template, either view), or the
+ * escape room's finish rule fired in the 3D room. A finish rule elsewhere (a gallery's "all required done") only
+ * opens Finish.
+ *
+ * @param {string} template The activity's template.
+ * @param {string} mode The view shown: 3d or list.
+ * @param {Object} message A change message: {state, previous}.
+ * @returns {boolean}
+ */
+export const attemptEndsNow = (template, mode, message) => (!!message.state.ended && !message.previous.ended) ||
+    (template === 'escape' && mode === '3d' && !!message.state.finished && !message.previous.finished);
+
 class Controller {
     /**
      * Constructor.
@@ -862,29 +875,31 @@ class Controller {
     }
 
     /**
-     * Whether a session change is the escape room's way out: its finish rule fired in the 3D room.
+     * Whether a session change ends the attempt (attemptEndsNow).
      *
      * @param {Object} message A change message.
      * @returns {boolean}
      */
     isEscapeOut(message) {
-        return this.config.template === 'escape' && this.mode === '3d' && !this.finished && !this.finishing &&
-            !!message.state.finished && !message.previous.finished;
+        return !this.finished && !this.finishing && attemptEndsNow(this.config.template, this.mode, message);
     }
 
     /**
-     * The escape room's exit was used: the door opens and the light comes up, then the attempt
-     * finishes by itself and the finish card shows.
+     * A finish rule fired: in the escape room's 3D view the door opens and the light comes up first; then the
+     * attempt finishes by itself and the finish card shows (the list view goes to the finish page).
      *
      * @param {Object[]} completed The objectives just completed (the exit door's).
      * @returns {Promise}
      */
     escapeOut(completed) {
         this.finishing = true;
-        this.escaped = true;
         const pending = new Pending('vrroomruntime_builtin/launch:escape');
         const view = this.view;
-        const opening = view && typeof view.celebrate === 'function' ? view.celebrate(completed) : Promise.resolve();
+        // The escape room's door opens and the light comes up first; elsewhere the attempt just finishes.
+        const escape = this.config.template === 'escape' && this.mode === '3d';
+        this.escaped = escape;
+        const opening = escape && view && typeof view.celebrate === 'function' ? view.celebrate(completed)
+            : Promise.resolve();
         return Promise.resolve(opening).then(() => this.finish()).catch((error) => {
             if (this.session) {
                 this.session.reportError(error);

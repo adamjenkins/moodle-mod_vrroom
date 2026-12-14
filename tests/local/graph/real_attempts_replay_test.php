@@ -86,7 +86,7 @@ final class real_attempts_replay_test extends \basic_testcase {
 
     /**
      * A synthetic complete attempt (every task done, questions wrong and right, hints, house rules struck, cleared and
-     * reset) gives the whole result it gave before the mechanics, with no meters and no fail added.
+     * reset) gives the whole result it gave before the mechanics, with no meters, no fail and no end_attempt added.
      *
      * @param array $attempt the synthetic attempt, with the old evaluator's whole result
      */
@@ -96,7 +96,8 @@ final class real_attempts_replay_test extends \basic_testcase {
             ->evaluate($attempt['events'])->to_array();
         $this->assertSame([], $result['meters'], $attempt['name']);
         $this->assertNull($result['failed'], $attempt['name']);
-        unset($result['meters'], $result['failed']);
+        $this->assertFalse($result['ended'], $attempt['name']);
+        unset($result['meters'], $result['failed'], $result['ended']);
         $this->assertEqualsWithDelta($attempt['expect'], $result, 1e-6, $attempt['name']);
     }
 

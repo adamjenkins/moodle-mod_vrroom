@@ -111,6 +111,9 @@ final class evaluator {
     /** @var bool Run state: whether a finish action has run. */
     private bool $finished = false;
 
+    /** @var bool Run state: whether an end_attempt action has run (the attempt ended as complete). */
+    private bool $ended = false;
+
     /** @var array[] Run state: effects produced so far. */
     private array $effects = [];
 
@@ -538,6 +541,7 @@ final class evaluator {
             $this->hidden[$id] = true;
         }
         $this->finished = false;
+        $this->ended = false;
         $this->effects = [];
         $this->allreqfired = false;
         $this->fired = array_fill(0, count($this->rules), false);
@@ -558,6 +562,15 @@ final class evaluator {
     }
 
     /**
+     * Whether the attempt has stopped in the replay: a fail_attempt failed it or an end_attempt ended it.
+     *
+     * @return bool
+     */
+    private function stopped(): bool {
+        return $this->failed !== null || $this->ended;
+    }
+
+    /**
      * Process one event (§4.4.1 Process, steps 1-6).
      *
      * @param int $i event index
@@ -567,8 +580,8 @@ final class evaluator {
         if ($event['t'] !== null) {
             $this->advance($event['t'], $i);
         }
-        if ($this->failed !== null) {
-            // The attempt failed: nothing after that counts.
+        if ($this->stopped()) {
+            // The attempt failed or ended: nothing after that counts.
             $this->eventstatus[] = self::STATUS_IGNORED;
             return;
         }
@@ -1039,7 +1052,7 @@ final class evaluator {
      */
     private function process_queue(int $i): void {
         $processed = 0;
-        while ($this->queue && $processed < self::TRIGGER_CAP && $this->failed === null) {
+        while ($this->queue && $processed < self::TRIGGER_CAP && !$this->stopped()) {
             $trigger = array_shift($this->queue);
             $processed++;
             foreach ($this->rules as $rpos => $rule) {
@@ -1059,7 +1072,7 @@ final class evaluator {
                 $this->fired[$rpos] = true;
                 $this->carriedpiece = $trigger['on'] === 'carried_into' ? $trigger['piece'] : null;
                 foreach ($rule['actions'] as $action) {
-                    if ($this->failed === null) {
+                    if (!$this->stopped()) {
                         $this->run_action($i, $rule['id'], $action);
                     }
                 }
@@ -1137,6 +1150,11 @@ final class evaluator {
             case 'finish':
                 $this->finished = true;
                 break;
+            case 'end_attempt':
+                // Ended as complete: no later event, trigger, clock time or fail counts (a "missed" deadline after
+                // boarding fails nothing).
+                $this->ended = true;
+                break;
             case 'teleport':
             case 'play_media':
                 $this->effects[] = ['event' => $i, 'rule' => $ruleid, 'do' => $do,
@@ -1184,7 +1202,8 @@ final class evaluator {
                 break;
             case 'say':
                 $this->effects[] = ['event' => $i, 'rule' => $ruleid, 'do' => $do,
-                    'target' => self::str($action['character'] ?? ''), 'text' => self::str($action['text'] ?? '')];
+                    'target' => self::str($action['character'] ?? ''), 'text' => self::str($action['text'] ?? ''),
+                    'from' => self::str($action['from'] ?? '')];
                 break;
             case 'sound':
                 $this->effects[] = ['event' => $i, 'rule' => $ruleid, 'do' => $do,
@@ -1214,7 +1233,7 @@ final class evaluator {
      * @param int $i Index of the event about to be processed (the number of events, after them).
      */
     private function advance(float $to, int $i): void {
-        while ($this->failed === null) {
+        while (!$this->stopped()) {
             $time = $this->next_time($to);
             if ($time === null && $to <= $this->clock) {
                 return;
@@ -1405,6 +1424,7 @@ final class evaluator {
             houserules: $this->houserules,
             meters: $meters,
             failed: $this->failed,
+            ended: $this->ended,
         );
     }
 

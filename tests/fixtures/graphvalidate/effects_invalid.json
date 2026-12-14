@@ -85,6 +85,11 @@
             "do": "sound",
             "media": "m-1",
             "loop": "yes"
+          },
+          {
+            "do": "say",
+            "from": "the PA!",
+            "text": "Now boarding"
           }
         ]
       },
@@ -119,6 +124,7 @@
     "rules[0].actions[9].text must be a non-empty string of at most 500 characters",
     "rules[0].actions[10].media is not a valid id",
     "rules[0].actions[11].loop must be true or false",
+    "rules[0].actions[12].from is not the name of a spot",
     "rules[1].on.label must be a non-empty string of at most 100 characters"
   ]
 }

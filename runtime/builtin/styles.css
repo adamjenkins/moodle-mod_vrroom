@@ -1906,6 +1906,40 @@ html.vrroom-noscroll body {
     justify-content: center;
 }
 
+/* An announcement from a place in the room (announcer.js): a banner under the room's top bar that stays until the next
+   one or until closed. */
+.vrroom-announcement {
+    position: absolute;
+    z-index: 7;
+    top: 4.25rem;
+    left: 50%;
+    width: 34rem;
+    max-width: calc(100% - 1rem);
+    transform: translateX(-50%);
+    padding: 0.6rem 2.75rem 0.7rem 1rem;
+    border-radius: 0.5rem;
+    border-left: 0.35rem solid #ffd75e;
+    background: rgba(13, 24, 36, 0.94);
+    color: #fff;
+    box-shadow: 0 0.25rem 1rem rgba(0, 0, 0, 0.35);
+    pointer-events: auto;
+}
+
+.vrroom-announcement-label {
+    color: #ffd75e;
+    font-size: 0.8rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.vrroom-announcement-close {
+    position: absolute;
+    top: 0.6rem;
+    right: 0.75rem;
+    filter: invert(1) grayscale(100%) brightness(200%);
+}
+
 /* A character's speech bubble (characters.js): above the head, readable at a glance, wrapping long lines. */
 .vrroom-npc-bubble {
     position: absolute;

@@ -701,6 +701,7 @@ $string['liverooms_help'] = 'With fixed rooms, the number of live rooms students
 $string['liveroomsnolimit'] = 'No limit';
 $string['livevideo'] = 'Webcams in live rooms';
 $string['livevideo_help'] = 'Let people in the live rooms turn on their webcam, so the others see their camera picture on the face of their avatar. Each person decides with the Camera button, off at first, and can hide the video of others for themselves. The video goes directly from browser to browser, like the voice. Only the built-in viewer has webcams, and only when the site allows them.';
+$string['logicaction_end_attempt'] = 'End the attempt as complete';
 $string['logicaction_fail_attempt'] = 'End the attempt as failed';
 $string['logicaction_finish'] = 'Finish the attempt';
 $string['logicaction_hide'] = 'Hide';

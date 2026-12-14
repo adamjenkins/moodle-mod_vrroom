@@ -106,13 +106,13 @@ final class movement {
     }
 
     /**
-     * Whether a decoded graph holds an action {"do": "finish"} anywhere.
+     * Whether a decoded graph holds an action {"do": "finish"} or {"do": "end_attempt"} (an exit) anywhere.
      *
      * @param array $node Part of the graph.
      * @return bool
      */
     private static function has_finish(array $node): bool {
-        if (($node['do'] ?? null) === 'finish') {
+        if (in_array($node['do'] ?? null, ['finish', 'end_attempt'], true)) {
             return true;
         }
         foreach ($node as $value) {

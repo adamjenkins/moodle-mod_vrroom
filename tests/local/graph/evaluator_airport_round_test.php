@@ -161,6 +161,38 @@ final class evaluator_airport_round_test extends \basic_testcase {
     }
 
     /**
+     * Boarding ends the attempt (end_attempt): it is ended, not failed, and nothing after it counts. The "missed" rule's
+     * fail at departure never comes, in the events' timeline or evaluated long after (the boarded attempt re-entered
+     * after 12 minutes was failed "You missed your flight", 2026-12-14). A finish action alone still ends nothing.
+     */
+    public function test_end_attempt_ends_and_no_fail_after(): void {
+        $graph = self::graph();
+        $graph['rules'][] = ['id' => 'r-boarded', 'on' => ['on' => 'objective_completed', 'objective' => 'ready'],
+            'actions' => [['do' => 'end_attempt'], ['do' => 'fail_attempt', 'reason' => 'In the same rule']]];
+        $this->assertSame([], graph_validator::validate($graph, self::scenes()));
+        $airport = fn(?float $now) => new evaluator($graph, ['timepressure' => 1.0, 'now' => $now,
+            'room' => evaluator::room_options(self::scenes()) + ['activities' => []]]);
+        $events = [
+            self::event('interacted', 'object', 'desk', 100),
+            self::event('interacted', 'object', 'c-gate-Ready_to_board', 500),
+            self::event('interacted', 'object', 'c-gate-Not_yet', 600),
+        ];
+        foreach ([null, 721.0, 5000.0] as $now) {
+            $result = $airport($now)->evaluate($events);
+            $this->assertTrue($result->ended);
+            $this->assertNull($result->failed);
+            $statuses = [evaluator::STATUS_APPLIED, evaluator::STATUS_APPLIED, evaluator::STATUS_IGNORED];
+            $this->assertSame($statuses, $result->eventstatus);
+            $this->assertSame(evaluator::OBJECTIVE_AVAILABLE, $result->objectives['notyet']['status']);
+            $this->assertSame(2.0, $result->earnedpoints);
+            $this->assertTrue($result->to_array()['ended']);
+        }
+        // Without end_attempt the same walk is failed at departure, as before.
+        $this->assertFalse(self::airport(1.0, 721.0)->evaluate($events)->ended);
+        $this->assertSame('You missed your flight', self::airport(1.0, 721.0)->evaluate($events)->failed);
+    }
+
+    /**
      * A time fires once an attempt: a house-rule reset after it does not make it fire again, though the rule that
      * answers it may fire more than once.
      */

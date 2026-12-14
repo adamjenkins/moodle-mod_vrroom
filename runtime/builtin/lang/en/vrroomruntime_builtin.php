@@ -26,6 +26,8 @@
 defined('MOODLE_INTERNAL') || die();
 
 $string['allrequireddone'] = 'You have completed everything that is required. You can finish your attempt now or keep exploring.';
+$string['announcement'] = 'Announcement';
+$string['announcementclose'] = 'Close the announcement';
 $string['answeredonce'] = 'You have answered this question in this attempt. To answer it again, start a new attempt.';
 $string['attemptfailedroom'] = 'This attempt has ended: {$a}';
 $string['attemptnotopen'] = 'This room is no longer open for this attempt: the attempt was finished or deleted, or the activity is no longer available to you. Reload the page to continue.';

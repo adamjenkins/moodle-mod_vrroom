@@ -76,7 +76,8 @@
           },
           {
             "do": "say",
-            "text": "The bell rings."
+            "text": "The bell rings.",
+            "from": "pa"
           },
           {
             "do": "sound",

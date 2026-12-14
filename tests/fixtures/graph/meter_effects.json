@@ -76,7 +76,8 @@
           },
           {
             "do": "say",
-            "text": "The bell rings."
+            "text": "The bell rings.",
+            "from": "pa"
           },
           {
             "do": "sound",
@@ -157,14 +158,16 @@
         "rule": "ring",
         "do": "say",
         "target": "c-guide",
-        "text": "Keep the fire going."
+        "text": "Keep the fire going.",
+        "from": ""
       },
       {
         "event": 0,
         "rule": "ring",
         "do": "say",
         "target": "",
-        "text": "The bell rings."
+        "text": "The bell rings.",
+        "from": "pa"
       },
       {
         "event": 0,

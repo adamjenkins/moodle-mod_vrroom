@@ -42,7 +42,7 @@ import {buildScene, DEG, orbColourOf} from 'vrroomruntime_builtin/scenebuilder';
 import {VIEW_FAR_LEAST, viewDistance} from 'vrroomruntime_builtin/environment';
 import {attach, movementAllowed} from 'vrroomruntime_builtin/controls';
 import {createGuide, placeOf as placeOfObjective, stationView, viewNear} from 'vrroomruntime_builtin/guide3d';
-import {createPanels} from 'vrroomruntime_builtin/panels';
+import {createPanels, nextObjective} from 'vrroomruntime_builtin/panels';
 import {detect, createXr, createWristPanel} from 'vrroomruntime_builtin/xr';
 import {createXrInput} from 'vrroomruntime_builtin/xrinput';
 import {createXrPanels} from 'vrroomruntime_builtin/xrpanel';
@@ -85,8 +85,9 @@ import {createDirector, startAtView, reducedMotion} from 'vrroomruntime_builtin/
 import {createPersonView} from 'vrroomruntime_builtin/personview';
 import {createMeterHud, createMeterLooks, meterLine, shownMeters} from 'vrroomruntime_builtin/meterview';
 import {createDaylight} from 'vrroomruntime_builtin/daylight';
-import {prime as primeSound, setMuted, isMuted, followMedia, bindSoundButton, playChime, playDoor}
+import {prime as primeSound, setMuted, isMuted, followMedia, bindSoundButton, playChime, playDoor, playAnnouncement}
     from 'vrroomruntime_builtin/sound';
+import {createAnnouncer, spotOf, chimeFrom} from 'vrroomruntime_builtin/announcer';
 
 /** Distance within which Enter activates the object in the middle of the screen (m). */
 const REACH = 6;
@@ -1287,7 +1288,8 @@ const run = (p) => { // eslint-disable-line complexity
     const stationStateFn = () => {
         const state = session.getState();
         const objectives = (state.objectives || []).filter((o) => !state.hidden.has(o.id));
-        const next = objectives.find((o) => o.status === 'available') || null;
+        // The same task the pill names next (a required one before an optional one).
+        const next = nextObjective(objectives) || null;
         return (item) => {
             if (item.kind !== 'hotspot') {
                 return 'todo';
@@ -3584,10 +3586,35 @@ const run = (p) => { // eslint-disable-line complexity
      *
      * @param {Object} effect {target, text}
      */
+    // Announcements from a named spot of the room (announcer.js): a banner that stays, read once, and a chime from
+    // there. In a headset (no page over the room) the message stays on the in-world panel instead.
+    const announcer = createAnnouncer(root, stage);
+    const announceFrom = (from, text) => {
+        if (xrmode) {
+            notify(text, 'info', true);
+        } else {
+            announcer.show(text);
+        }
+        const places = (current && current.doc && current.doc.environment) ? current.doc.environment.places : null;
+        const spot = spotOf(places || null, from);
+        if (!spot || !current || !current.handle) {
+            playAnnouncement({pan: 0, level: 1});
+            return;
+        }
+        const point = new THREE.Vector3(spot[0], spot[1], spot[2]);
+        current.handle.root.localToWorld(point);
+        point.applyMatrix4(camera.matrixWorldInverse);
+        playAnnouncement(chimeFrom([point.x, point.y, point.z]));
+    };
+
     const sayEffect = (effect) => {
         // The room clock's times written out (a PA call: "Boarding at {time:boarding}").
         const text = session.fill(String(effect.text || ''));
         if (!text) {
+            return;
+        }
+        if (effect.from) {
+            announceFrom(String(effect.from), text);
             return;
         }
         if (effect.target && characters.warn(effect.target, text, '')) {
@@ -4185,6 +4212,8 @@ const run = (p) => { // eslint-disable-line complexity
             });
             return {times: clock.times, now: clock.now, filled: filled};
         },
+        // The announcement shown in the banner (announcer.js), '' when none.
+        announcement: () => announcer.text(),
         // The live text screens and the lines each shows now.
         screens: () => {
             updateRoomClock(true);
@@ -4320,6 +4349,7 @@ const run = (p) => { // eslint-disable-line complexity
             seats.dispose();
             screens.dispose();
             textscreens.dispose();
+            announcer.dispose();
             characters.dispose();
             document.removeEventListener('visibilitychange', onVisibility);
             creatures.dispose();

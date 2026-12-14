@@ -45,7 +45,7 @@ const TRIGGERS = ['start', 'event', 'objective_completed', 'objective_unlocked',
 
 /** Rule actions, in menu order. */
 const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add', 'meter_set',
-    'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound'];
+    'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound', 'end_attempt'];
 
 /** The actions of a room's mechanics, edited with fields (mechanicsFields()) rather than one target. */
 const FIELD_ACTIONS = ['meter_add', 'meter_set', 'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say',
@@ -675,7 +675,7 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
             number: index + 1,
             uid: uid,
             dooptions: ACTIONS.map((a) => ({value: a, label: str[`logicaction_${a}`], selected: a === what})),
-            hastarget: what !== 'finish' && what !== '' && !FIELD_ACTIONS.includes(what),
+            hastarget: what !== 'finish' && what !== 'end_attempt' && what !== '' && !FIELD_ACTIONS.includes(what),
             targetgroups: [],
             fields: FIELD_ACTIONS.includes(what)
                 ? mechanicsFields(doc, 'action', `vrroom-logic-${uid}-r${ruleindex}-a${index}`, what, action) : [],

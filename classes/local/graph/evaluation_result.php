@@ -56,6 +56,7 @@ final class evaluation_result {
      *     'cleared' => bool], in the order the events first named them
      * @param array $meters meter id => its value now, in graph order
      * @param string|null $failed why a fail_attempt ended the attempt, or null
+     * @param bool $ended whether an end_attempt action ended the attempt as complete
      */
     public function __construct(
         /** @var string[] status of each input event, in input order */
@@ -86,6 +87,8 @@ final class evaluation_result {
         public readonly array $meters = [],
         /** @var string|null why a fail_attempt ended the attempt, or null */
         public readonly ?string $failed = null,
+        /** @var bool whether an end_attempt action ended the attempt as complete */
+        public readonly bool $ended = false,
     ) {
     }
 
@@ -110,6 +113,7 @@ final class evaluation_result {
             'houserules' => $this->houserules,
             'meters' => $this->meters,
             'failed' => $this->failed,
+            'ended' => $this->ended,
         ];
     }
 

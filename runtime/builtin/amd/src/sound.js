@@ -247,6 +247,44 @@ export const playChime = () => {
 };
 
 /**
+ * A public-address chime before an announcement (announcer.js): two soft notes, a third apart, falling, heard from
+ * the place the announcement comes from (panned to its side, quieter the farther it is).
+ *
+ * @param {Object} from {pan (-1..1, left..right), level (0..1)}
+ */
+export const playAnnouncement = (from = {pan: 0, level: 1}) => {
+    if (muted || !context) {
+        return;
+    }
+    const ctx = audio();
+    if (!ctx || ctx.state !== 'running') {
+        return;
+    }
+    const level = Math.max(0, Math.min(1, Number(from.level) || 0));
+    // The notes go through a panner when the browser has one (StereoPannerNode), else straight to the master gain.
+    let out = master;
+    if (typeof ctx.createStereoPanner === 'function') {
+        out = ctx.createStereoPanner();
+        out.pan.setValueAtTime(Math.max(-1, Math.min(1, Number(from.pan) || 0)), ctx.currentTime);
+        out.connect(master);
+    }
+    const t = ctx.currentTime + 0.01;
+    [[659.25, 0], [523.25, 0.42]].forEach(([frequency, after]) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(frequency, t + after);
+        gain.gain.setValueAtTime(0.0001, t + after);
+        gain.gain.exponentialRampToValueAtTime(0.0001 + 0.14 * level, t + after + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + after + 1.1);
+        osc.connect(gain);
+        gain.connect(out);
+        osc.start(t + after);
+        osc.stop(t + after + 1.15);
+    });
+};
+
+/**
  * A door opening: a low creak sliding down, then a bright chord as the light comes in.
  */
 export const playDoor = () => {

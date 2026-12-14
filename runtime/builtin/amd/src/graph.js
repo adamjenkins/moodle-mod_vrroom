@@ -60,7 +60,7 @@ const TRIGGERS = ['start', 'event', 'objective_completed', 'objective_unlocked',
 /** @var {RegExp} The name of a time on a scene's room clock (time_reached; scene_validator WORD). */
 const TIME_NAME_PATTERN = /^[a-z][a-z0-9_]{0,23}$/;
 const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add', 'meter_set',
-    'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound'];
+    'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound', 'end_attempt'];
 const METER_SHOWN = ['none', 'bar', 'number'];
 const METER_SCOPES = ['personal', 'shared'];
 
@@ -393,6 +393,7 @@ class Run {
         this.initialHidden = compiled.hidden;
         this.hidden = new Set(compiled.hidden);
         this.finished = false;
+        this.ended = false;
         this.effects = [];
         this.allReqFired = false;
         this.fired = this.rules.map(() => false);
@@ -407,6 +408,15 @@ class Run {
     }
 
     /**
+     * Whether the attempt has stopped in the replay: a fail_attempt failed it or an end_attempt ended it.
+     *
+     * @returns {boolean}
+     */
+    stopped() {
+        return this.failed !== null || this.ended;
+    }
+
+    /**
      * Process one event (§4.4.1 Process, steps 1-6).
      *
      * @param {number} i event index
@@ -416,8 +426,8 @@ class Run {
         if (event.t !== null) {
             this.advance(event.t, i);
         }
-        if (this.failed !== null) {
-            // The attempt failed: nothing after that counts.
+        if (this.stopped()) {
+            // The attempt failed or ended: nothing after that counts.
             this.eventStatus.push(STATUS.IGNORED);
             return;
         }
@@ -778,7 +788,7 @@ class Run {
      */
     processQueue(i) {
         let processed = 0;
-        while (this.queue.length > 0 && processed < TRIGGER_CAP && this.failed === null) {
+        while (this.queue.length > 0 && processed < TRIGGER_CAP && !this.stopped()) {
             const trigger = this.queue.shift();
             processed++;
             this.rules.forEach((rule, rpos) => {
@@ -798,7 +808,7 @@ class Run {
                 this.fired[rpos] = true;
                 this.carriedPiece = trigger.on === 'carried_into' ? trigger.piece : null;
                 rule.actions.forEach((action) => {
-                    if (this.failed === null) {
+                    if (!this.stopped()) {
                         this.runAction(i, rule.id, action);
                     }
                 });
@@ -834,6 +844,10 @@ class Run {
             }
             case 'finish':
                 this.finished = true;
+                break;
+            case 'end_attempt':
+                // Ended as complete: no later event, trigger, clock time or fail counts (evaluator.php).
+                this.ended = true;
                 break;
             case 'teleport':
             case 'play_media':
@@ -886,7 +900,7 @@ class Run {
             Object.assign(effect, {target: str(action.object), meter: str(action.meter),
                 color: str(action.color ?? DEFAULT_LIGHT_COLOR).toLowerCase()});
         } else if (what === 'say') {
-            Object.assign(effect, {target: str(action.character), text: str(action.text)});
+            Object.assign(effect, {target: str(action.character), text: str(action.text), from: str(action.from)});
         } else if (what === 'sound') {
             Object.assign(effect, {target: str(action.media), loop: action.loop === true});
         } else {
@@ -928,7 +942,7 @@ class Run {
      */
     advance(to, i) {
         // A time due at the very moment reached still fires (several may share it).
-        while (this.failed === null && (to > this.clock || this.nextTime(to) !== null)) {
+        while (!this.stopped() && (to > this.clock || this.nextTime(to) !== null)) {
             let next = this.nextTime(to);
             this.meters.forEach((meter, id) => {
                 const state = this.meterState.get(id);
@@ -1090,6 +1104,7 @@ class Run {
             houserules: Object.fromEntries(Array.from(this.houseRules, ([id, rule]) => [id, {...rule}])),
             meters: Object.fromEntries(Array.from(this.meterState, ([id, state]) => [id, round7(state.value)])),
             failed: this.failed,
+            ended: this.ended,
         };
     }
 }
@@ -1633,6 +1648,9 @@ const validatePresentationAction = (action, what, where, meters, errors) => {
     } else if (what === 'say') {
         if (has('character') && !isId(action.character)) {
             errors.push(`${where}.character is not a valid id`);
+        }
+        if (has('from') && !isId(action.from)) {
+            errors.push(`${where}.from is not the name of a spot`);
         }
         const text = action.text;
         if (typeof text !== 'string' || text.trim() === '' || Array.from(text).length > MAX_SAY) {

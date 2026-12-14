@@ -30,6 +30,7 @@ const PREFIXES = [
 /** A stand-in for a Moodle core module: a default export and the string functions, all doing nothing. */
 const CORE_STUB = `const none = () => undefined;
 const strings = () => Promise.resolve('');
+export const setUserPreference = () => Promise.resolve();
 export default new Proxy({}, {get: () => none});
 export const getString = strings;
 export const get_string = strings;
@@ -45,7 +46,7 @@ export const get_strings = (list) => Promise.resolve(list.map(() => ''));`;
  * @returns {Promise<Object>}
  */
 export const resolve = async(specifier, context, next) => {
-    if (specifier.startsWith('core/') || specifier.startsWith('core_form/')) {
+    if (/^core(_[a-z]+)?\//.test(specifier)) {
         // Moodle's own modules are not here: a stand-in that loads, for code that only uses them when called.
         return {url: 'data:text/javascript,' + encodeURIComponent(CORE_STUB), shortCircuit: true};
     }

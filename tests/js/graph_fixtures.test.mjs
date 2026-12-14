@@ -237,14 +237,15 @@ test('real attempts replay as before the room mechanics', () => {
 test('synthetic complete attempts in every real room give what they gave before the room mechanics', () => {
     // For each of the 28 showcase rooms: every task done in order (several passes), questions answered wrong then right
     // (and right first, and in retry mode), hints requested, house rules struck, cleared and reset. Expected: the whole
-    // result of the evaluator before meters existed; now only meters (none) and failed (null) are added.
+    // result of the evaluator before meters existed; now only meters (none), failed (null) and ended (false) are added.
     const file = path.join(here, '..', 'fixtures', 'replay-2026-12-13', 'synthetic.json');
     const attempts = JSON.parse(fs.readFileSync(file, 'utf8'));
     assert.equal(attempts.length, 44);
     attempts.forEach((a) => {
-        const {meters, failed, ...rest} = evaluate(a.graph, a.events, {...a.options, now: a.end});
+        const {meters, failed, ended, ...rest} = evaluate(a.graph, a.events, {...a.options, now: a.end});
         assert.deepEqual(meters, {}, a.name);
         assert.equal(failed, null, a.name);
+        assert.equal(ended, false, a.name);
         assert.deepEqual(rest, a.expect, a.name);
     });
 });
