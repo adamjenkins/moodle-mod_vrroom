@@ -2059,6 +2059,9 @@ const run = (p) => { // eslint-disable-line complexity
         holding: () => carry.holdingInView(),
         onDragTurn: (dx, dy) => carry.dragTurn(dx, dy),
         onWheel: (e) => carry.wheel(e),
+        // Scripted characters are posts (stationPosts); live peers are people the walker keeps clear of (feet: a peer's
+        // pose gives the head, an eye's height above them).
+        people: () => (avatars ? avatars.getPeerPositions3D().map((h) => [h[0], h[1] - EYE, h[2]]) : []),
         posts: stationPosts,
         // A pack room's walk mesh already cut back from the room's own geometry ('walkclear').
         walkclear: () => Number((current.doc.environment || {}).walkclear) || 0,

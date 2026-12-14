@@ -97,6 +97,45 @@ const MOVE_KEYS = ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arr
 /** How far from the teacher a brought visitor arrives (m). */
 const BRING_NEAR = 1.6;
 
+/** How far apart (m, centre to centre) people brought to the same person arrive: a body each, with room between. */
+const BRING_APART = 0.7;
+
+/** The rings a brought visitor may arrive on: [radius (m), spots round it]; the first ring is BRING_NEAR. */
+const BRING_RINGS = [[BRING_NEAR, 8], [BRING_NEAR + 0.8, 12], [BRING_NEAR + 1.6, 16]];
+
+/**
+ * Where a visitor brought to someone (a teacher's "Bring everyone here", or catching up with a leader) arrives: round
+ * them on a ring (BRING_RINGS, nearest first, from a random angle), the first spot a person can stand on that is
+ * BRING_APART from everyone already there, so people brought together spread round instead of landing on one another.
+ * With no such spot, the first one a person can stand on; with none at all, where they are.
+ *
+ * @param {number[]} at [x, y, z] the person they are brought to
+ * @param {Function} canStand (spot) → whether a person can stand there
+ * @param {Function} [random] () → [0, 1)
+ * @param {number[][]} [others] [[x, y, z], ...] the feet of the people already in the room
+ * @returns {number[]} [x, y, z]
+ */
+export const bringSpot = (at, canStand, random = Math.random, others = []) => {
+    const start = random() * Math.PI * 2;
+    const clear = (spot) => others.every((q) => !Array.isArray(q)
+        || Math.hypot(Number(q[0]) - spot[0], Number(q[2]) - spot[2]) >= BRING_APART);
+    let fallback = null;
+    for (const [radius, count] of BRING_RINGS) {
+        for (let i = 0; i < count; i++) {
+            const angle = start + i * Math.PI * 2 / count;
+            const candidate = [at[0] + Math.cos(angle) * radius, at[1], at[2] + Math.sin(angle) * radius];
+            if (!canStand(candidate)) {
+                continue;
+            }
+            if (clear(candidate)) {
+                return candidate;
+            }
+            fallback = fallback || candidate;
+        }
+    }
+    return fallback || at.slice();
+};
+
 /**
  * The person menu of one room view.
  *
@@ -268,16 +307,12 @@ export const createPersonView = (THREE, options) => {
      */
     const arriveNear = (at, own = false) => {
         const controls = options.controls;
-        const start = Math.random() * Math.PI * 2;
-        let spot = null;
-        for (let i = 0; i < 8 && !spot; i++) {
-            const angle = start + i * Math.PI / 4;
-            const candidate = [at[0] + Math.cos(angle) * BRING_NEAR, at[1], at[2] + Math.sin(angle) * BRING_NEAR];
-            if (typeof controls.canStand !== 'function' || controls.canStand(candidate)) {
-                spot = candidate;
-            }
-        }
-        spot = spot || at.slice();
+        // The others already here, by their feet (a peer's pose gives the head, about an eye's height above them).
+        const avatars = layer();
+        const others = avatars && typeof avatars.getPeerPositions3D === 'function'
+            ? avatars.getPeerPositions3D().map((h) => [h[0], h[1] - 1.6, h[2]]) : [];
+        const spot = bringSpot(at, (candidate) => typeof controls.canStand !== 'function' || controls.canStand(candidate),
+            Math.random, others);
         const yaw = Math.atan2(-(at[0] - spot[0]), -(at[2] - spot[2])) * 180 / Math.PI;
         options.travel(() => {
             controls.teleport(spot, yaw);

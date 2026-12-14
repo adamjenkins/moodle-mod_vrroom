@@ -108,6 +108,11 @@ const CLICK = 5;
 const MARGIN = 0.3;
 /** @var {number} How close (metres) the walker's centre gets to a wall or piece of furniture. */
 const RADIUS = 0.3;
+/**
+ * @var {number} How close (metres, centre to centre) the walker comes to another person (options.people()): two
+ *      people's bodies side by side, not overlapping. Flying through walls ('noclip') passes through people too.
+ */
+export const PERSON_APART = 0.5;
 
 /** @var {number} Free space a known position (saved or last walked to) needs around it (m). */
 const STANDCLEARANCE = 0.1;
@@ -390,7 +395,9 @@ export const movementAllowed = (config) => {
  * (HTMLElements: touch buttons that fly up and down while flying); retarget([x, y, z]) → a view (see
  * walkToView) when a clicked floor point is at a station, so the walk ends at its viewing spot, or null;
  * walkclear() → metres the room's walk mesh is already cut back from its own geometry (paths then keep only the
- * rest of their clearance from it) and isRoom(mesh) → whether an obstacle mesh is the room's own.
+ * rest of their clearance from it) and isRoom(mesh) → whether an obstacle mesh is the room's own;
+ * people() → [[x, y, z], ...] the feet of the other people in the room (live peers, scripted characters): the
+ * walker's own moves keep PERSON_APART from each and slide round them (keepApart()); nobody else is ever moved.
  *
  * @param {Object} camera THREE.PerspectiveCamera.
  * @param {HTMLCanvasElement} canvas The canvas.
@@ -956,13 +963,82 @@ export const attach = (camera, canvas, options = {}) => {
     };
 
     /**
-     * Move by (dx, dz), stopping a body radius short of obstacles and sliding along them.
+     * A wanted move (dx, dz) kept out of other people (options.people()), as a wall would: the part that takes the
+     * walker nearer to someone within PERSON_APART is taken out, so the rest slides round them, and the move stops on the
+     * edge of their space. A move that does not bring the walker nearer is always kept, so someone who stands up or
+     * arrives inside another person's space can walk out of it. Flying through walls, and people a body's height above
+     * or below (another floor, a flier overhead), are passed.
      *
      * @param {number} dx Wanted move in x.
      * @param {number} dz Wanted move in z.
+     * @returns {number[]} [dx, dz] the move to make
+     */
+    const keepApart = (dx, dz) => {
+        if (movement === 'noclip' || typeof options.people !== 'function') {
+            return [dx, dz];
+        }
+        const people = options.people() || [];
+        for (let pass = 0; pass < 2; pass++) {
+            for (const q of people) {
+                if (!Array.isArray(q) || !Number.isFinite(q[0]) || !Number.isFinite(q[2])
+                        || (Number.isFinite(q[1]) && Math.abs(q[1] - position.y) >= BODY)) {
+                    continue;
+                }
+                const rx = position.x - q[0];
+                const rz = position.z - q[2];
+                const now = Math.hypot(rx, rz);
+                const after = Math.hypot(rx + dx, rz + dz);
+                // Not nearer, or from their very centre (any way out is as good): the move stays as it is.
+                if (after >= PERSON_APART || after >= now || now < 1e-6) {
+                    continue;
+                }
+                const ux = rx / now;
+                const uz = rz / now;
+                const toward = dx * ux + dz * uz;
+                if (toward < 0) {
+                    dx -= ux * toward;
+                    dz -= uz * toward;
+                }
+                // From outside their space, end on its edge at most.
+                const ex = rx + dx;
+                const ez = rz + dz;
+                const end = Math.hypot(ex, ez);
+                if (now >= PERSON_APART && end < PERSON_APART && end > 1e-9) {
+                    dx = ex / end * PERSON_APART - rx;
+                    dz = ez / end * PERSON_APART - rz;
+                }
+            }
+        }
+        return [dx, dz];
+    };
+
+    /**
+     * Whether the walker stands at the edge of the personal space of someone who stands on point (within PERSON_APART
+     * of it): as near to that point as they can come.
+     *
+     * @param {Object} point {x, z}
+     * @returns {boolean}
+     */
+    const besideSomeoneAt = (point) => {
+        if (movement === 'noclip' || typeof options.people !== 'function') {
+            return false;
+        }
+        return (options.people() || []).some((q) => Array.isArray(q) && Number.isFinite(q[0]) && Number.isFinite(q[2])
+            && !(Number.isFinite(q[1]) && Math.abs(q[1] - position.y) >= BODY)
+            && Math.hypot(q[0] - point.x, q[2] - point.z) < PERSON_APART
+            && Math.hypot(q[0] - position.x, q[2] - position.z) <= PERSON_APART + 0.05);
+    };
+
+    /**
+     * Move by (wantx, wantz), kept out of other people (keepApart()), stopping a body radius short of obstacles and
+     * sliding along them.
+     *
+     * @param {number} wantx Wanted move in x.
+     * @param {number} wantz Wanted move in z.
      * @returns {boolean} Whether the walker moved at all.
      */
-    const moveBy = (dx, dz) => {
+    const moveBy = (wantx, wantz) => {
+        const [dx, dz] = keepApart(wantx, wantz);
         const length = Math.hypot(dx, dz);
         if (length < 1e-6) {
             return false;
@@ -1798,6 +1874,15 @@ export const attach = (camera, canvas, options = {}) => {
             last = route.index === route.points.length - 1;
             point = route.points[route.index];
             distance = Math.hypot(point.x - position.x, point.z - position.z);
+        }
+        // The end of the walk is someone's place (two following one leader, a spot taken since): as near as their space
+        // allows is there. Otherwise the walker would slide round them on the edge of it for ever.
+        if (last && besideSomeoneAt(point)) {
+            if (!route.face) {
+                route.face = point;
+            }
+            endRoute();
+            return;
         }
         const remaining = distance + route.after[route.index];
         const ease = Math.min(1, 0.35 + route.time / ROUTE_RAMP) * Math.min(1, 0.3 + remaining / ROUTE_SLOW);
