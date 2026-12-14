@@ -31,7 +31,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import * as T from '../../runtime/builtin/amd/src/three-lazy.js';
 import {buildEnvironment} from '../../runtime/builtin/amd/src/environment.js';
-import {createDaylight, moodsOf, timeOfDay, blendLooks, HOLD, rgb} from '../../runtime/builtin/amd/src/daylight.js';
+import {createDaylight, moodsOf, timeOfDay, blendLooks, HOLD, rgb, weatherOf} from '../../runtime/builtin/amd/src/daylight.js';
+import {createWeather} from '../../runtime/builtin/amd/src/weather.js';
 import {createMeterLooks} from '../../runtime/builtin/amd/src/meterview.js';
 import {GOLDEN, builtinRooms, lookOf} from './support/room-look.mjs';
 
@@ -49,6 +50,25 @@ test('every built-in room starts exactly as it was drawn before rooms had times 
         assert.equal(was, false, `${id} had no moods when recorded`);
         assert.deepEqual(drawn, before, `${id} is drawn as before`);
         assert.equal(moods, Array.isArray(env.moods) && env.moods.length > 0, `${id}: times of day only with moods`);
+    }
+});
+
+test('with the weather unset, or set to one the room does not declare, every built-in room is drawn as before', async() => {
+    // The viewer passes weatherOf(environment, config.weather) as daylight's weather: null in both cases.
+    for (const [id, env] of Object.entries(builtinRooms())) {
+        for (const chosen of ['', 'rain', 'snow', 'autumn']) {
+            const weather = weatherOf(env, chosen);
+            if (weather) {
+                continue;
+            }
+            const withNone = (THREE_, opts) => createDaylight(THREE_, Object.assign({}, opts, {weather: weather}));
+            const now = await lookOf(THREE, buildEnvironment, withNone, env);
+            const {moods, ...drawn} = now;
+            const {moods: was, ...before} = golden[id];
+            assert.equal(was, false);
+            assert.deepEqual(drawn, before, `${id} with weather '${chosen}' (not declared) is drawn as before`);
+            assert.equal(createWeather(THREE, {weather: weather}), null, `${id}: nothing falls`);
+        }
     }
 });
 

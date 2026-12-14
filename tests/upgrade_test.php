@@ -151,6 +151,34 @@ final class upgrade_test extends \advanced_testcase {
     }
 
     /**
+     * The weather step adds the activity's weather as a nullable column: an activity made before it is clear (null),
+     * and the column takes a weather afterwards.
+     */
+    public function test_weather_added_clear(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $vrroom = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id]);
+        // As the table stood before the step.
+        $dbman = $DB->get_manager();
+        $table = new \xmldb_table('vrroom');
+        $dbman->drop_field($table, new \xmldb_field('weather'));
+        $this->assertFalse($dbman->field_exists($table, 'weather'));
+        set_config('version', 2026121404, 'mod_vrroom');
+
+        $this->assertTrue(xmldb_vrroom_upgrade(2026121404));
+
+        $this->assertTrue($dbman->field_exists($table, 'weather'));
+        $this->assertFalse((bool)$DB->get_columns('vrroom')['weather']->not_null);
+        $this->assertSame('', \mod_vrroom\local\weather::clean_weather(
+            $DB->get_field('vrroom', 'weather', ['id' => $vrroom->id])
+        ));
+        $DB->set_field('vrroom', 'weather', 'rain', ['id' => $vrroom->id]);
+        $this->assertSame('rain', $DB->get_field('vrroom', 'weather', ['id' => $vrroom->id]));
+        $this->assertGreaterThanOrEqual(2026121405, (int)get_config('mod_vrroom', 'version'));
+    }
+
+    /**
      * No column of the schema is CHAR NOT NULL with an empty default: XMLDB warns of it on every install (the daylight
      * startmood column did, 2026-12-14: 'XMLDB has detected one CHAR NOT NULL column (startmood) with '' ...'), and the
      * column a room starts at is a nullable one whose null means the room's own first mood.
