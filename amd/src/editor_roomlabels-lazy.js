@@ -382,3 +382,45 @@ export const labelObject = (root, id) => {
     }
     return found;
 };
+
+/** The editor open(id) works in: its model and inspector actions (bind()), or null before the editor starts. */
+let bound = null;
+
+/**
+ * Tell open() which editor to work in (editor_app, once it has its model and inspector).
+ *
+ * @param {Object|null} model The editor model (editor_model createModel()), or null to forget it.
+ * @param {Object} actions The editor's actions; focusField(path) focuses a field of the selection once drawn.
+ */
+export const bind = (model, actions) => {
+    bound = model ? {model: model, actions: actions || {}} : null;
+};
+
+/**
+ * Open a room label in the editor, as the Story tab's Edit does for a problem with a ['label', id] ref: choose it (in
+ * whichever room has it, the room being edited first) and focus its text field, which the browser scrolls into view.
+ * The Story tab shows the Room tab first.
+ *
+ * @param {string} id Label id.
+ * @returns {boolean} Whether the label was found.
+ */
+export const open = (id) => {
+    if (!bound || typeof bound.model.getDocument !== 'function') {
+        return false;
+    }
+    const doc = bound.model.getDocument();
+    const scenes = doc && Array.isArray(doc.scenes) ? doc.scenes.slice() : [];
+    const active = typeof bound.model.getActiveScene === 'function' ? bound.model.getActiveScene() : null;
+    if (active) {
+        scenes.sort((a, b) => (a && a.id === active.id ? -1 : 0) - (b && b.id === active.id ? -1 : 0));
+    }
+    const scene = scenes.find((s) => findLabel(s, String(id)));
+    if (!scene) {
+        return false;
+    }
+    bound.model.select({scene: scene.id, kind: KIND, id: String(id)});
+    if (typeof bound.actions.focusField === 'function') {
+        bound.actions.focusField('text');
+    }
+    return true;
+};

@@ -147,6 +147,29 @@ export const ROOM_LABEL_SIZE = 0.3;
 const ROOM_LABEL_MIN = 0.05;
 const ROOM_LABEL_MAX = 3;
 
+/**
+ * The least a room label shrinks to on screen, as the angle its height fills (rad, about 1.8 degrees): what "Check-in",
+ * 0.45 m high, fills from the airport's arrival 14.5 m away, where its letters are 8 px high in a 1280 px wide view,
+ * the smallest that still read (DESIGN-room-labels §8). Nearer than size / this, a label is exactly its size.
+ */
+export const ROOM_LABEL_MIN_ANGLE = 0.0314;
+
+/** The most a room label grows to keep that angle: three times its own size. */
+export const ROOM_LABEL_MAX_GROWTH = 3;
+
+/**
+ * A room label's height as drawn from a distance: its size while near, then growing with the distance so it never
+ * fills less than ROOM_LABEL_MIN_ANGLE, up to ROOM_LABEL_MAX_GROWTH times its size.
+ *
+ * @param {number} size Its height in the room (m).
+ * @param {number} distance From the viewer to the label, in the same units.
+ * @returns {number} The height to draw it (m).
+ */
+export const roomLabelHeight = (size, distance) => {
+    const far = Number.isFinite(distance) && distance > 0 ? distance * ROOM_LABEL_MIN_ANGLE : 0;
+    return far <= size ? size : Math.min(size * ROOM_LABEL_MAX_GROWTH, far);
+};
+
 /** A room label's picture: its height, the text's size, the margin either side and the widest it gets (px). */
 const ROOM_LABEL_PX = 128;
 const ROOM_LABEL_FONT = 72;
@@ -823,8 +846,25 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
         const material = new THREE.SpriteMaterial({map: canvasTexture(canvas), transparent: true, depthWrite: false,
             depthTest: true, sizeAttenuation: true});
         const sprite = new THREE.Sprite(material);
-        sprite.scale.set(label.size * width / px, label.size, 1);
+        const aspect = width / px;
+        sprite.scale.set(label.size * aspect, label.size, 1);
         sprite.position.set(label.position[0], label.position[1], label.position[2]);
+        // Seen from afar it keeps a least size on screen (roomLabelHeight). The distance is measured in the room's own
+        // units (the label's parent), so a room drawn smaller in AR keeps the same rule; the new height is applied to
+        // this frame's matrix at once.
+        const eye = new THREE.Vector3();
+        sprite.onBeforeRender = (renderer, scene, camera) => {
+            camera.getWorldPosition(eye);
+            if (sprite.parent) {
+                sprite.parent.worldToLocal(eye);
+            }
+            const height = roomLabelHeight(label.size, eye.distanceTo(sprite.position));
+            if (height !== sprite.scale.y) {
+                sprite.scale.set(height * aspect, height, 1);
+                // The renderer takes the model-view matrix from matrixWorld right after this call.
+                sprite.updateMatrixWorld(true);
+            }
+        };
         sprite.name = 'vrroom-room-label';
         sprite.userData.vrroomRoomLabel = {id: label.id};
         return sprite;

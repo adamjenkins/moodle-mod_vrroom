@@ -80,7 +80,8 @@ globalThis.document = {
 };
 
 const THREE = await import('../../runtime/builtin/amd/src/three-lazy.js');
-const {buildScene, roomLabelsOf, ROOM_LABEL_SIZE} = await import('../../runtime/builtin/amd/src/scenebuilder.js');
+const {buildScene, roomLabelHeight, roomLabelsOf, ROOM_LABEL_MAX_GROWTH, ROOM_LABEL_MIN_ANGLE, ROOM_LABEL_SIZE} =
+    await import('../../runtime/builtin/amd/src/scenebuilder.js');
 const {buildLabels, roomLabelLists} = await import('../../runtime/builtin/amd/src/listview.js');
 
 /** Text with markup and an entity in it: drawn and listed as these very letters. */
@@ -255,4 +256,52 @@ test('in several rooms each room\'s labels are under its name; a room without la
     assert.deepEqual(tags, ['H3', 'H4', 'UL', 'H4', 'UL']);
     assert.deepEqual(box.children.filter((c) => c.tagName === 'UL').map((ul) => ul.dataset.scene), ['hall', 'gate']);
     assert.equal(box.children[4].children[0].textContent, MARKUP);
+});
+
+test('a label nearer than the clamp distance is drawn exactly its size (inert); farther it keeps its least size', () => {
+    const size = 0.45;
+    const clamp = size / ROOM_LABEL_MIN_ANGLE;
+    // Inert: at every distance up to the clamp, the very same number as before.
+    for (const d of [0, 0.5, 3, 7.2, 14, clamp * 0.999, clamp]) {
+        assert.equal(roomLabelHeight(size, d), size, 'exactly its size at ' + d + ' m');
+    }
+    for (const d of [NaN, -4, Infinity, undefined]) {
+        assert.equal(roomLabelHeight(size, d), size, 'a distance that is not one leaves it its size: ' + d);
+    }
+    // Farther, it fills the least angle: 22 m away it is 22 * angle high, more than its size.
+    assert.ok(Math.abs(roomLabelHeight(size, 22) - 22 * ROOM_LABEL_MIN_ANGLE) < 1e-12);
+    assert.ok(roomLabelHeight(size, 22) > size);
+    // It never grows past three times its size.
+    assert.equal(roomLabelHeight(size, 1000), size * ROOM_LABEL_MAX_GROWTH);
+});
+
+test('drawn: the sprite keeps its size near the camera and grows far from it, in the room\'s own units', async() => {
+    const label = {id: 'gate', text: 'Gate 7', position: [0, 2, 0], size: 0.5};
+    const handle = await buildScene(THREE, room({labels: [label]}), {editor: false});
+    const sprite = handle.labels.get('gate').sprite;
+    const aspect = sprite.scale.x / sprite.scale.y;
+    const camera = new THREE.PerspectiveCamera(60, 1.6, 0.1, 500);
+    const look = (z) => {
+        camera.position.set(0, 2, z);
+        camera.updateMatrixWorld(true);
+        sprite.onBeforeRender(null, null, camera);
+    };
+    look(8);
+    assert.equal(sprite.scale.y, 0.5, 'near: exactly its size, as before');
+    look(30);
+    assert.ok(Math.abs(sprite.scale.y - 30 * ROOM_LABEL_MIN_ANGLE) < 1e-9, 'far: it grows with the distance');
+    assert.ok(Math.abs(sprite.scale.x / sprite.scale.y - aspect) < 1e-9, 'its proportions are kept');
+    const world = new THREE.Vector3();
+    sprite.getWorldScale(world);
+    assert.ok(Math.abs(world.y - sprite.scale.y) < 1e-9, 'this frame\'s matrix already has the new height');
+    look(8);
+    assert.equal(sprite.scale.y, 0.5, 'back near: its size again');
+    // A room drawn at a tenth of its size (AR): the camera 3 m away in the world is 30 room metres away.
+    handle.root.scale.set(0.1, 0.1, 0.1);
+    handle.root.updateMatrixWorld(true);
+    camera.position.set(0, 0.2, 3);
+    camera.updateMatrixWorld(true);
+    sprite.onBeforeRender(null, null, camera);
+    assert.ok(Math.abs(sprite.scale.y - 30 * ROOM_LABEL_MIN_ANGLE) < 1e-6, 'measured in the room\'s units');
+    handle.dispose();
 });

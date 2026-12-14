@@ -27,8 +27,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {DEFAULT_SIZE, KEY, KIND, MAX_COORD, MAX_LABELS, MAX_SIZE, MAX_TEXT, MIN_SIZE, addLabel, clampPosition, clampSize,
-    cleanLabel, cutText, drawnKey, duplicateLabel, findLabel, labelIdOf, labelObject, labelProblems, labelsOf, moveLabel,
-    newLabelId, positionsOf, removeLabel, setLabelField,
+    bind, cleanLabel, cutText, drawnKey, duplicateLabel, findLabel, labelIdOf, labelObject, labelProblems, labelsOf, moveLabel,
+    newLabelId, open, positionsOf, removeLabel, setLabelField,
 } from '../../amd/src/editor_roomlabels-lazy.js';
 import {COLLECTIONS, createModel, findRef} from '../../amd/src/editor_model-lazy.js';
 import {displayName} from '../../amd/src/editor_inspector-lazy.js';
@@ -262,4 +262,25 @@ test('the 3D view finds a label by its sprite\'s userData, redraws on text and s
     setLabelField(scene.labels[1], 'size', '1');
     assert.notEqual(drawnKey(scene), resized);
     assert.equal(drawnKey({}), '[]');
+});
+
+test('open(id) chooses the label in whichever room has it and focuses its text; false when there is none', () => {
+    bind(null);
+    assert.equal(open('checkin'), false, 'before the editor binds it, nothing to open');
+    const doc = {scenes: [{id: 'a', labels: [{id: 'checkin', text: 'Check-in', position: [0, 2, 0], size: 0.3}]},
+        {id: 'b', labels: [{id: 'gate-7', text: 'Gate 7', position: [1, 2, 1], size: 0.3}]}]};
+    const selected = [];
+    const focused = [];
+    const model = {getDocument: () => doc, getActiveScene: () => doc.scenes[0], select: (ref) => selected.push(ref)};
+    bind(model, {focusField: (path) => focused.push(path)});
+    assert.equal(open('gate-7'), true);
+    assert.deepEqual(selected, [{scene: 'b', kind: KIND, id: 'gate-7'}], 'in the other room');
+    assert.deepEqual(focused, ['text'], 'its text field');
+    assert.equal(open('nowhere'), false, 'an id no room has');
+    assert.equal(selected.length, 1, 'and nothing chosen for it');
+    // Two rooms with the same id: the room being edited first.
+    doc.scenes[1].labels.push({id: 'checkin', text: 'Check-in too', position: [0, 2, 0], size: 0.3});
+    assert.equal(open('checkin'), true);
+    assert.deepEqual(selected[1], {scene: 'a', kind: KIND, id: 'checkin'});
+    bind(null);
 });

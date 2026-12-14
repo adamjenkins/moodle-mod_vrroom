@@ -75,8 +75,8 @@ import {init as initCutscenes} from 'mod_vrroom/editor_cutscenes-lazy';
 import {init as initMechanics} from 'mod_vrroom/editor_mechanics-lazy';
 import {init as initStory} from 'mod_vrroom/editor_story-lazy';
 import {applyLabels, getLabelHTML, labelOf, setLabels} from 'mod_vrroom/editor_labels-lazy';
-import {KIND as ROOMLABEL, MAX_LABELS, NEW_HEIGHT, addLabel, duplicateLabel, labelsOf, removeLabel}
-    from 'mod_vrroom/editor_roomlabels-lazy';
+import {KIND as ROOMLABEL, MAX_LABELS, NEW_HEIGHT, addLabel, bind as bindRoomLabels, duplicateLabel, labelsOf,
+    removeLabel} from 'mod_vrroom/editor_roomlabels-lazy';
 
 /** Kind => lang string naming it. */
 const KINDLABELS = {
@@ -2331,6 +2331,8 @@ const start = (root, api, response, strings) => {
 
     const outline = initOutline(region(root, 'vrroom-editor-outline'), model, context);
     const inspector = initInspector(region(root, 'vrroom-editor-inspector'), model, context);
+    // editor_roomlabels open(id) (the Story tab's Edit on a label's problem) works in this editor.
+    bindRoomLabels(model, context.actions);
     // The room's picture slots below the 3D view. A dropped picture file is stored as one of VR room's own
     // assets, so only VR room's own editor takes them (not an editor another plugin runs with its backend).
     initSlots(region(root, 'vrroom-editor-slots'), model, context, {view: view, chooseAsset: chooseAsset,
