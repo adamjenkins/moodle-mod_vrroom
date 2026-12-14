@@ -34,8 +34,9 @@ use mod_vrroom\local\scene\environment_registry;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 final class composer_store {
-    /** @var string[] Walk problems that stop a save: nobody could stand at the start, or a named place is cut off. */
-    public const REFUSING = ['startblocked', 'placeunreached'];
+    /** @var string[] Walk problems that stop a save: nobody could stand at the start, a named place is cut off, or a
+     * flight of stairs is wrong (its levels, a rise of exactly 1.2 m, or no clear landing at its foot or head). */
+    public const REFUSING = ['startblocked', 'placeunreached', 'stairbadlevels', 'stairexact', 'stairlanding'];
 
     /** @var string A new room's version. */
     public const FIRST_VERSION = '1.0.0';
@@ -96,9 +97,7 @@ final class composer_store {
             $code = is_array($problem) ? (string)($problem['code'] ?? '') : '';
             $name = is_array($problem) && is_string($problem['name'] ?? null) ? $problem['name'] : '';
             if (in_array($code, self::REFUSING, true)) {
-                $refusing[] = $code === 'startblocked'
-                    ? get_string('composerproblemstartblocked', 'mod_vrroom')
-                    : get_string('composerproblemplaceunreached', 'mod_vrroom', s($name));
+                $refusing[] = self::refusal($code, $name);
             } else if ($code !== '') {
                 $problems[] = ['code' => $code, 'name' => $name];
             }
@@ -142,6 +141,27 @@ final class composer_store {
             'key' => environment_registry::PACKAGE_PREFIX . $id . '/' . $doc['id'],
             'problems' => $problems,
         ];
+    }
+
+    /**
+     * A walk problem that stops a save, in words: composerproblem<code> for the start and a place, composerrefused<code>
+     * for a flight of stairs (its {$a} is the flight's name), or composerproblemother when there is no such string.
+     *
+     * @param string $code The problem's code (one of REFUSING).
+     * @param string $name The place's or the flight's name, or ''.
+     * @return string
+     */
+    private static function refusal(string $code, string $name): string {
+        if ($code === 'startblocked') {
+            return get_string('composerproblemstartblocked', 'mod_vrroom');
+        }
+        if ($code === 'placeunreached') {
+            return get_string('composerproblemplaceunreached', 'mod_vrroom', s($name));
+        }
+        if (get_string_manager()->string_exists('composerrefused' . $code, 'mod_vrroom')) {
+            return get_string('composerrefused' . $code, 'mod_vrroom', s($name));
+        }
+        return get_string('composerproblemother', 'mod_vrroom', ['code' => s($code), 'name' => s($name)]);
     }
 
     /**

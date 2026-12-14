@@ -23,7 +23,12 @@
  *   catalogue lets its type be resized;
  * - a wall: x, z (its centre), rot (the direction from its first end to its second: 0 is +x, 90 is -z, 180 is -x,
  *   270 is +z, as a part's local x turns) and w (its length). Its ends stay on grid points;
- * - a place: x, z, its name, and yaw (not a zone), w (a screen's width; a zone's width) and d (a zone's depth).
+ * - a place: x, z, its name, and yaw (not a zone), w (a screen's width; a zone's width) and d (a zone's depth);
+ * - stairs: x, z, rot, w (the flight's width) and to (the level the flight goes up to, a choice of the levels above).
+ *
+ * Every row also carries its level (a part's `level`, a place's level from its height); railings are not parts and
+ * are never rows. The level helpers (addLevel(), removeLevel(), renameLevel(), levelLabel()) and placeStairs() are
+ * here too, pure, for the same node tests.
  *
  * @module     mod_vrroom/composer_listview
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -49,7 +54,16 @@ export const MOSTSCREEN = 4;
 export const PLACEKINDS = ['start', 'spot', 'zone', 'seat', 'screen', 'pa'];
 
 /** Every field a row may have, in column order. */
-export const FIELDS = ['x', 'z', 'rot', 'w', 'd', 'name', 'yaw'];
+export const FIELDS = ['x', 'z', 'rot', 'w', 'd', 'to', 'name', 'yaw'];
+
+/** The most characters of a level's name. */
+export const LEVELNAMEMOST = 40;
+
+/** The levels a room may have, and the rise (metres) to a new level, when the catalogue does not say. */
+export const LEVELS = {most: 4, lowest: 2.4, highest: 6, step: 3};
+
+/** A stairs flight's riser at most and going (metres), and its width limits, when the catalogue does not say. */
+export const STAIRS = {riser: 0.18, going: 0.3, minwidth: 1.0, maxwidth: 3.0};
 
 /** How far from the origin (metres) anything may be put. */
 export const REACH = 100;
@@ -62,6 +76,9 @@ export const APPROACH = 0.5;
 
 /** @var {number} The square (m) a floor grows to take in round a click next to it (placeFloor()). */
 export const GROW = 2;
+
+/** @var {number} How near (m) a table must be for a new chair to turn to it (chairTurn()). */
+export const TABLEREACH = 1.5;
 
 /** A zone's height (metres above its level). */
 export const ZONEHEIGHT = 2.5;
@@ -235,6 +252,43 @@ const fitOpenings = (wall, catalogue) => {
 };
 
 /**
+ * The turn of a new chair: towards the nearest table on its level whose plan rectangle is within TABLEREACH of the
+ * chair's centre, snapped to a quarter turn (a seat's sitter looks along forward(rot)); 0 when there is none.
+ *
+ * @param {Object} doc The composition.
+ * @param {Object} catalogue The parts catalogue.
+ * @param {number} x The chair's x.
+ * @param {number} z The chair's z.
+ * @param {number} level The chair's level.
+ * @returns {number} 0, 90, 180 or 270
+ */
+export const chairTurn = (doc, catalogue, x, z, level = 0) => {
+    let best = null;
+    let bestgap = Infinity;
+    (Array.isArray(doc.parts) ? doc.parts : []).forEach((p) => {
+        if (!p || p.type !== 'table' || (Number(p.level) || 0) !== level) {
+            return;
+        }
+        const turned = (Number(p.rot) || 0) % 180 !== 0;
+        const w = sizeOf(catalogue, p, turned ? 'd' : 'w');
+        const d = sizeOf(catalogue, p, turned ? 'w' : 'd');
+        const tx = Number(p.x);
+        const tz = Number(p.z);
+        const gap = Math.hypot(Math.max(Math.abs(x - tx) - w / 2, 0), Math.max(Math.abs(z - tz) - d / 2, 0));
+        if (gap <= TABLEREACH && gap < bestgap) {
+            bestgap = gap;
+            // Towards the nearest point of the table's rectangle, so a chair at a long side faces across it.
+            best = [Math.min(Math.max(x, tx - w / 2), tx + w / 2) - x, Math.min(Math.max(z, tz - d / 2), tz + d / 2) - z];
+        }
+    });
+    if (!best || (best[0] === 0 && best[1] === 0)) {
+        return 0;
+    }
+    const yaw = Math.atan2(best[0], best[1]) * 180 / Math.PI;
+    return ((Math.round(yaw / 90) * 90) % 360 + 360) % 360;
+};
+
+/**
  * Floor where the teacher clicked with the floor tool. On a floor already: nothing changes. Near a floor of the same
  * level (within a new floor's own size of its edge): that floor grows to take in a GROW-square round the click, so
  * clicking along an edge makes one bigger floor, not overlapping ones. Anywhere else: a new floor of the catalogue's
@@ -292,6 +346,242 @@ export const placeFloor = (doc, catalogue, x, z, level = 0) => {
 };
 
 /**
+ * The catalogue's level rules, with the defaults filled in.
+ *
+ * @param {Object|null} catalogue The parts catalogue.
+ * @returns {{most: number, lowest: number, highest: number, step: number}}
+ */
+export const levelRules = (catalogue) => {
+    const given = (catalogue && catalogue.levels) || {};
+    return {most: num(given.most, LEVELS.most), lowest: num(given.lowest, LEVELS.lowest),
+        highest: num(given.highest, LEVELS.highest), step: num(given.step, LEVELS.step)};
+};
+
+/**
+ * The catalogue's stairs rules, with the defaults filled in.
+ *
+ * @param {Object|null} catalogue The parts catalogue.
+ * @returns {{riser: number, going: number, minwidth: number, maxwidth: number}}
+ */
+export const stairsRules = (catalogue) => {
+    const given = entryOf(catalogue, 'stairs') || {};
+    return {riser: num(given.riser, STAIRS.riser), going: num(given.going, STAIRS.going),
+        minwidth: num(given.minwidth, STAIRS.minwidth), maxwidth: num(given.maxwidth, STAIRS.maxwidth)};
+};
+
+/**
+ * The levels of a composition (at least the ground).
+ *
+ * @param {Object} doc The composition.
+ * @returns {Array<Object>} [{name, y}]
+ */
+export const levelsOf = (doc) => (Array.isArray(doc && doc.levels) && doc.levels.length ? doc.levels
+    : [{name: 'ground', y: 0}]);
+
+/**
+ * The y of a level, or 0.
+ *
+ * @param {Object} doc The composition.
+ * @param {number} index The level's index.
+ * @returns {number}
+ */
+export const levelY = (doc, index) => {
+    const level = levelsOf(doc)[index];
+    return level ? num(level.y, 0) : 0;
+};
+
+/**
+ * A level's name for people: its own name, else "Ground floor" for level 0 and "Floor <n>" above. The ground's
+ * stored default name 'ground' reads as "Ground floor".
+ *
+ * @param {Object} doc The composition.
+ * @param {number} index The level's index.
+ * @param {Object} str Strings by key (composerlevelground, composerleveln).
+ * @returns {string}
+ */
+export const levelLabel = (doc, index, str) => {
+    const level = levelsOf(doc)[index];
+    const name = level && typeof level.name === 'string' ? level.name.trim() : '';
+    if (index === 0 && (name === '' || name === 'ground')) {
+        return str.composerlevelground || 'Ground floor';
+    }
+    return name || fill(str.composerleveln || 'Floor {$a}', index);
+};
+
+/**
+ * The level a place is on: the highest level whose y is at or below the place's floor point (a zone's bottom, a
+ * seat's approach, else its position), so a seat 0.45 m or a screen 1.6 m above its floor stays on that floor.
+ *
+ * @param {Object} doc The composition.
+ * @param {Object} place The place.
+ * @returns {number}
+ */
+export const placeLevel = (doc, place) => {
+    let y = 0;
+    if (place && place.kind === 'zone' && Array.isArray(place.min)) {
+        y = num(place.min[1], 0);
+    } else if (place && Array.isArray(place.approach)) {
+        y = num(place.approach[1], 0);
+    } else if (place && Array.isArray(place.position)) {
+        y = num(place.position[1], 0);
+    }
+    let found = 0;
+    levelsOf(doc).forEach((level, index) => {
+        if (num(level.y, 0) <= y + 0.05) {
+            found = index;
+        }
+    });
+    return found;
+};
+
+/**
+ * Whether nothing is on a level: no part on it, no stairs going up to it and no place on it.
+ *
+ * @param {Object} doc The composition.
+ * @param {number} index The level's index.
+ * @returns {boolean}
+ */
+export const levelEmpty = (doc, index) => {
+    const parts = Array.isArray(doc.parts) ? doc.parts : [];
+    const places = Array.isArray(doc.places) ? doc.places : [];
+    return !parts.some((p) => p && ((Number(p.level) || 0) === index || (p.type === 'stairs' && Number(p.to) === index)))
+        && !places.some((p) => p && placeLevel(doc, p) === index);
+};
+
+/**
+ * Add a level above the top one: the catalogue's step higher, named "Floor <n>".
+ *
+ * @param {Object} doc The composition (not changed).
+ * @param {Object|null} catalogue The parts catalogue (levels.most, levels.step).
+ * @param {Object} str Strings by key (composerleveln).
+ * @returns {Object|string} The new composition, or 'composererrorlevelmost'.
+ */
+export const addLevel = (doc, catalogue, str) => {
+    const rules = levelRules(catalogue);
+    const levels = levelsOf(doc);
+    if (levels.length >= rules.most) {
+        return 'composererrorlevelmost';
+    }
+    const next = copyDoc(doc);
+    next.levels = copyDoc(levels);
+    const n = next.levels.length;
+    const name = fill(str.composerleveln || 'Floor {$a}', n).slice(0, LEVELNAMEMOST);
+    next.levels.push({name: name, y: round3(num(next.levels[n - 1].y, 0) + rules.step)});
+    return next;
+};
+
+/**
+ * Remove the top level, when it is empty and not the ground.
+ *
+ * @param {Object} doc The composition (not changed).
+ * @returns {Object|string} The new composition, or 'composererrorlevelnotempty'.
+ */
+export const removeLevel = (doc) => {
+    const levels = levelsOf(doc);
+    const top = levels.length - 1;
+    if (top < 1 || !levelEmpty(doc, top)) {
+        return 'composererrorlevelnotempty';
+    }
+    const next = copyDoc(doc);
+    next.levels = copyDoc(levels).slice(0, top);
+    return next;
+};
+
+/**
+ * Rename a level: plain text (no tags), trimmed, at most LEVELNAMEMOST characters.
+ *
+ * @param {Object} doc The composition (not changed).
+ * @param {number} index The level's index.
+ * @param {string} name The name typed.
+ * @returns {Object|string} The new composition, or 'composererrorlevelname'.
+ */
+export const renameLevel = (doc, index, name) => {
+    const levels = levelsOf(doc);
+    const text = String(name === null || name === undefined ? '' : name).replace(/[<>]/g, '').replace(/\s+/g, ' ').trim()
+        .slice(0, LEVELNAMEMOST).trim();
+    if (!levels[index] || text === '') {
+        return 'composererrorlevelname';
+    }
+    const next = copyDoc(doc);
+    next.levels = copyDoc(levels);
+    next.levels[index].name = text;
+    return next;
+};
+
+/**
+ * The flight of a stairs part, worked out as the stage 2 contract says: risers n = ceil(H / riser), going 0.3 m, so
+ * len = n * going; it rises along forward(rot) from the foot edge centre to the head edge centre.
+ *
+ * @param {Object} doc The composition.
+ * @param {Object|null} catalogue The parts catalogue.
+ * @param {Object} part The stairs part.
+ * @returns {Object|null} {y0, y1, rise, n, len, w, foot: [x, z], head: [x, z], min: [x, z], max: [x, z]}, or null
+ *     when its levels are missing or do not rise.
+ */
+export const flightOf = (doc, catalogue, part) => {
+    const levels = levelsOf(doc);
+    const from = Number(part.level) || 0;
+    const to = Number(part.to);
+    if (!levels[from] || !Number.isInteger(to) || !levels[to] || to <= from) {
+        return null;
+    }
+    const rules = stairsRules(catalogue);
+    const y0 = levelY(doc, from);
+    const y1 = levelY(doc, to);
+    const rise = y1 - y0;
+    if (!(rise > 0)) {
+        return null;
+    }
+    const n = Math.ceil(rise / rules.riser - 1e-9);
+    const len = round3(n * rules.going);
+    const w = sizeOf(catalogue, part, 'w');
+    const [fx, fz] = forward(num(part.rot, 0));
+    const x = num(part.x, 0);
+    const z = num(part.z, 0);
+    const foot = [round3(x - fx * len / 2), round3(z - fz * len / 2)];
+    const head = [round3(x + fx * len / 2), round3(z + fz * len / 2)];
+    const along = Math.abs(fx) > Math.abs(fz);
+    const hx = (along ? len : w) / 2;
+    const hz = (along ? w : len) / 2;
+    return {y0: y0, y1: y1, rise: rise, n: n, len: len, w: w, foot: foot, head: head,
+        min: [round3(x - hx), round3(z - hz)], max: [round3(x + hx), round3(z + hz)]};
+};
+
+/**
+ * Stairs where the teacher clicked with the stairs tool: on the given level, rising along rot to the level above,
+ * with the catalogue's width.
+ *
+ * @param {Object} doc The composition (not changed).
+ * @param {Object|null} catalogue The parts catalogue.
+ * @param {number} x Plan x of the flight's centre.
+ * @param {number} z Plan z of the flight's centre.
+ * @param {number} level The level it stands on.
+ * @param {number} rot The way it rises (0, 90, 180, 270).
+ * @returns {Object|string} The new composition (the stairs last in its parts), or 'composererrornolevelabove'.
+ */
+export const placeStairs = (doc, catalogue, x, z, level, rot) => {
+    if (level + 1 >= levelsOf(doc).length) {
+        return 'composererrornolevelabove';
+    }
+    const next = copyDoc(doc);
+    const part = {type: 'stairs', level: level, to: level + 1, x: round3(x), z: round3(z), rot: normaliseYaw(rot)};
+    part.w = sizeOf(catalogue, part, 'w');
+    next.parts.push(part);
+    return next;
+};
+
+/**
+ * The choices of a stairs row's "to" field: every level above the one it stands on.
+ *
+ * @param {Object} doc The composition.
+ * @param {Object} row The stairs' row (rows()).
+ * @param {Object} str Strings by key (composerlevelground, composerleveln).
+ * @returns {Array<Object>} [{value (the level's index), label}]
+ */
+export const toChoices = (doc, row, str) => levelsOf(doc).map((level, index) => ({value: index,
+    label: levelLabel(doc, index, str)})).filter((choice) => choice.value > row.level);
+
+/**
  * Whether a place name is already used by another place of the same list (a PA is a spot, so they share names).
  *
  * @param {Object} doc The composition.
@@ -336,8 +626,8 @@ export const defaultName = (doc, kind) => {
  * @param {Object} doc The composition.
  * @param {Object|null} [catalogue] The parts catalogue (which sizes may change, and their defaults).
  * @returns {Array<Object>} rows {key ('part:3' or 'place:0'), group ('part'|'place'), index, type (the part type or
- *     the place kind), number (1-based among its type), name (a place's), fields (the editable fields, in FIELDS
- *     order), values ({field: value})}
+ *     the place kind), number (1-based among its type), name (a place's), level (the level's index), fields (the
+ *     editable fields, in FIELDS order), values ({field: value})}
  */
 export const rows = (doc, catalogue = null) => {
     const out = [];
@@ -350,7 +640,7 @@ export const rows = (doc, catalogue = null) => {
         }
         counts[part.type] = (counts[part.type] || 0) + 1;
         const row = {key: `part:${index}`, group: 'part', index: index, type: String(part.type), number: counts[part.type],
-            name: '', fields: [], values: {}};
+            name: '', level: Math.max(0, Math.round(num(part.level, 0))), fields: [], values: {}};
         if (part.type === 'wall') {
             const shape = wallShape(part);
             row.fields = ['x', 'z', 'rot', 'w'];
@@ -364,6 +654,10 @@ export const rows = (doc, catalogue = null) => {
                     row.values[axis] = sizeOf(catalogue, part, axis);
                 }
             });
+            if (part.type === 'stairs') {
+                row.fields.push('to');
+                row.values.to = num(part.to, row.level + 1);
+            }
         }
         out.push(row);
     });
@@ -373,7 +667,8 @@ export const rows = (doc, catalogue = null) => {
         }
         counts[`place-${place.kind}`] = (counts[`place-${place.kind}`] || 0) + 1;
         const row = {key: `place:${index}`, group: 'place', index: index, type: String(place.kind),
-            number: counts[`place-${place.kind}`], name: String(place.name || ''), fields: [], values: {}};
+            number: counts[`place-${place.kind}`], name: String(place.name || ''), level: placeLevel(doc, place), fields: [],
+            values: {}};
         if (place.kind === 'zone') {
             const min = Array.isArray(place.min) ? place.min : [0, 0, 0];
             const max = Array.isArray(place.max) ? place.max : [0, 0, 0];
@@ -424,7 +719,7 @@ const findRow = (doc, key) => {
  * @param {Object|null} [catalogue] The parts catalogue.
  * @returns {Object|string} The new composition, or a lang string key naming what is wrong: composererrorrow,
  *     composererrorfield, composererrornumber, composererrorrange, composererrorrot, composererrorsize,
- *     composererrorname, composererrornametaken.
+ *     composererrorname, composererrornametaken, composererrorto (stairs not going up), composererrorstairwidth.
  */
 export const applyEdit = (doc, key, field, value, catalogue = null) => { // eslint-disable-line complexity
     const found = findRow(doc, key);
@@ -474,12 +769,28 @@ export const applyEdit = (doc, key, field, value, catalogue = null) => { // esli
  * @param {Object} next The copied composition.
  * @param {Object} part The part in it (changed in place).
  * @param {Object} row Its row before the change.
- * @param {string} field x, z, rot, w or d.
+ * @param {string} field x, z, rot, w, d or to (stairs).
  * @param {number} n The new value.
  * @param {Object|null} catalogue The parts catalogue.
  * @returns {Object|string} The composition or an error key.
  */
-const editPart = (next, part, row, field, n, catalogue) => {
+const editPart = (next, part, row, field, n, catalogue) => { // eslint-disable-line complexity
+    if (field === 'to') {
+        if (!Number.isInteger(n) || n <= row.level || n >= levelsOf(next).length) {
+            return 'composererrorto';
+        }
+        part.to = n;
+        return next;
+    }
+    if (field === 'w' && part.type === 'stairs') {
+        const rules = stairsRules(catalogue);
+        const width = snap(n, STEP);
+        if (width < rules.minwidth - 1e-9 || width > rules.maxwidth + 1e-9) {
+            return 'composererrorstairwidth';
+        }
+        part.w = width;
+        return next;
+    }
     if (field === 'rot') {
         if (Math.abs(n / 90 - Math.round(n / 90)) > 1e-6) {
             return 'composererrorrot';
@@ -634,14 +945,19 @@ export const removeRow = (doc, key) => {
 };
 
 /**
- * Fill a lang string's {$a->name} placeholders.
+ * Fill a lang string's {$a->name} placeholders, or its {$a} when the value is not an object.
  *
  * @param {string} template The string.
- * @param {Object} a The values.
+ * @param {Object|string|number} a The values, or the one value.
  * @returns {string}
  */
-export const fill = (template, a) => String(template || '').replace(/\{\$a->([a-z0-9_]+)\}/g,
-    (whole, name) => (Object.prototype.hasOwnProperty.call(a, name) ? String(a[name]) : whole));
+export const fill = (template, a) => {
+    if (a === null || typeof a !== 'object') {
+        return String(template || '').split('{$a}').join(String(a));
+    }
+    return String(template || '').replace(/\{\$a->([a-z0-9_]+)\}/g,
+        (whole, name) => (Object.prototype.hasOwnProperty.call(a, name) ? String(a[name]) : whole));
+};
 
 /**
  * A row's name for people: a place's own name, or a part's type and number ("Counter 2").
@@ -663,10 +979,11 @@ export const rowLabel = (row, str) => {
  * @param {Object} row The row after the change (rows() of the new composition).
  * @param {string} field The field that changed.
  * @param {Object} str Strings by key: composermoved, composerturned, composerwidth, composerdepth, composerrenamed,
- *     composerfaces.
+ *     composerfaces, composerstairsto.
+ * @param {Object|null} [doc] The composition after the change (names the level of a stairs' "to").
  * @returns {string}
  */
-export const changeText = (row, field, str) => {
+export const changeText = (row, field, str, doc = null) => {
     const name = rowLabel(row, str);
     const v = row.values;
     switch (field) {
@@ -683,9 +1000,58 @@ export const changeText = (row, field, str) => {
             return fill(str.composerrenamed, {name: name});
         case 'yaw':
             return fill(str.composerfaces, {name: name, yaw: shown(v.yaw)});
+        case 'to':
+            return fill(str.composerstairsto, {name: name, level: doc ? levelLabel(doc, v.to, str) : shown(v.to)});
         default:
             return '';
     }
+};
+
+/**
+ * The labels of the fields, by field.
+ *
+ * @param {Object} str Strings by key (composerfield<field>).
+ * @returns {Object}
+ */
+export const fieldLabels = (str) => ({x: str.composerfieldx, z: str.composerfieldz, rot: str.composerfieldrot,
+    w: str.composerfieldw, d: str.composerfieldd, to: str.composerfieldto, name: str.composerfieldname,
+    yaw: str.composerfieldyaw});
+
+/**
+ * The form control of one field of a row: a text box for a name, a choice of the levels above for a stairs' "to",
+ * else a number box. It carries no label and no handler: the caller gives them.
+ *
+ * @param {Object} doc The composition.
+ * @param {Object} row The row (rows()).
+ * @param {string} field The field.
+ * @param {Object} str Strings by key (level names).
+ * @returns {HTMLInputElement|HTMLSelectElement}
+ */
+export const fieldInput = (doc, row, field, str) => {
+    if (field === 'to') {
+        const select = document.createElement('select');
+        select.className = 'form-select form-select-sm';
+        toChoices(doc, row, str).forEach((choice) => {
+            const option = document.createElement('option');
+            option.value = String(choice.value);
+            option.textContent = choice.label;
+            option.selected = choice.value === row.values.to;
+            select.appendChild(option);
+        });
+        return select;
+    }
+    const input = document.createElement('input');
+    input.className = 'form-control form-control-sm';
+    if (field === 'name') {
+        input.type = 'text';
+        input.maxLength = 60;
+        input.value = row.values.name;
+    } else {
+        input.type = 'number';
+        input.step = {rot: '90', yaw: '1'}[field] || String(STEP);
+        input.value = shown(row.values[field]);
+    }
+    return input;
 };
 
 /**
@@ -703,8 +1069,7 @@ export const render = (container, doc, catalogue, str, handlers, selectedkey = n
     const focuskey = active ? active.dataset.row : null;
     const focusfield = active ? (active.dataset.field || active.dataset.action) : null;
     const list = rows(doc, catalogue);
-    const labels = {x: str.composerfieldx, z: str.composerfieldz, rot: str.composerfieldrot, w: str.composerfieldw,
-        d: str.composerfieldd, name: str.composerfieldname, yaw: str.composerfieldyaw};
+    const labels = fieldLabels(str);
 
     const table = document.createElement('table');
     table.className = 'table table-sm vrroom-composer-table';
@@ -712,7 +1077,8 @@ export const render = (container, doc, catalogue, str, handlers, selectedkey = n
     caption.textContent = str.composerlistcaption;
     table.appendChild(caption);
     const head = table.createTHead().insertRow();
-    [str.composerfielditem].concat(FIELDS.map((f) => labels[f]), [str.composerfieldactions]).forEach((text) => {
+    [str.composerfielditem, str.composerfieldlevel].concat(FIELDS.map((f) => labels[f]), [str.composerfieldactions])
+            .forEach((text) => {
         const th = document.createElement('th');
         th.scope = 'col';
         th.textContent = text;
@@ -721,7 +1087,7 @@ export const render = (container, doc, catalogue, str, handlers, selectedkey = n
     const body = table.createTBody();
     if (!list.length) {
         const cell = body.insertRow().insertCell();
-        cell.colSpan = FIELDS.length + 2;
+        cell.colSpan = FIELDS.length + 3;
         cell.textContent = str.composerlistempty;
     }
     list.forEach((row) => {
@@ -743,25 +1109,16 @@ export const render = (container, doc, catalogue, str, handlers, selectedkey = n
         pick.addEventListener('click', () => handlers.select(row.key));
         th.appendChild(pick);
         tr.appendChild(th);
+        tr.insertCell().textContent = levelLabel(doc, row.level, str);
         FIELDS.forEach((field) => {
             const td = tr.insertCell();
             if (!row.fields.includes(field)) {
                 return;
             }
-            const input = document.createElement('input');
-            input.className = 'form-control form-control-sm';
+            const input = fieldInput(doc, row, field, str);
             input.dataset.row = row.key;
             input.dataset.field = field;
             input.setAttribute('aria-label', `${labels[field]}, ${name}`);
-            if (field === 'name') {
-                input.type = 'text';
-                input.maxLength = 60;
-                input.value = row.values.name;
-            } else {
-                input.type = 'number';
-                input.step = {rot: '90', yaw: '1'}[field] || String(STEP);
-                input.value = shown(row.values[field]);
-            }
             input.addEventListener('change', () => handlers.edit(row.key, field, input.value, input));
             td.appendChild(input);
         });

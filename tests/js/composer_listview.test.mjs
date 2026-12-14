@@ -27,7 +27,9 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {
-    applyEdit, changeText, defaultName, fill, nameTaken, removeRow, rowLabel, rows, wallShape, facing, placeFloor} from '../../amd/src/composer_listview-lazy.js';
+    applyEdit, changeText, defaultName, fill, nameTaken, removeRow, rowLabel, rows, wallShape, facing, placeFloor,
+    addLevel, removeLevel, renameLevel, levelLabel, levelEmpty, placeLevel, placeStairs, flightOf, toChoices, chairTurn,
+} from '../../amd/src/composer_listview-lazy.js';
 
 const CATALOGUE = JSON.parse(readFileSync(new URL('../../environments/composer/catalogue.json', import.meta.url), 'utf8'));
 
@@ -36,7 +38,9 @@ const STR = {
     composerplace_spot: 'Spot', composermoved: '{$a->name} moved to x {$a->x}, z {$a->z}',
     composerturned: '{$a->name} turned to {$a->rot}°', composerwidth: '{$a->name} is now {$a->w} m wide',
     composerdepth: '{$a->name} is now {$a->d} m deep', composerrenamed: 'Renamed to {$a->name}',
-    composerfaces: '{$a->name} now faces {$a->yaw}°',
+    composerfaces: '{$a->name} now faces {$a->yaw}°', composerpart_stairs: 'Stairs',
+    composerlevelground: 'Ground floor', composerleveln: 'Floor {$a}',
+    composerstairsto: '{$a->name} now goes up to {$a->level}',
 };
 
 /**
@@ -198,4 +202,126 @@ test('floor clicked next to a floor grows that floor; on a floor adds nothing; f
     assert.deepEqual([added.doc.parts[1].x, added.doc.parts[1].w, added.doc.parts[1].d], [20, 4, 4]);
     // Another level's floor is not grown.
     assert.equal(placeFloor(doc, cat, 5, 0, 1).action, 'added');
+});
+
+/**
+ * A building of three levels: a floor on each, stairs from the ground to floor 1, a spot upstairs and a seat on the
+ * ground.
+ *
+ * @returns {Object} A composition.
+ */
+const building = () => ({
+    schema: 'vrroom-composer/1', id: 'building', title: 'Building', grid: 0.5, base: {kind: 'kit'},
+    levels: [{name: 'ground', y: 0}, {name: 'Floor 1', y: 3}, {name: 'Roof', y: 6}],
+    parts: [
+        {type: 'floor', level: 0, x: 0, z: 0, w: 8, d: 8, rot: 0},
+        {type: 'floor', level: 1, x: 0, z: 0, w: 8, d: 8, rot: 0},
+        {type: 'stairs', level: 0, to: 1, x: 2, z: 0, rot: 0, w: 1.2},
+        {type: 'floor', level: 2, x: 0, z: 0, w: 4, d: 4, rot: 0},
+    ],
+    places: [
+        {kind: 'start', name: 'start', position: [0, 0, 2], yaw: 0},
+        {kind: 'spot', name: 'landing', position: [-2, 3, -2], yaw: 0},
+        {kind: 'seat', name: 'seat1', position: [-2, 0.45, 1], yaw: 0, approach: [-2, 0, 1.5]},
+        {kind: 'screen', name: 'board', position: [0, 4.6, -3.9], yaw: 0, size: [1.6, 0.9]},
+        {kind: 'zone', name: 'queue', min: [-1, 3, -1], max: [1, 5.5, 0]},
+    ],
+    sky: '#20242a', mood: 'day',
+});
+
+test('every row has its level; a stairs row has its width and the level it goes up to', () => {
+    const doc = building();
+    const list = rows(doc, CATALOGUE);
+    assert.deepEqual(list.filter((r) => r.group === 'part').map((r) => r.level), [0, 1, 0, 2]);
+    // A place's level comes from its height: a seat and a screen above their floor stay on it.
+    assert.deepEqual(list.filter((r) => r.group === 'place').map((r) => r.level), [0, 1, 0, 1, 1]);
+    const stairs = list.find((r) => r.key === 'part:2');
+    assert.deepEqual(stairs.fields, ['x', 'z', 'rot', 'w', 'to']);
+    assert.deepEqual(stairs.values, {x: 2, z: 0, rot: 0, w: 1.2, to: 1});
+    assert.equal(rowLabel(stairs, STR), 'Stairs 1');
+    assert.deepEqual(toChoices(doc, stairs, STR), [{value: 1, label: 'Floor 1'}, {value: 2, label: 'Roof'}],
+        'only the levels above');
+    const floor = list.find((r) => r.key === 'part:0');
+    assert.equal(floor.fields.includes('to'), false, 'only stairs have "to"');
+    assert.equal(levelLabel(doc, 0, STR), 'Ground floor', 'the stored default name reads as the ground floor');
+    assert.equal(levelLabel(doc, 2, STR), 'Roof');
+    assert.equal(levelLabel({levels: [{name: 'ground', y: 0}, {name: '', y: 3}]}, 1, STR), 'Floor 1');
+});
+
+test('editing a stairs row: its "to" only goes up to a level that exists, its width stays 1 to 3 m', () => {
+    const doc = building();
+    const up = applyEdit(doc, 'part:2', 'to', '2', CATALOGUE);
+    assert.equal(up.parts[2].to, 2);
+    const row = rows(up, CATALOGUE).find((r) => r.key === 'part:2');
+    assert.equal(changeText(row, 'to', STR, up), 'Stairs 1 now goes up to Roof');
+    assert.equal(applyEdit(doc, 'part:2', 'to', '0', CATALOGUE), 'composererrorto', 'not its own level');
+    assert.equal(applyEdit(doc, 'part:2', 'to', '3', CATALOGUE), 'composererrorto', 'no level 3');
+    assert.equal(applyEdit(doc, 'part:2', 'to', '1.5', CATALOGUE), 'composererrorto');
+    assert.equal(applyEdit(doc, 'part:2', 'w', '1.5', CATALOGUE).parts[2].w, 1.5);
+    assert.equal(applyEdit(doc, 'part:2', 'w', '0.8', CATALOGUE), 'composererrorstairwidth');
+    assert.equal(applyEdit(doc, 'part:2', 'w', '3.5', CATALOGUE), 'composererrorstairwidth');
+    assert.equal(applyEdit(doc, 'part:0', 'to', '1', CATALOGUE), 'composererrorfield', 'a floor has no "to"');
+});
+
+test('a flight: risers of at most 0.18 m, going 0.3 m, rising along its rot', () => {
+    const doc = building();
+    const flight = flightOf(doc, CATALOGUE, doc.parts[2]);
+    // 3 m: 17 risers of 0.176 m, 5.1 m long, rising along +z (rot 0).
+    assert.equal(flight.n, 17);
+    assert.equal(flight.len, 5.1);
+    assert.deepEqual(flight.foot, [2, -2.55]);
+    assert.deepEqual(flight.head, [2, 2.55]);
+    assert.deepEqual([flight.min, flight.max], [[1.4, -2.55], [2.6, 2.55]]);
+    const turned = flightOf(doc, CATALOGUE, Object.assign({}, doc.parts[2], {rot: 90}));
+    assert.deepEqual([turned.foot, turned.head], [[-0.55, 0], [4.55, 0]]);
+    assert.equal(flightOf(doc, CATALOGUE, Object.assign({}, doc.parts[2], {to: 0})), null, 'not rising');
+});
+
+test('the stairs tool places a flight to the level above, or says there is none', () => {
+    const doc = building();
+    const next = placeStairs(doc, CATALOGUE, 1, -1, 1, 180);
+    assert.deepEqual(next.parts[next.parts.length - 1], {type: 'stairs', level: 1, to: 2, x: 1, z: -1, rot: 180, w: 1.2});
+    assert.equal(placeStairs(doc, CATALOGUE, 0, 0, 2, 0), 'composererrornolevelabove');
+});
+
+test('levels are added 3 m above the top, at most four; only an empty top level is removed; names are plain', () => {
+    const one = {parts: [], places: [], levels: [{name: 'ground', y: 0}]};
+    const two = addLevel(one, CATALOGUE, STR);
+    assert.deepEqual(two.levels, [{name: 'ground', y: 0}, {name: 'Floor 1', y: 3}]);
+    assert.deepEqual(one.levels.length, 1, 'the old composition is unchanged');
+    const four = addLevel(addLevel(two, CATALOGUE, STR), CATALOGUE, STR);
+    assert.deepEqual(four.levels.map((l) => l.y), [0, 3, 6, 9]);
+    assert.equal(addLevel(four, CATALOGUE, STR), 'composererrorlevelmost');
+    assert.deepEqual(removeLevel(four).levels.length, 3);
+    assert.equal(removeLevel(one), 'composererrorlevelnotempty', 'the ground stays');
+    const doc = building();
+    assert.equal(levelEmpty(doc, 2), false);
+    assert.equal(removeLevel(doc), 'composererrorlevelnotempty', 'a floor is on the top level');
+    const stairsup = building();
+    stairsup.parts.splice(3, 1);
+    stairsup.parts[2].to = 2;
+    assert.equal(removeLevel(stairsup), 'composererrorlevelnotempty', 'stairs go up to it');
+    const renamed = renameLevel(doc, 1, '  <b>Staff</b>   room ');
+    assert.equal(renamed.levels[1].name, 'bStaff/b room');
+    assert.equal(renameLevel(doc, 1, '   '), 'composererrorlevelname');
+    assert.equal(renameLevel(doc, 1, 'x'.repeat(50)).levels[1].name.length, 40);
+    assert.equal(placeLevel(doc, {kind: 'spot', position: [0, 6.2, 0]}), 2);
+    assert.equal(fill('Floor {$a}', 3), 'Floor 3', 'a single value fills {$a}');
+});
+
+test('a new chair turns to face the nearest table on its level', () => {
+    const cat = {grid: 0.5, parts: {table: {size: [1.2, 0.75, 0.8], resizable: ['w', 'd']}}};
+    const doc = {levels: [{y: 0}, {y: 3}], parts: [
+        {type: 'table', level: 0, x: 1.5, z: 0.5, w: 1.2, d: 0.8, rot: 0},
+        {type: 'table', level: 1, x: 0, z: 0, w: 1.2, d: 0.8, rot: 0},
+    ], places: []};
+    // West of the table: faces +x (90); east: -x (270); north (-z): +z (0); south: -z (180).
+    assert.equal(chairTurn(doc, cat, 0.5, 0.5, 0), 90);
+    assert.equal(chairTurn(doc, cat, 2.5, 0.5, 0), 270);
+    assert.equal(chairTurn(doc, cat, 1.5, -0.5, 0), 0);
+    assert.equal(chairTurn(doc, cat, 1.5, 1.5, 0), 180);
+    // Too far from any table: the default turn.
+    assert.equal(chairTurn(doc, cat, 8, 8, 0), 0);
+    // The table upstairs does not count downstairs, and turns a chair upstairs.
+    assert.equal(chairTurn(doc, cat, -1, 0, 1), 90);
 });

@@ -17,6 +17,7 @@
 namespace mod_vrroom\external;
 
 use core_external\external_api;
+use mod_vrroom\local\composer\composer_document;
 use mod_vrroom\local\composer\composer_walk;
 
 /**
@@ -225,5 +226,48 @@ final class composer_save_test extends \advanced_testcase {
             $this->assertSame($error, $e->errorcode);
         }
         $this->assertSame(0, $DB->count_records('vrroom_packages', ['vrroomid' => $fx->module->id]));
+    }
+
+    /**
+     * Two floors 3 m apart and a flight between them whose head comes up past the upper floor's edge, so it has no
+     * landing at its head.
+     *
+     * @return string composer.json
+     */
+    private static function no_head_landing(): string {
+        return json_encode([
+            'schema' => 'vrroom-composer/1',
+            'id' => 'two-floors',
+            'title' => 'Two floors',
+            'levels' => [['name' => 'ground', 'y' => 0], ['name' => 'upstairs', 'y' => 3]],
+            'parts' => [
+                ['type' => 'floor', 'level' => 0, 'x' => 0, 'z' => 0, 'w' => 6, 'd' => 12, 'rot' => 0],
+                ['type' => 'floor', 'level' => 1, 'x' => 0, 'z' => 0, 'w' => 6, 'd' => 12, 'rot' => 0],
+                // 5.1 m long: from z 0.95 to 6.05, past the upper floor's edge at z 6.
+                ['type' => 'stairs', 'level' => 0, 'to' => 1, 'x' => 0, 'z' => 3.5, 'rot' => 0],
+            ],
+            'places' => [
+                ['kind' => 'start', 'name' => 'start', 'position' => [0, 0, -4.5], 'yaw' => 0],
+            ],
+        ]);
+    }
+
+    /**
+     * A flight with no landing at its head is refused (stairlanding), and nothing is kept.
+     */
+    public function test_flight_without_head_landing_refused(): void {
+        global $DB;
+        $fx = $this->setup_activity();
+        $this->setUser($fx->teacher);
+        try {
+            composer_save::execute($fx->module->cmid, 0, self::no_head_landing(), self::glb(), self::picture());
+            $this->fail('A flight with no landing at its head must be refused');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('composerrefusedwalk', $e->errorcode);
+            $this->assertStringContainsString('stairs_1', $e->a);
+        }
+        $this->assertSame(0, $DB->count_records('vrroom_packages', ['vrroomid' => $fx->module->id]));
+        $walk = composer_walk::walk(json_decode(self::no_head_landing(), true), composer_document::catalogue());
+        $this->assertContains(['code' => 'stairlanding', 'name' => 'stairs_1', 'end' => 'head'], $walk['problems']);
     }
 }

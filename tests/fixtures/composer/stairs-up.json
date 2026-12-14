@@ -1,0 +1,19 @@
+{
+    "why": "Ground floor 8 x 10 m (x 0-8, z 0-10, y 0); level 1 at y 3 with a floor over its north half (x 0-8, z 5-10). A flight from level 0 to level 1 at (4, 4.5), rot 0, w 1.2: rise 3.0, so n = ceil(3.0 / 0.18) = 17 risers of 0.1765, going 0.3, len 5.1; foot edge at z 1.95, head edge at z 7.05, footprint x 3.4-4.6. Level 1's floor loses the stairwell (x 3.4-4.6, z 5-7.05) and gets railings on its open edges, but not on the head edge. Foot landing (z 0.75-1.95, x 3.75-4.25, the walk strip 1.2 - 2 x 0.35 = 0.5 wide) is clear ground: the nearest band obstacles are step 1 (from z 2.25, 0.3+ away) and step 0's side rails (x 3.4-3.45 and 4.55-4.6, 0.325+ away). Head landing (z 7.05-8.25) is clear level 1 floor: the stairwell side rails end at z 7.05 and lie 0.375 away. The foot row of the flight (y 0.015) joins the ground (y 0) and its head row (y 2.985) joins level 1 (y 3), within STEPUP 0.2. The ground rings the flight and level 1's halves beside the stairwell join north of it, so nothing is unreached; the spot upstairs (6, 3, 8.5) is reached.",
+    "composition": {
+        "schema": "vrroom-composer/1", "id": "stairs-up", "title": "Stairs up", "grid": 0.5,
+        "base": {"kind": "kit"},
+        "levels": [{"name": "ground", "y": 0}, {"name": "upstairs", "y": 3}],
+        "parts": [
+            {"type": "floor", "level": 0, "x": 4, "z": 5, "w": 8, "d": 10, "rot": 0},
+            {"type": "floor", "level": 1, "x": 4, "z": 7.5, "w": 8, "d": 5, "rot": 0},
+            {"type": "stairs", "level": 0, "to": 1, "x": 4, "z": 4.5, "rot": 0, "w": 1.2, "style": "wood"}
+        ],
+        "places": [
+            {"kind": "start", "name": "start", "position": [2, 0, 1], "yaw": 180},
+            {"kind": "spot", "name": "upstairs", "position": [6, 3, 8.5]}
+        ]
+    },
+    "catalogue": "default",
+    "expect": {"reachedLevels": [0, 1], "flightsReached": 1, "problems": [], "placeProblems": []}
+}

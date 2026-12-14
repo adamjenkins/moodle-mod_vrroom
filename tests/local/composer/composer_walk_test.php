@@ -87,7 +87,53 @@ final class composer_walk_test extends \advanced_testcase {
     }
 
     /**
-     * Each fixture gives the expected free and reached cells, problems and unreached places, and a valid walk.glb.
+     * The level indices with at least one reached cell in their level's layer, sorted.
+     *
+     * @param array $result composer_walk::compute()'s result.
+     * @return int[]
+     */
+    private static function reached_levels(array $result): array {
+        $levels = [];
+        foreach ($result['layers'] as $layer) {
+            if ($layer['kind'] === 'level' && strpos($layer['reached'], '1') !== false) {
+                $levels[] = $layer['level'];
+            }
+        }
+        sort($levels);
+        return $levels;
+    }
+
+    /**
+     * The number of flights with at least one reached cell.
+     *
+     * @param array $result composer_walk::compute()'s result.
+     * @return int
+     */
+    private static function flights_reached(array $result): int {
+        $count = 0;
+        foreach ($result['layers'] as $layer) {
+            if ($layer['kind'] === 'flight' && strpos($layer['reached'], '1') !== false) {
+                $count++;
+            }
+        }
+        return $count;
+    }
+
+    /**
+     * The codes of a walk's problems other than places, sorted: the walk floor's own and the stairs'.
+     *
+     * @param array $walk composer_walk::walk()'s result.
+     * @return string[]
+     */
+    private static function problem_codes(array $walk): array {
+        $codes = array_values(array_filter(array_column($walk['problems'], 'code'), fn($c) => $c !== 'placeunreached'));
+        sort($codes);
+        return $codes;
+    }
+
+    /**
+     * Each fixture gives the expected free and reached cells, problems and unreached places, the levels and flights
+     * reached, and a valid walk.glb. An expectation the fixture does not give is not checked.
      *
      * @param string $file The fixture's path.
      */
@@ -100,25 +146,52 @@ final class composer_walk_test extends \advanced_testcase {
 
         $walk = composer_walk::walk($doc, $catalogue);
         $result = $walk['result'];
-        $this->assertSame($expect['freeCount'], $result['freeCount'], 'freeCount');
-        $this->assertSame($expect['reachedCount'], $result['reachedCount'], 'reachedCount');
-        $this->assertSame($expect['problems'], array_column($result['problems'], 'code'), 'problems');
-        $this->assertSame($result['reachedCount'], substr_count($result['reached'], '1'));
-        $this->assertSame($result['cols'] * $result['rows'], strlen($result['reached']));
-        if (isset($expect['placeProblems'])) {
-            $places = composer_walk::place_problems($result, $doc['places']);
-            $this->assertSame($expect['placeProblems'], array_column($places, 'name'), 'placeProblems');
-            $this->assertSame(array_merge($result['problems'], $places), $walk['problems']);
+        if (array_key_exists('freeCount', $expect)) {
+            $this->assertSame($expect['freeCount'], $result['freeCount'], 'freeCount');
         }
+        if (array_key_exists('reachedCount', $expect)) {
+            $this->assertSame($expect['reachedCount'], $result['reachedCount'], 'reachedCount');
+        }
+        if (array_key_exists('problems', $expect)) {
+            $expected = $expect['problems'];
+            sort($expected);
+            $this->assertSame($expected, self::problem_codes($walk), 'problems');
+        }
+        if (array_key_exists('reachedLevels', $expect)) {
+            $this->assertSame($expect['reachedLevels'], self::reached_levels($result), 'reachedLevels');
+        }
+        if (array_key_exists('flightsReached', $expect)) {
+            $this->assertSame($expect['flightsReached'], self::flights_reached($result), 'flightsReached');
+        }
+        $reached = 0;
+        foreach ($result['layers'] as $layer) {
+            $this->assertSame($result['cols'] * $result['rows'], strlen($layer['reached']));
+            $reached += substr_count($layer['reached'], '1');
+        }
+        $this->assertSame($result['reachedCount'], $reached);
+        $this->assertSame($result['cols'] * $result['rows'], strlen($result['reached']));
+        $places = composer_walk::place_problems($result, $doc['places']);
+        if (array_key_exists('placeProblems', $expect)) {
+            $this->assertSame($expect['placeProblems'], array_column($places, 'name'), 'placeProblems');
+        }
+        $stairs = composer_walk::stair_problems($doc, $catalogue, $result);
+        $this->assertSame(array_merge($result['problems'], $stairs, $places), $walk['problems']);
 
         // The same result through the separate calls.
-        $floors = composer_walk::floors($doc, $catalogue);
+        $surfaces = composer_walk::surfaces($doc, $catalogue);
         $boxes = composer_walk::obstacles($doc, $catalogue);
-        $again = composer_walk::compute($floors, $boxes, $doc['places'][0]['position']);
+        $start = null;
+        foreach ($doc['places'] as $place) {
+            if ($place['kind'] === 'start') {
+                $start = $place['position'];
+            }
+        }
+        $again = composer_walk::compute($surfaces, $boxes, $start);
         $this->assertSame($result['reached'], $again['reached']);
+        $this->assertSame(array_column($result['layers'], 'reached'), array_column($again['layers'], 'reached'));
 
         // The walk mesh covers the reached cells, facing up.
-        $mesh = composer_walk::walk_mesh($result, 0.0);
+        $mesh = composer_walk::walk_mesh($result);
         $this->assertSame(0, count($mesh['indices']) % 6);
         $area = 0.0;
         $p = $mesh['positions'];
@@ -169,13 +242,18 @@ final class composer_walk_test extends \advanced_testcase {
     }
 
     /**
-     * A hung sign and screen block the body band at their own height (as the room kit's safety pass sees them); floors
-     * are not obstacles.
+     * A hung sign and screen block the body band at their own height (as the room kit's safety pass sees them); a floor
+     * is a slab owned by its level, so it is no obstacle to that level.
      */
     public function test_hung_sign_and_screen_are_obstacles_at_their_height(): void {
         $doc = ['parts' => [['type' => 'floor', 'x' => 0, 'z' => 0, 'w' => 4, 'd' => 4], ['type' => 'sign', 'x' => 0, 'z' => 0],
             ['type' => 'screen', 'x' => 0, 'z' => 0]]];
-        $boxes = composer_walk::obstacles($doc, self::catalogue());
+        $all = composer_walk::obstacles($doc, self::catalogue());
+        $this->assertCount(3, $all);
+        $this->assertSame('level:0', $all[0]['owner']);
+        $this->assertEqualsWithDelta([-2.0, -0.1, -2.0], $all[0]['min'], 1e-9);
+        $this->assertEqualsWithDelta([2.0, 0.0, 2.0], $all[0]['max'], 1e-9);
+        $boxes = array_values(array_filter($all, fn($b) => !isset($b['owner'])));
         $this->assertCount(2, $boxes);
         $this->assertEqualsWithDelta([1.6, 2.0], [$boxes[0]['min'][1], $boxes[0]['max'][1]], 1e-9);
         $this->assertEqualsWithDelta([1.15, 2.05], [$boxes[1]['min'][1], $boxes[1]['max'][1]], 1e-9);
@@ -208,5 +286,214 @@ final class composer_walk_test extends \advanced_testcase {
         $this->assertSame(0, $walk['result']['reachedCount']);
         [$json] = $this->parse_glb($walk['glb']);
         $this->assertSame('walk', $json['nodes'][0]['name']);
+    }
+
+    /**
+     * A composition with a ground floor and an upper floor 3 m up, both 6 x 12 m, and a flight between them.
+     *
+     * @param float $z Where the flight stands along z (its centre).
+     * @param float $upper The upper level's y.
+     * @return array The composition.
+     */
+    private static function two_levels(float $z = 0.0, float $upper = 3.0): array {
+        return [
+            'schema' => 'vrroom-composer/1',
+            'id' => 'two-levels',
+            'title' => 'Two levels',
+            'levels' => [['name' => 'ground', 'y' => 0], ['name' => 'upstairs', 'y' => $upper]],
+            'parts' => [
+                ['type' => 'floor', 'level' => 0, 'x' => 0, 'z' => 0, 'w' => 6, 'd' => 12, 'rot' => 0],
+                ['type' => 'floor', 'level' => 1, 'x' => 0, 'z' => 0, 'w' => 6, 'd' => 12, 'rot' => 0],
+                ['type' => 'stairs', 'level' => 0, 'to' => 1, 'x' => 0, 'z' => $z, 'rot' => 0],
+            ],
+            'places' => [
+                ['kind' => 'start', 'name' => 'start', 'position' => [0, 0, -4.5], 'yaw' => 0],
+                ['kind' => 'spot', 'name' => 'upstairs', 'position' => [2, $upper, 4]],
+            ],
+        ];
+    }
+
+    /**
+     * A flight rising 3 m has 17 risers (ceil(3 / 0.18)) and is 5.1 m long, its foot and head either side of its centre
+     * along the way it faces; turned a quarter, it rises along +x.
+     */
+    public function test_flight_size(): void {
+        $doc = self::two_levels();
+        [$flight] = composer_walk::stairs_of($doc, self::catalogue());
+        $this->assertSame(17, $flight['n']);
+        $this->assertEqualsWithDelta(5.1, $flight['len'], 1e-9);
+        $this->assertEqualsWithDelta(3.0 / 17, $flight['rise'], 1e-12);
+        $this->assertSame('stairs_1', $flight['name']);
+        $this->assertSame(2, $flight['part']);
+        $this->assertEqualsWithDelta(1.2, $flight['w'], 1e-9);
+        $this->assertEqualsWithDelta([0.0, -2.55], $flight['foot'], 1e-9);
+        $this->assertEqualsWithDelta([0.0, 2.55], $flight['head'], 1e-9);
+        $this->assertEqualsWithDelta([-0.6, -2.55], $flight['rect']['min'], 1e-9);
+        $this->assertEqualsWithDelta([0.6, 2.55], $flight['rect']['max'], 1e-9);
+
+        $doc['parts'][2]['rot'] = 90;
+        $doc['parts'][2]['w'] = 2;
+        [$turned] = composer_walk::stairs_of($doc, self::catalogue());
+        $this->assertEqualsWithDelta([-2.55, 0.0], $turned['foot'], 1e-9);
+        $this->assertEqualsWithDelta([2.55, 0.0], $turned['head'], 1e-9);
+        $this->assertEqualsWithDelta([-2.55, -1.0], $turned['rect']['min'], 1e-9);
+        $this->assertEqualsWithDelta([2.55, 1.0], $turned['rect']['max'], 1e-9);
+    }
+
+    /**
+     * The upper floor loses the flight's footprint (the stairwell): its slab is split into four boxes round it; the
+     * flight's steps are its own boxes, each riser 3 / 17 m, the top one level with the upper floor.
+     */
+    public function test_stairwell_split(): void {
+        $boxes = composer_walk::obstacles(self::two_levels(), self::catalogue());
+        $slabs = array_values(array_filter($boxes, fn($b) => ($b['owner'] ?? '') === 'level:1'));
+        $this->assertCount(4, $slabs);
+        $expected = [
+            [[-3.0, 2.9, -6.0], [3.0, 3.0, -2.55]],
+            [[-3.0, 2.9, 2.55], [3.0, 3.0, 6.0]],
+            [[-3.0, 2.9, -2.55], [-0.6, 3.0, 2.55]],
+            [[0.6, 2.9, -2.55], [3.0, 3.0, 2.55]],
+        ];
+        foreach ($expected as $i => [$min, $max]) {
+            $this->assertEqualsWithDelta($min, $slabs[$i]['min'], 1e-9, "slab {$i}");
+            $this->assertEqualsWithDelta($max, $slabs[$i]['max'], 1e-9, "slab {$i}");
+            $this->assertSame(1, $slabs[$i]['part']);
+        }
+        // The ground floor is whole.
+        $this->assertCount(1, array_filter($boxes, fn($b) => ($b['owner'] ?? '') === 'level:0'));
+        $steps = array_values(array_filter($boxes, fn($b) => ($b['owner'] ?? '') === 'flight:0'));
+        $this->assertCount(17, $steps);
+        $this->assertEqualsWithDelta([-0.6, 0.0, -2.55], $steps[0]['min'], 1e-9);
+        $this->assertEqualsWithDelta([0.6, 3.0 / 17, -2.25], $steps[0]['max'], 1e-9);
+        $this->assertEqualsWithDelta(3.0, $steps[16]['max'][1], 1e-9);
+        $this->assertEqualsWithDelta(2.55, $steps[16]['max'][2], 1e-9);
+
+        // The surfaces: the upper level's rects are the four pieces, and the flight's ramp.
+        $surfaces = composer_walk::surfaces(self::two_levels(), self::catalogue());
+        $this->assertSame(['level:0', 'level:1', 'flight:0'], array_column($surfaces, 'id'));
+        $this->assertCount(1, $surfaces[0]['rects']);
+        $this->assertCount(4, $surfaces[1]['rects']);
+        $this->assertEqualsWithDelta(0.0, $surfaces[2]['y0'], 1e-9);
+        $this->assertEqualsWithDelta(3.0, $surfaces[2]['y1'], 1e-9);
+        $this->assertSame([0.0, 1.0], $surfaces[2]['axis']);
+    }
+
+    /**
+     * An upper floor gets a rail just inside each open edge, the stairwell's sides and foot end included, but not the
+     * head edge the flight comes up through; each side of the flight gets one rail per step.
+     */
+    public function test_railings(): void {
+        $rails = composer_walk::railings(self::two_levels(), self::catalogue());
+        foreach ($rails as $rail) {
+            $this->assertSame('rail', $rail['kind']);
+        }
+        $edges = array_values(array_filter($rails, fn($r) => $r['part'] === -1));
+        $sides = array_values(array_filter($rails, fn($r) => $r['part'] === 2));
+        $this->assertCount(7, $edges);
+        $this->assertCount(34, $sides);
+        foreach ($edges as $rail) {
+            $this->assertEqualsWithDelta(3.0, $rail['min'][1], 1e-9);
+            $this->assertEqualsWithDelta(4.0, $rail['max'][1], 1e-9);
+        }
+        $find = function (array $min, array $max) use ($edges): bool {
+            foreach ($edges as $rail) {
+                if (
+                    abs($rail['min'][0] - $min[0]) < 1e-6 && abs($rail['min'][2] - $min[1]) < 1e-6
+                        && abs($rail['max'][0] - $max[0]) < 1e-6 && abs($rail['max'][2] - $max[1]) < 1e-6
+                ) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        // The outer edges.
+        $this->assertTrue($find([-3, -6], [3, -5.95]), 'the -z edge');
+        $this->assertTrue($find([-3, 5.95], [3, 6]), 'the +z edge');
+        $this->assertTrue($find([-3, -6], [-2.95, 6]), 'the -x edge');
+        $this->assertTrue($find([2.95, -6], [3, 6]), 'the +x edge');
+        // The stairwell: its foot end and its sides, not its head.
+        $this->assertTrue($find([-0.6, -2.6], [0.6, -2.55]), 'the stairwell\'s foot end');
+        $this->assertTrue($find([-0.65, -2.55], [-0.6, 2.55]), 'the stairwell\'s -x side');
+        $this->assertTrue($find([0.6, -2.55], [0.65, 2.55]), 'the stairwell\'s +x side');
+        $this->assertFalse($find([-0.6, 2.55], [0.6, 2.6]), 'the head edge is open');
+
+        // The flight's side rails: RAIL_T inside each side, from each step's top to 1 m above it.
+        $this->assertEqualsWithDelta([-0.6, 3.0 / 17, -2.55], $sides[0]['min'], 1e-9);
+        $this->assertEqualsWithDelta([-0.55, 3.0 / 17 + 1.0, -2.25], $sides[0]['max'], 1e-9);
+        $this->assertEqualsWithDelta([0.55, 3.0, 2.25], $sides[33]['min'], 1e-9);
+        $this->assertEqualsWithDelta([0.6, 4.0, 2.55], $sides[33]['max'], 1e-9);
+
+        // The rails are obstacles, after the parts' boxes.
+        $boxes = composer_walk::obstacles(self::two_levels(), self::catalogue());
+        $this->assertSame($rails, array_slice($boxes, -count($rails)));
+
+        // A one-level room has no railings.
+        $one = self::two_levels();
+        $one['levels'] = [['name' => 'ground', 'y' => 0]];
+        $one['parts'] = [$one['parts'][0]];
+        $this->assertSame([], composer_walk::railings($one, self::catalogue()));
+    }
+
+    /**
+     * From the start on the ground, the walk goes up the flight to the upper floor: every level and the flight are
+     * reached, the place upstairs is on reached floor, and the walk mesh's ramp quads slope.
+     */
+    public function test_walk_up_the_stairs(): void {
+        $walk = composer_walk::walk(self::two_levels(), self::catalogue());
+        $result = $walk['result'];
+        $this->assertSame([], $walk['problems']);
+        $this->assertSame([0, 1], self::reached_levels($result));
+        $this->assertSame(1, self::flights_reached($result));
+        $this->assertSame(['level:0', 'level:1', 'flight:0'], array_column($result['layers'], 'id'));
+        // The flight's walk strip is w - 2 * (CLEAR + RAIL_T) = 0.5 m wide: 10 cells across.
+        $flight = $result['layers'][2];
+        $row = intdiv(strpos($flight['reached'], '1'), $result['cols']);
+        $this->assertSame(10, substr_count(substr($flight['reached'], $row * $result['cols'], $result['cols']), '1'));
+
+        $mesh = composer_walk::walk_mesh($result);
+        $ys = [];
+        for ($v = 1; $v < count($mesh['positions']); $v += 3) {
+            $ys[] = round($mesh['positions'][$v], 6);
+        }
+        $this->assertEqualsWithDelta(0.0, min($ys), 1e-6);
+        $this->assertEqualsWithDelta(3.0, max($ys), 1e-6);
+        $this->assertGreaterThan(2, count(array_unique($ys)), 'the ramp\'s corners are at heights between the levels');
+    }
+
+    /**
+     * A flight rising exactly 1.2 m is a problem (PLAYBOOK §5).
+     */
+    public function test_stairexact(): void {
+        $doc = self::two_levels(0.0, 1.2);
+        $walk = composer_walk::walk($doc, self::catalogue());
+        $exact = ['code' => 'stairexact', 'name' => 'stairs_1'];
+        $this->assertContains($exact, $walk['problems']);
+        $this->assertNotContains($exact, composer_walk::walk(self::two_levels(), self::catalogue())['problems']);
+    }
+
+    /**
+     * A flight whose head comes up at the upper floor's edge has no landing there; one whose levels are wrong is a
+     * problem too, and has no flight.
+     */
+    public function test_stairlanding_and_bad_levels(): void {
+        // The head at z 6.05: past the upper floor's edge at z 6.
+        $walk = composer_walk::walk(self::two_levels(3.5), self::catalogue());
+        $this->assertContains(['code' => 'stairlanding', 'name' => 'stairs_1', 'end' => 'head'], $walk['problems']);
+        $this->assertNotContains(['code' => 'stairlanding', 'name' => 'stairs_1', 'end' => 'foot'], $walk['problems']);
+
+        // Something standing on the foot's landing.
+        $doc = self::two_levels();
+        $doc['parts'][] = ['type' => 'plant', 'level' => 0, 'x' => 0, 'z' => -3.2, 'rot' => 0];
+        $walk = composer_walk::walk($doc, self::catalogue());
+        $this->assertContains(['code' => 'stairlanding', 'name' => 'stairs_1', 'end' => 'foot'], $walk['problems']);
+
+        $doc = self::two_levels();
+        $doc['parts'][2]['to'] = 0;
+        $this->assertSame([], composer_walk::stairs_of($doc, self::catalogue()));
+        $walk = composer_walk::walk($doc, self::catalogue());
+        $this->assertContains(['code' => 'stairbadlevels', 'name' => 'stairs_1'], $walk['problems']);
+        $doc['parts'][2]['to'] = 5;
+        $walk = composer_walk::walk($doc, self::catalogue());
+        $this->assertContains(['code' => 'stairbadlevels', 'name' => 'stairs_1'], $walk['problems']);
     }
 }

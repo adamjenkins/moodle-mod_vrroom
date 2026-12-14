@@ -108,7 +108,10 @@ final class composer_document_test extends \advanced_testcase {
     public static function broken_provider(): array {
         $names = ['notjson', 'schema', 'id', 'emptytitle', 'htmltitle', 'longtitle', 'unknowntype', 'rot', 'infinite',
             'diagonalwall', 'doortoowide', 'longsign', 'notresizable', 'twostarts', 'nostart', 'samespot', 'paspot',
-            'screenname', 'toomanyparts', 'outside', 'farapproach', 'nofloor', 'modelbase', 'badsky', 'badzone', 'toowide'];
+            'screenname', 'toomanyparts', 'outside', 'farapproach', 'nofloor', 'modelbase', 'badsky', 'badzone', 'toowide',
+            'fivelevels', 'groundnotzero', 'levelstooclose', 'levelstoofar', 'levelsfalling', 'longlevelname', 'htmllevelname',
+            'stairsnoto', 'stairstosame', 'stairstomissing', 'stairsnarrow', 'stairswide', 'stairsdepth', 'stairsrot',
+            'stairsfloatto'];
         return array_combine($names, array_map(fn($n) => [$n], $names));
     }
 
@@ -199,10 +202,63 @@ final class composer_document_test extends \advanced_testcase {
             case 'badzone':
                 $doc['places'][2]['max'] = [-4, 2, 2];
                 break;
+            case 'fivelevels':
+                $doc['levels'] = array_map(fn($i) => ['name' => "floor {$i}", 'y' => 3 * $i], range(0, 4));
+                break;
+            case 'groundnotzero':
+                $doc['levels'] = [['name' => 'ground', 'y' => 1]];
+                break;
+            case 'levelstooclose':
+                $doc['levels'][] = ['name' => 'mezzanine', 'y' => 2.3];
+                break;
+            case 'levelstoofar':
+                $doc['levels'][] = ['name' => 'loft', 'y' => 6.5];
+                break;
+            case 'levelsfalling':
+                $doc['levels'][] = ['name' => 'upstairs', 'y' => 3];
+                $doc['levels'][] = ['name' => 'between', 'y' => 2.5];
+                break;
+            case 'longlevelname':
+                $doc['levels'][0]['name'] = str_repeat('g', 41);
+                break;
+            case 'htmllevelname':
+                $doc['levels'][0]['name'] = '<i>ground</i>';
+                break;
             case 'toowide':
                 // A second floor far off: the floors reach across 62 m, past composer_document::MAX_EXTENT.
                 $doc['parts'][] = ['type' => 'floor', 'level' => 0, 'x' => 56, 'z' => 0, 'rot' => 0, 'w' => 4, 'd' => 4];
                 break;
+        }
+        if (str_starts_with($broken, 'stairs')) {
+            $doc['levels'][] = ['name' => 'upstairs', 'y' => 3];
+            $stairs = ['type' => 'stairs', 'level' => 0, 'to' => 1, 'x' => 0, 'z' => 0, 'rot' => 0];
+            switch ($broken) {
+                case 'stairsnoto':
+                    unset($stairs['to']);
+                    break;
+                case 'stairstosame':
+                    $stairs['to'] = 0;
+                    break;
+                case 'stairstomissing':
+                    $stairs['to'] = 2;
+                    break;
+                case 'stairsnarrow':
+                    $stairs['w'] = 0.9;
+                    break;
+                case 'stairswide':
+                    $stairs['w'] = 3.5;
+                    break;
+                case 'stairsdepth':
+                    $stairs['d'] = 4;
+                    break;
+                case 'stairsrot':
+                    $stairs['rot'] = 45;
+                    break;
+                case 'stairsfloatto':
+                    $stairs['to'] = 1.5;
+                    break;
+            }
+            $doc['parts'][] = $stairs;
         }
         [$checked, $errors] = composer_document::check($json ?? json_encode($doc));
         $this->assertNull($checked);
@@ -238,5 +294,81 @@ final class composer_document_test extends \advanced_testcase {
         foreach (['floor', 'wall', 'counter', 'table', 'chair', 'bench', 'shelf', 'sign', 'plant', 'screen'] as $type) {
             $this->assertArrayHasKey($type, $catalogue['parts']);
         }
+    }
+
+    /**
+     * Up to four levels, each 2.4 to 6 m above the one below, are kept, with names of up to 40 characters.
+     */
+    public function test_levels_kept(): void {
+        $this->resetAfterTest();
+        $shop = self::shop();
+        $shop['levels'] = [['name' => 'ground', 'y' => 0], ['name' => 'first', 'y' => 2.4], ['name' => 'second', 'y' => 8.4],
+            ['name' => str_repeat('t', 40), 'y' => 11.4]];
+        [$doc, $errors] = composer_document::check(json_encode($shop));
+        $this->assertSame([], $errors);
+        $this->assertSame([0.0, 2.4, 8.4, 11.4], array_column($doc['levels'], 'y'));
+        $this->assertSame(4, composer_document::MAX_LEVELS);
+    }
+
+    /**
+     * A composition with a ground floor and an upper floor 3 m up, a flight between them, and a seat upstairs.
+     *
+     * @return array The composition.
+     */
+    private static function two_levels(): array {
+        $shop = self::shop();
+        $shop['levels'] = [['name' => 'ground', 'y' => 0], ['name' => 'upstairs', 'y' => 3]];
+        $shop['parts'][] = ['type' => 'floor', 'level' => 1, 'x' => 0, 'z' => 0, 'w' => 8, 'd' => 6, 'rot' => 0];
+        $shop['parts'][] = ['type' => 'stairs', 'level' => 0, 'to' => 1, 'x' => -2, 'z' => 0.5, 'rot' => 90, 'w' => 1.5];
+        $shop['places'][] = ['kind' => 'seat', 'name' => 'chair_2', 'position' => [2, 3.45, 2], 'yaw' => 0];
+        return $shop;
+    }
+
+    /**
+     * A stairs part keeps its level, the level it rises to and its width; a seat upstairs gets its approach on the
+     * upper floor; and the room has the levels, a stairs entry for the flight and bounds reaching 3 m above the top level.
+     */
+    public function test_room_levels_and_stairs(): void {
+        $this->resetAfterTest();
+        [$doc, $errors] = composer_document::check(json_encode(self::two_levels()));
+        $this->assertSame([], $errors);
+        $stairs = $doc['parts'][6];
+        $expected = ['type' => 'stairs', 'level' => 0, 'to' => 1, 'x' => -2.0, 'z' => 0.5, 'rot' => 90, 'w' => 1.5];
+        $this->assertSame($expected, $stairs);
+        $this->assertSame(1, composer_document::level_of($doc['levels'], 3.45));
+        $this->assertSame(0, composer_document::level_of($doc['levels'], 0.45));
+        $this->assertEqualsWithDelta([2.0, 3.0, 2.6], $doc['places'][6]['approach'], 1e-6);
+
+        $room = composer_document::room($doc, composer_document::catalogue());
+        $this->assertSame([['name' => 'level_1', 'y' => 0.0], ['name' => 'level_2', 'y' => 3.0]], $room['levels']);
+        $this->assertCount(1, $room['stairs']);
+        $flight = $room['stairs'][0];
+        $this->assertSame('stairs_1', $flight['name']);
+        // Rising 3 m: 17 risers, 5.1 m long, along +x (rot 90) from x -4.55 to 0.55.
+        $this->assertEqualsWithDelta([-4.55, 0.0, 0.5], $flight['foot'], 1e-9);
+        $this->assertEqualsWithDelta([0.55, 3.0, 0.5], $flight['head'], 1e-9);
+        $this->assertEqualsWithDelta(1.5, $flight['width'], 1e-9);
+        $this->assertEqualsWithDelta(6.0, $room['bounds']['max'][1], 1e-9);
+        $this->assertEqualsWithDelta(-4.55 - composer_document::MARGIN, $room['bounds']['min'][0], 1e-9);
+
+        $room['name'] = 'room_package';
+        $room['file'] = 'rooms/my-shop/room.glb';
+        $room['bytes'] = 1000;
+        $room['credit'] = '';
+        $room['licence'] = '';
+        $room['source'] = '';
+        $files = new package_file_source('my-shop', ['room.glb' => 1000, 'walk.glb' => 200]);
+        $this->assertSame([], environment_registry::check_package_room('my-shop', $room, $files));
+    }
+
+    /**
+     * A one-level room has no levels and no stairs in its manifest room.
+     */
+    public function test_one_level_room_has_no_levels_or_stairs(): void {
+        $this->resetAfterTest();
+        [$doc] = composer_document::check(json_encode(self::shop()));
+        $room = composer_document::room($doc, composer_document::catalogue());
+        $this->assertArrayNotHasKey('levels', $room);
+        $this->assertArrayNotHasKey('stairs', $room);
     }
 }

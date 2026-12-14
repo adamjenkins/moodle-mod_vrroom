@@ -25,7 +25,11 @@
  * Saving draws each sign's words on a canvas (the sign's face material), writes the room's GLB
  * (mod_vrroom/composer_glb), takes a 1280x720 preview picture from a three-quarter camera and sends all three.
  *
- * Page regions (templates/composer_page.mustache): composer-view, composer-palette, composer-list,
+ * Levels: a level bar (composer-levels) chooses the active level, adds a level above, removes an empty top level and
+ * names the active one. Every tool works on the active level; the view hides the levels above it and fades the ones
+ * below. The Stairs tool puts a flight on the active level rising to the level above.
+ *
+ * Page regions (templates/composer_page.mustache): composer-levels, composer-view, composer-palette, composer-list,
  * composer-problems, composer-budget, composer-props, the title input composer-title, and the buttons
  * data-action="composer-save" and "composer-back". Without composer-view this module does nothing.
  *
@@ -40,11 +44,13 @@ import Notification from 'core/notification';
 import Pending from 'core/pending';
 import {getStrings} from 'core/str';
 import {buildMeshes, partBox, colourOf} from 'mod_vrroom/composer_parts-lazy';
-import {floors, obstacles, computeWalk, walkMesh, placeProblems} from 'mod_vrroom/composer_walk-lazy';
+import {surfaces, obstacles, computeWalk, walkMesh, placeProblems, stairProblems} from 'mod_vrroom/composer_walk-lazy';
 import {writeGlb, triangleCount} from 'mod_vrroom/composer_glb-lazy';
 import {createView, drawSign, faceSize} from 'mod_vrroom/composer_view-lazy';
-import {APPROACH, GRID, MOSTSCREEN, PLACEKINDS, STEP, ZONEHEIGHT, applyEdit, changeText, copyDoc, defaultName, fill,
-    forward, placeFloor, removeRow, render as renderList, round3, rowLabel, rows, shown, sizeOf, snap, wallShape,
+import {APPROACH, GRID, LEVELNAMEMOST, MOSTSCREEN, PLACEKINDS, STEP, ZONEHEIGHT, addLevel, applyEdit, changeText,
+    chairTurn, copyDoc, defaultName, fieldInput, fieldLabels, fill, flightOf, forward, levelEmpty, levelLabel, levelRules, levelsOf,
+    levelY as levelYOf, placeFloor, placeLevel, placeStairs, removeLevel, removeRow, renameLevel, render as renderList,
+    round3, rowLabel, rows, shown, sizeOf, snap, wallShape,
 } from 'mod_vrroom/composer_listview-lazy';
 
 /** The composition's schema. */
@@ -77,15 +83,16 @@ const STRINGS = [
     'composerpaletteparts', 'composerpaletteplaces', 'composerpalettetools', 'composertoolselect',
     'composerpart_floor', 'composerpart_wall', 'composerpart_counter', 'composerpart_table', 'composerpart_chair',
     'composerpart_bench', 'composerpart_shelf', 'composerpart_sign', 'composerpart_plant', 'composerpart_screen',
-    'composerpart_door', 'composerpart_window',
+    'composerpart_door', 'composerpart_window', 'composerpart_stairs',
     'composerplace_start', 'composerplace_spot', 'composerplace_zone', 'composerplace_seat', 'composerplace_screen',
     'composerplace_pa',
     'composerhintselect', 'composerhintpart', 'composerhintwall', 'composerhintwallnext', 'composerhintopening',
     'composerhintboard', 'composerhintpoint', 'composerhintzone', 'composerhintzonenext', 'composerhintseat',
-    'composerhintscreen',
+    'composerhintscreen', 'composerhintstairs',
     'composerfieldx', 'composerfieldz', 'composerfieldrot', 'composerfieldw', 'composerfieldd', 'composerfieldname',
     'composerfieldyaw', 'composerfielditem', 'composerfieldactions', 'composerfieldstyle', 'composerfieldtext',
-    'composerfieldheight', 'composerstyledefault', 'composeropenings', 'composeropeningremove', 'composeropeningat',
+    'composerfieldheight', 'composerfieldto', 'composerfieldlevel', 'composerstyledefault', 'composeropenings',
+    'composeropeningremove', 'composeropeningat',
     'composeradddoor', 'composeraddwindow', 'composertextprompt',
     'composerlistcaption', 'composerlistempty', 'composerdelete', 'composerdeletenamed', 'composerpropsnone',
     'composerfloorgrown', 'composerfloorinside', 'composermoved', 'composerturned', 'composerwidth', 'composerdepth', 'composerrenamed', 'composerfaces',
@@ -93,10 +100,16 @@ const STRINGS = [
     'composererrorrow', 'composererrorfield', 'composererrornumber', 'composererrorrange', 'composererrorrot',
     'composererrorsize', 'composererrorname', 'composererrornametaken', 'composererroropeningfit',
     'composererroropeningoverlap', 'composererroropeningmost', 'composererrornotwall', 'composererrornoseat',
-    'composererrornoscreen', 'composererrorzonesmall', 'composererrorwallshort',
+    'composererrornoscreen', 'composererrorzonesmall', 'composererrorwallshort', 'composererrornolevelabove',
+    'composererrorlevelmost', 'composererrorlevelnotempty', 'composererrorlevelname', 'composererrorto',
+    'composererrorstairwidth',
+    'composerlevels', 'composerleveladd', 'composerlevelremove', 'composerlevelname', 'composerlevelground',
+    'composerleveln', 'composerlevelactive', 'composerleveladded', 'composerlevelremoved', 'composerstairsto',
+    'composerstairfoot', 'composerstairhead',
     'composerproblemnofloor', 'composerproblemnostart', 'composerproblemstart', 'composerproblemunreached',
     'composerproblemunreachedsome', 'composerproblemplace', 'composerproblemother', 'composernoproblems',
-    'composerproblemsheading',
+    'composerproblemsheading', 'composerproblemunreachedlevel', 'composerproblemstairlanding',
+    'composerproblemstairexact', 'composerproblemstairbadlevels', 'composerproblemstairlandingend',
     'composerbudget', 'composerbudgetheavy', 'composerbudgetlarge', 'composersizekb', 'composersizemb',
     'composersaving', 'composersaved', 'composersavedproblems', 'composersaveerror', 'composeropeneditor',
     'composeruntitled',
@@ -289,6 +302,8 @@ const start = (viewregion, config, str) => {
     let tool = 'select';
     // The first click of a wall or a zone: [x, y, z], or null.
     let first = null;
+    // The active level: every tool works on it.
+    let active = 0;
     const undos = [];
     const redos = [];
     let meshes = [];
@@ -328,6 +343,14 @@ const start = (viewregion, config, str) => {
     hint.setAttribute('aria-live', 'polite');
     bar.appendChild(hint);
     viewregion.insertBefore(bar, viewregion.firstChild);
+
+    // The level bar: the template's composer-levels, or one made above the view's bar.
+    let levelsregion = root.querySelector('[data-region="composer-levels"]');
+    if (!levelsregion) {
+        levelsregion = document.createElement('div');
+        levelsregion.dataset.region = 'composer-levels';
+        bar.insertAdjacentElement('beforebegin', levelsregion);
+    }
 
     // The list's status line, read out after each change.
     const status = document.createElement('div');
@@ -369,10 +392,14 @@ const start = (viewregion, config, str) => {
      * @param {Object} item A part or a place.
      * @returns {number}
      */
-    const levelY = (item) => {
-        const level = doc.levels[Number(item && item.level) || 0];
-        return level && Number.isFinite(level.y) ? level.y : 0;
-    };
+    const levelY = (item) => levelYOf(doc, Number(item && item.level) || 0);
+
+    /**
+     * The y of the active level.
+     *
+     * @returns {number}
+     */
+    const activeY = () => levelYOf(doc, active);
 
     /**
      * The catalogue entry of a type.
@@ -405,7 +432,18 @@ const start = (viewregion, config, str) => {
      * @returns {{min: number[], max: number[]}}
      */
     const bounds = () => {
-        const list = floors(doc, catalogue);
+        const list = [];
+        try {
+            surfaces(doc, catalogue).forEach((surface) => {
+                if (surface.kind === 'level' && Array.isArray(surface.rects)) {
+                    list.push(...surface.rects);
+                } else if (surface.rect) {
+                    list.push(surface.rect);
+                }
+            });
+        } catch (e) {
+            Log.debug(e);
+        }
         if (!list.length) {
             return {min: [-4, -4], max: [4, 4]};
         }
@@ -438,30 +476,42 @@ const start = (viewregion, config, str) => {
     };
 
     /**
-     * Pickable boxes of the parts (optionally of some types only).
+     * Pickable boxes of the parts (optionally of some types only, or on one level only). A flight's box is its plan
+     * footprint from its foot's level to its head's.
      *
      * @param {string[]|null} types Only these types, or all.
+     * @param {number|null} level Only parts on this level, or all.
      * @returns {Array<Object>} {min, max, id}
      */
-    const partBoxes = (types = null) => doc.parts.map((part, index) => {
+    const partBoxes = (types = null, level = null) => doc.parts.map((part, index) => {
         if (types && !types.includes(part.type)) {
             return null;
         }
+        if (level !== null && (Number(part.level) || 0) !== level) {
+            return null;
+        }
         let box = null;
-        try {
-            box = partBox(part, catalogue, levelY(part));
-        } catch (e) {
-            Log.debug(e);
+        const flight = part.type === 'stairs' ? flightOf(doc, catalogue, part) : null;
+        if (flight) {
+            box = {min: [flight.min[0], flight.y0, flight.min[1]], max: [flight.max[0], flight.y1, flight.max[1]]};
+        } else {
+            try {
+                box = partBox(part, catalogue, levelY(part), doc);
+            } catch (e) {
+                Log.debug(e);
+            }
         }
         return box ? {min: box.min, max: box.max, id: index} : null;
     }).filter(Boolean);
 
     /**
-     * Pickable boxes of the places.
+     * Pickable boxes of the places (optionally on one level only).
      *
+     * @param {number|null} level Only places on this level, or all.
      * @returns {Array<Object>} {min, max, id}
      */
-    const placeBoxes = () => doc.places.map((place, index) => Object.assign(placeBox(place), {id: index}));
+    const placeBoxes = (level = null) => doc.places.map((place, index) => (level === null || placeLevel(doc, place) === level
+        ? Object.assign(placeBox(place), {id: index}) : null)).filter(Boolean);
 
     /**
      * Replace the composition with a changed one, keeping the old one to undo.
@@ -551,7 +601,7 @@ const start = (viewregion, config, str) => {
         }
         commit(next, (after) => {
             const row = rows(after, catalogue).find((r) => r.key === key);
-            return row ? changeText(row, field, str) : '';
+            return row ? changeText(row, field, str, after) : '';
         });
     };
 
@@ -580,6 +630,11 @@ const start = (viewregion, config, str) => {
         const m = /^(part|place):(\d+)$/.exec(String(key || ''));
         selected = m ? {group: m[1], index: Number(m[2])} : null;
         keepSelection();
+        // A row on another level (chosen in the list) makes that level the active one.
+        const row = selectedRow();
+        if (row && row.level !== active && row.level < levelsOf(doc).length) {
+            chooseLevel(row.level, false);
+        }
         drawSelection();
         drawList();
         drawProps();
@@ -612,7 +667,7 @@ const start = (viewregion, config, str) => {
      */
     const newPart = (type, x, z, rot = 0) => {
         const entry = entryOf(type);
-        const part = {type: type, level: 0, x: round3(x), z: round3(z), rot: rot};
+        const part = {type: type, level: active, x: round3(x), z: round3(z), rot: rot};
         const resizable = Array.isArray(entry.resizable) ? entry.resizable : [];
         if (resizable.includes('w')) {
             part.w = sizeOf(catalogue, part, 'w');
@@ -647,7 +702,7 @@ const start = (viewregion, config, str) => {
      * @param {MouseEvent} e The click.
      */
     const placeBoard = (type, e) => {
-        const hit = view.hitBoxes(e, partBoxes(['wall']));
+        const hit = view.hitBoxes(e, partBoxes(['wall'], active));
         const depth = (entryOf(type).size || [1, 1, 0.05])[2];
         const thickness = Number((catalogue.wall || {}).thickness) || 0.15;
         const next = copyDoc(doc);
@@ -668,7 +723,7 @@ const start = (viewregion, config, str) => {
             }
             next.parts.push(part);
         } else {
-            const ground = view.groundPoint(e, 0);
+            const ground = view.groundPoint(e, activeY());
             if (!ground) {
                 return;
             }
@@ -687,7 +742,7 @@ const start = (viewregion, config, str) => {
      * @param {MouseEvent} e The click.
      */
     const placeOpening = (kind, e) => {
-        const hit = view.hitBoxes(e, partBoxes(['wall']));
+        const hit = view.hitBoxes(e, partBoxes(['wall'], active));
         if (!hit) {
             announce(str.composererrornotwall);
             return;
@@ -725,7 +780,7 @@ const start = (viewregion, config, str) => {
      * @param {MouseEvent} e The click.
      */
     const placeSeat = (e) => {
-        const hit = view.hitBoxes(e, partBoxes(['chair', 'bench']));
+        const hit = view.hitBoxes(e, partBoxes(['chair', 'bench'], active));
         if (!hit) {
             announce(str.composererrornoseat);
             return;
@@ -748,7 +803,7 @@ const start = (viewregion, config, str) => {
      * @param {MouseEvent} e The click.
      */
     const placeScreen = (e) => {
-        const hit = view.hitBoxes(e, partBoxes(['screen']));
+        const hit = view.hitBoxes(e, partBoxes(['screen'], active));
         if (!hit) {
             announce(str.composererrornoscreen);
             return;
@@ -775,8 +830,8 @@ const start = (viewregion, config, str) => {
         view.canvas.focus();
         const [group, kind] = tool.split(':');
         if (tool === 'select') {
-            const part = view.hitBoxes(e, partBoxes());
-            const place = view.hitBoxes(e, placeBoxes());
+            const part = view.hitBoxes(e, partBoxes(null, active));
+            const place = view.hitBoxes(e, placeBoxes(active));
             if (place && (!part || place.distance <= part.distance + 0.01)) {
                 select(`place:${place.id}`);
             } else if (part) {
@@ -802,12 +857,13 @@ const start = (viewregion, config, str) => {
             placeScreen(e);
             return;
         }
-        const ground = view.groundPoint(e, 0);
+        const y = activeY();
+        const ground = view.groundPoint(e, y);
         if (!ground) {
             return;
         }
         if (tool === 'part:wall') {
-            const point = [snap(ground[0], grid), 0, snap(ground[2], grid)];
+            const point = [snap(ground[0], grid), y, snap(ground[2], grid)];
             if (!first) {
                 first = point;
                 view.setPending([first]);
@@ -829,12 +885,12 @@ const start = (viewregion, config, str) => {
                 return;
             }
             const next = copyDoc(doc);
-            next.parts.push({type: 'wall', level: 0, x1: x1, z1: z1, x2: x2, z2: z2, openings: []});
+            next.parts.push({type: 'wall', level: active, x1: x1, z1: z1, x2: x2, z2: z2, openings: []});
             add(next, 'part');
             return;
         }
         if (tool === 'place:zone') {
-            const point = [snap(ground[0], grid / 2), 0, snap(ground[2], grid / 2)];
+            const point = [snap(ground[0], grid / 2), y, snap(ground[2], grid / 2)];
             if (!first) {
                 first = point;
                 view.setPending([first], 'box');
@@ -851,8 +907,8 @@ const start = (viewregion, config, str) => {
             }
             const next = copyDoc(doc);
             next.places.push({kind: 'zone', name: defaultName(doc, 'zone'),
-                min: [Math.min(a[0], point[0]), 0, Math.min(a[2], point[2])],
-                max: [Math.max(a[0], point[0]), ZONEHEIGHT, Math.max(a[2], point[2])]});
+                min: [Math.min(a[0], point[0]), y, Math.min(a[2], point[2])],
+                max: [Math.max(a[0], point[0]), round3(y + ZONEHEIGHT), Math.max(a[2], point[2])]});
             add(next, 'place');
             return;
         }
@@ -863,7 +919,7 @@ const start = (viewregion, config, str) => {
             // There is one start and one PA: a click moves the one there is.
             const existing = (kind === 'start' || kind === 'pa') ? next.places.findIndex((p) => p.kind === kind) : -1;
             if (existing >= 0) {
-                next.places[existing].position = [x, 0, z];
+                next.places[existing].position = [x, y, z];
                 selected = {group: 'place', index: existing};
                 commit(next, (after) => {
                     const row = rows(after, catalogue).find((r) => r.key === `place:${existing}`);
@@ -871,14 +927,14 @@ const start = (viewregion, config, str) => {
                 });
                 return;
             }
-            next.places.push({kind: kind, name: defaultName(doc, kind), position: [x, 0, z],
+            next.places.push({kind: kind, name: defaultName(doc, kind), position: [x, y, z],
                 yaw: kind === 'pa' ? 0 : facingCamera(x, z)});
             add(next, 'place');
             return;
         }
         if (kind === 'floor') {
             // Next to a floor: that floor grows (placeFloor()); on one: nothing; elsewhere: a new floor.
-            const placed = placeFloor(doc, catalogue, snap(ground[0], grid), snap(ground[2], grid));
+            const placed = placeFloor(doc, catalogue, snap(ground[0], grid), snap(ground[2], grid), active);
             if (placed.action === 'added') {
                 add(placed.doc, 'part');
             } else if (placed.action === 'grown') {
@@ -893,9 +949,24 @@ const start = (viewregion, config, str) => {
             }
             return;
         }
+        if (kind === 'stairs') {
+            // A flight rising away from the camera, a quarter turn, to the level above.
+            const x = snap(ground[0], grid);
+            const z = snap(ground[2], grid);
+            const next = placeStairs(doc, catalogue, x, z, active, (facingCamera(x, z) + 180) % 360);
+            if (typeof next === 'string') {
+                announce(str[next] || next);
+                return;
+            }
+            add(next, 'part');
+            return;
+        }
         // Any other part: its centre on the grid.
         const next = copyDoc(doc);
-        next.parts.push(newPart(kind, snap(ground[0], grid), snap(ground[2], grid)));
+        const x = snap(ground[0], grid);
+        const z = snap(ground[2], grid);
+        // A chair turns to the nearest table (chairTurn()); everything else starts unturned.
+        next.parts.push(newPart(kind, x, z, kind === 'chair' ? chairTurn(doc, catalogue, x, z, active) : 0));
         add(next, 'part');
     };
 
@@ -908,7 +979,8 @@ const start = (viewregion, config, str) => {
         if (!first) {
             return;
         }
-        const ground = view.groundPoint(e, 0);
+        const y = activeY();
+        const ground = view.groundPoint(e, y);
         if (!ground) {
             return;
         }
@@ -920,9 +992,9 @@ const start = (viewregion, config, str) => {
             } else {
                 x = first[0];
             }
-            view.setPending([first, [x, 0, z]]);
+            view.setPending([first, [x, y, z]]);
         } else if (tool === 'place:zone') {
-            view.setPending([first, [snap(ground[0], grid / 2), 0, snap(ground[2], grid / 2)]], 'box');
+            view.setPending([first, [snap(ground[0], grid / 2), y, snap(ground[2], grid / 2)]], 'box');
         }
     };
 
@@ -958,6 +1030,8 @@ const start = (viewregion, config, str) => {
             text = str.composerhintseat;
         } else if (tool === 'place:screen') {
             text = str.composerhintscreen;
+        } else if (tool === 'part:stairs') {
+            text = active + 1 < levelsOf(doc).length ? str.composerhintstairs : str.composererrornolevelabove;
         } else if (group === 'opening') {
             text = fill(str.composerhintopening, {name: name});
         } else if (tool === 'part:sign' || tool === 'part:screen') {
@@ -1036,6 +1110,142 @@ const start = (viewregion, config, str) => {
     };
 
     /**
+     * Make a level the active one: the view shows it, every tool works on it, and it is announced.
+     *
+     * @param {number} level The level's index.
+     * @param {boolean} [tell=true] Whether to drop a selection on another level and redraw the selection, the list and
+     *     the props (select() passes false: it keeps its selection and redraws them itself).
+     */
+    const chooseLevel = (level, tell = true) => {
+        if (level === active || level < 0 || level >= levelsOf(doc).length) {
+            return;
+        }
+        active = level;
+        first = null;
+        view.setPending([]);
+        view.setLevel(active, activeY());
+        if (tell && selected) {
+            const row = selectedRow();
+            if (row && row.level !== active) {
+                selected = null;
+            }
+        }
+        drawLevels();
+        showHint();
+        if (tell) {
+            drawSelection();
+            drawList();
+            drawProps();
+        }
+        announce(fill(str.composerlevelactive, levelLabel(doc, active, str)));
+    };
+
+    /**
+     * Draw the level bar: a button per level (the active one pressed), "Add a level above", "Remove this level" (only
+     * for an empty top level) and the active level's name. Focus stays on the control that had it.
+     */
+    const drawLevels = () => {
+        const focused = document.activeElement && levelsregion.contains(document.activeElement)
+            ? document.activeElement.id : '';
+        const levels = levelsOf(doc);
+        const top = levels.length - 1;
+        const most = levelRules(catalogue).most;
+        const prefix = `vrroom-composer-level-${Number(config.cmid) || 0}`;
+        levelsregion.textContent = '';
+        levelsregion.classList.add('vrroom-composer-levels');
+        const group = document.createElement('div');
+        group.className = 'vrroom-composer-levelbar';
+        group.setAttribute('role', 'group');
+        const heading = document.createElement('span');
+        heading.className = 'vrroom-composer-levelhead small fw-bold';
+        heading.id = `${prefix}-head`;
+        heading.textContent = str.composerlevels;
+        group.setAttribute('aria-labelledby', heading.id);
+        group.appendChild(heading);
+        /**
+         * A button on the level bar.
+         *
+         * @param {string} id Its id's end.
+         * @param {string} label Its label.
+         * @param {string} kind Its Bootstrap button kind.
+         * @param {Function} onclick What it does.
+         * @returns {HTMLButtonElement}
+         */
+        const levelButton = (id, label, kind, onclick) => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.id = `${prefix}-${id}`;
+            b.className = `btn btn-${kind} btn-sm`;
+            b.textContent = label;
+            b.addEventListener('click', onclick);
+            group.appendChild(b);
+            return b;
+        };
+        levels.forEach((level, index) => {
+            const b = levelButton(String(index), levelLabel(doc, index, str),
+                index === active ? 'secondary' : 'outline-secondary', () => chooseLevel(index));
+            b.setAttribute('aria-pressed', index === active ? 'true' : 'false');
+        });
+        const addbutton = levelButton('add', str.composerleveladd, 'outline-primary', () => {
+            const next = addLevel(doc, catalogue, str);
+            if (typeof next === 'string') {
+                announce(fill(str[next], most));
+                return;
+            }
+            active = levelsOf(next).length - 1;
+            first = null;
+            view.setPending([]);
+            commit(next, fill(str.composerleveladded, levelLabel(next, active, str)));
+        });
+        addbutton.disabled = levels.length >= most;
+        if (active === top && top > 0 && levelEmpty(doc, top)) {
+            levelButton('remove', str.composerlevelremove, 'outline-danger', () => {
+                const label = levelLabel(doc, top, str);
+                const next = removeLevel(doc);
+                if (typeof next === 'string') {
+                    announce(str[next] || next);
+                    return;
+                }
+                active = top - 1;
+                commit(next, fill(str.composerlevelremoved, label));
+            });
+        }
+        const namewrap = document.createElement('span');
+        namewrap.className = 'vrroom-composer-levelname';
+        const namelabel = document.createElement('label');
+        namelabel.className = 'small mb-0 me-1';
+        const nameinput = document.createElement('input');
+        nameinput.type = 'text';
+        nameinput.className = 'form-control form-control-sm d-inline-block w-auto';
+        nameinput.id = `${prefix}-name`;
+        nameinput.maxLength = LEVELNAMEMOST;
+        nameinput.value = levelLabel(doc, active, str);
+        namelabel.htmlFor = nameinput.id;
+        namelabel.textContent = str.composerlevelname;
+        nameinput.addEventListener('change', () => {
+            const next = renameLevel(doc, active, nameinput.value);
+            if (typeof next === 'string') {
+                announce(str[next] || next);
+                nameinput.value = levelLabel(doc, active, str);
+                return;
+            }
+            commit(next, fill(str.composerrenamed, {name: levelLabel(next, active, str)}));
+        });
+        namewrap.append(namelabel, nameinput);
+        group.appendChild(namewrap);
+        levelsregion.appendChild(group);
+        if (focused) {
+            const again = document.getElementById(focused);
+            const fallback = document.getElementById(`${prefix}-${active}`);
+            if (again && !again.disabled) {
+                again.focus();
+            } else if (fallback) {
+                fallback.focus();
+            }
+        }
+    };
+
+    /**
      * Outline the selection in the view.
      */
     const drawSelection = () => {
@@ -1046,8 +1256,10 @@ const start = (viewregion, config, str) => {
             box = placeBox(doc.places[selected.index]);
         }
         view.setSelection(box);
+        // Places on the levels above the active one are hidden with their level.
         view.setMarkers(doc.places.map((place, index) => Object.assign({}, place, {
-            selected: !!selected && selected.group === 'place' && selected.index === index})));
+            selected: !!selected && selected.group === 'place' && selected.index === index}))
+            .filter((place) => placeLevel(doc, place) <= active));
     };
 
     /**
@@ -1108,20 +1320,13 @@ const start = (viewregion, config, str) => {
         heading.className = 'h6';
         heading.textContent = rowLabel(row, str);
         props.appendChild(heading);
-        const labels = {x: str.composerfieldx, z: str.composerfieldz, rot: str.composerfieldrot, w: str.composerfieldw,
-            d: str.composerfieldd, name: str.composerfieldname, yaw: str.composerfieldyaw};
+        const where = document.createElement('p');
+        where.className = 'small mb-2';
+        where.textContent = `${str.composerfieldlevel}: ${levelLabel(doc, row.level, str)}`;
+        props.appendChild(where);
+        const labels = fieldLabels(str);
         row.fields.forEach((field) => {
-            const input = document.createElement('input');
-            input.className = 'form-control form-control-sm';
-            if (field === 'name') {
-                input.type = 'text';
-                input.maxLength = 60;
-                input.value = row.values.name;
-            } else {
-                input.type = 'number';
-                input.step = {rot: '90', yaw: '1'}[field] || String(STEP);
-                input.value = shown(row.values[field]);
-            }
+            const input = fieldInput(doc, row, field, str);
             input.addEventListener('change', () => edit(row.key, field, input.value, input));
             propField(field, labels[field], input);
         });
@@ -1242,13 +1447,30 @@ const start = (viewregion, config, str) => {
     };
 
     /**
+     * The name for people of the stairs a problem is about: "Stairs 2" for the part (its index, or its label
+     * stairs_<n> read as the n-th stairs), else the label as given.
+     *
+     * @param {Object} problem {name?, part?}
+     * @returns {string}
+     */
+    const stairsName = (problem) => {
+        const list = rows(doc, catalogue).filter((r) => r.group === 'part' && r.type === 'stairs');
+        let row = Number.isInteger(problem.part) ? list.find((r) => r.index === problem.part) : null;
+        const m = /^stairs_(\d+)$/.exec(String(problem.name || ''));
+        if (!row && m) {
+            row = list.find((r) => r.number === Number(m[1]));
+        }
+        return row ? rowLabel(row, str) : String(problem.name || '');
+    };
+
+    /**
      * A problem in words.
      *
-     * @param {Object} problem {code, name?, cells?, centre?}
+     * @param {Object} problem {code, name?, cells?, centre?, level?, end?}
      * @param {number} cell The walk grid's cell (metres).
      * @returns {string}
      */
-    const problemText = (problem, cell) => {
+    const problemText = (problem, cell) => { // eslint-disable-line complexity
         switch (problem.code) {
             case 'nofloor':
                 return str.composerproblemnofloor;
@@ -1257,6 +1479,10 @@ const start = (viewregion, config, str) => {
             case 'startblocked':
                 return str.composerproblemstart;
             case 'unreached':
+                if (Array.isArray(problem.centre) && levelsOf(doc).length > 1 && Number.isInteger(problem.level)) {
+                    return fill(str.composerproblemunreachedlevel, {level: levelLabel(doc, problem.level, str),
+                        x: shown(problem.centre[0]), z: shown(problem.centre[1]), area: shown(problem.cells * cell * cell)});
+                }
                 if (Array.isArray(problem.centre)) {
                     return fill(str.composerproblemunreached, {x: shown(problem.centre[0]), z: shown(problem.centre[1]),
                         area: shown(problem.cells * cell * cell)});
@@ -1264,6 +1490,19 @@ const start = (viewregion, config, str) => {
                 return str.composerproblemunreachedsome;
             case 'placeunreached':
                 return fill(str.composerproblemplace, {name: problem.name || ''});
+            case 'stairbadlevels':
+                return fill(str.composerproblemstairbadlevels, {name: stairsName(problem)});
+            case 'stairexact':
+                return fill(str.composerproblemstairexact, {name: stairsName(problem)});
+            case 'stairlanding': {
+                // The save service's problems carry only a code and a name, so the end may not be known.
+                const end = problem.end;
+                if (end !== 'head' && end !== 'foot') {
+                    return fill(str.composerproblemstairlandingend, {name: stairsName(problem)});
+                }
+                return fill(str.composerproblemstairlanding, {name: stairsName(problem),
+                    end: end === 'head' ? str.composerstairhead : str.composerstairfoot});
+            }
             default:
                 return fill(str.composerproblemother, {code: problem.code, name: problem.name || ''});
         }
@@ -1294,23 +1533,29 @@ const start = (viewregion, config, str) => {
         walktimer = null;
         const problems = [];
         let result = null;
-        const floorlist = floors(doc, catalogue);
         const starts = doc.places.filter((p) => p.kind === 'start');
-        if (!floorlist.length) {
-            problems.push({code: 'nofloor'});
-        } else if (!starts.length) {
-            problems.push({code: 'nostart'});
-        } else {
-            result = computeWalk(floorlist, obstacles(doc, catalogue), starts[0].position);
-            problems.push(...result.problems);
-            if (!result.problems.some((p) => p.code === 'startblocked')) {
-                problems.push(...placeProblems(result, doc.places));
+        try {
+            const surfacelist = surfaces(doc, catalogue);
+            if (!surfacelist.some((surface) => surface.kind === 'level')) {
+                problems.push({code: 'nofloor'});
+            } else if (!starts.length) {
+                problems.push({code: 'nostart'});
+            } else {
+                result = computeWalk(surfacelist, obstacles(doc, catalogue), starts[0].position);
+                // The server's order (composer_walk::walk()): the walk floor's own, the stairs', then the places'.
+                problems.push(...result.problems);
+                problems.push(...stairProblems(doc, catalogue, result));
+                if (!result.problems.some((p) => p.code === 'startblocked')) {
+                    problems.push(...placeProblems(result, doc.places));
+                }
             }
+        } catch (e) {
+            Log.error(e);
         }
         const cell = result ? result.cell : 0.05;
-        const y = doc.levels[0] && Number.isFinite(doc.levels[0].y) ? doc.levels[0].y : 0;
-        view.setWalk(result ? walkMesh(result, y + 0.01) : null,
-            problems.filter((p) => p.code === 'unreached').map((p) => Object.assign({cell: cell}, p)), y);
+        // Each cut-off piece is marked on its own level (a flight's piece on the level it goes up to).
+        view.setWalk(result ? walkMesh(result) : null, problems.filter((p) => p.code === 'unreached')
+            .map((p) => Object.assign({cell: cell, y: levelYOf(doc, Number.isInteger(p.level) ? p.level : 0)}, p)), activeY());
         problemsregion.textContent = '';
         const h = document.createElement('h3');
         h.className = 'h6';
@@ -1364,6 +1609,9 @@ const start = (viewregion, config, str) => {
      * Draw everything again after a change; the walk floor follows a moment later.
      */
     const refresh = () => {
+        // An undone level may have taken the active one with it.
+        active = Math.max(0, Math.min(active, levelsOf(doc).length - 1));
+        view.setLevel(active, activeY());
         try {
             meshes = buildMeshes(doc, catalogue);
         } catch (e) {
@@ -1371,6 +1619,8 @@ const start = (viewregion, config, str) => {
             meshes = [];
         }
         view.setMeshes(meshes);
+        drawLevels();
+        showHint();
         view.setSky(doc.sky);
         drawSelection();
         drawList();
@@ -1496,6 +1746,11 @@ const start = (viewregion, config, str) => {
         }
         if (e.key === 'Escape') {
             setTool('select');
+            return;
+        }
+        if (e.key === 'PageUp' || e.key === 'PageDown') {
+            e.preventDefault();
+            chooseLevel(Math.max(0, Math.min(levelsOf(doc).length - 1, active + (e.key === 'PageUp' ? 1 : -1))));
             return;
         }
         const row = selectedRow();

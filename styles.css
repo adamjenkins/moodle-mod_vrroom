@@ -462,6 +462,19 @@
     color: var(--bs-secondary-color, #6a737b);
 }
 
+.vrroom-composer .vrroom-composer-levelbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.5rem;
+}
+
+.vrroom-composer .vrroom-composer-levelname {
+    display: inline-flex;
+    align-items: center;
+    margin-left: 0.5rem;
+}
+
 .vrroom-composer .vrroom-composer-tools {
     display: flex;
     flex-wrap: wrap;

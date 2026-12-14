@@ -1,0 +1,17 @@
+{
+    "why": "As stairs-up (ground floor 8 x 10 m, a flight from (4, 1.95) to (4, 7.05) rising 3.0 m to level 1), but level 1 has no floor at all: the flight's head ends at the edge of nothing. The foot landing on the ground is clear, so the only problem is stairlanding at the head (end 'head'): the head landing rectangle (z 7.05-8.25, x 3.75-4.25) has no free level 1 cells. The ground and the flight are all reached (the foot row joins the ground within STEPUP), nothing is unreached, and level 1 has no layer, so reachedLevels is [0].",
+    "composition": {
+        "schema": "vrroom-composer/1", "id": "stairs-no-landing", "title": "Stairs to nowhere", "grid": 0.5,
+        "base": {"kind": "kit"},
+        "levels": [{"name": "ground", "y": 0}, {"name": "upstairs", "y": 3}],
+        "parts": [
+            {"type": "floor", "level": 0, "x": 4, "z": 5, "w": 8, "d": 10, "rot": 0},
+            {"type": "stairs", "level": 0, "to": 1, "x": 4, "z": 4.5, "rot": 0, "w": 1.2}
+        ],
+        "places": [
+            {"kind": "start", "name": "start", "position": [2, 0, 1], "yaw": 180}
+        ]
+    },
+    "catalogue": "default",
+    "expect": {"reachedLevels": [0], "flightsReached": 1, "problems": ["stairlanding"], "placeProblems": []}
+}

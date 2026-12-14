@@ -18,6 +18,10 @@
  * the level's y, an orbit camera with a top-down toggle, the walk floor as a translucent overlay (green where the
  * start reaches, amber marks where floor is cut off), markers for the named places, picking, and the preview picture.
  *
+ * Levels: every mesh carries its level (buildMeshes()'s `level`; a flight belongs to the level at its foot). With a
+ * level active (setLevel()), the levels above it are hidden and the ones below are drawn at half opacity; the grid
+ * sits at the active level's y, and the walk overlay above it is cut away.
+ *
  * The view knows nothing of the composition's rules: mod_vrroom/composer_app-lazy tells it what to draw and decides
  * what a click means.
  *
@@ -36,6 +40,12 @@ const GRIDSTEP = 0.5;
 
 /** Pointer travel (px) below which a press and release is a click, not an orbit drag. */
 const CLICKSLOP = 5;
+
+/** Opacity of the levels below the active one. */
+const BELOWOPACITY = 0.5;
+
+/** How far (metres) above the active level the walk overlay is still drawn (a flight's lower half shows). */
+const OVERLAYABOVE = 1.2;
 
 /** Field of view (degrees) of the camera. */
 const FOV = 50;
@@ -131,9 +141,9 @@ export const faceSize = (mesh) => {
  *
  * @param {HTMLElement} region The composer-view region (holds the canvas).
  * @param {Object} handlers {click(event), move(event), label: string (the canvas's accessible name)}
- * @returns {Object} {setMeshes(meshes), setWalk(walkmesh, unreached, y), setSelection(box), setMarkers(markers),
- *     setPending(points), groundPoint(event, y), hitBoxes(event, boxes), cameraPosition(), setTopDown(on),
- *     isTopDown(), frame(bounds), setSky(colour), capturePreview(bounds), canvas, destroy()}
+ * @returns {Object} {setMeshes(meshes), setLevel(level, y), setWalk(walkmesh, unreached, y), setSelection(box),
+ *     setMarkers(markers), setPending(points), groundPoint(event, y), hitBoxes(event, boxes), cameraPosition(),
+ *     setTopDown(on), isTopDown(), frame(bounds), setSky(colour), capturePreview(bounds), canvas, destroy()}
  */
 export const createView = (region, handlers) => {
     let canvas = region.querySelector('canvas');
@@ -150,6 +160,9 @@ export const createView = (region, handlers) => {
 
     const renderer = new THREE.WebGLRenderer({canvas: canvas, antialias: true});
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    // The walk overlay above the active level is cut away by a plane (setLevel()).
+    renderer.localClippingEnabled = true;
+    const overlayclip = new THREE.Plane(new THREE.Vector3(0, -1, 0), OVERLAYABOVE);
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#20242a');
     const camera = new THREE.PerspectiveCamera(FOV, 16 / 9, 0.05, 500);
@@ -178,6 +191,9 @@ export const createView = (region, handlers) => {
 
     let topdown = false;
     let saved = null;
+    // The active level's index and y.
+    let activelevel = 0;
+    let activey = 0;
     let destroyed = false;
     const raycaster = new THREE.Raycaster();
     raycaster.camera = camera;
@@ -250,24 +266,73 @@ export const createView = (region, handlers) => {
             }
             const mesh = new THREE.Mesh(geometryOf(m), material);
             mesh.userData.part = m.part;
+            mesh.userData.level = Number.isFinite(Number(m.level)) ? Number(m.level) : 0;
+            mesh.userData.opacity = material.transparent ? material.opacity : 1;
+            mesh.userData.depthwrite = material.depthWrite;
             roomgroup.add(mesh);
         });
+        showLevels(activelevel);
+    };
+
+    /**
+     * Show the room's meshes for a level: those above it hidden, those below at half opacity. With null, every
+     * mesh as it is (the preview picture).
+     *
+     * @param {number|null} level The active level, or null for all.
+     */
+    const showLevels = (level) => {
+        roomgroup.children.forEach((mesh) => {
+            const own = mesh.userData.level || 0;
+            const below = level !== null && own < level;
+            mesh.visible = level === null || own <= level;
+            const opacity = below ? mesh.userData.opacity * BELOWOPACITY : mesh.userData.opacity;
+            mesh.material.opacity = opacity;
+            mesh.material.transparent = opacity < 1;
+            mesh.material.depthWrite = opacity < 1 ? false : mesh.userData.depthwrite !== false;
+            mesh.material.needsUpdate = true;
+        });
+    };
+
+    /**
+     * Make a level the active one: hide the levels above, fade the ones below, put the grid at its y and keep the
+     * camera at the same height above it.
+     *
+     * @param {number} level The level's index.
+     * @param {number} y The level's y.
+     */
+    const setLevel = (level, y) => {
+        const dy = y - activey;
+        activelevel = level;
+        activey = y;
+        grid.position.y = y + 0.002;
+        overlayclip.constant = y + OVERLAYABOVE;
+        showLevels(level);
+        if (dy !== 0) {
+            orbit.target.y += dy;
+            camera.position.y += dy;
+            if (saved) {
+                saved.y += dy;
+            }
+            orbit.update();
+        }
     };
 
     /**
      * Draw the walk floor: the reached cells in translucent green, and an amber patch over each piece of floor the
      * start cannot reach.
      *
-     * @param {Object|null} walkmesh walkMesh()'s {positions, indices}, or null.
-     * @param {Array<Object>} unreached {centre: [x, z], cells, cell} of each unreached piece.
-     * @param {number} y The level's y.
+     * @param {Object|null} walkmesh walkMesh()'s {positions, indices}, at the surfaces' own heights, or null.
+     * @param {Array<Object>} unreached {centre: [x, z], cells, cell, y?} of each unreached piece (y: its level's).
+     * @param {number} [y] The y of a piece that gives none.
      */
-    const setWalk = (walkmesh, unreached, y) => {
+    const setWalk = (walkmesh, unreached, y = 0) => {
         clear(overlaygroup);
         if (walkmesh && walkmesh.indices && walkmesh.indices.length) {
             const material = new THREE.MeshBasicMaterial({color: COLOURS.reached, transparent: true, opacity: 0.35,
-                depthWrite: false, side: THREE.DoubleSide});
+                depthWrite: false, side: THREE.DoubleSide, clippingPlanes: [overlayclip]});
             const mesh = new THREE.Mesh(geometryOf(walkmesh), material);
+            // Just above the floor it lies on, so it does not flicker with it.
+            mesh.position.y = 0.01;
             mesh.renderOrder = 1;
             overlaygroup.add(mesh);
         }
@@ -275,10 +340,10 @@ export const createView = (region, handlers) => {
             // A disc of about the cut-off floor's area.
             const radius = Math.max(0.15, Math.sqrt(u.cells * u.cell * u.cell / Math.PI));
             const material = new THREE.MeshBasicMaterial({color: COLOURS.unreached, transparent: true, opacity: 0.5,
-                depthWrite: false, side: THREE.DoubleSide});
+                depthWrite: false, side: THREE.DoubleSide, clippingPlanes: [overlayclip]});
             const disc = new THREE.Mesh(new THREE.CircleGeometry(radius, 32), material);
             disc.rotation.x = -Math.PI / 2;
-            disc.position.set(u.centre[0], y + 0.015, u.centre[1]);
+            disc.position.set(u.centre[0], (Number.isFinite(u.y) ? u.y : y) + 0.015, u.centre[1]);
             disc.renderOrder = 2;
             overlaygroup.add(disc);
         });
@@ -496,11 +561,11 @@ export const createView = (region, handlers) => {
         const cx = (bounds.min[0] + bounds.max[0]) / 2;
         const cz = (bounds.min[1] + bounds.max[1]) / 2;
         const span = Math.max(4, bounds.max[0] - bounds.min[0], bounds.max[1] - bounds.min[1]);
-        orbit.target.set(cx, 0, cz);
+        orbit.target.set(cx, activey, cz);
         if (topdown) {
-            camera.position.set(cx, span * 1.4, cz + 0.001);
+            camera.position.set(cx, activey + span * 1.4, cz + 0.001);
         } else {
-            camera.position.set(cx + span * 0.55, span * 0.75 + 1, cz + span * 0.8);
+            camera.position.set(cx + span * 0.55, activey + span * 0.75 + 1, cz + span * 0.8);
         }
         camera.lookAt(orbit.target);
         orbit.update();
@@ -546,6 +611,8 @@ export const createView = (region, handlers) => {
         shot.lookAt(cx, 0.8, cz);
         const visible = [grid.visible, overlaygroup.visible, markergroup.visible, helpergroup.visible];
         grid.visible = overlaygroup.visible = markergroup.visible = helpergroup.visible = false;
+        // The whole room, every level, as visitors see it.
+        showLevels(null);
         const ratio = renderer.getPixelRatio();
         renderer.setPixelRatio(1);
         renderer.setSize(PREVIEWSIZE[0], PREVIEWSIZE[1], false);
@@ -556,6 +623,7 @@ export const createView = (region, handlers) => {
             resolve(null);
         }
         [grid.visible, overlaygroup.visible, markergroup.visible, helpergroup.visible] = visible;
+        showLevels(activelevel);
         renderer.setPixelRatio(ratio);
         resize();
         renderer.render(scene, camera);
@@ -610,6 +678,7 @@ export const createView = (region, handlers) => {
     return {
         canvas: canvas,
         setMeshes: setMeshes,
+        setLevel: setLevel,
         setWalk: setWalk,
         setSelection: setSelection,
         setMarkers: setMarkers,

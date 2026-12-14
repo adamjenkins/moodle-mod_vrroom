@@ -1,0 +1,20 @@
+{
+    "why": "Ground floor 10 x 8 m (x 0-10, z 0-8); level 1 at y 3 with a floor over its east half (x 5-10, z 0-8). A flight turned 90 (rising along +x) at (4.5, 4), w 1.2, rise 3.0: 17 risers, len 5.1, foot edge at x 1.95, head edge at x 7.05, footprint z 3.4-4.6. Level 1 loses the stairwell (x 5-7.05, z 3.4-4.6) and gets railings on every open edge, the west edge over the drop to the ground included, but not on the head edge at x 7.05. Both landings are clear and level 1 is reached by the flight, so problems is []. The spot 'balcony_edge' at (5.15, 3, 2) is on level 1's floor but 0.1 m from the west edge's railing (x 5-5.05): within the walker's 0.3 m of the railing, so not walk floor and listed by placeProblems. The spot 'upstairs' at (9, 3, 1) is reached.",
+    "composition": {
+        "schema": "vrroom-composer/1", "id": "levels-railing", "title": "Gallery with a railing", "grid": 0.5,
+        "base": {"kind": "kit"},
+        "levels": [{"name": "ground", "y": 0}, {"name": "gallery", "y": 3}],
+        "parts": [
+            {"type": "floor", "level": 0, "x": 5, "z": 4, "w": 10, "d": 8, "rot": 0},
+            {"type": "floor", "level": 1, "x": 7.5, "z": 4, "w": 5, "d": 8, "rot": 0},
+            {"type": "stairs", "level": 0, "to": 1, "x": 4.5, "z": 4, "rot": 90, "w": 1.2}
+        ],
+        "places": [
+            {"kind": "start", "name": "start", "position": [1, 0, 1], "yaw": 180},
+            {"kind": "spot", "name": "upstairs", "position": [9, 3, 1]},
+            {"kind": "spot", "name": "balcony_edge", "position": [5.15, 3, 2]}
+        ]
+    },
+    "catalogue": "default",
+    "expect": {"reachedLevels": [0, 1], "flightsReached": 1, "problems": [], "placeProblems": ["balcony_edge"]}
+}

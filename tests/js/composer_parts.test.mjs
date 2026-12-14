@@ -15,7 +15,11 @@
 
 /**
  * Tests for the room composer's parts as meshes: boxes of a floor, a wall with a door and a turned sign, the open
- * doorway, and a sign face that looks forward with text that reads left to right.
+ * doorway, and a sign face that looks forward with text that reads left to right. Stage 2: a flight of stairs as its
+ * step boxes, a floor cut around a stairwell, and the railings.
+ *
+ * The parts module imports the walk module by its Moodle name, so run from the repository root with
+ * node --import ./tests/js/support/amd-names.mjs --test tests/js/composer_parts.test.mjs
  *
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -217,4 +221,93 @@ test('a window leaves wall below the sill and above the window, with a glass pan
             assert.ok(Math.max(...ty) <= 0.9 + 1e-6 || Math.min(...ty) >= 1.9 - 1e-6, 'no wall in the window');
         }
     }
+});
+
+// Stage 2: an 8 x 8 ground floor, a floor over all of it on level 1 at y 3, and a wooden flight between them at the
+// centre rising along +z (17 risers, 5.1 m long: foot edge at z -2.55, head edge at z 2.55, x -0.6 to 0.6).
+const upstairs = {
+    schema: 'vrroom-composer/1',
+    levels: [{name: 'ground', y: 0}, {name: 'upstairs', y: 3}],
+    parts: [
+        {type: 'floor', level: 0, x: 0, z: 0, w: 8, d: 8, rot: 0},
+        {type: 'floor', level: 1, x: 0, z: 0, w: 8, d: 8, rot: 0},
+        {type: 'stairs', level: 0, to: 1, x: 0, z: 0, rot: 0, w: 1.2, style: 'wood'},
+    ],
+};
+const upmeshes = buildMeshes(upstairs, catalogue);
+
+test('a flight of stairs is its step boxes in its own colour, with a railing each side', () => {
+    const steps = upmeshes.find((m) => m.name === 'p2-stairs');
+    assert.ok(steps, 'the steps are drawn');
+    assert.equal(steps.part, 2);
+    assert.equal(steps.material.name, 'stairs-wood');
+    assert.equal(steps.material.color, catalogue.parts.stairs.styles.wood);
+    // 17 boxes of 6 faces of 4 corners.
+    assert.equal(steps.positions.length / 3, 17 * 24);
+    const ys = [];
+    const zs = [];
+    for (let v = 0; v < steps.positions.length; v += 3) {
+        ys.push(steps.positions[v + 1]);
+        zs.push(steps.positions[v + 2]);
+    }
+    near([Math.min(...ys), Math.max(...ys)], [0, 3], 'steps from the ground to the upper level');
+    near([Math.min(...zs), Math.max(...zs)], [-2.55, 2.55], 'steps along the flight');
+    const rail = upmeshes.find((m) => m.name === 'p2-rail');
+    assert.equal(rail.material.name, 'rail');
+    assert.equal(rail.material.color, catalogue.rail.colour);
+    assert.equal(rail.positions.length / 3, 2 * 17 * 24);
+});
+
+test('a floor on the level a flight rises to is cut around the stairwell', () => {
+    const upper = upmeshes.find((m) => m.name === 'p1-floor');
+    for (const tri of triangles(upper)) {
+        const xs = tri.map((p) => p[0]);
+        const zs = tri.map((p) => p[2]);
+        const inside = Math.min(...xs) > -0.6 + 1e-6 && Math.max(...xs) < 0.6 - 1e-6
+            && Math.min(...zs) > -2.55 + 1e-6 && Math.max(...zs) < 2.55 - 1e-6;
+        assert.ok(!inside, `a floor triangle inside the stairwell: ${JSON.stringify(tri)}`);
+        tri.forEach((p) => assert.ok(p[1] >= 2.9 - 1e-6 && p[1] <= 3 + 1e-6, 'the slab is below the upper level'));
+    }
+    // Four slabs around the hole, the ground's floor whole as in stage 1.
+    assert.equal(upper.positions.length / 3, 4 * 24);
+    const ground = upmeshes.find((m) => m.name === 'p0-floor');
+    assert.equal(ground.positions.length / 3, 24);
+});
+
+test('the upper level\'s open edges get railings, drawn as one mesh with the rail material', () => {
+    const rails = upmeshes.find((m) => m.name === 'rails');
+    assert.ok(rails, 'the edge railings are drawn');
+    assert.equal(rails.part, -1);
+    assert.equal(rails.level, 1, 'the railing mesh carries the level it guards');
+    assert.equal(rails.material.name, 'rail');
+    assert.equal(rails.material.color, '#3a3f45');
+    let top = -Infinity;
+    let bottom = Infinity;
+    for (let v = 1; v < rails.positions.length; v += 3) {
+        top = Math.max(top, rails.positions[v]);
+        bottom = Math.min(bottom, rails.positions[v]);
+    }
+    near([bottom, top], [3, 4], 'one metre high on the upper level');
+    // The one-level room has no railings.
+    assert.ok(!meshes.some((m) => m.material.name === 'rail'));
+});
+
+test('every mesh carries its level, for the view to hide and fade', () => {
+    assert.ok(upmeshes.every((m) => Number.isInteger(m.level)), 'every mesh has a level');
+    assert.equal(upmeshes.find((m) => m.name === 'p0-floor').level, 0);
+    assert.equal(upmeshes.find((m) => m.name === 'p1-floor').level, 1);
+    upmeshes.filter((m) => m.part === 2).forEach((m) => {
+        assert.equal(m.level, 0, 'a flight belongs to the level at its foot');
+    });
+});
+
+test('a flight\'s pick box is its whole footprint, from its level to the top of its railings', () => {
+    const b = partBox(upstairs.parts[2], catalogue, 0, upstairs);
+    near(b.min, [-0.6, 0, -2.55], 'stairs min');
+    near(b.max, [0.6, 4, 2.55], 'stairs max');
+    // Without the composition, the flight rises the catalogue's level step (3 m).
+    const guess = partBox(upstairs.parts[2], catalogue, 0);
+    near(guess.max, [0.6, 4, 2.55], 'stairs max, no composition');
+    const turned = partBox(Object.assign({}, upstairs.parts[2], {rot: 90}), catalogue, 0, upstairs);
+    near(turned.min, [-2.55, 0, -0.6], 'turned stairs min');
 });

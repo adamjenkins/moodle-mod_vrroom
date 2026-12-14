@@ -27,8 +27,9 @@
     Data attributes required for JS:
     * data-region="composer", data-cmid, data-composition (composer.json of the room, or empty for a new one),
       data-catalogue (the parts catalogue as JSON)
-    * data-region="composer-view" (the 3D view's canvas host), "composer-palette", "composer-list" (the accessible list
-      view), "composer-problems", "composer-budget", "composer-props"
+    * data-region="composer-levels" (the level bar above the view), "composer-view" (the 3D view's canvas host),
+      "composer-palette", "composer-list" (the accessible list view), "composer-problems", "composer-budget",
+      "composer-props"
     * data-region="composer-title" (the title input)
     * data-action="composer-save", "composer-back"
 
@@ -57,6 +58,7 @@
         <button type="button" class="btn btn-primary" data-action="composer-save">{{#str}}composersave, mod_vrroom{{/str}}</button>
         <a class="btn btn-secondary" href="{{backurl}}" data-action="composer-back">{{#str}}composerback, mod_vrroom{{/str}}</a>
     </div>
+    <div class="vrroom-composer-levels mb-2" data-region="composer-levels"></div>
     <div class="vrroom-composer-main d-flex flex-wrap gap-3">
         <section class="vrroom-composer-palette" data-region="composer-palette"
             aria-labelledby="vrroom-composer-palettehead-{{cmid}}">

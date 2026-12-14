@@ -15,13 +15,17 @@
 
 /**
  * The room composer's parts as meshes: a composition (composer.json) and the parts catalogue in, plain
- * mesh records out, for the GLB writer (composer_glb-lazy.js) and the three.js view. No imports, so
- * tests/js/composer_parts.test.mjs runs it in Node.
+ * mesh records out, for the GLB writer (composer_glb-lazy.js) and the three.js view. It imports only the walk module
+ * (mod_vrroom/composer_walk, for the flights of stairs, stairwells and railings, so what is drawn is what is walked),
+ * so tests/js/composer_parts.test.mjs runs it in Node with tests/js/support/amd-names.mjs.
  *
  * - Coordinates are metres, y up. A part's yaw (rot, 0/90/180/270) turns it about y; yaw 0 faces +z and the
  *   forward direction is (sin rot, 0, cos rot). w runs along the part's local x, d along its local z.
  * - Every part is made of simple boxes (few triangles). A floor is a slab 0.1 m thick whose top is at the
  *   level's y. A wall runs between two grid points and is cut around its doors and windows.
+ * - A flight of stairs is n solid step boxes, each from the lower level up to its own top, with a railing on each
+ *   side. A floor on the level a flight rises to is cut around the flight's footprint (the stairwell). An upper
+ *   level's open edges get railings. Railings are drawn from composer_walk's railings(), material 'rail'.
  * - A sign is a board plus a face just in front of it, material 'decal-sign-<index>' (decal: true, with the
  *   sign's text), whose UVs run u left to right as seen from the front and v bottom to top: text drawn on
  *   it is never mirrored.
@@ -32,6 +36,8 @@
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
+
+import {floors, stairsOf, cutRects, stepBoxes, flightRails, railings, flightOf, RAIL_H} from 'mod_vrroom/composer_walk-lazy';
 
 /** How thick a floor slab is (metres), below the level's y. */
 export const FLOOR_THICKNESS = 0.1;
@@ -44,6 +50,12 @@ export const SIGN_FACE_MARGIN = 0.02;
 
 /** The colour of a part whose type the catalogue does not know. */
 const FALLBACK_COLOUR = '#808080';
+
+/** The colour of railings when the catalogue gives none. */
+const RAIL_COLOUR = '#3a3f45';
+
+/** The rise of a new level above the one below it (metres) when the catalogue gives none. */
+const LEVEL_STEP = 3;
 
 /** The colour of a plant's pot. */
 const POT_COLOUR = '#7a4e32';
@@ -300,6 +312,10 @@ const partPieces = (part, index, catalogue, y) => { // eslint-disable-line compl
         list.push(box(place(origin, turn, c), hs, turn));
     };
     switch (part.type) {
+        case 'stairs': {
+            // Drawn from its flight in buildMeshes(), which knows the levels it joins.
+            return [];
+        }
         case 'floor': {
             add(boxes, [0, -FLOOR_THICKNESS / 2, 0], [w / 2, FLOOR_THICKNESS / 2, d / 2]);
             return [{what: 'floor', material: body, boxes, quads: []}];
@@ -429,14 +445,44 @@ const quadBounds = (q) => {
 };
 
 /**
+ * The world-space box around a flight of stairs, for picking it: its whole footprint, from its level up to the top
+ * of its railings at the head.
+ *
+ * @param {object} part the stairs part
+ * @param {object} catalogue the parts catalogue
+ * @param {number} y the y of the level it stands on
+ * @param {object|null} doc the composition (for the y of the level it rises to), or null
+ * @returns {{min: number[], max: number[]}|null}
+ */
+const stairsBox = (part, catalogue, y, doc) => {
+    let top = y + num(catalogue && catalogue.levels && catalogue.levels.step, LEVEL_STEP);
+    if (doc) {
+        const levels = Array.isArray(doc.levels) ? doc.levels : [];
+        const level = levels[num(part.to, -1)];
+        top = level ? num(level.y, 0) : y;
+    }
+    const flight = flightOf(part, y, top, catalogue);
+    if (!flight) {
+        return null;
+    }
+    return {min: [flight.rect.min[0], y, flight.rect.min[1]], max: [flight.rect.max[0], top + RAIL_H, flight.rect.max[1]]};
+};
+
+/**
  * The world-space axis-aligned box around a part, for picking it in the view.
  *
  * @param {object} part a part of the composition
  * @param {object} catalogue the parts catalogue
  * @param {number} [y=0] the y of the part's level (the composition's levels[part.level].y)
- * @returns {{min: number[], max: number[]}|null} null for a part with nothing to draw (an unknown type, an empty wall)
+ * @param {object|null} [doc=null] the composition, for a flight of stairs: the y of the level it rises to (without
+ *     it, a flight is taken to rise the catalogue's levels.step, 3 m)
+ * @returns {{min: number[], max: number[]}|null} null for a part with nothing to draw (an unknown type, an empty wall,
+ *     a flight that does not rise)
  */
-export const partBox = (part, catalogue, y = 0) => {
+export const partBox = (part, catalogue, y = 0, doc = null) => {
+    if (part && part.type === 'stairs') {
+        return stairsBox(part, catalogue, num(y, 0), doc);
+    }
     const pieces = partPieces(part || {}, 0, catalogue, num(y, 0));
     const min = [Infinity, Infinity, Infinity];
     const max = [-Infinity, -Infinity, -Infinity];
@@ -502,38 +548,140 @@ const pushBox = (out, b) => {
 };
 
 /**
+ * The material of railings: one for every railing, coloured by the catalogue's rail block.
+ *
+ * @param {object} catalogue the parts catalogue
+ * @returns {{name: string, color: string}}
+ */
+const railMaterial = (catalogue) => ({name: 'rail', color: (catalogue && catalogue.rail && catalogue.rail.colour) || RAIL_COLOUR});
+
+/**
+ * An axis-aligned world box {min, max} as a box().
+ *
+ * @param {{min: number[], max: number[]}} b the box
+ * @returns {{centre: number[], half: number[], turn: number[]}}
+ */
+const worldBox = (b) => box([(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2],
+    [(b.max[0] - b.min[0]) / 2, (b.max[1] - b.min[1]) / 2, (b.max[2] - b.min[2]) / 2], [1, 0]);
+
+/**
+ * The pieces of a floor cut around stairwells: one slab box per plan rectangle left, 0.1 m thick below the level.
+ *
+ * @param {object} part the floor
+ * @param {object} catalogue the parts catalogue
+ * @param {number} y the level's y
+ * @param {Array<{min: number[], max: number[]}>} rects the plan rectangles left of it
+ * @returns {object[]} pieces {what, material, boxes, quads}
+ */
+const floorPieces = (part, catalogue, y, rects) => [{what: 'floor', material: bodyMaterial(part, catalogue),
+    boxes: rects.map((r) => worldBox({min: [r.min[0], y - FLOOR_THICKNESS, r.min[1]], max: [r.max[0], y, r.max[1]]})),
+    quads: []}];
+
+/**
+ * The pieces of a flight of stairs: its step boxes in the part's colour, and its two side railings.
+ *
+ * @param {object} part the stairs part
+ * @param {object} flight its flight from composer_walk's stairsOf()
+ * @param {object} catalogue the parts catalogue
+ * @returns {object[]} pieces {what, material, boxes, quads}
+ */
+const stairsPieces = (part, flight, catalogue) => [
+    {what: 'stairs', material: bodyMaterial(part, catalogue), boxes: stepBoxes(flight).map(worldBox), quads: []},
+    {what: 'rail', material: railMaterial(catalogue), boxes: flightRails(flight).map(worldBox), quads: []},
+];
+
+/**
+ * A mesh record from pieces' boxes and quads, or null when there is nothing to draw.
+ *
+ * @param {string} name the mesh's name
+ * @param {number} part the part's index (-1 for no part)
+ * @param {object} piece a piece {material, boxes, quads}
+ * @returns {object|null}
+ */
+const meshOf = (name, part, piece) => {
+    const out = {positions: [], normals: [], uvs: [], indices: []};
+    piece.boxes.forEach((b) => pushBox(out, b));
+    piece.quads.forEach((q) => pushQuad(out, q.centre, q.normal, q.u, q.v, q.half));
+    if (!out.indices.length) {
+        return null;
+    }
+    return {
+        name,
+        part,
+        material: piece.material,
+        positions: new Float32Array(out.positions),
+        normals: new Float32Array(out.normals),
+        uvs: new Float32Array(out.uvs),
+        indices: new Uint32Array(out.indices),
+    };
+};
+
+/**
  * The meshes of a composition: for each part, one mesh per material it uses (a wall's segments in one mesh and
- * its glass in another, a sign's board and its face).
+ * its glass in another, a sign's board and its face, a flight's steps and its railings 'p<i>-rail'), then the
+ * railings of each upper level's open edges as one mesh, 'rails' for level 1 and 'rails-<L>' above (part -1). A floor
+ * on a level that a flight rises to is cut around the flight's footprint. Every mesh carries its level: a part's
+ * 'level' (a flight's is the level at its foot), a railing mesh the level it guards; the view hides and fades by it.
  *
  * @param {object} doc the composition (composer.json, schema vrroom-composer/1)
  * @param {object} catalogue the parts catalogue (environments/composer/catalogue.json)
- * @returns {Array<{name: string, part: number, material: {name: string, color: string, decal?: boolean,
+ * @returns {Array<{name: string, part: number, level: number, material: {name: string, color: string, decal?: boolean,
  *     text?: string, textColor?: string, opacity?: number}, positions: Float32Array, normals: Float32Array,
  *     uvs: Float32Array, indices: Uint32Array}>}
  */
 export const buildMeshes = (doc, catalogue) => {
     const parts = Array.isArray(doc && doc.parts) ? doc.parts : [];
+    const composition = doc || {};
+    const flights = stairsOf(composition, catalogue);
+    const floorbypart = new Map();
+    floors(composition, catalogue).forEach((f) => floorbypart.set(f.part, f));
     const meshes = [];
     parts.forEach((part, index) => {
         if (!part || typeof part !== 'object') {
             return;
         }
-        for (const piece of partPieces(part, index, catalogue, levelY(doc, part))) {
-            const out = {positions: [], normals: [], uvs: [], indices: []};
-            piece.boxes.forEach((b) => pushBox(out, b));
-            piece.quads.forEach((q) => pushQuad(out, q.centre, q.normal, q.u, q.v, q.half));
-            if (!out.indices.length) {
-                continue;
+        const y = levelY(doc, part);
+        let pieces = null;
+        if (part.type === 'stairs') {
+            const flight = flights.find((f) => f.part === index);
+            pieces = flight ? stairsPieces(part, flight, catalogue) : [];
+        } else if (part.type === 'floor' && floorbypart.has(index)) {
+            const f = floorbypart.get(index);
+            const rect = {min: f.min, max: f.max};
+            const cut = cutRects([rect], flights.filter((g) => g.to === f.level).map((g) => g.rect));
+            if (cut.length !== 1 || cut[0] !== rect) {
+                pieces = floorPieces(part, catalogue, y, cut);
             }
-            meshes.push({
-                name: 'p' + index + '-' + piece.what,
-                part: index,
-                material: piece.material,
-                positions: new Float32Array(out.positions),
-                normals: new Float32Array(out.normals),
-                uvs: new Float32Array(out.uvs),
-                indices: new Uint32Array(out.indices),
-            });
+        }
+        if (pieces === null) {
+            pieces = partPieces(part, index, catalogue, y);
+        }
+        const level = Math.trunc(num(part.level, 0));
+        for (const piece of pieces) {
+            const mesh = meshOf('p' + index + '-' + piece.what, index, piece);
+            if (mesh) {
+                mesh.level = level;
+                meshes.push(mesh);
+            }
+        }
+    });
+    // The edge railings of each upper level as one mesh, 'rails' for level 1 and 'rails-<L>' above it, so the view
+    // can hide and fade them with their level. A railing belongs to the level whose y is at its foot.
+    const levels = Array.isArray(composition.levels) ? composition.levels : [];
+    const bylevel = new Map();
+    railings(composition, catalogue).filter((r) => r.part < 0).forEach((r) => {
+        const level = levels.findIndex((l) => l && Math.abs(num(l.y, 0) - r.min[1]) < 1e-6);
+        if (!bylevel.has(level)) {
+            bylevel.set(level, []);
+        }
+        bylevel.get(level).push(r);
+    });
+    [...bylevel.keys()].sort((a, b) => a - b).forEach((level) => {
+        const name = level === 1 ? 'rails' : 'rails-' + level;
+        const mesh = meshOf(name, -1, {material: railMaterial(catalogue), boxes: bylevel.get(level).map(worldBox), quads: []});
+        if (mesh) {
+            mesh.level = Math.max(0, level);
+            meshes.push(mesh);
         }
     });
     return meshes;

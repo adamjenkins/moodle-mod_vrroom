@@ -22,7 +22,8 @@ use mod_vrroom\local\scene\room_screens;
 
 /**
  * A room composer composition (composer.json, schema vrroom-composer/1): its checks, and the manifest room built from
- * it (dev-docs mavr/moodle-mod_vrroom DESIGN-room-composer.md, "Module contracts (stage 1)").
+ * it (dev-docs mavr/moodle-mod_vrroom DESIGN-room-composer.md, "Module contracts (stage 1)" and "Module contracts,
+ * stage 2: levels, stairs, railings").
  *
  * Nothing the browser sends is trusted: check() reads the composition whole and gives back a clean copy holding only
  * the keys of the contract, or the reasons it is refused, in words a teacher can act on. room() builds the manifest
@@ -52,8 +53,17 @@ final class composer_document {
     /** @var int Most places in a composition. */
     public const MAX_PLACES = 200;
 
-    /** @var int Most levels (stage 1 has one; stage 2 adds upper floors). */
-    public const MAX_LEVELS = 1;
+    /** @var int Most levels: the ground and up to three upper floors. */
+    public const MAX_LEVELS = 4;
+
+    /** @var float[] How far a level may be above the one below it, least and most, in metres. */
+    public const LEVEL_GAP = [2.4, 6.0];
+
+    /** @var int Longest level name, in characters. */
+    public const MAX_LEVEL_NAME = 40;
+
+    /** @var float How much higher than the highest level the room's bounds reach, in metres. */
+    public const LEVEL_TOP = 3.0;
 
     /** @var int Longest title, in characters. */
     public const MAX_TITLE = 100;
@@ -218,7 +228,8 @@ final class composer_document {
     }
 
     /**
-     * The levels: stage 1 has one, at most MAX_LEVELS, each {name (plain text), y}.
+     * The levels: at most MAX_LEVELS, each {name (plain text, at most MAX_LEVEL_NAME characters), y}; level 0 is the
+     * ground at y 0, and each level above is LEVEL_GAP (2.4 to 6 m) above the one below it.
      *
      * @param mixed $levels The composition's levels.
      * @param string[] $errors Errors, appended to.
@@ -230,17 +241,49 @@ final class composer_document {
             return [['name' => 'ground', 'y' => 0.0]];
         }
         $clean = [];
+        $bad = false;
         foreach ($levels as $i => $level) {
-            $name = is_array($level) ? self::plain_text($level['name'] ?? null, 60) : null;
+            $name = is_array($level) ? self::plain_text($level['name'] ?? null, self::MAX_LEVEL_NAME) : null;
             $y = is_array($level) ? ($level['y'] ?? null) : null;
             if ($name === null || $name === '' || !self::is_number($y) || abs((float)$y) > self::REACH) {
                 $errors[] = get_string('composerbadvalue', 'mod_vrroom', "levels[{$i}]");
                 $clean[] = ['name' => 'ground', 'y' => 0.0];
+                $bad = true;
                 continue;
             }
             $clean[] = ['name' => $name, 'y' => (float)$y];
         }
+        if (!$bad) {
+            $rising = abs($clean[0]['y']) < 1e-9;
+            for ($i = 1; $i < count($clean); $i++) {
+                $gap = $clean[$i]['y'] - $clean[$i - 1]['y'];
+                if ($gap < self::LEVEL_GAP[0] - 1e-9 || $gap > self::LEVEL_GAP[1] + 1e-9) {
+                    $rising = false;
+                }
+            }
+            if (!$rising) {
+                $errors[] = get_string('composerbadvalue', 'mod_vrroom', 'levels');
+            }
+        }
         return $clean;
+    }
+
+    /**
+     * The level a place belongs to by its height: the highest level at most composer_walk::STEPUP above it (a seat or a
+     * screen stands above its floor), or the ground.
+     *
+     * @param array $levels The clean levels.
+     * @param float $y The place's y.
+     * @return int The level's index.
+     */
+    public static function level_of(array $levels, float $y): int {
+        $found = 0;
+        foreach (array_values($levels) as $i => $level) {
+            if ((float)$level['y'] <= $y + composer_walk::STEPUP + 1e-9) {
+                $found = $i;
+            }
+        }
+        return $found;
     }
 
     /**
@@ -267,6 +310,15 @@ final class composer_document {
             return null;
         }
         $clean = ['type' => $type, 'level' => $level];
+        if ($type === 'stairs') {
+            // A flight rises from its level to a level above it.
+            $to = $part['to'] ?? null;
+            if (!is_int($to) || $to <= $level || $to >= $levels) {
+                $errors[] = self::part_error($i, $type, 'to');
+                return null;
+            }
+            $clean['to'] = $to;
+        }
         if (array_key_exists('style', $part)) {
             if (!is_string($part['style']) || !array_key_exists($part['style'], (array)($spec['styles'] ?? []))) {
                 $errors[] = self::part_error($i, $type, 'style');
@@ -301,6 +353,13 @@ final class composer_document {
                 return null;
             }
             $clean[$key] = (float)$value;
+        }
+        if ($type === 'stairs') {
+            $width = (float)($clean['w'] ?? $spec['size'][0]);
+            if ($width < (float)($spec['minwidth'] ?? 1.0) - 1e-9 || $width > (float)($spec['maxwidth'] ?? 3.0) + 1e-9) {
+                $errors[] = self::part_error($i, $type, 'w');
+                return null;
+            }
         }
         if ($type === 'sign') {
             $text = self::plain_text($part['text'] ?? '', self::MAX_SIGN);
@@ -400,7 +459,6 @@ final class composer_document {
                 && $point[2] >= $extent['min'][1] - self::MARGIN && $point[2] <= $extent['max'][1] + self::MARGIN
                 && abs((float)$point[1]) <= self::REACH;
         };
-        $floory = (float)$doc['levels'][0]['y'];
         $names = [];
         $counts = array_fill_keys(self::PLACE_KINDS, 0);
         $clean = [];
@@ -454,6 +512,7 @@ final class composer_document {
             }
             $entry['yaw'] = (float)$yaw;
             if ($kind === 'seat') {
+                $floory = (float)$doc['levels'][self::level_of($doc['levels'], $entry['position'][1])]['y'];
                 $approach = $place['approach'] ?? self::approach($entry['position'], $entry['yaw'], $floory);
                 if (
                     !$inside($approach) || hypot(
@@ -510,7 +569,9 @@ final class composer_document {
     }
 
     /**
-     * The manifest room of a checked composition (the contract's "Composition → manifest room").
+     * The manifest room of a checked composition (the contract's "Composition → manifest room"): with more than one
+     * level, its levels; with stairs, a stairs entry per flight {name: stairs_<i+1>, foot, head, width}; the bounds'
+     * top at least LEVEL_TOP above the highest level.
      *
      * @param array $doc The composition, from check().
      * @param array $catalogue The catalogue (catalogue()).
@@ -518,8 +579,15 @@ final class composer_document {
      */
     public static function room(array $doc, array $catalogue): array {
         $extent = self::floor_extent($doc, $catalogue) ?? ['min' => [-1.0, -1.0], 'max' => [1.0, 1.0], 'y' => 0.0];
+        $flights = composer_walk::stairs_of($doc, $catalogue);
+        foreach ($flights as $flight) {
+            // A flight's footprint is in the room, whatever floor is round it.
+            $extent['min'] = [min($extent['min'][0], $flight['rect']['min'][0]), min($extent['min'][1], $flight['rect']['min'][1])];
+            $extent['max'] = [max($extent['max'][0], $flight['rect']['max'][0]), max($extent['max'][1], $flight['rect']['max'][1])];
+        }
         $floory = (float)$doc['levels'][0]['y'];
-        $top = max($floory + self::MIN_TOP, self::highest($doc, $catalogue) + 1.0);
+        $toplevel = (float)$doc['levels'][count($doc['levels']) - 1]['y'];
+        $top = max($floory + self::MIN_TOP, self::highest($doc, $catalogue) + 1.0, $toplevel + self::LEVEL_TOP);
         $room = [
             'bounds' => [
                 'min' => [$extent['min'][0] - self::MARGIN, $floory - 0.5, $extent['min'][1] - self::MARGIN],
@@ -565,6 +633,18 @@ final class composer_document {
             $room['levels'] = [];
             foreach ($doc['levels'] as $i => $level) {
                 $room['levels'][] = ['name' => self::level_key($i), 'y' => $level['y']];
+            }
+        }
+        if ($flights) {
+            // The runtime's stairs (stairs.js): a click on a flight walks the visitor up or down all of it.
+            $room['stairs'] = [];
+            foreach ($flights as $flight) {
+                $room['stairs'][] = [
+                    'name' => $flight['name'],
+                    'foot' => [$flight['foot'][0], $flight['y0'], $flight['foot'][1]],
+                    'head' => [$flight['head'][0], $flight['y1'], $flight['head'][1]],
+                    'width' => $flight['w'],
+                ];
             }
         }
         $room['sky'] = $doc['sky'] ?? environment_registry::DEFAULT_SKY;
@@ -621,14 +701,14 @@ final class composer_document {
     }
 
     /**
-     * The height of the highest part's top.
+     * The height of the highest level or part's top.
      *
      * @param array $doc The composition (clean).
      * @param array $catalogue The catalogue.
      * @return float
      */
     private static function highest(array $doc, array $catalogue): float {
-        $top = (float)$doc['levels'][0]['y'];
+        $top = max(array_map(fn($level) => (float)$level['y'], $doc['levels']));
         foreach ($doc['parts'] as $part) {
             $y = (float)$doc['levels'][$part['level']]['y'];
             $spec = $catalogue['parts'][$part['type']];
