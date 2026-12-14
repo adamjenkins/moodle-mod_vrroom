@@ -34,9 +34,13 @@
 import {getStrings} from 'core/str';
 import {findScene} from 'mod_vrroom/editor_model-lazy';
 import {picker as cutscenePicker} from 'mod_vrroom/editor_cutscenes-lazy';
+import {conditionPicker} from 'mod_vrroom/editor_conditions-lazy';
+
+/** The condition kinds a house rule's from may test (scene_validator: the usual ones and another rule cleared). */
+export const FROM_ATOMS = Object.freeze(['ending', 'objective', 'time', 'activity', 'object', 'has', 'rule']);
 
 /** @var {string[]} Lang strings (mod_vrroom). */
-const STRINGS = ['editorhouserules', 'editorhouserules_help', 'editorhouseruleexamples', 'editorhouseruleadd',
+const STRINGS = ['storyhouserulefrom', 'editorhouserules', 'editorhouserules_help', 'editorhouseruleexamples', 'editorhouseruleadd',
     'editorhouserulename', 'editorhouserulezone', 'editorhouseruleuntil', 'editorhouseruleenforcers',
     'editorhouserulestrikes', 'editorhouserulewarning', 'editorhouseruleshow', 'editorhouseruleshow_fade',
     'editorhouseruleshow_cutscene', 'editorhouserulelanding', 'editorhouserulelandingstart', 'editorhouseruleline',
@@ -352,6 +356,9 @@ export const init = (region, model, context, deps) => {
             return target ? mutate(target) : false;
         });
     };
+    // Story editor: the picker of a rule's from (a list: any one holding puts the rule in force).
+    const pickFrom = conditionPicker(() => ({doc: model.getDocument(), scene: model.getActiveScene(),
+        activities: courseactivities, spots: []}), {allowed: FROM_ATOMS, list: true, idprefix: 'vrroom-houserule-from'});
     const edit = (id, mutate) => change(str.editorhouserules, (target) => {
         const rule = rulesOf(target).find((r) => r.id === id);
         return rule ? mutate(rule, target) !== false : false;
@@ -548,6 +555,28 @@ export const init = (region, model, context, deps) => {
                 }))));
         }
         resetFields(li, rule, scene, k);
+        // Story editor: in force only from when one of these holds (none: from the start), like the airport's "no
+        // going back out", which starts once security is cleared.
+        const fromrow = document.createElement('div');
+        fromrow.className = 'w-100 mb-1';
+        fromrow.dataset.region = 'vrroom-houserule-from';
+        const fromlabel = document.createElement('div');
+        fromlabel.className = 'small';
+        fromlabel.textContent = str.storyhouserulefrom;
+        fromrow.append(fromlabel, pickFrom(Array.isArray(rule.from) ? rule.from : [], (list) => {
+            const now = Array.isArray(rule.from) ? rule.from : [];
+            if (JSON.stringify(list) === JSON.stringify(now)) {
+                return;
+            }
+            edit(rule.id, (r) => {
+                if (list.length) {
+                    r.from = list;
+                } else {
+                    delete r.from;
+                }
+            });
+        }));
+        li.append(fromrow);
         // What clears it, and who enforces it.
         const until = new Set((Array.isArray(rule.until) ? rule.until : []).map(keyOf));
         const graph = (model.getDocument() || {}).graph || {};

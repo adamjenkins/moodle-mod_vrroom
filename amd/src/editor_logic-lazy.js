@@ -42,7 +42,7 @@ const TYPES = ['visit_zone', 'interact', 'answer_question', 'collect', 'sequence
 
 /** Rule triggers, in menu order. */
 const TRIGGERS = ['start', 'event', 'objective_completed', 'objective_unlocked', 'all_required_completed', 'meter',
-    'carried_into', 'showed_item'];
+    'carried_into', 'showed_item', 'time_reached'];
 
 /** Rule actions, in menu order. */
 const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add', 'meter_set',
@@ -56,7 +56,27 @@ const FIELD_ACTIONS = ['meter_add', 'meter_set', 'meter_decay', 'fail_attempt', 
 const FIELD_STRINGS = ['logicmeter', 'logicthreshold', 'logicthing', 'logicinto', 'logicmininterval', 'logicbuttonlabel',
     'logicamount', 'logicvalue', 'logicrate', 'logicreason', 'logiccarried', 'logicobject', 'logicfixedsize', 'logicsize',
     'logiccolor', 'logicperson', 'logicnotice', 'logictext', 'logicmedia', 'logicloop', 'logicanywhere',
-    'mechanicscollectroom', 'logicitem'];
+    'mechanicscollectroom', 'logicitem', 'logictime', 'logicfrom', 'logicfromnone', 'logicfrompa'];
+
+// The story editor (DESIGN-story-editor.md stage 3) ---------------------------------------------------------------
+// A rule may start when a time of the room clock comes (time_reached {time}), and an announcement may come from a
+// named spot of the room (say {from}: the airport's "pa"), as the airport's own rules do.
+
+/**
+ * The room clock's times of every room of a document, in the order they come.
+ *
+ * @param {Object} doc The editor document.
+ * @returns {string[]}
+ */
+export const clockTimesOf = (doc) => {
+    const all = [];
+    (Array.isArray(doc && doc.scenes) ? doc.scenes : []).forEach((scene) => {
+        const times = scene && scene.clock && scene.clock.times && typeof scene.clock.times === 'object'
+            ? scene.clock.times : {};
+        Object.keys(times).forEach((name) => all.push([name, Number(times[name])]));
+    });
+    return all.sort((a, b) => a[1] - b[1]).map(([name]) => name).filter((n, i, names) => names.indexOf(n) === i);
+};
 
 // Things students carry and show (DESIGN-carry-and-show §5) -------------------------------------------------------
 // "Give an item" and "Take an item back" are actions with one field, the item (give/take {item}); "an item is shown"
@@ -488,6 +508,14 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                 return [f('meter', str.logicmeter, {select: meterGroups(doc, v('meter'))}),
                     f(key, label, {number: num(key), min: kind === 'meter_decay' ? 0 : '', col: 'col-6 col-md-3'})];
             }
+            case 'time_reached': {
+                // Story editor: the time of the room clock it starts at (a time named here but gone stays visible).
+                const times = clockTimesOf(doc);
+                const current = v('time');
+                const options = times.concat(current && !times.includes(current) ? [current] : [])
+                    .map((t) => ({value: t, label: t, selected: t === current}));
+                return [f('time', str.logictime, {select: [{label: '', options: options}]})];
+            }
             case 'fail_attempt':
                 return [f('reason', str.logicreason, {text: v('reason'), maxlength: 255, col: 'col-12'})];
             case 'remove_object':
@@ -507,10 +535,17 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                 }
                 return fields;
             }
-            case 'say':
+            case 'say': {
+                // Story editor: an announcement from the room's PA (a named spot), else a person or a notice.
+                const from = v('from');
+                const fromoptions = [{value: '', label: str.logicfromnone, selected: !from},
+                    {value: 'pa', label: str.logicfrompa, selected: from === 'pa'}]
+                    .concat(from && from !== 'pa' ? [{value: from, label: from, selected: true}] : []);
                 return [f('character', str.logicperson, {select: [{label: '', options: [{value: '', label: str.logicnotice,
                     selected: !v('character')}]}].concat(groups(doc, peopleOptionsOf, v('character') || null, false))}),
+                    f('from', str.logicfrom, {select: [{label: '', options: fromoptions}]}),
                     f('text', str.logictext, {text: v('text'), maxlength: 500, col: 'col-12 col-md-8'})];
+            }
             case 'sound':
                 return [f('media', str.logicmedia, {select: groups(doc, mediaOf, v('media') || null, false)}),
                     f('loop', str.logicloop, {checkbox: node.loop === true})];
@@ -757,7 +792,7 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
             triggeroptions: TRIGGERS.map((t) => ({value: t, label: str[`logictrigger_${t}`], selected: t === kind})),
             isevent: kind === 'event',
             isobjectivetrigger: kind === 'objective_completed' || kind === 'objective_unlocked',
-            triggerfields: kind === 'meter' || kind === 'carried_into' || kind === 'showed_item'
+            triggerfields: kind === 'meter' || kind === 'carried_into' || kind === 'showed_item' || kind === 'time_reached'
                 ? mechanicsFields(doc, 'trigger', `vrroom-logic-${uid}-r${index}`, kind, on) : [],
             actions: list(rule.actions).map((a, i) => actionContext(doc, a, i, index)),
         };
@@ -1126,6 +1161,12 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                         rule.on.object = firstOf(draft, thingsOf);
                         rule.on.zone = firstOf(draft, zonesOf);
                         rule.once = false;
+                    } else if (value === 'time_reached') {
+                        // Story editor: the first time of the room clock (none yet: chosen once the clock has one).
+                        const time = clockTimesOf(draft)[0];
+                        if (time) {
+                            rule.on.time = time;
+                        }
                     } else if (value === 'showed_item') {
                         // Carry and show: stored as the event it is; the first item of the rooms, if any.
                         rule.on = {on: 'event', verb: 'showed', type: 'item'};

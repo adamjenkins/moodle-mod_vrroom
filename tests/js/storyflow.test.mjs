@@ -272,3 +272,20 @@ test('screens are named in words, not by their ids', async() => {
     flow.nodes.filter((n) => n.kind === 'screen').forEach((n) =>
         assert.notEqual(nodeWords(n, names, t).label, n.id, n.id));
 });
+
+test('stage 3: the rules editor offers the clock\'s times; a house rule\'s from goes through the picker unchanged', async() => {
+    const {clockTimesOf} = await import('mod_vrroom/editor_logic-lazy');
+    const {FROM_ATOMS} = await import('mod_vrroom/editor_houserules-lazy');
+    const doc = airport();
+    assert.deepEqual(clockTimesOf(doc), ['boarding', 'departure'], 'in the order they come');
+    assert.deepEqual(clockTimesOf({scenes: [{}]}), []);
+    // The airport's "no going back out" is in force from security cleared: read into rows and back, as it was.
+    const scene = doc.scenes[0];
+    scene.houserules.filter((r) => Array.isArray(r.from) && r.from.length).forEach((r) => {
+        const rows = fromList(r.from);
+        assert.ok(rows, r.id);
+        rows.rows.forEach((row) => assert.ok(FROM_ATOMS.includes(row.key), row.key));
+        assert.deepEqual(toList(rows), r.from, r.id);
+    });
+    assert.ok(scene.houserules.some((r) => (r.from || []).length), 'the airport has a rule with from');
+});
