@@ -63,6 +63,80 @@ const wholeNumber = (value) => {
 };
 
 /**
+ * What makes a node "the same one" from one drawing of the room list to the next: its tag and its data-region,
+ * data-action and data-room (a room's row and its Join button keep theirs while the room is listed).
+ *
+ * @param {Node} node The node.
+ * @returns {string}
+ */
+const nodeKey = (node) => {
+    if (node.nodeType !== 1) {
+        return `#${node.nodeType}`;
+    }
+    const data = node.dataset || {};
+    return [node.tagName, data.region || '', data.action || '', data.room || ''].join('|');
+};
+
+/**
+ * Make an element's attributes those of another.
+ *
+ * @param {HTMLElement} target The element on the page.
+ * @param {HTMLElement} source The freshly drawn element.
+ */
+const copyAttributes = (target, source) => {
+    Array.from(target.attributes).forEach((attribute) => {
+        if (!source.hasAttribute(attribute.name)) {
+            target.removeAttribute(attribute.name);
+        }
+    });
+    Array.from(source.attributes).forEach((attribute) => {
+        if (target.getAttribute(attribute.name) !== attribute.value) {
+            target.setAttribute(attribute.name, attribute.value);
+        }
+    });
+};
+
+/**
+ * Make the children of an element on the page those of a freshly drawn one, keeping every node that is
+ * still there: an unchanged row, and the Join button a person is about to click, stay the same elements
+ * (with their focus), and a changed row is updated in place. Drawing the list anew on every poll took the
+ * button from under a click that landed between two polls.
+ *
+ * @param {HTMLElement} target The element on the page.
+ * @param {HTMLElement} source The freshly drawn element (its nodes are moved into the page when new).
+ */
+const patchChildren = (target, source) => {
+    const pool = new Map();
+    Array.from(target.childNodes).forEach((node) => {
+        const key = nodeKey(node);
+        if (!pool.has(key)) {
+            pool.set(key, []);
+        }
+        pool.get(key).push(node);
+    });
+    Array.from(source.childNodes).forEach((fresh, index) => {
+        const kept = (pool.get(nodeKey(fresh)) || []).shift();
+        let node = fresh;
+        if (kept) {
+            node = kept;
+            if (!kept.isEqualNode(fresh)) {
+                if (kept.nodeType === 1) {
+                    copyAttributes(kept, fresh);
+                    patchChildren(kept, fresh);
+                } else {
+                    kept.nodeValue = fresh.nodeValue;
+                }
+            }
+        }
+        const at = target.childNodes[index] || null;
+        if (node !== at) {
+            target.insertBefore(node, at);
+        }
+    });
+    pool.forEach((nodes) => nodes.forEach((node) => node.remove()));
+};
+
+/**
  * The live room panel.
  */
 /** The person menu's buttons in the panel (0.2.6). */
@@ -431,16 +505,20 @@ class Panel {
             if (seq !== this.roomsseq || !body) {
                 return undefined;
             }
-            // Keep the keyboard focus on the same control when the list is drawn again.
+            // Keep the keyboard focus on a like control if the one that had it went away.
             const active = document.activeElement;
             let refocus = null;
             if (active && body.contains(active) && active.dataset) {
                 refocus = {action: active.dataset.action || '', room: active.dataset.room || ''};
             }
-            // Template output only: every value is escaped by Mustache.
-            Templates.replaceNodeContents(body, html, js);
+            // Template output only: every value is escaped by Mustache. Patched in, not replaced: what did not
+            // change stays the same element (see patchChildren).
+            const drawn = document.createElement('div');
+            drawn.innerHTML = html;
+            patchChildren(body, drawn);
+            Templates.runTemplateJS(js);
             this.setBusy(this.busy);
-            if (refocus) {
+            if (refocus && !active.isConnected) {
                 let target = null;
                 if (refocus.action === 'vrroom-live-joinroom') {
                     target = body.querySelector(`[data-action="vrroom-live-joinroom"][data-room="${wholeNumber(refocus.room)}"]`);
