@@ -281,7 +281,8 @@ export const occupantOf = (number, characters, numberOf) => {
  *     walk() (the walk mesh API or null), people() ([[x, z], ...] of others, characters too), taken() (Set of seat
  *     numbers others sit on: live peers and the room's characters), occupant(number) (the name of the character
  *     sitting there, or ''), onChange(number) (the own seat number, 0 standing), helpLines (the help's seat lines),
- *     standButton (the Stand up button, shown while seated)}
+ *     standButton (the Stand up button, shown while seated), closed(position) (optional: true refuses a seat whose
+ *     standing point lies there, a zone a house rule keeps the visitor out of now; it says why)}
  * @returns {Object} {setRoom(root, ...environments), click(ndc), select(object), current(), seatOf(number),
  *     numberOf(name), update(dt), standUp(), dispose()}. In a headset a seat is sat on with the head put over it (the
  *     body seated for the others); moving away from it stands up.
@@ -414,6 +415,10 @@ export const createSeats = (THREE, env) => {
     const use = (i) => {
         const seat = seats[i];
         if (!seat || mine === i + 1) {
+            return;
+        }
+        // A standing point in a zone closed to the visitor now: no way in by sitting (houserules.js refuses()).
+        if (typeof env.closed === 'function' && env.closed(seat.approach)) {
             return;
         }
         if (env.taken().has(i + 1)) {

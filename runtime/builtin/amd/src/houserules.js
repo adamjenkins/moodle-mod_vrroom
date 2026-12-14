@@ -34,6 +34,12 @@
  * (a pointer teleport, a clicked floor, following someone) ends it at once (moved()), however short: own moves always
  * count.
  *
+ * Closed arrivals (MAVR Overseer, 2026-12-15): a seat, a pole or a teleport pad that would set the visitor down inside
+ * the zone of a rule in force, from outside that zone, is refused (refuses()): the rule's warning for the visitor's
+ * strikes so far is said, and nothing is recorded and nobody moves. Before, the room's move was excused, so a student
+ * could sit their way into a closed hall. A place inside a zone the visitor already stands in is no way in, so it is
+ * allowed.
+ *
  * Strikes, clearances and resets are events on the rule (xAPI object type rule: entered = a strike, interacted =
  * cleared by someone playing an enforcer's role, reset), so the server counts the same and a reload keeps them. A rule
  * is cleared, until the next reset, by any one of its until conditions: an ending of a conversation or a thing used
@@ -301,7 +307,8 @@ export const nearestEnforcer = (rule, placeOf, p) => {
  *     asks for a time or an item, needs them); optional placed() ([x, y, z] where the room itself last put the visitor,
  *     a new array for each move, or null).
  * @returns {Object} {update(), entered(zoneid) → boolean (a strike happened: the visit does not count), moved() (the
- *     visitor moved themselves: the room's placement no longer excuses them), status(ruleid), inForce(ruleid)}
+ *     visitor moved themselves: the room's placement no longer excuses them), refuses(position) → boolean (a seat, pole
+ *     or pad landing there is refused, with the rule's words), status(ruleid), inForce(ruleid)}
  */
 export const createHouseRules = (env) => {
     const last = new Map();
@@ -437,6 +444,33 @@ export const createHouseRules = (env) => {
             if (Array.isArray(at)) {
                 walkedfrom = at;
             }
+        },
+
+        /**
+         * Whether a seat, a pole or a teleport pad may set the visitor down at a place: refused (true) when the place
+         * lies in the zone of a rule in force that the visitor does not stand in now. The rule's warning for their
+         * strikes so far is said (the last one once they are used up), by its nearest enforcer or as a notice; no
+         * strike is recorded and nobody is moved.
+         *
+         * @param {number[]} position Where the visitor would be set down [x, y, z].
+         * @returns {boolean} true when refused
+         */
+        refuses(position) {
+            if (!Array.isArray(position) || position.length < 3) {
+                return false;
+            }
+            const p = env.feet();
+            const rule = env.rules().find((r) => {
+                const zone = env.zone(r.zone);
+                return zone && env.inside(zone, position) && !(p && env.inside(zone, p)) && forceOf(r);
+            });
+            if (!rule) {
+                return false;
+            }
+            const strike = nextStrike(rule, statusOf(rule));
+            const words = strike.warning || rule.warnings[rule.warnings.length - 1] || '';
+            env.warn(rule, words, nearestEnforcer(rule, env.placeOf || (() => null), p || position));
+            return true;
         },
 
         /**

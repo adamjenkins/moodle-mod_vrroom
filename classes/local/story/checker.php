@@ -228,8 +228,8 @@ final class checker {
 
     /**
      * Note where a scene's room sets a student down by itself: the far end of each teleport pad ('links'), the foot of
-     * each pole ('slides') and each seat a visitor can take (a seat's standing point is where they get up). Rooms
-     * that are not installed pack rooms (presets, a missing pack) have none.
+     * each pole ('slides') and the standing point of each seat a visitor can take (where the viewer asks: seats.js).
+     * Rooms that are not installed pack rooms (presets, a missing pack) have none.
      *
      * @param int $index the scene
      * @param mixed $environment the scene's environment block
@@ -255,7 +255,7 @@ final class checker {
         foreach ($def['seats'] ?? [] as $seat) {
             if (empty($seat['staff'])) {
                 $this->arrivals[] = ['kind' => 'seat', 'scene' => $index, 'name' => str_replace('_', ' ', $seat['name']),
-                    'position' => $seat['position']];
+                    'position' => $seat['approach']];
             }
         }
     }
@@ -1019,9 +1019,10 @@ final class checker {
     }
 
     /**
-     * The room sets a student down inside a closed zone: a teleport pad, a pole or a seat lands in a zone closed by a
-     * house rule in force (a warning: the student chose the pad, pole or seat, and may never use it while the rule is
-     * in force). One warning per kind of place and house rule; a seat's warning names up to three of its seats.
+     * A teleport pad, a pole or a seat lands in a zone closed by a house rule in force. The viewer refuses it then,
+     * with the rule's warning (houserules.js refuses(), MAVR Overseer 2026-12-15), so it is no trap, only out of use
+     * until the rule lets the student in: a notice. One per kind of place and house rule; a seat's names up to three
+     * of its seats.
      *
      * @param array $closed rule id => zone, the zones closed now
      * @param array $seen problems already reported (out)
@@ -1051,7 +1052,7 @@ final class checker {
                     $what = $count === 1 ? get_string('story_arrival_pad', 'mod_vrroom')
                         : get_string('story_arrival_pads', 'mod_vrroom', $count);
                 }
-                $this->problem('arrival_closed', 'warning', ['what' => $what, 'zone' => $zone['name'],
+                $this->problem('arrival_closed', 'notice', ['what' => $what, 'zone' => $zone['name'],
                     'rule' => $this->rule_name($id)], [['houserule', $id], ['zone', $this->houserules[$id]['zone']]]);
             }
         }

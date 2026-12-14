@@ -91,7 +91,9 @@ export const findNode = (root, want) => {
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object} env {controls, camera, canvas, scene3, isXr(), jump(position, yaw) (a headset's fade
- *     move), isPaused() (another move is under way), announce(text), helpLines (the help's slide lines)}
+ *     move), isPaused() (another move is under way), announce(text), helpLines (the help's slide lines),
+ *     closed(position) (optional: true refuses a slide whose foot lies there, a zone a house rule keeps the visitor
+ *     out of now; it says why)}
  * @returns {Object} {setRoom(root, ...environments), click(ndc), select(object), update(dt), dispose()}
  */
 export const createSlides = (THREE, env) => {
@@ -243,6 +245,10 @@ export const createSlides = (THREE, env) => {
      */
     const goDown = (slide) => {
         pending = null;
+        // The foot in a zone closed to the visitor now (it may have closed during the walk to the top).
+        if (typeof env.closed === 'function' && env.closed(slide.bottom)) {
+            return;
+        }
         if (env.isXr()) {
             env.jump(slide.bottom, null);
             return;
@@ -284,8 +290,13 @@ export const createSlides = (THREE, env) => {
         const slide = entry.slide;
         const where = placeOf(slide);
         if (where === 'top') {
+            // goDown() refuses a foot in a closed zone.
             goDown(slide);
         } else if (where === 'upstairs') {
+            // No walk to a pole whose foot is closed to the visitor now.
+            if (typeof env.closed === 'function' && env.closed(slide.bottom)) {
+                return true;
+            }
             if (controls.getMovement() !== 'walk' || !controls.walkToGoal(slide.top, {land: true, nojump: true})) {
                 // Flying, or no way there on foot: nothing surprising happens.
                 return true;

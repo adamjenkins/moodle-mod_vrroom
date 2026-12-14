@@ -1890,6 +1890,10 @@ const run = (p) => { // eslint-disable-line complexity
             Math.abs(position[1] - pad.from[1]) < 1) || null;
     };
     const usePad = (pad) => {
+        // The far end in a zone closed to the visitor now: refused with the rule's words (houserules.js refuses()).
+        if (houserules.refuses(pad.to.slice())) {
+            return;
+        }
         jumpTo(pad.to.slice(), pad.yaw);
     };
     buildPads();
@@ -2405,6 +2409,7 @@ const run = (p) => { // eslint-disable-line complexity
         isPaused: () => !!switching,
         announce: (text) => announce(root, text),
         helpLines: Array.from(root.querySelectorAll('[data-guide-slide]')),
+        closed: (position) => houserules.refuses(position),
     });
     // Seats a visitor can sit on (seats.js); live rooms send the own seat with the pose (avatar layer).
     // Dancing (dance.js), made once the self view is there; seats tell it when one sits or stands.
@@ -2424,6 +2429,7 @@ const run = (p) => { // eslint-disable-line complexity
             (name) => seats.numberOf(name)),
         occupant: (number) => occupantOf(number, characterSeats(), (name) => seats.numberOf(name)),
         helpLines: Array.from(root.querySelectorAll('[data-guide-seat]')),
+        closed: (position) => houserules.refuses(position),
         standButton: root.querySelector('[data-action="vrroom-stand-up"]'),
         onChange: (number) => {
             selfview.setSeated(number > 0);
