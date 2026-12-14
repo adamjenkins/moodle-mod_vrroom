@@ -145,7 +145,8 @@ export const PROBLEM_KEYS = Object.freeze([
     'graphcheck_rolespot', 'graphcheck_roomneedsinto', 'graphcheck_rules', 'graphcheck_scalevalue', 'graphcheck_schema',
     'graphcheck_slotnoquestion', 'graphcheck_stepsself', 'graphcheck_stepssequence', 'graphcheck_taskroles',
     'graphcheck_text', 'graphcheck_textlength', 'graphcheck_thresholds', 'graphcheck_timelimit', 'graphcheck_timename',
-    'graphcheck_togetherpeople', 'graphcheck_togetherwhat', 'graphcheck_togetherwithin', 'graphcheck_unknown', 'graphcheck_unknownaction', 'graphcheck_unknownmeter', 'graphcheck_unknownobjective',
+    'graphcheck_togetherpeople', 'graphcheck_togetherwhat', 'graphcheck_togetherwithin',
+    'graphcheck_unknown', 'graphcheck_unknownaction', 'graphcheck_unknownmeter', 'graphcheck_unknownobjective',
     'graphcheck_unknownthreshold', 'graphcheck_unknowntrigger', 'graphcheck_updown', 'graphcheck_weatherfade',
     'graphcheck_weatherto',
 ]);

@@ -75,6 +75,19 @@ export const createSlowMeter = () => {
 };
 
 /**
+ * A teacher previewing who may drive: itself, unless a student still drives (its world fresh) and it does not yet:
+ * then it waits for that student to stop, so there are never two drivers (the student stops on seeing it ready).
+ *
+ * @param {Object} o chooseDriver()'s argument
+ * @returns {string} the driver's peer id
+ */
+const teacherChoice = (o) => {
+    const student = o.driving ? null
+        : (o.peers || []).find((p) => p.kind !== 'preview' && o.now - (Number(p.actorsat) || 0) < STALE);
+    return student ? student.peerid : o.self;
+};
+
+/**
  * Choose the driver.
  *
  * @param {Object} o {self: this browser's peer id, selfkind ('preview': a teacher previewing; else a student), hidden
@@ -94,16 +107,13 @@ export const chooseDriver = (o) => {
     const candidates = [{peerid: o.self, kind: o.selfkind, me: true}].concat((o.peers || []).map((p) => ({peerid: p.peerid,
         kind: p.kind, actorsat: Number(p.actorsat) || 0, ready: p.ready === true}))).sort((a, b) => rank(a) - rank(b)
         || (a.peerid > b.peerid) - (a.peerid < b.peerid));
-    // A student still driving (its world fresh): a teacher who is ready waits for it to stop, so there are never two
-    // drivers (it stops as soon as it sees the teacher ready, below).
-    const studentdriving = (o.peers || []).find((p) => p.kind !== 'preview' && o.now - (Number(p.actorsat) || 0) < STALE);
     let fallback = '';
     for (const c of candidates) {
         if (c.me) {
             // Slow frames give way to a faster browser of the same rank only: a teacher previewing drives slow or not
             // (the rank is why the room is theirs; a slow student would otherwise keep it, rods walk 2026-12-15).
             if (selfready && (!slow || c.kind === 'preview')) {
-                return c.kind === 'preview' && studentdriving && !o.driving ? studentdriving.peerid : c.peerid;
+                return c.kind === 'preview' ? teacherChoice(o) : c.peerid;
             }
             continue;
         }
