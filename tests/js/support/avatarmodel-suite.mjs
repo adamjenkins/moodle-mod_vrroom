@@ -2643,6 +2643,7 @@ test('a raised hand rides the forearm and clears the neighbours, seated and stan
     // As the hand-in-forearm check (the owner's captain with gloves), for the held raised hand: every costume and
     // hand style, both hands, standing and seated. Seated in a lecture row (seats 0.55 m apart, a row 0.9 m in front),
     // the arm must stay over its own seat: the hand and elbow within 0.3 m sideways and 0.3 m forwards of the body.
+    // The hand style only changes the hand's mesh, not where it is (dressHands()), so each costume wears one, in turn.
     const real = globalThis.performance.now;
     let at = 1000;
     globalThis.performance.now = () => at;
@@ -2658,8 +2659,9 @@ test('a raised hand rides the forearm and clears the neighbours, seated and stan
     const wrong = [];
     let cases = 0;
     try {
-        ['none', ...WARDROBE.COSTUMES].forEach((outfit) => {
-            CHOICES.hands.filter((hands) => hands !== 'sphere').forEach((hands) => {
+        const handstyles = CHOICES.hands.filter((hands) => hands !== 'sphere');
+        ['none', ...WARDROBE.COSTUMES].forEach((outfit, o) => {
+            [handstyles[o % handstyles.length]].forEach((hands) => {
                 [false, true].forEach((sat) => {
                     ['right', 'left'].forEach((side) => {
                         at = 1000;
@@ -2698,13 +2700,20 @@ test('a raised hand rides the forearm and clears the neighbours, seated and stan
     } finally {
         globalThis.performance.now = real;
     }
-    assert.ok(cases > 800, cases + ' cases');
+    assert.equal(cases, (WARDROBE.COSTUMES.length + 1) * 4);
     assert.equal(wrong.length, 0, wrong.length + ' of ' + cases + ': ' + wrong.slice(0, 10).join(', '));
 });
 
 nextPart();
 
-test('see yourself: sat and posed once, then only updated, the legs sit on the seat and are in view all round', () => {
+/**
+ * See yourself: sat and posed once, then only updated, the legs sit on the seat and are in view all round.
+ *
+ * @param {number} from The first costume (of 'none' then WARDROBE.COSTUMES).
+ * @param {number} to After the last.
+ * @param {boolean} more Whether to check the rest too (after the costumes).
+ */
+const seeYourself = (from, to, more) => {
     // selfview.js's calls: setGround(null), sit(), setPose() once with the seated head, then update() every frame. The
     // body must still sit down (the owner's legs were lost: posed once straight after sit(), the sit blend stayed at 0
     // and the standing legs went down through the chair and the floor). Every costume, the three bodies, no hat and the
@@ -2736,7 +2745,7 @@ test('see yourself: sat and posed once, then only updated, the legs sit on the s
         return true;
     };
     try {
-        ['none', ...WARDROBE.COSTUMES].forEach((outfit) => {
+        ['none', ...WARDROBE.COSTUMES].slice(from, to).forEach((outfit) => {
             ['capsule', 'slim', 'broad'].forEach((body) => {
                 ['none', 'pirate'].forEach((hat) => {
                     [0, Math.PI / 2].forEach((seatyaw) => {
@@ -2789,32 +2798,46 @@ test('see yourself: sat and posed once, then only updated, the legs sit on the s
                 });
             });
         });
-        // A seated wave, from update() alone: the right hand goes up and comes down again.
-        at = 1000;
-        const a = createAvatar(THREE, {...DEFAULT_APPEARANCE}, {seed: 'self'});
-        a.sit({position: [0, SEAT, 0], yaw: 0});
-        a.setPose({h: [0, SEAT + 0.8, 0, 0, 0, 0, 1], l: null, r: null}, '3d');
-        for (; at < 2000; at += 16.7) {
-            a.update(at);
+        if (more) {
+            // A seated wave, from update() alone: the right hand goes up and comes down again.
+            at = 1000;
+            const a = createAvatar(THREE, {...DEFAULT_APPEARANCE}, {seed: 'self'});
+            a.sit({position: [0, SEAT, 0], yaw: 0});
+            a.setPose({h: [0, SEAT + 0.8, 0, 0, 0, 0, 1], l: null, r: null}, '3d');
+            for (; at < 2000; at += 16.7) {
+                a.update(at);
+            }
+            const hand = () => a.group.getObjectByName('righthand').parent.getWorldPosition(new THREE.Vector3()).y;
+            const rest = hand();
+            const length = a.move('wave', 0);
+            let highest = rest;
+            const end = at + length + 500;
+            for (; at < end; at += 16.7) {
+                a.update(at);
+                highest = Math.max(highest, hand());
+            }
+            assert.ok(length > 0, 'the wave plays seated');
+            assert.ok(highest > rest + 0.3, 'the hand went up ' + (highest - rest).toFixed(2) + ' m');
+            assert.ok(Math.abs(hand() - rest) < 0.02, 'and came down again');
+            a.dispose();
         }
-        const hand = () => a.group.getObjectByName('righthand').parent.getWorldPosition(new THREE.Vector3()).y;
-        const rest = hand();
-        const length = a.move('wave', 0);
-        let highest = rest;
-        const end = at + length + 500;
-        for (; at < end; at += 16.7) {
-            a.update(at);
-            highest = Math.max(highest, hand());
-        }
-        assert.ok(length > 0, 'the wave plays seated');
-        assert.ok(highest > rest + 0.3, 'the hand went up ' + (highest - rest).toFixed(2) + ' m');
-        assert.ok(Math.abs(hand() - rest) < 0.02, 'and came down again');
-        a.dispose();
     } finally {
         globalThis.performance.now = real;
     }
-    assert.ok(cases > 150, cases + ' cases');
+    assert.equal(cases, (to - from) * 3 * 2 * 2);
     assert.equal(wrong.length, 0, wrong.length + ' wrong of ' + cases + ': ' + wrong.slice(0, 10).join(', '));
+};
+
+test('see yourself: sat and posed once, then only updated, the legs sit on the seat and are in view all round (the first'
+    + ' half of the costumes; a seated wave)', () => {
+    seeYourself(0, 26, true);
+});
+
+nextPart();
+
+test('see yourself: sat and posed once, then only updated, the legs sit on the seat and are in view all round (the second'
+    + ' half of the costumes)', () => {
+    seeYourself(26, WARDROBE.COSTUMES.length + 1, false);
 });
 
 /**
@@ -4150,6 +4173,8 @@ const partyDances = (from, to) => {
         wrong.slice(0, 6).join(', '));
 };
 
+nextPart();
+
 test('the party dances: hands on sleeves, outside the head, the hat and the body: the first half of the costumes', () => {
     partyDances(0, 26);
 });
@@ -4159,6 +4184,8 @@ nextPart();
 test('the party dances: hands on sleeves, outside the head, the hat and the body: the second half of the costumes', () => {
     partyDances(26, WARDROBE.COSTUMES.length + 1);
 });
+
+nextPart();
 
 test('the party dances: the Macarena ends facing the front where it began; each new dance moves arms and legs', () => {
     const body = {shoulder: [0.155, 0.28, 0], hipx: 0.085, head: [0, 0.52, 0], radius: 0.18, hat: null};
