@@ -2257,6 +2257,7 @@ $string['story_deadline_first'] = 'The clock ends the attempt too soon: these re
 $string['story_ending_unreachable'] = '{$a->person}\'s ending "{$a->ending}" can\'t be reached: no way through the conversation from its start leads there.';
 $string['story_ending_unused'] = '{$a->person}\'s ending "{$a->ending}" isn\'t used by any task, rule or condition. That\'s fine if it only closes the conversation.';
 $string['story_errors'] = 'Problems a student will meet ({$a})';
+$string['story_label_empty'] = 'The label "{$a->id}" has no text, so the room does not show it. Give it a short name, such as "Check-in" or "Gate 7", or remove it.';
 $string['story_no_finish'] = 'No order of steps does every required task: the story always ends before they are all done.';
 $string['story_notices'] = 'For information ({$a})';
 $string['story_problems'] = 'Story check';

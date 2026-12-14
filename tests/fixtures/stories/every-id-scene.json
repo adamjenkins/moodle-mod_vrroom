@@ -321,6 +321,10 @@
       }
     ]
   },
+  "labels": [
+    {"id": "checkin-sign", "text": "Check-in", "position": [0, 2.4, -3]},
+    {"id": "gate_7", "text": "Gate 7", "position": [6, 2.6, -8], "size": 0.5}
+  ],
   "items": [
     {
       "id": "boarding_pass",

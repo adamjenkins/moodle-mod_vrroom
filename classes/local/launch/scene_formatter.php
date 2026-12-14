@@ -145,6 +145,11 @@ final class scene_formatter {
         if (array_key_exists('items', $scene)) {
             $scene['items'] = self::prepare_items($scene, $context);
         }
+        // Room labels (DESIGN-room-labels): text as plain text (the viewer draws it on a canvas and the list view sets
+        // it as text), malformed entries and labels with no text left out, the size filled in.
+        if (array_key_exists('labels', $scene)) {
+            $scene['labels'] = self::prepare_labels($scene, $context);
+        }
         return $scene;
     }
 
@@ -290,6 +295,24 @@ final class scene_formatter {
             $items[] = $item;
         }
         return $items;
+    }
+
+    /**
+     * A scene's labels for the runtime: the text filtered to plain text, the size filled in, empty ones left out.
+     *
+     * @param array $scene the scene document
+     * @param \context $context the content's context
+     * @return array[] [{id, text, position, size}]
+     */
+    public static function prepare_labels(array $scene, \context $context): array {
+        $labels = [];
+        foreach (\mod_vrroom\local\scene\room_labels::of($scene) as $label) {
+            $label['text'] = trim(self::plain($label['text'], $context));
+            if ($label['text'] !== '') {
+                $labels[] = $label;
+            }
+        }
+        return $labels;
     }
 
     /**

@@ -19,6 +19,7 @@ namespace mod_vrroom\local\story;
 use mod_vrroom\local\scene\conditions;
 use mod_vrroom\local\scene\room_characters;
 use mod_vrroom\local\scene\room_houserules;
+use mod_vrroom\local\scene\room_labels;
 
 /**
  * The story checker: finds the dead ends of an activity's story before a student does (dev-docs mavr
@@ -88,6 +89,9 @@ final class checker {
     /** @var array<string,bool> Every ending id something refers to. */
     private array $usedendings = [];
 
+    /** @var string[] The ids of the rooms' labels that have no text (DESIGN-room-labels). */
+    private array $emptylabels = [];
+
     /**
      * Check an activity's story.
      *
@@ -101,6 +105,7 @@ final class checker {
         $checker->maxstates = max(1, $maxstates);
         $checker->read(array_values(array_filter($scenes, 'is_array')), $graph);
         $checker->check_places();
+        $checker->check_labels();
         $checker->check_endings();
         $checker->walk();
         $order = ['error' => 0, 'warning' => 1, 'notice' => 2];
@@ -152,6 +157,11 @@ final class checker {
         $this->hidden = array_values(array_filter(self::listof($graph['hidden'] ?? []), 'is_string'));
         $clock = null;
         foreach ($scenes as $index => $scene) {
+            foreach (room_labels::of($scene) as $label) {
+                if (trim($label['text']) === '') {
+                    $this->emptylabels[] = $label['id'];
+                }
+            }
             foreach (self::listof($scene['zones'] ?? []) as $zone) {
                 if (
                     is_array($zone) && is_string($zone['id'] ?? null) && self::vector($zone['center'] ?? null)
@@ -379,8 +389,16 @@ final class checker {
     }
 
     /**
-     * Endings no start can reach, and endings nothing uses.
+     * Labels: one with no text is not shown in the room.
      */
+    private function check_labels(): void {
+        foreach ($this->emptylabels as $id) {
+            $this->problem('label_empty', 'warning', ['id' => $id], [['label', $id]]);
+        }
+    }
+
+    /**
+     * Endings no start can reach, and endings nothing uses.
     private function check_endings(): void {
         foreach ($this->objectives as $objective) {
             foreach (['target', 'zone'] as $key) {

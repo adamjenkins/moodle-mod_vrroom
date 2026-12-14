@@ -27,8 +27,9 @@ namespace mod_vrroom\local\scene;
  *   zone, spawn (a start point), object (an interactable or prop), piece (an object, or one copy of a set: "id#n"),
  *   character, farspawn (a start point of the scene the same portal leads to), scene (a scene id), objective, rule (a
  *   task graph rule), houserule, meter, activity (a course module id), item (a thing a student carries,
- *   DESIGN-carry-and-show), cutscene (one of the activity's own cut scenes, DESIGN-cutscene-editor). "condition" is a
- *   condition tree (conditions.php): its atoms carry the kinds of ATOM_KINDS (an ending: ending).
+ *   DESIGN-carry-and-show), cutscene (one of the activity's own cut scenes, DESIGN-cutscene-editor), label (a name
+ *   the room shows, DESIGN-room-labels). "condition" is a condition tree (conditions.php): its atoms carry the kinds
+ *   of ATOM_KINDS (an ending: ending).
  * - filter (optional): a function given the object holding the last key and its ancestors (root first, a list's entry
  *   after the list); the place counts only when it returns true (a trigger's id is a scene's only when its type is
  *   scene; a cut scene's "towards" is a person's id only when it is none of the script's marks).
@@ -116,6 +117,8 @@ final class id_paths {
             ['cutscenes[].script.dirs.*.from', 'character', $personormark('from')],
             ['cutscenes[].script.dirs.*.to', 'character', $personormark('to')],
             ['cutscenes[].script.marks.*.object', 'object'],
+            // Room labels (DESIGN-room-labels): nothing names a label yet; registered so an import renames them.
+            ['labels[].id', 'label'],
             // What things name.
             ['interactables[].zone', 'zone'],
             ['interactables[].opens', 'object'],

@@ -583,6 +583,10 @@ final class scene_validator {
             $clock = conditions::clean_clock($scene['clock']);
             $times = $clock === null ? null : array_fill_keys(array_keys($clock['times']), true);
         }
+        // Room labels (DESIGN-room-labels): names the room shows in the 3D view and its list view.
+        if (array_key_exists('labels', $scene)) {
+            room_labels::check($scene['labels'], $errors);
+        }
         // Things a student carries and shows (DESIGN-carry-and-show §2): the items its conditions and replies may name.
         $items = [];
         if (array_key_exists('items', $scene)) {

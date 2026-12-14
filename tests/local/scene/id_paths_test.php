@@ -205,6 +205,21 @@ final class id_paths_test extends \basic_testcase {
     }
 
     /**
+     * Room labels: their ids are their own kind, renamed by an import and by nothing else.
+     */
+    public function test_labels(): void {
+        [, $scene] = self::documents()['every-id-scene'];
+        $found = id_paths::collect($scene, id_paths::SCENE);
+        $this->assertSame(['checkin-sign', 'gate_7'], $found['label'] ?? null);
+        $this->assertNotContains('gate_7', $found['object'] ?? []);
+        $renamed = id_paths::map($scene, id_paths::SCENE, ['label' => fn($id) => 'new-' . $id]);
+        $this->assertSame(['new-checkin-sign', 'new-gate_7'], array_column($renamed['labels'], 'id'));
+        $this->assertSame(['Check-in', 'Gate 7'], array_column($renamed['labels'], 'text'));
+        $untouched = id_paths::map($scene, id_paths::SCENE, ['object' => fn($id) => 'new-' . $id]);
+        $this->assertSame(['checkin-sign', 'gate_7'], array_column($untouched['labels'], 'id'));
+    }
+
+    /**
      * Things students carry and show (DESIGN-carry-and-show): a room's items, a reply's show and its when (with a has
      * atom and an ending), and the graph's give, take and showed trigger name items; a showed item's id is not an
      * object's (bug, 2026-12-14: the registry took every event id not of a listed type for a thing of the rooms, so
