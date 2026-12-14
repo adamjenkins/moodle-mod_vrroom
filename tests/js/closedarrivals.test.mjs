@@ -87,7 +87,9 @@ test('a seat outside every closed zone is taken as before', () => {
     assert.equal(near.seats.current(), 2);
     const xr = seatsAt([0, 0, 8], true);
     xr.seats.sitOn(2);
-    assert.deepEqual(xr.did, [['jump', SEATS[1].approach]]);
+    // A headset jumps onto the seat itself, at its floor's height (seats.js sitInHeadset(), main d646f98).
+    assert.deepEqual(xr.did, [['jump', [5, 0, 0]]]);
+    assert.equal(xr.seats.current(), 2);
 });
 
 test('a pole whose foot is in a closed zone does not carry the visitor down', () => {
