@@ -164,6 +164,7 @@ $string['composernofloor'] = 'The room needs at least one floor.';
 $string['composernoproblems'] = 'All the floor can be reached from the start.';
 $string['composernorooms'] = 'No rooms have been made here yet.';
 $string['composernotfound'] = 'That room was not made with the room composer in this activity.';
+$string['composernoview'] = 'This browser cannot show the 3D view, but the room can still be made here. Choose a part or a place, then click here or press Enter to put it in the middle of the room; move it with the arrow keys or change it in the list below. Page Up and Page Down change the level.';
 $string['composeronepa'] = 'A room can have only one PA spot.';
 $string['composeronestart'] = 'A room needs exactly one start.';
 $string['composeropen'] = 'Open {$a}';

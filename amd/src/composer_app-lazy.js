@@ -46,7 +46,7 @@ import {getStrings} from 'core/str';
 import {buildMeshes, partBox, colourOf} from 'mod_vrroom/composer_parts-lazy';
 import {surfaces, obstacles, computeWalk, walkMesh, placeProblems, stairProblems} from 'mod_vrroom/composer_walk-lazy';
 import {writeGlb, triangleCount} from 'mod_vrroom/composer_glb-lazy';
-import {createView, drawSign, faceSize} from 'mod_vrroom/composer_view-lazy';
+import {createPlainView, createView, drawSign, faceSize} from 'mod_vrroom/composer_view-lazy';
 import {APPROACH, GRID, LEVELNAMEMOST, MOSTSCREEN, PLACEKINDS, STEP, ZONEHEIGHT, addLevel, applyEdit, changeText,
     chairTurn, copyDoc, defaultName, fieldInput, fieldLabels, fill, flightOf, forward, levelEmpty, levelLabel, levelRules, levelsOf,
     levelY as levelYOf, placeFloor, placeLevel, placeStairs, removeLevel, removeRow, renameLevel, render as renderList,
@@ -93,7 +93,7 @@ const STRINGS = [
     'composerfieldyaw', 'composerfielditem', 'composerfieldactions', 'composerfieldstyle', 'composerfieldtext',
     'composerfieldheight', 'composerfieldto', 'composerfieldlevel', 'composerstyledefault', 'composeropenings',
     'composeropeningremove', 'composeropeningat',
-    'composeradddoor', 'composeraddwindow', 'composertextprompt',
+    'composeradddoor', 'composeraddwindow', 'composertextprompt', 'composernoview',
     'composerlistcaption', 'composerlistempty', 'composerdelete', 'composerdeletenamed', 'composerpropsnone',
     'composerfloorgrown', 'composerfloorinside', 'composermoved', 'composerturned', 'composerwidth', 'composerdepth',
     'composerrenamed', 'composerfaces',
@@ -370,7 +370,17 @@ const start = (viewregion, config, str) => {
         bar.appendChild(savestatus);
     }
 
-    const view = createView(viewregion, {click: (e) => onClick(e), move: (e) => onMove(e), label: str.composercanvas});
+    let view;
+    try {
+        view = createView(viewregion, {click: (e) => onClick(e), move: (e) => onMove(e), label: str.composercanvas});
+    } catch (e) {
+        // No WebGL (a browser or a machine that cannot draw 3D): the tools, the levels and the list still work.
+        Log.debug(e);
+        view = createPlainView(viewregion, {click: (ev) => onClick(ev), label: str.composernoview, centre: () => {
+            const b = bounds();
+            return [snap((b.min[0] + b.max[0]) / 2, grid), snap((b.min[1] + b.max[1]) / 2, grid)];
+        }});
+    }
 
     /**
      * Say something in the list's status line.

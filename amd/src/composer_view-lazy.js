@@ -751,3 +751,62 @@ export const createView = (region, handlers) => {
         },
     };
 };
+
+/**
+ * A stand-in for the 3D view when the browser cannot draw it (no WebGL): a focusable panel saying so. The tools still
+ * work: a click on it or Enter puts the chosen part or place in the middle of the room (handlers.centre()), and the
+ * arrow keys and the list move it. Nothing is drawn; a saved room gets no preview picture.
+ *
+ * @param {HTMLElement} region The composer-view region.
+ * @param {Object} handlers {click(event), centre() ([x, z] of the middle of the room), label: string (what the panel
+ *     says)}
+ * @returns {Object} The same methods as createView()'s, most of them doing nothing.
+ */
+export const createPlainView = (region, handlers) => {
+    region.querySelectorAll('p.text-muted, canvas').forEach((e) => e.remove());
+    const panel = document.createElement('div');
+    panel.className = 'vrroom-composer-noview alert alert-warning';
+    panel.tabIndex = 0;
+    panel.setAttribute('role', 'application');
+    panel.setAttribute('aria-label', handlers.label || '');
+    panel.textContent = handlers.label || '';
+    region.appendChild(panel);
+    const onClick = (e) => handlers.click(e);
+    panel.addEventListener('click', onClick);
+    /**
+     * The middle of the room on a level.
+     *
+     * @param {Object} e The event (unused: there is no view to aim through).
+     * @param {number} y The level's y.
+     * @returns {number[]} [x, y, z]
+     */
+    const groundPoint = (e, y = 0) => {
+        const [x, z] = handlers.centre ? handlers.centre() : [0, 0];
+        return [x, y, z];
+    };
+    const none = () => null;
+    return {
+        canvas: panel,
+        setMeshes: none,
+        setLevel: none,
+        setWalk: none,
+        setSelection: none,
+        setMarkers: none,
+        setPending: none,
+        groundPoint: groundPoint,
+        hitBoxes: none,
+        cameraPosition: () => {
+            const [x, z] = handlers.centre ? handlers.centre() : [0, 0];
+            return [x, 10, z + 10];
+        },
+        setTopDown: none,
+        isTopDown: () => false,
+        frame: none,
+        setSky: none,
+        capturePreview: () => Promise.resolve(null),
+        destroy: () => {
+            panel.removeEventListener('click', onClick);
+            panel.remove();
+        },
+    };
+};
