@@ -31,7 +31,7 @@
 
 import Log from 'core/log';
 import {getStrings} from 'core/str';
-import {createPreviewControls, snapshot, fmt, minutesText} from 'vrroomruntime_builtin/previewstate';
+import {createPreviewControls, snapshot, fmt, durationText, nextJump} from 'vrroomruntime_builtin/previewstate';
 
 /** @var {string} The class stagebar.js gives the room's viewport in pseudo fullscreen. */
 const PSEUDO_FULLSCREEN = 'vrroom-pseudo-fullscreen';
@@ -48,7 +48,8 @@ const WORDS = {
     condending: '{a}', condnot: '{a}', condobject: '{a}', condobjective: '{a}', condrule: '{a}', condunknown: null,
     clock: null, clocknone: null, clocknow: '{a}', deadline: null, diddone: '{a}', didhold: null, didjump: '{a}',
     didjumpto: {name: '{name}', minutes: '{minutes}'}, didmeter: {name: '{name}', value: '{value}'}, didrestart: null,
-    didrun: null, hold: null, jump: null, jumpminutes: null, jumpnext: null, markdone: null, markdonelabel: '{a}',
+    didrun: null, durm: {m: '{m}'}, durms: {m: '{m}', s: '{s}'}, durs: {s: '{s}'}, hold: null, jump: null,
+    jumpminutes: null, jumpnext: null, jumpto: {name: '{name}', minutes: '{minutes}'}, markdone: null, markdonelabel: '{a}',
     meternow: {value: '{value}', min: '{min}', max: '{max}'}, meters: null, meterset: null, metervalue: '{a}',
     nometers: null, nonext: null, norules: null, notasks: null, panel: null, panelhide: null, panelnote: null,
     panelshow: null, reload: null, restart: null, rulecleared: null, ruleinforce: null, rules: null, rulewaiting: null,
@@ -258,15 +259,20 @@ const build = (root, session, hooks, words) => {
         clock.none.classList.toggle('d-none', now.clock.has);
         clocknow.classList.toggle('d-none', !now.clock.has);
         clockbar.classList.toggle('d-none', !now.clock.has);
-        clocknow.textContent = fmt(words.clocknow, {a: minutesText(now.clock.now)});
+        clocknow.textContent = fmt(words.clocknow, {a: durationText(now.clock.now, words)});
+        // The jump button names the time it jumps to ("Jump to boarding (8 min)").
+        const next = nextJump(session.conditionFacts().times, now.clock.now);
+        jumpnext.textContent = next ? fmt(words.jumpto, {name: next.name,
+            minutes: durationText(now.clock.now + next.seconds, words)}) : words.jumpnext;
         sync(clock.list, now.clock.rows.map((r) => Object.assign({id: r.name}, r)), () => el('li', 'small'), (item, row) => {
             let text;
             if (row.at === null) {
                 text = fmt(words.timenever, {a: row.name});
             } else if (row.came) {
-                text = fmt(words.timecame, {name: row.name, minutes: minutesText(row.at)});
+                text = fmt(words.timecame, {name: row.name, minutes: durationText(row.at, words)});
             } else {
-                text = fmt(words.timeahead, {name: row.name, left: minutesText(row.left), minutes: minutesText(row.at)});
+                text = fmt(words.timeahead, {name: row.name, left: durationText(row.left, words),
+                    minutes: durationText(row.at, words)});
             }
             item.textContent = text + (row.deadline ? ' (' + words.deadline + ')' : '');
             item.classList.toggle('vrroom-preview-came', row.came);
@@ -333,13 +339,13 @@ const build = (root, session, hooks, words) => {
 
     jumpnext.addEventListener('click', () => {
         const next = controls.jumpNext();
-        say(next ? fmt(words.didjumpto, {name: next.name, minutes: minutesText(session.attemptSeconds())}) : words.nonext);
+        say(next ? fmt(words.didjumpto, {name: next.name, minutes: durationText(session.attemptSeconds(), words)}) : words.nonext);
         refresh();
     });
     jumpform.addEventListener('submit', (e) => {
         e.preventDefault();
         if (controls.jumpBy(jumpinput.value)) {
-            say(fmt(words.didjump, {a: minutesText(session.attemptSeconds())}));
+            say(fmt(words.didjump, {a: durationText(session.attemptSeconds(), words)}));
         }
         refresh();
     });

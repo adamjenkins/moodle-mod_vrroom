@@ -4332,7 +4332,7 @@ const run = (p) => { // eslint-disable-line complexity
     return {
         // Teacher preview (previewpanel.js): "Start the preview again" puts the visitor back at the room's start.
         /**
-         * Teacher preview: the current room's role-play places by name ("security: Officer"), for the panel.
+         * Teacher preview: the current room's role-play places by the person in the role ("Security officer").
          *
          * @returns {Map<string, string>} place id ("roleplay:<pair>:<side>") → name
          */
@@ -4340,8 +4340,9 @@ const run = (p) => { // eslint-disable-line complexity
             const envs = [current.doc && current.doc.environment, current.handle && current.handle.environment];
             const env = envs.find((e) => e && Array.isArray(e.roleplay));
             return new Map(spotsOf(env ? env.roleplay : null).map((spot) => {
+                // The person in the role ("Security officer"), else the pair's name.
                 const pair = spot.spot.split(':').slice(1, -1).join(':');
-                return [spot.spot, spot.role ? pair + ': ' + spot.role.name : pair];
+                return [spot.spot, spot.role ? spot.role.name : pair];
             }));
         },
         // Physical things go back too, unless others share this live room (their things are not the preview's).

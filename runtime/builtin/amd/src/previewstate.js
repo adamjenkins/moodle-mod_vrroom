@@ -75,6 +75,23 @@ export const minutesText = (seconds) => {
 };
 
 /**
+ * A span of room time in words: "40 s", "8 min", "7 min 20 s" (whole seconds).
+ *
+ * @param {number} seconds
+ * @param {Object} words {durs: '{s} s', durm: '{m} min', durms: '{m} min {s} s'}
+ * @returns {string}
+ */
+export const durationText = (seconds, words) => {
+    const whole = Math.round(Math.max(0, Number(seconds) || 0));
+    const m = Math.floor(whole / 60);
+    const s = whole % 60;
+    if (!m) {
+        return fmt(words.durs, {s: s});
+    }
+    return s ? fmt(words.durms, {m: m, s: s}) : fmt(words.durm, {m: m});
+};
+
+/**
  * The room clock of a preview: the real seconds since the preview started, moved on by the teacher's jumps, or held.
  *
  * @returns {Object} {at(real) → seconds the room reads, jump(seconds), hold(real), run(real), held()}

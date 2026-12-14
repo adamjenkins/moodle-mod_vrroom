@@ -59,7 +59,7 @@ try {
 const {createSession} = await import('../../runtime/builtin/amd/src/session.js');
 const {holds} = await import('../../runtime/builtin/amd/src/conditions.js');
 const {PREVIEW_VERB} = await import('../../runtime/builtin/amd/src/graph.js');
-const {ruleRows, clockRows, nextJump, meterRows, namesOf, describe, snapshot, createPreviewControls, createPreviewClock, fmt,
+const {ruleRows, clockRows, nextJump, meterRows, durationText, namesOf, describe, snapshot, createPreviewControls, createPreviewClock, fmt,
     JUMP_PAST} = await import('../../runtime/builtin/amd/src/previewstate.js');
 
 const AIRPORT = JSON.parse(readFileSync(new URL('../fixtures/story/showcase-cm1146.json', import.meta.url), 'utf8'));
@@ -175,6 +175,14 @@ test('a role-play place and a course activity by name, when the view and the ser
     // An id neither knows is shown as it is.
     assert.equal(describe({any: [{cleared: 'roleplay:gate:a'}, {activity: 7}]}, names, WORDS),
         'any of (let through at roleplay:gate:a; activity 7 done)');
+});
+
+test('room time in minutes and seconds', () => {
+    const words = {durs: '{s} s', durm: '{m} min', durms: '{m} min {s} s'};
+    assert.equal(durationText(40.4, words), '40 s');
+    assert.equal(durationText(480, words), '8 min');
+    assert.equal(durationText(440, words), '7 min 20 s');
+    assert.equal(durationText(-5, words), '0 s');
 });
 
 test('a meter that runs down is shown to a tenth', () => {
