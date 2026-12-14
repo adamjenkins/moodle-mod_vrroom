@@ -1722,7 +1722,8 @@ const start = (viewregion, config, str) => {
     };
 
     /**
-     * Keys in the view: R turns, Delete removes, the arrows move, [ and ] change the width, Escape stops a tool;
+     * Keys in the view: Enter or Space uses the tool in the middle of the view, R turns, Delete removes, the arrows
+     * move, [ and ] change the width, Escape stops a tool;
      * Ctrl+Z and Ctrl+Y undo and redo anywhere outside a text field.
      *
      * @param {KeyboardEvent} e The key.
@@ -1752,6 +1753,13 @@ const start = (viewregion, config, str) => {
         if (e.key === 'PageUp' || e.key === 'PageDown') {
             e.preventDefault();
             chooseLevel(Math.max(0, Math.min(levelsOf(doc).length - 1, active + (e.key === 'PageUp' ? 1 : -1))));
+            return;
+        }
+        if ((e.key === 'Enter' || e.key === ' ') && tool !== 'select') {
+            // Without a pointer: the tool works as a click in the middle of the view would.
+            e.preventDefault();
+            const rect = view.canvas.getBoundingClientRect();
+            onClick({clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2});
             return;
         }
         const row = selectedRow();
