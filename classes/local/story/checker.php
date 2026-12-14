@@ -399,6 +399,7 @@ final class checker {
 
     /**
      * Endings no start can reach, and endings nothing uses.
+     */
     private function check_endings(): void {
         foreach ($this->objectives as $objective) {
             foreach (['target', 'zone'] as $key) {
