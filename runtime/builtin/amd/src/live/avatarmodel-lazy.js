@@ -617,11 +617,8 @@ const SCREEN_WIDTH = 0.15;
 const SCREEN_HEIGHT = 0.136;
 const SCREEN_Y = -0.028;
 
-/**
- * Face screen: distance of its centre from the head centre, round and square head (m). The round head's is 4 mm further
- * out than it was before the face's form (HEAD.formFactor), so its cheekbones stay well under the screen.
- */
-const SCREEN_ROUND = HEAD_RADIUS + 0.011;
+/** Face screen: distance of its centre from the head centre, round and square head (m). */
+const SCREEN_ROUND = HEAD_RADIUS + 0.007;
 const SCREEN_SQUARE = HEAD_HALF + 0.008;
 
 /** Face canvas size (px). */
@@ -1375,11 +1372,13 @@ const heartWidth = (y) => (y >= 0.15 ? 1.07 : 1.07 - 0.37 * Math.pow((0.15 - y) 
  * @param {number} y Direction y.
  * @param {number} z Direction z.
  * @param {number} scale Size relative to the head (1 = the head itself).
+ * @param {boolean} form With the face's form (a drawn face); without, the first version's smooth head (a plate face).
  * @returns {number[]} [x, y, z] (m).
  */
-const headPoint = (shape, x, y, z, scale = 1) => {
-    // The face's form (chin, jaw, cheekbones, brow, sockets, temples) on every shape; hair, hats and glasses follow it.
-    const k = HEAD.formFactor(...unitOf(x, y, z));
+const headPoint = (shape, x, y, z, scale = 1, form = false) => {
+    // The face's form (chin, jaw, cheekbones, brow, sockets, temples) under a drawn face; hair, hats and glasses follow
+    // it (createAvatar()'s headAt()). A plate face keeps the first version's head.
+    const k = form ? HEAD.formFactor(...unitOf(x, y, z)) : 1;
     const point = shapedPoint(shape, x, y, z, scale);
     return [point[0] * k, point[1] * k, point[2] * k];
 };
@@ -1653,7 +1652,7 @@ const CURL_DIRECTIONS = Object.freeze((() => {
  * @param {Object} geometry THREE.SphereGeometry of radius 1.
  * @param {number} scale Size relative to the head (1 = the head itself).
  * @param {string} shape Head shape.
- * @param {Object} options {flare, tilt, taper}
+ * @param {Object} options {flare, tilt, taper, form (the face's form: headPoint())}
  * @returns {Object} The same geometry.
  */
 const shapeToHead = (geometry, scale, shape, options = {}) => {
@@ -1677,7 +1676,7 @@ const shapeToHead = (geometry, scale, shape, options = {}) => {
             x = tx;
         }
         const grow = flare ? flare * Math.max(0, 0.3 - y) / 1.3 : 0;
-        const point = headPoint(shape, x, y, z / length, size + grow);
+        const point = headPoint(shape, x, y, z / length, size + grow, !!options.form);
         position.setXYZ(i, point[0], point[1], point[2]);
     }
     position.needsUpdate = true;
@@ -2723,6 +2722,23 @@ export const createAvatar = (THREE, appearance, options) => {
     let mouthshown = 0;
     let mouthdrawnat = 0;
     let look = null;
+    /**
+     * Whether this avatar's head has the face's form: under a drawn face (not the first version's plate).
+     *
+     * @returns {boolean}
+     */
+    const formed = () => !!look && look.face === 'drawn';
+    /**
+     * The head's surface point for this avatar (headPoint()), with the face's form when it has a drawn face.
+     *
+     * @param {string} shape Head shape.
+     * @param {number} x Direction x.
+     * @param {number} y Direction y.
+     * @param {number} z Direction z.
+     * @param {number} scale Size relative to the head.
+     * @returns {number[]} [x, y, z] (m).
+     */
+    const headAt = (shape, x, y, z, scale = 1) => headPoint(shape, x, y, z, scale, formed());
     let pictureurl = '';
     let picture = null;
     let picturetoken = 0;
@@ -3374,29 +3390,50 @@ export const createAvatar = (THREE, appearance, options) => {
     const screenGeometry = (shape, lift, bend = true) => {
         const frame = screenFrame(shape);
         // A drawn face lies on the skin: fine enough to follow the face's form.
-        const geometry = new THREE.PlaneGeometry(SCREEN_WIDTH, SCREEN_HEIGHT, frame.flat && !bend ? 1 : bend ? 30 : 8,
-            bend ? 28 : 12);
+        let columns = bend ? 30 : 8;
+        if (frame.flat && !bend) {
+            columns = 1;
+        }
+        const geometry = new THREE.PlaneGeometry(SCREEN_WIDTH, SCREEN_HEIGHT, columns, bend ? 28 : 12);
         const position = geometry.attributes.position;
         const radius = frame.c + lift;
+        // The grid repeats each x down its column and each y along its row: work each out once.
+        const bends = new Map();
+        const arcs = new Map();
         for (let i = 0; i < position.count; i++) {
             const x = position.getX(i);
             const y = position.getY(i) + SCREEN_Y;
-            const k = bend ? screenBend(shape, y) : 1;
+            if (bend && !bends.has(y)) {
+                bends.set(y, screenBend(shape, y));
+            }
+            const k = bend ? bends.get(y) : 1;
             if (frame.flat) {
                 position.setXYZ(i, -x, y, -radius * k);
             } else if (frame.a === frame.c) {
                 const angle = x / radius;
                 position.setXYZ(i, -radius * k * Math.sin(angle), y, -radius * k * Math.cos(angle));
             } else {
-                const [ex, ez] = ellipseArc(frame.a + lift, radius, x);
+                if (!arcs.has(x)) {
+                    arcs.set(x, ellipseArc(frame.a + lift, radius, x));
+                }
+                const [ex, ez] = arcs.get(x);
                 position.setXYZ(i, -ex * k, y, ez * k);
             }
             if (bend) {
-                // On the skin: out from the head's centre to its surface (its form too) and SKIN_LIFT over it.
-                const u = unitOf(position.getX(i), position.getY(i), position.getZ(i));
-                const surface = headPoint(shape, u[0], u[1], u[2]);
-                const r = Math.hypot(...surface) + SKIN_LIFT + lift;
-                position.setXYZ(i, u[0] * r, u[1] * r, u[2] * r);
+                // On the skin (its form too) and SKIN_LIFT over it, straight out from the head's middle at this height, so
+                // the face keeps its height (out along the radius stretched it, 4 mm on the square head): the distance
+                // out h with h² + y² the head's radius² in that direction, found in two steps.
+                const py = position.getY(i);
+                const px = position.getX(i);
+                const pz = position.getZ(i);
+                const flat = Math.hypot(px, pz) || 1;
+                let h = flat;
+                for (let step = 0; step < 2; step++) {
+                    const u = unitOf(px / flat * h, py, pz / flat * h);
+                    const r = Math.hypot(...headAt(shape, u[0], u[1], u[2])) + SKIN_LIFT + lift;
+                    h = Math.sqrt(Math.max(1e-6, r * r - py * py));
+                }
+                position.setXYZ(i, px / flat * h, py, pz / flat * h);
             }
         }
         position.needsUpdate = true;
@@ -3421,7 +3458,7 @@ export const createAvatar = (THREE, appearance, options) => {
      */
     const headPiece = (scale, shape, phistart, philength, thetastart, thetalength, options = {}) => bg(shapeToHead(
         new THREE.SphereGeometry(1, options.w || 16, options.h || 6, phistart, philength, thetastart, thetalength),
-        scale, shape, options));
+        scale, shape, {...options, form: formed()}));
 
     /**
      * Move a geometry into place (it is changed and returned).
@@ -3581,7 +3618,7 @@ export const createAvatar = (THREE, appearance, options) => {
      * @returns {Object}
      */
     const kit = () => ({
-        THREE: THREE, bg: bg, bm: bm, headPiece: headPiece, headPoint: headPoint, headExtent: headExtent,
+        THREE: THREE, bg: bg, bm: bm, headPiece: headPiece, headPoint: headAt, headExtent: headExtent,
         screenFrame: screenFrame, placeGeometry: placeGeometry, turnTo: turnTo, mergeGeometries: mergeGeometries,
         gridGeometry: gridGeometry, hairFall: hairFall, shellScale: shellScale, earCutBottom: earCutBottom,
         bt: (texture) => keep(built.textures, texture),
@@ -3657,7 +3694,7 @@ export const createAvatar = (THREE, appearance, options) => {
                     const offset = Math.min(...EAR_PHIS.map((ear) => Math.abs(phi - ear)));
                     const theta = from + (earCutBottom(offset, to) - from) * r / rows;
                     const st = Math.sin(theta);
-                    return headPoint(shape, -Math.cos(phi) * st, Math.cos(theta), Math.sin(phi) * st,
+                    return headAt(shape, -Math.cos(phi) * st, Math.cos(theta), Math.sin(phi) * st,
                         shellScale(scale, theta, opts.taper || null));
                 }));
             }
@@ -3717,7 +3754,7 @@ export const createAvatar = (THREE, appearance, options) => {
             // A close cap under clustered curls (under a hat, only the curls below it).
             capAndSides(1.04, PI * 0.62, {w: 12, h: 4});
             const curls = add(mergeGeometries(CURL_DIRECTIONS.filter((dir) => !hat || dir[1] < 0.4).map((dir) =>
-                placeGeometry(new THREE.SphereGeometry(0.03, 5, 4), headPoint(shape, dir[0], dir[1], dir[2], 1.02), null))));
+                placeGeometry(new THREE.SphereGeometry(0.03, 5, 4), headAt(shape, dir[0], dir[1], dir[2], 1.02), null))));
             curls.name = 'curls';
         } else if (style === 'afro') {
             // A big round volume of low-poly clumps over a base volume round the crown, sides and
@@ -3803,7 +3840,7 @@ export const createAvatar = (THREE, appearance, options) => {
                     const angle = 0.6 - k * 2.6 / 7;
                     const dir = [0, Math.cos(angle), -Math.sin(angle)];
                     const height = 0.045 + 0.03 * Math.sin(PI * (k + 0.5) / 8);
-                    const base = headPoint(shape, dir[0], dir[1], dir[2], 1.02);
+                    const base = headAt(shape, dir[0], dir[1], dir[2], 1.02);
                     const out = height / 2 - 0.01;
                     spikes.push(placeGeometry(new THREE.ConeGeometry(0.02, height, 5, 1),
                         [base[0], base[1] + dir[1] * out, base[2] + dir[2] * out], turnTo([0, 1, 0], dir), [0.45, 1, 1.4]));
@@ -4019,7 +4056,7 @@ export const createAvatar = (THREE, appearance, options) => {
         if (style.beard === 'goatee' || style.beard === 'full') {
             beardlower = new THREE.Group();
             beardlower.name = 'beardlower';
-            const chin = headPoint(shape, 0, -0.62, -0.78);
+            const chin = headAt(shape, 0, -0.62, -0.78);
             const size = style.beard === 'full' ? 1.2 : 1;
             const tuft = new THREE.Mesh(bg(new THREE.SphereGeometry(0.022, 8, 6)), hairmaterial);
             tuft.scale.set(0.95 * size, 1.3 * size, 0.7 * size);
@@ -4349,8 +4386,10 @@ export const createAvatar = (THREE, appearance, options) => {
      */
     const buildDressed = (shape, skin, bodymaterial) => {
         const doubleside = THREE.DoubleSide;
-        // Fine enough for the face's form (the chin, the cheekbones: 20 by 14 until 2026-12-15).
-        const headgeometry = shapeToHead(new THREE.SphereGeometry(1, 48, 32), 1, shape);
+        // Under a drawn face fine enough for the face's form (the chin, the cheekbones); the first version's 20 by 14 under
+        // a plate face, which has no form.
+        const headgeometry = formed() ? shapeToHead(new THREE.SphereGeometry(1, 40, 30), 1, shape, {form: true}) :
+            shapeToHead(new THREE.SphereGeometry(1, 20, 14), 1, shape);
         const skull = new THREE.Mesh(bg(headgeometry), skin);
         skull.name = 'skull';
         headparts.add(skull);

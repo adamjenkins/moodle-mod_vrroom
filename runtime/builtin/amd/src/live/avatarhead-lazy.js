@@ -149,8 +149,13 @@ const FORM = Object.freeze([
     f = {...f, out: f.out * 2};
     const l = Math.hypot(...f.at);
     const at = f.at.map((v) => v / l);
-    return at[0] ? [{...f, at: at}, {...f, at: [-at[0], at[1], at[2]]}] : [{...f, at: at}];
+    // Past three widths a bump adds under 1e-4 of the radius: formFactor() skips it there (dot under cut).
+    const g = {...f, at: at, inv: 1 / (f.reach * f.reach), cut: 1 - 4.5 * f.reach * f.reach};
+    return at[0] ? [g, {...g, at: [-at[0], at[1], at[2]]}] : [g];
 }));
+
+/** Where the face's form fades out up the head: [the unit direction's y where it starts, where it is gone]. */
+const SCALP = Object.freeze([0.1, 0.34]);
 
 /**
  * How much the face's form moves the head's surface out in a direction (a factor of the radius there, about 1).
@@ -162,13 +167,17 @@ const FORM = Object.freeze([
  */
 export const formFactor = (ux, uy, uz) => {
     let k = 1;
-    FORM.forEach((f) => {
+    for (let i = 0; i < FORM.length; i++) {
+        const f = FORM[i];
         const dot = ux * f.at[0] + uy * f.at[1] + uz * f.at[2];
-        // The squared angle to the bump's direction, near enough: 2 (1 - cos).
-        const angle2 = 2 * (1 - dot);
-        k += f.out * Math.exp(-angle2 / (f.reach * f.reach));
-    });
-    return k;
+        if (dot > f.cut) {
+            // The squared angle to the bump's direction, near enough: 2 (1 - cos).
+            k += f.out * Math.exp(-2 * (1 - dot) * f.inv);
+        }
+    }
+    // The face's form only: from the hairline up (the scalp, under hair and hats) the head keeps its shape.
+    const scalp = Math.max(0, Math.min(1, (uy - SCALP[0]) / (SCALP[1] - SCALP[0])));
+    return 1 + (k - 1) * (1 - scalp * scalp * (3 - 2 * scalp));
 };
 
 /**

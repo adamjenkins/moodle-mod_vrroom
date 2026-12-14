@@ -297,17 +297,18 @@ const NOSE_BOTTOM = -0.0075;
  * 0.014, the nose at -0.006 and the mouth at -0.022, all near the middle of the head, which left a
  * chin as long as the rest of the face; balanced (the default, also for designs saved before) puts
  * the eyes a little under the middle of the head, the nose a short way below them and the mouth
- * a short upper lip under the nose (about a quarter of the way to the chin), so the chin shows under it.
+ * a short upper lip under the nose (about a quarter of the way to the chin), so the chin shows under it. lip: the
+ * mouth's height under a moustache (faceLayout()).
  */
 const FACE_LAYOUTS = Object.freeze({
     // The mouth 5 mm nearer the nose than until 2026-12-15 (-0.052: a long upper lip, the mouth low and small).
-    balanced: Object.freeze({eye: -0.008, nose: -0.029, mouth: -0.047}),
+    balanced: Object.freeze({eye: -0.008, nose: -0.029, mouth: -0.047, lip: -0.052}),
     // The eyes higher, a longer nose under them: an older, longer face.
-    higheyes: Object.freeze({eye: 0.007, nose: -0.025, mouth: -0.046}),
+    higheyes: Object.freeze({eye: 0.007, nose: -0.025, mouth: -0.046, lip: -0.051}),
     // The eyes lower under a high forehead: a younger, rounder face.
-    loweyes: Object.freeze({eye: -0.019, nose: -0.037, mouth: -0.052}),
+    loweyes: Object.freeze({eye: -0.019, nose: -0.037, mouth: -0.052, lip: -0.056}),
     // A long nose and the mouth lower.
-    longnose: Object.freeze({eye: -0.006, nose: -0.04, mouth: -0.057}),
+    longnose: Object.freeze({eye: -0.006, nose: -0.04, mouth: -0.057, lip: -0.06}),
     // Everything a little closer together, round the middle of the face.
     compact: Object.freeze({eye: -0.012, nose: -0.028, mouth: -0.045}),
 });
@@ -443,7 +444,10 @@ export const faceLayout = (look, chin = HEAD_CHIN) => {
     // much as the chin is longer or shorter, within 10%).
     const stretch = Math.max(0.9, Math.min(1.1, 1 + ((Number(chin) || HEAD_CHIN) / HEAD_CHIN - 1) / 2));
     const nose = layout.nose * stretch;
-    const mouth = layout.mouth * stretch;
+    // A moustache covers the upper lip: under one the mouth keeps the lower place it had before the mouths moved up
+    // (2026-12-15), so the moustache keeps its body (a moustache alone at least 8 mm tall).
+    const moustache = look && layout.lip !== undefined && MOUSTACHED.indexOf(look.beard) >= 0;
+    const mouth = (moustache ? layout.lip : layout.mouth) * stretch;
     return {eyeY: layout.eye, noseY: nose, moustacheY: nose + (mouth - nose) * 0.55, mouthY: mouth};
 };
 
@@ -2124,6 +2128,10 @@ const softSpot = (ctx, x, y, rx, ry, base, colour, strength) => {
         ctx.fill();
     }
 };
+
+/** Facial hair with a moustache over the upper lip (not stubble): faceLayout() keeps the mouth lower under it. */
+const MOUSTACHED = Object.freeze(['moustache', 'pencil', 'chevron', 'handlebar', 'walrus', 'horseshoe', 'goatee', 'vandyke',
+    'circle', 'boxed', 'full', 'long']);
 
 /** Facial hair (avatarhair BEARDS) that grows between the nose and the mouth. */
 const BEARD_OVER_LIP = Object.freeze(['stubble', 'heavystubble', 'moustache', 'pencil', 'chevron', 'handlebar', 'walrus',

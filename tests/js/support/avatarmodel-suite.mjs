@@ -758,11 +758,14 @@ test('the face screen sits in front of every head shape and keeps its size', () 
         const {avatar} = build(design({head}));
         const skull = new THREE.Box3().setFromPoints(headVertices(avatar, avatar.group.getObjectByName('skull')));
         const screen = new THREE.Box3().setFromPoints(headVertices(avatar, avatar.group.getObjectByName('facescreen')));
-        assert.ok(screen.min.z < skull.min.z - 0.004, `${head}: screen in front of the face`);
+        // A drawn face lies on the skin, SKIN_LIFT (2.5 mm) over it, following its form (2026-12-15; a plate stood 4 mm
+        // or more in front of it, the plate face test).
+        assert.ok(screen.min.z < skull.min.z - 0.002, `${head}: screen in front of the face`);
         const size = screen.getSize(new THREE.Vector3());
         assert.ok(size.x > 0.12 && size.x <= 0.15 + 1e-6, `${head}: screen width ${size.x}`);
         // Tall enough for the lowest mouth of the face layouts (0.136 m since 2026-11-28; it was 0.11).
-        assert.ok(Math.abs(size.y - 0.136) < 1e-6, `${head}: screen height ${size.y}`);
+        // Within a millimetre: lying on the skin, out along the head's radius, stretches it by a fraction of one.
+        assert.ok(Math.abs(size.y - 0.136) < 1e-3, `${head}: screen height ${size.y}`);
         avatar.dispose();
     });
 });
@@ -801,7 +804,10 @@ test('the face layout: a choice of named layouts, balanced by default, also for 
         assert.ok(at.eyeY < 0.01 && at.mouthY > -0.08, `${layout}: inside the face`);
     });
     const balanced = FACE.faceLayout(null);
-    assert.ok(balanced.eyeY < 0 && balanced.mouthY < -0.05, 'the balanced face sits lower than the first one');
+    // The first version's mouth was at -0.022; balanced's came up from -0.052 to -0.047 (a short upper lip, the chin
+    // under it: faces round 2, 2026-12-15), and back to -0.052 under a moustache.
+    assert.ok(balanced.eyeY < 0 && balanced.mouthY < -0.045, 'the balanced face sits lower than the first one');
+    assert.equal(FACE.faceLayout({beard: 'moustache'}).mouthY, -0.052, 'under a moustache, the mouth as before');
     // The layout is drawn: another layout, another face.
     const ops = (facelayout) => {
         const {avatar, ops: drawn} = build(design({facelayout}));
@@ -4469,7 +4475,8 @@ test('every moustache sits between the nose base and the mouth line, on every he
                             top = Math.max(top, y);
                         }
                     }
-                    const h = faceHeights({head: head, facelayout: layout});
+                    // This face's mouth: under a moustache it keeps its lower place (faceLayout(), 2026-12-15).
+                    const h = faceHeights({head: head, facelayout: layout, beard: beard});
                     if (!(top <= h.NOSE_Y - 0.0075 && bottom >= h.MOUTH_Y + 0.0025 - 0.0005)) {
                         wrong.push([face, head, layout, beard].join('/'));
                     }

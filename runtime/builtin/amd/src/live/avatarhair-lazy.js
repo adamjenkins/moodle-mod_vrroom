@@ -237,15 +237,18 @@ const edge = (knots, right = null) => {
     };
 };
 
+/** The forehead in front of the face, which hair knots keep off (m, head space): half its width, its top. */
+const FOREHEAD = Object.freeze({halfx: 0.065, top: 0.045});
+
 /** Hairlines in units of pi: [|azimuth|, theta] (0 is the front, 1 the back). */
 const LINES = Object.freeze({
     // Close crops: a little higher at the front, a slight recess at the temples, tight round the ears, the nape low.
-    close: [[0, 0.285], [0.08, 0.28], [0.15, 0.262], [0.21, 0.295], [0.27, 0.37], [0.34, 0.5], [0.41, 0.56], [0.5, 0.59], [0.7, 0.62],
-        [1, 0.63]],
+    close: [[0, 0.285], [0.08, 0.28], [0.15, 0.262], [0.21, 0.295], [0.27, 0.37], [0.34, 0.5], [0.41, 0.56], [0.5, 0.59],
+        [0.7, 0.62], [1, 0.63]],
     // Short hair: the forehead, a slight recess at the temples (a level line across read as a helmet), sideburns in
     // front of the ears, the nape.
-    'short': [[0, 0.305], [0.08, 0.3], [0.15, 0.282], [0.21, 0.315], [0.27, 0.39], [0.34, 0.5], [0.41, 0.57], [0.5, 0.6], [0.65, 0.62],
-        [0.85, 0.64], [1, 0.65]],
+    'short': [[0, 0.305], [0.08, 0.3], [0.15, 0.282], [0.21, 0.315], [0.27, 0.39], [0.34, 0.5], [0.41, 0.57], [0.5, 0.6],
+        [0.65, 0.62], [0.85, 0.64], [1, 0.65]],
     // Hanging hair: the forehead, then down to where the hair leaves the head at the sides and back.
     hanging: [[0, 0.29], [0.14, 0.3], [0.2, 0.33], [0.26, 0.45], [0.32, 0.5], [0.6, 0.52], [1, 0.54]],
     // A full fringe straight across (the face guard cuts it level just above the face), then down at the sides.
@@ -802,6 +805,20 @@ const tube = (ctx, path, radius, options = {}) => {
  *     round the axis), axis (unit direction the ball's y turns to), seed, shade}
  */
 const ball = (ctx, centre, radii, options = {}) => {
+    const {geometry, shades} = ballGeometry(ctx, centre, radii, options);
+    paint(ctx, geometry, (p, i) => shades[i], options.seed || 0);
+};
+
+/**
+ * The geometry of a ball of hair (ball()), not yet added: the geometry and each vertex's shade.
+ *
+ * @param {Object} ctx Hair context.
+ * @param {number[]} centre Centre.
+ * @param {number[]} radii [x, y, z] radii (m).
+ * @param {Object} options As ball()'s.
+ * @returns {{geometry: Object, shades: number[]}}
+ */
+const ballGeometry = (ctx, centre, radii, options = {}) => {
     const THREE = ctx.THREE;
     const geometry = new THREE.SphereGeometry(1, options.w || 12, options.h || 9);
     const position = geometry.attributes.position;
@@ -837,7 +854,7 @@ const ball = (ctx, centre, radii, options = {}) => {
     }
     geometry.deleteAttribute('uv');
     geometry.computeVertexNormals();
-    paint(ctx, geometry, (p, i) => shades[i], seed);
+    return {geometry: geometry, shades: shades};
 };
 
 /**
@@ -1468,10 +1485,24 @@ const STYLES = {
         [[0, 0.06], [-0.3, 0.2], [0.3, 0.2], [0.85, 0.22], [-0.85, 0.22], [0.6, 0.38], [-0.6, 0.38], [1, 0.4],
             [0.2, 0.34], [-0.2, 0.34]].forEach(([a, th], i) => {
             const d = dirOf(a * PI, th * PI);
-            if (!ctx.inFace(ctx.sp(d, 1.1), 0.02)) {
-                ball(ctx, V.add(ctx.sp(d, 1.02), V.mul(d, 0.016)), [0.021, 0.024, 0.021], {w: 9, h: 6, coil: 3, axis: d,
-                    seed: i});
+            const centre = V.add(ctx.sp(d, 1.02), V.mul(d, 0.016));
+            if (ctx.inFace(ctx.sp(d, 1.1), 0.02)) {
+                return;
             }
+            const options = {w: 9, h: 6, coil: 3, axis: d, seed: i};
+            const {geometry, shades} = ballGeometry(ctx, centre, [0.021, 0.024, 0.021], options);
+            // Nor standing out on the forehead's corners in front of the face (a narrow head's, as the long head's since
+            // 2026-12-15): no vertex of it over the face's width, under the top of the forehead, outside the skin.
+            const position = geometry.attributes.position;
+            for (let k = 0; k < position.count; k++) {
+                const p = [position.getX(k), position.getY(k), position.getZ(k)];
+                const skin = Math.hypot(...ctx.sp(V.norm(p), 1));
+                if (p[2] < -0.05 && Math.abs(p[0]) < FOREHEAD.halfx && p[1] < FOREHEAD.top && Math.hypot(...p) > skin) {
+                    geometry.dispose();
+                    return;
+                }
+            }
+            paint(ctx, geometry, (p, k) => shades[k], i);
         });
     },
     /**
