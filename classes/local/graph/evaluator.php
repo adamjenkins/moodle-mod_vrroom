@@ -1609,7 +1609,7 @@ final class evaluator {
         $k = $this->session_at($this->clock);
         $here = [];
         if ($k !== null) {
-            [$from, $to] = $this->shared['sessions'][$k];
+            ['from' => $from, 'to' => $to] = $this->shared['sessions'][$k];
             foreach ($this->shared['others'] as $other) {
                 if ($other['t'] >= $from && $other['t'] < $to && ($other['by'] ?? '') !== '') {
                     $here[$other['by']] = true;

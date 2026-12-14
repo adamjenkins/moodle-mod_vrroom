@@ -702,11 +702,11 @@ final class attempt_manager {
             $viewfullnames = has_capability('moodle/site:viewfullnames', \context_module::instance($cm->id));
             [$insql, $params] = $DB->get_in_or_equal(array_keys($attemptids), SQL_PARAMS_NAMED);
             $fields = \core_user\fields::for_name()->get_sql('u', false, '', '', false)->selects;
-            $rows = $DB->get_records_sql("SELECT a.id AS attemptid, u.id, $fields
-                                            FROM {vrroom_attempts} a
-                                            JOIN {user} u ON u.id = a.userid
-                                           WHERE a.id $insql AND a.vrroomid = :vrroomid",
-                $params + ['vrroomid' => $vrroomid]);
+            $sql = "SELECT a.id AS attemptid, u.id, $fields
+                      FROM {vrroom_attempts} a
+                      JOIN {user} u ON u.id = a.userid
+                     WHERE a.id $insql AND a.vrroomid = :vrroomid";
+            $rows = $DB->get_records_sql($sql, $params + ['vrroomid' => $vrroomid]);
             foreach ($rows as $row) {
                 $names['a' . $row->attemptid] = fullname($row, $viewfullnames);
             }
