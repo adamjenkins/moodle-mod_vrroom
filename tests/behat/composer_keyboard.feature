@@ -33,6 +33,10 @@ Feature: A teacher makes a two-level room in the room composer with the keyboard
     And I press the enter key
     And I should see "Stairs 1 added at x 0, z 0" in the "[data-region='composer-list'] [role='status']" "css_element"
     And I should see "Stairs 1" in the "[data-region='composer-list'] table" "css_element"
+    # The new stairs are the selected part, so the Delete key takes them out again: a flight with no floor at its
+    # head on Level 2 is a room the server refuses (no landing), and drawing that floor is a pointer's job.
+    And I press the delete key
+    And I should see "Stairs 1 removed" in the "[data-region='composer-list'] [role='status']" "css_element"
     And I click on "Level 2" "button" in the "[data-region='composer-levels']" "css_element"
     And I set the field "Roof" to "Flat"
     And I should see "Roof of Level 2: Flat" in the "[data-region='composer-list'] [role='status']" "css_element"
