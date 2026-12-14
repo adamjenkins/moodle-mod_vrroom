@@ -430,7 +430,12 @@ export const createSeats = (THREE, env) => {
             sitOn(i);
             return;
         }
-        if (controls.getMovement() === 'walk' && controls.walkToGoal(seat.approach, {land: true, nojump: true})) {
+        if (controls.getMovement() !== 'walk') {
+            // A flier (a teacher previewing starts flying) rides to the seat by its standing point, as a headset jumps.
+            sitOn(i);
+            return;
+        }
+        if (controls.walkToGoal(seat.approach, {land: true, nojump: true})) {
             pending = i;
         }
     };

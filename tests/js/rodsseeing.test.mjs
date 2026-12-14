@@ -224,3 +224,23 @@ test('in a headset a seat waits for the head to arrive, and leaving the headset 
     other.seats.update(1 / 60);
     assert.equal(other.seats.current(), 0);
 });
+
+test('a teacher previewing, flying across the room, takes the kaiako seat (sits down, not left standing)', () => {
+    const sits = [];
+    const changes = [];
+    const controls = {getPosition: () => [3, 1.2, 3], getMovement: () => 'fly', walkToGoal: () => false,
+        sit: (point, yaw, onLeave, via, pitch) => {
+            sits.push({point, yaw, via, pitch});
+            return true;
+        }};
+    const seats = createSeats(THREE, {controls, camera: new THREE.PerspectiveCamera(), eye: 1.6, isXr: () => false,
+        announce: () => null, walk: () => null, people: () => [], taken: () => new Set(),
+        onChange: (number) => changes.push(number), jump: () => null});
+    seats.setRoom(new THREE.Group(), {seats: [
+        {name: 'kaiako_1', position: [0, 0.47, -0.95], yaw: 0, pitch: -25, approach: [0.168, 0, -1.578]}]});
+    seats.sitOn(1);
+    assert.equal(sits.length, 1, 'the seat takes a flier there');
+    assert.deepEqual(sits[0].via, [0.168, 0, -1.578], 'by its standing point');
+    assert.equal(sits[0].pitch, -25);
+    assert.deepEqual(changes, [1], 'the others are told the seat');
+});
