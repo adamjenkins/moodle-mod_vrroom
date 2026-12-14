@@ -1118,6 +1118,9 @@ const layer = (kit, half, spec) => grid(kit, spec.cols || 28, spec.rows || 8, (a
     return [p[0], p[1], p[2], phi / TAU, (t + 1) / 2];
 });
 
+/** How far a collar keeps from the neck at least (m; neckBand()). */
+const COLLAR_CLEAR = 0.005;
+
 /**
  * A band round the neck (a stand collar, a turned-down collar, a scarf's roll): rings from the
  * neck down onto the shoulders, open at the front by gap radians each side.
@@ -1130,6 +1133,9 @@ const layer = (kit, half, spec) => grid(kit, spec.cols || 28, spec.rows || 8, (a
  */
 const neckBand = (kit, f, spec) => {
     const gap = spec.gap || 0;
+    // Never narrower than the neck and COLLAR_CLEAR, front to back too (the band is squashed in depth to 0.96 at its
+    // top): a collar tighter than the neck had the neck through it (the explorer's by 8 mm, the qipao's by 2).
+    const rtop = Math.max(spec.rtop, kit.neckRadius ? (kit.neckRadius() + COLLAR_CLEAR) / 0.96 : 0);
     return grid(kit, spec.cols || 24, spec.rows || 3, (a, b) => {
         const phi = Math.PI + gap + (TAU - 2 * gap) * a;
         // How near the front edge this column is (1 at the edge).
@@ -1137,7 +1143,7 @@ const neckBand = (kit, f, spec) => {
         const t = spec.top + (spec.bottom - (spec.drop || 0) * edge - spec.top) * b;
         const y = t * f.half;
         const torso = kit.torsoRadius(y);
-        const r = Math.max(spec.rtop * (1 - b) + (torso + spec.off) * b, spec.rtop, torso + spec.off * 0.6) +
+        const r = Math.max(rtop * (1 - b) + (torso + spec.off) * b, rtop, torso + spec.off * 0.6) +
             (spec.bulge || 0) * Math.sin(Math.PI * b);
         return [r * Math.sin(phi), y, r * Math.cos(phi) * (0.86 + 0.1 * (1 - b))];
     });
@@ -1796,7 +1802,11 @@ const lanyard = (kit, f, low, off = 0.008, width = 0.011, size = 1) => {
  */
 const neckerchief = (kit, f, side = -1, size = 1) => {
     const THREE = kit.THREE;
-    const roll = new THREE.TorusGeometry(0.058 * f.thick + 0.012, 0.014 * size, 6, 24);
+    const tube = 0.014 * size;
+    // Round the neck with COLLAR_CLEAR inside the roll (squashed to 0.9 front to back, its inside cut into the neck by
+    // 8 mm at the back until 2026-12-15).
+    const inner = kit.neckRadius ? (kit.neckRadius() + COLLAR_CLEAR) / 0.9 : 0;
+    const roll = new THREE.TorusGeometry(Math.max(0.058 * f.thick + 0.012, inner + tube), tube, 6, 24);
     roll.rotateX(Math.PI / 2);
     roll.scale(1, 1, 0.9);
     roll.translate(0, f.half * 0.95, 0);

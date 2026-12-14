@@ -116,7 +116,7 @@
  */
 
 import {createUpperBody, createLowerBody, createTorso, newGait, stepGait, armSwing, walkLean, shoulderPoint,
-    armDrop, armReach, seatLift, bodyPoint, torsoFrame, bodyIdle, footStep, hipPoint, seatedKnee, LEG}
+    armDrop, armReach, seatLift, bodyPoint, torsoFrame, bodyIdle, footStep, hipPoint, seatedKnee, LEG, neckRadius}
     from 'vrroomruntime_builtin/live/avatarbody-lazy';
 import * as HEAD from 'vrroomruntime_builtin/live/avatarhead-lazy';
 import * as FACE from 'vrroomruntime_builtin/live/avatarface-lazy';
@@ -440,6 +440,9 @@ const BREATH_DEPTH = Object.freeze({standing: 1.25, seated: 2.6});
 
 /** How much further than standing the head may be from the body's centre (m): the neck's give. */
 const NECK_SLACK = 0.015;
+
+/** How much more a fidget's lean may turn the trunk away from the head (radians, the neck's angle to it; idleLean()). */
+const IDLE_LEAN_GIVE = 0.06;
 
 /** Seated with no headset, how much shorter than standing the neck may be (m): never less, in every way of sitting. */
 const NECK_GIVE = 0.012;
@@ -3529,6 +3532,7 @@ export const createAvatar = (THREE, appearance, options) => {
         bt: (texture) => keep(built.textures, texture),
         hairCoversEars: hairCoversEars,
         torsoRadius: (y) => torsoRadiusAt(BODIES[bodyshape] || BODIES.capsule, y),
+        neckRadius: () => neckRadius((BODIES[bodyshape] || BODIES.capsule).radius),
         lastGeometry: (size, base, back) => lastGeometry(THREE, size, base, back),
         mixHex: mixHex, rgba: rgba, colours: COLOURS, haircolours: HAIR_COLOURS, skintones: SKIN_TONES,
         consts: Object.assign({HEAD_RADIUS: HEAD_RADIUS, HEAD_HALF: HEAD_HALF, EYE_X: EYE_X, EYE_Y: EYE_Y, NOSE_Y: NOSE_Y,
@@ -6579,6 +6583,51 @@ export const createAvatar = (THREE, appearance, options) => {
     }
 
     /**
+     * How much of a fidget's lean the trunk takes: all of it unless that turns the trunk away from the head, so that the
+     * neck leans from it by more than IDLE_LEAN_GIVE more than without the fidget. The head is where the visitor's head
+     * is (a desktop camera stays put), so a fidget that sat the trunk up out of a reclined seat (the watch and phone
+     * checks lean 0.7 of the seat's lean back) left the head 13 cm behind the trunk's axis, the neck a long diagonal out
+     * through the back of the collar (owner, 2026-12-15: the tailcoat seated, "the neck fading in and out of the
+     * collar").
+     *
+     * @param {Object} spec The body shape (BODIES).
+     * @param {number[]} h The head pose.
+     * @param {number} lean The trunk's lean before the fidget (radians).
+     * @param {number} extra The fidget's lean (radians).
+     * @returns {number} The lean to add (radians).
+     */
+    function idleLean(spec, h, lean, extra) {
+        if (!extra) {
+            return 0;
+        }
+        const half = spec.length / 2 + spec.radius;
+        // The angle between the trunk's up and the way from its top to the head.
+        const angle = (add) => {
+            const top = bodyPoint(bodycentre, bodyyaw, torsoFrame([0, half, 0], 0, lean + add));
+            const up = bodyPoint([0, 0, 0], bodyyaw, torsoFrame([0, 1, 0], 0, lean + add));
+            const to = [h[0] - top[0], h[1] - top[1], h[2] - top[2]];
+            const l = Math.hypot(to[0], to[1], to[2]) || 1;
+            return Math.acos(Math.max(-1, Math.min(1, (to[0] * up[0] + to[1] * up[1] + to[2] * up[2]) / l)));
+        };
+        const most = angle(0) + IDLE_LEAN_GIVE;
+        if (angle(extra) <= most) {
+            return extra;
+        }
+        // The largest share of it that keeps the neck within its give.
+        let low = 0;
+        let high = 1;
+        for (let i = 0; i < 8; i++) {
+            const mid = (low + high) / 2;
+            if (angle(extra * mid) <= most) {
+                low = mid;
+            } else {
+                high = mid;
+            }
+        }
+        return extra * low;
+    }
+
+    /**
      * Put the head, body and hands where the last pose says.
      */
     function applyPose() {
@@ -7037,7 +7086,7 @@ export const createAvatar = (THREE, appearance, options) => {
             }
         }
         if (idleframe) {
-            bodylean += idleframe.lean * idleframe.weight;
+            bodylean += idleLean(spec, h, bodylean, idleframe.lean * idleframe.weight);
         }
         // The neck never stretches: when the head moves away from the body faster than the body
         // follows (standing up from a seat, a lean beyond the spine's), the body is drawn after it.

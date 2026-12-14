@@ -189,6 +189,10 @@ const KNEE_UP = 2.5;
  *   top stays in the head): a head rolled one way over a trunk tilted the other drew a long diagonal;
  * - rise and enter: how far the curve goes on up out of the body and on into the head (in its span), so a bowed
  *   head's neck curves at the back instead of meeting the collar at a corner;
+ * - stem: how far it first goes straight up along the body's axis from its foot (m: its overlap in the body and 2.5 cm
+ *   above the body's top, the height of a collar), at most stemshare of the way up to its top: it bent from its foot,
+ *   so a seated trunk's lean put the neck 2 cm behind the body's axis at a collar's top edge and through the back of
+ *   the collar (owner, 2026-12-15: the tailcoat on a bench, "the neck fading in and out of the collar");
  * - thinnest: the least thickness (a slim body's limbs are 0.82, which made the neck a peg);
  * - flare: its outline up from its foot, [distance (m), radius in neck radii], into the slope of the shoulders;
  * - sides and rings (parameters along the curve, 0 the foot, 1 the top, which is closed);
@@ -196,7 +200,7 @@ const KNEE_UP = 2.5;
  *   underside of the head, not like a wall facing the light (it read paler than the face).
  */
 const NECK = Object.freeze({radius: 0.056, overlap: 0.03, depth: 0.55, behind: 0.06, follow: 0.5, thinnest: 0.92,
-    aside: 0.03, inside: 0.2, rise: 0.5, enter: 0.3,
+    aside: 0.03, inside: 0.2, rise: 0.5, enter: 0.3, stem: 0.055, stemshare: 0.6,
     flare: [[0, 1.24], [0.01, 1.17], [0.022, 1.08], [0.034, 1.02], [0.046, 1.0]],
     sides: 18, rings: [0, 0.08, 0.16, 0.25, 0.35, 0.45, 0.55, 0.66, 0.78, 0.9, 1], shade: [0.35, 0.95]});
 
@@ -207,6 +211,14 @@ const NECK = Object.freeze({radius: 0.056, overlap: 0.03, depth: 0.55, behind: 0
  * @returns {number}
  */
 export const neckThickness = (radius) => Math.max(NECK.thinnest, limbThickness(radius));
+
+/**
+ * The neck's radius on a body shape, above its flare (m): what a collar goes round (avatarwardrobe neckBand()).
+ *
+ * @param {number} radius The body's radius (m).
+ * @returns {number}
+ */
+export const neckRadius = (radius) => NECK.radius * neckThickness(radius);
 
 /**
  * The neck's radius at a distance up from its foot (in neck radii).
@@ -1390,7 +1402,9 @@ const neckBender = (THREE, neck) => {
     const q = new THREE.Quaternion();
     const v = new THREE.Vector3();
     const n = NECK.sides;
+    // The curve: a straight stem from the foot (to stemat of the way along), then a cubic Bézier to the top.
     let curve = null;
+    let stemat = 0;
     const turned = (x, y, z) => {
         v.set(x, y, z).applyQuaternion(q);
         return [v.x, v.y, v.z];
@@ -1398,6 +1412,11 @@ const neckBender = (THREE, neck) => {
     // The curve at t (0 the foot, 1 the top): [point, unit tangent].
     const along = (t) => {
         const c = curve;
+        if (t < stemat) {
+            const k = t / stemat;
+            return [[0, 1, 2].map((i) => c[4][i] + (c[0][i] - c[4][i]) * k), unit(sub(c[0], c[4]))];
+        }
+        t = stemat < 1 ? (t - stemat) / (1 - stemat) : 1;
         const u = 1 - t;
         const p = [0, 1, 2].map((i) => u * u * u * c[0][i] + 3 * u * u * t * c[1][i] + 3 * u * t * t * c[2][i] +
             t * t * t * c[3][i]);
@@ -1443,8 +1462,13 @@ const neckBender = (THREE, neck) => {
             const back = Math.min(Math.max(0, Math.abs(aside) - NECK.aside), NECK.inside * s.headradius);
             top = sub(top, scale(side0, Math.sign(aside) * back));
             const span = length(sub(top, s.foot));
-            const reach = span * NECK.enter;
-            curve = [s.foot, add(s.foot, scale(up, span * NECK.rise)), add(top, scale(down, reach)), top];
+            // Straight up first, through a collar; the bend starts above it.
+            const stem = Math.max(0, Math.min(NECK.stem, dot(sub(top, s.foot), up) * NECK.stemshare));
+            const from = add(s.foot, scale(up, stem));
+            const rest = length(sub(top, from));
+            const reach = rest * NECK.enter;
+            curve = [from, add(from, scale(up, rest * NECK.rise)), add(top, scale(down, reach)), top, s.foot];
+            stemat = stem / Math.max(1e-9, stem + rest);
             let prev = curve[0];
             for (let i = 1; i <= ARC; i++) {
                 const p = along(i / ARC)[0];
@@ -1457,7 +1481,10 @@ const neckBender = (THREE, neck) => {
                 const [p, tangent] = along(t);
                 const side = unit(sub(side0, scale(tangent, dot(side0, tangent))));
                 const other = cross(tangent, side);
-                const radius = s.radius * neckFlare(t * span);
+                // Its flare by the distance along it from the foot (the curve's parameter is not: the stem is quick).
+                const f = t * ARC;
+                const j = Math.min(ARC - 1, Math.floor(f));
+                const radius = s.radius * neckFlare(arc[j] + (arc[j + 1] - arc[j]) * (f - j));
                 // Its normals turn to the head's down, more up the neck: under the jaw it is in the jaw's light.
                 const w = NECK.shade[0] + (NECK.shade[1] - NECK.shade[0]) * clamp((t - 0.2) / 0.45, 0, 1);
                 for (let i = 0; i < n; i++) {
@@ -1680,7 +1707,7 @@ export const createUpperBody = (THREE, materials) => {
             bend.place({foot: frame([0, half - NECK.overlap, 0]), up: sub(frame([0, 1, 0]), origin),
                 side: sub(frame([1, 0, 0]), origin), head: state.headcentre || head,
                 headradius: Number(state.headradius) || 0.15, turn: state.headturn || null,
-                radius: NECK.radius * neckThickness(body.radius)});
+                radius: neckRadius(body.radius)});
 
             arms.forEach((arm) => {
                 const sign = arm.side === 0 ? -1 : 1;
