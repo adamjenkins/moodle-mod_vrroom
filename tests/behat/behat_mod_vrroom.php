@@ -234,4 +234,43 @@ class behat_mod_vrroom extends behat_base {
         }
         $this->wait_for_pending_js();
     }
+
+    /**
+     * Hold a live room's Join button in the browser, let the room list load again (the poll a waiting student's page
+     * makes every few seconds, asked for at once as when the page is shown again), then click the button held: it
+     * must still be in the page. A list that draws its rows again on every load leaves it detached, and a person's
+     * click on it then is lost. The button is held in the browser because Mink finds an element again by its XPath
+     * at every action, which would click the new button.
+     *
+     * @When /^I click Join on live room "(?P<room_number>\d+)" after the room list loads again$/
+     * @param int $room The room number.
+     * @return void
+     */
+    public function i_click_join_on_live_room_after_the_room_list_loads_again(int $room): void {
+        $selector = json_encode("[data-region='vrroom-live-room'][data-room='{$room}'] [data-action='vrroom-live-joinroom']");
+        $this->wait_for_pending_js();
+        $found = $this->evaluate_script("(function() {
+            window.vrroomHeldJoin = document.querySelector({$selector});
+            return !!window.vrroomHeldJoin;
+        })()");
+        if (!$found) {
+            throw new ExpectationException("Live room {$room} has no Join button.", $this->getSession());
+        }
+        $this->execute_script("document.dispatchEvent(new Event('visibilitychange'));");
+        $this->wait_for_pending_js();
+        $clicked = $this->evaluate_script("(function() {
+            var button = window.vrroomHeldJoin;
+            delete window.vrroomHeldJoin;
+            if (!button || !button.isConnected) {
+                return false;
+            }
+            button.click();
+            return true;
+        })()");
+        if (!$clicked) {
+            throw new ExpectationException("The Join button of live room {$room} was replaced when the room list loaded again: "
+                . 'a click on it then is lost.', $this->getSession());
+        }
+        $this->wait_for_pending_js();
+    }
 }

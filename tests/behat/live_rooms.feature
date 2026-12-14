@@ -37,7 +37,7 @@ Feature: A student chooses a live room of a VR room activity
     And I should see "Museum walk: live room 2" in the "[data-region='vrroom-live-room'][data-room='2']" "css_element"
     And I should see "0 of 2" in the "[data-region='vrroom-live-room'][data-room='2']" "css_element"
     And "[data-action='vrroom-live-start']" "css_element" should not exist
-    And I click on "[data-region='vrroom-live-room'][data-room='2'] [data-action='vrroom-live-joinroom']" "css_element"
+    And I click Join on live room "2" after the room list loads again
     And I should see "Only you are here so far." in the "[data-region='vrroom-live-status']" "css_element"
     And I should see "You are in Museum walk: live room 2" in the "[data-region='vrroom-live-summarytext']" "css_element"
 
