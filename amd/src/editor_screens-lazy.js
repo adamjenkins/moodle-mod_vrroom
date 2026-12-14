@@ -158,6 +158,33 @@ export const insertTime = (input, name) => {
 };
 
 /**
+ * One entry being added to a screen (in the list of a screen's entries being added): its fields as typed, and what
+ * is stored once its condition is picked.
+ *
+ * @param {Object[]} extra The screen's entries being added (changed).
+ * @param {number} k This entry's place in extra.
+ * @returns {Object} {fields, setFields(fields), picked(when) → {when, fields} to store (the entry leaves extra)}
+ */
+export const pendingEntry = (extra, k) => {
+    // The entry is its fields object, changed in place: handlers drawn before still hold it after the list changes.
+    const fields = extra[k];
+    return {
+        fields: fields,
+        setFields: (changed) => {
+            Object.keys(fields).forEach((key) => delete fields[key]);
+            Object.assign(fields, changed);
+        },
+        picked: (when) => {
+            const at = extra.indexOf(fields);
+            if (at >= 0) {
+                extra.splice(at, 1);
+            }
+            return {when: when, fields: Object.assign({}, fields)};
+        },
+    };
+};
+
+/**
  * The screens panel.
  *
  * @param {HTMLElement} region The panel's section.
@@ -363,13 +390,12 @@ export const init = (region, model, context) => {
         () => store(name, rules.filter((x, j) => j !== i), otherwise))));
         extra.forEach((fields, k) => box.append(row(rules.length + k, null, fields, (when) => {
             if (when) {
-                extra.splice(k, 1);
-                store(name, rules.concat([{when: when, fields: fields}]), otherwise);
+                store(name, rules.concat([pendingEntry(extra, k).picked(when)]), otherwise);
             }
         }, (changed) => {
-            extra[k] = changed;
+            pendingEntry(extra, k).setFields(changed);
         }, () => {
-            extra.splice(k, 1);
+            extra.splice(extra.indexOf(fields), 1);
             refresh();
         })));
         const last = make('div', 'd-flex flex-wrap align-items-start gap-2');

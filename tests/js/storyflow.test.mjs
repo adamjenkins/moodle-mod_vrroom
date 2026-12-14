@@ -332,3 +332,44 @@ test('stage 4 fix: the preview writes clock times as minutes; Insert a clock tim
     insertTime(empty, 'boarding');
     assert.equal(empty.value, 'Gate{time:boarding}');
 });
+
+test('bug: removing a person takes them out of the house rules too (else the room cannot be saved)', async() => {
+    const {removePerson} = await import('mod_vrroom/editor_characters-lazy');
+    // The airport room's own example people and house rules, as a new activity in that room has them.
+    const scene = {
+        characters: [{id: 'c-airport-security', name: 'Security officer'}, {id: 'c-airport-guard-2', name: 'Security guard'}],
+        houserules: [
+            {id: 'hr-security', enforcers: ['c-airport-security', 'c-airport-guard-2'],
+                until: [{ending: 'c-airport-guard-2-Waved_through'}, {ending: 'c-airport-security-Through_security'},
+                    {cleared: 'roleplay:security:b'}]},
+            {id: 'hr-no-return', enforcers: ['c-airport-guard-2'], until: []},
+        ],
+    };
+    assert.equal(removePerson(scene, 'c-airport-guard-2'), true);
+    assert.deepEqual(scene.characters.map((c) => c.id), ['c-airport-security']);
+    // The server refuses a house rule whose enforcer is not a person of the room (scene_validator).
+    assert.deepEqual(scene.houserules.map((r) => r.enforcers), [['c-airport-security'], []]);
+    // An ending of someone no longer there can never be reached: it is no longer waited for.
+    assert.deepEqual(scene.houserules[0].until, [{ending: 'c-airport-security-Through_security'},
+        {cleared: 'roleplay:security:b'}]);
+    // A person whose id begins like another's leaves the other's endings alone.
+    const two = {characters: [{id: 'c-a'}, {id: 'c-a-2'}], houserules: [{id: 'h', enforcers: [], until: [{ending: 'c-a-2-End'}]}]};
+    removePerson(two, 'c-a');
+    assert.deepEqual(two.houserules[0].until, [{ending: 'c-a-2-End'}]);
+});
+
+test('bug: what a teacher types in a new screen entry is kept when its condition is then picked', async() => {
+    const {pendingEntry} = await import('mod_vrroom/editor_screens-lazy');
+    // Two entries being added; the panel draws a row for each and keeps its handlers until the next draw.
+    const extra = [{}, {}];
+    const first = pendingEntry(extra, 0);
+    const second = pendingEntry(extra, 1);
+    first.setFields({text: 'Gate closed', color: '#ff7b6b'});
+    second.setFields({text: 'On time'});
+    assert.deepEqual(first.picked({time: 'departure', is: 'after'}),
+        {when: {time: 'departure', is: 'after'}, fields: {text: 'Gate closed', color: '#ff7b6b'}});
+    // The first one left the list; the second, picked through the handlers drawn before, is still itself.
+    assert.deepEqual(second.picked({time: 'boarding', is: 'before'}),
+        {when: {time: 'boarding', is: 'before'}, fields: {text: 'On time'}});
+    assert.deepEqual(extra, []);
+});
