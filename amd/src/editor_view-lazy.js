@@ -48,6 +48,7 @@ import {findAsset} from 'mod_vrroom/editor_assets-lazy';
 import {displayName} from 'mod_vrroom/editor_inspector-lazy';
 import {boundsOf, keepInside, moveStation} from 'mod_vrroom/editor_layout-lazy';
 import {EYE, directionToAngles, isPhotoScene, placementOf, setPlacement} from 'mod_vrroom/editor_photo-lazy';
+import {createPeopleLayer} from 'mod_vrroom/editor_people-lazy';
 import {createNavigator} from 'mod_vrroom/editor_navigate-lazy';
 import {KIND as ROOMLABEL, clampPosition, drawnKey, labelIdOf, labelObject, labelsOf, positionsOf}
     from 'mod_vrroom/editor_roomlabels-lazy';
@@ -264,6 +265,19 @@ export const init = (stage, model, context) => {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     const scene3 = new THREE.Scene();
     scene3.background = new THREE.Color('#20242a');
+    // The room's people, as in the room (editor_people-lazy.js); never picked, the room's own objects are.
+    const people = createPeopleLayer(THREE, {loadModel: () => new Promise((resolve, reject) => {
+        window.require(['vrroomruntime_builtin/live/avatarmodel-lazy'], resolve, reject);
+    })});
+    scene3.add(people.group);
+    const syncPeople = (scene) => {
+        const env = scene && scene.environment;
+        const def = env && env.type === 'pack' ? (context.presets || {})[`${env.pack}/${env.room}`] : null;
+        const spots = (def && Array.isArray(def.spots) ? def.spots : []).concat((scene && Array.isArray(scene.roleplaces)
+            ? scene.roleplaces : []).filter((p) => p && p.pair && p.side)
+            .map((p) => ({spot: `roleplay:${p.pair}:${p.side}`, position: p.position, yaw: Number(p.yaw) || 0})));
+        people.sync(scene && !isPhotoScene(scene) ? scene : null, spots).catch((e) => Log.debug(e));
+    };
     const camera = new THREE.PerspectiveCamera(FOV, 16 / 9, 0.05, 500);
     camera.position.set(0, 6, 12);
     // Hubs rooms keep their baked lighting (MOZ_lightmap), as in the viewer.
@@ -879,6 +893,7 @@ export const init = (stage, model, context) => {
      */
     const update = () => {
         const scene = model.getActiveScene();
+        syncPeople(scene);
         if (!scene) {
             disposeRoom();
             return Promise.resolve();
@@ -1817,6 +1832,7 @@ export const init = (stage, model, context) => {
             selectionbox.update();
         }
         sizeRoleplaces();
+        people.update(time);
         renderer.render(scene3, camera);
     });
 
@@ -1826,6 +1842,7 @@ export const init = (stage, model, context) => {
         model.on('select', attachGizmo),
         model.on('select', onSelect),
     ];
+    syncPeople(model.getActiveScene());
     queue = rebuild(true).catch((error) => {
         Log.debug(error);
         Notification.exception(error);
@@ -1898,6 +1915,7 @@ export const init = (stage, model, context) => {
         /** Release the renderer and everything else. */
         destroy: () => {
             destroyed = true;
+            people.dispose();
             unsubscribers.forEach((u) => u());
             renderer.setAnimationLoop(null);
             timer.dispose();

@@ -1,0 +1,246 @@
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+/**
+ * People in the room editor's 3D view: each person of the room drawn as in the room (VR Avatar's avatar model in
+ * 'npc' mode, the same look), standing or sitting at their place, and a patrol's points as dots joined in a loop.
+ * Where a person stands is the runtime's own placeOf() (characters.js), read-only; nothing here changes the room.
+ *
+ * @module     mod_vrroom/editor_people-lazy
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+import {placeOf, besideSeat, eyeOf} from 'vrroomruntime_builtin/characters';
+
+/** @var {string} Colour of a patrol's dots and loop. */
+const PATROL_COLOUR = '#f0b429';
+
+/** @var {number} Radius (m) of a patrol point's dot. */
+const DOT = 0.09;
+
+/** @var {number} Height (m) above the floor the loop is drawn at, clear of the floor. */
+const LIFT = 0.04;
+
+/**
+ * The room's seats and role-play places for placeOf(), from the activity's own environment and the editor's list of
+ * spots (editor_manager character_spots: {spot: 'seat:name' | 'roleplay:pair:side', position, yaw}).
+ *
+ * @param {Object} scene The scene.
+ * @param {Object[]} spots The room's spots.
+ * @returns {Object} {seats, roleplay}
+ */
+const placesOf = (scene, spots) => {
+    const env = scene && scene.environment && typeof scene.environment === 'object' ? scene.environment : {};
+    const seats = (Array.isArray(env.seats) ? env.seats : []).slice();
+    const roleplay = (Array.isArray(env.roleplay) ? env.roleplay : []).slice();
+    (Array.isArray(spots) ? spots : []).forEach((s) => {
+        const parts = s && typeof s.spot === 'string' && Array.isArray(s.position) ? s.spot.split(':') : [];
+        if (parts[0] === 'seat' && !seats.some((seat) => seat.name === parts[1])) {
+            seats.push({name: parts[1], position: s.position, yaw: Number(s.yaw) || 0});
+        } else if (parts[0] === 'roleplay' && parts.length === 3) {
+            let pair = roleplay.find((r) => r.name === parts[1]);
+            if (!pair) {
+                pair = {name: parts[1]};
+                roleplay.push(pair);
+            }
+            const side = parts[2] === 'a' ? 'a' : 'b';
+            if (!pair[side]) {
+                pair[side] = {position: s.position, yaw: Number(s.yaw) || 0};
+            }
+        }
+    });
+    return {seats: seats, roleplay: roleplay};
+};
+
+/**
+ * The people of a room as the room puts them: one person a seat (a later one on a held seat stands beside it), and a
+ * patrol's points when a standing person has two or more (characters.js createCharacters).
+ *
+ * @param {Object} scene The scene (its characters).
+ * @param {Object[]} spots The room's spots (seats, role-play places).
+ * @returns {Object[]} [{id, name, look, at: [x, y, z], yaw (degrees), seated, floor, patrol: [[x, y, z]...]}]
+ */
+export const peopleOf = (scene, spots = []) => {
+    const env = placesOf(scene, spots);
+    const held = new Set();
+    return (scene && Array.isArray(scene.characters) ? scene.characters : [])
+        .filter((c) => c && typeof c === 'object' && c.id !== undefined)
+        .map((c) => {
+            let place = placeOf(c, env);
+            if (place.seated && held.has(place.seat)) {
+                place = besideSeat(place);
+            } else if (place.seated) {
+                held.add(place.seat);
+            }
+            const routine = c.routine || {};
+            const points = routine.kind === 'patrol' && Array.isArray(routine.points)
+                ? routine.points.filter((q) => Array.isArray(q) && q.length === 3).map((q) => q.map(Number)) : [];
+            return {id: String(c.id), name: String(c.name || ''), look: c.look || {}, at: place.position,
+                yaw: place.yaw, seated: place.seated, floor: place.floor,
+                patrol: !place.seated && points.length >= 2 ? points : []};
+        });
+};
+
+/**
+ * The people layer of the editor's view.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} options {loadModel: () → Promise of live/avatarmodel-lazy}
+ * @returns {Object} {group, sync(scene, spots) → Promise, update(nowms), dispose()}
+ */
+export const createPeopleLayer = (THREE, options) => {
+    const group = new THREE.Group();
+    group.name = 'vrroom-editor-people';
+    /** @var {Map<string, Object>} id → {key, avatar, patrol} */
+    const drawn = new Map();
+    let model = null;
+    let token = 0;
+    let gone = false;
+    const dotgeometry = new THREE.SphereGeometry(DOT, 12, 8);
+    const material = new THREE.MeshBasicMaterial({color: PATROL_COLOUR});
+    const linematerial = new THREE.LineBasicMaterial({color: PATROL_COLOUR});
+
+    const drop = (entry) => {
+        if (entry.avatar) {
+            group.remove(entry.avatar.group);
+            entry.avatar.dispose();
+        }
+        if (entry.patrol) {
+            group.remove(entry.patrol);
+            entry.patrol.traverse((o) => {
+                if (o.isLine) {
+                    o.geometry.dispose();
+                }
+            });
+        }
+    };
+
+    const patrolOf = (person) => {
+        if (!person.patrol.length) {
+            return null;
+        }
+        const marks = new THREE.Group();
+        marks.name = `vrroom-editor-patrol-${person.id}`;
+        person.patrol.forEach((q) => {
+            const dot = new THREE.Mesh(dotgeometry, material);
+            dot.position.set(q[0], q[1] + DOT, q[2]);
+            dot.userData.vrroomPatrolPoint = person.id;
+            marks.add(dot);
+        });
+        // The patrol walks its points round and round (characters.js: index + 1 modulo the points).
+        const line = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(
+            person.patrol.map((q) => new THREE.Vector3(q[0], q[1] + LIFT, q[2]))), linematerial);
+        marks.add(line);
+        return marks;
+    };
+
+    const avatarOf = (person) => {
+        const avatar = model.createAvatar(THREE, person.look.avatar || null, {name: person.name, seed: person.id, mode: 'npc'});
+        if (person.look.costume && avatar.setLook) {
+            avatar.setLook({costume: person.look.costume});
+        }
+        if (avatar.setGround) {
+            avatar.setGround(person.floor);
+        }
+        if (person.seated && avatar.sit) {
+            avatar.sit({position: person.at, yaw: person.yaw * Math.PI / 180 + Math.PI});
+        } else {
+            // As characters.js pose(): the head at eye height over the place, facing its yaw.
+            const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, person.yaw * Math.PI / 180 + Math.PI, 0, 'YXZ'));
+            avatar.setPose({h: [person.at[0], eyeOf(person.at, false), person.at[2], q.x, q.y, q.z, q.w], l: null, r: null},
+                '3d');
+        }
+        avatar.group.userData.vrroomCharacter = person.id;
+        return avatar;
+    };
+
+    return {
+        group: group,
+
+        /**
+         * Draw the room's people as the document has them: a person whose place, look or patrol changed is drawn
+         * again, one removed is taken away, the others are left as they are.
+         *
+         * @param {Object|null} scene The scene being edited.
+         * @param {Object[]} spots The room's spots.
+         * @returns {Promise}
+         */
+        sync(scene, spots) {
+            const people = peopleOf(scene, spots);
+            const mine = ++token;
+            const ids = new Set(people.map((p) => p.id));
+            drawn.forEach((entry, id) => {
+                if (!ids.has(id)) {
+                    drop(entry);
+                    drawn.delete(id);
+                }
+            });
+            const todo = people.filter((p) => {
+                const key = JSON.stringify(p);
+                const entry = drawn.get(p.id);
+                return !entry || entry.key !== key;
+            });
+            if (!todo.length) {
+                return Promise.resolve();
+            }
+            const loaded = model ? Promise.resolve(model) : options.loadModel();
+            return loaded.then((m) => {
+                model = m;
+                if (mine !== token || gone) {
+                    return null;
+                }
+                todo.forEach((person) => {
+                    const old = drawn.get(person.id);
+                    if (old) {
+                        drop(old);
+                    }
+                    const entry = {key: JSON.stringify(person), avatar: avatarOf(person), patrol: patrolOf(person)};
+                    group.add(entry.avatar.group);
+                    if (entry.patrol) {
+                        group.add(entry.patrol);
+                    }
+                    drawn.set(person.id, entry);
+                });
+                return null;
+            });
+        },
+
+        /**
+         * Animate the people (idle breathing and looking round, as in the room).
+         *
+         * @param {number} nowms The frame's time.
+         */
+        update(nowms) {
+            drawn.forEach((entry) => {
+                if (entry.avatar && entry.avatar.update) {
+                    entry.avatar.update(nowms);
+                }
+            });
+        },
+
+        /**
+         * Take every person away and free what they hold.
+         */
+        dispose() {
+            gone = true;
+            drawn.forEach(drop);
+            drawn.clear();
+            dotgeometry.dispose();
+            material.dispose();
+            linematerial.dispose();
+        },
+    };
+};

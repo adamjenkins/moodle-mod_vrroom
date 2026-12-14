@@ -1,0 +1,108 @@
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+/**
+ * People in the room editor's 3D view (editor_people-lazy.js): each person where the room puts them (placeOf, a seat
+ * by name, one person a seat), and patrol points as dots and a loop.
+ * Run from the repository root: node --import ./tests/js/support/amd-names.mjs --test tests/js/editorpeople.test.mjs
+ *
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {peopleOf, createPeopleLayer} from 'mod_vrroom/editor_people-lazy';
+
+const THREE = await import('../../runtime/builtin/amd/src/three.js');
+const airport = JSON.parse(readFileSync(new URL('../fixtures/story/airport-cm1146.json', import.meta.url))).scenes[0];
+
+test('the airport: 16 people, the seated ones on their seats, the cleaner with a patrol', () => {
+    const seats = [{spot: 'seat:agent_chair_1_1', position: [-11.2, 0.47, 6], yaw: 0},
+        {spot: 'seat:seat_rows_31', position: [-7.36, 0.45, -4.35], yaw: 0}];
+    const people = peopleOf(airport, seats);
+    assert.equal(people.length, 16);
+    const agent = people.find((p) => p.id === 'c-airport-checkin-agent');
+    assert.equal(agent.seated, true);
+    assert.deepEqual(agent.at, [-11.2, 0.47, 6]);
+    const officer = people.find((p) => p.id === 'c-airport-security-officer');
+    assert.equal(officer.seated, false);
+    assert.deepEqual(officer.at, [2.6, 0, 4.7]);
+    assert.equal(officer.yaw, 90);
+    const cleaner = people.find((p) => p.id === 'c-airport-cleaner');
+    assert.equal(cleaner.patrol.length, 3);
+    // A seat the room no longer lists: the person stands at their stored place.
+    const lost = people.find((p) => p.id === 'c-airport-traveller-2');
+    assert.equal(lost.seated, false);
+});
+
+test('one person a seat: the second on the same seat stands beside it', () => {
+    const scene = {characters: [{id: 'a', place: {spot: 'seat:s1'}}, {id: 'b', place: {spot: 'seat:s1'}}]};
+    const people = peopleOf(scene, [{spot: 'seat:s1', position: [1, 0.45, 2], yaw: 0}]);
+    assert.equal(people[0].seated, true);
+    assert.equal(people[1].seated, false);
+});
+
+test('the layer: an avatar each, posed; patrol dots and a loop; a change rebuilds only that person', async() => {
+    const made = [];
+    const model = {createAvatar: (three, look, opts) => {
+        const a = {group: new THREE.Group(), seed: opts.seed, posed: null, sat: null, disposed: false, updated: 0,
+            setPose(pose) {
+                this.posed = pose;
+            }, sit(place) {
+                this.sat = place;
+            }, setGround() {
+                return null;
+            }, update() {
+                this.updated++;
+            }, dispose() {
+                this.disposed = true;
+            }};
+        made.push(a);
+        return a;
+    }};
+    const layer = createPeopleLayer(THREE, {loadModel: () => Promise.resolve(model)});
+    const scene = {characters: [{id: 'p1', name: 'Guard', place: {position: [1, 0, 2], yaw: 90}},
+        {id: 'p2', name: 'Cleaner', place: {position: [0, 0, 0], yaw: 0},
+            routine: {kind: 'patrol', points: [[0, 0, 0], [3, 0, 0], [3, 0, 3]]}}]};
+    await layer.sync(scene, []);
+    assert.equal(made.length, 2);
+    assert.ok(made[0].posed, 'a standing person is posed');
+    assert.equal(made[0].group.userData.vrroomCharacter, 'p1');
+    const dots = [];
+    layer.group.traverse((o) => {
+        if (o.userData.vrroomPatrolPoint) {
+            dots.push(o);
+        }
+    });
+    assert.equal(dots.length, 3);
+    assert.ok(layer.group.getObjectByName('vrroom-editor-patrol-p2'), 'the patrol loop');
+    layer.update(1000);
+    assert.equal(made[0].updated, 1);
+    // Moving p1 rebuilds p1 only.
+    scene.characters[0].place.position = [5, 0, 2];
+    await layer.sync(scene, []);
+    assert.equal(made.length, 3);
+    assert.equal(made[0].disposed, true);
+    assert.equal(made[1].disposed, false);
+    // Removing p2 takes its avatar and its patrol away.
+    scene.characters.pop();
+    await layer.sync(scene, []);
+    assert.equal(made[1].disposed, true);
+    assert.equal(layer.group.getObjectByName('vrroom-editor-patrol-p2'), undefined);
+    layer.dispose();
+    assert.equal(made[2].disposed, true);
+});
