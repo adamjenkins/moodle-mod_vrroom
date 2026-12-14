@@ -431,3 +431,73 @@
     background: var(--bs-body-bg);
     box-shadow: 0 0.25rem 0.75rem rgba(0, 0, 0, 0.12);
 }
+
+/* The room composer (compose.php, composer_app.js): the 3D view, its bar, the palette, the list and the status lines. */
+.vrroom-composer .vrroom-composer-canvas,
+.vrroom-composer [data-region="composer-view"] canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 9;
+    max-height: 70vh;
+    border-radius: 0.25rem;
+    background-color: #20242a;
+}
+
+.vrroom-composer [data-region="composer-view"] canvas:focus-visible {
+    outline: 3px solid var(--bs-primary, #0f6cbf);
+    outline-offset: 2px;
+}
+
+.vrroom-composer .vrroom-composer-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.5rem;
+}
+
+.vrroom-composer .vrroom-composer-hint {
+    flex: 1 1 16rem;
+    color: var(--bs-secondary-color, #6a737b);
+}
+
+.vrroom-composer .vrroom-composer-tools {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    margin-bottom: 0.75rem;
+}
+
+.vrroom-composer .vrroom-composer-tools h3 {
+    flex: 0 0 100%;
+    margin-bottom: 0.25rem;
+}
+
+.vrroom-composer .vrroom-composer-swatch {
+    display: inline-block;
+    width: 0.75rem;
+    height: 0.75rem;
+    margin-right: 0.35rem;
+    border: 1px solid rgba(0, 0, 0, 0.3);
+    border-radius: 0.15rem;
+    vertical-align: -0.05rem;
+}
+
+.vrroom-composer .vrroom-composer-table input[type="number"] {
+    min-width: 4.5rem;
+    max-width: 6rem;
+}
+
+.vrroom-composer .vrroom-composer-table input[type="text"] {
+    min-width: 7rem;
+}
+
+.vrroom-composer .vrroom-composer-table caption {
+    caption-side: top;
+}
+
+.vrroom-composer .vrroom-composer-status,
+.vrroom-composer .vrroom-composer-savestatus {
+    min-height: 1.5em;
+}

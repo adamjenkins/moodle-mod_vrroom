@@ -1,0 +1,80 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template mod_vrroom/composer_page
+
+    The room composer's frame (compose.php): the room's title, Save and Back, the parts palette, the 3D view, the list
+    view of every part and place, the selected item's fields, the problems and the budget. mod_vrroom/composer_app-lazy
+    fills the regions.
+
+    Classes required for JS:
+    * vrroom-composer
+
+    Data attributes required for JS:
+    * data-region="composer", data-cmid, data-composition (composer.json of the room, or empty for a new one),
+      data-catalogue (the parts catalogue as JSON)
+    * data-region="composer-view" (the 3D view's canvas host), "composer-palette", "composer-list" (the accessible list
+      view), "composer-problems", "composer-budget", "composer-props"
+    * data-region="composer-title" (the title input)
+    * data-action="composer-save", "composer-back"
+
+    Context variables required for this template:
+    * cmid - course module id (also makes the element ids unique)
+    * backurl - URL of the list of the activity's composed rooms
+    * composition - composer.json of the room being changed, or empty for a new room
+    * catalogue - the parts catalogue (environments/composer/catalogue.json) as JSON
+
+    Example context (json):
+    {
+        "cmid": 12,
+        "backurl": "https://example.com/mod/vrroom/compose.php?id=12",
+        "composition": "",
+        "catalogue": "{\"schema\": \"vrroom-composer-catalogue/1\", \"grid\": 0.5, \"parts\": {}}"
+    }
+}}
+<div class="vrroom-composer" data-region="composer" data-cmid="{{cmid}}" data-composition="{{composition}}"
+    data-catalogue="{{catalogue}}">
+    <div class="vrroom-composer-bar d-flex flex-wrap align-items-end gap-2 mb-2">
+        <div class="vrroom-composer-titlefield">
+            <label for="vrroom-composer-title-{{cmid}}" class="form-label mb-0">{{#str}}composertitle, mod_vrroom{{/str}}</label>
+            <input type="text" class="form-control" id="vrroom-composer-title-{{cmid}}" data-region="composer-title"
+                maxlength="100" required>
+        </div>
+        <button type="button" class="btn btn-primary" data-action="composer-save">{{#str}}composersave, mod_vrroom{{/str}}</button>
+        <a class="btn btn-secondary" href="{{backurl}}" data-action="composer-back">{{#str}}composerback, mod_vrroom{{/str}}</a>
+    </div>
+    <div class="vrroom-composer-main d-flex flex-wrap gap-3">
+        <section class="vrroom-composer-palette" data-region="composer-palette"
+            aria-labelledby="vrroom-composer-palettehead-{{cmid}}">
+            <h3 class="h5" id="vrroom-composer-palettehead-{{cmid}}">{{#str}}composerpalette, mod_vrroom{{/str}}</h3>
+        </section>
+        <div class="vrroom-composer-view flex-grow-1" data-region="composer-view" role="region"
+            aria-label="{{#str}}composerview, mod_vrroom{{/str}}">
+            <p class="text-muted">{{#str}}composerloading, mod_vrroom{{/str}}</p>
+        </div>
+        <section class="vrroom-composer-props" data-region="composer-props" aria-labelledby="vrroom-composer-propshead-{{cmid}}">
+            <h3 class="h5" id="vrroom-composer-propshead-{{cmid}}">{{#str}}composerprops, mod_vrroom{{/str}}</h3>
+        </section>
+    </div>
+    <div class="vrroom-composer-status d-flex flex-wrap gap-3 mt-2">
+        <div class="vrroom-composer-problems" data-region="composer-problems" role="status" aria-live="polite"></div>
+        <div class="vrroom-composer-budget" data-region="composer-budget"></div>
+    </div>
+    <section class="vrroom-composer-list mt-3" data-region="composer-list" aria-labelledby="vrroom-composer-listhead-{{cmid}}">
+        <h3 class="h5" id="vrroom-composer-listhead-{{cmid}}">{{#str}}composerlist, mod_vrroom{{/str}}</h3>
+    </section>
+</div>

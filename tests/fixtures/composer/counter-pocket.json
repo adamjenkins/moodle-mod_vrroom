@@ -1,0 +1,19 @@
+{
+    "why": "A 6 x 4 m floor centred on the origin (120 x 80 = 9600 cells, centres z = -1.975 ... 1.975). A counter resized to w 6 at z 1 (rot 0, d 0.6, 0.9 m high, in the band) spans the whole width from z 0.7 to 1.3. Blocked rows are those within 0.3: z 0.425 to 1.575, 24 rows (2880 cells). Free = 9600 - 2880 = 6720. South of the counter: rows -1.975 to 0.375, 48 rows = 5760 cells, reached from the start. North of it: rows 1.625 to 1.975, 8 rows = 960 cells, one unreached pocket; the spot in it is unreached.",
+    "composition": {
+        "schema": "vrroom-composer/1", "id": "counter-pocket", "title": "Counter pocket", "grid": 0.5,
+        "base": {"kind": "kit"},
+        "levels": [{"name": "ground", "y": 0}],
+        "parts": [
+            {"type": "floor", "level": 0, "x": 0, "z": 0, "w": 6, "d": 4, "rot": 0},
+            {"type": "counter", "level": 0, "x": 0, "z": 1, "w": 6, "rot": 0}
+        ],
+        "places": [
+            {"kind": "start", "name": "start", "position": [0, 0, -1], "yaw": 0},
+            {"kind": "spot", "name": "stockroom", "position": [0, 0, 1.8]},
+            {"kind": "spot", "name": "front", "position": [0, 0, 0]}
+        ]
+    },
+    "catalogue": "default",
+    "expect": {"freeCount": 6720, "reachedCount": 5760, "problems": ["unreached"], "placeProblems": ["stockroom"]}
+}

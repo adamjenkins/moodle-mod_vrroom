@@ -133,4 +133,12 @@ $functions = [
         'ajax' => true,
         'capabilities' => 'mod/vrroom:attempt',
     ],
+    // The room composer (compose.php, DESIGN-room-composer).
+    'mod_vrroom_composer_save' => [
+        'classname' => \mod_vrroom\external\composer_save::class,
+        'description' => 'Save a room made with the room composer as a room package of the activity.',
+        'type' => 'write',
+        'ajax' => true,
+        'capabilities' => 'mod/vrroom:manage, mod/vrroom:uploadpackage',
+    ],
 ];

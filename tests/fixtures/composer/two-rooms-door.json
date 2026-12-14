@@ -1,0 +1,22 @@
+{
+    "why": "An 8 x 4 m floor from (0, 0) to (8, 4): 160 x 80 = 12800 cells, centres at odd multiples of 0.025. Four walls (0.15 thick, so 0.075 each side of the line) close it: a cell is blocked when its centre is 0.375 or less from a wall line (0.3 clear + 0.075), so 8 rows at each z edge and 8 columns at each x edge; inside that, 144 x 64 = 9216 cells. A wall at x = 4 from (4, 0) to (4, 4) with a door at 2 (open from z 1.55 to 2.45 up to 2.1 m; the box above the door, 2.1-2.6 m, is above the band) blocks the 16 columns with |x - 4| <= 0.375 except in the doorway. In the doorway (18 rows, u = z - 1.55 from 0.025 to 0.875) a cell is free when its distance to both wall ends is over 0.3: the 4 columns inside the wall (dx 0) keep u 0.325-0.575 (6 each, 24); dx 0.05 and 0.1 keep 6 (2 columns each, 24); dx 0.15 keeps u 0.275-0.625 (8, 2 columns, 16); dx 0.2 keeps 0.225-0.675 (10, 20); dx 0.25 keeps 0.175-0.725 (12, 24); dx 0.3 keeps all 18 (36): 144 in all, every column's run overlapping u 0.325-0.575, so the doorway joins the rooms. Free = 9216 - (16 x 64 - 144) = 9216 - 880 = 8336, all reached from the start in the first room; the spot in the second room is reached.",
+    "composition": {
+        "schema": "vrroom-composer/1", "id": "two-rooms", "title": "Two rooms", "grid": 0.5,
+        "base": {"kind": "kit"},
+        "levels": [{"name": "ground", "y": 0}],
+        "parts": [
+            {"type": "floor", "level": 0, "x": 4, "z": 2, "w": 8, "d": 4, "rot": 0},
+            {"type": "wall", "level": 0, "x1": 0, "z1": 0, "x2": 8, "z2": 0, "openings": []},
+            {"type": "wall", "level": 0, "x1": 8, "z1": 0, "x2": 8, "z2": 4, "openings": []},
+            {"type": "wall", "level": 0, "x1": 8, "z1": 4, "x2": 0, "z2": 4, "openings": []},
+            {"type": "wall", "level": 0, "x1": 0, "z1": 4, "x2": 0, "z2": 0, "openings": []},
+            {"type": "wall", "level": 0, "x1": 4, "z1": 0, "x2": 4, "z2": 4, "openings": [{"kind": "door", "at": 2}]}
+        ],
+        "places": [
+            {"kind": "start", "name": "start", "position": [2, 0, 2], "yaw": 90},
+            {"kind": "spot", "name": "office", "position": [6, 0, 2]}
+        ]
+    },
+    "catalogue": "default",
+    "expect": {"freeCount": 8336, "reachedCount": 8336, "problems": [], "placeProblems": []}
+}

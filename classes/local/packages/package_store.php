@@ -356,7 +356,7 @@ final class package_store {
     /**
      * Delete an activity's packages that nothing refers to any more: no room's surroundings, no placed exhibit, not the
      * template's chosen room (uploads tried and replaced in the editor or the settings). A backup then carries only
-     * what the activity uses.
+     * what the activity uses. A room made with the room composer is always kept (composed()).
      *
      * @param int $vrroomid The activity.
      * @return int How many were deleted.
@@ -387,13 +387,92 @@ final class package_store {
         $config = json_decode((string)$DB->get_field('vrroom', 'templateconfig', ['id' => $vrroomid]), true);
         $note(is_array($config) ? ($config['environment'] ?? null) : null);
         $removed = 0;
-        foreach ($DB->get_records('vrroom_packages', ['vrroomid' => $vrroomid], '', 'id') as $row) {
+        foreach ($DB->get_records('vrroom_packages', ['vrroomid' => $vrroomid], '', 'id, manifest') as $row) {
+            // A room made with the room composer is a teacher's work: kept until they delete it (DESIGN-room-composer).
+            if (self::composed($row)) {
+                continue;
+            }
             if (!isset($used[(int)$row->id])) {
                 self::delete((int)$row->id);
                 $removed++;
             }
         }
         return $removed;
+    }
+
+    /**
+     * Whether a package was made with the room composer ('composer' => true in its stored manifest).
+     *
+     * @param \stdClass $row The package (its manifest, or data decoded).
+     * @return bool
+     */
+    public static function composed(\stdClass $row): bool {
+        if (isset($row->data) && is_array($row->data)) {
+            $data = $row->data;
+        } else if (isset($row->manifest)) {
+            $data = json_decode((string)$row->manifest, true);
+        } else {
+            $data = self::data($row);
+        }
+        return is_array($data) && !empty($data['composer']);
+    }
+
+    /**
+     * Replace a kept package in place with a new, checked version of it (a room composer resave): the same row and key
+     * (pkg<id>), so the scenes that use it keep it; its manifest, version, title, SHA-256 and files are the new ones.
+     * Its site licence and room composer flag carry over.
+     *
+     * @param int $id The row's id.
+     * @param array $read package_reader::read()'s result, ok.
+     * @param string $zip The package file that was read.
+     * @param int $userid Who saves it.
+     * @param \context $context The context the package's files are kept in (the activity's, for an activity package).
+     */
+    public static function replace(int $id, array $read, string $zip, int $userid, \context $context): void {
+        global $DB;
+        if (empty($read['ok'])) {
+            throw new \coding_exception('Only a package that passed its checks can be kept');
+        }
+        $row = $DB->get_record('vrroom_packages', ['id' => $id], '*', MUST_EXIST);
+        [$place, $area] = self::place((int)$row->vrroomid, $context);
+        if ((int)$place->id !== (int)$context->id) {
+            throw new \coding_exception('A package is replaced only in the context it is kept in');
+        }
+        $old = json_decode((string)$row->manifest, true) ?: [];
+        $package = $read['package'];
+        $held = is_string($old['moodlelicence'] ?? null) && $old['moodlelicence'] !== ''
+            ? $old['moodlelicence']
+            : licences::resolve(licences::FROM_PACKAGE, is_string($package['licence'] ?? null) ? $package['licence'] : '');
+        $title = package_reader::text($read['texts'], (string)($package['title'] ?? ''), 'en');
+        $manifest = ['package' => $package, 'room' => $read['room'], 'exhibit' => $read['exhibit'] ?? null,
+            'texts' => $read['texts'], 'stats' => $read['stats'], 'moodlelicence' => $held,
+            'preview' => package_reader::preview_name($read['files'])];
+        if (!empty($old['composer'])) {
+            $manifest['composer'] = true;
+        }
+        $transaction = $DB->start_delegated_transaction();
+        $DB->update_record('vrroom_packages', (object)[
+            'id' => $id,
+            'packageid' => $package['id'],
+            'version' => $package['version'],
+            'title' => \core_text::substr(trim($title ?? $package['id']), 0, 255),
+            'sha256' => hash_file('sha256', $zip),
+            'manifest' => json_encode($manifest, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+            'userid' => $userid,
+        ]);
+        $fs = get_file_storage();
+        $fs->delete_area_files($place->id, 'mod_vrroom', $area, $id);
+        foreach ($read['files'] as $path => $file) {
+            $dir = dirname($path);
+            $fs->create_file_from_pathname(['contextid' => $place->id, 'component' => 'mod_vrroom', 'filearea' => $area,
+                'itemid' => $id, 'filepath' => $dir === '.' ? '/' : '/' . $dir . '/', 'filename' => basename($path),
+                'userid' => $userid, 'license' => $held], $file);
+        }
+        $fs->create_file_from_pathname(['contextid' => $place->id, 'component' => 'mod_vrroom', 'filearea' => $area,
+            'itemid' => $id, 'filepath' => '/_package/', 'filename' => "{$package['id']}-{$package['version']}.vrpack",
+            'userid' => $userid, 'license' => $held], $zip);
+        $transaction->allow_commit();
+        environment_registry::reset_caches();
     }
 
     /**

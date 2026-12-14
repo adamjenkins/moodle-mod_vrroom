@@ -1,0 +1,22 @@
+{
+    "why": "An open 6 x 4 m floor centred on the origin, nothing on it. The grid starts at (-3, -2): 6 / 0.05 = 120 columns and 4 / 0.05 = 80 rows, 120 x 80 = 9600 cells, all free and all reached from the start. Every place is on the floor (the screen is not checked).",
+    "composition": {
+        "schema": "vrroom-composer/1", "id": "open-floor", "title": "Open floor", "grid": 0.5,
+        "base": {"kind": "kit"},
+        "levels": [{"name": "ground", "y": 0}],
+        "parts": [
+            {"type": "floor", "level": 0, "x": 0, "z": 0, "w": 6, "d": 4, "rot": 0, "style": "wood"}
+        ],
+        "places": [
+            {"kind": "start", "name": "start", "position": [0, 0, 0], "yaw": 180},
+            {"kind": "spot", "name": "till", "position": [2, 0, 1]},
+            {"kind": "zone", "name": "queue", "min": [-2, 0, -1.5], "max": [-1, 2, -0.5]},
+            {"kind": "seat", "name": "bench", "position": [1, 0.45, -1.4], "approach": [1, 0, -1], "yaw": 0},
+            {"kind": "screen", "name": "menu", "position": [0, 1.6, 5], "yaw": 180, "size": [1.2, 0.7]},
+            {"kind": "pa", "name": "pa", "position": [0, 0, 1.5]}
+        ],
+        "sky": "#20242a", "mood": "day"
+    },
+    "catalogue": "default",
+    "expect": {"freeCount": 9600, "reachedCount": 9600, "problems": [], "placeProblems": []}
+}

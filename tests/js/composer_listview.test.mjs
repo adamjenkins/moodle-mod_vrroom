@@ -1,0 +1,166 @@
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+/**
+ * Tests of the room composer's list view rules (mod_vrroom/composer_listview): the rows of a composition, editing
+ * a field by keyboard (with the errors it refuses), removing a row, place names and what is announced.
+ *
+ * Run from the repository root: node --test tests/js/composer_listview.test.mjs
+ *
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {
+    applyEdit, changeText, defaultName, fill, nameTaken, removeRow, rowLabel, rows, wallShape,
+} from '../../amd/src/composer_listview.js';
+
+const CATALOGUE = JSON.parse(readFileSync(new URL('../../environments/composer/catalogue.json', import.meta.url), 'utf8'));
+
+const STR = {
+    composerpart_counter: 'Counter', composerpart_wall: 'Wall', composerpart_floor: 'Floor',
+    composerplace_spot: 'Spot', composermoved: '{$a->name} moved to x {$a->x}, z {$a->z}',
+    composerturned: '{$a->name} turned to {$a->rot}°', composerwidth: '{$a->name} is now {$a->w} m wide',
+    composerdepth: '{$a->name} is now {$a->d} m deep', composerrenamed: 'Renamed to {$a->name}',
+    composerfaces: '{$a->name} now faces {$a->yaw}°',
+};
+
+/**
+ * A small shop: a floor, a wall with a door, a counter, a chair; the start, a spot, the PA, a seat, a zone and a screen.
+ *
+ * @returns {Object} A composition.
+ */
+const shop = () => ({
+    schema: 'vrroom-composer/1', id: 'shop', title: 'Shop', grid: 0.5, base: {kind: 'kit'},
+    levels: [{name: 'ground', y: 0}],
+    parts: [
+        {type: 'floor', level: 0, x: 0, z: 0, w: 8, d: 6, rot: 0},
+        {type: 'wall', level: 0, x1: -4, z1: -3, x2: 4, z2: -3, openings: [{kind: 'door', at: 1}, {kind: 'door', at: 6}]},
+        {type: 'counter', level: 0, x: 1, z: 0, w: 2, rot: 0},
+        {type: 'chair', level: 0, x: -2, z: 1, rot: 0},
+    ],
+    places: [
+        {kind: 'start', name: 'start', position: [0, 0, 2], yaw: 180},
+        {kind: 'spot', name: 'till', position: [1, 0, 1], yaw: 0},
+        {kind: 'pa', name: 'pa', position: [0, 0, 0]},
+        {kind: 'seat', name: 'seat1', position: [-2, 0.45, 1], yaw: 0, approach: [-2, 0, 1.725]},
+        {kind: 'zone', name: 'queue', min: [-1, 0, -1], max: [1, 2.5, 0]},
+        {kind: 'screen', name: 'menu', position: [0, 1.6, -2.9], yaw: 0, size: [1.6, 0.9]},
+    ],
+    sky: '#20242a', mood: 'day',
+});
+
+test('rows lists every part and place with its editable fields', () => {
+    const list = rows(shop(), CATALOGUE);
+    assert.equal(list.length, 10);
+    const floor = list.find((r) => r.key === 'part:0');
+    assert.deepEqual(floor.fields, ['x', 'z', 'rot', 'w', 'd']);
+    const counter = list.find((r) => r.key === 'part:2');
+    assert.deepEqual(counter.fields, ['x', 'z', 'rot', 'w'], 'a counter only changes width');
+    assert.equal(counter.values.w, 2);
+    const chair = list.find((r) => r.key === 'part:3');
+    assert.deepEqual(chair.fields, ['x', 'z', 'rot']);
+    const wall = list.find((r) => r.key === 'part:1');
+    assert.deepEqual(wall.fields, ['x', 'z', 'rot', 'w']);
+    assert.deepEqual(wall.values, {x: 0, z: -3, rot: 0, w: 8});
+    const zone = list.find((r) => r.key === 'place:4');
+    assert.deepEqual(zone.fields, ['x', 'z', 'w', 'd', 'name']);
+    assert.deepEqual(zone.values, {x: 0, z: -0.5, w: 2, d: 1, name: 'queue'});
+    const screen = list.find((r) => r.key === 'place:5');
+    assert.deepEqual(screen.fields, ['x', 'z', 'w', 'name', 'yaw']);
+});
+
+test('moving a part snaps it to 5 cm and leaves the old composition alone', () => {
+    const doc = shop();
+    const next = applyEdit(doc, 'part:2', 'x', '2.53', CATALOGUE);
+    assert.equal(typeof next, 'object');
+    assert.equal(next.parts[2].x, 2.55);
+    assert.equal(doc.parts[2].x, 1, 'the old composition is unchanged');
+});
+
+test('a wall moves by whole grid steps, turns about its centre and shortens dropping openings that no longer fit', () => {
+    const moved = applyEdit(shop(), 'part:1', 'z', '-2.2', CATALOGUE);
+    assert.equal(moved.parts[1].z1, -2);
+    assert.equal(moved.parts[1].z2, -2);
+    const turned = applyEdit(shop(), 'part:1', 'rot', '90', CATALOGUE);
+    const shape = wallShape(turned.parts[1]);
+    assert.equal(shape.rot, 90);
+    assert.equal(shape.length, 8);
+    assert.equal(turned.parts[1].x1, turned.parts[1].x2, 'a turned wall runs along z');
+    const shorter = applyEdit(shop(), 'part:1', 'w', '4', CATALOGUE);
+    assert.equal(wallShape(shorter.parts[1]).length, 4);
+    assert.deepEqual(shorter.parts[1].openings, [{kind: 'door', at: 1}], 'the door 6 m along is dropped');
+});
+
+test('edits that cannot be used give an error key', () => {
+    const doc = shop();
+    assert.equal(applyEdit(doc, 'part:2', 'x', 'abc', CATALOGUE), 'composererrornumber');
+    assert.equal(applyEdit(doc, 'part:2', 'x', '', CATALOGUE), 'composererrornumber');
+    assert.equal(applyEdit(doc, 'part:2', 'x', '500', CATALOGUE), 'composererrorrange');
+    assert.equal(applyEdit(doc, 'part:2', 'rot', '45', CATALOGUE), 'composererrorrot');
+    assert.equal(applyEdit(doc, 'part:2', 'w', '0', CATALOGUE), 'composererrorsize');
+    assert.equal(applyEdit(doc, 'part:2', 'd', '1', CATALOGUE), 'composererrorfield', 'a counter has no depth field');
+    assert.equal(applyEdit(doc, 'part:9', 'x', '1', CATALOGUE), 'composererrorrow');
+    assert.equal(applyEdit(doc, 'place:1', 'name', 'Till!', CATALOGUE), 'composererrorname');
+    assert.equal(applyEdit(doc, 'place:1', 'name', 'pa', CATALOGUE), 'composererrornametaken', 'a PA and a spot share names');
+    assert.equal(applyEdit(doc, 'place:5', 'name', '1menu', CATALOGUE), 'composererrorname', 'a screen starts with a letter');
+    assert.equal(applyEdit(doc, 'place:5', 'w', '5', CATALOGUE), 'composererrorsize', 'a screen is at most 4 m wide');
+});
+
+test('renaming, turning and moving places', () => {
+    const renamed = applyEdit(shop(), 'place:1', 'name', 'till_2', CATALOGUE);
+    assert.equal(renamed.places[1].name, 'till_2');
+    const turned = applyEdit(shop(), 'place:1', 'yaw', '-90', CATALOGUE);
+    assert.equal(turned.places[1].yaw, 270);
+    const seat = applyEdit(shop(), 'place:3', 'x', '-1', CATALOGUE);
+    assert.deepEqual(seat.places[3].position, [-1, 0.45, 1]);
+    assert.deepEqual(seat.places[3].approach, [-1, 0, 1.725], 'the approach moves with the seat');
+    const seatturned = applyEdit(shop(), 'place:3', 'yaw', '90', CATALOGUE);
+    assert.deepEqual(seatturned.places[3].approach, [-1.275, 0, 1], 'the approach turns round the seat');
+    const zone = applyEdit(shop(), 'place:4', 'w', '3', CATALOGUE);
+    assert.deepEqual([zone.places[4].min[0], zone.places[4].max[0]], [-1.5, 1.5], 'a zone grows about its centre');
+    assert.equal(zone.places[4].max[1], 2.5, 'its height is kept');
+});
+
+test('removing a row', () => {
+    const next = removeRow(shop(), 'part:2');
+    assert.equal(next.parts.length, 3);
+    assert.equal(next.parts[2].type, 'chair');
+    assert.equal(removeRow(shop(), 'place:42'), 'composererrorrow');
+});
+
+test('default names and taken names', () => {
+    const doc = shop();
+    assert.equal(defaultName(doc, 'seat'), 'seat2');
+    assert.equal(defaultName(doc, 'spot'), 'spot1');
+    assert.equal(defaultName(doc, 'pa'), 'pa1', 'the PA name is taken by the PA there is');
+    assert.equal(nameTaken(doc, 'till', 'pa'), true);
+    assert.equal(nameTaken(doc, 'till', 'zone'), false);
+});
+
+test('what is announced after a change', () => {
+    const next = applyEdit(shop(), 'part:2', 'x', '2', CATALOGUE);
+    const row = rows(next, CATALOGUE).find((r) => r.key === 'part:2');
+    assert.equal(rowLabel(row, STR), 'Counter 1');
+    assert.equal(changeText(row, 'x', STR), 'Counter 1 moved to x 2, z 0');
+    const wider = rows(applyEdit(shop(), 'part:2', 'w', '2.5', CATALOGUE), CATALOGUE).find((r) => r.key === 'part:2');
+    assert.equal(changeText(wider, 'w', STR), 'Counter 1 is now 2.5 m wide');
+    const place = rows(shop(), CATALOGUE).find((r) => r.key === 'place:1');
+    assert.equal(changeText(place, 'yaw', STR), 'till now faces 0°');
+    assert.equal(fill('{$a->a} and {$a->missing}', {a: 1}), '1 and {$a->missing}');
+});

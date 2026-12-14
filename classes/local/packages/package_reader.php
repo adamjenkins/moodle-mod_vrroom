@@ -69,9 +69,9 @@ final class package_reader {
     /** @var string[] Folders a package may have. */
     public const FOLDERS = ['models', 'media', 'lang'];
 
-    /** @var string[] Files at the root a package may have, besides its room files. */
+    /** @var string[] Files at the root a package may have, besides its room files (composer.json: the room composer's). */
     public const ROOT_FILES = ['package.json', 'preview.jpg', 'preview.png', 'room.glb', 'walk.glb', 'floor.glb', 'FACTS.md',
-        'LICENSE', 'CREDITS.md'];
+        'LICENSE', 'CREDITS.md', 'composer.json'];
 
     /** @var array Allowed extensions => the kind of check. */
     public const TYPES = ['glb' => 'glb', 'jpg' => 'image', 'jpeg' => 'image', 'png' => 'image', 'webp' => 'image',

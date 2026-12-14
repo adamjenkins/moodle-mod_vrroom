@@ -1,0 +1,324 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace mod_vrroom\local\composer;
+
+use mod_vrroom\local\packages\package_reader;
+use mod_vrroom\local\packages\package_store;
+use mod_vrroom\local\scene\environment_registry;
+
+/**
+ * Saving a room made with the room composer as an ordinary room package of its activity (pkg<id>), and reading its
+ * composition back (dev-docs mavr/moodle-mod_vrroom DESIGN-room-composer.md, "Saving").
+ *
+ * The browser sends the composition and the model it drew (room.glb) with a preview; the server checks the composition,
+ * works out the walk floor itself (composer_walk) and writes walk.glb, builds package.json and lang/en.json, and runs
+ * the whole package through package_reader before keeping it. A resave replaces the package in place, so the scenes that
+ * use it keep their key.
+ *
+ * @package    mod_vrroom
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+final class composer_store {
+    /** @var string[] Walk problems that stop a save: nobody could stand at the start, or a named place is cut off. */
+    public const REFUSING = ['startblocked', 'placeunreached'];
+
+    /** @var string A new room's version. */
+    public const FIRST_VERSION = '1.0.0';
+
+    /**
+     * Check, build and keep a composed room.
+     *
+     * @param \cm_info|\stdClass $cm The activity's course module.
+     * @param \context_module $context Its context.
+     * @param int $packageid The package to replace (a resave), or 0 for a new room.
+     * @param string $compositionjson composer.json as the browser sent it.
+     * @param string $roomglb The room's model as the browser drew it (GLB bytes).
+     * @param string $preview A JPEG preview, or '' for none.
+     * @param int $userid Who saves it.
+     * @return array {packageid: int, key: string (pkg<id>/<room id>), problems: [{code, name}] (floor nobody can reach,
+     *     left out of the walk floor)}
+     * @throws \moodle_exception When the composition, its walk floor or the package is refused, or the package to
+     *     replace is not a composed room of this activity.
+     */
+    public static function save(
+        $cm,
+        \context_module $context,
+        int $packageid,
+        string $compositionjson,
+        string $roomglb,
+        string $preview,
+        int $userid
+    ): array {
+        global $DB;
+        $vrroomid = (int)$cm->instance;
+        if ((int)$context->instanceid !== (int)$cm->id) {
+            throw new \coding_exception('The context is not the activity\'s');
+        }
+        $existing = null;
+        if ($packageid > 0) {
+            // Only a composed room of this very activity may be replaced.
+            $existing = $DB->get_record('vrroom_packages', ['id' => $packageid, 'vrroomid' => $vrroomid]);
+            if (!$existing || !package_store::composed($existing)) {
+                throw new \moodle_exception('composernotfound', 'mod_vrroom');
+            }
+        }
+
+        [$doc, $errors] = composer_document::check($compositionjson);
+        if ($doc === null) {
+            throw new \moodle_exception('composerrefused', 'mod_vrroom', '', self::listed($errors));
+        }
+        if ($existing) {
+            // A resave keeps the room's id, so its key (pkg<id>/<room id>) stays the one the scenes use.
+            $doc['id'] = (string)$existing->packageid;
+        }
+        $catalogue = composer_document::catalogue();
+        // The walk grid is at most 1000 x 1000 cells (composer_document::MAX_EXTENT); give it room to be worked out.
+        raise_memory_limit(MEMORY_EXTRA);
+        $walk = composer_walk::walk($doc, $catalogue);
+        $refusing = [];
+        $problems = [];
+        foreach ($walk['problems'] as $problem) {
+            $code = is_array($problem) ? (string)($problem['code'] ?? '') : '';
+            $name = is_array($problem) && is_string($problem['name'] ?? null) ? $problem['name'] : '';
+            if (in_array($code, self::REFUSING, true)) {
+                $refusing[] = $code === 'startblocked'
+                    ? get_string('composerproblemstartblocked', 'mod_vrroom')
+                    : get_string('composerproblemplaceunreached', 'mod_vrroom', s($name));
+            } else if ($code !== '') {
+                $problems[] = ['code' => $code, 'name' => $name];
+            }
+        }
+        if ($refusing) {
+            throw new \moodle_exception('composerrefusedwalk', 'mod_vrroom', '', self::listed(array_unique($refusing)));
+        }
+
+        $work = make_request_directory();
+        $zip = $work . '/room.vrpack';
+        $version = $existing ? self::next_version((string)$existing->version) : self::FIRST_VERSION;
+        self::write_zip($zip, $doc, $catalogue, $version, $roomglb, (string)$walk['glb'], $preview);
+        $read = package_reader::read($zip, make_request_directory());
+        if (!$read['ok']) {
+            $lines = array_map(
+                fn($e) => s(trim($e['file'] . ($e['key'] !== '' ? " ({$e['key']})" : '') . ' ' . $e['message'])),
+                $read['errors']
+            );
+            throw new \moodle_exception('composerpackagebad', 'mod_vrroom', '', self::listed($lines));
+        }
+
+        if ($existing) {
+            package_store::replace((int)$existing->id, $read, $zip, $userid, $context);
+            $id = (int)$existing->id;
+        } else {
+            $transaction = $DB->start_delegated_transaction();
+            $id = package_store::keep_checked($read, $zip, $vrroomid, $userid, $context);
+            $manifest = json_decode((string)$DB->get_field('vrroom_packages', 'manifest', ['id' => $id]), true) ?: [];
+            $manifest['composer'] = true;
+            $DB->set_field(
+                'vrroom_packages',
+                'manifest',
+                json_encode($manifest, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+                ['id' => $id]
+            );
+            $transaction->allow_commit();
+            environment_registry::reset_caches();
+        }
+        return [
+            'packageid' => $id,
+            'key' => environment_registry::PACKAGE_PREFIX . $id . '/' . $doc['id'],
+            'problems' => $problems,
+        ];
+    }
+
+    /**
+     * Write the package: package.json, lang/en.json, composer.json, room.glb, walk.glb, preview.jpg (when there is one)
+     * and LICENSE (when the composition states a licence).
+     *
+     * @param string $zip Where to write it.
+     * @param array $doc The checked composition.
+     * @param array $catalogue The catalogue.
+     * @param string $version The package's version.
+     * @param string $roomglb The room's model.
+     * @param string $walkglb The walk floor's model.
+     * @param string $preview The preview JPEG, or ''.
+     */
+    private static function write_zip(
+        string $zip,
+        array $doc,
+        array $catalogue,
+        string $version,
+        string $roomglb,
+        string $walkglb,
+        string $preview
+    ): void {
+        $package = [
+            'schema' => package_reader::SCHEMA,
+            'kind' => 'room',
+            'id' => $doc['id'],
+            'version' => $version,
+            'title' => 'title',
+            'summary' => 'summary',
+        ];
+        if (isset($doc['licence'])) {
+            $package['licence'] = $doc['licence'];
+        }
+        $package['room'] = composer_document::room($doc, $catalogue);
+        // The package's own texts are English (lang/en.json), whatever the language of the person saving it.
+        $texts = [
+            'title' => $doc['title'],
+            'summary' => get_string_manager()->get_string('composersummary', 'mod_vrroom', $doc['title'], 'en'),
+        ];
+        foreach ($package['room']['levels'] ?? [] as $i => $level) {
+            $texts[$level['name']] = $doc['levels'][$i]['name'];
+        }
+        $flags = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION | JSON_PRETTY_PRINT;
+        $archive = new \ZipArchive();
+        if ($archive->open($zip, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) !== true) {
+            throw new \moodle_exception('composersavefailed', 'mod_vrroom');
+        }
+        $archive->addFromString('package.json', json_encode($package, $flags));
+        $archive->addFromString('lang/en.json', json_encode($texts, $flags));
+        $archive->addFromString('composer.json', json_encode($doc, $flags));
+        $archive->addFromString('room.glb', $roomglb);
+        $archive->addFromString('walk.glb', $walkglb);
+        if ($preview !== '') {
+            $archive->addFromString('preview.jpg', $preview);
+        }
+        if (isset($doc['licence'])) {
+            $archive->addFromString('LICENSE', $doc['licence'] . "\n");
+        }
+        if (!$archive->close()) {
+            throw new \moodle_exception('composersavefailed', 'mod_vrroom');
+        }
+    }
+
+    /**
+     * The composition of a composed room of an activity, as it was saved (composer.json in its package).
+     *
+     * @param int $packageid The package.
+     * @param int $vrroomid The activity it must belong to.
+     * @return string|null composer.json, or null when the package is not a composed room of that activity
+     */
+    public static function composition(int $packageid, int $vrroomid): ?string {
+        global $DB;
+        $row = $DB->get_record('vrroom_packages', ['id' => $packageid, 'vrroomid' => $vrroomid]);
+        if ($vrroomid <= 0 || !$row || !package_store::composed($row)) {
+            return null;
+        }
+        $file = package_store::file($row, 'composer.json');
+        return $file ? $file->get_content() : null;
+    }
+
+    /**
+     * The composed rooms of an activity, newest first.
+     *
+     * @param int $vrroomid The activity.
+     * @return \stdClass[] {id, packageid (the room's id), title, key (pkg<id>/<room id>), timecreated}
+     */
+    public static function list(int $vrroomid): array {
+        global $DB;
+        $rooms = [];
+        $rows = $DB->get_records(
+            'vrroom_packages',
+            ['vrroomid' => $vrroomid, 'kind' => 'room'],
+            'timecreated DESC, id DESC',
+            'id, packageid, title, manifest, timecreated'
+        );
+        foreach ($rows as $row) {
+            if (!package_store::composed($row)) {
+                continue;
+            }
+            $rooms[] = (object)[
+                'id' => (int)$row->id,
+                'packageid' => (string)$row->packageid,
+                'title' => (string)$row->title,
+                'key' => environment_registry::PACKAGE_PREFIX . $row->id . '/' . $row->packageid,
+                'timecreated' => (int)$row->timecreated,
+            ];
+        }
+        return $rooms;
+    }
+
+    /**
+     * Whether any of the activity's rooms (scenes) or its template's settings use a package (as package_store::remove_unused()
+     * reads them).
+     *
+     * @param int $packageid The package.
+     * @param int $vrroomid The activity.
+     * @return bool
+     */
+    public static function in_use(int $packageid, int $vrroomid): bool {
+        global $DB;
+        $pack = environment_registry::PACKAGE_PREFIX . $packageid;
+        $uses = fn($value): bool => is_string($value) && preg_match('/^' . preg_quote($pack, '/') . '(\/|$)/', $value) === 1;
+        foreach ($DB->get_records('vrroom_scenes', ['vrroomid' => $vrroomid], '', 'id, scenejson') as $row) {
+            $scene = json_decode((string)$row->scenejson, true);
+            $env = is_array($scene) && is_array($scene['environment'] ?? null) ? $scene['environment'] : [];
+            if (($env['type'] ?? null) === 'pack' && $uses($env['pack'] ?? null)) {
+                return true;
+            }
+        }
+        $config = json_decode((string)$DB->get_field('vrroom', 'templateconfig', ['id' => $vrroomid]), true);
+        return is_array($config) && $uses($config['environment'] ?? null);
+    }
+
+    /**
+     * Delete a composed room of an activity, which none of its rooms uses.
+     *
+     * @param int $packageid The package.
+     * @param int $vrroomid The activity it must belong to.
+     * @throws \moodle_exception composernotfound (not a composed room of this activity) or composerinuse
+     */
+    public static function delete(int $packageid, int $vrroomid): void {
+        global $DB;
+        $row = $DB->get_record('vrroom_packages', ['id' => $packageid, 'vrroomid' => $vrroomid]);
+        if ($vrroomid <= 0 || !$row || !package_store::composed($row)) {
+            throw new \moodle_exception('composernotfound', 'mod_vrroom');
+        }
+        if (self::in_use($packageid, $vrroomid)) {
+            throw new \moodle_exception('composerinuse', 'mod_vrroom', '', format_string($row->title));
+        }
+        package_store::delete($packageid);
+    }
+
+    /**
+     * The version after another: its last number one up (1.0.0 → 1.0.1).
+     *
+     * @param string $version x.y.z
+     * @return string
+     */
+    public static function next_version(string $version): string {
+        if (preg_match('/^(\d{1,4})\.(\d{1,4})\.(\d{1,4})$/', $version, $m) !== 1) {
+            return self::FIRST_VERSION;
+        }
+        $z = (int)$m[3] + 1;
+        if ($z > 9999) {
+            return ((int)$m[1]) . '.' . ((int)$m[2] + 1) . '.0';
+        }
+        return "{$m[1]}.{$m[2]}.{$z}";
+    }
+
+    /**
+     * Reasons as one line for a message: "a; b; c".
+     *
+     * @param string[] $reasons The reasons (already escaped where they hold the maker's words).
+     * @return string
+     */
+    private static function listed(array $reasons): string {
+        return implode('; ', array_values($reasons));
+    }
+}

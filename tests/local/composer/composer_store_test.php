@@ -1,0 +1,345 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace mod_vrroom\local\composer;
+
+use mod_vrroom\local\packages\package_reader;
+use mod_vrroom\local\packages\package_store;
+use mod_vrroom\local\scene\environment_registry;
+
+/**
+ * Tests of saving a composed room as a room package of its activity, resaving it in place and reading it back.
+ *
+ * @package    mod_vrroom
+ * @category   test
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+#[\PHPUnit\Framework\Attributes\CoversClass(composer_store::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(package_store::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(package_reader::class)]
+final class composer_store_test extends \advanced_testcase {
+    /**
+     * A small shop: an 8 x 6 m floor with a counter and a chair, a start, a spot and a seat.
+     *
+     * @return array The composition.
+     */
+    private static function shop(): array {
+        return [
+            'schema' => 'vrroom-composer/1',
+            'id' => 'my-shop',
+            'title' => 'My shop',
+            'parts' => [
+                ['type' => 'floor', 'level' => 0, 'x' => 0, 'z' => 0, 'w' => 8, 'd' => 6, 'rot' => 0],
+                ['type' => 'counter', 'level' => 0, 'x' => 0, 'z' => -1.5, 'w' => 2, 'rot' => 0],
+                ['type' => 'chair', 'level' => 0, 'x' => 3, 'z' => 2, 'rot' => 180],
+            ],
+            'places' => [
+                ['kind' => 'start', 'name' => 'start', 'position' => [0, 0, 1.5], 'yaw' => 180],
+                ['kind' => 'spot', 'name' => 'till', 'position' => [2.5, 0, 0], 'yaw' => 0],
+                ['kind' => 'seat', 'name' => 'chair_1', 'position' => [3, 0.45, 2], 'yaw' => 180],
+            ],
+        ];
+    }
+
+    /**
+     * A tiny room model: one triangle, as the server writes a walk floor.
+     *
+     * @return string GLB bytes
+     */
+    private static function glb(): string {
+        return composer_walk::glb(['positions' => [0, 0, 0, 1, 0, 0, 0, 0, 1], 'indices' => [0, 1, 2]]);
+    }
+
+    /**
+     * A 64 x 36 JPEG preview.
+     *
+     * @return string JPEG bytes
+     */
+    private static function jpeg(): string {
+        $image = imagecreatetruecolor(64, 36);
+        ob_start();
+        imagejpeg($image);
+        return (string)ob_get_clean();
+    }
+
+    /**
+     * A course with a VR room activity and an editing teacher, who is the current user.
+     *
+     * @return \stdClass {module, cm, context, teacher}
+     */
+    private function setup_activity(): \stdClass {
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course(['summary' => '']);
+        $module = $generator->create_module('vrroom', ['course' => $course->id]);
+        $teacher = $generator->create_and_enrol($course, 'editingteacher');
+        $this->setUser($teacher);
+        [, $cm] = get_course_and_cm_from_cmid($module->cmid, 'vrroom');
+        return (object)[
+            'module' => $module,
+            'cm' => $cm,
+            'context' => \context_module::instance($module->cmid),
+            'teacher' => $teacher,
+        ];
+    }
+
+    /**
+     * Save a composition as the fixture's teacher.
+     *
+     * @param \stdClass $fx The fixture (setup_activity()).
+     * @param array $doc The composition.
+     * @param int $packageid The package to replace, or 0.
+     * @param string $preview The preview, or ''.
+     * @return array composer_store::save()'s result
+     */
+    private function save(\stdClass $fx, array $doc, int $packageid = 0, string $preview = ''): array {
+        return composer_store::save(
+            $fx->cm,
+            $fx->context,
+            $packageid,
+            json_encode($doc),
+            self::glb(),
+            $preview,
+            (int)$fx->teacher->id
+        );
+    }
+
+    /**
+     * A new room becomes a package of the activity, marked as composed, offered to that activity only, and its
+     * composition reads back.
+     */
+    public function test_save_new_room(): void {
+        global $DB;
+        $fx = $this->setup_activity();
+        $result = $this->save($fx, self::shop(), 0, self::jpeg());
+        $id = $result['packageid'];
+        $this->assertGreaterThan(0, $id);
+        $this->assertSame(environment_registry::PACKAGE_PREFIX . $id . '/my-shop', $result['key']);
+        $this->assertSame([], $result['problems']);
+
+        $row = $DB->get_record('vrroom_packages', ['id' => $id], '*', MUST_EXIST);
+        $this->assertSame((int)$fx->module->id, (int)$row->vrroomid);
+        $this->assertSame('room', $row->kind);
+        $this->assertSame('My shop', $row->title);
+        $this->assertSame('1.0.0', $row->version);
+        $manifest = json_decode($row->manifest, true);
+        $this->assertTrue($manifest['composer']);
+        $this->assertTrue(package_store::composed($row));
+        $this->assertSame('My shop: a room made with the room composer.', $manifest['texts']['en']['summary']);
+        $this->assertArrayNotHasKey('licence', $manifest['package']);
+        $this->assertSame('preview.jpg', $manifest['preview']);
+        foreach (['room.glb', 'walk.glb', 'composer.json', 'preview.jpg', 'lang/en.json'] as $path) {
+            $this->assertNotNull(package_store::file($row, $path), $path);
+        }
+
+        // The registry offers it to this activity, and not to another.
+        $this->assertNotNull(environment_registry::get($result['key']));
+        $other = $this->getDataGenerator()->create_module('vrroom', ['course' => $fx->module->course]);
+        $pack = environment_registry::PACKAGE_PREFIX . $id;
+        $this->assertTrue(environment_registry::pack_owned($pack, (int)$fx->module->id));
+        $this->assertFalse(environment_registry::pack_owned($pack, (int)$other->id));
+
+        $composition = json_decode((string)composer_store::composition($id, (int)$fx->module->id), true);
+        $this->assertSame('my-shop', $composition['id']);
+        $this->assertSame('vrroom-composer/1', $composition['schema']);
+        $this->assertNull(composer_store::composition($id, (int)$other->id));
+        $list = composer_store::list((int)$fx->module->id);
+        $this->assertCount(1, $list);
+        $this->assertSame($id, $list[0]->id);
+        $this->assertSame($result['key'], $list[0]->key);
+        $this->assertSame([], composer_store::list((int)$other->id));
+    }
+
+    /**
+     * A resave replaces the package in place: the same row and key, a new SHA-256, version and title, one row.
+     */
+    public function test_resave_in_place(): void {
+        global $DB;
+        $fx = $this->setup_activity();
+        $first = $this->save($fx, self::shop());
+        $before = $DB->get_record('vrroom_packages', ['id' => $first['packageid']], '*', MUST_EXIST);
+
+        $changed = self::shop();
+        $changed['title'] = 'My corner shop';
+        // A changed id is not taken on a resave: the room keeps its key.
+        $changed['id'] = 'another-id';
+        $second = $this->save($fx, $changed, $first['packageid']);
+        $this->assertSame($first['packageid'], $second['packageid']);
+        $this->assertSame($first['key'], $second['key']);
+
+        $after = $DB->get_record('vrroom_packages', ['id' => $first['packageid']], '*', MUST_EXIST);
+        $this->assertNotSame($before->sha256, $after->sha256);
+        $this->assertSame('1.0.1', $after->version);
+        $this->assertSame('My corner shop', $after->title);
+        $this->assertTrue(package_store::composed($after));
+        $this->assertSame(1, $DB->count_records('vrroom_packages', ['vrroomid' => $fx->module->id]));
+        $composition = json_decode((string)composer_store::composition($first['packageid'], (int)$fx->module->id), true);
+        $this->assertSame('My corner shop', $composition['title']);
+        $this->assertSame('my-shop', $composition['id']);
+        // The old files are gone: one package file, of the new version.
+        $original = package_store::original($after);
+        $this->assertSame('my-shop-1.0.1.vrpack', $original->get_filename());
+        $this->assertSame($after->sha256, hash('sha256', $original->get_content()));
+    }
+
+    /**
+     * A start inside a counter is refused, and nothing is kept.
+     */
+    public function test_start_in_counter_refused(): void {
+        global $DB;
+        $fx = $this->setup_activity();
+        $doc = self::shop();
+        $doc['places'][0]['position'] = [0, 0, -1.5];
+        try {
+            $this->save($fx, $doc);
+            $this->fail('A blocked start must be refused');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('composerrefusedwalk', $e->errorcode);
+        }
+        $this->assertSame(0, $DB->count_records('vrroom_packages', ['vrroomid' => $fx->module->id]));
+    }
+
+    /**
+     * Floor nobody can reach from the start is only reported: the room is saved.
+     */
+    public function test_unreached_floor_reported(): void {
+        $fx = $this->setup_activity();
+        $doc = self::shop();
+        $doc['parts'][] = ['type' => 'floor', 'level' => 0, 'x' => 10, 'z' => 0, 'w' => 2, 'd' => 2, 'rot' => 0];
+        $result = $this->save($fx, $doc);
+        $this->assertGreaterThan(0, $result['packageid']);
+        $this->assertContains('unreached', array_column($result['problems'], 'code'));
+    }
+
+    /**
+     * A bad composition is refused before anything is built.
+     */
+    public function test_bad_composition_refused(): void {
+        $fx = $this->setup_activity();
+        $doc = self::shop();
+        $doc['places'][] = ['kind' => 'start', 'name' => 'second', 'position' => [1, 0, 1]];
+        $this->expectException(\moodle_exception::class);
+        $this->expectExceptionMessage(get_string('composeronestart', 'mod_vrroom'));
+        $this->save($fx, $doc);
+    }
+
+    /**
+     * Only a composed room of the same activity can be replaced: not another activity's, not an uploaded package.
+     */
+    public function test_replace_only_own_composed_room(): void {
+        global $DB;
+        $fx = $this->setup_activity();
+        $generator = $this->getDataGenerator();
+        $othercourse = $generator->create_course(['summary' => '']);
+        $othermodule = $generator->create_module('vrroom', ['course' => $othercourse->id]);
+        [, $othercm] = get_course_and_cm_from_cmid($othermodule->cmid, 'vrroom');
+        $theirs = composer_store::save(
+            $othercm,
+            \context_module::instance($othermodule->cmid),
+            0,
+            json_encode(self::shop()),
+            self::glb(),
+            '',
+            (int)$fx->teacher->id
+        );
+        try {
+            $this->save($fx, self::shop(), $theirs['packageid']);
+            $this->fail('Another activity\'s room must not be replaced');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('composernotfound', $e->errorcode);
+        }
+
+        // A package of this activity that the composer did not make.
+        $own = $this->save($fx, self::shop());
+        $manifest = json_decode($DB->get_field('vrroom_packages', 'manifest', ['id' => $own['packageid']]), true);
+        unset($manifest['composer']);
+        $DB->set_field('vrroom_packages', 'manifest', json_encode($manifest), ['id' => $own['packageid']]);
+        try {
+            $this->save($fx, self::shop(), $own['packageid']);
+            $this->fail('An uploaded package must not be replaced by the composer');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('composernotfound', $e->errorcode);
+        }
+    }
+
+    /**
+     * Removing an activity's unused packages keeps a composed room no scene uses, and still removes other unused ones.
+     */
+    public function test_remove_unused_keeps_composed_rooms(): void {
+        global $DB;
+        $fx = $this->setup_activity();
+        $composed = $this->save($fx, self::shop())['packageid'];
+        $plain = $this->save($fx, ['id' => 'plain-room'] + self::shop())['packageid'];
+        $manifest = json_decode($DB->get_field('vrroom_packages', 'manifest', ['id' => $plain]), true);
+        unset($manifest['composer']);
+        $DB->set_field('vrroom_packages', 'manifest', json_encode($manifest), ['id' => $plain]);
+
+        $this->assertSame(1, package_store::remove_unused((int)$fx->module->id));
+        $this->assertTrue($DB->record_exists('vrroom_packages', ['id' => $composed]));
+        $this->assertFalse($DB->record_exists('vrroom_packages', ['id' => $plain]));
+    }
+
+    /**
+     * A composed room is deleted only when it is the activity's own and none of its rooms uses it.
+     */
+    public function test_delete_composed_room(): void {
+        global $DB;
+        $fx = $this->setup_activity();
+        $used = $this->save($fx, self::shop())['packageid'];
+        $spare = $this->save($fx, ['id' => 'spare-room'] + self::shop())['packageid'];
+        $config = json_encode(['environment' => environment_registry::PACKAGE_PREFIX . $used . '/my-shop']);
+        $DB->set_field('vrroom', 'templateconfig', $config, ['id' => $fx->module->id]);
+
+        $this->assertTrue(composer_store::in_use($used, (int)$fx->module->id));
+        $this->assertFalse(composer_store::in_use($spare, (int)$fx->module->id));
+        try {
+            composer_store::delete($used, (int)$fx->module->id);
+            $this->fail('A room in use was deleted');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('composerinuse', $e->errorcode);
+        }
+        // Another activity cannot delete it, even by its id.
+        $other = $this->getDataGenerator()->create_module('vrroom', ['course' => $fx->cm->course]);
+        try {
+            composer_store::delete($spare, (int)$other->id);
+            $this->fail('Another activity deleted the room');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('composernotfound', $e->errorcode);
+        }
+        composer_store::delete($spare, (int)$fx->module->id);
+        $this->assertFalse($DB->record_exists('vrroom_packages', ['id' => $spare]));
+        $this->assertTrue($DB->record_exists('vrroom_packages', ['id' => $used]));
+    }
+
+    /**
+     * The package reader allows composer.json at a package's root and checks it as JSON like any other file.
+     */
+    public function test_reader_allows_composer_json(): void {
+        $this->resetAfterTest();
+        $dir = make_request_directory();
+        $zip = $dir . '/bad.vrpack';
+        $archive = new \ZipArchive();
+        $archive->open($zip, \ZipArchive::CREATE);
+        $archive->addFromString('composer.json', '{not json');
+        $archive->addFromString('package.json', '{}');
+        $archive->close();
+        $read = package_reader::read($zip, make_request_directory());
+        $this->assertFalse($read['ok']);
+        $this->assertSame(['composer.json'], array_values(array_unique(array_column($read['errors'], 'file'))));
+        $this->assertStringContainsString('not valid JSON', $read['errors'][0]['message']);
+    }
+}

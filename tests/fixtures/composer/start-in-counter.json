@@ -1,0 +1,17 @@
+{
+    "why": "A 6 x 4 m floor centred on the origin (9600 cells). A counter at the origin turned 90 degrees: its 2 x 0.6 m plan becomes x -0.3..0.3, z -1..1. A cell is blocked when dx^2 + dz^2 <= 0.09 (dx, dz its distance outside the box). Columns with dx 0: |x| 0.025-0.275, 12; columns with dx 0.025-0.275: 12. Rows with dz 0: |z| 0.025-0.975, 40; rows with dz 0.025-0.275: 12. Blocked: 12 x (40 + 12) = 624, plus 12 x 40 = 480, plus the four rounded corners: with dx = 0.025a, dz = 0.025b (a, b odd, 1-11), a^2 + b^2 <= 144 holds for 6 + 6 + 5 + 5 + 4 + 2 = 28 pairs (none equals 144), 4 x 28 = 112. Blocked = 1216, free = 9600 - 1216 = 8384. The start is inside the counter: startblocked, nothing reached, and the start is an unreached place.",
+    "composition": {
+        "schema": "vrroom-composer/1", "id": "start-in-counter", "title": "Start in a counter", "grid": 0.5,
+        "base": {"kind": "kit"},
+        "levels": [{"name": "ground", "y": 0}],
+        "parts": [
+            {"type": "floor", "level": 0, "x": 0, "z": 0, "w": 6, "d": 4, "rot": 0},
+            {"type": "counter", "level": 0, "x": 0, "z": 0, "rot": 90}
+        ],
+        "places": [
+            {"kind": "start", "name": "start", "position": [0, 0, 0], "yaw": 0}
+        ]
+    },
+    "catalogue": "default",
+    "expect": {"freeCount": 8384, "reachedCount": 0, "problems": ["startblocked"], "placeProblems": ["start"]}
+}

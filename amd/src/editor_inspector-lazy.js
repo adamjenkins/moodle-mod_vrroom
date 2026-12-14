@@ -29,6 +29,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+import Config from 'core/config';
 import Templates from 'core/templates';
 import Notification from 'core/notification';
 import Pending from 'core/pending';
@@ -55,7 +56,7 @@ const STRINGKEYS = [
     'editorroleplacesresethint',
     'editoraddportal', 'editoraddgrabbable', 'editoraddmedia', 'editoraddprop', 'editorquestionunavailable',
     'editorenvironmentmissing', 'envpreviewmissing', 'envpreviewmodel', 'envpreviewnone',
-    'packagegroup', 'packageupload',
+    'packagegroup', 'packageupload', 'composermakeroom',
     'editorenvironmentpanorama', 'editorpanoramaupload', 'editorpanoramapreview', 'editornorthoffset',
     'editorplacementyaw', 'editorplacementpitch', 'editorplacementdistance', 'editorpicturealt', 'editorpicturealtlong',
     'editoraddexhibit', 'editorexhibitpackage',
@@ -426,6 +427,17 @@ const start = (container, model, context, str) => {
     // Id of the field to focus once the next drawing is done (focusField()).
     let pendingfocus = null;
 
+    /**
+     * The room composer's page for this activity (the editor root's data-cmid), or '' outside VR room's own editor.
+     *
+     * @returns {string}
+     */
+    const composerUrl = () => {
+        const root = container.closest('[data-region="vrroom-editor"][data-cmid]');
+        const cmid = root ? Number(root.dataset.cmid) : 0;
+        return cmid > 0 ? `${Config.wwwroot}/mod/vrroom/compose.php?id=${cmid}` : '';
+    };
+
     const kindlabels = {
         environment: str.editorenvironment, spawn: str.editoraddspawn, zone: str.editoraddzone, prop: str.editoraddprop,
         roleplace: str.editorroleplace,
@@ -731,6 +743,11 @@ const start = (container, model, context, str) => {
             }
             // A room from a room pack shows its credit, or that this site lacks it.
             const extra = {options: [], optgroups: optgroups, uploadkind: allowmodels ? 'model' : null};
+            // "Make a room": the activity's own editor opens the room composer (compose.php) for it.
+            if (features.packages && context.actions && context.actions.uploadPackage && composerUrl()) {
+                extra.actionname = 'composer';
+                extra.actionlabel = str.composermakeroom;
+            }
             if (envkey !== null) {
                 const entry = context.presets[envkey];
                 extra.hint = entry && !entry.missing && entry.creditlabel ? entry.creditlabel : str.editorenvironmentmissing;
@@ -1416,6 +1433,8 @@ const start = (container, model, context, str) => {
             context.actions.duplicateSelection();
         } else if (button.dataset.action === 'vrroom-insp-upload') {
             uploadFor(button);
+        } else if (button.dataset.action === 'vrroom-insp-action' && button.dataset.name === 'composer' && composerUrl()) {
+            window.location.href = composerUrl();
         } else if (button.dataset.action === 'vrroom-insp-action' && context.actions.inspectorAction) {
             context.actions.inspectorAction(button.dataset.name);
         }
