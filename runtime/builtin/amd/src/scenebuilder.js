@@ -147,34 +147,53 @@ export const ROOM_LABEL_SIZE = 0.3;
 const ROOM_LABEL_MIN = 0.05;
 const ROOM_LABEL_MAX = 3;
 
-/**
- * The least a room label shrinks to on screen, as the angle its height fills (rad, about 1.8 degrees): what "Check-in",
- * 0.45 m high, fills from the airport's arrival 14.5 m away, where its letters are 8 px high in a 1280 px wide view,
- * the smallest that still read (DESIGN-room-labels §8). Nearer than size / this, a label is exactly its size.
- */
-export const ROOM_LABEL_MIN_ANGLE = 0.0314;
-
-/** The most a room label grows to keep that angle: three times its own size. */
-export const ROOM_LABEL_MAX_GROWTH = 3;
-
-/**
- * A room label's height as drawn from a distance: its size while near, then growing with the distance so it never
- * fills less than ROOM_LABEL_MIN_ANGLE, up to ROOM_LABEL_MAX_GROWTH times its size.
- *
- * @param {number} size Its height in the room (m).
- * @param {number} distance From the viewer to the label, in the same units.
- * @returns {number} The height to draw it (m).
- */
-export const roomLabelHeight = (size, distance) => {
-    const far = Number.isFinite(distance) && distance > 0 ? distance * ROOM_LABEL_MIN_ANGLE : 0;
-    return far <= size ? size : Math.min(size * ROOM_LABEL_MAX_GROWTH, far);
-};
-
 /** A room label's picture: its height, the text's size, the margin either side and the widest it gets (px). */
 const ROOM_LABEL_PX = 128;
 const ROOM_LABEL_FONT = 72;
 const ROOM_LABEL_PAD = 40;
 const ROOM_LABEL_WIDEST = 2048;
+
+/**
+ * The least height (px) of a room label's lettering on screen, its capital letters, in a view ROOM_LABEL_VIEW_PX high
+ * (1280 x 720): seen from afar a label grows so its letters stay this high. 8 px (Check-in from the airport's arrival)
+ * was the limit of reading, not a target (overseer, 2026-12-15; DESIGN-room-labels §11).
+ */
+export const ROOM_LABEL_LEAST_CAP_PX = 14;
+export const ROOM_LABEL_VIEW_PX = 720;
+
+/** The capital height of the label's bold sans-serif as a share of its font size (DejaVu Sans Bold 0.73, Arial 0.72). */
+export const ROOM_LABEL_CAP_EM = 0.72;
+
+/** The most a room label grows to keep its letters that high: three times its own size. */
+export const ROOM_LABEL_MAX_GROWTH = 3;
+
+/**
+ * A room label's height as drawn from a distance: its size while near, then growing with the distance so its letters
+ * are never less than ROOM_LABEL_LEAST_CAP_PX high in a ROOM_LABEL_VIEW_PX high view of this camera, up to
+ * ROOM_LABEL_MAX_GROWTH times its size. Seen at height h from distance d, a camera whose vertical field of view is 2a
+ * shows it h / (2 d tan a) of the view high; its letters are capshare of that.
+ *
+ * @param {number} size Its height in the room (m).
+ * @param {number} distance From the viewer to the label, in the same units.
+ * @param {number} tanhalf tan of half the camera's vertical field of view (not a number: the label keeps its size).
+ * @param {number} capshare Its letters' capital height as a share of its height (roomLabelCapShare()).
+ * @returns {number} The height to draw it (m).
+ */
+export const roomLabelHeight = (size, distance, tanhalf, capshare) => {
+    if (!(distance > 0 && distance < Infinity && tanhalf > 0 && tanhalf < Infinity && capshare > 0)) {
+        return size;
+    }
+    const least = ROOM_LABEL_LEAST_CAP_PX * 2 * distance * tanhalf / (ROOM_LABEL_VIEW_PX * capshare);
+    return least <= size ? size : Math.min(size * ROOM_LABEL_MAX_GROWTH, least);
+};
+
+/**
+ * The capital height of a room label's letters as a share of the label's height, for the font size its text got.
+ *
+ * @param {number} fontsize The text's size on the label's picture (px; ROOM_LABEL_FONT, smaller for a long text).
+ * @returns {number} capital height / label height
+ */
+export const roomLabelCapShare = (fontsize) => ROOM_LABEL_CAP_EM * fontsize / ROOM_LABEL_PX;
 
 /**
  * The labels a room draws (scene.labels, DESIGN-room-labels §2): each with an id, some text, a position of three
@@ -849,16 +868,21 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
         const aspect = width / px;
         sprite.scale.set(label.size * aspect, label.size, 1);
         sprite.position.set(label.position[0], label.position[1], label.position[2]);
-        // Seen from afar it keeps a least size on screen (roomLabelHeight). The distance is measured in the room's own
-        // units (the label's parent), so a room drawn smaller in AR keeps the same rule; the new height is applied to
-        // this frame's matrix at once.
+        // Seen from afar its letters keep a least height on screen (roomLabelHeight). The camera's own vertical field of
+        // view is read from its projection (tan of half of it = 1 / element 5 of a perspective projection, which also
+        // holds a zoom and each eye's camera in a headset; an orthographic view leaves the label its size). The distance
+        // is measured in the room's own units (the label's parent), so a room drawn smaller in AR keeps the same rule;
+        // the new height is applied to this frame's matrix at once.
         const eye = new THREE.Vector3();
+        const capshare = roomLabelCapShare(fontsize);
         sprite.onBeforeRender = (renderer, scene, camera) => {
             camera.getWorldPosition(eye);
             if (sprite.parent) {
                 sprite.parent.worldToLocal(eye);
             }
-            const height = roomLabelHeight(label.size, eye.distanceTo(sprite.position));
+            const e = camera.projectionMatrix.elements;
+            const tanhalf = e[11] === -1 && e[5] > 0 ? 1 / e[5] : NaN;
+            const height = roomLabelHeight(label.size, eye.distanceTo(sprite.position), tanhalf, capshare);
             if (height !== sprite.scale.y) {
                 sprite.scale.set(height * aspect, height, 1);
                 // The renderer takes the model-view matrix from matrixWorld right after this call.

@@ -80,7 +80,8 @@ globalThis.document = {
 };
 
 const THREE = await import('../../runtime/builtin/amd/src/three-lazy.js');
-const {buildScene, roomLabelHeight, roomLabelsOf, ROOM_LABEL_MAX_GROWTH, ROOM_LABEL_MIN_ANGLE, ROOM_LABEL_SIZE} =
+const {buildScene, roomLabelCapShare, roomLabelHeight, roomLabelsOf, ROOM_LABEL_LEAST_CAP_PX, ROOM_LABEL_MAX_GROWTH,
+    ROOM_LABEL_SIZE, ROOM_LABEL_VIEW_PX} =
     await import('../../runtime/builtin/amd/src/scenebuilder.js');
 const {buildLabels, roomLabelLists} = await import('../../runtime/builtin/amd/src/listview.js');
 
@@ -258,50 +259,99 @@ test('in several rooms each room\'s labels are under its name; a room without la
     assert.equal(box.children[4].children[0].textContent, MARKUP);
 });
 
-test('a label nearer than the clamp distance is drawn exactly its size (inert); farther it keeps its least size', () => {
+// The capital letters' height on screen (px) of a sprite as this camera draws it into a view ROOM_LABEL_VIEW_PX high:
+// the sprite's top and bottom edges projected (three.js Vector3.project), times its letters' share of its height.
+const lettersPx = (THREE, camera, sprite, capshare) => {
+    const at = new THREE.Vector3();
+    sprite.getWorldPosition(at);
+    const scale = new THREE.Vector3();
+    sprite.getWorldScale(scale);
+    const top = at.clone().add(new THREE.Vector3(0, scale.y / 2, 0)).project(camera);
+    const bottom = at.clone().add(new THREE.Vector3(0, -scale.y / 2, 0)).project(camera);
+    return (top.y - bottom.y) / 2 * ROOM_LABEL_VIEW_PX * capshare;
+};
+
+test('a label keeps its size while its letters are big enough on screen (inert), then grows to keep them 14 px', () => {
     const size = 0.45;
-    const clamp = size / ROOM_LABEL_MIN_ANGLE;
-    // Inert: at every distance up to the clamp, the very same number as before.
-    for (const d of [0, 0.5, 3, 7.2, 14, clamp * 0.999, clamp]) {
-        assert.equal(roomLabelHeight(size, d), size, 'exactly its size at ' + d + ' m');
+    const capshare = roomLabelCapShare(72);
+    const tanhalf = Math.tan(30 * Math.PI / 180);
+    // Where its letters are exactly ROOM_LABEL_LEAST_CAP_PX high at its own size.
+    const clamp = size * ROOM_LABEL_VIEW_PX * capshare / (ROOM_LABEL_LEAST_CAP_PX * 2 * tanhalf);
+    for (const d of [0, 0.5, 3, 7.2, clamp * 0.999]) {
+        assert.equal(roomLabelHeight(size, d, tanhalf, capshare), size, 'exactly its size at ' + d + ' m');
     }
     for (const d of [NaN, -4, Infinity, undefined]) {
-        assert.equal(roomLabelHeight(size, d), size, 'a distance that is not one leaves it its size: ' + d);
+        assert.equal(roomLabelHeight(size, d, tanhalf, capshare), size, 'a distance that is not one leaves it its size: ' + d);
     }
-    // Farther, it fills the least angle: 22 m away it is 22 * angle high, more than its size.
-    assert.ok(Math.abs(roomLabelHeight(size, 22) - 22 * ROOM_LABEL_MIN_ANGLE) < 1e-12);
-    assert.ok(roomLabelHeight(size, 22) > size);
+    for (const t of [NaN, 0, -1, Infinity]) {
+        assert.equal(roomLabelHeight(size, 22, t, capshare), size, 'no perspective field of view: its size (' + t + ')');
+    }
+    // Farther, its letters are 14 px in a 720 px high view: height * capshare / (2 d tan) * 720 = 14.
+    const far = roomLabelHeight(size, 22, tanhalf, capshare);
+    assert.ok(far > size);
+    assert.ok(Math.abs(far * capshare / (2 * 22 * tanhalf) * ROOM_LABEL_VIEW_PX - ROOM_LABEL_LEAST_CAP_PX) < 1e-9);
+    // A wider view needs a bigger label for the same letters.
+    assert.ok(roomLabelHeight(size, 22, Math.tan(35 * Math.PI / 180), capshare) > far);
     // It never grows past three times its size.
-    assert.equal(roomLabelHeight(size, 1000), size * ROOM_LABEL_MAX_GROWTH);
+    assert.equal(roomLabelHeight(size, 1000, tanhalf, capshare), size * ROOM_LABEL_MAX_GROWTH);
 });
 
-test('drawn: the sprite keeps its size near the camera and grows far from it, in the room\'s own units', async() => {
-    const label = {id: 'gate', text: 'Gate 7', position: [0, 2, 0], size: 0.5};
+test('drawn: Gate 7 from 17.7 m has 14 px letters at 1280x720 in the editor (60°) and the room (70°); near, its size', async() => {
+    // The trial's spots (DESIGN-room-labels §9): gate7-far 17.7 m on the floor, eye 1.6 m, the label 3 m up.
+    const label = {id: 'gate', text: 'Gate 7', position: [0, 3, 0], size: 0.5};
     const handle = await buildScene(THREE, room({labels: [label]}), {editor: false});
     const sprite = handle.labels.get('gate').sprite;
     const aspect = sprite.scale.x / sprite.scale.y;
-    const camera = new THREE.PerspectiveCamera(60, 1.6, 0.1, 500);
-    const look = (z) => {
-        camera.position.set(0, 2, z);
+    const capshare = roomLabelCapShare(72);
+    const draw = (camera, z) => {
+        camera.position.set(0, 1.6, z);
+        camera.lookAt(0, 3, 0);
         camera.updateMatrixWorld(true);
         sprite.onBeforeRender(null, null, camera);
+        return lettersPx(THREE, camera, sprite, capshare);
     };
-    look(8);
-    assert.equal(sprite.scale.y, 0.5, 'near: exactly its size, as before');
-    look(30);
-    assert.ok(Math.abs(sprite.scale.y - 30 * ROOM_LABEL_MIN_ANGLE) < 1e-9, 'far: it grows with the distance');
-    assert.ok(Math.abs(sprite.scale.x / sprite.scale.y - aspect) < 1e-9, 'its proportions are kept');
-    const world = new THREE.Vector3();
-    sprite.getWorldScale(world);
-    assert.ok(Math.abs(world.y - sprite.scale.y) < 1e-9, 'this frame\'s matrix already has the new height');
-    look(8);
-    assert.equal(sprite.scale.y, 0.5, 'back near: its size again');
-    // A room drawn at a tenth of its size (AR): the camera 3 m away in the world is 30 room metres away.
+    for (const fov of [60, 70]) {
+        const camera = new THREE.PerspectiveCamera(fov, 1280 / 720, 0.05, 500);
+        const px = draw(camera, 17.7);
+        assert.ok(px >= ROOM_LABEL_LEAST_CAP_PX - 0.1 && px < ROOM_LABEL_LEAST_CAP_PX + 0.5,
+            `${fov}°: its letters are ${px.toFixed(2)} px at 17.7 m`);
+        assert.ok(Math.abs(sprite.scale.x / sprite.scale.y - aspect) < 1e-9, 'its proportions are kept');
+        const world = new THREE.Vector3();
+        sprite.getWorldScale(world);
+        assert.ok(Math.abs(world.y - sprite.scale.y) < 1e-9, 'this frame\'s matrix already has the new height');
+        draw(camera, 6);
+        assert.equal(sprite.scale.y, 0.5, `${fov}°: near (6 m), exactly its size again`);
+    }
+    // The 3x cap: very far, three times its size.
+    draw(new THREE.PerspectiveCamera(60, 1280 / 720, 0.05, 5000), 400);
+    assert.equal(sprite.scale.y, 1.5);
+    // Zoomed in (a narrower view), the letters are already big enough: no growth.
+    const zoomed = new THREE.PerspectiveCamera(10, 1280 / 720, 0.05, 500);
+    draw(zoomed, 17.7);
+    assert.equal(sprite.scale.y, 0.5, 'a 10° view needs no growth at 17.7 m');
+    // An orthographic view (the editor's plan): its size.
+    const plan = new THREE.OrthographicCamera(-20, 20, 12, -12, 0.1, 500);
+    draw(plan, 17.7);
+    assert.equal(sprite.scale.y, 0.5, 'orthographic: its size');
+    // A room drawn at a tenth of its size (AR): the same letters as the full room seen from 10 times as far.
+    const camera = new THREE.PerspectiveCamera(60, 1280 / 720, 0.01, 500);
+    draw(camera, 17.7);
+    const full = sprite.scale.y;
     handle.root.scale.set(0.1, 0.1, 0.1);
     handle.root.updateMatrixWorld(true);
-    camera.position.set(0, 0.2, 3);
+    camera.position.set(0, 0.16, 1.77);
+    camera.lookAt(0, 0.3, 0);
     camera.updateMatrixWorld(true);
     sprite.onBeforeRender(null, null, camera);
-    assert.ok(Math.abs(sprite.scale.y - 30 * ROOM_LABEL_MIN_ANGLE) < 1e-6, 'measured in the room\'s units');
+    assert.ok(Math.abs(sprite.scale.y - full) < 1e-6, 'measured in the room\'s units');
     handle.dispose();
+});
+
+test('a long text with a smaller font grows more, so its smaller letters still reach 14 px', () => {
+    const tanhalf = Math.tan(30 * Math.PI / 180);
+    // 10 m away, both grown and under the 3x cap: half the font, twice the height.
+    const big = roomLabelHeight(0.5, 10, tanhalf, roomLabelCapShare(72));
+    const small = roomLabelHeight(0.5, 10, tanhalf, roomLabelCapShare(36));
+    assert.ok(big > 0.5 && small < 1.5);
+    assert.ok(Math.abs(small - 2 * big) < 1e-9);
 });
