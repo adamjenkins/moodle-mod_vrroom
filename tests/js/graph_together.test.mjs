@@ -64,3 +64,10 @@ test('a student who can do group tasks alone completes it with their own part, i
     assert.equal(evaluate(table(), [rod(10)], {now: 20, groupalone: true}).objectives.both.status, 'completed');
     assert.equal(evaluate(table(), [rod(10)], {now: 20}).objectives.both.status, 'available');
 });
+
+test('a take is a use: a helper\'s take and a lift after the first touch count, as on the server', () => {
+    const rules = [{id: 'lift', on: {on: 'together', objects: ['log']}, once: false,
+        actions: [{do: 'meter_add', meter: 'cheer', amount: 10}]}];
+    const took = (t) => ({verb: 'took', type: 'object', id: 'log', scene: 's', fraction: null, t, related: 'log#2'});
+    assert.equal(evaluate(table(rules), [took(10)], {now: 20, groupalone: true}).meters.cheer, 10);
+});

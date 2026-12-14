@@ -195,4 +195,23 @@ final class evaluator_together_test extends \basic_testcase {
         $this->assertSame(evaluator::OBJECTIVE_COMPLETED, $status([$took(11, 'a2')]), 'two pairs of hands');
         $this->assertSame(evaluator::OBJECTIVE_COMPLETED, $status([], ['groupalone' => true]), 'can do group tasks alone');
     }
+
+    /**
+     * Lifting a log together (walk 2026-12-15): each takes a piece of it, and a take is a use. The browser records an
+     * interacted only at a person's first touch of a thing, and a helper's take only as took, so a group lift after the
+     * first one, or with a helper, would otherwise never count.
+     */
+    public function test_a_take_is_a_use(): void {
+        $rules = [
+            ['id' => 'lift', 'on' => ['on' => 'together', 'objects' => ['log']], 'once' => false,
+                'actions' => [['do' => 'meter_add', 'meter' => 'cheer', 'amount' => 10]]],
+        ];
+        $took = fn(float $t, ?string $by = null) => ['verb' => 'took', 'type' => 'object', 'id' => 'log', 'scene' => 's',
+            'fraction' => null, 't' => $t, 'related' => 'log#2'] + ($by === null ? [] : ['by' => $by]);
+        $lift = self::room([$took(10)], [$took(12, 'a2')], $rules);
+        $this->assertSame(10.0, $lift->meters['cheer'], 'the helper\'s take counts');
+        // Both touched the log long before (their interacted); the lift itself is two takes.
+        $again = self::room([self::use('log', 1), $took(30)], [self::use('log', 2, 'a2'), $took(31, 'a2')], $rules);
+        $this->assertSame(20.0, $again->meters['cheer'], 'the first touch and the later lift, each a group');
+    }
 }

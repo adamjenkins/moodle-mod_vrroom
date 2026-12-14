@@ -1038,7 +1038,7 @@ class Session {
         const nodes = (Array.isArray(this.graph.objectives) ? this.graph.objectives : [])
             .concat((Array.isArray(this.graph.rules) ? this.graph.rules : []).map((rule) => rule && rule.on))
             .filter((node) => node && (node.type === 'together' || node.on === 'together'));
-        const within = nodes.filter((node) => (event.verb === 'interacted' && event.type === 'object'
+        const within = nodes.filter((node) => ((event.verb === 'interacted' || event.verb === 'took') && event.type === 'object'
                 && Array.isArray(node.objects) && node.objects.includes(event.id))
             || (event.verb === 'carried' && event.type === 'zone' && Array.isArray(node.zones) && node.zones.includes(event.id)))
             .map((node) => (Number.isFinite(node.within) ? node.within : 2));

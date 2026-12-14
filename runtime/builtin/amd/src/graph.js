@@ -306,7 +306,8 @@ const togetherMatch = (def, event) => {
     if (!def) {
         return false;
     }
-    if (event.verb === 'interacted' && event.type === 'object') {
+    // A take is a use too: a helper's take, and every take after the first touch, come only as took.
+    if ((event.verb === 'interacted' || event.verb === 'took') && event.type === 'object') {
         return def.objects.includes(event.id);
     }
     return event.verb === 'carried' && event.type === 'zone' && def.zones.includes(event.id);

@@ -1337,14 +1337,15 @@ final class evaluator {
     }
 
     /**
-     * Whether an event is a part in a together: interacted on one of its objects, or carried into one of its zones.
+     * Whether an event is a part in a together: one of its objects used (interacted, or a piece of it taken: a helper's
+     * take and every take after the first touch come only as took), or carried into one of its zones.
      *
      * @param array $def together_def()
      * @param array $event normalised event
      * @return bool
      */
     private static function together_match(array $def, array $event): bool {
-        if ($event['verb'] === 'interacted' && $event['type'] === 'object') {
+        if (($event['verb'] === 'interacted' || $event['verb'] === 'took') && $event['type'] === 'object') {
             return in_array($event['id'], $def['objects'], true);
         }
         return $event['verb'] === 'carried' && $event['type'] === 'zone' && in_array($event['id'], $def['zones'], true);
