@@ -61,6 +61,8 @@ final class evaluation_result {
      *     ids of the room meters this attempt contributed to while present, 'room' => room meter id => the room's value
      *     while a session is open]; null without the option
      * @param string[] $items ids of the items the student holds, sorted ascending (byte order; DESIGN-carry-and-show)
+     * @param string|null $weather the weather the rules set last (clear, rain, snow, autumn), null while none has: the
+     *     activity's own weather holds
      */
     public function __construct(
         /** @var string[] status of each input event, in input order */
@@ -99,6 +101,8 @@ final class evaluation_result {
         public readonly array $items = [],
         /** @var array|null roles held at the end and the tasks not the student's (held, notyours, sorted); null without roles */
         public readonly ?array $roles = null,
+        /** @var string|null the weather the rules set last, null while none has */
+        public readonly ?string $weather = null,
     ) {
     }
 
@@ -133,6 +137,10 @@ final class evaluation_result {
         // Only when the graph has roles, likewise.
         if ($this->roles !== null) {
             $array['roles'] = $this->roles;
+        }
+        // Only once a rule has set the weather, so a result without one keeps today's shape exactly.
+        if ($this->weather !== null) {
+            $array['weather'] = $this->weather;
         }
         return $array;
     }

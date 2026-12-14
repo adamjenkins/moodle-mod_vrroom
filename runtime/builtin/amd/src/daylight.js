@@ -295,8 +295,11 @@ export const blendLooks = (a, b, k) => {
  */
 export const createDaylight = (THREE, options) => {
     // A weather in a room without times of day is laid over the room's own look: one mood, "day", is the room as it is.
+    // options.weathers: the weathers the room's rules may turn to (setWeather()); none: today's room exactly.
     const weather = options.weather || null;
-    const moods = moodsOf(options.environment) || (weather
+    const possible = (Array.isArray(options.weathers) ? options.weathers : []).filter(Boolean)
+        .concat(weather ? [weather] : []);
+    const moods = moodsOf(options.environment) || (possible.length
         ? moodsOf(Object.assign({}, options.environment, {moods: [{name: 'day'}]})) : null);
     if (!moods) {
         return null;
@@ -312,11 +315,16 @@ export const createDaylight = (THREE, options) => {
     const tinted = new Map();
     const glowing = new Map();
     const tintnames = new Set(moods.list.flatMap((m) => Object.keys(m.look.tint))
-        .concat(weather ? Object.keys(weather.tint) : []));
+        .concat(possible.flatMap((w) => Object.keys(w.tint))));
     const glownames = new Set(moods.list.flatMap((m) => Object.keys(m.look.glow)));
-    // Materials the weather washes (snow on the grass, autumn on the leaves): set once, the weather stays all visit.
+    // Materials a weather washes (snow on the grass, autumn on the leaves), every weather this visit may show: hooked
+    // once, washed by the weather of the moment (a mix of 0 is the material as it is).
     const washed = new Map();
-    const washes = weather && weather.wash ? weather.wash : {};
+    const washes = {};
+    possible.forEach((w) => Object.entries(w.wash || {}).forEach(([name, wash]) => {
+        washes[name] = washes[name] || wash;
+    }));
+    const washFor = (w, name) => (w && w.wash && w.wash[name]) || null;
     if (model) {
         model.traverse((o) => {
             const materials = [].concat(o.material || []);
@@ -325,7 +333,8 @@ export const createDaylight = (THREE, options) => {
                     tinted.set(material, {name: material.name, base: material.color.clone()});
                 }
                 if (Object.hasOwn(washes, material.name) && !washed.has(material)) {
-                    washed.set(material, addWash(THREE, material, washes[material.name]));
+                    washed.set(material, addWash(THREE, material,
+                        washFor(weather, material.name) || {color: washes[material.name].color, mix: 0}));
                 }
             });
             if (glownames.has(o.name) && !glowing.has(o.name)) {
@@ -346,6 +355,38 @@ export const createDaylight = (THREE, options) => {
     let held = null;
     let shown = null;
     let envshown = null;
+    // The weather of the moment and the one it fades from (setWeather()): the fade's start and length (seconds).
+    let weatherfrom = weather;
+    let weatherto = weather;
+    let fadestart = 0;
+    let fadelength = 0;
+    const clock = typeof options.clock === 'function' ? options.clock : () => Date.now() / 1000;
+    const fadeK = () => (fadelength > 0 ? Math.min(1, Math.max(0, (clock() - fadestart) / fadelength)) : 1);
+    /**
+     * A look with the weather of the moment laid over it (in a fade, a blend of the two weathers' looks).
+     *
+     * @param {Object} look
+     * @param {number} k how far the fade has gone
+     * @returns {Object}
+     */
+    const weatherLook = (look, k) => (k >= 1 || weatherfrom === weatherto ? withWeather(look, weatherto)
+        : blendLooks(withWeather(look, weatherfrom), withWeather(look, weatherto), k));
+    /**
+     * Wash each washed material as the weather of the moment does (in a fade, between the two).
+     *
+     * @param {number} k how far the fade has gone
+     */
+    const washNow = (k) => {
+        washed.forEach((uniforms, material) => {
+            const a = washFor(weatherfrom, material.name);
+            const b = washFor(weatherto, material.name);
+            const from = a || {color: (b || washes[material.name]).color, mix: 0};
+            const to = b || {color: from.color, mix: 0};
+            const t = k >= 1 ? 1 : k;
+            uniforms.vrroomWash.value.setRGB(...from.color.map((c, i) => mix(c, to.color[i], t)), SRGB);
+            uniforms.vrroomWashMix.value = mix(from.mix, to.mix, t);
+        });
+    };
 
     /**
      * Draw a look.
@@ -411,12 +452,37 @@ export const createDaylight = (THREE, options) => {
         /** Draw the room at this moment's time of day (a frame). */
         update() {
             const at = position();
-            const key = `${at.from}:${at.to}:${at.k.toFixed(4)}`;
+            const k = fadeK();
+            const key = `${at.from}:${at.to}:${at.k.toFixed(4)}:${weatherto ? weatherto.name : ''}:${k.toFixed(3)}`;
             if (key === shown) {
                 return;
             }
             shown = key;
-            draw(withWeather(blendLooks(moods.list[at.from].look, moods.list[at.to].look, at.k), weather));
+            draw(weatherLook(blendLooks(moods.list[at.from].look, moods.list[at.to].look, at.k), k));
+            washNow(k);
+        },
+
+        /**
+         * Turn to another weather (a rule's weather action), fading over some seconds; null: clear.
+         *
+         * @param {Object|null} next weatherOf() of the new weather
+         * @param {number} seconds how long the fade takes (0: at once)
+         */
+        setWeather(next, seconds = 0) {
+            weatherfrom = weatherto;
+            weatherto = next || null;
+            fadestart = clock();
+            fadelength = Math.max(0, Number(seconds) || 0);
+            shown = null;
+        },
+
+        /**
+         * The weather of the moment.
+         *
+         * @returns {Object|null} weatherOf(), null: clear
+         */
+        weather() {
+            return weatherto;
         },
 
         /**

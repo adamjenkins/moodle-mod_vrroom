@@ -383,7 +383,7 @@ export const meterRows = (meters) => (Array.isArray(meters) ? meters : []).filte
  * @param {Object} session The preview session (session.js).
  * @param {Object} words The panel's words.
  * @param {Map|null} [places] The room's role-play places, id → name (the view's previewPlaces()).
- * @returns {Object} {rules, tasks, meters, clock: {rows, now, held, has}, closed}
+ * @returns {Object} {rules, tasks, meters, clock: {rows, now, held, has}, weather: weatherRow(), closed}
  */
 export const snapshot = (session, words, places = null) => {
     const view = session.getState() || {};
@@ -404,8 +404,30 @@ export const snapshot = (session, words, places = null) => {
         meters: meterRows(session.getMeters()),
         clock: {rows: clockRows(clockscene ? clockscene.clock : null, facts.times, facts.now), now: facts.now,
             held: !!(clock && clock.held()), has: !!clockscene},
+        weather: weatherRow(session.config, view),
         closed: !!session.closed,
     };
+};
+
+/**
+ * The preview's weather line: the weather in effect (the one the rules set last, else the activity's own), shown only
+ * in an activity with a weather or a rule that sets one.
+ *
+ * @param {Object|null} config The launch config (weather, graph).
+ * @param {Object} view The session's view (weather).
+ * @returns {Object} {has, name: '' (clear), rain, snow or autumn}
+ */
+export const weatherRow = (config, view) => {
+    const own = config && typeof config.weather === 'string' ? config.weather : '';
+    const rules = config && config.graph && Array.isArray(config.graph.rules) ? config.graph.rules : [];
+    const ruled = rules.some((rule) => rule && Array.isArray(rule.actions)
+        && rule.actions.some((action) => action && action.do === 'weather'));
+    const set = view && typeof view.weather === 'string' ? view.weather : null;
+    let name = set === null ? own : set;
+    if (name === 'clear') {
+        name = '';
+    }
+    return {has: own !== '' || ruled, name: name};
 };
 
 /**

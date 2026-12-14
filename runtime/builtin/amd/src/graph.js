@@ -70,7 +70,8 @@ const TRIGGERS = ['start', 'event', 'objective_completed', 'objective_unlocked',
 /** @var {RegExp} The name of a time on a scene's room clock (time_reached; scene_validator WORD). */
 const TIME_NAME_PATTERN = /^[a-z][a-z0-9_]{0,23}$/;
 const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add', 'meter_set',
-    'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound', 'end_attempt', 'give', 'take'];
+    'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound', 'end_attempt', 'give', 'take',
+    'weather'];
 /** @var {RegExp} An item's id (conditions.php ITEM_PATTERN): a scene's items, give, take and the has condition. */
 const ITEM_PATTERN = /^[a-z][a-z0-9_]{0,31}$/;
 const METER_SHOWN = ['none', 'bar', 'number'];
@@ -100,6 +101,12 @@ export const MAX_SCALE = 100;
 
 /** @var {string} A light effect's colour when it names none: firelight. */
 export const DEFAULT_LIGHT_COLOR = '#ffa040';
+
+/** @var {string[]} What a weather action may turn the weather to (graph_validator::WEATHER_TO). */
+export const WEATHER_TO = ['clear', 'rain', 'snow', 'autumn'];
+
+/** @var {number} Longest fade of a weather action, in seconds (graph_validator::MAX_WEATHER_FADE). */
+export const MAX_WEATHER_FADE = 120;
 
 /** @var {RegExp} A thing that can be carried: an id, or one piece of a set, <id>#<n> (physics.set). */
 const PIECE_PATTERN = /^[A-Za-z0-9_-]{1,64}(#[1-9][0-9]{0,4})?$/;
@@ -139,7 +146,8 @@ export const PROBLEM_KEYS = Object.freeze([
     'graphcheck_slotnoquestion', 'graphcheck_stepsself', 'graphcheck_stepssequence', 'graphcheck_taskroles',
     'graphcheck_text', 'graphcheck_textlength', 'graphcheck_thresholds', 'graphcheck_timelimit', 'graphcheck_timename',
     'graphcheck_unknown', 'graphcheck_unknownaction', 'graphcheck_unknownmeter', 'graphcheck_unknownobjective',
-    'graphcheck_unknownthreshold', 'graphcheck_unknowntrigger', 'graphcheck_updown',
+    'graphcheck_unknownthreshold', 'graphcheck_unknowntrigger', 'graphcheck_updown', 'graphcheck_weatherfade',
+    'graphcheck_weatherto',
 ]);
 
 /**
@@ -512,6 +520,8 @@ class Run {
         this.ended = false;
         // Items the student holds (given and not taken back since the last reset; DESIGN-carry-and-show §1).
         this.items = new Set();
+        /** @type {string|null} The weather the rules set last (clear, rain, snow, autumn), null while none has. */
+        this.weather = null;
         this.effects = [];
         this.allReqFired = false;
         this.fired = this.rules.map(() => false);
@@ -820,6 +830,8 @@ class Run {
         this.hidden = new Set(this.initialHidden);
         // The room starts again as just entered: no items, and a start rule gives its items again.
         this.items = new Set();
+        // The weather goes back to the activity's own, as just entered.
+        this.weather = null;
         this.allReqFired = false;
         this.fired = this.rules.map(() => false);
         this.houseRules.forEach((rule) => {
@@ -1101,6 +1113,12 @@ class Run {
                 break;
             case 'remove_object':
                 this.removeObject(i, ruleId, str(action.object));
+                break;
+            case 'weather':
+                // The weather in effect from now on (as the server's evaluator), and an effect so it can fade in.
+                this.weather = str(action.to ?? 'clear');
+                this.effects.push({event: i, rule: ruleId, 'do': what, target: this.weather,
+                    fade: Math.max(0, Math.min(MAX_WEATHER_FADE, num(action.fade, 0)))});
                 break;
             default:
                 this.presentationEffect(i, ruleId, what, action);
@@ -1709,6 +1727,8 @@ class Run {
             items: Array.from(this.items).sort(), // Ids are a-z, 0-9 and _: byte order, as the server's.
             ...(this.shared ? {shared: this.sharedResult()} : {}),
             ...(this.roles.size > 0 ? {roles: {held: Array.from(this.heldRoles()).sort(), notyours: notyours.sort()}} : {}),
+            // Only once a rule has set the weather, so a result without one keeps today's shape (evaluation_result).
+            ...(this.weather === null ? {} : {weather: this.weather}),
         };
     }
 
@@ -2311,8 +2331,25 @@ const validateLook = (action, what, where, meters, errors) => {
 };
 
 /**
+ * Validate a weather action (DESIGN-weather-moods stage 4): a weather to turn to, and a fade of 0 to 120 seconds.
+ *
+ * @param {Object} action the action
+ * @param {string} where path for messages
+ * @param {string[]} errors errors, appended to
+ */
+const validateWeather = (action, where, errors) => {
+    if (!WEATHER_TO.includes(action.to)) {
+        errors.push({key: 'graphcheck_weatherto', a: {where: `${where}.to`, list: WEATHER_TO.join(', ')}});
+    }
+    const fade = action.fade;
+    if (Object.hasOwn(action, 'fade') && (!isFiniteNumber(fade) || fade < 0 || fade > MAX_WEATHER_FADE)) {
+        errors.push({key: 'graphcheck_weatherfade', a: {where: `${where}.fade`, max: MAX_WEATHER_FADE}});
+    }
+};
+
+/**
  * Validate an action that changes only what the student sees or hears: scale and light (from a meter, or a fixed
- * size), say and sound.
+ * size), say, weather and sound.
  *
  * @param {Object} action the action
  * @param {string} what its do
@@ -2335,6 +2372,8 @@ const validatePresentationAction = (action, what, where, meters, errors) => {
         if (typeof text !== 'string' || text.trim() === '' || Array.from(text).length > MAX_SAY) {
             errors.push({key: 'graphcheck_textlength', a: {where: `${where}.text`, max: MAX_SAY}});
         }
+    } else if (what === 'weather') {
+        validateWeather(action, where, errors);
     } else if (what === 'sound') {
         if (!isId(action.media)) {
             errors.push({key: 'graphcheck_notid', a: `${where}.media`});

@@ -1,0 +1,60 @@
+{
+  "name": "weather_invalid",
+  "intent": "A weather action turns to clear, rain, snow or autumn, with an optional fade of 0 to 120 seconds: a missing or other weather and a fade out of range or not a number are refused, in the order the validator reports; clear with the longest fade is valid (DESIGN-weather-moods, stage 4).",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "objectives": [],
+    "rules": [
+      {
+        "id": "r1",
+        "on": {
+          "on": "start"
+        },
+        "actions": [
+          {
+            "do": "weather"
+          },
+          {
+            "do": "weather",
+            "to": "hail"
+          },
+          {
+            "do": "weather",
+            "to": "clear",
+            "fade": 120
+          }
+        ]
+      },
+      {
+        "id": "r2",
+        "on": {
+          "on": "start"
+        },
+        "actions": [
+          {
+            "do": "weather",
+            "to": "rain",
+            "fade": -1
+          },
+          {
+            "do": "weather",
+            "to": "snow",
+            "fade": 121
+          },
+          {
+            "do": "weather",
+            "to": "autumn",
+            "fade": "5"
+          }
+        ]
+      }
+    ]
+  },
+  "errors": [
+    "rules[0].actions[0].to must be one of clear, rain, snow, autumn",
+    "rules[0].actions[1].to must be one of clear, rain, snow, autumn",
+    "rules[1].actions[0].fade must be a number of seconds from 0 to 120",
+    "rules[1].actions[1].fade must be a number of seconds from 0 to 120",
+    "rules[1].actions[2].fade must be a number of seconds from 0 to 120"
+  ]
+}

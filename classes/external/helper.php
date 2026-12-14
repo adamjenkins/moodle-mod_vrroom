@@ -84,6 +84,11 @@ final class helper {
                     'Ids of the tasks of roles the student does not hold, sorted'
                 ),
             ], 'Roles (empty lists when the graph has none)', VALUE_OPTIONAL),
+            'weather' => new external_value(
+                PARAM_ALPHA,
+                'The weather the room rules set last (clear, rain, snow, autumn), derived by the server; absent while none has',
+                VALUE_OPTIONAL
+            ),
             'timedue' => new external_value(PARAM_INT, 'When the time of the attempt runs out; 0 = no limit'),
             'servertime' => new external_value(PARAM_INT, 'Server time when the state was built'),
         ], 'Attempt state', $required);

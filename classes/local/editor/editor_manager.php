@@ -1574,6 +1574,9 @@ final class editor_manager {
                 fn($screen) => ['name' => (string)$screen['name'], 'today' => $screen['today'] ?? null],
                 $def['screens'] ?? []
             ),
+            // The weathers the room declares (contract C5), by name: those a rule's weather action may turn to
+            // (DESIGN-weather-moods stage 4; clear is always possible and not listed).
+            'weathers' => array_values(array_map(fn($weather) => (string)$weather['name'], $def['weathers'] ?? [])),
         ];
     }
 

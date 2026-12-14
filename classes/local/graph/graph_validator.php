@@ -62,7 +62,13 @@ final class graph_validator {
     /** @var string[] Rule action kinds. */
     public const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add',
         'meter_set', 'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound', 'end_attempt', 'give',
-        'take'];
+        'take', 'weather'];
+
+    /** @var string[] What a weather action may turn the room's weather to: clear, or a weather of contract C5. */
+    public const WEATHER_TO = ['clear', 'rain', 'snow', 'autumn'];
+
+    /** @var int Longest fade of a weather action, in seconds. */
+    public const MAX_WEATHER_FADE = 120;
 
     /** @var int Most meters in a graph. */
     public const MAX_METERS = 8;
@@ -946,7 +952,7 @@ final class graph_validator {
 
     /**
      * Validate an action that changes only what the student sees or hears: scale and light (from a meter, or a fixed
-     * size), say and sound. They change no state the server keeps.
+     * size), say, sound and weather. Only weather is kept by the server (the weather in effect, evaluation_result).
      *
      * @param array $action action definition
      * @param string $do its action
@@ -1003,6 +1009,27 @@ final class graph_validator {
                         'graphcheck_textlength',
                         'mod_vrroom',
                         (object)['where' => "{$where}.text", 'max' => self::MAX_SAY]
+                    );
+                }
+                break;
+            case 'weather':
+                // The room's weather from now on (DESIGN-weather-moods, stage 4); whether the room declares it is the
+                // story checker's warning, not an error here (a room may gain it later).
+                if (!in_array($action['to'] ?? null, self::WEATHER_TO, true)) {
+                    $errors[] = get_string(
+                        'graphcheck_weatherto',
+                        'mod_vrroom',
+                        (object)['where' => "{$where}.to", 'list' => implode(', ', self::WEATHER_TO)]
+                    );
+                }
+                if (
+                    array_key_exists('fade', $action) && (!self::is_number($action['fade']) || $action['fade'] < 0
+                        || $action['fade'] > self::MAX_WEATHER_FADE)
+                ) {
+                    $errors[] = get_string(
+                        'graphcheck_weatherfade',
+                        'mod_vrroom',
+                        (object)['where' => "{$where}.fade", 'max' => self::MAX_WEATHER_FADE]
                     );
                 }
                 break;

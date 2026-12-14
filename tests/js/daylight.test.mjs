@@ -61,7 +61,8 @@ test('with the weather unset, or set to one the room does not declare, every bui
             if (weather) {
                 continue;
             }
-            const withNone = (THREE_, opts) => createDaylight(THREE_, Object.assign({}, opts, {weather: weather}));
+            // As the viewer makes it: no rule turns to a weather either (weathers: none), so nothing is made ready.
+            const withNone = (THREE_, opts) => createDaylight(THREE_, Object.assign({}, opts, {weather: weather, weathers: []}));
             const now = await lookOf(THREE, buildEnvironment, withNone, env);
             const {moods, ...drawn} = now;
             const {moods: was, ...before} = golden[id];

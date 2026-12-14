@@ -37,6 +37,23 @@ import {createPreviewClock} from 'vrroomruntime_builtin/previewstate';
 import {plainText, isClosedError} from 'vrroomruntime_builtin/util';
 import {heldItems, itemsOf, itemName, heldList, showSceneOf} from 'vrroomruntime_builtin/inventory';
 
+/**
+ * The weather the room's rules set last (DESIGN-weather-moods, stage 4). The server's own replay says it once it has
+ * one; until then this browser's replay of the same rules on the same clock (a time_reached rule fires here at its
+ * second, before the next exchange with the server). The browser never sends a weather: it only shows one.
+ *
+ * @param {Object} local This browser's evaluation.
+ * @param {Object|null} server The server's attempt state.
+ * @param {boolean} serverfresh Whether the server's state is newer than every local event.
+ * @returns {string|null} clear, rain, snow or autumn; null while no rule has set it (the activity's own holds)
+ */
+export const weatherNow = (local, server, serverfresh) => {
+    if (server && serverfresh && typeof server.weather === 'string') {
+        return server.weather;
+    }
+    return local && typeof local.weather === 'string' ? local.weather : null;
+};
+
 /** Order of objective states, used to merge server and local state. */
 const RANK = {locked: 0, available: 1, completed: 2};
 
@@ -429,6 +446,8 @@ class Session {
             hidden: new Set(hidden),
             // The items held (DESIGN-carry-and-show): the server's while it is fresh, as hidden; sorted ids.
             items: heldItems(local, server, this.serverfresh),
+            // The weather the rules set last (clear, rain, snow, autumn), null while none has: weatherNow().
+            weather: weatherNow(local, server, this.serverfresh),
         };
     }
 

@@ -546,7 +546,7 @@ final class attempt_manager {
                 'hintsused' => (int)($objective['hintsused'] ?? 0),
             ];
         }
-        return [
+        $built = [
             'attemptid' => $attemptid,
             'state' => $state,
             'graphversion' => $graphversion,
@@ -569,6 +569,12 @@ final class attempt_manager {
             'timedue' => max(0, $timedue),
             'servertime' => time(),
         ];
+        // The weather in effect, from the server's own replay of the rules (never from the browser); only once a rule
+        // has set it, so a state without one keeps today's shape.
+        if ($result->weather !== null) {
+            $built['weather'] = $result->weather;
+        }
+        return $built;
     }
 
     /**

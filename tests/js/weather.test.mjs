@@ -29,6 +29,8 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from '../../runtime/builtin/amd/src/three-lazy.js';
 import {createDaylight, weatherOf, withWeather, moodsOf, addWash} from '../../runtime/builtin/amd/src/daylight.js';
+import {weatherNow} from '../../runtime/builtin/amd/src/session.js';
+import {weatherRow} from '../../runtime/builtin/amd/src/previewstate.js';
 import {createWeather, countFor, buffersOf, KINDS, MAX_KEEPOUT} from '../../runtime/builtin/amd/src/weather.js';
 
 const THREE = T.default || T;
@@ -40,7 +42,8 @@ const ENV = {
     weathers: [
         {name: 'rain', fog: {color: '#9aa4ac', near: 25, far: 220}, dim: 0.7, tint: {land: '#5f7a45'},
             particles: {area: AREA, follow: true, keepout: [{min: [-2, 0, -2], max: [2, 3, 2]}]}},
-        {name: 'snow', sky: '#a9b4c0', light: '#e8f0ff', tint: {land: {color: '#ffffff', mix: 0.8}, roof: '#dddddd'}, particles: {area: AREA}},
+        {name: 'snow', sky: '#a9b4c0', light: '#e8f0ff', tint: {land: {color: '#ffffff', mix: 0.8}, roof: '#dddddd'},
+            particles: {area: AREA}},
         {name: 'autumn'},
     ],
 };
@@ -217,4 +220,52 @@ test('a box that follows the walker moves with them in x and z; a fixed one stay
 test('nothing falls when the weather is not declared or has no box', () => {
     assert.equal(createWeather(THREE, {weather: null}), null);
     assert.equal(createWeather(THREE, {weather: weatherOf(ENV, 'autumn')}), null);
+});
+
+test('the weather in effect: the server replay says it once it has one, else this browser replay; null while none', () => {
+    assert.equal(weatherNow({weather: 'rain'}, {weather: 'snow'}, true), 'snow', 'the server, while fresh, wins');
+    assert.equal(weatherNow({weather: 'rain'}, {weather: 'snow'}, false), 'rain', 'a stale server state does not');
+    assert.equal(weatherNow({weather: 'rain'}, {}, true), 'rain', 'a clock time that came here first counts here');
+    assert.equal(weatherNow({}, {}, true), null);
+    assert.equal(weatherNow({weather: 'clear'}, null, false), 'clear');
+});
+
+test('a rule turns the weather: the look fades from one to the other, the wash too, and what falls is the new one', () => {
+    let now = 1000;
+    const env = ENV;
+    const land = new THREE.MeshStandardMaterial({name: 'land'});
+    const model = new THREE.Group();
+    model.add(new THREE.Mesh(new THREE.BufferGeometry(), land));
+    const scene = new THREE.Scene();
+    const group = new THREE.Group();
+    group.add(new THREE.AmbientLight(0xffffff, 0.8), new THREE.DirectionalLight(0xffffff, 1));
+    const daylight = createDaylight(THREE, {environment: env, group: group, scene: scene, background: new THREE.Color(),
+        daylight: {}, model: model, weather: null, weathers: [weatherOf(env, 'snow')], clock: () => now});
+    assert.ok(daylight, 'a rule weather makes the room ready, though it starts clear');
+    daylight.update();
+    assert.equal(scene.fog, null, 'clear: no fog');
+    assert.deepEqual(daylight.testState().washes, [{name: 'land', color: 'ffffff', mix: 0}], 'hooked, washing nothing');
+    assert.ok(Math.abs(group.children[0].intensity - 0.8) < 1e-9);
+    daylight.setWeather(weatherOf(env, 'snow'), 20);
+    now += 10;
+    daylight.update();
+    assert.ok(Math.abs(daylight.testState().washes[0].mix - 0.4) < 1e-9, 'half way through the fade, half the wash');
+    assert.equal(daylight.weather().name, 'snow');
+    now += 10;
+    daylight.update();
+    assert.equal(daylight.testState().washes[0].mix, 0.8, 'all of it at the end');
+    assert.equal(group.children[1].color.getHexString(THREE.SRGBColorSpace), 'e8f0ff', 'in the weather light');
+    daylight.setWeather(null, 0);
+    daylight.update();
+    assert.equal(daylight.testState().washes[0].mix, 0, 'clear at once with no fade');
+    assert.equal(group.children[1].color.getHexString(THREE.SRGBColorSpace), 'ffffff');
+});
+
+test('the preview says the weather now only where an activity has one or a rule sets one', () => {
+    const graph = {rules: [{id: 'r', on: {on: 'start'}, actions: [{do: 'weather', to: 'rain'}]}]};
+    assert.deepEqual(weatherRow({weather: '', graph: {rules: []}}, {}), {has: false, name: ''});
+    assert.deepEqual(weatherRow({weather: 'snow', graph: {}}, {weather: null}), {has: true, name: 'snow'});
+    assert.deepEqual(weatherRow({weather: '', graph: graph}, {weather: null}), {has: true, name: ''});
+    assert.deepEqual(weatherRow({weather: '', graph: graph}, {weather: 'rain'}), {has: true, name: 'rain'});
+    assert.deepEqual(weatherRow({weather: 'rain', graph: graph}, {weather: 'clear'}), {has: true, name: ''});
 });

@@ -1,0 +1,84 @@
+{
+  "name": "weather_reset_clears",
+  "intent": "A reset starts the room again as just entered: the weather a rule set is dropped and the start rule sets its own again (clear), as items are (items_reset_clears).",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "objectives": [
+      {
+        "id": "checkin",
+        "type": "interact",
+        "title": "Check in",
+        "target": "c-agent-Checked_in",
+        "points": 1,
+        "required": true
+      }
+    ],
+    "rules": [
+      {
+        "id": "r-start",
+        "on": {
+          "on": "start"
+        },
+        "actions": [
+          {
+            "do": "weather",
+            "to": "clear"
+          }
+        ]
+      },
+      {
+        "id": "r-checkin",
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "c-agent-Checked_in"
+        },
+        "actions": [
+          {
+            "do": "weather",
+            "to": "rain",
+            "fade": 10
+          }
+        ]
+      }
+    ]
+  },
+  "events": [
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "c-agent-Checked_in",
+      "scene": null,
+      "fraction": null
+    },
+    {
+      "verb": "entered",
+      "type": "rule",
+      "id": "hr1",
+      "scene": null,
+      "fraction": null
+    },
+    {
+      "verb": "reset",
+      "type": "rule",
+      "id": "hr1",
+      "scene": null,
+      "fraction": null
+    }
+  ],
+  "expect": {
+    "eventstatus": [
+      "applied",
+      "ignored",
+      "ignored"
+    ],
+    "objectives": {
+      "checkin": {
+        "status": "available",
+        "earned": 0
+      }
+    },
+    "weather": "clear"
+  }
+}

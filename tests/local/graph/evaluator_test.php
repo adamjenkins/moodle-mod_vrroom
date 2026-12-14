@@ -62,7 +62,8 @@ final class evaluator_test extends \advanced_testcase {
             'meter_time_pressure',
             'pass_fraction_retry', 'question_once_mode',
             'question_retry_mode', 'rules_show_hide', 'score_at_least',
-            'sequence_strict', 'single_visit', 'unlock_action_cascade', 'visit_then_question',
+            'sequence_strict', 'single_visit', 'unlock_action_cascade', 'visit_then_question', 'weather_reset_clears',
+            'weather_rules',
             'zero_points_required_ratio',
         ];
         $this->assertSame($expected, array_keys(self::fixture_provider()));

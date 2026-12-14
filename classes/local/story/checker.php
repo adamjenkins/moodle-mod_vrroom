@@ -17,6 +17,7 @@
 namespace mod_vrroom\local\story;
 
 use mod_vrroom\local\scene\conditions;
+use mod_vrroom\local\scene\environment_registry;
 use mod_vrroom\local\scene\room_characters;
 use mod_vrroom\local\scene\room_houserules;
 use mod_vrroom\local\scene\room_labels;
@@ -107,6 +108,7 @@ final class checker {
         $checker->check_places();
         $checker->check_labels();
         $checker->check_endings();
+        $checker->check_weathers($scenes);
         $checker->walk();
         $order = ['error' => 0, 'warning' => 1, 'notice' => 2];
         $problems = $checker->problems;
@@ -394,6 +396,49 @@ final class checker {
     private function check_labels(): void {
         foreach ($this->emptylabels as $id) {
             $this->problem('label_empty', 'warning', ['id' => $id], [['label', $id]]);
+        }
+    }
+
+    /**
+     * Weather actions that turn to a weather none of the activity's rooms declares (DESIGN-weather-moods, stage 4): in
+     * the room nothing would change. Only rooms known on this site are read; a room not installed here says nothing.
+     *
+     * @param array $scenes the activity's scene documents
+     */
+    private function check_weathers(array $scenes): void {
+        $declared = [];
+        $known = false;
+        foreach ($scenes as $scene) {
+            $env = is_array($scene) && is_array($scene['environment'] ?? null) ? $scene['environment'] : [];
+            if (($env['type'] ?? '') !== 'pack' || !is_string($env['pack'] ?? null) || !is_string($env['room'] ?? null)) {
+                continue;
+            }
+            $room = environment_registry::get($env['pack'] . '/' . $env['room']);
+            if ($room === null) {
+                continue;
+            }
+            $known = true;
+            foreach ($room['weathers'] ?? [] as $weather) {
+                $declared[(string)$weather['name']] = true;
+            }
+        }
+        if (!$known) {
+            return;
+        }
+        foreach ($this->rules as $rule) {
+            foreach (self::listof($rule['actions'] ?? []) as $action) {
+                $to = is_array($action) && ($action['do'] ?? null) === 'weather' ? $action['to'] ?? null : null;
+                if (!is_string($to) || $to === 'clear' || isset($declared[$to])) {
+                    continue;
+                }
+                $id = is_string($rule['id'] ?? null) ? $rule['id'] : '';
+                $this->problem(
+                    'weather_undeclared',
+                    'warning',
+                    ['rule' => $this->rule_name($id), 'weather' => get_string('weather_' . $to, 'mod_vrroom')],
+                    [['rule', $id]]
+                );
+            }
         }
     }
 

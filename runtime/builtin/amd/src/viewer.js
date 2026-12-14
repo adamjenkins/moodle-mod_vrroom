@@ -726,23 +726,90 @@ const run = (p) => { // eslint-disable-line complexity
         }
     };
 
-    const startDaylight = (handle, doc) => {
-        const env = handle.environment || {};
-        // The activity's weather, if this room declares it (DESIGN-weather-moods.md): its look laid over the time of
-        // day by daylight.js, its rain, snow or leaves falling here (none with reduced motion).
-        const weather = weatherOf(doc ? doc.environment : null, config.weather);
+    /**
+     * The weather in effect (DESIGN-weather-moods, stage 4): the one the room's rules set last, as the server's replay
+     * says (session view, weatherNow()), else the activity's own. '' is clear.
+     *
+     * @returns {string}
+     */
+    const weatherName = () => {
+        const set = session.getState().weather;
+        if (typeof set === 'string') {
+            return set === 'clear' ? '' : set;
+        }
+        return config.weather || '';
+    };
+    // The weathers the rules may turn to: their looks are made ready with the room (none: the room as today).
+    const ruleWeathers = Array.from(new Set(((config.graph && Array.isArray(config.graph.rules)) ? config.graph.rules : [])
+        .flatMap((rule) => (rule && Array.isArray(rule.actions) ? rule.actions : []))
+        .filter((action) => action && action.do === 'weather' && typeof action.to === 'string' && action.to !== 'clear')
+        .map((action) => action.to)));
+    /**
+     * Rain, snow or leaves falling in this room for a weather (none with reduced motion), in place of any before.
+     *
+     * @param {Object} handle the room's handle
+     * @param {Object|null} weather weatherOf()
+     */
+    const startFalling = (handle, weather) => {
         if (falling) {
             falling.dispose();
         }
         falling = createWeather(THREE, {weather: weather, parent: handle.root,
             reduced: () => reducedMotion(), headset: () => !!xrmode});
         fallsince = performance.now();
-        if (weather && weather.name !== shownweather) {
-            shownweather = weather.name;
-            // Screen readers are told the weather once on entering (the list view says it in its room line).
-            getString('weathernow_' + weather.name, 'vrroomruntime_builtin').then((text) => announce(root, text))
-                .catch((e) => Log.debug(e));
+    };
+    /**
+     * Turn the room to the weather in effect when a rule has changed it: its look fades in over the action's fade, what
+     * falls changes at once, and screen readers hear it ("It starts to rain.").
+     *
+     * @param {number} fade seconds
+     */
+    const followWeather = (fade) => {
+        const name = weatherName();
+        if (name === shownweather || !current.handle) {
+            return;
         }
+        const weather = weatherOf(current.doc ? current.doc.environment : null, name);
+        if (name !== '' && !weather) {
+            // A weather this room does not declare (the story checker warns): nothing changes.
+            return;
+        }
+        shownweather = name;
+        if (daylight) {
+            daylight.setWeather(weather, fade);
+        }
+        startFalling(current.handle, weather);
+        getString('weatherstarts_' + (name || 'clear'), 'vrroomruntime_builtin').then((text) => announce(root, text))
+            .catch((e) => Log.debug(e));
+    };
+
+    /**
+     * The weather in effect on entering a room: what falls there, and screen readers told it once (the list view says
+     * it in its room line).
+     *
+     * @param {Object} handle the room's handle
+     * @param {Object|null} doc the room's scene
+     * @returns {Object|null} weatherOf(), null: clear or not declared here
+     */
+    const enterWeather = (handle, doc) => {
+        const weather = weatherOf(doc ? doc.environment : null, weatherName());
+        startFalling(handle, weather);
+        const name = weather ? weather.name : '';
+        if (name !== shownweather) {
+            shownweather = name;
+            if (weather) {
+                getString('weathernow_' + name, 'vrroomruntime_builtin').then((text) => announce(root, text))
+                    .catch((e) => Log.debug(e));
+            }
+        }
+        return weather;
+    };
+
+    const startDaylight = (handle, doc) => {
+        const env = handle.environment || {};
+        // The weather in effect, if this room declares it (DESIGN-weather-moods.md): its look laid over the time of
+        // day by daylight.js, its rain, snow or leaves falling here (none with reduced motion).
+        const weather = enterWeather(handle, doc);
         if (scene3.fog && scene3.userData.vrroomMoodFog) {
             scene3.fog = null;
         }
@@ -761,6 +828,7 @@ const run = (p) => { // eslint-disable-line complexity
         daylight = createDaylight(THREE, {
             environment: doc ? doc.environment : null, group: env.group, model: model, background: env.background,
             scene: scene3, daylight: config.daylight, weather: weather,
+            weathers: ruleWeathers.map((name) => weatherOf(doc ? doc.environment : null, name)).filter(Boolean),
             // A preview reads the preview's own clock, so the light follows the panel's jumps and holds.
             now: () => (config.preview && !(sharedday !== null && p.live && p.live.isJoined())
                 ? daySince() + session.attemptSeconds() : (Date.now() + (Number(session.clockoffset) || 0)) / 1000),
@@ -3869,6 +3937,9 @@ const run = (p) => { // eslint-disable-line complexity
                 looks.apply(effect);
             }
         });
+        // The weather in effect (the session's, the server's once it says): faded in over its action's fade.
+        const turned = message.effects.filter((effect) => effect.do === 'weather').pop();
+        followWeather(turned ? Number(turned.fade) || 0 : 0);
         looks.frame(session.getMeters(), objectOf);
     });
 

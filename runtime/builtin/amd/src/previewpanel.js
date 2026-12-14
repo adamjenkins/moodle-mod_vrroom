@@ -56,7 +56,8 @@ const WORDS = {
     strikes: {strikes: '{strikes}', max: '{max}'}, taskrequired: null, tasks: null, taskstatusavailable: null,
     taskstatuscompleted: null, taskstatuslocked: null,
     timeahead: {name: '{name}', left: '{left}', minutes: '{minutes}'}, timecame: {name: '{name}', minutes: '{minutes}'},
-    timenever: '{a}', whyalways: null, whycleared: '{a}', whyfrom: '{a}', whyletthrough: null, whynountil: null,
+    timenever: '{a}', weatherautumn: null, weatherclear: null, weathernow: '{a}', weatherrain: null, weathersnow: null,
+    whyalways: null, whycleared: '{a}', whyfrom: '{a}', whyletthrough: null, whynountil: null,
     whyuntil: '{a}', whywaiting: '{a}',
 };
 
@@ -169,6 +170,9 @@ const build = (root, session, hooks, words) => {
     clock.none.textContent = words.clocknone;
     const clocknow = el('p', 'small mb-1');
     clock.box.insertBefore(clocknow, clock.list);
+    // The weather in effect ("Weather now: Rain"), in an activity with a weather or a rule that sets one.
+    const weathernow = el('p', 'small mb-1 d-none');
+    clock.box.insertBefore(weathernow, clock.list);
     const clockbar = el('div', 'vrroom-preview-row');
     const jumpnext = button(words.jumpnext, 'vrroom-preview-jumpnext');
     const jumpform = el('form', 'vrroom-preview-form');
@@ -260,6 +264,8 @@ const build = (root, session, hooks, words) => {
         clocknow.classList.toggle('d-none', !now.clock.has);
         clockbar.classList.toggle('d-none', !now.clock.has);
         clocknow.textContent = fmt(words.clocknow, {a: durationText(now.clock.now, words)});
+        weathernow.classList.toggle('d-none', !now.weather.has);
+        weathernow.textContent = fmt(words.weathernow, {a: words['weather' + (now.weather.name || 'clear')] || ''});
         // The jump button names the time it jumps to ("Jump to boarding (8 min)").
         const next = nextJump(session.conditionFacts().times, now.clock.now);
         jumpnext.textContent = next ? fmt(words.jumpto, {name: next.name,

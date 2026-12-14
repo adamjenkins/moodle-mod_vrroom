@@ -193,6 +193,9 @@ final class evaluator {
      *     reset; DESIGN-carry-and-show §1). */
     private array $items = [];
 
+    /** @var string|null the weather the rules have set (clear, rain, snow, autumn), null while none has */
+    private ?string $weather = null;
+
     /** @var array<string, true> Items shown (an accepted showed) since the last reset: a show reply's way needs one. */
     private array $shown = [];
 
@@ -816,6 +819,7 @@ final class evaluator {
         $this->delivered = [];
         $this->used = [];
         $this->items = [];
+        $this->weather = null;
         $this->shown = [];
         $this->timesfired = [];
         $this->claimed = null;
@@ -1176,6 +1180,8 @@ final class evaluator {
         // Items too: the room starts again as just entered, and a start rule gives its items again.
         $this->items = [];
         $this->shown = [];
+        // The weather goes back to the activity's own, as just entered.
+        $this->weather = null;
         $this->reset_meters();
         $this->queue = [];
         $this->unlock_pass(false);
@@ -1644,6 +1650,13 @@ final class evaluator {
             case 'sound':
                 $this->effects[] = ['event' => $i, 'rule' => $ruleid, 'do' => $do,
                     'target' => self::str($action['media'] ?? ''), 'loop' => ($action['loop'] ?? false) === true];
+                break;
+            case 'weather':
+                // Kept as state (the weather in effect, derived here, never taken from the browser) and passed on as
+                // an effect so the change can fade in.
+                $this->weather = self::str($action['to'] ?? 'clear');
+                $this->effects[] = ['event' => $i, 'rule' => $ruleid, 'do' => $do, 'target' => $this->weather,
+                    'fade' => max(0.0, min((float)graph_validator::MAX_WEATHER_FADE, self::num($action['fade'] ?? 0, 0.0)))];
                 break;
         }
     }
@@ -2664,6 +2677,7 @@ final class evaluator {
             shared: $shared,
             items: $items,
             roles: $roles,
+            weather: $this->weather,
         );
     }
 

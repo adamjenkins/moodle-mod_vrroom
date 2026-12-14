@@ -98,7 +98,8 @@ test('the fixture set is complete', () => {
         'meter_time_pressure',
         'pass_fraction_retry', 'question_once_mode',
         'question_retry_mode', 'rules_show_hide', 'score_at_least',
-        'sequence_strict', 'single_visit', 'unlock_action_cascade', 'visit_then_question',
+        'sequence_strict', 'single_visit', 'unlock_action_cascade', 'visit_then_question', 'weather_reset_clears',
+        'weather_rules',
         'zero_points_required_ratio',
     ]);
 });
@@ -107,7 +108,7 @@ test('the validator fixture set is complete', () => {
     assert.deepEqual(validatefiles.map((f) => f.replace(/\.json$/, '')), [
         'carry_invalid', 'carry_valid', 'digit_objective_id', 'duplicate_hint_id', 'effects_invalid', 'effects_valid',
         'hints_invalid', 'hints_on_sequence', 'items_invalid',
-        'meters_invalid', 'meters_valid', 'pass_fraction_invalid', 'timelimit_invalid', 'valid_extensions',
+        'meters_invalid', 'meters_valid', 'pass_fraction_invalid', 'timelimit_invalid', 'valid_extensions', 'weather_invalid',
     ]);
 });
 
