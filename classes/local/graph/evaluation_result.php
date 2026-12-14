@@ -65,6 +65,8 @@ final class evaluation_result {
      *     sorted); null without roles
      * @param string|null $weather the weather the rules set last (clear, rain, snow, autumn), null while none has: the
      *     activity's own weather holds
+     * @param array $claims event index => ['verdict' => the event's status, 'reason' => why] of each role claim, for the
+     *     server to store (not in to_array())
      */
     public function __construct(
         /** @var string[] status of each input event, in input order */
