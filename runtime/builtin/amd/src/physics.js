@@ -329,6 +329,204 @@ export const placeAgainst = (THREE, mover, others, put) => {
     return null;
 };
 
+/** @var {number} A calm thing put down within this many metres of the edge of the top it is on is set along the edge. */
+export const EDGE_NEAR = 0.02;
+
+/** @var {number} How far in from the edge (m) a thing set along it lies: on the top, not on the rim's very line. */
+const EDGE_INSET = 0.0005;
+
+/** @var {number} How far (m) above and below a top's height a point of it is looked for (alongEdge()). */
+const EDGE_TOP = 0.008;
+
+/** @var {number} A thing turned more than this (degrees) from the edge keeps its turn and is only set back on the top. */
+const EDGE_DEGREES = 45;
+
+/**
+ * The corners of a box turned by q, level ([x, z] from its centre).
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} box THREE.Box3
+ * @param {Object} q THREE.Quaternion
+ * @returns {number[][]}
+ */
+const levelCorners = (THREE, box, q) => {
+    const out = [];
+    [box.min.x, box.max.x].forEach((x) => [box.min.y, box.max.y].forEach((y) => [box.min.z, box.max.z].forEach((z) => {
+        const v = new THREE.Vector3(x, y, z).applyQuaternion(q);
+        out.push([v.x, v.z]);
+    })));
+    return out;
+};
+
+/**
+ * Whether every corner round a centre is on the top.
+ *
+ * @param {Function} onTop (x, z) → boolean
+ * @param {number[]} c [x, z]
+ * @param {number[][]} corners [[x, z], ...] from c
+ * @returns {boolean}
+ */
+const allOnTop = (onTop, c, corners) => corners.every((f) => onTop(c[0] + f[0], c[1] + f[1]));
+
+/**
+ * How far along a direction from a point the top goes: its last point on the top, to 0.1 mm, or null (no edge within
+ * far).
+ *
+ * @param {Function} onTop (x, z) → boolean
+ * @param {number[]} from [x, z]
+ * @param {number[]} dir [x, z], a unit direction
+ * @param {number} far m
+ * @returns {number|null}
+ */
+const edgeAlong = (onTop, from, dir, far) => {
+    const on = (d) => onTop(from[0] + dir[0] * d, from[1] + dir[1] * d);
+    let inside = 0;
+    let outside = null;
+    for (let d = 0.002; d <= far && outside === null; d += 0.002) {
+        if (on(d)) {
+            inside = d;
+        } else {
+            outside = d;
+        }
+    }
+    if (outside === null) {
+        return null;
+    }
+    while (outside - inside > 0.0001) {
+        const mid = (inside + outside) / 2;
+        if (on(mid)) {
+            inside = mid;
+        } else {
+            outside = mid;
+        }
+    }
+    return inside;
+};
+
+/**
+ * The outward normal of the edge nearest a point on a top: the nearest of 72 directions, then twice the normal of the
+ * line through the edge found from two points 3 cm either side (along the edge as found so far).
+ *
+ * @param {Function} onTop (x, z) → boolean
+ * @param {number[]} at [x, z]
+ * @param {number} reach How far (m) to look.
+ * @returns {number[]|null} [x, z], a unit direction, or null (no edge within reach)
+ */
+const edgeNormal = (onTop, at, reach) => {
+    let n = null;
+    let nearest = Infinity;
+    for (let k = 0; k < 72; k++) {
+        const dir = [Math.cos(k * Math.PI / 36), Math.sin(k * Math.PI / 36)];
+        const d = edgeAlong(onTop, at, dir, reach);
+        if (d !== null && d < nearest) {
+            nearest = d;
+            n = dir;
+        }
+    }
+    if (n) {
+        n = refineNormal(onTop, at, refineNormal(onTop, at, n, reach), reach);
+    }
+    return n;
+};
+
+/**
+ * An edge's outward normal made better: the normal of the line through the edge found from two points 3 cm either
+ * side of a point, along the edge as given (n itself when either is not found).
+ *
+ * @param {Function} onTop (x, z) → boolean
+ * @param {number[]} at [x, z]
+ * @param {number[]} n [x, z], the outward normal so far
+ * @param {number} reach How far (m) to look.
+ * @returns {number[]}
+ */
+const refineNormal = (onTop, at, n, reach) => {
+    const ends = [-1, 1].map((sign) => {
+        const from = [at[0] - n[1] * 0.03 * sign, at[1] + n[0] * 0.03 * sign];
+        const d = onTop(from[0], from[1]) ? edgeAlong(onTop, from, n, 2 * reach) : null;
+        return d === null ? null : [from[0] + n[0] * d, from[1] + n[1] * d];
+    });
+    if (!ends[0] || !ends[1]) {
+        return n;
+    }
+    const len = Math.hypot(ends[1][0] - ends[0][0], ends[1][1] - ends[0][1]);
+    const across = [(ends[1][1] - ends[0][1]) / len, -(ends[1][0] - ends[0][0]) / len];
+    return across[0] * n[0] + across[1] * n[1] >= 0 ? across : [-across[0], -across[1]];
+};
+
+/**
+ * A thing lying or standing as q, turned about up as held, turned on to an edge's tangent: its longest level axis
+ * along it by the smaller turn, when within EDGE_DEGREES of it (else q).
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} box THREE.Box3, the thing in its own frame.
+ * @param {Object} q THREE.Quaternion, square, as it will rest.
+ * @param {Object|null} held THREE.Quaternion as held, or null (q's own turn).
+ * @param {number[]} t [x, z], the tangent.
+ * @returns {Object} THREE.Quaternion
+ */
+const turnToEdge = (THREE, box, q, held, t) => {
+    const flat = held ? yawFrame(THREE, held).multiply(yawFrame(THREE, q).invert()).multiply(q).normalize() : q;
+    const longest = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map((axis, i) => ({v: new THREE.Vector3(...axis)
+        .applyQuaternion(flat), size: box.max.getComponent(i) - box.min.getComponent(i)}))
+        .filter((a) => Math.abs(a.v.y) < 0.5).sort((a, b) => b.size - a.size)[0];
+    if (!longest) {
+        return q.clone();
+    }
+    const now = Math.atan2(-longest.v.z, longest.v.x);
+    const want = Math.atan2(-t[1], t[0]);
+    const delta = ((want - now) % Math.PI + Math.PI * 1.5) % Math.PI - Math.PI / 2;
+    return Math.abs(delta) <= EDGE_DEGREES * Math.PI / 180
+        ? new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), delta).multiply(flat).normalize() : q.clone();
+};
+
+/**
+ * Where a calm thing put down on a top (a table) near its edge goes, as a hand would set it: along the edge (turned to
+ * its tangent when within EDGE_DEGREES of it as held), flush with it and all on the top, never hanging off. Worked out
+ * only from whether points are on the top (onTop(x, z)), so a round, square or any other top's edge is found the same
+ * way: the nearest edge point, the tangent through two edge points either side of it, then the thing moved in until
+ * every corner is on the top. A thing already set against another (how.keep) keeps its turn and place, and is only set
+ * straight back on the top if it would hang over.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} box THREE.Box3, the thing in its own frame.
+ * @param {Object} q THREE.Quaternion, as it will rest (square: lying or on end).
+ * @param {number[]} at [x, z] where its centre is put.
+ * @param {Function} onTop (x, z) → whether that point is on the top it is put on.
+ * @param {Object} [how] {held: THREE.Quaternion as it was held, keep: true for a thing set against another}
+ * @returns {Object|null} {x, z, q} or null (not near an edge, not on a top, or nothing to change)
+ */
+export const alongEdge = (THREE, box, q, at, onTop, how = {}) => {
+    const held = levelCorners(THREE, box, q);
+    if (!onTop(at[0], at[1]) || (how.keep && allOnTop(onTop, at, held))) {
+        return null;
+    }
+    // Near: the footprint grown by EDGE_NEAR all round is not all on the top.
+    const grown = held.map((f) => {
+        const d = Math.hypot(f[0], f[1]) || 1;
+        return [f[0] * (d + EDGE_NEAR) / d, f[1] * (d + EDGE_NEAR) / d];
+    });
+    if (allOnTop(onTop, at, grown)) {
+        return null;
+    }
+    const reach = Math.max(...grown.map((f) => Math.hypot(f[0], f[1]))) + 0.01;
+    const n = edgeNormal(onTop, at, reach);
+    const d = n ? edgeAlong(onTop, at, n, 2 * reach) : null;
+    if (d === null) {
+        return null;
+    }
+    const turn = how.keep ? q.clone() : turnToEdge(THREE, box, q, how.held || null, [-n[1], n[0]]);
+    const rest = levelCorners(THREE, box, turn);
+    // Flush: its outer side EDGE_INSET in from the nearest edge point (a thing set against another stays where it is).
+    const outer = Math.max(...rest.map((f) => f[0] * n[0] + f[1] * n[1]));
+    const c = how.keep ? at.slice() : [at[0] + n[0] * (d - outer - EDGE_INSET), at[1] + n[1] * (d - outer - EDGE_INSET)];
+    // Then in until every corner is on the top (a round top's chord: the ends reach the rim before the side does).
+    for (let i = 0; i < 200 && !allOnTop(onTop, c, rest); i++) {
+        c[0] -= n[0] * 0.0005;
+        c[1] -= n[1] * 0.0005;
+    }
+    return allOnTop(onTop, c, rest) ? {x: c[0], z: c[1], q: turn} : null;
+};
+
 /**
  * Total weight on a plate.
  *
@@ -612,6 +810,24 @@ export const createPhysics = (THREE, options = {}) => {
      * @param {Object} t {x, y, z}
      * @returns {boolean}
      */
+    /**
+     * Whether a point is on the room's top at a height (a table's): a short ray down from just above it meets the room
+     * itself (not a thing, which has a body) within EDGE_TOP / 2 of that height.
+     *
+     * @param {number} x
+     * @param {number} z
+     * @param {number} y The top's height.
+     * @returns {boolean}
+     */
+    const onTopAt = (x, z, y) => {
+        if (!world) {
+            return true;
+        }
+        const hit = world.castRay(new R.Ray({x: x, y: y + EDGE_TOP, z: z}, {x: 0, y: -1, z: 0}), 2 * EDGE_TOP, true,
+            undefined, undefined, undefined, undefined, (collider) => !collider.parent());
+        return !!hit && Math.abs(hit.timeOfImpact - EDGE_TOP) <= EDGE_TOP / 2;
+    };
+
     const covered = (t) => frame.regions.some((r) => t.x >= r.min.x + EDGE && t.x <= r.max.x - EDGE
         && t.y >= r.min.y + EDGE && t.y <= r.max.y - EDGE && t.z >= r.min.z + EDGE && t.z <= r.max.z - EDGE);
 
@@ -1252,6 +1468,15 @@ export const createPhysics = (THREE, options = {}) => {
                     if (placed) {
                         p.copy(placed.p);
                         q.copy(placed.q);
+                    }
+                    // Then the edge of the top it is on: along it and flush (alone), or only back on the top (set
+                    // against another thing, which keeps its turn and place unless it would hang over the edge).
+                    const top = (x, z) => onTopAt(x, z, point.y);
+                    const edged = alongEdge(THREE, e.box, q, [p.x, p.z], top, placed ? {keep: true} : {held: asheld});
+                    if (edged) {
+                        p.x = edged.x;
+                        p.z = edged.z;
+                        q.copy(edged.q);
                     }
                 }
             }

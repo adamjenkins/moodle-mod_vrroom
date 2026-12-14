@@ -51,7 +51,7 @@ const rod = (id, position, yaw = 0, physics = {}) => ({id: id, kind: 'grabbable'
  * @param {Object[]} things Interactables (yaw in degrees).
  * @returns {Promise<Object>} {physics, floor}
  */
-const world = async(things) => {
+const world = async(things, more = []) => {
     const root = new THREE.Group();
     const items = new Map();
     things.forEach((item) => {
@@ -66,7 +66,9 @@ const world = async(things) => {
     floor.position.set(0, -0.1, 0);
     root.add(floor);
     root.updateMatrixWorld(true);
-    const physics = createPhysics(THREE, {loadEngine: () => RAPIER, staticMeshes: () => [floor], walkmesh: () => false,
+    more.forEach((mesh) => root.add(mesh));
+    root.updateMatrixWorld(true);
+    const physics = createPhysics(THREE, {loadEngine: () => RAPIER, staticMeshes: () => [floor, ...more], walkmesh: () => false,
         people: () => [], onPlate: () => null});
     assert.equal(await physics.load({root: root, items: items, props: new Map()}, {id: 'r', interactables: things}), true);
     return {physics, floor};
@@ -498,4 +500,73 @@ test('taking a rod out of the tray to a hand below and aside does not knock the 
         const moved = pos(physics, k).distanceTo(at);
         assert.ok(moved < 2 * MM, `${k} stays where it lay; it moved ${(moved * 1000).toFixed(1)} mm`);
     });
+});
+
+/**
+ * A round table top, radius 0.5 m, its top at 0.75 m, centred on the room's origin (128 sides: its rim is within
+ * 0.15 mm of a circle).
+ *
+ * @returns {Object} THREE.Mesh
+ */
+const roundTable = () => {
+    const table = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.04, 128), new THREE.MeshBasicMaterial());
+    table.position.set(0, 0.73, 0);
+    return table;
+};
+
+/**
+ * The corners of a body's box, in the room, level (x, z).
+ *
+ * @param {Object} physics
+ * @param {string} key
+ * @returns {number[][]}
+ */
+const footprint = (physics, key) => {
+    const e = physics.get(key);
+    const out = [];
+    const size = [0.1, 0.01, 0.01];
+    [-1, 1].forEach((x) => [-1, 1].forEach((z) => {
+        const v = new THREE.Vector3(x * size[0] / 2, 0, z * size[2] / 2).applyQuaternion(e.object.quaternion)
+            .add(e.object.position);
+        out.push([v.x, v.z]);
+    }));
+    return out;
+};
+
+test('a rod put down 1 cm from a round table\'s rim, 20 degrees off, lies along the rim, flush and all on the table', async() => {
+    // At 30 degrees round the table: the rim's tangent there is 30 + 90 degrees from the room's X (yaw 120, or 300).
+    const round = 30 * Math.PI / 180;
+    const radius = 0.5 - 0.005 - 0.01;
+    const point = [Math.cos(round) * radius, 0.75, -Math.sin(round) * radius];
+    const {physics} = await world([rod('b', [0, 0.005, 2])], [roundTable()]);
+    run(physics, 0.3);
+    putAt(physics, 'b', point, 120 + 20);
+    run(physics, 2);
+    assert.ok(yawApart(yawOf(physics, 'b'), 120) < 2, 'along the rim (yaw 120): ' + yawOf(physics, 'b').toFixed(2));
+    const reach = footprint(physics, 'b').map((c) => Math.hypot(c[0], c[1]));
+    assert.ok(Math.max(...reach) <= 0.5, 'all on the table, nothing over the rim: ' + Math.max(...reach).toFixed(4));
+    assert.ok(Math.max(...reach) >= 0.496, 'flush with the rim (its ends at the edge): ' + Math.max(...reach).toFixed(4));
+    assert.ok(Math.abs(pos(physics, 'b').y - 0.755) < 2 * MM, 'lying on the table top: ' + pos(physics, 'b').y.toFixed(4));
+});
+
+test('a rod put down hanging over the rim is set back on the table', async() => {
+    const {physics} = await world([rod('b', [0, 0.005, 2])], [roundTable()]);
+    run(physics, 0.3);
+    // Pointing straight out over the rim (yaw 0 at the table's +x side), its centre 3 cm in: 2 cm of it overhangs.
+    putAt(physics, 'b', [0.47, 0.75, 0], 0);
+    run(physics, 2);
+    const reach = footprint(physics, 'b').map((c) => Math.hypot(c[0], c[1]));
+    assert.ok(Math.max(...reach) <= 0.5, 'set back on the table: ' + Math.max(...reach).toFixed(4));
+    assert.ok(pos(physics, 'b').y > 0.7, 'still on the table, not fallen off: ' + pos(physics, 'b').y.toFixed(3));
+});
+
+test('a rod put down in the middle of a round table is left where it is put, squared to the room as before', async() => {
+    const {physics} = await world([rod('c', [0.2, 0.005, 2])], [roundTable()]);
+    run(physics, 0.3);
+    putAt(physics, 'c', [-0.1, 0.75, 0.05], 33);
+    run(physics, 2);
+    assert.ok(Math.hypot(pos(physics, 'c').x + 0.1, pos(physics, 'c').z - 0.05) < 2 * MM, 'it stayed where it was put: '
+        + pos(physics, 'c').toArray().map((v) => v.toFixed(4)));
+    // Settling on this 128-sided test top turns it about 3 degrees, the same with no edge code at all (run 2026-12-15).
+    assert.ok(yawApart(yawOf(physics, 'c'), 0) < 5, 'and squared to the room: ' + yawOf(physics, 'c').toFixed(2));
 });
