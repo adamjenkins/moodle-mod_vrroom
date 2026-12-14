@@ -1134,12 +1134,14 @@ export const render = (container, doc, catalogue, str, handlers, selectedkey = n
         del.addEventListener('click', () => handlers.remove(row.key));
         td.appendChild(del);
     });
-    const old = container.querySelector('table.vrroom-composer-table');
-    if (old) {
-        old.replaceWith(table);
-    } else {
-        container.insertBefore(table, container.firstChild);
+    // The table scrolls inside its own box, so a narrow screen does not make the whole page scroll sideways.
+    let wrap = container.querySelector('.vrroom-composer-tablewrap');
+    if (!wrap) {
+        wrap = document.createElement('div');
+        wrap.className = 'table-responsive vrroom-composer-tablewrap';
+        container.insertBefore(wrap, container.firstChild);
     }
+    wrap.replaceChildren(table);
     if (focuskey && focusfield) {
         const again = table.querySelector(`[data-row="${focuskey}"][data-field="${focusfield}"]`)
             || table.querySelector(`[data-row="${focuskey}"][data-action="${focusfield}"]`);
