@@ -143,7 +143,8 @@ final class room_looks {
     }
 
     /**
-     * Check a room's weathers: [{name, fog?, tint?, dim?, particles?: {area: {center, size}}}].
+     * Check a room's weathers: [{name, sky?, fog?, tint?, dim?, particles?: {area: {center, size}}}]. A weather's tint
+     * value is a colour (multiplied, as a mood's) or {color, mix} (the material's colour blended toward color by mix).
      *
      * @param array $room manifest room
      * @param string[] $errors errors, appended to
@@ -173,8 +174,12 @@ final class room_looks {
             if (array_key_exists('fog', $weather) && !self::is_fog($weather['fog'])) {
                 $errors[] = "{$where}.fog must be {color, near, far} with 0 <= near < far <= " . self::MAX_DISTANCE;
             }
-            if (array_key_exists('tint', $weather) && !self::is_tint($weather['tint'])) {
-                $errors[] = "{$where}.tint must map at most " . self::MAX_ITEMS . ' material names to #rrggbb colours';
+            if (array_key_exists('sky', $weather) && !self::is_colour($weather['sky'])) {
+                $errors[] = "{$where}.sky must be a #rrggbb colour";
+            }
+            if (array_key_exists('tint', $weather) && !self::is_tint($weather['tint'], true)) {
+                $errors[] = "{$where}.tint must map at most " . self::MAX_ITEMS . ' material names to #rrggbb colours or '
+                    . '{color: #rrggbb, mix: 0 to 1}';
             }
             if (
                 array_key_exists('dim', $weather) && (!self::is_number($weather['dim']) || $weather['dim'] < self::MIN_DIM
@@ -408,8 +413,12 @@ final class room_looks {
         $weathers = [];
         foreach ($raw['weathers'] ?? [] as $weather) {
             $out = ['name' => (string)$weather['name']];
+            if (isset($weather['sky'])) {
+                $out['sky'] = (string)$weather['sky'];
+            }
             if (isset($weather['tint'])) {
-                $out['tint'] = $weather['tint'];
+                $out['tint'] = array_map(fn($c) => is_array($c) ? ['color' => (string)$c['color'], 'mix' => (float)$c['mix']]
+                    : $c, $weather['tint']);
             }
             if (isset($weather['fog'])) {
                 $out['fog'] = ['color' => (string)$weather['fog']['color'], 'near' => (float)$weather['fog']['near'],
@@ -549,21 +558,33 @@ final class room_looks {
     }
 
     /**
-     * Whether a value is a tint: {material name: colour}.
+     * Whether a value is a tint: {material name: colour}, or for a weather also {material name: {color, mix}}.
      *
      * @param mixed $tint
+     * @param bool $wash whether {color, mix} is allowed (a weather's tint)
      * @return bool
      */
-    private static function is_tint($tint): bool {
+    private static function is_tint($tint, bool $wash = false): bool {
         if (!is_array($tint) || ($tint !== [] && array_is_list($tint)) || count($tint) > self::MAX_ITEMS) {
             return false;
         }
         foreach ($tint as $name => $colour) {
-            if (!self::is_name((string)$name) || !self::is_colour($colour)) {
+            if (!self::is_name((string)$name) || !(self::is_colour($colour) || ($wash && self::is_wash($colour)))) {
                 return false;
             }
         }
         return true;
+    }
+
+    /**
+     * Whether a value is a weather's wash: {color: #rrggbb, mix: 0 to 1}, nothing else.
+     *
+     * @param mixed $wash
+     * @return bool
+     */
+    private static function is_wash($wash): bool {
+        return self::is_object($wash) && count($wash) === 2 && self::is_colour($wash['color'] ?? null)
+            && self::is_number($wash['mix'] ?? null) && $wash['mix'] >= 0 && $wash['mix'] <= 1;
     }
 
     /**

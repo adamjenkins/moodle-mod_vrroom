@@ -121,7 +121,8 @@ export const moodsOf = (environment) => {
  *
  * @param {Object} environment The scene's environment (a pack room's: weathers).
  * @param {string} name The activity's weather (config.weather): rain, snow, autumn or '' (clear).
- * @returns {Object|null} {name, fog: {color, near, far}|null, tint: {material: [r, g, b]}, dim,
+ * @returns {Object|null} {name, sky: [r, g, b]|null, fog: {color, near, far}|null, tint: {material: [r, g, b]} (multiplied),
+ *     wash: {material: {color: [r, g, b], mix}} (the material's colour blended toward color), dim,
  *     particles: {area, follow, keepout}|null}
  */
 export const weatherOf = (environment, name) => {
@@ -132,10 +133,16 @@ export const weatherOf = (environment, name) => {
     }
     const dim = Number(w.dim);
     const area = w.particles && w.particles.area;
+    const tints = Object.entries(w.tint && typeof w.tint === 'object' ? w.tint : {});
+    const mixOf = (value) => (Number.isFinite(Number(value)) ? Math.min(1, Math.max(0, Number(value))) : 0);
     return {
         name: w.name,
+        sky: typeof w.sky === 'string' ? rgb(w.sky) : null,
         fog: w.fog ? {color: rgb(w.fog.color), near: Number(w.fog.near), far: Number(w.fog.far)} : null,
-        tint: Object.fromEntries(Object.entries(w.tint || {}).map(([material, colour]) => [material, rgb(colour)])),
+        tint: Object.fromEntries(tints.filter(([, colour]) => typeof colour === 'string')
+            .map(([material, colour]) => [material, rgb(colour)])),
+        wash: Object.fromEntries(tints.filter(([, colour]) => colour && typeof colour === 'object')
+            .map(([material, wash]) => [material, {color: rgb(wash.color), mix: mixOf(wash.mix)}])),
         dim: Number.isFinite(dim) ? Math.min(1, Math.max(0.3, dim)) : 1,
         particles: area && Array.isArray(area.center) && Array.isArray(area.size)
             ? {area: {center: area.center.map(Number), size: area.size.map(Number)}, follow: w.particles.follow === true,
@@ -146,8 +153,8 @@ export const weatherOf = (environment, name) => {
 };
 
 /**
- * A look with a weather laid over it: the weather's fog instead of the mood's, its tint over the mood's, the lights
- * dimmed.
+ * A look with a weather laid over it: the weather's sky and fog instead of the mood's, its tint over the mood's, the
+ * lights dimmed. (Its washes are not part of a look: createDaylight sets them once.)
  *
  * @param {Object} look A look (moodsOf(), blendLooks()).
  * @param {Object|null} weather weatherOf()
@@ -159,9 +166,40 @@ export const withWeather = (look, weather) => {
     }
     return Object.assign({}, look, {
         lights: look.lights.map((l) => Object.assign({}, l, {intensity: l.intensity * weather.dim})),
+        sky: weather.sky || look.sky,
         fog: weather.fog || look.fog,
         tint: Object.assign({}, look.tint, weather.tint),
     });
+};
+
+/**
+ * Wash a material toward a colour: after its texture and vertex colours, before the light, its colour becomes
+ * mix(colour, wash colour, mix). The only way to whiten green grass for snow (a tint can only darken it).
+ *
+ * @param {Object} THREE
+ * @param {Object} material A lit three.js material (its shader has color_fragment).
+ * @param {Object} wash {color: [r, g, b] (sRGB), mix: 0 to 1}
+ * @returns {Object} the shader's uniforms {vrroomWash, vrroomWashMix}
+ */
+export const addWash = (THREE, material, wash) => {
+    const uniforms = {
+        vrroomWash: {value: new THREE.Color().setRGB(...wash.color, THREE.SRGBColorSpace)},
+        vrroomWashMix: {value: wash.mix},
+    };
+    const before = material.onBeforeCompile;
+    material.onBeforeCompile = (shader, renderer) => {
+        if (typeof before === 'function') {
+            before.call(material, shader, renderer);
+        }
+        Object.assign(shader.uniforms, uniforms);
+        shader.fragmentShader = 'uniform vec3 vrroomWash;\nuniform float vrroomWashMix;\n' + shader.fragmentShader.replace(
+            '#include <color_fragment>',
+            '#include <color_fragment>\n\tdiffuseColor.rgb = mix(diffuseColor.rgb, vrroomWash, vrroomWashMix);');
+    };
+    const key = material.customProgramCacheKey;
+    material.customProgramCacheKey = () => (typeof key === 'function' ? key.call(material) : '') + '|vrroomwash';
+    material.needsUpdate = true;
+    return uniforms;
 };
 
 /**
@@ -272,12 +310,18 @@ export const createDaylight = (THREE, options) => {
     const tintnames = new Set(moods.list.flatMap((m) => Object.keys(m.look.tint))
         .concat(weather ? Object.keys(weather.tint) : []));
     const glownames = new Set(moods.list.flatMap((m) => Object.keys(m.look.glow)));
+    // Materials the weather washes (snow on the grass, autumn on the leaves): set once, the weather stays all visit.
+    const washed = new Map();
+    const washes = weather && weather.wash ? weather.wash : {};
     if (model) {
         model.traverse((o) => {
             const materials = [].concat(o.material || []);
             materials.forEach((material) => {
                 if (tintnames.has(material.name) && material.color && !tinted.has(material)) {
                     tinted.set(material, {name: material.name, base: material.color.clone()});
+                }
+                if (Object.hasOwn(washes, material.name) && !washed.has(material)) {
+                    washed.set(material, addWash(THREE, material, washes[material.name]));
                 }
             });
             if (glownames.has(o.name) && !glowing.has(o.name)) {
@@ -389,7 +433,8 @@ export const createDaylight = (THREE, options) => {
          */
         testState() {
             return {at: position(), since: settings().since, tints: Array.from(tinted.keys()).map((m) => ({name: m.name,
-                uuid: m.uuid, color: m.color.getHexString(SRGB)}))};
+                uuid: m.uuid, color: m.color.getHexString(SRGB)})), washes: Array.from(washed.entries()).map(([m, u]) => ({
+                name: m.name, color: u.vrroomWash.value.getHexString(SRGB), mix: u.vrroomWashMix.value}))};
         },
 
         /**

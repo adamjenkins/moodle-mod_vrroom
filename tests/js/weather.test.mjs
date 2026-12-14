@@ -28,7 +28,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from '../../runtime/builtin/amd/src/three-lazy.js';
-import {createDaylight, weatherOf, withWeather, moodsOf} from '../../runtime/builtin/amd/src/daylight.js';
+import {createDaylight, weatherOf, withWeather, moodsOf, addWash} from '../../runtime/builtin/amd/src/daylight.js';
 import {createWeather, countFor, buffersOf, KINDS, MAX_KEEPOUT} from '../../runtime/builtin/amd/src/weather.js';
 
 const THREE = T.default || T;
@@ -40,7 +40,7 @@ const ENV = {
     weathers: [
         {name: 'rain', fog: {color: '#9aa4ac', near: 25, far: 220}, dim: 0.7, tint: {land: '#5f7a45'},
             particles: {area: AREA, follow: true, keepout: [{min: [-2, 0, -2], max: [2, 3, 2]}]}},
-        {name: 'snow', tint: {land: '#ffffff'}, particles: {area: AREA}},
+        {name: 'snow', sky: '#a9b4c0', tint: {land: {color: '#ffffff', mix: 0.8}, roof: '#dddddd'}, particles: {area: AREA}},
         {name: 'autumn'},
     ],
 };
@@ -85,10 +85,10 @@ test('a room without times of day is drawn with its weather, and left alone with
     assert.equal(scene.fog.near, 25);
 });
 
-test('the budget: rain 1500, snow 1000, leaves 120; half in a headset; none with reduced motion', () => {
+test('the budget: rain 1500, snow 2400, leaves 300; half in a headset; none with reduced motion', () => {
     assert.equal(countFor('rain', false, false), 1500);
-    assert.equal(countFor('snow', false, false), 1000);
-    assert.equal(countFor('autumn', false, false), 120);
+    assert.equal(countFor('snow', false, false), 2400);
+    assert.equal(countFor('autumn', false, false), 300);
     assert.equal(countFor('rain', true, false), 750);
     assert.equal(countFor('snow', false, true), 0);
     assert.equal(countFor('hail', false, false), 0);
@@ -123,6 +123,61 @@ test('one object, drawn only as far as the budget allows, and hidden with reduce
     assert.equal(parent.children.length, 0);
     const snow = createWeather(THREE, {weather: weatherOf(ENV, 'snow'), parent: parent});
     assert.ok(snow.object.isPoints);
+});
+
+test('a tint is a multiply or a wash {color, mix}; a weather may bring its own sky', () => {
+    const snow = weatherOf(ENV, 'snow');
+    assert.deepEqual(Object.keys(snow.tint), ['roof'], 'a colour multiplies, as a mood tint does');
+    assert.deepEqual(Object.keys(snow.wash), ['land']);
+    assert.equal(snow.wash.land.mix, 0.8);
+    assert.deepEqual(snow.wash.land.color, [1, 1, 1]);
+    assert.deepEqual(snow.sky, [0xa9 / 255, 0xb4 / 255, 0xc0 / 255]);
+    assert.equal(weatherOf(ENV, 'rain').sky, null, 'no sky of its own: the time of day keeps its sky');
+    const look = moodsOf(Object.assign({}, ENV, {moods: [{name: 'dusk', sky: '#ff9080'}]})).list[0].look;
+    assert.deepEqual(withWeather(look, snow).sky, snow.sky, 'the weather sky wins over the dusk sky');
+    assert.deepEqual(withWeather(look, weatherOf(ENV, 'rain')).sky, look.sky);
+    const odd = weatherOf({weathers: [{name: 'snow', tint: {land: {color: '#ffffff', mix: 7}}}]}, 'snow');
+    assert.equal(odd.wash.land.mix, 1, 'a mix is kept within 0 to 1');
+});
+
+test('a washed material blends toward the colour after its texture and vertex colours; others are not touched', () => {
+    const land = new THREE.MeshStandardMaterial({name: 'land'});
+    const roof = new THREE.MeshStandardMaterial({name: 'roof'});
+    const grass = new THREE.MeshStandardMaterial({name: 'grass'});
+    const model = new THREE.Group();
+    model.add(new THREE.Mesh(new THREE.BufferGeometry(), land), new THREE.Mesh(new THREE.BufferGeometry(), [roof, grass]),
+        new THREE.Mesh(new THREE.BufferGeometry(), land));
+    const keys = [land, roof, grass].map((m) => m.customProgramCacheKey());
+    const versions = [land, roof, grass].map((m) => m.version);
+    const daylight = createDaylight(THREE, {environment: ENV, group: new THREE.Group(), scene: new THREE.Scene(),
+        background: new THREE.Color(), daylight: {}, model: model, weather: weatherOf(ENV, 'snow')});
+    daylight.update();
+    assert.deepEqual(daylight.testState().washes, [{name: 'land', color: 'ffffff', mix: 0.8}], 'once, though used twice');
+    assert.ok(land.version > versions[0], 'the washed material is compiled again');
+    assert.notEqual(land.customProgramCacheKey(), keys[0], 'with its own program');
+    assert.equal(grass.version, versions[2], 'a material the weather does not name is left alone');
+    assert.equal(grass.customProgramCacheKey(), keys[2]);
+    assert.equal(roof.customProgramCacheKey(), keys[1], 'a multiply needs no shader');
+    const shader = {uniforms: {}, fragmentShader: 'void main() {\n#include <map_fragment>\n#include <color_fragment>\n}'};
+    land.onBeforeCompile(shader, null);
+    assert.equal(shader.uniforms.vrroomWashMix.value, 0.8);
+    assert.match(shader.fragmentShader, /^uniform vec3 vrroomWash;/);
+    assert.match(shader.fragmentShader,
+        /#include <color_fragment>\n\tdiffuseColor\.rgb = mix\(diffuseColor\.rgb, vrroomWash, vrroomWashMix\);\n}$/);
+    // A material that already had a hook keeps it.
+    const hooked = new THREE.MeshStandardMaterial();
+    let called = 0;
+    hooked.onBeforeCompile = () => {
+        called++;
+    };
+    addWash(THREE, hooked, {color: [1, 1, 1], mix: 0.5});
+    hooked.onBeforeCompile({uniforms: {}, fragmentShader: '#include <color_fragment>'}, null);
+    assert.equal(called, 1);
+});
+
+test('snow falls far slower than rain, in flakes you can see', () => {
+    assert.ok(KINDS.snow.speed < KINDS.rain.speed / 10);
+    assert.ok(KINDS.snow.size >= 0.1);
 });
 
 test('a box that follows the walker moves with them in x and z; a fixed one stays', () => {

@@ -31,8 +31,8 @@
 /** @var {Object} Each kind of falling weather: how many on a screen, how fast (m/s), drift (m), size, colour, opacity. */
 export const KINDS = {
     rain: {count: 1500, speed: 9, drift: 0.05, size: 0.35, color: '#b4bcc8', opacity: 0.45},
-    snow: {count: 1000, speed: 0.9, drift: 0.6, size: 0.06, color: '#ffffff', opacity: 0.9},
-    autumn: {count: 120, speed: 0.7, drift: 1.2, size: 0.12, color: '#c46a2b', opacity: 1},
+    snow: {count: 2400, speed: 0.6, drift: 0.6, size: 0.12, color: '#ffffff', opacity: 0.95},
+    autumn: {count: 300, speed: 0.7, drift: 1.2, size: 0.14, color: '#c46a2b', opacity: 1},
 };
 
 /** @var {number} The most keep-out boxes (shelters, tents) a weather may have. */
