@@ -33,7 +33,7 @@ const read = (path) => readFileSync(new URL('../../runtime/builtin/' + path, imp
 
 test('bug: in fullscreen before joining, the live room panel is folded away until opened', () => {
     const css = read('styles.css');
-    assert.match(css, /\.vrroom-viewport\.vrroom-fullscreen:not\(\.vrroom-live-joined\) > \.vrroom-liveroom:not\(\.vrroom-liveroom-open\) \{\s*display: none;/,
+    assert.match(css, /\.vrroom-viewport\.vrroom-fullscreen\.vrroom-live-folded:not\(\.vrroom-live-joined\) > \.vrroom-liveroom:not\(\.vrroom-liveroom-open\) \{\s*display: none;/,
         'the panel is hidden in fullscreen until its button opens it');
     assert.match(css, /\.vrroom-viewport\.vrroom-fullscreen\.vrroom-live-joined > \.vrroom-liveroom \{\s*display: none;/,
         'once joined, it stays hidden (the HUD has the live controls)');
@@ -48,10 +48,12 @@ test('a "Join the live room" HUD button opens the panel, only in fullscreen befo
     assert.match(shell, /<section[^>]*id="vrroom-liveroom-\{\{cmid\}\}"[^>]*data-region="vrroom-liveroom"/);
     const css = read('styles.css');
     assert.match(css, /\n\.vrroom-gbtn\.vrroom-hud-livejoin \{\s*display: none;/, 'hidden by default');
-    assert.match(css, /\.vrroom-viewport\.vrroom-fullscreen:not\(\.vrroom-live-joined\):has\(> \.vrroom-liveroom:not\(\.d-none\)\) \.vrroom-gbtn\.vrroom-hud-livejoin \{\s*display: inline-flex;/,
+    assert.match(css, /\.vrroom-viewport\.vrroom-fullscreen\.vrroom-live-folded:not\(\.vrroom-live-joined\) \.vrroom-gbtn\.vrroom-hud-livejoin \{\s*display: inline-flex;/,
         'shown in fullscreen, in a live room, before joining');
     const js = read('amd/src/stagebar.js');
     assert.match(js, /liveroom\.classList\.toggle\('vrroom-liveroom-open', open\)/, 'the button opens and closes it');
-    assert.match(js, /setLiveOpen\(false\);\s*liveroom\.classList\.remove\(\.\.\.LIVE_FULLSCREEN_CLASSES\)/,
+    assert.match(js, /viewport\.classList\.toggle\('vrroom-live-folded', !!livejoin && !liveroom\.classList\.contains\('d-none'\)\)/,
+        'folded only in a live room, set by the script (no :has(), so an older browser shows the panel as before)');
+    assert.match(js, /setLiveOpen\(false\);\s*viewport\.classList\.remove\('vrroom-live-folded'\);\s*liveroom\.classList\.remove\(\.\.\.LIVE_FULLSCREEN_CLASSES\)/,
         'leaving fullscreen folds it again');
 });

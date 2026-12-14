@@ -965,6 +965,8 @@ export const createStagebar = (root, controls, look) => {
             // After the bar: the tab order runs room, bar, live panel.
             viewport.appendChild(liveroom);
             liveroom.classList.add(...LIVE_FULLSCREEN_CLASSES);
+            // A live room (its panel shown): folded behind the HUD's join button until that opens it.
+            viewport.classList.toggle('vrroom-live-folded', !!livejoin && !liveroom.classList.contains('d-none'));
             liveroom.style.maxHeight = LIVE_FULLSCREEN_HEIGHT;
         } else if (!inside && liveplace) {
             // Moving an element drops the focus inside it: give it back.
@@ -976,6 +978,7 @@ export const createStagebar = (root, controls, look) => {
             }
             liveplace = null;
             setLiveOpen(false);
+            viewport.classList.remove('vrroom-live-folded');
             liveroom.classList.remove(...LIVE_FULLSCREEN_CLASSES);
             liveroom.style.maxHeight = '';
             if (refocus && typeof refocus.focus === 'function') {
