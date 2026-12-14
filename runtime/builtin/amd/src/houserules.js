@@ -26,6 +26,12 @@
  * same attempt (graph.js restart()), shown as a fade or as the rule's cut scene, and the visitor lands on the rule's
  * landing start point (else the room's start).
  *
+ * A zone the room itself put the visitor in (Home, a level jump, a teleport action or pad, a test visit, the arrival:
+ * env.placed(), where the room last put them) is no strike, no warning and no step back while they still stand within
+ * PLACED_RADIUS of that place: a student is never punished for what the room did (IDEAS 2026-12-15: Home to a start
+ * point inside airside was a strike, and three ended the attempt). Once they have stood farther than that from it, the
+ * place no longer counts, so walking out and in again is a strike as for anyone.
+ *
  * Strikes, clearances and resets are events on the rule (xAPI object type rule: entered = a strike, interacted =
  * cleared by someone playing an enforcer's role, reset), so the server counts the same and a reload keeps them. A rule
  * is cleared, until the next reset, by any one of its until conditions: an ending of a conversation or a thing used
@@ -48,6 +54,9 @@ import {holds} from 'vrroomruntime_builtin/conditions';
 
 /** A strike within this many milliseconds of the last one of the same rule does not count. */
 export const DEBOUNCE_MS = 3000;
+
+/** How near (m, on the floor) to where the room put the visitor a zone they are found in is the room's doing. */
+export const PLACED_RADIUS = 0.6;
 
 /** Frames between two looks at which rules are in force when no event has come (a from that asks for a time). */
 const FORCE_FRAMES = 15;
@@ -287,13 +296,21 @@ export const nearestEnforcer = (rule, placeOf, p) => {
  *     visitor's yaw in degrees), reset(rule) (show the reset and land; record() of the reset is done here first), now() (ms),
  *     busy() (true while something else moves the visitor: a jump, a cut scene); optional facts() (the condition facts
  *     of conditions.js now: used, objectives, activities, items, times, now; only a rule with from, or an until that
- *     asks for a time or an item, needs them).
+ *     asks for a time or an item, needs them); optional placed() ([x, y, z] where the room itself last put the visitor,
+ *     a new array for each move, or null).
  * @returns {Object} {update(), entered(zoneid) → boolean (a strike happened: the visit does not count), status(ruleid),
  *     inForce(ruleid)}
  */
 export const createHouseRules = (env) => {
     const last = new Map();
     let outside = null;
+    // The room's last placement the visitor has since walked away from (it no longer excuses a zone).
+    let walkedfrom = null;
+    const placedNow = () => {
+        const at = typeof env.placed === 'function' ? env.placed() : null;
+        return Array.isArray(at) && at.length >= 3 && at !== walkedfrom ? at : null;
+    };
+    const near = (a, b) => Math.hypot(Number(a[0]) - Number(b[0]), Number(a[2]) - Number(b[2])) <= PLACED_RADIUS;
     const factsNow = () => (typeof env.facts === 'function' ? env.facts() || {} : {});
     const statusOf = (rule) => {
         // The clock (and the items held) are read only for an until that asks for a time or an item (a rule as before
@@ -353,6 +370,10 @@ export const createHouseRules = (env) => {
             if (!p) {
                 return;
             }
+            const at = placedNow();
+            if (at && !near(p, at)) {
+                walkedfrom = at;
+            }
             const inany = zonesInForce(rules).some((id) => {
                 const zone = env.zone(id);
                 return zone && env.inside(zone, p);
@@ -373,6 +394,12 @@ export const createHouseRules = (env) => {
             const rule = env.rules().find((r) => r.zone === zoneid && forceOf(r));
             if (!rule) {
                 return false;
+            }
+            const at = placedNow();
+            const p0 = env.feet();
+            if (at && p0 && near(p0, at)) {
+                // The room put them here: no strike, no warning, no step back (still not a visit of the zone).
+                return true;
             }
             const now = env.now();
             const zone = env.zone(rule.zone);

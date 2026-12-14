@@ -1325,6 +1325,7 @@ const run = (p) => { // eslint-disable-line complexity
         if (xrmode === 'vr' && xrinput) {
             const spot = safeSpawn(spawnid);
             xrinput.moveHeadTo(spot.position, spot.yaw);
+            markPlaced(spot.position);
         } else if (xrmode === 'mr') {
             if (placed) {
                 placeAt(feetPoint(), spawnid);
@@ -1709,6 +1710,7 @@ const run = (p) => { // eslint-disable-line complexity
         fadeAround(() => {
             if (xrmode === 'vr' && xrinput) {
                 xrinput.moveHeadTo(position, yaw);
+                markPlaced(position);
             } else if (!xrmode) {
                 controls.teleport(position, yaw);
             }
@@ -1997,6 +1999,16 @@ const run = (p) => { // eslint-disable-line complexity
 
     // Controls (desktop and touch) move the rig.
     const showStairHint = stairHint(stage, canvas);
+    // Where the room itself last put the visitor (Home, a level jump, a teleport action or pad, a test visit, the
+    // arrival): houserules.js takes no strike for a zone they are found in there, as a student is never punished for
+    // what the room did (IDEAS 2026-12-15). Every move the room makes goes through controls.teleport (wrapped below),
+    // in a headset through xrinput.moveHeadTo (marked at each such call); the visitor's own walking and their own
+    // pointer teleport in a headset (onTeleport) are not marked. A new array for each move.
+    let roomplaced = null;
+    const markPlaced = (position) => {
+        roomplaced = Array.isArray(position) && position.length >= 3
+            ? [Number(position[0]), Number(position[1]), Number(position[2])] : null;
+    };
     const controls = attach(camera, canvas, {
         obstacles: obstacleMeshes,
         // X, Backspace, P, V, the turn and hold keys carry things (carry.js); only on the canvas, never in a field.
@@ -2080,6 +2092,12 @@ const run = (p) => { // eslint-disable-line complexity
         flyUp: stage.querySelector('[data-action="vrroom-fly-up"]'),
         flyDown: stage.querySelector('[data-action="vrroom-fly-down"]'),
     });
+    const teleportBy = controls.teleport;
+    controls.teleport = (position, yaw) => {
+        const result = teleportBy(position, yaw);
+        markPlaced(controls.getPosition());
+        return result;
+    };
 
     // A touch screen (a phone or a tablet) shows the stick, and the fly buttons beside it while flying,
     // from the start, not only after the first touch.
@@ -2552,6 +2570,7 @@ const run = (p) => { // eslint-disable-line complexity
             insideFrom = null;
             if (xrmode === 'vr' && xrinput) {
                 xrinput.moveHeadTo(from.position, from.yaw);
+                markPlaced(from.position);
             } else if (!xrmode) {
                 controls.teleport(from.position, from.yaw);
             }
@@ -2828,6 +2847,7 @@ const run = (p) => { // eslint-disable-line complexity
         activities: () => doneactivities,
         zone: (id) => zonesOf(current.doc).find((z) => z.id === id) || null,
         inside: (zone, p) => zoneContains(zone, p),
+        placed: () => roomplaced,
         feet: () => zonePoint(),
         record: (verb, ruleid) => session.record(verb, 'rule', ruleid, sceneid()),
         placeOf: (id) => characters.placeOf(id),
@@ -2844,6 +2864,7 @@ const run = (p) => { // eslint-disable-line complexity
             fadeAround(() => {
                 if (xrmode === 'vr' && xrinput) {
                     xrinput.moveHeadTo(place.position, place.yaw);
+                    markPlaced(place.position);
                 } else if (!xrmode) {
                     controls.teleport(place.position, keep);
                     turnview = place.turn ? {from: keep, to: place.yaw, t: 0} : null;

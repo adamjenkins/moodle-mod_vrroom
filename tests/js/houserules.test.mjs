@@ -935,3 +935,46 @@ test('a rule\'s camera set: its own cameras first, else the unprefixed ones; the
     assert.equal(rulesOf({zones: [{id: 'z1'}], houserules: [Object.assign({}, RULE,
         {reset: {show: 'cutscene', cutscene: 'airport-thrown-out', cameras: 'checkin'}})]})[0].reset.cameras, 'checkin');
 });
+
+test('a zone the room put the visitor in (Home, a jump, a teleport) is no strike; walking in again afterwards is', () => {
+    // The bug (IDEAS 2026-12-15, room-labels-trial/home-probe-2026-12-15): Home to a start point inside airside was a
+    // strike with the guard's warning, and three of them ended the attempt; the student had crossed nothing.
+    const events = [];
+    const said = [];
+    const backs = [];
+    let feet = [0, 0, 5];
+    let placed = null;
+    const rules = createHouseRules({
+        rules: () => rulesOf({houserules: [RULE]}),
+        events: () => events,
+        completed: () => new Set(),
+        zone: () => ({id: 'z1', center: [0, 1, 0], size: [2, 2, 2]}),
+        inside: (zone, p) => Math.abs(p[0]) < 1 && Math.abs(p[2]) < 1,
+        feet: () => feet,
+        record: (verb, id) => events.push(ev(verb, 'rule', id)),
+        placeOf: () => null,
+        warn: (rule, text) => said.push(text),
+        back: (place) => backs.push(place),
+        reset: () => undefined,
+        now: () => 100000,
+        busy: () => false,
+        placed: () => placed,
+    });
+    rules.update();
+    // Home: the room puts the visitor inside the zone.
+    placed = [0, 0, 0];
+    feet = [0, 0, 0];
+    rules.update();
+    assert.equal(rules.entered('z1'), true, 'still not a visit of the zone');
+    assert.deepEqual(events, [], 'no strike for where the room put them');
+    assert.deepEqual(said, [], 'no warning');
+    assert.deepEqual(backs, [], 'not stepped back');
+    // Steps inside the zone are not a walk-in; walking out and in again is, as for anyone.
+    feet = [0, 0, 3];
+    rules.update();
+    feet = [0, 0, 0];
+    rules.update();
+    assert.equal(rules.entered('z1'), true);
+    assert.deepEqual(events.map((e) => e.verb), ['entered'], 'walking back in is a strike');
+    assert.deepEqual(said, ['Stop!']);
+});
