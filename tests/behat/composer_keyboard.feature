@@ -26,11 +26,14 @@ Feature: A teacher makes a two-level room in the room composer with the keyboard
     And I set the field "Room title" to "Shop with an upstairs"
     When I click on "Add a level above" "button" in the "[data-region='composer-levels']" "css_element"
     Then I should see "Level 2 added" in the "[data-region='composer-list'] [role='status']" "css_element"
+    # A new level becomes the one worked on; stairs go up from the ground, so back to it first.
+    And I click on "Level 1 (ground)" "button" in the "[data-region='composer-levels']" "css_element"
     And I click on "Stairs" "button" in the "[data-region='composer-palette']" "css_element"
     And I set the focus on the "[data-region='composer-view'] [tabindex='0']" "css_element"
     And I press the enter key
     And I should see "Stairs 1 added at x 0, z 0" in the "[data-region='composer-list'] [role='status']" "css_element"
     And I should see "Stairs 1" in the "[data-region='composer-list'] table" "css_element"
+    And I click on "Level 2" "button" in the "[data-region='composer-levels']" "css_element"
     And I set the field "Roof" to "Flat"
     And I should see "Roof of Level 2: Flat" in the "[data-region='composer-list'] [role='status']" "css_element"
     And I click on "[data-action='composer-save']" "css_element"
