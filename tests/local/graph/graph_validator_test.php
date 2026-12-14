@@ -126,7 +126,7 @@ final class graph_validator_test extends \advanced_testcase {
         $this->resetAfterTest();
         $expected = ['carry_invalid', 'carry_valid', 'digit_objective_id', 'duplicate_hint_id', 'effects_invalid',
             'effects_valid', 'hints_invalid',
-            'hints_on_sequence',
+            'hints_on_sequence', 'items_invalid',
             'meters_invalid', 'meters_valid', 'pass_fraction_invalid', 'timelimit_invalid', 'valid_extensions'];
         $this->assertSame($expected, array_keys(self::validate_fixture_provider()));
     }
