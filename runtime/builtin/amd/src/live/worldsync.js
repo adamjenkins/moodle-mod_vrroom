@@ -891,6 +891,20 @@ export const createWorldSync = (o) => {
     };
 
     /**
+     * A set or talk intent: someone's claim on the room's day (room:dayclaim), else a character's.
+     *
+     * @param {string} peerid
+     * @param {Array} intent
+     */
+    const applySetIntent = (peerid, intent) => {
+        if (intent[1] === 'room:dayclaim') {
+            takeDayClaim(intent[2]);
+        } else {
+            applyCharacterIntent(peerid, intent);
+        }
+    };
+
+    /**
      * Carry out an intent from another browser (the authority only).
      *
      * @param {string} peerid
@@ -905,12 +919,8 @@ export const createWorldSync = (o) => {
             }
             return;
         }
-        if (verb === 'set' && intent[1] === 'room:dayclaim') {
-            takeDayClaim(intent[2]);
-            return;
-        }
         if (verb === 'set' || verb === 'talk') {
-            applyCharacterIntent(peerid, intent);
+            applySetIntent(peerid, intent);
             return;
         }
         const key = intent[1];
@@ -1048,6 +1058,26 @@ export const createWorldSync = (o) => {
     };
 
     /**
+     * The room's day from the driver's state: taken, unless this browser has held another longer (it came first), when
+     * the driver is told instead.
+     *
+     * @param {Object} s the state keys
+     */
+    const takeDay = (s) => {
+        const day = dayFromKeys(s);
+        if (day === null || typeof o.onDayStart !== 'function') {
+            return;
+        }
+        const mine = dayOut();
+        const age = dayAgeFromKeys(s);
+        if (age !== null && mine !== null && mine !== day && dayAge() > age + DAY_CLAIM_MARGIN) {
+            claimDay(mine);
+        } else {
+            holdDay(day, age || 0);
+        }
+    };
+
+    /**
      * The driver, told of a day held longer than its own: it takes it, and sends it at once.
      *
      * @param {*} value 'since:age' (room:dayclaim)
@@ -1095,17 +1125,7 @@ export const createWorldSync = (o) => {
         const s = m.s && isloaded ? whole('s', m) : null;
         if (s) {
             stateseen = true;
-            const day = dayFromKeys(s);
-            if (day !== null && typeof o.onDayStart === 'function') {
-                // The driver's day, unless this browser has held another longer (it came first): then the driver is told.
-                const mine = dayOut();
-                const age = dayAgeFromKeys(s);
-                if (age !== null && mine !== null && mine !== day && dayAge() > age + DAY_CLAIM_MARGIN) {
-                    claimDay(mine);
-                } else {
-                    holdDay(day, age || 0);
-                }
-            }
+            takeDay(s);
         }
         if (o.physics && isloaded) {
             if (m.b) {
