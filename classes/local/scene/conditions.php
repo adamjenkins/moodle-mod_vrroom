@@ -91,7 +91,11 @@ final class conditions {
         $atoms = 0;
         self::check_node($condition, $where, $errors, $context, 0, $atoms);
         if ($atoms > self::MAX_ATOMS) {
-            $errors[] = "{$where} has more than " . self::MAX_ATOMS . ' conditions in it';
+            $errors[] = get_string(
+                'condcheck_more_than_conditions',
+                'mod_vrroom',
+                (object)['where' => $where, 'max' => self::MAX_ATOMS]
+            );
         }
         return count($errors) === $before;
     }
@@ -108,7 +112,7 @@ final class conditions {
      */
     private static function check_node($node, string $where, array &$errors, array $context, int $depth, int &$atoms): void {
         if (!is_array($node) || $node === [] || array_is_list($node)) {
-            $errors[] = "{$where} must be a condition object";
+            $errors[] = get_string('condcheck_condition_object', 'mod_vrroom', $where);
             return;
         }
         $allowed = array_merge(self::ATOMS, $context['atoms'] ?? []);
@@ -117,26 +121,34 @@ final class conditions {
             $atoms++;
             $times = $context['times'] ?? null;
             if (count($keys) !== 2 || !array_key_exists('is', $node)) {
-                $errors[] = "{$where} must be {time, is} and nothing else";
+                $errors[] = get_string('condcheck_time_nothing_else', 'mod_vrroom', $where);
             } else if (!is_string($node['time']) || preg_match(self::TIME_PATTERN, $node['time']) !== 1) {
-                $errors[] = "{$where}.time must be the name of a time of the room clock";
+                $errors[] = get_string('condcheck_time_name', 'mod_vrroom', $where);
             } else if (is_array($times) && !isset($times[$node['time']])) {
-                $errors[] = "{$where}.time \"{$node['time']}\" is not a time of the room clock";
+                $errors[] = get_string(
+                    'condcheck_time_unknown',
+                    'mod_vrroom',
+                    (object)['where' => $where, 'time' => $node['time']]
+                );
             }
             if (!in_array($node['is'] ?? null, ['before', 'after'], true)) {
-                $errors[] = "{$where}.is must be before or after";
+                $errors[] = get_string('condcheck_time_is', 'mod_vrroom', $where);
             }
             return;
         }
         if (count($keys) !== 1) {
-            $errors[] = "{$where} must have exactly one key";
+            $errors[] = get_string('condcheck_exactly_one_key', 'mod_vrroom', $where);
             return;
         }
         $key = (string)$keys[0];
         $value = $node[$key];
         if (in_array($key, self::LOGIC, true)) {
             if ($depth >= self::MAX_DEPTH) {
-                $errors[] = "{$where} is nested more than " . self::MAX_DEPTH . ' deep';
+                $errors[] = get_string(
+                    'condcheck_nested_more_than_deep',
+                    'mod_vrroom',
+                    (object)['where' => $where, 'max' => self::MAX_DEPTH]
+                );
                 return;
             }
             if ($key === 'not') {
@@ -144,7 +156,11 @@ final class conditions {
                 return;
             }
             if (!is_array($value) || !array_is_list($value) || count($value) < 1 || count($value) > self::MAX_LIST) {
-                $errors[] = "{$where}.{$key} must be a list of 1 to " . self::MAX_LIST . ' conditions';
+                $errors[] = get_string(
+                    'condcheck_list_1_conditions',
+                    'mod_vrroom',
+                    (object)['where' => $where, 'key' => $key, 'max' => self::MAX_LIST]
+                );
                 return;
             }
             foreach ($value as $i => $child) {
@@ -153,42 +169,50 @@ final class conditions {
             return;
         }
         if (!in_array($key, $allowed, true)) {
-            $errors[] = "{$where}: \"{$key}\" is not a condition allowed here";
+            $errors[] = get_string('condcheck_condition_allowed_here', 'mod_vrroom', (object)['where' => $where, 'key' => $key]);
             return;
         }
         $atoms++;
         switch ($key) {
             case 'activity':
                 if (!is_int($value) || $value <= 0) {
-                    $errors[] = "{$where}.activity must be a course activity's id";
+                    $errors[] = get_string('condcheck_activity_id', 'mod_vrroom', $where);
                 }
                 return;
             case 'cleared':
                 if (!is_string($value) || preg_match(scene_validator::ROLE_SPOT_PATTERN, $value) !== 1) {
-                    $errors[] = "{$where}.cleared must be a role-play place (roleplay:<spot>:<a|b>)";
+                    $errors[] = get_string('condcheck_cleared_role_play_place', 'mod_vrroom', $where);
                 }
                 return;
             case 'has':
                 $items = $context['items'] ?? null;
                 if (!is_string($value) || preg_match(self::ITEM_PATTERN, $value) !== 1) {
-                    $errors[] = "{$where}.has must be an item's id";
+                    $errors[] = get_string('condcheck_has_item_id', 'mod_vrroom', $where);
                 } else if (is_array($items) && !array_key_exists($value, $items)) {
-                    $errors[] = "{$where}.has \"{$value}\" is not an item of the room";
+                    $errors[] = get_string('condcheck_item_room', 'mod_vrroom', (object)['where' => $where, 'value' => $value]);
                 }
                 return;
             case 'rule':
                 $rules = $context['rules'] ?? null;
                 if (!self::is_id($value)) {
-                    $errors[] = "{$where}.rule must be a house rule's id";
+                    $errors[] = get_string('condcheck_rule_id', 'mod_vrroom', $where);
                 } else if (is_array($rules) && !array_key_exists($value, $rules)) {
-                    $errors[] = "{$where}.rule \"{$value}\" is not a house rule of the room";
+                    $errors[] = get_string(
+                        'condcheck_rule_house_rule_room',
+                        'mod_vrroom',
+                        (object)['where' => $where, 'value' => $value]
+                    );
                 } else if (is_array($rules) && $rules[$value]) {
-                    $errors[] = "{$where}.rule \"{$value}\" names a house rule that has a from of its own";
+                    $errors[] = get_string(
+                        'condcheck_rule_names_house_rule',
+                        'mod_vrroom',
+                        (object)['where' => $where, 'value' => $value]
+                    );
                 }
                 return;
             default:
                 if (!self::is_id($value)) {
-                    $errors[] = "{$where}.{$key} must be an id";
+                    $errors[] = get_string('condcheck_id', 'mod_vrroom', (object)['where' => $where, 'key' => $key]);
                 }
         }
     }
@@ -288,20 +312,24 @@ final class conditions {
      */
     public static function check_choices($list, string $where, array &$errors, array $context = []): array {
         if (!is_array($list) || !array_is_list($list) || count($list) < 1 || count($list) > self::MAX_CHOICES) {
-            $errors[] = "{$where} must be a list of 1 to " . self::MAX_CHOICES . ' entries';
+            $errors[] = get_string(
+                'condcheck_list_1_entries',
+                'mod_vrroom',
+                (object)['where' => $where, 'max' => self::MAX_CHOICES]
+            );
             return [];
         }
         $entries = [];
         $last = count($list) - 1;
         foreach ($list as $i => $entry) {
             if (!is_array($entry) || ($entry !== [] && array_is_list($entry))) {
-                $errors[] = "{$where}[{$i}] must be an object";
+                $errors[] = get_string('condcheck_entry_object', 'mod_vrroom', (object)['where' => $where, 'index' => $i]);
                 continue;
             }
             if ($i < $last && !array_key_exists('when', $entry)) {
-                $errors[] = "{$where}[{$i}] needs a when (only the last entry has none)";
+                $errors[] = get_string('condcheck_needs_when_only_last', 'mod_vrroom', (object)['where' => $where, 'index' => $i]);
             } else if ($i === $last && array_key_exists('when', $entry)) {
-                $errors[] = "{$where}[{$i}] is the last entry and must not have a when";
+                $errors[] = get_string('condcheck_last_entry_when', 'mod_vrroom', (object)['where' => $where, 'index' => $i]);
             } else if ($i < $last) {
                 self::check($entry['when'], "{$where}[{$i}].when", $errors, $context);
             }
@@ -318,38 +346,42 @@ final class conditions {
      */
     public static function check_clock($clock, array &$errors): void {
         if (!is_array($clock) || ($clock !== [] && array_is_list($clock))) {
-            $errors[] = 'clock must be an object';
+            $errors[] = get_string('condcheck_clock_object', 'mod_vrroom');
             return;
         }
         foreach (array_keys($clock) as $key) {
             if (!in_array($key, ['times', 'deadlines'], true)) {
-                $errors[] = "clock.{$key} is not a key of the room clock";
+                $errors[] = get_string('condcheck_clock_key_room_clock', 'mod_vrroom', $key);
             }
         }
         $times = $clock['times'] ?? null;
         if (!is_array($times) || !$times || array_is_list($times) || count($times) > self::MAX_TIMES) {
-            $errors[] = 'clock.times must name 1 to ' . self::MAX_TIMES . ' times';
+            $errors[] = get_string('condcheck_clock_times_name_1', 'mod_vrroom', self::MAX_TIMES);
             $times = [];
         }
         foreach ($times as $name => $minutes) {
             if (preg_match(self::TIME_PATTERN, (string)$name) !== 1) {
-                $errors[] = "clock.times: \"{$name}\" is not a time name (a-z, 0-9 and _, from a letter, at most 24)";
+                $errors[] = get_string('condcheck_clock_times_time_name', 'mod_vrroom', $name);
             }
             $number = (is_int($minutes) || is_float($minutes)) && is_finite((float)$minutes);
             if (!$number || $minutes <= 0 || $minutes > self::MAX_MINUTES) {
-                $errors[] = "clock.times.{$name} must be minutes after the start, above 0 and at most " . self::MAX_MINUTES;
+                $errors[] = get_string(
+                    'condcheck_clock_times_minutes_after',
+                    'mod_vrroom',
+                    (object)['name' => $name, 'max' => self::MAX_MINUTES]
+                );
             }
         }
         if (array_key_exists('deadlines', $clock)) {
             $deadlines = $clock['deadlines'];
             if (!is_array($deadlines) || !array_is_list($deadlines)) {
-                $errors[] = 'clock.deadlines must be a list of time names';
+                $errors[] = get_string('condcheck_clock_deadlines_list_time', 'mod_vrroom');
                 return;
             }
             $seen = [];
             foreach ($deadlines as $i => $name) {
                 if (!is_string($name) || !array_key_exists($name, $times) || isset($seen[$name])) {
-                    $errors[] = "clock.deadlines[{$i}] must name a time of clock.times, once";
+                    $errors[] = get_string('condcheck_clock_deadlines_name_time', 'mod_vrroom', $i);
                     continue;
                 }
                 $seen[$name] = true;

@@ -19,7 +19,7 @@ namespace mod_vrroom\local\scene;
 /**
  * Validates vrroom-scene/1 documents.
  *
- * Errors are developer-facing English (they describe a template bug, not a teacher mistake). The room
+ * Errors are lang strings (mod_vrroom scenecheck_*) that describe a template bug, not a teacher mistake. The room
  * editor (editor_manager) turns the ones a teacher can cause into teacher-facing messages.
  *
  * @package    mod_vrroom
@@ -180,7 +180,7 @@ final class scene_validator {
         }
         $places = $scene['roleplaces'];
         if (!is_array($places) || !array_is_list($places) || ($panorama && $places)) {
-            $errors[] = 'roleplaces must be a list of places (none in a 360° photo)';
+            $errors[] = get_string('scenecheck_roleplaces_list_places_none', 'mod_vrroom');
             return;
         }
         $bounds = environment_registry::current_bounds($scene['environment'] ?? null) ?? ($scene['environment']['bounds'] ?? null);
@@ -191,7 +191,7 @@ final class scene_validator {
         foreach ($places as $i => $place) {
             $where = "roleplaces[{$i}]";
             if (!is_array($place) || ($place !== [] && array_is_list($place))) {
-                $errors[] = "{$where}: not an object";
+                $errors[] = get_string('scenecheck_not_object', 'mod_vrroom', $where);
                 continue;
             }
             $checkid($place['id'] ?? null, $where);
@@ -201,7 +201,7 @@ final class scene_validator {
                 !is_string($pair) || preg_match(environment_registry::ROLEPLAY_NAME_PATTERN, $pair) !== 1
                     || !in_array($side, ['a', 'b'], true) || isset($sides[$pair][$side])
             ) {
-                $errors[] = "{$where}: pair must be a name of lower-case letters, digits and _, side a or b, each side once";
+                $errors[] = get_string('scenecheck_pair_name_lower_case', 'mod_vrroom', $where);
                 continue;
             }
             $sides[$pair][$side] = true;
@@ -209,27 +209,27 @@ final class scene_validator {
                 foreach ([0, 2] as $axis) {
                     $v = $place['position'][$axis];
                     if ($v < $bounds['min'][$axis] - 0.01 || $v > $bounds['max'][$axis] + 0.01) {
-                        $errors[] = "{$where}.position is outside the room's bounds";
+                        $errors[] = get_string('scenecheck_position_outside_bounds', 'mod_vrroom', $where);
                         break;
                     }
                 }
             }
             if (array_key_exists('yaw', $place) && !self::is_number($place['yaw'])) {
-                $errors[] = "{$where}.yaw must be a finite number";
+                $errors[] = get_string('scenecheck_yaw_finite_number', 'mod_vrroom', $where);
             }
             foreach (['name', 'prompt'] as $key) {
                 $text = $place[$key] ?? '';
                 if (!is_string($text)) {
-                    $errors[] = "{$where}.{$key} must be text";
+                    $errors[] = get_string('scenecheck_key_text', 'mod_vrroom', (object)['where' => $where, 'key' => $key]);
                 }
             }
             if (array_key_exists('staff', $place) && !is_bool($place['staff'])) {
-                $errors[] = "{$where}.staff must be true or false";
+                $errors[] = get_string('scenecheck_staff_true_false', 'mod_vrroom', $where);
             }
         }
         foreach ($sides as $pair => $have) {
             if (count($have) !== 2) {
-                $errors[] = "roleplaces: pair {$pair} must have both its places (a and b)";
+                $errors[] = get_string('scenecheck_roleplaces_pair_both_places', 'mod_vrroom', $pair);
             }
         }
     }
@@ -244,25 +244,25 @@ final class scene_validator {
         $errors = [];
 
         if (($scene['schema'] ?? null) !== self::SCHEMA) {
-            $errors[] = 'schema must be "' . self::SCHEMA . '"';
+            $errors[] = get_string('scenecheck_schema', 'mod_vrroom', self::SCHEMA);
         }
         if (!self::is_id($scene['id'] ?? null)) {
-            $errors[] = 'id is missing or invalid';
+            $errors[] = get_string('scenecheck_id_missing_invalid', 'mod_vrroom');
         } else if (strlen($scene['id']) > self::MAX_SCENE_ID_LENGTH) {
-            $errors[] = 'id must be at most ' . self::MAX_SCENE_ID_LENGTH . ' characters';
+            $errors[] = get_string('scenecheck_id_most_characters', 'mod_vrroom', self::MAX_SCENE_ID_LENGTH);
         }
         if (!isset($scene['name']) || !is_string($scene['name']) || trim($scene['name']) === '') {
-            $errors[] = 'name is missing';
+            $errors[] = get_string('scenecheck_name_missing', 'mod_vrroom');
         }
         if (array_key_exists('xr', $scene)) {
             $xr = $scene['xr'];
             if (!is_array($xr) || ($xr !== [] && array_is_list($xr))) {
-                $errors[] = 'xr must be an object';
+                $errors[] = get_string('scenecheck_xr_object', 'mod_vrroom');
             } else if (
                 array_key_exists('arscale', $xr) && $xr['arscale'] !== null
                     && (!self::is_number($xr['arscale']) || $xr['arscale'] < 0.01 || $xr['arscale'] > 1)
             ) {
-                $errors[] = 'xr.arscale must be null or a number from 0.01 to 1';
+                $errors[] = get_string('scenecheck_xr_arscale_null_number', 'mod_vrroom');
             }
         }
 
@@ -272,11 +272,11 @@ final class scene_validator {
         $seen = [];
         $checkid = function ($id, string $where) use (&$seen, &$errors): void {
             if (!self::is_id($id)) {
-                $errors[] = "{$where}: id is missing or invalid";
+                $errors[] = get_string('scenecheck_item_id_missing_invalid', 'mod_vrroom', $where);
                 return;
             }
             if (isset($seen[$id])) {
-                $errors[] = "{$where}: id \"{$id}\" is not unique";
+                $errors[] = get_string('scenecheck_id_unique', 'mod_vrroom', (object)['where' => $where, 'id' => $id]);
                 return;
             }
             $seen[$id] = true;
@@ -285,22 +285,22 @@ final class scene_validator {
         // Spawn points.
         $spawns = $scene['spawn'] ?? null;
         if (!is_array($spawns) || !array_is_list($spawns) || count($spawns) < 1) {
-            $errors[] = 'spawn must list at least one spawn point';
+            $errors[] = get_string('scenecheck_spawn_list_least_one', 'mod_vrroom');
             $spawns = [];
         }
         foreach ($spawns as $i => $spawn) {
             $where = "spawn[{$i}]";
             if (!is_array($spawn)) {
-                $errors[] = "{$where}: not an object";
+                $errors[] = get_string('scenecheck_not_object', 'mod_vrroom', $where);
                 continue;
             }
             $checkid($spawn['id'] ?? null, $where);
             if (isset($spawn['name']) && !is_string($spawn['name'])) {
-                $errors[] = "{$where}.name must be a string";
+                $errors[] = get_string('scenecheck_name_string', 'mod_vrroom', $where);
             }
             self::check_vector($spawn['position'] ?? null, "{$where}.position", $errors);
             if (array_key_exists('yaw', $spawn) && !self::is_number($spawn['yaw'])) {
-                $errors[] = "{$where}.yaw must be a finite number";
+                $errors[] = get_string('scenecheck_yaw_finite_number', 'mod_vrroom', $where);
             }
         }
 
@@ -309,14 +309,14 @@ final class scene_validator {
         // Zones.
         $zones = $scene['zones'] ?? [];
         if (!is_array($zones) || !array_is_list($zones)) {
-            $errors[] = 'zones must be a list';
+            $errors[] = get_string('scenecheck_zones_list', 'mod_vrroom');
             $zones = [];
         }
         $zoneids = [];
         foreach ($zones as $i => $zone) {
             $where = "zones[{$i}]";
             if (!is_array($zone)) {
-                $errors[] = "{$where}: not an object";
+                $errors[] = get_string('scenecheck_not_object', 'mod_vrroom', $where);
                 continue;
             }
             $checkid($zone['id'] ?? null, $where);
@@ -324,13 +324,13 @@ final class scene_validator {
                 $zoneids[$zone['id']] = true;
             }
             if (isset($zone['name']) && !is_string($zone['name'])) {
-                $errors[] = "{$where}.name must be a string";
+                $errors[] = get_string('scenecheck_name_string', 'mod_vrroom', $where);
             }
             self::check_vector($zone['center'] ?? null, "{$where}.center", $errors);
             if (self::check_vector($zone['size'] ?? null, "{$where}.size", $errors)) {
                 foreach ($zone['size'] as $component) {
                     if ($component <= 0) {
-                        $errors[] = "{$where}.size components must be greater than 0";
+                        $errors[] = get_string('scenecheck_size_components_greater_than', 'mod_vrroom', $where);
                         break;
                     }
                 }
@@ -342,30 +342,34 @@ final class scene_validator {
         if (array_key_exists('physics', $scene)) {
             $physics = $scene['physics'];
             if (!is_array($physics) || ($physics !== [] && array_is_list($physics))) {
-                $errors[] = 'physics must be an object';
+                $errors[] = get_string('scenecheck_physics_object', 'mod_vrroom');
             } else if (array_key_exists('calm', $physics) && !is_bool($physics['calm'])) {
-                $errors[] = 'physics.calm must be true or false';
+                $errors[] = get_string('scenecheck_physics_calm_true_false', 'mod_vrroom');
             }
         }
 
         // Props.
         $props = $scene['props'] ?? [];
         if (!is_array($props) || !array_is_list($props)) {
-            $errors[] = 'props must be a list';
+            $errors[] = get_string('scenecheck_props_list', 'mod_vrroom');
             $props = [];
         }
         foreach ($props as $i => $prop) {
             $where = "props[{$i}]";
             if (!is_array($prop)) {
-                $errors[] = "{$where}: not an object";
+                $errors[] = get_string('scenecheck_not_object', 'mod_vrroom', $where);
                 continue;
             }
             $checkid($prop['id'] ?? null, $where);
             if (isset($prop['name']) && !is_string($prop['name'])) {
-                $errors[] = "{$where}.name must be a string";
+                $errors[] = get_string('scenecheck_name_string', 'mod_vrroom', $where);
             }
             if (!in_array($prop['shape'] ?? null, self::PROP_SHAPES, true)) {
-                $errors[] = "{$where}.shape must be one of " . implode(', ', self::PROP_SHAPES);
+                $errors[] = get_string(
+                    'scenecheck_shape_one',
+                    'mod_vrroom',
+                    (object)['where' => $where, 'list' => implode(', ', self::PROP_SHAPES)]
+                );
             }
             self::check_vector($prop['position'] ?? null, "{$where}.position", $errors);
             if (array_key_exists('size', $prop)) {
@@ -375,7 +379,7 @@ final class scene_validator {
                 self::check_vector($prop['rotation'], "{$where}.rotation", $errors);
             }
             if (array_key_exists('color', $prop) && !self::is_colour($prop['color'])) {
-                $errors[] = "{$where}.color must be a #rrggbb colour";
+                $errors[] = get_string('scenecheck_color_rrggbb_colour', 'mod_vrroom', $where);
             }
             if (array_key_exists('physics', $prop)) {
                 $physical[] = [$prop['physics'], "{$where}.physics", $prop['position'] ?? null];
@@ -385,7 +389,7 @@ final class scene_validator {
         // Interactables.
         $items = $scene['interactables'] ?? [];
         if (!is_array($items) || !array_is_list($items)) {
-            $errors[] = 'interactables must be a list';
+            $errors[] = get_string('scenecheck_interactables_list', 'mod_vrroom');
             $items = [];
         }
         $itemids = [];
@@ -397,22 +401,26 @@ final class scene_validator {
         foreach ($items as $i => $item) {
             $where = "interactables[{$i}]";
             if (!is_array($item)) {
-                $errors[] = "{$where}: not an object";
+                $errors[] = get_string('scenecheck_not_object', 'mod_vrroom', $where);
                 continue;
             }
             $checkid($item['id'] ?? null, $where);
             $kind = $item['kind'] ?? null;
             if (!is_string($kind) || !in_array($kind, self::KINDS, true)) {
-                $errors[] = "{$where}.kind \"" . (is_string($kind) ? $kind : '') . '" is reserved or unknown (kind reserved)';
+                $errors[] = get_string(
+                    'scenecheck_kind_reserved_unknown_kind',
+                    'mod_vrroom',
+                    (object)['where' => $where, 'kind' => (is_string($kind) ? $kind : '')]
+                );
                 continue;
             }
             if (isset($item['name']) && !is_string($item['name'])) {
-                $errors[] = "{$where}.name must be a string";
+                $errors[] = get_string('scenecheck_name_string', 'mod_vrroom', $where);
             }
             self::check_vector($item['position'] ?? null, "{$where}.position", $errors);
             if (array_key_exists('placement', $item)) {
                 if (!$panorama) {
-                    $errors[] = "{$where}.placement is only allowed in a 360° photo room";
+                    $errors[] = get_string('scenecheck_placement_only_allowed_360', 'mod_vrroom', $where);
                 } else {
                     self::check_placement($item['placement'], "{$where}.placement", $errors);
                 }
@@ -424,22 +432,30 @@ final class scene_validator {
             }
             foreach (['width', 'height', 'fit'] as $key) {
                 if (array_key_exists($key, $item) && (!self::is_number($item[$key]) || $item[$key] <= 0)) {
-                    $errors[] = "{$where}.{$key} must be a number greater than 0";
+                    $errors[] = get_string(
+                        'scenecheck_key_number_above_0',
+                        'mod_vrroom',
+                        (object)['where' => $where, 'key' => $key]
+                    );
                 }
             }
             if (array_key_exists('zone', $item) && $item['zone'] !== null) {
                 if (!is_string($item['zone']) || !isset($zoneids[$item['zone']])) {
-                    $errors[] = "{$where}.zone does not name a zone of this scene";
+                    $errors[] = get_string('scenecheck_zone_does_name_zone', 'mod_vrroom', $where);
                 }
             }
             if (array_key_exists('opens', $item) && $item['opens'] !== null) {
                 if (!is_string($item['opens']) || !isset($itemids[$item['opens']]) || $item['opens'] === ($item['id'] ?? null)) {
-                    $errors[] = "{$where}.opens does not name another interactable of this scene";
+                    $errors[] = get_string('scenecheck_opens_does_name_another', 'mod_vrroom', $where);
                 }
             }
             if (array_key_exists('physics', $item)) {
                 if (!in_array($kind, self::PHYSICAL_KINDS, true)) {
-                    $errors[] = "{$where}.physics is only for " . implode(', ', self::PHYSICAL_KINDS);
+                    $errors[] = get_string(
+                        'scenecheck_physics_only',
+                        'mod_vrroom',
+                        (object)['where' => $where, 'list' => implode(', ', self::PHYSICAL_KINDS)]
+                    );
                 } else {
                     $physical[] = [$item['physics'], "{$where}.physics", $item['position'] ?? null];
                 }
@@ -450,10 +466,10 @@ final class scene_validator {
                     // prop's size, instead of a file of the activity.
                     if (array_key_exists('prop', $item)) {
                         if (!is_string($item['prop']) || preg_match(room_looks::WORD_PATTERN, $item['prop']) !== 1) {
-                            $errors[] = "{$where}.prop must be the name of one of the room's props";
+                            $errors[] = get_string('scenecheck_prop_name_room_prop', 'mod_vrroom', $where);
                         }
                         if (($item['file'] ?? null) !== null) {
-                            $errors[] = "{$where} has a prop, so it must not have a file";
+                            $errors[] = get_string('scenecheck_prop_so_file', 'mod_vrroom', $where);
                         }
                         break;
                     }
@@ -464,11 +480,11 @@ final class scene_validator {
                     $slotname = $item['slot'] ?? null;
                     $okslot = is_string($slotname) && preg_match(environment_registry::SLOT_NAME_PATTERN, $slotname);
                     if ($slotname !== null && !$okslot) {
-                        $errors[] = "{$where}.slot must be a slot name";
+                        $errors[] = get_string('scenecheck_slot_name', 'mod_vrroom', $where);
                     }
                     $alt = $item['alt'] ?? null;
                     if ($alt !== null && !is_string($alt)) {
-                        $errors[] = "{$where}.alt must be text";
+                        $errors[] = get_string('scenecheck_alt_text', 'mod_vrroom', $where);
                     }
                     break;
                 case 'portal':
@@ -477,7 +493,7 @@ final class scene_validator {
                         !is_array($target) || !self::is_id($target['scene'] ?? null)
                             || strlen($target['scene']) > self::MAX_SCENE_ID_LENGTH || !self::is_id($target['spawn'] ?? null)
                     ) {
-                        $errors[] = "{$where}.target must name a room and a start point";
+                        $errors[] = get_string('scenecheck_target_name_room_start', 'mod_vrroom', $where);
                     }
                     break;
                 case 'grabbable':
@@ -486,33 +502,45 @@ final class scene_validator {
                         array_key_exists('prop', $item) && (!is_string($item['prop'])
                             || preg_match(room_looks::WORD_PATTERN, $item['prop']) !== 1)
                     ) {
-                        $errors[] = "{$where}.prop must be the name of one of the room's props";
+                        $errors[] = get_string('scenecheck_prop_name_room_prop', 'mod_vrroom', $where);
                     }
                     if (array_key_exists('file', $item) && $item['file'] !== null) {
                         self::check_file($item['file'], ['models', 'assets'], "{$where}.file", $errors);
                     } else if (!in_array($item['shape'] ?? null, self::GRAB_SHAPES, true)) {
-                        $errors[] = "{$where}.shape must be one of " . implode(', ', self::GRAB_SHAPES);
+                        $errors[] = get_string(
+                            'scenecheck_shape_one',
+                            'mod_vrroom',
+                            (object)['where' => $where, 'list' => implode(', ', self::GRAB_SHAPES)]
+                        );
                     }
                     if (array_key_exists('size', $item) && self::check_vector($item['size'], "{$where}.size", $errors)) {
                         foreach ($item['size'] as $component) {
                             if ($component <= 0) {
-                                $errors[] = "{$where}.size components must be greater than 0";
+                                $errors[] = get_string('scenecheck_size_components_greater_than', 'mod_vrroom', $where);
                                 break;
                             }
                         }
                     }
                     if (array_key_exists('color', $item) && !self::is_colour($item['color'])) {
-                        $errors[] = "{$where}.color must be a #rrggbb colour";
+                        $errors[] = get_string('scenecheck_color_rrggbb_colour', 'mod_vrroom', $where);
                     }
                     break;
                 case 'media':
                     if (!in_array($item['media'] ?? null, self::MEDIA_TYPES, true)) {
-                        $errors[] = "{$where}.media must be one of " . implode(', ', self::MEDIA_TYPES);
+                        $errors[] = get_string(
+                            'scenecheck_media_one',
+                            'mod_vrroom',
+                            (object)['where' => $where, 'list' => implode(', ', self::MEDIA_TYPES)]
+                        );
                     }
                     self::check_file($item['file'] ?? null, ['media', 'assets'], "{$where}.file", $errors);
                     foreach (['loop', 'autoplay'] as $key) {
                         if (array_key_exists($key, $item) && !is_bool($item[$key])) {
-                            $errors[] = "{$where}.{$key} must be true or false";
+                            $errors[] = get_string(
+                                'scenecheck_key_true_false',
+                                'mod_vrroom',
+                                (object)['where' => $where, 'key' => $key]
+                            );
                         }
                     }
                     break;
@@ -520,15 +548,19 @@ final class scene_validator {
                     // A group talk orb: its label names the group ("Group A"); its colour marks its members.
                     $label = $item['label'] ?? null;
                     if (!is_string($label) || trim($label) === '' || \core_text::strlen($label) > self::MAX_ORB_LABEL) {
-                        $errors[] = "{$where}.label must be 1 to " . self::MAX_ORB_LABEL . ' characters';
+                        $errors[] = get_string(
+                            'scenecheck_label_1_characters',
+                            'mod_vrroom',
+                            (object)['where' => $where, 'max' => self::MAX_ORB_LABEL]
+                        );
                     }
                     if (array_key_exists('colour', $item) && !self::is_colour($item['colour'])) {
-                        $errors[] = "{$where}.colour must be a #rrggbb colour";
+                        $errors[] = get_string('scenecheck_colour_rrggbb_colour', 'mod_vrroom', $where);
                     }
                     break;
                 case 'text':
                     if (!isset($item['text']) || !is_string($item['text'])) {
-                        $errors[] = "{$where}.text must be a string";
+                        $errors[] = get_string('scenecheck_text_string', 'mod_vrroom', $where);
                     }
                     break;
                 case 'hotspot':
@@ -536,7 +568,7 @@ final class scene_validator {
                     break;
                 case 'exhibit':
                     if ($panorama) {
-                        $errors[] = "{$where}: an exhibit stands in a room, not in a 360° photo";
+                        $errors[] = get_string('scenecheck_exhibit_stands_room_360', 'mod_vrroom', $where);
                     }
                     self::validate_exhibit($item, $where, $errors);
                     break;
@@ -618,58 +650,70 @@ final class scene_validator {
      */
     private static function validate_physics($physics, string $where, array $openable, array &$errors, $position = null): void {
         if (!is_array($physics) || ($physics !== [] && array_is_list($physics))) {
-            $errors[] = "{$where} must be an object";
+            $errors[] = get_string('scenecheck_must_be_object', 'mod_vrroom', $where);
             return;
         }
         if (array_key_exists('body', $physics) && !in_array($physics['body'], self::PHYSICS_BODIES, true)) {
-            $errors[] = "{$where}.body must be one of " . implode(', ', self::PHYSICS_BODIES);
+            $errors[] = get_string(
+                'scenecheck_body_one',
+                'mod_vrroom',
+                (object)['where' => $where, 'list' => implode(', ', self::PHYSICS_BODIES)]
+            );
         }
         if (array_key_exists('shape', $physics) && !in_array($physics['shape'], self::PHYSICS_SHAPES, true)) {
-            $errors[] = "{$where}.shape must be one of " . implode(', ', self::PHYSICS_SHAPES);
+            $errors[] = get_string(
+                'scenecheck_shape_one',
+                'mod_vrroom',
+                (object)['where' => $where, 'list' => implode(', ', self::PHYSICS_SHAPES)]
+            );
         }
-        $float32 = ' (at most 3.4e38, the largest 32-bit float the physics engine computes with)';
         if (array_key_exists('mass', $physics) && (!self::is_number($physics['mass']) || $physics['mass'] < self::MIN_FLOAT32)) {
-            $errors[] = "{$where}.mass must be a number greater than 0 (at least 1.2e-38, the smallest the physics engine "
-                . 'computes with)';
+            $errors[] = get_string('scenecheck_mass_number_greater_than', 'mod_vrroom', $where);
         } else if (array_key_exists('mass', $physics) && $physics['mass'] > self::MAX_FLOAT32) {
-            $errors[] = "{$where}.mass is too large" . $float32;
+            $errors[] = get_string('scenecheck_mass_too_large_most', 'mod_vrroom', $where);
         }
         if (array_key_exists('friction', $physics) && (!self::is_number($physics['friction']) || $physics['friction'] < 0)) {
-            $errors[] = "{$where}.friction must be a number of 0 or more";
+            $errors[] = get_string('scenecheck_friction_number_0_more', 'mod_vrroom', $where);
         } else if (array_key_exists('friction', $physics) && $physics['friction'] > self::MAX_FLOAT32) {
-            $errors[] = "{$where}.friction is too large" . $float32;
+            $errors[] = get_string('scenecheck_friction_too_large_most', 'mod_vrroom', $where);
         }
         if (
             array_key_exists('bounce', $physics)
                 && (!self::is_number($physics['bounce']) || $physics['bounce'] < 0 || $physics['bounce'] > 1)
         ) {
-            $errors[] = "{$where}.bounce must be a number from 0 to 1";
+            $errors[] = get_string('scenecheck_bounce_number_0_1', 'mod_vrroom', $where);
         }
         foreach (['calm', 'carry'] as $key) {
             if (array_key_exists($key, $physics) && !is_bool($physics[$key])) {
-                $errors[] = "{$where}.{$key} must be true or false";
+                $errors[] = get_string('scenecheck_key_true_false', 'mod_vrroom', (object)['where' => $where, 'key' => $key]);
             }
         }
         // A carryable thing a room uses up (remove_object) comes back where it started, every seconds later.
         if (array_key_exists('respawn', $physics)) {
             $respawn = $physics['respawn'];
             if (!self::carryable($physics)) {
-                $errors[] = "{$where}.respawn needs a thing that can be carried";
+                $errors[] = get_string('scenecheck_respawn_needs_thing_that', 'mod_vrroom', $where);
             } else if (
                 !is_array($respawn) || ($respawn !== [] && array_is_list($respawn)) || !self::is_number($respawn['every'] ?? null)
                     || $respawn['every'] < self::MIN_RESPAWN || $respawn['every'] > self::MAX_RESPAWN
             ) {
-                $errors[] = "{$where}.respawn.every must be a number of seconds from " . self::MIN_RESPAWN . ' to '
-                    . self::MAX_RESPAWN;
+                $errors[] = get_string(
+                    'scenecheck_respawn_every_number_seconds',
+                    'mod_vrroom',
+                    (object)['where' => $where, 'min' => self::MIN_RESPAWN, 'max' => self::MAX_RESPAWN]
+                );
             }
         }
         if (array_key_exists('set', $physics)) {
             $set = $physics['set'];
             if (!is_array($set) || ($set !== [] && array_is_list($set)) || !is_int($set['count'] ?? null) || $set['count'] < 1) {
-                $errors[] = "{$where}.set.count must be a whole number of 1 or more";
+                $errors[] = get_string('scenecheck_set_count_whole_number', 'mod_vrroom', $where);
             } else if ($set['count'] > self::MAX_SET_COUNT) {
-                $errors[] = "{$where}.set.count must be at most " . self::MAX_SET_COUNT . ' (the copies are named <id>#1 to '
-                    . '<id>#' . self::MAX_SET_COUNT . ' when shared: the copy-key format\'s bound)';
+                $errors[] = get_string(
+                    'scenecheck_set_count_most_copies',
+                    'mod_vrroom',
+                    (object)['where' => $where, 'max' => self::MAX_SET_COUNT]
+                );
             } else if (!array_key_exists('spacing', $set) || self::check_vector($set['spacing'], "{$where}.set.spacing", $errors)) {
                 // The last copy stands at position + spacing x (count - 1) (physics.js: copy n at spacing x n, n from 1
                 // to count - 1), which must be where positions can be shared.
@@ -678,8 +722,11 @@ final class scene_validator {
                 foreach ([0, 1, 2] as $axis) {
                     $last = (float)($from[$axis] ?? 0) + (float)$spacing[$axis] * ($set['count'] - 1);
                     if (abs($last) > self::MAX_COORDINATE) {
-                        $errors[] = "{$where}.set: its last copy is more than " . self::MAX_COORDINATE . ' m from the '
-                            . 'centre (the coordinate bound of shared positions): use fewer copies or less spacing';
+                        $errors[] = get_string(
+                            'scenecheck_set_last_copy_more',
+                            'mod_vrroom',
+                            (object)['where' => $where, 'max' => self::MAX_COORDINATE]
+                        );
                         break;
                     }
                 }
@@ -688,18 +735,18 @@ final class scene_validator {
         if (array_key_exists('container', $physics)) {
             $container = $physics['container'];
             if (!is_array($container) || ($container !== [] && array_is_list($container))) {
-                $errors[] = "{$where}.container must be an object";
+                $errors[] = get_string('scenecheck_container_object', 'mod_vrroom', $where);
             } else {
                 if (array_key_exists('capacity', $container) && (!is_int($container['capacity']) || $container['capacity'] < 1)) {
-                    $errors[] = "{$where}.container.capacity must be a whole number of 1 or more";
+                    $errors[] = get_string('scenecheck_container_capacity_whole_number', 'mod_vrroom', $where);
                 }
                 if (
                     array_key_exists('fillmass', $container)
                         && (!self::is_number($container['fillmass']) || $container['fillmass'] < 0)
                 ) {
-                    $errors[] = "{$where}.container.fillmass must be a number of 0 or more";
+                    $errors[] = get_string('scenecheck_container_fillmass_number_0', 'mod_vrroom', $where);
                 } else if (array_key_exists('fillmass', $container) && $container['fillmass'] > self::MAX_FLOAT32) {
-                    $errors[] = "{$where}.container.fillmass is too large" . $float32;
+                    $errors[] = get_string('scenecheck_container_fillmass_too_large', 'mod_vrroom', $where);
                 }
             }
         }
@@ -707,26 +754,26 @@ final class scene_validator {
             array_key_exists('source', $physics)
                 && (!is_string($physics['source']) || !preg_match(self::PHYSICS_SOURCE_PATTERN, $physics['source']))
         ) {
-            $errors[] = "{$where}.source must be a word such as water";
+            $errors[] = get_string('scenecheck_source_word_such_water', 'mod_vrroom', $where);
         }
         if (array_key_exists('plate', $physics)) {
             $plate = $physics['plate'];
             if (!is_array($plate) || ($plate !== [] && array_is_list($plate))) {
-                $errors[] = "{$where}.plate must be an object";
+                $errors[] = get_string('scenecheck_plate_object', 'mod_vrroom', $where);
                 return;
             }
             if (!self::is_number($plate['weight'] ?? null) || $plate['weight'] < 0) {
-                $errors[] = "{$where}.plate.weight must be a number of 0 or more (kg)";
+                $errors[] = get_string('scenecheck_plate_weight_number_0', 'mod_vrroom', $where);
             } else if ($plate['weight'] > self::MAX_FLOAT32) {
-                $errors[] = "{$where}.plate.weight is too large" . $float32;
+                $errors[] = get_string('scenecheck_plate_weight_too_large', 'mod_vrroom', $where);
             }
             $opens = $plate['opens'] ?? [];
             if (!is_array($opens) || !array_is_list($opens)) {
-                $errors[] = "{$where}.plate.opens must be a list of ids";
+                $errors[] = get_string('scenecheck_plate_opens_list_ids', 'mod_vrroom', $where);
             } else {
                 foreach ($opens as $id) {
                     if (!is_string($id) || !isset($openable[$id])) {
-                        $errors[] = "{$where}.plate.opens names no interactable or prop of this scene";
+                        $errors[] = get_string('scenecheck_plate_opens_names_interactable', 'mod_vrroom', $where);
                         break;
                     }
                 }
@@ -750,39 +797,42 @@ final class scene_validator {
                 array_key_exists('package', $item) || !is_string($item['builtin'])
                     || preg_match(\mod_vrroom\local\sim\registry::NAME_PATTERN, $item['builtin']) !== 1
             ) {
-                $errors[] = "{$where}.builtin must name a simulation module (a-z, 0-9), with no package";
+                $errors[] = get_string('scenecheck_builtin_name_simulation_module', 'mod_vrroom', $where);
             }
         } else if (!is_string($item['package'] ?? null) || preg_match(self::PACKAGE_PATTERN, $item['package']) !== 1) {
-            $errors[] = "{$where}.package must name an exhibit package (pkg<id>)";
+            $errors[] = get_string('scenecheck_package_name_exhibit_package', 'mod_vrroom', $where);
         }
         // The teacher's choices (amendment b): which tools students have, the state it opens in, following.
         $tools = $item['tools'] ?? [];
         if (!is_array($tools) || array_is_list($tools) && $tools !== []) {
-            $errors[] = "{$where}.tools must be an object of tool => true or false";
+            $errors[] = get_string('scenecheck_tools_object_tool_true', 'mod_vrroom', $where);
         } else {
             foreach ($tools as $tool => $on) {
                 if (!in_array($tool, self::EXHIBIT_TOOLS, true) || !is_bool($on)) {
-                    $errors[] = "{$where}.tools: " . s((string)$tool) . ' must be one of ' . implode(', ', self::EXHIBIT_TOOLS)
-                        . ', true or false';
+                    $errors[] = get_string(
+                        'scenecheck_tools_one_true_false',
+                        'mod_vrroom',
+                        (object)['where' => $where, 'tool' => s((string)$tool), 'list' => implode(', ', self::EXHIBIT_TOOLS)]
+                    );
                 }
             }
         }
         $opens = $item['opens_with'] ?? [];
         if (!is_array($opens) || array_is_list($opens) && $opens !== []) {
-            $errors[] = "{$where}.opens_with must be an object {t, speed, paused, layers}";
+            $errors[] = get_string('scenecheck_opens_object_t_speed', 'mod_vrroom', $where);
             return;
         }
         if (array_key_exists('t', $opens) && (!self::is_number($opens['t']) || $opens['t'] < 0 || $opens['t'] > 3600)) {
-            $errors[] = "{$where}.opens_with.t must be seconds from 0 to 3600";
+            $errors[] = get_string('scenecheck_opens_t_seconds_0', 'mod_vrroom', $where);
         }
         if (
             array_key_exists('speed', $opens) && (!self::is_number($opens['speed']) || $opens['speed'] <= 0
                 || $opens['speed'] > 16)
         ) {
-            $errors[] = "{$where}.opens_with.speed must be above 0 and at most 16";
+            $errors[] = get_string('scenecheck_opens_speed_above_0', 'mod_vrroom', $where);
         }
         if (array_key_exists('paused', $opens) && !is_bool($opens['paused'])) {
-            $errors[] = "{$where}.opens_with.paused must be true or false";
+            $errors[] = get_string('scenecheck_opens_paused_true_false', 'mod_vrroom', $where);
         }
         foreach (['layers', 'xray'] as $key) {
             if (!array_key_exists($key, $opens)) {
@@ -793,7 +843,7 @@ final class scene_validator {
                 !is_array($layers) || !array_is_list($layers) || count($layers) > 8
                     || array_filter($layers, fn($l) => !is_string($l) || !preg_match('/^[a-z0-9][a-z0-9-]{0,39}$/', $l))
             ) {
-                $errors[] = "{$where}.opens_with.{$key} must list layer ids";
+                $errors[] = get_string('scenecheck_opens_list_layer_ids', 'mod_vrroom', (object)['where' => $where, 'key' => $key]);
             }
         }
         // A simulation's starting values: {parameter id: number} (kept within the parameter's limits when shown).
@@ -805,7 +855,7 @@ final class scene_validator {
                     || array_filter(array_keys($values), fn($k) => !preg_match('/^[a-z][a-z0-9]{0,29}$/', (string)$k))
                     || array_filter($values, fn($v) => !self::is_number($v) || abs($v) > 1e6)
             ) {
-                $errors[] = "{$where}.opens_with.sim must be an object {parameter: number}";
+                $errors[] = get_string('scenecheck_opens_sim_object_parameter', 'mod_vrroom', $where);
             }
         }
         // The cutting plane's offset (null: not cut) and how far apart it opens exploded (0..1).
@@ -813,22 +863,26 @@ final class scene_validator {
             array_key_exists('cut', $opens) && $opens['cut'] !== null
                 && (!self::is_number($opens['cut']) || abs($opens['cut']) > 40)
         ) {
-            $errors[] = "{$where}.opens_with.cut must be the plane's offset in metres, or null";
+            $errors[] = get_string('scenecheck_opens_with_cut', 'mod_vrroom', $where);
         }
         if (
             array_key_exists('explode', $opens)
                 && (!self::is_number($opens['explode']) || $opens['explode'] < 0 || $opens['explode'] > 1)
         ) {
-            $errors[] = "{$where}.opens_with.explode must be from 0 to 1";
+            $errors[] = get_string('scenecheck_opens_explode_0_1', 'mod_vrroom', $where);
         }
         if (array_key_exists('follow', $item) && !is_bool($item['follow'])) {
-            $errors[] = "{$where}.follow must be true or false";
+            $errors[] = get_string('scenecheck_follow_true_false', 'mod_vrroom', $where);
         }
         if (
             array_key_exists('plinth', $item)
                 && (!self::is_number($item['plinth']) || $item['plinth'] < 0 || $item['plinth'] > self::MAX_PLINTH)
         ) {
-            $errors[] = "{$where}.plinth must be a height from 0 to " . self::MAX_PLINTH . ' metres';
+            $errors[] = get_string(
+                'scenecheck_plinth_height_0_metres',
+                'mod_vrroom',
+                (object)['where' => $where, 'max' => self::MAX_PLINTH]
+            );
         }
     }
 
@@ -843,7 +897,7 @@ final class scene_validator {
      */
     private static function validate_creatures($creatures, array &$errors): void {
         if (!is_array($creatures) || !array_is_list($creatures) || count($creatures) > self::MAX_CREATURES) {
-            $errors[] = 'creatures must be a list of at most ' . self::MAX_CREATURES . ' creatures';
+            $errors[] = get_string('scenecheck_creatures_list_most_creatures', 'mod_vrroom', self::MAX_CREATURES);
             return;
         }
         foreach ($creatures as $i => $creature) {
@@ -851,13 +905,16 @@ final class scene_validator {
                 !is_array($creature) || !is_string($creature['template'] ?? null)
                     || preg_match('/^[A-Za-z0-9_-]{1,40}$/', $creature['template']) !== 1
             ) {
-                $errors[] = "creatures[{$i}].template must be the name of one of the room's creatures";
+                $errors[] = get_string('scenecheck_creatures_template_name_one', 'mod_vrroom', $i);
                 continue;
             }
             $coat = $creature['coat'] ?? null;
             if ($coat !== null && $coat !== 'surprise' && !in_array($coat, environment_registry::CREATURE_COATS, true)) {
-                $errors[] = "creatures[{$i}].coat must be one of " . implode(', ', environment_registry::CREATURE_COATS)
-                    . ' or surprise';
+                $errors[] = get_string(
+                    'scenecheck_creatures_coat_one_surprise',
+                    'mod_vrroom',
+                    (object)['index' => $i, 'list' => implode(', ', environment_registry::CREATURE_COATS)]
+                );
             }
         }
     }
@@ -889,7 +946,7 @@ final class scene_validator {
         array $items = []
     ): void {
         if (!is_array($rules) || !array_is_list($rules) || count($rules) > self::MAX_HOUSERULES) {
-            $errors[] = 'houserules must be a list of at most ' . self::MAX_HOUSERULES . ' rules';
+            $errors[] = get_string('scenecheck_houserules_list_most_rules', 'mod_vrroom', self::MAX_HOUSERULES);
             return;
         }
         $characterids = [];
@@ -911,24 +968,24 @@ final class scene_validator {
         foreach ($rules as $i => $rule) {
             $where = "houserules[{$i}]";
             if (!is_array($rule) || array_is_list($rule)) {
-                $errors[] = "{$where}: not an object";
+                $errors[] = get_string('scenecheck_not_object', 'mod_vrroom', $where);
                 continue;
             }
             $checkid($rule['id'] ?? null, $where);
             if (self::is_id($rule['id'] ?? null) && preg_match('/^[0-9]+$/', $rule['id'])) {
-                $errors[] = "{$where}.id must not be all digits";
+                $errors[] = get_string('scenecheck_id_all_digits', 'mod_vrroom', $where);
             }
             if (!$text($rule['name'] ?? null)) {
-                $errors[] = "{$where}.name must be text";
+                $errors[] = get_string('scenecheck_name_text', 'mod_vrroom', $where);
             }
             if (!self::is_id($rule['zone'] ?? null) || !isset($zoneids[$rule['zone']])) {
-                $errors[] = "{$where}.zone must be a zone of the room";
+                $errors[] = get_string('scenecheck_zone_room_zone', 'mod_vrroom', $where);
             }
             self::check_houserule_lists($rule, $where, $characterids, $errors, $items);
             // When the rule is in force: once any of its from conditions holds (none or an empty list: always).
             if (array_key_exists('from', $rule)) {
                 if (!is_array($rule['from']) || !array_is_list($rule['from'])) {
-                    $errors[] = "{$where}.from must be a list of conditions";
+                    $errors[] = get_string('scenecheck_from_list_conditions', 'mod_vrroom', $where);
                 } else {
                     foreach ($rule['from'] as $j => $condition) {
                         conditions::check($condition, "{$where}.from[{$j}]", $errors, $fromcontext);
@@ -937,58 +994,70 @@ final class scene_validator {
             }
             // A "No entry until..." block may show students a tape line across its zone.
             if (array_key_exists('tape', $rule) && !is_bool($rule['tape'])) {
-                $errors[] = "{$where}.tape must be true or false";
+                $errors[] = get_string('scenecheck_tape_true_false', 'mod_vrroom', $where);
             }
             if (
                 array_key_exists('strikes', $rule) && (!is_int($rule['strikes'])
                     || $rule['strikes'] < self::MIN_STRIKES || $rule['strikes'] > self::MAX_STRIKES)
             ) {
-                $errors[] = "{$where}.strikes must be a whole number from " . self::MIN_STRIKES . ' to ' . self::MAX_STRIKES;
+                $errors[] = get_string(
+                    'scenecheck_strikes_whole_number',
+                    'mod_vrroom',
+                    (object)['where' => $where, 'min' => self::MIN_STRIKES, 'max' => self::MAX_STRIKES]
+                );
             }
             $warnings = $rule['warnings'] ?? [];
             if (!is_array($warnings) || !array_is_list($warnings) || count($warnings) > self::MAX_STRIKES) {
-                $errors[] = "{$where}.warnings must be a list of at most " . self::MAX_STRIKES . ' texts';
+                $errors[] = get_string(
+                    'scenecheck_warnings_list_most_texts',
+                    'mod_vrroom',
+                    (object)['where' => $where, 'max' => self::MAX_STRIKES]
+                );
             } else {
                 foreach ($warnings as $j => $warning) {
                     if (!$text($warning)) {
-                        $errors[] = "{$where}.warnings[{$j}] must be text";
+                        $errors[] = get_string(
+                            'scenecheck_warnings_text',
+                            'mod_vrroom',
+                            (object)['where' => $where, 'entry' => $j]
+                        );
                     }
                 }
             }
             $reset = $rule['reset'] ?? [];
             if (!is_array($reset) || ($reset !== [] && array_is_list($reset))) {
-                $errors[] = "{$where}.reset must be an object";
+                $errors[] = get_string('scenecheck_reset_object', 'mod_vrroom', $where);
                 continue;
             }
             if (isset($reset['show']) && !in_array($reset['show'], self::RESET_SHOWS, true)) {
-                $errors[] = "{$where}.reset.show must be fade or cutscene";
+                $errors[] = get_string('scenecheck_reset_show_fade_cutscene', 'mod_vrroom', $where);
             }
             if (isset($reset['landing']) && (!self::is_id($reset['landing']) || !isset($spawnids[$reset['landing']]))) {
-                $errors[] = "{$where}.reset.landing must be a start point of the room";
+                $errors[] = get_string('scenecheck_reset_landing_start_point', 'mod_vrroom', $where);
             }
             if (
                 isset($reset['cutscene']) && (!is_string($reset['cutscene'])
                     || !preg_match(self::CUTSCENE_PATTERN, $reset['cutscene']))
             ) {
-                $errors[] = "{$where}.reset.cutscene is not a cut scene name";
+                $errors[] = get_string('scenecheck_reset_cutscene_badname', 'mod_vrroom', $where);
             } else if (
                 isset($reset['cutscene']) && !in_array($reset['cutscene'], cutscene_script::BUILTINS, true)
                     && !in_array($reset['cutscene'], cutscene_script::ids_of($scene['cutscenes'] ?? []), true)
             ) {
-                $errors[] = "{$where}.reset.cutscene names no cut scene of the activity";
+                $errors[] = get_string('scenecheck_reset_cutscene_unknown', 'mod_vrroom', $where);
             }
             // The room's camera set the cut scene films with (cutscene_<set>_grab ...), else its unprefixed cameras.
             if (
                 isset($reset['cameras']) && (!is_string($reset['cameras'])
                     || !preg_match(self::CAMERA_SET_PATTERN, $reset['cameras']))
             ) {
-                $errors[] = "{$where}.reset.cameras is not a camera set name";
+                $errors[] = get_string('scenecheck_reset_cameras_camera_set', 'mod_vrroom', $where);
             }
             if (($reset['show'] ?? 'fade') === 'cutscene' && !isset($reset['cutscene'])) {
-                $errors[] = "{$where}.reset.cutscene names the cut scene to show";
+                $errors[] = get_string('scenecheck_reset_cutscene_needed', 'mod_vrroom', $where);
             }
             if (isset($reset['line']) && !$text($reset['line'], true)) {
-                $errors[] = "{$where}.reset.line must be text";
+                $errors[] = get_string('scenecheck_reset_line_text', 'mod_vrroom', $where);
             }
         }
     }
@@ -1011,7 +1080,7 @@ final class scene_validator {
     ): void {
         $until = $rule['until'] ?? [];
         if (!is_array($until) || !array_is_list($until)) {
-            $errors[] = "{$where}.until must be a list";
+            $errors[] = get_string('scenecheck_until_list', 'mod_vrroom', $where);
             $until = [];
         }
         foreach ($until as $j => $condition) {
@@ -1026,27 +1095,38 @@ final class scene_validator {
                 // An item the student holds (DESIGN-carry-and-show §2), one of the room's.
                 || (isset($condition['has']) && is_string($condition['has']) && isset($items[$condition['has']])));
             if (!$ok) {
-                $errors[] = "{$where}.until[{$j}] must be {ending}, {object}, {objective}, {activity}, {cleared} or {has} "
-                    . 'an item of the room';
+                $errors[] = get_string(
+                    'scenecheck_until_ending_object_objective',
+                    'mod_vrroom',
+                    (object)['where' => $where, 'entry' => $j]
+                );
             }
         }
         $enforcers = $rule['enforcers'] ?? [];
         if (!is_array($enforcers) || !array_is_list($enforcers)) {
-            $errors[] = "{$where}.enforcers must be a list";
+            $errors[] = get_string('scenecheck_enforcers_list', 'mod_vrroom', $where);
         } else {
             foreach ($enforcers as $j => $id) {
                 if (!is_string($id) || !isset($characterids[$id])) {
-                    $errors[] = "{$where}.enforcers[{$j}] must be a character of the room";
+                    $errors[] = get_string(
+                        'scenecheck_enforcers_character_room',
+                        'mod_vrroom',
+                        (object)['where' => $where, 'entry' => $j]
+                    );
                 }
             }
         }
         $roles = $rule['roles'] ?? [];
         if (!is_array($roles) || !array_is_list($roles)) {
-            $errors[] = "{$where}.roles must be a list";
+            $errors[] = get_string('scenecheck_roles_list', 'mod_vrroom', $where);
         } else {
             foreach ($roles as $j => $spot) {
                 if (!is_string($spot) || !preg_match(self::ROLE_SPOT_PATTERN, $spot)) {
-                    $errors[] = "{$where}.roles[{$j}] must be a role-play spot";
+                    $errors[] = get_string(
+                        'scenecheck_roles_role_play_spot',
+                        'mod_vrroom',
+                        (object)['where' => $where, 'entry' => $j]
+                    );
                 }
             }
         }
@@ -1067,7 +1147,7 @@ final class scene_validator {
     private static function validate_characters($characters, callable $checkid, array &$errors, array $context = []): void {
         // Any number: more than MAX_CHARACTERS is a warning in the room editor, not a refusal (owner's rule on limits).
         if (!is_array($characters) || !array_is_list($characters)) {
-            $errors[] = 'characters must be a list';
+            $errors[] = get_string('scenecheck_characters_list', 'mod_vrroom');
             return;
         }
         $text = fn($v) => is_string($v) && \core_text::strlen($v) <= self::MAX_LINE_TEXT;
@@ -1075,33 +1155,37 @@ final class scene_validator {
         foreach ($characters as $i => $c) {
             $where = "characters[{$i}]";
             if (!is_array($c)) {
-                $errors[] = "{$where}: not an object";
+                $errors[] = get_string('scenecheck_not_object', 'mod_vrroom', $where);
                 continue;
             }
             $checkid($c['id'] ?? null, $where);
             if (!is_string($c['name'] ?? null) || trim($c['name']) === '') {
-                $errors[] = "{$where}.name must be text";
+                $errors[] = get_string('scenecheck_name_text', 'mod_vrroom', $where);
             }
             $look = $c['look'] ?? [];
             $badcostume = isset($look['costume']) && !preg_match(self::COSTUME_PATTERN, (string)$look['costume']);
             if (!is_array($look) || $badcostume || (isset($look['avatar']) && !is_array($look['avatar']))) {
-                $errors[] = "{$where}.look must be {costume} or {avatar}";
+                $errors[] = get_string('scenecheck_look_costume_avatar', 'mod_vrroom', $where);
             }
             $place = $c['place'] ?? null;
             if (!is_array($place)) {
-                $errors[] = "{$where}.place must have a position";
+                $errors[] = get_string('scenecheck_place_position', 'mod_vrroom', $where);
                 continue;
             }
             $placed = self::check_vector($place['position'] ?? null, "{$where}.place.position", $errors);
             if ($placed && array_key_exists('yaw', $place) && !self::is_number($place['yaw'])) {
-                $errors[] = "{$where}.place.yaw must be a finite number";
+                $errors[] = get_string('scenecheck_place_yaw_finite_number', 'mod_vrroom', $where);
             }
             if (isset($place['spot']) && !preg_match('/^(roleplay|seat):[a-z0-9_]{1,60}(:[ab])?$/', (string)$place['spot'])) {
-                $errors[] = "{$where}.place.spot must name a role-play side or a seat of the room";
+                $errors[] = get_string('scenecheck_place_spot_name_role', 'mod_vrroom', $where);
             }
             $routine = $c['routine']['kind'] ?? 'stand';
             if (!in_array($routine, self::ROUTINES, true)) {
-                $errors[] = "{$where}.routine.kind must be one of " . implode(', ', self::ROUTINES);
+                $errors[] = get_string(
+                    'scenecheck_routine_kind_one',
+                    'mod_vrroom',
+                    (object)['where' => $where, 'list' => implode(', ', self::ROUTINES)]
+                );
             }
             if ($routine === 'patrol') {
                 // Walking between 2-6 points of the room, pausing at each (characters.js); at most MAX_PATROLS a room.
@@ -1114,19 +1198,27 @@ final class scene_validator {
                         && !array_filter($point, fn($v) => !self::is_number($v) || abs($v) > 1000);
                 }
                 if (!$ok) {
-                    $errors[] = "{$where}.routine.points must be 2 to " . self::MAX_PATROL_POINTS . ' points [x, y, z]';
+                    $errors[] = get_string(
+                        'scenecheck_routine_points_2_points',
+                        'mod_vrroom',
+                        (object)['where' => $where, 'max' => self::MAX_PATROL_POINTS]
+                    );
                 }
                 $pause = $c['routine']['pause'] ?? 6;
                 if (!self::is_number($pause) || $pause < 0 || $pause > 120) {
-                    $errors[] = "{$where}.routine.pause must be 0 to 120 seconds";
+                    $errors[] = get_string('scenecheck_routine_pause_0_120', 'mod_vrroom', $where);
                 }
                 if ($patrols === self::MAX_PATROLS + 1) {
-                    $errors[] = 'at most ' . self::MAX_PATROLS . ' characters of a room may walk between points';
+                    $errors[] = get_string('scenecheck_most_characters_room_may', 'mod_vrroom', self::MAX_PATROLS);
                 }
             }
             foreach (['persona', 'goal'] as $key) {
                 if (array_key_exists($key, $c) && !$text($c[$key])) {
-                    $errors[] = "{$where}.{$key} must be text of at most " . self::MAX_LINE_TEXT . ' characters';
+                    $errors[] = get_string(
+                        'scenecheck_key_text_max',
+                        'mod_vrroom',
+                        (object)['where' => $where, 'key' => $key, 'max' => self::MAX_LINE_TEXT]
+                    );
                 }
             }
             $dialogue = $c['dialogue'] ?? null;
@@ -1136,7 +1228,11 @@ final class scene_validator {
                 !is_array($lines) || !$lines || array_is_list($lines) || count($lines) > self::MAX_LINES
                     || (!is_string($start) && !is_array($start)) || (is_string($start) && !isset($lines[$start]))
             ) {
-                $errors[] = "{$where}.dialogue must have lines (at most " . self::MAX_LINES . ') and a start line';
+                $errors[] = get_string(
+                    'scenecheck_dialogue_lines_most_start',
+                    'mod_vrroom',
+                    (object)['where' => $where, 'max' => self::MAX_LINES]
+                );
                 continue;
             }
             if (is_array($start)) {
@@ -1145,22 +1241,34 @@ final class scene_validator {
                 foreach ($starts as $s => $entry) {
                     $unknown = array_diff(array_keys($entry), ['when', 'line']);
                     if (!is_string($entry['line'] ?? null) || !isset($lines[$entry['line']]) || $unknown) {
-                        $errors[] = "{$where}.dialogue.start[{$s}] must be {when, line} naming a line of the dialogue";
+                        $errors[] = get_string(
+                            'scenecheck_dialogue_start_when_line',
+                            'mod_vrroom',
+                            (object)['where' => $where, 'start' => $s]
+                        );
                     }
                 }
             }
             foreach ($lines as $lineid => $line) {
                 $at = "{$where}.dialogue.lines.{$lineid}";
                 if (!self::is_id((string)$lineid) || !is_array($line) || !$text($line['text'] ?? null)) {
-                    $errors[] = "{$at} must have an id and text";
+                    $errors[] = get_string('scenecheck_line_id_text', 'mod_vrroom', $at);
                     continue;
                 }
                 if (isset($line['gesture']) && !in_array($line['gesture'], self::GESTURES, true)) {
-                    $errors[] = "{$at}.gesture must be one of " . implode(', ', self::GESTURES);
+                    $errors[] = get_string(
+                        'scenecheck_gesture_one',
+                        'mod_vrroom',
+                        (object)['at' => $at, 'list' => implode(', ', self::GESTURES)]
+                    );
                 }
                 $replies = $line['replies'] ?? [];
                 if (!is_array($replies) || !array_is_list($replies) || count($replies) > self::MAX_REPLIES) {
-                    $errors[] = "{$at}.replies must be a list of at most " . self::MAX_REPLIES;
+                    $errors[] = get_string(
+                        'scenecheck_replies_list_most',
+                        'mod_vrroom',
+                        (object)['at' => $at, 'max' => self::MAX_REPLIES]
+                    );
                     continue;
                 }
                 foreach ($replies as $r => $reply) {
@@ -1168,7 +1276,11 @@ final class scene_validator {
                     $end = $reply['end'] ?? null;
                     $leads = ((is_string($next) && isset($lines[$next])) xor (is_string($end) && self::is_id($end)));
                     if (!is_array($reply) || !$text($reply['text'] ?? null) || !$leads) {
-                        $errors[] = "{$at}.replies[{$r}] must have text and lead to a line or an ending";
+                        $errors[] = get_string(
+                            'scenecheck_replies_text_lead_line',
+                            'mod_vrroom',
+                            (object)['at' => $at, 'reply' => $r]
+                        );
                         continue;
                     }
                     // Offered only while a condition holds, or while an item to show is held (DESIGN-carry-and-show §2).
@@ -1178,7 +1290,11 @@ final class scene_validator {
                     if (array_key_exists('show', $reply)) {
                         $roomitems = $context['items'] ?? [];
                         if (!is_string($reply['show']) || !isset($roomitems[$reply['show']])) {
-                            $errors[] = "{$at}.replies[{$r}].show must name an item of the room";
+                            $errors[] = get_string(
+                                'scenecheck_replies_show_name_item',
+                                'mod_vrroom',
+                                (object)['at' => $at, 'reply' => $r]
+                            );
                         }
                     }
                 }
@@ -1186,8 +1302,11 @@ final class scene_validator {
             // An ending the server checks the ways to (DESIGN-carry-and-show §3): not too many ways to keep apart.
             $paths = \mod_vrroom\local\graph\evaluator::dialogue_paths($dialogue);
             if ($paths !== null && $paths['overflow']) {
-                $errors[] = "{$where}.dialogue has more than " . \mod_vrroom\local\graph\evaluator::MAX_PATHS
-                    . ' different ways (by their conditions) to one line or ending';
+                $errors[] = get_string(
+                    'scenecheck_dialogue_more_than_different',
+                    'mod_vrroom',
+                    (object)['where' => $where, 'max' => \mod_vrroom\local\graph\evaluator::MAX_PATHS]
+                );
             }
         }
     }
@@ -1205,7 +1324,7 @@ final class scene_validator {
     public static function validate_set(array $scenes): array {
         // As many rooms as the maker wants (no limits beyond safety and format), at least one.
         if (!array_is_list($scenes) || count($scenes) < 1) {
-            return ['an activity needs at least 1 room'];
+            return [get_string('scenecheck_activity_needs_least_1', 'mod_vrroom')];
         }
 
         $errors = [];
@@ -1214,16 +1333,16 @@ final class scene_validator {
         $owners = [];
         foreach ($scenes as $i => $scene) {
             if (!is_array($scene)) {
-                $errors[] = "scenes[{$i}]: must be an object";
+                $errors[] = get_string('scenecheck_scenes_object', 'mod_vrroom', $i);
                 continue;
             }
             foreach (self::validate($scene) as $error) {
-                $errors[] = "scenes[{$i}]: {$error}";
+                $errors[] = get_string('scenecheck_scenes_error', 'mod_vrroom', (object)['index' => $i, 'error' => $error]);
             }
             $sceneid = $scene['id'] ?? null;
             if (self::is_id($sceneid)) {
                 if (isset($sceneids[$sceneid])) {
-                    $errors[] = "room id \"{$sceneid}\" is used twice";
+                    $errors[] = get_string('scenecheck_room_id_used_twice', 'mod_vrroom', $sceneid);
                 } else {
                     $sceneids[$sceneid] = $i;
                     $spawnsbyscene[$sceneid] = [];
@@ -1254,7 +1373,7 @@ final class scene_validator {
 
         foreach ($owners as $id => $rooms) {
             if (count($rooms) > 1) {
-                $errors[] = "id \"{$id}\" is used in more than one room";
+                $errors[] = get_string('scenecheck_id_used_more_than', 'mod_vrroom', $id);
             }
         }
 
@@ -1273,8 +1392,11 @@ final class scene_validator {
                     !is_string($targetscene) || !is_string($targetspawn)
                         || !isset($spawnsbyscene[$targetscene][$targetspawn])
                 ) {
-                    $errors[] = "scenes[{$i}].interactables[{$j}].target does not name a start point of a room of " .
-                        "this activity";
+                    $errors[] = get_string(
+                        'scenecheck_scenes_interactables_target_does',
+                        'mod_vrroom',
+                        (object)['index' => $i, 'entry' => $j]
+                    );
                 }
             }
         }
@@ -1354,17 +1476,17 @@ final class scene_validator {
      */
     private static function validate_environment($environment, array &$errors): void {
         if (!is_array($environment)) {
-            $errors[] = 'environment is missing';
+            $errors[] = get_string('scenecheck_environment_missing', 'mod_vrroom');
             return;
         }
         $type = $environment['type'] ?? null;
         if ($type === 'preset') {
             if (!is_string($environment['preset'] ?? null) || presets::get($environment['preset']) === null) {
-                $errors[] = 'environment.preset is not a known preset';
+                $errors[] = get_string('scenecheck_environment_preset_known_preset', 'mod_vrroom');
             }
             $shape = $environment['shape'] ?? null;
             if (!is_array($shape) || !in_array($shape['kind'] ?? null, self::SHAPE_KINDS, true)) {
-                $errors[] = 'environment.shape.kind must be one of ' . implode(', ', self::SHAPE_KINDS);
+                $errors[] = get_string('scenecheck_environment_shape_kind_one', 'mod_vrroom', implode(', ', self::SHAPE_KINDS));
             }
         } else if ($type === 'model') {
             self::check_file($environment['file'] ?? null, ['environment', 'assets'], 'environment.file', $errors);
@@ -1373,17 +1495,17 @@ final class scene_validator {
             // onto a site without the pack stays loadable and editable (it falls back to a plain hall).
             $pack = $environment['pack'] ?? null;
             if (!is_string($pack) || !\core_component::is_valid_plugin_name(environment_registry::PLUGINTYPE, $pack)) {
-                $errors[] = 'environment.pack must be a room pack name';
+                $errors[] = get_string('scenecheck_environment_pack_room_pack', 'mod_vrroom');
             }
             $room = $environment['room'] ?? null;
             if (!is_string($room) || preg_match(environment_registry::ROOM_PATTERN, $room) !== 1) {
-                $errors[] = 'environment.room must be a room id';
+                $errors[] = get_string('scenecheck_environment_room_id', 'mod_vrroom');
             }
             if (!array_key_exists('bounds', $environment)) {
-                $errors[] = 'environment.bounds is required for a room from a room pack';
+                $errors[] = get_string('scenecheck_environment_bounds_required_room', 'mod_vrroom');
             }
             if (array_key_exists('file', $environment)) {
-                $errors[] = 'environment.file is not allowed for a room from a room pack';
+                $errors[] = get_string('scenecheck_environment_file_allowed_room', 'mod_vrroom');
             }
         } else if ($type === 'panorama') {
             self::check_file($environment['file'] ?? null, ['environment', 'assets'], 'environment.file', $errors);
@@ -1391,50 +1513,50 @@ final class scene_validator {
                 array_key_exists('northoffset', $environment)
                     && (!self::is_number($environment['northoffset']) || abs($environment['northoffset']) > 180)
             ) {
-                $errors[] = 'environment.northoffset must be a number from -180 to 180';
+                $errors[] = get_string('scenecheck_environment_northoffset_number_180', 'mod_vrroom');
             }
             foreach (self::PANORAMA_FORBIDDEN_KEYS as $key) {
                 if (array_key_exists($key, $environment)) {
-                    $errors[] = "environment.{$key} is not allowed for a 360° photo room (it has no floor, walls or lights)";
+                    $errors[] = get_string('scenecheck_environment_allowed_360_photo', 'mod_vrroom', $key);
                 }
             }
             if (array_key_exists('sky', $environment) && !self::is_colour($environment['sky'])) {
-                $errors[] = 'environment.sky must be a #rrggbb colour';
+                $errors[] = get_string('scenecheck_environment_sky_rrggbb_colour', 'mod_vrroom');
             }
             // Bounds, lights and shape were reported above, so the shared checks below are skipped.
             return;
         } else {
-            $errors[] = 'environment.type must be "preset", "model", "pack" or "panorama"';
+            $errors[] = get_string('scenecheck_environment_type_preset_model', 'mod_vrroom');
         }
         if (array_key_exists('sky', $environment) && !self::is_colour($environment['sky'])) {
-            $errors[] = 'environment.sky must be a #rrggbb colour';
+            $errors[] = get_string('scenecheck_environment_sky_rrggbb_colour', 'mod_vrroom');
         }
         if (array_key_exists('bounds', $environment)) {
             $bounds = $environment['bounds'];
             if (!is_array($bounds)) {
-                $errors[] = 'environment.bounds must be an object';
+                $errors[] = get_string('scenecheck_environment_bounds_object', 'mod_vrroom');
             } else {
                 $okmin = self::check_vector($bounds['min'] ?? null, 'environment.bounds.min', $errors);
                 $okmax = self::check_vector($bounds['max'] ?? null, 'environment.bounds.max', $errors);
                 if ($okmin && $okmax && ($bounds['min'][0] > $bounds['max'][0] || $bounds['min'][2] > $bounds['max'][2])) {
-                    $errors[] = 'environment.bounds.min must not exceed environment.bounds.max';
+                    $errors[] = get_string('scenecheck_environment_bounds_min_exceed', 'mod_vrroom');
                 }
             }
         }
         if (array_key_exists('lights', $environment)) {
             if (!is_array($environment['lights']) || !array_is_list($environment['lights'])) {
-                $errors[] = 'environment.lights must be a list';
+                $errors[] = get_string('scenecheck_environment_lights_list', 'mod_vrroom');
             } else {
                 foreach ($environment['lights'] as $i => $light) {
                     if (!is_array($light) || !in_array($light['type'] ?? null, ['ambient', 'directional', 'hemisphere'], true)) {
-                        $errors[] = "environment.lights[{$i}].type must be ambient, directional or hemisphere";
+                        $errors[] = get_string('scenecheck_environment_lights_type_ambient', 'mod_vrroom', $i);
                         continue;
                     }
                     if (array_key_exists('position', $light)) {
                         self::check_vector($light['position'], "environment.lights[{$i}].position", $errors);
                     }
                     if (array_key_exists('intensity', $light) && !self::is_number($light['intensity'])) {
-                        $errors[] = "environment.lights[{$i}].intensity must be a finite number";
+                        $errors[] = get_string('scenecheck_environment_lights_intensity_finite', 'mod_vrroom', $i);
                     }
                 }
             }
@@ -1460,16 +1582,16 @@ final class scene_validator {
      */
     private static function check_placement($placement, string $where, array &$errors): void {
         if (!is_array($placement) || ($placement !== [] && array_is_list($placement))) {
-            $errors[] = "{$where} must be an object";
+            $errors[] = get_string('scenecheck_must_be_object', 'mod_vrroom', $where);
             return;
         }
         $yaw = $placement['yaw'] ?? null;
         if (!self::is_number($yaw) || abs($yaw) > self::PLACEMENT_MAX_YAW) {
-            $errors[] = "{$where}.yaw must be a number from -180 to 180";
+            $errors[] = get_string('scenecheck_yaw_number_180_180', 'mod_vrroom', $where);
         }
         $pitch = $placement['pitch'] ?? null;
         if (!self::is_number($pitch) || abs($pitch) > self::PLACEMENT_MAX_PITCH) {
-            $errors[] = "{$where}.pitch must be a number from -85 to 85";
+            $errors[] = get_string('scenecheck_pitch_number_85_85', 'mod_vrroom', $where);
         }
         if (array_key_exists('distance', $placement)) {
             $distance = $placement['distance'];
@@ -1477,7 +1599,7 @@ final class scene_validator {
                 !self::is_number($distance) || $distance < self::PLACEMENT_MIN_DISTANCE
                     || $distance > self::PLACEMENT_MAX_DISTANCE
             ) {
-                $errors[] = "{$where}.distance must be a number from 0.5 to 40";
+                $errors[] = get_string('scenecheck_distance_number_0_5', 'mod_vrroom', $where);
             }
         }
     }
@@ -1494,25 +1616,25 @@ final class scene_validator {
             return;
         }
         if (!is_array($content)) {
-            $errors[] = "{$where} must be an object";
+            $errors[] = get_string('scenecheck_must_be_object', 'mod_vrroom', $where);
             return;
         }
         foreach (['title', 'text'] as $key) {
             if (array_key_exists($key, $content) && !is_string($content[$key])) {
-                $errors[] = "{$where}.{$key} must be a string";
+                $errors[] = get_string('scenecheck_key_string', 'mod_vrroom', (object)['where' => $where, 'key' => $key]);
             }
         }
         if (array_key_exists('textformat', $content) && !is_string($content['textformat'])) {
-            $errors[] = "{$where}.textformat must be a string";
+            $errors[] = get_string('scenecheck_textformat_string', 'mod_vrroom', $where);
         }
         if (array_key_exists('question', $content) && $content['question'] !== null) {
             if (!is_int($content['question']) || $content['question'] < 1) {
-                $errors[] = "{$where}.question must be null or an integer of at least 1";
+                $errors[] = get_string('scenecheck_question_null_integer_least', 'mod_vrroom', $where);
             }
         }
         if (array_key_exists('media', $content)) {
             if (!is_array($content['media']) || !array_is_list($content['media'])) {
-                $errors[] = "{$where}.media must be a list";
+                $errors[] = get_string('scenecheck_media_list', 'mod_vrroom', $where);
             } else {
                 foreach ($content['media'] as $i => $file) {
                     self::check_file($file, ['media', 'assets'], "{$where}.media[{$i}]", $errors);
@@ -1532,26 +1654,30 @@ final class scene_validator {
      */
     private static function check_file($file, array $areas, string $where, array &$errors): bool {
         if (!is_array($file)) {
-            $errors[] = "{$where} must be a file reference";
+            $errors[] = get_string('scenecheck_file_reference', 'mod_vrroom', $where);
             return false;
         }
         $ok = true;
         if (!in_array($file['area'] ?? null, $areas, true)) {
-            $errors[] = "{$where}.area must be one of " . implode(', ', $areas);
+            $errors[] = get_string(
+                'scenecheck_area_one',
+                'mod_vrroom',
+                (object)['where' => $where, 'list' => implode(', ', $areas)]
+            );
             $ok = false;
         }
         if (!is_int($file['itemid'] ?? null) || $file['itemid'] < 0) {
-            $errors[] = "{$where}.itemid must be an integer of at least 0";
+            $errors[] = get_string('scenecheck_itemid_integer_least_0', 'mod_vrroom', $where);
             $ok = false;
         }
         $path = $file['filepath'] ?? null;
         if (!is_string($path) || !str_starts_with($path, '/') || !str_ends_with($path, '/') || str_contains($path, '..')) {
-            $errors[] = "{$where}.filepath must start and end with /";
+            $errors[] = get_string('scenecheck_filepath_start_end', 'mod_vrroom', $where);
             $ok = false;
         }
         $name = $file['filename'] ?? null;
         if (!is_string($name) || $name === '' || $name === '.' || str_contains($name, '/')) {
-            $errors[] = "{$where}.filename is missing or invalid";
+            $errors[] = get_string('scenecheck_filename_missing_invalid', 'mod_vrroom', $where);
             $ok = false;
         }
         return $ok;
@@ -1567,12 +1693,12 @@ final class scene_validator {
      */
     private static function check_vector($vector, string $where, array &$errors): bool {
         if (!is_array($vector) || !array_is_list($vector) || count($vector) !== 3) {
-            $errors[] = "{$where} must be 3 finite numbers";
+            $errors[] = get_string('scenecheck_3_finite_numbers', 'mod_vrroom', $where);
             return false;
         }
         foreach ($vector as $component) {
             if (!self::is_number($component)) {
-                $errors[] = "{$where} must be 3 finite numbers";
+                $errors[] = get_string('scenecheck_3_finite_numbers', 'mod_vrroom', $where);
                 return false;
             }
         }

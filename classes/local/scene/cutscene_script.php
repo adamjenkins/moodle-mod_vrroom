@@ -91,21 +91,21 @@ final class cutscene_script {
      */
     public static function errors(mixed $script, array $context): array {
         if (!self::is_map($script) || $script === []) {
-            return ['the script must be an object'];
+            return [get_string('cutcheck_script_object', 'mod_vrroom')];
         }
         $errors = [];
         $known = !empty($context['known']);
         $characters = is_array($context['characters'] ?? null) ? $context['characters'] : [];
         foreach (array_keys($script) as $key) {
             if (!in_array($key, self::KEYS, true)) {
-                $errors[] = "{$key} is not a key of a script";
+                $errors[] = get_string('cutcheck_key_script', 'mod_vrroom', $key);
             }
         }
         if (array_key_exists('title', $script) && !self::is_text($script['title'], self::MAX_TITLE)) {
-            $errors[] = 'title must be text of at most ' . self::MAX_TITLE . ' characters';
+            $errors[] = get_string('cutcheck_title_text_most_characters', 'mod_vrroom', self::MAX_TITLE);
         }
         if (array_key_exists('name', $script) && !self::is_text($script['name'], self::MAX_ID)) {
-            $errors[] = 'name must be text of at most ' . self::MAX_ID . ' characters';
+            $errors[] = get_string('cutcheck_name_text_most_characters', 'mod_vrroom', self::MAX_ID);
         }
 
         // What the room must have: its cameras by name and how many doors.
@@ -113,27 +113,27 @@ final class cutscene_script {
         $cameras = [];
         $doors = null;
         if (!self::is_map($needs) || !is_array($needs['cameras'] ?? null) || !array_is_list($needs['cameras'])) {
-            $errors[] = 'needs must be {cameras: [names], doors}';
+            $errors[] = get_string('cutcheck_needs_shape', 'mod_vrroom');
         } else {
             foreach ($needs['cameras'] as $i => $camera) {
                 if (!is_string($camera) || preg_match(environment_registry::SLOT_NAME_PATTERN, $camera) !== 1) {
-                    $errors[] = "needs.cameras[{$i}] is not a camera name";
+                    $errors[] = get_string('cutcheck_needs_cameras_camera_name', 'mod_vrroom', $i);
                 } else if ($known && !isset($context['cameras'][$camera])) {
-                    $errors[] = "needs.cameras[{$i}] names no camera of the room";
+                    $errors[] = get_string('cutcheck_needs_cameras_names_camera', 'mod_vrroom', $i);
                 } else {
                     $cameras[$camera] = true;
                 }
             }
             foreach (array_keys($needs) as $key) {
                 if (!in_array($key, ['cameras', 'doors'], true)) {
-                    $errors[] = "needs.{$key} is not a key of needs";
+                    $errors[] = get_string('cutcheck_needs_key_needs', 'mod_vrroom', $key);
                 }
             }
         }
         if (self::is_map($needs) && is_int($needs['doors'] ?? null) && $needs['doors'] >= 0) {
             $doors = $needs['doors'];
         } else if (self::is_map($needs)) {
-            $errors[] = 'needs.doors must be a whole number from 0';
+            $errors[] = get_string('cutcheck_needs_doors_whole_number', 'mod_vrroom');
         }
         // What uses the room's doors (marks along and walk, the ways hall and out, door cues, doorway shots).
         $doorway = [];
@@ -147,19 +147,22 @@ final class cutscene_script {
         $marks = [];
         $rawmarks = $script['marks'] ?? null;
         if (!self::is_map($rawmarks)) {
-            $errors[] = 'marks must be an object of named points';
+            $errors[] = get_string('cutcheck_marks_object_named_points', 'mod_vrroom');
             $rawmarks = [];
         }
         foreach ($rawmarks as $name => $mark) {
             $where = "marks.{$name}";
             $name = (string)$name;
             if (preg_match(self::NAME_PATTERN, $name) !== 1 || in_array($name, self::RESERVED_MARKS, true)) {
-                $errors[] = "{$where}: a mark's name is a-z, 0-9 and _, from a letter, at most 32 characters, and not "
-                    . implode(', ', self::RESERVED_MARKS);
+                $errors[] = get_string(
+                    'cutcheck_mark_name',
+                    'mod_vrroom',
+                    (object)['where' => $where, 'list' => implode(', ', self::RESERVED_MARKS)]
+                );
                 continue;
             }
             if (isset($characters[$name])) {
-                $errors[] = "{$where}: a mark may not take the id of a person of the scene";
+                $errors[] = get_string('cutcheck_mark_may_take_id', 'mod_vrroom', $where);
                 continue;
             }
             $marks[$name] = true;
@@ -171,7 +174,7 @@ final class cutscene_script {
         $dirs = [];
         $rawdirs = $script['dirs'] ?? [];
         if (!self::is_map($rawdirs)) {
-            $errors[] = 'dirs must be an object of named ways';
+            $errors[] = get_string('cutcheck_dirs_object_named_ways', 'mod_vrroom');
             $rawdirs = [];
         }
         $ref = fn($value) => $ismark($value) || $figure($value, false);
@@ -179,18 +182,25 @@ final class cutscene_script {
             $where = "dirs.{$name}";
             $name = (string)$name;
             if (preg_match(self::NAME_PATTERN, $name) !== 1 || in_array($name, self::DOORWAY_DIRS, true)) {
-                $errors[] = "{$where}: a way's name is a-z, 0-9 and _, from a letter, at most 32 characters, and not "
-                    . implode(' or ', self::DOORWAY_DIRS);
+                $errors[] = get_string(
+                    'cutcheck_way_name',
+                    'mod_vrroom',
+                    (object)['where' => $where, 'list' => implode(' or ', self::DOORWAY_DIRS)]
+                );
                 continue;
             }
             $dirs[$name] = true;
             if (!self::is_map($dir) || $dir === [] || array_diff(array_keys($dir), ['from', 'to'])) {
-                $errors[] = "{$where} must be {from, to}";
+                $errors[] = get_string('cutcheck_from_to', 'mod_vrroom', $where);
                 continue;
             }
             foreach (['from', 'to'] as $end) {
                 if (!$ref($dir[$end] ?? null)) {
-                    $errors[] = "{$where}.{$end} names no mark or person of the scene (not the guards)";
+                    $errors[] = get_string(
+                        'cutcheck_names_mark_person_scene',
+                        'mod_vrroom',
+                        (object)['where' => $where, 'end' => $end]
+                    );
                 }
             }
         }
@@ -198,12 +208,12 @@ final class cutscene_script {
             if (in_array($value, self::DOORWAY_DIRS, true)) {
                 $doorway[] = $where;
             } else if (!is_string($value) || !isset($dirs[$value])) {
-                $errors[] = "{$where} names no way (hall, out or one of dirs)";
+                $errors[] = get_string('cutcheck_names_way_hall_out', 'mod_vrroom', $where);
             }
         };
 
         if (array_key_exists('guardsout', $script) && !self::is_time($script['guardsout'])) {
-            $errors[] = 'guardsout must be a time from 0 to ' . self::MAX_TIME . ' ms';
+            $errors[] = get_string('cutcheck_guardsout_time_0_ms', 'mod_vrroom', self::MAX_TIME);
         }
 
         // Moves: who goes where, over when, facing which way.
@@ -211,22 +221,22 @@ final class cutscene_script {
         $fromzero = [];
         $moves = $script['moves'] ?? null;
         if (!is_array($moves) || !array_is_list($moves) || count($moves) > self::MAX_MOVES) {
-            $errors[] = 'moves must be a list of at most ' . self::MAX_MOVES . ' moves';
+            $errors[] = get_string('cutcheck_moves_list_most_moves', 'mod_vrroom', self::MAX_MOVES);
             $moves = [];
         }
         foreach ($moves as $i => $move) {
             $where = "moves[{$i}]";
             if (!self::is_map($move) || $move === []) {
-                $errors[] = "{$where}: not an object";
+                $errors[] = get_string('cutcheck_object', 'mod_vrroom', $where);
                 continue;
             }
             foreach (array_keys($move) as $key) {
                 if (!in_array($key, ['who', 'from', 'to', 'over', 'path', 'face'], true)) {
-                    $errors[] = "{$where}.{$key} is not a key of a move";
+                    $errors[] = get_string('cutcheck_key_move', 'mod_vrroom', (object)['where' => $where, 'key' => $key]);
                 }
             }
             if (!$figure($move['who'] ?? null)) {
-                $errors[] = "{$where}.who is not a person of the scene";
+                $errors[] = get_string('cutcheck_who_person_scene', 'mod_vrroom', $where);
             } else {
                 $figures[$move['who']] = true;
                 if (($move['from'] ?? null) === 0 || ($move['from'] ?? null) === 0.0) {
@@ -235,40 +245,44 @@ final class cutscene_script {
             }
             self::check_span($move, $where, $errors);
             if (array_key_exists('over', $move) && (!self::is_time($move['over']) || $move['over'] <= 0)) {
-                $errors[] = "{$where}.over must be a time above 0, at most " . self::MAX_TIME . ' ms';
+                $errors[] = get_string(
+                    'cutcheck_over_time_above_0',
+                    'mod_vrroom',
+                    (object)['where' => $where, 'max' => self::MAX_TIME]
+                );
             }
             $path = $move['path'] ?? null;
             if (!is_array($path) || !array_is_list($path) || count($path) < 1 || count($path) > 2) {
-                $errors[] = "{$where}.path must have one or two points";
+                $errors[] = get_string('cutcheck_path_one_two_points', 'mod_vrroom', $where);
             } else {
                 foreach ($path as $j => $point) {
                     $at = "{$where}.path[{$j}]";
                     if (is_string($point)) {
                         if ($point !== 'post' && !$ismark($point)) {
-                            $errors[] = "{$at} names no mark";
+                            $errors[] = get_string('cutcheck_names_mark', 'mod_vrroom', $at);
                         }
                     } else if (self::is_map($point) && array_key_exists('beside', $point)) {
                         if (array_diff(array_keys($point), ['beside', 'dir', 'side'])) {
-                            $errors[] = "{$at} must be {beside, dir, side}";
+                            $errors[] = get_string('cutcheck_beside_dir_side', 'mod_vrroom', $at);
                         }
                         $beside = $point['beside'];
                         if (!$ismark($beside) && !$figure($beside, false)) {
-                            $errors[] = "{$at}.beside names no mark or person of the scene (not the guards)";
+                            $errors[] = get_string('cutcheck_beside_names_mark_person', 'mod_vrroom', $at);
                         }
                         $way($point['dir'] ?? null, "{$at}.dir");
                         if (array_key_exists('side', $point) && !in_array($point['side'], [1, -1], true)) {
-                            $errors[] = "{$at}.side must be 1 or -1";
+                            $errors[] = get_string('cutcheck_side_1_1', 'mod_vrroom', $at);
                         }
                     } else if (self::is_map($point) && array_key_exists('stumble', $point)) {
                         if (array_diff(array_keys($point), ['stumble', 'dir'])) {
-                            $errors[] = "{$at} must be {stumble, dir}";
+                            $errors[] = get_string('cutcheck_stumble_dir', 'mod_vrroom', $at);
                         }
                         if (!$ismark($point['stumble'])) {
-                            $errors[] = "{$at}.stumble names no mark";
+                            $errors[] = get_string('cutcheck_stumble_names_mark', 'mod_vrroom', $at);
                         }
                         $way($point['dir'] ?? null, "{$at}.dir");
                     } else {
-                        $errors[] = "{$at} must be a mark, post, {beside, dir} or {stumble, dir}";
+                        $errors[] = get_string('cutcheck_mark_post_beside_dir', 'mod_vrroom', $at);
                     }
                 }
             }
@@ -281,21 +295,21 @@ final class cutscene_script {
                     $way($face[$kind], "{$where}.face.{$kind}");
                 } else if ($kind === 'towards') {
                     if (!$ismark($face['towards']) && !$figure($face['towards'], false)) {
-                        $errors[] = "{$where}.face.towards names no mark or person of the scene (not the guards)";
+                        $errors[] = get_string('cutcheck_face_towards_names_mark', 'mod_vrroom', $where);
                     }
                 } else {
-                    $errors[] = "{$where}.face must be a way, {turn}, {going}, {back} or {towards}";
+                    $errors[] = get_string('cutcheck_face_way_turn_going', 'mod_vrroom', $where);
                 }
             } else {
-                $errors[] = "{$where}.face must be a way, {turn}, {going}, {back} or {towards}";
+                $errors[] = get_string('cutcheck_face_way_turn_going', 'mod_vrroom', $where);
             }
         }
         if (!isset($fromzero['visitor'])) {
-            $errors[] = 'moves: the visitor needs a move from 0';
+            $errors[] = get_string('cutcheck_moves_visitor_needs_move', 'mod_vrroom');
         }
         foreach (array_keys($figures) as $who) {
             if (!isset($fromzero[$who])) {
-                $errors[] = "moves: {$who} moves, so needs a move from 0";
+                $errors[] = get_string('cutcheck_moves_moves_so_needs', 'mod_vrroom', $who);
             }
         }
 
@@ -303,37 +317,45 @@ final class cutscene_script {
         $ends = 0;
         $cues = $script['cues'] ?? null;
         if (!is_array($cues) || !array_is_list($cues) || count($cues) > self::MAX_CUES) {
-            $errors[] = 'cues must be a list of at most ' . self::MAX_CUES . ' cues';
+            $errors[] = get_string('cutcheck_cues_list_most_cues', 'mod_vrroom', self::MAX_CUES);
             $cues = [];
         }
         foreach ($cues as $i => $cue) {
             $where = "cues[{$i}]";
             if (!self::is_map($cue) || $cue === []) {
-                $errors[] = "{$where}: not an object";
+                $errors[] = get_string('cutcheck_object', 'mod_vrroom', $where);
                 continue;
             }
             if (!self::is_time($cue['at'] ?? null)) {
-                $errors[] = "{$where}.at must be a time from 0 to " . self::MAX_TIME . ' ms';
+                $errors[] = get_string('cutcheck_cue_at', 'mod_vrroom', (object)['where' => $where, 'max' => self::MAX_TIME]);
             }
             if (array_key_exists('when', $cue) && !in_array($cue['when'], ['before', 'after'], true)) {
-                $errors[] = "{$where}.when must be before or after";
+                $errors[] = get_string('cutcheck_when_before_after', 'mod_vrroom', $where);
             }
             $kinds = array_values(array_intersect(array_keys(self::CUE_KEYS), array_keys($cue)));
             if (count($kinds) !== 1) {
-                $errors[] = "{$where} must be one of " . implode(', ', array_keys(self::CUE_KEYS));
+                $errors[] = get_string(
+                    'cutcheck_cue_kind',
+                    'mod_vrroom',
+                    (object)['where' => $where, 'list' => implode(', ', array_keys(self::CUE_KEYS))]
+                );
                 continue;
             }
             $kind = $kinds[0];
             foreach (array_keys($cue) as $key) {
                 if ($key !== $kind && !in_array($key, ['at', 'when'], true) && !in_array($key, self::CUE_KEYS[$kind], true)) {
-                    $errors[] = "{$where}.{$key} is not a key of a {$kind} cue";
+                    $errors[] = get_string(
+                        'cutcheck_key_cue',
+                        'mod_vrroom',
+                        (object)['where' => $where, 'key' => $key, 'kind' => $kind]
+                    );
                 }
             }
             $value = $cue[$kind];
             if (in_array($kind, ['act', 'gesture', 'dance', 'say'], true)) {
                 $who = $cue['who'] ?? ($kind === 'say' ? 'visitor' : null);
                 if (!$figure($who)) {
-                    $errors[] = "{$where}.who is not a person of the scene";
+                    $errors[] = get_string('cutcheck_who_person_scene', 'mod_vrroom', $where);
                 } else {
                     $figures[$who] = true;
                 }
@@ -341,45 +363,60 @@ final class cutscene_script {
             switch ($kind) {
                 case 'act':
                     if (!in_array($value, self::ACTIONS, true)) {
-                        $errors[] = "{$where}.act must be one of " . implode(', ', self::ACTIONS);
+                        $errors[] = get_string(
+                            'cutcheck_act_one',
+                            'mod_vrroom',
+                            (object)['where' => $where, 'list' => implode(', ', self::ACTIONS)]
+                        );
                     }
                     if (array_key_exists('target', $cue) && !$figure($cue['target'])) {
-                        $errors[] = "{$where}.target is not a person of the scene";
+                        $errors[] = get_string('cutcheck_target_person_scene', 'mod_vrroom', $where);
                     }
                     break;
                 case 'gesture':
                     if (!in_array($value, self::GESTURES, true)) {
-                        $errors[] = "{$where}.gesture must be one of " . implode(', ', self::GESTURES);
+                        $errors[] = get_string(
+                            'cutcheck_gesture_one',
+                            'mod_vrroom',
+                            (object)['where' => $where, 'list' => implode(', ', self::GESTURES)]
+                        );
                     }
                     if (array_key_exists('target', $cue) && !$ismark($cue['target']) && !$figure($cue['target'])) {
-                        $errors[] = "{$where}.target names no mark or person of the scene";
+                        $errors[] = get_string('cutcheck_target_names_mark_person', 'mod_vrroom', $where);
                     }
                     break;
                 case 'dance':
                     if (!in_array($value, self::MOVES, true)) {
-                        $errors[] = "{$where}.dance must be one of " . implode(', ', self::MOVES);
+                        $errors[] = get_string(
+                            'cutcheck_dance_one',
+                            'mod_vrroom',
+                            (object)['where' => $where, 'list' => implode(', ', self::MOVES)]
+                        );
                     }
                     break;
                 case 'say':
                     $ok = $value === 'line' || (self::is_map($value) && array_keys($value) === ['text']
                         && self::is_text($value['text'], self::MAX_SAY) && trim($value['text']) !== '');
                     if (!$ok) {
-                        $errors[] = "{$where}.say must be 'line' (the rule's line) or {text} of at most "
-                            . self::MAX_SAY . ' characters';
+                        $errors[] = get_string('cutcheck_say', 'mod_vrroom', (object)['where' => $where, 'max' => self::MAX_SAY]);
                     }
                     break;
                 case 'door':
                     if (!in_array($value, self::DOOR_ACTIONS, true)) {
-                        $errors[] = "{$where}.door must be " . implode(', ', self::DOOR_ACTIONS);
+                        $errors[] = get_string(
+                            'cutcheck_door',
+                            'mod_vrroom',
+                            (object)['where' => $where, 'list' => implode(', ', self::DOOR_ACTIONS)]
+                        );
                     }
                     if (array_key_exists('instant', $cue) && !is_bool($cue['instant'])) {
-                        $errors[] = "{$where}.instant must be true or false";
+                        $errors[] = get_string('cutcheck_instant_true_false', 'mod_vrroom', $where);
                     }
                     $doorway[] = "{$where}.door";
                     break;
                 case 'end':
                     if ($value !== true) {
-                        $errors[] = "{$where}.end must be true";
+                        $errors[] = get_string('cutcheck_end_true', 'mod_vrroom', $where);
                     } else {
                         $ends++;
                     }
@@ -387,42 +424,50 @@ final class cutscene_script {
             }
         }
         if ($ends !== 1) {
-            $errors[] = 'cues: the script must have exactly one end cue ({end: true})';
+            $errors[] = get_string('cutcheck_cues_script_exactly_one', 'mod_vrroom');
         }
         if (count($figures) > self::MAX_FIGURES) {
-            $errors[] = 'the script has ' . count($figures) . ' figures; at most ' . self::MAX_FIGURES;
+            $errors[] = get_string(
+                'cutcheck_script_figures_most',
+                'mod_vrroom',
+                (object)['count' => count($figures), 'max' => self::MAX_FIGURES]
+            );
         }
 
         // Shots: which camera films each stretch.
         $shots = $script['shots'] ?? null;
         if (!is_array($shots) || !array_is_list($shots) || count($shots) > self::MAX_SHOTS) {
-            $errors[] = 'shots must be a list of at most ' . self::MAX_SHOTS . ' shots';
+            $errors[] = get_string('cutcheck_shots_list_most_shots', 'mod_vrroom', self::MAX_SHOTS);
             $shots = [];
         }
         foreach ($shots as $i => $shot) {
             $where = "shots[{$i}]";
             if (!self::is_map($shot) || $shot === []) {
-                $errors[] = "{$where}: not an object";
+                $errors[] = get_string('cutcheck_object', 'mod_vrroom', $where);
                 continue;
             }
             self::check_span($shot, $where, $errors);
             $kinds = array_values(array_intersect(['shot', 'camera', 'view'], array_keys($shot)));
             if (count($kinds) !== 1 || array_diff(array_keys($shot), ['from', 'to', $kinds[0]])) {
-                $errors[] = "{$where} must be {from, to} and one of shot, camera or view";
+                $errors[] = get_string('cutcheck_one_shot_camera_view', 'mod_vrroom', $where);
                 continue;
             }
             $value = $shot[$kinds[0]];
             switch ($kinds[0]) {
                 case 'shot':
                     if (!in_array($value, self::SHOTS, true)) {
-                        $errors[] = "{$where}.shot must be one of " . implode(', ', self::SHOTS);
+                        $errors[] = get_string(
+                            'cutcheck_shot_one',
+                            'mod_vrroom',
+                            (object)['where' => $where, 'list' => implode(', ', self::SHOTS)]
+                        );
                     } else {
                         $doorway[] = "{$where}.shot";
                     }
                     break;
                 case 'camera':
                     if (!is_string($value) || !isset($cameras[$value])) {
-                        $errors[] = "{$where}.camera names no camera of needs.cameras";
+                        $errors[] = get_string('cutcheck_camera_names_camera_needs', 'mod_vrroom', $where);
                     }
                     break;
                 case 'view':
@@ -432,8 +477,7 @@ final class cutscene_script {
                         && (self::is_vector($look) || (self::is_map($look) && array_keys($look) === ['who']
                             && $figure($look['who'])));
                     if (!$ok) {
-                        $errors[] = "{$where}.view must be {position: [x, y, z], look: [x, y, z] or {who: a person of "
-                            . 'the scene}}';
+                        $errors[] = get_string('cutcheck_view_position_x_y', 'mod_vrroom', $where);
                     }
                     break;
             }
@@ -441,7 +485,7 @@ final class cutscene_script {
 
         if ($doors === 0) {
             foreach ($doorway as $where) {
-                $errors[] = "{$where} uses the room's doors: needs.doors must be at least 1";
+                $errors[] = get_string('cutcheck_uses_doors', 'mod_vrroom', $where);
             }
         }
         return $errors;
@@ -459,7 +503,7 @@ final class cutscene_script {
      */
     public static function check_scene(mixed $list, array $scene, ?array $def): array {
         if (!is_array($list) || !array_is_list($list) || count($list) > self::MAX_CUTSCENES) {
-            return ['cutscenes must be a list of at most ' . self::MAX_CUTSCENES . ' cut scenes'];
+            return [get_string('cutcheck_cutscenes_list_most_cut', 'mod_vrroom', self::MAX_CUTSCENES)];
         }
         $errors = [];
         $context = self::context($scene, $def);
@@ -467,12 +511,12 @@ final class cutscene_script {
         foreach ($list as $i => $entry) {
             $where = "cutscenes[{$i}]";
             if (!self::is_map($entry) || $entry === []) {
-                $errors[] = "{$where}: not an object";
+                $errors[] = get_string('cutcheck_object', 'mod_vrroom', $where);
                 continue;
             }
             foreach (array_keys($entry) as $key) {
                 if (!in_array($key, ['id', 'title', 'script'], true)) {
-                    $errors[] = "{$where}.{$key} is not a key of a cut scene";
+                    $errors[] = get_string('cutcheck_key_cut_scene', 'mod_vrroom', (object)['where' => $where, 'key' => $key]);
                 }
             }
             $id = $entry['id'] ?? null;
@@ -480,19 +524,19 @@ final class cutscene_script {
                 !is_string($id) || preg_match(scene_validator::CUTSCENE_PATTERN, $id) !== 1
                     || strlen($id) > self::MAX_ID
             ) {
-                $errors[] = "{$where}.id must be a name of a-z, 0-9 and -, at most " . self::MAX_ID . ' characters';
+                $errors[] = get_string('cutcheck_id_pattern', 'mod_vrroom', (object)['where' => $where, 'max' => self::MAX_ID]);
             } else if (in_array($id, self::BUILTINS, true)) {
-                $errors[] = "{$where}.id \"{$id}\" is the name of a built-in cut scene";
+                $errors[] = get_string('cutcheck_id_name_built_cut', 'mod_vrroom', (object)['where' => $where, 'id' => $id]);
             } else if (isset($seen[$id])) {
-                $errors[] = "{$where}.id \"{$id}\" is not unique";
+                $errors[] = get_string('cutcheck_id_unique', 'mod_vrroom', (object)['where' => $where, 'id' => $id]);
             } else {
                 $seen[$id] = true;
             }
             if (!self::is_text($entry['title'] ?? null, self::MAX_TITLE)) {
-                $errors[] = "{$where}.title must be text of at most " . self::MAX_TITLE . ' characters';
+                $errors[] = get_string('cutcheck_entry_title', 'mod_vrroom', (object)['where' => $where, 'max' => self::MAX_TITLE]);
             }
             foreach (self::errors($entry['script'] ?? null, $context) as $error) {
-                $errors[] = "{$where}.script.{$error}";
+                $errors[] = get_string('cutcheck_entry_script_error', 'mod_vrroom', (object)['where' => $where, 'error' => $error]);
             }
         }
         return $errors;
@@ -597,7 +641,7 @@ final class cutscene_script {
         array &$doorway,
         array &$errors
     ): void {
-        $shape = "{$where} must be {along}, {walk}, {place, offset}, {object, offset} or {at}";
+        $shape = get_string('cutcheck_mark_shape', 'mod_vrroom', $where);
         if (!self::is_map($mark) || $mark === []) {
             $errors[] = $shape;
             return;
@@ -605,14 +649,14 @@ final class cutscene_script {
         $keys = array_keys($mark);
         if ($keys === ['along'] || $keys === ['walk']) {
             if (!self::is_number($mark[$keys[0]]) || abs($mark[$keys[0]]) > scene_validator::MAX_COORDINATE) {
-                $errors[] = "{$where}.{$keys[0]} must be metres";
+                $errors[] = get_string('cutcheck_metres', 'mod_vrroom', (object)['where' => $where, 'key' => $keys[0]]);
             }
             $doorway[] = $where;
             return;
         }
         if ($keys === ['at']) {
             if (!self::is_vector($mark['at'])) {
-                $errors[] = "{$where}.at must be [x, y, z]";
+                $errors[] = get_string('cutcheck_mark_at', 'mod_vrroom', $where);
             }
             return;
         }
@@ -627,12 +671,12 @@ final class cutscene_script {
             $ok = is_array($offset) && array_is_list($offset) && count($offset) === 2
                 && count(array_filter($offset, $metres)) === 2;
             if (!$ok) {
-                $errors[] = "{$where}.offset must be [x, z]";
+                $errors[] = get_string('cutcheck_offset_x_z', 'mod_vrroom', $where);
             }
         }
         if ($at === 'object') {
             if (!is_string($mark['object']) || !isset($context['objects'][$mark['object']])) {
-                $errors[] = "{$where}.object names no object of the scene";
+                $errors[] = get_string('cutcheck_object_names_object_scene', 'mod_vrroom', $where);
             }
             return;
         }
@@ -642,15 +686,18 @@ final class cutscene_script {
         $name = $parts[1] ?? '';
         $side = count($parts) === 3 && $kind === 'roleplay' && in_array($parts[2], ['a', 'b'], true);
         if (!in_array($kind, self::PLACE_KINDS, true) || (count($parts) !== 2 && !$side)) {
-            $errors[] = "{$where}.place must be '<kind>:<name>', kind one of " . implode(', ', self::PLACE_KINDS)
-                . " (roleplay:<name> may end in :a or :b)";
+            $errors[] = get_string(
+                'cutcheck_place_kind_name_kind',
+                'mod_vrroom',
+                (object)['where' => $where, 'list' => implode(', ', self::PLACE_KINDS)]
+            );
             return;
         }
         $pattern = $kind === 'roleplay' ? environment_registry::ROLEPLAY_NAME_PATTERN : environment_registry::SLOT_NAME_PATTERN;
         if (preg_match($pattern, $name) !== 1) {
-            $errors[] = "{$where}.place is not a {$kind} name";
+            $errors[] = get_string('cutcheck_place_name', 'mod_vrroom', (object)['where' => $where, 'kind' => $kind]);
         } else if ($known && !isset($context['places'][$kind][$name])) {
-            $errors[] = "{$where}.place names no {$kind} of the room";
+            $errors[] = get_string('cutcheck_place_names_room', 'mod_vrroom', (object)['where' => $where, 'kind' => $kind]);
         }
     }
 
@@ -665,7 +712,7 @@ final class cutscene_script {
         $from = $entry['from'] ?? null;
         $to = $entry['to'] ?? null;
         if (!self::is_time($from) || !self::is_time($to) || $from >= $to) {
-            $errors[] = "{$where} needs from and to, times from 0 to " . self::MAX_TIME . ' ms, from before to';
+            $errors[] = get_string('cutcheck_needs_times_0_ms', 'mod_vrroom', (object)['where' => $where, 'max' => self::MAX_TIME]);
         }
     }
 

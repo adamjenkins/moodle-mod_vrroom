@@ -98,7 +98,7 @@ final class room_looks {
         }
         $moods = $room['moods'];
         if (!is_array($moods) || !array_is_list($moods) || !$moods || count($moods) > count(self::MOODS)) {
-            $errors[] = 'moods must be a list of 1 to ' . count(self::MOODS) . ' moods';
+            $errors[] = get_string('looks_moodslist', 'mod_vrroom', count(self::MOODS));
             return;
         }
         $types = array_map(fn($l) => is_array($l) ? ($l['type'] ?? null) : null, is_array($room['lights'] ?? null)
@@ -107,37 +107,47 @@ final class room_looks {
         foreach ($moods as $i => $mood) {
             $where = "moods[{$i}]";
             if (!self::is_object($mood)) {
-                $errors[] = "{$where} must be an object";
+                $errors[] = get_string('looks_object', 'mod_vrroom', $where);
                 continue;
             }
             $name = $mood['name'] ?? null;
             if (!in_array($name, self::MOODS, true) || isset($seen[$name])) {
-                $errors[] = "{$where}.name must be one of " . implode(', ', self::MOODS) . ', each at most once';
+                $errors[] = get_string(
+                    'looks_nameoneof',
+                    'mod_vrroom',
+                    (object)['where' => "{$where}.name", 'list' => implode(', ', self::MOODS)]
+                );
             } else {
                 $seen[$name] = true;
             }
             if (array_key_exists('sky', $mood) && !self::is_colour($mood['sky'])) {
-                $errors[] = "{$where}.sky must be a #rrggbb colour";
+                $errors[] = get_string('looks_colour', 'mod_vrroom', "{$where}.sky");
             }
             if (array_key_exists('lights', $mood) && !self::lights_match($mood['lights'], $types)) {
-                $errors[] = "{$where}.lights must be the room's light types in the same order ("
-                    . implode(', ', array_map('strval', $types)) . '), each with numbers and #rrggbb colours';
+                $errors[] = get_string(
+                    'looks_lights',
+                    'mod_vrroom',
+                    (object)['where' => "{$where}.lights", 'types' => implode(', ', array_map('strval', $types))]
+                );
             }
             if (array_key_exists('env', $mood) && !self::is_env($mood['env'])) {
-                $errors[] = "{$where}.env must be {sky, ground, horizon?, sun?: {color, direction}} of #rrggbb colours";
+                $errors[] = get_string('looks_env', 'mod_vrroom', "{$where}.env");
             }
             if (array_key_exists('fog', $mood) && !self::is_fog($mood['fog'])) {
-                $errors[] = "{$where}.fog must be {color, near, far} with 0 <= near < far <= " . self::MAX_DISTANCE;
+                $errors[] = get_string('looks_fog', 'mod_vrroom', (object)['where' => "{$where}.fog", 'max' => self::MAX_DISTANCE]);
             }
             if (array_key_exists('tint', $mood) && !self::is_tint($mood['tint'])) {
-                $errors[] = "{$where}.tint must map at most " . self::MAX_ITEMS . ' material names to #rrggbb colours';
+                $errors[] = get_string('looks_tint', 'mod_vrroom', (object)['where' => "{$where}.tint", 'max' => self::MAX_ITEMS]);
             }
             if (array_key_exists('glow', $mood) && !self::is_glow($mood['glow'])) {
-                $errors[] = "{$where}.glow must be a list of at most " . self::MAX_ITEMS
-                    . ' {node, color, intensity 0 to ' . self::MAX_GLOW . '}';
+                $errors[] = get_string(
+                    'looks_glowlist',
+                    'mod_vrroom',
+                    (object)['where' => "{$where}.glow", 'max' => self::MAX_ITEMS, 'glow' => self::MAX_GLOW]
+                );
             }
             if (array_key_exists('partlights', $mood) && !is_bool($mood['partlights'])) {
-                $errors[] = "{$where}.partlights must be true or false";
+                $errors[] = get_string('looks_bool', 'mod_vrroom', "{$where}.partlights");
             }
         }
     }
@@ -156,44 +166,53 @@ final class room_looks {
         }
         $weathers = $room['weathers'];
         if (!is_array($weathers) || !array_is_list($weathers) || !$weathers || count($weathers) > count(self::WEATHERS)) {
-            $errors[] = 'weathers must be a list of 1 to ' . count(self::WEATHERS) . ' weathers';
+            $errors[] = get_string('looks_weatherslist', 'mod_vrroom', count(self::WEATHERS));
             return;
         }
         $seen = [];
         foreach ($weathers as $i => $weather) {
             $where = "weathers[{$i}]";
             if (!self::is_object($weather)) {
-                $errors[] = "{$where} must be an object";
+                $errors[] = get_string('looks_object', 'mod_vrroom', $where);
                 continue;
             }
             $name = $weather['name'] ?? null;
             if (!in_array($name, self::WEATHERS, true) || isset($seen[$name])) {
-                $errors[] = "{$where}.name must be one of " . implode(', ', self::WEATHERS) . ', each at most once';
+                $errors[] = get_string(
+                    'looks_nameoneof',
+                    'mod_vrroom',
+                    (object)['where' => "{$where}.name", 'list' => implode(', ', self::WEATHERS)]
+                );
             } else {
                 $seen[$name] = true;
             }
             if (array_key_exists('fog', $weather) && !self::is_fog($weather['fog'])) {
-                $errors[] = "{$where}.fog must be {color, near, far} with 0 <= near < far <= " . self::MAX_DISTANCE;
+                $errors[] = get_string('looks_fog', 'mod_vrroom', (object)['where' => "{$where}.fog", 'max' => self::MAX_DISTANCE]);
             }
             foreach (['sky', 'light'] as $key) {
                 if (array_key_exists($key, $weather) && !self::is_colour($weather[$key])) {
-                    $errors[] = "{$where}.{$key} must be a #rrggbb colour";
+                    $errors[] = get_string('looks_colour', 'mod_vrroom', "{$where}.{$key}");
                 }
             }
             if (array_key_exists('tint', $weather) && !self::is_tint($weather['tint'], true)) {
-                $errors[] = "{$where}.tint must map at most " . self::MAX_ITEMS . ' material names to #rrggbb colours or '
-                    . '{color: #rrggbb, mix: 0 to 1}';
+                $errors[] = get_string(
+                    'looks_tintmix',
+                    'mod_vrroom',
+                    (object)['where' => "{$where}.tint", 'max' => self::MAX_ITEMS]
+                );
             }
             if (
                 array_key_exists('dim', $weather) && (!self::is_number($weather['dim']) || $weather['dim'] < self::MIN_DIM
                     || $weather['dim'] > 1)
             ) {
-                $errors[] = "{$where}.dim must be a number from " . self::MIN_DIM . ' to 1';
+                $errors[] = get_string('looks_dim', 'mod_vrroom', (object)['where' => "{$where}.dim", 'min' => self::MIN_DIM]);
             }
             if (array_key_exists('particles', $weather) && !self::is_particles($weather['particles'])) {
-                $errors[] = "{$where}.particles must be {area: {center: [x, y, z], size: [w, h, d]}, follow?: true or "
-                    . 'false, keepout?: [{min, max}]}, each side above 0 and at most ' . self::MAX_AREA . ' m, at most '
-                    . self::MAX_KEEPOUT . ' keep-out boxes';
+                $errors[] = get_string(
+                    'looks_particles',
+                    'mod_vrroom',
+                    (object)['where' => "{$where}.particles", 'area' => self::MAX_AREA, 'keepout' => self::MAX_KEEPOUT]
+                );
             }
         }
     }
@@ -276,19 +295,23 @@ final class room_looks {
         }
         $parts = $room['parts'];
         if (!is_array($parts) || !array_is_list($parts) || count($parts) > self::MAX_ITEMS) {
-            $errors[] = 'parts must be a list of at most ' . self::MAX_ITEMS . ' parts';
+            $errors[] = get_string('looks_partslist', 'mod_vrroom', self::MAX_ITEMS);
             return;
         }
         $names = [];
         foreach ($parts as $i => $part) {
             $where = "parts[{$i}]";
             if (!self::is_object($part)) {
-                $errors[] = "{$where} must be an object";
+                $errors[] = get_string('looks_object', 'mod_vrroom', $where);
                 continue;
             }
             $name = $part['name'] ?? null;
             if (!is_string($name) || preg_match(self::WORD_PATTERN, $name) !== 1 || isset($names[$name])) {
-                $errors[] = "{$where}.name must be a unique name matching " . self::WORD_PATTERN;
+                $errors[] = get_string(
+                    'looks_uniquename',
+                    'mod_vrroom',
+                    (object)['where' => "{$where}.name", 'pattern' => self::WORD_PATTERN]
+                );
             } else {
                 $names[$name] = true;
             }
@@ -297,10 +320,14 @@ final class room_looks {
                 !is_array($nodes) || !array_is_list($nodes) || !$nodes || count($nodes) > self::MAX_ITEMS
                     || count(array_filter($nodes, [self::class, 'is_name'])) !== count($nodes)
             ) {
-                $errors[] = "{$where}.nodes must be a list of 1 to " . self::MAX_ITEMS . ' node names';
+                $errors[] = get_string(
+                    'looks_nodes',
+                    'mod_vrroom',
+                    (object)['where' => "{$where}.nodes", 'max' => self::MAX_ITEMS]
+                );
             }
             if (array_key_exists('glow', $part) && !self::is_name($part['glow'])) {
-                $errors[] = "{$where}.glow must be a node name";
+                $errors[] = get_string('looks_glownode', 'mod_vrroom', "{$where}.glow");
             }
             if (array_key_exists('light', $part)) {
                 $light = $part['light'];
@@ -310,15 +337,18 @@ final class room_looks {
                         || !self::is_colour($light['color'] ?? null)
                         || !self::is_number($distance) || $distance <= 0 || $distance > self::MAX_DISTANCE
                 ) {
-                    $errors[] = "{$where}.light must be {position, color, distance above 0 and at most "
-                        . self::MAX_DISTANCE . '}';
+                    $errors[] = get_string(
+                        'looks_light',
+                        'mod_vrroom',
+                        (object)['where' => "{$where}.light", 'max' => self::MAX_DISTANCE]
+                    );
                 }
             }
             if (
                 array_key_exists('full', $part)
                     && (!self::is_number($part['full']) || $part['full'] <= 0 || $part['full'] > self::MAX_FULL)
             ) {
-                $errors[] = "{$where}.full must be a number above 0 and at most " . self::MAX_FULL;
+                $errors[] = get_string('looks_full', 'mod_vrroom', (object)['where' => "{$where}.full", 'max' => self::MAX_FULL]);
             }
         }
     }
@@ -338,38 +368,50 @@ final class room_looks {
         }
         $props = $room['props'];
         if (!is_array($props) || !array_is_list($props) || count($props) > self::MAX_ITEMS) {
-            $errors[] = 'props must be a list of at most ' . self::MAX_ITEMS . ' props';
+            $errors[] = get_string('looks_propslist', 'mod_vrroom', self::MAX_ITEMS);
             return;
         }
         $names = [];
         foreach ($props as $i => $prop) {
             $where = "props[{$i}]";
             if (!self::is_object($prop)) {
-                $errors[] = "{$where} must be an object";
+                $errors[] = get_string('looks_object', 'mod_vrroom', $where);
                 continue;
             }
             $name = $prop['name'] ?? null;
             if (!is_string($name) || preg_match(self::WORD_PATTERN, $name) !== 1 || isset($names[$name])) {
-                $errors[] = "{$where}.name must be a unique name matching " . self::WORD_PATTERN;
+                $errors[] = get_string(
+                    'looks_uniquename',
+                    'mod_vrroom',
+                    (object)['where' => "{$where}.name", 'pattern' => self::WORD_PATTERN]
+                );
             } else {
                 $names[$name] = true;
             }
             $file = $prop['file'] ?? null;
             $pattern = $package ? self::PACKAGE_PROP_FILE_PATTERN : self::PROP_FILE_PATTERN;
             if (!is_string($file) || preg_match($pattern, $file) !== 1) {
-                $errors[] = $package ? "{$where}.file must be models/ and the name of a .glb file in the package"
-                    : "{$where}.file must be the name of a .glb file in the room's folder";
+                $errors[] = $package ? get_string('looks_filepackage', 'mod_vrroom', "{$where}.file")
+                    : get_string('looks_fileroom', 'mod_vrroom', "{$where}.file");
             } else {
                 $bytes = $fileok($file);
                 if ($bytes === null) {
-                    $errors[] = "{$where}.file does not exist inside the pack";
+                    $errors[] = get_string('looks_notinpack', 'mod_vrroom', "{$where}.file");
                 } else if ($bytes > self::MAX_PROP_BYTES) {
-                    $errors[] = "{$where}.file is larger than " . self::MAX_PROP_BYTES . ' bytes';
+                    $errors[] = get_string(
+                        'looks_filesize',
+                        'mod_vrroom',
+                        (object)['where' => "{$where}.file", 'max' => self::MAX_PROP_BYTES]
+                    );
                 }
             }
             $size = $prop['size'] ?? null;
             if (!self::is_vector($size) || min($size) <= 0 || max($size) > self::MAX_PROP_SIZE) {
-                $errors[] = "{$where}.size must be [x, y, z] metres, each above 0 and at most " . self::MAX_PROP_SIZE;
+                $errors[] = get_string(
+                    'looks_size',
+                    'mod_vrroom',
+                    (object)['where' => "{$where}.size", 'max' => self::MAX_PROP_SIZE]
+                );
             }
         }
     }

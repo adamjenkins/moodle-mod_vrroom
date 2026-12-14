@@ -65,7 +65,7 @@ final class room_screens {
         }
         $screens = $room['screens'];
         if (!is_array($screens) || !array_is_list($screens) || count($screens) > self::MAX_SCREENS) {
-            $errors[] = 'screens must be a list of at most ' . self::MAX_SCREENS . ' screens';
+            $errors[] = get_string('screencheck_screens_list_most_screens', 'mod_vrroom', self::MAX_SCREENS);
             return;
         }
         $bounds = $room['bounds'] ?? null;
@@ -74,40 +74,48 @@ final class room_screens {
         foreach ($screens as $i => $screen) {
             $where = "screens[{$i}]";
             if (!is_array($screen) || $screen === [] || array_is_list($screen)) {
-                $errors[] = "{$where} must be an object";
+                $errors[] = get_string('screencheck_object', 'mod_vrroom', $where);
                 continue;
             }
             $name = $screen['name'] ?? null;
             if (!is_string($name) || preg_match(room_looks::WORD_PATTERN, $name) !== 1 || isset($seen[$name])) {
-                $errors[] = "{$where}.name must be a name of a-z, 0-9, _ and -, from a letter, each once";
+                $errors[] = get_string('screencheck_name_pattern', 'mod_vrroom', $where);
             } else {
                 $seen[$name] = true;
             }
             $position = $screen['position'] ?? null;
             if (!self::is_vector($position)) {
-                $errors[] = "{$where}.position must be [x, y, z]";
+                $errors[] = get_string('screencheck_position_x_y_z', 'mod_vrroom', $where);
             } else if ($box && !self::inside($position, $bounds)) {
-                $errors[] = "{$where}.position is outside the room's bounds";
+                $errors[] = get_string('screencheck_position_outside_bounds', 'mod_vrroom', $where);
             }
             if (!self::is_number($screen['yaw'] ?? 0)) {
-                $errors[] = "{$where}.yaw must be degrees";
+                $errors[] = get_string('screencheck_yaw_degrees', 'mod_vrroom', $where);
             }
             $size = $screen['size'] ?? null;
             $oksize = is_array($size) && array_is_list($size) && count($size) === 2
                 && count(array_filter($size, fn($v) => self::is_number($v) && $v > 0 && $v <= self::MAX_SIZE)) === 2;
             if (!$oksize) {
-                $errors[] = "{$where}.size must be [width, height], each above 0 and at most " . self::MAX_SIZE . ' m';
+                $errors[] = get_string(
+                    'screencheck_size_width_height_each',
+                    'mod_vrroom',
+                    (object)['where' => $where, 'max' => self::MAX_SIZE]
+                );
             }
             if (!self::is_colour($screen['bg'] ?? null)) {
-                $errors[] = "{$where}.bg must be a #rrggbb colour";
+                $errors[] = get_string('screencheck_bg_rrggbb_colour', 'mod_vrroom', $where);
             }
             $today = $screen['today'] ?? null;
             if (!is_array($today) || $today === [] || array_is_list($today)) {
-                $errors[] = "{$where}.today must be an object";
+                $errors[] = get_string('screencheck_today_object', 'mod_vrroom', $where);
                 continue;
             }
             if (!in_array($today['layout'] ?? null, self::LAYOUTS, true)) {
-                $errors[] = "{$where}.today.layout must be one of " . implode(', ', self::LAYOUTS);
+                $errors[] = get_string(
+                    'screencheck_today_layout_one',
+                    'mod_vrroom',
+                    (object)['where' => $where, 'list' => implode(', ', self::LAYOUTS)]
+                );
             }
             self::check_fields($today, "{$where}.today", $errors);
         }
@@ -157,12 +165,16 @@ final class room_screens {
                 default:
                     $ok = in_array($key, $extra, true);
                     if (!$ok) {
-                        $errors[] = "{$where}.{$key} is not a field of a screen";
+                        $errors[] = get_string(
+                            'screencheck_field_screen',
+                            'mod_vrroom',
+                            (object)['where' => $where, 'key' => $key]
+                        );
                         continue 2;
                     }
             }
             if (!$ok) {
-                $errors[] = "{$where}.{$key} is not valid (" . self::describe((string)$key) . ')';
+                $errors[] = self::invalid($where, (string)$key);
             }
         }
     }
@@ -178,17 +190,17 @@ final class room_screens {
      */
     public static function check_scene($screens, ?array $names, array $context, array &$errors): void {
         if (!is_array($screens) || ($screens !== [] && array_is_list($screens))) {
-            $errors[] = 'screens must be an object of screen names';
+            $errors[] = get_string('screencheck_screens_object_screen_names', 'mod_vrroom');
             return;
         }
         foreach ($screens as $name => $list) {
             $where = "screens.{$name}";
             if (preg_match(room_looks::WORD_PATTERN, (string)$name) !== 1) {
-                $errors[] = "{$where}: not a screen name";
+                $errors[] = get_string('screencheck_screen_name', 'mod_vrroom', $where);
                 continue;
             }
             if ($names !== null && !in_array((string)$name, $names, true)) {
-                $errors[] = "{$where}: the room has no screen of that name";
+                $errors[] = get_string('screencheck_room_screen_that_name', 'mod_vrroom', $where);
             }
             foreach (conditions::check_choices($list, $where, $errors, $context) as $i => $entry) {
                 self::check_fields($entry, "{$where}[{$i}]", $errors, ['when']);
@@ -247,30 +259,38 @@ final class room_screens {
     }
 
     /**
-     * What a field must be, for a message.
+     * The message for a field whose value is not valid, saying what the field must be.
      *
+     * @param string $where where the field is
      * @param string $key the field
      * @return string
      */
-    private static function describe(string $key): string {
+    private static function invalid(string $where, string $key): string {
+        $a = (object)['where' => $where, 'key' => $key];
         switch ($key) {
             case 'layout':
-                return implode(' or ', self::LAYOUTS);
+                $a->list = implode(' or ', self::LAYOUTS);
+                return get_string('screencheck_invalid_list', 'mod_vrroom', $a);
             case 'color':
             case 'title_color':
-                return '#rrggbb';
+                return get_string('screencheck_invalid_colour', 'mod_vrroom', $a);
             case 'font':
-                return implode(' or ', self::FONTS);
+                $a->list = implode(' or ', self::FONTS);
+                return get_string('screencheck_invalid_list', 'mod_vrroom', $a);
             case 'align':
-                return implode(', ', self::ALIGNS);
+                $a->list = implode(', ', self::ALIGNS);
+                return get_string('screencheck_invalid_list', 'mod_vrroom', $a);
             case 'textheight':
-                return 'a fraction of the height above 0, at most 1';
+                return get_string('screencheck_invalid_textheight', 'mod_vrroom', $a);
             case 'top':
-                return 'a fraction of the height from 0 to 1';
+                return get_string('screencheck_invalid_top', 'mod_vrroom', $a);
             case 'lines':
-                return 'at most ' . self::MAX_LINES . ' texts of at most ' . self::MAX_TEXT . ' characters';
+                $a->max = self::MAX_LINES;
+                $a->maxtext = self::MAX_TEXT;
+                return get_string('screencheck_invalid_lines', 'mod_vrroom', $a);
         }
-        return 'text of at most ' . self::MAX_TEXT . ' characters';
+        $a->max = self::MAX_TEXT;
+        return get_string('screencheck_invalid_text', 'mod_vrroom', $a);
     }
 
     /**

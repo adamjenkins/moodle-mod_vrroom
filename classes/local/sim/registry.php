@@ -81,7 +81,7 @@ final class registry {
         $errors = [];
         $kept = [];
         if ($params !== null && (!is_array($params) || ($params && array_is_list($params)))) {
-            return [['sim.params must be an object {"<parameter>": {"min", "max", "default"}}'], []];
+            return [[get_string('simcheck_paramsobject', 'mod_vrroom')], []];
         }
         $declared = [];
         foreach ($module->params() as $p) {
@@ -89,8 +89,11 @@ final class registry {
         }
         foreach (array_keys($params ?? []) as $id) {
             if (!isset($declared[$id])) {
-                $errors[] = "sim.params.{$id} is not a parameter of this module (it has: "
-                    . implode(', ', array_keys($declared)) . ')';
+                $errors[] = get_string(
+                    'simcheck_notparam',
+                    'mod_vrroom',
+                    (object)['id' => $id, 'list' => implode(', ', array_keys($declared))]
+                );
             }
         }
         foreach ($declared as $id => $p) {
@@ -100,15 +103,19 @@ final class registry {
             $max = $given['max'] ?? $p['max'];
             $default = $given['default'] ?? $p['default'];
             if (!$num($min) || !$num($max) || !$num($default)) {
-                $errors[] = "sim.params.{$id}: min, max and default must be numbers";
+                $errors[] = get_string('simcheck_numbers', 'mod_vrroom', $id);
                 continue;
             }
             if ($min < $p['min'] || $max > $p['max'] || $min > $max) {
-                $errors[] = "sim.params.{$id}: min and max must be within the module's {$p['min']} to {$p['max']}, min first";
+                $errors[] = get_string(
+                    'simcheck_range',
+                    'mod_vrroom',
+                    (object)['id' => $id, 'min' => $p['min'], 'max' => $p['max']]
+                );
                 continue;
             }
             if ($default < $min || $default > $max) {
-                $errors[] = "sim.params.{$id}.default must be between its min ({$min}) and max ({$max})";
+                $errors[] = get_string('simcheck_default', 'mod_vrroom', (object)['id' => $id, 'min' => $min, 'max' => $max]);
                 continue;
             }
             $kept[$id] = ['min' => (float)$min, 'max' => (float)$max, 'default' => (float)$default];

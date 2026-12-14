@@ -30,10 +30,10 @@ use mod_vrroom\local\scene\conditions;
  * Structural validator for vrroom-graph/1 task graphs (contract §4.4).
  *
  * The client validator validate() in vrroomruntime_builtin/graph (runtime/builtin/amd/src/graph.js)
- * applies the same checks in the same order and returns the same messages.
+ * applies the same checks in the same order and returns the same messages (in English).
  *
- * Messages are developer-facing English (they describe a template's compile output, not user
- * input), so they are not lang strings; callers wrap the first one in the 'invalidgraph' string.
+ * Messages are mod_vrroom lang strings (graphcheck_*), in English word for word what the client
+ * validator returns; callers wrap the first one in the 'invalidgraph' string.
  *
  * @package    mod_vrroom
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -122,7 +122,7 @@ final class graph_validator {
      * @param array $graph decoded vrroom-graph/1 document (assoc arrays)
      * @param array|null $scenes the activity's scene documents, when known: a time_reached trigger must then name a time
      *     of one of their room clocks (DESIGN-airport-round §3); null: only the shape of the name is checked
-     * @return string[] developer-facing English errors; [] = valid.
+     * @return string[] errors (graphcheck_* lang strings); [] = valid.
      */
     public static function validate(array $graph, ?array $scenes = null): array {
         $errors = [];
@@ -136,16 +136,16 @@ final class graph_validator {
         }
 
         if (($graph['schema'] ?? null) !== self::SCHEMA) {
-            $errors[] = 'schema must be "' . self::SCHEMA . '"';
+            $errors[] = get_string('graphcheck_schema', 'mod_vrroom', self::SCHEMA);
         }
 
         if (array_key_exists('hidden', $graph)) {
             if (!self::is_list($graph['hidden'])) {
-                $errors[] = 'hidden must be an array';
+                $errors[] = get_string('graphcheck_hidden', 'mod_vrroom');
             } else {
                 foreach ($graph['hidden'] as $k => $id) {
                     if (!self::is_id($id)) {
-                        $errors[] = "hidden[{$k}] is not a valid id";
+                        $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "hidden[{$k}]");
                     }
                 }
             }
@@ -154,13 +154,13 @@ final class graph_validator {
         if (array_key_exists('timelimit', $graph)) {
             $timelimit = $graph['timelimit'];
             if (!self::is_integer($timelimit) || $timelimit < 0 || $timelimit > self::MAX_TIMELIMIT) {
-                $errors[] = 'timelimit must be an integer from 0 to ' . self::MAX_TIMELIMIT;
+                $errors[] = get_string('graphcheck_timelimit', 'mod_vrroom', self::MAX_TIMELIMIT);
             }
         }
 
         $objectives = [];
         if (!array_key_exists('objectives', $graph) || !self::is_list($graph['objectives'])) {
-            $errors[] = 'objectives must be an array';
+            $errors[] = get_string('graphcheck_objectives', 'mod_vrroom');
         } else {
             $objectives = $graph['objectives'];
         }
@@ -168,7 +168,7 @@ final class graph_validator {
         $rules = [];
         if (array_key_exists('rules', $graph)) {
             if (!self::is_list($graph['rules'])) {
-                $errors[] = 'rules must be an array';
+                $errors[] = get_string('graphcheck_rules', 'mod_vrroom');
             } else {
                 $rules = $graph['rules'];
             }
@@ -185,49 +185,49 @@ final class graph_validator {
         foreach ($objectives as $k => $objective) {
             $where = "objectives[{$k}]";
             if (!self::is_object($objective)) {
-                $errors[] = "{$where} must be an object";
+                $errors[] = get_string('graphcheck_notobject', 'mod_vrroom', $where);
                 continue;
             }
             $id = $objective['id'] ?? null;
             if (!self::is_id($id)) {
-                $errors[] = "{$where}.id is not a valid id";
+                $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.id");
             } else if (preg_match('/^[0-9]+$/D', $id) === 1) {
                 // An all-digit id would turn the objectives map into a JSON list.
-                $errors[] = "{$where}.id must not be all digits";
+                $errors[] = get_string('graphcheck_alldigits', 'mod_vrroom', "{$where}.id");
             } else if (array_key_exists($id, $types)) {
-                $errors[] = "duplicate objective id \"{$id}\"";
+                $errors[] = get_string('graphcheck_dupobjective', 'mod_vrroom', $id);
             } else {
                 $types[$id] = is_string($objective['type'] ?? null) ? $objective['type'] : '';
             }
             $type = $objective['type'] ?? null;
             if (!is_string($type) || !in_array($type, self::OBJECTIVE_TYPES, true)) {
-                $errors[] = "{$where}.type is unknown";
+                $errors[] = get_string('graphcheck_unknown', 'mod_vrroom', "{$where}.type");
             }
             if (!is_string($objective['title'] ?? null)) {
-                $errors[] = "{$where}.title must be a string";
+                $errors[] = get_string('graphcheck_notstring', 'mod_vrroom', "{$where}.title");
             }
             if (
                 array_key_exists('points', $objective)
                     && (!self::is_number($objective['points']) || $objective['points'] < 0)
             ) {
-                $errors[] = "{$where}.points must be a number >= 0";
+                $errors[] = get_string('graphcheck_notnegative', 'mod_vrroom', "{$where}.points");
             }
             if (array_key_exists('required', $objective) && !is_bool($objective['required'])) {
-                $errors[] = "{$where}.required must be true or false";
+                $errors[] = get_string('graphcheck_notbool', 'mod_vrroom', "{$where}.required");
             }
             if (array_key_exists('unlock', $objective)) {
                 $unlock = $objective['unlock'];
                 if (!self::is_object($unlock)) {
-                    $errors[] = "{$where}.unlock must be an object";
+                    $errors[] = get_string('graphcheck_notobject', 'mod_vrroom', "{$where}.unlock");
                 } else {
                     if (array_key_exists('after', $unlock) && !self::is_id_list($unlock['after'], true)) {
-                        $errors[] = "{$where}.unlock.after must be an array of ids";
+                        $errors[] = get_string('graphcheck_idarray', 'mod_vrroom', "{$where}.unlock.after");
                     }
                     if (
                         array_key_exists('score_at_least', $unlock) && $unlock['score_at_least'] !== null
                             && !self::is_number($unlock['score_at_least'])
                     ) {
-                        $errors[] = "{$where}.unlock.score_at_least must be a number or null";
+                        $errors[] = get_string('graphcheck_numberornull', 'mod_vrroom', "{$where}.unlock.score_at_least");
                     }
                 }
             }
@@ -237,34 +237,34 @@ final class graph_validator {
             if (array_key_exists('pass_fraction', $objective) && $objective['pass_fraction'] !== null) {
                 $passfraction = $objective['pass_fraction'];
                 if ($type !== 'answer_question') {
-                    $errors[] = "{$where}.pass_fraction is only allowed on answer_question";
+                    $errors[] = get_string('graphcheck_passfractiononly', 'mod_vrroom', "{$where}.pass_fraction");
                 } else if (!self::is_number($passfraction) || $passfraction <= 0 || $passfraction > 1) {
-                    $errors[] = "{$where}.pass_fraction must be a number greater than 0 and at most 1";
+                    $errors[] = get_string('graphcheck_passfraction', 'mod_vrroom', "{$where}.pass_fraction");
                 }
             }
             switch ($type) {
                 case 'visit_zone':
                     if (!self::is_id($objective['zone'] ?? null)) {
-                        $errors[] = "{$where}.zone is not a valid id";
+                        $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.zone");
                     }
                     if (
                         array_key_exists('scene', $objective) && $objective['scene'] !== null
                             && !self::is_id($objective['scene'])
                     ) {
-                        $errors[] = "{$where}.scene is not a valid id";
+                        $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.scene");
                     }
                     break;
                 case 'interact':
                     if (!self::is_id($objective['target'] ?? null)) {
-                        $errors[] = "{$where}.target is not a valid id";
+                        $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.target");
                     }
                     break;
                 case 'answer_question':
                     $slot = $objective['slot'] ?? null;
                     if (!self::is_integer($slot) || $slot < 1) {
-                        $errors[] = "{$where}.slot must be an integer >= 1";
+                        $errors[] = get_string('graphcheck_integerpositive', 'mod_vrroom', "{$where}.slot");
                     } else if (array_key_exists((int) $slot, $slots)) {
-                        $errors[] = 'duplicate question slot ' . (int) $slot;
+                        $errors[] = get_string('graphcheck_dupslot', 'mod_vrroom', (int) $slot);
                     } else {
                         $slots[(int) $slot] = true;
                     }
@@ -272,24 +272,24 @@ final class graph_validator {
                 case 'collect':
                     $targets = $objective['targets'] ?? null;
                     if (!self::is_id_list($targets, false)) {
-                        $errors[] = "{$where}.targets must be a non-empty array of distinct ids";
+                        $errors[] = get_string('graphcheck_distinctids', 'mod_vrroom', "{$where}.targets");
                         break;
                     }
                     // Delivered into a zone (into), each delivery counts: the count may exceed the targets.
                     $into = array_key_exists('into', $objective) && $objective['into'] !== null;
                     $count = $objective['count'] ?? null;
                     if (!self::is_integer($count) || $count < 1 || (!$into && $count > count($targets))) {
-                        $errors[] = $into ? "{$where}.count must be an integer >= 1"
-                            : "{$where}.count must be an integer from 1 to the number of targets";
+                        $errors[] = $into ? get_string('graphcheck_integerpositive', 'mod_vrroom', "{$where}.count")
+                            : get_string('graphcheck_counttargets', 'mod_vrroom', "{$where}.count");
                     }
                     if ($into && !self::is_id($objective['into'])) {
-                        $errors[] = "{$where}.into is not a valid id";
+                        $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.into");
                     }
                     self::validate_min_interval($objective, $where, $errors);
                     break;
                 case 'sequence':
                     if (!self::is_id_list($objective['steps'] ?? null, false)) {
-                        $errors[] = "{$where}.steps must be a non-empty array of distinct ids";
+                        $errors[] = get_string('graphcheck_distinctids', 'mod_vrroom', "{$where}.steps");
                     }
                     break;
                 case 'meter_reached':
@@ -299,26 +299,26 @@ final class graph_validator {
                             && array_key_exists($objective['meter'], $meters)
                             && !array_key_exists($objective['meter'], $roommeters)
                     ) {
-                        $errors[] = "{$where}.meter must be a meter whose scope is room when the task's scope is room";
+                        $errors[] = get_string('graphcheck_meterroom', 'mod_vrroom', "{$where}.meter");
                     }
                     break;
             }
             // Scope and credit (DESIGN-shared-state §3) are read on collect and meter_reached only (ignored elsewhere).
             if ($type === 'collect' || $type === 'meter_reached') {
                 if (array_key_exists('scope', $objective) && !in_array($objective['scope'], self::OBJECTIVE_SCOPES, true)) {
-                    $errors[] = "{$where}.scope is unknown";
+                    $errors[] = get_string('graphcheck_unknown', 'mod_vrroom', "{$where}.scope");
                 } else if (
                     ($objective['scope'] ?? null) === 'room' && $type === 'collect'
                         && (!array_key_exists('into', $objective) || $objective['into'] === null)
                 ) {
                     // A room counts deliveries into a zone (DESIGN-shared-state, stage 2).
-                    $errors[] = "{$where}.scope room needs into: a room counts deliveries into a zone";
+                    $errors[] = get_string('graphcheck_roomneedsinto', 'mod_vrroom', "{$where}.scope");
                 }
                 if (
                     array_key_exists('credit', $objective)
                         && !in_array($objective['credit'], self::OBJECTIVE_CREDITS, true)
                 ) {
-                    $errors[] = "{$where}.credit is unknown";
+                    $errors[] = get_string('graphcheck_unknown', 'mod_vrroom', "{$where}.credit");
                 }
             }
         }
@@ -336,7 +336,11 @@ final class graph_validator {
             if (self::is_object($unlock) && self::is_id_list($unlock['after'] ?? [], true)) {
                 foreach ($unlock['after'] ?? [] as $ref) {
                     if (!array_key_exists($ref, $types)) {
-                        $errors[] = "{$where}.unlock.after refers to unknown objective \"{$ref}\"";
+                        $errors[] = get_string(
+                            'graphcheck_unknownobjective',
+                            'mod_vrroom',
+                            (object)['where' => "{$where}.unlock.after", 'ref' => $ref]
+                        );
                     } else {
                         $edges[] = $ref;
                     }
@@ -348,11 +352,19 @@ final class graph_validator {
             if (($objective['type'] ?? null) === 'sequence' && self::is_id_list($objective['steps'] ?? null, false)) {
                 foreach ($objective['steps'] as $ref) {
                     if ($ref === $id) {
-                        $errors[] = "{$where}.steps cannot contain the sequence itself";
+                        $errors[] = get_string('graphcheck_stepsself', 'mod_vrroom', "{$where}.steps");
                     } else if (!array_key_exists($ref, $types)) {
-                        $errors[] = "{$where}.steps refers to unknown objective \"{$ref}\"";
+                        $errors[] = get_string(
+                            'graphcheck_unknownobjective',
+                            'mod_vrroom',
+                            (object)['where' => "{$where}.steps", 'ref' => $ref]
+                        );
                     } else if ($types[$ref] === 'sequence') {
-                        $errors[] = "{$where}.steps cannot contain another sequence \"{$ref}\"";
+                        $errors[] = get_string(
+                            'graphcheck_stepssequence',
+                            'mod_vrroom',
+                            (object)['where' => "{$where}.steps", 'ref' => $ref]
+                        );
                     }
                 }
             }
@@ -369,24 +381,24 @@ final class graph_validator {
         foreach ($rules as $k => $rule) {
             $where = "rules[{$k}]";
             if (!self::is_object($rule)) {
-                $errors[] = "{$where} must be an object";
+                $errors[] = get_string('graphcheck_notobject', 'mod_vrroom', $where);
                 continue;
             }
             $id = $rule['id'] ?? null;
             if (!self::is_id($id)) {
-                $errors[] = "{$where}.id is not a valid id";
+                $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.id");
             } else if (array_key_exists($id, $ruleids)) {
-                $errors[] = "duplicate rule id \"{$id}\"";
+                $errors[] = get_string('graphcheck_duprule', 'mod_vrroom', $id);
             } else {
                 $ruleids[$id] = true;
             }
             if (array_key_exists('once', $rule) && !is_bool($rule['once'])) {
-                $errors[] = "{$where}.once must be true or false";
+                $errors[] = get_string('graphcheck_notbool', 'mod_vrroom', "{$where}.once");
             }
             self::validate_trigger($rule['on'] ?? null, "{$where}.on", $types, $meters, $errors, $times);
             $actions = $rule['actions'] ?? null;
             if (!self::is_list($actions) || !$actions) {
-                $errors[] = "{$where}.actions must be a non-empty array";
+                $errors[] = get_string('graphcheck_nonemptyarray', 'mod_vrroom', "{$where}.actions");
                 continue;
             }
             $carried = self::is_object($rule['on'] ?? null) && ($rule['on']['on'] ?? null) === 'carried_into';
@@ -395,9 +407,9 @@ final class graph_validator {
                 if (self::is_object($action) && ($action['do'] ?? null) === 'remove_object') {
                     $object = $action['object'] ?? null;
                     if ($object === 'carried' && !$carried) {
-                        $errors[] = "{$where}.actions[{$a}].object \"carried\" needs a carried_into trigger";
+                        $errors[] = get_string('graphcheck_carriedtrigger', 'mod_vrroom', "{$where}.actions[{$a}].object");
                     } else if ($object !== 'carried' && (!is_string($object) || !preg_match(self::PIECE_PATTERN, $object))) {
-                        $errors[] = "{$where}.actions[{$a}].object is not a valid id";
+                        $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.actions[{$a}].object");
                     }
                 }
             }
@@ -423,36 +435,43 @@ final class graph_validator {
         array &$errors
     ): void {
         if (!self::is_list($hints) || count($hints) > self::MAX_HINTS) {
-            $errors[] = "{$where}.hints must be an array of at most " . self::MAX_HINTS . ' hints';
+            $errors[] = get_string(
+                'graphcheck_hints',
+                'mod_vrroom',
+                (object)['where' => "{$where}.hints", 'max' => self::MAX_HINTS]
+            );
             return;
         }
         if ($type === 'sequence' && $hints) {
-            $errors[] = "{$where}.hints are not allowed on a sequence";
+            $errors[] = get_string('graphcheck_hintssequence', 'mod_vrroom', "{$where}.hints");
             return;
         }
         foreach ($hints as $j => $hint) {
             if (!self::is_object($hint)) {
-                $errors[] = "{$where}.hints[{$j}] must be an object";
+                $errors[] = get_string('graphcheck_notobject', 'mod_vrroom', "{$where}.hints[{$j}]");
                 continue;
             }
             $hintid = $hint['id'] ?? null;
             if (!self::is_id($hintid)) {
-                $errors[] = "{$where}.hints[{$j}].id is not a valid id";
+                $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.hints[{$j}].id");
             } else if (array_key_exists($hintid, $hintids)) {
-                $errors[] = "duplicate hint id \"{$hintid}\"";
+                $errors[] = get_string('graphcheck_duphint', 'mod_vrroom', $hintid);
             } else {
                 $hintids[$hintid] = true;
             }
             $text = $hint['text'] ?? null;
             if (!is_string($text) || $text === '' || mb_strlen($text, 'UTF-8') > self::MAX_HINT_TEXT) {
-                $errors[] = "{$where}.hints[{$j}].text must be a non-empty string of at most "
-                    . self::MAX_HINT_TEXT . ' characters';
+                $errors[] = get_string(
+                    'graphcheck_textlength',
+                    'mod_vrroom',
+                    (object)['where' => "{$where}.hints[{$j}].text", 'max' => self::MAX_HINT_TEXT]
+                );
             }
             if (
                 array_key_exists('penalty', $hint)
                     && (!self::is_number($hint['penalty']) || $hint['penalty'] < 0)
             ) {
-                $errors[] = "{$where}.hints[{$j}].penalty must be a number >= 0";
+                $errors[] = get_string('graphcheck_notnegative', 'mod_vrroom', "{$where}.hints[{$j}].penalty");
             }
         }
     }
@@ -476,12 +495,12 @@ final class graph_validator {
         ?array $times = null
     ): void {
         if (!self::is_object($on)) {
-            $errors[] = "{$where} must be an object";
+            $errors[] = get_string('graphcheck_notobject', 'mod_vrroom', $where);
             return;
         }
         $kind = $on['on'] ?? null;
         if (!is_string($kind) || !in_array($kind, self::TRIGGERS, true)) {
-            $errors[] = "{$where}.on is an unknown trigger";
+            $errors[] = get_string('graphcheck_unknowntrigger', 'mod_vrroom', "{$where}.on");
             return;
         }
         switch ($kind) {
@@ -490,25 +509,29 @@ final class graph_validator {
                     array_key_exists('verb', $on) && $on['verb'] !== null
                         && (!is_string($on['verb']) || !in_array($on['verb'], self::VERBS, true))
                 ) {
-                    $errors[] = "{$where}.verb is unknown";
+                    $errors[] = get_string('graphcheck_unknown', 'mod_vrroom', "{$where}.verb");
                 }
                 if (
                     array_key_exists('type', $on) && $on['type'] !== null
                         && (!is_string($on['type']) || !in_array($on['type'], self::OBJECT_TYPES, true))
                 ) {
-                    $errors[] = "{$where}.type is unknown";
+                    $errors[] = get_string('graphcheck_unknown', 'mod_vrroom', "{$where}.type");
                 }
                 if (array_key_exists('id', $on) && $on['id'] !== null && !self::is_id($on['id'])) {
-                    $errors[] = "{$where}.id is not a valid id";
+                    $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.id");
                 }
                 break;
             case 'objective_completed':
             case 'objective_unlocked':
                 $ref = $on['objective'] ?? null;
                 if (!self::is_id($ref)) {
-                    $errors[] = "{$where}.objective is not a valid id";
+                    $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.objective");
                 } else if (!array_key_exists($ref, $types)) {
-                    $errors[] = "{$where}.objective refers to unknown objective \"{$ref}\"";
+                    $errors[] = get_string(
+                        'graphcheck_unknownobjective',
+                        'mod_vrroom',
+                        (object)['where' => "{$where}.objective", 'ref' => $ref]
+                    );
                 }
                 break;
             case 'meter':
@@ -516,10 +539,10 @@ final class graph_validator {
                 break;
             case 'carried_into':
                 if (!is_string($on['object'] ?? null) || !preg_match(self::PIECE_PATTERN, $on['object'])) {
-                    $errors[] = "{$where}.object is not a valid id";
+                    $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.object");
                 }
                 if (!self::is_id($on['zone'] ?? null)) {
-                    $errors[] = "{$where}.zone is not a valid id";
+                    $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.zone");
                 }
                 self::validate_min_interval($on, $where, $errors);
                 // What the list view's button says (else "Carry <thing> to <zone>").
@@ -527,7 +550,11 @@ final class graph_validator {
                     array_key_exists('label', $on) && (!is_string($on['label']) || trim($on['label']) === ''
                         || mb_strlen($on['label'], 'UTF-8') > self::MAX_CARRY_LABEL)
                 ) {
-                    $errors[] = "{$where}.label must be a non-empty string of at most " . self::MAX_CARRY_LABEL . ' characters';
+                    $errors[] = get_string(
+                        'graphcheck_textlength',
+                        'mod_vrroom',
+                        (object)['where' => "{$where}.label", 'max' => self::MAX_CARRY_LABEL]
+                    );
                 }
                 break;
             case 'time_reached':
@@ -535,9 +562,13 @@ final class graph_validator {
                 // comes.
                 $time = $on['time'] ?? null;
                 if (!is_string($time) || !preg_match(conditions::TIME_PATTERN, $time)) {
-                    $errors[] = "{$where}.time must be the name of a time of the room clock";
+                    $errors[] = get_string('graphcheck_timename', 'mod_vrroom', "{$where}.time");
                 } else if ($times !== null && !isset($times[$time])) {
-                    $errors[] = "{$where}.time \"{$time}\" is not a time of any room's clock";
+                    $errors[] = get_string(
+                        'graphcheck_timeunknown',
+                        'mod_vrroom',
+                        (object)['where' => "{$where}.time", 'time' => $time]
+                    );
                 }
                 break;
         }
@@ -556,7 +587,11 @@ final class graph_validator {
         }
         $value = $node['min_interval'];
         if (!self::is_number($value) || $value < 0 || $value > self::MAX_MIN_INTERVAL) {
-            $errors[] = "{$where}.min_interval must be a number from 0 to " . self::MAX_MIN_INTERVAL;
+            $errors[] = get_string(
+                'graphcheck_numberfromzero',
+                'mod_vrroom',
+                (object)['where' => "{$where}.min_interval", 'max' => self::MAX_MIN_INTERVAL]
+            );
         }
     }
 
@@ -570,76 +605,80 @@ final class graph_validator {
     private static function validate_meters(mixed $list, array &$errors): array {
         $meters = [];
         if (!self::is_list($list) || count($list) > self::MAX_METERS) {
-            $errors[] = 'meters must be an array of at most ' . self::MAX_METERS . ' meters';
+            $errors[] = get_string('graphcheck_meters', 'mod_vrroom', self::MAX_METERS);
             return $meters;
         }
         foreach ($list as $k => $meter) {
             $where = "meters[{$k}]";
             if (!self::is_object($meter)) {
-                $errors[] = "{$where} must be an object";
+                $errors[] = get_string('graphcheck_notobject', 'mod_vrroom', $where);
                 continue;
             }
             $id = $meter['id'] ?? null;
             $thresholds = [];
             $first = false;
             if (!self::is_id($id)) {
-                $errors[] = "{$where}.id is not a valid id";
+                $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.id");
             } else if (array_key_exists($id, $meters)) {
-                $errors[] = "duplicate meter id \"{$id}\"";
+                $errors[] = get_string('graphcheck_dupmeter', 'mod_vrroom', $id);
             } else {
                 $first = true;
             }
             if (!is_string($meter['name'] ?? null)) {
-                $errors[] = "{$where}.name must be a string";
+                $errors[] = get_string('graphcheck_notstring', 'mod_vrroom', "{$where}.name");
             }
             $min = $meter['min'] ?? 0;
             $max = $meter['max'] ?? 100;
             $range = self::is_number($min) && self::is_number($max) && $min < $max;
             if (!$range) {
-                $errors[] = "{$where}.min must be less than max";
+                $errors[] = get_string('graphcheck_minmax', 'mod_vrroom', "{$where}.min");
             } else if (!self::is_number($meter['start'] ?? null) || $meter['start'] < $min || $meter['start'] > $max) {
-                $errors[] = "{$where}.start must be from min to max";
+                $errors[] = get_string('graphcheck_frommintomax', 'mod_vrroom', "{$where}.start");
             }
             if (array_key_exists('decay', $meter) && (!self::is_number($meter['decay']) || $meter['decay'] < 0)) {
-                $errors[] = "{$where}.decay must be a number >= 0";
+                $errors[] = get_string('graphcheck_notnegative', 'mod_vrroom', "{$where}.decay");
             }
             if (
                 array_key_exists('max_rate', $meter) && $meter['max_rate'] !== null
                     && (!self::is_number($meter['max_rate']) || $meter['max_rate'] <= 0)
             ) {
-                $errors[] = "{$where}.max_rate must be a number > 0";
+                $errors[] = get_string('graphcheck_numberpositive', 'mod_vrroom', "{$where}.max_rate");
             }
             if (array_key_exists('shown', $meter) && !in_array($meter['shown'], self::METER_SHOWN, true)) {
-                $errors[] = "{$where}.shown is unknown";
+                $errors[] = get_string('graphcheck_unknown', 'mod_vrroom', "{$where}.shown");
             }
             if (array_key_exists('scope', $meter) && !in_array($meter['scope'], self::METER_SCOPES, true)) {
-                $errors[] = "{$where}.scope is unknown";
+                $errors[] = get_string('graphcheck_unknown', 'mod_vrroom', "{$where}.scope");
             }
             $list = $meter['thresholds'] ?? [];
             if (!self::is_list($list) || count($list) > self::MAX_THRESHOLDS) {
-                $errors[] = "{$where}.thresholds must be an array of at most " . self::MAX_THRESHOLDS . ' thresholds';
+                $errors[] = get_string(
+                    'graphcheck_thresholds',
+                    'mod_vrroom',
+                    (object)['where' => "{$where}.thresholds", 'max' => self::MAX_THRESHOLDS]
+                );
                 $list = [];
             }
             foreach ($list as $j => $threshold) {
                 $at = "{$where}.thresholds[{$j}]";
                 if (!self::is_object($threshold)) {
-                    $errors[] = "{$at} must be an object";
+                    $errors[] = get_string('graphcheck_notobject', 'mod_vrroom', $at);
                     continue;
                 }
                 $tid = $threshold['id'] ?? null;
                 if (!self::is_id($tid)) {
-                    $errors[] = "{$at}.id is not a valid id";
+                    $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$at}.id");
                 } else if (array_key_exists($tid, $thresholds)) {
-                    $errors[] = "duplicate threshold id \"{$tid}\" in {$where}";
+                    $errors[] = get_string('graphcheck_dupthreshold', 'mod_vrroom', (object)['id' => $tid, 'where' => $where]);
                 } else {
                     $thresholds[$tid] = true;
                 }
                 $value = $threshold['at'] ?? null;
                 if (!self::is_number($value) || ($range && ($value < $min || $value > $max))) {
-                    $errors[] = "{$at}.at must be from min to max";
+                    $errors[] = get_string('graphcheck_frommintomax', 'mod_vrroom', "{$at}.at");
                 }
                 if (!in_array($threshold['direction'] ?? null, ['up', 'down'], true)) {
-                    $errors[] = "{$at}.direction must be up or down";
+                    $errors[] = get_string('graphcheck_updown', 'mod_vrroom', "{$at}.direction");
                 }
             }
             if ($first) {
@@ -715,11 +754,11 @@ final class graph_validator {
     ): void {
         $ref = $node['meter'] ?? null;
         if (!self::is_id($ref)) {
-            $errors[] = "{$where}.meter is not a valid id";
+            $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.meter");
             return;
         }
         if (!array_key_exists($ref, $meters)) {
-            $errors[] = "{$where}.meter refers to unknown meter \"{$ref}\"";
+            $errors[] = get_string('graphcheck_unknownmeter', 'mod_vrroom', (object)['where' => "{$where}.meter", 'ref' => $ref]);
             return;
         }
         if (!$threshold) {
@@ -727,9 +766,13 @@ final class graph_validator {
         }
         $tid = $node['threshold'] ?? null;
         if (!self::is_id($tid)) {
-            $errors[] = "{$where}.threshold is not a valid id";
+            $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.threshold");
         } else if (!array_key_exists($tid, $meters[$ref])) {
-            $errors[] = "{$where}.threshold refers to unknown threshold \"{$tid}\" of meter \"{$ref}\"";
+            $errors[] = get_string(
+                'graphcheck_unknownthreshold',
+                'mod_vrroom',
+                (object)['where' => "{$where}.threshold", 'threshold' => $tid, 'meter' => $ref]
+            );
         }
     }
 
@@ -752,12 +795,12 @@ final class graph_validator {
         array &$errors
     ): void {
         if (!self::is_object($action)) {
-            $errors[] = "{$where} must be an object";
+            $errors[] = get_string('graphcheck_notobject', 'mod_vrroom', $where);
             return;
         }
         $do = $action['do'] ?? null;
         if (!is_string($do) || !in_array($do, self::ACTIONS, true)) {
-            $errors[] = "{$where}.do is an unknown action";
+            $errors[] = get_string('graphcheck_unknownaction', 'mod_vrroom', "{$where}.do");
             return;
         }
         switch ($do) {
@@ -766,23 +809,31 @@ final class graph_validator {
             case 'teleport':
             case 'play_media':
                 if (!self::is_id($action['target'] ?? null)) {
-                    $errors[] = "{$where}.target is not a valid id";
+                    $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.target");
                 }
                 break;
             case 'unlock':
                 $ref = $action['objective'] ?? null;
                 if (!self::is_id($ref)) {
-                    $errors[] = "{$where}.objective is not a valid id";
+                    $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.objective");
                 } else if (!array_key_exists($ref, $types)) {
-                    $errors[] = "{$where}.objective refers to unknown objective \"{$ref}\"";
+                    $errors[] = get_string(
+                        'graphcheck_unknownobjective',
+                        'mod_vrroom',
+                        (object)['where' => "{$where}.objective", 'ref' => $ref]
+                    );
                 }
                 break;
             case 'open_question':
                 $slot = $action['slot'] ?? null;
                 if (!self::is_integer($slot) || $slot < 1) {
-                    $errors[] = "{$where}.slot must be an integer >= 1";
+                    $errors[] = get_string('graphcheck_integerpositive', 'mod_vrroom', "{$where}.slot");
                 } else if (!array_key_exists((int) $slot, $slots)) {
-                    $errors[] = "{$where}.slot " . (int) $slot . ' has no answer_question objective';
+                    $errors[] = get_string(
+                        'graphcheck_slotnoquestion',
+                        'mod_vrroom',
+                        (object)['where' => "{$where}.slot", 'slot' => (int) $slot]
+                    );
                 }
                 break;
             case 'meter_add':
@@ -791,9 +842,10 @@ final class graph_validator {
                 self::validate_meter_ref($action, $where, $meters, false, $errors);
                 $field = ['meter_add' => 'amount', 'meter_set' => 'value', 'meter_decay' => 'rate'][$do];
                 if (!self::is_number($action[$field] ?? null)) {
-                    $errors[] = "{$where}.{$field} must be a number" . ($do === 'meter_decay' ? ' >= 0' : '');
+                    $errors[] = $do === 'meter_decay' ? get_string('graphcheck_notnegative', 'mod_vrroom', "{$where}.{$field}")
+                        : get_string('graphcheck_number', 'mod_vrroom', "{$where}.{$field}");
                 } else if ($do === 'meter_decay' && $action[$field] < 0) {
-                    $errors[] = "{$where}.{$field} must be a number >= 0";
+                    $errors[] = get_string('graphcheck_notnegative', 'mod_vrroom', "{$where}.{$field}");
                 }
                 break;
             case 'give':
@@ -802,14 +854,17 @@ final class graph_validator {
                 // (editor_manager::cross_check()).
                 $item = $action['item'] ?? null;
                 if (!is_string($item) || preg_match(\mod_vrroom\local\scene\conditions::ITEM_PATTERN, $item) !== 1) {
-                    $errors[] = "{$where}.item must be an item's id";
+                    $errors[] = get_string('graphcheck_itemid', 'mod_vrroom', "{$where}.item");
                 }
                 break;
             case 'fail_attempt':
                 $reason = $action['reason'] ?? null;
                 if (!is_string($reason) || trim($reason) === '' || mb_strlen($reason, 'UTF-8') > self::MAX_FAIL_REASON) {
-                    $errors[] = "{$where}.reason must be a non-empty string of at most " . self::MAX_FAIL_REASON
-                        . ' characters';
+                    $errors[] = get_string(
+                        'graphcheck_textlength',
+                        'mod_vrroom',
+                        (object)['where' => "{$where}.reason", 'max' => self::MAX_FAIL_REASON]
+                    );
                 }
                 break;
             default:
@@ -838,15 +893,19 @@ final class graph_validator {
             case 'scale':
             case 'light':
                 if (!self::is_id($action['object'] ?? null)) {
-                    $errors[] = "{$where}.object is not a valid id";
+                    $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.object");
                     break;
                 }
                 if ($do === 'scale' && array_key_exists('meter', $action) === array_key_exists('value', $action)) {
-                    $errors[] = "{$where} needs exactly one of meter and value";
+                    $errors[] = get_string('graphcheck_meterorvalue', 'mod_vrroom', $where);
                 } else if ($do === 'scale' && array_key_exists('value', $action)) {
                     $value = $action['value'];
                     if (!self::is_number($value) || $value <= 0 || $value > self::MAX_SCALE) {
-                        $errors[] = "{$where}.value must be a number above 0 and at most " . self::MAX_SCALE;
+                        $errors[] = get_string(
+                            'graphcheck_scalevalue',
+                            'mod_vrroom',
+                            (object)['where' => "{$where}.value", 'max' => self::MAX_SCALE]
+                        );
                     }
                 } else {
                     self::validate_meter_ref($action, $where, $meters, false, $errors);
@@ -855,28 +914,32 @@ final class graph_validator {
                     $do === 'light' && array_key_exists('color', $action)
                         && (!is_string($action['color']) || !preg_match('/^#[0-9a-fA-F]{6}$/D', $action['color']))
                 ) {
-                    $errors[] = "{$where}.color must be a colour #rrggbb";
+                    $errors[] = get_string('graphcheck_colour', 'mod_vrroom', "{$where}.color");
                 }
                 break;
             case 'say':
                 if (array_key_exists('character', $action) && !self::is_id($action['character'])) {
-                    $errors[] = "{$where}.character is not a valid id";
+                    $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.character");
                 }
                 // An announcement from a named spot of the room (an airport's "pa"): a banner, read once, and a chime there.
                 if (array_key_exists('from', $action) && !self::is_id($action['from'])) {
-                    $errors[] = "{$where}.from is not the name of a spot";
+                    $errors[] = get_string('graphcheck_notspot', 'mod_vrroom', "{$where}.from");
                 }
                 $text = $action['text'] ?? null;
                 if (!is_string($text) || trim($text) === '' || mb_strlen($text, 'UTF-8') > self::MAX_SAY) {
-                    $errors[] = "{$where}.text must be a non-empty string of at most " . self::MAX_SAY . ' characters';
+                    $errors[] = get_string(
+                        'graphcheck_textlength',
+                        'mod_vrroom',
+                        (object)['where' => "{$where}.text", 'max' => self::MAX_SAY]
+                    );
                 }
                 break;
             case 'sound':
                 if (!self::is_id($action['media'] ?? null)) {
-                    $errors[] = "{$where}.media is not a valid id";
+                    $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.media");
                 }
                 if (array_key_exists('loop', $action) && !is_bool($action['loop'])) {
-                    $errors[] = "{$where}.loop must be true or false";
+                    $errors[] = get_string('graphcheck_notbool', 'mod_vrroom', "{$where}.loop");
                 }
                 break;
         }
@@ -899,7 +962,7 @@ final class graph_validator {
             $next = (string) $next;
             $seen = $state[$next] ?? 0;
             if ($seen === 1) {
-                $errors[] = "unlock.after cycle: \"{$node}\" waits for \"{$next}\"";
+                $errors[] = get_string('graphcheck_cycle', 'mod_vrroom', (object)['node' => $node, 'next' => $next]);
             } else if ($seen === 0) {
                 self::find_cycles($next, $after, $state, $errors);
             }

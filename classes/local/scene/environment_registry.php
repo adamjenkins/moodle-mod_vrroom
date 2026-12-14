@@ -724,10 +724,11 @@ final class environment_registry {
         $files = is_string($dir) ? new dir_file_source($dir) : $dir;
         $data = json_decode($json, true, 64);
         if (!is_array($data) || ($data['schema'] ?? null) !== self::SCHEMA) {
-            return ['rooms' => [], 'errors' => [self::MANIFEST . ' is not a ' . self::SCHEMA . ' document']];
+            $schema = (object)['file' => self::MANIFEST, 'schema' => self::SCHEMA];
+            return ['rooms' => [], 'errors' => [get_string('roomcheck_manifestschema', 'mod_vrroom', $schema)]];
         }
         if (!isset($data['rooms']) || !is_array($data['rooms']) || ($data['rooms'] !== [] && array_is_list($data['rooms']))) {
-            return ['rooms' => [], 'errors' => ['rooms must be an object']];
+            return ['rooms' => [], 'errors' => [get_string('roomcheck_roomsobject', 'mod_vrroom')]];
         }
         $rooms = [];
         $errors = [];
@@ -776,7 +777,11 @@ final class environment_registry {
                 if (!$roomerrors) {
                     $ignored = implode(', ', $dropped);
                     foreach (self::check_room((string)$id, $room, $files) as $error) {
-                        $errors[] = "{$pack}/{$id}: {$error} ({$ignored} ignored)";
+                        $errors[] = get_string(
+                            'roomcheck_ignored',
+                            'mod_vrroom',
+                            (object)['pack' => $pack, 'id' => $id, 'error' => $error, 'ignored' => $ignored]
+                        );
                     }
                     $rooms[(string)$id] = $kept;
                     continue;
@@ -988,41 +993,48 @@ final class environment_registry {
      */
     private static function check_room(string $id, $room, file_source $files, bool $package = false): array {
         if (preg_match(self::ROOM_PATTERN, $id) !== 1) {
-            return ['room id must match ' . self::ROOM_PATTERN];
+            return [get_string('roomcheck_roomid', 'mod_vrroom', self::ROOM_PATTERN)];
         }
         if (!is_array($room) || array_is_list($room)) {
-            return ['must be an object'];
+            return [get_string('roomcheck_roomobject', 'mod_vrroom')];
         }
         $errors = [];
         if (!is_string($room['name'] ?? null) || preg_match(self::NAME_PATTERN, $room['name']) !== 1) {
-            $errors[] = 'name must be a lang string key matching ' . self::NAME_PATTERN;
+            $errors[] = get_string(
+                'roomcheck_stringkey',
+                'mod_vrroom',
+                (object)['where' => 'name', 'pattern' => self::NAME_PATTERN]
+            );
         }
         // The maker's own words throughout: a category, credit and source are optional text, and a
         // category not in CATEGORIES is listed under "other".
         foreach (['category', 'credit', 'source'] as $key) {
             if (array_key_exists($key, $room) && !is_string($room[$key])) {
-                $errors[] = "{$key} must be text";
+                $errors[] = get_string('roomcheck_text', 'mod_vrroom', $key);
             }
         }
         if ($package) {
             if (!self::valid_package_licence($room['licence'] ?? null)) {
-                $errors[] = 'licence must be the maker\'s own statement (or none): up to ' . self::MAX_LICENCE_LENGTH
-                    . ' characters of plain text';
+                $errors[] = get_string('roomcheck_licencepackage', 'mod_vrroom', self::MAX_LICENCE_LENGTH);
             }
         } else if (!in_array($room['licence'] ?? null, self::LICENCES, true)) {
-            $errors[] = 'licence must be one of ' . implode(', ', self::LICENCES);
+            $errors[] = get_string(
+                'roomcheck_oneof',
+                'mod_vrroom',
+                (object)['where' => 'licence', 'list' => implode(', ', self::LICENCES)]
+            );
         }
         if (!is_int($room['bytes'] ?? null) || $room['bytes'] < 1) {
-            $errors[] = 'bytes must be a positive integer';
+            $errors[] = get_string('roomcheck_bytes', 'mod_vrroom');
         }
 
         $file = $room['file'] ?? null;
         if (!is_string($file) || $file !== "rooms/{$id}/" . self::MODEL_NAME) {
-            $errors[] = "file must be rooms/{$id}/" . self::MODEL_NAME;
+            $errors[] = get_string('roomcheck_modelfile', 'mod_vrroom', (object)['id' => $id, 'model' => self::MODEL_NAME]);
         } else {
             $path = $files->path($file);
             if ($path === null) {
-                $errors[] = 'file does not exist inside the pack';
+                $errors[] = get_string('roomcheck_notinpack', 'mod_vrroom', 'file');
             }
         }
         $preview = $room['preview'] ?? null;
@@ -1032,19 +1044,27 @@ final class environment_registry {
         if ($preview === null && $package) {
             $preview = null;
         } else if (!is_string($preview) || preg_match($pattern, $preview) !== 1) {
-            $errors[] = "preview must be rooms/{$id}/ followed by one of " . implode(', ', self::PREVIEW_NAMES);
+            $errors[] = get_string(
+                'roomcheck_preview',
+                'mod_vrroom',
+                (object)['id' => $id, 'names' => implode(', ', self::PREVIEW_NAMES)]
+            );
         } else if ($files->path($preview) === null) {
-            $errors[] = 'preview does not exist inside the pack';
+            $errors[] = get_string('roomcheck_notinpack', 'mod_vrroom', 'preview');
         }
 
         if (array_key_exists('walk', $room)) {
             $walk = $room['walk'];
             if (!is_string($walk) || preg_match(self::WALK_PATTERN, $walk) !== 1 || $walk === self::MODEL_NAME) {
-                $errors[] = 'walk must be the file name of a .glb file (not ' . self::MODEL_NAME . ') in rooms/' . $id . '/';
+                $errors[] = get_string(
+                    'roomcheck_glbfile',
+                    'mod_vrroom',
+                    (object)['where' => 'walk', 'model' => self::MODEL_NAME, 'id' => $id]
+                );
             } else {
                 $path = $files->path("rooms/{$id}/{$walk}");
                 if ($path === null) {
-                    $errors[] = 'walk does not exist inside the pack';
+                    $errors[] = get_string('roomcheck_notinpack', 'mod_vrroom', 'walk');
                 }
             }
         }
@@ -1053,11 +1073,15 @@ final class environment_registry {
             // The uncut floor (every level and stair) that a room's creatures walk on: like the walk mesh.
             $floor = $room['floor'];
             if (!is_string($floor) || preg_match(self::WALK_PATTERN, $floor) !== 1 || $floor === self::MODEL_NAME) {
-                $errors[] = 'floor must be the file name of a .glb file (not ' . self::MODEL_NAME . ') in rooms/' . $id . '/';
+                $errors[] = get_string(
+                    'roomcheck_glbfile',
+                    'mod_vrroom',
+                    (object)['where' => 'floor', 'model' => self::MODEL_NAME, 'id' => $id]
+                );
             } else {
                 $path = $files->path("rooms/{$id}/{$floor}");
                 if ($path === null) {
-                    $errors[] = 'floor does not exist inside the pack';
+                    $errors[] = get_string('roomcheck_notinpack', 'mod_vrroom', 'floor');
                 }
             }
         }
@@ -1095,25 +1119,25 @@ final class environment_registry {
             // clearance from it (nav.js). Only with a walk mesh.
             $cut = $room['walkclear'];
             if (!self::is_number($cut) || $cut < 0 || !array_key_exists('walk', $room)) {
-                $errors[] = 'walkclear must be 0 m or more, in a room with a walk mesh';
+                $errors[] = get_string('roomcheck_walkclear', 'mod_vrroom');
             }
         }
 
         if (array_key_exists('sky', $room) && !self::is_colour($room['sky'])) {
-            $errors[] = 'sky must be a #rrggbb colour';
+            $errors[] = get_string('roomcheck_colour', 'mod_vrroom', 'sky');
         }
         if (array_key_exists('lights', $room) && !self::check_lights($room['lights'])) {
-            $errors[] = 'lights must be a list of ambient, directional or hemisphere lights';
+            $errors[] = get_string('roomcheck_lights', 'mod_vrroom');
         }
         if (array_key_exists('lightmap', $room) && !is_bool($room['lightmap'])) {
-            $errors[] = 'lightmap must be true or false';
+            $errors[] = get_string('roomcheck_bool', 'mod_vrroom', 'lightmap');
         }
         // Audience seating (a lecture hall, a theatre): people seated there don't do what an audience shouldn't.
         if (array_key_exists('audience', $room) && !is_bool($room['audience'])) {
-            $errors[] = 'audience must be true or false';
+            $errors[] = get_string('roomcheck_bool', 'mod_vrroom', 'audience');
         }
         if (array_key_exists('stats', $room) && !is_array($room['stats'])) {
-            $errors[] = 'stats must be an object';
+            $errors[] = get_string('roomcheck_object', 'mod_vrroom', 'stats');
         }
         return $errors;
     }
@@ -1131,22 +1155,22 @@ final class environment_registry {
         $bounds = $room['bounds'] ?? null;
         $okbounds = is_array($bounds) && self::is_vector($bounds['min'] ?? null) && self::is_vector($bounds['max'] ?? null);
         if (!$okbounds) {
-            $errors[] = 'bounds must have min and max of 3 finite numbers';
+            $errors[] = get_string('roomcheck_bounds', 'mod_vrroom');
         } else if (!self::is_box($bounds)) {
-            $errors[] = 'bounds.min must not exceed bounds.max';
+            $errors[] = get_string('roomcheck_boundsorder', 'mod_vrroom');
             $okbounds = false;
         }
 
         $inbounds = fn (array $position): bool => self::in_bounds($position, $bounds);
 
         if (!self::is_placement($room['start'] ?? null)) {
-            $errors[] = 'start must have a position of 3 finite numbers and a yaw';
+            $errors[] = get_string('roomcheck_placement', 'mod_vrroom', 'start');
         } else if ($okbounds && !$inbounds($room['start']['position'])) {
-            $errors[] = 'start is outside bounds';
+            $errors[] = get_string('roomcheck_outside', 'mod_vrroom', 'start');
         }
 
         if (array_key_exists('exit', $room) && !self::is_placement($room['exit'])) {
-            $errors[] = 'exit must have a position of 3 finite numbers and a yaw';
+            $errors[] = get_string('roomcheck_placement', 'mod_vrroom', 'exit');
         }
 
         $zone = self::ZONE_SIZE;
@@ -1154,28 +1178,32 @@ final class environment_registry {
             $value = $room['zonesize'];
             // Kept: the templates' layouts clamp a zone to this range (gallery and escape layout::zone_size()).
             if (!self::is_number($value) || $value < self::MIN_ZONE_SIZE || $value > self::ZONE_SIZE) {
-                $errors[] = 'zonesize must be a number from ' . self::MIN_ZONE_SIZE . ' to ' . self::ZONE_SIZE;
+                $errors[] = get_string(
+                    'roomcheck_zonesize',
+                    'mod_vrroom',
+                    (object)['min' => self::MIN_ZONE_SIZE, 'max' => self::ZONE_SIZE]
+                );
             } else {
                 $zone = (float)$value;
             }
         }
         if (array_key_exists('small', $room) && !is_bool($room['small'])) {
-            $errors[] = 'small must be true or false';
+            $errors[] = get_string('roomcheck_bool', 'mod_vrroom', 'small');
         }
 
         $anchors = $room['anchors'] ?? null;
         if (!is_array($anchors) || !array_is_list($anchors)) {
-            $errors[] = 'anchors must be a list';
+            $errors[] = get_string('roomcheck_list', 'mod_vrroom', 'anchors');
             return;
         }
         $zones = [];
         foreach ($anchors as $i => $anchor) {
             if (!self::is_placement($anchor)) {
-                $errors[] = "anchors[{$i}] must have a position of 3 finite numbers and a yaw";
+                $errors[] = get_string('roomcheck_placement', 'mod_vrroom', "anchors[{$i}]");
                 continue;
             }
             if ($okbounds && !$inbounds($anchor['position'])) {
-                $errors[] = "anchors[{$i}] is outside bounds";
+                $errors[] = get_string('roomcheck_outside', 'mod_vrroom', "anchors[{$i}]");
             }
             $zones[$i] = self::zone_centre($anchor, $zone);
         }
@@ -1188,7 +1216,7 @@ final class environment_registry {
                     abs($zones[$i][0] - $zones[$j][0]) < $edge && abs($zones[$i][2] - $zones[$j][2]) < $edge
                         && abs($zones[$i][1] - $zones[$j][1]) < $height
                 ) {
-                    $errors[] = "the zones of anchors[{$i}] and anchors[{$j}] overlap";
+                    $errors[] = get_string('roomcheck_zonesoverlap', 'mod_vrroom', (object)['first' => $i, 'second' => $j]);
                 }
             }
         }
@@ -1224,7 +1252,7 @@ final class environment_registry {
         }
         $levels = $room['levels'];
         if (!is_array($levels) || !array_is_list($levels)) {
-            $errors[] = 'levels must be a list';
+            $errors[] = get_string('roomcheck_list', 'mod_vrroom', 'levels');
             return;
         }
         $bounds = $room['bounds'] ?? null;
@@ -1232,29 +1260,37 @@ final class environment_registry {
         $names = [];
         foreach ($levels as $i => $level) {
             if (!is_array($level) || ($level !== [] && array_is_list($level))) {
-                $errors[] = "levels[{$i}] must be an object";
+                $errors[] = get_string('roomcheck_object', 'mod_vrroom', "levels[{$i}]");
                 continue;
             }
             $name = $level['name'] ?? null;
             if (!is_string($name) || preg_match(self::LEVEL_NAME_PATTERN, $name) !== 1) {
-                $errors[] = "levels[{$i}].name must be a lang string key matching " . self::LEVEL_NAME_PATTERN;
+                $errors[] = get_string(
+                    'roomcheck_stringkey',
+                    'mod_vrroom',
+                    (object)['where' => "levels[{$i}].name", 'pattern' => self::LEVEL_NAME_PATTERN]
+                );
             } else if (isset($names[$name])) {
-                $errors[] = "levels[{$i}].name repeats levels[{$names[$name]}].name";
+                $errors[] = get_string(
+                    'roomcheck_repeats',
+                    'mod_vrroom',
+                    (object)['where' => "levels[{$i}].name", 'other' => "levels[{$names[$name]}].name"]
+                );
             } else {
                 $names[$name] = $i;
             }
             if (!self::is_number($level['y'] ?? null)) {
-                $errors[] = "levels[{$i}].y must be a finite number";
+                $errors[] = get_string('roomcheck_finite', 'mod_vrroom', "levels[{$i}].y");
             }
             if (array_key_exists('start', $level)) {
                 if (!self::is_placement($level['start'])) {
-                    $errors[] = "levels[{$i}].start must have a position of 3 finite numbers and a yaw";
+                    $errors[] = get_string('roomcheck_placement', 'mod_vrroom', "levels[{$i}].start");
                 } else if ($okbounds && !self::in_bounds($level['start']['position'], $bounds)) {
-                    $errors[] = "levels[{$i}].start is outside bounds";
+                    $errors[] = get_string('roomcheck_outside', 'mod_vrroom', "levels[{$i}].start");
                 }
             }
             if (array_key_exists('anchors', $level) && (!is_array($level['anchors']) || !array_is_list($level['anchors']))) {
-                $errors[] = "levels[{$i}].anchors must be a list";
+                $errors[] = get_string('roomcheck_list', 'mod_vrroom', "levels[{$i}].anchors");
             }
         }
     }
@@ -1271,21 +1307,21 @@ final class environment_registry {
         }
         $links = $room['links'];
         if (!is_array($links) || !array_is_list($links)) {
-            $errors[] = 'links must be a list';
+            $errors[] = get_string('roomcheck_list', 'mod_vrroom', 'links');
             return;
         }
         $bounds = $room['bounds'] ?? null;
         $okbounds = self::is_box($bounds);
         foreach ($links as $i => $link) {
             if (!is_array($link) || !self::is_vector($link['from'] ?? null) || !self::is_vector($link['to'] ?? null)) {
-                $errors[] = "links[{$i}] must have from and to of 3 finite numbers";
+                $errors[] = get_string('roomcheck_linkfromto', 'mod_vrroom', "links[{$i}]");
                 continue;
             }
             if (!self::is_number($link['yaw'] ?? null)) {
-                $errors[] = "links[{$i}].yaw must be a finite number";
+                $errors[] = get_string('roomcheck_finite', 'mod_vrroom', "links[{$i}].yaw");
             }
             if ($okbounds && (!self::in_bounds($link['from'], $bounds) || !self::in_bounds($link['to'], $bounds))) {
-                $errors[] = "links[{$i}] is outside bounds";
+                $errors[] = get_string('roomcheck_outside', 'mod_vrroom', "links[{$i}]");
             }
         }
     }
@@ -1302,11 +1338,11 @@ final class environment_registry {
         }
         $view = $room['view'];
         if (!is_array($view) || !self::is_vector($view['position'] ?? null) || !self::is_vector($view['look'] ?? null)) {
-            $errors[] = 'view must have a position and a look of 3 finite numbers';
+            $errors[] = get_string('roomcheck_view', 'mod_vrroom');
             return;
         }
         if ($view['position'] == $view['look']) {
-            $errors[] = 'view.look must differ from view.position';
+            $errors[] = get_string('roomcheck_viewlook', 'mod_vrroom');
         }
         $bounds = $room['bounds'] ?? null;
         // The position is an eye point: up to eye height above bounds.max is still in bounds (rooms with flat bounds).
@@ -1315,7 +1351,7 @@ final class environment_registry {
             $eye[1] = $bounds['max'][1];
         }
         if (self::is_box($bounds) && !self::in_bounds($eye, $bounds)) {
-            $errors[] = 'view.position is outside bounds';
+            $errors[] = get_string('roomcheck_outside', 'mod_vrroom', 'view.position');
         }
     }
 
@@ -1333,14 +1369,15 @@ final class environment_registry {
         }
         $ambient = $room['ambient'];
         if (!is_array($ambient) || ($ambient !== [] && array_is_list($ambient))) {
-            $errors[] = 'ambient must be an object with src and an optional gain';
+            $errors[] = get_string('roomcheck_ambient', 'mod_vrroom');
             return;
         }
         $src = $ambient['src'] ?? null;
-        self::check_extra_file($id, $src, self::AMBIENT_PATTERN, 'ambient.src', '.ogg, .mp3 or .wav', $files, $errors);
+        $types = get_string('roomcheck_soundfiles', 'mod_vrroom');
+        self::check_extra_file($id, $src, self::AMBIENT_PATTERN, 'ambient.src', $types, $files, $errors);
         $gain = $ambient['gain'] ?? null;
         if (array_key_exists('gain', $ambient) && (!self::is_number($gain) || $gain < 0 || $gain > 1)) {
-            $errors[] = 'ambient.gain must be a number from 0 to 1';
+            $errors[] = get_string('roomcheck_gain', 'mod_vrroom');
         }
     }
 
@@ -1359,25 +1396,26 @@ final class environment_registry {
         }
         $env = $room['env'];
         if (is_string($env)) {
-            self::check_extra_file($id, $env, self::ENV_PATTERN, 'env', '.jpg, .jpeg or .png', $files, $errors);
+            $types = get_string('roomcheck_imagefiles', 'mod_vrroom');
+            self::check_extra_file($id, $env, self::ENV_PATTERN, 'env', $types, $files, $errors);
             return;
         }
         if (!is_array($env) || ($env !== [] && array_is_list($env))) {
-            $errors[] = 'env must be an image file name or an object of colours';
+            $errors[] = get_string('roomcheck_env', 'mod_vrroom');
             return;
         }
         if (!self::is_colour($env['sky'] ?? null) || !self::is_colour($env['ground'] ?? null)) {
-            $errors[] = 'env.sky and env.ground must be #rrggbb colours';
+            $errors[] = get_string('roomcheck_envcolours', 'mod_vrroom');
         }
         if (array_key_exists('horizon', $env) && !self::is_colour($env['horizon'])) {
-            $errors[] = 'env.horizon must be a #rrggbb colour';
+            $errors[] = get_string('roomcheck_colour', 'mod_vrroom', 'env.horizon');
         }
         if (array_key_exists('sun', $env)) {
             $sun = $env['sun'];
             $direction = is_array($sun) ? ($sun['direction'] ?? null) : null;
             $okdirection = self::is_vector($direction) && ($direction[0] != 0 || $direction[1] != 0 || $direction[2] != 0);
             if (!is_array($sun) || !self::is_colour($sun['color'] ?? null) || !$okdirection) {
-                $errors[] = 'env.sun must have a #rrggbb color and a direction of 3 finite numbers, not all zero';
+                $errors[] = get_string('roomcheck_envsun', 'mod_vrroom');
             }
         }
     }
@@ -1404,12 +1442,16 @@ final class environment_registry {
         array &$errors
     ): void {
         if (!is_string($name) || preg_match($pattern, $name) !== 1) {
-            $errors[] = "{$field} must be the file name of a {$types} file in rooms/{$id}/";
+            $errors[] = get_string(
+                'roomcheck_extrafile',
+                'mod_vrroom',
+                (object)['field' => $field, 'types' => $types, 'id' => $id]
+            );
             return;
         }
         $path = $files->path("rooms/{$id}/{$name}");
         if ($path === null) {
-            $errors[] = "{$field} does not exist inside the pack";
+            $errors[] = get_string('roomcheck_notinpack', 'mod_vrroom', $field);
         }
     }
 
@@ -1426,37 +1468,41 @@ final class environment_registry {
         }
         $slides = $room['slides'];
         if (!is_array($slides) || !array_is_list($slides)) {
-            $errors[] = 'slides must be a list';
+            $errors[] = get_string('roomcheck_list', 'mod_vrroom', 'slides');
             return;
         }
         $bounds = $room['bounds'] ?? null;
         $okbounds = self::is_box($bounds);
         foreach ($slides as $i => $slide) {
             if (!is_array($slide) || ($slide !== [] && array_is_list($slide))) {
-                $errors[] = "slides[{$i}] must be an object";
+                $errors[] = get_string('roomcheck_object', 'mod_vrroom', "slides[{$i}]");
                 continue;
             }
             foreach (['name', 'trigger'] as $field) {
                 if (!is_string($slide[$field] ?? null) || preg_match(self::SLIDE_NAME_PATTERN, $slide[$field]) !== 1) {
-                    $errors[] = "slides[{$i}].{$field} must match " . self::SLIDE_NAME_PATTERN;
+                    $errors[] = get_string(
+                        'roomcheck_match',
+                        'mod_vrroom',
+                        (object)['where' => "slides[{$i}].{$field}", 'pattern' => self::SLIDE_NAME_PATTERN]
+                    );
                 }
             }
             $axis = $slide['axis'] ?? null;
             $okaxis = is_array($axis) && array_is_list($axis) && count($axis) === 2
                 && self::is_number($axis[0]) && self::is_number($axis[1]);
             if (!$okaxis) {
-                $errors[] = "slides[{$i}].axis must be [x, z]";
+                $errors[] = get_string('roomcheck_axis', 'mod_vrroom', "slides[{$i}].axis");
             }
             foreach (['top', 'bottom'] as $end) {
                 if (!self::is_vector($slide[$end] ?? null)) {
-                    $errors[] = "slides[{$i}].{$end} must be 3 finite numbers";
+                    $errors[] = get_string('roomcheck_vector', 'mod_vrroom', "slides[{$i}].{$end}");
                 } else if ($okbounds && !self::in_bounds($slide[$end], $bounds)) {
-                    $errors[] = "slides[{$i}].{$end} is outside bounds";
+                    $errors[] = get_string('roomcheck_outside', 'mod_vrroom', "slides[{$i}].{$end}");
                 }
             }
             $bothends = self::is_vector($slide['top'] ?? null) && self::is_vector($slide['bottom'] ?? null);
             if ($bothends && (float)$slide['bottom'][1] >= (float)$slide['top'][1] - 0.5) {
-                $errors[] = "slides[{$i}].bottom must be at least 0.5 m below top";
+                $errors[] = get_string('roomcheck_slidebottom', 'mod_vrroom', "slides[{$i}].bottom");
             }
         }
     }
@@ -1476,7 +1522,7 @@ final class environment_registry {
         }
         $slots = $room['slots'];
         if (!is_array($slots) || !array_is_list($slots)) {
-            $errors[] = 'slots must be a list';
+            $errors[] = get_string('roomcheck_list', 'mod_vrroom', 'slots');
             return;
         }
         $bounds = $room['bounds'] ?? null;
@@ -1484,38 +1530,54 @@ final class environment_registry {
         $names = [];
         foreach ($slots as $i => $slot) {
             if (!is_array($slot) || ($slot !== [] && array_is_list($slot))) {
-                $errors[] = "slots[{$i}] must be an object";
+                $errors[] = get_string('roomcheck_object', 'mod_vrroom', "slots[{$i}]");
                 continue;
             }
             $name = $slot['name'] ?? null;
             if (!is_string($name) || preg_match(self::SLOT_NAME_PATTERN, $name) !== 1) {
-                $errors[] = "slots[{$i}].name must match " . self::SLOT_NAME_PATTERN;
+                $errors[] = get_string(
+                    'roomcheck_match',
+                    'mod_vrroom',
+                    (object)['where' => "slots[{$i}].name", 'pattern' => self::SLOT_NAME_PATTERN]
+                );
             } else if (isset($names[$name])) {
-                $errors[] = "slots[{$i}].name \"{$name}\" is not unique";
+                $errors[] = get_string(
+                    'roomcheck_notunique',
+                    'mod_vrroom',
+                    (object)['where' => "slots[{$i}].name", 'name' => $name]
+                );
             } else {
                 $names[$name] = true;
             }
             if (!in_array($slot['kind'] ?? null, self::SLOT_KINDS, true)) {
-                $errors[] = "slots[{$i}].kind must be one of " . implode(', ', self::SLOT_KINDS);
+                $errors[] = get_string(
+                    'roomcheck_oneof',
+                    'mod_vrroom',
+                    (object)['where' => "slots[{$i}].kind", 'list' => implode(', ', self::SLOT_KINDS)]
+                );
             }
             if (!self::is_vector($slot['position'] ?? null)) {
-                $errors[] = "slots[{$i}].position must be 3 finite numbers";
+                $errors[] = get_string('roomcheck_vector', 'mod_vrroom', "slots[{$i}].position");
             } else if ($okbounds && !self::in_bounds($slot['position'], $bounds)) {
-                $errors[] = "slots[{$i}].position is outside bounds";
+                $errors[] = get_string('roomcheck_outside', 'mod_vrroom', "slots[{$i}].position");
             }
             if (!self::is_number($slot['yaw'] ?? null)) {
-                $errors[] = "slots[{$i}].yaw must be a finite number";
+                $errors[] = get_string('roomcheck_finite', 'mod_vrroom', "slots[{$i}].yaw");
             }
             $size = $slot['size'] ?? null;
             $oksize = is_array($size) && array_is_list($size) && count($size) === 2
                 && self::is_number($size[0]) && self::is_number($size[1])
                 && min($size) > 0;
             if (!$oksize) {
-                $errors[] = "slots[{$i}].size must be [width, height] in metres, each above 0";
+                $errors[] = get_string('roomcheck_slotsize', 'mod_vrroom', "slots[{$i}].size");
             }
             if (array_key_exists('node', $slot)) {
                 if (!is_string($slot['node']) || preg_match(self::SLIDE_NAME_PATTERN, $slot['node']) !== 1) {
-                    $errors[] = "slots[{$i}].node must match " . self::SLIDE_NAME_PATTERN;
+                    $errors[] = get_string(
+                        'roomcheck_match',
+                        'mod_vrroom',
+                        (object)['where' => "slots[{$i}].node", 'pattern' => self::SLIDE_NAME_PATTERN]
+                    );
                 }
             }
         }
@@ -1537,7 +1599,7 @@ final class environment_registry {
         }
         $seats = $room['seats'];
         if (!is_array($seats) || !array_is_list($seats) || count($seats) > self::MAX_SEATS) {
-            $errors[] = 'seats must be a list of at most ' . self::MAX_SEATS . ' seats';
+            $errors[] = get_string('roomcheck_seats', 'mod_vrroom', self::MAX_SEATS);
             return;
         }
         $bounds = $room['bounds'] ?? null;
@@ -1545,45 +1607,61 @@ final class environment_registry {
         $names = [];
         foreach ($seats as $i => $seat) {
             if (!is_array($seat) || ($seat !== [] && array_is_list($seat))) {
-                $errors[] = "seats[{$i}] must be an object";
+                $errors[] = get_string('roomcheck_object', 'mod_vrroom', "seats[{$i}]");
                 continue;
             }
             $name = $seat['name'] ?? null;
             if (!is_string($name) || preg_match(self::SLOT_NAME_PATTERN, $name) !== 1) {
-                $errors[] = "seats[{$i}].name must match " . self::SLOT_NAME_PATTERN;
+                $errors[] = get_string(
+                    'roomcheck_match',
+                    'mod_vrroom',
+                    (object)['where' => "seats[{$i}].name", 'pattern' => self::SLOT_NAME_PATTERN]
+                );
             } else if (isset($names[$name])) {
-                $errors[] = "seats[{$i}].name \"{$name}\" is not unique";
+                $errors[] = get_string(
+                    'roomcheck_notunique',
+                    'mod_vrroom',
+                    (object)['where' => "seats[{$i}].name", 'name' => $name]
+                );
             } else {
                 $names[$name] = true;
             }
             foreach (['position', 'approach'] as $key) {
                 if (!self::is_vector($seat[$key] ?? null)) {
-                    $errors[] = "seats[{$i}].{$key} must be 3 finite numbers";
+                    $errors[] = get_string('roomcheck_vector', 'mod_vrroom', "seats[{$i}].{$key}");
                 } else if ($okbounds && !self::in_bounds($seat[$key], $bounds)) {
-                    $errors[] = "seats[{$i}].{$key} is outside bounds";
+                    $errors[] = get_string('roomcheck_outside', 'mod_vrroom', "seats[{$i}].{$key}");
                 }
             }
             if (!self::is_number($seat['yaw'] ?? null)) {
-                $errors[] = "seats[{$i}].yaw must be a finite number";
+                $errors[] = get_string('roomcheck_finite', 'mod_vrroom', "seats[{$i}].yaw");
             }
             if (self::is_vector($seat['position'] ?? null) && self::is_vector($seat['approach'] ?? null)) {
                 $dx = (float)$seat['position'][0] - (float)$seat['approach'][0];
                 $dz = (float)$seat['position'][2] - (float)$seat['approach'][2];
                 $reach = hypot($dx, $dz);
                 if ($reach > self::SEAT_REACH) {
-                    $errors[] = "seats[{$i}].approach is more than " . self::SEAT_REACH . ' m from the seat';
+                    $errors[] = get_string(
+                        'roomcheck_seatreach',
+                        'mod_vrroom',
+                        (object)['where' => "seats[{$i}].approach", 'max' => self::SEAT_REACH]
+                    );
                 }
             }
             if (array_key_exists('trigger', $seat)) {
                 if (!is_string($seat['trigger']) || preg_match(self::SLIDE_NAME_PATTERN, $seat['trigger']) !== 1) {
-                    $errors[] = "seats[{$i}].trigger must match " . self::SLIDE_NAME_PATTERN;
+                    $errors[] = get_string(
+                        'roomcheck_match',
+                        'mod_vrroom',
+                        (object)['where' => "seats[{$i}].trigger", 'pattern' => self::SLIDE_NAME_PATTERN]
+                    );
                 }
             }
             if (array_key_exists('staff', $seat) && !is_bool($seat['staff'])) {
-                $errors[] = "seats[{$i}].staff must be true or false";
+                $errors[] = get_string('roomcheck_bool', 'mod_vrroom', "seats[{$i}].staff");
             }
             if (array_key_exists('audience', $seat) && !is_bool($seat['audience'])) {
-                $errors[] = "seats[{$i}].audience must be true or false";
+                $errors[] = get_string('roomcheck_bool', 'mod_vrroom', "seats[{$i}].audience");
             }
         }
     }
@@ -1602,7 +1680,7 @@ final class environment_registry {
         }
         $lecterns = $room['lecterns'];
         if (!is_array($lecterns) || !array_is_list($lecterns)) {
-            $errors[] = 'lecterns must be a list';
+            $errors[] = get_string('roomcheck_list', 'mod_vrroom', 'lecterns');
             return;
         }
         $screens = [];
@@ -1616,38 +1694,50 @@ final class environment_registry {
         $names = [];
         foreach ($lecterns as $i => $lectern) {
             if (!is_array($lectern) || ($lectern !== [] && array_is_list($lectern))) {
-                $errors[] = "lecterns[{$i}] must be an object";
+                $errors[] = get_string('roomcheck_object', 'mod_vrroom', "lecterns[{$i}]");
                 continue;
             }
             $name = $lectern['name'] ?? null;
             if (!is_string($name) || preg_match(self::SLOT_NAME_PATTERN, $name) !== 1) {
-                $errors[] = "lecterns[{$i}].name must match " . self::SLOT_NAME_PATTERN;
+                $errors[] = get_string(
+                    'roomcheck_match',
+                    'mod_vrroom',
+                    (object)['where' => "lecterns[{$i}].name", 'pattern' => self::SLOT_NAME_PATTERN]
+                );
             } else if (isset($names[$name])) {
-                $errors[] = "lecterns[{$i}].name \"{$name}\" is not unique";
+                $errors[] = get_string(
+                    'roomcheck_notunique',
+                    'mod_vrroom',
+                    (object)['where' => "lecterns[{$i}].name", 'name' => $name]
+                );
             } else {
                 $names[$name] = true;
             }
             if (!is_string($lectern['screen'] ?? null) || !isset($screens[$lectern['screen']])) {
-                $errors[] = "lecterns[{$i}].screen must name a screen slot of the room";
+                $errors[] = get_string('roomcheck_lecternscreen', 'mod_vrroom', "lecterns[{$i}].screen");
             }
             if (!self::is_vector($lectern['position'] ?? null)) {
-                $errors[] = "lecterns[{$i}].position must be 3 finite numbers";
+                $errors[] = get_string('roomcheck_vector', 'mod_vrroom', "lecterns[{$i}].position");
             } else if ($okbounds && !self::in_bounds($lectern['position'], $bounds)) {
-                $errors[] = "lecterns[{$i}].position is outside bounds";
+                $errors[] = get_string('roomcheck_outside', 'mod_vrroom', "lecterns[{$i}].position");
             }
             if (!self::is_number($lectern['yaw'] ?? null)) {
-                $errors[] = "lecterns[{$i}].yaw must be a finite number";
+                $errors[] = get_string('roomcheck_finite', 'mod_vrroom', "lecterns[{$i}].yaw");
             }
             foreach (['next', 'prev', 'monitor'] as $node) {
                 if (
                     array_key_exists($node, $lectern)
                         && (!is_string($lectern[$node]) || preg_match(self::SLIDE_NAME_PATTERN, $lectern[$node]) !== 1)
                 ) {
-                    $errors[] = "lecterns[{$i}].{$node} must match " . self::SLIDE_NAME_PATTERN;
+                    $errors[] = get_string(
+                        'roomcheck_match',
+                        'mod_vrroom',
+                        (object)['where' => "lecterns[{$i}].{$node}", 'pattern' => self::SLIDE_NAME_PATTERN]
+                    );
                 }
             }
             if (array_key_exists('arrows', $lectern) && !is_bool($lectern['arrows'])) {
-                $errors[] = "lecterns[{$i}].arrows must be true or false";
+                $errors[] = get_string('roomcheck_bool', 'mod_vrroom', "lecterns[{$i}].arrows");
             }
         }
     }
@@ -1666,7 +1756,7 @@ final class environment_registry {
         }
         $stairs = $room['stairs'];
         if (!is_array($stairs) || !array_is_list($stairs)) {
-            $errors[] = 'stairs must be a list';
+            $errors[] = get_string('roomcheck_list', 'mod_vrroom', 'stairs');
             return;
         }
         $bounds = $room['bounds'] ?? null;
@@ -1676,7 +1766,11 @@ final class environment_registry {
             $where = "stairs[{$i}]";
             $name = is_array($flight) ? ($flight['name'] ?? null) : null;
             if (!is_string($name) || preg_match(self::SLOT_NAME_PATTERN, $name) !== 1 || isset($names[$name])) {
-                $errors[] = "{$where}.name must be a unique name matching " . self::SLOT_NAME_PATTERN;
+                $errors[] = get_string(
+                    'roomcheck_uniquename',
+                    'mod_vrroom',
+                    (object)['where' => "{$where}.name", 'pattern' => self::SLOT_NAME_PATTERN]
+                );
             } else {
                 $names[$name] = true;
             }
@@ -1686,18 +1780,18 @@ final class environment_registry {
                 !self::is_vector($foot) || !self::is_vector($head) || $head[1] <= $foot[1]
                     || ($okbounds && (!self::in_bounds($foot, $bounds) || !self::in_bounds($head, $bounds)))
             ) {
-                $errors[] = "{$where} must have foot and head inside bounds, the head higher";
+                $errors[] = get_string('roomcheck_stairsends', 'mod_vrroom', $where);
             }
             $width = is_array($flight) ? ($flight['width'] ?? null) : null;
             if (!self::is_number($width) || $width <= 0) {
-                $errors[] = "{$where}.width must be a width in metres above 0";
+                $errors[] = get_string('roomcheck_stairswidth', 'mod_vrroom', "{$where}.width");
             }
             $nodes = is_array($flight) ? ($flight['nodes'] ?? []) : [];
             if (
                 !is_array($nodes) || !array_is_list($nodes)
                     || count(array_filter($nodes, fn($n) => is_string($n) && $n !== '')) !== count($nodes)
             ) {
-                $errors[] = "{$where}.nodes must be a list of node names";
+                $errors[] = get_string('roomcheck_nodenames', 'mod_vrroom', "{$where}.nodes");
             }
         }
     }
@@ -1714,12 +1808,16 @@ final class environment_registry {
      */
     private static function check_places(array $room, array &$errors): void {
         if (array_key_exists('movement', $room) && !in_array($room['movement'], self::MOVEMENTS, true)) {
-            $errors[] = 'movement must be one of ' . implode(', ', self::MOVEMENTS);
+            $errors[] = get_string(
+                'roomcheck_oneof',
+                'mod_vrroom',
+                (object)['where' => 'movement', 'list' => implode(', ', self::MOVEMENTS)]
+            );
         }
         if (array_key_exists('keepout', $room)) {
             $keepout = $room['keepout'];
             if (!is_array($keepout) || !array_is_list($keepout)) {
-                $errors[] = 'keepout must be a list';
+                $errors[] = get_string('roomcheck_list', 'mod_vrroom', 'keepout');
             } else {
                 foreach ($keepout as $i => $sphere) {
                     $radius = is_array($sphere) ? ($sphere['radius'] ?? null) : null;
@@ -1727,8 +1825,11 @@ final class environment_registry {
                         !is_array($sphere) || !self::is_vector($sphere['position'] ?? null)
                             || !(is_int($radius) || is_float($radius)) || $radius <= 0 || $radius > self::MAX_KEEPOUT_RADIUS
                     ) {
-                        $errors[] = "keepout[{$i}] must be {position, radius greater than 0 and at most "
-                            . self::MAX_KEEPOUT_RADIUS . '}';
+                        $errors[] = get_string(
+                            'roomcheck_keepout',
+                            'mod_vrroom',
+                            (object)['where' => "keepout[{$i}]", 'max' => self::MAX_KEEPOUT_RADIUS]
+                        );
                     }
                 }
             }
@@ -1739,7 +1840,7 @@ final class environment_registry {
             }
             $list = $room[$key];
             if (!is_array($list) || !array_is_list($list)) {
-                $errors[] = "{$key} must be a list";
+                $errors[] = get_string('roomcheck_list', 'mod_vrroom', $key);
                 continue;
             }
             $names = [];
@@ -1766,7 +1867,11 @@ final class environment_registry {
         $where = "{$key}[{$i}]";
         $name = is_array($entry) ? ($entry['name'] ?? null) : null;
         if (!is_string($name) || preg_match(self::SLOT_NAME_PATTERN, $name) !== 1 || isset($names[$name])) {
-            return "{$where}.name must be a unique name matching " . self::SLOT_NAME_PATTERN;
+            return get_string(
+                'roomcheck_uniquename',
+                'mod_vrroom',
+                (object)['where' => "{$where}.name", 'pattern' => self::SLOT_NAME_PATTERN]
+            );
         }
         $names[$name] = true;
         $bounds = $room['bounds'] ?? null;
@@ -1785,7 +1890,7 @@ final class environment_registry {
                 && $number($entry['duration'] ?? null) && $entry['duration'] > 0
                 && $entry['duration'] <= self::MAX_DOOR_SECONDS,
         };
-        return $ok ? null : "{$where} is not a valid entry of {$key}";
+        return $ok ? null : get_string('roomcheck_badentry', 'mod_vrroom', (object)['where' => $where, 'key' => $key]);
     }
 
     /**
@@ -1831,7 +1936,7 @@ final class environment_registry {
         }
         $creatures = $room['creatures'];
         if (!is_array($creatures) || !array_is_list($creatures) || count($creatures) > self::MAX_CREATURES) {
-            $errors[] = 'creatures must be a list of at most ' . self::MAX_CREATURES . ' creatures';
+            $errors[] = get_string('roomcheck_creatures', 'mod_vrroom', self::MAX_CREATURES);
             return;
         }
         $bounds = $room['bounds'] ?? null;
@@ -1841,33 +1946,48 @@ final class environment_registry {
         foreach ($creatures as $i => $creature) {
             $where = "creatures[{$i}]";
             if (!is_array($creature) || ($creature !== [] && array_is_list($creature))) {
-                $errors[] = "{$where} must be an object";
+                $errors[] = get_string('roomcheck_object', 'mod_vrroom', $where);
                 continue;
             }
             $name = $creature['name'] ?? null;
             if (!is_string($name) || preg_match(self::SLOT_NAME_PATTERN, $name) !== 1 || isset($names[$name])) {
-                $errors[] = "{$where}.name must be a unique name matching " . self::SLOT_NAME_PATTERN;
+                $errors[] = get_string(
+                    'roomcheck_uniquename',
+                    'mod_vrroom',
+                    (object)['where' => "{$where}.name", 'pattern' => self::SLOT_NAME_PATTERN]
+                );
             } else {
                 $names[$name] = true;
             }
             if (!in_array($creature['kind'] ?? null, self::CREATURE_KINDS, true)) {
-                $errors[] = "{$where}.kind must be one of " . implode(', ', self::CREATURE_KINDS);
+                $errors[] = get_string(
+                    'roomcheck_oneof',
+                    'mod_vrroom',
+                    (object)['where' => "{$where}.kind", 'list' => implode(', ', self::CREATURE_KINDS)]
+                );
             }
             if (array_key_exists('coat', $creature) && !in_array($creature['coat'], self::CREATURE_COATS, true)) {
-                $errors[] = "{$where}.coat must be one of " . implode(', ', self::CREATURE_COATS);
+                $errors[] = get_string(
+                    'roomcheck_oneof',
+                    'mod_vrroom',
+                    (object)['where' => "{$where}.coat", 'list' => implode(', ', self::CREATURE_COATS)]
+                );
             }
             if (!$inside($creature['home'] ?? null)) {
-                $errors[] = "{$where}.home must be a point inside bounds";
+                $errors[] = get_string('roomcheck_pointinside', 'mod_vrroom', "{$where}.home");
             }
             $perches = $creature['perches'] ?? [];
             if (!is_array($perches) || !array_is_list($perches)) {
-                $errors[] = "{$where}.perches must be a list";
+                $errors[] = get_string('roomcheck_list', 'mod_vrroom', "{$where}.perches");
                 $perches = [];
             }
             foreach ($perches as $j => $perch) {
                 if (!self::is_perch($perch, $inside)) {
-                    $errors[] = "{$where}.perches[{$j}] must be a point inside bounds, or {at, from} with from at most "
-                        . self::PERCH_ACROSS . ' m across and up to ' . self::PERCH_UP . ' m below at';
+                    $errors[] = get_string(
+                        'roomcheck_perch',
+                        'mod_vrroom',
+                        (object)['where' => "{$where}.perches[{$j}]", 'across' => self::PERCH_ACROSS, 'up' => self::PERCH_UP]
+                    );
                 }
             }
             if (array_key_exists('body', $creature)) {
@@ -1878,13 +1998,13 @@ final class environment_registry {
                     !self::is_number($radius) || $radius < 0.05 || $radius > 0.5
                         || !self::is_number($height) || $height < 0.1 || $height > 1
                 ) {
-                    $errors[] = "{$where}.body must have radius 0.05-0.5 and height 0.1-1";
+                    $errors[] = get_string('roomcheck_creaturebody', 'mod_vrroom', "{$where}.body");
                 }
             }
             if (array_key_exists('behaviour', $creature)) {
                 $behaviour = $creature['behaviour'];
                 if (!is_array($behaviour) || ($behaviour !== [] && array_is_list($behaviour))) {
-                    $errors[] = "{$where}.behaviour must be an object";
+                    $errors[] = get_string('roomcheck_object', 'mod_vrroom', "{$where}.behaviour");
                     continue;
                 }
                 foreach (self::CREATURE_BEHAVIOUR as $key => [$least, $most]) {
@@ -1892,7 +2012,11 @@ final class environment_registry {
                         array_key_exists($key, $behaviour) && (!self::is_number($behaviour[$key])
                             || $behaviour[$key] < $least || $behaviour[$key] > $most)
                     ) {
-                        $errors[] = "{$where}.behaviour.{$key} must be {$least} to {$most}";
+                        $errors[] = get_string(
+                            'roomcheck_range',
+                            'mod_vrroom',
+                            (object)['where' => "{$where}.behaviour.{$key}", 'least' => $least, 'most' => $most]
+                        );
                     }
                 }
                 $rest = $behaviour['rest'] ?? [8, 40];
@@ -1900,10 +2024,10 @@ final class environment_registry {
                     !is_array($rest) || !array_is_list($rest) || count($rest) !== 2 || !self::is_number($rest[0])
                         || !self::is_number($rest[1]) || $rest[0] < 1 || $rest[1] > 600 || $rest[0] > $rest[1]
                 ) {
-                    $errors[] = "{$where}.behaviour.rest must be [least, most] seconds, 1 to 600";
+                    $errors[] = get_string('roomcheck_creaturerest', 'mod_vrroom', "{$where}.behaviour.rest");
                 }
                 if (array_key_exists('floors', $behaviour) && !is_bool($behaviour['floors'])) {
-                    $errors[] = "{$where}.behaviour.floors must be true or false";
+                    $errors[] = get_string('roomcheck_bool', 'mod_vrroom', "{$where}.behaviour.floors");
                 }
             }
         }
@@ -1977,20 +2101,20 @@ final class environment_registry {
         }
         $exhibits = $room['exhibits'];
         if (!is_array($exhibits) || !array_is_list($exhibits) || count($exhibits) > self::MAX_EXHIBITS) {
-            $errors[] = 'exhibits must be a list of at most ' . self::MAX_EXHIBITS . ' exhibits';
+            $errors[] = get_string('roomcheck_exhibits', 'mod_vrroom', self::MAX_EXHIBITS);
             return;
         }
         $seen = [];
         foreach ($exhibits as $i => $exhibit) {
             $where = "exhibits[{$i}]";
             if (!is_array($exhibit) || array_is_list($exhibit)) {
-                $errors[] = "{$where} must be an object {builtin, position, yaw}";
+                $errors[] = get_string('roomcheck_exhibitobject', 'mod_vrroom', $where);
                 continue;
             }
             $name = $exhibit['builtin'] ?? null;
             $named = is_string($name) && preg_match(\mod_vrroom\local\sim\registry::NAME_PATTERN, $name) === 1;
             if (!$named || isset($seen[$name])) {
-                $errors[] = "{$where}.builtin must name a simulation module (a-z, 0-9), once per room";
+                $errors[] = get_string('roomcheck_exhibitbuiltin', 'mod_vrroom', "{$where}.builtin");
                 continue;
             }
             $seen[$name] = true;
@@ -1998,11 +2122,11 @@ final class environment_registry {
             $inroom = fn($v) => (is_int($v) || is_float($v)) && abs($v) <= 1000;
             $point = is_array($position) && array_is_list($position) && count($position) === 3;
             if (!$point || count(array_filter($position, $inroom)) !== 3) {
-                $errors[] = "{$where}.position must be [x, y, z] in metres";
+                $errors[] = get_string('roomcheck_xyz', 'mod_vrroom', "{$where}.position");
             }
             $yaw = $exhibit['yaw'] ?? 0;
             if (!is_int($yaw) && !is_float($yaw)) {
-                $errors[] = "{$where}.yaw must be degrees";
+                $errors[] = get_string('roomcheck_degrees', 'mod_vrroom', "{$where}.yaw");
             }
         }
     }
@@ -2020,7 +2144,7 @@ final class environment_registry {
         }
         $stages = $room['stages'];
         if (!is_array($stages) || !array_is_list($stages)) {
-            $errors[] = 'stages must be a list';
+            $errors[] = get_string('roomcheck_list', 'mod_vrroom', 'stages');
             return;
         }
         $bounds = $room['bounds'] ?? null;
@@ -2029,14 +2153,18 @@ final class environment_registry {
         foreach ($stages as $i => $stage) {
             $name = is_array($stage) ? ($stage['name'] ?? null) : null;
             if (!is_string($name) || preg_match(self::SLOT_NAME_PATTERN, $name) !== 1 || isset($names[$name])) {
-                $errors[] = "stages[{$i}].name must be a unique name matching " . self::SLOT_NAME_PATTERN;
+                $errors[] = get_string(
+                    'roomcheck_uniquename',
+                    'mod_vrroom',
+                    (object)['where' => "stages[{$i}].name", 'pattern' => self::SLOT_NAME_PATTERN]
+                );
             } else {
                 $names[$name] = true;
             }
             if (!self::is_box($stage)) {
-                $errors[] = "stages[{$i}] must have min and max, min below max";
+                $errors[] = get_string('roomcheck_box', 'mod_vrroom', "stages[{$i}]");
             } else if ($okbounds && (!self::in_bounds($stage['min'], $bounds) || !self::in_bounds($stage['max'], $bounds))) {
-                $errors[] = "stages[{$i}] is outside bounds";
+                $errors[] = get_string('roomcheck_outside', 'mod_vrroom', "stages[{$i}]");
             }
         }
     }
@@ -2055,7 +2183,7 @@ final class environment_registry {
         }
         $spots = $room['roleplay'];
         if (!is_array($spots) || !array_is_list($spots)) {
-            $errors[] = 'roleplay must be a list';
+            $errors[] = get_string('roomcheck_list', 'mod_vrroom', 'roleplay');
             return;
         }
         $bounds = $room['bounds'] ?? null;
@@ -2063,23 +2191,27 @@ final class environment_registry {
         $istext = fn($value): bool => is_string($value) && trim($value) !== '';
         foreach ($spots as $i => $spot) {
             if (!is_array($spot) || ($spot !== [] && array_is_list($spot))) {
-                $errors[] = "roleplay[{$i}] must be an object";
+                $errors[] = get_string('roomcheck_object', 'mod_vrroom', "roleplay[{$i}]");
                 continue;
             }
             if (!is_string($spot['name'] ?? null) || preg_match(self::ROLEPLAY_NAME_PATTERN, $spot['name']) !== 1) {
-                $errors[] = "roleplay[{$i}].name must match " . self::ROLEPLAY_NAME_PATTERN;
+                $errors[] = get_string(
+                    'roomcheck_match',
+                    'mod_vrroom',
+                    (object)['where' => "roleplay[{$i}].name", 'pattern' => self::ROLEPLAY_NAME_PATTERN]
+                );
             }
             if (array_key_exists('label', $spot) && !$istext($spot['label'])) {
-                $errors[] = "roleplay[{$i}].label must be text or a string key";
+                $errors[] = get_string('roomcheck_label', 'mod_vrroom', "roleplay[{$i}].label");
             }
             foreach (['a', 'b'] as $side) {
                 if (!self::is_placement($spot[$side] ?? null)) {
-                    $errors[] = "roleplay[{$i}].{$side} must have a position of 3 finite numbers and a yaw";
+                    $errors[] = get_string('roomcheck_placement', 'mod_vrroom', "roleplay[{$i}].{$side}");
                 } else if ($okbounds && !self::in_bounds($spot[$side]['position'], $bounds)) {
-                    $errors[] = "roleplay[{$i}].{$side} is outside bounds";
+                    $errors[] = get_string('roomcheck_outside', 'mod_vrroom', "roleplay[{$i}].{$side}");
                 }
                 if (is_array($spot[$side] ?? null) && array_key_exists('staff', $spot[$side]) && !is_bool($spot[$side]['staff'])) {
-                    $errors[] = "roleplay[{$i}].{$side}.staff must be true or false";
+                    $errors[] = get_string('roomcheck_bool', 'mod_vrroom', "roleplay[{$i}].{$side}.staff");
                 }
             }
             if (!array_key_exists('roles', $spot)) {
@@ -2087,12 +2219,12 @@ final class environment_registry {
             }
             $roles = $spot['roles'];
             if (!is_array($roles) || !array_is_list($roles) || count($roles) !== 2) {
-                $errors[] = "roleplay[{$i}].roles must be a list of two roles";
+                $errors[] = get_string('roomcheck_roles', 'mod_vrroom', "roleplay[{$i}].roles");
                 continue;
             }
             foreach ($roles as $r => $role) {
                 if (!is_array($role) || !$istext($role['name'] ?? null) || !$istext($role['prompt'] ?? null)) {
-                    $errors[] = "roleplay[{$i}].roles[{$r}] must have a name and a prompt";
+                    $errors[] = get_string('roomcheck_role', 'mod_vrroom', "roleplay[{$i}].roles[{$r}]");
                 }
             }
         }

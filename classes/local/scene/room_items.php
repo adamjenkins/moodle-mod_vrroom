@@ -53,40 +53,56 @@ final class room_items {
      */
     public static function check($items, array &$errors): void {
         if (!is_array($items) || !array_is_list($items) || count($items) > self::MAX_ITEMS) {
-            $errors[] = 'items must be a list of at most ' . self::MAX_ITEMS . ' items';
+            $errors[] = get_string('itemcheck_items_list_most_items', 'mod_vrroom', self::MAX_ITEMS);
             return;
         }
         $seen = [];
         foreach ($items as $i => $item) {
             $where = "items[{$i}]";
             if (!is_array($item) || array_is_list($item)) {
-                $errors[] = "{$where}: not an object";
+                $errors[] = get_string('itemcheck_object', 'mod_vrroom', $where);
                 continue;
             }
             $unknown = array_diff(array_keys($item), ['id', 'name', 'text', 'icon']);
             if ($unknown) {
-                $errors[] = "{$where}: unknown keys " . implode(', ', $unknown);
+                $errors[] = get_string(
+                    'itemcheck_unknown_keys',
+                    'mod_vrroom',
+                    (object)['where' => $where, 'list' => implode(', ', $unknown)]
+                );
             }
             $id = $item['id'] ?? null;
             if (!is_string($id) || preg_match(conditions::ITEM_PATTERN, $id) !== 1) {
-                $errors[] = "{$where}.id must be a-z, 0-9 and _, from a letter, at most 32 characters";
+                $errors[] = get_string('itemcheck_id_pattern', 'mod_vrroom', $where);
             } else if (isset($seen[$id])) {
-                $errors[] = "{$where}.id \"{$id}\" is used by another item of the room";
+                $errors[] = get_string('itemcheck_id_used_another_item', 'mod_vrroom', (object)['where' => $where, 'id' => $id]);
             } else {
                 $seen[$id] = true;
             }
             $name = $item['name'] ?? null;
             if (!is_string($name) || trim($name) === '' || \core_text::strlen($name) > self::MAX_NAME) {
-                $errors[] = "{$where}.name must be 1 to " . self::MAX_NAME . ' characters';
+                $errors[] = get_string(
+                    'itemcheck_name_1_characters',
+                    'mod_vrroom',
+                    (object)['where' => $where, 'max' => self::MAX_NAME]
+                );
             }
             if (
                 array_key_exists('text', $item)
                     && (!is_string($item['text']) || \core_text::strlen($item['text']) > self::MAX_TEXT)
             ) {
-                $errors[] = "{$where}.text must be at most " . self::MAX_TEXT . ' characters';
+                $errors[] = get_string(
+                    'itemcheck_text_most_characters',
+                    'mod_vrroom',
+                    (object)['where' => $where, 'max' => self::MAX_TEXT]
+                );
             }
             if (array_key_exists('icon', $item) && !in_array($item['icon'], self::ICONS, true)) {
-                $errors[] = "{$where}.icon must be one of " . implode(', ', self::ICONS);
+                $errors[] = get_string(
+                    'itemcheck_icon_one',
+                    'mod_vrroom',
+                    (object)['where' => $where, 'list' => implode(', ', self::ICONS)]
+                );
             }
         }
     }

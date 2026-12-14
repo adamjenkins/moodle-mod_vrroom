@@ -46,14 +46,14 @@ final class glb_inspector {
         'KHR_mesh_quantization', 'KHR_lights_punctual', 'EXT_texture_webp',
     ];
 
-    /** @var array Compressed formats the viewer has no decoder for: extension => how to export without it. */
+    /**
+     * @var array Compressed formats the viewer has no decoder for: extension => the lang string (mod_vrroom) of the
+     *     message, which says how to export without it.
+     */
     public const COMPRESSED = [
-        'KHR_draco_mesh_compression' => 'Draco mesh compression: re-export without it (Blender: glTF export, untick '
-            . '"Compression"; or run: gltf-transform cp in.glb out.glb, which writes uncompressed geometry).',
-        'EXT_meshopt_compression' => 'Meshopt compression: re-export without it (gltf-transform cp in.glb out.glb; or '
-            . 'Blender glTF export with no compression).',
-        'KHR_texture_basisu' => 'KTX2 (Basis) textures: re-export with PNG or JPEG textures (gltf-transform png in.glb '
-            . 'out.glb, or Blender glTF export with images as "JPEG" or "PNG").',
+        'KHR_draco_mesh_compression' => 'glbcheck_usesdraco',
+        'EXT_meshopt_compression' => 'glbcheck_usesmeshopt',
+        'KHR_texture_basisu' => 'glbcheck_usesbasisu',
     ];
 
     /**
@@ -77,7 +77,7 @@ final class glb_inspector {
         $result['stats']['bytes'] = $size;
         $handle = $size >= 20 ? fopen($path, 'rb') : false;
         if (!$handle) {
-            $result['errors'][] = 'is not a binary glTF (.glb) file';
+            $result['errors'][] = get_string('glbcheck_notglb', 'mod_vrroom');
             return $result;
         }
         try {
@@ -86,7 +86,7 @@ final class glb_inspector {
                 !$header || $header['magic'] !== 'glTF' || $header['version'] !== 2 || $header['length'] > $size
                     || $header['length'] < 20
             ) {
-                $result['errors'][] = 'is not a binary glTF 2.0 file (or its length does not fit)';
+                $result['errors'][] = get_string('glbcheck_notgltf2', 'mod_vrroom');
                 return $result;
             }
             $chunk = unpack('Vlength/Vtype', (string)fread($handle, 8));
@@ -94,13 +94,13 @@ final class glb_inspector {
                 !$chunk || $chunk['type'] !== 0x4E4F534A || $chunk['length'] > self::MAX_JSON
                     || 20 + $chunk['length'] > $header['length']
             ) {
-                $result['errors'][] = 'has no JSON chunk that fits the file (or one larger than ' . self::MAX_JSON . ' bytes)';
+                $result['errors'][] = get_string('glbcheck_nojsonchunk', 'mod_vrroom', self::MAX_JSON);
                 return $result;
             }
             $json = (string)fread($handle, $chunk['length']);
             $gltf = json_decode($json, true, 64);
             if (!is_array($gltf)) {
-                $result['errors'][] = 'has a JSON chunk that is not valid JSON';
+                $result['errors'][] = get_string('glbcheck_badjson', 'mod_vrroom');
                 return $result;
             }
             // The BIN chunk, if any: where the embedded images are.
@@ -215,10 +215,13 @@ final class glb_inspector {
         foreach (['buffers', 'images'] as $list) {
             foreach (is_array($gltf[$list] ?? null) ? $gltf[$list] : [] as $i => $entry) {
                 if (is_array($entry) && array_key_exists('uri', $entry)) {
-                    $kind = str_starts_with((string)$entry['uri'], 'data:') ? 'a data URI' : 'an external file or address';
-                    $what = $list === 'images' ? 'a picture' : 'part of the model';
-                    $errors[] = "keeps {$what} outside the file ({$kind}): everything must be inside the .glb (export it "
-                        . "as a single binary .glb with the images embedded). In the file: {$list}[{$i}]";
+                    $datauri = str_starts_with((string)$entry['uri'], 'data:');
+                    if ($list === 'images') {
+                        $key = $datauri ? 'glbcheck_uripicturedata' : 'glbcheck_uripictureexternal';
+                    } else {
+                        $key = $datauri ? 'glbcheck_urimodeldata' : 'glbcheck_urimodelexternal';
+                    }
+                    $errors[] = get_string($key, 'mod_vrroom', (object)['list' => $list, 'index' => $i]);
                 }
             }
         }
@@ -234,9 +237,9 @@ final class glb_inspector {
         foreach (is_array($gltf['extensionsRequired'] ?? null) ? $gltf['extensionsRequired'] : [] as $name) {
             $name = (string)$name;
             if (isset(self::COMPRESSED[$name])) {
-                $errors[] = 'uses ' . self::COMPRESSED[$name];
+                $errors[] = get_string(self::COMPRESSED[$name], 'mod_vrroom');
             } else if (!in_array($name, self::ALLOWED_EXTENSIONS, true)) {
-                $errors[] = "requires the glTF extension {$name}, which VR room cannot show";
+                $errors[] = get_string('glbcheck_unknownextension', 'mod_vrroom', $name);
             }
         }
     }
@@ -298,14 +301,14 @@ final class glb_inspector {
             $offset = (int)($view['byteOffset'] ?? 0);
             $length = (int)($view['byteLength'] ?? 0);
             if ($offset < 0 || $length <= 0 || $offset + $length > $binlength) {
-                $result['errors'][] = "has a picture that does not fit inside the file (it is damaged). In the file: images[{$i}]";
+                $result['errors'][] = get_string('glbcheck_picturedamaged', 'mod_vrroom', $i);
                 continue;
             }
             fseek($handle, $binat + $offset);
             $head = (string)fread($handle, min($length, 65536));
             $size = image_header::size($head);
             if ($size === null) {
-                $result['errors'][] = "has a picture that is not a PNG, JPEG or WebP image. In the file: images[{$i}]";
+                $result['errors'][] = get_string('glbcheck_picturenotimage', 'mod_vrroom', $i);
                 continue;
             }
             $result['stats']['images'][] = $size;
