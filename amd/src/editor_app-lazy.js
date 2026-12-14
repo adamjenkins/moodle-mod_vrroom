@@ -70,6 +70,7 @@ import {init as initLogic} from 'mod_vrroom/editor_logic-lazy';
 import {init as initSlots} from 'mod_vrroom/editor_slots-lazy';
 import {init as initCharacters} from 'mod_vrroom/editor_characters-lazy';
 import {init as initHouseRules, forgetZone} from 'mod_vrroom/editor_houserules-lazy';
+import {init as initCutscenes} from 'mod_vrroom/editor_cutscenes-lazy';
 import {init as initMechanics} from 'mod_vrroom/editor_mechanics-lazy';
 import {init as initStory} from 'mod_vrroom/editor_story-lazy';
 import {applyLabels, getLabelHTML, labelOf, setLabels} from 'mod_vrroom/editor_labels-lazy';
@@ -2198,6 +2199,12 @@ const start = (root, api, response, strings) => {
     initCharacters(region(root, 'vrroom-editor-characters'), model, context, {view: view, announce: announce});
     // The room's house rules (a zone not to walk into yet: warnings, then a reset).
     houserules = initHouseRules(region(root, 'vrroom-editor-houserules'), model, context, {announce: announce});
+    // The activity's cut scenes (editor_cutscenes): "from here" is the 3D view now, the preview a viewer tab.
+    // The cut-scene panel's Preview opens the activity in the teacher's preview, which plays the draft once.
+    initCutscenes(region(root, 'vrroom-editor-cutscenes'), model, context, {announce: announce, cmid: api.cmid,
+        previewUrl: api.own ? M.cfg.wwwroot + '/mod/vrroom/view.php?id=' + encodeURIComponent(api.cmid) : '',
+        viewPose: () => (view && typeof view.getPose === 'function' ? view.getPose() : null),
+        lastPoint: () => (view && typeof view.getLastClick === 'function' ? view.getLastClick() : null)});
     let logic = Promise.resolve(null);
     if (features.logic) {
         // The Story tab: the whole story as a flow; Edit on an item opens it where it is edited today.

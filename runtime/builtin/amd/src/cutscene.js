@@ -15,8 +15,9 @@
 
 /**
  * A house rule's cut scene (the rule's reset show 'cutscene'; plan 6.5): a few seconds told in fixed shots, then the
- * visitor lands on the rule's start point. Scenes are scripts (data: see THROWN_OUT) in a registry, played by one
- * player; one so far, 'airport-thrown-out': the airport's guards walk up and take
+ * visitor lands on the rule's start point. Scenes are scripts (data: see THROWN_OUT, and the schema in validateScript())
+ * in a registry, played by one player: the built-in 'airport-thrown-out', and an activity's own scenes made in the room
+ * editor (scene.cutscenes, registered by the viewer). In the airport scene the airport's guards walk up and take
  * the visitor by the arms (seen from a camera in the hall), and outside the front doors (a second camera) the doors open,
  * the guards push the visitor out, the visitor falls and sits on the pavement, the guards go back in, the doors shut, and
  * the visitor gets up and says the rule's line.
@@ -136,102 +137,303 @@ export const BEATS = Object.freeze({
     grab: 1500, hall: 3300, shove: 5300, back: 6300, inside: 7500, shut: 7600, standup: 9000, line: 9800, end: 11200,
 });
 
-/** @var {string[]} The poses a cue can ask for (VR Avatar's act()). */
-const ACTS = ['heldwalk', 'shove', 'stumble', 'standup'];
+/** @var {string[]} The poses a cue can ask for (VR Avatar's act(): ACTIONS). */
+export const ACTS = Object.freeze(['armhold', 'push', 'fall', 'standup', 'heldwalk', 'shove', 'stumble']);
 
-/** @var {string[]} The shots a script can name. */
+/** @var {string[]} The gestures a cue can ask for (the avatar's gesture(): GESTURES). */
+export const GESTURES = Object.freeze(['wave', 'point', 'nod', 'shake', 'shrug', 'beckon', 'handover']);
+
+/** @var {string[]} The dances and moves a cue can ask for (the avatar's move(): MOVES). */
+export const DANCES = Object.freeze(['wave', 'hattip', 'dab', 'horseride', 'macarena', 'letters', 'chicken', 'zombie',
+    'moonwalk', 'twist', 'runningman', 'charleston', 'cancan', 'sprinkler', 'robot', 'disco', 'shuffle', 'spin', 'jump']);
+
+/** @var {string[]} The doorway shots a script can name (they need the room's doors). */
 const SHOTS = ['grab', 'walk', 'outside', 'shove'];
 
+/** @var {string[]} The kinds of a room's place a mark may name ('<kind>:<name>'). */
+export const PLACE_KINDS = Object.freeze(['spawn', 'spot', 'anchor', 'roleplay', 'zone', 'object']);
+
+/** @var {Object} The most a script may have. */
+export const LIMITS = Object.freeze({figures: 12, moves: 60, cues: 80, shots: 30, time: 60000, say: 300, title: 100});
+
+/** @var {RegExp} A mark's or a direction's name. */
+const NAME = /^[a-z][a-z0-9_]{0,31}$/;
+
+/** @var {RegExp} A person of the scene (a character's id), as scene_validator's ids. */
+const PERSON = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** @var {RegExp} A place of the room a mark names: '<kind>:<name>', a role-play place's side ':a' or ':b'. */
+const PLACE = /^(spawn|spot|anchor|zone|object):[A-Za-z0-9_-]{1,64}$|^roleplay:[A-Za-z0-9_-]{1,64}(:[ab])?$/;
+
 /**
- * Check a script: the problems in it, or [] when it can be played.
+ * Whether a value is a plain object.
+ *
+ * @param {*} v
+ * @returns {boolean}
+ */
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/**
+ * Whether a value is a time in a script (ms, 0 to LIMITS.time).
+ *
+ * @param {*} v
+ * @returns {boolean}
+ */
+const isTime = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= LIMITS.time;
+
+/**
+ * Whether a value is a point of n numbers.
+ *
+ * @param {*} v
+ * @param {number} n
+ * @returns {boolean}
+ */
+const isPoint = (v, n) => Array.isArray(v) && v.length === n && v.every((x) => typeof x === 'number' && Number.isFinite(x));
+
+/**
+ * A script's mark names (with start and post), the problems of its marks added to errors.
+ *
+ * @param {Object} script
+ * @param {boolean} doorway Whether the script needs the room's doors.
+ * @param {string[]} errors
+ * @returns {Set} the names
+ */
+const marksOf = (script, doorway, errors) => {
+    const marks = new Set(['start', 'post']);
+    Object.entries(isObj(script.marks) ? script.marks : {}).forEach(([name, mark]) => {
+        if (!NAME.test(name)) {
+            errors.push(`marks.${name} is not a name`);
+        }
+        if (isObj(mark) && (typeof mark.along === 'number' || typeof mark.walk === 'number')) {
+            if (!doorway) {
+                errors.push(`marks.${name} is on the way through the doors: the script needs doors`);
+            }
+        } else if (isObj(mark) && typeof mark.place === 'string') {
+            if (!PLACE.test(mark.place)) {
+                errors.push(`marks.${name}.place must be <kind>:<name> (${PLACE_KINDS.join(', ')})`);
+            }
+            if (mark.offset !== undefined && !isPoint(mark.offset, 2)) {
+                errors.push(`marks.${name}.offset must be [x, z]`);
+            }
+        } else if (!(isObj(mark) && isPoint(mark.at, 3))) {
+            errors.push(`marks.${name} must be {along}, {walk}, {place} or {at}`);
+        }
+        marks.add(name);
+    });
+    return marks;
+};
+
+/**
+ * A script's needs ({} when it names none), the problems of its title and needs added to errors.
+ *
+ * @param {Object} script
+ * @param {string[]} errors
+ * @returns {Object}
+ */
+const needsProblems = (script, errors) => {
+    if (script.title !== undefined && (typeof script.title !== 'string' || script.title.length > LIMITS.title)) {
+        errors.push('title must be text');
+    }
+    const needs = isObj(script.needs) ? script.needs : {};
+    if (!Array.isArray(needs.cameras) || !Number.isInteger(needs.doors) || needs.doors < 0) {
+        errors.push('needs must name its cameras and doors');
+    }
+    return needs;
+};
+
+/**
+ * What is wrong with a pose, gesture or dance cue, or null.
+ *
+ * @param {Object} c The cue.
+ * @param {string} where
+ * @param {Object} k {marks, figure, one}
+ * @returns {string|null}
+ */
+const motionProblem = (c, where, k) => {
+    if (c.act !== undefined && (!ACTS.includes(c.act) || !k.figure(c.who) || (c.target !== undefined && !k.one(c.target)))) {
+        return `${where}.act must be a pose of a figure`;
+    }
+    if (c.gesture !== undefined && (!GESTURES.includes(c.gesture) || !k.figure(c.who)
+        || (c.target !== undefined && !(k.marks.has(c.target) || k.one(c.target))))) {
+        return `${where}.gesture must be a gesture of a figure`;
+    }
+    if (c.dance !== undefined && (!DANCES.includes(c.dance) || !k.figure(c.who))) {
+        return `${where}.dance must be a dance of a figure`;
+    }
+    return null;
+};
+
+/**
+ * What is wrong with a cue, or null.
+ *
+ * @param {*} c The cue.
+ * @param {string} where
+ * @param {Object} k {marks, figure, one, doorway}
+ * @returns {string|null}
+ */
+const cueProblem = (c, where, k) => {
+    if (!isObj(c) || !isTime(c.at) || (c.when !== undefined && c.when !== 'before' && c.when !== 'after')) {
+        return `${where} needs at`;
+    }
+    if (['act', 'gesture', 'dance', 'door', 'say', 'end'].filter((kind) => c[kind] !== undefined).length !== 1) {
+        return `${where} must be one of act, gesture, dance, door, say and end`;
+    }
+    if (c.door !== undefined && (!['open', 'close', 'shut'].includes(c.door) || !k.doorway)) {
+        return `${where}.door must be open, close or shut, in a script that needs doors`;
+    }
+    if (c.say !== undefined && c.say !== 'line' && !(isObj(c.say) && typeof c.say.text === 'string'
+        && c.say.text.length > 0 && c.say.text.length <= LIMITS.say && (c.who === undefined || k.one(c.who)))) {
+        return `${where}.say must be the line or {text} said by one figure`;
+    }
+    if (c.end !== undefined && c.end !== true) {
+        return `${where}.end must be true`;
+    }
+    return motionProblem(c, where, k);
+};
+
+/**
+ * What is wrong with a shot, or null.
+ *
+ * @param {*} sh The shot.
+ * @param {string} where
+ * @param {Object} k {cameras, one, doorway}
+ * @returns {string|null}
+ */
+const shotProblem = (sh, where, k) => {
+    if (!isObj(sh) || !isTime(sh.from) || !isTime(sh.to) || sh.to <= sh.from) {
+        return `${where} needs from < to`;
+    }
+    if (sh.shot !== undefined) {
+        return SHOTS.includes(sh.shot) && k.doorway ? null
+            : `${where} needs a shot (grab, walk, outside or shove) in a script that needs doors`;
+    }
+    if (sh.camera !== undefined) {
+        return k.cameras.includes(sh.camera) ? null : `${where}.camera must be one of the cameras the script needs`;
+    }
+    const view = sh.view;
+    const looks = isObj(view) && (isPoint(view.look, 3) || (isObj(view.look) && k.one(view.look.who)));
+    return looks && isPoint(view.position, 3) ? null : `${where} needs a shot, a camera or a view {position, look}`;
+};
+
+/**
+ * Check a script (schema v2, DESIGN-cutscene-editor.md "The contract"): the problems in it, or [] when it can be played.
+ * The figures are the visitor, the guards (the rule's enforcers) and the scene's people by id; whether those people and
+ * the places named are in the room is the server's check (cutscene_script.php) and the player's (a missing one stands
+ * still).
  *
  * @param {*} script
  * @returns {string[]}
  */
 export const validateScript = (script) => {
     const errors = [];
-    const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
-    const isTime = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 60000;
     if (!isObj(script)) {
         return ['the script must be an object'];
     }
-    const needs = isObj(script.needs) ? script.needs : {};
-    if (!Array.isArray(needs.cameras) || !Number.isInteger(needs.doors) || needs.doors < 0) {
-        errors.push('needs must name its cameras and doors');
-    }
-    const marks = new Set(['start', 'post']);
-    Object.entries(isObj(script.marks) ? script.marks : {}).forEach(([name, mark]) => {
-        if (!isObj(mark) || (typeof mark.along !== 'number' && typeof mark.walk !== 'number')) {
-            errors.push(`marks.${name} must be {along} or {walk}`);
+    const needs = needsProblems(script, errors);
+    const doorway = Number.isInteger(needs.doors) && needs.doors > 0;
+    const cameras = Array.isArray(needs.cameras) ? needs.cameras : [];
+    const marks = marksOf(script, doorway, errors);
+    const figure = (who) => who === 'visitor' || who === 'guards' || (typeof who === 'string' && PERSON.test(who)
+        && !marks.has(who));
+    const one = (who) => figure(who) && who !== 'guards';
+    const dirs = new Set(doorway ? ['hall', 'out'] : []);
+    Object.entries(isObj(script.dirs) ? script.dirs : {}).forEach(([name, d]) => {
+        if (!NAME.test(name) || name === 'hall' || name === 'out') {
+            errors.push(`dirs.${name} is not a name of a way`);
         }
-        marks.add(name);
+        ['from', 'to'].forEach((end) => {
+            if (!isObj(d) || !(marks.has(d[end]) || one(d[end]))) {
+                errors.push(`dirs.${name}.${end} must be a mark or a person`);
+            }
+        });
+        dirs.add(name);
     });
-    const dirs = ['hall', 'out'];
-    const point = (p, where) => {
+    const point = (p, where, who) => {
         if (typeof p === 'string') {
             if (!marks.has(p)) {
                 errors.push(`${where} names no mark "${p}"`);
             }
         } else if (isObj(p) && (p.beside !== undefined || p.stumble !== undefined)) {
             const at = p.beside !== undefined ? p.beside : p.stumble;
-            if (at !== 'visitor' && !marks.has(at)) {
+            if (at !== 'visitor' && !marks.has(at) && !(p.beside !== undefined && one(at) && at !== who)) {
                 errors.push(`${where} names no mark "${at}"`);
             }
-            if (!dirs.includes(p.dir)) {
-                errors.push(`${where}.dir must be hall or out`);
+            if (!dirs.has(p.dir)) {
+                errors.push(`${where}.dir must be a way of the script`);
+            }
+            if (p.side !== undefined && p.side !== 1 && p.side !== -1) {
+                errors.push(`${where}.side must be 1 or -1`);
             }
         } else {
             errors.push(`${where} must be a mark, {beside, dir} or {stumble, dir}`);
         }
     };
     const facing = (f, where) => {
-        const dir = isObj(f) ? f.turn || f.going || f.back : f;
-        if (!dirs.includes(dir)) {
-            errors.push(`${where}.face must be a dir, {turn}, {going} or {back}`);
-        }
-    };
-    (Array.isArray(script.moves) ? script.moves : [null]).forEach((m, i) => {
-        const where = `moves[${i}]`;
-        if (!isObj(m) || !['visitor', 'guards'].includes(m.who) || !isTime(m.from) || !isTime(m.to) || m.to <= m.from
-            || (m.over !== undefined && !(isTime(m.over) && m.over > 0))) {
-            errors.push(`${where} needs who (visitor or guards) and from < to`);
+        if (isObj(f) && f.towards !== undefined) {
+            if (!(marks.has(f.towards) || one(f.towards))) {
+                errors.push(`${where}.face.towards must be a mark or a person`);
+            }
             return;
         }
+        const dir = isObj(f) ? f.turn || f.going || f.back : f;
+        if (!dirs.has(dir)) {
+            errors.push(`${where}.face must be a way, {turn}, {going}, {back} or {towards}`);
+        }
+    };
+    const moves = Array.isArray(script.moves) ? script.moves : [null];
+    if (moves.length > LIMITS.moves) {
+        errors.push(`at most ${LIMITS.moves} moves`);
+    }
+    const figures = new Set(['visitor']);
+    moves.forEach((m, i) => {
+        const where = `moves[${i}]`;
+        if (!isObj(m) || !figure(m.who) || !isTime(m.from) || !isTime(m.to) || m.to <= m.from
+            || (m.over !== undefined && !(isTime(m.over) && m.over > 0))) {
+            errors.push(`${where} needs who (the visitor, the guards or a person) and from < to`);
+            return;
+        }
+        figures.add(m.who);
         if (!Array.isArray(m.path) || m.path.length < 1 || m.path.length > 2) {
             errors.push(`${where}.path must have one or two points`);
         } else {
-            m.path.forEach((p, j) => point(p, `${where}.path[${j}]`));
+            m.path.forEach((p, j) => point(p, `${where}.path[${j}]`, m.who));
         }
         facing(m.face, where);
     });
-    ['visitor', 'guards'].forEach((who) => {
+    figures.forEach((who) => {
         if (!(Array.isArray(script.moves) && script.moves.some((m) => isObj(m) && m.who === who && m.from === 0))) {
             errors.push(`the ${who} need a move from 0`);
         }
     });
-    (Array.isArray(script.cues) ? script.cues : []).forEach((c, i) => {
-        const where = `cues[${i}]`;
-        if (!isObj(c) || !isTime(c.at)) {
-            errors.push(`${where} needs at`);
-            return;
-        }
-        const kinds = ['act', 'door', 'say', 'end'].filter((k) => c[k] !== undefined);
-        if (kinds.length !== 1) {
-            errors.push(`${where} must be one of act, door, say and end`);
-        } else if (c.act !== undefined && (!ACTS.includes(c.act) || !['visitor', 'guards'].includes(c.who))) {
-            errors.push(`${where}.act must be a pose of the visitor or the guards`);
-        } else if (c.door !== undefined && !['open', 'close', 'shut'].includes(c.door)) {
-            errors.push(`${where}.door must be open, close or shut`);
-        }
-    });
-    if (!(Array.isArray(script.cues) && script.cues.some((c) => isObj(c) && c.end === true))) {
-        errors.push('the script must end (a cue {end: true})');
+    const cues = Array.isArray(script.cues) ? script.cues : [];
+    if (cues.length > LIMITS.cues) {
+        errors.push(`at most ${LIMITS.cues} cues`);
     }
-    (Array.isArray(script.shots) ? script.shots : [null]).forEach((sh, i) => {
-        if (!isObj(sh) || !SHOTS.includes(sh.shot) || !isTime(sh.from) || !isTime(sh.to) || sh.to <= sh.from) {
-            errors.push(`shots[${i}] needs a shot (grab, walk, outside or shove) and from < to`);
+    cues.forEach((c, i) => {
+        const problem = cueProblem(c, `cues[${i}]`, {marks: marks, figure: figure, one: one, doorway: doorway});
+        if (problem) {
+            errors.push(problem);
+        }
+        if (isObj(c) && c.who !== undefined && figure(c.who)) {
+            figures.add(c.who);
         }
     });
+    if (cues.filter((c) => isObj(c) && c.end === true).length !== 1) {
+        errors.push('the script must end (one cue {end: true})');
+    }
+    const shots = Array.isArray(script.shots) ? script.shots : [null];
+    if (shots.length > LIMITS.shots) {
+        errors.push(`at most ${LIMITS.shots} shots`);
+    }
+    shots.forEach((sh, i) => {
+        const problem = shotProblem(sh, `shots[${i}]`, {cameras: cameras, one: one, doorway: doorway});
+        if (problem) {
+            errors.push(problem);
+        }
+    });
+    if (figures.size > LIMITS.figures) {
+        errors.push(`at most ${LIMITS.figures} figures`);
+    }
     return errors;
 };
 
@@ -248,6 +450,37 @@ export const registerScene = (name, script) => {
         SCENES.set(String(name), script);
     }
     return errors;
+};
+
+/**
+ * The scene's own people a script moves or cues (not the visitor or the guards), in the order first named.
+ *
+ * @param {Object} script
+ * @returns {string[]} their ids
+ */
+export const figuresOf = (script) => {
+    const found = [];
+    const add = (who) => {
+        if (typeof who === 'string' && who !== 'visitor' && who !== 'guards' && !found.includes(who)
+            && !(script.marks && Object.prototype.hasOwnProperty.call(script.marks, who)) && who !== 'start' && who !== 'post') {
+            found.push(who);
+        }
+    };
+    (script.moves || []).forEach((m) => {
+        add(m.who);
+        (m.path || []).forEach((p) => add(p && p.beside));
+        add(m.face && m.face.towards);
+    });
+    (script.cues || []).forEach((c) => {
+        add(c.who);
+        add(c.target);
+    });
+    Object.values(script.dirs || {}).forEach((d) => {
+        add(d.from);
+        add(d.to);
+    });
+    (script.shots || []).forEach((sh) => add(sh.view && sh.view.look && sh.view.look.who));
+    return found;
 };
 
 /**
@@ -321,9 +554,10 @@ export const cameraSet = (places, set) => {
  */
 export const placesFit = (name, places) => {
     const script = sceneOf(name);
-    if (!script || !places || typeof places !== 'object') {
+    if (!script || ((!places || typeof places !== 'object') && script.needs.doors > 0)) {
         return false;
     }
+    places = places && typeof places === 'object' ? places : {};
     const doors = Array.isArray(places.doors) ? places.doors : [];
     return script.needs.cameras.every((c) => cameraOf(places, c) !== null) && doors.length >= script.needs.doors;
 };
@@ -427,11 +661,12 @@ export const shoveOffsets = (dir) => {
  * @param {Object} THREE three.js namespace.
  * @param {Object} env {camera (the visitor's, for its lens), canvas, places() (the room's places or null), isXr(),
  *     standing() ({position [x, y, z] feet, yaw degrees}), spawnAt(id) ([x, y, z] or null), nodeAt(name) ([x, y, z] in
- *     the world, or null), door(clip, how, seconds), lend() (Promise of the own avatar), giveBack(), characters
+ *     the world, or null), objectAt(id) (optional: a scene object's place [x, y, z], or null), door(clip, how, seconds),
+ *     lend() (Promise of the own avatar), giveBack(), characters
  *     {script(id, at, facing) (facing: an item's rotation y, 0 facing +Z: half a turn from the yaws here), release(id),
- *     avatarOf(id), placeOf(id), facingOf(id) (optional: its facing now, as script's)}, say(text, at) (the line in a
- *     bubble by the visitor's head, their feet at at), hush() (closes a speech bubble still open), finish(land) (the
- *     end: land() behind a fade),
+ *     avatarOf(id), placeOf(id), facingOf(id) (optional: its facing now, as script's)}, say(text, at, who) (a line in a
+ *     bubble by the head of whoever stands with their feet at at: who is a person's id, or null for the visitor),
+ *     hush() (closes a speech bubble still open), finish(land) (the end: land() behind a fade),
  *     blocked(a, b) (optional: whether a wall or a fixed thing is between two points; without it the room's named
  *     cameras are used), log(error) (optional: told once when the own avatar's update throws)}
  * @returns {Object} {can(rule), play(rule, landing) → Promise, playing(), camera(), update(nowms), skip(), dispose()}
@@ -483,8 +718,10 @@ export const createCutScene = (THREE, env) => {
         window.removeEventListener('keydown', onKey, true);
         hush();
         env.finish(() => {
-            env.door(ending.door.clip, 'rest', 0);
-            ending.guards.forEach((g) => env.characters.release(g.id));
+            if (ending.door) {
+                env.door(ending.door.clip, 'rest', 0);
+            }
+            ending.guards.concat(ending.figures).forEach((g) => env.characters.release(g.id));
             env.giveBack();
             ending.land();
             run = null;
@@ -673,6 +910,15 @@ export const createCutScene = (THREE, env) => {
      * @param {Object} r The run.
      */
     const stage = (r) => {
+        r.staged = true;
+        r.marks = {start: r.from};
+        placeMarks(r);
+        if (!r.plan) {
+            rejected = [];
+            lastshots = {from: r.from, rejected: rejected};
+            namedWays(r);
+            return;
+        }
         const plan = r.plan;
         const todoor = [plan.doorway[0] - r.from[0], 0, plan.doorway[2] - r.from[2]];
         const far = Math.hypot(todoor[0], todoor[2]) || 1;
@@ -686,10 +932,12 @@ export const createCutScene = (THREE, env) => {
         }
         const hallend = reach(walk);
         // The marks: on the way out through the doors, and the walk's end.
-        r.marks = {start: r.from};
         Object.entries(r.script.marks).forEach(([name, mark]) => {
-            r.marks[name] = typeof mark.walk === 'number' ? hallend : along(plan, mark.along);
+            if (typeof mark.walk === 'number' || typeof mark.along === 'number') {
+                r.marks[name] = typeof mark.walk === 'number' ? hallend : along(plan, mark.along);
+            }
         });
+        namedWays(r);
         const outstart = r.marks.outstart || along(plan, WALK_OUT[0]);
         const outend = r.marks.outend || along(plan, WALK_OUT[1]);
         const landed = along(plan, WALK_OUT[1] + STUMBLE.travel);
@@ -732,6 +980,100 @@ export const createCutScene = (THREE, env) => {
             || pickShot(null, shoving, plan.out, false, shoveOffsets(plan.out));
     };
 
+    /**
+     * A room's place by its reference ('<kind>:<name>', a role-play place's side ':a' or ':b'), or null.
+     *
+     * @param {Object} r The run.
+     * @param {string} ref
+     * @returns {number[]|null} [x, y, z]
+     */
+    const placeAt = (r, ref) => {
+        const [kind, name, side] = String(ref).split(':');
+        if (kind === 'object') {
+            const at = typeof env.objectAt === 'function' ? env.objectAt(name) : null;
+            return Array.isArray(at) ? [at[0], r.from[1], at[2]] : null;
+        }
+        const lists = {spawn: 'spawns', spot: 'spots', anchor: 'anchors', roleplay: 'roleplay', zone: 'zones'};
+        const list = Array.isArray(r.places[lists[kind]]) ? r.places[lists[kind]] : [];
+        const entry = list.find((e) => e && e.name === name);
+        if (!entry) {
+            return null;
+        }
+        if (kind === 'zone') {
+            return Array.isArray(entry.min) && Array.isArray(entry.max) ? [(entry.min[0] + entry.max[0]) / 2,
+                Math.max(entry.min[1], r.from[1]), (entry.min[2] + entry.max[2]) / 2] : null;
+        }
+        const where = kind === 'roleplay' ? entry[side === 'b' ? 'b' : 'a'] : entry;
+        const position = where && Array.isArray(where.position) ? where.position.map(Number) : null;
+        // A spot is where a thing hangs or stands: the mark is the floor under it.
+        return position ? [position[0], kind === 'spot' ? r.from[1] : position[1], position[2]] : null;
+    };
+
+    /**
+     * The script's marks at places of the room and at points clicked in it; a place the room lacks is the visitor's
+     * own (they stand still rather than walk off somewhere).
+     *
+     * @param {Object} r The run.
+     */
+    const placeMarks = (r) => {
+        Object.entries(r.script.marks || {}).forEach(([name, mark]) => {
+            let at = null;
+            if (typeof mark.place === 'string') {
+                at = placeAt(r, mark.place);
+                if (at && Array.isArray(mark.offset)) {
+                    at = [at[0] + mark.offset[0], at[1], at[2] + mark.offset[1]];
+                }
+            } else if (Array.isArray(mark.at)) {
+                at = mark.at.slice(0, 3);
+            } else {
+                return;
+            }
+            r.marks[name] = at || r.from;
+        });
+    };
+
+    /**
+     * Where a mark or a person is now (a person: where they were placed last, else their own place).
+     *
+     * @param {Object} r The run.
+     * @param {string} ref
+     * @returns {number[]|null}
+     */
+    const refAt = (r, ref) => (Object.prototype.hasOwnProperty.call(r.marks, ref) ? r.marks[ref] : r.at[ref] || null);
+
+    /**
+     * The script's named ways (dirs: from a mark or a person to another), fixed as the scene starts.
+     *
+     * @param {Object} r The run.
+     */
+    const namedWays = (r) => {
+        r.dirs = {};
+        Object.entries(r.script.dirs || {}).forEach(([name, d]) => {
+            const a = refAt(r, d.from) || r.from;
+            const b = refAt(r, d.to) || r.from;
+            const length = Math.hypot(b[0] - a[0], b[2] - a[2]);
+            r.dirs[name] = length > 1e-6 ? [(b[0] - a[0]) / length, 0, (b[2] - a[2]) / length] : [0, 0, 1];
+        });
+    };
+
+    /**
+     * The avatars a cue is for: the visitor's, each guard's, or one person's.
+     *
+     * @param {Object} r The run.
+     * @param {string} who
+     * @returns {Object[]}
+     */
+    const avatarsOf = (r, who) => {
+        if (who === 'visitor' || who === undefined) {
+            return [r.avatar];
+        }
+        if (who === 'guards') {
+            return r.guards.map((g) => g.avatar);
+        }
+        const f = r.figures.find((g) => g.id === who);
+        return f && f.avatar ? [f.avatar] : [];
+    };
+
     const heldwalk = (r) => {
         if (r.held) {
             return;
@@ -763,7 +1105,11 @@ export const createCutScene = (THREE, env) => {
         let was = r.faced[g.id];
         if (!was) {
             const facing = typeof env.characters.facingOf === 'function' ? Number(env.characters.facingOf(g.id)) : NaN;
-            was = {yaw: Number.isFinite(facing) ? facing - 180 : want, t: t};
+            const fallback = want === null ? 0 : want;
+            was = {yaw: Number.isFinite(facing) ? facing - 180 : fallback, t: t};
+        }
+        if (want === null) {
+            want = was.yaw;
         }
         const most = GUARD_TURN * Math.max(0, t - was.t) / 1000;
         const yaw = was.yaw + Math.max(-most, Math.min(most, angleTo(was.yaw, want)));
@@ -789,7 +1135,12 @@ export const createCutScene = (THREE, env) => {
         return found;
     };
 
-    const dirOf = (r, name) => (name === 'hall' ? r.hdir : r.plan.out);
+    const dirOf = (r, name) => {
+        if (name === 'hall' || name === 'out') {
+            return name === 'hall' ? r.hdir : r.plan.out;
+        }
+        return r.dirs[name] || [0, 0, 1];
+    };
     const progress = (m, t) => (t - m.from) / (m.over || m.to - m.from);
 
     /**
@@ -822,7 +1173,10 @@ export const createCutScene = (THREE, env) => {
     const pathAt = (r, m, t, g, self) => {
         const point = (p) => {
             if (typeof p === 'string') {
-                return p === 'post' ? g.home : r.marks[p];
+                if (p === 'post') {
+                    return g ? g.home : r.from;
+                }
+                return r.marks[p];
             }
             if (p.stumble !== undefined) {
                 const base = r.marks[p.stumble];
@@ -830,7 +1184,8 @@ export const createCutScene = (THREE, env) => {
                 const travel = stumbled(r, t, m.from);
                 return [base[0] + dir[0] * travel, base[1], base[2] + dir[2] * travel];
             }
-            return besideOf(p.beside === 'visitor' ? self : r.marks[p.beside], dirOf(r, p.dir), g ? g.side : 0);
+            const by = p.beside === 'visitor' ? self : refAt(r, p.beside) || self;
+            return besideOf(by, dirOf(r, p.dir), g ? g.side || p.side || 1 : p.side || 0);
         };
         const a = point(m.path[0]);
         return m.path.length > 1 ? lerp(a, point(m.path[1]), progress(m, t)) : a;
@@ -848,6 +1203,10 @@ export const createCutScene = (THREE, env) => {
      */
     const faceAt = (r, m, t, at, going) => {
         const f = m.face;
+        if (f && typeof f === 'object' && f.towards !== undefined) {
+            const target = f.towards === 'visitor' ? r.at.visitor : refAt(r, f.towards);
+            return target && Math.hypot(target[0] - at[0], target[2] - at[2]) > 0.05 ? yawTowards(at, target) : null;
+        }
         if (typeof f === 'string') {
             return yawTowards([0, 0, 0], dirOf(r, f));
         }
@@ -856,10 +1215,69 @@ export const createCutScene = (THREE, env) => {
             return yawTowards([0, 0, 0], [-dir[0], 0, -dir[2]]);
         }
         const yaw = yawTowards([0, 0, 0], dirOf(r, f.turn || f.going));
+        if (f.turn && m.who !== 'visitor') {
+            return yaw;
+        }
         if (f.turn) {
             return r.fromyaw + angleTo(r.fromyaw, yaw) * Math.min(1, (t - m.from) / (m.to - m.from));
         }
         return progress(m, t) < 1 && going && Math.hypot(going[0] - at[0], going[2] - at[2]) > 0.05 ? yawTowards(at, going) : yaw;
+    };
+
+    /**
+     * Play one of the doorway scene's own poses (THROWN_OUT), as they always played: the visitor walked by the guards,
+     * shoved by them, stumbling and standing up.
+     *
+     * @param {Object} r The run.
+     * @param {Object} c The cue.
+     * @returns {boolean} whether it was one
+     */
+    const ownPose = (r, c) => {
+        const who = c.who === undefined ? 'visitor' : c.who;
+        const own = c.target === undefined;
+        if (c.act === 'heldwalk' && who === 'visitor' && own) {
+            heldwalk(r);
+        } else if (c.act === 'shove' && who === 'guards' && own) {
+            r.guards.forEach((g) => g.avatar.act('shove', {target: r.avatar, side: g.side > 0 ? 'right' : 'left'}));
+        } else if (c.act === 'stumble' && who === 'visitor') {
+            r.stumbling = r.avatar.act('stumble') > 0;
+        } else if (c.act === 'standup' && who === 'visitor') {
+            r.stood = true;
+            r.avatar.act('standup');
+        } else {
+            return false;
+        }
+        return true;
+    };
+
+    /**
+     * Play any other pose, a gesture, a dance or a figure's own words.
+     *
+     * @param {Object} r The run.
+     * @param {Object} c The cue.
+     * @returns {boolean} whether it was one
+     */
+    const otherCue = (r, c) => {
+        const who = c.who === undefined ? 'visitor' : c.who;
+        if (c.act) {
+            // At a person when it names one (a shove, an arm held).
+            const target = c.target !== undefined ? avatarsOf(r, c.target)[0] || null : null;
+            avatarsOf(r, who).forEach((a) => a.act(c.act, target ? {target: target} : {}));
+        } else if (c.gesture) {
+            const at = c.target !== undefined ? refAt(r, c.target) : null;
+            avatarsOf(r, who).filter((a) => typeof a.gesture === 'function').forEach((a) => a.gesture(c.gesture,
+                at ? {target: [at[0], at[1] + 1.2, at[2]]} : {}));
+        } else if (c.dance) {
+            avatarsOf(r, who).filter((a) => typeof a.move === 'function').forEach((a) => a.move(c.dance));
+        } else if (c.say && typeof c.say === 'object') {
+            const at = who === 'visitor' ? r.at.visitor : refAt(r, who);
+            if (at) {
+                env.say(c.say.text, at.slice(), who === 'visitor' ? null : who);
+            }
+        } else {
+            return false;
+        }
+        return true;
     };
 
     /**
@@ -876,16 +1294,10 @@ export const createCutScene = (THREE, env) => {
                 return;
             }
             r.cued[i] = true;
-            if (c.act === 'heldwalk') {
-                heldwalk(r);
-            } else if (c.act === 'shove') {
-                r.guards.forEach((g) => g.avatar.act('shove', {target: r.avatar, side: g.side > 0 ? 'right' : 'left'}));
-            } else if (c.act === 'stumble') {
-                r.stumbling = r.avatar.act('stumble') > 0;
-            } else if (c.act === 'standup') {
-                r.stood = true;
-                r.avatar.act('standup');
-            } else if (c.door) {
+            if (ownPose(r, c) || otherCue(r, c)) {
+                return;
+            }
+            if (c.door) {
                 env.door(r.door.clip, c.door, c.instant ? 0 : r.door.duration);
             } else if (c.say === 'line') {
                 if (r.line) {
@@ -907,6 +1319,29 @@ export const createCutScene = (THREE, env) => {
      */
     const filmAt = (r, t, self, guards) => {
         const stretch = r.script.shots.find((sh) => t >= sh.from && t < sh.to) || r.script.shots[r.script.shots.length - 1];
+        if (stretch.camera !== undefined) {
+            const named = cameraOf(r.places, stretch.camera);
+            if (named) {
+                shot(named);
+                return;
+            }
+        }
+        if (stretch.view) {
+            const look = stretch.view.look;
+            const target = Array.isArray(look) ? look : refAt(r, look.who === 'visitor' ? 'visitor' : look.who);
+            let at = self;
+            if (Array.isArray(look)) {
+                at = look;
+            } else if (target) {
+                at = [target[0], target[1] + 1.2, target[2]];
+            }
+            shot({position: stretch.view.position, look: at});
+            return;
+        }
+        if (!r.plan) {
+            // A camera the room no longer has: the view stays where it was.
+            return;
+        }
         const people = [self].concat(t < r.script.guardsout ? guards : []);
         const outend = r.marks.outend;
         switch (stretch.shot) {
@@ -933,19 +1368,37 @@ export const createCutScene = (THREE, env) => {
      */
     const frame = (t) => {
         const r = run;
-        if (!r.hallshot) {
+        if (!r.staged) {
             stage(r);
         }
         cues(r, t, 'before', null);
         const vm = moveAt(r, 'visitor', t);
         const self = pathAt(r, vm, t, null, null);
-        poseSelf(r.avatar, self, faceAt(r, vm, t, self, null));
+        r.at.visitor = self;
+        const selfyaw = faceAt(r, vm, t, self, null);
+        if (selfyaw !== null) {
+            r.selfyaw = selfyaw;
+        } else if (r.selfyaw === undefined) {
+            r.selfyaw = r.fromyaw;
+        }
+        poseSelf(r.avatar, self, r.selfyaw);
         const gm = moveAt(r, 'guards', t);
-        const guards = r.guards.map((g) => {
+        const guards = !gm ? [] : r.guards.map((g) => {
             const at = pathAt(r, gm, t, g, self);
             const going = gm.path.length > 1 ? pathAt(r, Object.assign({}, gm, {path: [gm.path[1]]}), t, g, self) : null;
             faceGuard(r, g, at, faceAt(r, gm, t, at, going), t);
             return at;
+        });
+        // The scene's own people, each as their moves say (one who has none yet stays where they are).
+        r.figures.forEach((g) => {
+            const m = moveAt(r, g.id, t);
+            if (!m) {
+                return;
+            }
+            const at = pathAt(r, m, t, g, self);
+            const going = m.path.length > 1 ? pathAt(r, Object.assign({}, m, {path: [m.path[1]]}), t, g, self) : null;
+            faceGuard(r, g, at, faceAt(r, m, t, at, going), t);
+            r.at[g.id] = at;
         });
         filmAt(r, t, self, guards);
         cues(r, t, 'after', self);
@@ -972,33 +1425,48 @@ export const createCutScene = (THREE, env) => {
          * @returns {Promise} done when the visitor has landed
          */
         play(rule, landing, land) {
-            const places = env.places();
-            const door = places.doors[0];
-            const nodes = (Array.isArray(door.nodes) ? door.nodes : []).map((n) => env.nodeAt(n)).filter(Boolean);
-            const landat = (landing && env.spawnAt(landing)) || null;
-            if (!nodes.length || !landat) {
-                return Promise.reject(new Error('cutscene: the room lacks its doors or the landing'));
+            const places = env.places() || {};
+            const script = sceneOf(rule.reset.cutscene);
+            // A scene through the room's doors (the airport's) needs them and the landing outside; others neither.
+            let door = null;
+            let plan = null;
+            if (script && script.needs.doors > 0) {
+                door = places.doors[0];
+                const nodes = (Array.isArray(door.nodes) ? door.nodes : []).map((n) => env.nodeAt(n)).filter(Boolean);
+                const landat = (landing && env.spawnAt(landing)) || null;
+                if (!nodes.length || !landat) {
+                    return Promise.reject(new Error('cutscene: the room lacks its doors or the landing'));
+                }
+                plan = doorwayPlan([0, 1, 2].map((i) => nodes.reduce((sum, p) => sum + p[i], 0) / nodes.length), landat);
             }
-            const doorway = [0, 1, 2].map((i) => nodes.reduce((sum, p) => sum + p[i], 0) / nodes.length);
             const standing = env.standing();
             const from = standing.position.slice(0, 3);
             const fromyaw = Number(standing.yaw) || 0;
             const yaw = fromyaw * Math.PI / 180;
             const across = [Math.cos(yaw), 0, -Math.sin(yaw)];
-            const guards = rule.enforcers.map((id) => ({id: id, avatar: env.characters.avatarOf(id)}))
+            const guards = (Array.isArray(rule.enforcers) ? rule.enforcers : []).map((id) => ({id: id,
+                avatar: env.characters.avatarOf(id)}))
                 .filter((g) => g.avatar && typeof g.avatar.act === 'function').slice(0, 2)
                 .map((g, i) => Object.assign(g, {side: i === 0 ? 1 : -1, home: null, holding: false}));
+            // The scene's own people it moves or cues (not the guards), as far as the room has them.
+            const figures = figuresOf(script || {}).filter((id) => !guards.some((g) => g.id === id))
+                .map((id) => ({id: id, avatar: env.characters.avatarOf(id) || null, side: 0, home: null}))
+                .filter((g) => g.avatar || env.characters.placeOf(g.id));
             hush();
             return env.lend().then((avatar) => new Promise((resolve) => {
-                guards.forEach((g) => {
+                guards.concat(figures).forEach((g) => {
                     g.home = env.characters.placeOf(g.id) || from;
                 });
-                run = {rule: rule, script: sceneOf(rule.reset.cutscene), cued: [], avatar: avatar, guards: guards,
-                    from: from, fromyaw: fromyaw, across: across,
+                const at = {visitor: from};
+                figures.forEach((g) => {
+                    at[g.id] = g.home;
+                });
+                run = {rule: rule, script: script, cued: [], avatar: avatar, guards: guards, figures: figures, at: at,
+                    places: places, from: from, fromyaw: fromyaw, across: across,
                     cameras: Object.assign({hall: cameraOf(places, 'hall_security'),
                         outside: cameraOf(places, 'doors_outside')}, cameraSet(places, rule.reset.cameras)),
-                    door: {clip: String(door.clip), duration: Number(door.duration) || 1.2},
-                    plan: doorwayPlan(doorway, landat), line: String(rule.reset.line || ''), land: land,
+                    door: door ? {clip: String(door.clip), duration: Number(door.duration) || 1.2} : null,
+                    plan: plan, line: String(rule.reset.line || ''), land: land,
                     start: Date.now(), resolve: resolve, ending: false};
                 env.canvas.addEventListener('pointerdown', onSkip);
                 window.addEventListener('keydown', onKey, true);
@@ -1051,7 +1519,7 @@ export const createCutScene = (THREE, env) => {
             env.canvas.removeEventListener('pointerdown', onSkip);
             window.removeEventListener('keydown', onKey, true);
             if (run) {
-                run.guards.forEach((g) => env.characters.release(g.id));
+                run.guards.concat(run.figures).forEach((g) => env.characters.release(g.id));
                 env.giveBack();
                 run = null;
             }

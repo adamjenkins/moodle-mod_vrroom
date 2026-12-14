@@ -1136,6 +1136,7 @@ export const init = (stage, model, context) => {
      * @param {Object} ndc THREE.Vector2
      * @returns {boolean} Whether the click was used (in Walk an unused click walks).
      */
+    let lastroompoint = null;
     const handleClick = (ndc) => {
         if (!handle) {
             return false;
@@ -1145,6 +1146,8 @@ export const init = (stage, model, context) => {
         }
         raycaster.setFromCamera(ndc, camera);
         const hits = raycaster.intersectObject(handle.root, true).filter(drawn);
+        // The point clicked in the room, for the cut-scene editor's "the point last clicked" (getLastClick()).
+        lastroompoint = hits.length ? [hits[0].point.x, hits[0].point.y, hits[0].point.z] : lastroompoint;
         const scene = model.getActiveScene();
         // In Walk a station's zone is a volume one stands in: a click through it is for the floor or the things in it
         // (the station is chosen in the list, the Overview or the Plan).
@@ -1761,6 +1764,27 @@ export const init = (stage, model, context) => {
         getView: () => mover.getView(),
         setView: (v) => mover.setView(v),
         setSlots: setSlots,
+        /**
+         * Where the view stands and looks (the cut-scene editor's "from here"): the camera, a point 3 m ahead of it,
+         * and the feet in Walk.
+         *
+         * @returns {Object} {position: [x, y, z], look: [x, y, z], feet: [x, y, z]|null}
+         */
+        getPose: () => {
+            const ahead = new THREE.Vector3();
+            camera.getWorldDirection(ahead);
+            const p = camera.position;
+            const feet = photomode ? null : mover.getFeet();
+            const round = (v) => Math.round(v * 1000) / 1000;
+            return {position: [p.x, p.y, p.z].map(round), look: [p.x + ahead.x * 3, p.y + ahead.y * 3, p.z + ahead.z * 3]
+                .map(round), feet: feet && Array.isArray(feet.position) ? feet.position.slice(0, 3).map(round) : null};
+        },
+        /**
+         * The point of the room last clicked, or null.
+         *
+         * @returns {number[]|null}
+         */
+        getLastClick: () => (lastroompoint ? lastroompoint.slice() : null),
         /** Release the renderer and everything else. */
         destroy: () => {
             destroyed = true;

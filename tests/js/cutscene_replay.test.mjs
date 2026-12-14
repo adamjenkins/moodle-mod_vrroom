@@ -128,9 +128,9 @@ test('a script that cannot be played is refused', () => {
     assert.deepEqual(validateScript(bad), [
         'moves[2].path[0] names no mark "nowhere"',
         'the visitor need a move from 0',
-        'cues[0].act must be a pose of the visitor or the guards',
-        'the script must end (a cue {end: true})',
-        'shots[0] needs a shot (grab, walk, outside or shove) and from < to',
+        'cues[0].act must be a pose of a figure',
+        'the script must end (one cue {end: true})',
+        'shots[0] needs a shot (grab, walk, outside or shove) in a script that needs doors',
     ]);
     assert.notDeepEqual(registerScene('broken', bad), []);
     assert.equal(sceneOf('broken'), null);

@@ -577,6 +577,16 @@ final class scene_validator {
                 $errors
             );
         }
+        // The activity's own cut scenes (cutscene_script): names checked against the scene and, when the room is an
+        // installed pack room, its places and cameras.
+        if (array_key_exists('cutscenes', $scene)) {
+            $cutsceneerrors = cutscene_script::check_scene(
+                $scene['cutscenes'],
+                $scene,
+                cutscene_script::room_of($scene['environment'] ?? null)
+            );
+            $errors = array_merge($errors, $cutsceneerrors);
+        }
         if (array_key_exists('creatures', $scene)) {
             self::validate_creatures($scene['creatures'], $errors);
         }
@@ -961,6 +971,11 @@ final class scene_validator {
                     || !preg_match(self::CUTSCENE_PATTERN, $reset['cutscene']))
             ) {
                 $errors[] = "{$where}.reset.cutscene is not a cut scene name";
+            } else if (
+                isset($reset['cutscene']) && !in_array($reset['cutscene'], cutscene_script::BUILTINS, true)
+                    && !in_array($reset['cutscene'], cutscene_script::ids_of($scene['cutscenes'] ?? []), true)
+            ) {
+                $errors[] = "{$where}.reset.cutscene names no cut scene of the activity";
             }
             // The room's camera set the cut scene films with (cutscene_<set>_grab ...), else its unprefixed cameras.
             if (

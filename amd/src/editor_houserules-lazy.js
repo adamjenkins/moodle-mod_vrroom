@@ -20,8 +20,9 @@
  * Below the people of the room, each rule is a row: its name, its zone (one of the room's zones), what clears it
  * (endings of the room's people's conversations, things to use, a role-play place whose player lets people through),
  * who enforces it (the room's people: the nearest says the warning), the strikes (1-5: the last brings the reset), a
- * warning for each strike before the last, and the reset: a fade, or a cut scene the room offers, the start point to
- * land on and a line to say. A room with example rules (room_houserules: the airport's, the fire station's) offers "Add
+ * warning for each strike before the last, and the reset: a fade, or a cut scene (a built-in or one of the activity's
+ * own: editor_cutscenes picker()), the start point to land on and a line to say. A room with example rules
+ * (room_houserules: the airport's, the fire station's) offers "Add
  * this room's house rules", which copies a rule in with the zone, the landing start point and anything else it needs
  * that the room lacks. Every change is one undoable step of the editor model; the save checks the whole room.
  *
@@ -32,6 +33,7 @@
 
 import {getStrings} from 'core/str';
 import {findScene} from 'mod_vrroom/editor_model-lazy';
+import {picker as cutscenePicker} from 'mod_vrroom/editor_cutscenes-lazy';
 
 /** @var {string[]} Lang strings (mod_vrroom). */
 const STRINGS = ['editorhouserules', 'editorhouserules_help', 'editorhouseruleexamples', 'editorhouseruleadd',
@@ -474,6 +476,44 @@ export const init = (region, model, context, deps) => {
         return box;
     };
 
+    // The reset: shown as a fade or a cut scene (which one), where the visitor lands, and the line they say.
+    const resetFields = (li, rule, scene, k) => {
+            const reset = rule.reset || {};
+            const shows = [['fade', str.editorhouseruleshow_fade]];
+            if (reset.cutscene) {
+                shows.push(['cutscene', str.editorhouseruleshow_cutscene]);
+            }
+            li.append(field(str.editorhouseruleshow, select(k('show'), shows, reset.show || 'fade', (v) => edit(rule.id, (r) => {
+                r.reset = Object.assign({}, r.reset, {show: v});
+            }))));
+            // Which cut scene: a built-in or one of the activity's own (editor_cutscenes); none is a fade.
+            li.append(cutscenePicker(null, {scene: scene, current: reset.cutscene || '', key: k('cutscene'),
+                onChange: (name) => edit(rule.id, (r) => {
+                    r.reset = Object.assign({}, r.reset, {show: name ? 'cutscene' : 'fade'});
+                    if (name) {
+                        r.reset.cutscene = name;
+                    } else {
+                        delete r.reset.cutscene;
+                    }
+                })}).element);
+            const landings = [['', str.editorhouserulelandingstart]]
+                .concat((Array.isArray(scene.spawn) ? scene.spawn : []).map((s, i) => [s.id, s.name
+                    ? str.editorhouserulelandingnamed.replace('{$a}', s.name)
+                    : str.editorhouserulelandingnumber.replace('{$a}', String(i + 1))]));
+            li.append(field(str.editorhouserulelanding, select(k('landing'), landings, reset.landing || '', (v) => edit(rule.id,
+                (r) => {
+                    r.reset = Object.assign({}, r.reset);
+                    if (v) {
+                        r.reset.landing = v;
+                    } else {
+                        delete r.reset.landing;
+                    }
+                }))));
+            li.append(field(str.editorhouseruleline, input(k('line'), reset.line || '', (v) => edit(rule.id, (r) => {
+                r.reset = Object.assign({}, r.reset, {line: v});
+            }))));
+    };
+
     const row = (rule, scene) => {
         const li = document.createElement('li');
         li.className = 'd-flex flex-wrap align-items-end py-1 border-bottom';
@@ -507,30 +547,7 @@ export const init = (region, model, context, deps) => {
                     r.warnings = r.warnings.filter((w) => w.trim() !== '');
                 }))));
         }
-        const reset = rule.reset || {};
-        const shows = [['fade', str.editorhouseruleshow_fade]];
-        if (reset.cutscene) {
-            shows.push(['cutscene', str.editorhouseruleshow_cutscene]);
-        }
-        li.append(field(str.editorhouseruleshow, select(k('show'), shows, reset.show || 'fade', (v) => edit(rule.id, (r) => {
-            r.reset = Object.assign({}, r.reset, {show: v});
-        }))));
-        const landings = [['', str.editorhouserulelandingstart]]
-            .concat((Array.isArray(scene.spawn) ? scene.spawn : []).map((s, i) => [s.id, s.name
-                ? str.editorhouserulelandingnamed.replace('{$a}', s.name)
-                : str.editorhouserulelandingnumber.replace('{$a}', String(i + 1))]));
-        li.append(field(str.editorhouserulelanding, select(k('landing'), landings, reset.landing || '', (v) => edit(rule.id,
-            (r) => {
-                r.reset = Object.assign({}, r.reset);
-                if (v) {
-                    r.reset.landing = v;
-                } else {
-                    delete r.reset.landing;
-                }
-            }))));
-        li.append(field(str.editorhouseruleline, input(k('line'), reset.line || '', (v) => edit(rule.id, (r) => {
-            r.reset = Object.assign({}, r.reset, {line: v});
-        }))));
+        resetFields(li, rule, scene, k);
         // What clears it, and who enforces it.
         const until = new Set((Array.isArray(rule.until) ? rule.until : []).map(keyOf));
         const graph = (model.getDocument() || {}).graph || {};

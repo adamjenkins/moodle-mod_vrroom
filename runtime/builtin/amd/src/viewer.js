@@ -65,7 +65,7 @@ import {createExhibits, insideSceneId, insideEventId} from 'vrroomruntime_builti
 import {createInside} from 'vrroomruntime_builtin/exhibitinside';
 import {createCharacters, attentionOf} from 'vrroomruntime_builtin/characters';
 import {createHouseRules, rulesOf, tapeLine} from 'vrroomruntime_builtin/houserules';
-import {createCutScene} from 'vrroomruntime_builtin/cutscene';
+import {createCutScene, registerScene} from 'vrroomruntime_builtin/cutscene';
 import {createCreatures} from 'vrroomruntime_builtin/creatures';
 import {createPhysics} from 'vrroomruntime_builtin/physics';
 import {createCarry} from 'vrroomruntime_builtin/carry';
@@ -2634,9 +2634,25 @@ const run = (p) => { // eslint-disable-line complexity
         found.getWorldPosition(v);
         return [v.x, v.y, v.z];
     };
+    // Cut scenes (cutscene.js): the room's places, with its anchors and role-play places for an activity's own scenes.
+    const cutscenePlaces = () => {
+        const room = (current.doc && current.doc.environment) || {};
+        if (!room.places && !room.anchors && !room.roleplay) {
+            return null;
+        }
+        return Object.assign({}, room.places || {}, {anchors: room.anchors || [], roleplay: room.roleplay || []});
+    };
+    const personName = (id) => {
+        const person = (Array.isArray(current.doc.characters) ? current.doc.characters : []).find((c) => c && c.id === id);
+        return person ? String(person.name || '') : '';
+    };
     const cutscene = createCutScene(THREE, {
         camera: camera, canvas: canvas,
-        places: () => ((current.doc && current.doc.environment) || {}).places || null,
+        places: cutscenePlaces,
+        objectAt: (id) => {
+            const item = findItem(id);
+            return item && Array.isArray(item.position) ? item.position.map(Number) : null;
+        },
         isXr: () => !!xrmode,
         standing: () => ({position: controls.getPosition(), yaw: controls.getLook().yaw * 180 / Math.PI}),
         spawnAt: (id) => {
@@ -2654,7 +2670,8 @@ const run = (p) => { // eslint-disable-line complexity
             placeOf: (id) => characters.placeOf(id),
             facingOf: (id) => characters.facingOf(id),
         },
-        say: (text, at) => characters.say((config.selflook && config.selflook.name) || '', text, at),
+        say: (text, at, who) => characters.say(who ? personName(who)
+            : (config.selflook && config.selflook.name) || '', text, at),
         hush: () => characters.hush(),
         finish: (land) => fadeAround(land, RESET_FADE),
         log: (error) => Log.warn(['cutscene: the own avatar stopped moving: ' + error,
@@ -2673,6 +2690,40 @@ const run = (p) => { // eslint-disable-line complexity
         },
     });
     cutsceneview = () => (cutscene.playing() ? cutscene.camera() : null);
+    // The activity's own cut scenes (scene.cutscenes, made in the room editor) join the built-in ones; and in a
+    // teacher's preview, a draft the cut-scene editor left (editor_cutscenes) plays once the room is up, saving nothing.
+    const ownScenes = () => (Array.isArray(current.doc.cutscenes) ? current.doc.cutscenes : []).forEach((c) => {
+        if (c && typeof c.id === 'string') {
+            const problems = registerScene(c.id, c.script);
+            if (problems.length) {
+                Log.warn('cutscene: ' + c.id + ' not used: ' + problems.join('; '));
+            }
+        }
+    });
+    ownScenes();
+    if (config.preview && config.cmid) {
+        let draft = null;
+        try {
+            const key = 'mod_vrroom_cutscene_preview_' + config.cmid;
+            draft = JSON.parse(window.sessionStorage.getItem(key) || 'null');
+            window.sessionStorage.removeItem(key);
+        } catch (e) {
+            draft = null;
+        }
+        const script = draft && draft.script ? draft.script : draft;
+        if (script && !registerScene('preview-draft', script).length) {
+            const rule = {enforcers: Array.isArray(draft.enforcers) ? draft.enforcers : [],
+                reset: {show: 'cutscene', cutscene: 'preview-draft', line: String(draft.line || ''),
+                    cameras: String(draft.cameras || '')}};
+            setTimeout(() => {
+                if (cutscene.can(rule)) {
+                    cutscene.play(rule, draft.landing || null, () => undefined).catch((e) => Log.warn('cutscene: ' + e));
+                } else {
+                    Log.warn('cutscene: the draft cannot play in this room (its cameras or doors are missing)');
+                }
+            }, 2500);
+        }
+    }
     // The role card for where the student stands; while a cut scene plays their own feet stay where they were, so none.
     const roleHere = (standing) => {
         if (cutscene.playing()) {
