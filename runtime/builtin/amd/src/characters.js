@@ -761,7 +761,11 @@ export const createCharacters = (THREE, env) => {
         if (env.announce) {
             env.announce(person.name + ': ' + turn.text);
         }
-        (replies.querySelector('button') || close).focus({preventScroll: true});
+        // A talk the student opened takes the keyboard (its replies, else its close button). A warning or a line nobody
+        // asked for leaves it with the room, so the arrow keys still walk (Escape still closes it: the canvas's onKey).
+        if (!open.unasked) {
+            (replies.querySelector('button') || close).focus({preventScroll: true});
+        }
     };
 
     const talk = (person) => {
@@ -1008,7 +1012,7 @@ export const createCharacters = (THREE, env) => {
 
         /**
          * A house rule's warning, said by one of its enforcers: the bubble opens by their head with the line and no
-         * replies (a dialog for screen readers, the line announced), with a shake of the head. A room's say effect uses
+         * replies (the line announced; the keyboard stays with the room), with a shake of the head. A room's say effect uses
          * it too, with no gesture.
          *
          * @param {string} id The character's id.
@@ -1024,7 +1028,7 @@ export const createCharacters = (THREE, env) => {
             if (open) {
                 closeBubble();
             }
-            open = {person: person, source: {start: () => null, choose: () => null}};
+            open = {person: person, unasked: true, source: {start: () => null, choose: () => null}};
             // They turn to the visitor while they say it, and back to their post after (update(): warnFacing()).
             if (!person.seated) {
                 person.warned = person.warned || {home: person.facing};
@@ -1047,7 +1051,7 @@ export const createCharacters = (THREE, env) => {
                 closeBubble();
             }
             const person = {name: String(name || ''), at: at.slice(0, 3), seated: false, avatar: null, data: {id: ''}};
-            open = {person: person, said: true, source: {start: () => null, choose: () => null}};
+            open = {person: person, said: true, unasked: true, source: {start: () => null, choose: () => null}};
             show({text: String(line), gesture: '', replies: [], ending: ''});
         },
 

@@ -49,6 +49,9 @@ import {holds} from 'vrroomruntime_builtin/conditions';
 /** A strike within this many milliseconds of the last one of the same rule does not count. */
 export const DEBOUNCE_MS = 3000;
 
+/** Frames between two looks at which rules are in force when no event has come (a from that asks for a time). */
+const FORCE_FRAMES = 15;
+
 /**
  * Where a "No entry until..." block's tape runs: across its zone's longer side at waist height (1 m off the floor).
  *
@@ -171,8 +174,13 @@ export const nextStrike = (rule, status) => {
     return {number: number, reset: number >= rule.strikes, warning: rule.warnings[status.strikes] || ''};
 };
 
+/** How far outside a zone's edge (metres) a visitor stepped back stands at least. */
+export const STEP_MARGIN = 0.4;
+
 /**
- * Where a visitor is stepped back to: where they last stood outside the zone, turned to face away from it.
+ * Where a visitor is stepped back to: where they last stood outside the zone, turned to face away from it. A place
+ * on or near the zone's edge (the last frame outside can be on its line) is moved out from the side it is on, to
+ * STEP_MARGIN outside, so the next step in is walking in again (a strike), not a step the zone never saw them leave.
  *
  * Yaw as the controls take it: 0 looks along -z, forward is (-sin yaw, -cos yaw), in degrees.
  *
@@ -188,8 +196,19 @@ export const stepBack = (zone, last) => {
         dz = 1;
         dx = 0;
     }
+    const position = last.slice(0, 3);
+    if (Array.isArray(zone.size)) {
+        // The side it is out on: the axis with the larger gap to the zone's edge.
+        const gapx = Math.abs(dx) - zone.size[0] / 2;
+        const gapz = Math.abs(dz) - zone.size[2] / 2;
+        if (gapz >= gapx && gapz < STEP_MARGIN) {
+            position[2] = c[2] + Math.sign(dz || 1) * (zone.size[2] / 2 + STEP_MARGIN);
+        } else if (gapx > gapz && gapx < STEP_MARGIN) {
+            position[0] = c[0] + Math.sign(dx || 1) * (zone.size[0] / 2 + STEP_MARGIN);
+        }
+    }
     const yaw = Math.atan2(-dx, -dz) * 180 / Math.PI;
-    return {position: last.slice(0, 3), yaw: Math.round(yaw * 10) / 10};
+    return {position: position, yaw: Math.round(yaw * 10) / 10};
 };
 
 /**
@@ -274,6 +293,24 @@ export const createHouseRules = (env) => {
             .map((r) => r.id));
         return inForce(rule, status, facts);
     };
+    // The zones of the rules in force now, looked at again when an event comes or every FORCE_FRAMES frames (a from
+    // that asks for a time). Only these count as "inside" for where a visitor last stood outside: the hall a rule not
+    // yet in force covers (the airport's no-return landside, before security) is outside, so a warning there can step
+    // the visitor back to it (the owner was stuck in the security lane, 2026-12-14).
+    let forcekey = -1;
+    let forceframes = 0;
+    let forcezones = [];
+    const zonesInForce = (rules) => {
+        const events = env.events();
+        const key = Array.isArray(events) ? events.length : 0;
+        forceframes++;
+        if (key !== forcekey || forceframes >= FORCE_FRAMES) {
+            forcekey = key;
+            forceframes = 0;
+            forcezones = rules.filter((rule) => forceOf(rule)).map((rule) => rule.zone);
+        }
+        return forcezones;
+    };
     // Stepped back to where they last stood outside, turned to the enforcer who says the warning (houserules: turnedBack).
     const stepOut = (rule, zone) => {
         const p = env.feet() || [0, 0, 0];
@@ -286,7 +323,7 @@ export const createHouseRules = (env) => {
 
     return {
         /**
-         * Each frame: remember where the visitor last stood outside every rule's zone.
+         * Each frame: remember where the visitor last stood outside the zone of every rule in force.
          */
         update() {
             const rules = env.rules();
@@ -297,8 +334,8 @@ export const createHouseRules = (env) => {
             if (!p) {
                 return;
             }
-            const inany = rules.some((rule) => {
-                const zone = env.zone(rule.zone);
+            const inany = zonesInForce(rules).some((id) => {
+                const zone = env.zone(id);
                 return zone && env.inside(zone, p);
             });
             if (!inany) {
