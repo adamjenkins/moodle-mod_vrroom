@@ -193,3 +193,25 @@ export const helperSpot = (grip, holderGrip) => {
     const len = Math.hypot(dx, dz) || 1;
     return {at: [grip[0] + dx / len * HELPER_BEYOND, grip[2] + dz / len * HELPER_BEYOND], face: holderGrip.slice()};
 };
+
+/** @var {Object} How far (m) a helper may be from their spot before they are moved there: on screen, in a headset. */
+export const HELPER_SLACK = Object.freeze({screen: 0.15, xr: 0.5});
+
+/**
+ * How a helper is moved to their end (their own camera moves without their input): on a screen a short walk there
+ * (the walk shows to the others), or a jump when far behind; in a headset always the room's comfort jump (a short
+ * fade), never a smooth move (motion sickness), and only once they are HELPER_SLACK.xr off.
+ *
+ * @param {number} off how far (m, on the floor) they are from their spot
+ * @param {boolean} xr in a headset
+ * @returns {string} 'stay', 'walk' or 'jump'
+ */
+export const helperMove = (off, xr) => {
+    if (xr) {
+        return off > HELPER_SLACK.xr ? 'jump' : 'stay';
+    }
+    if (off > 2.5) {
+        return 'jump';
+    }
+    return off > HELPER_SLACK.screen ? 'walk' : 'stay';
+};

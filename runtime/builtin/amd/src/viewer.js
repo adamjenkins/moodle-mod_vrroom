@@ -90,7 +90,8 @@ import {createMeterHud, createMeterLooks, meterLine, shownMeters} from 'vrroomru
 import {createDaylight, weatherOf} from 'vrroomruntime_builtin/daylight';
 import {createWeather} from 'vrroomruntime_builtin/weather';
 import {createSharedRoom} from 'vrroomruntime_builtin/sharedroom';
-import {needsOf, pickUp, helpersNear, heavyHold, stillHelping, helpDistance, gripsOf, assignGrips, helperSpot, HOLD_HANDS}
+import {needsOf, pickUp, helpersNear, heavyHold, stillHelping, helpDistance, gripsOf, assignGrips, helperSpot, helperMove,
+    HOLD_HANDS}
     from 'vrroomruntime_builtin/heavy';
 import {prime as primeSound, setMuted, isMuted, followMedia, bindSoundButton, playChime, playDoor, playAnnouncement}
     from 'vrroomruntime_builtin/sound';
@@ -113,7 +114,7 @@ const MESSAGE_TIME = 4000;
 
 /** The carrying notices shown as well as said (carry.js say()): what a sighted visitor would otherwise not know. */
 const SHOWN_CARRY = ['carryheld', 'carrysomeonehas', 'carrynothing', 'carryempty', 'carryspilt', 'carryheavy', 'carryhelping',
-    'carryhelpoff', 'carryputheavy', 'carrywaiting'];
+    'carryhelpoff', 'carryputheavy', 'carrywaiting', 'carryfarend'];
 
 /** How often the wrist panel is refreshed (s). */
 const WRIST_INTERVAL = 0.5;
@@ -3132,6 +3133,8 @@ const run = (p) => { // eslint-disable-line complexity
     };
     // Walking a helper to their end: when it was last asked (ms).
     let helpwalkat = 0;
+    // Whether "You are holding the far end" was said for this help.
+    let helpsaid = false;
     // A helper keeps to their end of the piece: walked there (the walk shows), or put there when far behind.
     const keepToEnd = () => {
         const taken = gripsTaken(myhelp);
@@ -3140,14 +3143,24 @@ const run = (p) => { // eslint-disable-line complexity
             return;
         }
         const spot = helperSpot(mine, taken.grips.world[taken.holder]);
-        const feet = controls.getPosition();
-        const off = Math.hypot(feet.x - spot.at[0], feet.z - spot.at[1]);
+        const [fx, fy, fz] = controls.getPosition();
+        const off = Math.hypot(fx - spot.at[0], fz - spot.at[1]);
         const t = Date.now();
-        if (off > 2.5) {
-            controls.teleport([spot.at[0], feet.y, spot.at[1]], null);
-        } else if (off > 0.15 && t - helpwalkat > 300) {
+        // Their own camera moves without their input: in a headset only by the comfort jump (a short fade).
+        const how = helperMove(off, !!xr.mode);
+        const facing = Math.atan2(-(spot.face[0] - spot.at[0]), -(spot.face[2] - spot.at[1])) * 180 / Math.PI;
+        if (how === 'jump' && xr.mode) {
+            fadeAround(() => controls.teleport([spot.at[0], fy, spot.at[1]], facing));
+        } else if (how === 'jump') {
+            controls.teleport([spot.at[0], fy, spot.at[1]], facing);
+        } else if (how === 'walk' && t - helpwalkat > 300) {
             helpwalkat = t;
-            controls.walkToGoal([spot.at[0], feet.y, spot.at[1]], {face: spot.face, nojump: true});
+            controls.walkToGoal([spot.at[0], fy, spot.at[1]], {face: spot.face, nojump: true});
+        }
+        // Said once, on every device, when they are first moved to their end.
+        if (how !== 'stay' && !helpsaid) {
+            helpsaid = true;
+            sayCarry('carryfarend');
         }
     };
     const helperFeet = (peerid) => (peerfeet.has(peerid) && !peerfeet.get(peerid).seated ? peerfeet.get(peerid).feet : null);
@@ -3188,6 +3201,7 @@ const run = (p) => { // eslint-disable-line complexity
     // This visitor's hands off the piece they helped with.
     const stopHelping = (say) => {
         myhelp = null;
+        helpsaid = false;
         if (p.live && typeof p.live.setHelping === 'function') {
             p.live.setHelping('');
         }

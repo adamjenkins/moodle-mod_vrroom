@@ -52,6 +52,7 @@ $string['carrybarturnright'] = 'Turn right';
 $string['carrybarup'] = 'Raise';
 $string['carrydropped'] = 'Dropped.';
 $string['carryempty'] = 'There is nothing in it to pour.';
+$string['carryfarend'] = 'You are holding the far end.';
 $string['carryheavy'] = 'Too heavy to lift alone: it takes {$a} people.';
 $string['carryheld'] = 'Someone else is holding that.';
 $string['carryhelping'] = 'You are helping to carry it.';

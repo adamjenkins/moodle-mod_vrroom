@@ -24,7 +24,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {needsOf, pickUp, helpersNear, heavyHold, stillHelping, helpDistance, HELP_REACH, gripsOf, assignGrips, helperSpot,
-    GRIP_INSET} from '../../runtime/builtin/amd/src/heavy.js';
+    GRIP_INSET, helperMove, HELPER_SLACK} from '../../runtime/builtin/amd/src/heavy.js';
 
 test('needsOf reads physics.needs 2 to 4, else 1', () => {
     assert.equal(needsOf({physics: {needs: 2}}), 2);
@@ -132,4 +132,18 @@ test('a helper stands at their end: within 0.3 m of the far grip, beyond it, fac
     // Beyond the end, not between the grips.
     assert.ok(Math.hypot(spot.at[0], spot.at[1]) > Math.hypot(far[0], far[2]));
     assert.deepEqual(spot.face, holderGrip);
+});
+
+test('a helper in a headset is only ever moved by the comfort jump, never a smooth walk', () => {
+    // Every distance: no walk in a headset.
+    [0, 0.1, 0.3, 0.6, 1, 2, 3, 10].forEach((off) => {
+        assert.notEqual(helperMove(off, true), 'walk', `${off} m in a headset`);
+    });
+    assert.equal(helperMove(HELPER_SLACK.xr - 0.01, true), 'stay', 'a little off: left where they are');
+    assert.equal(helperMove(HELPER_SLACK.xr + 0.01, true), 'jump');
+    // On a screen: a short walk there (the others see it), a jump only when far behind, still within 0.3 m when settled.
+    assert.equal(helperMove(0.1, false), 'stay');
+    assert.ok(HELPER_SLACK.screen <= 0.3);
+    assert.equal(helperMove(1, false), 'walk');
+    assert.equal(helperMove(3, false), 'jump');
 });
