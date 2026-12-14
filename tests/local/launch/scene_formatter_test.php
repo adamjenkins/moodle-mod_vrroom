@@ -113,6 +113,33 @@ final class scene_formatter_test extends \advanced_testcase {
     }
 
     /**
+     * A scene that names a pack room without its sky or lights (a script's or a hand-made document's bare reference)
+     * shows the room with the room's own sky and lights, not the viewer's default lights; a scene that sets its own
+     * sky or lights (even an empty list) keeps them unchanged.
+     */
+    public function test_bare_pack_reference_gets_the_rooms_sky_and_lights(): void {
+        $a = $this->setup_activity();
+        $def = \mod_vrroom\local\scene\environment_registry::get_pack_room('vrroom', 'home-kitchen', (int)$a->vrroom->id);
+        $this->assertNotEmpty($def['lights']);
+        $scene = fn(array $environment): array => ['schema' => 'vrroom-scene/1', 'id' => 'k', 'name' => 'Kitchen',
+            'environment' => $environment, 'spawn' => [['id' => 'sp-1', 'position' => [0, 0, 0], 'yaw' => 0]]];
+        $bare = ['type' => 'pack', 'pack' => 'vrroom', 'room' => 'home-kitchen'];
+
+        $env = scene_formatter::prepare_scene($scene($bare), $a->context)['environment'];
+        $this->assertSame($def['lights'], $env['lights']);
+        $this->assertSame($def['sky'], $env['sky']);
+
+        // Golden: a scene's own sky and lights are kept as stored, and so is a stored empty list (the viewer's defaults).
+        $own = $bare + ['sky' => '#123456', 'lights' => [['type' => 'ambient', 'intensity' => 0.3]]];
+        $env = scene_formatter::prepare_scene($scene($own), $a->context)['environment'];
+        $this->assertSame('#123456', $env['sky']);
+        $this->assertSame([['type' => 'ambient', 'intensity' => 0.3]], $env['lights']);
+        $env = scene_formatter::prepare_scene($scene($bare + ['lights' => []]), $a->context)['environment'];
+        $this->assertSame([], $env['lights']);
+        $this->assertSame($def['sky'], $env['sky']);
+    }
+
+    /**
      * A picture naming a slot of its room goes where the room has the slot now, fitted; one whose slot is
      * gone stays where it was stored; other items and pictures without a slot are untouched.
      */

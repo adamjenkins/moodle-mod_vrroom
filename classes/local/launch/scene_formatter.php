@@ -523,7 +523,7 @@ final class scene_formatter {
      * with a walk mesh also gets 'walk' (its URL), 'levels' (key, display name, y, optional start) and
      * 'links' (teleport pads: from, to, yaw) when it has any, and 'view' (position, look), 'ambient' (url,
      * gain), 'env' (image URL or colours), 'roleplay' (spots with display-text roles) and 'slides' (poles
-     * down to the floor below) when given.
+     * down to the floor below) when given. A block without its own 'sky' or 'lights' gets the room's.
      *
      * @param array $environment environment block of type 'pack'
      * @param int $vrroomid the activity showing the room: another activity's uploaded package counts as missing
@@ -547,6 +547,14 @@ final class scene_formatter {
             return $environment;
         }
         $environment['url'] = $def['url'];
+        // A scene that names the room without its sky or lights (a script's or a hand-made document's bare reference)
+        // gets the room's own: the viewer lights a room only from the scene's block, and its defaults are dim. A
+        // scene's own sky or lights, even an empty list, are kept as stored.
+        foreach (['sky', 'lights'] as $key) {
+            if (!array_key_exists($key, $environment) && array_key_exists($key, $def)) {
+                $environment[$key] = $def[$key];
+            }
+        }
         // The room's own current walkable area (a room that grew since the activity stored it).
         if (is_array($def['bounds'] ?? null)) {
             $environment['bounds'] = $def['bounds'];
