@@ -471,10 +471,11 @@ const GROUND_FOLLOW = 0.25;
 
 /**
  * Flying (setFlying()): how long the pose takes to blend in and out (s), the most the body leans into the flight
- * forwards (25 degrees) and back, how far it leans per m/s of forward flight, how far it banks into a sideways flight
- * (per m/s, and at most), and the time constant that smooths both (s).
+ * forwards (40 degrees; 25 until 2026-12-15, when flight at full speed read as standing in the air) and back, how far it
+ * leans per m/s of forward flight, how far it banks into a sideways flight (per m/s, and at most), and the time constant
+ * that smooths both (s).
  */
-export const FLY = Object.freeze({blend: 0.3, leanmax: 25 * Math.PI / 180, leanback: 8 * Math.PI / 180, leanper: 0.11,
+export const FLY = Object.freeze({blend: 0.3, leanmax: 40 * Math.PI / 180, leanback: 8 * Math.PI / 180, leanper: 0.11,
     bankper: 0.05, bankmax: 12 * Math.PI / 180, smooth: 0.25});
 
 /**
@@ -7703,6 +7704,16 @@ export const createAvatar = (THREE, appearance, options) => {
             }
             name = text;
             drawLabel();
+        },
+
+        /**
+         * Show or hide the name plate over the head (the mic dot and the name); the marks over it stay. Hidden for the
+         * own avatar in the follow view (selfview.js): one knows it is oneself.
+         *
+         * @param {boolean} value
+         */
+        setLabelShown(value) {
+            label.visible = !!value;
         },
 
         /**

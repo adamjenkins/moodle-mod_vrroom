@@ -425,9 +425,21 @@ final class scene_formatter {
             'invertx' => (bool)get_user_preferences('mod_vrroom_invertx', 0, $user),
             'inverty' => (bool)get_user_preferences('mod_vrroom_inverty', 0, $user),
             'locky' => (bool)get_user_preferences('mod_vrroom_locky', 0, $user),
-            'followview' => (bool)get_user_preferences('mod_vrroom_followview', 0, $user),
+            'followview' => self::follow(get_user_preferences('mod_vrroom_followview', 0, $user)),
             'movement' => self::pace((string)get_user_preferences('mod_vrroom_movement', 'walk', $user)),
         ];
+    }
+
+    /**
+     * A stored follow view choice as the viewer takes it: 0 off, 1 over the right shoulder, 2 over the left (0 for
+     * anything else).
+     *
+     * @param mixed $value The preference's value.
+     * @return int
+     */
+    public static function follow($value): int {
+        $value = (int)$value;
+        return in_array($value, [1, 2], true) ? $value : 0;
     }
 
     /**

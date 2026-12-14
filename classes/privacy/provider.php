@@ -255,11 +255,17 @@ class provider implements
         foreach (self::PREFERENCES as $name) {
             $value = get_user_preferences($name, null, $userid);
             if ($value !== null) {
+                if ($name === 'mod_vrroom_movement') {
+                    $shown = get_string('pace_' . scene_formatter::pace((string)$value), self::COMPONENT);
+                } else if ($name === 'mod_vrroom_followview') {
+                    $shown = get_string('followview_' . scene_formatter::follow($value), self::COMPONENT);
+                } else {
+                    $shown = transform::yesno((bool)$value);
+                }
                 writer::export_user_preference(
                     self::COMPONENT,
                     $name,
-                    $name === 'mod_vrroom_movement' ? get_string('pace_' . scene_formatter::pace((string)$value), self::COMPONENT)
-                        : transform::yesno((bool)$value),
+                    $shown,
                     get_string('privacy:metadata:preference:' . $name, self::COMPONENT)
                 );
             }

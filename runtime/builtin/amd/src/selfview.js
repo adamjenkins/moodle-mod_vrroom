@@ -35,7 +35,8 @@
  * where your avatar is ... not just when seated, but actually when walking around and running around and flying"):
  * turned on and off with T or its button, kept as the user's preference (mod_vrroom_followview), off by default and
  * never in a headset. Standing, walking, running or flying, the room is drawn from a step behind and a little above the
- * own avatar (FOLLOW), looking where the visitor looks; the avatar walks and runs with the visitor's moves, looks where
+ * own avatar, over its right shoulder (Shift+T: the left; FOLLOW), looking where the visitor looks; its name plate is
+ * hidden (one knows it is oneself); the avatar walks and runs with the visitor's moves, looks where
  * they look, holds what they hold, and wears the cape flying and goes ghostly through walls. The camera comes in
  * towards the head when a wall or furniture is in the way; flying through walls, the walls in the way fade instead.
  * With reduced motion it follows at once, with no easing. Seated with it on, See yourself turns on by itself.
@@ -69,12 +70,19 @@ const DANCER_LOOK = 1.0;
 /** @var {number} Default distance (m) from a standing dancer. */
 const DANCER_DISTANCE = 3;
 /**
- * @var {Object} The follow view, m and s: the camera back from the head along the look, rise above it, looking at a
- * point ahead of the head; least: nearest it comes in for a wall (nearer than hide it hides the own avatar, whose head
- * would fill the view); ease: how quickly it catches up (time constant, s; none with reduced motion); fade: how solid
- * a wall in the way is, flying through walls; pitch: most the look's tilt swings it up or down (radians).
+ * @var {Object} The follow view, m and s: the camera back from the head along the look (one step: MAVR round 2, 2.2 m
+ * made the avatar small and hid the middle of the view behind its head), side of it over a shoulder (so the avatar is
+ * off to one side and the middle of the view, where clicks most often go, is clear), rise above it, looking at a
+ * point ahead of the head as far out and lift higher; least: nearest it comes in for a wall (nearer than hide it hides
+ * the own avatar, whose head would fill the view); ease: how quickly it catches up (time constant, s; none with
+ * reduced motion); fade: how solid a wall in the way is, flying through walls; pitch: most the look's tilt swings it
+ * up or down (radians); clear: the share of the full step a side must leave free before the camera goes over the
+ * other shoulder or straight behind instead.
  */
-const FOLLOW = Object.freeze({back: 2.2, rise: 0.45, ahead: 3, least: 0.45, hide: 0.6, ease: 0.12, fade: 0.35, pitch: 0.9});
+const FOLLOW = Object.freeze({back: 1.3, side: 0.42, rise: 0.18, ahead: 6, lift: 0.25, least: 0.45, hide: 0.6, ease: 0.12,
+    fade: 0.35, pitch: 0.9, clear: 0.85});
+/** @var {number[]} The preference's values: off, over the right shoulder (the avatar left of the middle), the left. */
+const FOLLOW_CHOICES = Object.freeze([0, 1, 2]);
 /**
  * @var {Object} A click (or tap) in the follow view on something that is not floor makes the own avatar point at it:
  * within reach (m) of the visitor, a press that moved at most slop (px) and lasted at most ms; a face whose normal is
@@ -119,8 +127,11 @@ export const createSelfView = (THREE, env) => {
     let toldheld = null;
     // The own avatar is lent to a cut scene (cutscene.js), which places, poses and updates it.
     let lent = false;
-    // The follow view is chosen (the preference), and whether it draws the room now (standing, the avatar ready).
-    let follow = !!env.follow;
+    // The follow view is chosen (the preference: 0 off, 1 over the right shoulder, 2 over the left), over which shoulder
+    // (1 right, -1 left), and whether it draws the room now (standing, the avatar ready).
+    const chosen = FOLLOW_CHOICES.includes(Number(env.follow)) ? Number(env.follow) : (env.follow === true ? 1 : 0);
+    let follow = chosen > 0;
+    let shoulder = chosen === 2 ? -1 : 1;
     let following = false;
     // The follow camera's place now (eased towards where it should be), and when it was last placed (ms).
     let followat = null;
@@ -387,11 +398,21 @@ export const createSelfView = (THREE, env) => {
             return;
         }
         following = false;
+        if (avatar && typeof avatar.setLabelShown === 'function') {
+            avatar.setLabelShown(true);
+        }
         if (avatar && !on && !lent && !dance) {
             avatar.group.visible = false;
         }
         setButton();
     };
+
+    /**
+     * The preference's value now.
+     *
+     * @returns {number} 0, 1 or 2 (FOLLOW_CHOICES)
+     */
+    const choice = () => (!follow ? 0 : (shoulder < 0 ? 2 : 1));
 
     /**
      * Whether the follow view should draw the room now: chosen, standing (not seated, not lent to a cut scene, no dance
@@ -430,24 +451,31 @@ export const createSelfView = (THREE, env) => {
         // Yaw θ looks toward (−sin θ, −cos θ): the camera behind that, above the head, looking past it.
         const head = new THREE.Vector3(feet[0], feet[1] + STANDING_EYE, feet[2]);
         const ahead = new THREE.Vector3(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
-        const want = head.clone().addScaledVector(ahead, -FOLLOW.back);
-        want.y += FOLLOW.rise;
-        const way = want.clone().sub(head);
-        const length = way.length();
-        way.normalize();
-        raycaster.set(head, way);
-        raycaster.far = length + MARGIN;
-        const hits = raycaster.intersectObjects(env.obstacles(), true).filter((h) => !isIn(h.object, avatar.group));
+        // Over the chosen shoulder: the look's right (yaw θ: (cos θ, 0, −sin θ)) or its left. A wall on that side (a
+        // pillar beside the visitor) tries the other shoulder, then straight behind, before it brings the camera in.
+        const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
         const ghost = typeof env.movement === 'function' && env.movement() === 'noclip';
-        let reach = length;
-        if (ghost) {
-            fadeWalls(hits.filter((h) => h.distance <= length));
-        } else {
-            fadeWalls([]);
-            if (hits.length) {
-                reach = Math.max(FOLLOW.least, Math.min(length, hits[0].distance - MARGIN));
+        let best = null;
+        for (const side of ghost ? [shoulder] : [shoulder, -shoulder, 0]) {
+            const aside = right.clone().multiplyScalar(FOLLOW.side * side);
+            const want = head.clone().addScaledVector(ahead, -FOLLOW.back).add(aside);
+            want.y += FOLLOW.rise;
+            const way = want.clone().sub(head);
+            const length = way.length();
+            way.normalize();
+            raycaster.set(head, way);
+            raycaster.far = length + MARGIN;
+            const hits = raycaster.intersectObjects(env.obstacles(), true).filter((h) => !isIn(h.object, avatar.group));
+            const reach = ghost || !hits.length ? length : Math.max(FOLLOW.least, Math.min(length, hits[0].distance - MARGIN));
+            if (!best || reach > best.reach + 0.05) {
+                best = {aside, way, length, reach, hits};
+            }
+            if (reach >= length * FOLLOW.clear) {
+                break;
             }
         }
+        const {aside, way, length, reach} = best;
+        fadeWalls(ghost ? best.hits.filter((h) => h.distance <= length) : []);
         const target = head.clone().addScaledVector(way, reach);
         const reduced = typeof env.reduced === 'function' && !!env.reduced();
         const dt = followms ? Math.max(0, (nowms - followms) / 1000) : 0;
@@ -467,7 +495,9 @@ export const createSelfView = (THREE, env) => {
         view.aspect = env.camera.aspect;
         view.fov = env.camera.fov;
         view.updateProjectionMatrix();
-        view.lookAt(head.clone().addScaledVector(ahead, FOLLOW.ahead));
+        const towards = head.clone().addScaledVector(ahead, FOLLOW.ahead).add(aside);
+        towards.y += FOLLOW.lift;
+        view.lookAt(towards);
         view.updateMatrixWorld(true);
     };
 
@@ -480,7 +510,7 @@ export const createSelfView = (THREE, env) => {
         }
         follow = !follow;
         if (typeof env.saveFollow === 'function') {
-            env.saveFollow(follow);
+            env.saveFollow(choice());
         }
         if (!follow) {
             leaveFollow();
@@ -492,6 +522,26 @@ export const createSelfView = (THREE, env) => {
         }
         setButton();
         const text = env.strings && env.strings[follow ? 'followon' : 'followoff'];
+        if (env.announce && text) {
+            env.announce(text);
+        }
+    };
+
+    /** Over the other shoulder (Shift+T; for left-handers, or to see the other side): kept with the preference. */
+    const switchShoulder = () => {
+        if (env.isXr()) {
+            return;
+        }
+        shoulder = -shoulder;
+        follow = true;
+        if (typeof env.saveFollow === 'function') {
+            env.saveFollow(choice());
+        }
+        if (seated && !on) {
+            start();
+        }
+        setButton();
+        const text = env.strings && env.strings[shoulder < 0 ? 'followleft' : 'followright'];
         if (env.announce && text) {
             env.announce(text);
         }
@@ -510,7 +560,11 @@ export const createSelfView = (THREE, env) => {
             stop();
         } else if (e.code === 'KeyT' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat) {
             e.preventDefault();
-            toggleFollow();
+            if (e.shiftKey) {
+                switchShoulder();
+            } else {
+                toggleFollow();
+            }
         }
     };
     const onButton = () => (on ? stop() : start());
@@ -612,6 +666,9 @@ export const createSelfView = (THREE, env) => {
 
         /** The follow view's key and button: on or off. */
         toggleFollow: toggleFollow,
+
+        /** Shift+T: over the other shoulder. */
+        switchShoulder: switchShoulder,
 
         /**
          * Whether the follow view is chosen (it draws the room while standing).
@@ -742,6 +799,9 @@ export const createSelfView = (THREE, env) => {
                 placeFollow(stand, nowms);
                 if (!following) {
                     following = true;
+                    if (typeof avatar.setLabelShown === 'function') {
+                        avatar.setLabelShown(false);
+                    }
                     setButton();
                 }
                 return;

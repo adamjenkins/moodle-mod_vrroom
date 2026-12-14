@@ -73,8 +73,9 @@ const element = () => {
  */
 const make = (over = {}) => {
     const poses = [];
+    const names = [];
     const avatar = {group: new THREE.Group(), setGround: noop, sit: noop, stand: noop, update: noop, dispose: noop,
-        setPose: (pose) => poses.push(pose.h.slice())};
+        setPose: (pose) => poses.push(pose.h.slice()), setLabelShown: (shown) => names.push(shown), names: names};
     const saved = [];
     const said = [];
     const state = {feet: [0, 0, 0], yaw: 0, pitch: 0, seat: null, xr: false, movement: 'walk', reduced: false,
@@ -124,20 +125,21 @@ test('off by default; T turns it on, keeps the choice, says so, and the room is 
     await wait();
     f.view.update(1048);
     assert.equal(f.view.active(), true, 'on after T');
-    assert.deepEqual(f.saved, [true], 'kept as the preference');
+    assert.deepEqual(f.saved, [1], 'kept as the preference (1: over the right shoulder)');
     assert.deepEqual(f.said, ['follow on'], 'announced');
     assert.equal(f.env.followbutton.attributes['aria-pressed'], 'true');
     assert.ok(f.env.stage.classes.has('vrroom-selfview'), 'the crosshair hidden');
     f.view.toggleFollow();
     f.view.update(1064);
     assert.equal(f.view.active(), false, 'off again');
-    assert.deepEqual(f.saved, [true, false]);
+    assert.deepEqual(f.saved, [1, 0]);
     assert.equal(f.said[1], 'follow off');
     f.view.dispose();
 });
 
-test('a step behind and above the own avatar, which stands where the visitor stands and looks where they look', async() => {
-    const f = make({follow: true});
+test('a step behind, over the right shoulder and a little above the own avatar, which stands where the visitor stands and '
+    + 'looks where they look, its name plate hidden', async() => {
+    const f = make({follow: 1, selflook: {name: 'Me'}});
     f.state.feet = [2, 0, 3];
     f.state.yaw = Math.PI / 2;
     f.view.update(1000);
@@ -147,19 +149,48 @@ test('a step behind and above the own avatar, which stands where the visitor sta
     const head = f.poses[f.poses.length - 1];
     assert.deepEqual(head.slice(0, 3), [2, 1.6, 3], 'the avatar\'s head at the visitor\'s eyes');
     const camera = f.view.camera();
-    // Yaw π/2 looks towards -X: the camera behind, at +X, above the head.
-    assert.ok(Math.abs(camera.position.x - (2 + 2.2)) < 0.01, 'a step behind: ' + camera.position.x);
-    assert.ok(Math.abs(camera.position.z - 3) < 0.01, 'straight behind: ' + camera.position.z);
-    assert.ok(camera.position.y > 1.6 + 0.3 && camera.position.y < 1.6 + 0.6, 'a little above: ' + camera.position.y);
+    // Yaw π/2 looks towards -X, its right is -Z: the camera behind (+X), to the right (-Z), a little above the head.
+    assert.ok(Math.abs(camera.position.x - (2 + 1.3)) < 0.01, 'a step behind: ' + camera.position.x);
+    assert.ok(Math.abs(camera.position.z - (3 - 0.42)) < 0.01, 'over the right shoulder: ' + camera.position.z);
+    assert.ok(camera.position.y > 1.6 + 0.1 && camera.position.y < 1.6 + 0.3, 'a little above: ' + camera.position.y);
     const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
-    assert.ok(forward.x < -0.9, 'looking where the visitor looks: ' + forward.toArray());
+    assert.ok(forward.x < -0.95, 'looking where the visitor looks: ' + forward.toArray());
+    // The head on the screen: left of the middle, a little below it, the middle clear.
+    const onscreen = new THREE.Vector3(2, 1.6, 3).project(camera);
+    assert.ok(onscreen.x < -0.2 && onscreen.y < 0, 'the head left of and below the middle: ' + onscreen.toArray());
+    assert.deepEqual(f.avatar.names, [false], 'its name plate hidden');
     // Walking on: the avatar goes with the visitor.
     f.state.reduced = true;
     f.state.feet = [0, 0, 3];
     f.view.update(1032);
     assert.deepEqual(f.poses[f.poses.length - 1].slice(0, 3), [0, 1.6, 3]);
-    assert.ok(Math.abs(camera.position.x - 2.2) < 0.01, 'the camera with it: ' + camera.position.x);
+    assert.ok(Math.abs(camera.position.x - 1.3) < 0.01, 'the camera with it: ' + camera.position.x);
+    f.view.toggleFollow();
+    f.view.update(1048);
+    assert.deepEqual(f.avatar.names, [false, true], 'its name plate back when the follow view ends');
     f.view.dispose();
+});
+
+test('Shift+T: over the other shoulder, kept with the preference; 2 from the start is the left', async() => {
+    const f = make({follow: 1});
+    f.state.reduced = true;
+    f.view.update(1000);
+    await wait();
+    f.view.update(1016);
+    assert.ok(f.view.camera().position.x > 0.3, 'over the right shoulder: ' + f.view.camera().position.x);
+    f.env.canvas.listeners.keydown({code: 'KeyT', shiftKey: true, preventDefault: noop});
+    f.view.update(1032);
+    assert.ok(f.view.camera().position.x < -0.3, 'over the left: ' + f.view.camera().position.x);
+    assert.deepEqual(f.saved, [2]);
+    assert.equal(f.view.active(), true, 'still following');
+    f.view.dispose();
+    const g = make({follow: 2});
+    g.state.reduced = true;
+    g.view.update(1000);
+    await wait();
+    g.view.update(1016);
+    assert.ok(g.view.camera().position.x < -0.3, 'the left from the start: ' + g.view.camera().position.x);
+    g.view.dispose();
 });
 
 test('a wall in the way brings the camera in; flying through walls fades the wall instead', async() => {
@@ -178,7 +209,7 @@ test('a wall in the way brings the camera in; flying through walls fades the wal
     assert.equal(w.material, material, 'the wall as it is');
     f.state.movement = 'noclip';
     f.view.update(1032);
-    assert.ok(Math.abs(camera.position.distanceTo(head) - Math.hypot(2.2, 0.45)) < 0.01, 'a full step out, through it');
+    assert.ok(Math.abs(camera.position.distanceTo(head) - Math.hypot(1.3, 0.42, 0.18)) < 0.01, 'a full step out, through it');
     assert.notEqual(w.material, material, 'the wall faded');
     assert.ok(w.material.transparent && w.material.opacity < 0.5, 'see-through: ' + w.material.opacity);
     f.state.movement = 'walk';
@@ -189,6 +220,25 @@ test('a wall in the way brings the camera in; flying through walls fades the wal
     f.view.toggleFollow();
     f.view.update(1080);
     assert.equal(w.material, material, 'turned off: the wall back');
+    f.view.dispose();
+});
+
+test('a pillar over the chosen shoulder: the camera goes over the other one, a full step out, the avatar shown', async() => {
+    const f = make({follow: 1});
+    // Looking along -Z (yaw 0) the right is +X: a pillar there, between the head and the right-shoulder camera.
+    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.3, 3, 0.3), new THREE.MeshBasicMaterial());
+    pillar.position.set(0.32, 1.5, 0.9);
+    pillar.updateMatrixWorld(true);
+    f.state.obstacles = [pillar];
+    f.state.reduced = true;
+    f.view.update(1000);
+    await wait();
+    f.view.update(1016);
+    const camera = f.view.camera();
+    const head = new THREE.Vector3(0, 1.6, 0);
+    assert.ok(camera.position.x < 0, 'not over the blocked right shoulder: ' + camera.position.toArray());
+    assert.ok(camera.position.distanceTo(head) > 1.2, 'a full step out: ' + camera.position.distanceTo(head));
+    assert.equal(f.avatar.group.visible, true, 'the avatar shown');
     f.view.dispose();
 });
 
@@ -205,7 +255,7 @@ test('reduced motion follows at once; otherwise the camera eases after the visit
         f.view.dispose();
         return z;
     };
-    const target = -1 + 2.2;
+    const target = -1 + 1.3;
     assert.ok(Math.abs(await run(true) - target) < 1e-6, 'reduced: at once');
     assert.ok(Math.abs(await run(false) - target) > 0.3, 'eased: still catching up');
 });

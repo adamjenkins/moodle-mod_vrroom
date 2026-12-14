@@ -2377,16 +2377,18 @@ const run = (p) => { // eslint-disable-line complexity
     // follow view (T, its button; the preference mod_vrroom_followview): a step behind one's own avatar standing,
     // walking, running and flying.
     const selfstrings = {};
-    getStrings(['selfviewon', 'selfviewoff', 'followviewon', 'followviewoff'].map((key) => ({key: key,
-        component: 'vrroomruntime_builtin'})))
-        .then(([on, off, followon, followoff]) => Object.assign(selfstrings, {on: on, off: off, followon: followon,
-            followoff: followoff})).catch((e) => Log.debug(e));
+    getStrings(['selfviewon', 'selfviewoff', 'followviewon', 'followviewoff', 'followviewleft', 'followviewright']
+        .map((key) => ({key: key, component: 'vrroomruntime_builtin'})))
+        .then(([on, off, followon, followoff, followleft, followright]) => Object.assign(selfstrings, {on: on, off: off,
+            followon: followon, followoff: followoff, followleft: followleft, followright: followright}))
+        .catch((e) => Log.debug(e));
     const selfview = createSelfView(THREE, {
         camera: camera, canvas: canvas, scene: scene3, stage: stage,
         button: root.querySelector('[data-action="vrroom-see-yourself"]'),
         followbutton: root.querySelector('[data-action="vrroom-follow-toggle"]'),
-        follow: !!(config.look && config.look.followview),
-        saveFollow: (on) => Promise.resolve(setUserPreference('mod_vrroom_followview', on ? 1 : 0))
+        // 0 off, 1 over the right shoulder, 2 over the left.
+        follow: Number(config.look && config.look.followview) || 0,
+        saveFollow: (value) => Promise.resolve(setUserPreference('mod_vrroom_followview', value))
             .catch((error) => Log.debug(error)),
         reduced: () => reducedMotion(),
         seatOf: () => seats.seatOf(seats.current()),
