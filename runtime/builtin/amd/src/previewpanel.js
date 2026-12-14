@@ -218,6 +218,10 @@ const build = (root, session, hooks, words) => {
                 shell.append(panel);
             }
         }
+        if (full !== panel.classList.contains('vrroom-preview-docked')) {
+            // Docked or back below the room: from its heading, not wherever the panel had scrolled to.
+            panel.scrollTop = 0;
+        }
         panel.classList.toggle('vrroom-preview-docked', full);
     };
     dock();

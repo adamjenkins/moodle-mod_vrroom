@@ -358,7 +358,7 @@ export const taskRows = (objectives) => (Array.isArray(objectives) ? objectives 
  */
 export const meterRows = (meters) => (Array.isArray(meters) ? meters : []).filter(isObject)
     .map((m) => ({id: String(m.id), name: String(m.name || m.id), min: Number(m.min) || 0,
-        max: Number.isFinite(Number(m.max)) ? Number(m.max) : 100, value: Math.round((Number(m.value) || 0) * 100) / 100}));
+        max: Number.isFinite(Number(m.max)) ? Number(m.max) : 100, value: Math.round((Number(m.value) || 0) * 10) / 10}));
 
 /**
  * Everything the panel shows now, from a preview session.

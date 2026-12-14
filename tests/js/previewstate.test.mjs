@@ -59,7 +59,7 @@ try {
 const {createSession} = await import('../../runtime/builtin/amd/src/session.js');
 const {holds} = await import('../../runtime/builtin/amd/src/conditions.js');
 const {PREVIEW_VERB} = await import('../../runtime/builtin/amd/src/graph.js');
-const {ruleRows, clockRows, nextJump, namesOf, describe, snapshot, createPreviewControls, createPreviewClock, fmt,
+const {ruleRows, clockRows, nextJump, meterRows, namesOf, describe, snapshot, createPreviewControls, createPreviewClock, fmt,
     JUMP_PAST} = await import('../../runtime/builtin/amd/src/previewstate.js');
 
 const AIRPORT = JSON.parse(readFileSync(new URL('../fixtures/story/showcase-cm1146.json', import.meta.url), 'utf8'));
@@ -175,6 +175,11 @@ test('a role-play place and a course activity by name, when the view and the ser
     // An id neither knows is shown as it is.
     assert.equal(describe({any: [{cleared: 'roleplay:gate:a'}, {activity: 7}]}, names, WORDS),
         'any of (let through at roleplay:gate:a; activity 7 done)');
+});
+
+test('a meter that runs down is shown to a tenth', () => {
+    assert.deepEqual(meterRows([{id: 'fire', name: 'The fire', value: 57.7234, max: 100}]),
+        [{id: 'fire', name: 'The fire', min: 0, max: 100, value: 57.7}]);
 });
 
 test('the snapshot passes the places and the activity names of the launch config on', () => {
