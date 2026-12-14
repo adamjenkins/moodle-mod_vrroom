@@ -274,7 +274,7 @@ const nearestOf = (v, to) => {
  * @param {Object} put THREE.Vector3, the surface point it is put down on
  * @returns {Object|null} {p: THREE.Vector3, q: THREE.Quaternion, against: index into others}, or null (nothing near)
  */
-export const placeAgainst = (THREE, mover, others, put) => { // eslint-disable-line complexity
+export const placeAgainst = (THREE, mover, others, put) => {
     for (let i = 0; i < others.length; i++) {
         const n = others[i];
         const frame = yawFrame(THREE, n.q);

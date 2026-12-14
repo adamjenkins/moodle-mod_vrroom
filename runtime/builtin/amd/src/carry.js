@@ -415,6 +415,39 @@ export const createCarry = (THREE, o) => {
     };
 
     /**
+     * The second thing held falls where it is.
+     */
+    const dropOther = () => {
+        const key2 = other.key;
+        other = null;
+        o.sync.release(key2, {velocity: [0, 0, 0]});
+        letGoOf(key2);
+    };
+
+    /**
+     * Free a hand for a new thing: a hand already holding the second thing lets it fall; with another (Shift) or the
+     * other headset hand, what is held becomes the second (any second before it falls); else what is held is dropped.
+     *
+     * @param {Object|null} hand The hand taking (null: the view).
+     * @param {boolean} another Keep what is held and take this one too.
+     */
+    const makeRoom = (hand, another) => {
+        if (other && hand && other.hand === hand) {
+            dropOther();
+        }
+        if (held && (another || (hand && held.hand && held.hand !== hand))) {
+            // Two at once: what was held becomes the second (its hand keeps it; in front of the view it moves aside).
+            if (other) {
+                dropOther();
+            }
+            other = held;
+            held = null;
+        } else if (held) {
+            api.drop();
+        }
+    };
+
+    /**
      * Pick a thing up.
      *
      * @param {string} key
@@ -428,26 +461,7 @@ export const createCarry = (THREE, o) => {
         if (!key || (held && held.key === key) || (other && other.key === key)) {
             return !!key;
         }
-        // A hand already holding the second thing lets it fall first.
-        if (other && hand && other.hand === hand) {
-            const key2 = other.key;
-            other = null;
-            o.sync.release(key2, {velocity: [0, 0, 0]});
-            letGoOf(key2);
-        }
-        if (held && (another || (hand && held.hand && held.hand !== hand))) {
-            // Two at once: what was held becomes the second (its hand keeps it; in front of the view it moves aside).
-            if (other) {
-                const key2 = other.key;
-                other = null;
-                o.sync.release(key2, {velocity: [0, 0, 0]});
-                letGoOf(key2);
-            }
-            other = held;
-            held = null;
-        } else if (held) {
-            api.drop();
-        }
+        makeRoom(hand, another);
         if (typeof o.onTake === 'function' && o.onTake(key) === false) {
             return false;
         }
