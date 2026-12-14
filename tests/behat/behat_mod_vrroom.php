@@ -58,6 +58,34 @@ class behat_mod_vrroom extends behat_base {
             throw new SkippedException('Another run mode can host live rooms here: ' . implode(', ', $others) . '.');
         }
     }
+
+    /**
+     * Give a VR room activity's first room a clock time and a rule that turns the weather when it comes
+     * (DESIGN-weather-moods stage 4), saved through the room editor's own save as the admin, as a teacher's edit is.
+     *
+     * @Given /^the VR room "([^"]*)" turns the weather to "([a-z]+)" at the clock time "([a-z][a-z0-9_]*)" after (\d+) minutes?$/
+     * @param string $name activity name
+     * @param string $weather clear, rain, snow or autumn
+     * @param string $time the clock time's name (also the rule's id)
+     * @param int $minutes when it comes, in minutes into the room
+     */
+    public function the_vrroom_turns_the_weather(string $name, string $weather, string $time, int $minutes): void {
+        global $DB;
+        $cm = $this->get_cm_by_activity_name('vrroom', $name);
+        $context = \context_module::instance($cm->id);
+        \core\session\manager::set_user(get_admin());
+        $vrroom = $DB->get_record('vrroom', ['id' => $cm->instance], '*', MUST_EXIST);
+        $loaded = \mod_vrroom\local\editor\editor_manager::load($cm, $context, $vrroom);
+        $document = json_decode($loaded['documentjson'], true, 512, JSON_THROW_ON_ERROR);
+        $document['scenes'][0]['clock'] = ['times' => [$time => $minutes]];
+        $document['graph']['rules'] = array_merge($document['graph']['rules'] ?? [], [[
+            'id' => $time,
+            'on' => ['on' => 'time_reached', 'time' => $time],
+            'actions' => [['do' => 'weather', 'to' => $weather, 'fade' => 0]],
+        ]]);
+        \mod_vrroom\local\editor\editor_manager::save($cm, $context, $vrroom, json_encode($document));
+    }
+
     /** @var string CSS selector of a started room. */
     private const READY_SELECTOR = '[data-region="vrroom-root"][data-vrroom-ready]';
 
