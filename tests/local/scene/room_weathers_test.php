@@ -49,7 +49,7 @@ final class room_weathers_test extends \advanced_testcase {
                 'tint' => ['land' => '#5f7a45'],
                 'particles' => ['area' => ['center' => [0, 8, 0], 'size' => [40, 16, 40]], 'follow' => true,
                     'keepout' => [['min' => [-2, 0, -2], 'max' => [2, 3, 2]]]]],
-            ['name' => 'snow', 'sky' => '#a9b4c0', 'tint' => ['land' => ['color' => '#eef2f5', 'mix' => 1],
+            ['name' => 'snow', 'sky' => '#a9b4c0', 'light' => '#e8f0ff', 'tint' => ['land' => ['color' => '#eef2f5', 'mix' => 1],
                 'pine-green' => '#5e7a6a']],
             ['name' => 'autumn', 'particles' => ['area' => ['center' => [0, 6, 0], 'size' => [30, 12, 30]]]],
         ];
@@ -89,7 +89,7 @@ final class room_weathers_test extends \advanced_testcase {
         $this->assertSame(['area' => ['center' => [0.0, 8.0, 0.0], 'size' => [40.0, 16.0, 40.0]], 'follow' => true,
             'keepout' => [['min' => [-2.0, 0.0, -2.0], 'max' => [2.0, 3.0, 2.0]]]], $def['weathers'][0]['particles']);
         // A wash keeps its mix as a number; a colour stays a colour (a multiply).
-        $this->assertSame(['name' => 'snow', 'sky' => '#a9b4c0', 'tint' => ['land' => ['color' => '#eef2f5', 'mix' => 1.0],
+        $this->assertSame(['name' => 'snow', 'sky' => '#a9b4c0', 'light' => '#e8f0ff', 'tint' => ['land' => ['color' => '#eef2f5', 'mix' => 1.0],
             'pine-green' => '#5e7a6a']], $def['weathers'][1]);
         $this->assertFalse($def['weathers'][2]['particles']['follow']);
     }
@@ -142,6 +142,7 @@ final class room_weathers_test extends \advanced_testcase {
                 'glow' => 1]]]], 'weathers[0].tint must map'],
             'wash without a colour' => [[['name' => 'snow', 'tint' => ['land' => ['mix' => 0.5]]]], 'weathers[0].tint must map'],
             'sky not a colour' => [[['name' => 'snow', 'sky' => 'grey']], 'weathers[0].sky must be a #rrggbb colour'],
+            'light not a colour' => [[['name' => 'snow', 'light' => '#fff']], 'weathers[0].light must be a #rrggbb colour'],
             'flat box' => [[['name' => 'rain', 'particles' => ['area' => ['center' => [0, 5, 0], 'size' => [20, 0, 20]]]]],
                 'weathers[0].particles must be'],
             'huge box' => [[['name' => 'rain', 'particles' => ['area' => ['center' => [0, 5, 0], 'size' => [500, 10, 20]]]]],

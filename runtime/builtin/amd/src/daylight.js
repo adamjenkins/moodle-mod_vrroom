@@ -121,7 +121,7 @@ export const moodsOf = (environment) => {
  *
  * @param {Object} environment The scene's environment (a pack room's: weathers).
  * @param {string} name The activity's weather (config.weather): rain, snow, autumn or '' (clear).
- * @returns {Object|null} {name, sky: [r, g, b]|null, fog: {color, near, far}|null, tint: {material: [r, g, b]} (multiplied),
+ * @returns {Object|null} {name, sky: [r, g, b]|null, light: [r, g, b]|null, fog: {color, near, far}|null, tint: {material: [r, g, b]} (multiplied),
  *     wash: {material: {color: [r, g, b], mix}} (the material's colour blended toward color), dim,
  *     particles: {area, follow, keepout}|null}
  */
@@ -138,6 +138,7 @@ export const weatherOf = (environment, name) => {
     return {
         name: w.name,
         sky: typeof w.sky === 'string' ? rgb(w.sky) : null,
+        light: typeof w.light === 'string' ? rgb(w.light) : null,
         fog: w.fog ? {color: rgb(w.fog.color), near: Number(w.fog.near), far: Number(w.fog.far)} : null,
         tint: Object.fromEntries(tints.filter(([, colour]) => typeof colour === 'string')
             .map(([material, colour]) => [material, rgb(colour)])),
@@ -154,7 +155,8 @@ export const weatherOf = (environment, name) => {
 
 /**
  * A look with a weather laid over it: the weather's sky and fog instead of the mood's, its tint over the mood's, the
- * lights dimmed. (Its washes are not part of a look: createDaylight sets them once.)
+ * lights dimmed and, when it has a light colour, lit in that colour (a sun's and an ambient light's colour, a hemisphere
+ * light's sky colour; its ground colour stays). (Its washes are not part of a look: createDaylight sets them once.)
  *
  * @param {Object} look A look (moodsOf(), blendLooks()).
  * @param {Object|null} weather weatherOf()
@@ -165,7 +167,8 @@ export const withWeather = (look, weather) => {
         return look;
     }
     return Object.assign({}, look, {
-        lights: look.lights.map((l) => Object.assign({}, l, {intensity: l.intensity * weather.dim})),
+        lights: look.lights.map((l) => Object.assign({}, l, {intensity: l.intensity * weather.dim},
+            weather.light ? {color: weather.light, skycolor: weather.light} : {})),
         sky: weather.sky || look.sky,
         fog: weather.fog || look.fog,
         tint: Object.assign({}, look.tint, weather.tint),

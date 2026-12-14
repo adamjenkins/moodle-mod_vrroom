@@ -40,7 +40,7 @@ const ENV = {
     weathers: [
         {name: 'rain', fog: {color: '#9aa4ac', near: 25, far: 220}, dim: 0.7, tint: {land: '#5f7a45'},
             particles: {area: AREA, follow: true, keepout: [{min: [-2, 0, -2], max: [2, 3, 2]}]}},
-        {name: 'snow', sky: '#a9b4c0', tint: {land: {color: '#ffffff', mix: 0.8}, roof: '#dddddd'}, particles: {area: AREA}},
+        {name: 'snow', sky: '#a9b4c0', light: '#e8f0ff', tint: {land: {color: '#ffffff', mix: 0.8}, roof: '#dddddd'}, particles: {area: AREA}},
         {name: 'autumn'},
     ],
 };
@@ -173,6 +173,30 @@ test('a washed material blends toward the colour after its texture and vertex co
     addWash(THREE, hooked, {color: [1, 1, 1], mix: 0.5});
     hooked.onBeforeCompile({uniforms: {}, fragmentShader: '#include <color_fragment>'}, null);
     assert.equal(called, 1);
+});
+
+test('a weather light colours the sun, the ambient light and a hemisphere light sky, and only with a light', () => {
+    const env = Object.assign({}, ENV, {lights: [{type: 'ambient', intensity: 0.8}, {type: 'directional', intensity: 1},
+        {type: 'hemisphere', intensity: 0.5, skycolor: '#ffeecc', groundcolor: '#443322'}],
+    moods: [{name: 'day', lights: [{type: 'ambient', color: '#ffd8a0'}, {type: 'directional', color: '#ffc080'}]}]});
+    const look = moodsOf(env).list[0].look;
+    const snow = weatherOf(env, 'snow');
+    const cold = withWeather(look, snow);
+    assert.deepEqual(cold.lights.map((l) => l.color), [snow.light, snow.light, snow.light]);
+    assert.deepEqual(cold.lights[2].skycolor, snow.light);
+    assert.deepEqual(cold.lights[2].groundcolor, look.lights[2].groundcolor, 'the ground colour stays');
+    const wet = withWeather(look, weatherOf(env, 'rain'));
+    assert.deepEqual(wet.lights.map((l) => l.color), look.lights.map((l) => l.color), 'no light: the mood colours stay');
+    assert.deepEqual(look.lights[0].color, [1, 0xd8 / 255, 0xa0 / 255], 'the look itself is not changed');
+    // Drawn: the scene's lights take the colour.
+    const group = new THREE.Group();
+    group.add(new THREE.AmbientLight(0xffffff, 0.8), new THREE.DirectionalLight(0xffffff, 1),
+        new THREE.HemisphereLight(0xffffff, 0x000000, 0.5));
+    const daylight = createDaylight(THREE, {environment: env, group: group, scene: new THREE.Scene(),
+        background: new THREE.Color(), daylight: {}, weather: snow});
+    daylight.update();
+    assert.equal(group.children[1].color.getHexString(THREE.SRGBColorSpace), 'e8f0ff');
+    assert.equal(group.children[2].color.getHexString(THREE.SRGBColorSpace), 'e8f0ff');
 });
 
 test('snow falls far slower than rain, in flakes you can see', () => {

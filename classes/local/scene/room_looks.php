@@ -143,7 +143,8 @@ final class room_looks {
     }
 
     /**
-     * Check a room's weathers: [{name, sky?, fog?, tint?, dim?, particles?: {area: {center, size}}}]. A weather's tint
+     * Check a room's weathers: [{name, sky?, light?, fog?, tint?, dim?, particles?: {area: {center, size}}}]. light is the
+     * colour of the room's lights (sun and ambient) in that weather. A weather's tint
      * value is a colour (multiplied, as a mood's) or {color, mix} (the material's colour blended toward color by mix).
      *
      * @param array $room manifest room
@@ -174,8 +175,10 @@ final class room_looks {
             if (array_key_exists('fog', $weather) && !self::is_fog($weather['fog'])) {
                 $errors[] = "{$where}.fog must be {color, near, far} with 0 <= near < far <= " . self::MAX_DISTANCE;
             }
-            if (array_key_exists('sky', $weather) && !self::is_colour($weather['sky'])) {
-                $errors[] = "{$where}.sky must be a #rrggbb colour";
+            foreach (['sky', 'light'] as $key) {
+                if (array_key_exists($key, $weather) && !self::is_colour($weather[$key])) {
+                    $errors[] = "{$where}.{$key} must be a #rrggbb colour";
+                }
             }
             if (array_key_exists('tint', $weather) && !self::is_tint($weather['tint'], true)) {
                 $errors[] = "{$where}.tint must map at most " . self::MAX_ITEMS . ' material names to #rrggbb colours or '
@@ -413,8 +416,10 @@ final class room_looks {
         $weathers = [];
         foreach ($raw['weathers'] ?? [] as $weather) {
             $out = ['name' => (string)$weather['name']];
-            if (isset($weather['sky'])) {
-                $out['sky'] = (string)$weather['sky'];
+            foreach (['sky', 'light'] as $key) {
+                if (isset($weather[$key])) {
+                    $out[$key] = (string)$weather[$key];
+                }
             }
             if (isset($weather['tint'])) {
                 $out['tint'] = array_map(fn($c) => is_array($c) ? ['color' => (string)$c['color'], 'mix' => (float)$c['mix']]
