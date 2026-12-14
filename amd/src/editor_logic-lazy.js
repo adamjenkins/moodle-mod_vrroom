@@ -34,6 +34,7 @@ import {eventId} from 'vrroomruntime_builtin/exhibit';
 import Templates from 'core/templates';
 import {getStrings} from 'core/str';
 import {carryablesOf, lookablesOf} from 'mod_vrroom/editor_mechanics-lazy';
+import {itemOptions} from 'mod_vrroom/editor_items-lazy';
 import {validate} from 'vrroomruntime_builtin/graph';
 
 /** Objective types, in menu order. */
@@ -41,21 +42,41 @@ const TYPES = ['visit_zone', 'interact', 'answer_question', 'collect', 'sequence
 
 /** Rule triggers, in menu order. */
 const TRIGGERS = ['start', 'event', 'objective_completed', 'objective_unlocked', 'all_required_completed', 'meter',
-    'carried_into'];
+    'carried_into', 'showed_item'];
 
 /** Rule actions, in menu order. */
 const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add', 'meter_set',
-    'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound', 'end_attempt'];
+    'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound', 'end_attempt', 'give', 'take'];
 
 /** The actions of a room's mechanics, edited with fields (mechanicsFields()) rather than one target. */
 const FIELD_ACTIONS = ['meter_add', 'meter_set', 'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say',
-    'sound'];
+    'sound', 'give', 'take'];
 
 /** Strings of the mechanics' fields. */
 const FIELD_STRINGS = ['logicmeter', 'logicthreshold', 'logicthing', 'logicinto', 'logicmininterval', 'logicbuttonlabel',
     'logicamount', 'logicvalue', 'logicrate', 'logicreason', 'logiccarried', 'logicobject', 'logicfixedsize', 'logicsize',
     'logiccolor', 'logicperson', 'logicnotice', 'logictext', 'logicmedia', 'logicloop', 'logicanywhere',
-    'mechanicscollectroom'];
+    'mechanicscollectroom', 'logicitem'];
+
+// Things students carry and show (DESIGN-carry-and-show §5) -------------------------------------------------------
+// "Give an item" and "Take an item back" are actions with one field, the item (give/take {item}); "an item is shown"
+// is a trigger of the menu that is stored as the event {on: event, verb: showed, type: item, id?} (no id: any item).
+
+/**
+ * Whether a trigger is "an item is shown".
+ *
+ * @param {Object} on The rule's trigger.
+ * @returns {boolean}
+ */
+const isShowedItem = (on) => isObject(on) && on.on === 'event' && on.verb === 'showed' && on.type === 'item';
+
+/**
+ * The trigger's kind as the menu names it: "an item is shown" for the event it is stored as.
+ *
+ * @param {Object} on The rule's trigger.
+ * @returns {string}
+ */
+const triggerKind = (on) => (isShowedItem(on) ? 'showed_item' : String((isObject(on) && on.on) || ''));
 
 /** Verbs an event trigger can name (the derived completed/passed/failed are never evaluated). */
 const EVENT_VERBS = ['entered', 'exited', 'interacted', 'answered', 'requested', 'initialized', 'terminated', 'launched'];
@@ -390,6 +411,8 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
     const peopleOptionsOf = (scene) => peopleOf(scene).filter(isObject)
         .map((c) => ({value: String(c.id), label: String(c.name || c.id)}));
     const thingsOf = (scene) => carryablesOf(scene).map((t) => ({value: t.value, label: t.label}));
+    // The items a room declares (carry and show): give, take and "an item is shown" choose one.
+    const itemsOfScene = (scene) => itemOptions(scene);
 
     /**
      * One field of a trigger, action or task (mod_vrroom/editor_logic_field).
@@ -491,6 +514,13 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
             case 'sound':
                 return [f('media', str.logicmedia, {select: groups(doc, mediaOf, v('media') || null, false)}),
                     f('loop', str.logicloop, {checkbox: node.loop === true})];
+            // Carry and show: the item given or taken back, or the item shown (none chosen: any item).
+            case 'give':
+            case 'take':
+                return [f('item', str.logicitem, {select: groups(doc, itemsOfScene, v('item') || null, true)})];
+            case 'showed_item':
+                return [f('id', str.logicitem, {select: [{label: '', options: [{value: '', label: str.logicanything,
+                    selected: !v('id')}]}].concat(groups(doc, itemsOfScene, v('id') || null, false))})];
         }
         return [];
     };
@@ -716,7 +746,7 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
 
     const ruleContext = (doc, rule, index, count) => { // eslint-disable-line complexity
         const on = isObject(rule.on) ? rule.on : {};
-        const kind = String(on.on || '');
+        const kind = triggerKind(on);
         const ctx = {
             uid: uid,
             index: index,
@@ -727,7 +757,7 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
             triggeroptions: TRIGGERS.map((t) => ({value: t, label: str[`logictrigger_${t}`], selected: t === kind})),
             isevent: kind === 'event',
             isobjectivetrigger: kind === 'objective_completed' || kind === 'objective_unlocked',
-            triggerfields: kind === 'meter' || kind === 'carried_into'
+            triggerfields: kind === 'meter' || kind === 'carried_into' || kind === 'showed_item'
                 ? mechanicsFields(doc, 'trigger', `vrroom-logic-${uid}-r${index}`, kind, on) : [],
             actions: list(rule.actions).map((a, i) => actionContext(doc, a, i, index)),
         };
@@ -1092,6 +1122,13 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                         rule.on.object = firstOf(draft, thingsOf);
                         rule.on.zone = firstOf(draft, zonesOf);
                         rule.once = false;
+                    } else if (value === 'showed_item') {
+                        // Carry and show: stored as the event it is; the first item of the rooms, if any.
+                        rule.on = {on: 'event', verb: 'showed', type: 'item'};
+                        const item = firstOf(draft, itemsOfScene);
+                        if (item) {
+                            rule.on.id = item;
+                        }
                     }
                     break;
                 case 'triggerobjective':
@@ -1189,6 +1226,10 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                 return {text: ''};
             case 'sound':
                 return {media: firstOf(doc, mediaOf), loop: false};
+            case 'give':
+            case 'take':
+                // Carry and show: the first item of the rooms (none: the problems list says so).
+                return {item: firstOf(doc, itemsOfScene)};
         }
         return {};
     };

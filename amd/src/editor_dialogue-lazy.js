@@ -58,8 +58,19 @@ export const normalise = (dialogue, first = '') => {
             lines[id].gesture = String(line.gesture);
         }
         if (Array.isArray(line.replies) && line.replies.length) {
-            lines[id].replies = line.replies.map((r) => (r.end !== undefined ? {text: String(r.text || ''), end: String(r.end)}
-                : {text: String(r.text || ''), next: String(r.next || '')}));
+            lines[id].replies = line.replies.map((r) => {
+                const reply = r.end !== undefined ? {text: String(r.text || ''), end: String(r.end)}
+                    : {text: String(r.text || ''), next: String(r.next || '')};
+                // Carry and show: a reply offered by condition (when) or showing an item (show) keeps both, so
+                // saving the conversation here never drops them (DESIGN-carry-and-show §2; agreed with VRRoom).
+                if (r.when !== undefined && r.when !== null) {
+                    reply.when = JSON.parse(JSON.stringify(r.when));
+                }
+                if (typeof r.show === 'string' && r.show !== '') {
+                    reply.show = r.show;
+                }
+                return reply;
+            });
         }
     });
     const list = dialogue && Array.isArray(dialogue.start) && dialogue.start.length ? dialogue.start : null;

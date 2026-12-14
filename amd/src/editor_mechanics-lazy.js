@@ -15,7 +15,7 @@
 
 /**
  * The room editor's Mechanics panel, at the top of the Tasks tab (room mechanics, step 4): ready-made mechanics a
- * teacher adds in one go, and the activity's meters.
+ * teacher adds in one go, the activity's meters, and the room's things students carry and show (editor_items).
  *
  * Presets: "Keep it going" (a meter that runs down, fed by carrying a thing into a zone, an object that grows and
  * glows with it, a warning when it is low, and, if wanted, the attempt failing when it runs out), "Collect into a
@@ -37,6 +37,7 @@
 import Notification from 'core/notification';
 import {getStrings} from 'core/str';
 import {carryable, piecesOf} from 'vrroomruntime_builtin/listcarry';
+import {init as initItems} from 'mod_vrroom/editor_items-lazy';
 
 /** @var {number} Most meters in a graph (graph.js MAX_METERS). */
 export const MAX_METERS = 8;
@@ -367,6 +368,12 @@ export const init = (container, model, hooks = {}) => {
     let ready = false;
     let destroyed = false;
     const uid = `vrroom-mech-${Math.random().toString(36).slice(2, 8)}`;
+    // Things students carry and show (DESIGN-carry-and-show §5): the room's Items list, its own module in its own
+    // section of this panel, kept across this panel's redraws (it draws itself).
+    const itemsbox = document.createElement('section');
+    itemsbox.className = 'vrroom-editor-items mt-3';
+    itemsbox.dataset.region = 'vrroom-editor-items';
+    const items = initItems(itemsbox, model, {announce: hooks.announce});
 
     const doc = () => model.getDocument();
     const graphOf = (d) => (isObject(d.graph) ? d.graph : {});
@@ -673,7 +680,8 @@ export const init = (container, model, hooks = {}) => {
         }
         // A form being filled in is kept: the panel is drawn again only for changes from elsewhere.
         const active = document.activeElement;
-        if (!force && active && container.contains(active) && active.closest('[data-preset]')) {
+        if (!force && active && container.contains(active)
+                && (active.closest('[data-preset]') || itemsbox.contains(active))) {
             return;
         }
         const d = doc();
@@ -701,7 +709,7 @@ export const init = (container, model, hooks = {}) => {
         meterlist.setAttribute('aria-labelledby', meterheading.id);
         meters.forEach((m, i) => meterlist.append(meterCard(m, i, graph)));
         container.append(meterheading, meters.length ? meterlist : el('p', 'text-body-secondary', str.mechanicsnometers),
-            presets);
+            presets, itemsbox);
     };
 
     const unsubscribe = model.on('change', () => refresh());
@@ -719,6 +727,7 @@ export const init = (container, model, hooks = {}) => {
         destroy: () => {
             destroyed = true;
             unsubscribe();
+            items.destroy();
             container.replaceChildren();
         },
     };
