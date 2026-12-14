@@ -455,6 +455,8 @@ export const createSelfView = (THREE, env) => {
             const length = way.length();
             way.normalize();
             raycaster.set(head, way);
+            // A sprite (a label, a sign) is hit only with a camera to face (three.js Sprite.raycast() throws without).
+            raycaster.camera = view;
             raycaster.far = length + MARGIN;
             const hits = raycaster.intersectObjects(env.obstacles(), true).filter(mine);
             const reach = ghost || !hits.length ? length : Math.max(FOLLOW.least, Math.min(length, hits[0].distance - MARGIN));
@@ -882,6 +884,7 @@ export const createSelfView = (THREE, env) => {
             const dir = new THREE.Vector3(Math.sin(yaw) * Math.cos(tilt), Math.sin(tilt), Math.cos(yaw) * Math.cos(tilt));
             let reach = distance;
             raycaster.set(head, dir);
+            raycaster.camera = view;
             raycaster.far = distance + MARGIN;
             const hit = raycaster.intersectObjects(env.obstacles(), true).find((h) => !avatar || !isIn(h.object, avatar.group));
             if (hit) {

@@ -305,6 +305,42 @@ test('never in a headset; seated with it on, See yourself turns on', async() => 
     g.view.dispose();
 });
 
+test('a sprite in the way (a label, a sign) never stops the seated or the follow camera (5.3 site, 2026-12-15: in the '
+    + 'airport, See yourself froze on one low frame; three.js Sprite.raycast threw on a raycaster with no camera)', async() => {
+    /**
+     * A sprite (scale 0.6 m) at a point, among the obstacles.
+     *
+     * @param {number[]} at [x, y, z]
+     * @returns {Object} THREE.Sprite
+     */
+    const sprite = (at) => {
+        const s = new THREE.Sprite(new THREE.SpriteMaterial());
+        s.position.set(at[0], at[1], at[2]);
+        s.scale.set(0.6, 0.6, 1);
+        s.updateMatrixWorld(true);
+        return s;
+    };
+    const g = make({follow: false});
+    g.state.seat = {position: [0, 0.45, 0], yaw: 0, floor: 0};
+    // Seated the camera is behind the head (0, 1.25, 0), along +Z: the sprite between them.
+    g.state.obstacles = [sprite([0, 1.4, 0.8])];
+    g.view.setSeated(true);
+    g.view.toggle();
+    await wait();
+    assert.doesNotThrow(() => g.view.update(1000), 'the seated camera placed');
+    assert.ok(g.view.camera().position.z > 0.3, 'behind the seated head: ' + g.view.camera().position.toArray());
+    g.view.dispose();
+
+    const f = make({follow: 1});
+    f.state.obstacles = [sprite([0.2, 1.7, 0.6])];
+    f.state.reduced = true;
+    f.view.update(1000);
+    await wait();
+    assert.doesNotThrow(() => f.view.update(1016), 'the follow camera placed');
+    assert.ok(f.view.camera().position.z > 0.3, 'behind the head: ' + f.view.camera().position.toArray());
+    f.view.dispose();
+});
+
 test('a click on a thing in the follow view makes the own avatar point at it; a click on the floor does not', async() => {
     const scene = new THREE.Scene();
     const f = make({follow: true, scene: scene});
