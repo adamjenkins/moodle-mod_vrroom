@@ -498,6 +498,37 @@ export const flightLean = (vx, vz, yaw) => {
 };
 
 /**
+ * Facing the way of travel (MAVR, 2026-12-15: "once running or flying faster than a walk, the body turns to the
+ * direction of travel and the head turns toward the look (within the neck's range)", so a runner runs and does not
+ * crab): from speed from (m/s, a brisk walk: the walk is 1.4) the body and legs turn towards the way the head moves,
+ * fully at full, at most most (radians) from the look (the head keeps the look); going more than back (radians) away
+ * from the look (backing off) it keeps the look's way; ease: time constant of the turn (s).
+ */
+export const TRAVEL = Object.freeze({from: 2, full: 3, most: 70 * Math.PI / 180, back: 110 * Math.PI / 180, ease: 0.2});
+
+/**
+ * How far the body turns from the look towards the way of travel (TRAVEL).
+ *
+ * @param {number} vx Head velocity x (m/s, room).
+ * @param {number} vz Head velocity z (m/s, room).
+ * @param {number} yaw The look's yaw (radians, as Object3D.rotation.y; looking along -Z).
+ * @returns {number} The body's turn from the look (radians, as rotation.y).
+ */
+export const travelTurn = (vx, vz, yaw) => {
+    const speed = Math.hypot(Number(vx) || 0, Number(vz) || 0);
+    if (!(speed > TRAVEL.from)) {
+        return 0;
+    }
+    let turn = Math.atan2(-vx, -vz) - yaw;
+    turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+    if (Math.abs(turn) > TRAVEL.back) {
+        return 0;
+    }
+    const t = Math.min(1, (speed - TRAVEL.from) / (TRAVEL.full - TRAVEL.from));
+    return Math.max(-TRAVEL.most, Math.min(TRAVEL.most, turn)) * t * t * (3 - 2 * t);
+};
+
+/**
  * Gap between the bottom of the head as drawn (HEAD_RADIUS times DESIGNED_HEAD) and the top of the body (m): the neck
  * that shows. It was 5 cm under HEAD_RADIUS, so the drawn head took 1.2 of it and 3.8 cm showed: a stub (MAVR, necks
  * round 2: at least 5 cm standing, 3.5 seated). The body hangs lower; the head, and so the eyes, stay where they are.
@@ -2712,6 +2743,8 @@ export const createAvatar = (THREE, appearance, options) => {
     let legyaw = 0;
     // How far the head turned by itself this frame (idle looking, a glance; radians): seated, the chest follows it too.
     let headextra = 0;
+    // The body's turn from the look towards the way of travel (TRAVEL), eased.
+    let travelturn = 0;
     // The seated chest's turn after the head (radians), eased (CHEST_TURN.ease) so a look turns it gently.
     let chestturn = 0;
     let bodylean = 0;
@@ -6887,7 +6920,17 @@ export const createAvatar = (THREE, appearance, options) => {
         } else {
             // Measured from the real head: a move's sway or jump is not a walk.
             // A flier takes no steps (the gait is still measured: the lean follows it).
-            stepGait(gait, [raw[0], raw[1], raw[2]], yaw, at, reducedMotion() || seatweight > 0 || flytarget > 0);
+            // In the body's frame: a runner facing the way of travel steps forwards, not sideways.
+            stepGait(gait, [raw[0], raw[1], raw[2]], yaw + travelturn, at, reducedMotion() || seatweight > 0 || flytarget > 0);
+        }
+        // Faster than a walk, standing or flying, the body turns to the way of travel; seated, dancing, acting or in the
+        // designer's walk in place it keeps the look's.
+        const travelling = seatweight === 0 && !dance && !action && walkdemo === 0;
+        const turnto = travelling ? travelTurn(gait.vx, gait.vz, yaw) : 0;
+        if (reducedMotion() || dt === 0 || !travelling) {
+            travelturn = turnto;
+        } else {
+            travelturn += (turnto - travelturn) * (1 - Math.exp(-dt / TRAVEL.ease));
         }
         // The floor: the room's, or a standing head's height below the head. A head that moves
         // carries the estimate with it (stairs, ramps); a head that stays and goes down (crouching)
@@ -6949,8 +6992,8 @@ export const createAvatar = (THREE, appearance, options) => {
             // takes it up.
             bodycentre = [standing[0], standing[1] - stanceDrop(spec, standing[1] - (ground === null ?
                 h[1] - STANDING_HEAD_HEIGHT : ground)), standing[2]];
-            bodyyaw = yaw;
-            legyaw = yaw;
+            bodyyaw = yaw + travelturn;
+            legyaw = bodyyaw;
             chestturn = 0;
             if (danceframe) {
                 bodylean += danceframe.lean * danceframe.weight;
@@ -6967,7 +7010,7 @@ export const createAvatar = (THREE, appearance, options) => {
             if (flyweight > 0) {
                 // Into the flight: the body leans along the head's motion and banks into a sideways one, pivoting
                 // under the neck (the head stays where it is; the hips swing back and up).
-                const want = flightLean(gait.vx, gait.vz, yaw);
+                const want = flightLean(gait.vx, gait.vz, bodyyaw);
                 const k = dt > 0 ? 1 - Math.exp(-dt / FLY.smooth) : 0;
                 flylean += (want.lean - flylean) * k;
                 flybank += (want.bank - flybank) * k;
@@ -6975,7 +7018,7 @@ export const createAvatar = (THREE, appearance, options) => {
                 const lean = flylean * w;
                 const half = spec.length / 2 + spec.radius;
                 bodylean += lean;
-                bodycentre = bodyPoint(bodycentre, yaw, [0, half * (1 - Math.cos(lean)), half * Math.sin(lean)]);
+                bodycentre = bodyPoint(bodycentre, bodyyaw, [0, half * (1 - Math.cos(lean)), half * Math.sin(lean)]);
             } else {
                 flylean = 0;
                 flybank = 0;

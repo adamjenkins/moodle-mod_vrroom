@@ -181,6 +181,8 @@ test('Shift+T: over the other shoulder, kept with the preference; 2 from the sta
     f.env.canvas.listeners.keydown({code: 'KeyT', shiftKey: true, preventDefault: noop});
     f.view.update(1032);
     assert.ok(f.view.camera().position.x < -0.3, 'over the left: ' + f.view.camera().position.x);
+    const onscreen = new THREE.Vector3(0, 1.6, 0).project(f.view.camera());
+    assert.ok(onscreen.x > 0.2, 'in open space the avatar right of the middle: ' + onscreen.toArray());
     assert.deepEqual(f.saved, [2]);
     assert.equal(f.view.active(), true, 'still following');
     f.view.dispose();
