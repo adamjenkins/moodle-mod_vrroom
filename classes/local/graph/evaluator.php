@@ -258,6 +258,9 @@ final class evaluator {
     /** @var string|null Run state (roles): the role the student took last (an accepted claim), or null. */
     private ?string $claimed = null;
 
+    /** @var array This attempt's applied claims, [t, role id] in order (stage 3): its role when others claimed. */
+    private array $claimhistory = [];
+
     /** @var bool Run state (roles): whether the student contributed to a task with roles (then the role is fixed). */
     private bool $rolecontributed = false;
 
@@ -1304,12 +1307,68 @@ final class evaluator {
     }
 
     /**
+     * The role each other attempt holds at a moment: its last claim at or before it that the claim rules accept, replayed
+     * in order (stage 3). A claim of a role the graph lacks, or of one full then (max above 0, and at least max others,
+     * counting this attempt by its own applied claims while present, hold it), leaves the other its role. The rule a
+     * claim after a part in a role task is refused is the other's own replay's, which the others' events cannot show:
+     * such a claim is taken here as accepted (DESIGN-shared-state, "Roles re-walk").
+     *
+     * @param float $t seconds into this attempt
+     * @return array other ('by') => role id
+     */
+    private function others_roles(float $t): array {
+        $last = [];
+        foreach ($this->shared['others'] as $other) {
+            if ($other['t'] > $t) {
+                break;
+            }
+            if ($other['verb'] !== 'took_role' || $other['type'] !== 'role' || $other['by'] === '') {
+                continue;
+            }
+            $by = $other['by'];
+            $id = (string)$other['id'];
+            if (!array_key_exists($id, $this->roles) || ($last[$by] ?? null) === $id) {
+                continue;
+            }
+            $max = $this->roles[$id];
+            if ($max > 0) {
+                $holders = count(array_keys(array_diff_key($last, [$by => true]), $id, true));
+                if ($this->own_role_at($other['t']) === $id && $this->present_at($other['t'])) {
+                    $holders++;
+                }
+                if ($holders >= $max) {
+                    continue;
+                }
+            }
+            $last[$by] = $id;
+        }
+        return $last;
+    }
+
+    /**
+     * This attempt's role at a moment, by its applied claims (null before the first).
+     *
+     * @param float $t seconds into the attempt
+     * @return string|null
+     */
+    private function own_role_at(float $t): ?string {
+        $role = null;
+        foreach ($this->claimhistory as [$when, $id]) {
+            if ($when > $t) {
+                break;
+            }
+            $role = $id;
+        }
+        return $role;
+    }
+
+    /**
      * A role claim (stage 3, the contract's three refusals), and on acceptance the tasks of the role given up locked again.
      *
      * Refused: (1) not a role of the graph; (2) after a contribution to a role task; (3) present in a live room, max above
-     * 0, and at least max others already hold it then: each other ('by' in shared.others) whose last took_role at or
-     * before t names this role, taken as accepted. shared.others carries the others' events made while they were present,
-     * not their presence itself, so an other counts from their claim on (see "Server notes (stage 3)").
+     * 0, and at least max others already hold it then (others_roles(): each other's last claim the rules accept).
+     * shared.others carries the others' events made while they were present, not their presence itself, so an other
+     * counts from their claim on (see "Server notes (stage 3)").
      *
      * @param string $id role id claimed
      * @param float $t seconds into the attempt
@@ -1327,20 +1386,12 @@ final class evaluator {
         }
         $max = $this->roles[$id];
         if ($this->shared !== null && !$this->alone && $max > 0 && $this->present_at($t)) {
-            $last = [];
-            foreach ($this->shared['others'] as $other) {
-                if ($other['t'] > $t) {
-                    break;
-                }
-                if ($other['verb'] === 'took_role' && $other['type'] === 'role' && $other['by'] !== '') {
-                    $last[$other['by']] = (string)$other['id'];
-                }
-            }
-            if (count(array_keys($last, $id, true)) >= $max) {
+            if (count(array_keys($this->others_roles($t), $id, true)) >= $max) {
                 return self::STATUS_REFUSED;
             }
         }
         $this->claimed = $id;
+        $this->claimhistory[] = [$t, $id];
         foreach ($this->objectives as $pos => $objective) {
             // A task no longer the student's goes back to locked, no trigger: it has no progress (the role was not fixed).
             if ($this->status[$pos] === self::OBJECTIVE_AVAILABLE && !$this->mine($pos)) {

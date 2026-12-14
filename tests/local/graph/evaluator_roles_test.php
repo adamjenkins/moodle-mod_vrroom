@@ -156,7 +156,7 @@ final class evaluator_roles_test extends \basic_testcase {
         ], null, $extra);
         $this->assertSame(['applied', 'applied', 'ignored'], $after->eventstatus);
         $this->assertSame(['held' => ['cook'], 'notyours' => ['serve']], self::heldandnotyours($after->roles));
-        $this->assertSame(['cook', true], [$after->roles['claimed'], $after->roles['alone']], 'alone (roles_alone one), cook taken');
+        $this->assertSame(['cook', true], [$after->roles['claimed'], $after->roles['alone']], 'alone (one), cook taken');
         $this->assertSame(evaluator::OBJECTIVE_COMPLETED, $after->objectives['chop']['status']);
         $this->assertSame(evaluator::OBJECTIVE_LOCKED, $after->objectives['serve']['status']);
         $this->assertSame(4.0, $after->maxpoints);
@@ -182,6 +182,28 @@ final class evaluator_roles_test extends \basic_testcase {
         $unknown = self::run_kitchen([self::claim('chef', 5)], self::LIVE);
         $this->assertSame(['refused'], $unknown->eventstatus);
         $this->assertSame([], $unknown->roles['held']);
+    }
+
+    /**
+     * The roles re-walk's bug (2026-12-15, cm 1316): another's refused claim was counted as the role they hold, so the role
+     * they really hold looked free and this attempt was given it. Cook and waiter both have max 1 here.
+     */
+    public function test_others_refused_claim_keeps_their_role(): void {
+        // This attempt takes cook at 5; a2 takes waiter at 6, then asks for cook at 8 (this attempt holds it: refused for
+        // a2); this attempt then asks for waiter at 10: a2 still holds it, so it is refused and cook is kept.
+        $result = self::run_kitchen(
+            [self::claim('cook', 5), self::claim('waiter', 10)],
+            self::LIVE + ['others' => [self::claim('waiter', 6, 'a2'), self::claim('cook', 8, 'a2')]]
+        );
+        $this->assertSame(['applied', 'refused'], $result->eventstatus);
+        $this->assertSame(['cook'], $result->roles['held']);
+
+        // A claim of a role the graph does not have leaves a2 their waiter too.
+        $unknown = self::run_kitchen(
+            [self::claim('waiter', 10)],
+            self::LIVE + ['others' => [self::claim('waiter', 6, 'a2'), self::claim('nobody', 8, 'a2')]]
+        );
+        $this->assertSame(['refused'], $unknown->eventstatus);
     }
 
     /**

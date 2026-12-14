@@ -486,6 +486,7 @@ class Run {
         this.rolesAlone = compiled.rolesAlone;
         this.alone = !this.shared || this.shared.present.length === 0;
         this.claimed = null;
+        this.claimHistory = [];
         this.roleContributed = false;
         // Room collect tasks: position => own count carried from the room's when this visitor left.
         this.collectBase = new Map();
@@ -1601,8 +1602,25 @@ class Run {
     }
 
     /**
-     * Others present in the live room at a moment who hold a role (their last took_role at or before it, in the
-     * option's others; the browser has none, so only the server counts them).
+     * This visitor's role at a moment, by its applied claims (null before the first).
+     *
+     * @param {number} t
+     * @returns {string|null}
+     */
+    ownRoleAt(t) {
+        let role = null;
+        this.claimHistory.forEach(([when, id]) => {
+            if (when <= t) {
+                role = id;
+            }
+        });
+        return role;
+    }
+
+    /**
+     * Others present in the live room at a moment who hold a role: each other's last claim at or before it that the claim
+     * rules accept, replayed in order (evaluator.php others_roles(): a claim of an unknown role, or of one full then,
+     * leaves the other its role). The browser has no others, so only the server counts them.
      *
      * @param {string} role
      * @param {number} t
@@ -1612,9 +1630,21 @@ class Run {
         const others = this.shared && Array.isArray(this.shared.others) ? this.shared.others : [];
         const last = new Map();
         others.forEach((event) => {
-            if (event.verb === 'took_role' && event.type === 'role' && event.t !== null && event.t <= t) {
-                last.set(event.by, event.id);
+            if (event.verb !== 'took_role' || event.type !== 'role' || event.t === null || event.t > t
+                    || !this.roles.has(event.id) || last.get(event.by) === event.id) {
+                return;
             }
+            const max = this.roles.get(event.id).max;
+            if (max > 0) {
+                let holders = this.ownRoleAt(event.t) === event.id && this.isPresent(event.t) ? 1 : 0;
+                last.forEach((id, by) => {
+                    holders += by !== event.by && id === event.id ? 1 : 0;
+                });
+                if (holders >= max) {
+                    return;
+                }
+            }
+            last.set(event.by, event.id);
         });
         let n = 0;
         last.forEach((id) => {
@@ -1648,6 +1678,7 @@ class Run {
         this.eventStatus.push(status);
         if (status === STATUS.APPLIED) {
             this.claimed = role;
+            this.claimHistory.push([this.clock, role]);
             // Tasks of the role given up go back to locked (no progress: no part was made in a role task).
             this.objectives.forEach((objective, pos) => {
                 if (objective.roles.length && this.status[pos] === OBJECTIVE.AVAILABLE && !this.mine(pos)) {
