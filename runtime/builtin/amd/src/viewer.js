@@ -2807,7 +2807,7 @@ const run = (p) => { // eslint-disable-line complexity
             if (spot !== rolespot) {
                 rolespot = spot;
                 const roleid = spot ? session.roleAtSpot(spot) : '';
-                if (roleid && !session.getRoles().some((r) => r.id === roleid && r.held)) {
+                if (roleid && !session.getRoles().some((r) => r.id === roleid && r.claimed)) {
                     session.takeRole(roleid);
                 }
             }
@@ -3781,10 +3781,10 @@ const run = (p) => { // eslint-disable-line complexity
     meterhud.update(session.getMeters());
     looks.frame(session.getMeters(), objectOf);
     // The room's roles (shared state stage 3): chosen here, or taken by standing on a role's spot.
-    const rolelabels = {heading: 'Roles', take: 'Take this role', yours: 'Yours', hidden: '', refused: ''};
-    getStrings(['roleschoose', 'roletake', 'roleyours', 'roleshidden', 'rolerefused']
-        .map((key) => ({key, component: 'vrroomruntime_builtin'}))).then(([heading, take, yours, hidden, refused]) => {
-        Object.assign(rolelabels, {heading, take, yours, hidden, refused});
+    const rolelabels = {heading: 'Roles', take: 'Take this role', yours: 'Yours', alone: '', hidden: '', refused: ''};
+    getStrings(['roleschoose', 'roletake', 'roleyours', 'rolealone', 'roleshidden', 'rolerefused']
+        .map((key) => ({key, component: 'vrroomruntime_builtin'}))).then(([heading, take, yours, alone, hidden, refused]) => {
+        Object.assign(rolelabels, {heading, take, yours, alone, hidden, refused});
         return undefined;
     }).catch(() => undefined);
     const rolechoice = createRoleChoice(root.querySelector('[data-region="vrroom-hud-pills"]'),

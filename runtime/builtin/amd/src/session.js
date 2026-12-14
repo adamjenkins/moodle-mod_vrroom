@@ -179,12 +179,18 @@ export const rolesOf = (graph) => (graph && Array.isArray(graph.roles) ? graph.r
  * @param {Object} local this page's evaluation
  * @param {Object|null} server the server's state
  * @param {boolean} fresh whether no local event is newer than the server's state
- * @returns {Object} {held: Set, notyours: Set}
+ * @param {boolean} inroom whether this page is in the live room now
+ * @returns {Object} {held: Set, notyours: Set, claimed: string|null}
  */
-export const heldRoles = (local, server, fresh) => {
-    const roles = server && fresh && server.roles ? server.roles : (local && local.roles) || null;
+export const heldRoles = (local, server, fresh, inroom = false) => {
+    const own = (local && local.roles) || null;
+    // The server's "alone" for a page in the live room only means it has not yet witnessed the page there (its first
+    // presence row comes up to 30 s after joining): the page's own roles stand until it has.
+    const theirs = server && fresh && server.roles && !(inroom && server.roles.alone === true) ? server.roles : null;
+    const roles = theirs || own;
     const ids = (key) => new Set(roles && Array.isArray(roles[key]) ? roles[key].map(String) : []);
-    return {held: ids('held'), notyours: ids('notyours')};
+    const claimed = roles && typeof roles.claimed === 'string' && roles.claimed !== '' ? roles.claimed : null;
+    return {held: ids('held'), notyours: ids('notyours'), claimed};
 };
 
 /**
@@ -373,7 +379,8 @@ class Session {
         let maxpoints = 0;
         let requiredtotal = 0;
         let requireddone = 0;
-        const {held, notyours} = heldRoles(local, server, this.serverfresh);
+        const inroom = !!this.sharedpresent && this.sharedpresent.some(([, to]) => to === null);
+        const {held, notyours, claimed} = heldRoles(local, server, this.serverfresh, inroom);
         this.objectivedefs.forEach((def) => {
             if (notyours.has(String(def.id))) {
                 return;
@@ -431,7 +438,7 @@ class Session {
         }
         return {
             roles: rolesOf(this.graph).map((role) => ({...role, name: plainText(this.fill(role.name)),
-                prompt: plainText(this.fill(role.prompt)), held: held.has(role.id)})),
+                prompt: plainText(this.fill(role.prompt)), held: held.has(role.id), claimed: claimed === role.id})),
             hiddentasks: notyours.size,
             objectives: objectives,
             byid: byid,

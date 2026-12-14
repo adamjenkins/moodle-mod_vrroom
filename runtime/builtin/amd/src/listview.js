@@ -1048,8 +1048,10 @@ export const start = (root, session, config) => {
                 meterhud.update(session.getMeters());
             }
             // The room's roles (shared state stage 3), above the tasks.
-            const rolelabels = loadStrings({heading: 'Roles', take: 'Take this role', yours: 'Yours', hidden: '', refused: ''},
-                {heading: 'roleschoose', take: 'roletake', yours: 'roleyours', hidden: 'roleshidden', refused: 'rolerefused'});
+            const rolelabels = loadStrings(
+                {heading: 'Roles', take: 'Take this role', yours: 'Yours', alone: '', hidden: '', refused: ''},
+                {heading: 'roleschoose', take: 'roletake', yours: 'roleyours', alone: 'rolealone', hidden: 'roleshidden',
+                    refused: 'rolerefused'});
             const rolechoice = createRoleChoice(null, (id) => session.takeRole(id), rolelabels);
             listview.prepend(rolechoice.element);
             const showRoles = () => rolechoice.update(session.getRoles(), (session.getState() || {}).hiddentasks || 0);

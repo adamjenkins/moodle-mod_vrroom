@@ -44,6 +44,7 @@ const rods = (extra = {}) => ({
 const ev = (verb, type, id, t) => ({verb, type, id, scene: 's', fraction: null, t});
 const touch = (id, t) => ev('interacted', 'object', id, t);
 const claim = (id, t) => ev('took_role', 'role', id, t);
+const heldNotYours = (roles) => ({held: roles.held, notyours: roles.notyours});
 const live = (others = []) => ({meters: [], present: [[0, Infinity]], track: {}, others});
 
 test('roles validate; bad roles, roles_alone and task roles are named', () => {
@@ -60,7 +61,8 @@ test('roles validate; bad roles, roles_alone and task roles are named', () => {
 
 test('alone, every role is held and all tasks are yours', () => {
     const r = evaluate(rods(), [touch('door', 1), touch('rods', 2), touch('mat', 3)], {now: 5});
-    assert.deepEqual(r.roles, {held: ['akonga', 'kaiako'], notyours: []});
+    assert.deepEqual(heldNotYours(r.roles), {held: ['akonga', 'kaiako'], notyours: []});
+    assert.deepEqual([r.roles.claimed, r.roles.alone], [null, true]);
     assert.equal(r.maxpoints, 4);
     assert.equal(r.objectives.model.status, 'completed');
     assert.equal(r.objectives.answer.status, 'completed');
@@ -68,7 +70,7 @@ test('alone, every role is held and all tasks are yours', () => {
 
 test('alone with roles_alone one: only the claimed role\'s tasks are yours', () => {
     const r = evaluate(rods({roles_alone: 'one'}), [claim('akonga', 1), touch('rods', 2), touch('mat', 3)], {now: 5});
-    assert.deepEqual(r.roles, {held: ['akonga'], notyours: ['model']});
+    assert.deepEqual(heldNotYours(r.roles), {held: ['akonga'], notyours: ['model']});
     assert.equal(r.objectives.model.status, 'locked');
     assert.equal(r.objectives.answer.status, 'completed');
     assert.equal(r.maxpoints, 2, 'the grade is of what was yours');
@@ -77,10 +79,10 @@ test('alone with roles_alone one: only the claimed role\'s tasks are yours', () 
 
 test('in a live room: before a claim no role task is yours; a claim makes its tasks available', () => {
     const before = evaluate(rods(), [touch('rods', 2)], {now: 5, shared: live()});
-    assert.deepEqual(before.roles, {held: [], notyours: ['answer', 'model']});
+    assert.deepEqual(heldNotYours(before.roles), {held: [], notyours: ['answer', 'model']});
     assert.equal(before.objectives.model.status, 'locked');
     const after = evaluate(rods(), [claim('kaiako', 1), touch('rods', 2)], {now: 5, shared: live()});
-    assert.deepEqual(after.roles, {held: ['kaiako'], notyours: ['answer']});
+    assert.deepEqual(heldNotYours(after.roles), {held: ['kaiako'], notyours: ['answer']});
     assert.equal(after.objectives.model.status, 'completed');
 });
 
@@ -102,7 +104,7 @@ test('a claim of a full role (max 1, another present holds it) is refused; an un
 
 test('changing role before any part in a role task: the given-up role\'s tasks lock again', () => {
     const r = evaluate(rods(), [claim('kaiako', 1), claim('akonga', 2), touch('rods', 3)], {now: 5, shared: live()});
-    assert.deepEqual(r.roles, {held: ['akonga'], notyours: ['model']});
+    assert.deepEqual(heldNotYours(r.roles), {held: ['akonga'], notyours: ['model']});
     assert.equal(r.objectives.model.status, 'locked', 'not completed by a touch after the role changed');
 });
 
@@ -120,5 +122,6 @@ test('the browser helpers: roles of the graph, the spot key, the panel rows', ()
     assert.equal(spotKey('Head#a'), 'roleplay:Head:a');
     assert.equal(spotKey('nohash'), '');
     assert.deepEqual(roleRows([{id: 'a', name: 'A', held: true}, {id: 'b', name: 'B'}]),
-        {rows: [{id: 'a', name: 'A', prompt: '', held: true}, {id: 'b', name: 'B', prompt: '', held: false}], anyheld: true});
+        {rows: [{id: 'a', name: 'A', prompt: '', held: true, claimed: false, take: true},
+            {id: 'b', name: 'B', prompt: '', held: false, claimed: false, take: true}], anyheld: true});
 });

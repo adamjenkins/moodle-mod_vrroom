@@ -165,14 +165,14 @@ final class room_timeline_test extends \advanced_testcase {
             ['verb' => 'took_role', 'type' => 'role', 'id' => 'cook', 't' => 21]];
         $result = (new evaluator($graph, ['now' => 40.0, 'shared' => $option]))->evaluate($claims);
         $this->assertSame(['refused', 'applied'], $result->eventstatus);
-        $this->assertSame(['held' => ['cook'], 'notyours' => ['touch']], $result->roles);
+        $this->assertSame(['held' => ['cook'], 'notyours' => ['touch']], self::heldandnotyours($result->roles));
 
         // C was never present: alone, every role held.
         $never = room_timeline::shared_option($c, $graph);
         $this->assertNotNull($never);
         $this->assertSame([], $never['present']);
         $alone = (new evaluator($graph, ['now' => 40.0, 'shared' => $never]))->evaluate([]);
-        $this->assertSame(['held' => ['cook', 'waiter'], 'notyours' => []], $alone->roles);
+        $this->assertSame(['held' => ['cook', 'waiter'], 'notyours' => []], self::heldandnotyours($alone->roles));
     }
 
     /**
@@ -283,5 +283,15 @@ final class room_timeline_test extends \advanced_testcase {
         $this->assertSame([[0.0, 195.0]], $option['sessions']);
         // B is there from 30 to 105 (60 + 45).
         $this->assertSame([[0.0, 1.0], [30.0, 0.0], [105.0, 1.0]], $option['pressure']);
+    }
+
+    /**
+     * The held and notyours parts of a result's roles (claimed and alone are asserted on their own).
+     *
+     * @param array|null $roles
+     * @return array
+     */
+    private static function heldandnotyours(?array $roles): array {
+        return $roles === null ? [] : ['held' => $roles['held'], 'notyours' => $roles['notyours']];
     }
 }

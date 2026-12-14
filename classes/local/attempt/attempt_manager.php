@@ -565,6 +565,8 @@ final class attempt_manager {
             'roles' => [
                 'held' => array_values(array_map('strval', $result->roles['held'] ?? [])),
                 'notyours' => array_values(array_map('strval', $result->roles['notyours'] ?? [])),
+                'claimed' => (string)($result->roles['claimed'] ?? ''),
+                'alone' => (bool)($result->roles['alone'] ?? true),
             ],
             'timedue' => max(0, $timedue),
             'servertime' => time(),

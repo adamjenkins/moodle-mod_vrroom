@@ -83,6 +83,8 @@ final class helper {
                     new external_value(PARAM_ALPHANUMEXT, 'Objective id'),
                     'Ids of the tasks of roles the student does not hold, sorted'
                 ),
+                'claimed' => new external_value(PARAM_ALPHANUMEXT, 'The role taken; empty before a claim', VALUE_OPTIONAL),
+                'alone' => new external_value(PARAM_BOOL, 'Whether never in a live room (alone)', VALUE_OPTIONAL),
             ], 'Roles (empty lists when the graph has none)', VALUE_OPTIONAL),
             'weather' => new external_value(
                 PARAM_ALPHA,

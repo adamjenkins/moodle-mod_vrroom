@@ -122,17 +122,18 @@ final class evaluator_roles_test extends \basic_testcase {
             self::ev('entered', 'zone', 'table', 2),
             self::ev('interacted', 'object', 'door', 3),
         ]);
-        $this->assertSame(['held' => ['cook', 'waiter'], 'notyours' => []], $result->roles);
+        $this->assertSame(['held' => ['cook', 'waiter'], 'notyours' => []], self::heldandnotyours($result->roles));
+        $this->assertSame([null, true], [$result->roles['claimed'], $result->roles['alone']], 'alone, nothing taken');
         $this->assertSame(['applied', 'applied', 'applied'], $result->eventstatus);
         $this->assertSame(6.0, $result->maxpoints);
         $this->assertSame(5.0, $result->earnedpoints);
         $this->assertSame([3, 3], [$result->requireddone, $result->requiredtotal]);
         $this->assertTrue($result->allrequiredcompleted);
-        $this->assertSame(['held' => ['cook', 'waiter'], 'notyours' => []], $result->to_array()['roles']);
+        $this->assertSame(['held' => ['cook', 'waiter'], 'notyours' => []], self::heldandnotyours($result->to_array()['roles']));
 
         // A shared option that never saw the student present: still alone, every role held.
         $never = self::run_kitchen([], ['present' => []]);
-        $this->assertSame(['held' => ['cook', 'waiter'], 'notyours' => []], $never->roles);
+        $this->assertSame(['held' => ['cook', 'waiter'], 'notyours' => []], self::heldandnotyours($never->roles));
     }
 
     /**
@@ -142,7 +143,7 @@ final class evaluator_roles_test extends \basic_testcase {
     public function test_roles_alone_one(): void {
         $extra = ['roles_alone' => 'one'];
         $before = self::run_kitchen([self::ev('interacted', 'object', 'knife', 1)], null, $extra);
-        $this->assertSame(['held' => [], 'notyours' => ['chop', 'gather', 'serve']], $before->roles);
+        $this->assertSame(['held' => [], 'notyours' => ['chop', 'gather', 'serve']], self::heldandnotyours($before->roles));
         $this->assertSame(['ignored'], $before->eventstatus);
         $this->assertSame(evaluator::OBJECTIVE_LOCKED, $before->objectives['chop']['status']);
         $this->assertSame(1.0, $before->maxpoints);
@@ -154,7 +155,8 @@ final class evaluator_roles_test extends \basic_testcase {
             self::ev('entered', 'zone', 'table', 3),
         ], null, $extra);
         $this->assertSame(['applied', 'applied', 'ignored'], $after->eventstatus);
-        $this->assertSame(['held' => ['cook'], 'notyours' => ['serve']], $after->roles);
+        $this->assertSame(['held' => ['cook'], 'notyours' => ['serve']], self::heldandnotyours($after->roles));
+        $this->assertSame(['cook', false], [$after->roles['claimed'], $after->roles['alone']], 'in the live room, cook taken');
         $this->assertSame(evaluator::OBJECTIVE_COMPLETED, $after->objectives['chop']['status']);
         $this->assertSame(evaluator::OBJECTIVE_LOCKED, $after->objectives['serve']['status']);
         $this->assertSame(4.0, $after->maxpoints);
@@ -167,11 +169,11 @@ final class evaluator_roles_test extends \basic_testcase {
      */
     public function test_claim_in_a_live_room(): void {
         $none = self::run_kitchen([], self::LIVE);
-        $this->assertSame(['held' => [], 'notyours' => ['chop', 'gather', 'serve']], $none->roles);
+        $this->assertSame(['held' => [], 'notyours' => ['chop', 'gather', 'serve']], self::heldandnotyours($none->roles));
 
         $result = self::run_kitchen([self::claim('waiter', 5), self::ev('entered', 'zone', 'table', 6)], self::LIVE);
         $this->assertSame(['applied', 'applied'], $result->eventstatus);
-        $this->assertSame(['held' => ['waiter'], 'notyours' => ['chop', 'gather']], $result->roles);
+        $this->assertSame(['held' => ['waiter'], 'notyours' => ['chop', 'gather']], self::heldandnotyours($result->roles));
         $this->assertSame(evaluator::OBJECTIVE_COMPLETED, $result->objectives['serve']['status']);
         // A role-only graph keeps the shared option, with no room meter and no room count.
         $this->assertSame(['contributed' => [], 'room' => [], 'collect' => []], $result->shared);
@@ -235,7 +237,7 @@ final class evaluator_roles_test extends \basic_testcase {
             self::claim('waiter', 3),
         ], self::LIVE);
         $this->assertSame(['applied', 'applied', 'refused'], $completed->eventstatus);
-        $this->assertSame(['held' => ['cook'], 'notyours' => ['serve']], $completed->roles);
+        $this->assertSame(['held' => ['cook'], 'notyours' => ['serve']], self::heldandnotyours($completed->roles));
 
         $picked = self::run_kitchen([
             self::claim('cook', 1),
@@ -252,7 +254,7 @@ final class evaluator_roles_test extends \basic_testcase {
             self::claim('waiter', 3),
         ], self::LIVE);
         $this->assertSame(['applied', 'applied', 'applied'], $replaced->eventstatus);
-        $this->assertSame(['held' => ['waiter'], 'notyours' => ['chop', 'gather']], $replaced->roles);
+        $this->assertSame(['held' => ['waiter'], 'notyours' => ['chop', 'gather']], self::heldandnotyours($replaced->roles));
         $this->assertSame(evaluator::OBJECTIVE_LOCKED, $replaced->objectives['chop']['status']);
         $this->assertSame(evaluator::OBJECTIVE_AVAILABLE, $replaced->objectives['serve']['status']);
         $this->assertSame(evaluator::OBJECTIVE_COMPLETED, $replaced->objectives['greet']['status']);
@@ -317,5 +319,15 @@ final class evaluator_roles_test extends \basic_testcase {
                 $this->assertSame(json_encode($today), json_encode($with), $fixture['name']);
             }
         }
+    }
+
+    /**
+     * The held and notyours parts of a result's roles (claimed and alone are asserted on their own).
+     *
+     * @param array|null $roles
+     * @return array
+     */
+    private static function heldandnotyours(?array $roles): array {
+        return $roles === null ? [] : ['held' => $roles['held'], 'notyours' => $roles['notyours']];
     }
 }

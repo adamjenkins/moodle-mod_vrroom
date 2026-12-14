@@ -1725,7 +1725,8 @@ class Run {
             ended: this.ended,
             items: Array.from(this.items).sort(), // Ids are a-z, 0-9 and _: byte order, as the server's.
             ...(this.shared ? {shared: this.sharedResult()} : {}),
-            ...(this.roles.size > 0 ? {roles: {held: Array.from(this.heldRoles()).sort(), notyours: notyours.sort()}} : {}),
+            ...(this.roles.size > 0 ? {roles: {held: Array.from(this.heldRoles()).sort(), notyours: notyours.sort(),
+                claimed: this.claimed, alone: this.alone}} : {}),
             // Only once a rule has set the weather, so a result without one keeps today's shape (evaluation_result).
             ...(this.weather === null ? {} : {weather: this.weather}),
         };

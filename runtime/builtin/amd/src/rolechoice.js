@@ -27,12 +27,15 @@
 /**
  * What the panel shows for the roles: one row each, the held ones marked, and whether any is held.
  *
- * @param {Object[]} roles session getRoles(): [{id, name, prompt, held}]
- * @returns {Object} {rows: [{id, name, prompt, held}], anyheld}
+ * Alone every role is held, yet none is taken: each can still be taken (its button, its spot), so the student's role is
+ * set for when others join; only the role taken has no button.
+ *
+ * @param {Object[]} roles session getRoles(): [{id, name, prompt, held, claimed}]
+ * @returns {Object} {rows: [{id, name, prompt, held, claimed, take}], anyheld}
  */
 export const roleRows = (roles) => {
     const rows = (Array.isArray(roles) ? roles : []).map((r) => ({id: String(r.id), name: String(r.name || r.id),
-        prompt: String(r.prompt || ''), held: !!r.held}));
+        prompt: String(r.prompt || ''), held: !!r.held, claimed: !!r.claimed, take: !r.claimed}));
     return {rows, anyheld: rows.some((r) => r.held)};
 };
 
@@ -41,7 +44,7 @@ export const roleRows = (roles) => {
  *
  * @param {HTMLElement} container
  * @param {Function} take fn(roleid) → the record status
- * @param {Object} labels {heading, take, yours, hidden, refused} (the caller may fill them in later)
+ * @param {Object} labels {heading, take, yours, alone, hidden, refused} (the caller may fill them in later)
  * @returns {Object} {element (the panel), update(roles, hiddentasks), destroy()}
  */
 export const createRoleChoice = (container, take, labels) => {
@@ -77,7 +80,7 @@ export const createRoleChoice = (container, take, labels) => {
             shown = key;
             list.replaceChildren(...rows.map((row) => {
                 const item = document.createElement('li');
-                item.className = 'vrroom-role' + (row.held ? ' vrroom-role-held' : '');
+                item.className = 'vrroom-role' + (row.claimed ? ' vrroom-role-held' : '');
                 const name = document.createElement('strong');
                 name.textContent = row.name;
                 item.append(name);
@@ -87,12 +90,14 @@ export const createRoleChoice = (container, take, labels) => {
                     prompt.textContent = row.prompt;
                     item.append(prompt);
                 }
-                if (row.held) {
+                if (row.claimed || row.held) {
+                    // The role taken, or every role while working alone (labels.alone).
                     const yours = document.createElement('span');
-                    yours.className = 'badge bg-success';
-                    yours.textContent = labels.yours;
+                    yours.className = row.claimed ? 'badge bg-success' : 'badge bg-secondary';
+                    yours.textContent = row.claimed ? labels.yours : labels.alone;
                     item.append(' ', yours);
-                } else {
+                }
+                if (row.take) {
                     const button = document.createElement('button');
                     button.type = 'button';
                     button.className = 'btn btn-sm btn-outline-primary ms-1';

@@ -2656,7 +2656,9 @@ final class evaluator {
             $held = $this->held_now();
             sort($held, SORT_STRING);
             sort($notyours, SORT_STRING);
-            $roles = ['held' => $held, 'notyours' => $notyours];
+            // The role taken (null before a claim) and whether the run is alone (never in a live room): the browser
+            // offers every role not taken, and knows the server's 'alone' may only be that it has not yet seen the page.
+            $roles = ['held' => $held, 'notyours' => $notyours, 'claimed' => $this->claimed, 'alone' => $this->alone];
         }
 
         return new evaluation_result(
