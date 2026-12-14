@@ -28,7 +28,10 @@ import Ajax from 'core/ajax';
 import Config from 'core/config';
 import Log from 'core/log';
 import Notification from 'core/notification';
+import {get_string as getString} from 'core/str';
 import {evaluate, classify, STATUS} from 'vrroomruntime_builtin/graph';
+import {clockTimes, fillTimes} from 'vrroomruntime_builtin/conditions';
+import {rulesOf, ruleStatus} from 'vrroomruntime_builtin/houserules';
 import {createQueue, buildStatement} from 'vrroomruntime_builtin/statements';
 import {plainText, isClosedError} from 'vrroomruntime_builtin/util';
 
@@ -165,6 +168,8 @@ class Session {
         this.clockoffset = 0;
         // When this page started the session (the time of a preview, which has no attempt start).
         this.createdat = Date.now();
+        // The words a time of the room clock that never comes is shown as (DESIGN-airport-round §2), once loaded.
+        this.nevertext = '';
         this.hints = hintMap(config.hints);
         this.timer = null;
         this.timeupsent = false;
@@ -179,6 +184,7 @@ class Session {
         }
         this.metertimer = null;
         this.failasked = false;
+        this.loadNeverText();
         this.local = this.evaluateLocal();
         this.effectsseen = this.local.effects.length;
         this.view = this.buildView();
@@ -316,7 +322,7 @@ class Session {
             const objective = {
                 id: def.id,
                 type: def.type,
-                title: plainText(def.title),
+                title: plainText(this.fill(def.title)),
                 status: status,
                 earned: earnedhere,
                 points: points,
@@ -377,14 +383,158 @@ class Session {
     }
 
     /**
-     * Evaluate the events here: in a room with meters, up to now (as the server does), so a meter that ran down
-     * since the last event, and what its thresholds did, are seen. Rooms without meters are evaluated as before.
+     * Whether the activity's graph has a time_reached rule (the room clock's times fire rules as they come).
+     *
+     * @returns {boolean}
+     */
+    hasTimeRules() {
+        return Array.isArray(this.graph.rules) && this.graph.rules.some((r) => r && r.on && r.on.on === 'time_reached');
+    }
+
+    /**
+     * Whether the room runs down or along with no event: meters, or rules on the room clock's times.
+     *
+     * @returns {boolean}
+     */
+    hasClockWork() {
+        return this.hasMeters() || this.hasTimeRules();
+    }
+
+    /**
+     * The scene whose room clock this attempt keeps: the current scene when it has a clock, else the first that has one.
+     *
+     * @returns {Object|null}
+     */
+    clockScene() {
+        const here = this.getScene(this.sceneid);
+        if (here && here.clock) {
+            return here;
+        }
+        return this.scenes.find((sc) => sc && sc.clock) || null;
+    }
+
+    /**
+     * The room clock's times for this student: name → seconds into the attempt (scaled by their time pressure), or
+     * null for a time that never comes. Empty for an activity whose rooms have no clock.
+     *
+     * @returns {Object}
+     */
+    clockTimes() {
+        const scene = this.clockScene();
+        if (!scene) {
+            return {};
+        }
+        const pressure = this.evaluatoroptions && typeof this.evaluatoroptions.timepressure === 'number'
+            ? this.evaluatoroptions.timepressure : 1;
+        return clockTimes(scene.clock, pressure);
+    }
+
+    /**
+     * The attempt's start in server seconds (a preview: when this page started it).
+     *
+     * @returns {number}
+     */
+    startSeconds() {
+        const start = Number(this.config.timestart) || 0;
+        return start > 0 ? start : (this.createdat + (Number(this.clockoffset) || 0)) / 1000;
+    }
+
+    /**
+     * The room clock now: {times, start, zone, never, now} (conditions.js fillTimes() takes it; now: seconds into the
+     * attempt).
+     *
+     * @returns {Object}
+     */
+    clock() {
+        return {times: this.clockTimes(), start: this.startSeconds(), zone: this.config.timezone, never: this.nevertext,
+            now: this.attemptSeconds()};
+    }
+
+    /**
+     * A text with the room clock's {time:name} written as the time (HH:MM in the user's zone, or "no time limit").
+     *
+     * @param {string} text The text.
+     * @returns {string}
+     */
+    fill(text) {
+        const s = String(text === null || text === undefined ? '' : text);
+        return s.indexOf('{time:') < 0 ? s : fillTimes(s, this.clock());
+    }
+
+    /**
+     * Load the words for a time that never comes; a room whose clock has one shows its texts again with them.
+     */
+    loadNeverText() {
+        if (!this.scenes.some((sc) => sc && sc.clock)) {
+            return;
+        }
+        getString('notimelimit', 'vrroomruntime_builtin').then((text) => {
+            this.nevertext = String(text || '');
+            if (!this.closed && Object.values(this.clockTimes()).some((t) => t === null)) {
+                this.update(false);
+            }
+            return null;
+        }).catch((error) => Log.debug(error));
+    }
+
+    /**
+     * The facts conditions are held against now (conditions.js): what this student used (since the last house-rule
+     * reset), the tasks completed, the course activities completed when the room loaded, the house rules of the current
+     * room cleared now, the room clock's times and the second of the attempt now.
+     *
+     * @returns {Object} {used, objectives, activities, rules, times, now}
+     */
+    conditionFacts() {
+        const events = this.allEvents();
+        let used = new Set();
+        events.forEach((e) => {
+            if (e.type === 'rule' && e.verb === 'reset') {
+                used = new Set();
+            } else if (e.type === 'object' && e.verb === 'interacted') {
+                used.add(e.id);
+            }
+        });
+        const objectives = new Set(((this.view && this.view.objectives) || []).filter((o) => o.status === 'completed')
+            .map((o) => o.id));
+        const activities = new Set((Array.isArray(this.config.activitiesdone) ? this.config.activitiesdone : [])
+            .map(Number).filter(Number.isInteger));
+        const times = this.clockTimes();
+        const now = this.attemptSeconds();
+        const rules = new Set(rulesOf(this.getScene(this.sceneid))
+            .filter((r) => ruleStatus(r, events, objectives, activities, {times: times, now: now}).cleared)
+            .map((r) => r.id));
+        return {used: used, objectives: objectives, activities: activities, rules: rules, times: times, now: now};
+    }
+
+    /**
+     * Evaluate the events here: in a room with meters or rules on the room clock, up to now (as the server does), so a
+     * meter that ran down since the last event, a time that came, and what they did, are seen. Other rooms are
+     * evaluated as before.
      *
      * @returns {Object} the evaluation
      */
     evaluateLocal() {
-        const options = this.hasMeters() ? {...this.evaluatoroptions, now: this.attemptSeconds()} : this.evaluatoroptions;
-        return evaluate(this.graph, this.allEvents(), options);
+        return evaluate(this.graph, this.allEvents(), this.optionsNow());
+    }
+
+    /**
+     * The evaluator's options now: the room clock's times (a graph with time_reached rules only) and the moment (with
+     * meters or such rules).
+     *
+     * @returns {Object}
+     */
+    optionsNow() {
+        const options = this.optionsClassify();
+        return this.hasClockWork() ? {...options, now: this.attemptSeconds()} : options;
+    }
+
+    /**
+     * The evaluator's options for classifying an event: the room clock's times too, in a graph with time_reached rules.
+     *
+     * @returns {Object}
+     */
+    optionsClassify() {
+        return this.hasTimeRules() ? {...this.evaluatoroptions, times: this.clockTimes()} : this.evaluatoroptions;
     }
 
     /**
@@ -414,7 +564,7 @@ class Session {
      * asks the server, which ends it by its own clock.
      */
     tickMeters() {
-        if (this.closed || !this.active || !this.hasMeters()) {
+        if (this.closed || !this.active || !this.hasClockWork()) {
             return;
         }
         const local = this.evaluateLocal();
@@ -423,7 +573,9 @@ class Session {
         } else {
             this.local = local;
         }
-        this.emit({type: 'meters', meters: this.getMeters()});
+        if (this.hasMeters()) {
+            this.emit({type: 'meters', meters: this.getMeters()});
+        }
         if (this.local.failed !== null && this.local.failed !== undefined && !this.failasked) {
             this.failasked = true;
             if (this.preview || !this.config.attemptid) {
@@ -436,10 +588,10 @@ class Session {
     }
 
     /**
-     * Start the meter clock (a room with meters, while a view runs).
+     * Start the meter clock (a room with meters or rules on the room clock's times, while a view runs).
      */
     startMeters() {
-        if (this.metertimer || !this.hasMeters() || this.closed) {
+        if (this.metertimer || !this.hasClockWork() || this.closed) {
             return;
         }
         this.metertimer = window.setInterval(() => this.tickMeters(), METER_INTERVAL);
@@ -552,9 +704,12 @@ class Session {
         if (piece) {
             raw.related = String(piece);
             raw.t = this.attemptSeconds();
+        } else if (this.hasTimeRules()) {
+            // Its second in the attempt, so the room clock's times fire before or after it as on the server.
+            raw.t = this.attemptSeconds();
         }
         const event = normaliseEvent(raw);
-        const status = classify(this.graph, this.allEvents(), event, this.evaluatoroptions);
+        const status = classify(this.graph, this.allEvents(), event, this.optionsClassify());
         if (status === STATUS.LOCKED) {
             return status;
         }
@@ -887,7 +1042,7 @@ class Session {
      */
     isZoneLocked(zoneid) {
         const event = normaliseEvent({verb: 'entered', type: 'zone', id: zoneid, scene: this.sceneid});
-        return classify(this.graph, this.allEvents(), event, this.evaluatoroptions) === STATUS.LOCKED;
+        return classify(this.graph, this.allEvents(), event, this.optionsClassify()) === STATUS.LOCKED;
     }
 
     /**
@@ -898,7 +1053,7 @@ class Session {
      */
     isObjectLocked(objectid) {
         const event = normaliseEvent({verb: 'interacted', type: 'object', id: objectid, scene: this.sceneid});
-        return classify(this.graph, this.allEvents(), event, this.evaluatoroptions) === STATUS.LOCKED;
+        return classify(this.graph, this.allEvents(), event, this.optionsClassify()) === STATUS.LOCKED;
     }
 
     /**

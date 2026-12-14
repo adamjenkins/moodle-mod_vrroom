@@ -1,0 +1,979 @@
+{
+  "about": "Shared fixture for conditions (DESIGN-airport-round \u00a71): PHP classes/local/scene/conditions.php and JS runtime/builtin/amd/src/conditions.js must give the same results. holds: each case's condition held against its facts (a case without facts uses base_facts; a case with facts uses those alone, a missing list being empty). check: whether a condition is valid in a context (depth: logic objects not/all/any from the outside down to an atom, at most 4; at most 16 atoms; all/any 1 to 8 entries; atoms: extra atoms allowed; rules: house rule id => whether it has a from; times: clock names; a missing key is not checked). Times are seconds into the attempt; null = never comes.",
+  "base_facts": {
+    "used": [
+      "c-airport-security-Through_security",
+      "cup"
+    ],
+    "objectives": [
+      "ready"
+    ],
+    "activities": [
+      42
+    ],
+    "rules": [
+      "hr-security"
+    ],
+    "cleared": [
+      "roleplay:security:b"
+    ],
+    "times": {
+      "boarding": 480,
+      "departure": 720,
+      "gate_closes": null
+    },
+    "now": 600
+  },
+  "holds": [
+    {
+      "name": "ending reached",
+      "condition": {
+        "ending": "c-airport-security-Through_security"
+      },
+      "holds": true
+    },
+    {
+      "name": "ending not reached",
+      "condition": {
+        "ending": "c-airport-checkin-Checked_in"
+      },
+      "holds": false
+    },
+    {
+      "name": "thing used",
+      "condition": {
+        "object": "cup"
+      },
+      "holds": true
+    },
+    {
+      "name": "thing not used",
+      "condition": {
+        "object": "passport"
+      },
+      "holds": false
+    },
+    {
+      "name": "objective completed",
+      "condition": {
+        "objective": "ready"
+      },
+      "holds": true
+    },
+    {
+      "name": "objective not completed",
+      "condition": {
+        "objective": "board"
+      },
+      "holds": false
+    },
+    {
+      "name": "activity completed",
+      "condition": {
+        "activity": 42
+      },
+      "holds": true
+    },
+    {
+      "name": "activity not completed",
+      "condition": {
+        "activity": 7
+      },
+      "holds": false
+    },
+    {
+      "name": "activity given as text never holds",
+      "condition": {
+        "activity": "42"
+      },
+      "holds": false
+    },
+    {
+      "name": "house rule cleared",
+      "condition": {
+        "rule": "hr-security"
+      },
+      "holds": true
+    },
+    {
+      "name": "house rule not cleared",
+      "condition": {
+        "rule": "hr-checkin-first"
+      },
+      "holds": false
+    },
+    {
+      "name": "role-play place let through",
+      "condition": {
+        "cleared": "roleplay:security:b"
+      },
+      "holds": true
+    },
+    {
+      "name": "role-play place not let through",
+      "condition": {
+        "cleared": "roleplay:checkin:b"
+      },
+      "holds": false
+    },
+    {
+      "name": "time come: after",
+      "condition": {
+        "time": "boarding",
+        "is": "after"
+      },
+      "holds": true
+    },
+    {
+      "name": "time come: before",
+      "condition": {
+        "time": "boarding",
+        "is": "before"
+      },
+      "holds": false
+    },
+    {
+      "name": "time not come: before",
+      "condition": {
+        "time": "departure",
+        "is": "before"
+      },
+      "holds": true
+    },
+    {
+      "name": "time not come: after",
+      "condition": {
+        "time": "departure",
+        "is": "after"
+      },
+      "holds": false
+    },
+    {
+      "name": "time comes at its own second: after",
+      "condition": {
+        "time": "boarding",
+        "is": "after"
+      },
+      "holds": true,
+      "facts": {
+        "used": [
+          "c-airport-security-Through_security",
+          "cup"
+        ],
+        "objectives": [
+          "ready"
+        ],
+        "activities": [
+          42
+        ],
+        "rules": [
+          "hr-security"
+        ],
+        "cleared": [
+          "roleplay:security:b"
+        ],
+        "times": {
+          "boarding": 480,
+          "departure": 720,
+          "gate_closes": null
+        },
+        "now": 480
+      }
+    },
+    {
+      "name": "one second before the time: before",
+      "condition": {
+        "time": "boarding",
+        "is": "before"
+      },
+      "holds": true,
+      "facts": {
+        "used": [
+          "c-airport-security-Through_security",
+          "cup"
+        ],
+        "objectives": [
+          "ready"
+        ],
+        "activities": [
+          42
+        ],
+        "rules": [
+          "hr-security"
+        ],
+        "cleared": [
+          "roleplay:security:b"
+        ],
+        "times": {
+          "boarding": 480,
+          "departure": 720,
+          "gate_closes": null
+        },
+        "now": 479
+      }
+    },
+    {
+      "name": "time that never comes: before",
+      "condition": {
+        "time": "gate_closes",
+        "is": "before"
+      },
+      "holds": true
+    },
+    {
+      "name": "time that never comes: after",
+      "condition": {
+        "time": "gate_closes",
+        "is": "after"
+      },
+      "holds": false
+    },
+    {
+      "name": "time the clock lacks: before",
+      "condition": {
+        "time": "lunch",
+        "is": "before"
+      },
+      "holds": true
+    },
+    {
+      "name": "time the clock lacks: after",
+      "condition": {
+        "time": "lunch",
+        "is": "after"
+      },
+      "holds": false
+    },
+    {
+      "name": "time with is neither before nor after",
+      "condition": {
+        "time": "boarding",
+        "is": "during"
+      },
+      "holds": false
+    },
+    {
+      "name": "not of a held condition",
+      "condition": {
+        "not": {
+          "ending": "c-airport-security-Through_security"
+        }
+      },
+      "holds": false
+    },
+    {
+      "name": "not of a condition that does not hold",
+      "condition": {
+        "not": {
+          "objective": "board"
+        }
+      },
+      "holds": true
+    },
+    {
+      "name": "all hold",
+      "condition": {
+        "all": [
+          {
+            "ending": "c-airport-security-Through_security"
+          },
+          {
+            "objective": "ready"
+          },
+          {
+            "time": "boarding",
+            "is": "after"
+          }
+        ]
+      },
+      "holds": true
+    },
+    {
+      "name": "all: one does not hold",
+      "condition": {
+        "all": [
+          {
+            "ending": "c-airport-security-Through_security"
+          },
+          {
+            "objective": "board"
+          }
+        ]
+      },
+      "holds": false
+    },
+    {
+      "name": "any: one holds",
+      "condition": {
+        "any": [
+          {
+            "object": "passport"
+          },
+          {
+            "rule": "hr-security"
+          }
+        ]
+      },
+      "holds": true
+    },
+    {
+      "name": "any: none holds",
+      "condition": {
+        "any": [
+          {
+            "object": "passport"
+          },
+          {
+            "rule": "hr-checkin-first"
+          }
+        ]
+      },
+      "holds": false
+    },
+    {
+      "name": "nested: all of any, not and activity",
+      "condition": {
+        "all": [
+          {
+            "any": [
+              {
+                "not": {
+                  "object": "passport"
+                }
+              },
+              {
+                "time": "departure",
+                "is": "after"
+              }
+            ]
+          },
+          {
+            "activity": 42
+          }
+        ]
+      },
+      "holds": true
+    },
+    {
+      "name": "four deep",
+      "condition": {
+        "not": {
+          "all": [
+            {
+              "any": [
+                {
+                  "not": {
+                    "ending": "c-airport-security-Through_security"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "holds": true
+    },
+    {
+      "name": "missed the flight: departure come and not through security",
+      "condition": {
+        "all": [
+          {
+            "time": "departure",
+            "is": "after"
+          },
+          {
+            "not": {
+              "rule": "hr-security"
+            }
+          }
+        ]
+      },
+      "holds": false,
+      "facts": {
+        "used": [
+          "c-airport-security-Through_security",
+          "cup"
+        ],
+        "objectives": [
+          "ready"
+        ],
+        "activities": [
+          42
+        ],
+        "rules": [
+          "hr-security"
+        ],
+        "cleared": [
+          "roleplay:security:b"
+        ],
+        "times": {
+          "boarding": 480,
+          "departure": 720,
+          "gate_closes": null
+        },
+        "now": 720
+      }
+    },
+    {
+      "name": "missed the flight, not yet cleared",
+      "condition": {
+        "all": [
+          {
+            "time": "departure",
+            "is": "after"
+          },
+          {
+            "not": {
+              "rule": "hr-security"
+            }
+          }
+        ]
+      },
+      "holds": true,
+      "facts": {
+        "used": [
+          "c-airport-security-Through_security",
+          "cup"
+        ],
+        "objectives": [
+          "ready"
+        ],
+        "activities": [
+          42
+        ],
+        "rules": [],
+        "cleared": [
+          "roleplay:security:b"
+        ],
+        "times": {
+          "boarding": 480,
+          "departure": 720,
+          "gate_closes": null
+        },
+        "now": 720
+      }
+    },
+    {
+      "name": "empty any never holds",
+      "condition": {
+        "any": []
+      },
+      "holds": false
+    },
+    {
+      "name": "empty all never holds",
+      "condition": {
+        "all": []
+      },
+      "holds": false
+    },
+    {
+      "name": "two keys never hold",
+      "condition": {
+        "ending": "c-airport-security-Through_security",
+        "object": "cup"
+      },
+      "holds": false
+    },
+    {
+      "name": "unknown key never holds",
+      "condition": {
+        "weather": "rain"
+      },
+      "holds": false
+    },
+    {
+      "name": "empty object never holds",
+      "condition": {},
+      "holds": false
+    },
+    {
+      "name": "no facts at all: not of a thing",
+      "condition": {
+        "not": {
+          "object": "cup"
+        }
+      },
+      "holds": true,
+      "facts": {}
+    },
+    {
+      "name": "no facts at all: a time is before",
+      "condition": {
+        "time": "boarding",
+        "is": "before"
+      },
+      "holds": true,
+      "facts": {}
+    }
+  ],
+  "check": [
+    {
+      "name": "every plain atom",
+      "condition": {
+        "all": [
+          {
+            "ending": "c-airport-security-Through_security"
+          },
+          {
+            "object": "cup"
+          },
+          {
+            "objective": "ready"
+          },
+          {
+            "activity": 42
+          },
+          {
+            "time": "boarding",
+            "is": "after"
+          }
+        ]
+      },
+      "valid": true,
+      "context": {
+        "times": {
+          "boarding": true,
+          "departure": true
+        }
+      }
+    },
+    {
+      "name": "four deep",
+      "condition": {
+        "not": {
+          "all": [
+            {
+              "any": [
+                {
+                  "not": {
+                    "ending": "c-airport-security-Through_security"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "five deep",
+      "condition": {
+        "not": {
+          "not": {
+            "all": [
+              {
+                "any": [
+                  {
+                    "not": {
+                      "ending": "c-airport-security-Through_security"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "sixteen atoms",
+      "condition": {
+        "all": [
+          {
+            "any": [
+              {
+                "object": "o0_0"
+              },
+              {
+                "object": "o0_1"
+              },
+              {
+                "object": "o0_2"
+              },
+              {
+                "object": "o0_3"
+              }
+            ]
+          },
+          {
+            "any": [
+              {
+                "object": "o1_0"
+              },
+              {
+                "object": "o1_1"
+              },
+              {
+                "object": "o1_2"
+              },
+              {
+                "object": "o1_3"
+              }
+            ]
+          },
+          {
+            "any": [
+              {
+                "object": "o2_0"
+              },
+              {
+                "object": "o2_1"
+              },
+              {
+                "object": "o2_2"
+              },
+              {
+                "object": "o2_3"
+              }
+            ]
+          },
+          {
+            "any": [
+              {
+                "object": "o3_0"
+              },
+              {
+                "object": "o3_1"
+              },
+              {
+                "object": "o3_2"
+              },
+              {
+                "object": "o3_3"
+              }
+            ]
+          }
+        ]
+      },
+      "valid": true
+    },
+    {
+      "name": "seventeen atoms",
+      "condition": {
+        "all": [
+          {
+            "any": [
+              {
+                "object": "o0_0"
+              },
+              {
+                "object": "o0_1"
+              },
+              {
+                "object": "o0_2"
+              },
+              {
+                "object": "o0_3"
+              }
+            ]
+          },
+          {
+            "any": [
+              {
+                "object": "o1_0"
+              },
+              {
+                "object": "o1_1"
+              },
+              {
+                "object": "o1_2"
+              },
+              {
+                "object": "o1_3"
+              }
+            ]
+          },
+          {
+            "any": [
+              {
+                "object": "o2_0"
+              },
+              {
+                "object": "o2_1"
+              },
+              {
+                "object": "o2_2"
+              },
+              {
+                "object": "o2_3"
+              }
+            ]
+          },
+          {
+            "any": [
+              {
+                "object": "o3_0"
+              },
+              {
+                "object": "o3_1"
+              },
+              {
+                "object": "o3_2"
+              },
+              {
+                "object": "o3_3"
+              }
+            ]
+          },
+          {
+            "object": "extra"
+          }
+        ]
+      },
+      "valid": false
+    },
+    {
+      "name": "any of eight",
+      "condition": {
+        "any": [
+          {
+            "object": "o0"
+          },
+          {
+            "object": "o1"
+          },
+          {
+            "object": "o2"
+          },
+          {
+            "object": "o3"
+          },
+          {
+            "object": "o4"
+          },
+          {
+            "object": "o5"
+          },
+          {
+            "object": "o6"
+          },
+          {
+            "object": "o7"
+          }
+        ]
+      },
+      "valid": true
+    },
+    {
+      "name": "any of nine",
+      "condition": {
+        "any": [
+          {
+            "object": "o0"
+          },
+          {
+            "object": "o1"
+          },
+          {
+            "object": "o2"
+          },
+          {
+            "object": "o3"
+          },
+          {
+            "object": "o4"
+          },
+          {
+            "object": "o5"
+          },
+          {
+            "object": "o6"
+          },
+          {
+            "object": "o7"
+          },
+          {
+            "object": "o8"
+          }
+        ]
+      },
+      "valid": false
+    },
+    {
+      "name": "empty all",
+      "condition": {
+        "all": []
+      },
+      "valid": false
+    },
+    {
+      "name": "two keys",
+      "condition": {
+        "ending": "c-airport-security-Through_security",
+        "object": "cup"
+      },
+      "valid": false
+    },
+    {
+      "name": "unknown key",
+      "condition": {
+        "weather": "rain"
+      },
+      "valid": false
+    },
+    {
+      "name": "not a list",
+      "condition": [
+        {
+          "object": "cup"
+        }
+      ],
+      "valid": false
+    },
+    {
+      "name": "rule outside a from",
+      "condition": {
+        "rule": "hr-security"
+      },
+      "valid": false
+    },
+    {
+      "name": "rule in a from",
+      "condition": {
+        "rule": "hr-security"
+      },
+      "valid": true,
+      "context": {
+        "atoms": [
+          "rule"
+        ],
+        "rules": {
+          "hr-security": false
+        }
+      }
+    },
+    {
+      "name": "rule naming a rule that is not there",
+      "condition": {
+        "rule": "hr-gone"
+      },
+      "valid": false,
+      "context": {
+        "atoms": [
+          "rule"
+        ],
+        "rules": {
+          "hr-security": false
+        }
+      }
+    },
+    {
+      "name": "rule naming a rule with a from",
+      "condition": {
+        "rule": "hr-no-return"
+      },
+      "valid": false,
+      "context": {
+        "atoms": [
+          "rule"
+        ],
+        "rules": {
+          "hr-no-return": true
+        }
+      }
+    },
+    {
+      "name": "cleared outside an until",
+      "condition": {
+        "cleared": "roleplay:security:b"
+      },
+      "valid": false
+    },
+    {
+      "name": "cleared in an until",
+      "condition": {
+        "cleared": "roleplay:security:b"
+      },
+      "valid": true,
+      "context": {
+        "atoms": [
+          "cleared"
+        ]
+      }
+    },
+    {
+      "name": "time of the clock",
+      "condition": {
+        "time": "departure",
+        "is": "before"
+      },
+      "valid": true,
+      "context": {
+        "times": {
+          "boarding": true,
+          "departure": true
+        }
+      }
+    },
+    {
+      "name": "time the clock lacks",
+      "condition": {
+        "time": "lunch",
+        "is": "before"
+      },
+      "valid": false,
+      "context": {
+        "times": {
+          "boarding": true,
+          "departure": true
+        }
+      }
+    },
+    {
+      "name": "time without is",
+      "condition": {
+        "time": "boarding"
+      },
+      "valid": false
+    },
+    {
+      "name": "time with is during",
+      "condition": {
+        "time": "boarding",
+        "is": "during"
+      },
+      "valid": false
+    },
+    {
+      "name": "time with another key",
+      "condition": {
+        "time": "boarding",
+        "is": "after",
+        "object": "cup"
+      },
+      "valid": false
+    },
+    {
+      "name": "time name with capitals",
+      "condition": {
+        "time": "Boarding",
+        "is": "after"
+      },
+      "valid": false
+    },
+    {
+      "name": "activity 0",
+      "condition": {
+        "activity": 0
+      },
+      "valid": false
+    },
+    {
+      "name": "activity as text",
+      "condition": {
+        "activity": "42"
+      },
+      "valid": false
+    },
+    {
+      "name": "ending with a space",
+      "condition": {
+        "ending": "c-airport Through"
+      },
+      "valid": false
+    }
+  ]
+}

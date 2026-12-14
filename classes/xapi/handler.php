@@ -64,11 +64,14 @@ class handler extends \core_xapi\handler {
     /** @var array Per-batch cache: vrroom id => activity data. */
     private array $activities = [];
 
-    /** @var array Per-batch cache: "vrroomid:version:timepressure" => evaluator. */
+    /** @var array Per-batch cache: "vrroomid:version:timepressure" (":attemptid" with a room option) => evaluator. */
     private array $evaluators = [];
 
     /** @var int[] Per-batch cache: attempt id => its student's time pressure, per cent (overrides). */
     private array $pressures = [];
+
+    /** @var array Per-batch cache: attempt id => the evaluator's room option (attempt_manager::room_option()). */
+    private array $rooms = [];
 
     /** @var array Per-batch cache: attempt id => §4.4.1 events so far. */
     private array $events = [];
@@ -554,11 +557,17 @@ class handler extends \core_xapi\handler {
             $this->pressures[(int)$attempt->id] = overrides::effective_timepressure($vrroom, (int)$attempt->userid);
         }
         $pressure = $this->pressures[(int)$attempt->id];
-        $key = $vrroomid . ':' . $version . ':' . $pressure;
+        // The rooms' clock, dialogue starts and house rules' from (none for an old room); with them the evaluator is the
+        // student's own (the activities they completed).
+        if (!isset($this->rooms[(int)$attempt->id])) {
+            $this->rooms[(int)$attempt->id] = attempt_manager::room_option($attempt);
+        }
+        $room = $this->rooms[(int)$attempt->id];
+        $key = $vrroomid . ':' . $version . ':' . $pressure . ($room ? ':' . (int)$attempt->id : '');
         if (!isset($this->evaluators[$key])) {
             $this->evaluators[$key] = new evaluator(
                 instance_manager::get_graph($vrroomid, $version),
-                mode::evaluator_options_for($vrroomid) + ['timepressure' => $pressure / 100.0]
+                mode::evaluator_options_for($vrroomid) + ['timepressure' => $pressure / 100.0] + $room
             );
         }
         return $this->evaluators[$key];
@@ -592,6 +601,7 @@ class handler extends \core_xapi\handler {
         $this->attempts = [];
         $this->activities = [];
         $this->evaluators = [];
+        $this->rooms = [];
         $this->events = [];
         $this->access = [];
     }

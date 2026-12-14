@@ -532,7 +532,15 @@ final class scene_validator {
             }
         }
 
-        self::validate_characters($scene['characters'] ?? [], $checkid, $errors);
+        // The room clock (DESIGN-airport-round §2): the times conditions and screens of this room may name. Without a
+        // clock no time may be named; with a broken one (reported here) the names are not checked.
+        $times = [];
+        if (array_key_exists('clock', $scene)) {
+            conditions::check_clock($scene['clock'], $errors);
+            $clock = conditions::clean_clock($scene['clock']);
+            $times = $clock === null ? null : array_fill_keys(array_keys($clock['times']), true);
+        }
+        self::validate_characters($scene['characters'] ?? [], $checkid, $errors, ['times' => $times]);
         if (array_key_exists('houserules', $scene)) {
             $spawnids = [];
             foreach ($spawns as $spawn) {
@@ -540,7 +548,17 @@ final class scene_validator {
                     $spawnids[$spawn['id']] = true;
                 }
             }
-            self::validate_houserules($scene['houserules'], $scene, $zoneids, $spawnids, $checkid, $errors);
+            self::validate_houserules($scene['houserules'], $scene, $zoneids, $spawnids, $checkid, $errors, $times);
+        }
+        // Live text screens the room changes by condition (room_screens, §7): the room's own screen names when the room
+        // is an installed pack room.
+        if (array_key_exists('screens', $scene)) {
+            room_screens::check_scene(
+                $scene['screens'],
+                room_screens::names_of($scene['environment'] ?? null),
+                ['times' => $times],
+                $errors
+            );
         }
         if (array_key_exists('creatures', $scene)) {
             self::validate_creatures($scene['creatures'], $errors);
@@ -830,6 +848,7 @@ final class scene_validator {
      * @param array $spawnids start point id => true
      * @param callable $checkid id checker (unique in the scene)
      * @param string[] $errors collected errors
+     * @param array|null $times the room clock's time names => true (null: not checked)
      */
     private static function validate_houserules(
         $rules,
@@ -837,7 +856,8 @@ final class scene_validator {
         array $zoneids,
         array $spawnids,
         callable $checkid,
-        array &$errors
+        array &$errors,
+        ?array $times = []
     ): void {
         if (!is_array($rules) || !array_is_list($rules) || count($rules) > self::MAX_HOUSERULES) {
             $errors[] = 'houserules must be a list of at most ' . self::MAX_HOUSERULES . ' rules';
@@ -851,6 +871,14 @@ final class scene_validator {
         }
         $text = fn($v, bool $empty = false) => is_string($v) && ($empty || trim($v) !== '')
             && \core_text::strlen($v) <= self::MAX_LINE_TEXT;
+        // A from may name a rule of the room that has no from itself (DESIGN-airport-round §4: no cycles).
+        $ruleids = [];
+        foreach ($rules as $rule) {
+            if (is_array($rule) && self::is_id($rule['id'] ?? null)) {
+                $ruleids[$rule['id']] = is_array($rule['from'] ?? null) && $rule['from'] !== [];
+            }
+        }
+        $fromcontext = ['atoms' => ['rule'], 'rules' => $ruleids, 'times' => $times];
         foreach ($rules as $i => $rule) {
             $where = "houserules[{$i}]";
             if (!is_array($rule) || array_is_list($rule)) {
@@ -868,6 +896,16 @@ final class scene_validator {
                 $errors[] = "{$where}.zone must be a zone of the room";
             }
             self::check_houserule_lists($rule, $where, $characterids, $errors);
+            // When the rule is in force: once any of its from conditions holds (none or an empty list: always).
+            if (array_key_exists('from', $rule)) {
+                if (!is_array($rule['from']) || !array_is_list($rule['from'])) {
+                    $errors[] = "{$where}.from must be a list of conditions";
+                } else {
+                    foreach ($rule['from'] as $j => $condition) {
+                        conditions::check($condition, "{$where}.from[{$j}]", $errors, $fromcontext);
+                    }
+                }
+            }
             // A "No entry until..." block may show students a tape line across its zone.
             if (array_key_exists('tape', $rule) && !is_bool($rule['tape'])) {
                 $errors[] = "{$where}.tape must be true or false";
@@ -979,8 +1017,9 @@ final class scene_validator {
      * @param mixed $characters the scene's characters
      * @param callable $checkid checks an id is valid and unique in the scene
      * @param string[] $errors errors, appended to
+     * @param array $context the conditions' context for a dialogue's starts (conditions::check(): the clock's times)
      */
-    private static function validate_characters($characters, callable $checkid, array &$errors): void {
+    private static function validate_characters($characters, callable $checkid, array &$errors, array $context = []): void {
         // Any number: more than MAX_CHARACTERS is a warning in the room editor, not a refusal (owner's rule on limits).
         if (!is_array($characters) || !array_is_list($characters)) {
             $errors[] = 'characters must be a list';
@@ -1047,12 +1086,23 @@ final class scene_validator {
             }
             $dialogue = $c['dialogue'] ?? null;
             $lines = is_array($dialogue) ? ($dialogue['lines'] ?? null) : null;
+            $start = is_array($dialogue) ? ($dialogue['start'] ?? null) : null;
             if (
                 !is_array($lines) || !$lines || array_is_list($lines) || count($lines) > self::MAX_LINES
-                    || !is_string($dialogue['start'] ?? null) || !isset($lines[$dialogue['start']])
+                    || (!is_string($start) && !is_array($start)) || (is_string($start) && !isset($lines[$start]))
             ) {
                 $errors[] = "{$where}.dialogue must have lines (at most " . self::MAX_LINES . ') and a start line';
                 continue;
+            }
+            if (is_array($start)) {
+                // Starts by condition (DESIGN-airport-round §5): [{when, line}, ..., {line}], the first that holds.
+                $starts = conditions::check_choices($start, "{$where}.dialogue.start", $errors, $context);
+                foreach ($starts as $s => $entry) {
+                    $unknown = array_diff(array_keys($entry), ['when', 'line']);
+                    if (!is_string($entry['line'] ?? null) || !isset($lines[$entry['line']]) || $unknown) {
+                        $errors[] = "{$where}.dialogue.start[{$s}] must be {when, line} naming a line of the dialogue";
+                    }
+                }
             }
             foreach ($lines as $lineid => $line) {
                 $at = "{$where}.dialogue.lines.{$lineid}";

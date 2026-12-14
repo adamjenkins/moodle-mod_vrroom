@@ -32,12 +32,19 @@
  * ({ending} or {object}: an interacted object event), a task done ({objective}), or a person in the role-play spot named
  * by {cleared} letting the visitor through.
  *
- * Dependency-free so that node --test loads it.
+ * A rule with from (DESIGN-airport-round §4) is in force only once any of its from conditions holds (conditions.js: the
+ * {rule} atom is another rule cleared now) and while it is not cleared; a rule without from (or with an empty list) is
+ * in force whenever it is not cleared, as before. Walking into its zone while it is not in force is no strike and
+ * records nothing, and its tape shows only while it is in force.
+ *
+ * Imports only conditions.js (dependency-free) so that node --test loads it.
  *
  * @module     vrroomruntime_builtin/houserules
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
+
+import {holds} from 'vrroomruntime_builtin/conditions';
 
 /** A strike within this many milliseconds of the last one of the same rule does not count. */
 export const DEBOUNCE_MS = 3000;
@@ -62,7 +69,7 @@ export const DEFAULT_STRIKES = 3;
  * A scene's house rules, with the defaults filled in.
  *
  * @param {Object} doc The scene.
- * @returns {Object[]} [{id, name, zone, until, enforcers, roles, strikes, warnings, tape, reset: {show, landing,
+ * @returns {Object[]} [{id, name, zone, from, until, enforcers, roles, strikes, warnings, tape, reset: {show, landing,
  *     cutscene, line}}]
  */
 export const rulesOf = (doc) => (doc && Array.isArray(doc.houserules) ? doc.houserules : [])
@@ -73,6 +80,7 @@ export const rulesOf = (doc) => (doc && Array.isArray(doc.houserules) ? doc.hous
             id: r.id,
             name: String(r.name || ''),
             zone: r.zone,
+            from: Array.isArray(r.from) ? r.from : [],
             until: Array.isArray(r.until) ? r.until : [],
             enforcers: Array.isArray(r.enforcers) ? r.enforcers.map(String) : [],
             roles: Array.isArray(r.roles) ? r.roles.map(String) : [],
@@ -99,9 +107,10 @@ export const rulesOf = (doc) => (doc && Array.isArray(doc.houserules) ? doc.hous
  * @param {Set<string>} completed Ids of the objectives completed now.
  * @param {Set<number>|null} activities The course activities (course module ids) the student had completed when the room
  *     loaded (the server's activity_gates, this course and this student only); a reset does not undo them.
+ * @param {Object|null} clock Optional {times, now} of the room clock, for an until that asks for a time (conditions.js).
  * @returns {{strikes: number, cleared: boolean, resets: number}}
  */
-export const ruleStatus = (rule, events, completed, activities = null) => {
+export const ruleStatus = (rule, events, completed, activities = null, clock = null) => {
     let strikes = 0;
     let resets = 0;
     let cleared = false;
@@ -127,11 +136,27 @@ export const ruleStatus = (rule, events, completed, activities = null) => {
     });
     const done = completed instanceof Set ? completed : new Set();
     const finished = activities instanceof Set ? activities : new Set();
-    const met = rule.until.some((c) => c && ((typeof c.ending === 'string' && used.has(c.ending))
-        || (typeof c.object === 'string' && used.has(c.object))
-        || (typeof c.objective === 'string' && done.has(c.objective))
-        || (Number.isInteger(c.activity) && finished.has(c.activity))));
+    // The until conditions (conditions.js; a {cleared} one is met by the rule's own interacted event above).
+    const facts = {used: used, objectives: done, activities: finished,
+        times: clock && clock.times ? clock.times : {}, now: clock ? clock.now : 0};
+    const met = rule.until.some((c) => holds(c, facts));
     return {strikes: strikes, cleared: cleared || met, resets: resets};
+};
+
+/**
+ * Whether a rule is in force: not cleared, and with no from (or an empty one), or any from condition holding.
+ *
+ * @param {Object} rule A rule of rulesOf().
+ * @param {{cleared: boolean}} status Its ruleStatus().
+ * @param {Object} facts The condition facts now (conditions.js; rules: the house rules cleared now).
+ * @returns {boolean}
+ */
+export const inForce = (rule, status, facts) => {
+    if (!status || status.cleared) {
+        return false;
+    }
+    const from = Array.isArray(rule.from) ? rule.from : [];
+    return from.length === 0 || from.some((c) => holds(c, facts || {}));
 };
 
 /**
@@ -223,14 +248,32 @@ export const nearestEnforcer = (rule, placeOf, p) => {
  *     feet() ([x, y, z]), record(verb, ruleid), placeOf(characterid) ([x, y, z] or null), warn(rule, text, enforcerid)
  *     (show the warning), back(place) (step back with a fade, then turning to place.yaw), heading() (optional: the
  *     visitor's yaw in degrees), reset(rule) (show the reset and land; record() of the reset is done here first), now() (ms),
- *     busy() (true while something else moves the visitor: a jump, a cut scene).
- * @returns {Object} {update(), entered(zoneid) → boolean (a strike happened: the visit does not count), status(ruleid)}
+ *     busy() (true while something else moves the visitor: a jump, a cut scene); optional facts() (the condition facts
+ *     of conditions.js now: used, objectives, activities, times, now; only a rule with from needs them).
+ * @returns {Object} {update(), entered(zoneid) → boolean (a strike happened: the visit does not count), status(ruleid),
+ *     inForce(ruleid)}
  */
 export const createHouseRules = (env) => {
     const last = new Map();
     let outside = null;
-    const statusOf = (rule) => ruleStatus(rule, env.events(), env.completed(),
-        typeof env.activities === 'function' ? env.activities() : null);
+    const factsNow = () => (typeof env.facts === 'function' ? env.facts() || {} : {});
+    const statusOf = (rule) => {
+        // The clock is read only for an until that asks for a time (a rule as before reads nothing more).
+        const facts = JSON.stringify(rule.until).indexOf('"time"') >= 0 ? factsNow() : {};
+        return ruleStatus(rule, env.events(), env.completed(),
+            typeof env.activities === 'function' ? env.activities() : null, {times: facts.times, now: facts.now});
+    };
+    // Whether a rule is in force now; the facts (and the other rules' clearances) are read only for a rule with from.
+    const forceOf = (rule) => {
+        const status = statusOf(rule);
+        if (status.cleared || !rule.from.length) {
+            return !status.cleared;
+        }
+        const facts = Object.assign({}, factsNow());
+        facts.rules = new Set(env.rules().filter((r) => r.id !== rule.id && !r.from.length && statusOf(r).cleared)
+            .map((r) => r.id));
+        return inForce(rule, status, facts);
+    };
     // Stepped back to where they last stood outside, turned to the enforcer who says the warning (houserules: turnedBack).
     const stepOut = (rule, zone) => {
         const p = env.feet() || [0, 0, 0];
@@ -264,13 +307,14 @@ export const createHouseRules = (env) => {
         },
 
         /**
-         * The visitor walked into a zone: a strike for each rule of that zone not cleared.
+         * The visitor walked into a zone: a strike for the first rule of that zone in force (a rule not in force yet, or
+         * cleared, takes nothing).
          *
          * @param {string} zoneid The zone.
          * @returns {boolean} true when a rule took it (the walk-in is not a visit)
          */
         entered(zoneid) {
-            const rule = env.rules().find((r) => r.zone === zoneid && !statusOf(r).cleared);
+            const rule = env.rules().find((r) => r.zone === zoneid && forceOf(r));
             if (!rule) {
                 return false;
             }
@@ -308,6 +352,17 @@ export const createHouseRules = (env) => {
         status(ruleid) {
             const rule = env.rules().find((r) => r.id === ruleid);
             return rule ? statusOf(rule) : null;
+        },
+
+        /**
+         * Whether a rule is in force now (its tape shows; walking in is a strike).
+         *
+         * @param {string} ruleid The rule.
+         * @returns {boolean} false for a rule this room has not
+         */
+        inForce(ruleid) {
+            const rule = env.rules().find((r) => r.id === ruleid);
+            return rule ? forceOf(rule) : false;
         },
     };
 };

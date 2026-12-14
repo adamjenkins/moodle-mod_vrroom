@@ -1149,7 +1149,7 @@ final class world_importer {
             // text, escaped once where they are shown (package_form::describe()).
             $this->fail('', '', html_entity_decode($e->getMessage(), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
         }
-        foreach (graph_validator::validate($graph) as $error) {
+        foreach (graph_validator::validate($graph, $scenes) as $error) {
             $this->fail('graph.json', '', $error);
         }
         if ($this->errors) {

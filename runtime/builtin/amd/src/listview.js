@@ -28,7 +28,8 @@
 import Notification from 'core/notification';
 import Pending from 'core/pending';
 import Templates from 'core/templates';
-import {scriptedSource} from 'vrroomruntime_builtin/characters';
+import {scriptedSource, startLineOf} from 'vrroomruntime_builtin/characters';
+import {screensOf, chooseFields, screenLines} from 'vrroomruntime_builtin/textscreens';
 import {getString, getStrings} from 'core/str';
 import {createProgress} from 'vrroomruntime_builtin/panels';
 import {renderQuestion} from 'vrroomruntime_builtin/question';
@@ -327,6 +328,95 @@ const buildCarry = (root, listview, session, scenes) => {
     }).catch(() => undefined);
 };
 
+/** @var {number} How often (ms) the list view looks at the room clock and the text screens again. */
+const CLOCK_MS = 1000;
+
+/**
+ * The room clock and the live text screens in the list view (DESIGN-airport-round §2, §7): each time of the clock as
+ * the time it comes (or "no time limit"), and each text screen of the rooms with what it shows now. Looked at again
+ * every second; a screen whose text changes is announced. Nothing at all for rooms with neither.
+ *
+ * @param {HTMLElement} root The VR room root.
+ * @param {HTMLElement} listview The list view.
+ * @param {Object} session The session.
+ * @param {Object[]} scenes The rooms, in the list's order.
+ * @returns {Function} stop: the timer goes
+ */
+const buildClock = (root, listview, session, scenes) => {
+    const times = Object.keys(session.clockTimes());
+    const screens = [];
+    scenes.forEach((scene) => screensOf(scene).forEach((screen) => screens.push(screen)));
+    if (!times.length && !screens.length) {
+        return () => null;
+    }
+    const box = document.createElement('section');
+    box.className = 'vrroom-list-clock mb-3';
+    box.dataset.region = 'vrroom-list-clock';
+    const clockheading = document.createElement('h3');
+    clockheading.className = 'h5';
+    const clocklist = document.createElement('ul');
+    clocklist.dataset.region = 'vrroom-list-times';
+    const screenheading = document.createElement('h3');
+    screenheading.className = 'h5';
+    const screenlist = document.createElement('ul');
+    screenlist.dataset.region = 'vrroom-list-textscreens';
+    if (times.length) {
+        box.append(clockheading, clocklist);
+    }
+    if (screens.length) {
+        box.append(screenheading, screenlist);
+    }
+    listview.prepend(box);
+    const words = {time: '{name}: {time}', screen: '{name}: {text}'};
+    const items = new Map();
+    const said = new Map();
+    const itemOf = (list, key) => {
+        if (!items.has(key)) {
+            const li = document.createElement('li');
+            li.dataset.name = key;
+            list.append(li);
+            items.set(key, li);
+        }
+        return items.get(key);
+    };
+    const refresh = () => {
+        times.forEach((name) => {
+            itemOf(clocklist, 't:' + name).textContent = words.time.replace('{name}', name.replace(/_/g, ' '))
+                .replace('{time}', session.fill('{time:' + name + '}'));
+        });
+        const facts = session.conditionFacts();
+        screens.forEach((screen) => {
+            const lines = screenLines(chooseFields(screen, facts).fields, (t) => session.fill(t)).filter((l) => l !== '');
+            const text = words.screen.replace('{name}', screen.name.replace(/_/g, ' ')).replace('{text}', lines.join(' · '));
+            const li = itemOf(screenlist, 's:' + screen.name);
+            if (li.textContent !== text) {
+                li.textContent = text;
+                if (said.has(screen.name) && said.get(screen.name) !== text) {
+                    announce(root, text);
+                }
+                said.set(screen.name, text);
+            }
+        });
+    };
+    getStrings([{key: 'listclock', component: 'vrroomruntime_builtin'},
+        {key: 'listtextscreens', component: 'vrroomruntime_builtin'},
+        {key: 'listclocktime', component: 'vrroomruntime_builtin', param: {name: '{name}', time: '{time}'}},
+        {key: 'listtextscreen', component: 'vrroomruntime_builtin', param: {name: '{name}', text: '{text}'}}])
+        .then(([clock, screenwords, time, screen]) => {
+            clockheading.textContent = clock;
+            screenheading.textContent = screenwords;
+            words.time = time || words.time;
+            words.screen = screen || words.screen;
+            // Written again in the words of the language; not a change, so not announced.
+            said.clear();
+            refresh();
+            return undefined;
+        }).catch(() => undefined);
+    refresh();
+    const timer = window.setInterval(refresh, CLOCK_MS);
+    return () => window.clearInterval(timer);
+};
+
 /**
  * Start the list view.
  *
@@ -346,6 +436,7 @@ export const start = (root, session, config) => {
     let stopped = false;
     let progress = null;
     let unsubscribe = () => null;
+    let stopclock = () => null;
     let meterhud = null;
     let lockedtimer = null;
     let listcontext = null;
@@ -457,9 +548,11 @@ export const start = (root, session, config) => {
         scenes.forEach((scene) => {
             (Array.isArray(scene.characters) ? scene.characters : []).forEach((c) => {
                 const lines = (c.dialogue && c.dialogue.lines) || {};
-                const first = lines[c.dialogue ? c.dialogue.start : ''] || {};
+                // The line it opens with now (a start chosen by condition: the first that holds), its times written out.
+                const first = lines[startLineOf(c.dialogue || null, session.conditionFacts())] || {};
                 const name = plainText(c.name || '');
-                people.push({id: String(c.id), sceneid: String(scene.id), name: name, text: plainText(first.text || ''),
+                people.push({id: String(c.id), sceneid: String(scene.id), name: name,
+                    text: plainText(session.fill(first.text || '')),
                     talk: talk.replace('{$a}', name)});
                 dialogues.set(String(c.id), c.dialogue || null);
             });
@@ -514,7 +607,8 @@ export const start = (root, session, config) => {
                 const box = person.querySelector('[data-region="vrroom-list-talk"]');
                 let turn;
                 if (button.dataset.action === 'vrroom-list-talk') {
-                    const source = scriptedSource(dialogues.get(id));
+                    const source = scriptedSource(dialogues.get(id), {facts: () => session.conditionFacts(),
+                        fill: (t) => session.fill(t)});
                     talks.set(id, source);
                     session.setScene(sceneid);
                     session.record('interacted', 'object', id, sceneid);
@@ -704,9 +798,10 @@ export const start = (root, session, config) => {
                         return;
                     }
                     if (effect.do === 'say' && effect.text) {
-                        // The room's line, as a message (the list has no speech bubbles).
-                        showMessage(root, String(effect.text), 'info');
-                        announce(root, String(effect.text));
+                        // The room's line, as a message (the list has no speech bubbles), the room clock's times written.
+                        const line = session.fill(String(effect.text));
+                        showMessage(root, line, 'info');
+                        announce(root, line);
                         return;
                     }
                     if (effect.do !== 'open_question') {
@@ -737,6 +832,7 @@ export const start = (root, session, config) => {
                 meterhud.update(session.getMeters());
             }
             buildCarry(root, listview, session, Array.isArray(config.scenes) ? config.scenes : []);
+            stopclock = buildClock(root, listview, session, scenes);
             unsubscribe = session.on((message) => {
                 if (message.type === 'meters' && !stopped && meterhud) {
                     meterhud.update(message.meters);
@@ -777,6 +873,7 @@ export const start = (root, session, config) => {
                 }
                 stopped = true;
                 unsubscribe();
+                stopclock();
                 if (meterhud) {
                     meterhud.destroy();
                 }

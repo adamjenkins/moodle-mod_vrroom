@@ -52,20 +52,46 @@ final class activity_gates {
     }
 
     /**
-     * The activity ids the rules of some rooms wait on.
+     * The activity ids the conditions of some rooms name: their house rules' until and from, their people's dialogue
+     * starts and their screens' entries (conditions, any depth).
      *
      * @param array $scenes Scene documents.
      * @return int[]
      */
     public static function named(array $scenes): array {
         $ids = [];
+        $walk = function ($condition) use (&$walk, &$ids): void {
+            if (!is_array($condition)) {
+                return;
+            }
+            if (is_int($condition['activity'] ?? null) && $condition['activity'] > 0) {
+                $ids[$condition['activity']] = true;
+            }
+            $walk($condition['not'] ?? null);
+            foreach (['all', 'any'] as $key) {
+                foreach (is_array($condition[$key] ?? null) ? $condition[$key] : [] as $child) {
+                    $walk($child);
+                }
+            }
+        };
+        $choices = function ($list) use ($walk): void {
+            foreach (is_array($list) ? $list : [] as $entry) {
+                $walk(is_array($entry) ? ($entry['when'] ?? null) : null);
+            }
+        };
         foreach ($scenes as $scene) {
             foreach (is_array($scene['houserules'] ?? null) ? $scene['houserules'] : [] as $rule) {
-                foreach (is_array($rule['until'] ?? null) ? $rule['until'] : [] as $condition) {
-                    if (is_array($condition) && is_int($condition['activity'] ?? null) && $condition['activity'] > 0) {
-                        $ids[$condition['activity']] = true;
+                foreach (['until', 'from'] as $key) {
+                    foreach (is_array($rule[$key] ?? null) ? $rule[$key] : [] as $condition) {
+                        $walk($condition);
                     }
                 }
+            }
+            foreach (is_array($scene['characters'] ?? null) ? $scene['characters'] : [] as $character) {
+                $choices(is_array($character) ? ($character['dialogue']['start'] ?? null) : null);
+            }
+            foreach (is_array($scene['screens'] ?? null) ? $scene['screens'] : [] as $list) {
+                $choices($list);
             }
         }
         return array_keys($ids);

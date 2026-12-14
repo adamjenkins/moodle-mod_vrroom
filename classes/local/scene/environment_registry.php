@@ -114,7 +114,7 @@ final class environment_registry {
     /** @var string[] Every optional key a room keeps working without: a bad one is dropped, never the room. */
     public const OPTIONAL_KEYS = ['walk', 'levels', 'links', 'view', 'ambient', 'env', 'roleplay', 'slides', 'slots', 'seats',
         'lecterns', 'walkclear', 'stages', 'creatures', 'floor', 'stairs', 'audience', 'movement', 'keepout', 'spawns',
-        'zones', 'spots', 'cameras', 'doors', 'exhibits', 'moods', 'parts', 'props'];
+        'zones', 'spots', 'cameras', 'doors', 'exhibits', 'moods', 'parts', 'props', 'screens'];
     /** @var string[] A room's movement: "fly" makes flying the only pace (no walking, no landing, no floor). */
     public const MOVEMENTS = ['fly'];
     /** @var string[] The room keys of named places for house rules and cut scenes (VRRoom, 2026-12-13). */
@@ -1077,6 +1077,8 @@ final class environment_registry {
             $path = $files->path("rooms/{$id}/{$name}");
             return $path === null ? null : $files->size($path);
         }, $errors, $package);
+        // Live text screens a scene may change (room_screens, DESIGN-airport-round §7).
+        room_screens::check($room, $errors);
         if (array_key_exists('walkclear', $room)) {
             // How far the room's walk mesh is cut back from its own geometry: paths keep only the rest of their
             // clearance from it (nav.js). Only with a walk mesh.
@@ -2452,6 +2454,8 @@ final class environment_registry {
             'moods' => room_looks::def_moods($raw),
             'parts' => room_looks::def_parts($raw),
             'props' => room_looks::def_props($raw, fn(string $file) => self::file_url($pack, $room, $file)->out(false)),
+            // Live text screens (room_screens): where each hangs and what it says when no scene changes it.
+            'screens' => room_screens::def_screens($raw),
             'pack' => $pack,
             'room' => $room,
             'credit' => (string)($raw['credit'] ?? ''),

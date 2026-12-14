@@ -603,7 +603,7 @@ final class instance_manager {
         if ($errors) {
             throw self::invalid('invalidscene', implode('; ', array_slice($errors, 0, 5)));
         }
-        $errors = graph_validator::validate($compiled->graph);
+        $errors = graph_validator::validate($compiled->graph, array_values($compiled->scenes));
         if ($errors) {
             throw self::invalid('invalidgraph', implode('; ', array_slice($errors, 0, 5)));
         }

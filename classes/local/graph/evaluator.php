@@ -24,6 +24,10 @@
 
 namespace mod_vrroom\local\graph;
 
+use mod_vrroom\local\scene\conditions;
+use mod_vrroom\local\scene\room_characters;
+use mod_vrroom\local\scene\room_houserules;
+
 /**
  * Server-side evaluator for vrroom-graph/1 task graphs (contract §4.4.1, normative).
  *
@@ -164,19 +168,48 @@ final class evaluator {
     /** @var float Option: share of an objective's points lost per wrong try in retry mode. */
     private float $retrypenalty = 0.0;
 
+    /** @var array Option (room): clock time name => seconds into the attempt when it comes (time pressure applied), or null. */
+    private array $times = [];
+
+    /** @var array Option (room): "<charid>-<Ending>" => list of the start conditions that reach it (null: always holds). */
+    private array $starts = [];
+
+    /** @var array Option (room): house rule id => ['from' => conditions, 'until' => conditions]. */
+    private array $roomrules = [];
+
+    /** @var int[] Option (room): the course activities the student had completed (course module ids). */
+    private array $activities = [];
+
+    /** @var array Run state: clock time name => true once its time_reached has fired (a reset never undoes it). */
+    private array $timesfired = [];
+
+    /** @var array Run state: id => true for every object interacted with (endings and things) since the last reset. */
+    private array $used = [];
+
     /**
      * Constructor.
      *
      * @param array $graph decoded, validated vrroom-graph/1 (assoc arrays). Pure: no DB, no globals.
      * @param array $options ['retry' => bool, 'retrypenalty' => float] from the activity's question mode
      *     (\mod_vrroom\local\questions\mode::evaluator_options()); none = one try per question. Also 'timepressure'
-     *     (float 0..1: how fast meters decay; default 1) and 'now' (seconds into the attempt to evaluate up to).
+     *     (float 0..1: how fast meters decay; default 1) and 'now' (seconds into the attempt to evaluate up to). And
+     *     'room' (room_options() of the activity's scenes, with 'activities' => the course module ids the student has
+     *     completed): the room clock for time_reached and time conditions, dialogue starts by condition (an ending
+     *     no start that held could reach is refused) and house rules' from; none (or []) = none of them.
      */
     public function __construct(array $graph, array $options = []) {
         $pressure = $options['timepressure'] ?? 1;
         $this->timepressure = is_numeric($pressure) ? max(0.0, min(1.0, (float)$pressure)) : 1.0;
         $now = $options['now'] ?? null;
         $this->now = is_int($now) || is_float($now) ? (float)$now : null;
+        $room = is_array($options['room'] ?? null) ? $options['room'] : [];
+        $this->times = conditions::clock_seconds(
+            conditions::clean_clock($room['clock'] ?? null),
+            (int)round($this->timepressure * 100)
+        );
+        $this->starts = is_array($room['starts'] ?? null) ? $room['starts'] : [];
+        $this->roomrules = is_array($room['houserules'] ?? null) ? $room['houserules'] : [];
+        $this->activities = array_values(array_filter(self::as_list($room['activities'] ?? []), 'is_int'));
         foreach (self::as_list($graph['meters'] ?? []) as $raw) {
             if (!is_array($raw) || !isset($raw['id']) || array_key_exists(self::str($raw['id']), $this->meters)) {
                 continue;
@@ -290,6 +323,107 @@ final class evaluator {
             'fraction' => $fraction,
         ] + ($timestart === null ? [] : ['t' => (float)max(0, (int)($record->timecreated ?? 0) - $timestart)])
             + (($record->relatedid ?? null) === null || $record->relatedid === '' ? [] : ['related' => (string)$record->relatedid]);
+    }
+
+    /**
+     * What the evaluator needs of an activity's rooms (its option 'room'), or [] when none of them uses a room clock,
+     * dialogue starts by condition or a house rule's from (an old room: evaluated exactly as before).
+     *
+     * - clock: the rooms' clocks together (a time two rooms name: the first room's), as conditions::clean_clock();
+     * - starts: "<charid>-<Ending>" => the when of every start entry whose line leads to that ending (null for the last
+     *   entry, which always holds), for each character whose start is a list; an ending no entry reaches has none;
+     * - houserules: id => ['from' => conditions, 'until' => conditions] of every house rule.
+     *
+     * Pure: the caller adds 'activities' (activity_gates::completed()) when it knows the student.
+     *
+     * @param array $scenes the activity's scene documents
+     * @return array ['clock' => ?array, 'starts' => array, 'houserules' => array], or []
+     */
+    public static function room_options(array $scenes): array {
+        $clock = null;
+        $starts = [];
+        $rules = [];
+        $used = false;
+        foreach ($scenes as $scene) {
+            if (!is_array($scene)) {
+                continue;
+            }
+            $own = conditions::clean_clock($scene['clock'] ?? null);
+            if ($own !== null) {
+                $used = true;
+                $clock = $clock ?? ['times' => [], 'deadlines' => []];
+                foreach ($own['times'] as $name => $minutes) {
+                    if (array_key_exists($name, $clock['times'])) {
+                        continue;
+                    }
+                    $clock['times'][$name] = $minutes;
+                    if (in_array($name, $own['deadlines'], true)) {
+                        $clock['deadlines'][] = $name;
+                    }
+                }
+            }
+            foreach (room_characters::of($scene) as $character) {
+                $start = $character['dialogue']['start'] ?? null;
+                if (!is_array($start) || !$start || !isset($character['id'])) {
+                    continue;
+                }
+                $used = true;
+                $lines = is_array($character['dialogue']['lines'] ?? null) ? $character['dialogue']['lines'] : [];
+                $prefix = self::str($character['id']) . '-';
+                foreach (self::endings_from($lines, array_keys($lines)) as $end) {
+                    $starts[$prefix . $end] = $starts[$prefix . $end] ?? [];
+                }
+                $start = array_values($start);
+                $last = count($start) - 1;
+                foreach ($start as $k => $entry) {
+                    $line = is_array($entry) ? self::str($entry['line'] ?? '') : '';
+                    $when = $k === $last ? null : (is_array($entry) ? ($entry['when'] ?? []) : []);
+                    foreach (self::endings_from($lines, [$line]) as $end) {
+                        $starts[$prefix . $end][] = $when;
+                    }
+                }
+            }
+            foreach (room_houserules::of($scene) as $rule) {
+                $from = is_array($rule['from'] ?? null) ? array_values($rule['from']) : [];
+                $used = $used || $from !== [];
+                $rules[self::str($rule['id'])] = [
+                    'from' => $from,
+                    'until' => is_array($rule['until'] ?? null) ? array_values($rule['until']) : [],
+                ];
+            }
+        }
+        return $used ? ['clock' => $clock, 'starts' => $starts, 'houserules' => $rules] : [];
+    }
+
+    /**
+     * The endings a dialogue reaches from some of its lines (through the replies' next lines).
+     *
+     * @param array $lines the dialogue's lines by id
+     * @param array $from the line ids to start from
+     * @return string[] the endings, each once
+     */
+    private static function endings_from(array $lines, array $from): array {
+        $seen = [];
+        $ends = [];
+        $todo = array_map([self::class, 'str'], $from);
+        while ($todo) {
+            $id = array_pop($todo);
+            if (isset($seen[$id]) || !is_array($lines[$id] ?? null)) {
+                continue;
+            }
+            $seen[$id] = true;
+            foreach (self::as_list($lines[$id]['replies'] ?? []) as $reply) {
+                if (!is_array($reply)) {
+                    continue;
+                }
+                if (is_string($reply['end'] ?? null) && $reply['end'] !== '') {
+                    $ends[$reply['end']] = true;
+                } else if (is_string($reply['next'] ?? null)) {
+                    $todo[] = $reply['next'];
+                }
+            }
+        }
+        return array_map('strval', array_keys($ends));
     }
 
     /**
@@ -415,6 +549,8 @@ final class evaluator {
         $this->failed = null;
         $this->tookat = [];
         $this->delivered = [];
+        $this->used = [];
+        $this->timesfired = [];
 
         $this->unlock_pass(false);
         $this->queue[] = ['on' => 'start'];
@@ -435,6 +571,14 @@ final class evaluator {
             // The attempt failed: nothing after that counts.
             $this->eventstatus[] = self::STATUS_IGNORED;
             return;
+        }
+        if ($this->refused_ending($event)) {
+            // A conversation ending no start that held then could lead to: stored, counted for nothing.
+            $this->eventstatus[] = self::STATUS_REFUSED;
+            return;
+        }
+        if ($event['verb'] === 'interacted' && $event['type'] === 'object') {
+            $this->used[$event['id']] = true;
         }
         $matches = $this->matching($event);
         $status = $this->classify_matches($matches);
@@ -588,13 +732,85 @@ final class evaluator {
             $this->houserules[$id] = ['strikes' => 0, 'resets' => 0, 'cleared' => false];
         }
         if ($event['verb'] === 'entered' && !$this->houserules[$id]['cleared']) {
-            $this->houserules[$id]['strikes']++;
+            // Not a strike while the rule is not in force yet (its from: DESIGN-airport-round §4).
+            if ($this->in_force($id, $event)) {
+                $this->houserules[$id]['strikes']++;
+            }
         } else if ($event['verb'] === 'interacted') {
             $this->houserules[$id]['cleared'] = true;
         } else if ($event['verb'] === 'reset') {
             $this->houserules[$id]['resets']++;
             $this->restart($i);
         }
+    }
+
+    /**
+     * Whether a house rule is in force at an event: it has no from (or an empty one), or one of its from conditions
+     * holds then.
+     *
+     * @param string $id the house rule
+     * @param array $event the normalised event
+     * @return bool
+     */
+    private function in_force(string $id, array $event): bool {
+        $from = $this->roomrules[$id]['from'] ?? [];
+        return !$from || conditions::any_holds($from, $this->facts($event['t'] ?? $this->clock));
+    }
+
+    /**
+     * Whether an event is a conversation ending reached from no start entry whose condition held at its time
+     * (DESIGN-airport-round §5). Only endings of dialogues whose start is a list are ever refused.
+     *
+     * @param array $event the normalised event
+     * @return bool
+     */
+    private function refused_ending(array $event): bool {
+        if ($event['verb'] !== 'interacted' || $event['type'] !== 'object' || !array_key_exists($event['id'], $this->starts)) {
+            return false;
+        }
+        $facts = null;
+        foreach ($this->starts[$event['id']] as $when) {
+            if ($when === null) {
+                return false;
+            }
+            $facts = $facts ?? $this->facts($event['t'] ?? $this->clock);
+            if (conditions::holds($when, $facts)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * The facts conditions are held against now (conditions::holds()): what was used since the last reset, the
+     * objectives completed, the activities completed, the house rules cleared (an enforcer let the student through,
+     * or one of the rule's until conditions holds), the room clock's times and the moment.
+     *
+     * @param float $now seconds into the attempt
+     * @return array
+     */
+    private function facts(float $now): array {
+        $completed = [];
+        foreach ($this->objectives as $pos => $objective) {
+            if ($this->status[$pos] === self::OBJECTIVE_COMPLETED) {
+                $completed[] = $objective['id'];
+            }
+        }
+        $facts = [
+            'used' => array_map('strval', array_keys($this->used)),
+            'objectives' => $completed,
+            'activities' => $this->activities,
+            'times' => $this->times,
+            'now' => $now,
+            'rules' => [],
+        ];
+        foreach ($this->roomrules as $id => $rule) {
+            $id = (string)$id;
+            if (!empty($this->houserules[$id]['cleared']) || conditions::any_holds($rule['until'] ?? [], $facts)) {
+                $facts['rules'][] = $id;
+            }
+        }
+        return $facts;
     }
 
     /**
@@ -627,6 +843,8 @@ final class evaluator {
             $this->houserules[$ruleid]['strikes'] = 0;
             $this->houserules[$ruleid]['cleared'] = false;
         }
+        // Endings and things used count again only once reached again (the room clock's times are not undone).
+        $this->used = [];
         $this->reset_meters();
         $this->queue = [];
         $this->unlock_pass(false);
@@ -884,6 +1102,8 @@ final class evaluator {
                 $object = self::str($on['object'] ?? '');
                 return self::str($on['zone'] ?? '') === $trigger['zone']
                     && ($object === $trigger['piece'] || $object === self::group_of($trigger['piece']));
+            case 'time_reached':
+                return self::str($on['time'] ?? '') === $trigger['time'];
             case 'start':
             case 'all_required_completed':
                 return true;
@@ -987,13 +1207,18 @@ final class evaluator {
     /**
      * Let time run to a moment: meters decay (time pressure applied), and each threshold passed on the way down fires
      * its trigger at the moment it is passed, in time order, so what a crossing does (a meter_decay, a fail) acts from
-     * then on. Never backwards; nothing after a fail.
+     * then on. Each room clock time that comes on the way fires its time_reached at its own second (once an attempt;
+     * one already past fires now, in the order of the times). Never backwards; nothing after a fail.
      *
      * @param float $to Seconds into the attempt.
      * @param int $i Index of the event about to be processed (the number of events, after them).
      */
     private function advance(float $to, int $i): void {
-        while ($this->failed === null && $to > $this->clock) {
+        while ($this->failed === null) {
+            $time = $this->next_time($to);
+            if ($time === null && $to <= $this->clock) {
+                return;
+            }
             $next = null;
             foreach ($this->meters as $id => $meter) {
                 $rate = $this->meterstate[$id]['rate'] * $this->timepressure;
@@ -1011,6 +1236,15 @@ final class evaluator {
                     }
                 }
             }
+            if ($time !== null && ($next === null || $time['when'] <= $next['when'] + 1e-9)) {
+                $this->decay_meters($time['when'] - $this->clock);
+                $this->clock = max($this->clock, $time['when']);
+                $this->timesfired[$time['name']] = true;
+                $this->queue = [];
+                $this->queue[] = ['on' => 'time_reached', 'time' => $time['name']];
+                $this->process_queue($i);
+                continue;
+            }
             $until = $next === null ? $to : $next['when'];
             $this->decay_meters($until - $this->clock);
             $this->clock = $until;
@@ -1022,6 +1256,27 @@ final class evaluator {
             $this->crossed($next['meter'], $next['threshold']['id']);
             $this->process_queue($i);
         }
+    }
+
+    /**
+     * The earliest room clock time not fired yet that has come by a moment, or null: its name and when it fires (its own
+     * second, or now when that is past).
+     *
+     * @param float $to Seconds into the attempt.
+     * @return array|null ['name' => string, 'when' => float]
+     */
+    private function next_time(float $to): ?array {
+        $first = null;
+        foreach ($this->times as $name => $at) {
+            if ($at === null || isset($this->timesfired[$name]) || $at > $to) {
+                continue;
+            }
+            // Earliest first; equal times in name order (as graph.js).
+            if ($first === null || $at < $first['at'] || ($at == $first['at'] && strcmp((string)$name, $first['name']) < 0)) {
+                $first = ['name' => (string)$name, 'at' => (float)$at];
+            }
+        }
+        return $first === null ? null : ['name' => $first['name'], 'when' => max($first['at'], $this->clock)];
     }
 
     /**

@@ -835,4 +835,116 @@ JSON
         $scene['props'][0]['physics'] = ['set' => ['count' => 996, 'spacing' => [-1, 0, 0]]];
         $this->assertSame([], scene_validator::validate($scene));
     }
+
+    /**
+     * A scene of the airport round (DESIGN-airport-round §2, §4, §5, §7): a room clock, a dialogue that starts by
+     * condition, a house rule in force from another's clearing, and screens that change by condition.
+     *
+     * @return array the scene
+     */
+    private static function airport_round_scene(): array {
+        $scene = self::valid_scene();
+        $scene['clock'] = ['times' => ['boarding' => 8, 'departure' => 12], 'deadlines' => ['departure']];
+        $scene['characters'] = [[
+            'id' => 'c-gate', 'name' => 'Gate agent', 'look' => ['costume' => 'groundstaff'],
+            'place' => ['position' => [0, 0, 5], 'yaw' => 180], 'routine' => ['kind' => 'stand'],
+            'dialogue' => [
+                'start' => [
+                    ['when' => ['all' => [['objective' => 'ready'], ['time' => 'boarding', 'is' => 'before']]],
+                        'line' => 'early'],
+                    ['when' => ['time' => 'boarding', 'is' => 'after'], 'line' => 'hello'],
+                    ['line' => 'closed'],
+                ],
+                'lines' => [
+                    'early' => ['text' => 'Boarding starts at {time:boarding}.', 'replies' => [['text' => 'Thanks.',
+                        'end' => 'Wait']]],
+                    'hello' => ['text' => 'Boarding pass, please.', 'replies' => [['text' => 'Here.',
+                        'end' => 'Ready_to_board']]],
+                    'closed' => ['text' => 'The gate is not open yet.'],
+                ],
+            ],
+        ]];
+        $rule = ['id' => 'hr-security', 'name' => 'Go through security', 'zone' => 'z-1',
+            'until' => [['object' => 'h-1']], 'enforcers' => [], 'roles' => []];
+        $scene['houserules'] = [$rule, array_merge($rule, ['id' => 'hr-no-return', 'name' => 'No way back', 'zone' => 'z-2',
+            'from' => [['rule' => 'hr-security'], ['time' => 'departure', 'is' => 'after']], 'until' => []])];
+        $scene['screens'] = ['gate7' => [
+            ['when' => ['time' => 'boarding', 'is' => 'after'], 'title' => 'VR 214', 'lines' => ['Boarding {time:boarding}'],
+                'color' => '#ffffff'],
+            ['text' => 'Departs {time:departure}', 'font' => 'mono', 'align' => 'center', 'textheight' => 0.6, 'top' => 0.2],
+        ]];
+        return $scene;
+    }
+
+    /**
+     * The airport round's scene keys: valid as written; each broken in one way is refused; an old scene without them is
+     * unchanged in meaning (valid_scene() stays valid, test_valid()).
+     */
+    public function test_airport_round_keys(): void {
+        $this->assertSame([], scene_validator::validate(self::airport_round_scene()));
+        $broken = [
+            'a clock time of 0' => fn(array &$s) => $s['clock']['times']['boarding'] = 0,
+            'a deadline that is not a time' => fn(array &$s) => $s['clock']['deadlines'] = ['gate_closes'],
+            'a start naming a time the clock lacks' => fn(array &$s) =>
+                $s['characters'][0]['dialogue']['start'][1]['when'] = ['time' => 'lunch', 'is' => 'after'],
+            'a time named with no clock' => function (array &$s) {
+                unset($s['clock']);
+            },
+            'a start list whose last entry has a when' => fn(array &$s) =>
+                $s['characters'][0]['dialogue']['start'][2]['when'] = ['object' => 'h-1'],
+            'a start entry without its when' => function (array &$s) {
+                unset($s['characters'][0]['dialogue']['start'][0]['when']);
+            },
+            'a start naming a line the dialogue lacks' => fn(array &$s) =>
+                $s['characters'][0]['dialogue']['start'][2]['line'] = 'nowhere',
+            'a start entry with another key' => fn(array &$s) => $s['characters'][0]['dialogue']['start'][2]['say'] = 'Hi',
+            'an empty start list' => fn(array &$s) => $s['characters'][0]['dialogue']['start'] = [],
+            'a start with a rule condition' => fn(array &$s) =>
+                $s['characters'][0]['dialogue']['start'][0]['when'] = ['rule' => 'hr-security'],
+            'a from that is not a list' => fn(array &$s) => $s['houserules'][1]['from'] = ['rule' => 'hr-security'],
+            'a from naming a rule the room lacks' => fn(array &$s) => $s['houserules'][1]['from'] = [['rule' => 'hr-gone']],
+            'a from naming a rule that has a from' => fn(array &$s) => $s['houserules'][1]['from'] = [['rule' => 'hr-no-return']],
+            'a from with a role-play clearing' => fn(array &$s) =>
+                $s['houserules'][1]['from'] = [['cleared' => 'roleplay:security:b']],
+            'an until with a rule condition' => fn(array &$s) => $s['houserules'][1]['until'] = [['rule' => 'hr-security']],
+            'screens as a list' => fn(array &$s) => $s['screens'] = [['text' => 'Hi']],
+            'a screen name that is not a name' => fn(array &$s) => $s['screens'] = ['Gate 7' => [['text' => 'Hi']]],
+            'a screen colour' => fn(array &$s) => $s['screens']['gate7'][1]['color'] = 'gold',
+            'a screen field it does not have' => fn(array &$s) => $s['screens']['gate7'][1]['blink'] = true,
+            'a screen text of 81 characters' => fn(array &$s) => $s['screens']['gate7'][1]['text'] = str_repeat('a', 81),
+            'a sheet of seven lines' => fn(array &$s) => $s['screens']['gate7'][0]['lines'] = array_fill(0, 7, 'Line'),
+            'a screen whose last entry has a when' => fn(array &$s) =>
+                $s['screens']['gate7'][1]['when'] = ['object' => 'h-1'],
+            'a screen font' => fn(array &$s) => $s['screens']['gate7'][1]['font'] = 'serif',
+            'a screen text height of 0' => fn(array &$s) => $s['screens']['gate7'][1]['textheight'] = 0,
+        ];
+        foreach ($broken as $case => $mutate) {
+            $scene = self::airport_round_scene();
+            $mutate($scene);
+            $this->assertNotEmpty(scene_validator::validate($scene), $case);
+        }
+        // A string start is still a line id, as before.
+        $scene = self::airport_round_scene();
+        $scene['characters'][0]['dialogue']['start'] = 'hello';
+        $this->assertSame([], scene_validator::validate($scene));
+    }
+
+    /**
+     * A scene's screens in an installed pack room name the room's own screens (the airport's gate7 is one; gate99 is
+     * not); in a room whose screens are not known here (a preset) only their shape is checked.
+     */
+    public function test_screens_name_the_rooms_screens(): void {
+        $def = environment_registry::get_pack_room('vrroom', 'airport');
+        $this->assertNotNull($def);
+        $this->assertContains('gate7', array_column($def['screens'], 'name'));
+        $scene = self::airport_round_scene();
+        $scene['environment'] = ['type' => 'pack', 'pack' => 'vrroom', 'room' => 'airport', 'sky' => '#20242a',
+            'lights' => [], 'bounds' => $def['bounds']];
+        $this->assertSame([], scene_validator::validate($scene));
+        $scene['screens']['gate99'] = [['text' => 'Closed']];
+        $this->assertContains('screens.gate99: the room has no screen of that name', scene_validator::validate($scene));
+        $preset = self::airport_round_scene();
+        $preset['screens']['gate99'] = [['text' => 'Closed']];
+        $this->assertSame([], scene_validator::validate($preset));
+    }
 }

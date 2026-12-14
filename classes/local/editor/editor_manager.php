@@ -499,7 +499,7 @@ final class editor_manager {
                 }
             }
         }
-        $errors = graph_validator::validate($graph);
+        $errors = graph_validator::validate($graph, $scenes);
         if ($errors) {
             throw self::invalid(implode('; ', array_slice($errors, 0, 5)));
         }
@@ -1806,7 +1806,9 @@ final class editor_manager {
                 $scene['environment']['stages'],
                 $scene['environment']['creatures'],
                 $scene['environment']['floor'],
-                $scene['environment']['stairs']
+                $scene['environment']['stairs'],
+                // The room's live text screens (the room's own; the scene's changes are its own key, screens).
+                $scene['environment']['screens']
             );
         }
         if (isset($scene['interactables']) && is_array($scene['interactables'])) {

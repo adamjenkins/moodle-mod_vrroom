@@ -57,6 +57,7 @@ import {get_string as getString} from 'core/str';
 import Log from 'core/log';
 import {SEATED_EYE} from 'vrroomruntime_builtin/seats';
 import {isRepeat} from 'vrroomruntime_builtin/poke';
+import {firstHolding} from 'vrroomruntime_builtin/conditions';
 
 /** @var {number} How near (m) a visitor must come for a character to turn to them. */
 const NEAR = 3;
@@ -149,13 +150,33 @@ export const walkAlong = (points, at, step) => {
 };
 
 /**
+ * The line a conversation opens with: its start when that is a line id, or (a list of [{when, line}, ..., {line}],
+ * DESIGN-airport-round §5) the line of the first entry whose condition holds now (conditions.js; the last has none).
+ *
+ * @param {Object|null} dialogue {start, lines}
+ * @param {Object} facts The condition facts now.
+ * @returns {string} the line id ('' when there is none)
+ */
+export const startLineOf = (dialogue, facts) => {
+    const start = dialogue ? dialogue.start : null;
+    if (typeof start === 'string') {
+        return start;
+    }
+    const chosen = firstHolding(start, facts || {});
+    return chosen && typeof chosen.entry.line === 'string' ? chosen.entry.line : '';
+};
+
+/**
  * The scripted dialogue source: lines by id, replies leading to lines or endings.
  *
  * @param {Object} dialogue {start, lines}
+ * @param {Object} [options] {facts() (the condition facts now, for a start chosen by condition), fill(text) (the room
+ *     clock's {time:name} written out)}; both optional
  * @returns {Object} {start() → turn, choose(index) → turn}; a turn is {text, gesture, replies: [text], ending}
  */
-export const scriptedSource = (dialogue) => {
+export const scriptedSource = (dialogue, options = {}) => {
     const lines = (dialogue && dialogue.lines) || {};
+    const fill = typeof options.fill === 'function' ? options.fill : (t) => t;
     let current = null;
     const turn = (id) => {
         const line = lines[id];
@@ -163,11 +184,11 @@ export const scriptedSource = (dialogue) => {
         if (!line) {
             return {text: '', gesture: '', replies: [], ending: ''};
         }
-        return {text: String(line.text || ''), gesture: String(line.gesture || ''),
-            replies: (Array.isArray(line.replies) ? line.replies : []).map((r) => String(r.text || '')), ending: ''};
+        return {text: fill(String(line.text || '')), gesture: String(line.gesture || ''),
+            replies: (Array.isArray(line.replies) ? line.replies : []).map((r) => fill(String(r.text || ''))), ending: ''};
     };
     return {
-        start: () => turn(dialogue && dialogue.start),
+        start: () => turn(startLineOf(dialogue, typeof options.facts === 'function' ? options.facts() : {})),
         choose: (index) => {
             const reply = current && Array.isArray(current.replies) ? current.replies[index] : null;
             if (!reply) {
@@ -384,7 +405,8 @@ const showTag = (person, shown) => {
  *     loadModel() → Promise of live/avatarmodel-lazy, findPath(from, to) → {points} or null (the walker's paths),
  *     drives() (this browser runs the patrols), publish(actors or null), people() → [[x, y, z]] (everyone's feet,
  *     the visitor's first), seatHeld(name) (whether a visitor sits on that seat of the room now), view() (the camera
- *     the room is drawn from now, when not camera: a cut scene's)}
+ *     the room is drawn from now, when not camera: a cut scene's), facts() (optional: the condition facts now, for a
+ *     conversation that starts by condition), fill(text) (optional: the room clock's {time:name} written out)}
  * @returns {Object} {setRoom(root, doc, environment), click(ndc), activate(), posts(), seats(), close(),
  *     update(dt, nowms), applyRemote(list), state(), testBubble(), warn(id, line), say(name, line, at), hush(), dispose()}
  */
@@ -752,7 +774,7 @@ export const createCharacters = (THREE, env) => {
         if (open) {
             showTag(open.person, true);
         }
-        open = {person: person, source: scriptedSource(person.data.dialogue)};
+        open = {person: person, source: scriptedSource(person.data.dialogue, {facts: env.facts, fill: env.fill})};
         showTag(person, false);
         if (typeof env.onTalk === 'function') {
             env.onTalk(person.data.id, true);

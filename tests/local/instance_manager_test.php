@@ -399,7 +399,7 @@ final class instance_manager_test extends \advanced_testcase {
     }
 
     /**
-     * A new activity in the airport starts with its people and both house rules on; one in another room gets none.
+     * A new activity in the airport starts with its people and its three house rules on; one in another room gets none.
      */
     public function test_add_instance_airport_house_rules_on(): void {
         $this->resetAfterTest();
@@ -408,7 +408,7 @@ final class instance_manager_test extends \advanced_testcase {
         $airport = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id, 'template' => 'escape',
             'escape_environment' => 'vrroom/airport']);
         $scene = self::start_scene((int)$airport->id);
-        $this->assertSame(['hr-security', 'hr-checkin-first'], array_column($scene['houserules'], 'id'));
+        $this->assertSame(['hr-security', 'hr-checkin-first', 'hr-no-return'], array_column($scene['houserules'], 'id'));
         $this->assertContains('c-airport-checkin', array_column($scene['characters'], 'id'));
         $cafe = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id, 'template' => 'escape',
             'escape_environment' => 'vrroom/cafe-bar']);

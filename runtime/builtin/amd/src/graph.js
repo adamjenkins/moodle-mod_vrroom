@@ -55,7 +55,10 @@ export const TRIGGER_CAP = 100;
 const SCHEMA = 'vrroom-graph/1';
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const OBJECTIVE_TYPES = ['visit_zone', 'interact', 'answer_question', 'collect', 'sequence', 'meter_reached'];
-const TRIGGERS = ['start', 'event', 'objective_completed', 'objective_unlocked', 'all_required_completed', 'meter', 'carried_into'];
+const TRIGGERS = ['start', 'event', 'objective_completed', 'objective_unlocked', 'all_required_completed', 'meter', 'carried_into',
+    'time_reached'];
+/** @var {RegExp} The name of a time on a scene's room clock (time_reached; scene_validator WORD). */
+const TIME_NAME_PATTERN = /^[a-z][a-z0-9_]{0,23}$/;
 const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add', 'meter_set',
     'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound'];
 const METER_SHOWN = ['none', 'bar', 'number'];
@@ -282,6 +285,22 @@ const normaliseObjective = (raw) => {
 const isHintEvent = (event) => event.verb === 'requested' && event.type === 'hint';
 
 /**
+ * The room clock's times that come, earliest first (equal times in name order).
+ *
+ * @param {Object} times name → seconds into the attempt, or null for a time that never comes
+ * @returns {Object[]} [{time, when}]
+ */
+const clockList = (times) => Object.keys(times)
+    .filter((name) => isNum(times[name]) && Number.isFinite(times[name]))
+    .map((name) => ({time: name, when: times[name]}))
+    .sort((a, b) => {
+        if (a.when !== b.when) {
+            return a.when - b.when;
+        }
+        return a.time < b.time ? -1 : 1;
+    });
+
+/**
  * Normalise a graph into objectives, an id index, rules and the initial hidden list.
  *
  * @param {Object} graph decoded, validated vrroom-graph/1
@@ -340,11 +359,15 @@ class Run {
      *
      * @param {Object} compiled result of compile()
      * @param {Object} options {retry, retrypenalty}: the activity's question mode (none = one try per question); also
-     *     timepressure (0..1: how fast meters decay, default 1)
+     *     timepressure (0..1: how fast meters decay, default 1) and times (the room clock's times: name → seconds into
+     *     the attempt, already scaled by the time pressure, or null for one that never comes; conditions.js clockTimes())
      */
     constructor(compiled, options = {}) {
         const pressure = options && isNum(options.timepressure) ? options.timepressure : 1;
         this.timePressure = Math.max(0, Math.min(1, pressure));
+        // The room clock's times that come (time_reached), earliest first; each fires once an attempt, a reset or not.
+        this.times = clockList(options && isObject(options.times) ? options.times : {});
+        this.timesFired = new Set();
         this.meters = compiled.meters;
         this.clock = 0;
         this.failed = null;
@@ -897,14 +920,16 @@ class Run {
 
     /**
      * Let time run to a moment: meters decay (time pressure applied), and each threshold passed on the way down fires
-     * its trigger at the moment it is passed, in time order. Never backwards; nothing after a fail.
+     * its trigger at the moment it is passed, and each time of the room clock that comes its time_reached (once an
+     * attempt; before a threshold passed at the same moment), all in time order. Never backwards; nothing after a fail.
      *
      * @param {number} to Seconds into the attempt.
      * @param {number} i Index of the event about to be processed (the number of events, after them).
      */
     advance(to, i) {
-        while (this.failed === null && to > this.clock) {
-            let next = null;
+        // A time due at the very moment reached still fires (several may share it).
+        while (this.failed === null && (to > this.clock || this.nextTime(to) !== null)) {
+            let next = this.nextTime(to);
             this.meters.forEach((meter, id) => {
                 const state = this.meterState.get(id);
                 const rate = state.rate * this.timePressure;
@@ -921,17 +946,33 @@ class Run {
                     }
                 });
             });
-            const until = next === null ? to : next.when;
+            const until = next === null ? to : Math.max(this.clock, next.when);
             this.decayMeters(until - this.clock);
             this.clock = until;
             if (next === null) {
                 return;
             }
-            this.meterState.get(next.meter).value = next.threshold.at;
             this.queue = [];
-            this.crossed(next.meter, next.threshold.id);
+            if (next.time !== undefined) {
+                this.timesFired.add(next.time);
+                this.queue.push({on: 'time_reached', time: next.time});
+            } else {
+                this.meterState.get(next.meter).value = next.threshold.at;
+                this.crossed(next.meter, next.threshold.id);
+            }
             this.processQueue(i);
         }
+    }
+
+    /**
+     * The room clock's next time not fired yet, if it comes by a moment.
+     *
+     * @param {number} to Seconds into the attempt.
+     * @returns {{when: number, time: string}|null}
+     */
+    nextTime(to) {
+        const time = this.times.find((t) => !this.timesFired.has(t.time));
+        return time && time.when <= to ? {when: time.when, time: time.time} : null;
     }
 
     /**
@@ -1082,6 +1123,8 @@ const triggerMatches = (trigger, on) => {
             const object = str(on.object);
             return str(on.zone) === trigger.zone && (object === trigger.piece || object === groupOf(trigger.piece));
         }
+        case 'time_reached':
+            return str(on.time) === trigger.time;
         case 'start':
         case 'all_required_completed':
             return true;
@@ -1244,16 +1287,7 @@ const validateTrigger = (on, where, types, meters, errors) => {
     }
     switch (kind) {
         case 'event':
-            if (has(on, 'verb') && on.verb !== null && (typeof on.verb !== 'string' || !VERBS.includes(on.verb))) {
-                errors.push(`${where}.verb is unknown`);
-            }
-            if (has(on, 'type') && on.type !== null
-                    && (typeof on.type !== 'string' || !OBJECT_TYPES.includes(on.type))) {
-                errors.push(`${where}.type is unknown`);
-            }
-            if (has(on, 'id') && on.id !== null && !isId(on.id)) {
-                errors.push(`${where}.id is not a valid id`);
-            }
+            validateEventTrigger(on, where, errors);
             break;
         case 'objective_completed':
         case 'objective_unlocked': {
@@ -1266,6 +1300,30 @@ const validateTrigger = (on, where, types, meters, errors) => {
         case 'carried_into':
             validateCarriedInto(on, where, errors);
             break;
+        case 'time_reached':
+            if (typeof on.time !== 'string' || !TIME_NAME_PATTERN.test(on.time)) {
+                errors.push(`${where}.time must be the name of a time of the room clock`);
+            }
+            break;
+    }
+};
+
+/**
+ * Validate an event trigger: its verb, type and id, each optional.
+ *
+ * @param {Object} on the trigger
+ * @param {string} where path for messages
+ * @param {string[]} errors errors, appended to
+ */
+const validateEventTrigger = (on, where, errors) => {
+    if (has(on, 'verb') && on.verb !== null && (typeof on.verb !== 'string' || !VERBS.includes(on.verb))) {
+        errors.push(`${where}.verb is unknown`);
+    }
+    if (has(on, 'type') && on.type !== null && (typeof on.type !== 'string' || !OBJECT_TYPES.includes(on.type))) {
+        errors.push(`${where}.type is unknown`);
+    }
+    if (has(on, 'id') && on.id !== null && !isId(on.id)) {
+        errors.push(`${where}.id is not a valid id`);
     }
 };
 

@@ -59,6 +59,7 @@ import {createHands} from 'vrroomruntime_builtin/raisehand';
 import {createDance} from 'vrroomruntime_builtin/dance';
 import {createPoke} from 'vrroomruntime_builtin/poke';
 import {createScreens} from 'vrroomruntime_builtin/screens';
+import {createTextScreens} from 'vrroomruntime_builtin/textscreens';
 import {createFadeVeil} from 'vrroomruntime_builtin/fadeveil';
 import {createExhibits, insideSceneId, insideEventId} from 'vrroomruntime_builtin/exhibit';
 import {createInside} from 'vrroomruntime_builtin/exhibitinside';
@@ -101,6 +102,9 @@ const SHOWN_CARRY = ['carryheld', 'carrysomeonehas', 'carrynothing', 'carryempty
 
 /** How often the wrist panel is refreshed (s). */
 const WRIST_INTERVAL = 0.5;
+
+/** @var {number} How often (ms) the room's text screens are looked at again (the room clock and the scene's conditions). */
+const ROOM_CLOCK_MS = 250;
 
 /** Vertical field of view on a landscape screen (degrees). */
 const FOV = 70;
@@ -2530,6 +2534,9 @@ const run = (p) => { // eslint-disable-line complexity
         },
         // While a cut scene plays the room is drawn from its camera (cutscene.js), and a bubble follows that.
         view: () => (cutsceneview ? cutsceneview() : null),
+        // A conversation that starts by condition opens where the facts say now; its lines show the room clock's times.
+        facts: () => session.conditionFacts(),
+        fill: (text) => session.fill(text),
     });
 
     // The room keeps the keyboard once clicked into (keycapture.js): Space and Tab stay in the room, Escape or the hint's
@@ -2653,7 +2660,7 @@ const run = (p) => { // eslint-disable-line complexity
         record: (verb, ruleid) => session.record(verb, 'rule', ruleid, sceneid()),
         placeOf: (id) => characters.placeOf(id),
         warn: (rule, text, enforcer) => {
-            const line = text || hrwords.warning || '';
+            const line = session.fill(text || hrwords.warning || '');
             if (!enforcer || !characters.warn(enforcer, line)) {
                 notify(line, 'warning');
             }
@@ -2693,6 +2700,8 @@ const run = (p) => { // eslint-disable-line complexity
         },
         now: () => Date.now(),
         busy: () => !!fade || !!switching || !!(cutscene && cutscene.playing()),
+        // A rule with from is in force once its from holds (conditions.js facts: what was used, tasks, the clock).
+        facts: () => session.conditionFacts(),
     });
 
     // A "No entry until..." block's tape (houserules.js tapeLine()): a faint band at waist height across its zone, shown
@@ -2732,9 +2741,9 @@ const run = (p) => { // eslint-disable-line complexity
                 tapes.add(mesh);
             });
         }
+        // Shown while the rule is in force: not cleared, and (a rule with from) once its from holds.
         tapes.children.forEach((m) => {
-            const status = houserules.status(m.userData.rule);
-            m.visible = !(status && status.cleared);
+            m.visible = houserules.inForce(m.userData.rule);
         });
     };
 
@@ -3576,7 +3585,8 @@ const run = (p) => { // eslint-disable-line complexity
      * @param {Object} effect {target, text}
      */
     const sayEffect = (effect) => {
-        const text = String(effect.text || '');
+        // The room clock's times written out (a PA call: "Boarding at {time:boarding}").
+        const text = session.fill(String(effect.text || ''));
         if (!text) {
             return;
         }
@@ -3662,6 +3672,24 @@ const run = (p) => { // eslint-disable-line complexity
         looks.frame(session.getMeters(), objectOf);
     });
 
+    // The room's live text screens (textscreens.js: departure boards, gate signs), their text chosen by the scene's
+    // conditions and the room clock; looked at again four times a second, drawn again only on a change. A room without
+    // text screens has none and this does nothing.
+    const textscreens = createTextScreens(THREE, {parent: scene3,
+        anisotropy: renderer.capabilities && renderer.capabilities.getMaxAnisotropy
+            ? renderer.capabilities.getMaxAnisotropy() : 0});
+    let roomclockcheck = 0;
+    const updateRoomClock = (force) => {
+        const now = Date.now();
+        if (!force && now - roomclockcheck < ROOM_CLOCK_MS) {
+            return;
+        }
+        roomclockcheck = now;
+        if (textscreens.list().length) {
+            textscreens.update(session.conditionFacts(), (text) => session.fill(text));
+        }
+    };
+
     // What changes between walkable rooms and 360° photos: walking, tilt, zoom, the phone toggle,
     // the AR button and the controls help read by screen readers.
     const helpwalk = root.querySelector('[data-region="vrroom-controlshelp"]');
@@ -3694,6 +3722,10 @@ const run = (p) => { // eslint-disable-line complexity
         applySlotPictures(panorama ? null : current.handle.root, current.doc);
         // After the slot pictures: a screen with a deck hides the room's own picture there.
         screens.setRoom(panorama ? null : current.handle.root, current.doc.environment, current.handle.environment);
+        // The room's live text screens (the last room's are taken down and their textures freed).
+        // In the room's own frame: on its root, as its props and parts are.
+        textscreens.setRoom(panorama ? null : current.doc, current.handle.root);
+        updateRoomClock(true);
         exhibits.setRoom(panorama ? null : current.handle);
         characters.setRoom(panorama ? null : current.handle.root, current.doc, current.handle.environment);
         setAttention();
@@ -3864,6 +3896,7 @@ const run = (p) => { // eslint-disable-line complexity
         updateTurn(dt);
         houserules.update();
         updateTapes();
+        updateRoomClock(false);
         testZones();
         stations.update(dt, awaiting);
         checkApproach();
@@ -4142,6 +4175,21 @@ const run = (p) => { // eslint-disable-line complexity
         home: () => goHome(),
         daylight: () => (daylight ? Object.assign({mood: daylight.mood(), still: daylight.still(), cycles: daylight.cycles(),
             ownstart: Number(config.timestart) || 0, shared: sharedday}, daylight.testState()) : null),
+        // The room clock (DESIGN-airport-round §2): its times (seconds into the attempt; null: never), the second now,
+        // and each time as shown.
+        clock: () => {
+            const clock = session.clock();
+            const filled = {};
+            Object.keys(clock.times).forEach((name) => {
+                filled[name] = session.fill('{time:' + name + '}');
+            });
+            return {times: clock.times, now: clock.now, filled: filled};
+        },
+        // The live text screens and the lines each shows now.
+        screens: () => {
+            updateRoomClock(true);
+            return textscreens.list();
+        },
         materials: (name) => {
             const found = [];
             scene3.traverse((o) => [].concat(o.material || []).forEach((m) => {
@@ -4271,6 +4319,7 @@ const run = (p) => { // eslint-disable-line complexity
             }
             seats.dispose();
             screens.dispose();
+            textscreens.dispose();
             characters.dispose();
             document.removeEventListener('visibilitychange', onVisibility);
             creatures.dispose();

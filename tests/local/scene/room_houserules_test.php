@@ -58,7 +58,7 @@ final class room_houserules_test extends \advanced_testcase {
         $def = environment_registry::get_pack_room('vrroom', 'airport');
         $this->assertNotNull($def);
         $examples = room_houserules::examples_for($def);
-        $this->assertCount(2, $examples);
+        $this->assertCount(3, $examples);
         [$example] = $examples;
         $rule = $example['rule'];
         $this->assertSame('hr-security', $rule['id']);
@@ -93,7 +93,7 @@ final class room_houserules_test extends \advanced_testcase {
     }
 
     /**
-     * A new airport scene gets the room's people and both rules switched on, the endings widened as the editor does,
+     * A new airport scene gets the room's people and its three rules switched on, the endings widened as the editor does,
      * each added once; another room's scene is left as it is.
      */
     public function test_with_room_defaults(): void {
@@ -102,7 +102,7 @@ final class room_houserules_test extends \advanced_testcase {
         $scene['environment'] = ['type' => 'pack', 'pack' => 'vrroom', 'room' => 'airport', 'sky' => '#20242a',
             'lights' => [], 'bounds' => $def['bounds']];
         $with = room_houserules::with_room_defaults($scene);
-        $this->assertSame(['hr-security', 'hr-checkin-first'], array_column($with['houserules'], 'id'));
+        $this->assertSame(['hr-security', 'hr-checkin-first', 'hr-no-return'], array_column($with['houserules'], 'id'));
         $this->assertSame(
             array_column(room_characters::examples_for($scene['environment']), 'id'),
             array_column($with['characters'], 'id')
@@ -138,6 +138,61 @@ final class room_houserules_test extends \advanced_testcase {
         $this->assertSame($cafe, room_houserules::with_room_defaults($cafe));
         $plain = scene_validator_test::valid_scene();
         $this->assertSame($plain, room_houserules::with_room_defaults($plain));
+    }
+
+    /**
+     * The airport's third rule (DESIGN-airport-round §4): no way back out to the landside hall once through security, in
+     * force from the security rule's clearing, with the owner's warnings; valid once copied with the security rule it
+     * names, refused without it.
+     */
+    public function test_airport_no_return(): void {
+        $def = environment_registry::get_pack_room('vrroom', 'airport');
+        [$security, , $example] = room_houserules::examples_for($def);
+        $rule = $example['rule'];
+        $this->assertSame('hr-no-return', $rule['id']);
+        $this->assertSame('landside', $rule['zone']);
+        $this->assertSame([['rule' => 'hr-security']], $rule['from']);
+        $this->assertSame([], $rule['until']);
+        $this->assertSame([], $rule['roles']);
+        $this->assertSame(['c-airport-security', 'c-airport-guard-2'], $rule['enforcers']);
+        $this->assertSame(3, $rule['strikes']);
+        $this->assertSame([
+            'Once you\'ve been through security, you can\'t go back out.',
+            'If you try that again, we\'ll have to take you out, and you\'ll miss your flight.',
+        ], $rule['warnings']);
+        $this->assertSame(['show' => 'cutscene', 'landing' => 'forecourt', 'cutscene' => 'airport-thrown-out',
+            'cameras' => 'noreturn', 'line' => get_string('houserule_airport_line', 'mod_vrroom')], $rule['reset']);
+        $this->assertSame('forecourt', $example['spawn']['id']);
+
+        $scene = self::scene_with($def, $example);
+        $this->assertContains(
+            'houserules[0].from[0].rule "hr-security" is not a house rule of the room',
+            scene_validator::validate($scene)
+        );
+        $scene['zones'][] = $security['zone'];
+        $scene['houserules'] = [$security['rule'], $rule];
+        $this->assertSame([], scene_validator::validate($scene));
+    }
+
+    /**
+     * The airport's no-return rule is offered by a room that has a landside zone and a forecourt start point, and not by
+     * one without the zone (a room definition built here, so the test does not depend on the installed manifest).
+     */
+    public function test_airport_no_return_needs_landside(): void {
+        $box = fn(string $name, array $min, array $max) => ['name' => $name, 'min' => $min, 'max' => $max];
+        $def = ['kind' => 'pack', 'key' => 'vrroom/airport', 'places' => [
+            'zones' => [$box('airside', [0, 0, 0], [4, 3, 4]), $box('security_lane', [5, 0, 0], [6, 3, 4]),
+                $box('landside', [-8, 0, -8], [-1, 3, 8])],
+            'spawns' => [['name' => 'forecourt', 'position' => [-4, 0, 6], 'yaw' => 180]],
+        ]];
+        $ids = fn(array $def) => array_map(fn($e) => $e['rule']['id'], room_houserules::examples_for($def));
+        $this->assertSame(['hr-security', 'hr-checkin-first', 'hr-no-return'], $ids($def));
+        [, , $example] = room_houserules::examples_for($def);
+        $this->assertSame(['id' => 'landside', 'name' => $example['rule']['name'], 'center' => [-4.5, 1.5, 0.0],
+            'size' => [7.0, 3.0, 16.0]], $example['zone']);
+        $without = $def;
+        array_pop($without['places']['zones']);
+        $this->assertSame(['hr-security', 'hr-checkin-first'], $ids($without));
     }
 
     /**

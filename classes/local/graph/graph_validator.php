@@ -24,6 +24,8 @@
 
 namespace mod_vrroom\local\graph;
 
+use mod_vrroom\local\scene\conditions;
+
 /**
  * Structural validator for vrroom-graph/1 task graphs (contract §4.4).
  *
@@ -55,7 +57,7 @@ final class graph_validator {
 
     /** @var string[] Rule trigger kinds. */
     public const TRIGGERS = ['start', 'event', 'objective_completed', 'objective_unlocked', 'all_required_completed',
-        'meter', 'carried_into'];
+        'meter', 'carried_into', 'time_reached'];
 
     /** @var string[] Rule action kinds. */
     public const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add',
@@ -108,10 +110,20 @@ final class graph_validator {
      * Validate a decoded graph.
      *
      * @param array $graph decoded vrroom-graph/1 document (assoc arrays)
+     * @param array|null $scenes the activity's scene documents, when known: a time_reached trigger must then name a time
+     *     of one of their room clocks (DESIGN-airport-round §3); null: only the shape of the name is checked
      * @return string[] developer-facing English errors; [] = valid.
      */
-    public static function validate(array $graph): array {
+    public static function validate(array $graph, ?array $scenes = null): array {
         $errors = [];
+        $times = null;
+        if ($scenes !== null) {
+            $times = [];
+            foreach ($scenes as $scene) {
+                $clock = is_array($scene) ? conditions::clean_clock($scene['clock'] ?? null) : null;
+                $times += $clock === null ? [] : array_fill_keys(array_keys($clock['times']), true);
+            }
+        }
 
         if (($graph['schema'] ?? null) !== self::SCHEMA) {
             $errors[] = 'schema must be "' . self::SCHEMA . '"';
@@ -335,7 +347,7 @@ final class graph_validator {
             if (array_key_exists('once', $rule) && !is_bool($rule['once'])) {
                 $errors[] = "{$where}.once must be true or false";
             }
-            self::validate_trigger($rule['on'] ?? null, "{$where}.on", $types, $meters, $errors);
+            self::validate_trigger($rule['on'] ?? null, "{$where}.on", $types, $meters, $errors, $times);
             $actions = $rule['actions'] ?? null;
             if (!self::is_list($actions) || !$actions) {
                 $errors[] = "{$where}.actions must be a non-empty array";
@@ -417,8 +429,16 @@ final class graph_validator {
      * @param array $types objective id => type
      * @param array $meters meter id => [threshold id => true]
      * @param string[] $errors errors, appended to
+     * @param array|null $times the rooms' clock time names => true; null when the rooms are not known here
      */
-    private static function validate_trigger(mixed $on, string $where, array $types, array $meters, array &$errors): void {
+    private static function validate_trigger(
+        mixed $on,
+        string $where,
+        array $types,
+        array $meters,
+        array &$errors,
+        ?array $times = null
+    ): void {
         if (!self::is_object($on)) {
             $errors[] = "{$where} must be an object";
             return;
@@ -472,6 +492,16 @@ final class graph_validator {
                         || mb_strlen($on['label'], 'UTF-8') > self::MAX_CARRY_LABEL)
                 ) {
                     $errors[] = "{$where}.label must be a non-empty string of at most " . self::MAX_CARRY_LABEL . ' characters';
+                }
+                break;
+            case 'time_reached':
+                // A time of the room clock comes (DESIGN-airport-round §3): once an attempt, never for one that never
+                // comes.
+                $time = $on['time'] ?? null;
+                if (!is_string($time) || !preg_match(conditions::TIME_PATTERN, $time)) {
+                    $errors[] = "{$where}.time must be the name of a time of the room clock";
+                } else if ($times !== null && !isset($times[$time])) {
+                    $errors[] = "{$where}.time \"{$time}\" is not a time of any room's clock";
                 }
                 break;
         }

@@ -75,6 +75,24 @@ final class room_houserules {
                     ],
                     'needs' => ['zone' => 'security_lane', 'landing' => 'forecourt'],
                 ],
+                [
+                    // No way back (DESIGN-airport-round §4): once through security, a passenger walking back out to the
+                    // landside hall is warned by the guards, and the third time taken out and the room starts again.
+                    'rule' => [
+                        'id' => 'hr-no-return',
+                        'name' => 'houserule_airport_noreturn_name',
+                        'zone' => 'landside',
+                        'from' => [['rule' => 'hr-security']],
+                        'until' => [],
+                        'enforcers' => ['c-airport-security', 'c-airport-guard-2'],
+                        'roles' => [],
+                        'strikes' => 3,
+                        'warnings' => ['houserule_airport_noreturn_warning1', 'houserule_airport_noreturn_warning2'],
+                        'reset' => ['show' => 'cutscene', 'landing' => 'forecourt', 'cutscene' => 'airport-thrown-out',
+                            'cameras' => 'noreturn', 'line' => 'houserule_airport_line'],
+                    ],
+                    'needs' => ['zone' => 'landside', 'landing' => 'forecourt'],
+                ],
             ],
             'vrroom/fire-station' => [
                 [
@@ -217,15 +235,19 @@ final class room_houserules {
             $rule = $example['rule'];
             $rule['enforcers'] = array_values(array_intersect($rule['enforcers'], $people));
             $rule['until'] = self::every_ending(room_characters::of($scene), $rule['until']);
+            if (isset($rule['from'])) {
+                $rule['from'] = self::every_ending(room_characters::of($scene), $rule['from']);
+            }
             $scene['houserules'][] = $rule;
         }
         return $scene;
     }
 
     /**
-     * A rule's until conditions, each conversation ending widened to that person's other endings that don't mean failure
-     * (the security officer's hand search clears as the detector does; a refusal does not), as the editor adds an
-     * example (amd/src/editor_houserules-lazy.js everyEnding, failureEnding).
+     * A rule's until (or from) conditions, each conversation ending widened to that person's other endings that don't
+     * mean failure (the security officer's hand search clears as the detector does; a refusal does not), as the editor
+     * adds an example (amd/src/editor_houserules-lazy.js everyEnding, failureEnding). Only top-level {ending} conditions
+     * are widened; any other condition is kept as it is.
      *
      * @param array $people The scene's people.
      * @param array $until The rule's conditions.
