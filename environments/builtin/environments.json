@@ -12819,6 +12819,233 @@
         "vertices": 27726,
         "textures": 0
       }
+    },
+    "rods-table": {
+      "name": "room_rods_table",
+      "category": "learning",
+      "file": "rooms/rods-table/room.glb",
+      "preview": "rooms/rods-table/preview.jpg",
+      "bytes": 505968,
+      "licence": "CC0-1.0",
+      "credit": "Made for VR room by Adam Jenkins",
+      "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
+      "start": {
+        "position": [
+          2.4,
+          0,
+          2.8
+        ],
+        "yaw": 40.6
+      },
+      "bounds": {
+        "min": [
+          -4.0,
+          0,
+          -4.0
+        ],
+        "max": [
+          4.0,
+          3.1999999999999997,
+          4.0
+        ]
+      },
+      "anchors": [
+        {
+          "position": [
+            -3.3,
+            0,
+            -3.3
+          ],
+          "yaw": 45,
+          "name": "northwest_corner"
+        },
+        {
+          "position": [
+            3.3,
+            0,
+            -3.3
+          ],
+          "yaw": -45,
+          "name": "northeast_corner"
+        },
+        {
+          "position": [
+            -3.3,
+            0,
+            3.3
+          ],
+          "yaw": 135,
+          "name": "southwest_corner"
+        },
+        {
+          "position": [
+            3.3,
+            0,
+            3.3
+          ],
+          "yaw": -135,
+          "name": "southeast_corner"
+        }
+      ],
+      "walk": "walk.glb",
+      "view": {
+        "position": [
+          2.3,
+          1.7,
+          2.6
+        ],
+        "look": [
+          0.0,
+          0.72,
+          0.0
+        ]
+      },
+      "sky": "#cfe0ec",
+      "lights": [
+        {
+          "type": "hemisphere",
+          "intensity": 2.6,
+          "skycolor": "#f3efe6",
+          "groundcolor": "#c8ae8c"
+        },
+        {
+          "type": "directional",
+          "intensity": 1.2,
+          "color": "#ffe6c2",
+          "position": [
+            -4,
+            10,
+            3
+          ]
+        }
+      ],
+      "lightmap": false,
+      "env": {
+        "sky": "#cfe0ec",
+        "ground": "#c8ae8c",
+        "horizon": "#e2eaf0",
+        "sun": {
+          "color": "#fff1d6",
+          "direction": [
+            -0.358,
+            0.894,
+            0.268
+          ]
+        }
+      },
+      "stats": {
+        "triangles": 7126,
+        "vertices": 8173,
+        "textures": 7
+      },
+      "walkclear": 0.3,
+      "seats": [
+        {
+          "name": "kaiako_1",
+          "position": [
+            0.0,
+            0.47,
+            -0.95
+          ],
+          "yaw": 0.0,
+          "trigger": "kaiako-chair",
+          "approach": [
+            0.168,
+            0.0,
+            -1.578
+          ]
+        },
+        {
+          "name": "akonga_1",
+          "position": [
+            -0.743,
+            0.47,
+            -0.592
+          ],
+          "yaw": 51.4,
+          "trigger": "chair-1",
+          "approach": [
+            -1.202,
+            0.0,
+            -1.052
+          ]
+        },
+        {
+          "name": "akonga_2",
+          "position": [
+            -0.926,
+            0.47,
+            0.211
+          ],
+          "yaw": 102.9,
+          "trigger": "chair-2",
+          "approach": [
+            -1.571,
+            0.0,
+            0.127
+          ]
+        },
+        {
+          "name": "akonga_3",
+          "position": [
+            -0.412,
+            0.47,
+            0.856
+          ],
+          "yaw": 154.3,
+          "trigger": "chair-3",
+          "approach": [
+            -0.808,
+            0.0,
+            1.372
+          ]
+        },
+        {
+          "name": "akonga_4",
+          "position": [
+            0.412,
+            0.47,
+            0.856
+          ],
+          "yaw": -154.3,
+          "trigger": "chair-4",
+          "approach": [
+            0.737,
+            0.0,
+            1.419
+          ]
+        },
+        {
+          "name": "akonga_5",
+          "position": [
+            0.926,
+            0.47,
+            0.211
+          ],
+          "yaw": -102.9,
+          "trigger": "chair-5",
+          "approach": [
+            1.527,
+            0.0,
+            0.46
+          ]
+        },
+        {
+          "name": "akonga_6",
+          "position": [
+            0.743,
+            0.47,
+            -0.592
+          ],
+          "yaw": -51.4,
+          "trigger": "chair-6",
+          "approach": [
+            1.202,
+            0.0,
+            -1.052
+          ]
+        }
+      ]
     }
   }
 }

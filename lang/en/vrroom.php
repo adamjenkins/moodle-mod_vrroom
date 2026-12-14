@@ -2016,6 +2016,7 @@ $string['room_hotel'] = 'Hotel';
 $string['room_post_office'] = 'Post office and bank';
 $string['room_raked_lecture_hall'] = 'Raked lecture hall';
 $string['room_restaurant'] = 'Restaurant';
+$string['room_rods_table'] = 'Rods table';
 $string['room_space'] = 'Space';
 $string['room_terrace_garden'] = 'Terrace garden';
 $string['room_twostorey_gallery'] = 'Two-storey gallery';
