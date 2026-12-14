@@ -148,6 +148,9 @@ export const settingsOf = (thing, scene = {}) => { // eslint-disable-line comple
         friction: Math.max(0, num(p.friction, calm ? CALM.friction : 0.6)),
         bounce: Math.min(1, Math.max(0, num(p.bounce, calm ? 0 : 0.2))),
         calm: calm,
+        // Put down near another calm thing, a calm thing lies flush and parallel beside it, end to end, or on it
+        // (placeAgainst()); off unless the item asks (the editor's Rods preset does).
+        snap: calm && p.snap === true,
         carry: body === 'dynamic' && p.carry !== false,
         set: set,
         container: container,
@@ -194,6 +197,129 @@ export const snapSquare = (THREE, q, within = SNAP_DEGREES) => {
         return null;
     }
     return best.dot(q) < 0 ? best.set(-best.x, -best.y, -best.z, -best.w) : best;
+};
+
+/** @var {number} A calm thing put down within this many metres of another snaps against it (placeAgainst()). */
+export const SNAP_NEAR = 0.006;
+
+/**
+ * @var {number} The gap (m) a thing is set at against another: the two bodies' contact skins (TUNING.skin each), so
+ *      nothing pushes them apart once put (set touching, the solver would part them by about this much anyway).
+ */
+export const CONTACT_GAP = 2 * TUNING.skin;
+
+/** @var {number} How far (m) above the top of a thing a put-down point may be and still count as on it. */
+const ON_TOP = 0.004;
+
+/**
+ * The turn about up that lines a frame up with a thing lying or standing square: the yaw of whichever of its own axes
+ * is the most level (its length when it lies, its width when it stands on end).
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} q THREE.Quaternion of the thing.
+ * @returns {Object} THREE.Quaternion, a turn about up only
+ */
+const yawFrame = (THREE, q) => {
+    const axis = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
+    if (Math.abs(axis.y) > 0.7) {
+        axis.set(0, 0, 1).applyQuaternion(q);
+    }
+    return new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(-axis.z, axis.x));
+};
+
+/**
+ * A box (in its thing's own frame), turned by q, as an axis-aligned box about the thing's origin.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} box THREE.Box3
+ * @param {Object} q THREE.Quaternion
+ * @returns {Object} THREE.Box3
+ */
+const turnedBox = (THREE, box, q) => {
+    const out = new THREE.Box3();
+    [box.min.x, box.max.x].forEach((x) => [box.min.y, box.max.y].forEach((y) => [box.min.z, box.max.z]
+        .forEach((z) => out.expandByPoint(new THREE.Vector3(x, y, z).applyQuaternion(q)))));
+    return out;
+};
+
+/**
+ * Of a value and the places it may snap to, the nearest within SNAP_NEAR, else the value.
+ *
+ * @param {number} v
+ * @param {number[]} to
+ * @returns {number}
+ */
+const nearestOf = (v, to) => {
+    const best = to.reduce((b, t) => (Math.abs(t - v) < Math.abs(b - v) ? t : b));
+    return Math.abs(best - v) <= SNAP_NEAR ? best : v;
+};
+
+/**
+ * Where a calm thing put down at a point goes when another calm thing is next to it, as a hand would set it: on top of
+ * the other, centred or with an end flush; or beside it, flush against its side or its end, parallel, and lined up with
+ * it (centred or an end flush) when nearly so. Never into it: a thing put a little into another is set against it.
+ *
+ * Everything is worked out in the other thing's own level frame (yawFrame()), where both are square boxes.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} mover {box: THREE.Box3 in its own frame, q: THREE.Quaternion as held}
+ * @param {Object[]} others [{box, p: THREE.Vector3, q: THREE.Quaternion}] calm things near the point, nearest first
+ * @param {Object} put THREE.Vector3, the surface point it is put down on
+ * @returns {Object|null} {p: THREE.Vector3, q: THREE.Quaternion, against: index into others}, or null (nothing near)
+ */
+export const placeAgainst = (THREE, mover, others, put) => { // eslint-disable-line complexity
+    for (let i = 0; i < others.length; i++) {
+        const n = others[i];
+        const frame = yawFrame(THREE, n.q);
+        const inv = frame.clone().invert();
+        // Turned square to the other: the nearest of its square turns, relative to it.
+        const q = frame.clone().multiply(snapSquare(THREE, inv.clone().multiply(mover.q).normalize(), 180)).normalize();
+        const nb = turnedBox(THREE, n.box, inv.clone().multiply(n.q));
+        const mb = turnedBox(THREE, mover.box, inv.clone().multiply(q));
+        const r = put.clone().sub(n.p).applyQuaternion(inv);
+        const centre = (box, axis) => (box.min[axis] + box.max[axis]) / 2;
+        // Lined up along an axis: centred, or an end flush with the other's (when nearly so).
+        const lineUp = (axis) => nearestOf(r[axis], [centre(nb, axis) - centre(mb, axis), nb.min[axis] - mb.min[axis],
+            nb.max[axis] - mb.max[axis]]);
+        let placed = null;
+        if (r.y >= nb.max.y - ON_TOP && r.y <= nb.max.y + ON_TOP
+                && r.x >= nb.min.x - SNAP_NEAR && r.x <= nb.max.x + SNAP_NEAR
+                && r.z >= nb.min.z - SNAP_NEAR && r.z <= nb.max.z + SNAP_NEAR) {
+            // On top of it.
+            placed = new THREE.Vector3(lineUp('x'), nb.max.y - mb.min.y + CONTACT_GAP, lineUp('z'));
+        } else {
+            // Beside it, on the same surface: its height as it will rest there.
+            const y = r.y - mb.min.y + 0.0005;
+            if (y + mb.max.y < nb.min.y + 0.001 || y + mb.min.y > nb.max.y - 0.001) {
+                continue;
+            }
+            // Against a side (along x) or an end (z), whichever it went less far into or stopped nearer to.
+            let best = null;
+            ['x', 'z'].forEach((axis) => {
+                const other = axis === 'x' ? 'z' : 'x';
+                const overlap = Math.min(nb.max[other], r[other] + mb.max[other])
+                    - Math.max(nb.min[other], r[other] + mb.min[other]);
+                if (overlap <= 0) {
+                    return;
+                }
+                const ahead = r[axis] >= centre(nb, axis);
+                const gap = ahead ? r[axis] + mb.min[axis] - nb.max[axis] : nb.min[axis] - (r[axis] + mb.max[axis]);
+                if (gap <= SNAP_NEAR && (!best || gap > best.gap)) {
+                    best = {axis: axis, other: other, gap: gap, ahead: ahead};
+                }
+            });
+            if (!best) {
+                continue;
+            }
+            placed = new THREE.Vector3();
+            placed.y = y;
+            placed[best.axis] = best.ahead ? nb.max[best.axis] - mb.min[best.axis] + CONTACT_GAP
+                : nb.min[best.axis] - mb.max[best.axis] - CONTACT_GAP;
+            placed[best.other] = lineUp(best.other);
+        }
+        return {p: placed.applyQuaternion(frame).add(n.p), q: q, against: i};
+    }
+    return null;
 };
 
 /**
@@ -1021,12 +1147,13 @@ export const createPhysics = (THREE, options = {}) => {
          * A body's state.
          *
          * @param {string} key
-         * @returns {Object|null} {key, id, object, holder, fills, container, calm, carry}
+         * @returns {Object|null} {key, id, object, holder, fills, container, calm, snap, carry, box}
          */
         get(key) {
             const e = bodies.get(key);
             return e ? {key: e.key, id: e.id, object: e.object, holder: e.holder, fills: e.fills,
-                container: e.settings.container, calm: e.settings.calm, carry: e.settings.carry, box: e.box} : null;
+                container: e.settings.container, calm: e.settings.calm, snap: e.settings.snap, carry: e.settings.carry,
+                box: e.box} : null;
         },
 
         /**
@@ -1071,7 +1198,8 @@ export const createPhysics = (THREE, options = {}) => {
          * Let go of a body: it falls (with the hand's velocity), or is put down at a point on a surface.
          *
          * @param {string} key
-         * @param {Object} [how] {velocity: [x, y, z], put: [x, y, z] a surface point to set it on}
+         * @param {Object} [how] {velocity: [x, y, z], put: [x, y, z] a surface point to set it on, free: true to put it
+         *     exactly there (Alt), not against a calm thing near it}
          */
         release(key, how = {}) {
             const e = bodies.get(key);
@@ -1079,7 +1207,8 @@ export const createPhysics = (THREE, options = {}) => {
                 return;
             }
             e.holder = '';
-            const q = e.object.quaternion.clone();
+            const asheld = e.object.quaternion.clone();
+            const q = asheld.clone();
             if (e.settings.calm) {
                 // Calm things (rods) go to the nearest square orientation: stood on end or laid flat, whichever is
                 // nearer to how they were held. Other things keep the orientation they were held in exactly.
@@ -1093,6 +1222,20 @@ export const createPhysics = (THREE, options = {}) => {
                     .forEach((z) => corners.push(new THREE.Vector3(x, y, z).applyQuaternion(q)))));
                 const low = Math.min(...corners.map((c) => c.y));
                 p.set(how.put[0], how.put[1] - low + 0.002, how.put[2]);
+                // Near another calm thing, a snapping one is set against it or on it as a hand would (not with Alt).
+                const point = new THREE.Vector3(how.put[0], how.put[1], how.put[2]);
+                if (e.settings.snap && !how.free) {
+                    const near = Array.from(bodies.values())
+                        .filter((o) => o !== e && o.settings.calm && !o.holder && o.object.visible !== false
+                            && o.object.position.distanceTo(point) < 0.3)
+                        .sort((a, b) => a.object.position.distanceTo(point) - b.object.position.distanceTo(point))
+                        .map((o) => ({box: o.box, p: o.object.position.clone(), q: o.object.quaternion.clone()}));
+                    const placed = placeAgainst(THREE, {box: e.box, q: asheld}, near, point);
+                    if (placed) {
+                        p.copy(placed.p);
+                        q.copy(placed.q);
+                    }
+                }
             }
             e.object.position.copy(p);
             e.object.quaternion.copy(q);

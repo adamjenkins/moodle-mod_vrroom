@@ -3020,7 +3020,8 @@ export const attach = (camera, canvas, options = {}) => {
         if (e.shiftKey) {
             shift = true;
         }
-        clickAt(ndc(e.clientX, e.clientY));
+        // With Alt the point says so (carrying puts a thing down exactly there, not against what is near).
+        clickAt(Object.assign(ndc(e.clientX, e.clientY), e.altKey ? {alt: true} : {}));
     };
     listen(canvas, 'pointerup', (e) => endDrag(e, false));
     listen(canvas, 'pointerleave', () => {

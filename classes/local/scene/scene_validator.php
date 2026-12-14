@@ -687,7 +687,7 @@ final class scene_validator {
         ) {
             $errors[] = get_string('scenecheck_bounce_number_0_1', 'mod_vrroom', $where);
         }
-        foreach (['calm', 'carry'] as $key) {
+        foreach (['calm', 'carry', 'snap'] as $key) {
             if (array_key_exists($key, $physics) && !is_bool($physics[$key])) {
                 $errors[] = get_string('scenecheck_key_true_false', 'mod_vrroom', (object)['where' => $where, 'key' => $key]);
             }

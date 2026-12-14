@@ -811,6 +811,7 @@ $string['editorphysicsplateweight'] = 'Weight needed to press it (kg)';
 $string['editorphysicsscenecalm'] = 'Calm things (rods)';
 $string['editorphysicsshape'] = 'Shape for falling and stacking';
 $string['editorphysicsshape_item'] = 'From the item';
+$string['editorphysicssnap'] = 'Snaps against others put near it (lines up, stacks)';
 $string['editorphysicssource'] = 'Source';
 $string['editorphysicssource_none'] = 'None';
 $string['editorphysicssource_water'] = 'Water';

@@ -1423,7 +1423,8 @@ export const createWorldSync = (o) => {
          * This visitor lets go: it falls (with a velocity) or is put down at a point.
          *
          * @param {string} key
-         * @param {Object} how {velocity: [x, y, z]} or {put: [x, y, z]}
+         * @param {Object} how {velocity: [x, y, z]} or {put: [x, y, z], free: true for exactly there (Alt)}; a put is
+         *     worked out here (physics.release snaps it) and sent as where it rests, so the driver need not redo it
          */
         release(key, how = {}) {
             if (!o.physics) {

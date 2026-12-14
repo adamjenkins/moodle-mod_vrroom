@@ -49,6 +49,10 @@ const HOLD_BELOW = 0.25;
 const KEY_CONE = 30;
 /** @var {number} How far (m) ahead X puts a thing down. */
 const PUT_AHEAD = 0.9;
+/** @var {number} A headset hand letting go of a calm thing this close (m) above a surface puts it there (not drops). */
+export const PLACE_NEAR = 0.05;
+/** @var {number} Slower than this (m/s), a headset hand letting go near a surface places; faster, it throws. */
+export const PLACE_SPEED = 2.5;
 /** @var {number} Degrees a turn key turns a held thing (Shift: 90). */
 export const TURN_STEP = 15;
 /** @var {number} Nearest (m) a held thing is held in front of the view. */
@@ -303,6 +307,32 @@ export const createCarry = (THREE, o) => {
     };
 
     /**
+     * The surface point just below what a headset hand holds, when a calm thing is let go there gently: within PLACE_NEAR
+     * of its lowest point and slower than PLACE_SPEED. Else null (it is dropped or thrown).
+     *
+     * @returns {number[]|null}
+     */
+    const placeBelow = () => {
+        const body = o.physics.get(held.key);
+        if (!body || !body.calm || !body.object || !body.box || typeof o.surfaces !== 'function') {
+            return null;
+        }
+        if (Math.hypot(...held.velocity) >= PLACE_SPEED) {
+            return null;
+        }
+        const at = body.object.getWorldPosition(new THREE.Vector3());
+        const q = body.object.getWorldQuaternion(new THREE.Quaternion());
+        let low = Infinity;
+        [body.box.min.x, body.box.max.x].forEach((x) => [body.box.min.y, body.box.max.y].forEach((y) => [body.box.min.z,
+            body.box.max.z].forEach((z) => {
+            low = Math.min(low, new THREE.Vector3(x, y, z).applyQuaternion(q).y);
+        })));
+        raycaster.set(at, new THREE.Vector3(0, -1, 0));
+        raycaster.far = -low + PLACE_NEAR;
+        return firstSurface();
+    };
+
+    /**
      * A thing let go of (put down, dropped, thrown, pushed): told to options.onRelease(key), if given.
      *
      * @param {string} key
@@ -418,7 +448,7 @@ export const createCarry = (THREE, o) => {
         /**
          * A click or tap (the view's point): pick up, put down or drop.
          *
-         * @param {Object} ndc {x, y}
+         * @param {Object} ndc {x, y, alt: true to put a thing down exactly there (not against a calm thing near it)}
          * @returns {boolean} whether carrying used it
          */
         click(ndc) {
@@ -428,7 +458,7 @@ export const createCarry = (THREE, o) => {
             if (held && !held.hand) {
                 const point = surfaceAt(ndc);
                 if (point) {
-                    api.put(point);
+                    api.put(point, !!ndc.alt);
                 } else {
                     api.drop();
                 }
@@ -628,13 +658,19 @@ export const createCarry = (THREE, o) => {
         },
 
         /**
-         * A headset hand lets go: what it held falls with the hand's speed.
+         * A headset hand lets go: what it held falls with the hand's speed; a calm thing let go gently just above a
+         * surface is put down on it (a hand never quite still would otherwise throw it).
          *
          * @param {Object} controller
          */
         letGo(controller) {
             if (held && held.hand === controller) {
                 const key = held.key;
+                const below = placeBelow();
+                if (below) {
+                    api.put(below);
+                    return;
+                }
                 const v = localDirection(new THREE.Vector3(...held.velocity), false).toArray();
                 held = null;
                 showBar();
@@ -647,15 +683,16 @@ export const createCarry = (THREE, o) => {
          * Put what is held down on a surface point.
          *
          * @param {number[]} point
+         * @param {boolean} [free] Exactly there (Alt), not against a calm thing near it.
          */
-        put(point) {
+        put(point, free = false) {
             if (!held) {
                 return;
             }
             const key = held.key;
             held = null;
             showBar();
-            o.sync.release(key, {put: point});
+            o.sync.release(key, free ? {put: point, free: true} : {put: point});
             letGoOf(key);
             o.say('carryput');
         },

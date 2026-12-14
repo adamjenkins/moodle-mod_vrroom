@@ -112,7 +112,7 @@ const PHYSICAL = Object.freeze({
     tap: {kind: 'prop', label: 'editoraddtap', shape: 'cylinder', size: [0.08, 0.25, 0.08], color: '#c0c6cc', height: 1,
         physics: {body: 'fixed', source: 'water'}},
     rods: {kind: 'grabbable', label: 'editoraddrods', shape: 'box', size: [0.01, 0.01, 0.1], color: '#e8c547',
-        physics: {mass: 0.005, calm: true, set: {count: 10, spacing: [0.02, 0, 0]}}},
+        physics: {mass: 0.005, calm: true, snap: true, set: {count: 10, spacing: [0.02, 0, 0]}}},
 });
 
 /** Interactable kinds. */

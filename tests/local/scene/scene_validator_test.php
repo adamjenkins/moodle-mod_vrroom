@@ -810,6 +810,7 @@ JSON
             'respawn every an hour and a second' => [['carry' => true, 'respawn' => ['every' => 3601]],
                 'from 1 to 3600'],
             'respawn as a number' => [['carry' => true, 'respawn' => 5], 'respawn.every must be'],
+            'snap not true or false' => [['calm' => true, 'snap' => 'yes'], 'physics.snap must be true or false'],
         ];
     }
 

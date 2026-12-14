@@ -71,7 +71,8 @@ const STRINGKEYS = [
     'editorexhibitopensim', 'editorexhibitroom',
     'editorexhibitopenxray', 'editorexhibitplinth', 'editorexhibitopenparts', 'editorexhibittool_inside',
     'editorphysical', 'editorphysicalon', 'editorphysicsbody', 'editorphysicsbody_dynamic', 'editorphysicsbody_fixed',
-    'editorphysicsmass', 'editorphysicsshape', 'editorphysicsshape_item', 'editorphysicscalm', 'editorphysicscarry',
+    'editorphysicsmass', 'editorphysicsshape', 'editorphysicsshape_item', 'editorphysicscalm', 'editorphysicssnap',
+    'editorphysicscarry',
     'editorphysicscount', 'editorphysicsgap', 'editorphysicscontainer', 'editorphysicscapacity', 'editorphysicsfillmass',
     'editorphysicssource', 'editorphysicssource_none', 'editorphysicssource_water', 'editorphysicsplate',
     'editorphysicsplateweight', 'editorphysicsplateopens', 'editorphysicsscenecalm', 'editorphysicscountlarge',
@@ -132,7 +133,7 @@ const isObject = (value) => value !== null && typeof value === 'object' && !Arra
  *
  * @param {Object} scene Draft scene (its physics.calm is the default of calm).
  * @param {Object} target Draft item or prop.
- * @param {string} key The setting: '' (physical or not), body, mass, shape, calm, carry, set.count, set.gap, container,
+ * @param {string} key The setting: '' (physical or not), body, mass, shape, calm, snap, carry, set.count, set.gap, container,
  *     container.capacity, container.fillmass, source, plate, plate.weight or plate.opens:<id>.
  * @param {*} raw Field value (string, or boolean for a checkbox).
  * @returns {boolean} False when the value is not usable.
@@ -208,6 +209,10 @@ export const applyPhysics = (scene, target, key, raw) => { // eslint-disable-lin
             return true;
         case 'carry':
             put(p, 'carry', !!raw, true);
+            return true;
+        case 'snap':
+            // Off unless asked (physics.js settingsOf()); the Rods preset asks.
+            put(p, 'snap', !!raw, false);
             return true;
         case 'set.count': {
             if (blank) {
@@ -624,6 +629,9 @@ const start = (container, model, context, str) => {
             .concat(PHYSICSSHAPES.map((s) => option(s, str[`editorshape_${s}`], p.shape === s)));
         list.push(select('physics-shape', str.editorphysicsshape, 'physics.shape', shapes));
         list.push(check('physics-calm', str.editorphysicscalm, 'physics.calm', p.calm === undefined ? scenecalm : !!p.calm));
+        if (p.calm === undefined ? scenecalm : !!p.calm) {
+            list.push(check('physics-snap', str.editorphysicssnap, 'physics.snap', p.snap === true));
+        }
         if (!fixed) {
             list.push(check('physics-carry', str.editorphysicscarry, 'physics.carry', p.carry !== false));
         }
