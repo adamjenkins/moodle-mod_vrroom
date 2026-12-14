@@ -514,6 +514,7 @@ final class scene_formatter {
         unset($environment['walkclear'], $environment['stages'], $environment['creatures'], $environment['floor']);
         unset($environment['stairs'], $environment['movement'], $environment['keepout'], $environment['places']);
         unset($environment['moods'], $environment['parts'], $environment['props'], $environment['screens']);
+        unset($environment['weathers']);
         $def = null;
         if (is_string($environment['pack'] ?? null) && is_string($environment['room'] ?? null)) {
             $def = environment_registry::get_pack_room($environment['pack'], $environment['room'], $vrroomid);
@@ -553,7 +554,7 @@ final class scene_formatter {
         // its props (room_looks); its live text screens (room_screens).
         foreach (
             ['view', 'ambient', 'env', 'roleplay', 'slides', 'slots', 'seats', 'lecterns', 'walkclear', 'stages',
-                'stairs', 'movement', 'keepout', 'places', 'moods', 'parts', 'props', 'screens'] as $key
+                'stairs', 'movement', 'keepout', 'places', 'moods', 'parts', 'props', 'screens', 'weathers'] as $key
         ) {
             if (!empty($def[$key])) {
                 $environment[$key] = $def[$key];

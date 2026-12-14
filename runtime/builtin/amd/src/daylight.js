@@ -116,6 +116,55 @@ export const moodsOf = (environment) => {
 };
 
 /**
+ * The activity's weather as the room declares it (contract C5, DESIGN-weather-moods.md), ready to lay over a look; null
+ * when the activity has none or the room does not declare it (then nothing changes).
+ *
+ * @param {Object} environment The scene's environment (a pack room's: weathers).
+ * @param {string} name The activity's weather (config.weather): rain, snow, autumn or '' (clear).
+ * @returns {Object|null} {name, fog: {color, near, far}|null, tint: {material: [r, g, b]}, dim,
+ *     particles: {area, follow, keepout}|null}
+ */
+export const weatherOf = (environment, name) => {
+    const list = environment && Array.isArray(environment.weathers) ? environment.weathers : [];
+    const w = name ? list.find((x) => x && x.name === name) : null;
+    if (!w) {
+        return null;
+    }
+    const dim = Number(w.dim);
+    const area = w.particles && w.particles.area;
+    return {
+        name: w.name,
+        fog: w.fog ? {color: rgb(w.fog.color), near: Number(w.fog.near), far: Number(w.fog.far)} : null,
+        tint: Object.fromEntries(Object.entries(w.tint || {}).map(([material, colour]) => [material, rgb(colour)])),
+        dim: Number.isFinite(dim) ? Math.min(1, Math.max(0.3, dim)) : 1,
+        particles: area && Array.isArray(area.center) && Array.isArray(area.size)
+            ? {area: {center: area.center.map(Number), size: area.size.map(Number)}, follow: w.particles.follow === true,
+                keepout: (Array.isArray(w.particles.keepout) ? w.particles.keepout : [])
+                    .filter((k) => k && Array.isArray(k.min) && Array.isArray(k.max))
+                    .map((k) => ({min: k.min.map(Number), max: k.max.map(Number)}))} : null,
+    };
+};
+
+/**
+ * A look with a weather laid over it: the weather's fog instead of the mood's, its tint over the mood's, the lights
+ * dimmed.
+ *
+ * @param {Object} look A look (moodsOf(), blendLooks()).
+ * @param {Object|null} weather weatherOf()
+ * @returns {Object} the look (the same object when there is no weather)
+ */
+export const withWeather = (look, weather) => {
+    if (!weather) {
+        return look;
+    }
+    return Object.assign({}, look, {
+        lights: look.lights.map((l) => Object.assign({}, l, {intensity: l.intensity * weather.dim})),
+        fog: weather.fog || look.fog,
+        tint: Object.assign({}, look.tint, weather.tint),
+    });
+};
+
+/**
  * Where the day stands: the mood it is in, the next, and how far the blend between them has gone.
  *
  * @param {Object} moods moodsOf()
@@ -188,20 +237,25 @@ export const blendLooks = (a, b, k) => {
 };
 
 /**
- * Draw a room's times of day on it. Null for a room without moods (it is never touched).
+ * Draw a room's times of day on it, and the activity's weather over them. Null for a room without moods or weather (it is
+ * never touched).
  *
  * Options: environment (the scene's environment), group (the room's environment group, holding its lights in the
  * order of its light list), model (the room's model), background (the THREE.Color the viewer draws as the sky),
  * scene (for the fog), daylight (the activity's settings), now() (server seconds), since() (the server second the day
  * counts from; daylight.since when not given), reduced() (reduced motion),
- * setEnv(env|null) (the environment map of a mood's env, null for the room's own).
+ * setEnv(env|null) (the environment map of a mood's env, null for the room's own), weather (weatherOf(): laid over every
+ * look; with it a room without moods is drawn too).
  *
  * @param {Object} THREE three.js.
  * @param {Object} options Options.
  * @returns {Object|null} {update(), partLight(), mood(), holdStill(bool), still()}
  */
 export const createDaylight = (THREE, options) => {
-    const moods = moodsOf(options.environment);
+    // A weather in a room without times of day is laid over the room's own look: one mood, "day", is the room as it is.
+    const weather = options.weather || null;
+    const moods = moodsOf(options.environment) || (weather
+        ? moodsOf(Object.assign({}, options.environment, {moods: [{name: 'day'}]})) : null);
     if (!moods) {
         return null;
     }
@@ -215,7 +269,8 @@ export const createDaylight = (THREE, options) => {
     // Materials a mood tints (by name, with their own colour) and nodes a mood lights (a material each, own emissive).
     const tinted = new Map();
     const glowing = new Map();
-    const tintnames = new Set(moods.list.flatMap((m) => Object.keys(m.look.tint)));
+    const tintnames = new Set(moods.list.flatMap((m) => Object.keys(m.look.tint))
+        .concat(weather ? Object.keys(weather.tint) : []));
     const glownames = new Set(moods.list.flatMap((m) => Object.keys(m.look.glow)));
     if (model) {
         model.traverse((o) => {
@@ -313,7 +368,7 @@ export const createDaylight = (THREE, options) => {
                 return;
             }
             shown = key;
-            draw(blendLooks(moods.list[at.from].look, moods.list[at.to].look, at.k));
+            draw(withWeather(blendLooks(moods.list[at.from].look, moods.list[at.to].look, at.k), weather));
         },
 
         /**

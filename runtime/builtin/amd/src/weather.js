@@ -1,0 +1,250 @@
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+/**
+ * Falling weather (DESIGN-weather-moods.md): rain, snow or autumn leaves in the box a room declares for its weather
+ * (contract C5). The look of the weather (fog, tint, dimmer light) is daylight.js's withWeather(); this module only lets
+ * things fall.
+ *
+ * Cheap on a headset: one draw call per weather (THREE.LineSegments for rain, THREE.Points for snow and leaves), a fixed
+ * buffer filled once, and the fall worked out in the vertex shader from one time uniform, so nothing is done on the CPU
+ * per frame but setting that number. No textures, no shadows, no depth writes. In a headset only half the buffer is
+ * drawn. With reduced motion nothing falls at all (the room still looks rainy: daylight.js keeps the fog and tint).
+ *
+ * @module     vrroomruntime_builtin/weather
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+/** @var {Object} Each kind of falling weather: how many on a screen, how fast (m/s), drift (m), size, colour, opacity. */
+export const KINDS = {
+    rain: {count: 1500, speed: 9, drift: 0.05, size: 0.35, color: '#b4bcc8', opacity: 0.45},
+    snow: {count: 1000, speed: 0.9, drift: 0.6, size: 0.06, color: '#ffffff', opacity: 0.9},
+    autumn: {count: 120, speed: 0.7, drift: 1.2, size: 0.12, color: '#c46a2b', opacity: 1},
+};
+
+/** @var {number} The most keep-out boxes (shelters, tents) a weather may have. */
+export const MAX_KEEPOUT = 8;
+
+/** @var {number} The share of the buffer drawn in a headset. */
+export const HEADSET_SHARE = 0.5;
+
+/**
+ * How many fall: the kind's budget, half of it in a headset, none with reduced motion.
+ *
+ * @param {string} kind rain, snow or autumn.
+ * @param {boolean} headset In a WebXR session.
+ * @param {boolean} reduced Reduced motion.
+ * @returns {number}
+ */
+export const countFor = (kind, headset, reduced) => {
+    const def = KINDS[kind];
+    if (!def || reduced) {
+        return 0;
+    }
+    return headset ? Math.floor(def.count * HEADSET_SHARE) : def.count;
+};
+
+/**
+ * A small seeded random generator (the same weather every time: no flicker between loads, testable).
+ *
+ * @param {number} seed
+ * @returns {function(): number} 0..1
+ */
+const seeded = (seed) => {
+    let a = seed >>> 0;
+    return () => {
+        a = (a + 0x6D2B79F5) >>> 0;
+        let t = a;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+};
+
+/**
+ * The fixed buffers of a weather: start points inside the unit box, a seed each, and for rain a tail flag (each streak
+ * is two vertices).
+ *
+ * @param {string} kind rain, snow or autumn.
+ * @param {number} count How many.
+ * @returns {Object} {position: Float32Array, seed: Float32Array, tail: Float32Array, vertices}
+ */
+export const buffersOf = (kind, count) => {
+    const per = kind === 'rain' ? 2 : 1;
+    const random = seeded(count * 31 + kind.length);
+    const position = new Float32Array(count * per * 3);
+    const seed = new Float32Array(count * per);
+    const tail = new Float32Array(count * per);
+    for (let i = 0; i < count; i++) {
+        const x = random();
+        const y = random();
+        const z = random();
+        const s = random();
+        for (let j = 0; j < per; j++) {
+            const v = i * per + j;
+            position.set([x, y, z], v * 3);
+            seed[v] = s;
+            tail[v] = j;
+        }
+    }
+    return {position: position, seed: seed, tail: tail, vertices: count * per};
+};
+
+const VERTEX = `
+uniform float time;
+uniform vec3 boxmin;
+uniform vec3 boxsize;
+uniform float speed;
+uniform float drift;
+uniform float size;
+uniform vec3 keepmin[KEEPOUT];
+uniform vec3 keepmax[KEEPOUT];
+uniform int keepcount;
+attribute float seed;
+attribute float tail;
+varying float vseed;
+void main() {
+    float fall = speed * (0.8 + 0.4 * seed);
+    // Each point keeps its place in the room as the box moves with the walker: wrapped into the box in room metres.
+    vec3 at = position * boxsize + vec3(drift * sin(time * (0.7 + seed) + seed * 6.2831), -time * fall,
+        drift * cos(time * 0.9 + seed * 9.0));
+    vec3 p = boxmin + mod(at - boxmin, boxsize);
+    p.y += tail * size;
+    for (int i = 0; i < KEEPOUT; i++) {
+        if (i < keepcount && all(greaterThan(p, keepmin[i])) && all(lessThan(p, keepmax[i]))) {
+            // Under a roof: put behind the camera's far plane (not drawn).
+            gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
+            return;
+        }
+    }
+    vseed = seed;
+    vec4 mv = modelViewMatrix * vec4(p, 1.0);
+    gl_Position = projectionMatrix * mv;
+    gl_PointSize = size * 300.0 / max(0.5, -mv.z);
+}`;
+
+const FRAGMENT = `
+uniform vec3 color;
+uniform float opacity;
+varying float vseed;
+void main() {
+#ifdef ROUND
+    vec2 c = gl_PointCoord - 0.5;
+    if (dot(c, c) > 0.25) {
+        discard;
+    }
+#endif
+#ifdef LEAVES
+    vec3 shade = mix(color, vec3(0.55, 0.32, 0.08), vseed);
+    gl_FragColor = vec4(shade, opacity);
+#else
+    gl_FragColor = vec4(color, opacity);
+#endif
+}`;
+
+/**
+ * Let a weather fall in a room. Null when there is nothing to fall (no weather, no box, an unknown kind).
+ *
+ * @param {Object} THREE three.js.
+ * @param {Object} options {weather (daylight.js weatherOf()), parent (the room's group), reduced() (reduced motion),
+ *     headset() (in a WebXR session)}. A weather's particles {area: {center, size}, follow?, keepout?}: with follow the
+ *     box is centred on the walker in x and z (only center's y counts); keepout boxes [{min, max}] are left dry.
+ * @returns {Object|null} {object, update(seconds), dispose()}
+ */
+export const createWeather = (THREE, options) => {
+    const weather = options.weather || null;
+    const def = weather ? KINDS[weather.name] : null;
+    if (!def || !weather.particles) {
+        return null;
+    }
+    const reduced = typeof options.reduced === 'function' ? options.reduced : () => false;
+    const headset = typeof options.headset === 'function' ? options.headset : () => false;
+    const {center, size} = weather.particles.area;
+    const follow = weather.particles.follow === true;
+    const keepout = (weather.particles.keepout || []).slice(0, MAX_KEEPOUT);
+    const boxmin = new THREE.Vector3(center[0] - size[0] / 2, center[1] - size[1] / 2, center[2] - size[2] / 2);
+    const pad = (list) => list.concat(Array.from({length: MAX_KEEPOUT - list.length}, () => new THREE.Vector3()));
+    const data = buffersOf(weather.name, def.count);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(data.position, 3));
+    geometry.setAttribute('seed', new THREE.BufferAttribute(data.seed, 1));
+    geometry.setAttribute('tail', new THREE.BufferAttribute(data.tail, 1));
+    const defines = weather.name === 'rain' ? {KEEPOUT: MAX_KEEPOUT} : {ROUND: '', KEEPOUT: MAX_KEEPOUT};
+    if (weather.name === 'autumn') {
+        defines.LEAVES = '';
+    }
+    const material = new THREE.ShaderMaterial({
+        uniforms: {
+            time: {value: 0},
+            boxmin: {value: boxmin},
+            keepmin: {value: pad(keepout.map((k) => new THREE.Vector3(...k.min)))},
+            keepmax: {value: pad(keepout.map((k) => new THREE.Vector3(...k.max)))},
+            keepcount: {value: keepout.length},
+            boxsize: {value: new THREE.Vector3(size[0], size[1], size[2])},
+            speed: {value: def.speed},
+            drift: {value: def.drift},
+            size: {value: def.size},
+            color: {value: new THREE.Color(def.color)},
+            opacity: {value: def.opacity},
+        },
+        defines: defines,
+        vertexShader: VERTEX,
+        fragmentShader: FRAGMENT,
+        transparent: true,
+        depthWrite: false,
+        fog: false,
+    });
+    const object = weather.name === 'rain' ? new THREE.LineSegments(geometry, material) : new THREE.Points(geometry, material);
+    object.name = 'vrroom-weather';
+    // The box is bounded and the shader moves the points: never culled by a bounding sphere of the unit box.
+    object.frustumCulled = false;
+    object.renderOrder = 2;
+    const per = weather.name === 'rain' ? 2 : 1;
+    const shown = () => {
+        const n = countFor(weather.name, headset(), reduced());
+        object.visible = n > 0;
+        geometry.setDrawRange(0, n * per);
+    };
+    shown();
+    if (options.parent) {
+        options.parent.add(object);
+    }
+    return {
+        object: object,
+        /**
+         * Move the weather on (a frame): only the time uniform changes.
+         *
+         * @param {number} seconds Seconds since the weather began.
+         * @param {Object|null} [walker] The walker's position in the room (x, z), for a box that follows them.
+         */
+        update(seconds, walker = null) {
+            shown();
+            material.uniforms.time.value = Number(seconds) || 0;
+            if (follow && walker && Number.isFinite(walker.x) && Number.isFinite(walker.z)) {
+                boxmin.x = walker.x - size[0] / 2;
+                boxmin.z = walker.z - size[2] / 2;
+            }
+        },
+        /** Take the weather away. */
+        dispose() {
+            if (object.parent) {
+                object.parent.remove(object);
+            }
+            geometry.dispose();
+            material.dispose();
+        },
+    };
+};

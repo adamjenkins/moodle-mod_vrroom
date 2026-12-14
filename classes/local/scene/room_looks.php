@@ -40,6 +40,14 @@ namespace mod_vrroom\local\scene;
 final class room_looks {
     /** @var string[] The times of day a room may have, in the order a day cycles through them. */
     public const MOODS = ['day', 'dusk', 'night'];
+    /** @var string[] A room's weathers (and seasons), laid over its time of day (DESIGN-weather-moods.md, contract C5). */
+    public const WEATHERS = ['rain', 'snow', 'autumn'];
+    /** @var float The darkest a weather may make the room's lights. */
+    public const MIN_DIM = 0.3;
+    /** @var float The largest side of a weather's particle box, in metres. */
+    public const MAX_AREA = 200.0;
+    /** @var int The most boxes a weather leaves dry (a shelter, tents). */
+    public const MAX_KEEPOUT = 8;
     /** @var string[] The kinds of light a mood may give (as a room's own lights). */
     public const LIGHT_TYPES = ['ambient', 'directional', 'hemisphere'];
     /** @var string Pattern of a material, node or part name. */
@@ -73,6 +81,7 @@ final class room_looks {
      */
     public static function check(array $room, callable $fileok, array &$errors, bool $package = false): void {
         self::check_moods($room, $errors);
+        self::check_weathers($room, $errors);
         self::check_parts($room, $errors);
         self::check_props($room, $fileok, $errors, $package);
     }
@@ -131,6 +140,120 @@ final class room_looks {
                 $errors[] = "{$where}.partlights must be true or false";
             }
         }
+    }
+
+    /**
+     * Check a room's weathers: [{name, fog?, tint?, dim?, particles?: {area: {center, size}}}].
+     *
+     * @param array $room manifest room
+     * @param string[] $errors errors, appended to
+     */
+    private static function check_weathers(array $room, array &$errors): void {
+        if (!array_key_exists('weathers', $room)) {
+            return;
+        }
+        $weathers = $room['weathers'];
+        if (!is_array($weathers) || !array_is_list($weathers) || !$weathers || count($weathers) > count(self::WEATHERS)) {
+            $errors[] = 'weathers must be a list of 1 to ' . count(self::WEATHERS) . ' weathers';
+            return;
+        }
+        $seen = [];
+        foreach ($weathers as $i => $weather) {
+            $where = "weathers[{$i}]";
+            if (!self::is_object($weather)) {
+                $errors[] = "{$where} must be an object";
+                continue;
+            }
+            $name = $weather['name'] ?? null;
+            if (!in_array($name, self::WEATHERS, true) || isset($seen[$name])) {
+                $errors[] = "{$where}.name must be one of " . implode(', ', self::WEATHERS) . ', each at most once';
+            } else {
+                $seen[$name] = true;
+            }
+            if (array_key_exists('fog', $weather) && !self::is_fog($weather['fog'])) {
+                $errors[] = "{$where}.fog must be {color, near, far} with 0 <= near < far <= " . self::MAX_DISTANCE;
+            }
+            if (array_key_exists('tint', $weather) && !self::is_tint($weather['tint'])) {
+                $errors[] = "{$where}.tint must map at most " . self::MAX_ITEMS . ' material names to #rrggbb colours';
+            }
+            if (
+                array_key_exists('dim', $weather) && (!self::is_number($weather['dim']) || $weather['dim'] < self::MIN_DIM
+                    || $weather['dim'] > 1)
+            ) {
+                $errors[] = "{$where}.dim must be a number from " . self::MIN_DIM . ' to 1';
+            }
+            if (array_key_exists('particles', $weather) && !self::is_particles($weather['particles'])) {
+                $errors[] = "{$where}.particles must be {area: {center: [x, y, z], size: [w, h, d]}, follow?: true or "
+                    . 'false, keepout?: [{min, max}]}, each side above 0 and at most ' . self::MAX_AREA . ' m, at most '
+                    . self::MAX_KEEPOUT . ' keep-out boxes';
+            }
+        }
+    }
+
+    /**
+     * Whether a value is a weather's particles: {area: {center: [x, y, z], size: [w, h, d]}, follow?: bool (the box is
+     * centred on the walker in x and z), keepout?: [{min: [x, y, z], max: [x, y, z]}] (boxes left dry)}.
+     *
+     * @param mixed $particles
+     * @return bool
+     */
+    private static function is_particles($particles): bool {
+        $area = self::is_object($particles) ? ($particles['area'] ?? null) : null;
+        if (!self::is_object($area)) {
+            return false;
+        }
+        if (array_key_exists('follow', $particles) && !is_bool($particles['follow'])) {
+            return false;
+        }
+        if (array_key_exists('keepout', $particles)) {
+            $keepout = $particles['keepout'];
+            if (!is_array($keepout) || !array_is_list($keepout) || count($keepout) > self::MAX_KEEPOUT) {
+                return false;
+            }
+            foreach ($keepout as $box) {
+                if (!self::is_object($box) || !self::is_point($box['min'] ?? null) || !self::is_point($box['max'] ?? null)) {
+                    return false;
+                }
+                foreach ([0, 1, 2] as $axis) {
+                    if ($box['min'][$axis] >= $box['max'][$axis]) {
+                        return false;
+                    }
+                }
+            }
+        }
+        foreach (['center', 'size'] as $key) {
+            $list = $area[$key] ?? null;
+            if (!is_array($list) || !array_is_list($list) || count($list) !== 3) {
+                return false;
+            }
+            foreach ($list as $n) {
+                if (!self::is_number($n) || abs($n) > self::MAX_DISTANCE) {
+                    return false;
+                }
+                if ($key === 'size' && ($n <= 0 || $n > self::MAX_AREA)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Whether a value is a point [x, y, z] within MAX_DISTANCE.
+     *
+     * @param mixed $value
+     * @return bool
+     */
+    private static function is_point($value): bool {
+        if (!is_array($value) || !array_is_list($value) || count($value) !== 3) {
+            return false;
+        }
+        foreach ($value as $n) {
+            if (!self::is_number($n) || abs($n) > self::MAX_DISTANCE) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -273,6 +396,39 @@ final class room_looks {
             $moods[] = $out;
         }
         return $moods;
+    }
+
+    /**
+     * A room's weathers for the room page, as checked, with numbers as numbers.
+     *
+     * @param array $raw manifest room (already checked)
+     * @return array list of weathers
+     */
+    public static function def_weathers(array $raw): array {
+        $weathers = [];
+        foreach ($raw['weathers'] ?? [] as $weather) {
+            $out = ['name' => (string)$weather['name']];
+            if (isset($weather['tint'])) {
+                $out['tint'] = $weather['tint'];
+            }
+            if (isset($weather['fog'])) {
+                $out['fog'] = ['color' => (string)$weather['fog']['color'], 'near' => (float)$weather['fog']['near'],
+                    'far' => (float)$weather['fog']['far']];
+            }
+            if (isset($weather['dim'])) {
+                $out['dim'] = (float)$weather['dim'];
+            }
+            if (isset($weather['particles'])) {
+                $area = $weather['particles']['area'];
+                $out['particles'] = ['area' => ['center' => array_map('floatval', $area['center']),
+                    'size' => array_map('floatval', $area['size'])],
+                    'follow' => !empty($weather['particles']['follow']),
+                    'keepout' => array_map(fn($k) => ['min' => array_map('floatval', $k['min']),
+                        'max' => array_map('floatval', $k['max'])], $weather['particles']['keepout'] ?? [])];
+            }
+            $weathers[] = $out;
+        }
+        return $weathers;
     }
 
     /**

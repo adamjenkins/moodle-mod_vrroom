@@ -121,6 +121,7 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
         $data->failretry = \mod_vrroom\local\attempt\mechanics::clean_failretry($data->failretry ?? null);
         $data->startmood = \mod_vrroom\local\daylight::clean_startmood($data->startmood ?? null);
         $data->daycycle = \mod_vrroom\local\daylight::clean_daycycle($data->daycycle ?? null);
+        $data->weather = \mod_vrroom\local\weather::clean_weather($data->weather ?? null);
         $data->customised = max(0, (int)($data->customised ?? 0));
         $data->livemaxusers = min(50, max(2, (int)($data->livemaxusers ?? 6)));
         $data->graphversion = max(0, (int)($data->graphversion ?? 0));

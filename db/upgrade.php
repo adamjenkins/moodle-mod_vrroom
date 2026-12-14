@@ -314,5 +314,15 @@ function xmldb_vrroom_upgrade(int $oldversion): bool {
         upgrade_mod_savepoint(true, 2026121401, 'vrroom');
     }
 
+    if ($oldversion < 2026121405) {
+        // The activity's weather (weather.php): nullable with no default, null and '' both clear.
+        $table = new xmldb_table('vrroom');
+        $field = new xmldb_field('weather', XMLDB_TYPE_CHAR, '10', null, null, null, null, 'daycycle');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        upgrade_mod_savepoint(true, 2026121405, 'vrroom');
+    }
+
     return true;
 }

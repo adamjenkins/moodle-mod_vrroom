@@ -31,6 +31,7 @@ use mod_vrroom\local\daylight;
 use mod_vrroom\local\grading\grader;
 use mod_vrroom\local\instance_manager;
 use mod_vrroom\local\live_settings;
+use mod_vrroom\local\weather;
 use mod_vrroom\local\movement;
 use mod_vrroom\local\packages\package_store;
 use mod_vrroom\local\questions\mode;
@@ -255,6 +256,10 @@ class mod_vrroom_mod_form extends moodleform_mod {
         $mform->addElement('select', 'daycycle', get_string('daycycle', 'vrroom'), daylight::daycycle_options());
         $mform->setDefault('daycycle', 0);
         $mform->addHelpButton('daycycle', 'daycycle', 'vrroom');
+        // The weather, in rooms that declare weathers (the campsite): laid over the time of day.
+        $mform->addElement('select', 'weather', get_string('weather', 'vrroom'), weather::options());
+        $mform->setDefault('weather', '');
+        $mform->addHelpButton('weather', 'weather', 'vrroom');
 
         $this->standard_grading_coursemodule_elements();
 

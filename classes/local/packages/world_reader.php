@@ -88,7 +88,7 @@ final class world_reader {
 
     /** @var string[] The settings settings.json may hold (columns of the activity). */
     public const SETTINGS = ['intro', 'introformat', 'livemode', 'liverooms', 'livemaxusers', 'livevideo', 'livedance',
-        'stagevoice', 'startmood', 'daycycle', 'timepressure', 'failgrade', 'failretry', 'completionobjectives'];
+        'stagevoice', 'startmood', 'daycycle', 'weather', 'timepressure', 'failgrade', 'failretry', 'completionobjectives'];
 
     /** @var string[] Keys an answer-question objective may carry that name a question: never carried. */
     public const QUESTION_KEYS = ['question', 'questionid', 'questionbankentryid', 'qbeid', 'questionversion'];
@@ -695,6 +695,7 @@ final class world_reader {
             'stagevoice' => $flag,
             'startmood' => fn($v) => $v === '' || in_array($v, room_looks::MOODS, true),
             'daycycle' => fn($v) => in_array($v, daylight::CYCLES, true),
+            'weather' => fn($v) => $v === '' || in_array($v, room_looks::WEATHERS, true),
             'timepressure' => fn($v) => in_array($v, mechanics::TIMEPRESSURES, true),
             'failgrade' => fn($v) => in_array($v, [mechanics::FAILGRADE_ZERO, mechanics::FAILGRADE_EARNED], true),
             'failretry' => fn($v) => in_array($v, [mechanics::FAILRETRY_NOW, mechanics::FAILRETRY_TEACHER], true),

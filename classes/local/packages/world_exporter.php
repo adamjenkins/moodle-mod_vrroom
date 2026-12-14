@@ -190,7 +190,7 @@ final class world_exporter {
                 continue;
             }
             $value = $vrroom->$key;
-            $settings[$key] = in_array($key, ['intro', 'startmood'], true) ? (string)$value : (int)$value;
+            $settings[$key] = in_array($key, ['intro', 'startmood', 'weather'], true) ? (string)$value : (int)$value;
         }
         return $settings;
     }

@@ -114,7 +114,7 @@ final class environment_registry {
     /** @var string[] Every optional key a room keeps working without: a bad one is dropped, never the room. */
     public const OPTIONAL_KEYS = ['walk', 'levels', 'links', 'view', 'ambient', 'env', 'roleplay', 'slides', 'slots', 'seats',
         'lecterns', 'walkclear', 'stages', 'creatures', 'floor', 'stairs', 'audience', 'movement', 'keepout', 'spawns',
-        'zones', 'spots', 'cameras', 'doors', 'exhibits', 'moods', 'parts', 'props', 'screens'];
+        'zones', 'spots', 'cameras', 'doors', 'exhibits', 'moods', 'parts', 'props', 'screens', 'weathers'];
     /** @var string[] A room's movement: "fly" makes flying the only pace (no walking, no landing, no floor). */
     public const MOVEMENTS = ['fly'];
     /** @var string[] The room keys of named places for house rules and cut scenes (VRRoom, 2026-12-13). */
@@ -2505,6 +2505,8 @@ final class environment_registry {
                 'max' => array_map('floatval', $st['max'])], $raw['stages'] ?? []),
             // Times of day, parts a meter drives and props the room ships (room_looks, contract C4).
             'moods' => room_looks::def_moods($raw),
+            // Its weathers and seasons, laid over the time of day (room_looks, contract C5).
+            'weathers' => room_looks::def_weathers($raw),
             'parts' => room_looks::def_parts($raw),
             'props' => room_looks::def_props($raw, fn(string $file) => self::file_url($pack, $room, $file)->out(false)),
             // Live text screens (room_screens): where each hangs and what it says when no scene changes it.

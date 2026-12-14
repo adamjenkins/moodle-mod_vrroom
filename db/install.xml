@@ -41,6 +41,7 @@
         <FIELD NAME="failretry" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="1" SEQUENCE="false" COMMENT="After a failed attempt: 1, another may start at once (within the attempts allowed); 0, only once a teacher deletes the failed one."/>
         <FIELD NAME="startmood" TYPE="char" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="The time of day the room starts at, in rooms that have times of day: empty or null (the room's own first), day, dusk or night."/>
         <FIELD NAME="daycycle" TYPE="int" LENGTH="4" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Minutes of a whole day when days cycle (day, dusk, night), 0 when the light stays at the start."/>
+        <FIELD NAME="weather" TYPE="char" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="The weather laid over the room's time of day, in rooms that declare weathers: empty or null (clear), rain, snow or autumn."/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
       </FIELDS>

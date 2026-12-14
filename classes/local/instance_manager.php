@@ -102,6 +102,8 @@ final class instance_manager {
         // The time of day (daylight): the room's own start, the light staying still.
         $vrroom->startmood = daylight::clean_startmood($data->startmood ?? null);
         $vrroom->daycycle = daylight::clean_daycycle($data->daycycle ?? null);
+        // The weather (weather.php): clear.
+        $vrroom->weather = weather::clean_weather($data->weather ?? null);
         $vrroom->customised = 0;
         $vrroom->timecreated = $now;
         $vrroom->timemodified = $now;
@@ -285,6 +287,8 @@ final class instance_manager {
             $vrroom->$setting = daylight::$clean(property_exists($data, $setting) ? $data->$setting
                 : ($vrroom->$setting ?? null));
         }
+        $vrroom->weather = weather::clean_weather(property_exists($data, 'weather') ? $data->weather
+            : ($vrroom->weather ?? null));
         $vrroom->timemodified = time();
 
         $cmid = $data->coursemodule
@@ -325,6 +329,7 @@ final class instance_manager {
                     'failretry' => $vrroom->failretry,
                     'startmood' => $vrroom->startmood,
                     'daycycle' => $vrroom->daycycle,
+                    'weather' => $vrroom->weather,
                     'timemodified' => $vrroom->timemodified,
                 ]);
             } else {

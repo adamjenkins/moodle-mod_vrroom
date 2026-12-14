@@ -25,6 +25,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+import Log from 'core/log';
 import Notification from 'core/notification';
 import Pending from 'core/pending';
 import Templates from 'core/templates';
@@ -261,6 +262,29 @@ const announceStatus = (root, title, status) => {
  */
 const playMedia = (media) => {
     Promise.resolve(media.play()).catch(() => null);
+};
+
+/**
+ * The activity's weather in words at the top of the list view ("It is raining."), when the first room declares it
+ * (DESIGN-weather-moods.md): the same as screen readers are told on entering the 3D room.
+ *
+ * @param {HTMLElement} listview The list view.
+ * @param {Object[]} scenes The activity's scenes.
+ * @param {string} weather config.weather
+ */
+const showWeather = (listview, scenes, weather) => {
+    const env = scenes[0] && scenes[0].environment;
+    const declared = env && Array.isArray(env.weathers) ? env.weathers.map((w) => w && w.name) : [];
+    if (!listview || !weather || !declared.includes(weather)) {
+        return;
+    }
+    getString('weathernow_' + weather, 'vrroomruntime_builtin').then((text) => {
+        const line = document.createElement('p');
+        line.className = 'vrroom-list-weather text-muted';
+        line.textContent = text;
+        listview.prepend(line);
+        return undefined;
+    }).catch((e) => Log.debug(e));
 };
 
 /**
@@ -933,6 +957,7 @@ export const start = (root, session, config) => {
             buildCarry(root, listview, session, Array.isArray(config.scenes) ? config.scenes : []);
             // Carry and show (DESIGN-carry-and-show §4): the things carried, under the carry buttons.
             const itemschanged = buildItems(root, listview, session);
+            showWeather(listview, Array.isArray(config.scenes) ? config.scenes : [], config.weather);
             stopclock = buildClock(root, listview, session, scenes);
             unsubscribe = session.on((message) => {
                 if (message.type === 'meters' && !stopped && meterhud) {

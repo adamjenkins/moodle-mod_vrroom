@@ -84,7 +84,8 @@ import {configureRenderer, createRenderPipeline} from 'vrroomruntime_builtin/ren
 import {createDirector, startAtView, reducedMotion} from 'vrroomruntime_builtin/arrival';
 import {createPersonView} from 'vrroomruntime_builtin/personview';
 import {createMeterHud, createMeterLooks, meterLine, shownMeters} from 'vrroomruntime_builtin/meterview';
-import {createDaylight} from 'vrroomruntime_builtin/daylight';
+import {createDaylight, weatherOf} from 'vrroomruntime_builtin/daylight';
+import {createWeather} from 'vrroomruntime_builtin/weather';
 import {createSharedRoom} from 'vrroomruntime_builtin/sharedroom';
 import {prime as primeSound, setMuted, isMuted, followMedia, bindSoundButton, playChime, playDoor, playAnnouncement}
     from 'vrroomruntime_builtin/sound';
@@ -686,6 +687,10 @@ const run = (p) => { // eslint-disable-line complexity
     // The room's time of day (daylight.js): null in a room without times of day, which is never touched. The light can
     // be kept still by each person (the settings panel; remembered in this browser).
     let daylight = null;
+    // The activity's weather falling in this room (weather.js), and when it began; null in a room without it.
+    let falling = null;
+    let shownweather = '';
+    let fallsince = 0;
     // The room's parts a meter drives (the campsite's fire), by name, found in the room's model once per room.
     let roomparts = new Map();
     const STILL_KEY = 'vrroom-lightstill';
@@ -713,10 +718,30 @@ const run = (p) => { // eslint-disable-line complexity
         if (daylight) {
             daylight.update();
         }
+        if (falling) {
+            // A box that follows the walker is centred on them (room-local, as zonePoint() gives it).
+            const at = zonePoint();
+            falling.update((performance.now() - fallsince) / 1000, at ? {x: at[0], z: at[2]} : null);
+        }
     };
 
     const startDaylight = (handle, doc) => {
         const env = handle.environment || {};
+        // The activity's weather, if this room declares it (DESIGN-weather-moods.md): its look laid over the time of
+        // day by daylight.js, its rain, snow or leaves falling here (none with reduced motion).
+        const weather = weatherOf(doc ? doc.environment : null, config.weather);
+        if (falling) {
+            falling.dispose();
+        }
+        falling = createWeather(THREE, {weather: weather, parent: handle.root,
+            reduced: () => reducedMotion(), headset: () => !!xrmode});
+        fallsince = performance.now();
+        if (weather && weather.name !== shownweather) {
+            shownweather = weather.name;
+            // Screen readers are told the weather once on entering (the list view says it in its room line).
+            getString('weathernow_' + weather.name, 'vrroomruntime_builtin').then((text) => announce(root, text))
+                .catch((e) => Log.debug(e));
+        }
         if (scene3.fog && scene3.userData.vrroomMoodFog) {
             scene3.fog = null;
         }
@@ -734,7 +759,7 @@ const run = (p) => { // eslint-disable-line complexity
         }
         daylight = createDaylight(THREE, {
             environment: doc ? doc.environment : null, group: env.group, model: model, background: env.background,
-            scene: scene3, daylight: config.daylight,
+            scene: scene3, daylight: config.daylight, weather: weather,
             // A preview reads the preview's own clock, so the light follows the panel's jumps and holds.
             now: () => (config.preview && !(sharedday !== null && p.live && p.live.isJoined())
                 ? daySince() + session.attemptSeconds() : (Date.now() + (Number(session.clockoffset) || 0)) / 1000),
