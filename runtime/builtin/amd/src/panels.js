@@ -245,6 +245,7 @@ const objectiveContext = (o, session, labels, options = {}) => {
         badgeclass: BADGES[o.status] || BADGES.locked,
         statuslabel: labels[o.status] || o.status,
         title: o.title,
+        required: !!o.required,
         next: false,
         canplace: canplace,
         hashints: false,
@@ -284,7 +285,8 @@ const objectiveContext = (o, session, labels, options = {}) => {
  * by the task's "Take me there" button (shown only for tasks not done yet whose placeOf is truthy; on
  * a phone the button also closes the panel so the room is seen).
  *
- * The first objective still to do is marked as the next one, so the student sees where to go.
+ * The first required objective still to do is marked as the next one (else the first optional one still to do), so
+ * the student sees where to go.
  *
  * When the attempt's time runs out the panel says so and finishes the attempt (once per session,
  * whichever panel is showing).
@@ -295,6 +297,18 @@ const objectiveContext = (o, session, labels, options = {}) => {
  *     task pill's text element), root, placeOf(objective), onTakeMeThere(objectiveId)}
  * @returns {Promise<Object>} {refresh(), destroy()}
  */
+/**
+ * The objective the student is pointed to next (the task pill and the Next badge).
+ *
+ * The first required one still to do; else the first optional one (an optional task listed first is not
+ * named next while a required one waits).
+ *
+ * @param {Object[]} objectives The objectives shown, in order: {status, required}.
+ * @returns {Object|undefined} The next one, or undefined when none is still to do.
+ */
+export const nextObjective = (objectives) => objectives.find((o) => o.status === 'available' && o.required)
+    || objectives.find((o) => o.status === 'available');
+
 export const createProgress = (host, session, options = {}) => getStrings([
     {key: 'objectivestatus_locked', component: 'vrroomruntime_builtin'},
     {key: 'objectivestatus_available', component: 'vrroomruntime_builtin'},
@@ -388,8 +402,7 @@ const buildProgress = (host, session, options, strings) => {
                 .filter((o) => !state.hidden.has(o.id))
                 .map((o) => objectiveContext(o, session, labels, options)));
         }).then((objectives) => {
-            // The first objective still to do is the next one.
-            const next = objectives.find((o) => o.status === 'available');
+            const next = nextObjective(objectives);
             if (next) {
                 next.next = true;
             }
