@@ -476,10 +476,12 @@ html.vrroom-noscroll body {
     border-color: #2fbf71;
 }
 
-/* Status pills (voice off, the time left, a live room's fall-back): small glass pills. */
+/* Status pills (voice off, the time left, a live room's fall-back): small glass pills, each its own height (a meter
+   pill beside the roles panel stretched to the panel's height). */
 .vrroom-hud-pills {
     display: flex;
     flex-wrap: wrap;
+    align-items: flex-start;
     gap: 0.375rem;
 }
 
