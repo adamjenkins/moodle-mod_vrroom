@@ -51,7 +51,8 @@ final class room_timeline {
     public const LOOKBACK = 86400;
 
     /**
-     * The evaluator's shared option for an attempt, or null when its graph has no room meter, no room task and no roles
+     * The evaluator's shared option for an attempt, or null when its graph has no room meter, no room task, no roles and
+     * no together
      * (the caller then passes no option: today's behaviour exactly).
      *
      * @param \stdClass $attempt vrroom_attempts row (id, vrroomid, userid, timestart)
@@ -62,8 +63,9 @@ final class room_timeline {
         global $DB;
         $meters = graph_validator::room_meters($graph);
         $objectives = graph_validator::room_objectives($graph);
-        // A graph with roles needs the timeline too: presence decides alone or not, and who holds a role (stage 3).
-        if (!$meters && !$objectives && empty($graph['roles'])) {
+        // A graph with roles needs the timeline too: presence decides alone or not, and who holds a role (stage 3); one
+        // with together tasks or triggers too: they are made of everyone's parts (stage 4).
+        if (!$meters && !$objectives && empty($graph['roles']) && !graph_validator::has_together($graph)) {
             return null;
         }
         $option = ['meters' => $meters, 'objectives' => $objectives, 'present' => [], 'sessions' => [], 'others' => [],

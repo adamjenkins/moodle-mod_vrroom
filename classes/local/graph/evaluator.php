@@ -279,6 +279,18 @@ final class evaluator {
     /** @var int[] Run state (shared): room collect position => the attempt's own count (from the room's when it left). */
     private array $owncount = [];
 
+    /** @var array Together definitions (stage 4): key ('o:<pos>' a task, 'r:<rule pos>' a trigger) => definition. */
+    private array $together = [];
+
+    /** @var array Run state: together key => [[who ('' this attempt, else the other's by), t], ...] in its window. */
+    private array $togetherlog = [];
+
+    /** @var array Run state: together key => the second up to which its events were spent by a firing. */
+    private array $togetherspent = [];
+
+    /** @var bool The student "Can do group tasks alone" (the teacher's override, stage 4): they count as enough. */
+    private bool $groupalone = false;
+
     /** @var array Run state (shared): room collect position => true once the attempt contributed to it while present. */
     private array $contributedtask = [];
 
@@ -296,6 +308,7 @@ final class evaluator {
      *     naming no meter of the graph) = every meter is the student's own, as before.
      */
     public function __construct(array $graph, array $options = []) {
+        $this->groupalone = !empty($options['groupalone']);
         $pressure = $options['timepressure'] ?? 1;
         $this->timepressure = is_numeric($pressure) ? max(0.0, min(1.0, (float)$pressure)) : 1.0;
         $now = $options['now'] ?? null;
@@ -340,15 +353,24 @@ final class evaluator {
             }
             $this->objectives[$position] = $objective;
             $this->index[$objective['id']] = $position;
+            if ($objective['type'] === 'together') {
+                $this->together['o:' . $position] = self::together_def($raw);
+            }
             $position++;
         }
         foreach (self::as_list($graph['rules'] ?? []) as $raw) {
             if (!is_array($raw)) {
                 continue;
             }
+            $on = is_array($raw['on'] ?? null) ? $raw['on'] : [];
+            if (($on['on'] ?? null) === 'together') {
+                // Its firing is this rule's own (trigger_matches() by key).
+                $on['_key'] = 'r:' . count($this->rules);
+                $this->together[$on['_key']] = self::together_def($on);
+            }
             $this->rules[] = [
                 'id' => self::str($raw['id'] ?? ''),
-                'on' => is_array($raw['on'] ?? null) ? $raw['on'] : [],
+                'on' => $on,
                 'once' => !array_key_exists('once', $raw) || $raw['once'] !== false,
                 'actions' => array_values(array_filter(self::as_list($raw['actions'] ?? []), 'is_array')),
             ];
@@ -371,7 +393,7 @@ final class evaluator {
             $options['shared'] ?? null,
             $this->meters,
             $this->objectives,
-            $this->roles !== null
+            $this->roles !== null || $this->together !== []
         );
         // Alone or not is decided once for the run: no shared option, or never present in a live room.
         $this->alone = $this->shared === null || $this->shared['present'] === [];
@@ -803,6 +825,8 @@ final class evaluator {
      * Reset the run state and run the §4.4.1 initialisation.
      */
     private function initialise(): void {
+        $this->togetherlog = [];
+        $this->togetherspent = [];
         $this->status = [];
         $this->earned = [];
         $this->collected = [];
@@ -940,6 +964,8 @@ final class evaluator {
             $this->queue[] = ['on' => 'carried_into', 'piece' => $event['related'], 'zone' => $event['id'],
                 't' => $event['t'], 'i' => $i];
         }
+        // Together tasks and triggers (stage 4): this attempt's own part.
+        $this->together_seen('', $event);
 
         if ($status === self::STATUS_APPLIED) {
             $hintevent = self::is_hint_event($event);
@@ -1234,6 +1260,9 @@ final class evaluator {
                     $match = $event['verb'] === 'answered' && $event['type'] === 'question'
                         && $event['id'] === $objective['slot'];
                     break;
+                case 'together':
+                    $match = self::together_match($this->together['o:' . $pos], $event);
+                    break;
                 case 'collect':
                     $match = $objective['into'] === ''
                         ? $event['verb'] === 'interacted' && $event['type'] === 'object'
@@ -1251,6 +1280,90 @@ final class evaluator {
             }
         }
         return $matches;
+    }
+
+    /**
+     * A together task's or trigger's definition (DESIGN-shared-state, "Stage 4 contract, part 1"), clamped as validated.
+     *
+     * @param array $raw the task or the trigger
+     * @return array ['objects' => ids, 'zones' => ids, 'within' => seconds, 'people' => n]
+     */
+    private static function together_def(array $raw): array {
+        $ids = fn($list) => array_values(array_filter(array_map([self::class, 'str'], self::as_list($list ?? [])),
+            fn($id) => $id !== ''));
+        $within = $raw['within'] ?? null;
+        $people = $raw['people'] ?? null;
+        return [
+            'objects' => $ids($raw['objects'] ?? []),
+            'zones' => $ids($raw['zones'] ?? []),
+            'within' => is_int($within) || is_float($within) ? max(1.0, min(30.0, (float)$within)) : 2.0,
+            'people' => is_int($people) ? max(1, min(8, $people)) : 2,
+        ];
+    }
+
+    /**
+     * Whether an event is a part in a together: interacted on one of its objects, or carried into one of its zones.
+     *
+     * @param array $def together_def()
+     * @param array $event normalised event
+     * @return bool
+     */
+    private static function together_match(array $def, array $event): bool {
+        if ($event['verb'] === 'interacted' && $event['type'] === 'object') {
+            return in_array($event['id'], $def['objects'], true);
+        }
+        return $event['verb'] === 'carried' && $event['type'] === 'zone' && in_array($event['id'], $def['zones'], true);
+    }
+
+    /**
+     * Note a part in each together it matches, by this attempt ('') or another (its by), and fire those that now hold:
+     * at least `people` distinct people made a part in the last `within` seconds, this attempt one of them (a student
+     * who "can do group tasks alone" counts as enough). Parts count only while this attempt is in the live room, or alone
+     * with the override. A firing spends the parts up to then; a task completes, a trigger is queued.
+     *
+     * @param string $who '' this attempt, else the other's by
+     * @param array $event normalised event (t: seconds into the attempt)
+     * @return bool whether any fired
+     */
+    private function together_seen(string $who, array $event): bool {
+        if (!$this->together) {
+            return false;
+        }
+        $t = $event['t'] ?? $this->clock;
+        $inroom = $this->shared !== null && !$this->alone && $this->present_at($t);
+        if (!$inroom && !($who === '' && $this->groupalone)) {
+            return false;
+        }
+        $fired = false;
+        foreach ($this->together as $key => $def) {
+            if (!self::together_match($def, $event)) {
+                continue;
+            }
+            $pos = $key[0] === 'o' ? (int)substr($key, 2) : null;
+            if ($pos !== null && ($this->status[$pos] !== self::OBJECTIVE_AVAILABLE || !$this->mine($pos))) {
+                continue;
+            }
+            $from = max($t - $def['within'], $this->togetherspent[$key] ?? -INF);
+            $log = array_values(array_filter($this->togetherlog[$key] ?? [], fn($part) => $part[1] >= $from - 1e-9
+                && $part[1] > ($this->togetherspent[$key] ?? -INF)));
+            $log[] = [$who, $t];
+            $people = array_unique(array_column($log, 0));
+            $enough = in_array('', $people, true)
+                && (count($people) >= $def['people'] || $this->groupalone);
+            if (!$enough) {
+                $this->togetherlog[$key] = $log;
+                continue;
+            }
+            $this->togetherspent[$key] = $t;
+            $this->togetherlog[$key] = [];
+            $fired = true;
+            if ($pos !== null) {
+                $this->complete($pos, $this->objectives[$pos]['points']);
+            } else {
+                $this->queue[] = ['on' => 'together', 'key' => $key];
+            }
+        }
+        return $fired;
     }
 
     /**
@@ -1618,6 +1731,8 @@ final class evaluator {
                     && ($object === $trigger['piece'] || $object === self::group_of($trigger['piece']));
             case 'time_reached':
                 return self::str($on['time'] ?? '') === $trigger['time'];
+            case 'together':
+                return ($on['_key'] ?? '') === $trigger['key'];
             case 'start':
             case 'all_required_completed':
                 return true;
@@ -2106,8 +2221,22 @@ final class evaluator {
         if ($this->session === null || $this->session_at($event['t']) === null) {
             return;
         }
-        $this->owncontext = false;
         $by = $event['by'];
+        // Together (stage 4): the other's part; a group it completes with this attempt in it is this attempt's own.
+        $this->queue = [];
+        $this->owncontext = true;
+        if ($this->together_seen($by, $event)) {
+            $this->unlock_pass(true);
+            if (!$this->allreqfired && $this->all_required_completed()) {
+                $this->allreqfired = true;
+                $this->queue[] = ['on' => 'all_required_completed'];
+            }
+            $this->process_queue($i);
+            if ($this->stopped()) {
+                return;
+            }
+        }
+        $this->owncontext = false;
         $seq = ++$this->otherseq;
         if ($event['verb'] === 'took' && $event['type'] === 'object') {
             $this->othertook[$by][$event['related'] !== '' ? $event['related'] : $event['id']] = $seq;

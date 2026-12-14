@@ -1016,7 +1016,36 @@ class Session {
         this.pendingevents.push({event: event, statementid: statementid});
         this.serverfresh = false;
         this.update(true);
+        this.askAfterTogether(event);
         return status;
+    }
+
+    /**
+     * After this visitor's part in a together (stage 4), ask the server again once its window has passed: the group is
+     * the server's to judge from everyone's parts, and the other's part may come after this one (DESIGN-shared-state,
+     * "Stage 4 contract, part 1").
+     *
+     * @param {Object} event the event just recorded
+     */
+    askAfterTogether(event) {
+        if (this.preview || !this.config.attemptid || !this.sharedroom) {
+            return;
+        }
+        const nodes = (Array.isArray(this.graph.objectives) ? this.graph.objectives : [])
+            .concat((Array.isArray(this.graph.rules) ? this.graph.rules : []).map((rule) => rule && rule.on))
+            .filter((node) => node && (node.type === 'together' || node.on === 'together'));
+        const within = nodes.filter((node) => (event.verb === 'interacted' && event.type === 'object'
+                && Array.isArray(node.objects) && node.objects.includes(event.id))
+            || (event.verb === 'carried' && event.type === 'zone' && Array.isArray(node.zones) && node.zones.includes(event.id)))
+            .map((node) => (Number.isFinite(node.within) ? node.within : 2));
+        if (!within.length) {
+            return;
+        }
+        window.clearTimeout(this.togethertimer);
+        this.togethertimer = window.setTimeout(() => {
+            this.togethertimer = null;
+            this.flush().then(() => this.reconcile()).catch((error) => Log.debug(error));
+        }, (Math.max(...within) + 1) * 1000);
     }
 
     /**

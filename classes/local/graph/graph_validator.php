@@ -53,11 +53,12 @@ final class graph_validator {
     public const MAX_MIN_INTERVAL = 3600;
 
     /** @var string[] Objective types. */
-    public const OBJECTIVE_TYPES = ['visit_zone', 'interact', 'answer_question', 'collect', 'sequence', 'meter_reached'];
+    public const OBJECTIVE_TYPES = ['visit_zone', 'interact', 'answer_question', 'collect', 'sequence', 'meter_reached',
+        'together'];
 
     /** @var string[] Rule trigger kinds. */
     public const TRIGGERS = ['start', 'event', 'objective_completed', 'objective_unlocked', 'all_required_completed',
-        'meter', 'carried_into', 'time_reached'];
+        'meter', 'carried_into', 'time_reached', 'together'];
 
     /** @var string[] Rule action kinds. */
     public const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add',
@@ -302,6 +303,9 @@ final class graph_validator {
                         $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.into");
                     }
                     self::validate_min_interval($objective, $where, $errors);
+                    break;
+                case 'together':
+                    self::validate_together($objective, $where, $errors);
                     break;
                 case 'sequence':
                     if (!self::is_id_list($objective['steps'] ?? null, false)) {
@@ -583,6 +587,9 @@ final class graph_validator {
                     );
                 }
                 break;
+            case 'together':
+                self::validate_together($on, $where, $errors);
+                break;
             case 'time_reached':
                 // A time of the room clock comes (DESIGN-airport-round §3): once an attempt, never for one that never
                 // comes.
@@ -598,6 +605,63 @@ final class graph_validator {
                 }
                 break;
         }
+    }
+
+    /**
+     * Validate a together task or trigger (DESIGN-shared-state, "Stage 4 contract, part 1"): objects and/or zones (at
+     * least one, each a list of distinct ids), within (1-30 s), people (an integer 2-8).
+     *
+     * @param array $node the task or trigger
+     * @param string $where path for messages
+     * @param string[] $errors errors, appended to
+     */
+    private static function validate_together(array $node, string $where, array &$errors): void {
+        $any = false;
+        foreach (['objects', 'zones'] as $field) {
+            if (!array_key_exists($field, $node)) {
+                continue;
+            }
+            if (!self::is_id_list($node[$field], false)) {
+                $errors[] = get_string('graphcheck_distinctids', 'mod_vrroom', "{$where}.{$field}");
+            }
+            $any = true;
+        }
+        if (!$any) {
+            $errors[] = get_string('graphcheck_togetherwhat', 'mod_vrroom', $where);
+        }
+        if (
+            array_key_exists('within', $node)
+                && (!self::is_number($node['within']) || $node['within'] < 1 || $node['within'] > 30)
+        ) {
+            $errors[] = get_string('graphcheck_togetherwithin', 'mod_vrroom', "{$where}.within");
+        }
+        if (
+            array_key_exists('people', $node)
+                && (!self::is_integer($node['people']) || $node['people'] < 2 || $node['people'] > 8)
+        ) {
+            $errors[] = get_string('graphcheck_togetherpeople', 'mod_vrroom', "{$where}.people");
+        }
+    }
+
+    /**
+     * Whether a graph has a together task or trigger (stage 4: the room timeline is then needed).
+     *
+     * @param array $graph decoded graph
+     * @return bool
+     */
+    public static function has_together(array $graph): bool {
+        foreach (['objectives' => 'type', 'rules' => null] as $list => $field) {
+            foreach (is_array($graph[$list] ?? null) ? $graph[$list] : [] as $node) {
+                if (!is_array($node)) {
+                    continue;
+                }
+                $kind = $field ? ($node[$field] ?? null) : (is_array($node['on'] ?? null) ? ($node['on']['on'] ?? null) : null);
+                if ($kind === 'together') {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**

@@ -64,9 +64,9 @@ export const TRIGGER_CAP = 100;
 
 const SCHEMA = 'vrroom-graph/1';
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
-const OBJECTIVE_TYPES = ['visit_zone', 'interact', 'answer_question', 'collect', 'sequence', 'meter_reached'];
+const OBJECTIVE_TYPES = ['visit_zone', 'interact', 'answer_question', 'collect', 'sequence', 'meter_reached', 'together'];
 const TRIGGERS = ['start', 'event', 'objective_completed', 'objective_unlocked', 'all_required_completed', 'meter', 'carried_into',
-    'time_reached'];
+    'time_reached', 'together'];
 /** @var {RegExp} The name of a time on a scene's room clock (time_reached; scene_validator WORD). */
 const TIME_NAME_PATTERN = /^[a-z][a-z0-9_]{0,23}$/;
 const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add', 'meter_set',
@@ -145,7 +145,7 @@ export const PROBLEM_KEYS = Object.freeze([
     'graphcheck_rolespot', 'graphcheck_roomneedsinto', 'graphcheck_rules', 'graphcheck_scalevalue', 'graphcheck_schema',
     'graphcheck_slotnoquestion', 'graphcheck_stepsself', 'graphcheck_stepssequence', 'graphcheck_taskroles',
     'graphcheck_text', 'graphcheck_textlength', 'graphcheck_thresholds', 'graphcheck_timelimit', 'graphcheck_timename',
-    'graphcheck_unknown', 'graphcheck_unknownaction', 'graphcheck_unknownmeter', 'graphcheck_unknownobjective',
+    'graphcheck_togetherpeople', 'graphcheck_togetherwhat', 'graphcheck_togetherwithin', 'graphcheck_unknown', 'graphcheck_unknownaction', 'graphcheck_unknownmeter', 'graphcheck_unknownobjective',
     'graphcheck_unknownthreshold', 'graphcheck_unknowntrigger', 'graphcheck_updown', 'graphcheck_weatherfade',
     'graphcheck_weatherto',
 ]);
@@ -278,6 +278,36 @@ const interval = (value) => (isNum(value) && value >= 0 ? value : null);
 const num = (value, fallback) => (isNum(value) && Number.isFinite(value) ? value : fallback);
 
 /**
+ * A together task's or trigger's definition (evaluator.php together_def()), clamped as validated.
+ *
+ * @param {Object} raw the task or the trigger
+ * @returns {Object} {objects, zones, within, people}
+ */
+const togetherDef = (raw) => ({
+    objects: asList(raw.objects).map(str).filter((id) => id !== ''),
+    zones: asList(raw.zones).map(str).filter((id) => id !== ''),
+    within: isNum(raw.within) ? Math.max(1, Math.min(30, raw.within)) : 2,
+    people: Number.isInteger(raw.people) ? Math.max(1, Math.min(8, raw.people)) : 2,
+});
+
+/**
+ * Whether an event is a part in a together: interacted on one of its objects, or carried into one of its zones.
+ *
+ * @param {Object|undefined} def togetherDef()
+ * @param {Object} event normalised event
+ * @returns {boolean}
+ */
+const togetherMatch = (def, event) => {
+    if (!def) {
+        return false;
+    }
+    if (event.verb === 'interacted' && event.type === 'object') {
+        return def.objects.includes(event.id);
+    }
+    return event.verb === 'carried' && event.type === 'zone' && def.zones.includes(event.id);
+};
+
+/**
  * Normalise one objective, applying the §4.4 defaults.
  *
  * @param {Object} raw objective from the graph
@@ -358,6 +388,8 @@ const clockList = (times) => Object.keys(times)
  */
 const compile = (graph) => {
     const g = isObject(graph) ? graph : {};
+    // Together tasks and triggers (stage 4): key ('o:<pos>' a task, 'r:<rule pos>' a trigger) => definition.
+    const together = new Map();
     const objectives = [];
     const index = new Map();
     asList(g.objectives).forEach((raw) => {
@@ -368,6 +400,9 @@ const compile = (graph) => {
         if (index.has(objective.id)) {
             return;
         }
+        if (objective.type === 'together') {
+            together.set(`o:${objectives.length}`, togetherDef(raw));
+        }
         index.set(objective.id, objectives.length);
         objectives.push(objective);
     });
@@ -376,9 +411,15 @@ const compile = (graph) => {
         if (!isObject(raw)) {
             return;
         }
+        let on = isObject(raw.on) ? raw.on : {};
+        if (on.on === 'together') {
+            // Its firing is this rule's own (triggerMatches by key).
+            on = {...on, _key: `r:${rules.length}`};
+            together.set(on._key, togetherDef(on));
+        }
         rules.push({
             id: str(raw.id),
-            on: isObject(raw.on) ? raw.on : {},
+            on,
             once: raw.once !== false,
             actions: asList(raw.actions).filter(isObject),
         });
@@ -405,7 +446,7 @@ const compile = (graph) => {
             roles.set(str(raw.id), {max: Number.isInteger(raw.max) && raw.max >= 0 ? raw.max : 1});
         }
     });
-    return {objectives, index, rules, hidden, meters, roles, rolesAlone: g.roles_alone === 'one' ? 'one' : 'all'};
+    return {objectives, index, rules, hidden, meters, roles, rolesAlone: g.roles_alone === 'one' ? 'one' : 'all', together};
 };
 
 /**
@@ -479,7 +520,13 @@ class Run {
         this.failed = null;
         // A live room's meters for the whole room (normaliseShared), or null: then nothing below changes the run.
         this.shared = normaliseShared(options ? options.shared : null, this.meters, compiled.objectives,
-            compiled.roles.size > 0);
+            compiled.roles.size > 0 || compiled.together.size > 0);
+        // Together (stage 4): the definitions, each one's parts in its window and the second its parts were spent up to;
+        // the teacher's "can do group tasks alone" (option groupalone) makes this student enough.
+        this.together = compiled.together;
+        this.togetherLog = new Map();
+        this.togetherSpent = new Map();
+        this.groupAlone = !!(options && options.groupalone);
         // Roles (DESIGN-shared-state, "Stage 3 contract"): alone (never in a live room) or not is decided once for the
         // run; the claimed role changes only with an accepted claim, never after a part in a role task.
         this.roles = compiled.roles;
@@ -594,6 +641,8 @@ class Run {
         if (delivery) {
             this.queue.push({on: 'carried_into', piece: event.related, zone: event.id, t: event.t, i});
         }
+        // Together tasks and triggers (stage 4): this visitor's own part (the browser has no others').
+        this.togetherSeen('', event);
 
         if (status === STATUS.APPLIED) {
             const hintEvent = isHintEvent(event);
@@ -875,6 +924,9 @@ class Run {
                     break;
                 case 'collect':
                     match = collectMatches(objective, event);
+                    break;
+                case 'together':
+                    match = togetherMatch(this.together.get(`o:${pos}`), event);
                     break;
             }
             if (!match && objective.type !== 'sequence' && isHintEvent(event)) {
@@ -1602,6 +1654,56 @@ class Run {
     }
 
     /**
+     * Note this visitor's part in each together it matches and fire those that now hold (evaluator.php together_seen()):
+     * at least `people` distinct people made a part in the last `within` seconds, this visitor one of them. The browser
+     * has no others' parts, so here it holds only for a student who "can do group tasks alone" (option groupalone); the
+     * server's own replay decides for a group. A firing spends the parts up to then; a task completes, a trigger is
+     * queued.
+     *
+     * @param {string} who '' this visitor
+     * @param {Object} event normalised event
+     * @returns {boolean} whether any fired
+     */
+    togetherSeen(who, event) {
+        if (!this.together.size) {
+            return false;
+        }
+        const t = event.t === null || event.t === undefined ? this.clock : event.t;
+        const inroom = !!this.shared && !this.alone && this.isPresent(t);
+        if (!inroom && !(who === '' && this.groupAlone)) {
+            return false;
+        }
+        let fired = false;
+        this.together.forEach((def, key) => {
+            if (!togetherMatch(def, event)) {
+                return;
+            }
+            const pos = key[0] === 'o' ? Number(key.slice(2)) : null;
+            if (pos !== null && (this.status[pos] !== OBJECTIVE.AVAILABLE || !this.mine(pos))) {
+                return;
+            }
+            const spent = this.togetherSpent.has(key) ? this.togetherSpent.get(key) : -Infinity;
+            const from = Math.max(t - def.within, spent);
+            const log = (this.togetherLog.get(key) || []).filter(([, at]) => at >= from - 1e-9 && at > spent);
+            log.push([who, t]);
+            const people = new Set(log.map(([by]) => by));
+            if (!people.has('') || (people.size < def.people && !this.groupAlone)) {
+                this.togetherLog.set(key, log);
+                return;
+            }
+            this.togetherSpent.set(key, t);
+            this.togetherLog.set(key, []);
+            fired = true;
+            if (pos !== null) {
+                this.complete(pos, this.objectives[pos].points);
+            } else {
+                this.queue.push({on: 'together', key});
+            }
+        });
+        return fired;
+    }
+
+    /**
      * This visitor's role at a moment, by its applied claims (null before the first).
      *
      * @param {number} t
@@ -1822,6 +1924,8 @@ const triggerMatches = (trigger, on) => {
         }
         case 'time_reached':
             return str(on.time) === trigger.time;
+        case 'together':
+            return on._key === trigger.key;
         case 'start':
         case 'all_required_completed':
             return true;
@@ -2002,6 +2106,39 @@ const validateTrigger = (on, where, types, meters, errors) => {
                 errors.push({key: 'graphcheck_timename', a: `${where}.time`});
             }
             break;
+        case 'together':
+            validateTogether(on, where, errors);
+            break;
+    }
+};
+
+/**
+ * Validate a together task or trigger (graph_validator validate_together(), the same messages): objects and/or zones,
+ * within 1-30 s, people an integer 2-8.
+ *
+ * @param {Object} node the task or trigger
+ * @param {string} where error prefix
+ * @param {Array<{key: string, a: *}>} errors problems, appended to
+ */
+const validateTogether = (node, where, errors) => {
+    let any = false;
+    ['objects', 'zones'].forEach((field) => {
+        if (!has(node, field)) {
+            return;
+        }
+        if (!isIdList(node[field], false)) {
+            errors.push({key: 'graphcheck_distinctids', a: `${where}.${field}`});
+        }
+        any = true;
+    });
+    if (!any) {
+        errors.push({key: 'graphcheck_togetherwhat', a: where});
+    }
+    if (has(node, 'within') && (!isNum(node.within) || node.within < 1 || node.within > 30)) {
+        errors.push({key: 'graphcheck_togetherwithin', a: `${where}.within`});
+    }
+    if (has(node, 'people') && (!Number.isInteger(node.people) || node.people < 2 || node.people > 8)) {
+        errors.push({key: 'graphcheck_togetherpeople', a: `${where}.people`});
     }
 };
 
@@ -2623,6 +2760,9 @@ const validateObjectiveTarget = (objective, where, slots, meters, errors, roomMe
             break;
         case 'meter_reached':
             validateMeterRef(objective, where, meters, true, errors);
+            break;
+        case 'together':
+            validateTogether(objective, where, errors);
             break;
     }
     validateRoomTask(objective, where, meters, errors, roomMeters);
