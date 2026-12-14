@@ -167,4 +167,32 @@ final class evaluator_together_test extends \basic_testcase {
         $three = self::run([self::use('lever1', 5)], [self::use('lever2', 5.5, 'a2'), self::use('lever2', 6, 'a3')], $rules);
         $this->assertSame(10.0, $three->meters['cheer'], 'once for the group');
     }
+
+    /**
+     * A log too heavy for one (physics.needs 2): carried into the fire, it counts only when this attempt and another took it
+     * since its last carry; alone, or with the other's hands before the last carry, it does not; with the override it does.
+     */
+    public function test_heavy_needs_two_pairs_of_hands(): void {
+        $graph = ['schema' => 'vrroom-graph/1', 'hidden' => [], 'rules' => [], 'objectives' => [
+            ['id' => 'log', 'title' => 'Put the log on the fire', 'type' => 'collect', 'targets' => ['log'], 'into' => 'fire',
+                'count' => 1, 'points' => 1],
+        ]];
+        $took = fn(float $t, ?string $by = null) => ['verb' => 'took', 'type' => 'object', 'id' => 'log', 'scene' => 's',
+            'fraction' => null, 't' => $t, 'related' => 'log'] + ($by === null ? [] : ['by' => $by]);
+        $carried = ['verb' => 'carried', 'type' => 'zone', 'id' => 'fire', 'scene' => 's', 'fraction' => null, 't' => 20.0,
+            'related' => 'log'];
+        $scenes = [['props' => [['id' => 'log', 'physics' => ['needs' => 2]]]]];
+        $room = evaluator::room_options($scenes);
+        $this->assertSame(['log' => 2], $room['heavy']);
+        $status = function (array $others, array $options = []) use ($graph, $took, $carried, $room): string {
+            $options += ['room' => $room, 'now' => 60.0];
+            if ($others !== []) {
+                $options['shared'] = self::LIVE + ['meters' => [], 'objectives' => [], 'others' => $others];
+            }
+            return (new evaluator($graph, $options))->evaluate([$took(10), $carried])->objectives['log']['status'];
+        };
+        $this->assertSame(evaluator::OBJECTIVE_AVAILABLE, $status([]), 'alone');
+        $this->assertSame(evaluator::OBJECTIVE_COMPLETED, $status([$took(11, 'a2')]), 'two pairs of hands');
+        $this->assertSame(evaluator::OBJECTIVE_COMPLETED, $status([], ['groupalone' => true]), 'can do group tasks alone');
+    }
 }

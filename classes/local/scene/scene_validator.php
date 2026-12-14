@@ -124,6 +124,9 @@ final class scene_validator {
         return ($physics['body'] ?? 'dynamic') === 'dynamic' && ($physics['carry'] ?? true) !== false;
     }
 
+    /** @var int Most people a thing too heavy for one may need (physics.needs, from 2). */
+    public const MAX_NEEDS = 4;
+
     /** @var int Shortest respawn of a used-up carryable thing, in seconds. */
     public const MIN_RESPAWN = 1;
 
@@ -690,6 +693,14 @@ final class scene_validator {
         foreach (['calm', 'carry', 'snap'] as $key) {
             if (array_key_exists($key, $physics) && !is_bool($physics[$key])) {
                 $errors[] = get_string('scenecheck_key_true_false', 'mod_vrroom', (object)['where' => $where, 'key' => $key]);
+            }
+        }
+        // A thing too heavy for one (DESIGN-shared-state §7.1): it takes needs people, 2 to 4, to carry it.
+        if (array_key_exists('needs', $physics)) {
+            if (!self::carryable($physics)) {
+                $errors[] = get_string('scenecheck_needs_carryable', 'mod_vrroom', $where);
+            } else if (!is_int($physics['needs']) || $physics['needs'] < 2 || $physics['needs'] > self::MAX_NEEDS) {
+                $errors[] = get_string('scenecheck_needs_people', 'mod_vrroom', (object)['where' => $where, 'max' => self::MAX_NEEDS]);
             }
         }
         // A carryable thing a room uses up (remove_object) comes back where it started, every seconds later.

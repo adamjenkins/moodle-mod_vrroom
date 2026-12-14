@@ -88,6 +88,7 @@ import {createMeterHud, createMeterLooks, meterLine, shownMeters} from 'vrroomru
 import {createDaylight, weatherOf} from 'vrroomruntime_builtin/daylight';
 import {createWeather} from 'vrroomruntime_builtin/weather';
 import {createSharedRoom} from 'vrroomruntime_builtin/sharedroom';
+import {needsOf, pickUp} from 'vrroomruntime_builtin/heavy';
 import {prime as primeSound, setMuted, isMuted, followMedia, bindSoundButton, playChime, playDoor, playAnnouncement}
     from 'vrroomruntime_builtin/sound';
 import {createAnnouncer, spotOf, chimeFrom, itemChangeTexts} from 'vrroomruntime_builtin/announcer';
@@ -102,7 +103,7 @@ const EYE = 1.6;
 const MESSAGE_TIME = 4000;
 
 /** The carrying notices shown as well as said (carry.js say()): what a sighted visitor would otherwise not know. */
-const SHOWN_CARRY = ['carryheld', 'carrysomeonehas', 'carrynothing', 'carryempty', 'carryspilt'];
+const SHOWN_CARRY = ['carryheld', 'carrysomeonehas', 'carrynothing', 'carryempty', 'carryspilt', 'carryheavy', 'carryhelping'];
 
 /** How often the wrist panel is refreshed (s). */
 const WRIST_INTERVAL = 0.5;
@@ -3119,6 +3120,10 @@ const run = (p) => { // eslint-disable-line complexity
             getString('resetroomdone', 'vrroomruntime_builtin').then((text) => announce(root, text)).catch((e) => Log.debug(e));
         },
     });
+    // Said to screen readers; what a sighted visitor would otherwise miss is shown too (someone else has it, nothing to
+    // pick up or pour, spilt, too heavy alone, helping).
+    const sayCarry = (key, a) => getString(key, 'vrroomruntime_builtin', a).then((text) => (SHOWN_CARRY.includes(key)
+        ? notify(text, 'info') : announce(root, text))).catch((e) => Log.debug(e));
     const carry = createCarry(THREE, {
         camera: camera,
         physics: physics,
@@ -3126,13 +3131,31 @@ const run = (p) => { // eslint-disable-line complexity
         root: () => current.handle.root,
         seated: () => seats.current() > 0,
         surfaces: () => obstacleMeshes().concat(physics.objects()),
-        // Said to screen readers; what a sighted visitor would otherwise miss is shown too (someone else has it, nothing
-        // to pick up or pour, spilt).
-        say: (key, a) => getString(key, 'vrroomruntime_builtin', a).then((text) => (SHOWN_CARRY.includes(key)
-            ? notify(text, 'info') : announce(root, text))).catch((e) => Log.debug(e)),
+        say: sayCarry,
         // The first pick-up of a thing counts as using it (a "pick up the bucket" task); a locked one stays put.
         onTake: (key) => {
             const id = key.split('#')[0];
+            // Too heavy for one (physics.needs, stage 4): alone it stays put; in a live room a second pair of hands helps.
+            const things = (Array.isArray(current.doc.props) ? current.doc.props : [])
+                .concat(Array.isArray(current.doc.interactables) ? current.doc.interactables : []);
+            const needs = needsOf(things.find((x) => x && x.id === id));
+            if (needs > 1) {
+                const body = physics.get(key);
+                const at = body && body.object ? body.object.getWorldPosition(new THREE.Vector3()) : null;
+                const how = pickUp({needs, live: !!(p.live && p.live.isJoined()),
+                    groupalone: !!(session.evaluatoroptions && session.evaluatoroptions.groupalone),
+                    holder: body && body.holder ? body.holder : '',
+                    distance: at ? at.distanceTo(camera.getWorldPosition(new THREE.Vector3())) : Infinity});
+                if (how === 'alone') {
+                    sayCarry('carryheavy', needs);
+                    return false;
+                }
+                if (how === 'help') {
+                    deliveries.taken(key);
+                    sayCarry('carryhelping');
+                    return false;
+                }
+            }
             if (!grabbed.has(id)) {
                 const status = session.record('interacted', 'object', id, sceneid());
                 if (status === 'locked') {

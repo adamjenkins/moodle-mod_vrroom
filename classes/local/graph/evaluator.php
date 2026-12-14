@@ -288,6 +288,15 @@ final class evaluator {
     /** @var array Run state: together key => the second up to which its events were spent by a firing. */
     private array $togetherspent = [];
 
+    /** @var array Things too heavy for one (stage 4, physics.needs): carryable id => people needed (2-4). */
+    private array $heavy = [];
+
+    /** @var array Run state: heavy piece => [who ('' this attempt, else by) => true] who took it since its last carry. */
+    private array $heavyhands = [];
+
+    /** @var string|null Run state: the heavy piece carried by the last event, its hands cleared before the next. */
+    private ?string $heavyclear = null;
+
     /** @var bool The student "Can do group tasks alone" (the teacher's override, stage 4): they count as enough. */
     private bool $groupalone = false;
 
@@ -320,6 +329,11 @@ final class evaluator {
         );
         $this->starts = is_array($room['starts'] ?? null) ? $room['starts'] : [];
         $this->roomrules = is_array($room['houserules'] ?? null) ? $room['houserules'] : [];
+        foreach (is_array($room['heavy'] ?? null) ? $room['heavy'] : [] as $thing => $needs) {
+            if (is_int($needs) && $needs > 1) {
+                $this->heavy[(string)$thing] = $needs;
+            }
+        }
         $this->activities = array_values(array_filter(self::as_list($room['activities'] ?? []), 'is_int'));
         foreach (self::as_list($graph['meters'] ?? []) as $raw) {
             if (!is_array($raw) || !isset($raw['id']) || array_key_exists(self::str($raw['id']), $this->meters)) {
@@ -522,7 +536,8 @@ final class evaluator {
      * - starts: "<charid>-<Ending>" => the conditions of every way to that ending (dialogue_paths(): the start entry's when
      *   and the when or show of each reply on the way; null for a way with none, which always holds), for each character
      *   whose start is a list or one of whose replies has a when or a show; an ending no way reaches has none;
-     * - houserules: id => ['from' => conditions, 'until' => conditions] of every house rule.
+     * - houserules: id => ['from' => conditions, 'until' => conditions] of every house rule;
+     * - heavy (only when some thing has one): carryable id => physics.needs (2-4), the people it takes to carry it.
      *
      * Pure: the caller adds 'activities' (activity_gates::completed()) when it knows the student.
      *
@@ -530,6 +545,7 @@ final class evaluator {
      * @return array ['clock' => ?array, 'starts' => array, 'houserules' => array], or []
      */
     public static function room_options(array $scenes): array {
+        $heavy = [];
         $clock = null;
         $starts = [];
         $rules = [];
@@ -566,6 +582,12 @@ final class evaluator {
                     $starts[$prefix . $end] = $conditions;
                 }
             }
+            foreach (array_merge(self::as_list($scene['props'] ?? []), self::as_list($scene['interactables'] ?? [])) as $thing) {
+                $needs = is_array($thing) && is_array($thing['physics'] ?? null) ? ($thing['physics']['needs'] ?? null) : null;
+                if (isset($thing['id']) && is_int($needs) && $needs > 1 && !isset($heavy[self::str($thing['id'])])) {
+                    $heavy[self::str($thing['id'])] = $needs;
+                }
+            }
             foreach (room_houserules::of($scene) as $rule) {
                 $from = is_array($rule['from'] ?? null) ? array_values($rule['from']) : [];
                 $used = $used || $from !== [];
@@ -575,7 +597,10 @@ final class evaluator {
                 ];
             }
         }
-        return $used ? ['clock' => $clock, 'starts' => $starts, 'houserules' => $rules] : [];
+        if (!$used && $heavy === []) {
+            return [];
+        }
+        return ['clock' => $clock, 'starts' => $starts, 'houserules' => $rules] + ($heavy ? ['heavy' => $heavy] : []);
     }
 
     /** @var int Most distinct ways (sets of conditions) to one line or ending of a dialogue (scene_validator refuses more). */
@@ -825,6 +850,8 @@ final class evaluator {
      * Reset the run state and run the §4.4.1 initialisation.
      */
     private function initialise(): void {
+        $this->heavyhands = [];
+        $this->heavyclear = null;
         $this->togetherlog = [];
         $this->togetherspent = [];
         $this->status = [];
@@ -897,6 +924,7 @@ final class evaluator {
      * @param array $event normalised event
      */
     private function process(int $i, array $event): void {
+        $this->heavy_after_carry();
         if ($event['verb'] === 'present') {
             // A witness's presence row (\mod_vrroom\local\live\presence): read by the room timeline, never a trigger.
             $this->eventstatus[] = self::STATUS_IGNORED;
@@ -954,7 +982,9 @@ final class evaluator {
         if ($event['verb'] === 'took' && $event['type'] === 'object') {
             // The piece taken (related), or the object itself when it is not one of a set.
             $this->tookat[$event['related'] !== '' ? $event['related'] : $event['id']] = $i;
+            $this->heavy_took('', $event);
         }
+        $this->heavy_carried($event);
         $delivery = $event['verb'] === 'carried' && $event['type'] === 'zone' && $event['related'] !== '';
         $this->deliverycounted = false;
         $this->deliveryrefused = false;
@@ -1060,7 +1090,8 @@ final class evaluator {
         $took = $this->tookat[$piece] ?? null;
         $last = $this->delivered[$key] ?? null;
         $ok = $took !== null && ($last === null || ($took > $last['i']
-            && ($event['t'] === null || $last['t'] === null || $event['t'] - $last['t'] >= $interval - 1e-9)));
+            && ($event['t'] === null || $last['t'] === null || $event['t'] - $last['t'] >= $interval - 1e-9)))
+            && $this->heavy_enough('', $piece);
         if ($ok) {
             $this->delivered[$key] = ['i' => $i, 't' => $event['t']];
             $this->deliverycounted = true;
@@ -1286,18 +1317,20 @@ final class evaluator {
      * A together task's or trigger's definition (DESIGN-shared-state, "Stage 4 contract, part 1"), clamped as validated.
      *
      * @param array $raw the task or the trigger
-     * @return array ['objects' => ids, 'zones' => ids, 'within' => seconds, 'people' => n]
+     * @return array ['objects' => ids, 'zones' => ids, 'within' => seconds, 'people' => n (default: the objects, 2 to 8)]
      */
     private static function together_def(array $raw): array {
         $ids = fn($list) => array_values(array_filter(array_map([self::class, 'str'], self::as_list($list ?? [])),
             fn($id) => $id !== ''));
         $within = $raw['within'] ?? null;
         $people = $raw['people'] ?? null;
+        $objects = $ids($raw['objects'] ?? []);
         return [
-            'objects' => $ids($raw['objects'] ?? []),
+            'objects' => $objects,
             'zones' => $ids($raw['zones'] ?? []),
             'within' => is_int($within) || is_float($within) ? max(1.0, min(30.0, (float)$within)) : 2.0,
-            'people' => is_int($people) ? max(1, min(8, $people)) : 2,
+            // None given: as many people as objects (two switches, two people), at least 2 (DESIGN-shared-state §7.2).
+            'people' => is_int($people) ? max(1, min(8, $people)) : max(2, min(8, count($objects))),
         ];
     }
 
@@ -1364,6 +1397,65 @@ final class evaluator {
             }
         }
         return $fired;
+    }
+
+    /**
+     * A took of a heavy thing's piece (physics.needs, stage 4): one more pair of hands on it, by this attempt ('') or
+     * another (its by). Others' hands count only while this attempt is in the live room; its own always (alone they
+     * are never enough, unless it can do group tasks alone).
+     *
+     * @param string $who '' this attempt, else the other's by
+     * @param array $event normalised took event
+     */
+    private function heavy_took(string $who, array $event): void {
+        $piece = $event['related'] !== '' ? $event['related'] : $event['id'];
+        if (!isset($this->heavy[self::group_of($piece)])) {
+            return;
+        }
+        if ($who !== '' && ($this->shared === null || $this->alone || !$this->present_at($event['t'] ?? $this->clock))) {
+            return;
+        }
+        $this->heavyhands[$piece][$who] = true;
+    }
+
+    /**
+     * Note a carry of a heavy piece: its hands are cleared before the next event (they must take it again to carry it
+     * again).
+     *
+     * @param array $event normalised event
+     */
+    private function heavy_carried(array $event): void {
+        if ($event['verb'] === 'carried' && $event['type'] === 'zone' && isset($this->heavy[self::group_of($event['related'])])) {
+            $this->heavyclear = $event['related'];
+        }
+    }
+
+    /**
+     * Clear the hands on the heavy piece the last event carried.
+     */
+    private function heavy_after_carry(): void {
+        if ($this->heavyclear !== null) {
+            unset($this->heavyhands[$this->heavyclear]);
+            $this->heavyclear = null;
+        }
+    }
+
+    /**
+     * Whether a carry of a piece counts as far as its weight goes: not a heavy thing's, or the carrier and at least
+     * physics.needs people in all took it since its last carry (DESIGN-shared-state §7.1). A student who can do group
+     * tasks alone is enough on their own.
+     *
+     * @param string $who '' this attempt, else the other's by
+     * @param string $piece the piece carried
+     * @return bool
+     */
+    private function heavy_enough(string $who, string $piece): bool {
+        $needs = $this->heavy[self::group_of($piece)] ?? null;
+        if ($needs === null) {
+            return true;
+        }
+        $hands = $this->heavyhands[$piece] ?? [];
+        return isset($hands[$who]) && (count($hands) >= $needs || ($who === '' && $this->groupalone));
     }
 
     /**
@@ -2221,6 +2313,11 @@ final class evaluator {
         if ($this->session === null || $this->session_at($event['t']) === null) {
             return;
         }
+        $this->heavy_after_carry();
+        if ($event['verb'] === 'took' && $event['type'] === 'object') {
+            $this->heavy_took($event['by'], $event);
+        }
+        $this->heavy_carried($event);
         $by = $event['by'];
         // Together (stage 4): the other's part; a group it completes with this attempt in it is this attempt's own.
         $this->queue = [];
@@ -2316,7 +2413,8 @@ final class evaluator {
         $took = $this->othertook[$by][$piece] ?? null;
         $last = $this->otherdelivered[$key] ?? null;
         $ok = $took !== null && ($last === null || ($took > $last['i']
-            && ($trigger['t'] === null || $last['t'] === null || $trigger['t'] - $last['t'] >= $interval - 1e-9)));
+            && ($trigger['t'] === null || $last['t'] === null || $trigger['t'] - $last['t'] >= $interval - 1e-9)))
+            && $this->heavy_enough($by, $piece);
         if ($ok) {
             $this->otherdelivered[$key] = ['i' => $trigger['i'], 't' => $trigger['t']];
         }

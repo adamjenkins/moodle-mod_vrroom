@@ -283,12 +283,16 @@ const num = (value, fallback) => (isNum(value) && Number.isFinite(value) ? value
  * @param {Object} raw the task or the trigger
  * @returns {Object} {objects, zones, within, people}
  */
-const togetherDef = (raw) => ({
-    objects: asList(raw.objects).map(str).filter((id) => id !== ''),
-    zones: asList(raw.zones).map(str).filter((id) => id !== ''),
-    within: isNum(raw.within) ? Math.max(1, Math.min(30, raw.within)) : 2,
-    people: Number.isInteger(raw.people) ? Math.max(1, Math.min(8, raw.people)) : 2,
-});
+const togetherDef = (raw) => {
+    const objects = asList(raw.objects).map(str).filter((id) => id !== '');
+    return {
+        objects,
+        zones: asList(raw.zones).map(str).filter((id) => id !== ''),
+        within: isNum(raw.within) ? Math.max(1, Math.min(30, raw.within)) : 2,
+        // None given: as many people as objects, at least 2 (DESIGN-shared-state §7.2).
+        people: Number.isInteger(raw.people) ? Math.max(1, Math.min(8, raw.people)) : Math.max(2, Math.min(8, objects.length)),
+    };
+};
 
 /**
  * Whether an event is a part in a together: interacted on one of its objects, or carried into one of its zones.
