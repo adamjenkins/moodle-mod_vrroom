@@ -243,6 +243,18 @@ final class evaluator {
     /** @var array Run state (shared): "by|rule position" => true once that rule fired for that other attempt. */
     private array $otherfired = [];
 
+    /** @var array Option (shared): objective position => true for each room collect task (collect into a zone). */
+    private array $roomtasks = [];
+
+    /** @var int[] Run state (shared): room collect position => the room's count while a session is open. */
+    private array $roomcount = [];
+
+    /** @var int[] Run state (shared): room collect position => the attempt's own count (from the room's when it left). */
+    private array $owncount = [];
+
+    /** @var array Run state (shared): room collect position => true once the attempt contributed to it while present. */
+    private array $contributedtask = [];
+
     /**
      * Constructor.
      *
@@ -317,9 +329,12 @@ final class evaluator {
         foreach (self::as_list($graph['hidden'] ?? []) as $id) {
             $this->initialhidden[] = self::str($id);
         }
-        $this->shared = self::normalise_shared($options['shared'] ?? null, $this->meters);
+        $this->shared = self::normalise_shared($options['shared'] ?? null, $this->meters, $this->objectives);
         foreach ($this->shared['meters'] ?? [] as $id) {
             $this->roomids[$id] = true;
+        }
+        foreach ($this->shared['objectives'] ?? [] as $id) {
+            $this->roomtasks[$this->index[$id]] = true;
         }
     }
 
@@ -743,6 +758,7 @@ final class evaluator {
         $this->shown = [];
         $this->timesfired = [];
         if ($this->shared !== null) {
+            $this->owncount = array_fill_keys(array_keys($this->roomtasks), 0);
             $this->reset_shared();
         }
 
@@ -872,6 +888,11 @@ final class evaluator {
                                 break;
                             }
                             $this->collected[$pos]['#' . $i] = true;
+                            if ($this->shared !== null && isset($this->roomtasks[$pos])) {
+                                // A room collect: the delivery counts for the room while present, else for the own count.
+                                $this->own_room_delivery($pos);
+                                break;
+                            }
                         } else {
                             $this->collected[$pos][$event['id']] = true;
                         }
@@ -1058,6 +1079,9 @@ final class evaluator {
             $this->earned[$pos] = 0.0;
             $this->collected[$pos] = [];
             $this->pointer[$pos] = 0;
+            if (isset($this->owncount[$pos])) {
+                $this->owncount[$pos] = 0;
+            }
         }
         $this->hidden = [];
         foreach ($this->initialhidden as $hiddenid) {
@@ -1635,7 +1659,7 @@ final class evaluator {
      * @param array $meters the graph's normalised meters
      * @return array|null
      */
-    private static function normalise_shared(mixed $raw, array $meters): ?array {
+    private static function normalise_shared(mixed $raw, array $meters, array $objectives): ?array {
         if (!is_array($raw) || !$raw) {
             return null;
         }
@@ -1646,7 +1670,20 @@ final class evaluator {
                 $ids[] = $id;
             }
         }
-        if (!$ids) {
+        // Room counts: the listed tasks that are collects into a zone (stage 2), each once.
+        $tasks = [];
+        foreach (self::as_list($raw['objectives'] ?? []) as $id) {
+            $id = self::str($id);
+            foreach ($objectives as $objective) {
+                if (
+                    $objective['id'] === $id && $objective['type'] === 'collect' && $objective['into'] !== ''
+                        && !in_array($id, $tasks, true)
+                ) {
+                    $tasks[] = $id;
+                }
+            }
+        }
+        if (!$ids && !$tasks) {
             return null;
         }
         $present = [];
@@ -1725,10 +1762,7 @@ final class evaluator {
         sort($breaks, SORT_NUMERIC);
         return [
             'meters' => $ids,
-            'objectives' => array_values(array_filter(array_map(
-                [self::class, 'str'],
-                self::as_list($raw['objectives'] ?? [])
-            ), fn($id) => $id !== '')),
+            'objectives' => $tasks,
             'present' => $merged,
             'sessions' => $sessions,
             'others' => $others,
@@ -1802,11 +1836,12 @@ final class evaluator {
             $this->othertook[$by][$event['related'] !== '' ? $event['related'] : $event['id']] = $seq;
         }
         $triggers = [['on' => 'event', 'event' => $event]];
+        $this->queue = [];
         if ($event['verb'] === 'carried' && $event['type'] === 'zone' && $event['related'] !== '') {
             $triggers[] = ['on' => 'carried_into', 'piece' => $event['related'], 'zone' => $event['id'],
                 't' => $event['t'], 'i' => $seq];
+            $this->other_task_deliveries($by, $event, $seq);
         }
-        $this->queue = [];
         foreach ($triggers as $trigger) {
             foreach ($this->rules as $rpos => $rule) {
                 if ($this->stopped() || !$this->trigger_matches($trigger, $rule['on'])) {
@@ -1899,6 +1934,8 @@ final class evaluator {
         $this->othertook = [];
         $this->otherdelivered = [];
         $this->otherfired = [];
+        $this->roomcount = [];
+        $this->contributedtask = [];
         $first = 0.0;
         foreach ($this->shared['sessions'] as $session) {
             $first = min($first, $session['from']);
@@ -1947,6 +1984,8 @@ final class evaluator {
             }
             $this->session = $k;
             $this->roomstate = [];
+            // A room count starts at 0 with every session (nothing carries over, no starts for counts).
+            $this->roomcount = $k === null ? [] : array_fill_keys(array_keys($this->roomtasks), 0);
             if ($k !== null) {
                 $starts = $this->shared['sessions'][$k]['starts'];
                 foreach ($this->shared['meters'] as $id) {
@@ -1978,6 +2017,18 @@ final class evaluator {
         foreach ($this->shared['meters'] as $id) {
             $this->cross_between($id, $this->meterstate[$id]['value'], $this->roomstate[$id]['value']);
         }
+        // The room counts are this attempt's from now: one may already be reached (under the credit rule).
+        $done = false;
+        foreach (array_keys($this->roomtasks) as $pos) {
+            $done = $this->room_task_check($pos) || $done;
+        }
+        if ($done) {
+            $this->unlock_pass(true);
+            if (!$this->allreqfired && $this->all_required_completed()) {
+                $this->allreqfired = true;
+                $this->queue[] = ['on' => 'all_required_completed'];
+            }
+        }
     }
 
     /**
@@ -1987,6 +2038,9 @@ final class evaluator {
         foreach ($this->shared['meters'] as $id) {
             $this->meterstate[$id]['value'] = $this->roomstate[$id]['value'];
             $this->meterstate[$id]['rate'] = $this->roomstate[$id]['rate'];
+        }
+        foreach (array_keys($this->roomtasks) as $pos) {
+            $this->owncount[$pos] = $this->roomcount[$pos] ?? $this->owncount[$pos];
         }
         $this->active = false;
         $this->pending = [];
@@ -2237,6 +2291,98 @@ final class evaluator {
     }
 
     /**
+     * The attempt's own counted delivery for a room collect (stage 2): while present it adds 1 to the room's count and is
+     * a contribution, else 1 to the own count; then the task completes if its effective count is reached (credit rule).
+     *
+     * @param int $pos the room collect's position
+     */
+    private function own_room_delivery(int $pos): void {
+        if ($this->active) {
+            $this->roomcount[$pos]++;
+            $this->contributedtask[$pos] = true;
+            $this->room_task_check($pos);
+            return;
+        }
+        $this->owncount[$pos]++;
+        if ($this->owncount[$pos] >= $this->objectives[$pos]['count']) {
+            $this->complete($pos, $this->objectives[$pos]['points']);
+        }
+    }
+
+    /**
+     * Complete a room collect if it is available and its count is reached: while present the room's count, with a
+     * contribution of this attempt's (or credit present); else (alone) its own count. A reached count without a
+     * contribution waits: a count never falls, so the next own counted delivery while present completes it.
+     *
+     * @param int $pos the room collect's position
+     * @return bool whether it completed now
+     */
+    private function room_task_check(int $pos): bool {
+        $objective = $this->objectives[$pos];
+        if ($this->status[$pos] !== self::OBJECTIVE_AVAILABLE) {
+            return false;
+        }
+        if ($this->active) {
+            if (
+                ($this->roomcount[$pos] ?? 0) < $objective['count']
+                    || ($objective['credit'] !== 'present' && empty($this->contributedtask[$pos]))
+            ) {
+                return false;
+            }
+        } else if ($this->owncount[$pos] < $objective['count']) {
+            return false;
+        }
+        $this->complete($pos, $objective['points']);
+        return true;
+    }
+
+    /**
+     * Another attempt's delivery for the room collects (stage 2): into a task's zone, of a piece matching its targets
+     * (or their group), taken by that attempt after its last counted delivery for that task and min_interval since (all
+     * keyed per by and task), it adds 1 to the room's count. It completes nothing itself; while present, the room's count
+     * is this attempt's, so a count it reaches may complete the task for this attempt (credit rule).
+     *
+     * @param string $by the other attempt's key
+     * @param array $event the carried event (id: the zone, related: the piece, t)
+     * @param int $seq the event's sequence number
+     */
+    private function other_task_deliveries(string $by, array $event, int $seq): void {
+        $done = false;
+        foreach (array_keys($this->roomtasks) as $pos) {
+            $objective = $this->objectives[$pos];
+            $piece = $event['related'];
+            if (
+                $event['id'] !== $objective['into'] || !isset($this->roomcount[$pos])
+                    || (!in_array($piece, $objective['targets'], true)
+                        && !in_array(self::group_of($piece), $objective['targets'], true))
+            ) {
+                continue;
+            }
+            $key = $by . '|o:' . $objective['id'] . '|' . $piece . '|' . $event['id'];
+            $interval = $objective['min_interval'] ?? self::DEFAULT_MIN_INTERVAL;
+            $took = $this->othertook[$by][$piece] ?? null;
+            $last = $this->otherdelivered[$key] ?? null;
+            $ok = $took !== null && ($last === null || ($took > $last['i']
+                && ($event['t'] === null || $last['t'] === null || $event['t'] - $last['t'] >= $interval - 1e-9)));
+            if (!$ok) {
+                continue;
+            }
+            $this->otherdelivered[$key] = ['i' => $seq, 't' => $event['t']];
+            $this->roomcount[$pos]++;
+            if ($this->active && $this->room_task_check($pos)) {
+                $done = true;
+            }
+        }
+        if ($done) {
+            $this->unlock_pass(true);
+            if (!$this->allreqfired && $this->all_required_completed()) {
+                $this->allreqfired = true;
+                $this->queue[] = ['on' => 'all_required_completed'];
+            }
+        }
+    }
+
+    /**
      * Build the result from the current run state (§4.4.1 Outputs).
      *
      * @return evaluation_result
@@ -2285,7 +2431,16 @@ final class evaluator {
                     $contributed[] = (string)$id;
                 }
             }
-            $shared = ['contributed' => $contributed, 'room' => $room];
+            $collect = [];
+            foreach (array_keys($this->roomtasks) as $pos) {
+                if (!empty($this->contributedtask[$pos])) {
+                    $contributed[] = $this->objectives[$pos]['id'];
+                }
+                if (isset($this->roomcount[$pos])) {
+                    $collect[$this->objectives[$pos]['id']] = $this->roomcount[$pos];
+                }
+            }
+            $shared = ['contributed' => $contributed, 'room' => $room, 'collect' => $collect];
         }
 
         return new evaluation_result(

@@ -374,16 +374,22 @@ const compile = (graph) => {
  * events, room_timeline.php) is not read here: the browser has no other students' events, and what it shows is only shown.
  * Null when there is nothing to share (no room meter of the graph named): the run is then exactly as without it.
  *
+ * Room collect tasks (stage 2) are named in raw.objectives and read from the track as 'o:<task id>': [[t, count]].
+ *
  * @param {*} raw options.shared
  * @param {Map} meters the compiled meters
- * @returns {Object|null} {ids: Set, present: number[][], track: Map}
+ * @param {Object[]} objectives the compiled objectives
+ * @returns {Object|null} {ids: Set, cids: Set, present: number[][], track: Map}
  */
-const normaliseShared = (raw, meters) => {
+const normaliseShared = (raw, meters, objectives) => {
     if (!isObject(raw)) {
         return null;
     }
     const ids = new Set(asList(raw.meters).map(str).filter((id) => meters.has(id) && meters.get(id).room));
-    if (!ids.size) {
+    const named = new Set(asList(raw.objectives).map(str));
+    const cids = new Set(objectives.filter((o) => o.type === 'collect' && o.scope === 'room' && o.into !== ''
+        && named.has(o.id)).map((o) => o.id));
+    if (!ids.size && !cids.size) {
         return null;
     }
     const present = asList(raw.present).filter((p) => Array.isArray(p) && isNum(p[0]))
@@ -395,7 +401,11 @@ const normaliseShared = (raw, meters) => {
         track.set(id, asList(raws[id]).filter((p) => Array.isArray(p) && isNum(p[0]) && isNum(p[1]))
             .map((p) => [p[0], p[1], isNum(p[2]) ? Math.max(0, p[2]) : 0]).sort((a, b) => a[0] - b[0]));
     });
-    return {ids, present, track};
+    cids.forEach((id) => {
+        track.set(`o:${id}`, asList(raws[`o:${id}`]).filter((p) => Array.isArray(p) && isNum(p[0]) && Number.isInteger(p[1])
+            && p[1] >= 0).map((p) => [p[0], p[1]]).sort((a, b) => a[0] - b[0]));
+    });
+    return {ids, cids, present, track};
 };
 
 /**
@@ -420,7 +430,9 @@ class Run {
         this.clock = 0;
         this.failed = null;
         // A live room's meters for the whole room (normaliseShared), or null: then nothing below changes the run.
-        this.shared = normaliseShared(options ? options.shared : null, this.meters);
+        this.shared = normaliseShared(options ? options.shared : null, this.meters, compiled.objectives);
+        // Room collect tasks: position => own count carried from the room's when this visitor left.
+        this.collectBase = new Map();
         this.wasPresent = false;
         this.causeEvent = false;
         this.actionCount = new Map();
@@ -633,12 +645,61 @@ class Run {
             if (!this.deliveryCounts(`o:${objective.id}`, event, wait, i)) {
                 return;
             }
+            if (this.countRoomMode(objective.id)) {
+                // In the live room the count is the room's (the driver's): this delivery goes to it, and is this
+                // visitor's part in the task.
+                const n = (this.actionCount.get(i) || 0) + 1;
+                this.actionCount.set(i, n);
+                this.sharedActions.push({i, n, cause: 'event', 'do': 'collect', objective: objective.id, t: this.clock});
+                this.contributed.add(objective.id);
+                this.checkRoomCollect(pos, false);
+                return;
+            }
             this.collected[pos].add(`#${i}`);
         } else {
             this.collected[pos].add(event.id);
         }
-        if (this.collected[pos].size >= objective.count) {
+        if (this.collected[pos].size + (this.collectBase.get(pos) || 0) >= objective.count) {
             this.complete(pos, objective.points);
+        }
+    }
+
+    /**
+     * Whether a task's count is the room's for this visitor now: a room collect task, present, with a room count.
+     *
+     * @param {string} id The task.
+     * @returns {boolean}
+     */
+    countRoomMode(id) {
+        return !!this.shared && this.shared.cids.has(id) && this.isPresent(this.clock)
+            && this.trackPoint(`o:${id}`, this.clock) !== null;
+    }
+
+    /**
+     * A room collect task in the live room: complete when the room's count reaches it, under the credit rule (else it
+     * waits for this visitor's first counted delivery while still present).
+     *
+     * @param {number} pos The task's position.
+     * @param {boolean} chain Whether to unlock and check all_required here (outside an event's own processing).
+     */
+    checkRoomCollect(pos, chain) {
+        const objective = this.objectives[pos];
+        const point = this.trackPoint(`o:${objective.id}`, this.clock);
+        if (this.status[pos] !== OBJECTIVE.AVAILABLE || !point || point[1] < objective.count) {
+            return;
+        }
+        if (objective.credit !== 'present' && !this.contributed.has(objective.id)) {
+            this.pending.add(pos);
+            return;
+        }
+        this.pending.delete(pos);
+        this.complete(pos, objective.points);
+        if (chain) {
+            this.unlockPass(true);
+            if (!this.allReqFired && this.allRequiredCompleted()) {
+                this.allReqFired = true;
+                this.queue.push({on: 'all_required_completed'});
+            }
         }
     }
 
@@ -1317,12 +1378,26 @@ class Run {
         const present = this.isPresent(this.clock);
         if (!present && this.wasPresent) {
             this.pending.clear();
+            // Leaving: a room collect's own count carries on from the room's.
+            this.shared.cids.forEach((id) => {
+                const pos = this.index.get(id);
+                const point = this.trackPoint(`o:${id}`, this.clock);
+                if (pos !== undefined && point) {
+                    this.collectBase.set(pos, point[1] - this.collected[pos].size);
+                }
+            });
         }
         this.wasPresent = present;
         if (!present) {
             return;
         }
         this.queue = [];
+        this.shared.cids.forEach((id) => {
+            const pos = this.index.get(id);
+            if (pos !== undefined && this.countRoomMode(id)) {
+                this.checkRoomCollect(pos, true);
+            }
+        });
         this.shared.ids.forEach((id) => {
             const value = this.roomAt(id, this.clock);
             const state = this.meterState.get(id);
@@ -1379,7 +1454,7 @@ class Run {
         let done = false;
         Array.from(this.pending).forEach((pos) => {
             const objective = this.objectives[pos];
-            if (objective.meter !== id) {
+            if (objective.type !== 'meter_reached' || objective.meter !== id) {
                 return;
             }
             this.pending.delete(pos);
@@ -1463,6 +1538,7 @@ class Run {
      */
     sharedResult() {
         const room = {};
+        const collect = {};
         if (this.isPresent(this.clock)) {
             this.shared.ids.forEach((id) => {
                 const value = this.roomAt(id, this.clock);
@@ -1470,8 +1546,15 @@ class Run {
                     room[id] = value;
                 }
             });
+            this.shared.cids.forEach((id) => {
+                const point = this.trackPoint(`o:${id}`, this.clock);
+                if (point) {
+                    collect[id] = point[1];
+                }
+            });
         }
-        return {contributed: Array.from(this.contributed).sort(), room, actions: this.sharedActions.map((a) => ({...a}))};
+        return {contributed: Array.from(this.contributed).sort(), room, collect,
+            actions: this.sharedActions.map((a) => ({...a}))};
     }
 }
 
@@ -2265,6 +2348,10 @@ const validateObjectiveTarget = (objective, where, slots, meters, errors, roomMe
 const validateRoomTask = (objective, where, meters, errors, roomMeters) => {
     if (objective.type !== 'collect' && objective.type !== 'meter_reached') {
         return;
+    }
+    if (objective.type === 'collect' && objective.scope === 'room' && !(typeof objective.into === 'string'
+            && objective.into !== '')) {
+        errors.push(`${where}.scope room needs into: a room counts deliveries into a zone`);
     }
     if (objective.type === 'meter_reached' && objective.scope === 'room' && isId(objective.meter)
             && meters.has(objective.meter) && !roomMeters.has(objective.meter)) {

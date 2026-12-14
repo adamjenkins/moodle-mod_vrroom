@@ -68,6 +68,26 @@ final class graph_validator_test extends \advanced_testcase {
     }
 
     /**
+     * Stage 2: a room collect counts deliveries into a zone, so scope room on a collect without into is refused, with the
+     * same words as the JS validator; a personal collect without into stays valid.
+     */
+    public function test_room_collect_needs_into(): void {
+        $this->resetAfterTest();
+        $collect = fn(array $extra) => [
+            'schema' => 'vrroom-graph/1',
+            'objectives' => [$extra + ['id' => 'keys', 'type' => 'collect', 'title' => 'Find the keys',
+                'targets' => ['k1', 'k2'], 'count' => 2]],
+        ];
+        $this->assertContains(
+            'objectives[0].scope room needs into: a room counts deliveries into a zone',
+            graph_validator::validate($collect(['scope' => 'room']))
+        );
+        $this->assertSame([], graph_validator::validate($collect(['scope' => 'personal'])));
+        $this->assertSame([], graph_validator::validate($collect([])));
+        $this->assertSame([], graph_validator::validate($collect(['scope' => 'room', 'into' => 'box', 'count' => 3])));
+    }
+
+    /**
      * The example graph from contract §4.4.
      *
      * @return array

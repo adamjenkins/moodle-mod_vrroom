@@ -411,7 +411,18 @@ class Session {
      * @returns {boolean}
      */
     hasClockWork() {
-        return this.hasMeters() || this.hasTimeRules();
+        // A room count changes with the others' deliveries, so a room collect task is read again each turn too.
+        return this.hasMeters() || this.hasTimeRules() || this.hasRoomCounts();
+    }
+
+    /**
+     * Whether this activity has room collect tasks and a live room's shared values to read them from.
+     *
+     * @returns {boolean}
+     */
+    hasRoomCounts() {
+        return !!this.sharedroom && typeof this.sharedroom.objectives === 'function'
+            && this.sharedroom.objectives().length > 0;
     }
 
     /**
@@ -591,10 +602,11 @@ class Session {
         const track = {};
         const raw = this.sharedroom.track();
         Object.keys(raw).forEach((id) => {
-            track[id] = raw[id].map(([t, v, r]) => [t - start, v, r]);
+            track[id] = raw[id].map(([t, ...rest]) => [t - start, ...rest]);
         });
-        return {meters: this.sharedroom.ids(), present: this.sharedpresent.map(([a, b]) => [a, b === null ? Infinity : b]),
-            track};
+        const objectives = typeof this.sharedroom.objectives === 'function' ? this.sharedroom.objectives() : [];
+        const present = this.sharedpresent.map(([a, b]) => [a, b === null ? Infinity : b]);
+        return {meters: this.sharedroom.ids(), objectives, present, track};
     }
 
     /**
@@ -662,7 +674,10 @@ class Session {
             this.sharedroom.tick();
         }
         const local = this.evaluateLocal();
-        if (local.effects.length > this.effectsseen || local.failed !== this.local.failed) {
+        // A task the room completed (a room count or a room meter reached by the others) is a change too.
+        const statuses = (r) => JSON.stringify(Object.entries((r && r.objectives) || {}).map(([id, o]) => [id, o.status]));
+        if (local.effects.length > this.effectsseen || local.failed !== this.local.failed
+                || statuses(local) !== statuses(this.local)) {
             this.update(true);
         } else {
             this.local = local;

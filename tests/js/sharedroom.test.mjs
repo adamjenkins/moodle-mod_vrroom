@@ -24,7 +24,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createSharedRoom, roomMetersOf, isRoomMeter, EPOCH} from '../../runtime/builtin/amd/src/sharedroom.js';
+import {createSharedRoom, roomMetersOf, roomCollectsOf, isRoomMeter, EPOCH} from '../../runtime/builtin/amd/src/sharedroom.js';
 import {SHARED_INTENT} from '../../runtime/builtin/amd/src/live/worldsync.js';
 import {encode, decode} from '../../runtime/builtin/amd/src/live/codec.js';
 
@@ -128,4 +128,40 @@ test('a checkpoint is made only when something changed, so the state is not sent
     const first = r.pass();
     clock.t += 3;
     assert.deepEqual(r.pass(), first, 'nothing changed: the same keys');
+});
+
+const woodpile = (scope, into = 'ring') => ({meters: [], objectives: [{id: 'wood', type: 'collect', title: 'Bring wood',
+    targets: ['log'], count: 3, into, ...(scope ? {scope} : {})}]});
+
+test('room collect tasks: only collect with scope room and a zone', () => {
+    assert.deepEqual(roomCollectsOf(woodpile('room')), ['wood']);
+    assert.deepEqual(roomCollectsOf(woodpile(null)), []);
+    assert.deepEqual(roomCollectsOf(woodpile('room', '')), [], 'no zone, no room count');
+    const r = createSharedRoom({graph: woodpile(null), serverNow: () => EPOCH + 5, selfId: () => 'a', isAuthority: () => true,
+        isShared: () => true, ownPressure: () => 1, share: () => undefined});
+    assert.equal(r.active(), false, 'inert unless used');
+    assert.deepEqual(r.sharedKeys(), {});
+});
+
+test('the driver counts everyone\'s deliveries for a room collect task, and everyone follows the count', () => {
+    const clock = {t: EPOCH + 100};
+    const {a, b, sent, pass} = room(woodpile('room'), clock);
+    pass();
+    assert.equal(b.track()['o:wood'].at(-1)[1], 0, 'a new session starts at 0');
+    b.contribute({do: 'collect', objective: 'wood'});
+    clock.t += 2;
+    a.contribute({do: 'collect', objective: 'wood'});
+    b.contribute({do: 'collect', objective: 'other'});
+    clock.t += 1;
+    pass();
+    assert.deepEqual(sent.map(([who, key, value]) => [who, key, value]), [['b', 'tadd:wood', 1], ['a', 'tadd:wood', 1]]);
+    assert.equal(b.track()['o:wood'].at(-1)[1], 2);
+    assert.deepEqual(b.track()['o:wood'].map((p) => p[0] - EPOCH), [100, 103]);
+    // A new driver carries the count on; leaving forgets it (the next session starts at 0).
+    const next = createSharedRoom({graph: woodpile('room'), serverNow: () => clock.t, selfId: () => 'b', isAuthority: () => true,
+        isShared: () => true, ownPressure: () => 1, share: () => undefined});
+    next.onSharedState(a.sharedKeys());
+    assert.equal(next.sharedKeys()['rc:wood'], 2);
+    next.reset();
+    assert.equal(next.sharedKeys()['rc:wood'], 0);
 });

@@ -81,7 +81,27 @@ export const roomMetersOf = (graph) => {
 };
 
 /**
- * Create a live room's shared meters.
+ * The room collect tasks of a graph: the ids of collect tasks with scope room and a zone to deliver into (graph.js and
+ * graph_validator accept no other room collect), in graph order, each once.
+ *
+ * @param {Object} graph
+ * @returns {string[]}
+ */
+export const roomCollectsOf = (graph) => {
+    const out = [];
+    (graph && Array.isArray(graph.objectives) ? graph.objectives : []).forEach((o) => {
+        if (o && typeof o === 'object' && o.type === 'collect' && o.scope === 'room' && typeof o.into === 'string'
+                && o.into !== '' && !out.includes(String(o.id))) {
+            out.push(String(o.id));
+        }
+    });
+    return out;
+};
+
+/**
+ * Create a live room's shared meters and room counts (DESIGN-shared-state, "Stage 2 contract"): the driver also keeps
+ * each room collect task's count (rc:<task id>, from 0 at a new session), and a follower's own counted delivery for one
+ * is a tadd:<task id> intent.
  *
  * Options: graph; serverNow() → the server's clock in seconds (float); selfId() → this browser's peer id;
  * isAuthority() → whether this browser drives the room's world; isShared() → whether the room is shared with others
@@ -94,12 +114,15 @@ export const roomMetersOf = (graph) => {
 export const createSharedRoom = (o) => {
     const meters = roomMetersOf(o.graph);
     const ids = Array.from(meters.keys());
+    const cids = roomCollectsOf(o.graph);
     // The driver's run: meter id => {value, rate (a second, before pressure), bucket, filled, t (server second)}.
     let run = null;
     // Time pressure of each peer: peerid => {p, at}.
     const pressures = new Map();
     // Every checkpoint seen: meter id => [[server second, value, decay a second], ...].
     const track = new Map(ids.map((id) => [id, []]));
+    // Every room count seen: task id => [[server second, count], ...] (the evaluator's track key o:<task id>).
+    const counttrack = new Map(cids.map((id) => [id, []]));
     // The last checkpoint taken: {t, values: {id: value}, rates: {id: rate}} or null.
     let last = null;
     let toldpressure = -Infinity;
@@ -124,6 +147,9 @@ export const createSharedRoom = (o) => {
      */
     const startRun = (t) => {
         run = new Map();
+        // Room counts carry on from the last checkpoint; a new session starts at 0.
+        run.counts = new Map(cids.map((id) => [id, last && Number.isInteger(last.counts && last.counts[id])
+            ? last.counts[id] : 0]));
         meters.forEach((meter, id) => {
             const from = last && Number.isFinite(last.values[id]) ? last : null;
             // A new session of the room starts at the meter's start, as the server's rebuild does (room_timeline).
@@ -195,6 +221,18 @@ export const createSharedRoom = (o) => {
             return;
         }
         last = cp;
+        cids.forEach((id) => {
+            const n = cp.counts && cp.counts[id];
+            const list = counttrack.get(id);
+            const prev = list[list.length - 1];
+            if (!Number.isInteger(n) || (prev && prev[1] === n)) {
+                return;
+            }
+            list.push([cp.t, n]);
+            if (list.length > MAX_TRACK) {
+                list.shift();
+            }
+        });
         ids.forEach((id) => {
             if (!Number.isFinite(cp.values[id])) {
                 return;
@@ -218,7 +256,7 @@ export const createSharedRoom = (o) => {
          *
          * @returns {boolean}
          */
-        active: () => ids.length > 0,
+        active: () => ids.length > 0 || cids.length > 0,
 
         /**
          * Whether this browser drives the room's meters now.
@@ -235,11 +273,22 @@ export const createSharedRoom = (o) => {
         ids: () => ids.slice(),
 
         /**
+         * The room collect tasks' ids.
+         *
+         * @returns {string[]}
+         */
+        objectives: () => cids.slice(),
+
+        /**
          * This browser's part: an action of its own rules on a room meter (graph.js result shared.actions).
          *
          * @param {Object} action {do: meter_add|meter_set|meter_decay, meter, amount|value|rate}
          */
         contribute(action) {
+            if (action && action.do === 'collect' && cids.includes(String(action.objective))) {
+                o.share(`tadd:${action.objective}`, 1);
+                return;
+            }
             if (!action || !meters.has(String(action.meter))) {
                 return;
             }
@@ -273,6 +322,17 @@ export const createSharedRoom = (o) => {
             if (!Number.isInteger(value)) {
                 return;
             }
+            if (kind === 'tadd') {
+                // One counted delivery (the sender's evaluator counted it; the server's rebuild decides).
+                if (value === 1 && cids.includes(id)) {
+                    if (!run) {
+                        startRun(t);
+                    }
+                    run.counts.set(id, run.counts.get(id) + 1);
+                    changed = true;
+                }
+                return;
+            }
             apply(kind, id, value / (kind === 'mdec' ? 1000 : 100), t);
         },
 
@@ -283,7 +343,7 @@ export const createSharedRoom = (o) => {
          * @returns {Object}
          */
         sharedKeys() {
-            if (!ids.length || !o.isAuthority()) {
+            if ((!ids.length && !cids.length) || !o.isAuthority()) {
                 return {};
             }
             const t = Math.floor(o.serverNow());
@@ -293,7 +353,7 @@ export const createSharedRoom = (o) => {
             const p = roomPressure(t);
             if (changed || !last || Math.abs(roomPressure(last.t) - p) > 1e-9) {
                 advance(t);
-                const cp = {t, values: {}, rates: {}, base: {}};
+                const cp = {t, values: {}, rates: {}, base: {}, counts: Object.fromEntries(run.counts)};
                 run.forEach((state, id) => {
                     cp.values[id] = Math.round(state.value * 100) / 100;
                     cp.rates[id] = Math.round(state.rate * p * 1000) / 1000;
@@ -308,6 +368,9 @@ export const createSharedRoom = (o) => {
                 out['rr:' + id] = Math.round(last.rates[id] * 1000);
                 out['rb:' + id] = Math.round((last.base[id] || 0) * 1000);
             });
+            cids.forEach((id) => {
+                out['rc:' + id] = last.counts[id] || 0;
+            });
             return out;
         },
 
@@ -317,10 +380,15 @@ export const createSharedRoom = (o) => {
          * @param {Object} s
          */
         onSharedState(s) {
-            if (!ids.length || !Number.isInteger(s['room:rt'])) {
+            if ((!ids.length && !cids.length) || !Number.isInteger(s['room:rt'])) {
                 return;
             }
-            const cp = {t: s['room:rt'] + EPOCH, values: {}, rates: {}, base: {}};
+            const cp = {t: s['room:rt'] + EPOCH, values: {}, rates: {}, base: {}, counts: {}};
+            cids.forEach((id) => {
+                if (Number.isInteger(s['rc:' + id]) && s['rc:' + id] >= 0) {
+                    cp.counts[id] = s['rc:' + id];
+                }
+            });
             ids.forEach((id) => {
                 if (Number.isInteger(s['rv:' + id])) {
                     cp.values[id] = clamp(meters.get(id), s['rv:' + id] / 100);
@@ -365,7 +433,8 @@ export const createSharedRoom = (o) => {
         },
 
         /**
-         * The track of every room meter, for the session's evaluator: {id: [[server second, value, rate], ...]}.
+         * The track of every room meter and room count, for the session's evaluator: {meter id: [[server second,
+         * value, rate], ...], 'o:<task id>': [[server second, count], ...]}.
          *
          * @returns {Object}
          */
@@ -373,6 +442,9 @@ export const createSharedRoom = (o) => {
             const out = {};
             track.forEach((list, id) => {
                 out[id] = list.slice();
+            });
+            counttrack.forEach((list, id) => {
+                out['o:' + id] = list.slice();
             });
             return out;
         },
@@ -385,6 +457,9 @@ export const createSharedRoom = (o) => {
             last = null;
             pressures.clear();
             track.forEach((list) => {
+                list.length = 0;
+            });
+            counttrack.forEach((list) => {
                 list.length = 0;
             });
             toldpressure = -Infinity;

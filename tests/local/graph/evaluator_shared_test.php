@@ -166,7 +166,7 @@ final class evaluator_shared_test extends \basic_testcase {
                 'pressure' => []];
             $with = (new evaluator($fixture['graph'], $options + ['shared' => $shared]))
                 ->evaluate($fixture['events'])->to_array();
-            $this->assertSame(['contributed' => [], 'room' => []], $with['shared'], $name);
+            $this->assertSame(['contributed' => [], 'room' => [], 'collect' => []], $with['shared'], $name);
             unset($with['shared']);
             $this->assertSame(json_encode($today), json_encode($with), $name);
         }
@@ -363,5 +363,217 @@ final class evaluator_shared_test extends \basic_testcase {
         foreach ($events as $i => $event) {
             $this->assertSame($statuses[$i], $evaluator->classify(array_slice($events, 0, $i), $event), "event {$i}");
         }
+    }
+    /**
+     * Stage 2: the log pile, a room collect task "stack three logs in the pit" (collect into a zone, count 3).
+     *
+     * @param array $stack extra fields of the task (credit, scope)
+     * @return array the graph
+     */
+    private static function pit(array $stack = []): array {
+        return [
+            'schema' => 'vrroom-graph/1',
+            'objectives' => [
+                $stack + ['id' => 'stack', 'type' => 'collect', 'title' => 'Stack three logs in the pit', 'targets' => ['log'],
+                    'into' => 'pit', 'count' => 3, 'points' => 1, 'required' => true, 'scope' => 'room'],
+            ],
+            'rules' => [],
+        ];
+    }
+
+    /**
+     * A log taken one second before and put in the pit at a second, by this attempt (by null) or another.
+     *
+     * @param float $t seconds into this attempt (the delivery)
+     * @param string $piece the log
+     * @param string|null $by the other attempt, or null for this attempt's own events
+     * @return array[] the took and carried events
+     */
+    private static function deliver(float $t, string $piece, ?string $by = null): array {
+        $extra = $by === null ? [] : ['by' => $by];
+        return [
+            ['verb' => 'took', 'type' => 'object', 'id' => 'log', 'related' => $piece, 'scene' => null, 'fraction' => null,
+                't' => $t - 1] + $extra,
+            ['verb' => 'carried', 'type' => 'zone', 'id' => 'pit', 'related' => $piece, 'scene' => null,
+                'fraction' => null, 't' => $t] + $extra,
+        ];
+    }
+
+    /**
+     * Evaluate the log pile with a shared option.
+     *
+     * @param array $shared the shared option's present, sessions and others
+     * @param array $events this attempt's own events
+     * @param float $now evaluate up to this second
+     * @param array $stack extra fields of the task
+     * @return evaluation_result
+     */
+    private static function collect_with(array $shared, array $events, float $now, array $stack = []): evaluation_result {
+        $option = $shared + ['meters' => [], 'objectives' => ['stack'], 'present' => [], 'sessions' => [], 'others' => [],
+            'pressure' => []];
+        return (new evaluator(self::pit($stack), ['now' => $now, 'shared' => $option]))->evaluate($events);
+    }
+
+    /**
+     * The log pile graph is valid; a room collect needs into.
+     */
+    public function test_room_collect_graph(): void {
+        $this->assertSame([], graph_validator::validate(self::pit()));
+        $this->assertSame(['stack'], graph_validator::room_objectives(self::pit()));
+        $this->assertSame([], graph_validator::room_objectives(self::pit(['scope' => 'personal'])));
+    }
+
+    /**
+     * Credit: B's three logs (at 2, 11, 21) reach the room's count while A is present. A, who put none in, earns nothing
+     * (credit contributed); A, who put one in at 4, earns it when the count reaches 3 at 11; A, who puts one in at 23
+     * after the count was reached, earns it then; with credit present, A earns it at 21 without a log.
+     */
+    public function test_room_collect_credit(): void {
+        $others = array_merge(
+            self::deliver(2, 'log#1', 'a2'),
+            self::deliver(11, 'log#1', 'a2'),
+            self::deliver(21, 'log#1', 'a2')
+        );
+        $room = ['present' => [[0, 100]], 'sessions' => [[0, 100]], 'others' => $others];
+
+        $freerider = self::collect_with($room, [], 30.0);
+        $this->assertSame(evaluator::OBJECTIVE_AVAILABLE, $freerider->objectives['stack']['status']);
+        $this->assertSame(['stack' => 3], $freerider->shared['collect']);
+        $this->assertSame([], $freerider->shared['contributed']);
+
+        $helper = self::collect_with($room, self::deliver(4, 'log#2'), 15.0);
+        $this->assertSame(evaluator::OBJECTIVE_COMPLETED, $helper->objectives['stack']['status']);
+        $this->assertSame(['stack' => 3], $helper->shared['collect']);
+        $this->assertSame(['stack'], $helper->shared['contributed']);
+        $before = self::collect_with($room, self::deliver(4, 'log#2'), 10.0);
+        $this->assertSame(evaluator::OBJECTIVE_AVAILABLE, $before->objectives['stack']['status']);
+        $this->assertSame(['stack' => 2], $before->shared['collect']);
+
+        $late = self::collect_with($room, self::deliver(23, 'log#2'), 30.0);
+        $this->assertSame(evaluator::OBJECTIVE_COMPLETED, $late->objectives['stack']['status']);
+        $this->assertSame(['stack' => 4], $late->shared['collect']);
+
+        $present = self::collect_with($room, [], 30.0, ['credit' => 'present']);
+        $this->assertSame(evaluator::OBJECTIVE_COMPLETED, $present->objectives['stack']['status']);
+    }
+
+    /**
+     * Leaving keeps the count reached: A leaves at 15 with the room's 2; A's own log at 21 makes 3 (alone, a room of
+     * one: completed); B's log at 30 adds to the room's count, not A's.
+     */
+    public function test_room_collect_leave_keeps_count(): void {
+        $others = array_merge(
+            self::deliver(2, 'log#1', 'a2'),
+            self::deliver(11, 'log#1', 'a2'),
+            self::deliver(30, 'log#1', 'a2')
+        );
+        $room = ['present' => [[0, 15]], 'sessions' => [[0, 100]], 'others' => $others];
+        $left = self::collect_with($room, [], 20.0);
+        $this->assertSame(evaluator::OBJECTIVE_AVAILABLE, $left->objectives['stack']['status']);
+
+        $own = self::collect_with($room, self::deliver(21, 'log#2'), 35.0);
+        $this->assertSame(evaluator::OBJECTIVE_COMPLETED, $own->objectives['stack']['status']);
+        $this->assertSame(['stack' => 3], $own->shared['collect']);
+        $this->assertSame([], $own->shared['contributed']);
+    }
+
+    /**
+     * Joining mid-way takes the room's count: A's own log alone at 4 is not added; at 20 A has the room's 2; B's third
+     * at 30 reaches 3, which waits for A's contribution; A's log at 40 makes 4 and completes it.
+     */
+    public function test_room_collect_join_takes_room_count(): void {
+        $others = array_merge(
+            self::deliver(2, 'log#1', 'a2'),
+            self::deliver(11, 'log#1', 'a2'),
+            self::deliver(30, 'log#1', 'a2')
+        );
+        $room = ['present' => [[20, 100]], 'sessions' => [[0, 100]], 'others' => $others];
+        $events = array_merge(self::deliver(4, 'log#2'), self::deliver(40, 'log#2'));
+
+        // At 35 s only the events so far: the own delivery at 4 s (alone) and none since joining.
+        $joined = self::collect_with($room, self::deliver(4, 'log#2'), 35.0);
+        $this->assertSame(evaluator::OBJECTIVE_AVAILABLE, $joined->objectives['stack']['status']);
+        $this->assertSame(['stack' => 3], $joined->shared['collect']);
+        $this->assertSame([], $joined->shared['contributed']);
+
+        $helped = self::collect_with($room, $events, 45.0);
+        $this->assertSame(evaluator::OBJECTIVE_COMPLETED, $helped->objectives['stack']['status']);
+        $this->assertSame(['stack' => 4], $helped->shared['collect']);
+    }
+
+    /**
+     * A new session starts its count at 0: B's two logs in the first session do not carry into the second.
+     */
+    public function test_room_collect_new_session_starts_at_zero(): void {
+        $others = array_merge(
+            self::deliver(2, 'log#1', 'a2'),
+            self::deliver(11, 'log#1', 'a2'),
+            self::deliver(32, 'log#1', 'a2')
+        );
+        $room = ['present' => [[0, 15], [30, 100]], 'sessions' => [[0, 15], [30, 100]], 'others' => $others];
+        $first = self::collect_with($room, [], 14.0);
+        $this->assertSame(['stack' => 2], $first->shared['collect']);
+        $second = self::collect_with($room, [], 35.0);
+        $this->assertSame(['stack' => 1], $second->shared['collect']);
+        $this->assertSame(evaluator::OBJECTIVE_AVAILABLE, $second->objectives['stack']['status']);
+        // Between sessions there is no room count.
+        $between = self::collect_with($room, [], 20.0);
+        $this->assertSame([], $between->shared['collect']);
+    }
+
+    /**
+     * Another attempt's delivery of a piece it never took does not count, even when someone else took it.
+     */
+    public function test_room_collect_never_taken_refused(): void {
+        $others = [
+            ['verb' => 'took', 'type' => 'object', 'id' => 'log', 'related' => 'log#1', 't' => 1, 'by' => 'a2'],
+            ['verb' => 'carried', 'type' => 'zone', 'id' => 'pit', 'related' => 'log#1', 't' => 2, 'by' => 'a3'],
+            ['verb' => 'carried', 'type' => 'zone', 'id' => 'pit', 'related' => 'log#5', 't' => 3, 'by' => 'a3'],
+        ];
+        $result = self::collect_with(['present' => [[0, 100]], 'sessions' => [[0, 100]], 'others' => $others], [], 5.0);
+        $this->assertSame(['stack' => 0], $result->shared['collect']);
+    }
+
+    /**
+     * min_interval is kept per other attempt: B's second log 2 s after its first is refused, C's log at the same second
+     * counts, and B's third, 5 s after its first counted one, counts.
+     */
+    public function test_room_collect_min_interval_per_by(): void {
+        $others = array_merge(
+            self::deliver(2, 'log#1', 'a2'),
+            self::deliver(4, 'log#1', 'a2'),
+            self::deliver(4, 'log#3', 'a3'),
+            self::deliver(7, 'log#1', 'a2')
+        );
+        $room = ['present' => [[0, 100]], 'sessions' => [[0, 100]], 'others' => $others];
+        $this->assertSame(['stack' => 2], self::collect_with($room, [], 5.0)->shared['collect']);
+        $this->assertSame(['stack' => 3], self::collect_with($room, [], 8.0)->shared['collect']);
+    }
+
+    /**
+     * Inert unless used: a graph whose collect has no scope gives no room task, and an option naming no room collect (a
+     * collect without into, an unknown id) leaves the run exactly as today.
+     */
+    public function test_room_collect_inert_unless_used(): void {
+        $this->assertSame([], graph_validator::room_objectives(self::pit(['scope' => null])));
+        $events = array_merge(self::deliver(2, 'log#1'), self::deliver(9, 'log#1'));
+        $graph = self::pit(['scope' => 'personal']);
+        $today = json_encode((new evaluator($graph, ['now' => 10.0]))->evaluate($events)->to_array());
+        foreach ([[], ['objectives' => []], ['objectives' => ['nope'], 'present' => [[0, 100]]]] as $k => $shared) {
+            $with = (new evaluator($graph, ['now' => 10.0, 'shared' => $shared]))->evaluate($events)->to_array();
+            $this->assertSame($today, json_encode($with), "case {$k}");
+        }
+        $fixture = json_decode(
+            file_get_contents(__DIR__ . '/../../fixtures/graph/collect_n_of_set.json'),
+            true,
+            512,
+            JSON_THROW_ON_ERROR
+        );
+        $ids = array_column($fixture['graph']['objectives'], 'id');
+        $plain = json_encode((new evaluator($fixture['graph'], $fixture['options'] ?? []))->evaluate($fixture['events'])
+            ->to_array());
+        $listed = (new evaluator($fixture['graph'], ($fixture['options'] ?? []) + ['shared' => ['objectives' => $ids,
+            'present' => [[0, 100]], 'sessions' => [[0, 100]]]]))->evaluate($fixture['events'])->to_array();
+        $this->assertSame($plain, json_encode($listed), 'a collect without into is never a room count');
     }
 }

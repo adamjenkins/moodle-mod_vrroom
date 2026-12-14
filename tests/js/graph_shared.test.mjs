@@ -106,3 +106,67 @@ test('a meter each their own is not touched by the shared option', () => {
     const r = evaluate(camp(null), [], {now: 5, shared});
     assert.equal(r.meters.fire, 55, 'its own fire only');
 });
+
+/**
+ * A woodpile: bring 3 logs into the ring, as a room task (scope room) or each their own.
+ *
+ * @param {string|null} scope
+ * @param {Object} task extra task fields
+ * @returns {Object}
+ */
+const woodpile = (scope, task = {}) => ({
+    schema: 'vrroom-graph/1',
+    hidden: [],
+    objectives: [{id: 'wood', title: 'Bring three logs', type: 'collect', targets: ['log'], into: 'ring', count: 3,
+        points: 1, required: true, min_interval: 0, ...(scope ? {scope} : {}), ...task}],
+    rules: [],
+});
+const took = (n, t) => ({verb: 'took', type: 'object', id: 'log', related: `log#${n}`, scene: 's', fraction: null, t});
+const carried = (n, t) => ({verb: 'carried', type: 'zone', id: 'ring', related: `log#${n}`, scene: 's', fraction: null, t});
+const deliver = (n, t) => [took(n, t - 1), carried(n, t)];
+
+test('a room collect needs a zone: the same message as the server', () => {
+    assert.deepEqual(validate(woodpile('room')), []);
+    const nozone = woodpile('room');
+    delete nozone.objectives[0].into;
+    nozone.objectives[0].targets = ['log', 'log2', 'log3'];
+    assert.ok(validate(nozone).includes('objectives[0].scope room needs into: a room counts deliveries into a zone'));
+});
+
+test('inert unless used: a room collect without the option counts this student\'s own deliveries, as before', () => {
+    const events = [...deliver(1, 5), ...deliver(2, 10), ...deliver(3, 15)];
+    const room = evaluate(woodpile('room'), events, {now: 20});
+    const own = evaluate(woodpile(null), events, {now: 20});
+    assert.equal(room.objectives.wood.status, 'completed');
+    assert.deepEqual(room.objectives, own.objectives);
+    assert.equal(room.shared, undefined);
+});
+
+test('in the live room the count is the room\'s; it completes with a part of one\'s own, or at once with credit present', () => {
+    const shared = {meters: [], objectives: ['wood'], present: [[0, Infinity]], track: {'o:wood': [[0, 0], [10, 3]]}};
+    const idle = evaluate(woodpile('room'), [], {now: 12, shared});
+    assert.equal(idle.objectives.wood.status, 'available', 'the others brought all three: not earned without a part');
+    assert.deepEqual(idle.shared.collect, {wood: 3});
+    const helped = evaluate(woodpile('room'), deliver(1, 5), {now: 12, shared});
+    assert.equal(helped.objectives.wood.status, 'completed', 'one log of one\'s own is a part in it');
+    assert.deepEqual(helped.shared.contributed, ['wood']);
+    assert.deepEqual(helped.shared.actions.map((a) => [a.i, a.cause, a.do, a.objective]), [[1, 'event', 'collect', 'wood']]);
+    const late = evaluate(woodpile('room'), deliver(1, 11), {now: 12, shared});
+    assert.equal(late.objectives.wood.status, 'completed', 'a part after the room reached it still earns it');
+    const there = evaluate(woodpile('room', {credit: 'present'}), [], {now: 12, shared});
+    assert.equal(there.objectives.wood.status, 'completed');
+});
+
+test('leaving keeps the room\'s count as one\'s own; joining takes the room\'s', () => {
+    // Present until 10, when the room had 2; one more of one's own after that completes it.
+    const left = {meters: [], objectives: ['wood'], present: [[0, 10]], track: {'o:wood': [[0, 0], [8, 2]]}};
+    const alone = evaluate(woodpile('room'), deliver(1, 20), {now: 25, shared: left});
+    assert.equal(alone.objectives.wood.status, 'completed', '2 from the room and 1 alone make 3');
+    const notyet = evaluate(woodpile('room'), [], {now: 25, shared: left});
+    assert.equal(notyet.objectives.wood.status, 'available');
+    // Two alone before joining are not added to the room's 1.
+    const joins = {meters: [], objectives: ['wood'], present: [[20, Infinity]], track: {'o:wood': [[0, 0], [15, 1]]}};
+    const mid = evaluate(woodpile('room'), [...deliver(1, 5), ...deliver(2, 8)], {now: 25, shared: joins});
+    assert.equal(mid.objectives.wood.status, 'available');
+    assert.deepEqual(mid.shared.collect, {wood: 1});
+});

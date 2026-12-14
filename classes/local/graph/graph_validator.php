@@ -307,6 +307,12 @@ final class graph_validator {
             if ($type === 'collect' || $type === 'meter_reached') {
                 if (array_key_exists('scope', $objective) && !in_array($objective['scope'], self::OBJECTIVE_SCOPES, true)) {
                     $errors[] = "{$where}.scope is unknown";
+                } else if (
+                    ($objective['scope'] ?? null) === 'room' && $type === 'collect'
+                        && (!array_key_exists('into', $objective) || $objective['into'] === null)
+                ) {
+                    // A room counts deliveries into a zone (DESIGN-shared-state, stage 2).
+                    $errors[] = "{$where}.scope room needs into: a room counts deliveries into a zone";
                 }
                 if (
                     array_key_exists('credit', $objective)

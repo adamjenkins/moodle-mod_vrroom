@@ -1081,6 +1081,10 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
         } else {
             node[key] = kind === 'text' ? String(target.value) : raw;
         }
+        if (key === 'into' && raw === '' && node.type === 'collect') {
+            // A room count needs a zone to count deliveries into: without one the task is each student's own again.
+            delete node.scope;
+        }
         if (key === 'meter' && Object.hasOwn(node, 'threshold')) {
             const meter = list(draft.graph && draft.graph.meters).find((m) => isObject(m) && String(m.id) === raw);
             const first = meter ? list(meter.thresholds).find(isObject) : null;
