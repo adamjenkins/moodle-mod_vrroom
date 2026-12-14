@@ -96,7 +96,9 @@ export const chooseDriver = (o) => {
     let fallback = '';
     for (const c of candidates) {
         if (c.me) {
-            if (selfready && !slow) {
+            // Slow frames give way to a faster browser of the same rank only: a teacher previewing drives slow or not
+            // (the rank is why the room is theirs; a slow student would otherwise keep it, rods walk 2026-12-15).
+            if (selfready && (!slow || c.kind === 'preview')) {
                 return c.peerid;
             }
             continue;

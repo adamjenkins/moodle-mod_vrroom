@@ -96,3 +96,41 @@ test('seated, a held rod is kept within the seated reach of the head', () => {
     const d = Math.hypot(held[0] - 1, held[1] - 1.1, held[2] - 3.5);
     assert.ok(d <= 1.5 + 1e-6, 'held at ' + JSON.stringify(held) + ', ' + d.toFixed(2) + ' m from the head');
 });
+
+/**
+ * Every browser's view at a moment: the teacher k joined at JOIN (late, after students a and b), had the room's state
+ * at READY (not ready before: hidden), and drives from when it says so; a drove until then.
+ *
+ * @param {Object} o {now, slow: whether every browser's frames are too slow (headless, a weak machine), kdrovesat}
+ * @returns {Object} {a, b, k} each browser's chosen driver
+ */
+const lateTeacher = (o) => {
+    const JOIN = 0;
+    const READY = 3000;
+    const slowsince = o.slow ? 1 : 0;
+    const fresh = (at) => (at !== null && at <= o.now ? o.now - 100 : 0);
+    const actors = {a: o.kdrovesat !== null && o.now > o.kdrovesat + 2 * STALE ? 0 : o.now - 100, b: 0, k: fresh(o.kdrovesat)};
+    const peer = (id, kind) => ({peerid: id, kind, actorsat: actors[id]});
+    const ka = o.now >= READY;
+    return {
+        a: chooseDriver({self: 'a', selfkind: 'attempt', hidden: false, backat: 0, now: o.now, joinedat: -60000, slowsince,
+            driving: true, peers: [peer('b', 'attempt'), peer('k', 'preview')]}),
+        b: chooseDriver({self: 'b', selfkind: 'attempt', hidden: false, backat: 0, now: o.now, joinedat: -60000, slowsince,
+            peers: [peer('a', 'attempt'), peer('k', 'preview')]}),
+        k: chooseDriver({self: 'k', selfkind: 'preview', hidden: !ka, backat: READY, now: o.now, joinedat: JOIN, slowsince,
+            peers: [peer('a', 'attempt'), peer('b', 'attempt')]}),
+    };
+};
+
+for (const slow of [false, true]) {
+    test(`a teacher joining after the students takes the driving within a few seconds (frames ${slow ? 'slow' : 'fine'})`,
+        () => {
+            // Before the room's state has come, the teacher follows a, as everyone does.
+            assert.deepEqual(lateTeacher({now: 1000, slow, kdrovesat: null}), {a: 'a', b: 'a', k: 'a'});
+            // Ready and settled (STALE after the state came): the teacher chooses itself.
+            const at = 3000 + STALE;
+            assert.equal(lateTeacher({now: at, slow, kdrovesat: null}).k, 'k');
+            // Its actors arrive: every browser agrees on the teacher, a stops.
+            assert.deepEqual(lateTeacher({now: at + 200, slow, kdrovesat: at}), {a: 'k', b: 'k', k: 'k'});
+        });
+}
