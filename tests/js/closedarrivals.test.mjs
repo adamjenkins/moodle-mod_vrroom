@@ -32,6 +32,11 @@ globalThis.window = globalThis;
 window.addEventListener = window.addEventListener || noop;
 window.removeEventListener = window.removeEventListener || noop;
 globalThis.document = globalThis.document || {addEventListener: noop, removeEventListener: noop, hidden: false};
+const element = () => ({className: '', classList: {add: noop, remove: noop, toggle: noop, contains: () => false},
+    setAttribute: noop, append: noop, appendChild: noop, addEventListener: noop, removeEventListener: noop, style: {},
+    dataset: {}, querySelector: () => null, querySelectorAll: () => [], replaceChildren: noop, textContent: '', focus: noop,
+    contains: () => false, getBoundingClientRect: () => ({left: 0, top: 0, width: 800, height: 600, right: 800, bottom: 600})});
+document.createElement = document.createElement || element;
 
 const THREE = await import('../../runtime/builtin/amd/src/three.js');
 const {createSeats} = await import('../../runtime/builtin/amd/src/seats.js');
@@ -147,4 +152,23 @@ test('the house rules refuse a place inside a zone closed now, with the rule\'s 
     said.length = 0;
     assert.equal(rules.refuses([0.5, 0, 0.6]), false, 'cleared');
     assert.deepEqual(said, []);
+});
+
+test('a warning said by an enforcer out of earshot is left to the page\'s notice, so it is seen at all', async() => {
+    // The gate seat refused at the airport (2026-12-15, landing walk): the student clicked it from the hall, 4.8 m from the
+    // officer; the officer's bubble opened and closed at the next frame (characters.js AWAY), and nothing was seen.
+    const {createCharacters} = await import('../../runtime/builtin/amd/src/characters.js');
+    let feet = [2.5, 0, 9.5];
+    const model = {createAvatar: () => ({group: new THREE.Group(), update: () => undefined})};
+    const c = createCharacters(THREE, {camera: new THREE.PerspectiveCamera(), canvas: element(), stage: element(),
+        position: () => feet, announce: () => undefined, record: () => undefined, isXr: () => false,
+        onPosts: () => undefined, loadModel: () => Promise.resolve(model), findPath: () => null, drives: () => true,
+        publish: () => undefined, people: () => []});
+    c.setRoom(new THREE.Group(), {environment: {}, characters: [{id: 'c-officer', name: 'Security officer',
+        place: {position: [2.6, 0, 4.7]}, dialogue: {start: 'a', lines: {a: {text: 'Hello.'}}}}]});
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(c.warn('c-officer', 'Stop! You can\'t go through there.'), false, 'out of earshot: the notice says it');
+    feet = [2.6, 0, 6.2];
+    assert.equal(c.warn('c-officer', 'Stop! You can\'t go through there.'), true, 'near: the officer says it');
 });

@@ -1120,11 +1120,14 @@ export const createCharacters = (THREE, env) => {
          * @param {string} id The character's id.
          * @param {string} line What they say.
          * @param {string} gesture Their gesture as they say it ('' for none).
-         * @returns {boolean} false when the room has no such character (the viewer shows a notice instead)
+         * @returns {boolean} false when the room has no such character, or they are more than AWAY metres off (the viewer
+         *     shows a notice instead)
          */
         warn(id, line, gesture = 'shake') {
             const person = people.find((p) => p.avatar && String(p.data.id) === String(id));
-            if (!person) {
+            // Out of earshot (a seat refused from across the hall): the bubble would close at the next frame (AWAY), so
+            // the page's notice says it instead.
+            if (!person || distance(person) > AWAY) {
                 return false;
             }
             if (open) {
