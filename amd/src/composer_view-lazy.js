@@ -28,6 +28,7 @@
 
 import * as THREE from 'vrroomruntime_builtin/three-lazy';
 import {OrbitControls} from 'vrroomruntime_builtin/three-lazy';
+import {facing} from 'mod_vrroom/composer_listview-lazy';
 
 /** Size (metres) of the grid drawn at the level's y, and its step. */
 const GRIDSIZE = 60;
@@ -136,6 +137,8 @@ export const faceSize = (mesh) => {
  */
 export const createView = (region, handlers) => {
     let canvas = region.querySelector('canvas');
+    // The page's "Loading the composer…" goes once the view is here.
+    region.querySelectorAll('p.text-muted').forEach((p) => p.remove());
     if (!canvas) {
         canvas = document.createElement('canvas');
         canvas.className = 'vrroom-composer-canvas';
@@ -325,8 +328,8 @@ export const createView = (region, handlers) => {
             const p = m.position;
             const group = new THREE.Group();
             group.position.set(p[0], p[1], p[2]);
-            group.rotation.y = (m.yaw || 0) * Math.PI / 180;
             if (m.kind === 'screen') {
+                group.rotation.y = (m.yaw || 0) * Math.PI / 180;
                 const size = m.size || [1.6, 0.9];
                 const frame = new THREE.Mesh(new THREE.PlaneGeometry(size[0], size[1]), material);
                 material.opacity = 0.35;
@@ -343,10 +346,11 @@ export const createView = (region, handlers) => {
                 ring.rotation.x = -Math.PI / 2;
                 ring.position.y = 0.02;
                 group.add(ring);
-                // The way it faces: an arrow along +z.
+                // The way it faces in the room (facing(): a start or a spot as the visitor's view, a seat as its sitter).
+                const [dx, dz] = facing(m.kind, m.yaw || 0);
                 const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.3, 12), material.clone());
-                arrow.rotation.x = Math.PI / 2;
-                arrow.position.set(0, 0.05, 0.4);
+                arrow.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(dx, 0, dz).normalize());
+                arrow.position.set(dx * 0.4, 0.05, dz * 0.4);
                 group.add(arrow);
                 if (m.kind === 'start') {
                     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.7, 8), material.clone());

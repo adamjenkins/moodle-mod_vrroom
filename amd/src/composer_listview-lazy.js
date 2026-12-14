@@ -200,6 +200,20 @@ export const forward = (yaw) => {
 };
 
 /**
+ * The way a named place faces in the room, in plan, as VR room reads its yaw. A start, a spot and the PA turn the
+ * visitor's view (controls.teleport: the camera's rotation, so yaw 0 looks along -z); a seat's sitter and a screen's
+ * face look along (sin yaw, cos yaw) (seats.js, the screens contract).
+ *
+ * @param {string} kind The place's kind (start, spot, pa, seat, screen).
+ * @param {number} yaw Degrees.
+ * @returns {number[]} [dx, dz]
+ */
+export const facing = (kind, yaw) => {
+    const [x, z] = forward(yaw);
+    return kind === 'seat' || kind === 'screen' ? [x, z] : [-x || 0, -z || 0];
+};
+
+/**
  * Drop a wall's openings that no longer fit along it.
  *
  * @param {Object} wall The wall (changed in place).

@@ -131,7 +131,8 @@ const parseCatalogue = (value) => {
 export const newDoc = () => ({
     schema: SCHEMA, id: '', title: '', grid: GRID, base: {kind: 'kit'}, levels: [{name: 'ground', y: 0}],
     parts: [{type: 'floor', level: 0, x: 0, z: 0, w: 8, d: 6, rot: 0}],
-    places: [{kind: 'start', name: 'start', position: [0, 0, 2], yaw: 180}],
+    // Yaw 0: VR room's visitor looks along -z (facing()), into the room from z 2.
+    places: [{kind: 'start', name: 'start', position: [0, 0, 2], yaw: 0}],
     sky: '#20242a', mood: 'day',
 });
 

@@ -27,8 +27,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {
-    applyEdit, changeText, defaultName, fill, nameTaken, removeRow, rowLabel, rows, wallShape,
-} from '../../amd/src/composer_listview-lazy.js';
+    applyEdit, changeText, defaultName, fill, nameTaken, removeRow, rowLabel, rows, wallShape, facing} from '../../amd/src/composer_listview-lazy.js';
 
 const CATALOGUE = JSON.parse(readFileSync(new URL('../../environments/composer/catalogue.json', import.meta.url), 'utf8'));
 
@@ -163,4 +162,15 @@ test('what is announced after a change', () => {
     const place = rows(shop(), CATALOGUE).find((r) => r.key === 'place:1');
     assert.equal(changeText(place, 'yaw', STR), 'till now faces 0°');
     assert.equal(fill('{$a->a} and {$a->missing}', {a: 1}), '1 and {$a->missing}');
+});
+
+test('a start, a spot and the PA face the way the visitor looks (-sin, -cos); a seat and a screen (sin, cos)', () => {
+    const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 1e-9);
+    // VR room turns the visitor's view by a start's or a spot's yaw (controls.teleport): yaw 0 looks along -z.
+    assert.ok(near(facing('start', 0), [0, -1]), 'start, yaw 0');
+    assert.ok(near(facing('spot', 90), [-1, 0]), 'spot, yaw 90');
+    assert.ok(near(facing('pa', 180), [0, 1]), 'pa, yaw 180');
+    // A seat's sitter and a screen's face look along (sin yaw, cos yaw) (seats.js, the screens contract).
+    assert.ok(near(facing('seat', 0), [0, 1]), 'seat, yaw 0');
+    assert.ok(near(facing('screen', 90), [1, 0]), 'screen, yaw 90');
 });
