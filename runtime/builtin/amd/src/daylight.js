@@ -121,8 +121,8 @@ export const moodsOf = (environment) => {
  *
  * @param {Object} environment The scene's environment (a pack room's: weathers).
  * @param {string} name The activity's weather (config.weather): rain, snow, autumn or '' (clear).
- * @returns {Object|null} {name, sky: [r, g, b]|null, light: [r, g, b]|null, fog: {color, near, far}|null, tint: {material: [r, g, b]} (multiplied),
- *     wash: {material: {color: [r, g, b], mix}} (the material's colour blended toward color), dim,
+ * @returns {Object|null} {name, sky: [r, g, b]|null, light: [r, g, b]|null, fog: {color, near, far}|null,
+ *     tint: {material: [r, g, b]} (multiplied), wash: {material: {color: [r, g, b], mix}} (the material's colour blended toward color), dim,
  *     particles: {area, follow, keepout}|null}
  */
 export const weatherOf = (environment, name) => {
