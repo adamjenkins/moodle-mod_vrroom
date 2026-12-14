@@ -22,7 +22,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {across, chipBottom, pillTop} from '../../runtime/builtin/amd/src/hudlayout.js';
+import {across, chipBottom, noticesBottom, pillTop} from '../../runtime/builtin/amd/src/hudlayout.js';
 
 const rect = (left, top, width, height) => ({left: left, top: top, width: width, height: height, right: left + width,
     bottom: top + height});
@@ -55,4 +55,23 @@ test('bug: the keyboard chip rises above the seated Stand up bar it would meet (
     assert.equal(chipBottom({chipBottom: 12, chip: chip, bars: [rect(0, 0, 0, 0)], stageBottom: stageBottom}), 12);
     assert.equal(chipBottom({chipBottom: 12, chip: chip, bars: [seated, rect(20, 700, 340, 88)],
         stageBottom: stageBottom}), 800 - 700 + 6);
+});
+
+test('the notices rise above the seated bar and the keyboard chip they would meet; on a phone they stay at the top', () => {
+    const stageBottom = 540;
+    // The airport walk (2026-12-15, 1280×720, seated): the stage 1138 px wide, the notices centred (30rem, 480 px) at
+    // 16 px from the foot; the seated bar (Stand up, See yourself) from 459 to 679, 16 px above the foot.
+    const notices = rect(329, 524, 480, 0);
+    const seated = rect(459, 486, 220, 38);
+    assert.equal(noticesBottom({noticesBottom: 16, notices: notices, bars: [seated], stageBottom: stageBottom}), 540 - 486 + 6);
+    // Standing (the bar's buttons hidden, no size): where the stylesheet puts them.
+    assert.equal(noticesBottom({noticesBottom: 16, notices: notices, bars: [rect(569, 524, 0, 0)], stageBottom: stageBottom}),
+        16);
+    // The chip raised above the bar is met too: the higher of the two counts.
+    const chip = rect(12, 440, 428, 36);
+    assert.equal(noticesBottom({noticesBottom: 16, notices: notices, bars: [seated, chip], stageBottom: stageBottom}),
+        540 - 440 + 6);
+    // On a phone the stylesheet puts them under the buttons at the top: left there.
+    assert.equal(noticesBottom({noticesBottom: 16, notices: notices, bars: [seated], stageBottom: stageBottom, atTop: true}),
+        null);
 });

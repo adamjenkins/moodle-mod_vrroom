@@ -20,6 +20,8 @@
  * chip (keycapture.js, bottom left) rises above the seated bar (Stand up, See yourself, Raise hand) or the lectern's bar
  * when it would meet them (a seat at 1280 px, a phone). The stage gets
  * --vrroom-bar-below and --vrroom-pill-below, where the popovers under the bar and under the pill open (0.2.7).
+ * At the foot, in one order: the bars (Stand up, the lectern's) stay, the keyboard chip clears them, and the room's
+ * notices (bottom centre) clear both, so a notice is never under the Stand up bar.
  *
  * @module     vrroomruntime_builtin/hudlayout
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -61,6 +63,21 @@ export const chipBottom = (o) => {
 };
 
 /**
+ * Where the notices' bottom goes (pixels from the stage's bottom): their own when they are clear across of the bars at
+ * the foot and the keyboard chip, else above the highest of them. On a phone the stylesheet puts them under the buttons
+ * at the top: they stay there (null).
+ *
+ * @param {Object} o {noticesBottom (their own, from the stylesheet), notices: DOMRect at their own place, bars: DOMRect[]
+ *     (the foot's bars and the chip), stageBottom, atTop (the phone's layout)}
+ * @returns {number|null} pixels from the stage's bottom, or null to leave them where the stylesheet puts them
+ */
+export const noticesBottom = (o) => (o.atTop ? null : chipBottom({chipBottom: o.noticesBottom, chip: o.notices,
+    bars: o.bars, stageBottom: o.stageBottom}));
+
+/** @var {string} The stylesheet's phone layout (styles.css), where the notices go under the buttons at the top. */
+const PHONE = '(max-width: 575.98px), (pointer: coarse) and (max-height: 500px)';
+
+/**
  * A CSS length a gap below a measured edge (pixels from the stage's top), or '' (the stylesheet's own place) when there
  * is nothing measured (a hidden bar).
  * @param {number} edge
@@ -79,6 +96,7 @@ export const keepClear = (stage) => {
     const corner = stage.querySelector('.vrroom-hud-topleft');
     const carry = stage.querySelector('[data-region="vrroom-carrybar"]');
     const feet = ['.vrroom-standup', '.vrroom-lecternbar'];
+    const notices = stage.querySelector('[data-region="vrroom-notices"]');
     if (!bar || !corner || typeof window.ResizeObserver !== 'function') {
         return () => null;
     }
@@ -120,10 +138,26 @@ export const keepClear = (stage) => {
                 }
             }
         }
+        // The notices (a house rule's warning nobody near says, a say effect, a locked station): last, clear of both.
+        if (notices) {
+            notices.style.bottom = '';
+            const own = parseFloat(window.getComputedStyle(notices).bottom) || 0;
+            const bars = feet.map((selector) => stage.querySelector(selector)).filter((el) => el);
+            if (chip && !chip.hidden) {
+                bars.push(chip);
+            }
+            const bottom = noticesBottom({noticesBottom: own, notices: notices.getBoundingClientRect(),
+                bars: bars.map((el) => el.getBoundingClientRect()), stageBottom: stage.getBoundingClientRect().bottom,
+                atTop: typeof window.matchMedia === 'function' && window.matchMedia(PHONE).matches});
+            if (bottom !== null && bottom !== own) {
+                notices.style.bottom = Math.round(bottom) + 'px';
+            }
+        }
         busy = false;
     };
     const resize = new window.ResizeObserver(() => window.requestAnimationFrame(layout));
-    [stage, bar, corner].forEach((el) => resize.observe(el));
+    // The notices grow as one comes (layout() moves them, which no observer sees).
+    [stage, bar, corner, notices].filter((el) => el).forEach((el) => resize.observe(el));
     // The bars at the foot change size as their buttons come and go (sitting down, a lectern).
     feet.map((selector) => stage.querySelector(selector)).filter((el) => el).forEach((el) => resize.observe(el));
     // The pill's text changes with the next task.

@@ -78,7 +78,7 @@ import {createSelfView} from 'vrroomruntime_builtin/selfview';
 import {createPointer} from 'vrroomruntime_builtin/pointer';
 import {createStations} from 'vrroomruntime_builtin/stations';
 import {layoutKey, spreadOffset} from 'vrroomruntime_builtin/spawn';
-import {region, plainText, announce, showMessage, clearMessage, startScene, showStageNotice, closeStageNotice}
+import {region, plainText, announce, clearMessage, startScene, showStageNotice, closeStageNotice}
     from 'vrroomruntime_builtin/util';
 import {showLoading, previewUrlOf} from 'vrroomruntime_builtin/loading';
 import {createSlowMeter} from 'vrroomruntime_builtin/live/driver';
@@ -262,11 +262,11 @@ const clockText = (seconds) => {
 const reportLoadError = (root, strings, error, item, explain) => {
     const environment = item && item.kind === 'environment';
     if (environment && item.type === 'panorama') {
-        showMessage(root, strings.panoramafailed, 'warning');
+        showStageNotice(root, strings.panoramafailed, {key: 'panoramafailed', level: 'warning', closelabel: strings.closelabel});
         return;
     }
     if (!environment) {
-        showMessage(root, strings.modelfailed, 'warning');
+        showStageNotice(root, strings.modelfailed, {key: 'modelfailed', level: 'warning', closelabel: strings.closelabel});
         return;
     }
     const lines = [strings.roomfailed];
@@ -962,6 +962,16 @@ const run = (p) => { // eslint-disable-line complexity
     };
 
     // A short message: in the page, in the AR overlay, or on an in-world panel (sticky ones stay).
+    // The notice the room gives with nobody to say it (a house rule's warning out of earshot, a say effect, a locked
+    // station): inside the stage, where it is seen with the stage filling the window and in fullscreen, placed clear of
+    // the bars at the foot (hudlayout.js). The page's message region above the stage was scrolled out of view.
+    let notified = null;
+    const unnotify = (text) => {
+        if (notified && (text === undefined || notified.text === text)) {
+            notified.close();
+            notified = null;
+        }
+    };
     const notify = (text, level = 'warning', sticky = false) => {
         announce(root, text);
         if (xrmode && worldPanels()) {
@@ -974,7 +984,10 @@ const run = (p) => { // eslint-disable-line complexity
             xrstatus.textContent = text;
             xrstatus.classList.remove('d-none');
         } else {
-            showMessage(root, text, level);
+            unnotify();
+            const shown = showStageNotice(root, text, {key: 'notify', level: level === 'warning' ? 'warning' : 'info',
+                closelabel: strings.closelabel});
+            notified = {text: text, close: shown.close};
         }
         if (messagetimer) {
             window.clearTimeout(messagetimer);
@@ -985,7 +998,7 @@ const run = (p) => { // eslint-disable-line complexity
         }
         messagetimer = window.setTimeout(() => {
             messagetimer = null;
-            clearMessage(root, text);
+            unnotify(text);
             if (xrstatus && xrstatus.textContent === text) {
                 xrstatus.textContent = '';
                 xrstatus.classList.add('d-none');
@@ -3870,7 +3883,7 @@ const run = (p) => { // eslint-disable-line complexity
         xr.enter(mode).catch((error) => {
             Log.debug(error);
             if (!stopped) {
-                showMessage(root, strings.xrfailed, 'warning');
+                showStageNotice(root, strings.xrfailed, {key: 'xrfailed', level: 'warning', closelabel: strings.closelabel});
             }
         }).then(() => pending.resolve()).catch(() => pending.resolve());
     };
@@ -4096,7 +4109,7 @@ const run = (p) => { // eslint-disable-line complexity
         }
         if (message.unlocked.length) {
             // Whatever was locked may be open now: the "visit the previous station" message goes.
-            clearMessage(root, strings.locked);
+            unnotify(strings.locked);
             if (xrstatus && xrstatus.textContent === strings.locked) {
                 xrstatus.textContent = '';
                 xrstatus.classList.add('d-none');
@@ -4863,6 +4876,7 @@ const run = (p) => { // eslint-disable-line complexity
             if (messagetimer) {
                 window.clearTimeout(messagetimer);
             }
+            unnotify();
             if (xrinput) {
                 xrinput.dispose();
                 xrinput = null;
