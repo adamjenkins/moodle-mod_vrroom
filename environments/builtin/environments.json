@@ -12903,19 +12903,23 @@
       "sky": "#cfe0ec",
       "lights": [
         {
+          "type": "ambient",
+          "intensity": 0.45
+        },
+        {
           "type": "hemisphere",
-          "intensity": 2.6,
-          "skycolor": "#f3efe6",
-          "groundcolor": "#c8ae8c"
+          "intensity": 3.4,
+          "skycolor": "#fff6e8",
+          "groundcolor": "#e2cdb0"
         },
         {
           "type": "directional",
-          "intensity": 1.2,
+          "intensity": 1.6,
           "color": "#ffe6c2",
           "position": [
             -4,
-            10,
-            3
+            8,
+            5
           ]
         }
       ],
