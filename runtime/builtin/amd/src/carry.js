@@ -133,7 +133,8 @@ export const tiltOf = (THREE, q) => {
  * point may be on (the room and the bodies); say(key, a) (a notice, a vrroomruntime_builtin string); onTake(key) (the
  * first pick-up of a thing records 'interacted'; false keeps it where it is); onRelease(key) (it was let go of: a delivery
  * may follow, deliveries.js); root() → the room's root (positions given to physics are in its frame); mayMove(key) →
- * false while a held thing waits where it is (a heavy one without enough hands on it, heavy.js).
+ * false while a held thing waits where it is (a heavy one without enough hands on it, heavy.js); carryPose(key) →
+ * {position, quaternion} (world) where a held thing goes instead of the view's hold point (one several carry), or null.
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object} o Options.
@@ -387,6 +388,12 @@ export const createCarry = (THREE, o) => {
         // Held by the point it was taken by: the hand or the hold point is there, the thing round it.
         if (h.grip) {
             p.sub(h.grip.clone().applyQuaternion(q));
+        }
+        // A piece several carry hangs level between their grips, the holder's at their hands (o.carryPose, heavy.js).
+        const pose = !aside && typeof o.carryPose === 'function' ? o.carryPose(h.key) : null;
+        if (pose) {
+            p.copy(pose.position);
+            q.copy(pose.quaternion);
         }
         // Its speed (world, m/s), for a throw or a flick.
         const t = performance.now();

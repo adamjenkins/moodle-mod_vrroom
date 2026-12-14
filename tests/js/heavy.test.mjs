@@ -23,7 +23,8 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {needsOf, pickUp, helpersNear, heavyHold, stillHelping, helpDistance, HELP_REACH} from '../../runtime/builtin/amd/src/heavy.js';
+import {needsOf, pickUp, helpersNear, heavyHold, stillHelping, helpDistance, HELP_REACH, gripsOf, assignGrips, helperSpot,
+    GRIP_INSET} from '../../runtime/builtin/amd/src/heavy.js';
 
 test('needsOf reads physics.needs 2 to 4, else 1', () => {
     assert.equal(needsOf({physics: {needs: 2}}), 2);
@@ -84,4 +85,51 @@ test('a helper\'s hands stay on while someone else holds it and they are within 
     assert.equal(stillHelping({holder: 'leo', distance: HELP_REACH + 0.1}), false, 'walked off');
     assert.equal(stillHelping({holder: '', distance: 1}), false, 'the holder put it down');
     assert.equal(stillHelping({holder: 'me', distance: 1}), false, 'it is this visitor\'s own now');
+});
+
+test('a log for two has a grip at each end of its long side, in its own frame', () => {
+    // A log 2 m long along x, 0.3 thick, its origin at one end's bottom (box not centred).
+    const box = {min: [0, 0, -0.15], max: [2, 0.3, 0.15]};
+    const grips = gripsOf(box, 2);
+    assert.equal(grips.length, 2);
+    assert.deepEqual(grips[0].along, [1, 0, 0]);
+    const reach = GRIP_INSET * 1;
+    assert.ok(Math.abs(grips[0].at[0] - (1 - reach)) < 1e-9);
+    assert.ok(Math.abs(grips[1].at[0] - (1 + reach)) < 1e-9);
+    assert.deepEqual(grips[0].at.slice(1), [0.15, 0], 'at the middle of the log\'s thickness');
+    // Three: the ends and the middle; four: the ends and two between.
+    assert.deepEqual(gripsOf(box, 3).map((g) => Math.round(g.at[0] * 100) / 100), [0.15, 1, 1.85]);
+    assert.equal(gripsOf(box, 4).length, 4);
+    // Long along z.
+    assert.deepEqual(gripsOf({min: [-0.1, 0, -1], max: [0.1, 0.2, 1]}, 2)[1].along, [0, 0, 1]);
+});
+
+test('the holder takes the end nearest them, the helper the other; every page agrees', () => {
+    const ends = [[0, 1, 0], [2, 1, 0]];
+    // The holder stands by the far (+x) end: that is theirs, the helper gets the -x end.
+    let taken = assignGrips(ends, [2.4, 0, 0], ['aiko']);
+    assert.equal(taken.holder, 1);
+    assert.equal(taken.helpers.get('aiko'), 0);
+    taken = assignGrips(ends, [-0.3, 0, 0.2], ['aiko']);
+    assert.equal(taken.holder, 0);
+    assert.equal(taken.helpers.get('aiko'), 1);
+    // Four grips, three helpers: by peer id, the farthest first; the same whatever order they are listed in.
+    const four = [[0, 1, 0], [1, 1, 0], [2, 1, 0], [3, 1, 0]];
+    const a = assignGrips(four, [-0.5, 0, 0], ['kai', 'aiko', 'mia']);
+    const b = assignGrips(four, [-0.5, 0, 0], ['mia', 'kai', 'aiko']);
+    assert.deepEqual(Array.from(a.helpers.entries()).sort(), Array.from(b.helpers.entries()).sort());
+    assert.equal(a.helpers.get('aiko'), 3);
+    // More helpers than grips: the extra one gets none.
+    assert.equal(assignGrips(ends, [0, 0, 0], ['aiko', 'kai']).helpers.has('kai'), false);
+});
+
+test('a helper stands at their end: within 0.3 m of the far grip, beyond it, facing the holder', () => {
+    const holderGrip = [0, 1, 0];
+    const far = [1.7, 1, 0.4];
+    const spot = helperSpot(far, holderGrip);
+    const off = Math.hypot(spot.at[0] - far[0], spot.at[1] - far[2]);
+    assert.ok(off <= 0.3, `the helper's body ${off} m from the far end`);
+    // Beyond the end, not between the grips.
+    assert.ok(Math.hypot(spot.at[0], spot.at[1]) > Math.hypot(far[0], far[2]));
+    assert.deepEqual(spot.face, holderGrip);
 });

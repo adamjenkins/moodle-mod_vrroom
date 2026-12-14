@@ -90,7 +90,8 @@ import {createMeterHud, createMeterLooks, meterLine, shownMeters} from 'vrroomru
 import {createDaylight, weatherOf} from 'vrroomruntime_builtin/daylight';
 import {createWeather} from 'vrroomruntime_builtin/weather';
 import {createSharedRoom} from 'vrroomruntime_builtin/sharedroom';
-import {needsOf, pickUp, helpersNear, heavyHold, stillHelping, helpDistance} from 'vrroomruntime_builtin/heavy';
+import {needsOf, pickUp, helpersNear, heavyHold, stillHelping, helpDistance, gripsOf, assignGrips, helperSpot, HOLD_HANDS}
+    from 'vrroomruntime_builtin/heavy';
 import {prime as primeSound, setMuted, isMuted, followMedia, bindSoundButton, playChime, playDoor, playAnnouncement}
     from 'vrroomruntime_builtin/sound';
 import {createAnnouncer, spotOf, chimeFrom, itemChangeTexts} from 'vrroomruntime_builtin/announcer';
@@ -2103,7 +2104,7 @@ const run = (p) => { // eslint-disable-line complexity
     const controls = attach(camera, canvas, {
         obstacles: obstacleMeshes,
         // X, Backspace, P, V, the turn and hold keys carry things (carry.js); only on the canvas, never in a field.
-        onKey: (e) => carry.key(e) || (!!pointer && pointer.key(e)) || (!!inventory && inventory.key(e)),
+        onKey: (e) => letGoHelp(e) || carry.key(e) || (!!pointer && pointer.key(e)) || (!!inventory && inventory.key(e)),
         // While a thing is held: a right-button or Shift drag turns it, the wheel holds it nearer or further.
         holding: () => carry.holdingInView(),
         onDragTurn: (dx, dy) => carry.dragTurn(dx, dy),
@@ -3070,6 +3071,74 @@ const run = (p) => { // eslint-disable-line complexity
     const helping = new Map();
     let myhelp = null;
     const heavyholds = new Map();
+    // Grip points (heavy.js gripsOf()): a piece several carry, its grips in its own frame and in the world now.
+    const gripsHere = (key) => {
+        const body = physics.get(key);
+        const needs = thingNeeds(key);
+        if (!body || !body.object || !body.box || needs <= 1) {
+            return null;
+        }
+        const local = gripsOf({min: body.box.min.toArray(), max: body.box.max.toArray()}, needs);
+        const q = body.object.getWorldQuaternion(new THREE.Quaternion());
+        const o3 = body.object.getWorldPosition(new THREE.Vector3());
+        const world = local.map((g) => new THREE.Vector3(...g.at).applyQuaternion(q).add(o3).toArray());
+        return {local: local, world: world, q: q};
+    };
+    // Who holds which grip of a piece now: the holder (physics) and the helpers (their live state's hc) in this room.
+    const gripsTaken = (key) => {
+        const grips = gripsHere(key);
+        const body = physics.get(key);
+        if (!grips || !body || !body.holder) {
+            return null;
+        }
+        const me = camera.getWorldPosition(new THREE.Vector3()).toArray();
+        const holderAt = body.holder === 'me' ? me : helperFeet(body.holder);
+        if (!holderAt) {
+            return null;
+        }
+        const self = p.live && p.live.isJoined() ? p.live.selfId() : '';
+        const helpers = Array.from(helping.entries()).filter(([peer, piece]) => piece === key && helperFeet(peer))
+            .map(([peer]) => peer).concat(myhelp === key && self ? [self] : []);
+        const taken = assignGrips(grips.world, holderAt, helpers);
+        return {grips: grips, holder: taken.holder, helpers: taken.helpers, self: self};
+    };
+    // A held piece several carry, with its helpers' hands on it: level, from the holder's hands forward, the holder's
+    // grip (the first) at their hands (carry.js carryPose()).
+    const carryPose = (key) => {
+        const now = heavyholds.get(key);
+        const body = physics.get(key);
+        if (!now || !now.moving || !now.move || !body || !body.box) {
+            return null;
+        }
+        const grip = gripsOf({min: body.box.min.toArray(), max: body.box.max.toArray()}, thingNeeds(key))[0];
+        const eye = camera.getWorldPosition(new THREE.Vector3());
+        const ahead = camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
+        const hands = eye.clone().addScaledVector(ahead, HOLD_HANDS.ahead);
+        hands.y -= HOLD_HANDS.below;
+        const quaternion = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(...grip.along), ahead);
+        const position = hands.sub(new THREE.Vector3(...grip.at).applyQuaternion(quaternion));
+        return {position: position, quaternion: quaternion};
+    };
+    // Walking a helper to their end: when it was last asked (ms).
+    let helpwalkat = 0;
+    // A helper keeps to their end of the piece: walked there (the walk shows), or put there when far behind.
+    const keepToEnd = () => {
+        const taken = gripsTaken(myhelp);
+        const mine = taken && taken.helpers.has(taken.self) ? taken.grips.world[taken.helpers.get(taken.self)] : null;
+        if (!mine) {
+            return;
+        }
+        const spot = helperSpot(mine, taken.grips.world[taken.holder]);
+        const feet = controls.getPosition();
+        const off = Math.hypot(feet.x - spot.at[0], feet.z - spot.at[1]);
+        const t = Date.now();
+        if (off > 2.5) {
+            controls.teleport([spot.at[0], feet.y, spot.at[1]], null);
+        } else if (off > 0.15 && t - helpwalkat > 300) {
+            helpwalkat = t;
+            controls.walkToGoal([spot.at[0], feet.y, spot.at[1]], {face: spot.face, nojump: true});
+        }
+    };
     const helperFeet = (peerid) => (peerfeet.has(peerid) && !peerfeet.get(peerid).seated ? peerfeet.get(peerid).feet : null);
     const worldAt = (key) => {
         const body = physics.get(key);
@@ -3084,12 +3153,23 @@ const run = (p) => { // eslint-disable-line complexity
     // What another person holds, and the piece their hands are on helping, for their avatar's arms.
     const heldlists = new Map();
     const tellHeld = (peerid) => {
-        const list = (heldlists.get(peerid) || []).slice();
+        const list = (heldlists.get(peerid) || []).map((h) => Object.assign({}, h));
         const piece = helping.get(peerid);
         const object = piece && !list.some((h) => h.key === piece) ? (physics.get(piece) || {}).object : null;
         if (object && list.length < 2) {
             list.push({key: piece, object: object, hand: null});
         }
+        // A piece several carry: the grip this person's hands close on (heavy.js; in the piece's frame, see gripsOf()).
+        list.forEach((h) => {
+            const taken = gripsTaken(h.key);
+            if (!taken) {
+                return;
+            }
+            const index = h.key === piece ? taken.helpers.get(peerid) : taken.holder;
+            if (index !== undefined) {
+                h.grip = {at: taken.grips.local[index].at, along: taken.grips.local[index].along};
+            }
+        });
         if (avatars && typeof avatars.setHeld === 'function') {
             avatars.setHeld(peerid, list);
         }
@@ -3104,6 +3184,14 @@ const run = (p) => { // eslint-disable-line complexity
             sayCarry('carryhelpoff');
         }
     };
+    // X (put down) while helping: this visitor lets go of their end.
+    const letGoHelp = (e) => {
+        if (!myhelp || !e || e.code !== 'KeyX' || e.repeat) {
+            return false;
+        }
+        stopHelping(true);
+        return true;
+    };
     // Every frame: a helper's hands come off when the holder lets go or the helper walks beyond reach.
     const helpStep = () => {
         if (!myhelp) {
@@ -3114,7 +3202,9 @@ const run = (p) => { // eslint-disable-line complexity
         const me = camera.getWorldPosition(new THREE.Vector3()).toArray();
         if (!stillHelping({holder: body && body.holder ? body.holder : '', distance: at ? helpDistance(me, at) : Infinity})) {
             stopHelping(true);
+            return;
         }
+        keepToEnd();
     };
     // Every frame, for a heavy piece this visitor holds in a live room: it moves only while enough hands are on it; a
     // helper too few once it has moved puts it down.
@@ -3368,6 +3458,7 @@ const run = (p) => { // eslint-disable-line complexity
             deliveries.released(key);
         },
         mayMove: (key) => heavyMayMove(key),
+        carryPose: (key) => carryPose(key),
     });
     // Carried pieces: took and carried, and the pieces the room's rules use up (remove_object) and bring back.
     const deliveries = createDeliveries({

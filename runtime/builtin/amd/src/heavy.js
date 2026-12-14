@@ -123,3 +123,73 @@ export const heavyHold = (was, needs, helpers) => {
  * @returns {boolean}
  */
 export const stillHelping = (o) => !!o.holder && o.holder !== 'me' && o.distance <= HELP_REACH;
+
+/** @var {number} Where the end grips sit: this share of the half length out from the middle of the long side. */
+export const GRIP_INSET = 0.85;
+
+/** @var {number} How far (m, on the floor) beyond their grip a helper stands: their body at their end. */
+export const HELPER_BEYOND = 0.25;
+
+/** @var {Object} Where the holder's hands hold their grip of a shared piece: ahead of the eye and below it (m). */
+export const HOLD_HANDS = Object.freeze({ahead: 0.4, below: 0.55});
+
+/**
+ * The grip points of a piece several carry, along its longest side: two ends for two people, the ends and the middle
+ * for three, the ends and two between for four. Each is in the piece's own frame (its box, physics.js: metres from the
+ * object's origin, scale included; turned by the object's world quaternion, not scaled again), with the side's
+ * direction (a unit vector the hands close along).
+ *
+ * @param {Object} box {min: [x, y, z], max: [x, y, z]} (the body's box)
+ * @param {number} needs needsOf() the piece (2 to MAX_NEEDS)
+ * @returns {Object[]} [{at: [x, y, z], along: [x, y, z]}], the first at the -along end
+ */
+export const gripsOf = (box, needs) => {
+    const size = [0, 1, 2].map((k) => box.max[k] - box.min[k]);
+    const k = size.indexOf(Math.max(...size));
+    const middle = [0, 1, 2].map((i) => (box.min[i] + box.max[i]) / 2);
+    const along = [0, 0, 0];
+    along[k] = 1;
+    const reach = GRIP_INSET * size[k] / 2;
+    const n = Math.max(2, Math.min(MAX_NEEDS, Number(needs) || 2));
+    return Array.from({length: n}, (_, i) => {
+        const at = middle.slice();
+        at[k] += reach * (-1 + 2 * i / (n - 1));
+        return {at: at, along: along.slice()};
+    });
+};
+
+/**
+ * Who takes which grip: the holder the one nearest them, the helpers (by peer id, so every page agrees) the others,
+ * the farthest from the holder's first.
+ *
+ * @param {number[][]} grips the grips' world points [x, y, z]
+ * @param {number[]} holderAt the holder's feet (world [x, y, z])
+ * @param {string[]} helpers the helpers' peer ids
+ * @returns {Object} {holder: grip index, helpers: Map peer id → grip index} (a helper beyond the grips gets none)
+ */
+export const assignGrips = (grips, holderAt, helpers) => {
+    const holder = grips.reduce((best, g, i) => (helpDistance(holderAt, g) < helpDistance(holderAt, grips[best]) ? i : best), 0);
+    const rest = grips.map((g, i) => i).filter((i) => i !== holder)
+        .sort((a, b) => helpDistance(grips[holder], grips[b]) - helpDistance(grips[holder], grips[a]));
+    const out = new Map();
+    helpers.slice().sort().forEach((peerid, i) => {
+        if (i < rest.length) {
+            out.set(peerid, rest[i]);
+        }
+    });
+    return {holder: holder, helpers: out};
+};
+
+/**
+ * Where a helper stands while helping: on the floor just beyond their grip, away from the holder's, facing the holder.
+ *
+ * @param {number[]} grip their grip (world [x, y, z])
+ * @param {number[]} holderGrip the holder's grip (world [x, y, z])
+ * @returns {Object} {at: [x, z] the feet's floor point, face: [x, y, z] the point to face}
+ */
+export const helperSpot = (grip, holderGrip) => {
+    const dx = grip[0] - holderGrip[0];
+    const dz = grip[2] - holderGrip[2];
+    const len = Math.hypot(dx, dz) || 1;
+    return {at: [grip[0] + dx / len * HELPER_BEYOND, grip[2] + dz / len * HELPER_BEYOND], face: holderGrip.slice()};
+};
