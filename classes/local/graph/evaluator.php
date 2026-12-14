@@ -1657,6 +1657,7 @@ final class evaluator {
      *
      * @param mixed $raw the option as given
      * @param array $meters the graph's normalised meters
+     * @param array $objectives the graph's normalised objectives (room collect tasks are those with into)
      * @return array|null
      */
     private static function normalise_shared(mixed $raw, array $meters, array $objectives): ?array {
