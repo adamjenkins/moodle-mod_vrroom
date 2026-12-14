@@ -373,3 +373,26 @@ test('bug: what a teacher types in a new screen entry is kept when its condition
         {when: {time: 'boarding', is: 'before'}, fields: {text: 'On time'}});
     assert.deepEqual(extra, []);
 });
+
+test('stage 6: a person off a seat gets a typed place and facing; people within half a metre are flagged', async() => {
+    const {setPlaceNumber, crowdedWith} = await import('mod_vrroom/editor_characters-lazy');
+    // The gate agent as the airport has them: typed, not aimed with the view.
+    const gate = {id: 'g', name: 'Gate agent', place: {position: [1.014, 0, 9.462], yaw: 0}};
+    assert.equal(setPlaceNumber(gate, 'x', '-6.5'), true);
+    assert.equal(setPlaceNumber(gate, 'z', '-9,3'), true);
+    assert.equal(setPlaceNumber(gate, 'yaw', '370'), true);
+    assert.deepEqual(gate.place, {position: [-6.5, 0, -9.3], yaw: 10});
+    assert.equal(setPlaceNumber(gate, 'x', ''), false);
+    assert.equal(setPlaceNumber(gate, 'x', 'abc'), false);
+    // Typing a place takes a seated person off their seat.
+    const seated = {id: 's', place: {spot: 'seat:a', position: [1, 0.45, 1], yaw: 90}};
+    setPlaceNumber(seated, 'y', '0');
+    assert.deepEqual(seated.place, {position: [1, 0, 1], yaw: 90});
+    // The rebuild's trap: three people on the same "Here" spot.
+    const here = (id) => ({id: id, name: id, place: {position: [1.014, 0, 9.462], yaw: 0}});
+    const people = [here('a'), here('b'), here('c'), {id: 'up', name: 'up', place: {position: [1.2, 3.8, 9.4], yaw: 0}}];
+    assert.deepEqual(crowdedWith(people, people[0]).map((o) => o.id), ['b', 'c']);
+    assert.deepEqual(crowdedWith(people, people[3]), [], 'a floor above is not crowded');
+    people[1].place.position = [1.6, 0, 9.462];
+    assert.deepEqual(crowdedWith(people, people[1]), [], '0.59 m apart is fine');
+});

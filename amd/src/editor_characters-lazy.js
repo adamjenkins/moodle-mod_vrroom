@@ -49,7 +49,8 @@ import {registerAtoms as registerItemAtoms, replyControls} from 'mod_vrroom/edit
 registerItemAtoms(registerAtom);
 
 /** @var {string[]} Lang strings (mod_vrroom). */
-const STRINGS = ['editorcharacters', 'editorcharacters_help', 'editorcharacteradd', 'editorcharactername',
+const STRINGS = ['editorcharactercrowded', 'editorpositionx', 'editorpositiony', 'editorpositionz', 'editoryaw',
+    'editorcharacters', 'editorcharacters_help', 'editorcharacteradd', 'editorcharactername',
     'editorcharactercostume', 'editorcharacterplace', 'editorcharacterhere', 'editorcharacterline', 'editorcharacterremove',
     'editorcharacterdefaultline', 'editorcharacterstaff', 'editorcats', 'editorcats_help', 'editorcatcount',
     'editorcatcoat', 'editorcatsurprise', 'editorcatn', 'editorconversation', 'editorconversationlines', 'editorlinetext',
@@ -76,6 +77,59 @@ const ADVISED_PEOPLE = 20;
 export const COSTUMES = ['groundstaff', 'security', 'cabincrew', 'pilot', 'police', 'firefighter', 'waiter', 'chef',
     'barista', 'receptionist', 'porter', 'postal', 'shop', 'market', 'guide', 'doctor', 'nurse', 'scrubs', 'labcoat',
     'teacher', 'librarian', 'builder', 'farmer', 'office', 'suit', 'summer', 'hoodie', 'cardigan', 'dress'];
+
+/** @var {number} People closer than this (metres, across the floor) stand in each other. */
+export const CROWDED = 0.5;
+
+/**
+ * Set a person's place by number: position x, y or z (metres) or facing (degrees). Typing a place is "Here": the
+ * person leaves any spot. Not a number: nothing changes.
+ *
+ * @param {Object} c The person (changed).
+ * @param {string} key x, y, z or yaw.
+ * @param {string|number} value What was typed.
+ * @returns {boolean} Whether it changed.
+ */
+export const setPlaceNumber = (c, key, value) => {
+    const n = Number(String(value).trim().replace(',', '.'));
+    if (String(value).trim() === '' || !Number.isFinite(n)) {
+        return false;
+    }
+    const place = c.place && typeof c.place === 'object' ? c.place : {};
+    const position = Array.isArray(place.position) && place.position.length === 3 ? place.position.map(Number) : [0, 0, 0];
+    const round = (v) => Math.round(v * 100) / 100;
+    if (key === 'yaw') {
+        c.place = {position: position, yaw: round(((n + 180) % 360 + 360) % 360 - 180)};
+    } else {
+        const i = {x: 0, y: 1, z: 2}[key];
+        if (i === undefined) {
+            return false;
+        }
+        position[i] = round(n);
+        c.place = {position: position, yaw: Number(place.yaw) || 0};
+    }
+    return true;
+};
+
+/**
+ * The people standing within CROWDED of a person, on the same floor (heights less than a metre apart).
+ *
+ * @param {Object[]} people The room's people.
+ * @param {Object} c The person.
+ * @returns {Object[]} The others too close.
+ */
+export const crowdedWith = (people, c) => {
+    const at = (x) => (x && x.place && Array.isArray(x.place.position) ? x.place.position.map(Number) : null);
+    const p = at(c);
+    if (!p) {
+        return [];
+    }
+    return people.filter((o) => {
+        const q = at(o);
+        return o !== c && o.id !== c.id && q && Math.abs(q[1] - p[1]) < 1
+            && Math.hypot(q[0] - p[0], q[2] - p[2]) < CROWDED;
+    });
+};
 
 /**
  * Take a person out of a scene, and out of its house rules (forgetPerson()).
@@ -277,6 +331,8 @@ export const init = (region, model, context, deps) => {
             }
             if (field === 'name') {
                 c.name = value;
+            } else if (['x', 'y', 'z', 'yaw'].includes(field)) {
+                return setPlaceNumber(c, field, value);
             } else if (field === 'costume') {
                 c.look = {costume: value};
             } else if (field === 'line') {
@@ -798,7 +854,32 @@ export const init = (region, model, context, deps) => {
             place.dataset.key = `${c.id}|place`;
             line.dataset.key = `${c.id}|line`;
             li.append(field(str.editorcharactername, name), field(str.editorcharactercostume, costume),
-                field(str.editorcharacterplace, place), field(str.editorcharacterline, line), del);
+                field(str.editorcharacterplace, place));
+            // Off a spot: where they stand and face, typed (the 3D view's "Here" fills them in too).
+            if (!(c.place && c.place.spot)) {
+                const pos = (c.place && Array.isArray(c.place.position)) ? c.place.position : [0, 0, 0];
+                [['x', 0, str.editorpositionx], ['y', 1, str.editorpositiony], ['z', 2, str.editorpositionz],
+                    ['yaw', -1, str.editoryaw]].forEach(([key, i, label]) => {
+                    const n = document.createElement('input');
+                    n.type = 'number';
+                    n.step = key === 'yaw' ? '1' : '0.1';
+                    n.className = 'form-control form-control-sm';
+                    n.style.width = '6rem';
+                    n.value = String(i < 0 ? Number(c.place && c.place.yaw) || 0 : Number(pos[i]) || 0);
+                    n.dataset.key = `${c.id}|${key}`;
+                    n.addEventListener('change', () => edit(c.id, key, n.value));
+                    li.append(field(label, n));
+                });
+            }
+            li.append(field(str.editorcharacterline, line), del);
+            const near = crowdedWith(scene.characters || [], c);
+            if (near.length) {
+                const warn = document.createElement('p');
+                warn.className = 'small text-warning-emphasis w-100 mb-1';
+                warn.dataset.region = 'vrroom-character-crowded';
+                warn.textContent = str.editorcharactercrowded.replace('{$a}', near.map((o) => o.name || o.id).join(', '));
+                li.append(warn);
+            }
             li.append(routineOf(c));
             li.append(...placeNotes(c, spots, seated));
             li.append(conversation(c));

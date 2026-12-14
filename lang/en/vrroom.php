@@ -446,6 +446,7 @@ $string['editorchange_move'] = 'Move {$a}';
 $string['editorchange_resetroleplaces'] = 'Put back the room\'s own role-play places';
 $string['editorcharacteradd'] = 'Add a person';
 $string['editorcharactercostume'] = 'Clothes';
+$string['editorcharactercrowded'] = 'Stands within half a metre of {$a}: move one of them (type where they stand, or choose Here after moving the view).';
 $string['editorcharacterdefaultline'] = 'Hello! How can I help you?';
 $string['editorcharacterexamples'] = 'Add this room\'s example people';
 $string['editorcharacterhere'] = 'Here (where the view is looking)';
