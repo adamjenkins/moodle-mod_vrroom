@@ -719,6 +719,8 @@ export const init = (region, model, context, deps) => {
         const list = document.createElement('ul');
         list.className = 'list-unstyled mb-2';
         list.setAttribute('aria-labelledby', heading.id);
+        // One tab stop for the whole list (editor_keyboard): arrows between rules, Enter to edit one.
+        list.dataset.roving = 'houserules';
         rulesOf(scene).forEach((rule) => list.append(row(rule, scene)));
         const buttons = document.createElement('div');
         buttons.className = 'd-flex flex-wrap gap-2';

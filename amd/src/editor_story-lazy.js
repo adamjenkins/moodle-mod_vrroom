@@ -394,6 +394,7 @@ export const init = (root, model, context, deps) => {
             const section = make('section', 'mb-2');
             section.append(make('h4', 'h6 mb-1', t('storycol' + kind)));
             const ul = make('ul', 'vrroom-story-list');
+            ul.dataset.roving = 'story-' + kind;
             nodes.forEach((node) => {
                 const li = make('li', 'mb-1');
                 li.dataset.storyItem = itemKey(node.kind, node.id);
@@ -568,6 +569,11 @@ export const init = (root, model, context, deps) => {
         const clockhead = make('h3', 'h5', t('storyclock'));
         const clock = make('section', 'mb-3');
         clock.dataset.region = 'vrroom-story-clock';
+        // Skip links (editor_keyboard): the problems, the diagram, the list and the clock.
+        problemsbox.dataset.skip = '';
+        diagram.dataset.skip = t('storydiagram');
+        list.dataset.skip = t('storylist');
+        clock.dataset.skip = t('storyclock');
         root.append(problemsbox, empty, diagramhead, diagramhelp, legend, diagram, listhead, list, clockhead, clock);
         render();
         model.on('change', () => {

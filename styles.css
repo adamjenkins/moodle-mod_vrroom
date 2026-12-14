@@ -687,3 +687,15 @@
     max-height: 16rem;
     overflow-y: auto;
 }
+
+/* Keyboard ways through the editor (editor_keyboard): a list's item when it has focus, and the skip links. */
+.vrroom-roving-item:focus-visible {
+    outline: 2px solid var(--bs-primary, #0f6cbf);
+    outline-offset: 2px;
+}
+
+.vrroom-editor-skiplinks .list-inline-item a:focus {
+    display: inline-block;
+    padding: 0.25rem 0.5rem;
+    background-color: var(--bs-body-bg, #fff);
+}

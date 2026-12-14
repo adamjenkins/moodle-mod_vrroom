@@ -182,10 +182,11 @@
     </ul>
     <div class="vrroom-editor-room d-flex flex-wrap gap-3" id="vrroom-editor-room-{{cmid}}" role="tabpanel"
          aria-labelledby="vrroom-editor-tab-room-{{cmid}}" data-region="vrroom-editor-room">
-        <nav class="vrroom-editor-outline" data-region="vrroom-editor-outline" aria-label="{{#str}}editoroutline, mod_vrroom{{/str}}"></nav>
+        <nav class="vrroom-editor-outline" data-region="vrroom-editor-outline" aria-label="{{#str}}editoroutline, mod_vrroom{{/str}}"
+             data-skip="{{#str}}editoroutline, mod_vrroom{{/str}}"></nav>
         <div class="vrroom-editor-stage flex-grow-1 position-relative" data-region="vrroom-editor-stage">
             <div class="vrroom-editor-canvaswrap position-relative">
-            <canvas data-region="vrroom-editor-canvas" tabindex="0" aria-label="{{#str}}editorcanvaslabel, mod_vrroom{{/str}}" aria-describedby="vrroom-editor-help-{{cmid}} vrroom-editor-viewhint-{{cmid}}"></canvas>
+            <canvas data-region="vrroom-editor-canvas" tabindex="0" data-skip="{{#str}}editorskipview, mod_vrroom{{/str}}" aria-label="{{#str}}editorcanvaslabel, mod_vrroom{{/str}}" aria-describedby="vrroom-editor-help-{{cmid}} vrroom-editor-viewhint-{{cmid}}"></canvas>
             {{! How to move round the room: the view switch (Walk, Overview, Plan), the floor of the plan, flying, the start
                 point, putting the chosen thing where one stands; the hint for the view, and the full list behind "?". }}
             <div class="vrroom-editor-nav d-none" data-region="vrroom-editor-nav">
@@ -227,15 +228,15 @@
             </div>
             <p class="visually-hidden" id="vrroom-editor-help-{{cmid}}">{{#str}}editorkeyboardhelp, mod_vrroom{{/str}}</p>
             <p class="small text-body-secondary mt-1 mb-0 d-none" data-region="vrroom-editor-photohelp">{{#str}}editorphotohelp, mod_vrroom{{/str}}</p>
-            <section class="vrroom-editor-slots mt-2 d-none" id="vrroom-editor-slots-{{cmid}}" data-region="vrroom-editor-slots"></section>
+            <section class="vrroom-editor-slots mt-2 d-none" id="vrroom-editor-slots-{{cmid}}" data-region="vrroom-editor-slots" data-skip=""></section>
             <section class="vrroom-editor-characters mt-2 d-none" id="vrroom-editor-characters-{{cmid}}"
-                     data-region="vrroom-editor-characters"></section>
+                     data-region="vrroom-editor-characters" data-skip=""></section>
             <section class="vrroom-editor-houserules mt-2 d-none" id="vrroom-editor-houserules-{{cmid}}"
-                     data-region="vrroom-editor-houserules"></section>
+                     data-region="vrroom-editor-houserules" data-skip=""></section>
             <section class="vrroom-editor-screens mt-2 d-none" id="vrroom-editor-screens-{{cmid}}"
-                     data-region="vrroom-editor-screens"></section>
+                     data-region="vrroom-editor-screens" data-skip="" data-roving="screens"></section>
             <section class="vrroom-editor-cutscenes mt-2 d-none" id="vrroom-editor-cutscenes-{{cmid}}"
-                     data-region="vrroom-editor-cutscenes"></section>
+                     data-region="vrroom-editor-cutscenes" data-skip=""></section>
             <div class="alert alert-warning d-none" data-region="vrroom-editor-message" role="status"></div>
             <div class="position-absolute top-50 start-50 translate-middle bg-body border rounded shadow p-4 text-center d-none"
                  style="width: calc(100% - 2rem); max-width: 26rem;" data-region="vrroom-editor-empty">
@@ -246,10 +247,11 @@
                 <p class="mt-3 mb-0 d-none"><a href="#" data-region="vrroom-editor-emptylink"></a></p>
             </div>
         </div>
-        <aside class="vrroom-editor-inspector" data-region="vrroom-editor-inspector" aria-label="{{#str}}editorinspector, mod_vrroom{{/str}}"></aside>
+        <aside class="vrroom-editor-inspector" data-region="vrroom-editor-inspector" aria-label="{{#str}}editorinspector, mod_vrroom{{/str}}"
+               data-skip="{{#str}}editorinspector, mod_vrroom{{/str}}"></aside>
     </div>
     <div class="d-none" id="vrroom-editor-tasks-{{cmid}}" role="tabpanel" aria-labelledby="vrroom-editor-tab-tasks-{{cmid}}"
-         data-region="vrroom-editor-tasks"><section class="vrroom-editor-mechanics mb-4" data-region="vrroom-editor-mechanics"></section><div data-region="vrroom-editor-logic"></div></div>
+         data-region="vrroom-editor-tasks"><section class="vrroom-editor-mechanics mb-4" data-region="vrroom-editor-mechanics" data-skip=""></section><div data-region="vrroom-editor-logic"></div></div>
     {{! The Story tab: the whole story as a flow, its problems and the section editors (mod_vrroom/editor_story). }}
     <div class="d-none vrroom-editor-story" id="vrroom-editor-story-{{cmid}}" role="tabpanel" aria-labelledby="vrroom-editor-tab-story-{{cmid}}"
          data-region="vrroom-editor-story"></div>

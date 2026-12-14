@@ -74,6 +74,7 @@ import {init as initScreens} from 'mod_vrroom/editor_screens-lazy';
 import {init as initCutscenes} from 'mod_vrroom/editor_cutscenes-lazy';
 import {init as initMechanics} from 'mod_vrroom/editor_mechanics-lazy';
 import {init as initStory} from 'mod_vrroom/editor_story-lazy';
+import {init as initKeyboard} from 'mod_vrroom/editor_keyboard-lazy';
 import {applyLabels, getLabelHTML, labelOf, setLabels} from 'mod_vrroom/editor_labels-lazy';
 import {KIND as ROOMLABEL, MAX_LABELS, NEW_HEIGHT, addLabel, bind as bindRoomLabels, duplicateLabel, labelsOf,
     removeLabel} from 'mod_vrroom/editor_roomlabels-lazy';
@@ -2392,6 +2393,17 @@ const start = (root, api, response, strings) => {
     houserules = initHouseRules(region(root, 'vrroom-editor-houserules'), model, context, {announce: announce});
     // The room's live text screens: what each says, changed by condition (the story editor, stage 4).
     const screens = initScreens(region(root, 'vrroom-editor-screens'), model, context);
+    // Keyboard ways through: skip links at the top of each tab, long lists as one tab stop each (editor_keyboard).
+    const keyboardkeys = ['editorrovinghint', 'editorskiplinks', 'editorskipto'];
+    getStrings(keyboardkeys.map((key) => ({key: key, component: 'mod_vrroom'}))).then((values) => {
+        const words = {};
+        keyboardkeys.forEach((key, i) => {
+            words[key] = values[i];
+        });
+        // editorskipto keeps its "{$a}" (no value given), filled per panel by editor_keyboard.
+        initKeyboard(root, words);
+        return null;
+    }).catch(Notification.exception);
     // The activity's cut scenes (editor_cutscenes).
     cutscenesPanel(region(root, 'vrroom-editor-cutscenes'), model, context, api, announce, () => view);
     let logic = Promise.resolve(null);

@@ -126,7 +126,7 @@
 {{#groups}}
 <section class="vrroom-editor-group mb-2" data-group="{{group}}">
     <h3 class="h6">{{heading}}</h3>
-    <ul class="list-unstyled mb-0">
+    <ul class="list-unstyled mb-0" data-roving="outline-{{group}}">
         {{#items}}
         <li>
             <button type="button" class="btn btn-link btn-sm text-start{{#selected}} fw-bold{{/selected}}" data-action="vrroom-editor-select"

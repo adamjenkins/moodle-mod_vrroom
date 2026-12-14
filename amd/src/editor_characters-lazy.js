@@ -944,6 +944,8 @@ export const init = (region, model, context, deps) => {
         const list = document.createElement('ul');
         list.className = 'list-unstyled mb-2';
         list.setAttribute('aria-labelledby', heading.id);
+        // One tab stop for the whole list (editor_keyboard): arrows between people, Enter to edit one.
+        list.dataset.roving = 'people';
         const spots = spotsOf(scene);
         // One person a seat: a later person on a seat an earlier one takes stands beside it in the room (characters.js).
         const seated = new Map();

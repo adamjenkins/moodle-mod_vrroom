@@ -56,7 +56,7 @@
         </ul>
     </div>
 
-    <section class="mb-4" aria-labelledby="vrroom-logic-{{uid}}-settings">
+    <section class="mb-4" aria-labelledby="vrroom-logic-{{uid}}-settings" data-skip="">
         <h3 class="h5" id="vrroom-logic-{{uid}}-settings">{{#str}}logicsettings, mod_vrroom{{/str}}</h3>
         <div class="row g-3">
             <div class="col-12 col-md-4">
@@ -77,9 +77,9 @@
         </div>
     </section>
 
-    <section class="mb-4" aria-labelledby="vrroom-logic-{{uid}}-objectives">
+    <section class="mb-4" aria-labelledby="vrroom-logic-{{uid}}-objectives" data-skip="">
         <h3 class="h5" id="vrroom-logic-{{uid}}-objectives">{{#str}}logicobjectives, mod_vrroom{{/str}}</h3>
-        <div role="list" data-region="vrroom-logic-objectives">
+        <div role="list" data-region="vrroom-logic-objectives" data-roving="tasks">
             {{#objectives}}
             <div role="listitem">{{> mod_vrroom/editor_logic_objective}}</div>
             {{/objectives}}
@@ -87,9 +87,9 @@
         <button type="button" class="btn btn-secondary" data-action="vrroom-logic-add-objective">{{#str}}logicaddobjective, mod_vrroom{{/str}}</button>
     </section>
 
-    <section class="mb-4" aria-labelledby="vrroom-logic-{{uid}}-rules">
+    <section class="mb-4" aria-labelledby="vrroom-logic-{{uid}}-rules" data-skip="">
         <h3 class="h5" id="vrroom-logic-{{uid}}-rules">{{#str}}logicrules, mod_vrroom{{/str}}</h3>
-        <div role="list" data-region="vrroom-logic-rules">
+        <div role="list" data-region="vrroom-logic-rules" data-roving="rules">
             {{#rules}}
             <div role="listitem">{{> mod_vrroom/editor_logic_rule}}</div>
             {{/rules}}

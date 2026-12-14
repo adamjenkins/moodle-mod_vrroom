@@ -446,3 +446,13 @@ test('weather action: clear always, then the weathers the document\'s rooms have
     assert.deepEqual(weathersOf({scenes: [{environment: {type: 'preset'}}]}, presets), ['clear']);
     assert.equal(MAX_WEATHER_FADE, 120);
 });
+
+test('keyboard: a list item is read by its name field, else its heading or summary', async() => {
+    const {nameOf} = await import('mod_vrroom/editor_keyboard-lazy');
+    const field = {value: ' Gate agent '};
+    const item = (over) => Object.assign({dataset: {}, querySelector: () => null, textContent: ''}, over);
+    assert.equal(nameOf(item({querySelector: (sel) => (sel.startsWith('input') ? field : null)})), 'Gate agent');
+    assert.equal(nameOf(item({querySelector: (sel) => (sel.startsWith('input') ? null : {textContent: '  Gate 7\n board '})})),
+        'Gate 7 board');
+    assert.equal(nameOf(item({dataset: {rovingName: 'Named'}})), 'Named');
+});
