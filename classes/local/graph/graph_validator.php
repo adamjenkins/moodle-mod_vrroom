@@ -72,8 +72,17 @@ final class graph_validator {
     /** @var string[] How a meter is shown to the student. */
     public const METER_SHOWN = ['none', 'bar', 'number'];
 
-    /** @var string[] Whose a meter is in a live room: each student's own, or one for the room. */
-    public const METER_SCOPES = ['personal', 'shared'];
+    /**
+     * @var string[] Whose a meter is in a live room: each student's own, or one for the room ('shared' is read as
+     *     'room', DESIGN-shared-state §3).
+     */
+    public const METER_SCOPES = ['personal', 'room', 'shared'];
+
+    /** @var string[] Whose a collect or meter_reached task is in a live room: each student's own, or the room's. */
+    public const OBJECTIVE_SCOPES = ['personal', 'room'];
+
+    /** @var string[] Who earns a room task: those present who contributed to it (default), or everyone present. */
+    public const OBJECTIVE_CREDITS = ['contributed', 'present'];
 
     /** @var int Longest reason a fail_attempt gives, in Unicode code points. */
     public const MAX_FAIL_REASON = 255;
@@ -166,6 +175,7 @@ final class graph_validator {
 
         // Meters: meter id => [threshold id => true], the first of a repeated id kept.
         $meters = array_key_exists('meters', $graph) ? self::validate_meters($graph['meters'], $errors) : [];
+        $roommeters = array_fill_keys(self::room_meters($graph), true);
 
         // Pass 1: objective ids, types and fields.
         $types = [];
@@ -283,7 +293,26 @@ final class graph_validator {
                     break;
                 case 'meter_reached':
                     self::validate_meter_ref($objective, $where, $meters, true, $errors);
+                    if (
+                        ($objective['scope'] ?? null) === 'room' && self::is_id($objective['meter'] ?? null)
+                            && array_key_exists($objective['meter'], $meters)
+                            && !array_key_exists($objective['meter'], $roommeters)
+                    ) {
+                        $errors[] = "{$where}.meter must be a meter whose scope is room when the task's scope is room";
+                    }
                     break;
+            }
+            // Scope and credit (DESIGN-shared-state §3) are read on collect and meter_reached only (ignored elsewhere).
+            if ($type === 'collect' || $type === 'meter_reached') {
+                if (array_key_exists('scope', $objective) && !in_array($objective['scope'], self::OBJECTIVE_SCOPES, true)) {
+                    $errors[] = "{$where}.scope is unknown";
+                }
+                if (
+                    array_key_exists('credit', $objective)
+                        && !in_array($objective['credit'], self::OBJECTIVE_CREDITS, true)
+                ) {
+                    $errors[] = "{$where}.credit is unknown";
+                }
             }
         }
 
@@ -611,6 +640,54 @@ final class graph_validator {
             }
         }
         return $meters;
+    }
+
+    /**
+     * The ids of a graph's room-scoped meters (scope room, or its synonym shared), in graph order, each once.
+     * Read from the raw graph, so it can be called on any decoded graph (valid or not).
+     *
+     * @param array $graph decoded graph
+     * @return string[]
+     */
+    public static function room_meters(array $graph): array {
+        $ids = [];
+        $list = $graph['meters'] ?? [];
+        if (!is_array($list)) {
+            return [];
+        }
+        foreach ($list as $meter) {
+            if (
+                is_array($meter) && self::is_id($meter['id'] ?? null)
+                    && in_array($meter['scope'] ?? null, ['room', 'shared'], true) && !in_array($meter['id'], $ids, true)
+            ) {
+                $ids[] = $meter['id'];
+            }
+        }
+        return $ids;
+    }
+
+    /**
+     * The ids of a graph's room-scoped tasks (collect or meter_reached with scope room), in graph order, each once.
+     *
+     * @param array $graph decoded graph
+     * @return string[]
+     */
+    public static function room_objectives(array $graph): array {
+        $ids = [];
+        $list = $graph['objectives'] ?? [];
+        if (!is_array($list)) {
+            return [];
+        }
+        foreach ($list as $objective) {
+            if (
+                is_array($objective) && self::is_id($objective['id'] ?? null)
+                    && in_array($objective['type'] ?? null, ['collect', 'meter_reached'], true)
+                    && ($objective['scope'] ?? null) === 'room' && !in_array($objective['id'], $ids, true)
+            ) {
+                $ids[] = $objective['id'];
+            }
+        }
+        return $ids;
     }
 
     /**

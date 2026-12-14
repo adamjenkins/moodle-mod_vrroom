@@ -48,7 +48,11 @@ final class iri {
     /** @var string Vocabulary version. */
     public const VOCAB = 'vrroom-vocab/1';
 
-    /** @var string[] Short verb => verb IRI, all fourteen verbs of vrroom-vocab/1 (reset: a house rule's; took and carried: a carryable piece's, 2026-12-13). */
+    /**
+     * @var string[] Short verb => verb IRI, all fifteen verbs of vrroom-vocab/1 (reset: a house rule's; took and carried: a
+     *     carryable piece's, 2026-12-13; present: a live room's presence, witnessed and written by the server only,
+     *     \mod_vrroom\local\live\presence, 2026-12-14).
+     */
     public const VERBS = [
         'launched' => 'http://adlnet.gov/expapi/verbs/launched',
         'initialized' => 'http://adlnet.gov/expapi/verbs/initialized',
@@ -64,6 +68,7 @@ final class iri {
         'reset' => 'https://wisecat.net/xapi/vrroom/verbs/reset',
         'took' => 'https://wisecat.net/xapi/vrroom/verbs/took',
         'carried' => 'https://wisecat.net/xapi/vrroom/verbs/carried',
+        'present' => 'https://wisecat.net/xapi/vrroom/verbs/present',
     ];
 
     /**

@@ -57,6 +57,9 @@ final class evaluation_result {
      * @param array $meters meter id => its value now, in graph order
      * @param string|null $failed why a fail_attempt ended the attempt, or null
      * @param bool $ended whether an end_attempt action ended the attempt as complete
+     * @param array|null $shared with room meters in a live room (the evaluator's shared option): ['contributed' =>
+     *     ids of the room meters this attempt contributed to while present, 'room' => room meter id => the room's value
+     *     while a session is open]; null without the option
      */
     public function __construct(
         /** @var string[] status of each input event, in input order */
@@ -89,6 +92,8 @@ final class evaluation_result {
         public readonly ?string $failed = null,
         /** @var bool whether an end_attempt action ended the attempt as complete */
         public readonly bool $ended = false,
+        /** @var array|null contributed room meters and the room's values; null without the shared option */
+        public readonly ?array $shared = null,
     ) {
     }
 
@@ -98,7 +103,7 @@ final class evaluation_result {
      * @return array
      */
     public function to_array(): array {
-        return [
+        $array = [
             'eventstatus' => array_values($this->eventstatus),
             'objectives' => $this->objectives,
             'earnedpoints' => $this->earnedpoints,
@@ -115,6 +120,11 @@ final class evaluation_result {
             'failed' => $this->failed,
             'ended' => $this->ended,
         ];
+        // Only with the shared option, so a result without it keeps today's shape exactly.
+        if ($this->shared !== null) {
+            $array['shared'] = $this->shared;
+        }
+        return $array;
     }
 
     /**

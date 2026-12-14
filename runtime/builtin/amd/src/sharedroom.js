@@ -1,0 +1,392 @@
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+/**
+ * A live room's shared meters (DESIGN-shared-state §3): one fire for the whole room.
+ *
+ * A meter with scope room (or its synonym shared) has one value for everyone in a live room. The browser that drives
+ * the room's world (live/worldsync.js) keeps it: it starts at the meter's start when the room's first visitor comes
+ * (a new session of the room, as the server's rebuild starts it) or carries on from what the last driver sent, decays at the meter's rate times the room's time pressure (the
+ * gentlest of the people there: tp:<peer> each says theirs, so one student whose teacher switched it off is never hurried
+ * by the group, WCAG 2.2.1) and takes everyone's part: madd:/mset:/mdec:<meter> set intents, under the meter's own
+ * max_rate bucket as the server's evaluator applies it. It sends a checkpoint in the room's shared state only when
+ * something changes (room:rt, the server second since worldsync DAY_EPOCH; rv:<meter> the value x 100; rr:<meter> the
+ * decay a second x 1000), from which everyone works the value out at any moment.
+ *
+ * Every browser keeps the checkpoints it has seen as a track (server second, value, decay a second) that the session's
+ * evaluator reads as the room's value while this visitor is there (graph.js evaluate, option shared.track), so its
+ * thresholds, effects and bars follow the room's fire. What the browser shows is only shown: grades and a failed attempt
+ * are the server's own rebuild from everyone's events (room_timeline.php).
+ *
+ * Dependency-free (its world comes in options), so that node --test loads it.
+ *
+ * @module     vrroomruntime_builtin/sharedroom
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+/** @var {number} The server second the room's checkpoints are counted from (live/worldsync DAY_EPOCH). */
+export const EPOCH = 1767225600;
+/** @var {number} How often (s) this browser tells the driver its time pressure. */
+export const PRESSURE_EVERY = 10;
+/** @var {number} A peer's time pressure not heard again for this long (s) no longer counts. */
+export const PRESSURE_STALE = 30;
+/** @var {number} A meter with max_rate rises at most max_rate times this many seconds at once (graph.js METER_WINDOW). */
+export const METER_WINDOW = 10;
+/** @var {number} Most points of a meter's track kept (the oldest go; a session keeps only the last). */
+export const MAX_TRACK = 2000;
+
+/**
+ * Whether a meter is one for the whole room.
+ *
+ * @param {Object} meter A graph meter.
+ * @returns {boolean}
+ */
+export const isRoomMeter = (meter) => !!meter && typeof meter === 'object' && (meter.scope === 'room'
+    || meter.scope === 'shared');
+
+/**
+ * The room meters of a graph, normalised: id => {min, max, start, decay, maxRate}.
+ *
+ * @param {Object} graph
+ * @returns {Map}
+ */
+export const roomMetersOf = (graph) => {
+    const out = new Map();
+    (graph && Array.isArray(graph.meters) ? graph.meters : []).filter(isRoomMeter).forEach((m) => {
+        const id = String(m.id);
+        if (out.has(id)) {
+            return;
+        }
+        const num = (v, d) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(v) : d);
+        const min = num(m.min, 0);
+        const max = num(m.max, 100);
+        out.set(id, {min, max, start: Math.max(min, Math.min(max, num(m.start, min))), decay: Math.max(0, num(m.decay, 0)),
+            maxRate: num(m.max_rate, 0) > 0 ? num(m.max_rate, 0) : null});
+    });
+    return out;
+};
+
+/**
+ * Create a live room's shared meters.
+ *
+ * Options: graph; serverNow() → the server's clock in seconds (float); selfId() → this browser's peer id;
+ * isAuthority() → whether this browser drives the room's world; isShared() → whether the room is shared with others
+ * now; share(key, value) (worldsync share: the driver takes its own at once); ownPressure() → this student's time
+ * pressure (0..1).
+ *
+ * @param {Object} o
+ * @returns {Object}
+ */
+export const createSharedRoom = (o) => {
+    const meters = roomMetersOf(o.graph);
+    const ids = Array.from(meters.keys());
+    // The driver's run: meter id => {value, rate (a second, before pressure), bucket, filled, t (server second)}.
+    let run = null;
+    // Time pressure of each peer: peerid => {p, at}.
+    const pressures = new Map();
+    // Every checkpoint seen: meter id => [[server second, value, decay a second], ...].
+    const track = new Map(ids.map((id) => [id, []]));
+    // The last checkpoint taken: {t, values: {id: value}, rates: {id: rate}} or null.
+    let last = null;
+    let toldpressure = -Infinity;
+    let changed = false;
+
+    const roomPressure = (t) => {
+        let p = Math.max(0, Math.min(1, Number(o.ownPressure()) || 0));
+        pressures.forEach((entry) => {
+            if (t - entry.at <= PRESSURE_STALE) {
+                p = Math.min(p, entry.p);
+            }
+        });
+        return p;
+    };
+
+    const clamp = (meter, v) => Math.max(meter.min, Math.min(meter.max, v));
+
+    /**
+     * Start (or take over) the driver's run: from the last checkpoint, else each meter's start.
+     *
+     * @param {number} t
+     */
+    const startRun = (t) => {
+        run = new Map();
+        meters.forEach((meter, id) => {
+            const from = last && Number.isFinite(last.values[id]) ? last : null;
+            // A new session of the room starts at the meter's start, as the server's rebuild does (room_timeline).
+            const value = from ? clamp(meter, last.values[id] - (last.rates[id] || 0) * Math.max(0, t - last.t))
+                : meter.start;
+            run.set(id, {value, rate: from && Number.isFinite(last.base[id]) ? last.base[id] : meter.decay,
+                bucket: meter.maxRate === null ? 0 : meter.maxRate * METER_WINDOW, filled: t, t});
+        });
+        changed = true;
+    };
+
+    /**
+     * Let the driver's meters run down to a moment.
+     *
+     * @param {number} t
+     */
+    const advance = (t) => {
+        const p = roomPressure(t);
+        run.forEach((state, id) => {
+            if (t > state.t) {
+                state.value = clamp(meters.get(id), state.value - state.rate * p * (t - state.t));
+                state.t = t;
+            }
+        });
+    };
+
+    /**
+     * The driver takes a part in a room meter.
+     *
+     * @param {string} kind madd, mset or mdec
+     * @param {string} id
+     * @param {number} x amount, value or rate
+     * @param {number} t
+     */
+    const apply = (kind, id, x, t) => {
+        const meter = meters.get(id);
+        if (!meter || !Number.isFinite(x)) {
+            return;
+        }
+        if (!run) {
+            startRun(t);
+        }
+        advance(t);
+        const state = run.get(id);
+        if (kind === 'mdec') {
+            state.rate = Math.max(0, x);
+        } else {
+            const old = state.value;
+            let next = clamp(meter, kind === 'madd' ? old + x : x);
+            if (next > old && meter.maxRate !== null) {
+                state.bucket = Math.min(meter.maxRate * METER_WINDOW, state.bucket + meter.maxRate * Math.max(0, t - state.filled));
+                state.filled = t;
+                const rise = Math.min(next - old, state.bucket);
+                state.bucket -= rise;
+                next = old + rise;
+            }
+            state.value = next;
+        }
+        changed = true;
+    };
+
+    /**
+     * Keep a checkpoint in the track.
+     *
+     * @param {Object} cp {t, values, rates, base}
+     */
+    const keep = (cp) => {
+        if (last && cp.t < last.t) {
+            return;
+        }
+        last = cp;
+        ids.forEach((id) => {
+            if (!Number.isFinite(cp.values[id])) {
+                return;
+            }
+            const list = track.get(id);
+            const point = [cp.t, cp.values[id], cp.rates[id] || 0];
+            const prev = list[list.length - 1];
+            if (prev && prev[0] === point[0] && prev[1] === point[1] && prev[2] === point[2]) {
+                return;
+            }
+            list.push(point);
+            if (list.length > MAX_TRACK) {
+                list.shift();
+            }
+        });
+    };
+
+    const api = {
+        /**
+         * Whether the room has meters for the whole room.
+         *
+         * @returns {boolean}
+         */
+        active: () => ids.length > 0,
+
+        /**
+         * Whether this browser drives the room's meters now.
+         *
+         * @returns {boolean}
+         */
+        drives: () => !!o.isAuthority() && !!o.isShared(),
+
+        /**
+         * The room meters' ids.
+         *
+         * @returns {string[]}
+         */
+        ids: () => ids.slice(),
+
+        /**
+         * This browser's part: an action of its own rules on a room meter (graph.js result shared.actions).
+         *
+         * @param {Object} action {do: meter_add|meter_set|meter_decay, meter, amount|value|rate}
+         */
+        contribute(action) {
+            if (!action || !meters.has(String(action.meter))) {
+                return;
+            }
+            const kind = {'meter_add': 'madd', 'meter_set': 'mset', 'meter_decay': 'mdec'}[action.do];
+            const x = Number(kind === 'madd' ? action.amount : kind === 'mset' ? action.value : action.rate);
+            if (!kind || !Number.isFinite(x)) {
+                return;
+            }
+            o.share(`${kind}:${action.meter}`, Math.round(x * (kind === 'mdec' ? 1000 : 100)));
+        },
+
+        /**
+         * The driver: someone's part (worldsync onShared).
+         *
+         * @param {string} peerid
+         * @param {string} key
+         * @param {*} value
+         */
+        onShared(peerid, key, value) {
+            const t = o.serverNow();
+            const colon = key.indexOf(':');
+            const kind = key.slice(0, colon);
+            const id = key.slice(colon + 1);
+            if (kind === 'tp') {
+                if (Number.isInteger(value) && value >= 0 && value <= 100) {
+                    pressures.set(String(peerid), {p: value / 100, at: t});
+                }
+                return;
+            }
+            if (!Number.isInteger(value)) {
+                return;
+            }
+            apply(kind, id, value / (kind === 'mdec' ? 1000 : 100), t);
+        },
+
+        /**
+         * The driver: the room meters as state keys (worldsync sharedKeys). A checkpoint is made only when something
+         * changed, so the state is not sent again every turn.
+         *
+         * @returns {Object}
+         */
+        sharedKeys() {
+            if (!ids.length || !o.isAuthority()) {
+                return {};
+            }
+            const t = Math.floor(o.serverNow());
+            if (!run) {
+                startRun(t);
+            }
+            const p = roomPressure(t);
+            if (changed || !last || Math.abs(roomPressure(last.t) - p) > 1e-9) {
+                advance(t);
+                const cp = {t, values: {}, rates: {}, base: {}};
+                run.forEach((state, id) => {
+                    cp.values[id] = Math.round(state.value * 100) / 100;
+                    cp.rates[id] = Math.round(state.rate * p * 1000) / 1000;
+                    cp.base[id] = state.rate;
+                });
+                keep(cp);
+                changed = false;
+            }
+            const out = {'room:rt': last.t - EPOCH};
+            ids.forEach((id) => {
+                out['rv:' + id] = Math.round(last.values[id] * 100);
+                out['rr:' + id] = Math.round(last.rates[id] * 1000);
+                out['rb:' + id] = Math.round((last.base[id] || 0) * 1000);
+            });
+            return out;
+        },
+
+        /**
+         * Everyone: the driver's state (worldsync onSharedState).
+         *
+         * @param {Object} s
+         */
+        onSharedState(s) {
+            if (!ids.length || !Number.isInteger(s['room:rt'])) {
+                return;
+            }
+            const cp = {t: s['room:rt'] + EPOCH, values: {}, rates: {}, base: {}};
+            ids.forEach((id) => {
+                if (Number.isInteger(s['rv:' + id])) {
+                    cp.values[id] = clamp(meters.get(id), s['rv:' + id] / 100);
+                    cp.rates[id] = Number.isInteger(s['rr:' + id]) ? Math.max(0, s['rr:' + id] / 1000) : 0;
+                    cp.base[id] = Number.isInteger(s['rb:' + id]) ? Math.max(0, s['rb:' + id] / 1000) : meters.get(id).decay;
+                }
+            });
+            if (!o.isAuthority()) {
+                // Following: the driver's run is its, and a later driver here carries on from this.
+                run = null;
+            }
+            keep(cp);
+        },
+
+        /**
+         * Each turn: tell the driver this student's time pressure now and then.
+         */
+        tick() {
+            if (!ids.length || !o.isShared()) {
+                return;
+            }
+            const t = o.serverNow();
+            if (t - toldpressure >= PRESSURE_EVERY) {
+                toldpressure = t;
+                o.share(`tp:${o.selfId() || 'me'}`, Math.round(Math.max(0, Math.min(1, Number(o.ownPressure()) || 0)) * 100));
+            }
+        },
+
+        /**
+         * The room meters' value now, or null before any checkpoint.
+         *
+         * @param {string} id
+         * @returns {number|null}
+         */
+        valueNow(id) {
+            const list = track.get(id) || [];
+            const point = list[list.length - 1];
+            if (!point) {
+                return null;
+            }
+            return clamp(meters.get(id), point[1] - point[2] * Math.max(0, o.serverNow() - point[0]));
+        },
+
+        /**
+         * The track of every room meter, for the session's evaluator: {id: [[server second, value, rate], ...]}.
+         *
+         * @returns {Object}
+         */
+        track() {
+            const out = {};
+            track.forEach((list, id) => {
+                out[id] = list.slice();
+            });
+            return out;
+        },
+
+        /**
+         * Forget the room (left the live room, or another room): the next one starts afresh.
+         */
+        reset() {
+            run = null;
+            last = null;
+            pressures.clear();
+            track.forEach((list) => {
+                list.length = 0;
+            });
+            toldpressure = -Infinity;
+        },
+    };
+    return api;
+};

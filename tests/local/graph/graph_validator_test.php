@@ -26,6 +26,42 @@ namespace mod_vrroom\local\graph;
 #[\PHPUnit\Framework\Attributes\CoversClass(graph_validator::class)]
 final class graph_validator_test extends \advanced_testcase {
     /**
+     * Scope and credit (DESIGN-shared-state §3): a meter is personal, room or shared (read as room); a collect or
+     * meter_reached task is personal or room, and earns by contribution or presence; a room meter_reached names a room
+     * meter; any other value is an error.
+     */
+    public function test_scope_and_credit(): void {
+        $this->resetAfterTest();
+        $graph = fn(string $meterscope, array $task) => [
+            'schema' => 'vrroom-graph/1',
+            'meters' => [['id' => 'fire', 'name' => 'Fire', 'start' => 50, 'scope' => $meterscope,
+                'thresholds' => [['id' => 'built', 'at' => 80, 'direction' => 'up']]]],
+            'objectives' => [$task + ['id' => 'build', 'type' => 'meter_reached', 'title' => 'Build', 'meter' => 'fire',
+                'threshold' => 'built']],
+        ];
+        foreach (['personal', 'room', 'shared'] as $scope) {
+            $this->assertSame([], graph_validator::validate($graph($scope, [])), $scope);
+        }
+        $this->assertSame(['fire'], graph_validator::room_meters($graph('shared', [])));
+        $this->assertSame([], graph_validator::room_meters($graph('personal', [])));
+        $this->assertSame([], graph_validator::validate($graph('room', ['scope' => 'room', 'credit' => 'present'])));
+        $this->assertSame([], graph_validator::validate($graph('shared', ['scope' => 'room', 'credit' => 'contributed'])));
+        $this->assertSame([], graph_validator::validate($graph('personal', ['scope' => 'personal'])));
+        $this->assertSame(['build'], graph_validator::room_objectives($graph('room', ['scope' => 'room'])));
+
+        $this->assertContains('meters[0].scope is unknown', graph_validator::validate($graph('everyone', [])));
+        $this->assertContains('objectives[0].scope is unknown',
+            graph_validator::validate($graph('room', ['scope' => 'shared'])));
+        $this->assertContains('objectives[0].credit is unknown',
+            graph_validator::validate($graph('room', ['scope' => 'room', 'credit' => 'everyone'])));
+        $this->assertContains('objectives[0].meter must be a meter whose scope is room when the task\'s scope is room',
+            graph_validator::validate($graph('personal', ['scope' => 'room'])));
+        $collect = ['type' => 'collect', 'targets' => ['log'], 'into' => 'pit', 'count' => 3, 'scope' => 'room',
+            'credit' => 'contributed'];
+        $this->assertSame([], graph_validator::validate($graph('room', $collect)));
+    }
+
+    /**
      * The example graph from contract §4.4.
      *
      * @return array

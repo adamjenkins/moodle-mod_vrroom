@@ -82,7 +82,7 @@ final class config_builder {
         } else {
             $events = event_store::get_events((int)$attempt->id);
             // Meters run down until now (time pressure applied), as the attempt's evaluation does.
-            $result = (new evaluator($graph, attempt_manager::evaluator_options($attempt)))->evaluate($events);
+            $result = (new evaluator($graph, attempt_manager::evaluator_options($attempt, $graph)))->evaluate($events);
             $state = attempt_manager::build_state(
                 (int)$attempt->id,
                 (string)$attempt->state,

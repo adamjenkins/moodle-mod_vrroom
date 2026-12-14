@@ -24,7 +24,8 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {carryablesOf, collectInto, keepGoing, setMeterField, uniqueId, zoneOfThing} from '../../amd/src/editor_mechanics-lazy.js';
+import {carryablesOf, collectInto, keepGoing, peopleNeeded, scopeOf, setMeterField, uniqueId, zoneOfThing}
+    from '../../amd/src/editor_mechanics-lazy.js';
 import {evaluate, validate} from '../../runtime/builtin/amd/src/graph.js';
 
 const SCENE = {id: 'camp', zones: [{id: 'pit', name: 'Fire pit'}], props: [
@@ -110,3 +111,73 @@ test('a preset\'s zone starts as the one the room already carries the thing into
     assert.equal(zoneOfThing(graph, 'bench'), null);
 });
 
+
+test('"In a live room": each their own stores no scope, one for the whole room stores room, shared reads as room', () => {
+    const meter = {id: 'fire', decay: 1};
+    assert.equal(scopeOf(meter), 'personal');
+    setMeterField(meter, 'scope', 'room');
+    assert.equal(meter.scope, 'room');
+    assert.equal(scopeOf(meter), 'room');
+    setMeterField(meter, 'scope', 'personal');
+    assert.deepEqual(meter, {id: 'fire', decay: 1});
+    setMeterField(meter, 'scope', 'everyone');
+    assert.equal(Object.hasOwn(meter, 'scope'), false);
+    assert.equal(scopeOf({id: 'old', scope: 'shared'}), 'room');
+    assert.equal(scopeOf({id: 'p', scope: 'personal'}), 'personal');
+});
+
+test('the presets write scope room only when chosen', () => {
+    const plain = {schema: 'vrroom-graph/1', objectives: [], rules: []};
+    keepGoing(plain, {name: 'Fire', thing: 'logs', zone: 'pit'});
+    collectInto(plain, {thing: 'logs', zone: 'pit', count: 3});
+    assert.equal(Object.hasOwn(plain.meters[0], 'scope'), false);
+    assert.equal(Object.hasOwn(plain.objectives[0], 'scope'), false);
+    const room = {schema: 'vrroom-graph/1', objectives: [], rules: []};
+    keepGoing(room, {name: 'Fire', thing: 'logs', zone: 'pit', scope: 'room'});
+    collectInto(room, {thing: 'logs', zone: 'pit', count: 3, scope: 'room'});
+    assert.equal(room.meters[0].scope, 'room');
+    assert.equal(room.objectives[0].scope, 'room');
+});
+
+test('people needed: the respawn pace or min_interval, whichever is slower, bounds one person', () => {
+    const graph = {schema: 'vrroom-graph/1', objectives: [], rules: []};
+    const id = keepGoing(graph, {name: 'Fire', thing: 'logs', zone: 'pit', decay: 4, amount: 15});
+    const meter = graph.meters.find((m) => m.id === id);
+    // Logs come back every 10 s (slower than the default min_interval 5): 15 / 10 = 1.5 a second; 4 / 1.5 -> 3 people.
+    assert.deepEqual(peopleNeeded(graph, meter, [SCENE]), {perSecond: 1.5, decay: 4, people: 3});
+    // Without the scenes the logs have no respawn: 15 every 5 s = 3 a second; 4 / 3 -> 2 people.
+    assert.deepEqual(peopleNeeded(graph, meter, []), {perSecond: 3, decay: 4, people: 2});
+    // A min_interval slower than the respawn wins.
+    graph.rules[0].on.min_interval = 20;
+    assert.deepEqual(peopleNeeded(graph, meter, [SCENE]), {perSecond: 0.75, decay: 4, people: 6});
+    // One person keeps up.
+    meter.decay = 0.5;
+    assert.deepEqual(peopleNeeded(graph, meter, [SCENE]), {perSecond: 0.75, decay: 0.5, people: 1});
+});
+
+test('people needed: the best rule counts; once-only, other meters and other triggers do not', () => {
+    const scene = {id: 's', props: [{id: 'logs', physics: {respawn: {every: 10}}}],
+        interactables: [{id: 'coal', physics: {respawn: {every: 4}}}]};
+    const meter = {id: 'fire', decay: 6};
+    const add = (amount, m = 'fire') => ({'do': 'meter_add', meter: m, amount});
+    const graph = {rules: [
+        {id: 'a', once: false, on: {on: 'carried_into', object: 'logs#1', zone: 'pit'}, actions: [add(10)]},
+        {id: 'b', once: false, on: {on: 'carried_into', object: 'coal', zone: 'pit'}, actions: [add(4), add(4)]},
+        {id: 'c', on: {on: 'carried_into', object: 'coal', zone: 'pit'}, actions: [add(100)]},
+        {id: 'd', once: false, on: {on: 'carried_into', object: 'coal', zone: 'pit'}, actions: [add(100, 'other')]},
+        {id: 'e', once: false, on: {on: 'event', verb: 'interacted'}, actions: [add(100)]},
+        {id: 'f', once: false, on: {on: 'carried_into', object: 'coal', zone: 'pit'}, actions: [add(-50)]},
+    ]};
+    // a: 10 / 10 = 1; b: (4 + 4) / max(4, 5) = 1.6, the best; 6 / 1.6 -> 4 people.
+    assert.deepEqual(peopleNeeded(graph, meter, [scene]), {perSecond: 1.6, decay: 6, people: 4});
+});
+
+test('people needed: nothing to say for a meter that does not run down or that nothing adds to', () => {
+    assert.equal(peopleNeeded({rules: []}, {id: 'fire', decay: 0}, []), null);
+    assert.equal(peopleNeeded({rules: []}, {id: 'fire'}, []), null);
+    assert.deepEqual(peopleNeeded({rules: []}, {id: 'fire', decay: 2}, []), {perSecond: 0, decay: 2, people: null});
+    // min_interval 0 and no respawn: no bound, one person is enough.
+    const graph = {rules: [{id: 'a', once: false, on: {on: 'carried_into', object: 'x', zone: 'z', min_interval: 0},
+        actions: [{'do': 'meter_add', meter: 'fire', amount: 1}]}]};
+    assert.deepEqual(peopleNeeded(graph, {id: 'fire', decay: 2}, []), {perSecond: Infinity, decay: 2, people: 1});
+});

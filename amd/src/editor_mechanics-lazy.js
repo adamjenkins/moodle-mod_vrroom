@@ -23,6 +23,10 @@
  * which open the room's own house rules (editor_houserules). A preset writes plain meters, tasks and rules into the
  * task graph, which the rules list below shows and edits like any other.
  *
+ * In a live room a meter can be each student's own (the default) or one for the whole room (scope room), and a collect
+ * task can count everyone's deliveries (DESIGN-shared-state.md section 3). Under a meter the panel says when one person
+ * cannot keep it up: "about N people needed" (section 7, "Too fast for one"; peopleNeeded()).
+ *
  * Edits go through model.transact(), so undo covers them; the server validates the graph again on save.
  *
  * @module     mod_vrroom/editor_mechanics-lazy
@@ -39,6 +43,12 @@ export const MAX_METERS = 8;
 
 /** @var {string[]} How a meter is shown, in menu order (graph.js METER_SHOWN). */
 const SHOWN = ['bar', 'number', 'none'];
+
+/** @var {string[]} Whose a meter is in a live room, in menu order: each their own (no scope stored) or the room's. */
+const SCOPES = ['personal', 'room'];
+
+/** @var {number} Seconds before a piece's next delivery into the same zone counts, when a rule sets none (graph.js). */
+const DEFAULT_MIN_INTERVAL = 5;
 
 /** @var {Object} A new "Keep it going" meter, as the campground fire (DESIGN-room-mechanics.md section 3). */
 export const KEEP_DEFAULTS = Object.freeze({start: 60, decay: 1, amount: 15, low: 20});
@@ -58,6 +68,63 @@ const list = (value) => (Array.isArray(value) ? value : []);
 const bounded = (value, fallback, min, max) => {
     const n = Number(value);
     return Number.isFinite(n) && String(value).trim() !== '' ? Math.min(max, Math.max(min, n)) : fallback;
+};
+
+/**
+ * Whose a meter (or task) is in a live room: 'room' for scope room or its synonym shared, else 'personal'.
+ *
+ * @param {Object} node a meter or objective
+ * @returns {string} 'personal' or 'room'
+ */
+export const scopeOf = (node) => (isObject(node) && (node.scope === 'room' || node.scope === 'shared') ? 'room' : 'personal');
+
+/**
+ * How many people it takes to keep a meter that runs down from running out (DESIGN-shared-state.md section 7, "Too
+ * fast for one"). The most one person can add a second is the best of the rules that may fire again and again
+ * (once: false) on carrying a thing into a zone (carried_into) and add to this meter (meter_add, amount above 0): that
+ * amount every max(the thing's respawn pace physics.respawn.every, the rule's min_interval, 5 s when it has none)
+ * seconds; a thing that does not come back: every min_interval seconds.
+ *
+ * @param {Object} graph the task graph
+ * @param {Object} meter one of its meters
+ * @param {Object[]} scenes the rooms' scenes (their props and interactables say how fast a thing comes back)
+ * @returns {Object|null} {perSecond, decay, people}: people is null when no rule adds to the meter, 1 when one person
+ *     can keep up; null for a meter that does not run down
+ */
+export const peopleNeeded = (graph, meter, scenes = []) => {
+    const decay = isObject(meter) ? Number(meter.decay) : NaN;
+    if (!Number.isFinite(decay) || decay <= 0) {
+        return null;
+    }
+    const id = String(meter.id);
+    const respawn = new Map();
+    list(scenes).filter(isObject).flatMap((scene) => list(scene.props).concat(list(scene.interactables)))
+        .filter((t) => isObject(t) && t.id !== undefined && isObject(t.physics) && isObject(t.physics.respawn))
+        .forEach((t) => {
+            const every = Number(t.physics.respawn.every);
+            if (every > 0 && !respawn.has(String(t.id))) {
+                respawn.set(String(t.id), every);
+            }
+        });
+    let perSecond = null;
+    list(graph && graph.rules).filter((r) => isObject(r) && r.once === false && isObject(r.on)
+        && r.on.on === 'carried_into').forEach((rule) => {
+        const amount = list(rule.actions).filter((a) => isObject(a) && a.do === 'meter_add' && String(a.meter) === id)
+            .map((a) => Number(a.amount)).filter((a) => Number.isFinite(a) && a > 0).reduce((sum, a) => sum + a, 0);
+        if (amount <= 0) {
+            return;
+        }
+        const given = rule.on.min_interval;
+        const interval = given !== undefined && given !== null && Number.isFinite(Number(given)) && Number(given) >= 0
+            ? Number(given) : DEFAULT_MIN_INTERVAL;
+        const wait = Math.max(respawn.get(String(rule.on.object).split('#')[0]) || 0, interval);
+        const rate = wait > 0 ? amount / wait : Infinity;
+        perSecond = perSecond === null ? rate : Math.max(perSecond, rate);
+    });
+    if (perSecond === null) {
+        return {perSecond: 0, decay, people: null};
+    }
+    return {perSecond, decay, people: perSecond >= decay ? 1 : Math.ceil(decay / perSecond)};
 };
 
 /**
@@ -139,7 +206,8 @@ const idsOf = (graph) => new Set([...list(graph.meters), ...list(graph.objective
  * warning when it is low; when it runs out, a notice and, if fail is set, the attempt fails with the reason.
  *
  * @param {Object} graph The task graph (changed in place).
- * @param {Object} o {name, thing, zone, look, start, decay, amount, low, lowtext, outtext, fail, reason}
+ * @param {Object} o {name, thing, zone, look, start, decay, amount, low, lowtext, outtext, fail, reason, scope}: scope
+ *     'room' makes the meter one for the whole live room; anything else leaves it each their own (no scope written)
  * @returns {string} the new meter's id
  */
 export const keepGoing = (graph, o) => {
@@ -156,12 +224,16 @@ export const keepGoing = (graph, o) => {
     };
     const start = bounded(o.start, KEEP_DEFAULTS.start, 1, 100);
     const low = bounded(o.low, KEEP_DEFAULTS.low, 1, 99);
-    graph.meters.push({
+    const meter = {
         id, name, start, min: 0, max: 100,
         decay: bounded(o.decay, KEEP_DEFAULTS.decay, 0, 100),
         shown: 'bar',
         thresholds: [{id: 'low', at: low, direction: 'down'}, {id: 'out', at: 0, direction: 'down'}],
-    });
+    };
+    if (o.scope === 'room') {
+        meter.scope = 'room';
+    }
+    graph.meters.push(meter);
     graph.rules.push({id: ruleId('feed'), once: false, on: {on: 'carried_into', object: String(o.thing), zone: String(o.zone)},
         actions: [{'do': 'meter_add', meter: id, amount: bounded(o.amount, KEEP_DEFAULTS.amount, 1, 100)},
             {'do': 'remove_object', object: 'carried'}]});
@@ -194,14 +266,19 @@ export const keepGoing = (graph, o) => {
  * Add a "Collect into a zone" task to a graph: carry count pieces of a thing into a zone.
  *
  * @param {Object} graph The task graph (changed in place).
- * @param {Object} o {title, thing, zone, count, required}
+ * @param {Object} o {title, thing, zone, count, required, scope}: scope 'room' counts everyone's deliveries in a live
+ *     room; anything else leaves the task each their own (no scope written)
  * @returns {string} the new task's id
  */
 export const collectInto = (graph, o) => {
     graph.objectives = list(graph.objectives);
     const id = uniqueId(`collect_${o.thing}`, idsOf(graph));
-    graph.objectives.push({id, type: 'collect', title: String(o.title || '').trim(), targets: [String(o.thing)],
-        count: Math.round(bounded(o.count, 1, 1, 100)), into: String(o.zone), points: 1, required: o.required !== false});
+    const task = {id, type: 'collect', title: String(o.title || '').trim(), targets: [String(o.thing)],
+        count: Math.round(bounded(o.count, 1, 1, 100)), into: String(o.zone), points: 1, required: o.required !== false};
+    if (o.scope === 'room') {
+        task.scope = 'room';
+    }
+    graph.objectives.push(task);
     return id;
 };
 
@@ -209,7 +286,7 @@ export const collectInto = (graph, o) => {
  * Change one field of a meter, keeping it valid: min below max, start and thresholds within them.
  *
  * @param {Object} meter (changed in place)
- * @param {string} field name, start, decay, shown, low, min or max
+ * @param {string} field name, start, decay, shown, scope, low, min or max
  * @param {string} value the form value
  */
 export const setMeterField = (meter, field, value) => {
@@ -222,6 +299,14 @@ export const setMeterField = (meter, field, value) => {
         case 'shown':
             if (SHOWN.includes(value)) {
                 meter.shown = value;
+            }
+            break;
+        case 'scope':
+            // Each their own is the default: no scope stored, so a meter left so is unchanged in the graph.
+            if (value === 'room') {
+                meter.scope = 'room';
+            } else if (value === 'personal') {
+                delete meter.scope;
             }
             break;
         case 'start':
@@ -265,7 +350,9 @@ export const init = (container, model, hooks = {}) => {
         'mechanicsouttext', 'mechanicsouttext_default', 'mechanicsfail', 'mechanicsreason', 'mechanicsreason_default',
         'mechanicscount', 'mechanicstitle', 'mechanicsadd', 'mechanicsnothing', 'mechanicsnozone', 'mechanicsguarded',
         'mechanicsguarded_help', 'mechanicsbarrier', 'mechanicsbarrier_help', 'mechanicsadded', 'mechanicskeepname',
-        'mechanicsnone', 'mechanicsthresholds', 'editorchange_add', 'editorchange_edit', 'editorchange_delete'];
+        'mechanicsnone', 'mechanicsthresholds', 'mechanicsscope', 'mechanicsscope_personal', 'mechanicsscope_room',
+        'mechanicsscope_help', 'mechanicscollectroom', 'mechanicspeople', 'mechanicspeople_personal', 'editorchange_add',
+        'editorchange_edit', 'editorchange_delete'];
     const str = {};
     let ready = false;
     let destroyed = false;
@@ -275,6 +362,8 @@ export const init = (container, model, hooks = {}) => {
     const graphOf = (d) => (isObject(d.graph) ? d.graph : {});
     const metersOf = (d) => list(graphOf(d).meters).filter(isObject);
     const fill = (text, a) => String(text).split('{$a}').join(String(a));
+    const fillAll = (text, a) => Object.keys(a).reduce((t, key) => t.split(`{$a->${key}}`).join(String(a[key])), String(text));
+    const oneDecimal = (x) => String(Math.round(x * 10) / 10);
     const scenes = () => list(doc().scenes).filter(isObject);
     const pick = (fn) => scenes().flatMap((scene) => fn(scene));
 
@@ -318,6 +407,22 @@ export const init = (container, model, hooks = {}) => {
             node.append(option);
         });
         return node;
+    };
+
+    /**
+     * The "In a live room" choice, with its help line read with it.
+     *
+     * @param {string} selected 'personal' or 'room'
+     * @returns {Object} {control, wrap}: the select, and the field holding it and its help
+     */
+    const scopeField = (selected) => {
+        const control = select(SCOPES.map((s) => ({value: s, label: str[`mechanicsscope_${s}`]})), selected);
+        const help = el('p', 'small text-body-secondary mb-0', str.mechanicsscope_help);
+        help.id = `${uid}-${n++}`;
+        control.setAttribute('aria-describedby', help.id);
+        const wrap = field(str.mechanicsscope, control, 'col-12');
+        wrap.append(help);
+        return {control, wrap};
     };
 
     const transact = (key, what, mutate) => {
@@ -366,6 +471,21 @@ export const init = (container, model, hooks = {}) => {
             box.addEventListener('change', change(key));
             body.append(field(str[`mechanics${key}`], box, 'col-6 col-md-3'));
         });
+        const scope = scopeOf(meter);
+        const scopefield = scopeField(scope);
+        scopefield.control.addEventListener('change', change('scope'));
+        body.append(scopefield.wrap);
+        const need = peopleNeeded(graph, meter, scenes());
+        if (need && need.people !== null && need.people > 1) {
+            let text = fillAll(str.mechanicspeople, {add: oneDecimal(need.perSecond), lose: oneDecimal(need.decay),
+                people: need.people});
+            if (scope === 'personal') {
+                text += ` ${str.mechanicspeople_personal}`;
+            }
+            const note = el('p', 'small col-12 mb-0', text);
+            note.dataset.region = 'vrroom-mechanics-people';
+            body.append(note);
+        }
         const thresholds = list(meter.thresholds).filter(isObject);
         if (thresholds.length) {
             body.append(el('p', 'small text-body-secondary col-12 mb-0', `${str.mechanicsthresholds} ${thresholds
@@ -442,6 +562,7 @@ export const init = (container, model, hooks = {}) => {
         const outtext = input('text', str.mechanicsouttext_default, {maxLength: 500});
         const fail = input('checkbox', true);
         const reason = input('text', str.mechanicsreason_default, {maxLength: 255});
+        const scope = scopeField('personal');
         row.append(field(str.mechanicsmetername, name), field(str.mechanicsthing, thing), field(str.mechanicszone, zone),
             field(str.mechanicslook, look), field(str.mechanicsstart, start, 'col-6 col-md-3'),
             field(str.mechanicsdecay, decay, 'col-6 col-md-3'), field(str.mechanicsamount, amount, 'col-6 col-md-3'),
@@ -451,7 +572,7 @@ export const init = (container, model, hooks = {}) => {
         const checklabel = el('label', 'form-check-label', str.mechanicsfail);
         checklabel.htmlFor = fail.id;
         check.append(fail, checklabel);
-        row.append(check, field(str.mechanicsreason, reason, 'col-12'));
+        row.append(check, field(str.mechanicsreason, reason, 'col-12'), scope.wrap);
         fail.addEventListener('change', () => {
             reason.disabled = !fail.checked;
         });
@@ -464,7 +585,7 @@ export const init = (container, model, hooks = {}) => {
             transact('editorchange_add', label, (g) => {
                 keepGoing(g, {name: label, thing: thing.value, zone: zone.value, look: look.value, start: start.value,
                     decay: decay.value, amount: amount.value, low: low.value, lowtext: lowtext.value,
-                    outtext: outtext.value, fail: fail.checked, reason: reason.value});
+                    outtext: outtext.value, fail: fail.checked, reason: reason.value, scope: scope.control.value});
             });
             added(label);
         });
@@ -487,15 +608,21 @@ export const init = (container, model, hooks = {}) => {
         const zone = select(zones, zones[0].value);
         followThing(thing, zone);
         const count = input('number', 3, {min: 1, max: 100, step: 1});
+        const room = input('checkbox', false);
+        const roomcheck = el('div', 'col-12 form-check ms-2');
+        const roomlabel = el('label', 'form-check-label', str.mechanicscollectroom);
+        roomlabel.htmlFor = room.id;
+        roomcheck.append(room, roomlabel);
         row.append(field(str.mechanicstitle, title, 'col-12'), field(str.mechanicsthing, thing),
-            field(str.mechanicszone, zone), field(str.mechanicscount, count, 'col-6 col-md-3'));
+            field(str.mechanicszone, zone), field(str.mechanicscount, count, 'col-6 col-md-3'), roomcheck);
         const add = el('button', 'btn btn-secondary btn-sm mt-2', str.mechanicsadd);
         add.type = 'button';
         add.dataset.action = 'vrroom-mechanics-add-collect';
         add.addEventListener('click', () => {
             const label = title.value.trim() || str.mechanicscollect;
             transact('editorchange_add', label, (g) => {
-                collectInto(g, {title: title.value, thing: thing.value, zone: zone.value, count: count.value});
+                collectInto(g, {title: title.value, thing: thing.value, zone: zone.value, count: count.value,
+                    scope: room.checked ? 'room' : 'personal'});
             });
             added(label);
         });

@@ -27,6 +27,7 @@ use mod_vrroom\local\graph\evaluator;
 use mod_vrroom\local\instance_manager;
 use mod_vrroom\local\packages\exhibit_view;
 use mod_vrroom\local\launch\config_builder;
+use mod_vrroom\local\live\presence;
 use mod_vrroom\local\questions\mode;
 use mod_vrroom\local\scene\scene_validator;
 use mod_vrroom\local\xapi\iri;
@@ -37,7 +38,8 @@ use mod_vrroom\local\xapi\iri;
  *
  * Trust rules (DESIGN §5.3): the actor is the logged-in user (core checks it, and the attempt
  * must be theirs); the object must belong to the attempt's activity and exist in its scenes;
- * the attempt must be open; only client verbs are accepted; an event whose objective is still
+ * the attempt must be open; only client verbs are accepted (never present: presence is written by a server witness
+ * only); an event whose objective is still
  * locked on the server is rejected; a resent statement id is accepted once and ignored after;
  * batch size and per-attempt volume are limited (the volume under a per-attempt lock); a statement
  * for an attempt whose time ran out is refused and the attempt is finished; a user who can no
@@ -72,6 +74,9 @@ class handler extends \core_xapi\handler {
 
     /** @var array Per-batch cache: attempt id => the evaluator's room option (attempt_manager::room_option()). */
     private array $rooms = [];
+
+    /** @var array Per-batch cache: attempt id => the evaluator's shared option (attempt_manager::shared_option()). */
+    private array $shared = [];
 
     /** @var array Per-batch cache: attempt id => §4.4.1 events so far. */
     private array $events = [];
@@ -209,7 +214,8 @@ class handler extends \core_xapi\handler {
         }
 
         $verb = iri::verb_short($statement->get_verb_id());
-        if ($verb === null || !array_key_exists($verb, iri::CLIENT_VERBS)) {
+        if ($verb === null || $verb === presence::VERB || !array_key_exists($verb, iri::CLIENT_VERBS)) {
+            // Presence is witnessed by a server (presence::record()), never the browser's say-so (DESIGN-shared-state §5).
             return false;
         }
         $object = iri::parse($statement->get_activity_id());
@@ -563,11 +569,18 @@ class handler extends \core_xapi\handler {
             $this->rooms[(int)$attempt->id] = attempt_manager::room_option($attempt);
         }
         $room = $this->rooms[(int)$attempt->id];
-        $key = $vrroomid . ':' . $version . ':' . $pressure . ($room ? ':' . (int)$attempt->id : '');
+        // With room meters, the live rooms the attempt was in (DESIGN-shared-state §5); the evaluator is then its own too.
+        $graph = null;
+        if (!isset($this->shared[(int)$attempt->id])) {
+            $graph = instance_manager::get_graph($vrroomid, $version);
+            $this->shared[(int)$attempt->id] = attempt_manager::shared_option($attempt, $graph);
+        }
+        $shared = $this->shared[(int)$attempt->id];
+        $key = $vrroomid . ':' . $version . ':' . $pressure . ($room || $shared ? ':' . (int)$attempt->id : '');
         if (!isset($this->evaluators[$key])) {
             $this->evaluators[$key] = new evaluator(
-                instance_manager::get_graph($vrroomid, $version),
-                mode::evaluator_options_for($vrroomid) + ['timepressure' => $pressure / 100.0] + $room
+                $graph ?? instance_manager::get_graph($vrroomid, $version),
+                mode::evaluator_options_for($vrroomid) + ['timepressure' => $pressure / 100.0] + $room + $shared
             );
         }
         return $this->evaluators[$key];
@@ -602,6 +615,7 @@ class handler extends \core_xapi\handler {
         $this->activities = [];
         $this->evaluators = [];
         $this->rooms = [];
+        $this->shared = [];
         $this->events = [];
         $this->access = [];
     }

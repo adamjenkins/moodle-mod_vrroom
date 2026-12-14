@@ -85,6 +85,7 @@ import {createDirector, startAtView, reducedMotion} from 'vrroomruntime_builtin/
 import {createPersonView} from 'vrroomruntime_builtin/personview';
 import {createMeterHud, createMeterLooks, meterLine, shownMeters} from 'vrroomruntime_builtin/meterview';
 import {createDaylight} from 'vrroomruntime_builtin/daylight';
+import {createSharedRoom} from 'vrroomruntime_builtin/sharedroom';
 import {prime as primeSound, setMuted, isMuted, followMedia, bindSoundButton, playChime, playDoor, playAnnouncement}
     from 'vrroomruntime_builtin/sound';
 import {createAnnouncer, spotOf, chimeFrom} from 'vrroomruntime_builtin/announcer';
@@ -2852,8 +2853,25 @@ const run = (p) => { // eslint-disable-line complexity
     });
     // What the avatars were told each visitor holds (peer id → keys), for the test hook.
     const heldtold = new Map();
+    // A live room's meters for the whole room (DESIGN-shared-state §3): the driver keeps them, everyone follows.
+    const sharedroom = createSharedRoom({
+        graph: session.graph,
+        serverNow: () => (Date.now() + (Number(session.clockoffset) || 0)) / 1000,
+        selfId: () => (p.live && p.live.isJoined() ? p.live.selfId() : ''),
+        isAuthority: () => worldsync.isAuthority(),
+        isShared: () => worldsync.isShared(),
+        share: (key, value) => worldsync.share(key, value),
+        ownPressure: () => {
+            const tp = session.evaluatoroptions ? session.evaluatoroptions.timepressure : undefined;
+            return Number.isFinite(tp) ? tp : 1;
+        },
+    });
+    session.setSharedRoom(sharedroom);
     const worldsync = createWorldSync({
         physics: physics,
+        sharedKeys: () => sharedroom.sharedKeys(),
+        onShared: (peerid, key, value) => sharedroom.onShared(peerid, key, value),
+        onSharedState: (state) => sharedroom.onSharedState(state),
         characters: characters,
         live: () => (p.live && p.live.isJoined() ? p.live : null),
         sceneid: () => sceneid(),
@@ -2866,6 +2884,8 @@ const run = (p) => { // eslint-disable-line complexity
             sharedday = second;
         },
         onLost: (key, holder) => carry.lost(key, holder ? peerName(holder) : ''),
+        // A piece someone else's rules used up: this browser drives, so it uses it up for everyone (DESIGN-shared-state §3).
+        onUseUp: (piece, seconds) => deliveries.useUpFor(piece, seconds),
         // What another visitor holds, for their avatar's arms (VR Avatar's half, when the layer has it).
         onHeld: (peerid, list) => {
             heldtold.set(peerid, list.map((h) => h.key));
@@ -2926,6 +2946,8 @@ const run = (p) => { // eslint-disable-line complexity
         },
         remove: (piece) => physics.remove(piece),
         restore: (piece) => physics.restore(piece),
+        // Used up by this browser's rules: in a live room, for everyone (the driver's state says so).
+        onUsed: (piece, seconds) => worldsync.useUp(piece, seconds),
         pieces: () => physics.keys().filter((key) => {
             const body = physics.get(key);
             return !!(body && body.carry);
@@ -2997,6 +3019,8 @@ const run = (p) => { // eslint-disable-line complexity
         if (slow !== wasslow) {
             worldsync.setSlow(slow);
         }
+        // In a shared live room, the room's meters are the room's (session evaluator, shared option).
+        session.setSharedPresence(worldsync.isShared());
         if (!physics.active()) {
             // A room without physical things still shares whom its characters face, and its driver (and readiness).
             worldsync.update();

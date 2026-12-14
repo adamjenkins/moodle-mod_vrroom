@@ -45,14 +45,16 @@ final class event_store {
     }
 
     /**
-     * Number of stored statements of an attempt.
+     * Number of stored statements of an attempt, without the server's presence rows (a live room writes one every 30 s:
+     * they must not use up the attempt's share of statements).
      *
      * @param int $attemptid
      * @return int
      */
     public static function count(int $attemptid): int {
         global $DB;
-        return $DB->count_records('vrroom_events', ['attemptid' => $attemptid]);
+        return $DB->count_records_select('vrroom_events', 'attemptid = :attemptid AND verb <> :present',
+            ['attemptid' => $attemptid, 'present' => \mod_vrroom\local\live\presence::VERB]);
     }
 
     /**
@@ -148,7 +150,8 @@ final class event_store {
         $timestart = $timestart === false ? null : (int)$timestart;
         $events = [];
         foreach (self::get_rows($attemptid) as $row) {
-            if (in_array($row->verb, self::DERIVED_VERBS, true)) {
+            // Derived verbs, and the server's presence rows (they are read by room_timeline, never replayed).
+            if (in_array($row->verb, self::DERIVED_VERBS, true) || $row->verb === \mod_vrroom\local\live\presence::VERB) {
                 continue;
             }
             $events[] = evaluator::event_from_record($row, $timestart);

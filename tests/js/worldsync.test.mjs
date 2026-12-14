@@ -404,6 +404,15 @@ test('M7: the shared state keys go both ways, with no prototype; lists split int
     assert.deepEqual(chunks([1, 2, 3, 4, 5], 2), [[1, 2], [3, 4], [5]]);
 });
 
+test("a piece the room used up is part of the room's shared state, so everyone in a live room sees it gone", () => {
+    // Read in the code on 2026-12-14 (DESIGN-shared-state §1): remove_object hid a piece only in the browser whose rules
+    // used it; the driver's shared state named plates and fills only, so the others still saw the log in the fire pit.
+    const keys = stateKeys({plates: {}, fills: {}, used: {'log#2': 1}}, 1);
+    assert.equal(keys['used:log#2'], true, 'the driver says the piece is used up');
+    const back = stateFromKeys(keys);
+    assert.deepEqual({...(back.used || {})}, {'log#2': 1}, 'and a follower reads it back');
+});
+
 test('a live room shares one day: the driver sends where its day counts from, through the codec; others take it', () => {
     const start = DAY_EPOCH + 30000000;
     assert.deepEqual(stateKeys({}, 2, start), {'room:v': 2, 'room:day': 30000000});

@@ -21,6 +21,8 @@ use core_external\external_function_parameters;
 use core_external\external_multiple_structure;
 use core_external\external_single_structure;
 use core_external\external_value;
+use mod_vrroom\local\attempt\attempt_manager;
+use mod_vrroom\local\live\presence;
 use vrroomruntime_builtin\local\live\access;
 use vrroomruntime_builtin\local\live\room_manager;
 
@@ -29,6 +31,10 @@ use vrroomruntime_builtin\local\live\room_manager;
  *
  * The heartbeat that also returns the others in the room is adapted from mod_gear's
  * sync_session service. An unknown, foreign or stale peer id only ever gets the answer 'gone'.
+ *
+ * Moodle is the signalling server, so it witnesses who is in the room: a poll by a learner's presence records it in the
+ * learner's own attempt (\mod_vrroom\local\live\presence, at most once every 30 s), for the attempt, group and room of
+ * the presence row the server wrote at live_join, never from the request (DESIGN-shared-state §5).
  *
  * @package    vrroomruntime_builtin
  * @copyright  2026 Boban Blagojevic
@@ -83,8 +89,35 @@ class live_poll extends external_api {
         }
 
         $result = room_manager::poll($peer, $cm, $context, $vrroom, (bool)$params['refreshice']);
+        if ($result['status'] === 'ok') {
+            self::witness($peer, (int)$vrroom->id, (int)$USER->id);
+        }
         $result['iceservers'] = live_join::export_ice($result['iceservers']);
         return $result;
+    }
+
+    /**
+     * Record the presence of a learner's own attempt in the room the peers row holds them in.
+     *
+     * @param \stdClass $peer The caller's own peers row (kind, attemptid, groupid, room), as the server wrote it.
+     * @param int $vrroomid The activity the row is in.
+     * @param int $userid The caller.
+     */
+    private static function witness(\stdClass $peer, int $vrroomid, int $userid): void {
+        global $DB;
+        if ((string)$peer->kind !== 'attempt' || (int)$peer->attemptid <= 0 || (int)$peer->userid !== $userid) {
+            return;
+        }
+        // The attempt by its id and its activity and its student: never another's, nor another activity's.
+        $attempt = $DB->get_record('vrroom_attempts', [
+            'id' => (int)$peer->attemptid,
+            'vrroomid' => $vrroomid,
+            'userid' => $userid,
+        ], 'id, vrroomid, userid, state, timestart');
+        if (!$attempt || $attempt->state !== attempt_manager::STATE_INPROGRESS) {
+            return;
+        }
+        presence::record($attempt, presence::room_key((int)$peer->groupid, (int)$peer->room), time(), 'mesh');
     }
 
     /**

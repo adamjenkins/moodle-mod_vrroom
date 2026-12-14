@@ -83,6 +83,12 @@ export const POUR_REACH = 1.5;
  * 0.21): with the defaults the third of three stacked 1 x 1 x 10 cm rods sank 2.4 mm into the one below; with these,
  * a lying rod, a standing rod and a stack of three rest within 0.5 mm of true and sleep (tests/js/physics.test.mjs).
  */
+/**
+ * @var {number} How long (ms) a thing this browser used up stays hidden although the authority's state does not name it
+ * yet (its use-up intent is on the way).
+ */
+export const USED_GRACE = 3000;
+
 export const TUNING = Object.freeze({lengthUnit: 0.1, iterations: 8, skin: 0.0005});
 /** @var {string} Colour of water. */
 const WATER = 0x3b82c4;
@@ -238,6 +244,8 @@ export const createPhysics = (THREE, options = {}) => {
     const people = new Map();
     // Plates pressed so far in this room (a plate's first press records 'interacted').
     const pressedonce = new Set();
+    // Things used up (remove()): key => when (ms), so a state that does not name one yet leaves a fresh one hidden.
+    const removed = new Map();
     // Where each physical thing stood when its room was first built (a reset puts it back there).
     const starts = new WeakMap();
     const tmpq = new THREE.Quaternion();
@@ -1223,12 +1231,15 @@ export const createPhysics = (THREE, options = {}) => {
         },
 
         /**
-         * The room's shared physical state: plates down, fills.
+         * The room's shared physical state: plates down, fills, things used up (remove()).
          *
-         * @returns {Object} {plates: {id: 1}, fills: {key: n}}
+         * @returns {Object} {plates: {id: 1}, fills: {key: n}, used: {key: 1}}
          */
         state() {
-            const out = {plates: Object.create(null), fills: Object.create(null)};
+            const out = {plates: Object.create(null), fills: Object.create(null), used: Object.create(null)};
+            removed.forEach((at, key) => {
+                out.used[key] = 1;
+            });
             plates.forEach((p, id) => {
                 if (p.down) {
                     out.plates[id] = 1;
@@ -1245,7 +1256,7 @@ export const createPhysics = (THREE, options = {}) => {
         /**
          * Take the authority's shared physical state.
          *
-         * @param {Object} s {plates, fills}
+         * @param {Object} s {plates, fills, used}
          */
         setState(s) {
             if (!s || typeof s !== 'object') {
@@ -1259,6 +1270,17 @@ export const createPhysics = (THREE, options = {}) => {
                     setFills(e.key, n);
                 }
             });
+            // Things the authority's room used up, and back (a state without used, from an older browser, changes none).
+            if (s.used && typeof s.used === 'object') {
+                bodies.forEach((e) => {
+                    const gone = !!own(s.used, e.key);
+                    if (gone && !removed.has(e.key)) {
+                        api.remove(e.key);
+                    } else if (!gone && removed.has(e.key) && Date.now() - removed.get(e.key) > USED_GRACE) {
+                        api.restore(e.key);
+                    }
+                });
+            }
         },
 
         /**
@@ -1305,6 +1327,7 @@ export const createPhysics = (THREE, options = {}) => {
             }
             e.holder = '';
             e.object.visible = false;
+            removed.set(key, Date.now());
             return true;
         },
 
@@ -1319,6 +1342,7 @@ export const createPhysics = (THREE, options = {}) => {
             if (!e || e.object.visible !== false) {
                 return false;
             }
+            removed.delete(key);
             sendHome(e);
             e.object.visible = true;
             return true;
@@ -1388,6 +1412,7 @@ export const createPhysics = (THREE, options = {}) => {
             d.object.position.copy(d.base);
         });
         bodies.clear();
+        removed.clear();
         byCollider.clear();
         plates.clear();
         doors.clear();

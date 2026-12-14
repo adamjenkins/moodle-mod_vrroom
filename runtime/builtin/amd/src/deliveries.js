@@ -77,7 +77,8 @@ export const usedUp = (effects, events, pieces, respawnOf, now) => {
  *
  * Options: record(verb, type, id, piece) → status (the session's record), zoneAt(piece) → the id of a zone the piece is
  * in, or null, remove(piece) and restore(piece) (physics.js), pieces() → every piece in the room, respawnOf(thing) →
- * seconds or null, now() → seconds into the attempt.
+ * seconds or null, now() → seconds into the attempt, onUsed(piece, seconds) (optional: a piece this browser's rules
+ * used up just now, back in that many seconds, 0 never; not called for a replay).
  *
  * @param {Object} o The options.
  * @returns {Object} {taken(piece), released(piece), step(), effects(list), replay(effects, events), isUsedUp(piece),
@@ -155,6 +156,10 @@ export const createDeliveries = (o) => {
                 if (pieces.includes(effect.target)) {
                     const every = o.respawnOf(thingOf(effect.target));
                     useUp(effect.target, typeof every === 'number' && every > 0 ? o.now() + every : Infinity);
+                    // In a live room the authority uses it up for everyone (worldsync useUp).
+                    if (typeof o.onUsed === 'function') {
+                        o.onUsed(effect.target, typeof every === 'number' && every > 0 ? every : 0);
+                    }
                 }
             });
         },
@@ -167,6 +172,19 @@ export const createDeliveries = (o) => {
          */
         replay(effects, events) {
             usedUp(effects, events, o.pieces(), o.respawnOf, o.now()).forEach((back, piece) => useUp(piece, back));
+        },
+
+        /**
+         * A piece someone else's rules used up, in a live room this browser drives: hidden here (so the room's state
+         * says so to everyone) and back after that many seconds (0: never).
+         *
+         * @param {string} piece
+         * @param {number} seconds
+         */
+        useUpFor(piece, seconds) {
+            if (o.pieces().includes(piece)) {
+                useUp(piece, seconds > 0 ? o.now() + seconds : Infinity);
+            }
         },
 
         /**

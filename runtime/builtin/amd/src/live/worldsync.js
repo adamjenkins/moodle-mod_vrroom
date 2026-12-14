@@ -232,12 +232,20 @@ export const DAY_EPOCH = 1767225600;
 export const DAY_CLAIM_MARGIN = 2;
 
 /**
- * The shared state of a room as world message keys: plates down, fills, a version that is always there (so an
+ * @var {RegExp} The keys of set intents that carry someone's part in the room's shared values (DESIGN-shared-state §3):
+ * madd/mset/mdec a room meter, tadd a room task, tp the sender's time pressure, ev an event of theirs the room's rules
+ * share.
+ */
+export const SHARED_INTENT = /^(madd|mset|mdec|tadd|tp|ev):/;
+
+/**
+ * The shared state of a room as world message keys: plates down, fills, pieces the room's rules used up (used:, so
+ * everyone in a live room sees a log put on the fire gone, not only the browser whose rules used it), a version that is always there (so an
  * empty state is still a state) and, in a room whose day cycles, the server second its day counts from (room:day, after
  * DAY_EPOCH), so everyone in a live room sees the same time of day, with how long that day has been held in the live
  * room (room:dayage, seconds: someone there longer keeps theirs, and the driver takes it).
  *
- * @param {Object} state physics state() {plates, fills}
+ * @param {Object} state physics state() {plates, fills, used}
  * @param {number} version
  * @param {number|null} [day] The server second the room's day counts from, or null.
  * @param {number|null} [age] Seconds the day has been held in the live room, or null.
@@ -257,6 +265,9 @@ export const stateKeys = (state, version, day = null, age = null) => {
     });
     Object.keys(state.fills || {}).forEach((key) => {
         out['fill:' + key] = state.fills[key];
+    });
+    Object.keys(state.used || {}).forEach((key) => {
+        out['used:' + key] = true;
     });
     return out;
 };
@@ -287,10 +298,10 @@ export const dayAgeFromKeys = (s) => {
  * The physics state from world message keys (maps without a prototype: a thing may be called "constructor").
  *
  * @param {Object} s
- * @returns {Object} {plates, fills}
+ * @returns {Object} {plates, fills, used}
  */
 export const stateFromKeys = (s) => {
-    const out = {plates: Object.create(null), fills: Object.create(null)};
+    const out = {plates: Object.create(null), fills: Object.create(null), used: Object.create(null)};
     Object.keys(s || {}).forEach((key) => {
         const colon = key.indexOf(':');
         const kind = key.slice(0, colon);
@@ -299,6 +310,8 @@ export const stateFromKeys = (s) => {
             out.plates[id] = 1;
         } else if (kind === 'fill' && Number.isInteger(s[key]) && s[key] > 0) {
             out.fills[id] = s[key];
+        } else if (kind === 'used' && s[key] === true) {
+            out.used[id] = 1;
         }
     });
     return out;
@@ -318,6 +331,9 @@ export const stateFromKeys = (s) => {
  * dayStart() → the server second this browser counts the room's day from, or null (no day cycle), sent when it drives;
  * onDayStart(second) (the room's day start, taken by everyone: the driver's, or an older one someone there held first,
  * which the driver takes from them);
+ * onUseUp(piece, seconds) (the authority: someone's rules used a piece up, 0 seconds for never: use it up here, so its
+ * state's used says so); sharedKeys() → the room's shared values as state keys (the authority sends them); onShared(peerid,
+ * key, value) (the authority: someone's part in them, SHARED_INTENT); onSharedState(s) (everyone: the authority's state);
  * loaded() → whether the room this browser is in has loaded (its models and, with physical things, its physics; absent:
  * always).
  *
@@ -571,11 +587,27 @@ export const createWorldSync = (o) => {
     };
 
     /**
+     * The room's shared state as message keys: the physical state, the day, and the room's shared values (room meters,
+     * room tasks: sharedKeys(), DESIGN-shared-state §3).
+     *
+     * @param {boolean} withage Whether the day's age goes with it.
+     * @returns {Object}
+     */
+    const roomState = (withage) => {
+        const out = stateKeys(o.physics ? o.physics.state() : {}, version, dayOut(), withage ? dayAge() : null);
+        const extra = typeof o.sharedKeys === 'function' ? o.sharedKeys() : null;
+        Object.keys(extra || {}).forEach((key) => {
+            out[key] = extra[key];
+        });
+        return out;
+    };
+
+    /**
      * Queue everything: the state, the holds, the characters, and every body; the message that completes it is marked
      * full (f), so a newcomer counts the room as had only once all of it has arrived.
      */
     const queueFull = () => {
-        const st = stateKeys(o.physics ? o.physics.state() : {}, version, dayOut(), dayAge());
+        const st = roomState(true);
         queueList('s', Object.entries(st));
         queueList('h', holdsOut());
         const c = charactersOut(true);
@@ -604,11 +636,11 @@ export const createWorldSync = (o) => {
             queueList('h', holds);
             lastholds = h;
         }
-        if (o.physics) {
+        if (o.physics || typeof o.sharedKeys === 'function') {
             // A change of the state, not the day's age (which grows every second), sends it; the age goes with it.
-            const s = JSON.stringify(stateKeys(o.physics.state(), version, dayOut()));
+            const s = JSON.stringify(roomState(false));
             if (s !== laststate) {
-                queueList('s', Object.entries(stateKeys(o.physics.state(), version, dayOut(), dayAge())));
+                queueList('s', Object.entries(roomState(true)));
                 laststate = s;
             }
         }
@@ -891,7 +923,25 @@ export const createWorldSync = (o) => {
     };
 
     /**
-     * A set or talk intent: someone's claim on the room's day (room:dayclaim), else a character's.
+     * A piece someone's rules used up (use:<piece>, the seconds until it comes back, 0 never): the authority uses it up
+     * for everyone (onUseUp), if it is a carryable thing of the room that is there and not held by someone else.
+     *
+     * @param {string} peerid
+     * @param {string} piece
+     * @param {*} seconds
+     */
+    const takeUseUp = (peerid, piece, seconds) => {
+        const body = o.physics ? o.physics.get(piece) : null;
+        if (!body || !body.carry || (body.holder && body.holder !== peerid) || typeof o.onUseUp !== 'function') {
+            return;
+        }
+        const back = Number.isInteger(seconds) && seconds > 0 ? Math.min(seconds, 86400) : 0;
+        o.onUseUp(piece, back);
+    };
+
+    /**
+     * A set or talk intent: someone's claim on the room's day (room:dayclaim), a piece used up (use:), a contribution
+     * to the room's shared values (onShared: madd:, mset:, mdec:, tadd:, tp:), else a character's.
      *
      * @param {string} peerid
      * @param {Array} intent
@@ -899,6 +949,10 @@ export const createWorldSync = (o) => {
     const applySetIntent = (peerid, intent) => {
         if (intent[1] === 'room:dayclaim') {
             takeDayClaim(intent[2]);
+        } else if (intent[1].startsWith('use:')) {
+            takeUseUp(peerid, intent[1].slice(4), intent[2]);
+        } else if (typeof o.onShared === 'function' && SHARED_INTENT.test(intent[1])) {
+            o.onShared(peerid, intent[1], intent[2]);
         } else {
             applyCharacterIntent(peerid, intent);
         }
@@ -1126,6 +1180,9 @@ export const createWorldSync = (o) => {
         if (s) {
             stateseen = true;
             takeDay(s);
+            if (typeof o.onSharedState === 'function') {
+                o.onSharedState(s);
+            }
         }
         if (o.physics && isloaded) {
             if (m.b) {
@@ -1284,6 +1341,43 @@ export const createWorldSync = (o) => {
                 return;
             }
             applyAuthority(m);
+        },
+
+        /**
+         * This browser's rules used a piece up (remove_object): it is hidden here already; the authority hides it for
+         * everyone (its physics state's used), and brings it back after its respawn.
+         *
+         * @param {string} piece
+         * @param {number} seconds Until it comes back (0 or less: never).
+         */
+        useUp(piece, seconds) {
+            if (!sharing() || isAuthority()) {
+                return;
+            }
+            const back = Number.isFinite(seconds) && seconds > 0 ? Math.min(Math.ceil(seconds), 86400) : 0;
+            send({i: [['set', 'use:' + piece, back]]});
+        },
+
+        /**
+         * This browser's part in the room's shared values (a set intent: madd:, mset:, mdec:, tadd:, tp:, ev:). The
+         * authority takes its own at once (onShared with its own peer id); others send it to the authority.
+         *
+         * @param {string} key
+         * @param {boolean|number|string} value
+         * @returns {boolean} whether it went (or was taken here)
+         */
+        share(key, value) {
+            if (!SHARED_INTENT.test(key)) {
+                return false;
+            }
+            if (!sharing() || isAuthority()) {
+                if (typeof o.onShared === 'function') {
+                    o.onShared(live() ? live().selfId() : '', key, value);
+                }
+                return true;
+            }
+            send({i: [['set', key, value]]});
+            return true;
         },
 
         /**

@@ -22,6 +22,7 @@ use mod_vrroom\event\attempt_started;
 use mod_vrroom\local\grading\grader;
 use mod_vrroom\local\graph\evaluation_result;
 use mod_vrroom\local\graph\evaluator;
+use mod_vrroom\local\graph\room_timeline;
 use mod_vrroom\local\instance_manager;
 use mod_vrroom\local\launch\config_builder;
 use mod_vrroom\local\questions\mode;
@@ -415,22 +416,47 @@ final class attempt_manager {
      */
     public static function evaluate(\stdClass $attempt): evaluation_result {
         $graph = instance_manager::get_graph((int)$attempt->vrroomid, (int)$attempt->graphversion);
-        return (new evaluator($graph, self::evaluator_options($attempt)))->evaluate(event_store::get_events((int)$attempt->id));
+        return (new evaluator($graph, self::evaluator_options($attempt, $graph)))
+            ->evaluate(event_store::get_events((int)$attempt->id));
     }
 
     /**
      * The evaluator's options for an attempt: the activity's question mode, and for its meters the time pressure and the
      * time the attempt is evaluated up to (its finish, else now); and its rooms' clock, dialogue starts and house rules'
-     * from (room_option()).
+     * from (room_option()); and with room meters, the live rooms it was in (shared_option()).
      *
      * @param \stdClass $attempt vrroom_attempts row
+     * @param array|null $graph the attempt's graph when the caller has it; null: read here when needed
      * @return array
      */
-    public static function evaluator_options(\stdClass $attempt): array {
+    public static function evaluator_options(\stdClass $attempt, ?array $graph = null): array {
         global $DB;
         $vrroom = $DB->get_record('vrroom', ['id' => $attempt->vrroomid], 'id, timepressure') ?: (object)[];
         return mode::evaluator_options_for((int)$attempt->vrroomid) + mechanics::evaluator_options($vrroom, $attempt)
-            + self::room_option($attempt);
+            + self::room_option($attempt) + self::shared_option($attempt, $graph);
+    }
+
+    /**
+     * The evaluator's shared option for an attempt (DESIGN-shared-state §5): ['shared' => room_timeline::shared_option()]
+     * when its graph has a room meter or a room task, else [] (every meter the student's own, evaluated as before).
+     *
+     * @param \stdClass $attempt vrroom_attempts row (id, vrroomid, userid, graphversion, timestart)
+     * @param array|null $graph the attempt's graph when the caller has it; null: read here
+     * @return array
+     */
+    public static function shared_option(\stdClass $attempt, ?array $graph = null): array {
+        if (empty($attempt->id)) {
+            return [];
+        }
+        if ($graph === null) {
+            try {
+                $graph = instance_manager::get_graph((int)$attempt->vrroomid, (int)$attempt->graphversion);
+            } catch (\moodle_exception $e) {
+                return [];
+            }
+        }
+        $shared = room_timeline::shared_option($attempt, $graph);
+        return $shared === null ? [] : ['shared' => $shared];
     }
 
     /**
@@ -472,7 +498,7 @@ final class attempt_manager {
     public static function get_state(\stdClass $attempt): array {
         $events = event_store::get_events((int)$attempt->id);
         $graph = instance_manager::get_graph((int)$attempt->vrroomid, (int)$attempt->graphversion);
-        $result = (new evaluator($graph, self::evaluator_options($attempt)))->evaluate($events);
+        $result = (new evaluator($graph, self::evaluator_options($attempt, $graph)))->evaluate($events);
         // A meter ran out (by the server's clock) while the student sent nothing: the attempt ends now as failed, as the
         // next statement would end it. The runtime asks for the state when its own meter runs out.
         if ($attempt->state === self::STATE_INPROGRESS && $result->failed !== null && !self::$finishing) {

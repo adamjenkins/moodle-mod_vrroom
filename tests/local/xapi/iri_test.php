@@ -145,7 +145,7 @@ final class iri_test extends \advanced_testcase {
      * @return void
      */
     public function test_verbs(): void {
-        $this->assertCount(14, iri::VERBS);
+        $this->assertCount(15, iri::VERBS);
         // A carryable piece: taken on its object, put down on a zone.
         $this->assertSame(['object'], iri::CLIENT_VERBS['took']);
         $this->assertSame(['zone'], iri::CLIENT_VERBS['carried']);

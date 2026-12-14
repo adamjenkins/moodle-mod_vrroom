@@ -134,10 +134,11 @@ class report_attempt implements renderable, templatable {
             return [];
         }
         $options = mode::evaluator_options_for((int)$this->attempt->vrroomid);
-        // A room with a clock, dialogue starts by condition or a house rule's from is replayed as it is graded (the
-        // student's time pressure, up to the finish, their completed activities); any other room as before.
-        if (attempt_manager::room_option($this->attempt)) {
-            $options = attempt_manager::evaluator_options($this->attempt);
+        // A room with a clock, dialogue starts by condition or a house rule's from, or with room meters in a live room, is
+        // replayed as it is graded (the student's time pressure, up to the finish, their completed activities, the live
+        // rooms they were in); any other room as before.
+        if (attempt_manager::room_option($this->attempt) || attempt_manager::shared_option($this->attempt, $graph)) {
+            $options = attempt_manager::evaluator_options($this->attempt, $graph);
         }
         $result = (new evaluator($graph, $options))->evaluate(event_store::get_events((int)$this->attempt->id));
 

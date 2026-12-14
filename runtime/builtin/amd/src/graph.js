@@ -70,7 +70,11 @@ const TIME_NAME_PATTERN = /^[a-z][a-z0-9_]{0,23}$/;
 const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add', 'meter_set',
     'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound', 'end_attempt'];
 const METER_SHOWN = ['none', 'bar', 'number'];
-const METER_SCOPES = ['personal', 'shared'];
+const METER_SCOPES = ['personal', 'room', 'shared'];
+/** Whose a collect or meter_reached task is in a live room (graph_validator OBJECTIVE_SCOPES). */
+const OBJECTIVE_SCOPES = ['personal', 'room'];
+/** Who earns a room task (graph_validator OBJECTIVE_CREDITS). */
+const OBJECTIVE_CREDITS = ['contributed', 'present'];
 
 /** @var {number} Most meters in a graph. */
 export const MAX_METERS = 8;
@@ -279,6 +283,8 @@ const normaliseObjective = (raw) => {
         passFraction: isNum(raw.pass_fraction) ? raw.pass_fraction : null,
         meter: str(raw.meter),
         threshold: str(raw.threshold),
+        scope: raw.scope === 'room' || raw.scope === 'shared' ? 'room' : 'personal',
+        credit: raw.credit === 'present' ? 'present' : 'contributed',
         into: str(raw.into),
         minInterval: interval(raw.min_interval),
     };
@@ -352,10 +358,42 @@ const compile = (graph) => {
         meters.set(str(raw.id), {min, max, start: Math.max(min, Math.min(max, num(raw.start, min))),
             decay: Math.max(0, num(raw.decay, 0)),
             maxRate: num(raw.max_rate, 0) > 0 ? num(raw.max_rate, 0) : null,
+            room: raw.scope === 'room' || raw.scope === 'shared',
             thresholds: asList(raw.thresholds).filter((t) => isObject(t) && t.id !== undefined && t.id !== null)
                 .map((t) => ({id: str(t.id), at: num(t.at, 0), up: t.direction === 'up'}))});
     });
     return {objectives, index, rules, hidden, meters};
+};
+
+/**
+ * The browser's form of the evaluator's shared option (DESIGN-shared-state §5, "Stage 1 log"): the room meters, this
+ * visitor's time in the live room ([[from, to]], seconds into the attempt) and the driver's checkpoints of each room meter
+ * as a track ([[t, value, decay a second]], sorted). The server's form (others, sessions: its rebuild from everyone's
+ * events, room_timeline.php) is not read here: the browser has no other students' events, and what it shows is only shown.
+ * Null when there is nothing to share (no room meter of the graph named): the run is then exactly as without it.
+ *
+ * @param {*} raw options.shared
+ * @param {Map} meters the compiled meters
+ * @returns {Object|null} {ids: Set, present: number[][], track: Map}
+ */
+const normaliseShared = (raw, meters) => {
+    if (!isObject(raw)) {
+        return null;
+    }
+    const ids = new Set(asList(raw.meters).map(str).filter((id) => meters.has(id) && meters.get(id).room));
+    if (!ids.size) {
+        return null;
+    }
+    const present = asList(raw.present).filter((p) => Array.isArray(p) && isNum(p[0]))
+        .map((p) => [Math.max(0, p[0]), isNum(p[1]) ? p[1] : Infinity]).filter((p) => p[1] > p[0])
+        .sort((a, b) => a[0] - b[0]);
+    const track = new Map();
+    const raws = isObject(raw.track) ? raw.track : {};
+    ids.forEach((id) => {
+        track.set(id, asList(raws[id]).filter((p) => Array.isArray(p) && isNum(p[0]) && isNum(p[1]))
+            .map((p) => [p[0], p[1], isNum(p[2]) ? Math.max(0, p[2]) : 0]).sort((a, b) => a[0] - b[0]));
+    });
+    return {ids, present, track};
 };
 
 /**
@@ -379,6 +417,14 @@ class Run {
         this.meters = compiled.meters;
         this.clock = 0;
         this.failed = null;
+        // A live room's meters for the whole room (normaliseShared), or null: then nothing below changes the run.
+        this.shared = normaliseShared(options ? options.shared : null, this.meters);
+        this.wasPresent = false;
+        this.causeEvent = false;
+        this.actionCount = new Map();
+        this.sharedActions = [];
+        this.contributed = new Set();
+        this.pending = new Set();
         this.resetMeters();
         // Deliveries: piece => index of the event that last took it; "scope|piece|zone" => {i, t} last counted.
         this.tookAt = new Map();
@@ -517,7 +563,9 @@ class Run {
             this.queue.push({on: 'all_required_completed'});
         }
 
+        this.causeEvent = true;
         this.processQueue(i);
+        this.causeEvent = false;
         if (delivery && this.deliveryRefused && !this.deliveryCounted) {
             this.eventStatus[this.eventStatus.length - 1] = STATUS.REFUSED;
         }
@@ -900,21 +948,10 @@ class Run {
                 this.effects.push({event: i, rule: ruleId, 'do': what, target: slotString(action.slot)});
                 break;
             case 'meter_add':
-            case 'meter_set': {
-                const id = str(action.meter);
-                if (this.meterState.has(id)) {
-                    this.changeMeter(id, what === 'meter_add' ? this.meterState.get(id).value + num(action.amount, 0)
-                        : num(action.value, 0));
-                }
+            case 'meter_set':
+            case 'meter_decay':
+                this.meterAction(i, what, action);
                 break;
-            }
-            case 'meter_decay': {
-                const id = str(action.meter);
-                if (this.meterState.has(id)) {
-                    this.meterState.get(id).rate = Math.max(0, num(action.rate, 0));
-                }
-                break;
-            }
             case 'fail_attempt':
                 this.failed = str(action.reason);
                 break;
@@ -923,6 +960,27 @@ class Run {
                 break;
             default:
                 this.presentationEffect(i, ruleId, what, action);
+        }
+    }
+
+    /**
+     * A meter action: the room's while this visitor is in a live room whose meter it is (roomAction), else this
+     * attempt's own meter.
+     *
+     * @param {number} i event index
+     * @param {string} what meter_add, meter_set or meter_decay
+     * @param {Object} action the action
+     */
+    meterAction(i, what, action) {
+        const id = str(action.meter);
+        if (!this.meterState.has(id) || this.roomAction(i, what, action)) {
+            return;
+        }
+        if (what === 'meter_decay') {
+            this.meterState.get(id).rate = Math.max(0, num(action.rate, 0));
+        } else {
+            this.changeMeter(id, what === 'meter_add' ? this.meterState.get(id).value + num(action.amount, 0)
+                : num(action.value, 0));
         }
     }
 
@@ -984,12 +1042,27 @@ class Run {
      * @param {number} i Index of the event about to be processed (the number of events, after them).
      */
     advance(to, i) {
+        if (this.shared) {
+            this.advanceShared(to, i);
+            return;
+        }
+        this.advanceCore(to, i);
+    }
+
+    /**
+     * advance() without a live room's meters (the whole of it then), or one stretch with no change of presence or of
+     * the room's track.
+     *
+     * @param {number} to Seconds into the attempt.
+     * @param {number} i Index of the event about to be processed.
+     */
+    advanceCore(to, i) {
         // A time due at the very moment reached still fires (several may share it).
         while (!this.stopped() && (to > this.clock || this.nextTime(to) !== null)) {
             let next = this.nextTime(to);
             this.meters.forEach((meter, id) => {
                 const state = this.meterState.get(id);
-                const rate = state.rate * this.timePressure;
+                const rate = this.rateOf(id, state);
                 if (rate <= 0) {
                     return;
                 }
@@ -1040,7 +1113,7 @@ class Run {
     decayMeters(seconds) {
         this.meters.forEach((meter, id) => {
             const state = this.meterState.get(id);
-            const rate = state.rate * this.timePressure;
+            const rate = this.rateOf(id, state);
             if (rate > 0 && seconds > 0) {
                 state.value = round7(Math.max(meter.min, state.value - rate * seconds));
             }
@@ -1086,6 +1159,205 @@ class Run {
         this.objectives.forEach((objective, pos) => {
             if (objective.type === 'meter_reached' && objective.meter === meter && objective.threshold === threshold
                     && this.status[pos] === OBJECTIVE.AVAILABLE) {
+                if (objective.scope === 'room' && objective.credit !== 'present' && this.roomMode(meter)
+                        && !this.contributed.has(meter)) {
+                    // The room reached it: this visitor earns it at their first part in it while still past it.
+                    this.pending.add(pos);
+                    return;
+                }
+                this.complete(pos, objective.points);
+                done = true;
+            }
+        });
+        if (done) {
+            this.unlockPass(true);
+            if (!this.allReqFired && this.allRequiredCompleted()) {
+                this.allReqFired = true;
+                this.queue.push({on: 'all_required_completed'});
+            }
+        }
+    }
+
+    /**
+     * The decay a second of a meter now: in a live room while present, the room's (its track, time pressure already
+     * the room's), else its own rate times this student's time pressure.
+     *
+     * @param {string} id
+     * @param {Object} state
+     * @returns {number}
+     */
+    rateOf(id, state) {
+        if (this.shared && this.roomMode(id)) {
+            const point = this.trackPoint(id, this.clock);
+            return point ? point[2] : 0;
+        }
+        return state.rate * this.timePressure;
+    }
+
+    /**
+     * Whether this visitor is in the live room at a moment.
+     *
+     * @param {number} t
+     * @returns {boolean}
+     */
+    isPresent(t) {
+        return this.shared.present.some(([from, to]) => from <= t && t < to);
+    }
+
+    /**
+     * The last point of a room meter's track at or before a moment, or null.
+     *
+     * @param {string} id
+     * @param {number} t
+     * @returns {number[]|null}
+     */
+    trackPoint(id, t) {
+        const list = this.shared.track.get(id) || [];
+        let found = null;
+        for (const point of list) {
+            if (point[0] > t + 1e-9) {
+                break;
+            }
+            found = point;
+        }
+        return found;
+    }
+
+    /**
+     * The room's value of a room meter at a moment, from its track, or null before its first point.
+     *
+     * @param {string} id
+     * @param {number} t
+     * @returns {number|null}
+     */
+    roomAt(id, t) {
+        const point = this.trackPoint(id, t);
+        if (!point) {
+            return null;
+        }
+        const meter = this.meters.get(id);
+        return round7(Math.max(meter.min, Math.min(meter.max, point[1] - point[2] * Math.max(0, t - point[0]))));
+    }
+
+    /**
+     * Whether a meter is the room's for this visitor now: a room meter, present, with a track.
+     *
+     * @param {string} id
+     * @returns {boolean}
+     */
+    roomMode(id) {
+        return !!this.shared && this.shared.ids.has(id) && this.isPresent(this.clock) && this.trackPoint(id, this.clock) !== null;
+    }
+
+    /**
+     * advance() in a live room: in stretches between the changes of presence and the room's checkpoints, at each of
+     * which the room meters take the room's value (thresholds passed by the jump fire, in its direction).
+     *
+     * @param {number} to Seconds into the attempt.
+     * @param {number} i Index of the event about to be processed.
+     */
+    advanceShared(to, i) {
+        this.syncRoom(i);
+        while (!this.stopped()) {
+            let next = null;
+            const consider = (t) => {
+                if (t > this.clock + 1e-9 && t <= to && (next === null || t < next)) {
+                    next = t;
+                }
+            };
+            this.shared.present.forEach(([from, until]) => {
+                consider(from);
+                consider(until);
+            });
+            this.shared.track.forEach((list) => list.forEach((point) => consider(point[0])));
+            this.advanceCore(next === null ? to : next, i);
+            if (next === null || this.stopped()) {
+                return;
+            }
+            this.syncRoom(i);
+        }
+    }
+
+    /**
+     * Take the room's values now: on coming into the live room and at each checkpoint. On leaving, the own value carries
+     * on from the room's (it is already there), and a task waiting for this visitor's part is no longer waiting.
+     *
+     * @param {number} i Index of the event about to be processed.
+     */
+    syncRoom(i) {
+        const present = this.isPresent(this.clock);
+        if (!present && this.wasPresent) {
+            this.pending.clear();
+        }
+        this.wasPresent = present;
+        if (!present) {
+            return;
+        }
+        this.queue = [];
+        this.shared.ids.forEach((id) => {
+            const value = this.roomAt(id, this.clock);
+            const state = this.meterState.get(id);
+            if (value === null || Math.abs(value - state.value) < 1e-7) {
+                return;
+            }
+            const meter = this.meters.get(id);
+            const old = state.value;
+            state.value = value;
+            const passed = meter.thresholds.filter((t) => (t.up ? old < t.at && value >= t.at : old > t.at && value <= t.at));
+            passed.sort((a, b) => (value >= old ? a.at - b.at : b.at - a.at));
+            passed.forEach((threshold) => this.crossed(id, threshold.id));
+        });
+        if (this.queue.length) {
+            this.processQueue(i);
+        }
+    }
+
+    /**
+     * A meter action on a room meter while this visitor is in the live room: the room's value is the driver's (the
+     * track), so it is not changed here but listed (result shared.actions) for the browser to send to the driver; a rise
+     * or a set by this visitor's own event is their part (credit). False when the meter is not the room's now.
+     *
+     * @param {number} i event index (the number of events, for the clock)
+     * @param {string} what meter_add, meter_set or meter_decay
+     * @param {Object} action the action
+     * @returns {boolean} whether it was taken as the room's
+     */
+    roomAction(i, what, action) {
+        const id = str(action.meter);
+        if (!this.shared || !this.roomMode(id)) {
+            return false;
+        }
+        const n = (this.actionCount.get(i) || 0) + 1;
+        this.actionCount.set(i, n);
+        const entry = {i: this.causeEvent ? i : -1, n: this.causeEvent ? n : this.sharedActions.length,
+            cause: this.causeEvent ? 'event' : 'clock', 'do': what, meter: id, t: this.clock};
+        const key = {'meter_add': 'amount', 'meter_set': 'value', 'meter_decay': 'rate'}[what];
+        entry[key] = num(action[key], 0);
+        this.sharedActions.push(entry);
+        if (this.causeEvent && ((what === 'meter_add' && entry.amount > 0) || what === 'meter_set')) {
+            this.contributed.add(id);
+            this.completePending(id);
+        }
+        return true;
+    }
+
+    /**
+     * Tasks the room reached before this visitor's first part in them: earned now if the meter is still past it.
+     *
+     * @param {string} id The meter.
+     */
+    completePending(id) {
+        let done = false;
+        Array.from(this.pending).forEach((pos) => {
+            const objective = this.objectives[pos];
+            if (objective.meter !== id) {
+                return;
+            }
+            this.pending.delete(pos);
+            const threshold = this.meters.get(id).thresholds.find((t) => t.id === objective.threshold);
+            const value = this.meterState.get(id).value;
+            if (threshold && this.status[pos] === OBJECTIVE.AVAILABLE
+                    && (threshold.up ? value >= threshold.at : value <= threshold.at)) {
                 this.complete(pos, objective.points);
                 done = true;
             }
@@ -1149,7 +1421,27 @@ class Run {
             meters: Object.fromEntries(Array.from(this.meterState, ([id, state]) => [id, round7(state.value)])),
             failed: this.failed,
             ended: this.ended,
+            ...(this.shared ? {shared: this.sharedResult()} : {}),
         };
+    }
+
+    /**
+     * The result's shared part: the room meters this visitor has played a part in, the room's values now (while in the
+     * live room), and this visitor's actions on them (for the driver).
+     *
+     * @returns {Object}
+     */
+    sharedResult() {
+        const room = {};
+        if (this.isPresent(this.clock)) {
+            this.shared.ids.forEach((id) => {
+                const value = this.roomAt(id, this.clock);
+                if (value !== null) {
+                    room[id] = value;
+                }
+            });
+        }
+        return {contributed: Array.from(this.contributed).sort(), room, actions: this.sharedActions.map((a) => ({...a}))};
     }
 }
 
@@ -1881,7 +2173,7 @@ const validatePassFraction = (objective, where, errors) => {
  * @param {Map} meters meter id => Set of threshold ids
  * @param {string[]} errors collected errors
  */
-const validateObjectiveTarget = (objective, where, slots, meters, errors) => {
+const validateObjectiveTarget = (objective, where, slots, meters, errors, roomMeters = new Set()) => {
     switch (objective.type) {
         case 'visit_zone':
             if (!isId(objective.zone)) {
@@ -1917,7 +2209,20 @@ const validateObjectiveTarget = (objective, where, slots, meters, errors) => {
             break;
         case 'meter_reached':
             validateMeterRef(objective, where, meters, true, errors);
+            if (objective.scope === 'room' && isId(objective.meter) && meters.has(objective.meter)
+                    && !roomMeters.has(objective.meter)) {
+                errors.push(`${where}.meter must be a meter whose scope is room when the task's scope is room`);
+            }
             break;
+    }
+    // Scope and credit (DESIGN-shared-state §3) are read on collect and meter_reached only (ignored elsewhere).
+    if (objective.type === 'collect' || objective.type === 'meter_reached') {
+        if (has(objective, 'scope') && !OBJECTIVE_SCOPES.includes(objective.scope)) {
+            errors.push(`${where}.scope is unknown`);
+        }
+        if (has(objective, 'credit') && !OBJECTIVE_CREDITS.includes(objective.credit)) {
+            errors.push(`${where}.credit is unknown`);
+        }
     }
 };
 
@@ -1974,6 +2279,9 @@ export const validate = (graph) => {
 
     // Meters: meter id => Set of threshold ids.
     const meters = has(graph, 'meters') ? validateMeters(graph.meters, errors) : new Map();
+    // Room-scoped meters (scope room or its synonym shared), for a room task's meter (graph_validator room_meters()).
+    const roomMeters = new Set((Array.isArray(graph.meters) ? graph.meters : [])
+        .filter((m) => isObject(m) && isId(m.id) && (m.scope === 'room' || m.scope === 'shared')).map((m) => m.id));
 
     // Pass 1: objective ids, types and fields.
     const types = new Map();
@@ -1990,7 +2298,7 @@ export const validate = (graph) => {
             validateHints(objective.hints, objective.type, where, hintIds, errors);
         }
         validatePassFraction(objective, where, errors);
-        validateObjectiveTarget(objective, where, slots, meters, errors);
+        validateObjectiveTarget(objective, where, slots, meters, errors, roomMeters);
     });
 
     // Pass 2: objective references.

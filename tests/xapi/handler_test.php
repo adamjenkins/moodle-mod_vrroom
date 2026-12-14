@@ -53,7 +53,7 @@ final class handler_test extends \advanced_testcase {
         $this->resetAfterTest();
         $this->setAdminUser();
         $generator = $this->getDataGenerator();
-        $course = $generator->create_course();
+        $course = $generator->create_course(['summary' => '']);
         $module = $generator->create_module('vrroom', $record + [
             'course' => $course->id,
             'stations' => [
@@ -193,6 +193,28 @@ final class handler_test extends \advanced_testcase {
         $this->assertEquals(0, reset($completed)->clientasserted);
         $state = attempt_manager::get_state(attempt_manager::get_attempt((int)$attempt->id));
         $this->assertEqualsWithDelta(0.5, $state['score'], 1e-6);
+    }
+
+    /**
+     * Presence is witnessed by a server, never the browser's say-so (DESIGN-shared-state §5): a browser-sent present
+     * statement is refused, on the activity (as a witness writes it) or on a zone, and nothing is stored.
+     *
+     * @return void
+     */
+    public function test_browser_sent_present_is_refused(): void {
+        global $DB;
+        $fx = $this->setup_activity();
+        [$attempt] = attempt_manager::start_or_resume($fx->cm, $fx->vrroom, (int)$fx->student->id);
+        $this->setUser($fx->student);
+
+        $result = handler::create('mod_vrroom')->process_statements([
+            $this->statement($fx->student, 'present', iri::activity((int)$fx->cm->id), (int)$attempt->id),
+            $this->statement($fx->student, 'present', $this->zone_iri($fx, 'Vase'), (int)$attempt->id),
+            $this->statement($fx->student, 'entered', $this->zone_iri($fx, 'Vase'), (int)$attempt->id),
+        ]);
+
+        $this->assertSame([0 => false, 1 => false, 2 => true], $result);
+        $this->assertSame(0, $DB->count_records('vrroom_events', ['attemptid' => $attempt->id, 'verb' => 'present']));
     }
 
     /**

@@ -117,6 +117,36 @@ final class live_services_test extends \advanced_testcase {
     }
 
     /**
+     * A poll witnesses presence (DESIGN-shared-state §5): it records a server-asserted present row in the poller's own
+     * attempt, for the room the server holds them in, at most once in 30 seconds; the other learner gets none until
+     * they poll themselves.
+     */
+    public function test_poll_records_presence_for_own_attempt(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [$cmid, $course, $vrroom] = $this->create_activity();
+        [$a, $attempta] = $this->learner($course, $vrroom);
+        [$b, $attemptb] = $this->learner($course, $vrroom);
+        $this->setUser($a);
+        $joina = $this->join($cmid, (int)$attempta->id);
+        $this->setUser($b);
+        $this->join($cmid, (int)$attemptb->id);
+
+        $this->setUser($a);
+        $this->assertSame('ok', live_poll::execute($joina['peerid'])['status']);
+        $this->assertSame('ok', live_poll::execute($joina['peerid'])['status']);
+
+        $rows = array_values($DB->get_records('vrroom_events', ['verb' => 'present']));
+        $this->assertCount(1, $rows);
+        $this->assertEquals($attempta->id, $rows[0]->attemptid);
+        $this->assertSame('activity', $rows[0]->objecttype);
+        $this->assertSame('g0r1', $rows[0]->objectid);
+        $this->assertEquals(0, $rows[0]->clientasserted);
+        $this->assertSame(['source' => 'mesh'], json_decode($rows[0]->resultjson, true));
+        $this->assertSame(0, $DB->count_records('vrroom_events', ['attemptid' => $attemptb->id, 'verb' => 'present']));
+    }
+
+    /**
      * Someone not enrolled in the course cannot join.
      */
     public function test_not_enrolled(): void {
@@ -493,7 +523,7 @@ final class live_services_test extends \advanced_testcase {
         int $groupmode = NOGROUPS
     ): array {
         global $DB;
-        $course = $this->getDataGenerator()->create_course();
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
         $record = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id]);
         $DB->update_record('vrroom', (object)['id' => $record->id, 'livemode' => $livemode, 'livemaxusers' => $maxusers,
             'liverooms' => $liverooms]);

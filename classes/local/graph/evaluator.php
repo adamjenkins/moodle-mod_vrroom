@@ -190,6 +190,53 @@ final class evaluator {
     private array $used = [];
 
     /**
+     * @var array|null Option (shared, DESIGN-shared-state §5 "The rules engine's contract"), normalised: meters (ids of
+     *     the graph's room meters), objectives, present [[from, to]], sessions [['from', 'to', 'starts']], others (events
+     *     with by, sorted by t), pressure [[from, p]] and breaks (every second something changes, sorted); null when the
+     *     option is absent, empty or names no meter of the graph: today's behaviour exactly.
+     */
+    private ?array $shared = null;
+
+    /** @var array Option (shared): room meter id => true. */
+    private array $roomids = [];
+
+    /** @var array Run state (shared): room meter id => ['value', 'rate', 'bucket', 'filled'] while a session is open. */
+    private array $roomstate = [];
+
+    /** @var int|null Run state (shared): the open session (index into sessions), or null. */
+    private ?int $session = null;
+
+    /** @var bool Run state (shared): whether the attempt is present in an open session (room meters read the room). */
+    private bool $active = false;
+
+    /** @var float Run state (shared): the room's time pressure now. */
+    private float $roompressure = 1.0;
+
+    /** @var array Run state (shared): room meter id => true once the attempt contributed to it while present. */
+    private array $contributed = [];
+
+    /** @var array Run state (shared): objective position => true for a room meter_reached crossed before a contribution. */
+    private array $pending = [];
+
+    /** @var bool Run state (shared): whether the actions running are the attempt's own event's (for credit). */
+    private bool $owncontext = false;
+
+    /** @var int Run state (shared): the next of the others' events to process. */
+    private int $otherpos = 0;
+
+    /** @var int Run state (shared): sequence number of the others' events processed so far. */
+    private int $otherseq = 0;
+
+    /** @var array Run state (shared): by => [piece => sequence number of the event that last took it]. */
+    private array $othertook = [];
+
+    /** @var array Run state (shared): "by|rule|piece|zone" => ['i' => sequence number, 't' => ?float] of the last delivery. */
+    private array $otherdelivered = [];
+
+    /** @var array Run state (shared): "by|rule position" => true once that rule fired for that other attempt. */
+    private array $otherfired = [];
+
+    /**
      * Constructor.
      *
      * @param array $graph decoded, validated vrroom-graph/1 (assoc arrays). Pure: no DB, no globals.
@@ -198,7 +245,9 @@ final class evaluator {
      *     (float 0..1: how fast meters decay; default 1) and 'now' (seconds into the attempt to evaluate up to). And
      *     'room' (room_options() of the activity's scenes, with 'activities' => the course module ids the student has
      *     completed): the room clock for time_reached and time conditions, dialogue starts by condition (an ending
-     *     no start that held could reach is refused) and house rules' from; none (or []) = none of them.
+     *     no start that held could reach is refused) and house rules' from; none (or []) = none of them. And 'shared'
+     *     (room_timeline::shared_option(): room meters in a live room, DESIGN-shared-state §5); none (or [], or one
+     *     naming no meter of the graph) = every meter is the student's own, as before.
      */
     public function __construct(array $graph, array $options = []) {
         $pressure = $options['timepressure'] ?? 1;
@@ -261,6 +310,10 @@ final class evaluator {
         foreach (self::as_list($graph['hidden'] ?? []) as $id) {
             $this->initialhidden[] = self::str($id);
         }
+        $this->shared = self::normalise_shared($options['shared'] ?? null, $this->meters);
+        foreach ($this->shared['meters'] ?? [] as $id) {
+            $this->roomids[$id] = true;
+        }
     }
 
     /**
@@ -271,6 +324,13 @@ final class evaluator {
      */
     public function evaluate(array $events): evaluation_result {
         $this->initialise();
+        if ($this->shared !== null) {
+            $i = $this->replay_shared($events, $this->now);
+            if ($this->now !== null) {
+                $this->advance($this->now, $i);
+            }
+            return $this->build_result();
+        }
         $i = 0;
         foreach ($events as $event) {
             $this->process($i, self::normalise_event((array) $event));
@@ -291,6 +351,11 @@ final class evaluator {
      */
     public function classify(array $events, array $candidate): string {
         $this->initialise();
+        if ($this->shared !== null) {
+            $events[] = $candidate;
+            $this->replay_shared(array_values($events), null);
+            return $this->eventstatus[count($this->eventstatus) - 1];
+        }
         $i = 0;
         foreach ($events as $event) {
             $this->process($i, self::normalise_event((array) $event));
@@ -515,6 +580,8 @@ final class evaluator {
             'threshold' => self::str($raw['threshold'] ?? ''),
             'into' => self::str($raw['into'] ?? ''),
             'min_interval' => self::interval($raw['min_interval'] ?? null),
+            'scope' => ($raw['scope'] ?? null) === 'room' ? 'room' : 'personal',
+            'credit' => ($raw['credit'] ?? null) === 'present' ? 'present' : 'contributed',
         ];
     }
 
@@ -555,10 +622,19 @@ final class evaluator {
         $this->delivered = [];
         $this->used = [];
         $this->timesfired = [];
+        if ($this->shared !== null) {
+            $this->reset_shared();
+        }
 
         $this->unlock_pass(false);
         $this->queue[] = ['on' => 'start'];
         $this->process_queue(-1);
+        if ($this->shared !== null) {
+            // Present from the start: the room meters take the room's values now (a join at second 0).
+            $this->queue = [];
+            $this->sync_room();
+            $this->process_queue(-1);
+        }
     }
 
     /**
@@ -577,9 +653,16 @@ final class evaluator {
      * @param array $event normalised event
      */
     private function process(int $i, array $event): void {
+        if ($event['verb'] === 'present') {
+            // A witness's presence row (\mod_vrroom\local\live\presence): read by the room timeline, never a trigger.
+            $this->eventstatus[] = self::STATUS_IGNORED;
+            return;
+        }
         if ($event['t'] !== null) {
             $this->advance($event['t'], $i);
         }
+        // Room meter actions from here on are this attempt's own (credit, DESIGN-shared-state §5).
+        $this->owncontext = $this->shared !== null;
         if ($this->stopped()) {
             // The attempt failed or ended: nothing after that counts.
             $this->eventstatus[] = self::STATUS_IGNORED;
@@ -1167,7 +1250,14 @@ final class evaluator {
             case 'meter_add':
             case 'meter_set':
                 $id = self::str($action['meter'] ?? '');
-                if (array_key_exists($id, $this->meterstate)) {
+                if ($this->shared !== null && $this->active && isset($this->roomids[$id])) {
+                    // Present in a live room: the room's meter (DESIGN-shared-state §5, own events while present).
+                    $amount = self::num($action['amount'] ?? 0, 0.0);
+                    $value = $do === 'meter_add'
+                        ? $this->roomstate[$id]['value'] + $amount
+                        : self::num($action['value'] ?? 0, 0.0);
+                    $this->change_room_meter($id, $value, $this->owncontext && ($do === 'meter_set' || $amount > 0));
+                } else if (array_key_exists($id, $this->meterstate)) {
                     $value = $do === 'meter_add'
                         ? $this->meterstate[$id]['value'] + self::num($action['amount'] ?? 0, 0.0)
                         : self::num($action['value'] ?? 0, 0.0);
@@ -1176,7 +1266,9 @@ final class evaluator {
                 break;
             case 'meter_decay':
                 $id = self::str($action['meter'] ?? '');
-                if (array_key_exists($id, $this->meterstate)) {
+                if ($this->shared !== null && $this->active && isset($this->roomids[$id])) {
+                    $this->roomstate[$id]['rate'] = max(0.0, self::num($action['rate'] ?? 0, 0.0));
+                } else if (array_key_exists($id, $this->meterstate)) {
                     $this->meterstate[$id]['rate'] = max(0.0, self::num($action['rate'] ?? 0, 0.0));
                 }
                 break;
@@ -1233,6 +1325,10 @@ final class evaluator {
      * @param int $i Index of the event about to be processed (the number of events, after them).
      */
     private function advance(float $to, int $i): void {
+        if ($this->shared !== null) {
+            $this->advance_shared($to, $i);
+            return;
+        }
         while (!$this->stopped()) {
             $time = $this->next_time($to);
             if ($time === null && $to <= $this->clock) {
@@ -1361,8 +1457,631 @@ final class evaluator {
                 $objective['type'] === 'meter_reached' && $objective['meter'] === $meter
                     && $objective['threshold'] === $threshold && $this->status[$pos] === self::OBJECTIVE_AVAILABLE
             ) {
+                if (
+                    $this->shared !== null && $this->active && $objective['scope'] === 'room'
+                        && isset($this->roomids[$meter]) && $objective['credit'] !== 'present'
+                        && empty($this->contributed[$meter])
+                ) {
+                    // Crossed while present, before this attempt contributed: it completes at its first contribution.
+                    $this->pending[$pos] = true;
+                    continue;
+                }
                 $this->complete($pos, $objective['points']);
                 $done = true;
+            }
+        }
+        if ($done) {
+            $this->unlock_pass(true);
+            if (!$this->allreqfired && $this->all_required_completed()) {
+                $this->allreqfired = true;
+                $this->queue[] = ['on' => 'all_required_completed'];
+            }
+        }
+    }
+
+    /**
+     * The shared option, normalised (DESIGN-shared-state §5, "The rules engine's contract"), or null when it is absent,
+     * empty or names no meter of the graph (today's behaviour exactly).
+     *
+     * - meters: the room meters, those of the graph only, each once;
+     * - present: [from, to] in attempt seconds, from at least 0, sorted, overlaps merged;
+     * - sessions: ['from', 'to', 'starts' => meter id => value], sorted by from;
+     * - others: normalised events with by, those with t only, sorted by t (stable);
+     * - pressure: [from, p] with p from 0 to 1, sorted by from;
+     * - breaks: every session's and presence's from and to and every pressure's from, sorted, each once.
+     *
+     * @param mixed $raw the option as given
+     * @param array $meters the graph's normalised meters
+     * @return array|null
+     */
+    private static function normalise_shared(mixed $raw, array $meters): ?array {
+        if (!is_array($raw) || !$raw) {
+            return null;
+        }
+        $ids = [];
+        foreach (self::as_list($raw['meters'] ?? []) as $id) {
+            $id = self::str($id);
+            if ($id !== '' && array_key_exists($id, $meters) && !in_array($id, $ids, true)) {
+                $ids[] = $id;
+            }
+        }
+        if (!$ids) {
+            return null;
+        }
+        $present = [];
+        foreach (self::as_list($raw['present'] ?? []) as $pair) {
+            $pair = self::as_list($pair);
+            $from = self::num($pair[0] ?? null, NAN);
+            $to = self::num($pair[1] ?? null, NAN);
+            if (!is_nan($from) && !is_nan($to) && $to > max(0.0, $from)) {
+                // Presence counts from the attempt's second 0.
+                $present[] = [max(0.0, $from), $to];
+            }
+        }
+        usort($present, fn($a, $b) => $a[0] <=> $b[0]);
+        $merged = [];
+        foreach ($present as $pair) {
+            $last = count($merged) - 1;
+            if ($last >= 0 && $pair[0] <= $merged[$last][1]) {
+                $merged[$last][1] = max($merged[$last][1], $pair[1]);
+            } else {
+                $merged[] = $pair;
+            }
+        }
+        $sessions = [];
+        foreach (self::as_list($raw['sessions'] ?? []) as $session) {
+            $session = self::as_list($session);
+            $from = self::num($session[0] ?? null, NAN);
+            $to = self::num($session[1] ?? null, NAN);
+            if (is_nan($from) || is_nan($to) || $to <= $from) {
+                continue;
+            }
+            $starts = [];
+            if (is_array($session[2] ?? null)) {
+                foreach ($session[2] as $id => $value) {
+                    if (in_array((string)$id, $ids, true) && (is_int($value) || is_float($value))) {
+                        $starts[(string)$id] = (float)$value;
+                    }
+                }
+            }
+            $sessions[] = ['from' => $from, 'to' => $to, 'starts' => $starts];
+        }
+        usort($sessions, fn($a, $b) => $a['from'] <=> $b['from']);
+        $pressure = [];
+        foreach (self::as_list($raw['pressure'] ?? []) as $step) {
+            $step = self::as_list($step);
+            $from = self::num($step[0] ?? null, NAN);
+            $p = self::num($step[1] ?? null, NAN);
+            if (!is_nan($from) && !is_nan($p)) {
+                $pressure[] = [$from, max(0.0, min(1.0, $p))];
+            }
+        }
+        usort($pressure, fn($a, $b) => $a[0] <=> $b[0]);
+        $others = [];
+        foreach (self::as_list($raw['others'] ?? []) as $k => $event) {
+            if (!is_array($event)) {
+                continue;
+            }
+            $normal = self::normalise_event($event);
+            if ($normal['t'] === null || $normal['verb'] === 'present') {
+                continue;
+            }
+            $others[] = $normal + ['by' => self::str($event['by'] ?? ''), 'k' => $k];
+        }
+        usort($others, fn($a, $b) => [$a['t'], $a['k']] <=> [$b['t'], $b['k']]);
+        $breaks = [];
+        foreach ($sessions as $session) {
+            $breaks[] = $session['from'];
+            $breaks[] = $session['to'];
+        }
+        foreach ($merged as $pair) {
+            $breaks[] = $pair[0];
+            $breaks[] = $pair[1];
+        }
+        foreach ($pressure as $step) {
+            $breaks[] = $step[0];
+        }
+        sort($breaks, SORT_NUMERIC);
+        return [
+            'meters' => $ids,
+            'objectives' => array_values(array_filter(array_map([self::class, 'str'],
+                self::as_list($raw['objectives'] ?? [])), fn($id) => $id !== '')),
+            'present' => $merged,
+            'sessions' => $sessions,
+            'others' => $others,
+            'pressure' => $pressure,
+            'breaks' => array_values(array_unique($breaks, SORT_NUMERIC)),
+        ];
+    }
+
+    /**
+     * Process the attempt's own events with the others' events in time order (ties: the others' first), then the others'
+     * events up to a moment.
+     *
+     * @param array $events the attempt's own events, in order
+     * @param float|null $until process the others' events up to this second after the own ones; null: none after them
+     * @return int the number of own events processed
+     */
+    private function replay_shared(array $events, ?float $until): int {
+        $i = 0;
+        foreach ($events as $event) {
+            $event = self::normalise_event((array) $event);
+            if ($event['t'] !== null) {
+                $this->others_until($event['t'], $i);
+            }
+            $this->process($i, $event);
+            $i++;
+        }
+        if ($until !== null) {
+            $this->others_until($until, $i);
+        }
+        return $i;
+    }
+
+    /**
+     * Process the others' events not processed yet whose t is at most a moment.
+     *
+     * @param float $t seconds into the attempt
+     * @param int $i index of the own event about to be processed (for the effects of what they cause)
+     */
+    private function others_until(float $t, int $i): void {
+        $others = $this->shared['others'];
+        while ($this->otherpos < count($others) && $others[$this->otherpos]['t'] <= $t) {
+            $other = $others[$this->otherpos];
+            $this->otherpos++;
+            $this->owncontext = false;
+            $this->advance($other['t'], $i);
+            if ($this->stopped()) {
+                return;
+            }
+            $this->other_rules($i, $other);
+        }
+    }
+
+    /**
+     * Another attempt's event in the room (DESIGN-shared-state §5): inside a session, it runs the rules' event and
+     * carried_into triggers (pace checks keyed per by, once per by), and of their actions only meter_add, meter_set and
+     * meter_decay on room meters take effect, on the room's values. It completes no task, hides nothing, fires no
+     * fail_attempt, changes no fired flag and adds no effect. What its change does to this attempt's own meter (while
+     * present: a threshold crossed) runs as this attempt's own.
+     *
+     * @param int $i index of the own event about to be processed (-1 before the attempt's second 0)
+     * @param array $event the normalised event with by; the clock stands at its t
+     */
+    private function other_rules(int $i, array $event): void {
+        if ($this->session === null || $this->session_at($event['t']) === null) {
+            return;
+        }
+        $this->owncontext = false;
+        $by = $event['by'];
+        $seq = ++$this->otherseq;
+        if ($event['verb'] === 'took' && $event['type'] === 'object') {
+            $this->othertook[$by][$event['related'] !== '' ? $event['related'] : $event['id']] = $seq;
+        }
+        $triggers = [['on' => 'event', 'event' => $event]];
+        if ($event['verb'] === 'carried' && $event['type'] === 'zone' && $event['related'] !== '') {
+            $triggers[] = ['on' => 'carried_into', 'piece' => $event['related'], 'zone' => $event['id'],
+                't' => $event['t'], 'i' => $seq];
+        }
+        $this->queue = [];
+        foreach ($triggers as $trigger) {
+            foreach ($this->rules as $rpos => $rule) {
+                if ($this->stopped() || !$this->trigger_matches($trigger, $rule['on'])) {
+                    continue;
+                }
+                $firedkey = $by . '|' . $rpos;
+                if ($rule['once'] && isset($this->otherfired[$firedkey])) {
+                    continue;
+                }
+                if ($trigger['on'] === 'carried_into') {
+                    $interval = self::interval($rule['on']['min_interval'] ?? null) ?? self::DEFAULT_MIN_INTERVAL;
+                    if (!$this->other_delivery_counts($by, $rpos, $trigger, $interval)) {
+                        continue;
+                    }
+                }
+                $this->otherfired[$firedkey] = true;
+                foreach ($rule['actions'] as $action) {
+                    $this->other_action($action);
+                }
+            }
+        }
+        if ($this->queue) {
+            $this->process_queue($i);
+        }
+        $this->queue = [];
+    }
+
+    /**
+     * One action of a rule run by another attempt's event: only a room meter's meter_add, meter_set or meter_decay,
+     * on the room's value.
+     *
+     * @param array $action the action
+     */
+    private function other_action(array $action): void {
+        $do = self::str($action['do'] ?? '');
+        $id = self::str($action['meter'] ?? '');
+        if (
+            !in_array($do, ['meter_add', 'meter_set', 'meter_decay'], true) || !isset($this->roomids[$id])
+                || !isset($this->roomstate[$id])
+        ) {
+            return;
+        }
+        if ($do === 'meter_decay') {
+            $this->roomstate[$id]['rate'] = max(0.0, self::num($action['rate'] ?? 0, 0.0));
+            return;
+        }
+        $value = $do === 'meter_add'
+            ? $this->roomstate[$id]['value'] + self::num($action['amount'] ?? 0, 0.0)
+            : self::num($action['value'] ?? 0, 0.0);
+        $this->change_room_meter($id, $value, false);
+    }
+
+    /**
+     * Whether another attempt's delivery counts for one rule (as delivery_counts(), keyed per by): the piece was taken
+     * by that attempt after its last counted delivery into that zone for that rule, and min_interval seconds have passed.
+     *
+     * @param string $by the other attempt's key
+     * @param int $rpos the rule's position
+     * @param array $trigger the carried_into trigger (piece, zone, t, i: the event's sequence number)
+     * @param float $interval min_interval in seconds
+     * @return bool
+     */
+    private function other_delivery_counts(string $by, int $rpos, array $trigger, float $interval): bool {
+        $piece = $trigger['piece'];
+        $key = $by . '|' . $rpos . '|' . $piece . '|' . $trigger['zone'];
+        $took = $this->othertook[$by][$piece] ?? null;
+        $last = $this->otherdelivered[$key] ?? null;
+        $ok = $took !== null && ($last === null || ($took > $last['i']
+            && ($trigger['t'] === null || $last['t'] === null || $trigger['t'] - $last['t'] >= $interval - 1e-9)));
+        if ($ok) {
+            $this->otherdelivered[$key] = ['i' => $trigger['i'], 't' => $trigger['t']];
+        }
+        return $ok;
+    }
+
+    /**
+     * Reset the shared run state, then run the room from the first session that opened before the attempt's second 0 up
+     * to it: its decay and the others' events before 0 (the attempt is not present then, so nothing of its own fires).
+     */
+    private function reset_shared(): void {
+        $this->roomstate = [];
+        $this->session = null;
+        $this->active = false;
+        $this->roompressure = $this->timepressure;
+        $this->contributed = [];
+        $this->pending = [];
+        $this->owncontext = false;
+        $this->otherpos = 0;
+        $this->otherseq = 0;
+        $this->othertook = [];
+        $this->otherdelivered = [];
+        $this->otherfired = [];
+        $first = 0.0;
+        foreach ($this->shared['sessions'] as $session) {
+            $first = min($first, $session['from']);
+        }
+        if ($first >= 0) {
+            return;
+        }
+        $this->clock = $first;
+        $this->sync_room();
+        $breaks = array_values(array_filter($this->shared['breaks'], fn($b) => $b > $first && $b < 0));
+        $others = $this->shared['others'];
+        $b = 0;
+        while (true) {
+            $break = $breaks[$b] ?? null;
+            $other = $this->otherpos < count($others) && $others[$this->otherpos]['t'] < 0 ? $others[$this->otherpos] : null;
+            if ($break === null && $other === null) {
+                break;
+            }
+            // A session that opens or closes at an event's second does so first: [from, to).
+            if ($break !== null && ($other === null || $break <= $other['t'])) {
+                $this->room_decay($break - $this->clock);
+                $this->clock = $break;
+                $this->sync_room();
+                $b++;
+                continue;
+            }
+            $this->room_decay($other['t'] - $this->clock);
+            $this->clock = max($this->clock, $other['t']);
+            $this->other_rules(-1, $other);
+            $this->otherpos++;
+        }
+        $this->room_decay(0.0 - $this->clock);
+        $this->clock = 0.0;
+        $this->queue = [];
+    }
+
+    /**
+     * Bring the room to the clock: the session open now (a new one starts at its starts, or each meter's start), the
+     * room's time pressure now, and whether the attempt is present (joining or leaving).
+     */
+    private function sync_room(): void {
+        $k = $this->session_at($this->clock);
+        if ($k !== $this->session) {
+            if ($this->active) {
+                $this->leave();
+            }
+            $this->session = $k;
+            $this->roomstate = [];
+            if ($k !== null) {
+                $starts = $this->shared['sessions'][$k]['starts'];
+                foreach ($this->shared['meters'] as $id) {
+                    $meter = $this->meters[$id];
+                    $this->roomstate[$id] = [
+                        'value' => array_key_exists($id, $starts)
+                            ? self::round7(max($meter['min'], min($meter['max'], $starts[$id]))) : $meter['start'],
+                        'rate' => $meter['decay'],
+                        'bucket' => $meter['max_rate'] === null ? 0.0 : $meter['max_rate'] * self::METER_WINDOW,
+                        'filled' => $this->clock,
+                    ];
+                }
+            }
+        }
+        $this->roompressure = $this->pressure_at($this->clock);
+        $present = $k !== null && $this->present_at($this->clock);
+        if ($present && !$this->active) {
+            $this->join();
+        } else if (!$present && $this->active) {
+            $this->leave();
+        }
+    }
+
+    /**
+     * Joining: the room meters read the room's values from now; each threshold the switch passes fires in its direction.
+     */
+    private function join(): void {
+        $this->active = true;
+        foreach ($this->shared['meters'] as $id) {
+            $this->cross_between($id, $this->meterstate[$id]['value'], $this->roomstate[$id]['value']);
+        }
+    }
+
+    /**
+     * Leaving: each room meter goes on as the attempt's own copy, from the room's value and rate.
+     */
+    private function leave(): void {
+        foreach ($this->shared['meters'] as $id) {
+            $this->meterstate[$id]['value'] = $this->roomstate[$id]['value'];
+            $this->meterstate[$id]['rate'] = $this->roomstate[$id]['rate'];
+        }
+        $this->active = false;
+        $this->pending = [];
+    }
+
+    /**
+     * The room's meters down by their decay over some seconds (the room's time pressure), never below their minimum.
+     *
+     * @param float $seconds How long.
+     */
+    private function room_decay(float $seconds): void {
+        if ($seconds <= 0) {
+            return;
+        }
+        foreach ($this->roomstate as $id => $state) {
+            $rate = $state['rate'] * $this->roompressure;
+            if ($rate > 0) {
+                $this->roomstate[$id]['value'] = self::round7(max($this->meters[$id]['min'], $state['value'] - $rate * $seconds));
+            }
+        }
+    }
+
+    /**
+     * A meter's effective value and decay a second (time pressure applied): the room's while present, else its own.
+     *
+     * @param string|int $id The meter.
+     * @return float[] [value, rate]
+     */
+    private function effective(string|int $id): array {
+        if ($this->active && isset($this->roomids[$id])) {
+            return [$this->roomstate[$id]['value'], $this->roomstate[$id]['rate'] * $this->roompressure];
+        }
+        return [$this->meterstate[$id]['value'], $this->meterstate[$id]['rate'] * $this->timepressure];
+    }
+
+    /**
+     * advance() with room meters: as advance(), and it also stops at every second the room changes (a session opens or
+     * closes, the attempt joins or leaves, the room's time pressure changes), so rates are steady between stops.
+     *
+     * @param float $to Seconds into the attempt.
+     * @param int $i Index of the event about to be processed (the number of events, after them).
+     */
+    private function advance_shared(float $to, int $i): void {
+        $this->owncontext = false;
+        while (!$this->stopped()) {
+            $this->queue = [];
+            $this->sync_room();
+            if ($this->queue) {
+                $this->process_queue($i);
+                if ($this->stopped()) {
+                    return;
+                }
+            }
+            $horizon = $to;
+            foreach ($this->shared['breaks'] as $break) {
+                if ($break > $this->clock) {
+                    $horizon = min($to, $break);
+                    break;
+                }
+            }
+            $time = $this->next_time($horizon);
+            if ($time === null && $horizon <= $this->clock) {
+                return;
+            }
+            $next = null;
+            foreach ($this->meters as $id => $meter) {
+                [$value, $rate] = $this->effective($id);
+                if ($rate <= 0) {
+                    continue;
+                }
+                foreach ($meter['thresholds'] as $threshold) {
+                    if ($threshold['up'] || $threshold['at'] >= $value || $threshold['at'] < $meter['min']) {
+                        continue;
+                    }
+                    $when = $this->clock + ($value - $threshold['at']) / $rate;
+                    if ($when <= $horizon && ($next === null || $when < $next['when'] - 1e-9)) {
+                        $next = ['when' => $when, 'meter' => $id, 'threshold' => $threshold];
+                    }
+                }
+            }
+            if ($time !== null && ($next === null || $time['when'] <= $next['when'] + 1e-9)) {
+                $this->decay_meters($time['when'] - $this->clock);
+                $this->room_decay($time['when'] - $this->clock);
+                $this->clock = max($this->clock, $time['when']);
+                $this->timesfired[$time['name']] = true;
+                $this->queue = [];
+                $this->queue[] = ['on' => 'time_reached', 'time' => $time['name']];
+                $this->process_queue($i);
+                continue;
+            }
+            $until = $next === null ? $horizon : $next['when'];
+            $this->decay_meters($until - $this->clock);
+            $this->room_decay($until - $this->clock);
+            $this->clock = $until;
+            if ($next === null) {
+                // At a stop or at the end: the next round brings the room to it, then returns when nothing is left.
+                continue;
+            }
+            if ($this->active && isset($this->roomids[$next['meter']])) {
+                $this->roomstate[$next['meter']]['value'] = $next['threshold']['at'];
+            } else {
+                $this->meterstate[$next['meter']]['value'] = $next['threshold']['at'];
+            }
+            $this->queue = [];
+            $this->crossed($next['meter'], $next['threshold']['id']);
+            $this->process_queue($i);
+        }
+    }
+
+    /**
+     * The session open at a second ([from, to)), or null.
+     *
+     * @param float $t seconds into the attempt
+     * @return int|null its index
+     */
+    private function session_at(float $t): ?int {
+        foreach ($this->shared['sessions'] as $k => $session) {
+            if ($session['from'] <= $t && $t < $session['to']) {
+                return $k;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Whether the attempt's witnessed presence covers a second ([from, to)).
+     *
+     * @param float $t seconds into the attempt
+     * @return bool
+     */
+    private function present_at(float $t): bool {
+        foreach ($this->shared['present'] as [$from, $to]) {
+            if ($from <= $t && $t < $to) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The room's time pressure at a second: the last step from at or before it; before any (or with none), the
+     * attempt's own.
+     *
+     * @param float $t seconds into the attempt
+     * @return float
+     */
+    private function pressure_at(float $t): float {
+        $p = $this->timepressure;
+        foreach ($this->shared['pressure'] as [$from, $value]) {
+            if ($from > $t) {
+                break;
+            }
+            $p = $value;
+        }
+        return $p;
+    }
+
+    /**
+     * Set a room meter's room value (within its range, under its max_rate bucket, as change_meter()). A positive
+     * meter_add or a meter_set by the attempt's own event while present that changes it is a contribution (credit).
+     * While present, each threshold it passes fires, in the order passed.
+     *
+     * @param string|int $id The room meter.
+     * @param float $value Its new value.
+     * @param bool $credit Whether the change, if it changes the value, is the attempt's own contribution.
+     */
+    private function change_room_meter(string|int $id, float $value, bool $credit): void {
+        $meter = $this->meters[$id];
+        $old = $this->roomstate[$id]['value'];
+        $new = self::round7(max($meter['min'], min($meter['max'], $value)));
+        if ($new > $old && $meter['max_rate'] !== null) {
+            $state = &$this->roomstate[$id];
+            $state['bucket'] = min(
+                $meter['max_rate'] * self::METER_WINDOW,
+                $state['bucket'] + $meter['max_rate'] * max(0.0, $this->clock - $state['filled'])
+            );
+            $state['filled'] = $this->clock;
+            $rise = min($new - $old, $state['bucket']);
+            $state['bucket'] = self::round7($state['bucket'] - $rise);
+            $new = self::round7($old + $rise);
+            unset($state);
+        }
+        $this->roomstate[$id]['value'] = $new;
+        $contributes = $credit && $this->active && $new !== $old;
+        if ($contributes) {
+            $this->contributed[$id] = true;
+        }
+        if ($this->active) {
+            $this->cross_between($id, $old, $new);
+        }
+        if ($contributes) {
+            $this->complete_pending($id);
+        }
+    }
+
+    /**
+     * Each threshold of a meter passed between two values fires, in the order passed (as change_meter()).
+     *
+     * @param string|int $id The meter.
+     * @param float $old The value before.
+     * @param float $new The value after.
+     */
+    private function cross_between(string|int $id, float $old, float $new): void {
+        $passed = array_values(array_filter($this->meters[$id]['thresholds'], fn($t) => $t['up']
+            ? $old < $t['at'] && $new >= $t['at'] : $old > $t['at'] && $new <= $t['at']));
+        usort($passed, fn($a, $b) => $new >= $old ? $a['at'] <=> $b['at'] : $b['at'] <=> $a['at']);
+        foreach ($passed as $threshold) {
+            $this->crossed((string)$id, $threshold['id']);
+        }
+    }
+
+    /**
+     * The attempt contributed to a room meter while present: each room meter_reached on it that was crossed before (and
+     * so waits) completes if the meter is still past its threshold in its direction.
+     *
+     * @param string|int $id The room meter.
+     */
+    private function complete_pending(string|int $id): void {
+        $done = false;
+        foreach (array_keys($this->pending) as $pos) {
+            $objective = $this->objectives[$pos];
+            if ($objective['meter'] !== (string)$id) {
+                continue;
+            }
+            unset($this->pending[$pos]);
+            if ($this->status[$pos] !== self::OBJECTIVE_AVAILABLE) {
+                continue;
+            }
+            foreach ($this->meters[$id]['thresholds'] as $threshold) {
+                if ($threshold['id'] !== $objective['threshold']) {
+                    continue;
+                }
+                $value = $this->roomstate[$id]['value'];
+                if ($threshold['up'] ? $value >= $threshold['at'] : $value <= $threshold['at']) {
+                    $this->complete($pos, $objective['points']);
+                    $done = true;
+                }
+                break;
             }
         }
         if ($done) {
@@ -1406,7 +2125,22 @@ final class evaluator {
         sort($hidden, SORT_STRING);
         $meters = [];
         foreach ($this->meterstate as $id => $state) {
-            $meters[(string)$id] = self::round7($state['value']);
+            $meters[(string)$id] = self::round7($this->shared !== null && $this->active && isset($this->roomids[$id])
+                ? $this->roomstate[$id]['value'] : $state['value']);
+        }
+        $shared = null;
+        if ($this->shared !== null) {
+            $room = [];
+            foreach ($this->roomstate as $id => $state) {
+                $room[(string)$id] = self::round7($state['value']);
+            }
+            $contributed = [];
+            foreach ($this->shared['meters'] as $id) {
+                if (!empty($this->contributed[$id])) {
+                    $contributed[] = (string)$id;
+                }
+            }
+            $shared = ['contributed' => $contributed, 'room' => $room];
         }
 
         return new evaluation_result(
@@ -1425,6 +2159,7 @@ final class evaluator {
             meters: $meters,
             failed: $this->failed,
             ended: $this->ended,
+            shared: $shared,
         );
     }
 

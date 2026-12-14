@@ -188,6 +188,10 @@ class Session {
         }
         this.metertimer = null;
         this.failasked = false;
+        // A live room's shared meters (setSharedRoom), this visitor's time in the room, and the actions sent.
+        this.sharedroom = null;
+        this.sharedpresent = [];
+        this.sharedsent = new Set();
         this.loadNeverText();
         this.local = this.evaluateLocal();
         this.effectsseen = this.local.effects.length;
@@ -530,7 +534,82 @@ class Session {
      */
     optionsNow() {
         const options = this.optionsClassify();
-        return this.hasClockWork() ? {...options, now: this.attemptSeconds()} : options;
+        const shared = this.sharedOption();
+        const out = this.hasClockWork() ? {...options, now: this.attemptSeconds()} : options;
+        return shared ? {...out, shared} : out;
+    }
+
+    /**
+     * A live room's shared meters (sharedroom.js), or null to leave them: in a room whose meters are for the whole room,
+     * the evaluator reads their value from the driver's checkpoints while this visitor is in the live room.
+     *
+     * @param {Object|null} room
+     */
+    setSharedRoom(room) {
+        this.sharedroom = room && room.active() ? room : null;
+        this.sharedpresent = [];
+        this.sharedsent = new Set();
+    }
+
+    /**
+     * This visitor is in a shared live room now (true) or no longer (false): the room meters are the room's while in it.
+     *
+     * @param {boolean} on
+     */
+    setSharedPresence(on) {
+        if (!this.sharedroom) {
+            return;
+        }
+        const t = this.attemptSeconds();
+        const open = this.sharedpresent.length && this.sharedpresent[this.sharedpresent.length - 1][1] === null;
+        if (on && !open) {
+            this.sharedpresent.push([t, null]);
+        } else if (!on && open) {
+            this.sharedpresent[this.sharedpresent.length - 1][1] = t;
+            this.sharedroom.reset();
+        }
+    }
+
+    /**
+     * The evaluator's shared option (DESIGN-shared-state §5, browser form): the room meters, this visitor's time in the
+     * live room and the driver's checkpoints as a track in the attempt's seconds; null outside a shared room.
+     *
+     * @returns {Object|null}
+     */
+    sharedOption() {
+        if (!this.sharedroom || !this.sharedpresent || !this.sharedpresent.length) {
+            return null;
+        }
+        const start = this.startSeconds();
+        const track = {};
+        const raw = this.sharedroom.track();
+        Object.keys(raw).forEach((id) => {
+            track[id] = raw[id].map(([t, v, r]) => [t - start, v, r]);
+        });
+        return {meters: this.sharedroom.ids(), present: this.sharedpresent.map(([a, b]) => [a, b === null ? Infinity : b]),
+            track};
+    }
+
+    /**
+     * Send the driver this browser's own part in the room meters: the actions its rules took on them while in the room
+     * (each once; graph.js result shared.actions). Only the driver sends what the clock or a threshold did, so a fire
+     * crossing a threshold in every browser is not counted once per browser.
+     *
+     * @param {Object} local An evaluation.
+     */
+    relayShared(local) {
+        if (!this.sharedroom || !local || !local.shared || !Array.isArray(local.shared.actions)) {
+            return;
+        }
+        const drives = typeof this.sharedroom.drives === 'function' && this.sharedroom.drives();
+        local.shared.actions.forEach((action) => {
+            const key = `${action.i}|${action.n}`;
+            if (this.sharedsent.has(key) || (action.cause !== 'event' && !drives)) {
+                return;
+            }
+            this.sharedsent.add(key);
+            this.sharedroom.contribute(action);
+        });
     }
 
     /**
@@ -572,11 +651,15 @@ class Session {
         if (this.closed || !this.active || !this.hasClockWork()) {
             return;
         }
+        if (this.sharedroom) {
+            this.sharedroom.tick();
+        }
         const local = this.evaluateLocal();
         if (local.effects.length > this.effectsseen || local.failed !== this.local.failed) {
             this.update(true);
         } else {
             this.local = local;
+            this.relayShared(local);
         }
         if (this.hasMeters()) {
             this.emit({type: 'meters', meters: this.getMeters()});
@@ -621,6 +704,7 @@ class Session {
     update(fireeffects) {
         const previous = this.view;
         this.local = this.evaluateLocal();
+        this.relayShared(this.local);
         let effects = [];
         if (fireeffects && this.local.effects.length > this.effectsseen) {
             effects = this.local.effects.slice(this.effectsseen);

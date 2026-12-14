@@ -54,7 +54,8 @@ const FIELD_ACTIONS = ['meter_add', 'meter_set', 'meter_decay', 'fail_attempt', 
 /** Strings of the mechanics' fields. */
 const FIELD_STRINGS = ['logicmeter', 'logicthreshold', 'logicthing', 'logicinto', 'logicmininterval', 'logicbuttonlabel',
     'logicamount', 'logicvalue', 'logicrate', 'logicreason', 'logiccarried', 'logicobject', 'logicfixedsize', 'logicsize',
-    'logiccolor', 'logicperson', 'logicnotice', 'logictext', 'logicmedia', 'logicloop', 'logicanywhere'];
+    'logiccolor', 'logicperson', 'logicnotice', 'logictext', 'logicmedia', 'logicloop', 'logicanywhere',
+    'mechanicscollectroom'];
 
 /** Verbs an event trigger can name (the derived completed/passed/failed are never evaluated). */
 const EVENT_VERBS = ['entered', 'exited', 'interacted', 'answered', 'requested', 'initialized', 'terminated', 'launched'];
@@ -451,8 +452,11 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                         col: 'col-6 col-md-4'}),
                     f('label', str.logicbuttonlabel, {text: v('label'), maxlength: 100, col: 'col-12 col-md-8'})];
             case 'collect':
+                // A delivery task may count everyone's deliveries in a live room (DESIGN-shared-state §3).
                 return [f('into', str.logicinto, {select: [{label: '', options: [{value: '', label: str.logicanywhere,
-                    selected: !v('into')}]}].concat(groups(doc, zonesOf, v('into') || null, false))})];
+                    selected: !v('into')}]}].concat(groups(doc, zonesOf, v('into') || null, false))})].concat(v('into')
+                    ? [f('roomscope', str.mechanicscollectroom, {checkbox: node.scope === 'room' || node.scope === 'shared'})]
+                    : []);
             case 'meter_add':
             case 'meter_set':
             case 'meter_decay': {
@@ -856,7 +860,7 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
             removeSlot(draft, o.slot);
         }
         ['zone', 'scene', 'target', 'targets', 'count', 'steps', 'slot', 'pass_fraction', 'into', 'min_interval', 'meter',
-            'threshold'].forEach((key) => {
+            'threshold', 'scope', 'credit'].forEach((key) => {
             delete o[key];
         });
         o.type = type;
@@ -1026,6 +1030,15 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
         const key = target.dataset.key;
         const kind = target.dataset.kind;
         const raw = kind === 'checkbox' ? '' : String(target.value).trim();
+        if (key === 'roomscope') {
+            // Stored as scope: room, absent for each their own (so an untouched task stays as it was).
+            if (target.checked) {
+                node.scope = 'room';
+            } else {
+                delete node.scope;
+            }
+            return;
+        }
         if (kind === 'checkbox') {
             node[key] = target.checked;
         } else if (raw === '') {
