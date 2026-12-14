@@ -519,12 +519,12 @@ final class attempt_manager_test extends \advanced_testcase {
      */
     public function test_full_roles_named(): void {
         $fx = $this->setup_activity();
-        $other = $this->getDataGenerator()->create_and_enrol($fx->course, 'student', ['firstname' => 'Leo',
-            'lastname' => 'Fischer']);
+        $names = ['firstname' => 'Leo', 'lastname' => 'Fischer'];
+        $other = $this->getDataGenerator()->create_and_enrol($fx->course, 'student', $names);
         [$attempt] = attempt_manager::start_or_resume($fx->cm, $fx->vrroom, (int)$other->id);
         $method = new \ReflectionMethod(attempt_manager::class, 'full_roles_named');
-        $this->assertSame([['role' => 'keeper', 'names' => ['Leo Fischer']]],
-            $method->invoke(null, ['keeper' => ['a' . $attempt->id, 'a999999']]));
+        $named = $method->invoke(null, ['keeper' => ['a' . $attempt->id, 'a999999']]);
+        $this->assertSame([['role' => 'keeper', 'names' => ['Leo Fischer']]], $named);
         $this->assertSame([], $method->invoke(null, []));
     }
 }

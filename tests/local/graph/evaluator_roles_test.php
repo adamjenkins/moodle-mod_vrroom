@@ -386,14 +386,14 @@ final class evaluator_roles_test extends \basic_testcase {
         $one = self::run_kitchen([], $here + ['others' => [self::claim('waiter', 5, 'a2')]]);
         $this->assertSame(['waiter' => ['a2']], $one->roles['full']);
         // Two others on the cook and waiter roles; this attempt holds the cook: only the waiter is full for it.
-        $mine = self::run_kitchen([self::claim('cook', 4)],
-            $here + ['others' => [self::claim('waiter', 5, 'a2'), self::claim('cook', 6, 'a3')]]);
+        $others = ['others' => [self::claim('waiter', 5, 'a2'), self::claim('cook', 6, 'a3')]];
+        $mine = self::run_kitchen([self::claim('cook', 4)], $here + $others);
         $this->assertSame(['waiter' => ['a2']], $mine->roles['full']);
         // A role with room left (max 2) is not full.
         $graph = self::kitchen();
         $graph['roles'][1]['max'] = 2;
-        $roomy = (new evaluator($graph, ['now' => 200.0, 'shared' => $here + ['meters' => [], 'objectives' => [],
-            'others' => [self::claim('waiter', 5, 'a2')]]]))->evaluate([]);
+        $shared = $here + ['meters' => [], 'objectives' => [], 'others' => [self::claim('waiter', 5, 'a2')]];
+        $roomy = (new evaluator($graph, ['now' => 200.0, 'shared' => $shared]))->evaluate([]);
         $this->assertSame([], $roomy->roles['full']);
         // Not in the room now (present until 100, now 200): none.
         $left = self::run_kitchen([], self::LIVE + ['others' => [self::claim('waiter', 5, 'a2')]]);

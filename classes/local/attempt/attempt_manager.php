@@ -704,8 +704,8 @@ final class attempt_manager {
         }
         $out = [];
         foreach ($full as $role => $holders) {
-            $out[] = ['role' => (string)$role, 'names' => array_values(array_filter(array_map(
-                fn($by) => $names[(string)$by] ?? '', $holders), fn($name) => $name !== ''))];
+            $named = array_map(fn($by) => $names[(string)$by] ?? '', $holders);
+            $out[] = ['role' => (string)$role, 'names' => array_values(array_filter($named, fn($name) => $name !== ''))];
         }
         return $out;
     }
