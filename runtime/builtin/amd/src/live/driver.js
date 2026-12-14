@@ -75,6 +75,24 @@ export const createSlowMeter = () => {
 };
 
 /**
+ * This browser's own choice when its turn comes in the ranking: itself (a teacher: teacherChoice()), or '' to pass.
+ * Slow frames give way to a faster browser of the same rank only: a teacher previewing drives slow or not (the rank is
+ * why the room is theirs; a slow student would otherwise keep it, rods walk 2026-12-15).
+ *
+ * @param {Object} c the candidate (this browser)
+ * @param {Object} o chooseDriver()'s argument
+ * @param {boolean} selfready this browser may drive now
+ * @param {boolean} slow its frames are too slow
+ * @returns {string} the driver's peer id, or '' to pass over itself
+ */
+const selfChoice = (c, o, selfready, slow) => {
+    if (!selfready || (slow && c.kind !== 'preview')) {
+        return '';
+    }
+    return c.kind === 'preview' ? teacherChoice(o) : c.peerid;
+};
+
+/**
  * A teacher previewing who may drive: itself, unless a student still drives (its world fresh) and it does not yet:
  * then it waits for that student to stop, so there are never two drivers (the student stops on seeing it ready).
  *
@@ -105,19 +123,18 @@ export const chooseDriver = (o) => {
     // A teacher previewing before the students, then by peer id: the same order in every browser.
     const rank = (c) => (c.kind === 'preview' ? 0 : 1);
     const candidates = [{peerid: o.self, kind: o.selfkind, me: true}].concat((o.peers || []).map((p) => ({peerid: p.peerid,
-        kind: p.kind, actorsat: Number(p.actorsat) || 0, ready: p.ready === true}))).sort((a, b) => rank(a) - rank(b)
+        kind: p.kind, actorsat: Number(p.actorsat) || 0, ready: p.kind === 'preview' && p.ready === true}))).sort((a, b) => rank(a) - rank(b)
         || (a.peerid > b.peerid) - (a.peerid < b.peerid));
     let fallback = '';
     for (const c of candidates) {
         if (c.me) {
-            // Slow frames give way to a faster browser of the same rank only: a teacher previewing drives slow or not
-            // (the rank is why the room is theirs; a slow student would otherwise keep it, rods walk 2026-12-15).
-            if (selfready && (!slow || c.kind === 'preview')) {
-                return c.kind === 'preview' ? teacherChoice(o) : c.peerid;
+            const mine = selfChoice(c, o, selfready, slow);
+            if (mine) {
+                return mine;
             }
             continue;
         }
-        if (c.kind === 'preview' && c.ready) {
+        if (c.ready) {
             // A teacher ready to drive: the room is theirs at once, before their first world message.
             return c.peerid;
         }
