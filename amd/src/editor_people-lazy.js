@@ -232,16 +232,20 @@ export const createPeopleLayer = (THREE, options) => {
         },
 
         /**
-         * The people drawn, for browser tests: where each avatar's group is and whether it sits.
+         * The people drawn, for browser tests: where each is meant to be and the box its avatar fills (the avatar moves
+         * its parts, not its group, so the group's own position says nothing).
          *
-         * @returns {Object[]} [{id, seated, at: [x, y, z]}]
+         * @returns {Object[]} [{id, seated, at: [x, y, z], min: [x, y, z]|null, max: [x, y, z]|null}]
          */
         list() {
             const out = [];
             drawn.forEach((entry, id) => {
-                const at = new THREE.Vector3();
-                entry.avatar.group.getWorldPosition(at);
-                out.push({id: id, seated: JSON.parse(entry.key).seated, at: [at.x, at.y, at.z]});
+                const person = JSON.parse(entry.key);
+                entry.avatar.group.updateMatrixWorld(true);
+                const box = new THREE.Box3().setFromObject(entry.avatar.group);
+                const empty = box.isEmpty();
+                out.push({id: id, seated: person.seated, at: person.at, min: empty ? null : box.min.toArray(),
+                    max: empty ? null : box.max.toArray()});
             });
             return out;
         },
