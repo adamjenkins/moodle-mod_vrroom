@@ -286,5 +286,9 @@ if ($environments['missing'] && $canpreview) {
         \core\output\notification::NOTIFY_WARNING
     );
 }
+if ($canpreview) {
+    echo $OUTPUT->render_from_template('mod_vrroom/story_problems',
+        \mod_vrroom\local\story\checker::template_context(\mod_vrroom\external\check_story::problems_of((int)$vrroom->id)));
+}
 echo $OUTPUT->render_from_template('mod_vrroom/view_page', $templatecontext);
 echo $OUTPUT->footer();

@@ -84,6 +84,13 @@ $functions = [
         'ajax' => true,
         'capabilities' => 'mod/vrroom:manage',
     ],
+    'mod_vrroom_check_story' => [
+        'classname' => \mod_vrroom\external\check_story::class,
+        'description' => 'The story checker: the problems of an activity\'s story, saved or as being edited.',
+        'type' => 'read',
+        'ajax' => true,
+        'capabilities' => 'mod/vrroom:manage',
+    ],
     'mod_vrroom_editor_save' => [
         'classname' => \mod_vrroom\external\editor_save::class,
         'description' => 'Validate and save the room editor document of an activity.',

@@ -1,0 +1,249 @@
+{
+ "source": "5.3 test site, showcase cm 1292, exported 2026-12-14",
+ "name": "17. Campground: keep the fire going",
+ "scenes": [
+  {
+   "schema": "vrroom-scene/1",
+   "id": "947e79f4-2a3e-4030-99cb-aca2d5714702",
+   "name": "Room 1",
+   "environment": {
+    "type": "pack",
+    "pack": "vrroom",
+    "room": "campsite",
+    "sky": "#8ec5f0",
+    "lights": [
+     {
+      "type": "hemisphere",
+      "intensity": 1.9,
+      "skycolor": "#eef2fb",
+      "groundcolor": "#b8c890"
+     },
+     {
+      "type": "directional",
+      "intensity": 1.5,
+      "color": "#ffe2b4",
+      "position": [
+       30,
+       45,
+       25
+      ]
+     }
+    ],
+    "bounds": {
+     "min": [
+      -42,
+      -0.6,
+      -63.1
+     ],
+     "max": [
+      42,
+      17.82342610355422,
+      36.5
+     ]
+    }
+   },
+   "spawn": [
+    {
+     "id": "s-start",
+     "position": [
+      0,
+      0,
+      23
+     ],
+     "yaw": 0
+    }
+   ],
+   "zones": [
+    {
+     "id": "fire_ring",
+     "name": "The fire",
+     "center": [
+      0,
+      0.45,
+      6
+     ],
+     "size": [
+      2.4,
+      1.1,
+      2.4
+     ]
+    }
+   ],
+   "props": [],
+   "interactables": [
+    {
+     "id": "logs",
+     "kind": "grabbable",
+     "name": "Log",
+     "prop": "log",
+     "shape": "box",
+     "size": [
+      0.45,
+      0.13,
+      0.13
+     ],
+     "color": "#7a4a24",
+     "position": [
+      -9,
+      1.2,
+      14.4
+     ],
+     "physics": {
+      "mass": 2,
+      "set": {
+       "count": 6,
+       "spacing": [
+        0,
+        0,
+        0.22
+       ]
+      },
+      "respawn": {
+       "every": 8
+      }
+     }
+    }
+   ],
+   "characters": [],
+   "creatures": [],
+   "houserules": []
+  }
+ ],
+ "graph": {
+  "schema": "vrroom-graph/1",
+  "hidden": [],
+  "objectives": [
+   {
+    "id": "build",
+    "title": "Build the fire up fully",
+    "required": true,
+    "points": 1,
+    "type": "meter_reached",
+    "meter": "fire",
+    "threshold": "full"
+   }
+  ],
+  "rules": [
+   {
+    "id": "feed",
+    "once": false,
+    "on": {
+     "on": "carried_into",
+     "object": "logs",
+     "zone": "fire_ring",
+     "label": "Put the log on the fire"
+    },
+    "actions": [
+     {
+      "do": "meter_add",
+      "meter": "fire",
+      "amount": 15
+     },
+     {
+      "do": "remove_object",
+      "object": "carried"
+     }
+    ]
+   },
+   {
+    "id": "look",
+    "on": {
+     "on": "start"
+    },
+    "actions": [
+     {
+      "do": "scale",
+      "object": "fire",
+      "meter": "fire"
+     },
+     {
+      "do": "light",
+      "object": "fire",
+      "meter": "fire",
+      "color": "#ffa040"
+     }
+    ]
+   },
+   {
+    "id": "warnlow",
+    "once": false,
+    "on": {
+     "on": "meter",
+     "meter": "fire",
+     "threshold": "low"
+    },
+    "actions": [
+     {
+      "do": "say",
+      "text": "The fire is getting low. Fetch more wood from the woodpile."
+     }
+    ]
+   },
+   {
+    "id": "built",
+    "on": {
+     "on": "meter",
+     "meter": "fire",
+     "threshold": "full"
+    },
+    "actions": [
+     {
+      "do": "meter_decay",
+      "meter": "fire",
+      "rate": 0
+     },
+     {
+      "do": "say",
+      "text": "The fire is fully built. You are relieved of firewood duty."
+     }
+    ]
+   },
+   {
+    "id": "dark",
+    "on": {
+     "on": "meter",
+     "meter": "fire",
+     "threshold": "out"
+    },
+    "actions": [
+     {
+      "do": "say",
+      "text": "The fire has gone out."
+     },
+     {
+      "do": "fail_attempt",
+      "reason": "The fire went out"
+     }
+    ]
+   }
+  ],
+  "meters": [
+   {
+    "id": "fire",
+    "name": "The fire",
+    "start": 60,
+    "min": 0,
+    "max": 100,
+    "decay": 0.2,
+    "shown": "bar",
+    "thresholds": [
+     {
+      "id": "low",
+      "at": 20,
+      "direction": "down"
+     },
+     {
+      "id": "out",
+      "at": 0,
+      "direction": "down"
+     },
+     {
+      "id": "full",
+      "at": 95,
+      "direction": "up"
+     }
+    ]
+   }
+  ]
+ }
+}

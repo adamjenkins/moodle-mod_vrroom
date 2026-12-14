@@ -1,0 +1,1302 @@
+<?php
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+namespace mod_vrroom\local\story;
+
+use mod_vrroom\local\scene\conditions;
+use mod_vrroom\local\scene\room_characters;
+use mod_vrroom\local\scene\room_houserules;
+
+/**
+ * The story checker: finds the dead ends of an activity's story before a student does (dev-docs mavr
+ * moodle-mod_vrroom/DESIGN-story-checker.md).
+ *
+ * It follows one student alone through every order of story steps (conversation endings, things used, tasks, clock
+ * times), with the house rules in force as the grader reads them (evaluator::house_rule()), and reports in plain
+ * words: required tasks that can't be done, states from which one can no longer be done, places a student can be
+ * boxed in, a deadline before every way to finish, conversation starts that never hold, and endings that can't be
+ * reached or that nothing uses. It reads the documents only: nothing is stored or changed.
+ *
+ * Not modelled, so never the reason for an alarm: the walk itself (only whether a place lies inside a zone closed by
+ * a house rule in force), role-play clearances (they need a partner), meters, questions and other course activities
+ * (assumed not done). Each problem: ['code', 'severity' (error|warning|notice), 'message', 'refs' => [[kind, id]]].
+ *
+ * @package    mod_vrroom
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+final class checker {
+    /** @var string The checker's version: a change of what it reports changes this (cached results are keyed by it). */
+    const VERSION = '2026121401';
+
+    /** @var int Most story states walked before the checker stops and says so. */
+    const MAX_STATES = 20000;
+
+    /** @var float How far (metres) a student reaches to talk to someone or use a thing, from outside a zone. */
+    const REACH = 1.5;
+
+    /** @var string[] Graph actions after which a fact is not only enabling (it closes or ends something). */
+    const CLOSING = ['hide', 'remove_object', 'finish', 'end_attempt', 'fail_attempt', 'teleport'];
+
+    /** @var array[] Problems found so far. */
+    private array $problems = [];
+    /** @var array[] The graph's objectives by id. */
+    private array $objectives = [];
+    /** @var string[] Required objective ids. */
+    private array $required = [];
+    /** @var array[] The graph's rules. */
+    private array $rules = [];
+    /** @var array[] House rules by id: rule + scene index. */
+    private array $houserules = [];
+    /** @var array[] Zones by id: [scene, center, size, name]. */
+    private array $zones = [];
+    /** @var array[] Spawns by id: [scene, position, name]. */
+    private array $spawns = [];
+    /** @var array[] Characters by id: [scene, position, name, start, lines]. */
+    private array $characters = [];
+    /** @var array[] Things (interactables) by id: [scene, position, name, kind, target]. */
+    private array $things = [];
+    /** @var array[] Endings by id ('<charid>-<End>'): [character, end]. */
+    private array $endings = [];
+    /** @var float[] Clock times in seconds, in the order they come (as written: time pressure 100). */
+    private array $times = [];
+    /** @var string[] The clock's deadlines. */
+    private array $deadlines = [];
+    /** @var array<string,bool> Facts whose making can close something (stepped through, not applied at once). */
+    private array $risky = [];
+    /** @var string[] The things hidden at the start (graph `hidden`). */
+    private array $hidden = [];
+    /** @var int Most story states to walk. */
+    private int $maxstates = self::MAX_STATES;
+    /** @var bool Whether a clock time that fails or ends the attempt is ignored (to tell a deadline from a dead end). */
+    private bool $nodeadline = false;
+    /** @var string[] Required tasks done in some order of the last walk. */
+    private array $ever = [];
+    /** @var array<string,bool> Every ending id something refers to. */
+    private array $usedendings = [];
+
+    /**
+     * Check an activity's story.
+     *
+     * @param array $scenes the activity's scene documents, start room first (instance_manager::get_scenes())
+     * @param array $graph the activity's graph (instance_manager::get_graph())
+     * @param int $maxstates most story states to walk (tests use fewer)
+     * @return array[] the problems, errors first
+     */
+    public static function check(array $scenes, array $graph, int $maxstates = self::MAX_STATES): array {
+        $checker = new self();
+        $checker->maxstates = max(1, $maxstates);
+        $checker->read(array_values(array_filter($scenes, 'is_array')), $graph);
+        $checker->check_places();
+        $checker->check_endings();
+        $checker->walk();
+        $order = ['error' => 0, 'warning' => 1, 'notice' => 2];
+        $problems = $checker->problems;
+        usort($problems, fn($a, $b) => $order[$a['severity']] <=> $order[$b['severity']]);
+        return $problems;
+    }
+
+    /**
+     * The context of the story_problems template for a list of problems.
+     *
+     * @param array[] $problems from check()
+     * @return array
+     */
+    public static function template_context(array $problems): array {
+        $groups = [];
+        foreach (['error', 'warning', 'notice'] as $severity) {
+            $items = array_values(array_filter($problems, fn($p) => $p['severity'] === $severity));
+            if ($items) {
+                $groups[] = ['heading' => get_string('story_' . $severity . 's', 'mod_vrroom', count($items)),
+                    'severity' => $severity, 'alert' => ['error' => 'danger', 'warning' => 'warning', 'notice' => 'info'][$severity],
+                    'items' => array_map(fn($p) => ['message' => $p['message'], 'code' => $p['code']], $items)];
+            }
+        }
+        $serious = count(array_filter($problems, fn($p) => $p['severity'] !== 'notice'));
+        return ['hasproblems' => (bool)$groups, 'serious' => $serious > 0, 'groups' => $groups,
+            'open' => $serious > 0];
+    }
+
+    // Reading the documents.
+
+    /**
+     * Read the documents into the checker's tables.
+     *
+     * @param array $scenes the scene documents
+     * @param array $graph the graph
+     */
+    private function read(array $scenes, array $graph): void {
+        foreach (self::listof($graph['objectives'] ?? []) as $objective) {
+            if (is_array($objective) && is_string($objective['id'] ?? null)) {
+                $this->objectives[$objective['id']] = $objective;
+                if (!empty($objective['required'])) {
+                    $this->required[] = $objective['id'];
+                }
+            }
+        }
+        $this->rules = array_values(array_filter(self::listof($graph['rules'] ?? []), 'is_array'));
+        $this->hidden = array_values(array_filter(self::listof($graph['hidden'] ?? []), 'is_string'));
+        $clock = null;
+        foreach ($scenes as $index => $scene) {
+            foreach (self::listof($scene['zones'] ?? []) as $zone) {
+                if (is_array($zone) && is_string($zone['id'] ?? null) && self::vector($zone['center'] ?? null)
+                        && self::vector($zone['size'] ?? null)) {
+                    $this->zones[$zone['id']] = ['scene' => $index, 'center' => $zone['center'], 'size' => $zone['size'],
+                        'name' => self::text($zone['name'] ?? $zone['id'])];
+                }
+            }
+            foreach (self::listof($scene['spawn'] ?? []) as $spawn) {
+                if (is_array($spawn) && is_string($spawn['id'] ?? null) && self::vector($spawn['position'] ?? null)) {
+                    $this->spawns[$spawn['id']] = ['scene' => $index, 'position' => $spawn['position'],
+                        'name' => self::text($spawn['name'] ?? $spawn['id'])];
+                }
+            }
+            foreach (room_characters::of($scene) as $character) {
+                if (!is_string($character['id'] ?? null)) {
+                    continue;
+                }
+                $lines = is_array($character['dialogue']['lines'] ?? null) ? $character['dialogue']['lines'] : [];
+                $this->characters[$character['id']] = ['scene' => $index,
+                    'position' => self::vector($character['place']['position'] ?? null) ? $character['place']['position'] : null,
+                    'name' => self::text($character['name'] ?? $character['id']),
+                    'start' => $character['dialogue']['start'] ?? null, 'lines' => $lines];
+                foreach ($lines as $lineid => $line) {
+                    foreach (self::listof(is_array($line) ? ($line['replies'] ?? []) : []) as $reply) {
+                        if (is_array($reply) && is_string($reply['end'] ?? null) && $reply['end'] !== '') {
+                            $this->endings[$character['id'] . '-' . $reply['end']] = ['character' => $character['id'],
+                                'end' => $reply['end'], 'line' => (string)$lineid];
+                        }
+                    }
+                }
+            }
+            foreach (self::listof($scene['interactables'] ?? []) as $thing) {
+                if (is_array($thing) && is_string($thing['id'] ?? null)) {
+                    $this->things[$thing['id']] = ['scene' => $index,
+                        'position' => self::vector($thing['position'] ?? null) ? $thing['position'] : null,
+                        'name' => self::text($thing['name'] ?? $thing['label'] ?? $thing['id']),
+                        'kind' => (string)($thing['kind'] ?? ''), 'target' => $thing['target'] ?? null];
+                }
+            }
+            foreach (room_houserules::of($scene) as $rule) {
+                if (is_string($rule['id'] ?? null)) {
+                    $rule['scene'] = $index;
+                    $this->houserules[$rule['id']] = $rule;
+                }
+            }
+            $clock = $clock ?? conditions::clean_clock($scene['clock'] ?? null);
+        }
+        if ($clock !== null) {
+            $seconds = conditions::clock_seconds($clock, 100);
+            asort($seconds);
+            $this->times = $seconds;
+            $this->deadlines = $clock['deadlines'];
+        }
+        $this->find_risky();
+    }
+
+    /**
+     * Mark the facts whose making can close something, so the walk steps through every order of them; every other
+     * fact only ever enables and is applied as soon as it can be made.
+     */
+    private function find_risky(): void {
+        $named = [];
+        foreach ($this->houserules as $rule) {
+            $this->atoms($rule['from'] ?? [], true);
+            $this->collect_rule_atoms($rule['from'] ?? [], $named);
+        }
+        foreach ($this->houserules as $id => $rule) {
+            $this->atoms($rule['until'] ?? [], isset($named[$id]));
+        }
+        foreach ($this->characters as $character) {
+            if (is_array($character['start'])) {
+                foreach ($character['start'] as $entry) {
+                    if (is_array($entry) && isset($entry['when'])) {
+                        $this->atoms($entry['when'], true);
+                    }
+                }
+            }
+        }
+        foreach ($this->rules as $rule) {
+            $closing = false;
+            foreach (self::listof($rule['actions'] ?? []) as $action) {
+                $closing = $closing || (is_array($action) && in_array($action['do'] ?? '', self::CLOSING, true));
+            }
+            $fact = $this->trigger_fact($rule['on'] ?? null);
+            if ($fact !== null && $closing) {
+                $this->risky[$fact] = true;
+            }
+        }
+        $this->find_losable();
+    }
+
+    /**
+     * Mark the facts whose chance can be lost, so the walk also tries making them late: endings offered by a start
+     * list (the opening can change), things a rule hides or removes, and anything placed in the zone of a house rule
+     * that comes into force later (its from), which can close round it.
+     */
+    private function find_losable(): void {
+        $closing = [];
+        foreach ($this->houserules as $rule) {
+            $zone = $this->zones[$rule['zone'] ?? ''] ?? null;
+            if ($zone && self::listof($rule['from'] ?? [])) {
+                $closing[] = $zone;
+            }
+        }
+        $inside = function (int $scene, ?array $position) use ($closing): bool {
+            foreach ($closing as $zone) {
+                if ($position !== null && $zone['scene'] === $scene && self::depth($position, $zone) > self::REACH) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        foreach ($this->endings as $id => $ending) {
+            $character = $this->characters[$ending['character']];
+            if (is_array($character['start']) || $inside($character['scene'], $character['position'])) {
+                $this->risky['u:' . $id] = true;
+            }
+        }
+        foreach ($this->things as $id => $thing) {
+            if ($inside($thing['scene'], $thing['position'])) {
+                $this->risky['u:' . $id] = true;
+            }
+        }
+        foreach ($this->rules as $rule) {
+            foreach (self::listof($rule['actions'] ?? []) as $action) {
+                if (is_array($action) && in_array($action['do'] ?? '', ['hide', 'remove_object'], true)
+                        && is_string($action['object'] ?? null)) {
+                    $this->risky['u:' . $action['object']] = true;
+                }
+            }
+        }
+        foreach ($this->objectives as $id => $objective) {
+            $zone = $this->zones[$objective['zone'] ?? ''] ?? null;
+            foreach ($closing as $other) {
+                if ($zone && $other['scene'] === $zone['scene'] && self::box_within($zone, $other)) {
+                    $this->risky['o:' . $id] = true;
+                }
+            }
+        }
+    }
+
+    /**
+     * Note every atom of a condition as referred to, and as risky when asked (or when under a not, or a time).
+     *
+     * @param mixed $condition a condition or a list of them
+     * @param bool $risky whether making its facts can close something
+     */
+    private function atoms($condition, bool $risky): void {
+        if (!is_array($condition)) {
+            return;
+        }
+        if (array_is_list($condition)) {
+            foreach ($condition as $child) {
+                $this->atoms($child, $risky);
+            }
+            return;
+        }
+        foreach ($condition as $key => $value) {
+            if ($key === 'not') {
+                $this->atoms($value, true);
+            } else if ($key === 'all' || $key === 'any') {
+                $this->atoms($value, $risky);
+            } else if (($key === 'ending' || $key === 'object') && is_string($value)) {
+                $this->usedendings[$value] = true;
+                if ($risky) {
+                    $this->risky['u:' . $value] = true;
+                }
+            } else if ($key === 'objective' && is_string($value) && $risky) {
+                $this->risky['o:' . $value] = true;
+            }
+        }
+    }
+
+    /**
+     * The house rule ids that `rule` atoms of a condition name.
+     *
+     * @param mixed $condition
+     * @param array $named collected ids (out)
+     */
+    private function collect_rule_atoms($condition, array &$named): void {
+        if (!is_array($condition)) {
+            return;
+        }
+        foreach ($condition as $key => $value) {
+            if ($key === 'rule' && is_string($value)) {
+                $named[$value] = true;
+            } else if (is_array($value)) {
+                $this->collect_rule_atoms($value, $named);
+            }
+        }
+    }
+
+    // The checks that need no walk.
+
+    /**
+     * Places: a zone lying wholly inside another house rule's zone (its way back out is that zone), and a start
+     * point inside a zone closed from the start.
+     */
+    private function check_places(): void {
+        foreach ($this->houserules as $innerid => $inner) {
+            foreach ($this->houserules as $outerid => $outer) {
+                $a = $this->zones[$inner['zone'] ?? ''] ?? null;
+                $b = $this->zones[$outer['zone'] ?? ''] ?? null;
+                if ($innerid === $outerid || !$a || !$b || $a['scene'] !== $b['scene'] || $inner['zone'] === $outer['zone']
+                        || !self::box_within($a, $b)) {
+                    continue;
+                }
+                $this->problem('zone_nested', 'warning', ['inner' => $a['name'], 'innerrule' => $this->rule_name($innerid),
+                    'outer' => $b['name'], 'outerrule' => $this->rule_name($outerid)],
+                    [['houserule', $innerid], ['houserule', $outerid], ['zone', $inner['zone']], ['zone', $outer['zone']]]);
+            }
+        }
+    }
+
+    /**
+     * Endings no start can reach, and endings nothing uses.
+     */
+    private function check_endings(): void {
+        foreach ($this->objectives as $objective) {
+            foreach (['target', 'zone'] as $key) {
+                if (is_string($objective[$key] ?? null)) {
+                    $this->usedendings[$objective[$key]] = true;
+                }
+            }
+            foreach (self::listof($objective['targets'] ?? []) as $target) {
+                if (is_string($target)) {
+                    $this->usedendings[$target] = true;
+                }
+            }
+        }
+        foreach ($this->rules as $rule) {
+            $fact = $this->trigger_fact($rule['on'] ?? null);
+            if ($fact !== null && str_starts_with($fact, 'u:')) {
+                $this->usedendings[substr($fact, 2)] = true;
+            }
+        }
+        foreach ($this->houserules as $rule) {
+            $this->atoms($rule['until'] ?? [], false);
+        }
+        foreach ($this->characters as $character) {
+            $starts = is_array($character['start']) ? $character['start'] : [['line' => $character['start']]];
+            foreach ($starts as $entry) {
+                if (is_array($entry)) {
+                    $this->atoms($entry['when'] ?? [], false);
+                }
+            }
+        }
+        foreach ($this->endings as $id => $ending) {
+            $character = $this->characters[$ending['character']];
+            $lines = [];
+            foreach (is_array($character['start']) ? $character['start'] : [['line' => $character['start']]] as $entry) {
+                if (is_array($entry) && is_string($entry['line'] ?? null)) {
+                    $lines[] = $entry['line'];
+                }
+            }
+            $refs = [['ending', $id], ['person', $ending['character']], ['line', $ending['character'] . '/' . $ending['line']]];
+            $a = ['ending' => self::words($ending['end']), 'person' => $character['name']];
+            if (!in_array($ending['end'], self::endings_from($character['lines'], $lines), true)) {
+                $this->problem('ending_unreachable', 'warning', $a, $refs);
+            } else if (!isset($this->usedendings[$id])) {
+                $this->problem('ending_unused', 'notice', $a, $refs);
+            }
+        }
+    }
+
+    // The walk.
+
+    /**
+     * Walk every order of story steps, breadth first, and report what goes wrong on the way.
+     */
+    private function walk(): void {
+        $start = $this->settle(['facts' => [], 'hidden' => $this->initial_hidden(), 'clock' => 0, 'end' => null], null);
+        $states = [self::key($start) => $start];
+        $parent = [self::key($start) => null];
+        $children = [];
+        $queue = [self::key($start)];
+        $starts = [];
+        $boxed = [];
+        $this->check_boxed($start, null, null, $boxed);
+        $capped = 0;
+        while ($queue) {
+            $key = array_shift($queue);
+            $state = $states[$key];
+            $children[$key] = [];
+            if ($state['end'] !== null) {
+                continue;
+            }
+            $this->note_starts($state, $starts);
+            foreach ($this->steps($state) as $step) {
+                $next = $this->settle($this->apply($state, $step), $step);
+                $nextkey = self::key($next);
+                $children[$key][] = $nextkey;
+                if (isset($states[$nextkey])) {
+                    continue;
+                }
+                if (count($states) >= $this->maxstates) {
+                    $capped++;
+                    continue;
+                }
+                $states[$nextkey] = $next;
+                $parent[$nextkey] = [$key, $step];
+                $queue[] = $nextkey;
+                $this->check_boxed($next, $state, $step, $boxed);
+            }
+        }
+        if ($capped) {
+            $this->problem('too_big', 'notice', ['states' => count($states), 'left' => $capped], []);
+        }
+        $this->report_starts($starts, $capped > 0);
+        $this->report_ends($states, $parent, $children, $capped > 0);
+    }
+
+    /**
+     * The things hidden at the start.
+     *
+     * @return array<string,bool>
+     */
+    private function initial_hidden(): array {
+        return array_fill_keys($this->hidden, true);
+    }
+
+    /**
+     * The steps a student can take next from a state: one risky fact, or the next clock time.
+     *
+     * @param array $state
+     * @return string[] facts ('u:<id>' used, 'o:<id>' task, 't:<n>' clock)
+     */
+    private function steps(array $state): array {
+        $steps = [];
+        foreach ($this->makeable($state) as $fact) {
+            if (isset($this->risky[$fact])) {
+                $steps[] = $fact;
+            }
+        }
+        if ($state['clock'] < count($this->times)) {
+            $steps[] = 't:' . ($state['clock'] + 1);
+        }
+        return $steps;
+    }
+
+    /**
+     * Make one fact (or let the clock reach its next time).
+     *
+     * @param array $state
+     * @param string $fact
+     * @return array the new state
+     */
+    private function apply(array $state, string $fact): array {
+        if (str_starts_with($fact, 't:')) {
+            $state['clock'] = (int)substr($fact, 2);
+            $name = array_keys($this->times)[$state['clock'] - 1];
+            $state = $this->fire($state, ['on' => 'time_reached', 'time' => $name]);
+        } else {
+            $state['facts'][$fact] = true;
+            $state = $this->fire_fact($state, $fact);
+        }
+        return $state;
+    }
+
+    /**
+     * Bring a state to rest: tasks whose target is made complete, rules fire, and facts that only enable are made.
+     *
+     * @param array $state
+     * @param string|null $step the step that led here
+     * @return array
+     */
+    private function settle(array $state, ?string $step): array {
+        if ($step === null) {
+            $state = $this->fire($state, ['on' => 'start']);
+        }
+        for ($round = 0; $round < 200 && $state['end'] === null; $round++) {
+            $made = false;
+            foreach ($this->makeable($state) as $fact) {
+                if (!isset($this->risky[$fact]) || (str_starts_with($fact, 'o:') && $this->derived($fact))) {
+                    $state['facts'][$fact] = true;
+                    $state = $this->fire_fact($state, $fact);
+                    $made = true;
+                    if ($state['end'] !== null) {
+                        break;
+                    }
+                }
+            }
+            if (!$made) {
+                break;
+            }
+        }
+        ksort($state['facts']);
+        ksort($state['hidden']);
+        return $state;
+    }
+
+    /**
+     * Whether a task fact completes by itself once its target is made (an interact or collect task).
+     *
+     * @param string $fact 'o:<id>'
+     * @return bool
+     */
+    private function derived(string $fact): bool {
+        $objective = $this->objectives[substr($fact, 2)] ?? [];
+        return in_array($objective['type'] ?? '', ['interact', 'collect', 'sequence'], true);
+    }
+
+    /**
+     * Fire the graph rules a made fact triggers.
+     *
+     * @param array $state
+     * @param string $fact
+     * @return array
+     */
+    private function fire_fact(array $state, string $fact): array {
+        if (str_starts_with($fact, 'o:')) {
+            $state = $this->fire($state, ['on' => 'objective_completed', 'objective' => substr($fact, 2)]);
+            $done = $this->required && !array_diff($this->required, $this->done($state));
+            if ($done) {
+                $state = $this->fire($state, ['on' => 'all_required_completed']);
+            }
+            return $state;
+        }
+        return $this->fire($state, ['on' => 'event', 'id' => substr($fact, 2)]);
+    }
+
+    /**
+     * Fire the graph rules whose trigger matches.
+     *
+     * @param array $state
+     * @param array $trigger
+     * @return array
+     */
+    private function fire(array $state, array $trigger): array {
+        foreach ($this->rules as $rule) {
+            $on = is_array($rule['on'] ?? null) ? $rule['on'] : [];
+            if (($on['on'] ?? '') !== $trigger['on']) {
+                continue;
+            }
+            if ($trigger['on'] === 'time_reached' && (($on['time'] ?? null) !== $trigger['time'] || $this->nodeadline)) {
+                continue;
+            }
+            if ($trigger['on'] === 'objective_completed' && ($on['objective'] ?? null) !== $trigger['objective']) {
+                continue;
+            }
+            if ($trigger['on'] === 'event' && (($on['verb'] ?? 'interacted') !== 'interacted'
+                    || ($on['id'] ?? null) !== $trigger['id'])) {
+                continue;
+            }
+            foreach (self::listof($rule['actions'] ?? []) as $action) {
+                if (!is_array($action)) {
+                    continue;
+                }
+                $do = $action['do'] ?? '';
+                $target = is_string($action['object'] ?? null) ? $action['object'] : null;
+                if ($do === 'hide' && $target !== null) {
+                    $state['hidden'][$target] = true;
+                } else if ($do === 'show' && $target !== null) {
+                    unset($state['hidden'][$target]);
+                } else if ($do === 'remove_object' && $target !== null && $target !== 'carried') {
+                    $state['hidden'][$target] = true;
+                } else if ($do === 'unlock' && is_string($action['objective'] ?? null)) {
+                    $state['facts']['k:' . $action['objective']] = true;
+                } else if ($do === 'fail_attempt') {
+                    $state['end'] = $state['end'] ?? 'failed';
+                } else if ($do === 'finish' || $do === 'end_attempt') {
+                    $state['end'] = $state['end'] ?? 'ended';
+                }
+            }
+        }
+        return $state;
+    }
+
+    /**
+     * The facts a student can make now that are not made yet: conversation endings, things used, tasks.
+     *
+     * @param array $state
+     * @return string[]
+     */
+    private function makeable(array $state): array {
+        $facts = $this->facts($state);
+        $closed = $this->closed_zones($facts);
+        $made = [];
+        foreach ($this->characters as $id => $character) {
+            if (!$this->reachable($character['scene'], $character['position'], $closed)) {
+                continue;
+            }
+            foreach (self::endings_from($character['lines'], [$this->opening_line($character, $facts)]) as $end) {
+                $made[] = 'u:' . $id . '-' . $end;
+            }
+        }
+        foreach ($this->things as $id => $thing) {
+            if (empty($state['hidden'][$id]) && $this->reachable($thing['scene'], $thing['position'], $closed)) {
+                $made[] = 'u:' . $id;
+            }
+        }
+        foreach ($this->objectives as $id => $objective) {
+            if ($this->can_complete($objective, $state, $closed)) {
+                $made[] = 'o:' . $id;
+            }
+        }
+        return array_values(array_filter(array_unique($made), fn($fact) => empty($state['facts'][$fact])));
+    }
+
+    /**
+     * Whether a task can be completed now: unlocked, and its target made or reachable.
+     *
+     * @param array $objective
+     * @param array $state
+     * @param array $closed the zones closed now
+     * @return bool
+     */
+    private function can_complete(array $objective, array $state, array $closed): bool {
+        foreach (self::listof($objective['unlock']['after'] ?? []) as $after) {
+            if (empty($state['facts']['o:' . $after]) && empty($state['facts']['k:' . ($objective['id'] ?? '')])) {
+                return false;
+            }
+        }
+        switch ($objective['type'] ?? '') {
+            case 'interact':
+                return is_string($objective['target'] ?? null) && !empty($state['facts']['u:' . $objective['target']]);
+            case 'visit_zone':
+                $zone = $this->zones[$objective['zone'] ?? ''] ?? null;
+                return $zone !== null && $this->zone_open($zone, $closed);
+            case 'collect':
+                $have = 0;
+                foreach (self::listof($objective['targets'] ?? []) as $target) {
+                    $thing = is_string($target) ? ($this->things[$target] ?? null) : null;
+                    if ($thing && (empty($state['hidden'][$target]) || !empty($state['facts']['u:' . $target]))
+                            && $this->reachable($thing['scene'], $thing['position'], $closed)) {
+                        $have++;
+                    }
+                }
+                $into = $this->zones[$objective['into'] ?? ''] ?? null;
+                return $have >= (int)($objective['count'] ?? 1) && ($into === null || $this->zone_open($into, $closed));
+            default:
+                // Questions, meters and sequences are taken to be possible once unlocked.
+                return true;
+        }
+    }
+
+    /**
+     * The line a conversation opens with now: the first start entry whose condition holds.
+     *
+     * @param array $character
+     * @param array $facts
+     * @return string
+     */
+    private function opening_line(array $character, array $facts): string {
+        $start = $character['start'];
+        if (!is_array($start)) {
+            return (string)$start;
+        }
+        $start = array_values($start);
+        foreach ($start as $k => $entry) {
+            if (!is_array($entry)) {
+                continue;
+            }
+            if ($k === count($start) - 1 || conditions::holds($entry['when'] ?? [], $facts)) {
+                return (string)($entry['line'] ?? '');
+            }
+        }
+        return '';
+    }
+
+    /**
+     * The facts of a state in the form conditions::holds() reads.
+     *
+     * @param array $state
+     * @return array
+     */
+    private function facts(array $state): array {
+        $facts = ['used' => [], 'objectives' => [], 'activities' => [], 'cleared' => [], 'rules' => [],
+            'times' => $this->times + array_fill_keys($this->deadlines, null), 'now' => 0.0];
+        foreach (array_keys($state['facts']) as $fact) {
+            if (str_starts_with($fact, 'u:')) {
+                $facts['used'][] = substr($fact, 2);
+            } else if (str_starts_with($fact, 'o:')) {
+                $facts['objectives'][] = substr($fact, 2);
+            }
+        }
+        if ($state['clock'] > 0) {
+            $facts['now'] = (float)array_values($this->times)[$state['clock'] - 1];
+        }
+        foreach ($this->houserules as $id => $rule) {
+            if (conditions::any_holds($rule['until'] ?? [], $facts)) {
+                $facts['rules'][] = (string)$id;
+            }
+        }
+        return $facts;
+    }
+
+    /**
+     * The house rules in force: from holds (or none) and not cleared.
+     *
+     * @param array $facts
+     * @return string[] rule ids
+     */
+    private function in_force(array $facts): array {
+        $ids = [];
+        foreach ($this->houserules as $id => $rule) {
+            $from = self::listof($rule['from'] ?? []);
+            if (!in_array((string)$id, $facts['rules'], true) && (!$from || conditions::any_holds($from, $facts))) {
+                $ids[] = (string)$id;
+            }
+        }
+        return $ids;
+    }
+
+    /**
+     * The zones closed now (the zones of the house rules in force), by house rule id.
+     *
+     * @param array $facts
+     * @return array[] rule id => zone
+     */
+    private function closed_zones(array $facts): array {
+        $closed = [];
+        foreach ($this->in_force($facts) as $id) {
+            $zone = $this->zones[$this->houserules[$id]['zone'] ?? ''] ?? null;
+            if ($zone) {
+                $closed[$id] = $zone;
+            }
+        }
+        return $closed;
+    }
+
+    /**
+     * Whether a student can reach a place (to talk or use): it is within REACH of somewhere outside every closed zone.
+     *
+     * @param int $scene
+     * @param array|null $position
+     * @param array $closed
+     * @return bool
+     */
+    private function reachable(int $scene, ?array $position, array $closed): bool {
+        if ($position === null) {
+            return true;
+        }
+        foreach ($closed as $zone) {
+            if ($zone['scene'] === $scene && self::depth($position, $zone) > self::REACH) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Whether some of a zone lies outside every closed zone.
+     *
+     * @param array $zone
+     * @param array $closed
+     * @return bool
+     */
+    private function zone_open(array $zone, array $closed): bool {
+        foreach ($closed as $other) {
+            if ($other['scene'] === $zone['scene'] && self::box_within($zone, $other)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Boxed in: a start or landing inside a closed zone, a rule closing round the student as they make the fact that
+     * closes it, or two closed zones nested (stepped back out of the inner one, the student stands in the outer one).
+     *
+     * @param array $state the new state
+     * @param array|null $before the state it came from
+     * @param string|null $step the step
+     * @param array $seen problems already reported (out)
+     */
+    private function check_boxed(array $state, ?array $before, ?string $step, array &$seen): void {
+        if ($state['end'] !== null) {
+            return;
+        }
+        $facts = $this->facts($state);
+        $closed = $this->closed_zones($facts);
+        if ($before === null) {
+            $spawn = reset($this->spawns);
+            foreach ($closed as $id => $zone) {
+                if ($spawn && $spawn['scene'] === $zone['scene'] && self::depth($spawn['position'], $zone) > 0) {
+                    $this->boxed($seen, 'boxed_start', ['zone' => $zone['name'], 'rule' => $this->rule_name($id)],
+                        [['houserule', $id], ['spot', key($this->spawns)]]);
+                }
+            }
+            $this->check_landings($state, $seen);
+        } else {
+            $was = array_keys($this->closed_zones($this->facts($before)));
+            $place = $this->place_of((string)$step);
+            foreach ($closed as $id => $zone) {
+                if (!in_array($id, $was, true) && $place && $place[0] === $zone['scene']
+                        && self::depth($place[1], $zone) > self::REACH) {
+                    $this->boxed($seen, 'boxed_closing', ['zone' => $zone['name'], 'rule' => $this->rule_name($id),
+                        'step' => $this->step_words((string)$step)], [['houserule', $id]]);
+                }
+            }
+        }
+        foreach ($closed as $innerid => $inner) {
+            foreach ($closed as $outerid => $outer) {
+                if ($innerid !== $outerid && $inner['scene'] === $outer['scene'] && $inner !== $outer
+                        && self::box_within($inner, $outer)) {
+                    $this->boxed($seen, 'boxed_nested', ['inner' => $inner['name'], 'innerrule' => $this->rule_name($innerid),
+                        'outer' => $outer['name'], 'outerrule' => $this->rule_name($outerid)],
+                        [['houserule', $innerid], ['houserule', $outerid]]);
+                }
+            }
+        }
+    }
+
+    /**
+     * A house rule's reset lands the student inside a zone that is closed straight after the reset (the room starts
+     * again: endings, things and tasks are undone, the clock's times are not).
+     *
+     * @param array $state the start state
+     * @param array $seen
+     */
+    private function check_landings(array $state, array &$seen): void {
+        foreach ($this->houserules as $ruleid => $rule) {
+            $landing = $this->spawns[$rule['reset']['landing'] ?? ''] ?? null;
+            if (!$landing) {
+                continue;
+            }
+            foreach ($this->closed_zones($this->facts($state)) as $id => $zone) {
+                if ($landing['scene'] === $zone['scene'] && self::depth($landing['position'], $zone) > 0) {
+                    $key = 'landing' . $rule['reset']['landing'] . '/' . $id;
+                    if (!isset($seen[$key])) {
+                        $seen[$key] = true;
+                        $this->problem('boxed_landing', 'error', ['zone' => $zone['name'], 'rule' => $this->rule_name($id),
+                            'landing' => $landing['name'], 'resetrule' => $this->rule_name($ruleid)],
+                            [['houserule', $ruleid], ['houserule', $id], ['spot', $rule['reset']['landing']]]);
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Report a boxed-in problem once.
+     *
+     * @param array $seen
+     * @param string $code
+     * @param array $a
+     * @param array $refs
+     */
+    private function boxed(array &$seen, string $code, array $a, array $refs): void {
+        $key = $code . json_encode($refs);
+        if (!isset($seen[$key])) {
+            $seen[$key] = true;
+            $this->problem($code, 'error', $a, $refs);
+        }
+    }
+
+    /**
+     * Note which conversation start entries hold in a state.
+     *
+     * @param array $state
+     * @param array $starts "<charid>/<n>" => true (out)
+     */
+    private function note_starts(array $state, array &$starts): void {
+        $facts = $this->facts($state);
+        foreach ($this->characters as $id => $character) {
+            if (!is_array($character['start'])) {
+                continue;
+            }
+            foreach (array_values($character['start']) as $n => $entry) {
+                if (is_array($entry) && isset($entry['when']) && conditions::holds($entry['when'], $facts)) {
+                    $starts[$id . '/' . $n] = true;
+                }
+            }
+        }
+    }
+
+    /**
+     * Report the conversation starts whose condition never held.
+     *
+     * @param array $starts
+     * @param bool $capped whether the walk stopped early (then nothing is claimed)
+     */
+    private function report_starts(array $starts, bool $capped): void {
+        if ($capped) {
+            return;
+        }
+        foreach ($this->characters as $id => $character) {
+            if (!is_array($character['start'])) {
+                continue;
+            }
+            foreach (array_values($character['start']) as $n => $entry) {
+                if (is_array($entry) && isset($entry['when']) && empty($starts[$id . '/' . $n])) {
+                    $line = (string)($entry['line'] ?? '');
+                    $this->problem('start_never', 'warning', ['person' => $character['name'], 'n' => $n + 1],
+                        [['person', $id], ['line', $id . '/' . $line]]);
+                }
+            }
+        }
+    }
+
+    /**
+     * Report what the walk found about the end of the story: tasks never done, dead ends, a deadline first.
+     *
+     * @param array $states
+     * @param array $parent
+     * @param array $children
+     * @param bool $capped
+     */
+    private function report_ends(array $states, array $parent, array $children, bool $capped): void {
+        if (!$this->required) {
+            return;
+        }
+        $ever = [];
+        foreach ($states as $state) {
+            foreach ($this->done($state) as $id) {
+                $ever[$id] = true;
+            }
+        }
+        $this->ever = array_keys($ever);
+        $missing = array_values(array_filter($this->required, fn($id) => empty($ever[$id])));
+        if ($missing && !$capped) {
+            $late = [];
+            if (!$this->nodeadline && $this->times) {
+                // Walk again with the clock's endings ignored: a task done then is one the deadline cuts off.
+                $again = clone $this;
+                $again->problems = [];
+                $again->nodeadline = true;
+                // As with time pressure off: the deadlines never come.
+                $again->times = array_diff_key($this->times, array_flip($this->deadlines));
+                $again->walk();
+                $late = array_values(array_intersect($missing, $again->ever));
+            }
+            if ($late) {
+                $this->problem('deadline_first', 'error', ['tasks' => implode('; ', array_map([$this, 'task_name'], $late))],
+                    array_map(fn($id) => ['objective', $id], $late));
+            }
+            foreach (array_diff($missing, $late) as $id) {
+                $this->problem('task_unreachable', 'error', ['task' => $this->task_name($id)], [['objective', $id]]);
+            }
+            return;
+        }
+        if ($capped) {
+            return;
+        }
+        // Good: all required tasks done, or a state from which such a state can be reached.
+        $good = [];
+        foreach ($states as $key => $state) {
+            if (!array_diff($this->required, $this->done($state))) {
+                $good[$key] = true;
+            }
+        }
+        do {
+            $more = false;
+            foreach ($children as $key => $next) {
+                if (empty($good[$key]) && array_filter($next, fn($k) => !empty($good[$k]))) {
+                    $good[$key] = true;
+                    $more = true;
+                }
+            }
+        } while ($more);
+        $startkey = array_key_first($states);
+        if (empty($good[$startkey])) {
+            $deadline = false;
+            foreach ($states as $state) {
+                $deadline = $deadline || $state['end'] === 'failed';
+            }
+            $this->problem($deadline && $this->times ? 'deadline_first' : 'no_finish', 'error', ['tasks' => implode('; ',
+                array_map([$this, 'task_name'], $this->required))], array_map(fn($id) => ['objective', $id], $this->required));
+            return;
+        }
+        $reported = [];
+        foreach ($states as $key => $state) {
+            if (!empty($good[$key]) || $state['end'] !== null || !$parent[$key] || empty($good[$parent[$key][0]])) {
+                continue;
+            }
+            $lost = $this->lost_tasks($key, $states, $children);
+            $group = implode(',', $lost);
+            if (!$lost || isset($reported[$group])) {
+                continue;
+            }
+            $reported[$group] = true;
+            $path = [];
+            for ($k = $key; $parent[$k]; $k = $parent[$k][0]) {
+                array_unshift($path, $this->step_words($parent[$k][1]));
+            }
+            $this->problem('dead_end', 'error', ['path' => implode('; ', $path),
+                'tasks' => implode('; ', array_map([$this, 'task_name'], $lost))],
+                array_map(fn($id) => ['objective', $id], $lost));
+        }
+    }
+
+    /**
+     * The required tasks that no state after this one ever completes.
+     *
+     * @param string $key
+     * @param array $states
+     * @param array $children
+     * @return string[]
+     */
+    private function lost_tasks(string $key, array $states, array $children): array {
+        $seen = [$key => true];
+        $todo = [$key];
+        $done = [];
+        while ($todo) {
+            $k = array_pop($todo);
+            foreach ($this->done($states[$k]) as $id) {
+                $done[$id] = true;
+            }
+            foreach ($children[$k] ?? [] as $next) {
+                if (!isset($seen[$next]) && isset($states[$next])) {
+                    $seen[$next] = true;
+                    $todo[] = $next;
+                }
+            }
+        }
+        return array_values(array_filter($this->required, fn($id) => empty($done[$id])));
+    }
+
+    // Small helpers.
+
+    /**
+     * The tasks done in a state.
+     *
+     * @param array $state
+     * @return string[]
+     */
+    private function done(array $state): array {
+        $ids = [];
+        foreach (array_keys($state['facts']) as $fact) {
+            if (str_starts_with($fact, 'o:')) {
+                $ids[] = substr($fact, 2);
+            }
+        }
+        return $ids;
+    }
+
+    /**
+     * The fact a graph rule's trigger waits for, if it is one a student makes.
+     *
+     * @param mixed $on
+     * @return string|null
+     */
+    private function trigger_fact($on): ?string {
+        if (!is_array($on)) {
+            return null;
+        }
+        if (($on['on'] ?? '') === 'event' && is_string($on['id'] ?? null) && ($on['verb'] ?? 'interacted') === 'interacted') {
+            return 'u:' . $on['id'];
+        }
+        if (($on['on'] ?? '') === 'objective_completed' && is_string($on['objective'] ?? null)) {
+            return 'o:' . $on['objective'];
+        }
+        return null;
+    }
+
+    /**
+     * Where a step happens: [scene, position], or null.
+     *
+     * @param string $step
+     * @return array|null
+     */
+    private function place_of(string $step): ?array {
+        $id = substr($step, 2);
+        if (str_starts_with($step, 'u:')) {
+            if (isset($this->endings[$id])) {
+                $character = $this->characters[$this->endings[$id]['character']];
+                return $character['position'] ? [$character['scene'], $character['position']] : null;
+            }
+            $thing = $this->things[$id] ?? null;
+            return $thing && $thing['position'] ? [$thing['scene'], $thing['position']] : null;
+        }
+        if (str_starts_with($step, 'o:')) {
+            $zone = $this->zones[$this->objectives[$id]['zone'] ?? ''] ?? null;
+            return $zone ? [$zone['scene'], $zone['center']] : null;
+        }
+        return null;
+    }
+
+    /**
+     * A step in plain words.
+     *
+     * @param string $step
+     * @return string
+     */
+    private function step_words(string $step): string {
+        $id = substr($step, 2);
+        if (str_starts_with($step, 't:')) {
+            return get_string('story_step_time', 'mod_vrroom', array_keys($this->times)[(int)$id - 1]);
+        }
+        if (str_starts_with($step, 'o:')) {
+            return $this->task_name($id);
+        }
+        if (isset($this->endings[$id])) {
+            return get_string('story_step_ending', 'mod_vrroom', ['person' =>
+                $this->characters[$this->endings[$id]['character']]['name'], 'ending' => self::words($this->endings[$id]['end'])]);
+        }
+        return get_string('story_step_thing', 'mod_vrroom', $this->things[$id]['name'] ?? $id);
+    }
+
+    /**
+     * A task's title.
+     *
+     * @param string $id
+     * @return string
+     */
+    private function task_name(string $id): string {
+        return self::text($this->objectives[$id]['title'] ?? $id);
+    }
+
+    /**
+     * A house rule's name (a lang key of the room's examples, or the teacher's own words).
+     *
+     * @param string $id
+     * @return string
+     */
+    private function rule_name(string $id): string {
+        $name = (string)($this->houserules[$id]['name'] ?? $id);
+        if (preg_match('/^[a-z][a-z0-9_]*$/', $name) && get_string_manager()->string_exists($name, 'mod_vrroom')) {
+            return get_string($name, 'mod_vrroom');
+        }
+        return self::text($name);
+    }
+
+    /**
+     * Add a problem.
+     *
+     * @param string $code
+     * @param string $severity
+     * @param array $a values for the lang string
+     * @param array $refs [[kind, id], ...]
+     */
+    private function problem(string $code, string $severity, array $a, array $refs): void {
+        $this->problems[] = ['code' => $code, 'severity' => $severity,
+            'message' => get_string('story_' . $code, 'mod_vrroom', (object)$a),
+            'refs' => array_map(fn($ref) => ['kind' => $ref[0], 'id' => (string)$ref[1]], $refs)];
+    }
+
+    /**
+     * The endings a dialogue reaches from some of its lines (as evaluator::endings_from()).
+     *
+     * @param array $lines
+     * @param array $from
+     * @return string[]
+     */
+    private static function endings_from(array $lines, array $from): array {
+        $seen = [];
+        $ends = [];
+        $todo = array_map('strval', $from);
+        while ($todo) {
+            $id = array_pop($todo);
+            if (isset($seen[$id]) || !is_array($lines[$id] ?? null)) {
+                continue;
+            }
+            $seen[$id] = true;
+            foreach (self::listof($lines[$id]['replies'] ?? []) as $reply) {
+                if (!is_array($reply)) {
+                    continue;
+                }
+                if (is_string($reply['end'] ?? null) && $reply['end'] !== '') {
+                    $ends[$reply['end']] = true;
+                } else if (is_string($reply['next'] ?? null)) {
+                    $todo[] = $reply['next'];
+                }
+            }
+        }
+        return array_map('strval', array_keys($ends));
+    }
+
+    /**
+     * How far a point lies inside a zone's box, across the floor (x and z), in metres; 0 or less: outside. Height
+     * counts only as being within the box (with half a metre of slack).
+     *
+     * @param array $point
+     * @param array $zone
+     * @return float
+     */
+    private static function depth(array $point, array $zone): float {
+        $dy = abs((float)$point[1] - (float)$zone['center'][1]) - (float)$zone['size'][1] / 2;
+        if ($dy > 0.5) {
+            return -1.0;
+        }
+        $dx = (float)$zone['size'][0] / 2 - abs((float)$point[0] - (float)$zone['center'][0]);
+        $dz = (float)$zone['size'][2] / 2 - abs((float)$point[2] - (float)$zone['center'][2]);
+        return min($dx, $dz);
+    }
+
+    /**
+     * Whether a zone's box lies wholly within another's across the floor (x and z), to the centimetre.
+     *
+     * @param array $inner
+     * @param array $outer
+     * @return bool
+     */
+    private static function box_within(array $inner, array $outer): bool {
+        foreach ([0, 2] as $axis) {
+            $imin = (float)$inner['center'][$axis] - (float)$inner['size'][$axis] / 2;
+            $imax = (float)$inner['center'][$axis] + (float)$inner['size'][$axis] / 2;
+            $omin = (float)$outer['center'][$axis] - (float)$outer['size'][$axis] / 2;
+            $omax = (float)$outer['center'][$axis] + (float)$outer['size'][$axis] / 2;
+            if ($imin < $omin - 0.01 || $imax > $omax + 0.01) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * A state's key: its facts, what is hidden, the clock and how it ended.
+     *
+     * @param array $state
+     * @return string
+     */
+    private static function key(array $state): string {
+        return implode(',', array_keys($state['facts'])) . '|' . implode(',', array_keys($state['hidden'])) . '|'
+            . $state['clock'] . '|' . ($state['end'] ?? '');
+    }
+
+    /**
+     * An ending's words (underscores as spaces).
+     *
+     * @param string $end
+     * @return string
+     */
+    private static function words(string $end): string {
+        return str_replace('_', ' ', $end);
+    }
+
+    /**
+     * Plain text of a name.
+     *
+     * @param mixed $value
+     * @return string
+     */
+    private static function text($value): string {
+        return is_string($value) ? trim(strip_tags($value)) : '';
+    }
+
+    /**
+     * Whether a value is three numbers.
+     *
+     * @param mixed $value
+     * @return bool
+     */
+    private static function vector($value): bool {
+        return is_array($value) && count($value) === 3 && array_is_list($value)
+            && count(array_filter($value, fn($n) => is_int($n) || is_float($n))) === 3;
+    }
+
+    /**
+     * A list (an object's values, or nothing).
+     *
+     * @param mixed $value
+     * @return array
+     */
+    private static function listof($value): array {
+        return is_array($value) ? array_values($value) : [];
+    }
+}

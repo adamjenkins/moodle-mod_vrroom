@@ -1,0 +1,201 @@
+<?php
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
+namespace mod_vrroom\local\story;
+
+/**
+ * Tests of the story checker (dev-docs mavr moodle-mod_vrroom/DESIGN-story-checker.md): no alarms on the showcase
+ * rooms that work, and the problem each deliberately broken copy of the airport has.
+ *
+ * @package    mod_vrroom
+ * @category   test
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+#[\PHPUnit\Framework\Attributes\CoversClass(checker::class)]
+final class checker_test extends \basic_testcase {
+    /**
+     * A showcase activity as exported from the 5.3 test site.
+     *
+     * @param int $cmid
+     * @return array ['scenes' => array, 'graph' => array]
+     */
+    private static function showcase(int $cmid): array {
+        return json_decode(file_get_contents(__DIR__ . "/../../fixtures/story/showcase-cm$cmid.json"), true);
+    }
+
+    /**
+     * The problems of a story, as "severity code ref,ref" lines (notices left out unless asked).
+     *
+     * @param array $story
+     * @param bool $notices
+     * @return string[]
+     */
+    private static function found(array $story, bool $notices = false): array {
+        $lines = [];
+        foreach (checker::check($story['scenes'], $story['graph']) as $problem) {
+            if ($problem['severity'] === 'notice' && !$notices) {
+                continue;
+            }
+            $lines[] = $problem['severity'] . ' ' . $problem['code'] . ' '
+                . implode(',', array_map(fn($ref) => $ref['kind'] . ':' . $ref['id'], $problem['refs']));
+        }
+        return $lines;
+    }
+
+    /**
+     * A house rule of the airport copy.
+     *
+     * @param array $story
+     * @param string $id
+     * @return array reference
+     */
+    private static function &houserule(array &$story, string $id): array {
+        foreach ($story['scenes'][0]['houserules'] as &$rule) {
+            if ($rule['id'] === $id) {
+                return $rule;
+            }
+        }
+        throw new \coding_exception('no house rule ' . $id);
+    }
+
+    /**
+     * A character of the airport copy.
+     *
+     * @param array $story
+     * @param string $id
+     * @return array reference
+     */
+    private static function &person(array &$story, string $id): array {
+        foreach ($story['scenes'][0]['characters'] as &$character) {
+            if ($character['id'] === $id) {
+                return $character;
+            }
+        }
+        throw new \coding_exception('no character ' . $id);
+    }
+
+    /** @var string[] What the working airport (cm 1146) is told, and why each is right. */
+    const AIRPORT = [
+        // The security lane lies inside the landside hall; the two rules are never in force together (the lane's
+        // rule is cleared by checking in, the hall's comes into force only after security, which needs the check-in).
+        'warning zone_nested houserule:hr-checkin-first,houserule:hr-no-return,zone:security_lane,zone:landside',
+        // The gate agent's "closed" opening needs the departure time to have come, but the departure ends the
+        // attempt (missed flight) at that moment, and with time pressure off it never comes.
+        'warning start_never person:c-airport-gate-agent,line:c-airport-gate-agent/closed',
+    ];
+
+    public function test_working_showcase_rooms(): void {
+        $this->assertSame(self::AIRPORT, self::found(self::showcase(1146)));
+        $this->assertSame([], self::found(self::showcase(1292)), 'campground');
+        $this->assertSame([], self::found(self::showcase(1147)), 'fire station');
+    }
+
+    public function test_every_room_fixture_without_an_error(): void {
+        $files = glob(__DIR__ . '/../../fixtures/rooms-2026-12-13/*.json');
+        $this->assertNotEmpty($files);
+        foreach ($files as $file) {
+            $fixture = json_decode(file_get_contents($file), true);
+            $scenes = array_map(fn($scene) => $scene['scene'] ?? $scene, $fixture['scenes']);
+            $this->assertSame([], self::found(['scenes' => $scenes, 'graph' => $fixture['graph']]), basename($file));
+        }
+    }
+
+    public function test_no_return_from_the_start_boxes_the_student_in(): void {
+        $story = self::showcase(1146);
+        self::houserule($story, 'hr-no-return')['from'] = [];
+        $found = self::found($story);
+        $this->assertContains('error boxed_start houserule:hr-no-return,spot:s-start', $found);
+        $this->assertContains('error boxed_nested houserule:hr-checkin-first,houserule:hr-no-return', $found);
+        $this->assertContains('error task_unreachable objective:talk-checkin-agent-checked-in', $found);
+    }
+
+    public function test_security_without_check_in_is_a_dead_end(): void {
+        // The cm 1146 shape of d3f9a3f: let through security before checking in, the student is closed out of the
+        // landside hall where the check-in desk is, and both the lane and the hall can be closed together.
+        $story = self::showcase(1146);
+        self::person($story, 'c-airport-security-officer')['dialogue']['start'] = 'hello';
+        $problems = checker::check($story['scenes'], $story['graph']);
+        $codes = array_column($problems, 'code');
+        $this->assertContains('dead_end', $codes);
+        $this->assertContains('boxed_nested', $codes);
+        $dead = array_values(array_filter($problems, fn($p) => $p['code'] === 'dead_end'))[0];
+        $this->assertSame([['kind' => 'objective', 'id' => 'talk-checkin-agent-checked-in']], $dead['refs']);
+        $this->assertMatchesRegularExpression('/Security officer: (Through security|Hand search)/', $dead['message']);
+        $this->assertStringContainsString('Check in for your flight', $dead['message']);
+    }
+
+    public function test_a_deadline_before_boarding(): void {
+        $story = self::showcase(1146);
+        $story['scenes'][0]['clock']['times'] = ['boarding' => 8, 'departure' => 5];
+        $gate = &self::person($story, 'c-airport-gate-agent');
+        $gate['dialogue']['start'] = array_values(array_filter($gate['dialogue']['start'], fn($e) => $e['line'] !== 'early'));
+        unset($gate);
+        $this->assertContains('error deadline_first objective:ready,objective:board', self::found($story));
+    }
+
+    public function test_a_start_that_never_holds(): void {
+        $story = self::showcase(1146);
+        self::person($story, 'c-airport-gate-agent')['dialogue']['start'][0]['when'] =
+            ['all' => [['time' => 'boarding', 'is' => 'before'], ['time' => 'boarding', 'is' => 'after']]];
+        $this->assertContains('warning start_never person:c-airport-gate-agent,line:c-airport-gate-agent/all_set',
+            self::found($story));
+    }
+
+    public function test_a_rule_closing_round_the_student(): void {
+        $story = self::showcase(1146);
+        self::houserule($story, 'hr-no-return')['from'] = [['ending' => 'c-airport-checkin-agent-Checked_in']];
+        $this->assertContains('error boxed_closing houserule:hr-no-return', self::found($story));
+    }
+
+    public function test_endings_unreachable_and_unused(): void {
+        $scene = ['schema' => 'vrroom-scene/1', 'spawn' => [['id' => 's', 'position' => [0, 0, 0], 'yaw' => 0]],
+            'characters' => [['id' => 'c-a', 'name' => 'Ann', 'place' => ['position' => [1, 0, 1]], 'dialogue' => [
+                'start' => 'hello', 'lines' => [
+                    'hello' => ['text' => 'Hi', 'replies' => [['text' => 'Bye', 'end' => 'Done']]],
+                    'lost' => ['text' => 'Never said', 'replies' => [['text' => 'Ok', 'end' => 'Lost']]],
+                ]]]]];
+        $graph = ['schema' => 'vrroom-graph/1', 'objectives' => [], 'rules' => []];
+        $this->assertSame([
+            'warning ending_unreachable ending:c-a-Lost,person:c-a,line:c-a/lost',
+            'notice ending_unused ending:c-a-Done,person:c-a,line:c-a/hello',
+        ], self::found(['scenes' => [$scene], 'graph' => $graph], true));
+    }
+
+    public function test_too_many_orders_says_so(): void {
+        // Twenty people whose openings each depend on another's ending: every order differs, far past the cap.
+        $characters = [];
+        for ($i = 0; $i < 20; $i++) {
+            $other = 'c-p' . (($i + 1) % 20) . '-Yes';
+            $characters[] = ['id' => 'c-p' . $i, 'name' => 'P' . $i, 'place' => ['position' => [$i, 0, 0]], 'dialogue' => [
+                'start' => [['when' => ['not' => ['ending' => $other]], 'line' => 'a'], ['line' => 'b']],
+                'lines' => ['a' => ['text' => 'A', 'replies' => [['text' => 'Yes', 'end' => 'Yes']]],
+                    'b' => ['text' => 'B', 'replies' => [['text' => 'No', 'end' => 'No']]]]]];
+        }
+        $scene = ['schema' => 'vrroom-scene/1', 'spawn' => [['id' => 's', 'position' => [0, 0, 0], 'yaw' => 0]],
+            'characters' => $characters];
+        $graph = ['schema' => 'vrroom-graph/1', 'objectives' => [['id' => 'o', 'type' => 'interact',
+            'target' => 'c-p0-Yes', 'required' => true]], 'rules' => []];
+        $problems = checker::check([$scene], $graph, 300);
+        $big = array_values(array_filter($problems, fn($p) => $p['code'] === 'too_big'));
+        $this->assertCount(1, $big);
+        $this->assertSame('notice', $big[0]['severity']);
+        $this->assertStringContainsString('300 story states were checked', $big[0]['message']);
+        // Nothing is claimed about the orders not walked.
+        $this->assertSame([], array_filter($problems, fn($p) => in_array($p['code'],
+            ['task_unreachable', 'dead_end', 'deadline_first', 'no_finish', 'start_never'], true)));
+    }
+}

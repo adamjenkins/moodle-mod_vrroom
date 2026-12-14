@@ -62,7 +62,10 @@ class editor_save extends external_api {
         require_capability('mod/vrroom:manage', $context);
 
         $vrroom = $DB->get_record('vrroom', ['id' => $cm->instance], '*', MUST_EXIST);
-        return editor_manager::save($cm, $context, $vrroom, $params['documentjson']);
+        $result = editor_manager::save($cm, $context, $vrroom, $params['documentjson']);
+        // The story checker runs on every save; its problems inform, they never refuse the save.
+        $result['problems'] = check_story::problems_of((int)$vrroom->id);
+        return $result;
     }
 
     /**
@@ -77,6 +80,7 @@ class editor_save extends external_api {
             'scenesupdated' => new external_value(PARAM_BOOL, 'Whether the rooms changed'),
             'graphupdated' => new external_value(PARAM_BOOL, 'Whether a new task graph version was made'),
             'customised' => new external_value(PARAM_INT, 'Time of the first editor save'),
+            'problems' => check_story::problems_structure(),
         ]);
     }
 }
