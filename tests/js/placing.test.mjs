@@ -570,3 +570,14 @@ test('a rod put down in the middle of a round table is left where it is put, squ
     // Settling on this 128-sided test top turns it about 3 degrees, the same with no edge code at all (run 2026-12-15).
     assert.ok(yawApart(yawOf(physics, 'c'), 0) < 5, 'and squared to the room: ' + yawOf(physics, 'c').toFixed(2));
 });
+
+test('a rod put down near the edge of a felt mat 4 mm thick on the table is left where it is put: the mat is not an edge', async() => {
+    const mat = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.004, 128), new THREE.MeshBasicMaterial());
+    mat.position.set(0, 0.752, 0);
+    const {physics} = await world([rod('c', [0.2, 0.005, 2])], [roundTable(), mat]);
+    run(physics, 0.3);
+    putAt(physics, 'c', [0.285, 0.754, 0], 0);
+    run(physics, 1);
+    assert.ok(Math.abs(pos(physics, 'c').x - 0.285) < 3 * MM && Math.abs(pos(physics, 'c').z) < 3 * MM,
+        'not moved to the mat\'s edge: ' + pos(physics, 'c').toArray().map((v) => v.toFixed(4)));
+});

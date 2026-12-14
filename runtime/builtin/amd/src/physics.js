@@ -336,7 +336,12 @@ export const EDGE_NEAR = 0.02;
 const EDGE_INSET = 0.0005;
 
 /** @var {number} How far (m) above and below a top's height a point of it is looked for (alongEdge()). */
-const EDGE_TOP = 0.008;
+const EDGE_TOP = 0.01;
+
+/**
+ * @var {number} A step up or down of at most this (m) is the same top, not its edge: a felt mat on a table (4 mm).
+ */
+const EDGE_STEP = 0.005;
 
 /** @var {number} A thing turned more than this (degrees) from the edge keeps its turn and is only set back on the top. */
 const EDGE_DEGREES = 45;
@@ -812,7 +817,7 @@ export const createPhysics = (THREE, options = {}) => {
      */
     /**
      * Whether a point is on the room's top at a height (a table's): a short ray down from just above it meets the room
-     * itself (not a thing, which has a body) within EDGE_TOP / 2 of that height.
+     * itself (not a thing, which has a body) within EDGE_STEP of that height.
      *
      * @param {number} x
      * @param {number} z
@@ -825,7 +830,7 @@ export const createPhysics = (THREE, options = {}) => {
         }
         const hit = world.castRay(new R.Ray({x: x, y: y + EDGE_TOP, z: z}, {x: 0, y: -1, z: 0}), 2 * EDGE_TOP, true,
             undefined, undefined, undefined, undefined, (collider) => !collider.parent());
-        return !!hit && Math.abs(hit.timeOfImpact - EDGE_TOP) <= EDGE_TOP / 2;
+        return !!hit && Math.abs(hit.timeOfImpact - EDGE_TOP) <= EDGE_STEP;
     };
 
     const covered = (t) => frame.regions.some((r) => t.x >= r.min.x + EDGE && t.x <= r.max.x - EDGE
