@@ -1350,6 +1350,28 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
         }), item);
     };
 
+    /**
+     * The room's prop a thing names (room_looks props: the campsite's log, the airport's suitcase), or null.
+     *
+     * @param {Object} item The thing.
+     * @returns {Object|null} {name, url, size}
+     */
+    const roomProp = (item) => {
+        const props = doc.environment && Array.isArray(doc.environment.props) ? doc.environment.props : [];
+        return typeof item.prop === 'string' ? props.find((pr) => pr && pr.name === item.prop && pr.url) || null : null;
+    };
+
+    // A model: its file, or a room's prop standing at the prop's own size (a static thing, the airport's suitcase).
+    const buildModel = (record) => {
+        const item = record.item;
+        const prop = item.file ? null : roomProp(item);
+        if (prop) {
+            loadModel(record, null, Math.max(...vec3(prop.size, [0.5, 0.5, 0.5])), false, prop.url);
+            return;
+        }
+        loadModel(record, item.file, Number(item.fit), false);
+    };
+
     const buildGrabbable = (record) => {
         const item = record.item;
         if (item.file && typeof item.file === 'object') {
@@ -1357,8 +1379,7 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
             return;
         }
         // A room's prop (room_looks props: the campsite's log), drawn at the grabbable's size; else its shape.
-        const props = doc.environment && Array.isArray(doc.environment.props) ? doc.environment.props : [];
-        const prop = typeof item.prop === 'string' ? props.find((pr) => pr && pr.name === item.prop && pr.url) : null;
+        const prop = roomProp(item);
         if (prop) {
             const own = vec3(item.size, prop.size || [0.2, 0.2, 0.2]);
             loadModel(record, null, Math.max(...own), true, prop.url);
@@ -1510,7 +1531,7 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
                 break;
             case 'model':
                 applyTransform(group, {scale: vec3(item.scale, [1, 1, 1])});
-                loadModel(record, item.file, Number(item.fit), false);
+                buildModel(record);
                 break;
             case 'image':
                 buildImage(record);

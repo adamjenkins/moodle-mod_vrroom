@@ -446,6 +446,17 @@ final class scene_validator {
             }
             switch ($kind) {
                 case 'model':
+                    // A room's static prop (the airport's unowned suitcase): drawn from the room's own file at the
+                    // prop's size, instead of a file of the activity.
+                    if (array_key_exists('prop', $item)) {
+                        if (!is_string($item['prop']) || preg_match(room_looks::WORD_PATTERN, $item['prop']) !== 1) {
+                            $errors[] = "{$where}.prop must be the name of one of the room's props";
+                        }
+                        if (($item['file'] ?? null) !== null) {
+                            $errors[] = "{$where} has a prop, so it must not have a file";
+                        }
+                        break;
+                    }
                     self::check_file($item['file'] ?? null, ['models', 'assets'], "{$where}.file", $errors);
                     break;
                 case 'image':

@@ -190,6 +190,11 @@ JSON
                 unset($s['interactables'][1]['file']);
             }],
             'model file in media area' => [fn(array &$s) => $s['interactables'][1]['file']['area'] = 'media'],
+            'model prop not a word' => [function (array &$s) {
+                unset($s['interactables'][1]['file']);
+                $s['interactables'][1]['prop'] = '../suitcase';
+            }],
+            'model with a prop and a file' => [fn(array &$s) => $s['interactables'][1]['prop'] = 'suitcase'],
             'image file in models area' => [fn(array &$s) => $s['interactables'][2]['file']['area'] = 'models'],
             'question zero' => [fn(array &$s) => $s['interactables'][0]['content']['question'] = 0],
             'question string' => [fn(array &$s) => $s['interactables'][0]['content']['question'] = '1'],
@@ -208,6 +213,16 @@ JSON
         $scene = self::valid_scene();
         $mutate($scene);
         $this->assertNotEmpty(scene_validator::validate($scene));
+    }
+
+    /**
+     * A model may stand as one of the room's props (the airport's unowned suitcase) instead of naming a file.
+     */
+    public function test_model_room_prop(): void {
+        $scene = self::valid_scene();
+        unset($scene['interactables'][1]['file']);
+        $scene['interactables'][1]['prop'] = 'suitcase';
+        $this->assertSame([], scene_validator::validate($scene));
     }
 
     /**
