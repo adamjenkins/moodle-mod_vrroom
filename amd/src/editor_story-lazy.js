@@ -477,6 +477,12 @@ export const init = (root, model, context, deps) => {
             if (ref) {
                 const a = make('a', '', t('storyedit'));
                 a.href = '#' + domId(ref.kind, ref.id);
+                // Read aloud as "Edit: <the item>", not one "Edit" after another.
+                const item = root.querySelector(`[data-story-item="${CSS.escape(itemKey(ref.kind, ref.id))}"]`);
+                const name = item ? (item.getAttribute('aria-label') || item.textContent || '').trim().replace(/\s+/g, ' ') : '';
+                if (name) {
+                    a.setAttribute('aria-label', t('storyedit') + ': ' + name.slice(0, 80));
+                }
                 a.addEventListener('click', (ev) => {
                     ev.preventDefault();
                     focusItem(ref.kind, ref.id);
