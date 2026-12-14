@@ -401,3 +401,10 @@ test('a teacher\'s readiness to drive (rd) goes through a state message; anythin
     assert.equal(decode('state', encode('state', Object.assign({}, base, {rd: true}))).rd, true);
     assert.equal(decode('state', encode('state', Object.assign({}, base, {rd: 'yes'}))).rd, undefined);
 });
+
+test('the role a person holds (rl) goes through a state message; a bad id is left out', () => {
+    const base = {t: 's', m: '3d', sc: 'room1', mic: 'off'};
+    assert.equal(decode('state', encode('state', Object.assign({}, base, {rl: 'fire_keeper'}))).rl, 'fire_keeper');
+    assert.equal(decode('state', encode('state', Object.assign({}, base, {rl: 'a b<'}))).rl, undefined);
+    assert.equal(decode('state', encode('state', Object.assign({}, base, {rl: ''}))).rl, undefined);
+});

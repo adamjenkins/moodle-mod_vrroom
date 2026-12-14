@@ -56,3 +56,13 @@ test('the role taken here is "Your role", never taken by another; full with no n
     assert.equal(rows[1].take, false, 'no button on a full role, named or not');
     assert.equal(takenText(rows[1].takenby, labels), 'Full');
 });
+
+test('another person\'s role changes (their live state rl): the page asks again, once per change', async() => {
+    const {peerRoleChanged} = await import('../../runtime/builtin/amd/src/session.js');
+    const seen = new Map();
+    assert.equal(peerRoleChanged(seen, 'leo', undefined), false, 'no role yet: nothing to ask');
+    assert.equal(peerRoleChanged(seen, 'leo', 'fire_keeper'), true, 'Leo took Fire-keeper');
+    assert.equal(peerRoleChanged(seen, 'leo', 'fire_keeper'), false, 'the same state again');
+    assert.equal(peerRoleChanged(seen, 'aiko', undefined), false);
+    assert.equal(peerRoleChanged(seen, 'leo', undefined), true, 'Leo gave it up (or left it)');
+});

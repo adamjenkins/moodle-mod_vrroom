@@ -52,6 +52,7 @@ import {createKeyCapture} from 'vrroomruntime_builtin/keycapture';
 import {createCoach} from 'vrroomruntime_builtin/coach';
 import {createRolePlay, spotsOf} from 'vrroomruntime_builtin/rolecard';
 import {createRoleChoice} from 'vrroomruntime_builtin/rolechoice';
+import {peerRoleChanged} from 'vrroomruntime_builtin/session';
 import {createSlides} from 'vrroomruntime_builtin/slides';
 import {applySlotPictures} from 'vrroomruntime_builtin/slotpictures';
 import {createSeats, takenSeats, occupantOf} from 'vrroomruntime_builtin/seats';
@@ -4006,8 +4007,20 @@ const run = (p) => { // eslint-disable-line complexity
         // One badge for "who am I here": the role taken shows where a role-play spot's role shows (rolecard.js).
         const mine = (Array.isArray(roles) ? roles : []).find((r) => r && r.claimed);
         roleplay.setOwn(mine ? String(mine.name || mine.id) : '');
+        // The others' panels learn of a role once the server holds it (live state rl).
+        if (p.live && typeof p.live.setRole === 'function' && roles.length) {
+            p.live.setRole(session.serverRole());
+        }
     };
     showRoles();
+    // Another's role changed: this page's panel asks the server who holds what.
+    const peerroles = new Map();
+    const offPeerRoles = p.live && typeof p.live.on === 'function' && session.getRoles().length
+        ? p.live.on('peerstate', ({peerid, state}) => {
+            if (peerRoleChanged(peerroles, peerid, state && state.rl)) {
+                session.askAfterRoles();
+            }
+        }) : null;
 
     /**
      * A say effect: one of the room's people says it in their bubble, or a notice says it (no one, or no such person).
@@ -4811,6 +4824,9 @@ const run = (p) => { // eslint-disable-line complexity
             }
             renderer.setAnimationLoop(null);
             worldoffs.forEach((off) => (typeof off === 'function' ? off() : null));
+            if (typeof offPeerRoles === 'function') {
+                offPeerRoles();
+            }
             stopClear();
             if (resetbutton) {
                 resetbutton.removeEventListener('click', onResetRoom);

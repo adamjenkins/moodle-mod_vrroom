@@ -75,6 +75,24 @@ const METER_INTERVAL = 500;
  */
 export const ROOM_RECHECK = 5;
 
+/** @var {number} After another person's role changes, how long (ms) before this page asks the server again. */
+export const ROLE_ASK_MS = 1500;
+
+/**
+ * Whether a person's role (their live state's rl, by the server's word) is new or changed since last seen; notes it.
+ *
+ * @param {Map} seen peer id → the role last seen ('' for none)
+ * @param {string} peerid
+ * @param {string|undefined} role
+ * @returns {boolean}
+ */
+export const peerRoleChanged = (seen, peerid, role) => {
+    const now = typeof role === 'string' ? role : '';
+    const before = seen.has(peerid) ? seen.get(peerid) : '';
+    seen.set(peerid, now);
+    return now !== before;
+};
+
 /**
  * The hints of the launch config as a Map objectiveid => {total, used: [{id, text}]}.
  *
@@ -1041,6 +1059,31 @@ class Session {
         this.update(true);
         this.askAfterTogether(event);
         return status;
+    }
+
+    /**
+     * Another person's role changed (taken or given up, by the server's word): ask the server again shortly, so the
+     * roles panel says who holds a full role (the badge walk, 2026-12-15: a panel offered a role taken 40 s before).
+     */
+    askAfterRoles() {
+        if (this.preview || this.closed || !this.config.attemptid) {
+            return;
+        }
+        window.clearTimeout(this.roletimer);
+        this.roletimer = window.setTimeout(() => {
+            this.roletimer = null;
+            this.flush().then(() => this.reconcile()).catch((error) => Log.debug(error));
+        }, ROLE_ASK_MS);
+    }
+
+    /**
+     * The role this student holds by the server's word ('' for none; this page's own claim is not counted until then).
+     *
+     * @returns {string}
+     */
+    serverRole() {
+        const roles = this.serverstate && this.serverstate.roles;
+        return roles && typeof roles.claimed === 'string' ? roles.claimed : '';
     }
 
     /**

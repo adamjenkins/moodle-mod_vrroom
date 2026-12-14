@@ -1628,6 +1628,20 @@ class LiveController extends Emitter {
     }
 
     /**
+     * The role this person holds by the server's word ('' for none), sent with the own state when it changes.
+     *
+     * @param {string} roleid
+     */
+    setRole(roleid) {
+        const role = typeof roleid === 'string' ? roleid : '';
+        if (role === (this.role || '')) {
+            return;
+        }
+        this.role = role;
+        this.sendState();
+    }
+
+    /**
      * Show a page on a screen to everyone (sent with the own state).
      *
      * @param {string} screen The screen slot's name.
@@ -1701,6 +1715,10 @@ class LiveController extends Emitter {
         // once, so there are never two drivers (live/driver chooseDriver).
         if (this.selfKind() === 'preview' && !this.notready && !this.tabhidden) {
             state.rd = true;
+        }
+        // The role this person holds by the server's word: the others' roles panels ask the server again on a change.
+        if (this.role) {
+            state.rl = this.role;
         }
         this.addMotion(state);
         this.transport.broadcast('state', state);
