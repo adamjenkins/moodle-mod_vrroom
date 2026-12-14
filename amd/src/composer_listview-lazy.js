@@ -774,7 +774,7 @@ export const applyEdit = (doc, key, field, value, catalogue = null) => { // esli
  * @param {Object|null} catalogue The parts catalogue.
  * @returns {Object|string} The composition or an error key.
  */
-const editPart = (next, part, row, field, n, catalogue) => { // eslint-disable-line complexity
+const editPart = (next, part, row, field, n, catalogue) => {
     if (field === 'to') {
         if (!Number.isInteger(n) || n <= row.level || n >= levelsOf(next).length) {
             return 'composererrorto';

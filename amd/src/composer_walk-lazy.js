@@ -422,7 +422,7 @@ const eachCellIn = (grid, rect, fn) => {
  * @param {Array<Object>} landing The flights whose 'to' is this level.
  * @returns {Array<{min: number[], max: number[], part: number, kind: string}>}
  */
-const levelRails = (surface, landing) => {
+const levelRails = (surface, landing) => { // eslint-disable-line complexity
     const out = [];
     if (!surface.rects.length) {
         return out;

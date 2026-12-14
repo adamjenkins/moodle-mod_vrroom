@@ -95,7 +95,8 @@ const STRINGS = [
     'composeropeningremove', 'composeropeningat',
     'composeradddoor', 'composeraddwindow', 'composertextprompt',
     'composerlistcaption', 'composerlistempty', 'composerdelete', 'composerdeletenamed', 'composerpropsnone',
-    'composerfloorgrown', 'composerfloorinside', 'composermoved', 'composerturned', 'composerwidth', 'composerdepth', 'composerrenamed', 'composerfaces',
+    'composerfloorgrown', 'composerfloorinside', 'composermoved', 'composerturned', 'composerwidth', 'composerdepth',
+    'composerrenamed', 'composerfaces',
     'composeradded', 'composerremoved', 'composerchanged',
     'composererrorrow', 'composererrorfield', 'composererrornumber', 'composererrorrange', 'composererrorrot',
     'composererrorsize', 'composererrorname', 'composererrornametaken', 'composererroropeningfit',
@@ -1470,7 +1471,7 @@ const start = (viewregion, config, str) => {
      * @param {number} cell The walk grid's cell (metres).
      * @returns {string}
      */
-    const problemText = (problem, cell) => { // eslint-disable-line complexity
+    const problemText = (problem, cell) => {
         switch (problem.code) {
             case 'nofloor':
                 return str.composerproblemnofloor;
