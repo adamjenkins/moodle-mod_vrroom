@@ -119,6 +119,7 @@
             <div class="d-flex gap-2 position-absolute bottom-0 start-50 translate-middle-x mb-3 vrroom-standup">
                 <button type="button" class="btn btn-light shadow d-none" data-action="vrroom-stand-up">{{#str}}seatstandup, vrroomruntime_builtin{{/str}}</button>
                 <button type="button" class="btn btn-light shadow d-none" data-action="vrroom-see-yourself" aria-pressed="false">{{#str}}seatseeyourself, vrroomruntime_builtin{{/str}}</button>
+                <button type="button" class="btn btn-light shadow d-none" data-action="vrroom-point" aria-pressed="false">{{#str}}pointbutton, vrroomruntime_builtin{{/str}}</button>
             </div>
             <div class="vrroom-fly-pad d-none" data-region="vrroom-fly-pad">
                 <button type="button" class="vrroom-gbtn vrroom-glass" data-action="vrroom-fly-up"><svg class="vrroom-icon" aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg><span class="visually-hidden">{{#str}}flyup, vrroomruntime_builtin{{/str}}</span></button>
@@ -336,6 +337,8 @@
                     <li data-guide-fly><span class="vrroom-guide-keys"><kbd>G</kbd></span> {{#str}}guidekeysfly, vrroomruntime_builtin{{/str}}</li>
                     <li data-guide-fly><span class="vrroom-guide-keys"><kbd>Space</kbd> <kbd>C</kbd></span> {{#str}}guidekeysrise, vrroomruntime_builtin{{/str}}</li>
                     <li><span class="vrroom-guide-keys"><kbd>T</kbd></span> {{#str}}guidekeysfollow, vrroomruntime_builtin{{/str}}</li>
+                    <li><span class="vrroom-guide-keys"><kbd>+</kbd> <kbd>-</kbd> <kbd>0</kbd></span> {{#str}}guidekeyszoom, vrroomruntime_builtin{{/str}}</li>
+                    <li><span class="vrroom-guide-keys"><kbd>P</kbd></span> {{#str}}guidekeyspoint, vrroomruntime_builtin{{/str}}</li>
                     <li><span class="vrroom-guide-keys"><kbd>Home</kbd></span> {{#str}}guidekeyshome, vrroomruntime_builtin{{/str}}</li>
                     <li>{{#str}}guidedrag, vrroomruntime_builtin{{/str}}</li>
                     <li>{{#str}}guideclickfloor, vrroomruntime_builtin{{/str}}</li>

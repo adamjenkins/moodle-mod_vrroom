@@ -341,6 +341,101 @@ const buildWeather = (root, listview, scenes, own, session) => {
 };
 
 /**
+ * Who holds which thing, from a live room's holds (world messages "h": [[key, holder peer id]]), for the list view:
+ * the name tag the 3D room shows over a held thing, in words. A key is a thing's id, or its id, '#' and the copy's
+ * number for a set (the rods): named by the thing's name in the room's scenes, else its id.
+ *
+ * @param {Array[]} holds [[key, peerid]].
+ * @param {Object[]} scenes The activity's scenes ({items: [{id, name}]}).
+ * @param {Function} nameOf peer id → the person's name ('' unknown).
+ * @returns {Object[]} [{key, name (the person), thing}], in the order of the holds, unknown people left out
+ */
+export const holdLines = (holds, scenes, nameOf) => {
+    const things = new Map();
+    (Array.isArray(scenes) ? scenes : []).forEach((scene) => (scene && Array.isArray(scene.items) ? scene.items : [])
+        .forEach((item) => {
+            if (item && item.id !== undefined && !things.has(String(item.id))) {
+                things.set(String(item.id), plainText(String(item.name || item.id)));
+            }
+        }));
+    return (Array.isArray(holds) ? holds : []).filter((h) => Array.isArray(h) && typeof h[0] === 'string'
+        && typeof h[1] === 'string').map(([key, peerid]) => {
+        const id = key.split('#')[0];
+        return {key: key, name: String(nameOf(peerid) || ''), thing: things.has(id) ? things.get(id) : id};
+    }).filter((line) => line.name !== '');
+};
+
+/**
+ * In a live room, the list view says who holds what (the 3D room's name tags over held things, REVIEW-rods-readiness
+ * C.11): a "Held by others" list, shown while someone holds something, and each new hold said once to screen readers.
+ * It reads the world messages of the room's driver (their holds list), which reach the list view too.
+ *
+ * @param {HTMLElement} root The VR room root element (its live region).
+ * @param {HTMLElement} listview The list view's element.
+ * @param {Object} live The live controller, or null (no live room: nothing is shown).
+ * @param {Object[]} scenes The activity's scenes.
+ * @returns {Function} Stops listening.
+ */
+const buildHolds = (root, listview, live, scenes) => {
+    if (!live || typeof live.on !== 'function') {
+        return () => null;
+    }
+    const box = document.createElement('section');
+    box.className = 'vrroom-list-holds mb-3 d-none';
+    box.dataset.region = 'vrroom-list-holds';
+    const heading = document.createElement('h3');
+    heading.className = 'h6';
+    const list = document.createElement('ul');
+    list.className = 'mb-0';
+    box.append(heading, list);
+    listview.append(box);
+    getString('listholdsheading', 'vrroomruntime_builtin').then((text) => {
+        heading.textContent = text;
+        return undefined;
+    }).catch((e) => Log.debug(e));
+    const nameOf = (peerid) => (typeof live.getPeerName === 'function' ? live.getPeerName(peerid) : '');
+    let shown = new Set();
+    let parts = [];
+    const show = (holds) => {
+        const lines = holdLines(holds, scenes, nameOf);
+        const now = new Set(lines.map((line) => line.key + '|' + line.name));
+        Promise.all(lines.map((line) => getString('listholding', 'vrroomruntime_builtin', {name: line.name,
+            thing: line.thing}))).then((texts) => {
+            list.replaceChildren(...texts.map((text) => {
+                const li = document.createElement('li');
+                li.textContent = text;
+                return li;
+            }));
+            box.classList.toggle('d-none', texts.length === 0);
+            texts.filter((text, i) => !shown.has(lines[i].key + '|' + lines[i].name)).forEach((text) => announce(root, text));
+            shown = now;
+            return undefined;
+        }).catch((e) => Log.debug(e));
+    };
+    const unsubscribe = live.on('world', (detail) => {
+        const message = detail && detail.message;
+        if (!message || !Array.isArray(message.h)) {
+            return;
+        }
+        if (Array.isArray(message.pt)) {
+            // A holds list in parts: taken when its last part arrives.
+            parts = message.pt[0] === 0 ? message.h.slice() : parts.concat(message.h);
+            if (message.pt[0] === message.pt[1] - 1) {
+                show(parts);
+                parts = [];
+            }
+            return;
+        }
+        show(message.h);
+    });
+    return () => {
+        if (typeof unsubscribe === 'function') {
+            unsubscribe();
+        }
+    };
+};
+
+/**
  * Carrying in the list view: a button for each thing the room's rules take into a zone (listcarry.js), recording the
  * same took and carried as walking it there, so the same rules count it, and refuse it as fast. Said as a message and
  * to screen readers: carried, too soon, or none free until one is back.
@@ -666,6 +761,7 @@ export const start = (root, session, config) => {
     let progress = null;
     let unsubscribe = () => null;
     let stopclock = () => null;
+    let stopholds = () => null;
     let meterhud = null;
     let lockedtimer = null;
     let listcontext = null;
@@ -1096,6 +1192,8 @@ export const start = (root, session, config) => {
             const weatherchanged = buildWeather(root, listview, Array.isArray(config.scenes) ? config.scenes : [],
                 config.weather, session);
             stopclock = buildClock(root, listview, session, scenes);
+            // In a live room: who holds which thing (the 3D room's name tags), in words.
+            stopholds = buildHolds(root, listview, config.live || null, Array.isArray(config.scenes) ? config.scenes : []);
             // The rooms' labels (DESIGN-room-labels §4): the names the 3D room shows, as a list.
             buildLabels(listview, scenes, multiroom);
             unsubscribe = session.on((message) => {
@@ -1144,6 +1242,7 @@ export const start = (root, session, config) => {
                 stopped = true;
                 unsubscribe();
                 stopclock();
+                stopholds();
                 if (meterhud) {
                     meterhud.destroy();
                 }

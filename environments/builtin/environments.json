@@ -12952,6 +12952,7 @@
             -0.95
           ],
           "yaw": 0.0,
+          "pitch": -25,
           "trigger": "kaiako-chair",
           "approach": [
             0.168,
@@ -12967,6 +12968,7 @@
             -0.592
           ],
           "yaw": 51.4,
+          "pitch": -25,
           "trigger": "chair-1",
           "approach": [
             -1.202,
@@ -12982,6 +12984,7 @@
             0.211
           ],
           "yaw": 102.9,
+          "pitch": -25,
           "trigger": "chair-2",
           "approach": [
             -1.571,
@@ -12997,6 +13000,7 @@
             0.856
           ],
           "yaw": 154.3,
+          "pitch": -25,
           "trigger": "chair-3",
           "approach": [
             -0.808,
@@ -13012,6 +13016,7 @@
             0.856
           ],
           "yaw": -154.3,
+          "pitch": -25,
           "trigger": "chair-4",
           "approach": [
             0.737,
@@ -13027,6 +13032,7 @@
             0.211
           ],
           "yaw": -102.9,
+          "pitch": -25,
           "trigger": "chair-5",
           "approach": [
             1.527,
@@ -13042,6 +13048,7 @@
             -0.592
           ],
           "yaw": -51.4,
+          "pitch": -25,
           "trigger": "chair-6",
           "approach": [
             1.202,

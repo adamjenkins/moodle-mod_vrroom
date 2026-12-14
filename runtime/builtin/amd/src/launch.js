@@ -782,6 +782,8 @@ export class Controller {
         this.root.querySelector('[data-region="vrroom-shell"]').classList.remove('vrroom-mode-3d');
         const listconfig = Object.assign({}, this.config, {
             canswitch3d: this.webgl,
+            // A live room: the list view says who holds which thing.
+            live: this.live || null,
             onFinish: () => this.finish(),
             onSwitch3d: () => this.switchTo('3d'),
         });

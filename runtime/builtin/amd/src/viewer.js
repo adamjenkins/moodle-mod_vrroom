@@ -75,6 +75,7 @@ import {keepClear} from 'vrroomruntime_builtin/hudlayout';
 import {createWorldSync} from 'vrroomruntime_builtin/live/worldsync';
 import {stairAt, stairTarget} from 'vrroomruntime_builtin/stairs';
 import {createSelfView} from 'vrroomruntime_builtin/selfview';
+import {createPointer} from 'vrroomruntime_builtin/pointer';
 import {createStations} from 'vrroomruntime_builtin/stations';
 import {layoutKey, spreadOffset} from 'vrroomruntime_builtin/spawn';
 import {region, plainText, announce, showMessage, clearMessage, startScene, showStageNotice, closeStageNotice}
@@ -122,6 +123,12 @@ const MAX_FOV = 110;
 
 /** Zoom range of a 360° photo room: narrowest and widest vertical field of view (degrees). */
 const PANORAMA_FOV = [30, 90];
+
+/** How far the pointer reaches from the eyes (m): the table and the room near by. */
+const POINT_REACH = 6;
+
+/** Narrowest vertical field of view seated in a room, to see small things on the table (rods), in degrees. */
+const SEATED_ZOOM_FOV = 35;
 
 /** How far up and down the view tilts in a 360° photo room, and elsewhere (degrees). */
 const PANORAMA_PITCH = 85;
@@ -882,6 +889,8 @@ const run = (p) => { // eslint-disable-line complexity
         // The own seat number (0: standing; sent with the pose as s) and a seat by its number (a peer's s).
         getSeat: () => seats.current(),
         seatOf: (number) => seats.seatOf(number),
+        // The point shown with the pointer (P, the Point button), sent with the pose as pt.
+        getPointing: () => (pointer ? pointer.point() : null),
         // The walk floor under a person (null: none there, or no walk mesh): avatars stand on it.
         floorAt: (x, z, nearY) => {
             const walk = currentWalk();
@@ -890,6 +899,8 @@ const run = (p) => { // eslint-disable-line complexity
     });
     // The avatar modules load only in a live room: a room on one's own never fetches them.
     let avatars = null;
+    // The pointer of a live room (pointer.js), made once the room's controls exist.
+    let pointer = null;
     // The person menu of a live room (personview.js), made once the room's controls exist.
     let personview = null;
     // What the others' avatars look at now and then when idle: this room's screens, stages and lecterns (none in a
@@ -1050,6 +1061,26 @@ const run = (p) => { // eslint-disable-line complexity
             o = o.parent;
         }
         return true;
+    };
+    /**
+     * Where the middle of the view meets the room or a thing in it (the pointer's point), in room coordinates.
+     *
+     * @returns {number[]|null} [x, y, z], or null when nothing is within POINT_REACH
+     */
+    const surfaceAt = () => {
+        if (!current || !current.handle || isPanorama()) {
+            return null;
+        }
+        camera.updateMatrixWorld(true);
+        raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+        raycaster.far = POINT_REACH;
+        const hit = raycaster.intersectObjects(current.handle.pickTargets(), true).find((h) => isShown(h.object)
+            && !h.object.isLine && !h.object.isLineSegments && !h.object.isSprite);
+        if (!hit) {
+            return null;
+        }
+        const local = current.handle.root.worldToLocal(hit.point.clone());
+        return [local.x, local.y, local.z];
     };
     const pick = (ndc, far) => {
         camera.updateMatrixWorld(true);
@@ -2023,7 +2054,7 @@ const run = (p) => { // eslint-disable-line complexity
     const controls = attach(camera, canvas, {
         obstacles: obstacleMeshes,
         // X, Backspace, P, V, the turn and hold keys carry things (carry.js); only on the canvas, never in a field.
-        onKey: (e) => carry.key(e) || (!!inventory && inventory.key(e)),
+        onKey: (e) => carry.key(e) || (!!pointer && pointer.key(e)) || (!!inventory && inventory.key(e)),
         // While a thing is held: a right-button or Shift drag turns it, the wheel holds it nearer or further.
         holding: () => carry.holdingInView(),
         onDragTurn: (dx, dy) => carry.dragTurn(dx, dy),
@@ -2366,6 +2397,9 @@ const run = (p) => { // eslint-disable-line complexity
         standButton: root.querySelector('[data-action="vrroom-stand-up"]'),
         onChange: (number) => {
             selfview.setSeated(number > 0);
+            if (pointer) {
+                pointer.setSeated(number > 0);
+            }
             if (hands) {
                 hands.setSeated(number > 0);
             }
@@ -2373,6 +2407,19 @@ const run = (p) => { // eslint-disable-line complexity
                 dance.setSeated(number > 0);
             }
         },
+    });
+    // The pointer (pointer.js): P or the Point button shows the others where one looks on the table.
+    const pointerstrings = {};
+    getStrings([{key: 'pointeron', component: 'vrroomruntime_builtin'}, {key: 'pointeroff', component: 'vrroomruntime_builtin'}])
+        .then(([on, off]) => Object.assign(pointerstrings, {on: on, off: off})).catch((e) => Log.debug(e));
+    pointer = createPointer(THREE, {
+        button: root.querySelector('[data-action="vrroom-point"]'),
+        root: () => (current && current.handle ? current.handle.root : null),
+        surfaceAt: () => surfaceAt(),
+        isLive: () => !!(p.live && typeof p.live.isJoined === 'function' && p.live.isJoined()),
+        isXr: () => !!xrmode,
+        announce: (text) => announce(root, text),
+        strings: pointerstrings,
     });
     // "See yourself" while seated (selfview.js): the room drawn from outside, the own avatar in the chair; and the
     // follow view (T, its button; the preference mod_vrroom_followview): a step behind one's own avatar standing,
@@ -3643,20 +3690,42 @@ const run = (p) => { // eslint-disable-line complexity
         camera.aspect = width / height;
         // A portrait phone keeps a useful width of view, so a board ahead (the story of an escape
         // room) is not cut off at both sides.
-        const keepwidth = 2 * Math.atan(Math.tan(MIN_HFOV * DEG / 2) / camera.aspect) / DEG;
-        camera.fov = zoomfov !== null ? zoomfov : Math.min(MAX_FOV, Math.max(FOV, keepwidth));
+        camera.fov = zoomfov !== null ? zoomfov : naturalFov();
         camera.updateProjectionMatrix();
     };
-    // Zoom a photo room by multiplying its field of view (wheel, pinch), within 30° to 90°.
+    /**
+     * The field of view without zoom: wider on a portrait screen, so a board ahead is not cut off at both sides.
+     *
+     * @returns {number} Degrees.
+     */
+    const naturalFov = () => {
+        const keepwidth = 2 * Math.atan(Math.tan(MIN_HFOV * DEG / 2) / camera.aspect) / DEG;
+        return Math.min(MAX_FOV, Math.max(FOV, keepwidth));
+    };
+    // Zoom by multiplying the field of view (wheel, pinch, + - 0; Infinity is the widest view): a photo room within
+    // 30° to 90°, and seated in a room from the natural view in to 35° (rods on a table; standing up ends it).
     const zoomBy = (factor) => {
         const f = Number(factor);
-        if (!isPanorama() || xrmode || !Number.isFinite(f) || f <= 0) {
+        const seatedzoom = !isPanorama() && controls.isSeated();
+        if ((!isPanorama() && !seatedzoom) || xrmode || Number.isNaN(f) || f <= 0) {
             return;
         }
+        const range = seatedzoom ? [SEATED_ZOOM_FOV, naturalFov()] : PANORAMA_FOV;
         const base = zoomfov !== null ? zoomfov : camera.fov;
-        zoomfov = Math.max(PANORAMA_FOV[0], Math.min(PANORAMA_FOV[1], base * f));
-        camera.fov = zoomfov;
+        zoomfov = Math.max(range[0], Math.min(range[1], base * f));
+        if (seatedzoom && zoomfov >= range[1]) {
+            zoomfov = null;
+        }
+        camera.fov = zoomfov !== null ? zoomfov : naturalFov();
         camera.updateProjectionMatrix();
+    };
+    // Standing up from a seat ends its zoom.
+    const endSeatedZoom = () => {
+        if (zoomfov !== null && !isPanorama() && !controls.isSeated()) {
+            zoomfov = null;
+            camera.fov = naturalFov();
+            camera.updateProjectionMatrix();
+        }
     };
     const observer = new ResizeObserver(resize);
     observer.observe(canvas);
@@ -4084,6 +4153,9 @@ const run = (p) => { // eslint-disable-line complexity
             people.map((c) => (Array.isArray(c.place.position) ? c.place.position.map(Number) : null)));
         slides.setRoom(panorama ? null : current.handle.root, current.doc.environment, current.handle.environment);
         seats.setRoom(panorama ? null : current.handle.root, current.doc.environment, current.handle.environment);
+        if (pointer) {
+            pointer.stop();
+        }
         applySlotPictures(panorama ? null : current.handle.root, current.doc);
         // After the slot pictures: a screen with a deck hides the room's own picture there.
         screens.setRoom(panorama ? null : current.handle.root, current.doc.environment, current.handle.environment);
@@ -4231,6 +4303,8 @@ const run = (p) => { // eslint-disable-line complexity
             if (!cutscene.playing()) {
                 controls.update(dt);
             }
+            endSeatedZoom();
+            pointer.update();
         } else {
             if ((xrmode === 'ar' || xrmode === 'mr') && !placed) {
                 lasthit = xr.getHitPose(frame);
@@ -4723,6 +4797,7 @@ const run = (p) => { // eslint-disable-line complexity
             creatures.dispose();
             cutscene.dispose();
             selfview.dispose();
+            pointer.dispose();
             if (personview) {
                 personview.dispose();
             }

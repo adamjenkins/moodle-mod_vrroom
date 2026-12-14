@@ -151,6 +151,12 @@ final class environment_registry {
     public const SEAT_REACH = 0.8;
 
     /**
+     * @var float Steepest look a seat may set, up or down, in degrees: the way a seated person looks on sitting down
+     *     (negative: down, at a table in front); the walker's own tilt limit is 80°.
+     */
+    public const SEAT_PITCH = 60.0;
+
+    /**
      * @var int Most creatures a room may declare: kept, because the runtime starts at most 6
      *     (runtime/builtin/amd/src/creaturechase.js MAX_CREATURES) and the live wire carries at most 12 actors (codec.js).
      */
@@ -1586,7 +1592,8 @@ final class environment_registry {
     /**
      * Check a room's seats: at most MAX_SEATS, each a unique name, the seat surface centre [x, y, z] inside
      * bounds, a yaw in degrees (the way a seated person faces), a standing point [x, y, z] inside bounds
-     * within SEAT_REACH of the seat in plan, and optionally the node of room.glb that is clicked to sit.
+     * within SEAT_REACH of the seat in plan, and optionally the node of room.glb that is clicked to sit and a look
+     * pitch in degrees within ±SEAT_PITCH (the way a seated person looks on sitting down; absent: level).
      *
      * A seat's number is its place in this list plus 1; live rooms send it (0: standing).
      *
@@ -1662,6 +1669,12 @@ final class environment_registry {
             }
             if (array_key_exists('audience', $seat) && !is_bool($seat['audience'])) {
                 $errors[] = get_string('roomcheck_bool', 'mod_vrroom', "seats[{$i}].audience");
+            }
+            $pitchok = !array_key_exists('pitch', $seat)
+                || (self::is_number($seat['pitch']) && abs((float)$seat['pitch']) <= self::SEAT_PITCH);
+            if (!$pitchok) {
+                $range = (object)['where' => "seats[{$i}].pitch", 'least' => -self::SEAT_PITCH, 'most' => self::SEAT_PITCH];
+                $errors[] = get_string('roomcheck_range', 'mod_vrroom', $range);
             }
         }
     }
@@ -2339,12 +2352,13 @@ final class environment_registry {
      *
      * @param array $raw manifest room
      * @return array list of ['name', 'position' => [x, y, z], 'yaw', 'approach' => [x, y, z], 'trigger' => string|null,
-     *     'staff' => bool, 'audience' => bool (the seat's own, else the room's, else false)]
+     *     'staff' => bool, 'audience' => bool (the seat's own, else the room's, else false),
+     *     'pitch' => float (only when the seat sets one: the look on sitting down, degrees, negative down)]
      */
     private static function def_seats(array $raw): array {
         $seats = [];
         foreach ($raw['seats'] ?? [] as $seat) {
-            $seats[] = [
+            $def = [
                 'name' => $seat['name'],
                 'position' => array_map('floatval', $seat['position']),
                 'yaw' => (float)$seat['yaw'],
@@ -2355,6 +2369,11 @@ final class environment_registry {
                 // Audience seating: the seat's own flag, else the room's.
                 'audience' => (bool)($seat['audience'] ?? $raw['audience'] ?? false),
             ];
+            // A room without a seat pitch is defined exactly as before (a level look).
+            if (array_key_exists('pitch', $seat)) {
+                $def['pitch'] = (float)$seat['pitch'];
+            }
+            $seats[] = $def;
         }
         return $seats;
     }

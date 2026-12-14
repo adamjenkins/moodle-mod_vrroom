@@ -112,6 +112,21 @@ const storedQuality = () => {
 };
 
 /**
+ * Whether a scene has calm things that move (rods, counters): a dynamic item that is calm itself, or in a calm scene.
+ *
+ * @param {Object|null} doc The scene document.
+ * @returns {boolean}
+ */
+export const hasCalmThings = (doc) => {
+    const items = doc && Array.isArray(doc.items) ? doc.items : [];
+    const scenecalm = !!(doc && doc.physics && typeof doc.physics === 'object' && doc.physics.calm);
+    return items.some((item) => {
+        const p = item && item.physics && typeof item.physics === 'object' ? item.physics : null;
+        return p !== null && p.body !== 'fixed' && (p.calm === undefined ? scenecalm : !!p.calm);
+    });
+};
+
+/**
  * Fixed foveation in a headset: 0 renders the whole view at full resolution, 1 (three.js's default) the edges at
  * the lowest. At 1 thin, high-contrast lines at the edge of the view crawled as the head turned
  * (FLICKER-2026-11-23); a moderate value keeps most of the saving.
@@ -407,12 +422,28 @@ export const createRenderPipeline = (THREE, renderer, scene, options = {}) => {
      */
     const isLow = () => quality === 'low' || (quality === 'auto' && (slow || phone));
 
+    // Whether the room has calm things (rods, counters): a phone on auto then draws it at its own pixel ratio, so a 1 cm
+    // rod is not a few pixels across (REVIEW-rods-readiness C.9); the glow stays off on a phone either way (isLow()).
+    let sharp = false;
+
+    /**
+     * The pixel ratio of the quality: 1 when low, on a slow device, or on a phone in a room with nothing calm.
+     *
+     * @returns {number}
+     */
+    const pixelRatio = () => {
+        if (quality === 'low' || (quality === 'auto' && (slow || (phone && !sharp)))) {
+            return 1;
+        }
+        return Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO);
+    };
+
     /** Apply the pixel ratio of the quality (not while in a headset). */
     const applyPixelRatio = () => {
         if (renderer.xr && renderer.xr.isPresenting) {
             return;
         }
-        const wanted = isLow() ? 1 : Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO);
+        const wanted = pixelRatio();
         if (wanted !== ratio) {
             ratio = wanted;
             renderer.setPixelRatio(wanted);
@@ -612,6 +643,8 @@ export const createRenderPipeline = (THREE, renderer, scene, options = {}) => {
                 ambient = null;
             }
             settle = MEASURE_SETTLE;
+            sharp = hasCalmThings(doc);
+            applyPixelRatio();
             roomenv = env;
             moodenv = null;
             buildEnvironmentMap(env, token);

@@ -177,6 +177,31 @@ final class environment_registry_polish_test extends \advanced_testcase {
     }
 
     /**
+     * A seat's look pitch: kept when a seat sets one, absent otherwise (the room defined as before), refused outside
+     * ±60° or when not a number.
+     */
+    public function test_seat_pitch(): void {
+        $room = self::polished_room();
+        $room['seats'][0]['pitch'] = -25;
+        $dir = self::make_pack($room);
+        $parsed = environment_registry::parse_manifest(file_get_contents("{$dir}/environments.json"), 'testpack', $dir);
+        $this->assertSame([], $parsed['errors']);
+        environment_registry::phpunit_set_packs(['testpack' => $dir]);
+        $seats = environment_registry::get('testpack/a')['seats'];
+        $this->assertSame(-25.0, $seats[0]['pitch']);
+        // A seat without one is defined exactly as before: no pitch key, a level look.
+        $this->assertArrayNotHasKey('pitch', $seats[1]);
+
+        foreach ([61, -90, 'down', null] as $bad) {
+            $room['seats'][0]['pitch'] = $bad;
+            $dir = self::make_pack($room);
+            $parsed = environment_registry::parse_manifest(file_get_contents("{$dir}/environments.json"), 'testpack', $dir);
+            $errors = implode("\n", $parsed['errors']);
+            $this->assertStringContainsString('seats[0].pitch must be -60 to 60', $errors, json_encode($bad));
+        }
+    }
+
+    /**
      * Audience seating: a room's audience flag reaches each of its seats, and a seat's own flag wins either way.
      */
     public function test_audience_seats(): void {

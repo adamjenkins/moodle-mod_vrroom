@@ -16,7 +16,7 @@
 /**
  * Seats in the built-in viewer: chairs, benches and stools a room declares, that a visitor can sit on.
  *
- * A room's manifest may declare seats ({name, position, yaw, approach, trigger?}; environment_registry
+ * A room's manifest may declare seats ({name, position, yaw, approach, trigger?, pitch?}; environment_registry
  * check_seats()). A click or tap on a seat (its trigger node, a point of the room within REACH of the seat, or a
  * ray passing within RAY_REACH of the seat's middle), or Enter while looking at it, walks to its standing point
  * ('approach') and sits: a short ride to seated eye height, turning to face the seat's way (controls.sit()).
@@ -58,6 +58,12 @@ export const SEATED_EYE = 0.8;
 
 /** @var {number} How near (m) the walker must be to the standing point to sit (the ride passes through it). */
 const NEAR = 1.2;
+
+/**
+ * @var {Object} Seated in a headset: a head this far from the seat (m, in plan) stands up, and the head must reach the
+ * seat within wait seconds of the jump there (a fade first), else the sitting is let go.
+ */
+const XR_LEAVE = Object.freeze({far: 0.5, wait: 3});
 
 /** @var {number} How far (m) a person must keep from a standing point for it to be free. */
 const CLEAR = 0.5;
@@ -277,7 +283,8 @@ export const occupantOf = (number, characters, numberOf) => {
  *     sitting there, or ''), onChange(number) (the own seat number, 0 standing), helpLines (the help's seat lines),
  *     standButton (the Stand up button, shown while seated)}
  * @returns {Object} {setRoom(root, ...environments), click(ndc), select(object), current(), seatOf(number),
- *     numberOf(name), update(dt), standUp(), dispose()}
+ *     numberOf(name), update(dt), standUp(), dispose()}. In a headset a seat is sat on with the head put over it (the
+ *     body seated for the others); moving away from it stands up.
  */
 export const createSeats = (THREE, env) => {
     const {controls, camera} = env;
@@ -363,11 +370,37 @@ export const createSeats = (THREE, env) => {
         }
     };
 
+    // Seated in a headset (REVIEW-rods-readiness C.10): where the head was put over the seat, [x, z], or null.
+    let xrseat = null;
+
+    /**
+     * Sit in a headset: the head is put over the seat, facing its way, the floor where it is (so someone sitting on a
+     * real chair sits on this one), and the seat is sent with the pose so the others see them seated. Moving the head
+     * more than XR_LEAVE away, or leaving the headset, stands them up (update()).
+     *
+     * @param {number} i The seat's index.
+     */
+    const sitInHeadset = (i) => {
+        const seat = seats[i];
+        // The rig's yaw θ looks toward (−sin θ, −cos θ); a seat faces (sin ψ, cos ψ): θ = ψ + 180°.
+        env.jump([seat.position[0], Number(seat.approach[1]), seat.position[2]], Number(seat.yaw) + 180);
+        xrseat = {at: [seat.position[0], seat.position[2]], arrived: false, waited: 0};
+        setMine(i + 1);
+        say('seatsittingxr', label(seat));
+    };
+
+    /** Stand up in a headset (or on leaving it): only the seat goes; the head stays where it is. */
+    const leaveHeadsetSeat = () => {
+        xrseat = null;
+        setMine(0);
+        say('seatstanding');
+    };
+
     const sitOn = (i) => {
         const seat = seats[i];
         const eye = Number(env.eye) || 1.6;
         const point = [seat.position[0], seat.position[1] + SEATED_EYE - eye, seat.position[2]];
-        if (controls.sit(point, seat.yaw, onLeave, seat.approach)) {
+        if (controls.sit(point, seat.yaw, onLeave, seat.approach, Number(seat.pitch) || 0)) {
             setMine(i + 1);
             say('seatsitting', label(seat));
         }
@@ -388,7 +421,7 @@ export const createSeats = (THREE, env) => {
             return;
         }
         if (env.isXr()) {
-            env.jump(seat.approach, null);
+            sitInHeadset(i);
             return;
         }
         const p = controls.getPosition();
@@ -563,6 +596,7 @@ export const createSeats = (THREE, env) => {
          */
         setRoom(root, ...environments) {
             pending = -1;
+            xrseat = null;
             setMine(0);
             roomroot = root;
             const source = environments.find((e) => e && Array.isArray(e.seats) && e.seats.length);
@@ -664,9 +698,23 @@ export const createSeats = (THREE, env) => {
         },
 
         /**
-         * Sit down on arrival after a walk to a seat.
+         * Sit down on arrival after a walk to a seat; in a headset, stand up when the head leaves the seat.
+         *
+         * @param {number} dt Seconds since the last frame.
          */
-        update() {
+        update(dt) {
+            if (xrseat) {
+                const head = camera.getWorldPosition(new THREE.Vector3());
+                if (roomroot) {
+                    roomroot.worldToLocal(head);
+                }
+                const near = Math.hypot(head.x - xrseat.at[0], head.z - xrseat.at[1]) <= XR_LEAVE.far;
+                xrseat.waited += Number(dt) > 0 ? Number(dt) : 0;
+                xrseat.arrived = xrseat.arrived || near;
+                if (!env.isXr() || (xrseat.arrived ? !near : xrseat.waited > XR_LEAVE.wait)) {
+                    leaveHeadsetSeat();
+                }
+            }
             if (pending >= 0 && !controls.isWalking()) {
                 const i = pending;
                 pending = -1;
@@ -683,7 +731,7 @@ export const createSeats = (THREE, env) => {
         },
 
         /** Stand up now (as the Stand up button does). */
-        standUp: standUp,
+        standUp: () => (xrseat ? leaveHeadsetSeat() : standUp()),
 
         /**
          * Take a seat by its number (tests: as a click on it would).

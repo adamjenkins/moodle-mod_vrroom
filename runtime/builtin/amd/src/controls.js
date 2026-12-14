@@ -18,7 +18,7 @@
  * walk to a floor point, a virtual stick on touch screens, and Enter to activate.
  *
  * In a 360° photo room walking is off (setWalk(false)): no WASD moves, no stick and no tap to walk;
- * the turning keys turn, the up and down keys tilt, the wheel and a pinch zoom (onZoom), and on a
+ * the turning keys turn, the up and down keys tilt, the wheel, a pinch and + - 0 zoom (onZoom; also while seated), and on a
  * phone the view can follow the device's orientation (setMotionLook).
  *
  * With a rig (a group holding the camera) the controls move and turn the rig and only pitch the
@@ -243,6 +243,13 @@ const VIEW_SIGHTS = 12;
 const VIEW_TRIES = 4;
 /** @var {number} A hit this close in front of the looked-at point does not hide it (m). */
 const VIEW_SLACK = 0.35;
+/**
+ * @var {Object} The zoom keys and the factor each multiplies the field of view by (Infinity: the widest view again).
+ * Seated in a room (to see rods on a table) and in a 360° photo.
+ */
+const ZOOM_KEYS = Object.freeze({Equal: 1 / 1.15, NumpadAdd: 1 / 1.15, Minus: 1.15, NumpadSubtract: 1.15,
+    Digit0: Infinity, Numpad0: Infinity});
+
 /** @var {string[]} Keys that never end a walk. */
 const QUIET_KEYS = ['ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'MetaLeft',
     'MetaRight', 'CapsLock', 'Tab'];
@@ -2868,6 +2875,22 @@ export const attach = (camera, canvas, options = {}) => {
         return true;
     };
 
+    /**
+     * The zoom keys, while seated or without walking: + (or =) zooms in, - zooms out, 0 goes back to the widest view.
+     *
+     * @param {KeyboardEvent} e
+     * @returns {boolean} whether the key was one of them
+     */
+    const zoomKey = (e) => {
+        const factor = ZOOM_KEYS[e.code];
+        if (factor === undefined || !options.onZoom || (walk && !seated)) {
+            return false;
+        }
+        e.preventDefault();
+        options.onZoom(factor);
+        return true;
+    };
+
     // Keyboard (only while the canvas has focus).
     listen(canvas, 'keydown', (e) => {
         if (!enabled || e.altKey || e.ctrlKey || e.metaKey) {
@@ -2883,7 +2906,7 @@ export const attach = (camera, canvas, options = {}) => {
         if (MOVES[e.code] || TURNS[e.code] || (RISES[e.code] && movement !== 'walk')) {
             keys.add(e.code);
             e.preventDefault();
-        } else if (paceKey(e) || (typeof options.onKey === 'function' && options.onKey(e))) {
+        } else if (paceKey(e) || (typeof options.onKey === 'function' && options.onKey(e)) || zoomKey(e)) {
             return;
         } else if (e.code === 'Home') {
             e.preventDefault();
@@ -3050,7 +3073,7 @@ export const attach = (camera, canvas, options = {}) => {
             e.preventDefault();
             return;
         }
-        if (!enabled || walk || !options.onZoom) {
+        if (!enabled || (walk && !seated) || !options.onZoom) {
             return;
         }
         e.preventDefault();
@@ -3631,9 +3654,10 @@ export const attach = (camera, canvas, options = {}) => {
          * @param {number} seatyaw The way the seated person faces, in degrees (as an item's rotation y).
          * @param {Function} onLeave Called with the reason when the walker wants to or has to stop sitting.
          * @param {number[]} [via] A floor point the ride passes first (the seat's standing point).
+         * @param {number} [lookpitch] The seat's look on sitting down, in degrees (negative: down at a table); 0, level.
          * @returns {boolean} Whether the sitting began.
          */
-        sit(point, seatyaw, onLeave, via) {
+        sit(point, seatyaw, onLeave, via, lookpitch = 0) {
             const from = [position.x, position.y, position.z];
             const to = point.map(Number);
             const path = [from];
@@ -3648,8 +3672,10 @@ export const attach = (camera, canvas, options = {}) => {
             }
             leaveSeat('ride');
             seated = {onLeave: onLeave};
-            // Sitting down, one looks ahead (at the front, the screen), not at the floor one looked at to choose.
-            pitch = 0;
+            // Sitting down, one looks ahead (at the front, the screen), not at the floor one looked at to choose; a seat
+            // at a table may look down at it (its pitch).
+            const seatpitch = Number(lookpitch) * Math.PI / 180;
+            pitch = Number.isFinite(seatpitch) ? Math.max(-pitchlimit, Math.min(pitchlimit, seatpitch)) : 0;
             // Yaw θ looks toward (−sin θ, 0, −cos θ); a seat faces (sin ψ, 0, cos ψ): θ = ψ + π.
             let delta = Number(seatyaw) * Math.PI / 180 + Math.PI - yaw;
             delta = Math.atan2(Math.sin(delta), Math.cos(delta));

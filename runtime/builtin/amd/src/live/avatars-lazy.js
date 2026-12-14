@@ -52,6 +52,7 @@ import {HELD, holdPoints, heldItems, createAvatar, parseAppearance, parseAssets,
 import {createSpawnFlash, prefersReducedMotion, timeline as flashTimeline} from 'vrroomruntime_builtin/live/spawnflash';
 import {ringPose} from 'vrroomruntime_builtin/live/ring';
 import {MOVES} from 'vrroomruntime_builtin/live/avatarmotion-lazy';
+import {createPointerMark, createNameTag, rayStart, TAG} from 'vrroomruntime_builtin/live/pointmarks';
 
 /** Seconds between two own pose messages (12 Hz). */
 const SEND_INTERVAL = 1 / 12;
@@ -264,12 +265,36 @@ const gesturesChanged = (a, b) => {
 };
 
 /**
+ * The point a pose shows with the pointer (pt), or null.
+ *
+ * @param {Object} pose A decoded pose.
+ * @returns {number[]|null}
+ */
+const pointOf = (pose) => (Array.isArray(pose.pt) && pose.pt.length === 3 ? pose.pt.map(Number) : null);
+
+/**
+ * Whether two pointer points ([x, y, z] or null) differ enough to be sent: pointing starts or stops, or the point moves
+ * more than 5 mm (a rod is 1 cm across).
+ *
+ * @param {number[]|null} a
+ * @param {number[]|null} b
+ * @returns {boolean}
+ */
+export const pointChanged = (a, b) => {
+    if (!a || !b) {
+        return !a !== !b;
+    }
+    return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) > 0.005;
+};
+
+/**
  * Create the avatar layer.
  *
  * Options: live (LiveController), camera, getRoomRoot() → Object3D, getSceneId() → string,
  * getGrip(handedness) → Object3D|null, getHand(index) → Object3D|null, overlay (HTMLElement) or
  * getOverlay() → HTMLElement|null for the self view (optional), isPanorama() → bool (the current
- * room is a 360° photo: the others stand on a ring around its centre; optional).
+ * room is a 360° photo: the others stand on a ring around its centre; optional), getPointing() → [x, y, z]|null (the
+ * point the visitor shows with the pointer, sent with the pose as pt; optional).
  *
  * Hands ("hands1"): the own gestures g go with the pose in an immersive mode (the live controller
  * leaves them out where the transport lacks the feature); the others' hands take the shape of their
@@ -324,6 +349,8 @@ export const createAvatarLayer = (THREE, options) => {
     const heldturn = new THREE.Quaternion();
     const heldfront = new THREE.Vector3();
     const NOTHING = Object.freeze([null, null]);
+    // The box of a held thing, for its holder's name tag above it (markHeld()).
+    const tagbox = new THREE.Box3();
     let attention = [];
     let ownhead = null;
 
@@ -640,6 +667,95 @@ export const createAvatarLayer = (THREE, options) => {
     };
 
     /**
+     * The holder's name over each thing someone holds (a rod), for the others to see who has it: made when they take
+     * it, moved over it each frame, gone when they let go (REVIEW-rods-readiness C.11).
+     *
+     * @param {Object} entry The peer's entry.
+     * @param {string} peerid
+     * @param {Object[]} list What they hold now ({key, object}), [] for nothing.
+     */
+    const markHeld = (entry, peerid, list) => {
+        const tags = entry.tags || (entry.tags = new Map());
+        const keys = new Set(list.map((item) => item.key));
+        tags.forEach((tag, key) => {
+            if (!keys.has(key) || !tag || tag.object.parent !== roomroot) {
+                if (tag) {
+                    tag.dispose();
+                }
+                tags.delete(key);
+            }
+        });
+        if (!roomroot) {
+            return;
+        }
+        list.forEach((item) => {
+            if (!tags.has(item.key)) {
+                const tag = createNameTag(THREE, nameOf(peerid));
+                tags.set(item.key, tag);
+                if (tag) {
+                    roomroot.add(tag.object);
+                }
+            }
+            const tag = tags.get(item.key);
+            if (!tag) {
+                return;
+            }
+            tagbox.setFromObject(item.object);
+            if (tagbox.isEmpty()) {
+                item.object.getWorldPosition(heldat);
+            } else {
+                tagbox.getCenter(heldat);
+                heldat.y = tagbox.max.y;
+            }
+            heldat.y += TAG.above + TAG.height / 2;
+            roomroot.worldToLocal(heldat);
+            tag.object.position.copy(heldat);
+        });
+    };
+
+    /**
+     * Show a person's pointer (a ray from about their hand to the point they show) while they point, else hide it.
+     *
+     * @param {Object} entry The peer's entry.
+     * @param {Object} pose Their pose drawn now.
+     */
+    const showPointer = (entry, pose) => {
+        if (!entry.pointat || !roomroot || ringed()) {
+            if (entry.pointer) {
+                entry.pointer.hide();
+            }
+            return;
+        }
+        if (!entry.pointer) {
+            entry.pointer = createPointerMark(THREE);
+        }
+        if (entry.pointer.object.parent !== roomroot) {
+            roomroot.add(entry.pointer.object);
+        }
+        entry.pointer.show(rayStart(pose.h), entry.pointat);
+    };
+
+    /**
+     * Free a peer's pointer and name tags.
+     *
+     * @param {Object} entry The peer's entry.
+     */
+    const dropMarks = (entry) => {
+        if (entry.pointer) {
+            entry.pointer.dispose();
+            entry.pointer = null;
+        }
+        if (entry.tags) {
+            entry.tags.forEach((tag) => {
+                if (tag) {
+                    tag.dispose();
+                }
+            });
+            entry.tags.clear();
+        }
+    };
+
+    /**
      * Reach for what a person holds (setHeld()): read where each thing is now (room coordinates), drop one taken out
      * of the room, and hand the points to the avatar.
      *
@@ -662,6 +778,7 @@ export const createAvatarLayer = (THREE, options) => {
             }
         }
         const parent = entry.avatar.object.parent;
+        markHeld(entry, peerid, parent ? list : []);
         if (!list.length || !parent) {
             entry.avatar.setHolding(NOTHING);
             return;
@@ -685,6 +802,7 @@ export const createAvatarLayer = (THREE, options) => {
         }
         stopFlash(entry);
         detachVideo(entry, true);
+        dropMarks(entry);
         if (entry.avatar) {
             entry.avatar.dispose();
         }
@@ -736,6 +854,8 @@ export const createAvatarLayer = (THREE, options) => {
         }
         // The seat they sit on (index in the room's seats + 1), not interpolated: the latest.
         entry.seat = Number.isInteger(pose.s) && pose.s > 0 ? pose.s : 0;
+        // The point they show with the pointer (a desktop or phone person; codec pt), the latest, or null.
+        entry.pointat = pointOf(pose);
         entry.scene = typeof pose.sc === 'string' ? pose.sc : '';
         entry.mode = typeof pose.m === 'string' ? pose.m : '';
         if (!entry.avatar) {
@@ -927,6 +1047,16 @@ export const createAvatarLayer = (THREE, options) => {
     listen('peerleft', onPeerLeft);
     listen('state', onState);
 
+    /**
+     * The point shown with the pointer (pointer.js; desktop and phone only), or null.
+     *
+     * @returns {number[]|null}
+     */
+    const ownPoint = () => {
+        const point = mode === '3d' && typeof options.getPointing === 'function' ? options.getPointing() : null;
+        return Array.isArray(point) && point.length === 3 ? point.map(Number) : null;
+    };
+
     // The own pose: sent at 12 Hz when it changed, and at least once a second.
     // eslint-disable-next-line complexity
     const sendOwn = (own, dt, now) => {
@@ -938,8 +1068,10 @@ export const createAvatarLayer = (THREE, options) => {
         const gestures = mode !== '3d' && (own.l || own.r) && Array.isArray(own.g) ? own.g : null;
         const seat = typeof options.getSeat === 'function' ? Number(options.getSeat()) || 0 : 0;
         own.s = seat > 0 ? seat : 0;
+        own.pt = ownPoint();
         const due = !lastsent || now - lastsenttime >= SEND_IDLE || own.s !== (lastsent.s || 0) || changed(own.h, lastsent.h) ||
-            changed(own.l, lastsent.l) || changed(own.r, lastsent.r) || gesturesChanged(gestures, lastsent.g || null);
+            changed(own.l, lastsent.l) || changed(own.r, lastsent.r) || gesturesChanged(gestures, lastsent.g || null) ||
+            pointChanged(own.pt, lastsent.pt || null);
         if (!due || !sceneid) {
             return;
         }
@@ -949,6 +1081,9 @@ export const createAvatarLayer = (THREE, options) => {
         }
         if (own.s > 0) {
             message.s = own.s;
+        }
+        if (own.pt) {
+            message.pt = own.pt;
         }
         live.broadcastPose(message);
         own.g = gestures;
@@ -1052,6 +1187,7 @@ export const createAvatarLayer = (THREE, options) => {
             walkfloor = false;
             held.clear();
             peers.forEach((entry) => {
+                dropMarks(entry);
                 if (!entry.avatar) {
                     return;
                 }
@@ -1138,6 +1274,7 @@ export const createAvatarLayer = (THREE, options) => {
                 const pose = sampled && ringed() ? ringPose(sampled, peerid) : sampled;
                 entry.avatar.object.visible = !!pose;
                 if (!pose) {
+                    dropMarks(entry);
                     entry.lastpos = null;
                     if (entry.shown) {
                         entry.shown = false;
@@ -1174,6 +1311,7 @@ export const createAvatarLayer = (THREE, options) => {
                 sitOrStand(entry);
                 entry.avatar.setPose(pose, entry.mode);
                 holdThings(entry, peerid, pose);
+                showPointer(entry, pose);
                 stepFlash(entry, now);
                 entry.avatar.setMicState(entry.mic);
                 if (v) {

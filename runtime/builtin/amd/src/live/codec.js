@@ -31,6 +31,9 @@
  *       (ACTOR_KEY), x/y/z its feet in room coordinates (|v| <= 1000, 2 decimals), yaw in degrees
  *       (integer, -180..180), st what it does (an integer 0..MAX_ACTOR_STATE, the creature's STATES
  *       index); a bad entry is left out, and so is a with none left.
+ *       Optional pt ("pointer1", rods stage 3): the point a desktop or phone person shows with the pointer, [x, y, z] in
+ *       room coordinates (|v| <= 1000, 3 decimals); kept only when m is '3d' (a headset shows its hand's ray), left
+ *       out when not pointing. Older browsers drop it (a pose is rebuilt from its known keys).
  *       At most 1024 bytes.
  * state {t: 's', m: '3d'|'vr'|'mr'|'ar'|'list', sc: scene id or '', mic: 'off'|'on'|'muted'[, cam: true]
  *       [, sl: {s, p}][, ex: [...]]}. cam is there only while the sender's camera is on (older browsers leave
@@ -381,8 +384,21 @@ const buildPose = (message) => {
     if (actors) {
         built.a = actors;
     }
+    const point = checkPoint(message);
+    if (point) {
+        built.pt = point;
+    }
     return built;
 };
+
+/**
+ * The pointer's point of a pose ("pointer1"): [x, y, z] rounded to the millimetre, only from a '3d' sender.
+ *
+ * @param {Object} message The pose message.
+ * @returns {number[]|null}
+ */
+const checkPoint = (message) => (message.m === '3d' && Array.isArray(message.pt) && message.pt.length === 3
+    && message.pt.every((v) => isNumber(v) && Math.abs(v) <= LIMITS.maxcoord) ? message.pt.map((v) => round(v, 1000)) : null);
 
 /**
  * Check the actors of a pose ("actors1"): keep the valid entries, rounded.
