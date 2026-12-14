@@ -2510,8 +2510,10 @@ const run = (p) => { // eslint-disable-line complexity
         talkMark: () => (personview ? personview.selfTalkMark() : false),
         groupMark: () => (personview ? personview.selfGroupMark() : null),
         avatars: () => avatars,
-        held: () => physics.holds().filter(([, holder]) => holder === 'me').map(([key]) => physics.get(key))
-            .filter((b) => b && b.object).map((b) => ({key: b.key, object: b.object})),
+        // What this visitor holds, and the piece their hands are on helping; a piece several carry with their grip.
+        held: () => physics.holds().filter(([, holder]) => holder === 'me').map(([key]) => key)
+            .concat(myhelp ? [myhelp] : []).map((key) => [key, physics.get(key)]).filter(([, b]) => b && b.object)
+            .map(([key, b]) => Object.assign({key: key, object: b.object}, ownGrip(key))),
         loadModel: () => new Promise((resolve, reject) => {
             window.require(['vrroomruntime_builtin/live/avatarmodel-lazy'], resolve, reject);
         }),
@@ -3118,6 +3120,15 @@ const run = (p) => { // eslint-disable-line complexity
         const quaternion = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(...grip.along), ahead);
         const position = hands.sub(new THREE.Vector3(...grip.at).applyQuaternion(quaternion));
         return {position: position, quaternion: quaternion};
+    };
+    // This visitor's grip of a piece several carry ({grip} for the self view's hands, or {}).
+    const ownGrip = (key) => {
+        const taken = gripsTaken(key);
+        if (!taken) {
+            return {};
+        }
+        const index = key === myhelp ? taken.helpers.get(taken.self) : taken.holder;
+        return index === undefined ? {} : {grip: {at: taken.grips.local[index].at, along: taken.grips.local[index].along}};
     };
     // Walking a helper to their end: when it was last asked (ms).
     let helpwalkat = 0;
@@ -4742,6 +4753,12 @@ const run = (p) => { // eslint-disable-line complexity
                     q: [q.x, q.y, q.z, q.w].map((v) => Math.round(v * 10000) / 10000)};
             })}),
         carryTake: (key) => carry.take(key),
+        // A piece several carry: its grips in the world now, and whose is which (heavy.js; the side-view walk).
+        heavyGrips: (key) => {
+            const taken = gripsTaken(key);
+            return taken ? {world: taken.grips.world, holder: taken.holder, helpers: Object.fromEntries(taken.helpers),
+                self: taken.self, helping: myhelp} : null;
+        },
         // A test path no visitor can reach: a second thing held at once (the shared world allows two, MAX_HELD; the
         // carrying here holds one), left where it lies.
         holdSecond: (key) => worldsync.take(key),

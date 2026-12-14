@@ -130,7 +130,8 @@ const POINT = Object.freeze({reach: 8, slop: 6, ms: 600, floor: 0.7});
  *     whether the visitor flies (the own avatar flies with them when standing: setFlying, VR Avatar's), movement() →
  *     'walk', 'fly' or 'noclip' (the cape and the ghost: setFlyMode), ghostopacity (the ghost's, percent), mutedMark()
  *     → null or 'everyone', talkMark() → boolean, groupMark() → '#rrggbb' or null (the marks over the head), held() →
- *     [{key, object}] what the visitor holds (the own avatar's hands reach for it: setHeldObjects, VR Avatar's),
+ *     [{key, object, grip}] what the visitor holds or helps to carry (the own avatar's hands reach for it, closing on the
+ *     grip of a piece several carry, heavy.js: setHeldObjects, VR Avatar's),
  *     avatars() → the live avatar layer or null (it chooses the own avatar's glances: watchSelf, VR Avatar's)}
  * @returns {Object} {active(), camera(), setSeated(seated), toggle(), dance(name), stopDance(), moves(), dancing(),
  *     lend(), giveBack(), update(nowms), dispose()}
@@ -325,7 +326,8 @@ export const createSelfView = (THREE, env) => {
         }
         const held = typeof env.held === 'function' ? env.held().slice(0, 2) : [];
         const same = toldheld && toldheld.length === held.length
-            && held.every((h, i) => toldheld[i].key === h.key && toldheld[i].object === h.object);
+            && held.every((h, i) => toldheld[i].key === h.key && toldheld[i].object === h.object
+                && JSON.stringify(toldheld[i].grip || null) === JSON.stringify(h.grip || null));
         if (!same && typeof avatar.setHeldObjects === 'function') {
             avatar.setHeldObjects(held);
             toldheld = held;
