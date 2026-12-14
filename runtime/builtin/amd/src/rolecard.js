@@ -18,6 +18,9 @@
  * while the student stands within 1.2 m of a spot that has a role, a badge at the top of the room
  * ("You are the customer") with a glass card under it holding the role's prompt and a × to close it.
  *
+ * The same badge, away from any spot, shows the role the student took among the room's roles (DESIGN-shared-state §6,
+ * setOwn()): one place for "who am I here" (stage 4, Overseer 2026-12-15).
+ *
  * The room contract (POLISH-ROUND-2026-11-26.md, "Settled by VRRoom"):
  * roleplay: [{name, a: {position, yaw}, b: {position, yaw}, roles?: [{name, prompt}, {name, prompt}]}],
  * roles[0] for a, roles[1] for b, name and prompt already display text. A missing or bad entry is
@@ -155,7 +158,28 @@ export const createRolePlay = (root) => {
     let sequence = 0;
     // Only the role's chip, not its card (the student stands at a lectern with slides: the card would hide them).
     let compact = false;
+    // The role the student took among the room's roles (setOwn()), shown on the badge away from any spot.
+    let own = '';
     const local = new THREE.Vector3();
+
+    const showOwn = (mine) => {
+        if (!own) {
+            if (badge) {
+                badge.classList.add('d-none');
+            }
+            return;
+        }
+        getString('rolebadge', 'vrroomruntime_builtin', own).then((label) => {
+            if (mine !== sequence || shown) {
+                return undefined;
+            }
+            if (badge && badgetext) {
+                badgetext.textContent = label;
+                badge.classList.remove('d-none');
+            }
+            return undefined;
+        }).catch((error) => Log.debug(error));
+    };
 
     const clearRings = () => {
         if (group) {
@@ -182,12 +206,10 @@ export const createRolePlay = (root) => {
         sequence++;
         const mine = sequence;
         if (!spot) {
-            if (badge) {
-                badge.classList.add('d-none');
-            }
             if (card) {
                 card.classList.add('d-none');
             }
+            showOwn(mine);
             return;
         }
         getString('rolebadge', 'vrroomruntime_builtin', spot.role.name).then((label) => {
@@ -366,14 +388,36 @@ export const createRolePlay = (root) => {
             taken = takenSpots(spots, named, (Array.isArray(feet) ? feet : []).filter(Array.isArray).map(local3));
         },
 
+        /**
+         * The role the student took among the room's roles, or '' for none: shown on the badge away from any spot.
+         *
+         * @param {string} name the role's display name
+         */
+        setOwn(name) {
+            const next = typeof name === 'string' ? name.trim() : '';
+            if (next === own) {
+                return;
+            }
+            own = next;
+            if (!shown) {
+                sequence++;
+                showOwn(sequence);
+            }
+        },
+
         /** Hide the badge and the card (entering a headset). */
         hide() {
             show(null);
+            sequence++;
+            if (badge) {
+                badge.classList.add('d-none');
+            }
         },
 
         /** Remove the rings, the badge and the listeners. */
         dispose() {
             clearRings();
+            own = '';
             show(null);
             spots = [];
             parent = null;

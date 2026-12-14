@@ -3877,7 +3877,13 @@ const run = (p) => { // eslint-disable-line complexity
     }).catch(() => undefined);
     const rolechoice = createRoleChoice(root.querySelector('[data-region="vrroom-hud-pills"]'),
         (id) => session.takeRole(id), rolelabels);
-    const showRoles = () => rolechoice.update(session.getRoles(), (session.getState() || {}).hiddentasks || 0);
+    const showRoles = () => {
+        const roles = session.getRoles();
+        rolechoice.update(roles, (session.getState() || {}).hiddentasks || 0);
+        // One badge for "who am I here": the role taken shows where a role-play spot's role shows (rolecard.js).
+        const mine = (Array.isArray(roles) ? roles : []).find((r) => r && r.claimed);
+        roleplay.setOwn(mine ? String(mine.name || mine.id) : '');
+    };
     showRoles();
 
     /**

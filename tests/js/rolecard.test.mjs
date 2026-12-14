@@ -48,3 +48,36 @@ test('a character placed by position on a spot takes it too (the showcase airpor
     // Someone standing beside a spot, not on it, does not take it.
     assert.deepEqual(takenSpots(spots, [], [[1.6, 0, 3.6]]), []);
 });
+
+/**
+ * A stand-in for the viewer root: the badge and card regions, each a class list and a text child.
+ *
+ * @returns {Object} {root, badge, text}
+ */
+const fakeRoot = () => {
+    const el = (hidden) => {
+        const classes = new Set(hidden ? ['d-none'] : []);
+        const text = {textContent: ''};
+        return {text, classList: {add: (c) => classes.add(c), remove: (c) => classes.delete(c),
+            toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)), contains: (c) => classes.has(c)},
+        querySelector: () => text, addEventListener: () => undefined, removeEventListener: () => undefined};
+    };
+    const badge = el(true);
+    const card = el(true);
+    return {badge, root: {querySelector: (sel) => (sel.includes('rolebadge') ? badge : sel.includes('rolecard') ? card : null)}};
+};
+
+test('one badge: the role taken among the room\'s roles shows on the role-play badge, and goes when given up', async() => {
+    const {createRolePlay} = await import('../../runtime/builtin/amd/src/rolecard.js');
+    const {root, badge} = fakeRoot();
+    const roleplay = createRolePlay(root);
+    roleplay.setOwn('Fire-keeper');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(badge.classList.contains('d-none'), false, 'shown');
+    roleplay.setOwn('');
+    assert.equal(badge.classList.contains('d-none'), true, 'hidden again');
+    roleplay.setOwn('Fire-keeper');
+    roleplay.hide();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(badge.classList.contains('d-none'), true, 'hidden in a headset');
+});
