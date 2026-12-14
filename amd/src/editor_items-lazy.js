@@ -35,6 +35,7 @@
 
 import Notification from 'core/notification';
 import {getStrings} from 'core/str';
+import {registerAtom} from 'mod_vrroom/editor_conditions-lazy';
 
 /** @var {number} Most items a room declares (room_items::MAX_ITEMS). */
 export const MAX_ITEMS = 32;
@@ -429,17 +430,16 @@ export const removeItem = (scene, id) => {
 // The condition "Has an item" ----------------------------------------------------------------------------------------
 
 /**
- * The atom {"has": id} for the shared condition picker (editor_conditions' registerAtom()): its key, its label (the
- * lang string once loadStrings() has run), the choices a story offers, and the two ways between a choice and a
- * condition. fromCondition() gives null for a condition that is not this atom.
+ * The atom {"has": id} for the shared condition picker (editor_conditions' registerAtom()): its key, its label (a
+ * mod_vrroom lang string key, which the picker loads), the choices a story offers ({doc, scene, ...}: the scene's
+ * items), and the two ways between a choice and a condition (the picker round-trips {has: id} by itself).
+ * fromCondition() gives null for a condition that is not this atom.
  *
  * @var {Object}
  */
 export const hasItemAtom = {
     key: 'has',
-    get label() {
-        return str.itemsconditionhas || 'has';
-    },
+    label: 'itemsconditionhas',
     options: (story) => itemOptions(story),
     toCondition: (value) => (typeof value === 'string' && ITEM_PATTERN.test(value) ? {has: value} : null),
     fromCondition: (condition) => (isObject(condition) && Object.keys(condition).length === 1
@@ -457,6 +457,9 @@ export const registerAtoms = (registerAtom) => {
     registerAtom(hasItemAtom);
     return loadStrings().catch(() => str);
 };
+
+// Registered when this module loads, so the picker offers "Has an item" wherever a place allows it.
+registerAtom(hasItemAtom);
 
 // A conversation reply's controls -------------------------------------------------------------------------------------
 
