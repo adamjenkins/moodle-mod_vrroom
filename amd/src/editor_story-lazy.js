@@ -50,7 +50,8 @@ const KEYS = [
     'storylegendblue', 'storylegendgrey', 'storylegendnotice', 'storylegendred', 'storylegendwarning', 'storylist',
     'storyneeds', 'storyopens', 'storyoptional', 'storyotherwise', 'storypreview', 'storyproblems',
     'storyproblemsnone', 'storyremove', 'storyruleallrequired', 'storyruleat', 'storyruledone', 'storyruleother',
-    'storyrulestart', 'storyruletogether', 'storyruleunlocked', 'storytaskheavy', 'storytasktogether', 'storyuntil', 'storywhyafter', 'storywhycompletes', 'storywhydoes',
+    'storyrulestart', 'storyruletogether', 'storyruleunlocked', 'storytaskheavy', 'storytasktogether', 'storyuntil',
+    'storywhyafter', 'storywhycompletes', 'storywhydoes',
     'storywhyfrom', 'storywhyopens', 'storywhyshows', 'storywhyuntil', 'storywhywhen'];
 
 /** Box size and gaps in the diagram (SVG units). */

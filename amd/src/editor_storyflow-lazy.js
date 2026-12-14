@@ -456,7 +456,7 @@ const ACTION_WORDS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_medi
  * @param {Function} t (key, params) → string (lang strings storyrule*, storydo_*, storybackground*)
  * @returns {Object} {label, sub: string ('' when none), title: the whole of it in one line}
  */
-export const nodeWords = (node, names, t) => {
+export const nodeWords = (node, names, t) => { // eslint-disable-line complexity
     let label = String(node.label);
     let sub = node.detail || '';
     if (node.kind === 'rule') {

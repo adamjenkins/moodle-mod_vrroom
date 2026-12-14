@@ -867,7 +867,7 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
         return ctx;
     };
 
-    const ruleContext = (doc, rule, index, count) => { // eslint-disable-line complexity
+    const ruleContext = (doc, rule, index, count) => {
         const on = isObject(rule.on) ? rule.on : {};
         const kind = triggerKind(on);
         const ctx = {
@@ -1223,7 +1223,7 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
      * @param {Object} node The trigger, action or task.
      * @param {HTMLElement} target The field.
      */
-    const setField = (draft, node, target) => {
+    const setField = (draft, node, target) => { // eslint-disable-line complexity
         const key = target.dataset.key;
         const kind = target.dataset.kind;
         const raw = fieldValue(target);
