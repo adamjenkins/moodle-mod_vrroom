@@ -26,10 +26,10 @@ Feature: A student sees the live room of a VR room activity
     Then I should see "Live room" in the "[data-region='vrroom-liveroom']" "css_element"
     And I should see "IP address" in the "[data-region='vrroom-live-notice']" "css_element"
     And "Join the live room" "button" should not exist
-    And I should see "Room 1" in the "[data-region='vrroom-live-rooms']" "css_element"
+    And I should see "Museum walk: live room 1" in the "[data-region='vrroom-live-rooms']" "css_element"
     And I click on "[data-region='vrroom-live-room'][data-room='1'] [data-action='vrroom-live-joinroom']" "css_element"
     And I should see "Only you are here so far." in the "[data-region='vrroom-live-status']" "css_element"
-    And I should see "You are in Room 1" in the "[data-region='vrroom-live-summarytext']" "css_element"
+    And I should see "You are in Museum walk: live room 1" in the "[data-region='vrroom-live-summarytext']" "css_element"
     And "Leave the live room" "button" should be visible
     And "[data-region='vrroom-live-rooms']" "css_element" should not be visible
     And I press "Leave the live room"
