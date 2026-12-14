@@ -73,37 +73,41 @@ const DANCER_DISTANCE = 3;
  * @var {Object} The follow view, m and s: the camera back from the head along the look (one step: MAVR round 2, 2.2 m
  * made the avatar small and hid the middle of the view behind its head), side of it over a shoulder (so the avatar is
  * off to one side and the middle of the view, where clicks most often go, is clear), rise above it, looking at a
- * point ahead of the head as far out and lift higher; least: nearest it comes in for a wall (nearer than hide the own
- * avatar fades see-through, SELF_FADE); ease: how quickly it catches up (time constant, s; none with
- * reduced motion); fade: how solid a wall in the way is, flying through walls; pitch: most the look's tilt swings it
- * up or down (radians); clear: the share of the full step a side must leave free before the camera goes over the
- * other shoulder or straight behind instead.
+ * point ahead of the head as far out and lift higher; least: nearest it comes in for a wall (still a shoulder aside
+ * where that side is clear; the own avatar fades see-through as it comes in, SELF_FADE); ease: how quickly it
+ * catches up (time constant, s; none with reduced motion); fade: how solid a wall in the way is, flying through
+ * walls; pitch: most the look's tilt swings it up or down (radians); clear: the share of the full step a side must
+ * leave free before the camera goes over the other shoulder or straight behind instead.
  */
-const FOLLOW = Object.freeze({back: 1.3, side: 0.42, rise: 0.18, ahead: 6, lift: 0.25, least: 0.45, hide: 0.6, ease: 0.12,
+const FOLLOW = Object.freeze({back: 1.3, side: 0.42, rise: 0.18, ahead: 6, lift: 0.25, least: 0.45, ease: 0.12,
     fade: 0.35, pitch: 0.9, clear: 0.85});
 /**
- * @var {Object} The own avatar with the follow camera close (a wall close behind): solid from FOLLOW.hide out, see-through
- * nearer, down to least (its opacity) at gone (m), hidden nearer than that, where its head would fill the view. Not in
- * ghost flight, which has its own see-through look (the site's ghost opacity).
+ * @var {Object} The own avatar with the follow camera close (a wall close behind): solid from start (m from the head)
+ * out, see-through nearer, down to least (its opacity) at near (a walker's nearest, FOLLOW.least) and nearer, hidden
+ * under gone, where its head would fill the view. Not in ghost flight, which has its own see-through look (the site's
+ * ghost opacity).
  */
-const SELF_FADE = Object.freeze({gone: 0.3, least: 0.35});
+const SELF_FADE = Object.freeze({start: 0.8, near: 0.45, least: 0.3, gone: 0.3});
 
 /**
- * The own avatar's opacity in the follow view, against the camera's distance from the head: 1 from FOLLOW.hide out,
- * straight down to SELF_FADE.least at SELF_FADE.gone, 0 nearer.
+ * The own avatar's opacity in the follow view, against the camera's distance from the head: 1 from SELF_FADE.start out,
+ * straight down to SELF_FADE.least at SELF_FADE.near, that nearer, 0 under SELF_FADE.gone.
  *
  * @param {number} distance Metres.
  * @returns {number} 0..1
  */
 export const followOpacity = (distance) => {
     const d = Number(distance);
-    if (!Number.isFinite(d) || d >= FOLLOW.hide) {
+    if (!Number.isFinite(d) || d >= SELF_FADE.start) {
         return 1;
     }
     if (d < SELF_FADE.gone) {
         return 0;
     }
-    return SELF_FADE.least + (1 - SELF_FADE.least) * (d - SELF_FADE.gone) / (FOLLOW.hide - SELF_FADE.gone);
+    if (d <= SELF_FADE.near) {
+        return SELF_FADE.least;
+    }
+    return SELF_FADE.least + (1 - SELF_FADE.least) * (d - SELF_FADE.near) / (SELF_FADE.start - SELF_FADE.near);
 };
 /** @var {number[]} The preference's values: off, over the right shoulder (the avatar left of the middle), the left. */
 const FOLLOW_CHOICES = Object.freeze([0, 1, 2]);
@@ -523,6 +527,33 @@ export const createSelfView = (THREE, env) => {
     const followWanted = () => follow && !seated && !lent && !env.isXr() && !(dance && dance.opened) && !on;
 
     /**
+     * The camera a full shoulder aside of the head, as far back towards want as the walls let it: null when a wall is
+     * within the shoulder's reach sideways.
+     *
+     * @param {Object} head THREE.Vector3
+     * @param {Object} aside THREE.Vector3 the shoulder's offset.
+     * @param {Object} want THREE.Vector3 where a full step would put the camera.
+     * @param {Function} mine Keeps the hits that are not the own avatar.
+     * @returns {Object|null} THREE.Vector3
+     */
+    const shoulderPoint = (head, aside, want, mine) => {
+        const side = aside.length();
+        raycaster.set(head, aside.clone().normalize());
+        raycaster.far = side + MARGIN;
+        if (raycaster.intersectObjects(env.obstacles(), true).filter(mine).length) {
+            return null;
+        }
+        const from = head.clone().add(aside);
+        const rest = want.clone().sub(from);
+        const length = rest.length();
+        rest.normalize();
+        raycaster.set(from, rest);
+        raycaster.far = length + MARGIN;
+        const hits = raycaster.intersectObjects(env.obstacles(), true).filter(mine);
+        return from.addScaledVector(rest, hits.length ? Math.max(0, Math.min(length, hits[0].distance - MARGIN)) : length);
+    };
+
+    /**
      * Where the follow camera should be: over the chosen shoulder (the look's right, yaw θ: (cos θ, 0, −sin θ), or its
      * left); a wall on that side (a pillar beside the visitor) tries the other shoulder, then straight behind, before
      * it brings the camera in. Flying through walls it stays over the chosen shoulder (the walls fade instead).
@@ -532,7 +563,8 @@ export const createSelfView = (THREE, env) => {
      * @param {number} yaw The look's yaw (radians).
      * @param {boolean} ghost Flying through walls.
      * @returns {Object} {aside (THREE.Vector3), way (unit, from the head), length (m, a full step), reach (m, what the
-     *     walls leave), hits (what is in the way)}
+     *     walls leave), hits (what is in the way), point (THREE.Vector3, where the camera goes: a full shoulder aside when
+     *     pulled in)}
      */
     const followPlace = (head, ahead, yaw, ghost) => {
         const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
@@ -551,9 +583,19 @@ export const createSelfView = (THREE, env) => {
             raycaster.camera = view;
             raycaster.far = length + MARGIN;
             const hits = raycaster.intersectObjects(env.obstacles(), true).filter(mine);
-            const reach = ghost || !hits.length ? length : Math.max(FOLLOW.least, Math.min(length, hits[0].distance - MARGIN));
+            let reach = ghost || !hits.length ? length : Math.max(FOLLOW.least, Math.min(length, hits[0].distance - MARGIN));
+            let point = head.clone().addScaledVector(way, reach);
+            if (reach < length && side !== 0) {
+                // Pulled in: stay a full shoulder aside (the head off the middle of the view, as a full step out),
+                // coming in only on the back and the rise, when that side of the head is clear.
+                const shoulderat = shoulderPoint(head, aside, want, mine);
+                if (shoulderat) {
+                    point = shoulderat;
+                    reach = point.distanceTo(head);
+                }
+            }
             if (!best || reach > best.reach + 0.05) {
-                best = {aside, way, length, reach, hits};
+                best = {aside, way, length, reach, hits, point};
             }
             if (reach >= length * FOLLOW.clear) {
                 break;
@@ -593,10 +635,10 @@ export const createSelfView = (THREE, env) => {
         const ahead = new THREE.Vector3(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
         const ghost = typeof env.movement === 'function' && env.movement() === 'noclip';
         const best = followPlace(head, ahead, yaw, ghost);
-        const {aside, way, length, reach} = best;
+        const {aside, length, reach, point} = best;
         fadeWalls(ghost ? best.hits.filter((h) => h.distance <= length) : []);
         const before = followms;
-        easeFollow(head, head.clone().addScaledVector(way, reach), reach < length ? reach : Infinity, nowms);
+        easeFollow(head, point, reach < length ? reach : Infinity, nowms);
         showSelf(followat.distanceTo(head), ghost, before ? Math.max(0, (nowms - before) / 1000) : 0);
         view.position.copy(followat);
         view.aspect = env.camera.aspect;

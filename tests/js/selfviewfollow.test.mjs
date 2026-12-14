@@ -397,29 +397,43 @@ const wallBehind = async(z, state = {}) => {
 };
 
 /**
- * The own avatar's opacity in the follow view against the camera's distance from the head (m): solid from 0.6 m out,
- * 35% at 0.3 m, straight between; hidden nearer.
+ * The own avatar's opacity in the follow view against the camera's distance from the head (m): solid from 0.8 m out,
+ * down to 0.3 at 0.45 m (a walker's nearest), 0.3 nearer, hidden under 0.3 m.
  *
  * @param {number} d
  * @returns {number}
  */
-const expectedOpacity = (d) => (d >= 0.6 ? 1 : d < 0.3 ? 0 : 0.35 + 0.65 * (d - 0.3) / 0.3);
+const expectedOpacity = (d) => (d >= 0.8 ? 1 : d < 0.3 ? 0 : d <= 0.45 ? 0.3 : 0.3 + 0.7 * (d - 0.45) / 0.35);
 
 test('the own avatar\'s opacity against the follow camera\'s distance (followOpacity)', () => {
     assert.equal(followOpacity(1.4), 1, 'a full step out: solid');
-    assert.equal(followOpacity(0.6), 1, 'at 0.6 m: solid');
-    assert.ok(Math.abs(followOpacity(0.45) - (0.35 + 0.65 * 0.5)) < 1e-9, 'half way in: ' + followOpacity(0.45));
-    assert.ok(Math.abs(followOpacity(0.3) - 0.35) < 1e-9, 'at 0.3 m: 35% solid');
-    assert.equal(followOpacity(0.29), 0, 'nearer: hidden');
+    assert.equal(followOpacity(0.8), 1, 'at 0.8 m: solid');
+    assert.ok(Math.abs(followOpacity(0.625) - 0.65) < 1e-9, 'half way in: ' + followOpacity(0.625));
+    assert.ok(Math.abs(followOpacity(0.45) - 0.3) < 1e-9, 'at 0.45 m, a walker\'s nearest: 30%');
+    assert.ok(Math.abs(followOpacity(0.35) - 0.3) < 1e-9, 'nearer, still 30%');
+    assert.equal(followOpacity(0.29), 0, 'under 0.3 m: hidden');
     assert.equal(followOpacity(NaN), 1);
+});
+
+test('a wall close behind: the camera keeps over the shoulder, so the own head is off to one side, not in the middle',
+        async() => {
+    const f = await wallBehind(0.6);
+    const camera = f.view.camera();
+    const head = new THREE.Vector3(0, 1.6, 0);
+    // Looking along -Z (yaw 0), over the right shoulder: +X.
+    assert.ok(camera.position.x > 0.38, 'still a shoulder aside: ' + camera.position.x.toFixed(3));
+    assert.ok(camera.position.z < 0.6 - 0.05, 'this side of the wall: ' + camera.position.z.toFixed(3));
+    const seen = head.clone().project(camera);
+    assert.ok(Math.abs(seen.x) > 0.3, 'the head off the middle of the view: ' + seen.x.toFixed(3));
+    f.view.dispose();
 });
 
 test('a wall close behind: the own avatar fades see-through as the camera comes in, hidden only nearer than 0.3 m',
         async() => {
-    // In the view: a wall 0.6 m behind brings the camera in under 0.6 m; the avatar is still there, see-through.
+    // In the view: a wall 0.6 m behind brings the camera into the fade (under 0.8 m); the avatar still there, see-through.
     const f = await wallBehind(0.6);
     const d = f.distance();
-    assert.ok(d < 0.6 && d > 0.3, 'the camera came in: ' + d);
+    assert.ok(d < 0.8 && d > 0.3, 'the camera came in: ' + d);
     assert.equal(f.avatar.group.visible, true, 'the own avatar still shown at ' + d.toFixed(2) + ' m');
     assert.notEqual(f.mesh.material, f.material, 'a see-through copy');
     assert.ok(f.mesh.material.transparent, 'see-through');
