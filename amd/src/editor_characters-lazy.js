@@ -238,6 +238,8 @@ export const init = (region, model, context, deps) => {
     let ready = false;
     // Conversations open in the form, and where each one's preview is (line id, or 'end:<ending>').
     const opened = new Set();
+    // People whose "Look" is open: it stays open while its parts are changed (the list is redrawn on each change).
+    const lookopen = new Set();
     const previewat = new Map();
 
     const sceneNow = () => model.getActiveScene();
@@ -801,6 +803,8 @@ export const init = (region, model, context, deps) => {
         if (!avatar || !Array.isArray(avatar.parts)) {
             return document.createDocumentFragment();
         }
+        box.open = lookopen.has(c.id);
+        box.addEventListener('toggle', () => (box.open ? lookopen.add(c.id) : lookopen.delete(c.id)));
         const summary = document.createElement('summary');
         summary.className = 'small';
         summary.textContent = str.editorcharacterlook;
