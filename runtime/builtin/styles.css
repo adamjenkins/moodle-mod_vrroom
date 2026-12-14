@@ -1911,7 +1911,9 @@ html.vrroom-noscroll body {
 .vrroom-announcement {
     position: absolute;
     z-index: 7;
-    top: 4.25rem;
+    /* Below the button bar and the task pill with its status pills, wherever hudlayout.js has put them (on a narrow
+       room the pill goes under the bar): it never covers the Next pill. */
+    top: var(--vrroom-pill-below, calc(0.75rem + 108px));
     left: 50%;
     width: 34rem;
     max-width: calc(100% - 1rem);
