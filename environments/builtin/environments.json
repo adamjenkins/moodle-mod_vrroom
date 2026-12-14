@@ -11204,7 +11204,7 @@
       "category": "outdoors",
       "file": "rooms/campsite/room.glb",
       "preview": "rooms/campsite/preview.jpg",
-      "bytes": 2081548,
+      "bytes": 2089568,
       "licence": "CC0-1.0",
       "credit": "Made for VR room by Adam Jenkins",
       "source": "https://github.com/adamjenkins/moodle-mod_vrroom",
@@ -11551,8 +11551,8 @@
         }
       },
       "stats": {
-        "triangles": 24127,
-        "vertices": 24865,
+        "triangles": 24236,
+        "vertices": 25158,
         "textures": 13
       },
       "walkclear": 0.3,
