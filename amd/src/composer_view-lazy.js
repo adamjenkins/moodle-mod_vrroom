@@ -20,7 +20,8 @@
  *
  * Levels: every mesh carries its level (buildMeshes()'s `level`; a flight belongs to the level at its foot). With a
  * level active (setLevel()), the levels above it are hidden and the ones below are drawn at half opacity; the grid
- * sits at the active level's y, and the walk overlay above it is cut away.
+ * sits at the active level's y, and the walk overlay above it is cut away. The outline of the level just below is
+ * also drawn faintly on the active level's plane, so stairs and walls can be lined up with it.
  *
  * The view knows nothing of the composition's rules: mod_vrroom/composer_app-lazy tells it what to draw and decides
  * what a click means.
@@ -43,6 +44,13 @@ const CLICKSLOP = 5;
 
 /** Opacity of the levels below the active one. */
 const BELOWOPACITY = 0.5;
+
+/** Colour and opacity of the outline of the level below, drawn on the active level's plane. */
+const GHOSTCOLOUR = 0xb8c6d6;
+const GHOSTOPACITY = 0.55;
+
+/** Edges sharper than this (degrees) are outlined. */
+const GHOSTANGLE = 30;
 
 /** How far (metres) above the active level the walk overlay is still drawn (a flight's lower half shows). */
 const OVERLAYABOVE = 1.2;
@@ -187,7 +195,9 @@ export const createView = (region, handlers) => {
     const overlaygroup = new THREE.Group();
     const markergroup = new THREE.Group();
     const helpergroup = new THREE.Group();
-    scene.add(roomgroup, overlaygroup, markergroup, helpergroup);
+    // The outline of the level below the active one, flattened onto the active level's plane.
+    const ghostgroup = new THREE.Group();
+    scene.add(roomgroup, overlaygroup, markergroup, helpergroup, ghostgroup);
 
     let topdown = false;
     let saved = null;
@@ -291,6 +301,39 @@ export const createView = (region, handlers) => {
             mesh.material.depthWrite = opacity < 1 ? false : mesh.userData.depthwrite !== false;
             mesh.material.needsUpdate = true;
         });
+        drawGhost(level);
+    };
+
+    /**
+     * Draw the outline of the level just below the active one on the active level's plane: every sharp edge of its
+     * meshes, flattened to the plane. Nothing for the ground level or the preview picture (null).
+     *
+     * @param {number|null} level The active level, or null.
+     */
+    const drawGhost = (level) => {
+        clear(ghostgroup);
+        if (level === null || level < 1) {
+            return;
+        }
+        const material = new THREE.LineBasicMaterial({color: GHOSTCOLOUR, transparent: true, opacity: GHOSTOPACITY,
+            depthWrite: false});
+        let used = false;
+        roomgroup.children.forEach((mesh) => {
+            if ((mesh.userData.level || 0) !== level - 1) {
+                return;
+            }
+            const edges = new THREE.EdgesGeometry(mesh.geometry, GHOSTANGLE);
+            const positions = edges.getAttribute('position');
+            for (let i = 0; i < positions.count; i++) {
+                positions.setY(i, activey + 0.004);
+            }
+            positions.needsUpdate = true;
+            ghostgroup.add(new THREE.LineSegments(edges, material));
+            used = true;
+        });
+        if (!used) {
+            material.dispose();
+        }
     };
 
     /**
@@ -611,6 +654,7 @@ export const createView = (region, handlers) => {
         shot.lookAt(cx, 0.8, cz);
         const visible = [grid.visible, overlaygroup.visible, markergroup.visible, helpergroup.visible];
         grid.visible = overlaygroup.visible = markergroup.visible = helpergroup.visible = false;
+        // showLevels(null) below also clears the outline of the level below.
         // The whole room, every level, as visitors see it.
         showLevels(null);
         const ratio = renderer.getPixelRatio();
@@ -701,7 +745,7 @@ export const createView = (region, handlers) => {
             canvas.removeEventListener('pointerdown', onDown);
             canvas.removeEventListener('pointerup', onUp);
             canvas.removeEventListener('pointermove', onMove);
-            [roomgroup, overlaygroup, markergroup, helpergroup].forEach(clear);
+            [roomgroup, overlaygroup, markergroup, helpergroup, ghostgroup].forEach(clear);
             orbit.dispose();
             renderer.dispose();
         },

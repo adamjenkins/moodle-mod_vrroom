@@ -39,7 +39,7 @@ const STR = {
     composerturned: '{$a->name} turned to {$a->rot}°', composerwidth: '{$a->name} is now {$a->w} m wide',
     composerdepth: '{$a->name} is now {$a->d} m deep', composerrenamed: 'Renamed to {$a->name}',
     composerfaces: '{$a->name} now faces {$a->yaw}°', composerpart_stairs: 'Stairs',
-    composerlevelground: 'Ground floor', composerleveln: 'Floor {$a}',
+    composerlevelground: 'Level 1 (ground)', composerleveln: 'Level {$a}',
     composerstairsto: '{$a->name} now goes up to {$a->level}',
 };
 
@@ -243,9 +243,9 @@ test('every row has its level; a stairs row has its width and the level it goes 
         'only the levels above');
     const floor = list.find((r) => r.key === 'part:0');
     assert.equal(floor.fields.includes('to'), false, 'only stairs have "to"');
-    assert.equal(levelLabel(doc, 0, STR), 'Ground floor', 'the stored default name reads as the ground floor');
+    assert.equal(levelLabel(doc, 0, STR), 'Level 1 (ground)', 'the stored default name reads as the ground floor');
     assert.equal(levelLabel(doc, 2, STR), 'Roof');
-    assert.equal(levelLabel({levels: [{name: 'ground', y: 0}, {name: '', y: 3}]}, 1, STR), 'Floor 1');
+    assert.equal(levelLabel({levels: [{name: 'ground', y: 0}, {name: '', y: 3}]}, 1, STR), 'Level 2');
 });
 
 test('editing a stairs row: its "to" only goes up to a level that exists, its width stays 1 to 3 m', () => {
@@ -287,7 +287,7 @@ test('the stairs tool places a flight to the level above, or says there is none'
 test('levels are added 3 m above the top, at most four; only an empty top level is removed; names are plain', () => {
     const one = {parts: [], places: [], levels: [{name: 'ground', y: 0}]};
     const two = addLevel(one, CATALOGUE, STR);
-    assert.deepEqual(two.levels, [{name: 'ground', y: 0}, {name: 'Floor 1', y: 3}]);
+    assert.deepEqual(two.levels, [{name: 'ground', y: 0}, {name: 'Level 2', y: 3}]);
     assert.deepEqual(one.levels.length, 1, 'the old composition is unchanged');
     const four = addLevel(addLevel(two, CATALOGUE, STR), CATALOGUE, STR);
     assert.deepEqual(four.levels.map((l) => l.y), [0, 3, 6, 9]);

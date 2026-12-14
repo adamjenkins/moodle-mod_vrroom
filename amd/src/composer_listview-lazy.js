@@ -391,8 +391,9 @@ export const levelY = (doc, index) => {
 };
 
 /**
- * A level's name for people: its own name, else "Ground floor" for level 0 and "Floor <n>" above. The ground's
- * stored default name 'ground' reads as "Ground floor".
+ * A level's name for people: its own name, else "Level 1 (ground)" for level 0 and "Level <n+1>" above. The ground's
+ * stored default name 'ground' reads as "Level 1 (ground)"; levels count from 1 at the ground, so no one has to
+ * know whether the first floor is the ground floor or the one above it.
  *
  * @param {Object} doc The composition.
  * @param {number} index The level's index.
@@ -403,9 +404,9 @@ export const levelLabel = (doc, index, str) => {
     const level = levelsOf(doc)[index];
     const name = level && typeof level.name === 'string' ? level.name.trim() : '';
     if (index === 0 && (name === '' || name === 'ground')) {
-        return str.composerlevelground || 'Ground floor';
+        return str.composerlevelground || 'Level 1 (ground)';
     }
-    return name || fill(str.composerleveln || 'Floor {$a}', index);
+    return name || fill(str.composerleveln || 'Level {$a}', index + 1);
 };
 
 /**
@@ -465,7 +466,7 @@ export const addLevel = (doc, catalogue, str) => {
     const next = copyDoc(doc);
     next.levels = copyDoc(levels);
     const n = next.levels.length;
-    const name = fill(str.composerleveln || 'Floor {$a}', n).slice(0, LEVELNAMEMOST);
+    const name = fill(str.composerleveln || 'Level {$a}', n + 1).slice(0, LEVELNAMEMOST);
     next.levels.push({name: name, y: round3(num(next.levels[n - 1].y, 0) + rules.step)});
     return next;
 };
