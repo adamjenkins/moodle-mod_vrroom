@@ -2816,3 +2816,121 @@ html.vrroom-noscroll body {
 .vrroom-preview .vrroom-preview-status {
     min-height: 1.5em;
 }
+
+/* Things a student carries and shows (DESIGN-carry-and-show §4; panels.js createInventory, characters.js). */
+.vrroom-stage .vrroom-inventory {
+    position: absolute;
+    top: var(--vrroom-bar-below, calc(0.75rem + 60px));
+    right: 0.75rem;
+    z-index: 5;
+    width: 20rem;
+    max-width: calc(100% - 1.5rem);
+    max-height: calc(100% - var(--vrroom-bar-below, calc(0.75rem + 60px)) - 0.75rem);
+    overflow-y: auto;
+}
+
+.vrroom-inventory-toggle {
+    position: relative;
+}
+
+.vrroom-inventory-count {
+    position: absolute;
+    top: -0.2rem;
+    right: -0.2rem;
+    min-width: 1.1rem;
+    padding: 0 0.25rem;
+    border-radius: 999px;
+    background-color: #1e8a52;
+    color: #fff;
+    font-size: 0.7rem;
+    font-weight: bold;
+    line-height: 1.1rem;
+    text-align: center;
+}
+
+.vrroom-inventory-count:empty {
+    display: none;
+}
+
+.vrroom-stage .vrroom-inventory-toggle.vrroom-inventory-flash {
+    box-shadow: 0 0 0 0.2rem #2fbf71;
+}
+
+.vrroom-item-list .vrroom-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    margin-bottom: 0.5rem;
+}
+
+.vrroom-item-list .vrroom-item:last-child {
+    margin-bottom: 0;
+}
+
+.vrroom-item .vrroom-item-icon {
+    flex: 0 0 auto;
+    margin-top: 0.1rem;
+}
+
+.vrroom-item-body {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.vrroom-item-text {
+    font-size: 0.875rem;
+    white-space: pre-line;
+}
+
+.vrroom-npc-reply .vrroom-item-icon {
+    width: 16px;
+    height: 16px;
+    vertical-align: -3px;
+}
+
+/* The item shown in a conversation: beside the bubble for a few seconds (in the middle above when there is none). */
+.vrroom-stage .vrroom-npc-itemcard {
+    position: absolute;
+    z-index: 6;
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0.25rem 0.5rem;
+    align-items: start;
+    width: 14rem;
+    max-width: calc(100% - 1rem);
+    padding: 0.75rem;
+    pointer-events: none;
+}
+
+.vrroom-stage .vrroom-npc-itemcard.vrroom-npc-itemcard-free {
+    top: 25%;
+    left: 50%;
+    transform: translateX(-50%);
+}
+
+.vrroom-npc-itemcard .vrroom-npc-itemcard-text {
+    grid-column: 1 / -1;
+    font-size: 0.875rem;
+    white-space: pre-line;
+}
+
+.vrroom-npc-itemcard.d-none {
+    display: none;
+}
+
+.vrroom-list-shown {
+    display: inline-block;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--bs-border-color, #dee2e6);
+    border-radius: 0.5rem;
+}
+
+.vrroom-xr-overlay .vrroom-inventory,
+.vrroom-xr-overlay .vrroom-npc-itemcard {
+    display: none;
+}
+
+.vrroom-stage.vrroom-cutscene .vrroom-inventory,
+.vrroom-stage.vrroom-cutscene .vrroom-npc-itemcard {
+    visibility: hidden;
+}

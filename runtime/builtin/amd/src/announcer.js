@@ -19,6 +19,10 @@
  * closed (not a message that fades), is read once by the page's live region, and a short chime plays from that spot
  * (sound.js; nothing with the room's sound off).
  *
+ * Also the words for items given and taken back (DESIGN-carry-and-show §4): "You now have: Boarding pass" and "Boarding
+ * pass taken back", each said once, politely, when the items held change (itemChangeTexts(); the 3D room shows them as
+ * a notice in the stage's polite live region, the list view as a message read by the page's live region).
+ *
  * @module     vrroomruntime_builtin/announcer
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -26,6 +30,7 @@
 
 import {getStrings} from 'core/str';
 import {announce} from 'vrroomruntime_builtin/util';
+import {itemChanges, itemName} from 'vrroomruntime_builtin/inventory';
 
 /** @var {number} Distance (metres) at which an announcement's chime is at half its loudness. */
 export const HALF_LEVEL_AT = 12;
@@ -116,4 +121,26 @@ export const createAnnouncer = (root, stage) => {
         text: () => (banner.classList.contains('d-none') ? '' : text.textContent),
         dispose: () => banner.remove(),
     };
+};
+
+/**
+ * What to say when the items held change (DESIGN-carry-and-show §4): one line for each item given ("You now have:
+ * Boarding pass") and each taken back ("Boarding pass taken back"); none when nothing changed. The first state of a page
+ * is no change: the caller compares two states of the same page (a session's change message: previous and state).
+ *
+ * @param {string[]|null} before The ids held before.
+ * @param {string[]|null} after The ids held now.
+ * @param {Map<string, Object>} defs The items of the rooms (inventory.js itemsOf()).
+ * @returns {Promise<string[]>}
+ */
+export const itemChangeTexts = (before, after, defs) => {
+    const changes = itemChanges(before, after);
+    const requests = changes.given.map((id) => ({key: 'itemgiven', component: 'vrroomruntime_builtin',
+        param: itemName(defs, id)})).concat(changes.taken.map((id) => ({key: 'itemtaken',
+        component: 'vrroomruntime_builtin', param: itemName(defs, id)})));
+    if (!requests.length) {
+        return Promise.resolve([]);
+    }
+    return getStrings(requests).then((texts) => texts.filter((t) => typeof t === 'string' && t !== ''))
+        .catch(() => []);
 };

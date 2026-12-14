@@ -58,9 +58,12 @@ import Log from 'core/log';
 import {SEATED_EYE} from 'vrroomruntime_builtin/seats';
 import {isRepeat} from 'vrroomruntime_builtin/poke';
 import {firstHolding} from 'vrroomruntime_builtin/conditions';
+import {offeredReplies, createItemIcon} from 'vrroomruntime_builtin/inventory';
 
 /** @var {number} How near (m) a visitor must come for a character to turn to them. */
 const NEAR = 3;
+/** @var {number} How long (ms) an item shown in a conversation stays beside the bubble (DESIGN-carry-and-show §4). */
+const ITEM_CARD_TIME = 4000;
 /** @var {number} How near (m) a visitor must be for Enter to talk. */
 const TALK = 2.2;
 /** @var {number} How far (m) a visitor may walk before the bubble closes. */
@@ -169,36 +172,65 @@ export const startLineOf = (dialogue, facts) => {
 /**
  * The scripted dialogue source: lines by id, replies leading to lines or endings.
  *
+ * Only the replies offered now are in a turn (DESIGN-carry-and-show §2, inventory.js offeredReplies()): a reply's when
+ * must hold and the item it shows must be held, read when its line is said. A reply that shows an item calls
+ * options.show(itemid) as it is chosen (it records "showed item <id>"), before the next line or the ending, and the
+ * turn it gives says which item was shown (shown).
+ *
  * @param {Object} dialogue {start, lines}
- * @param {Object} [options] {facts() (the condition facts now, for a start chosen by condition), fill(text) (the room
- *     clock's {time:name} written out)}; both optional
- * @returns {Object} {start() → turn, choose(index) → turn}; a turn is {text, gesture, replies: [text], ending}
+ * @param {Object} [options] {facts() (the condition facts now, for a start chosen by condition and the replies offered),
+ *     fill(text) (the room clock's {time:name} written out), show(itemid) (a reply that shows an item was chosen)}; all
+ *     optional
+ * @returns {Object} {start() → turn, choose(index) → turn}; a turn is {text, gesture, replies: [text], ending}, with
+ *     shows: [item id or ''] (the item each reply shows) when a reply offered shows one, and shown (the item the reply
+ *     chosen showed) when it did; choose() takes the place of a reply in the turn's replies
  */
 export const scriptedSource = (dialogue, options = {}) => {
     const lines = (dialogue && dialogue.lines) || {};
     const fill = typeof options.fill === 'function' ? options.fill : (t) => t;
+    const factsNow = () => (typeof options.facts === 'function' ? options.facts() || {} : {});
     let current = null;
-    const turn = (id) => {
+    // The replies offered in the current turn, in the order shown.
+    let offered = [];
+    // A turn as before, with shows and shown only where an item is in it (DESIGN-carry-and-show).
+    const withItems = (out, shown) => {
+        const shows = offered.map((r) => (typeof r.show === 'string' ? r.show : ''));
+        if (shows.some((s) => s !== '')) {
+            out.shows = shows;
+        }
+        if (shown) {
+            out.shown = shown;
+        }
+        return out;
+    };
+    const turn = (id, shown = '') => {
         const line = lines[id];
         current = line || null;
+        offered = line ? offeredReplies(line.replies, factsNow()).map((entry) => entry.reply) : [];
         if (!line) {
-            return {text: '', gesture: '', replies: [], ending: ''};
+            return withItems({text: '', gesture: '', replies: [], ending: ''}, shown);
         }
-        return {text: fill(String(line.text || '')), gesture: String(line.gesture || ''),
-            replies: (Array.isArray(line.replies) ? line.replies : []).map((r) => fill(String(r.text || ''))), ending: ''};
+        return withItems({text: fill(String(line.text || '')), gesture: String(line.gesture || ''),
+            replies: offered.map((r) => fill(String(r.text || ''))), ending: ''}, shown);
     };
     return {
-        start: () => turn(startLineOf(dialogue, typeof options.facts === 'function' ? options.facts() : {})),
+        start: () => turn(startLineOf(dialogue, factsNow())),
         choose: (index) => {
-            const reply = current && Array.isArray(current.replies) ? current.replies[index] : null;
+            const reply = current ? offered[index] : null;
             if (!reply) {
                 return null;
             }
+            const shown = typeof reply.show === 'string' ? reply.show : '';
+            if (shown && typeof options.show === 'function') {
+                // Recorded before the ending (or the next line's replies are read): a rule on it may take it back.
+                options.show(shown);
+            }
             if (typeof reply.end === 'string' && reply.end) {
                 current = null;
-                return {text: '', gesture: '', replies: [], ending: reply.end};
+                offered = [];
+                return withItems({text: '', gesture: '', replies: [], ending: reply.end}, shown);
             }
-            return turn(reply.next);
+            return turn(reply.next, shown);
         },
     };
 };
@@ -406,7 +438,9 @@ const showTag = (person, shown) => {
  *     drives() (this browser runs the patrols), publish(actors or null), people() → [[x, y, z]] (everyone's feet,
  *     the visitor's first), seatHeld(name) (whether a visitor sits on that seat of the room now), view() (the camera
  *     the room is drawn from now, when not camera: a cut scene's), facts() (optional: the condition facts now, for a
- *     conversation that starts by condition), fill(text) (optional: the room clock's {time:name} written out)}
+ *     conversation that starts by condition), fill(text) (optional: the room clock's {time:name} written out),
+ *     showItem(itemid) (optional: a reply that shows an item was chosen; records "showed item <id>"), item(itemid)
+ *     (optional: {name, text, icon} of an item, for its card beside the bubble)}
  * @returns {Object} {setRoom(root, doc, environment), click(ndc), activate(), posts(), seats(), close(),
  *     update(dt, nowms), applyRemote(list), state(), testBubble(), warn(id, line), say(name, line, at), hush(), dispose()}
  */
@@ -447,6 +481,63 @@ export const createCharacters = (THREE, env) => {
     if (env.stage) {
         env.stage.appendChild(bubble);
     }
+
+    // The item a student shows in a conversation (DESIGN-carry-and-show §4): its card beside the bubble for a few
+    // seconds. It is said through the live region ("You show: ..."), so the card itself is not read again.
+    const itemcard = document.createElement('div');
+    itemcard.className = 'vrroom-npc-itemcard vrroom-glass d-none';
+    itemcard.dataset.region = 'vrroom-npc-itemcard';
+    itemcard.setAttribute('aria-hidden', 'true');
+    let itemcardtimer = null;
+    if (env.stage) {
+        env.stage.appendChild(itemcard);
+    }
+    const hideItemCard = () => {
+        if (itemcardtimer) {
+            window.clearTimeout(itemcardtimer);
+            itemcardtimer = null;
+        }
+        itemcard.classList.add('d-none');
+    };
+    const showItemCard = (itemid) => {
+        const item = typeof env.item === 'function' ? env.item(itemid) : null;
+        if (!item) {
+            return;
+        }
+        const name = document.createElement('strong');
+        name.className = 'vrroom-npc-itemcard-name';
+        name.textContent = item.name;
+        const body = document.createElement('span');
+        body.className = 'vrroom-npc-itemcard-text';
+        body.textContent = item.text || '';
+        itemcard.replaceChildren(createItemIcon(item.icon), name, body);
+        // Beside the bubble where it is now (still showing the line the reply answered), else in the stage's middle.
+        itemcard.style.left = '';
+        itemcard.style.top = '';
+        itemcard.classList.remove('vrroom-npc-itemcard-free');
+        if (env.stage && !bubble.classList.contains('d-none')) {
+            const s = env.stage.getBoundingClientRect();
+            const b = bubble.getBoundingClientRect();
+            const width = 224;
+            const right = b.right - s.left + 8;
+            const left = right + width <= s.width ? right : Math.max(8, b.left - s.left - width - 8);
+            itemcard.style.left = Math.round(left) + 'px';
+            itemcard.style.top = Math.round(Math.max(8, b.top - s.top)) + 'px';
+        } else {
+            itemcard.classList.add('vrroom-npc-itemcard-free');
+        }
+        itemcard.classList.remove('d-none');
+        if (itemcardtimer) {
+            window.clearTimeout(itemcardtimer);
+        }
+        itemcardtimer = window.setTimeout(hideItemCard, ITEM_CARD_TIME);
+        getString('itemshowing', 'vrroomruntime_builtin', item.name).then((said) => {
+            if (env.announce) {
+                env.announce(said);
+            }
+            return undefined;
+        }).catch((e) => Log.debug(e));
+    };
 
     const feet = () => (env.position ? env.position() : [0, 0, 0]);
     let postsat = 0;
@@ -727,6 +818,10 @@ export const createCharacters = (THREE, env) => {
             return;
         }
         const person = open.person;
+        if (turn && turn.shown) {
+            // The item the chosen reply showed (recorded already, by the source's show()).
+            showItemCard(turn.shown);
+        }
         if (!turn || turn.ending) {
             if (turn && turn.ending && env.record) {
                 env.record(person.data.id + '-' + turn.ending);
@@ -742,6 +837,12 @@ export const createCharacters = (THREE, env) => {
             button.type = 'button';
             button.className = 'btn btn-sm btn-primary vrroom-npc-reply';
             button.textContent = (index + 1) + '. ' + label;
+            const shows = Array.isArray(turn.shows) ? turn.shows[index] : '';
+            const item = shows && typeof env.item === 'function' ? env.item(shows) : null;
+            if (item) {
+                // A reply that shows an item carries its picture (the author's words say what it is).
+                button.prepend(createItemIcon(item.icon), ' ');
+            }
             button.addEventListener('click', () => show(open ? open.source.choose(index) : null));
             replies.appendChild(button);
         });
@@ -778,7 +879,8 @@ export const createCharacters = (THREE, env) => {
         if (open) {
             showTag(open.person, true);
         }
-        open = {person: person, source: scriptedSource(person.data.dialogue, {facts: env.facts, fill: env.fill})};
+        open = {person: person, source: scriptedSource(person.data.dialogue, {facts: env.facts, fill: env.fill,
+            show: env.showItem})};
         showTag(person, false);
         if (typeof env.onTalk === 'function') {
             env.onTalk(person.data.id, true);
@@ -1389,6 +1491,8 @@ export const createCharacters = (THREE, env) => {
         dispose() {
             clear();
             bubble.remove();
+            hideItemCard();
+            itemcard.remove();
             if (env.canvas) {
                 env.canvas.removeEventListener('keydown', onKey);
             }

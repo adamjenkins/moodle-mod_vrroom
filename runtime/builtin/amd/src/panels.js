@@ -15,7 +15,9 @@
 
 /**
  * Overlay panels of the 3D room (hotspot content and in-world questions) and the progress panel
- * with hints, the time left and the finish button.
+ * with hints, the time left and the finish button. Also the things a student carries (DESIGN-carry-and-show §4): a
+ * button among the room's buttons and its popover listing them (createInventory), and the list both views draw them
+ * with (fillItemList).
  *
  * The hotspot panel follows the idea of mod_gear's hotspot popup (a Mustache-rendered card over
  * the scene, opened by clicking a hotspot, closed with a close button).
@@ -34,6 +36,7 @@ import {renderQuestion} from 'vrroomruntime_builtin/question';
 import {mediaItems} from 'vrroomruntime_builtin/media';
 import {attachScrollCue} from 'vrroomruntime_builtin/scrollcue';
 import {BADGES, plainText, formatPoints, startScene, announce, showMessage} from 'vrroomruntime_builtin/util';
+import {createItemIcon} from 'vrroomruntime_builtin/inventory';
 
 /** How long the pill says which task was just done (ms). */
 const PILL_FLASH_TIME = 3500;
@@ -649,3 +652,235 @@ const showPill = (pill, objectives, next, justdone = null) => {
  * @returns {Promise<string>}
  */
 export const statusLabel = (status) => getString(`objectivestatus_${status}`, 'vrroomruntime_builtin');
+
+/**
+ * Draw the items held as a list (DESIGN-carry-and-show §4), in the 3D room's popover and the list view's section: each
+ * an entry with its picture, its name and its text, read by a screen reader as one entry of a list.
+ *
+ * @param {HTMLElement} list The list (an ul).
+ * @param {Object[]} items The items held ({id, name, text, icon}; session.getItems()).
+ */
+export const fillItemList = (list, items) => {
+    list.setAttribute('role', 'list');
+    list.replaceChildren(...(Array.isArray(items) ? items : []).map((item) => {
+        const li = document.createElement('li');
+        li.className = 'vrroom-item';
+        li.dataset.item = item.id;
+        const body = document.createElement('div');
+        body.className = 'vrroom-item-body';
+        const name = document.createElement('strong');
+        name.className = 'vrroom-item-name';
+        name.textContent = item.name;
+        body.appendChild(name);
+        if (item.text) {
+            const text = document.createElement('div');
+            text.className = 'vrroom-item-text';
+            text.textContent = item.text;
+            body.appendChild(text);
+        }
+        li.append(createItemIcon(item.icon), body);
+        return li;
+    }));
+};
+
+/**
+ * The things a student carries in the 3D room (DESIGN-carry-and-show §4): a button among the room's buttons, "Things
+ * you carry (N)" (on a phone a row of the More menu, as the other less used buttons), and the popover it opens with
+ * each item held. Only for an activity whose rooms declare items; null otherwise.
+ *
+ * The button is in the tab order; the key I opens and closes the popover (key(e), from the room's canvas, and in the
+ * popover itself); Escape, its Close button and a click elsewhere in the room close it, and the focus goes back to
+ * where it was. Opening puts the focus on its heading, so a screen reader reads where it is, then the list.
+ *
+ * @param {HTMLElement} root The viewer root.
+ * @param {HTMLElement} stage The room's stage (the popover is shown over it).
+ * @param {Object} session The session (hasItems(), getItems()).
+ * @returns {Object|null} {update() (the items held changed), key(e) → boolean (I was pressed: handled), open(show),
+ *     isOpen(), dispose()}
+ */
+export const createInventory = (root, stage, session) => {
+    if (!stage || !session || typeof session.hasItems !== 'function' || !session.hasItems()) {
+        return null;
+    }
+    const uid = ++uidcounter;
+    const words = {title: '', button: '{n}', empty: ''};
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'vrroom-gbtn vrroom-hud-icon vrroom-hud-extra vrroom-inventory-toggle';
+    button.dataset.action = 'vrroom-inventory-toggle';
+    button.setAttribute('aria-expanded', 'false');
+    button.setAttribute('aria-controls', `vrroom-inventory-${uid}`);
+    button.setAttribute('aria-keyshortcuts', 'I');
+    const count = document.createElement('span');
+    count.className = 'vrroom-inventory-count';
+    count.setAttribute('aria-hidden', 'true');
+    const label = document.createElement('span');
+    label.className = 'visually-hidden';
+    button.append(createItemIcon('bag'), count, label);
+    const bar = root.querySelector('.vrroom-hud-buttons');
+    const before = bar ? bar.querySelector('[data-action="vrroom-guide-toggle"]') : null;
+    if (before) {
+        bar.insertBefore(button, before);
+    } else if (bar) {
+        bar.appendChild(button);
+    }
+
+    const popover = document.createElement('div');
+    popover.className = 'vrroom-inventory vrroom-glass d-none';
+    popover.id = `vrroom-inventory-${uid}`;
+    popover.dataset.region = 'vrroom-inventory';
+    popover.setAttribute('role', 'group');
+    popover.setAttribute('aria-labelledby', `vrroom-inventory-title-${uid}`);
+    const inner = document.createElement('div');
+    inner.className = 'p-3';
+    const heading = document.createElement('h2');
+    heading.className = 'vrroom-glass-title mb-2';
+    heading.id = `vrroom-inventory-title-${uid}`;
+    heading.setAttribute('tabindex', '-1');
+    const list = document.createElement('ul');
+    list.className = 'list-unstyled vrroom-item-list mb-2';
+    list.dataset.region = 'vrroom-inventory-list';
+    const empty = document.createElement('p');
+    empty.className = 'small mb-2';
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'btn btn-secondary btn-sm';
+    close.dataset.action = 'vrroom-inventory-close';
+    inner.append(heading, list, empty, close);
+    popover.appendChild(inner);
+    stage.appendChild(popover);
+
+    let held = [];
+    // Drawn once already: the items of the page's first state do not make the button glow.
+    let drawn = false;
+    let returnto = null;
+    let flashtimer = null;
+    const draw = () => {
+        const n = held.length;
+        count.textContent = n ? String(n) : '';
+        const text = words.button.replace('{n}', String(n));
+        label.textContent = text;
+        button.title = text;
+        heading.textContent = words.title;
+        empty.textContent = words.empty;
+        empty.hidden = n > 0;
+        list.hidden = n === 0;
+        fillItemList(list, held);
+    };
+    const update = () => {
+        const had = new Set(held.map((item) => item.id));
+        held = session.getItems();
+        if (held.some((item) => !had.has(item.id)) && drawn) {
+            // Something new: the button glows for a moment (the notice says what).
+            button.classList.add('vrroom-inventory-flash');
+            if (flashtimer) {
+                window.clearTimeout(flashtimer);
+            }
+            flashtimer = window.setTimeout(() => {
+                flashtimer = null;
+                button.classList.remove('vrroom-inventory-flash');
+            }, PILL_FLASH_TIME);
+        }
+        drawn = true;
+        draw();
+    };
+    const isOpen = () => !popover.classList.contains('d-none');
+    const setOpen = (show, refocus) => {
+        const wasopen = isOpen();
+        if (show && !wasopen) {
+            returnto = document.activeElement;
+        }
+        popover.classList.toggle('d-none', !show);
+        button.setAttribute('aria-expanded', show ? 'true' : 'false');
+        if (show) {
+            heading.focus({preventScroll: true});
+            return;
+        }
+        const back = returnto;
+        returnto = null;
+        if (!refocus || !wasopen) {
+            return;
+        }
+        // Back where it was (the room's canvas, a button), else to the button; on a phone, to More.
+        let target = back && root.contains(back) && back !== document.body && back.offsetParent !== null ? back : button;
+        const more = root.querySelector('[data-action="vrroom-more-toggle"]');
+        if (target.offsetParent === null && more && more.offsetParent !== null) {
+            target = more;
+        }
+        target.focus({preventScroll: true});
+    };
+    const isKey = (e) => e.code === 'KeyI' && !e.altKey && !e.ctrlKey && !e.metaKey;
+    const onToggle = (e) => {
+        e.preventDefault();
+        setOpen(!isOpen(), true);
+    };
+    const onPopoverClick = (e) => {
+        if (e.target.closest('[data-action="vrroom-inventory-close"]')) {
+            e.preventDefault();
+            setOpen(false, true);
+        }
+    };
+    const onPopoverKey = (e) => {
+        if ((e.key === 'Escape' || (isKey(e) && !e.repeat)) && isOpen()) {
+            e.preventDefault();
+            e.stopPropagation();
+            setOpen(false, true);
+        }
+    };
+    const onStageDown = (e) => {
+        if (isOpen() && !popover.contains(e.target) && !button.contains(e.target)) {
+            setOpen(false, false);
+        }
+    };
+    button.addEventListener('click', onToggle);
+    popover.addEventListener('click', onPopoverClick);
+    popover.addEventListener('keydown', onPopoverKey);
+    stage.addEventListener('pointerdown', onStageDown);
+
+    getStrings([{key: 'inventory', component: 'vrroomruntime_builtin'},
+        {key: 'inventorybutton', component: 'vrroomruntime_builtin', param: '{n}'},
+        {key: 'inventoryempty', component: 'vrroomruntime_builtin'},
+        {key: 'closebuttontitle', component: 'core'}]).then(([title, label, nothing, closing]) => {
+        words.title = title;
+        words.button = label || words.button;
+        words.empty = nothing;
+        close.textContent = closing;
+        draw();
+        return undefined;
+    }).catch(() => null);
+    update();
+
+    return {
+        update: update,
+        /**
+         * The key I from the room: open or close the popover.
+         *
+         * @param {KeyboardEvent} e The key.
+         * @returns {boolean} whether it was I (handled)
+         */
+        key: (e) => {
+            if (!isKey(e)) {
+                return false;
+            }
+            e.preventDefault();
+            if (!e.repeat) {
+                setOpen(!isOpen(), true);
+            }
+            return true;
+        },
+        open: (show) => setOpen(!!show, true),
+        isOpen: isOpen,
+        dispose: () => {
+            if (flashtimer) {
+                window.clearTimeout(flashtimer);
+            }
+            button.removeEventListener('click', onToggle);
+            popover.removeEventListener('click', onPopoverClick);
+            popover.removeEventListener('keydown', onPopoverKey);
+            stage.removeEventListener('pointerdown', onStageDown);
+            button.remove();
+            popover.remove();
+        },
+    };
+};

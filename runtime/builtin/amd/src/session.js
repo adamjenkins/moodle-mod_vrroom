@@ -35,6 +35,7 @@ import {rulesOf, ruleStatus} from 'vrroomruntime_builtin/houserules';
 import {createQueue, buildStatement} from 'vrroomruntime_builtin/statements';
 import {createPreviewClock} from 'vrroomruntime_builtin/previewstate';
 import {plainText, isClosedError} from 'vrroomruntime_builtin/util';
+import {heldItems, itemsOf, itemName, heldList, showSceneOf} from 'vrroomruntime_builtin/inventory';
 
 /** Order of objective states, used to merge server and local state. */
 const RANK = {locked: 0, available: 1, completed: 2};
@@ -157,6 +158,8 @@ class Session {
         this.graph = config.graph || {schema: 'vrroom-graph/1', hidden: [], objectives: [], rules: []};
         this.objectivedefs = Array.isArray(this.graph.objectives) ? this.graph.objectives : [];
         this.scenes = Array.isArray(config.scenes) ? config.scenes : [];
+        // The items the rooms declare, by id (DESIGN-carry-and-show; inventory.js itemsOf()).
+        this.itemdefs = itemsOf(this.scenes);
         this.confirmed = (Array.isArray(config.events) ? config.events : []).map(normaliseEvent);
         this.pendingevents = [];
         this.listeners = [];
@@ -379,6 +382,8 @@ class Session {
             finished: !!local.finished || !!(server && server.finished),
             ended: !!local.ended || !!(server && server.ended),
             hidden: new Set(hidden),
+            // The items held (DESIGN-carry-and-show): the server's while it is fresh, as hidden; sorted ids.
+            items: heldItems(local, server, this.serverfresh),
         };
     }
 
@@ -491,7 +496,7 @@ class Session {
      * reset), the tasks completed, the course activities completed when the room loaded, the house rules of the current
      * room cleared now, the room clock's times and the second of the attempt now.
      *
-     * @returns {Object} {used, objectives, activities, rules, times, now}
+     * @returns {Object} {used, objectives, activities, rules, items (the ids held now), times, now}
      */
     conditionFacts() {
         const events = this.allEvents();
@@ -509,10 +514,12 @@ class Session {
             .map(Number).filter(Number.isInteger));
         const times = this.clockTimes();
         const now = this.attemptSeconds();
+        const items = new Set((this.view && Array.isArray(this.view.items)) ? this.view.items : []);
         const rules = new Set(rulesOf(this.getScene(this.sceneid))
-            .filter((r) => ruleStatus(r, events, objectives, activities, {times: times, now: now}).cleared)
+            .filter((r) => ruleStatus(r, events, objectives, activities, {times: times, now: now, items: items}).cleared)
             .map((r) => r.id));
-        return {used: used, objectives: objectives, activities: activities, rules: rules, times: times, now: now};
+        return {used: used, objectives: objectives, activities: activities, rules: rules, items: items, times: times,
+            now: now};
     }
 
     /**
@@ -753,6 +760,44 @@ class Session {
     }
 
     /**
+     * Whether the activity's rooms declare items a student can carry (DESIGN-carry-and-show).
+     *
+     * @returns {boolean}
+     */
+    hasItems() {
+        return this.itemdefs.size > 0;
+    }
+
+    /**
+     * The items the rooms declare, by id ({id, name, text, icon}; inventory.js itemsOf()).
+     *
+     * @returns {Map<string, Object>}
+     */
+    getItemDefs() {
+        return this.itemdefs;
+    }
+
+    /**
+     * The items the student holds now, to show: [{id, name, text (its room clock's times written out), icon}].
+     *
+     * @returns {Object[]}
+     */
+    getItems() {
+        return heldList((this.view && this.view.items) || [], this.itemdefs, (text) => this.fill(text));
+    }
+
+    /**
+     * Show an item to someone in a conversation: records "showed item <id>" in the room that declares it. The server
+     * refuses an item not held (it counts for nothing); a rule on it may take the item back.
+     *
+     * @param {string} itemid The item's id.
+     * @returns {string} the record()'s status
+     */
+    showItem(itemid) {
+        return this.record('showed', 'item', String(itemid), showSceneOf(String(itemid), this.sceneid, this.scenes));
+    }
+
+    /**
      * Display name of a statement object, for the statement definition.
      *
      * @param {string} type Object type.
@@ -767,6 +812,9 @@ class Session {
         }
         if (type === 'scene') {
             return plainText(scene.name);
+        }
+        if (type === 'item') {
+            return plainText(itemName(this.itemdefs, id));
         }
         const lists = {zone: scene.zones, rule: scene.houserules};
         const list = lists[type] || scene.interactables;

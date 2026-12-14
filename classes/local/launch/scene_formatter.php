@@ -140,6 +140,11 @@ final class scene_formatter {
         if ($characters) {
             $scene['characters'] = self::prepare_characters($characters, $context);
         }
+        // The things a student can carry in this room (DESIGN-carry-and-show): kept for the runtime, name and text as
+        // plain text (the runtime fills {time:name} and escapes); malformed entries left out, the icon filled in.
+        if (array_key_exists('items', $scene)) {
+            $scene['items'] = self::prepare_items($scene, $context);
+        }
         return $scene;
     }
 
@@ -267,6 +272,24 @@ final class scene_formatter {
             $characters[$i] = $character;
         }
         return $characters;
+    }
+
+    /**
+     * A scene's items for the runtime (DESIGN-carry-and-show §4): room_items::of() (malformed entries left out, the
+     * icon filled in), each name and text as plain text (filters and multilang, as the characters' lines).
+     *
+     * @param array $scene the scene document
+     * @param \context $context the content's context
+     * @return array[] [{id, name, text, icon}]
+     */
+    public static function prepare_items(array $scene, \context $context): array {
+        $items = [];
+        foreach (\mod_vrroom\local\scene\room_items::of($scene) as $item) {
+            $item['name'] = self::plain($item['name'], $context);
+            $item['text'] = $item['text'] === '' ? '' : self::plain($item['text'], $context);
+            $items[] = $item;
+        }
+        return $items;
     }
 
     /**

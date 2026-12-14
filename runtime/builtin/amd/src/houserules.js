@@ -110,7 +110,8 @@ export const rulesOf = (doc) => (doc && Array.isArray(doc.houserules) ? doc.hous
  * @param {Set<string>} completed Ids of the objectives completed now.
  * @param {Set<number>|null} activities The course activities (course module ids) the student had completed when the room
  *     loaded (the server's activity_gates, this course and this student only); a reset does not undo them.
- * @param {Object|null} clock Optional {times, now} of the room clock, for an until that asks for a time (conditions.js).
+ * @param {Object|null} clock Optional {times, now} of the room clock, for an until that asks for a time (conditions.js),
+ *     and items (the ids held now, for an until that asks for one: {"has": id}, DESIGN-carry-and-show).
  * @returns {{strikes: number, cleared: boolean, resets: number}}
  */
 export const ruleStatus = (rule, events, completed, activities = null, clock = null) => {
@@ -141,7 +142,8 @@ export const ruleStatus = (rule, events, completed, activities = null, clock = n
     const finished = activities instanceof Set ? activities : new Set();
     // The until conditions (conditions.js; a {cleared} one is met by the rule's own interacted event above).
     const facts = {used: used, objectives: done, activities: finished,
-        times: clock && clock.times ? clock.times : {}, now: clock ? clock.now : 0};
+        times: clock && clock.times ? clock.times : {}, now: clock ? clock.now : 0,
+        items: clock && clock.items ? clock.items : []};
     const met = rule.until.some((c) => holds(c, facts));
     return {strikes: strikes, cleared: cleared || met, resets: resets};
 };
@@ -284,7 +286,8 @@ export const nearestEnforcer = (rule, placeOf, p) => {
  *     (show the warning), back(place) (step back with a fade, then turning to place.yaw), heading() (optional: the
  *     visitor's yaw in degrees), reset(rule) (show the reset and land; record() of the reset is done here first), now() (ms),
  *     busy() (true while something else moves the visitor: a jump, a cut scene); optional facts() (the condition facts
- *     of conditions.js now: used, objectives, activities, times, now; only a rule with from needs them).
+ *     of conditions.js now: used, objectives, activities, items, times, now; only a rule with from, or an until that
+ *     asks for a time or an item, needs them).
  * @returns {Object} {update(), entered(zoneid) → boolean (a strike happened: the visit does not count), status(ruleid),
  *     inForce(ruleid)}
  */
@@ -293,10 +296,13 @@ export const createHouseRules = (env) => {
     let outside = null;
     const factsNow = () => (typeof env.facts === 'function' ? env.facts() || {} : {});
     const statusOf = (rule) => {
-        // The clock is read only for an until that asks for a time (a rule as before reads nothing more).
-        const facts = JSON.stringify(rule.until).indexOf('"time"') >= 0 ? factsNow() : {};
+        // The clock (and the items held) are read only for an until that asks for a time or an item (a rule as before
+        // reads nothing more).
+        const until = JSON.stringify(rule.until);
+        const facts = until.indexOf('"time"') >= 0 || until.indexOf('"has"') >= 0 ? factsNow() : {};
         return ruleStatus(rule, env.events(), env.completed(),
-            typeof env.activities === 'function' ? env.activities() : null, {times: facts.times, now: facts.now});
+            typeof env.activities === 'function' ? env.activities() : null,
+            {times: facts.times, now: facts.now, items: facts.items});
     };
     // Whether a rule is in force now; the facts (and the other rules' clearances) are read only for a rule with from.
     const forceOf = (rule) => {

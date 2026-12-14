@@ -42,7 +42,7 @@ import {buildScene, DEG, orbColourOf} from 'vrroomruntime_builtin/scenebuilder';
 import {VIEW_FAR_LEAST, viewDistance} from 'vrroomruntime_builtin/environment';
 import {attach, movementAllowed} from 'vrroomruntime_builtin/controls';
 import {createGuide, placeOf as placeOfObjective, stationView, viewNear} from 'vrroomruntime_builtin/guide3d';
-import {createPanels, nextObjective} from 'vrroomruntime_builtin/panels';
+import {createPanels, nextObjective, createInventory} from 'vrroomruntime_builtin/panels';
 import {detect, createXr, createWristPanel} from 'vrroomruntime_builtin/xr';
 import {createXrInput} from 'vrroomruntime_builtin/xrinput';
 import {createXrPanels} from 'vrroomruntime_builtin/xrpanel';
@@ -88,7 +88,7 @@ import {createDaylight} from 'vrroomruntime_builtin/daylight';
 import {createSharedRoom} from 'vrroomruntime_builtin/sharedroom';
 import {prime as primeSound, setMuted, isMuted, followMedia, bindSoundButton, playChime, playDoor, playAnnouncement}
     from 'vrroomruntime_builtin/sound';
-import {createAnnouncer, spotOf, chimeFrom} from 'vrroomruntime_builtin/announcer';
+import {createAnnouncer, spotOf, chimeFrom, itemChangeTexts} from 'vrroomruntime_builtin/announcer';
 
 /** Distance within which Enter activates the object in the middle of the screen (m). */
 const REACH = 6;
@@ -1894,12 +1894,16 @@ const run = (p) => { // eslint-disable-line complexity
         }
     };
 
+    // Carry and show (DESIGN-carry-and-show §4): the things carried, made with the room's announcer below; I opens them
+    // when nothing held in the hands takes the key (carry.js turns a held thing with I).
+    let inventory = null;
+
     // Controls (desktop and touch) move the rig.
     const showStairHint = stairHint(stage, canvas);
     const controls = attach(camera, canvas, {
         obstacles: obstacleMeshes,
         // X, Backspace, P, V, the turn and hold keys carry things (carry.js); only on the canvas, never in a field.
-        onKey: (e) => carry.key(e),
+        onKey: (e) => carry.key(e) || (!!inventory && inventory.key(e)),
         // While a thing is held: a right-button or Shift drag turns it, the wheel holds it nearer or further.
         holding: () => carry.holdingInView(),
         onDragTurn: (dx, dy) => carry.dragTurn(dx, dy),
@@ -2540,6 +2544,11 @@ const run = (p) => { // eslint-disable-line complexity
         // A conversation that starts by condition opens where the facts say now; its lines show the room clock's times.
         facts: () => session.conditionFacts(),
         fill: (text) => session.fill(text),
+        // Carry and show (DESIGN-carry-and-show §4): a reply that shows an item records it; the item's card beside the
+        // bubble.
+        showItem: (itemid) => session.showItem(itemid),
+        item: (itemid) => session.getItems().find((i) => i.id === itemid)
+            || (session.getItemDefs().has(itemid) ? session.getItemDefs().get(itemid) : null),
     });
 
     // The room keeps the keyboard once clicked into (keycapture.js): Space and Tab stay in the room, Escape or the hint's
@@ -3613,6 +3622,34 @@ const run = (p) => { // eslint-disable-line complexity
     // Announcements from a named spot of the room (announcer.js): a banner that stays, read once, and a chime from
     // there. In a headset (no page over the room) the message stays on the in-world panel instead.
     const announcer = createAnnouncer(root, stage);
+
+    // Carry and show (DESIGN-carry-and-show §4): "Things you carry (N)" among the room's buttons (none when the rooms
+    // declare no items), and each item given or taken back said once, politely: a notice in the stage's live region,
+    // or in a headset the in-world message. The page's first state says nothing (only a change message does).
+    inventory = createInventory(root, stage, session);
+    const ITEM_NOTICE_TIME = 6000;
+    const sayItemChanges = (message) => {
+        const before = message.previous && message.previous.items;
+        const after = message.state && message.state.items;
+        if (!inventory || (before || []).join(',') === (after || []).join(',')) {
+            return;
+        }
+        inventory.update();
+        itemChangeTexts(before, after, session.getItemDefs()).then((texts) => {
+            if (stopped) {
+                return undefined;
+            }
+            texts.forEach((text, i) => {
+                if (xrmode) {
+                    notify(text, 'info');
+                } else {
+                    showStageNotice(root, text, {key: 'vrroom-item-' + i, level: 'info', timeout: ITEM_NOTICE_TIME,
+                        closelabel: strings.closelabel});
+                }
+            });
+            return undefined;
+        }).catch((e) => Log.debug(e));
+    };
     const announceFrom = (from, text) => {
         if (xrmode) {
             notify(text, 'info', true);
@@ -3668,6 +3705,7 @@ const run = (p) => { // eslint-disable-line complexity
         }
         applyState();
         panels.refresh();
+        sayItemChanges(message);
         updateWrist();
         if (message.completed.length) {
             // The visited moment: a soft chime (the marker pops in scenebuilder, the pill says it).
@@ -4377,6 +4415,10 @@ const run = (p) => { // eslint-disable-line complexity
             screens.dispose();
             textscreens.dispose();
             announcer.dispose();
+            if (inventory) {
+                inventory.dispose();
+                inventory = null;
+            }
             characters.dispose();
             document.removeEventListener('visibilitychange', onVisibility);
             creatures.dispose();
