@@ -22,7 +22,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {across, pillTop} from '../../runtime/builtin/amd/src/hudlayout.js';
+import {across, chipBottom, pillTop} from '../../runtime/builtin/amd/src/hudlayout.js';
 
 const rect = (left, top, width, height) => ({left: left, top: top, width: width, height: height, right: left + width,
     bottom: top + height});
@@ -40,4 +40,19 @@ test('a pill clear of the bar stays; one that meets it goes below the bar', () =
     assert.equal(pillTop({pillTop: 12, pill: rect(12, 112, 150, 40), bar: phone, stageTop: stageTop}), 108 + 6);
     // Nothing shown yet (zero width): left alone.
     assert.equal(across(rect(0, 0, 0, 0), bar), false);
+});
+
+test('bug: the keyboard chip rises above the seated Stand up bar it would meet (1280 px, seated)', () => {
+    const stageBottom = 800;
+    // The frame's case: a 1280 px room; the chip from 12 to 440, the seated bar (Stand up, See yourself, Raise hand)
+    // centred from 390 to 890, both 12 px above the foot.
+    const chip = rect(12, 752, 428, 36);
+    const seated = rect(390, 746, 500, 42);
+    assert.equal(chipBottom({chipBottom: 12, chip: chip, bars: [seated], stageBottom: stageBottom}), 800 - 746 + 6);
+    // A wider room, the bar clear of the chip: where the stylesheet puts it.
+    assert.equal(chipBottom({chipBottom: 12, chip: chip, bars: [rect(700, 746, 500, 42)], stageBottom: stageBottom}), 12);
+    // A hidden bar (no size) is no obstacle; of two bars, the higher one counts.
+    assert.equal(chipBottom({chipBottom: 12, chip: chip, bars: [rect(0, 0, 0, 0)], stageBottom: stageBottom}), 12);
+    assert.equal(chipBottom({chipBottom: 12, chip: chip, bars: [seated, rect(20, 700, 340, 88)],
+        stageBottom: stageBottom}), 800 - 700 + 6);
 });

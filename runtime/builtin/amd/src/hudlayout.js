@@ -16,7 +16,9 @@
 /**
  * Keeps the room's top corners clear of each other (0.2.6): the task pill at the top left and the button bar at the top
  * right are placed apart, and when the room is too narrow for both on one line (the pill's text is long, or the bar
- * wraps on a phone), the pill goes below the bar. The carried thing's buttons go below both. The stage gets
+ * wraps on a phone), the pill goes below the bar. The carried thing's buttons go below both. At the foot, the keyboard
+ * chip (keycapture.js, bottom left) rises above the seated bar (Stand up, See yourself, Raise hand) or the lectern's bar
+ * when it would meet them (a seat at 1280 px, a phone). The stage gets
  * --vrroom-bar-below and --vrroom-pill-below, where the popovers under the bar and under the pill open (0.2.7).
  *
  * @module     vrroomruntime_builtin/hudlayout
@@ -46,6 +48,19 @@ export const across = (a, b) => a.width > 0 && b.width > 0 && a.left < b.right +
 export const pillTop = (o) => (across(o.pill, o.bar) ? o.bar.bottom - o.stageTop + GAP : o.pillTop);
 
 /**
+ * Where the keyboard chip's bottom goes (pixels from the stage's bottom): its own when it is clear of the bars at the foot
+ * of the view across, else above the highest bar it would meet.
+ *
+ * @param {Object} o {chipBottom (its own, from the stylesheet), chip: DOMRect at its own place, bars: DOMRect[] (the
+ *     bars at the foot of the view: Stand up, See yourself, Raise hand; the lectern's), stageBottom}
+ * @returns {number} pixels from the stage's bottom
+ */
+export const chipBottom = (o) => {
+    const tops = (o.bars || []).filter((bar) => bar && bar.height > 0 && across(o.chip, bar)).map((bar) => bar.top);
+    return tops.length ? o.stageBottom - Math.min(...tops) + GAP : o.chipBottom;
+};
+
+/**
  * A CSS length a gap below a measured edge (pixels from the stage's top), or '' (the stylesheet's own place) when there
  * is nothing measured (a hidden bar).
  * @param {number} edge
@@ -63,6 +78,7 @@ export const keepClear = (stage) => {
     const bar = stage.querySelector('.vrroom-hud-buttons');
     const corner = stage.querySelector('.vrroom-hud-topleft');
     const carry = stage.querySelector('[data-region="vrroom-carrybar"]');
+    const feet = ['.vrroom-standup', '.vrroom-lecternbar'];
     if (!bar || !corner || typeof window.ResizeObserver !== 'function') {
         return () => null;
     }
@@ -89,16 +105,51 @@ export const keepClear = (stage) => {
         // their tops from these, so a bar on two rows (a phone in a live room) is not covered by them.
         stage.style.setProperty('--vrroom-bar-below', belowPx(barrect.bottom - stagetop));
         stage.style.setProperty('--vrroom-pill-below', belowPx(lowest));
+        // The keyboard chip at the foot: measured at its own place, then raised above a bar it would meet.
+        const chip = stage.querySelector('[data-region="vrroom-keycapture"]');
+        if (chip) {
+            chip.style.bottom = '';
+            if (!chip.hidden) {
+                const own = parseFloat(window.getComputedStyle(chip).bottom) || 0;
+                const bars = feet.map((selector) => stage.querySelector(selector)).filter((el) => el)
+                    .map((el) => el.getBoundingClientRect());
+                const bottom = chipBottom({chipBottom: own, chip: chip.getBoundingClientRect(), bars: bars,
+                    stageBottom: stage.getBoundingClientRect().bottom});
+                if (bottom !== own) {
+                    chip.style.bottom = Math.round(bottom) + 'px';
+                }
+            }
+        }
         busy = false;
     };
     const resize = new window.ResizeObserver(() => window.requestAnimationFrame(layout));
     [stage, bar, corner].forEach((el) => resize.observe(el));
+    // The bars at the foot change size as their buttons come and go (sitting down, a lectern).
+    feet.map((selector) => stage.querySelector(selector)).filter((el) => el).forEach((el) => resize.observe(el));
     // The pill's text changes with the next task.
     const text = new window.MutationObserver(() => window.requestAnimationFrame(layout));
     text.observe(corner, {childList: true, subtree: true, characterData: true});
+    // The keyboard chip and the lectern's bar are added to the stage later, and show and hide (hidden, d-none).
+    const foot = new window.MutationObserver(() => window.requestAnimationFrame(layout));
+    foot.observe(stage, {childList: true});
+    const watched = new Set();
+    const watchFoot = () => {
+        stage.querySelectorAll('[data-region="vrroom-keycapture"], .vrroom-lecternbar').forEach((el) => {
+            if (!watched.has(el)) {
+                watched.add(el);
+                foot.observe(el, {attributes: true, attributeFilter: ['hidden', 'class']});
+                resize.observe(el);
+            }
+        });
+    };
+    const watchChip = new window.MutationObserver(watchFoot);
+    watchChip.observe(stage, {childList: true, subtree: true});
+    watchFoot();
     layout();
     return () => {
         resize.disconnect();
         text.disconnect();
+        foot.disconnect();
+        watchChip.disconnect();
     };
 };
