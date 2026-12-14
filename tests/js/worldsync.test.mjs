@@ -26,7 +26,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createWorldSync, stateKeys, stateFromKeys, chunks, pack, JOIN_WAIT, HOLD_TIMEOUT, FULL_MS, SEND_MS,
+import {createWorldSync, stateKeys, stateFromKeys, dayFromKeys, DAY_EPOCH, chunks, pack, JOIN_WAIT, HOLD_TIMEOUT, FULL_MS, SEND_MS,
     MESSAGES_PER_TURN, MAX_HELD, MOVE_REACH, LOST_GRACE, LINK_WAIT, TALK_LEAVE}
     from '../../runtime/builtin/amd/src/live/worldsync.js';
 import {chooseDriver, STALE} from '../../runtime/builtin/amd/src/live/driver.js';
@@ -402,6 +402,29 @@ test('M7: the shared state keys go both ways, with no prototype; lists split int
     assert.deepEqual({...back.fills}, {'bucket#2': 1});
     assert.equal(back.plates.constructor, undefined, 'a plate called "constructor" is not pressed');
     assert.deepEqual(chunks([1, 2, 3, 4, 5], 2), [[1, 2], [3, 4], [5]]);
+});
+
+test('a live room shares one day: the driver sends where its day counts from, through the codec; others take it', () => {
+    const start = DAY_EPOCH + 30000000;
+    assert.deepEqual(stateKeys({}, 2, start), {'room:v': 2, 'room:day': 30000000});
+    assert.equal(dayFromKeys(stateKeys({}, 2, start)), start);
+    // No day cycle, or a second the codec could not carry: nothing sent.
+    assert.deepEqual(stateKeys({}, 2, null), {'room:v': 2});
+    assert.deepEqual(stateKeys({}, 2, DAY_EPOCH - 5), {'room:v': 2});
+    assert.equal(dayFromKeys({'room:v': 2}), null);
+    const clock = {t: 1e6};
+    const o = {self: 'a', others: ['z'], clock: clock, joinedat: clock.t - 60000};
+    const live = fakeLive(o);
+    const w = sync(fakePhysics(['log']), live, clock, {dayStart: () => start});
+    settle(w, clock);
+    const sent = live.sent.filter((m) => m.s && m.s['room:day'] !== undefined);
+    assert.ok(sent.length, 'the driver sends its day start');
+    // A follower whose own attempt started later takes the room's.
+    const taken = [];
+    const fo = {self: 'z', others: ['a'], actorsat: {a: clock.t}, clock: clock, joinedat: clock.t - 60000};
+    const f = sync(fakePhysics(['log']), fakeLive(fo), clock, {dayStart: () => start + 500, onDayStart: (d) => taken.push(d)});
+    f.receive('a', sent[sent.length - 1]);
+    assert.deepEqual(taken, [start]);
 });
 
 test('the built-in mesh carries world messages, so a live room on it shares one world', async() => {

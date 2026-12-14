@@ -689,6 +689,16 @@ const run = (p) => { // eslint-disable-line complexity
             return false;
         }
     };
+    // The server second the day counts from: the room's shared start in a live room (taken from the world's driver),
+    // else this attempt's start (a resumed attempt carries on), else this page's start (a preview).
+    let sharedday = null;
+    const daySince = () => {
+        if (sharedday !== null && p.live && p.live.isJoined()) {
+            return sharedday;
+        }
+        const start = Number(config.timestart) || 0;
+        return start > 0 ? start : (session.createdat + (Number(session.clockoffset) || 0)) / 1000;
+    };
     /**
      * Move the time of day on, in a room that has times of day.
      */
@@ -718,7 +728,7 @@ const run = (p) => { // eslint-disable-line complexity
         daylight = createDaylight(THREE, {
             environment: doc ? doc.environment : null, group: env.group, model: model, background: env.background,
             scene: scene3, daylight: config.daylight,
-            now: () => (Date.now() + (Number(session.clockoffset) || 0)) / 1000,
+            now: () => (Date.now() + (Number(session.clockoffset) || 0)) / 1000, since: daySince,
             reduced: () => reducedMotion(), setEnv: (e) => look3d.setMoodEnvironment(e),
         });
         if (daylight) {
@@ -2848,6 +2858,11 @@ const run = (p) => { // eslint-disable-line complexity
         // Where another visitor stands, for the authority's reach checks.
         whereIs: (peerid) => (peerfeet.has(peerid) ? peerfeet.get(peerid).feet : null),
         loaded: () => roomloaded,
+        // A room's day: everyone in a live room counts it from the same second (the driver's).
+        dayStart: () => (daylight && daylight.cycles() ? daySince() : null),
+        onDayStart: (second) => {
+            sharedday = second;
+        },
         onLost: (key, holder) => carry.lost(key, holder ? peerName(holder) : ''),
         // What another visitor holds, for their avatar's arms (VR Avatar's half, when the layer has it).
         onHeld: (peerid, list) => {
@@ -4133,7 +4148,18 @@ const run = (p) => { // eslint-disable-line complexity
         movement: () => controls.getMovement(),
         setMovement: (state) => controls.setMovement(state),
         home: () => goHome(),
-        daylight: () => (daylight ? {mood: daylight.mood(), still: daylight.still(), cycles: daylight.cycles()} : null),
+        daylight: () => (daylight ? Object.assign({mood: daylight.mood(), still: daylight.still(), cycles: daylight.cycles()},
+            daylight.testState()) : null),
+        materials: (name) => {
+            const found = [];
+            scene3.traverse((o) => [].concat(o.material || []).forEach((m) => {
+                if (m.name === name) {
+                    found.push({node: o.name, uuid: m.uuid, visible: o.visible,
+                        color: m.color ? m.color.getHexString(THREE.SRGBColorSpace) : null});
+                }
+            }));
+            return found;
+        },
     });
     if (config.testhooks === true) {
         root.vrroomTest = testHooks();

@@ -220,15 +220,27 @@ export const pack = (fits, list) => {
 };
 
 /**
- * The shared state of a room as world message keys: plates down, fills, and a version that is always there (so an
- * empty state is still a state).
+ * @var {number} The server second (2026-01-01 00:00 UTC) a room's shared day start is counted from (room:day): the
+ * codec takes integers up to 1e9 only.
+ */
+export const DAY_EPOCH = 1767225600;
+
+/**
+ * The shared state of a room as world message keys: plates down, fills, a version that is always there (so an
+ * empty state is still a state) and, in a room whose day cycles, the server second its day counts from (room:day, after
+ * DAY_EPOCH), so everyone in a live room sees the same time of day.
  *
  * @param {Object} state physics state() {plates, fills}
  * @param {number} version
+ * @param {number|null} [day] The server second the room's day counts from, or null.
  * @returns {Object}
  */
-export const stateKeys = (state, version) => {
+export const stateKeys = (state, version, day = null) => {
     const out = {'room:v': version};
+    const since = Number.isFinite(day) ? Math.round(day) - DAY_EPOCH : -1;
+    if (since >= 0 && since <= 1e9) {
+        out['room:day'] = since;
+    }
     Object.keys(state.plates || {}).forEach((id) => {
         out['plate:' + id] = true;
     });
@@ -236,6 +248,17 @@ export const stateKeys = (state, version) => {
         out['fill:' + key] = state.fills[key];
     });
     return out;
+};
+
+/**
+ * The server second a room's day counts from, from world message keys, or null.
+ *
+ * @param {Object} s
+ * @returns {number|null}
+ */
+export const dayFromKeys = (s) => {
+    const v = s ? s['room:day'] : null;
+    return Number.isInteger(v) && v >= 0 ? DAY_EPOCH + v : null;
 };
 
 /**
@@ -270,6 +293,8 @@ export const stateFromKeys = (s) => {
  * → that visitor's feet [x, y, z] in the room's frame, or null; now() → ms (default Date.now); onLost(key, holder) (a
  * thing this visitor took is someone else's, holder '' nobody's); onHeld(peerid, [{key, object, hand}]) (what another
  * visitor holds changed, [] for nothing: heldChanges); onReset() (the room was reset: reload its things);
+ * dayStart() → the server second this browser counts the room's day from, or null (no day cycle), sent when it drives;
+ * onDayStart(second) (the driver's day start: the room's, taken by everyone);
  * loaded() → whether the room this browser is in has loaded (its models and, with physical things, its physics; absent:
  * always).
  *
@@ -522,7 +547,7 @@ export const createWorldSync = (o) => {
      * full (f), so a newcomer counts the room as had only once all of it has arrived.
      */
     const queueFull = () => {
-        const st = o.physics ? stateKeys(o.physics.state(), version) : {'room:v': version};
+        const st = stateKeys(o.physics ? o.physics.state() : {}, version, dayOut());
         queueList('s', Object.entries(st));
         queueList('h', holdsOut());
         const c = charactersOut(true);
@@ -552,7 +577,7 @@ export const createWorldSync = (o) => {
             lastholds = h;
         }
         if (o.physics) {
-            const st = stateKeys(o.physics.state(), version);
+            const st = stateKeys(o.physics.state(), version, dayOut());
             const s = JSON.stringify(st);
             if (s !== laststate) {
                 queueList('s', Object.entries(st));
@@ -945,6 +970,16 @@ export const createWorldSync = (o) => {
     };
 
     /**
+     * The server second this browser counts the room's day from, or null.
+     *
+     * @returns {number|null}
+     */
+    const dayOut = () => {
+        const day = typeof o.dayStart === 'function' ? o.dayStart() : null;
+        return Number.isFinite(day) ? day : null;
+    };
+
+    /**
      * The room's shared state from the authority (a new version, after the first, is a reset).
      *
      * @param {Object} s
@@ -974,6 +1009,10 @@ export const createWorldSync = (o) => {
         const s = m.s && isloaded ? whole('s', m) : null;
         if (s) {
             stateseen = true;
+            const day = dayFromKeys(s);
+            if (day !== null && typeof o.onDayStart === 'function') {
+                o.onDayStart(day);
+            }
         }
         if (o.physics && isloaded) {
             if (m.b) {

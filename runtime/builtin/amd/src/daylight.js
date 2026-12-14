@@ -18,8 +18,9 @@
  * and night, the activity's start and day cycle (daylight settings), and the blend between two moods drawn on the room.
  *
  * A room without moods is never touched: createDaylight() returns null for it, and the viewer draws it as before.
- * The time is counted on the server's clock from the activity's settings, so everyone in the activity at the same
- * moment sees the same light. Each mood holds for HOLD of its share of the day, then blends into the next; with reduced
+ * The day is counted on the server's clock from a start the viewer gives (since()): the attempt's start, so a fresh
+ * attempt begins at the start time of day and a resumed one carries on; in a live room, the room's shared start, so
+ * everyone there sees the same light. Each mood holds for HOLD of its share of the day, then blends into the next; with reduced
  * motion it changes in one step at the middle of the blend instead, and a person may keep the light where it is.
  *
  * @module     vrroomruntime_builtin/daylight
@@ -191,7 +192,8 @@ export const blendLooks = (a, b, k) => {
  *
  * Options: environment (the scene's environment), group (the room's environment group, holding its lights in the
  * order of its light list), model (the room's model), background (the THREE.Color the viewer draws as the sky),
- * scene (for the fog), daylight (the activity's settings), now() (server seconds), reduced() (reduced motion),
+ * scene (for the fog), daylight (the activity's settings), now() (server seconds), since() (the server second the day
+ * counts from; daylight.since when not given), reduced() (reduced motion),
  * setEnv(env|null) (the environment map of a mood's env, null for the room's own).
  *
  * @param {Object} THREE three.js.
@@ -207,6 +209,8 @@ export const createDaylight = (THREE, options) => {
     const model = options.model || null;
     const now = typeof options.now === 'function' ? options.now : () => Date.now() / 1000;
     const reduced = typeof options.reduced === 'function' ? options.reduced : () => false;
+    const settings = () => (typeof options.since === 'function'
+        ? Object.assign({}, options.daylight, {since: options.since()}) : options.daylight);
     const setEnv = typeof options.setEnv === 'function' ? options.setEnv : () => null;
     // Materials a mood tints (by name, with their own colour) and nodes a mood lights (a material each, own emissive).
     const tinted = new Map();
@@ -298,7 +302,7 @@ export const createDaylight = (THREE, options) => {
      *
      * @returns {Object} {from, to, k}
      */
-    const position = () => held || timeOfDay(moods, options.daylight, now(), reduced());
+    const position = () => held || timeOfDay(moods, settings(), now(), reduced());
 
     return {
         /** Draw the room at this moment's time of day (a frame). */
@@ -321,6 +325,16 @@ export const createDaylight = (THREE, options) => {
         partLight() {
             const at = position();
             return mix(moods.list[at.from].look.partlight, moods.list[at.to].look.partlight, at.k);
+        },
+
+        /**
+         * For tests: where the day stands and the colours of the materials it tints.
+         *
+         * @returns {Object} {at: {from, to, k}, tints: [{name, uuid, color}]}
+         */
+        testState() {
+            return {at: position(), tints: Array.from(tinted.keys()).map((m) => ({name: m.name, uuid: m.uuid,
+                color: m.color.getHexString(SRGB)}))};
         },
 
         /**
@@ -348,7 +362,7 @@ export const createDaylight = (THREE, options) => {
          * @param {boolean} still
          */
         holdStill(still) {
-            held = still ? timeOfDay(moods, options.daylight, now(), reduced()) : null;
+            held = still ? timeOfDay(moods, settings(), now(), reduced()) : null;
             shown = null;
         },
 

@@ -133,6 +133,30 @@ final class config_builder_test extends \advanced_testcase {
     }
 
     /**
+     * A room's day counts from the attempt's start, not from the activity's last save: a fresh attempt begins at the
+     * start time of day, and a resumed one carries on where it was (its start is kept). A preview has no attempt (0:
+     * the viewer counts from the page's start).
+     */
+    public function test_daylight_counts_from_the_attempt(): void {
+        global $DB;
+        [$preview, $vrroom, $cm, $context] = $this->preview_config();
+        $this->assertSame(0, $preview['daylight']['since']);
+        $DB->update_record('vrroom', (object)['id' => $vrroom->id, 'startmood' => 'dusk', 'daycycle' => 2,
+            'timemodified' => time() - 5000]);
+        $vrroom = $DB->get_record('vrroom', ['id' => $vrroom->id], '*', MUST_EXIST);
+        $student = $this->getDataGenerator()->create_and_enrol($cm->get_course(), 'student');
+        $this->setUser($student);
+        [$attempt] = \mod_vrroom\local\attempt\attempt_manager::start_or_resume($cm, $vrroom, (int)$student->id);
+        $config = config_builder::build($cm, $context, $vrroom, $attempt, $student);
+        $this->assertSame(['start' => 'dusk', 'cycle' => 2, 'since' => (int)$attempt->timestart], $config['daylight']);
+        // Resumed later: the same start.
+        [$again] = \mod_vrroom\local\attempt\attempt_manager::start_or_resume($cm, $vrroom, (int)$student->id);
+        $this->assertSame((int)$attempt->id, (int)$again->id);
+        $resumed = config_builder::build($cm, $context, $vrroom, $again, $student);
+        $this->assertSame((int)$attempt->timestart, $resumed['daylight']['since']);
+    }
+
+    /**
      * The config carries the user's time zone for the simulations' dates and times: the profile's, and the site's
      * when the profile says "server time zone" (99).
      */

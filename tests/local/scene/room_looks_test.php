@@ -231,8 +231,7 @@ final class room_looks_test extends \advanced_testcase {
     }
 
     /**
-     * An activity's time of day is saved, and the room page gets it with the room's moods, the clock's start being the
-     * settings' save (the same for everyone).
+     * An activity's time of day is saved, and the room page gets it with the room's moods.
      */
     public function test_activity_daylight_reaches_the_room_page(): void {
         global $DB, $USER;
@@ -246,7 +245,8 @@ final class room_looks_test extends \advanced_testcase {
         $this->assertEquals(10, $vrroom->daycycle);
         [, $cm] = get_course_and_cm_from_cmid($module->cmid, 'vrroom');
         $config = config_builder::build($cm, \context_module::instance($cm->id), $vrroom, null, $USER);
-        $this->assertSame(['start' => 'dusk', 'cycle' => 10, 'since' => (int)$vrroom->timemodified], $config['daylight']);
+        // A preview (no attempt): counted from the page's start.
+        $this->assertSame(['start' => 'dusk', 'cycle' => 10, 'since' => 0], $config['daylight']);
         $environment = $config['scenes'][0]['environment'];
         $this->assertSame(['day', 'dusk', 'night'], array_column($environment['moods'], 'name'));
         $this->assertSame('fire', $environment['parts'][0]['name']);

@@ -147,11 +147,13 @@ final class config_builder {
             // server's evaluation of the attempt applies it.
             'timepressure' => \mod_vrroom\local\attempt\overrides::effective_timepressure($vrroom, (int)$user->id) / 100.0,
             // The time of day in rooms that have times of day (daylight): the start, the minutes of a day (0: still)
-            // and the server time the cycle is counted from (the settings' save), so everyone sees the same time.
+            // and the server time the day is counted from: the attempt's start, so a fresh attempt begins at the start
+            // time of day and a resumed one carries on (0 in a preview: the viewer counts from the page's start). In a
+            // live room the viewer takes the room's shared start instead, so everyone there sees the same time.
             'daylight' => [
                 'start' => \mod_vrroom\local\daylight::clean_startmood($vrroom->startmood ?? null),
                 'cycle' => \mod_vrroom\local\daylight::clean_daycycle($vrroom->daycycle ?? null),
-                'since' => (int)($vrroom->timemodified ?? 0),
+                'since' => $preview ? 0 : (int)$attempt->timestart,
             ],
             'look' => scene_formatter::look($user),
             // Slide decks on the rooms' screens, by screen slot name (deck_manager::describe()), and who may page

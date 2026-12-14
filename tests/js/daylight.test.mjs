@@ -142,6 +142,19 @@ test('the day goes day, dusk, night, day: each held, then blended; reduced motio
     assert.deepEqual(timeOfDay(moods, d, 10), {from: 0, to: 1, k: 0});
 });
 
+test('a fresh attempt begins at the start time of day, whenever the activity was saved; a resumed one carries on', () => {
+    const attempt = 5000;
+    let now = attempt;
+    const daylight = {start: 'dusk', cycle: 2, since: 10};
+    const dl = createDaylight(THREE, {environment: campsite, daylight: daylight, since: () => attempt, now: () => now});
+    assert.equal(dl.mood(), 'dusk', 'its first frame');
+    // Resumed 50 s into the attempt (a third of a 2-minute day is 40 s): night.
+    now = attempt + 50;
+    assert.equal(dl.mood(), 'night');
+    // Counted from the activity's save instead, the first frame would have been another time of day.
+    assert.notEqual(createDaylight(THREE, {environment: campsite, daylight: daylight, now: () => attempt}).mood(), 'dusk');
+});
+
 test('keeping the light still holds it where it was, whatever the clock does', () => {
     let now = 0;
     const dl = createDaylight(THREE, {environment: campsite, daylight: {start: 'day', cycle: 3, since: 0}, now: () => now});
