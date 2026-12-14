@@ -131,7 +131,7 @@ const isShown = (object) => {
  * (null: the ray hit nothing); onTeleport(point); teleportAllowed() → bool (also allows snap
  * turn unless snapAllowed is given); snapAllowed() → bool (snap turn; a 360° photo room allows
  * turning but no teleport); reach() → metres a ray selects (default 30); onGrabStart(itemid,
- * controller) → bool; onGrabEnd(itemid); onCarry(object, controller) → true when a physical thing took the squeeze
+ * controller) → bool; onGrabEnd(itemid); onCarry(object, controller, point) → true when a physical thing took the squeeze
  * (carry.js); onLetGo(controller) (that squeeze, or a carrying pinch, ended); onPinch(point, anchor) → true when a
  * tracked hand's index-thumb pinch at point (world) took a physical thing, which then follows anchor; bounds
  * ({min, max} or a function returning them); camera (the camera inside the rig); onConnect(handedness, grip,
@@ -709,7 +709,7 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
             return;
         }
         // A physical thing (physics.js marks it vrroomBody) is carried by the room's physics, not attached here.
-        if (options.onCarry && options.onCarry(hit.object, entry.controller)) {
+        if (options.onCarry && options.onCarry(hit.object, entry.controller, hit.point)) {
             entry.carrying = true;
             return;
         }

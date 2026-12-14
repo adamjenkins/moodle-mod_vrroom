@@ -423,7 +423,8 @@ test('Shift and a click on another rod holds that one too, beside the first; put
     assert.deepEqual(released, [], 'the first is kept');
     carry.update();
     assert.deepEqual(Object.keys(held).sort(), ['r0', 'r1'], 'both held');
-    assert.ok(Math.abs(new THREE.Vector3(...held.r0).distanceTo(new THREE.Vector3(...held.r1)) - 0.2) < 1e-6,
+    // 20 cm, but for where on r1 the click met it (its top face, near the middle: held by that point).
+    assert.ok(Math.abs(new THREE.Vector3(...held.r0).distanceTo(new THREE.Vector3(...held.r1)) - 0.2) < 0.01,
         'the second rides 20 cm aside');
     carry.drop();
     carry.drop();
@@ -443,4 +444,37 @@ test('a rod held by an avatar is held in a pinch (thin every way but one); a cra
     assert.equal(crate.thin, false);
     assert.ok(HELD.thin > 0.01 && HELD.thin <= 0.03);
     assert.deepEqual(gestureWeights(3, 1), [0, 0, 1], 'the pinch gesture (code 3) is the pinch shape');
+});
+
+test('a rod pinched at its end is held there: it does not jump to put its centre in the fingers', () => {
+    const {carry, held} = twoCarry([0, 0.2]);
+    const anchor = new THREE.Object3D();
+    // The end of r1 (centre at x 0.2), 1 cm above it.
+    anchor.position.set(0.16, 0.765, 0);
+    anchor.updateMatrixWorld(true);
+    assert.equal(carry.pinch(new THREE.Vector3(0.16, 0.765, 0), anchor), true);
+    carry.update();
+    assert.ok(new THREE.Vector3(...held.r1).distanceTo(new THREE.Vector3(0.2, 0.755, 0)) < 1e-6,
+        'still where it lay, held at its end: ' + held.r1);
+    // The hand moves 10 cm up: the rod goes with it, the same way off the fingers.
+    anchor.position.y += 0.1;
+    anchor.updateMatrixWorld(true);
+    carry.update();
+    assert.ok(new THREE.Vector3(...held.r1).distanceTo(new THREE.Vector3(0.2, 0.855, 0)) < 1e-6, 'moved with the hand: '
+        + held.r1);
+});
+
+test('a rod clicked near its end is held by that point in front of the view, not by its centre', () => {
+    // The view looks at a point 4 cm from r1's end (r1 lies from x 0.15 to 0.25).
+    const {carry, held} = twoCarry([0, 0.2], [0.24, 0.76, 0]);
+    assert.equal(carry.click({x: 0, y: 0}), true, 'a click on r1');
+    carry.update();
+    // The hold point in front of the view: 0.7 m ahead along the view and 0.25 m below it (carry.js HOLD_AHEAD,
+    // HOLD_BELOW). Held as it lay, the clicked point is there and the centre 4 cm towards x minus of it.
+    const eye = new THREE.Vector3(0.24, 1.2, 0.5);
+    const holdpoint = eye.clone().addScaledVector(new THREE.Vector3(0.24, 0.76, 0).sub(eye).normalize(), 0.7);
+    holdpoint.y -= 0.25;
+    const rod = new THREE.Vector3(...held.r1);
+    assert.ok(Math.abs(holdpoint.x - rod.x - 0.04) < 0.003, 'the centre 4 cm from the hold point, along the rod: '
+        + rod.toArray() + ' against ' + holdpoint.toArray());
 });

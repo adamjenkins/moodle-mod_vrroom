@@ -144,6 +144,8 @@ export const createCarry = (THREE, o) => {
     // A second thing held (at most worldsync MAX_HELD = 2): in the other headset hand, or beside the first in front of
     // the view (Shift and a click on it). The keys, the bar, put and drop act on `held`; when it goes, this one is next.
     let other = null;
+    // Where the last click met a carryable thing (world), to hold it by that point.
+    let hitpoint = null;
     // The bar of buttons shown while something is held in front of the view.
     let bar = null;
 
@@ -252,6 +254,7 @@ export const createCarry = (THREE, o) => {
         raycaster.setFromCamera(new THREE.Vector2(ndc.x, ndc.y), o.camera);
         raycaster.far = reach();
         const hit = raycaster.intersectObjects(o.physics.carryables(), true)[0];
+        hitpoint = hit ? hit.point.clone() : null;
         return hit ? o.physics.keyOf(hit.object) : null;
     };
 
@@ -377,6 +380,10 @@ export const createCarry = (THREE, o) => {
         }
         // Turned as the person chose, in the frame of the view or the hand (a hand turns it one to one).
         const q = frameOf(h.hand).multiply(h.rel).normalize();
+        // Held by the point it was taken by: the hand or the hold point is there, the thing round it.
+        if (h.grip) {
+            p.sub(h.grip.clone().applyQuaternion(q));
+        }
         // Its speed (world, m/s), for a throw or a flick.
         const t = performance.now();
         if (h.last && t > h.last[1]) {
@@ -413,9 +420,11 @@ export const createCarry = (THREE, o) => {
      * @param {string} key
      * @param {Object|null} hand A controller or a pinch (headset), or null (the view).
      * @param {boolean} [another] Keep what is held in front of the view and take this one too (Shift).
+     * @param {Object|null} [at] THREE.Vector3 (world): the point of the thing clicked, pinched or squeezed on; it is held
+     *     by that point (a rod taken by its end stays so), else by its origin.
      * @returns {boolean}
      */
-    const take = (key, hand = null, another = false) => {
+    const take = (key, hand = null, another = false, at = null) => {
         if (!key || (held && held.key === key) || (other && other.key === key)) {
             return !!key;
         }
@@ -450,8 +459,12 @@ export const createCarry = (THREE, o) => {
         const body = o.physics.get(key);
         const now = body && body.object ? body.object.getWorldQuaternion(new THREE.Quaternion()) : new THREE.Quaternion();
         // Picked up already tipped over, it pours only once it has been upright and tilted again.
+        // The point it is held by, in its own frame (turning it turns about that point).
+        const grip = at && body && body.object
+            ? at.clone().sub(body.object.getWorldPosition(new THREE.Vector3())).applyQuaternion(now.clone().invert())
+            : new THREE.Vector3();
         held = {key: key, hand: hand, rel: frameOf(hand).invert().multiply(now).normalize(), ahead: HOLD_AHEAD, lift: 0,
-            last: null, velocity: [0, 0, 0], tipped: tiltOf(THREE, now) > POUR_REARM};
+            last: null, velocity: [0, 0, 0], tipped: tiltOf(THREE, now) > POUR_REARM, grip: grip};
         showBar();
         o.say('carrytaken');
         return true;
@@ -542,7 +555,7 @@ export const createCarry = (THREE, o) => {
                 // Shift and a click on another thing: hold that one too.
                 const key = carryableAt(ndc);
                 if (key) {
-                    return take(key, null, true);
+                    return take(key, null, true, hitpoint);
                 }
             }
             if (held && !held.hand) {
@@ -555,7 +568,7 @@ export const createCarry = (THREE, o) => {
                 return true;
             }
             const key = carryableAt(ndc);
-            return key ? take(key) : false;
+            return key ? take(key, null, false, hitpoint) : false;
         },
 
         /**
@@ -728,9 +741,10 @@ export const createCarry = (THREE, o) => {
          *
          * @param {Object} object The Object3D the hand's ray met.
          * @param {Object} controller The hand.
+         * @param {Object|null} [point] THREE.Vector3 (world) where the ray met it: it is held by that point.
          * @returns {boolean} whether it was a carryable thing (taken or someone else's)
          */
-        grab(object, controller) {
+        grab(object, controller, point = null) {
             if (!physical()) {
                 return false;
             }
@@ -744,7 +758,7 @@ export const createCarry = (THREE, o) => {
                 o.say('carrynothing');
                 return true;
             }
-            take(key, controller);
+            take(key, controller, false, point && point.isVector3 ? point : null);
             return true;
         },
 
@@ -774,7 +788,7 @@ export const createCarry = (THREE, o) => {
                     bestd = d;
                 }
             });
-            return best ? take(best, anchor) : false;
+            return best ? take(best, anchor, false, point) : false;
         },
 
         /**

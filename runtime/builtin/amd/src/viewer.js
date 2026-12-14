@@ -3571,7 +3571,7 @@ const run = (p) => { // eslint-disable-line complexity
             },
             onGrabEnd: () => undefined,
             // A physical thing is carried by the room's physics (carry.js), thrown with the hand's speed.
-            onCarry: (object, controller) => carry.grab(object, controller),
+            onCarry: (object, controller, point) => carry.grab(object, controller, point),
             onLetGo: (controller) => carry.letGo(controller),
             onPinch: (point, anchor) => carry.pinch(point, anchor),
             onConnect: (handedness, grip) => {
