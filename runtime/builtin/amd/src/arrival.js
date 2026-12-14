@@ -536,7 +536,18 @@ export const startAtView = (THREE, view, options) => {
     }
     const target = new THREE.Vector3(look[0], look[1], look[2]);
     const from = new THREE.Vector3(standeye[0], standeye[1], standeye[2]);
-    const blockers = Array.isArray(options.blockers) ? options.blockers : [];
+    // The blockers' meshes only, cast without recursion: a sprite under a wall (a room label) would throw in a ray set
+    // without a camera (three.js Sprite.raycast() reads raycaster.camera).
+    const blockers = [];
+    (Array.isArray(options.blockers) ? options.blockers : []).forEach((object) => {
+        if (object && typeof object.traverseVisible === 'function') {
+            object.traverseVisible((node) => {
+                if (node.isMesh) {
+                    blockers.push(node);
+                }
+            });
+        }
+    });
     const ray = new THREE.Raycaster();
     const reach = (origin, direction, most) => {
         if (!blockers.length) {
@@ -544,7 +555,7 @@ export const startAtView = (THREE, view, options) => {
         }
         ray.set(origin, direction);
         ray.far = most + SWEEP_CLEARANCE;
-        const hit = ray.intersectObjects(blockers, true).find((h) => h.object.isMesh && h.object.visible);
+        const hit = ray.intersectObjects(blockers, false)[0];
         return hit ? Math.max(0, Math.min(most, hit.distance - SWEEP_CLEARANCE)) : most;
     };
     const raise = reach(from, new THREE.Vector3(0, 1, 0), SWEEP_RAISE);
