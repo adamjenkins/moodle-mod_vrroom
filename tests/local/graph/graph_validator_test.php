@@ -50,12 +50,18 @@ final class graph_validator_test extends \advanced_testcase {
         $this->assertSame(['build'], graph_validator::room_objectives($graph('room', ['scope' => 'room'])));
 
         $this->assertContains('meters[0].scope is unknown', graph_validator::validate($graph('everyone', [])));
-        $this->assertContains('objectives[0].scope is unknown',
-            graph_validator::validate($graph('room', ['scope' => 'shared'])));
-        $this->assertContains('objectives[0].credit is unknown',
-            graph_validator::validate($graph('room', ['scope' => 'room', 'credit' => 'everyone'])));
-        $this->assertContains('objectives[0].meter must be a meter whose scope is room when the task\'s scope is room',
-            graph_validator::validate($graph('personal', ['scope' => 'room'])));
+        $this->assertContains(
+            'objectives[0].scope is unknown',
+            graph_validator::validate($graph('room', ['scope' => 'shared']))
+        );
+        $this->assertContains(
+            'objectives[0].credit is unknown',
+            graph_validator::validate($graph('room', ['scope' => 'room', 'credit' => 'everyone']))
+        );
+        $this->assertContains(
+            'objectives[0].meter must be a meter whose scope is room when the task\'s scope is room',
+            graph_validator::validate($graph('personal', ['scope' => 'room']))
+        );
         $collect = ['type' => 'collect', 'targets' => ['log'], 'into' => 'pit', 'count' => 3, 'scope' => 'room',
             'credit' => 'contributed'];
         $this->assertSame([], graph_validator::validate($graph('room', $collect)));

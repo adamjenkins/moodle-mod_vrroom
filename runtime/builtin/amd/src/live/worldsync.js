@@ -240,10 +240,10 @@ export const SHARED_INTENT = /^(madd|mset|mdec|tadd|tp|ev):/;
 
 /**
  * The shared state of a room as world message keys: plates down, fills, pieces the room's rules used up (used:, so
- * everyone in a live room sees a log put on the fire gone, not only the browser whose rules used it), a version that is always there (so an
- * empty state is still a state) and, in a room whose day cycles, the server second its day counts from (room:day, after
- * DAY_EPOCH), so everyone in a live room sees the same time of day, with how long that day has been held in the live
- * room (room:dayage, seconds: someone there longer keeps theirs, and the driver takes it).
+ * everyone in a live room sees a log put on the fire gone, not only the browser whose rules used it), a version that is
+ * always there (so an empty state is still a state) and, in a room whose day cycles, the server second its day counts
+ * from (room:day, after DAY_EPOCH), so everyone in a live room sees the same time of day, with how long that day has
+ * been held in the live room (room:dayage, seconds: someone there longer keeps theirs, and the driver takes it).
  *
  * @param {Object} state physics state() {plates, fills, used}
  * @param {number} version

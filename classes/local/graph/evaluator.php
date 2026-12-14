@@ -1584,8 +1584,10 @@ final class evaluator {
         sort($breaks, SORT_NUMERIC);
         return [
             'meters' => $ids,
-            'objectives' => array_values(array_filter(array_map([self::class, 'str'],
-                self::as_list($raw['objectives'] ?? [])), fn($id) => $id !== '')),
+            'objectives' => array_values(array_filter(array_map(
+                [self::class, 'str'],
+                self::as_list($raw['objectives'] ?? [])
+            ), fn($id) => $id !== '')),
             'present' => $merged,
             'sessions' => $sessions,
             'others' => $others,

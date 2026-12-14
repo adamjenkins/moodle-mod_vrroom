@@ -17,13 +17,14 @@
  * A live room's shared meters (DESIGN-shared-state §3): one fire for the whole room.
  *
  * A meter with scope room (or its synonym shared) has one value for everyone in a live room. The browser that drives
- * the room's world (live/worldsync.js) keeps it: it starts at the meter's start when the room's first visitor comes
- * (a new session of the room, as the server's rebuild starts it) or carries on from what the last driver sent, decays at the meter's rate times the room's time pressure (the
- * gentlest of the people there: tp:<peer> each says theirs, so one student whose teacher switched it off is never hurried
- * by the group, WCAG 2.2.1) and takes everyone's part: madd:/mset:/mdec:<meter> set intents, under the meter's own
- * max_rate bucket as the server's evaluator applies it. It sends a checkpoint in the room's shared state only when
- * something changes (room:rt, the server second since worldsync DAY_EPOCH; rv:<meter> the value x 100; rr:<meter> the
- * decay a second x 1000), from which everyone works the value out at any moment.
+ * the room's world (live/worldsync.js) keeps it: it starts at the meter's start when the room's first visitor comes (a
+ * new session of the room, as the server's rebuild starts it) or carries on from what the last driver sent, decays at
+ * the meter's rate times the room's time pressure (the gentlest of the people there: tp:<peer> each says theirs, so one
+ * student whose teacher switched it off is never hurried by the group, WCAG 2.2.1) and takes everyone's part:
+ * madd:/mset:/mdec:<meter> set intents, under the meter's own max_rate bucket as the server's evaluator applies it. It
+ * sends a checkpoint in the room's shared state only when something changes (room:rt, the server second since worldsync
+ * DAY_EPOCH; rv:<meter> the value x 100; rr:<meter> the decay a second x 1000), from which everyone works the value out
+ * at any moment.
  *
  * Every browser keeps the checkpoints it has seen as a track (server second, value, decay a second) that the session's
  * evaluator reads as the room's value while this visitor is there (graph.js evaluate, option shared.track), so its
@@ -243,7 +244,8 @@ export const createSharedRoom = (o) => {
                 return;
             }
             const kind = {'meter_add': 'madd', 'meter_set': 'mset', 'meter_decay': 'mdec'}[action.do];
-            const x = Number(kind === 'madd' ? action.amount : kind === 'mset' ? action.value : action.rate);
+            const field = {madd: 'amount', mset: 'value', mdec: 'rate'}[kind];
+            const x = Number(field ? action[field] : NaN);
             if (!kind || !Number.isFinite(x)) {
                 return;
             }

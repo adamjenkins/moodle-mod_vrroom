@@ -1050,7 +1050,7 @@ class Run {
     }
 
     /**
-     * advance() without a live room's meters (the whole of it then), or one stretch with no change of presence or of
+     * What advance() does without a live room's meters (the whole of it then), or one stretch with no change of presence or of
      * the room's track.
      *
      * @param {number} to Seconds into the attempt.
@@ -1250,7 +1250,7 @@ class Run {
     }
 
     /**
-     * advance() in a live room: in stretches between the changes of presence and the room's checkpoints, at each of
+     * What advance() does in a live room: in stretches between the changes of presence and the room's checkpoints, at each of
      * which the room meters take the room's value (thresholds passed by the jump fire, in its direction).
      *
      * @param {number} to Seconds into the attempt.
@@ -2172,6 +2172,7 @@ const validatePassFraction = (objective, where, errors) => {
  * @param {Set} slots question slots seen so far, filled here
  * @param {Map} meters meter id => Set of threshold ids
  * @param {string[]} errors collected errors
+ * @param {Set} roomMeters ids of the room-scoped meters
  */
 const validateObjectiveTarget = (objective, where, slots, meters, errors, roomMeters = new Set()) => {
     switch (objective.type) {
@@ -2209,20 +2210,34 @@ const validateObjectiveTarget = (objective, where, slots, meters, errors, roomMe
             break;
         case 'meter_reached':
             validateMeterRef(objective, where, meters, true, errors);
-            if (objective.scope === 'room' && isId(objective.meter) && meters.has(objective.meter)
-                    && !roomMeters.has(objective.meter)) {
-                errors.push(`${where}.meter must be a meter whose scope is room when the task's scope is room`);
-            }
             break;
     }
-    // Scope and credit (DESIGN-shared-state §3) are read on collect and meter_reached only (ignored elsewhere).
-    if (objective.type === 'collect' || objective.type === 'meter_reached') {
-        if (has(objective, 'scope') && !OBJECTIVE_SCOPES.includes(objective.scope)) {
-            errors.push(`${where}.scope is unknown`);
-        }
-        if (has(objective, 'credit') && !OBJECTIVE_CREDITS.includes(objective.credit)) {
-            errors.push(`${where}.credit is unknown`);
-        }
+    validateRoomTask(objective, where, meters, errors, roomMeters);
+};
+
+/**
+ * Scope and credit of a collect or meter_reached task (DESIGN-shared-state §3; ignored on other types), and a room
+ * meter_reached's meter must be a room meter (graph_validator, the same messages).
+ *
+ * @param {Object} objective the objective
+ * @param {string} where error prefix
+ * @param {Map} meters meter id => Set of threshold ids
+ * @param {string[]} errors collected errors
+ * @param {Set} roomMeters ids of the room-scoped meters
+ */
+const validateRoomTask = (objective, where, meters, errors, roomMeters) => {
+    if (objective.type !== 'collect' && objective.type !== 'meter_reached') {
+        return;
+    }
+    if (objective.type === 'meter_reached' && objective.scope === 'room' && isId(objective.meter)
+            && meters.has(objective.meter) && !roomMeters.has(objective.meter)) {
+        errors.push(`${where}.meter must be a meter whose scope is room when the task's scope is room`);
+    }
+    if (has(objective, 'scope') && !OBJECTIVE_SCOPES.includes(objective.scope)) {
+        errors.push(`${where}.scope is unknown`);
+    }
+    if (has(objective, 'credit') && !OBJECTIVE_CREDITS.includes(objective.credit)) {
+        errors.push(`${where}.credit is unknown`);
     }
 };
 

@@ -53,8 +53,11 @@ final class event_store {
      */
     public static function count(int $attemptid): int {
         global $DB;
-        return $DB->count_records_select('vrroom_events', 'attemptid = :attemptid AND verb <> :present',
-            ['attemptid' => $attemptid, 'present' => \mod_vrroom\local\live\presence::VERB]);
+        return $DB->count_records_select(
+            'vrroom_events',
+            'attemptid = :attemptid AND verb <> :present',
+            ['attemptid' => $attemptid, 'present' => \mod_vrroom\local\live\presence::VERB]
+        );
     }
 
     /**

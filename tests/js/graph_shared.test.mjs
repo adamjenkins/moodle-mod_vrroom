@@ -39,7 +39,8 @@ const camp = (scope, task = {}) => ({
     hidden: [],
     meters: [{id: 'fire', name: 'Fire', start: 60, min: 0, max: 100, decay: 1, ...(scope ? {scope} : {}),
         thresholds: [{id: 'full', at: 90, direction: 'up'}, {id: 'out', at: 0, direction: 'down'}]}],
-    objectives: [{id: 'build', type: 'meter_reached', meter: 'fire', threshold: 'full', points: 1, required: true,
+    objectives: [{id: 'build', title: 'Build the fire up', type: 'meter_reached', meter: 'fire', threshold: 'full',
+        points: 1, required: true,
         ...task}],
     rules: [
         {id: 'log', on: {on: 'event', verb: 'interacted', type: 'object', id: 'log'}, once: false,

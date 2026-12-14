@@ -52,8 +52,11 @@ final class presence_test extends \advanced_testcase {
      */
     private static function rows(int $attemptid): array {
         global $DB;
-        return array_values($DB->get_records('vrroom_events', ['attemptid' => $attemptid, 'verb' => 'present'],
-            'timestamp ASC'));
+        return array_values($DB->get_records(
+            'vrroom_events',
+            ['attemptid' => $attemptid, 'verb' => 'present'],
+            'timestamp ASC'
+        ));
     }
 
     /**
@@ -93,8 +96,10 @@ final class presence_test extends \advanced_testcase {
         $this->assertTrue(presence::record($attempt, 'g0r2', $time + 10, 'mesh'));
         $this->assertTrue(presence::record($attempt, 'g0r1', $time + 30, 'mesh'));
         $this->assertFalse(presence::record($attempt, 'g0r1', $time + 5, 'mesh'), 'a late row inside a stored one\'s window');
-        $this->assertSame([$time, $time + 10, $time + 30],
-            array_map(fn($row) => (int)$row->timestamp, self::rows((int)$attempt->id)));
+        $this->assertSame(
+            [$time, $time + 10, $time + 30],
+            array_map(fn($row) => (int)$row->timestamp, self::rows((int)$attempt->id))
+        );
     }
 
     /**
@@ -128,7 +133,9 @@ final class presence_test extends \advanced_testcase {
         $this->assertSame([[1000, 1105]], presence::intervals([1060, 1000, 1030]));
         $this->assertSame([[1000, 1120]], presence::intervals([1000, 1075]));
         $this->assertSame([[1000, 1045], [1076, 1121]], presence::intervals([1000, 1076]));
-        $this->assertSame([[1000, 1075], [1200, 1245]],
-            presence::intervals([(object)['timestamp' => 1200], (object)['timestamp' => 1000], (object)['timestamp' => 1030]]));
+        $this->assertSame(
+            [[1000, 1075], [1200, 1245]],
+            presence::intervals([(object)['timestamp' => 1200], (object)['timestamp' => 1000], (object)['timestamp' => 1030]])
+        );
     }
 }

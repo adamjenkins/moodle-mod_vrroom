@@ -117,12 +117,20 @@ final class evaluator_shared_test extends \basic_testcase {
     public function test_no_shared_option_changes_nothing(): void {
         $cases = [];
         foreach (['meter_kept_going', 'meter_runs_out', 'meter_max_rate', 'carry_deliveries'] as $name) {
-            $fixture = json_decode(file_get_contents(__DIR__ . "/../../fixtures/graph/{$name}.json"), true, 512,
-                JSON_THROW_ON_ERROR);
+            $fixture = json_decode(
+                file_get_contents(__DIR__ . "/../../fixtures/graph/{$name}.json"),
+                true,
+                512,
+                JSON_THROW_ON_ERROR
+            );
             $cases[$name] = [$fixture['graph'], $fixture['options'] ?? [], $fixture['events']];
         }
-        $attempts = json_decode(file_get_contents(__DIR__ . '/../../fixtures/replay-2026-12-13/attempts.json'), true, 512,
-            JSON_THROW_ON_ERROR);
+        $attempts = json_decode(
+            file_get_contents(__DIR__ . '/../../fixtures/replay-2026-12-13/attempts.json'),
+            true,
+            512,
+            JSON_THROW_ON_ERROR
+        );
         foreach ($attempts as $attempt) {
             if ($attempt['name'] === 'c155-1-25') {
                 $cases[$attempt['name']] = [$attempt['graph'], $attempt['options'] + ['now' => (float)$attempt['end']],
@@ -146,8 +154,12 @@ final class evaluator_shared_test extends \basic_testcase {
      */
     public function test_room_of_one_is_personal(): void {
         foreach (['meter_kept_going', 'meter_runs_out'] as $name) {
-            $fixture = json_decode(file_get_contents(__DIR__ . "/../../fixtures/graph/{$name}.json"), true, 512,
-                JSON_THROW_ON_ERROR);
+            $fixture = json_decode(
+                file_get_contents(__DIR__ . "/../../fixtures/graph/{$name}.json"),
+                true,
+                512,
+                JSON_THROW_ON_ERROR
+            );
             $options = $fixture['options'] ?? [];
             $today = (new evaluator($fixture['graph'], $options))->evaluate($fixture['events'])->to_array();
             $shared = ['meters' => ['fire'], 'objectives' => [], 'present' => [], 'sessions' => [], 'others' => [],
@@ -179,8 +191,11 @@ final class evaluator_shared_test extends \basic_testcase {
         $this->assertEqualsWithDelta(40.0, $alone->meters['fire'], self::DELTA);
 
         // B's wood at 10, the session only from 20: ignored; A is not present yet, so the fire is A's own 40.
-        $outside = self::run(['present' => [[20, 100]], 'sessions' => [[20, 100]], 'others' => [self::wood(10, 'a2')]], [],
-            10.0);
+        $outside = self::run(
+            ['present' => [[20, 100]], 'sessions' => [[20, 100]], 'others' => [self::wood(10, 'a2')]],
+            [],
+            10.0
+        );
         $this->assertEqualsWithDelta(40.0, $outside->meters['fire'], self::DELTA);
         $this->assertSame([], $outside->shared['room']);
     }
@@ -248,14 +263,17 @@ final class evaluator_shared_test extends \basic_testcase {
         $early = self::run($room, [self::wood(2)], 12.0);
         $this->assertSame(evaluator::OBJECTIVE_COMPLETED, $early->objectives['build']['status']);
 
-        // credit: present.
+        // With credit present.
         $present = self::run($room, [], 12.0, ['credit' => 'present']);
         $this->assertSame(evaluator::OBJECTIVE_COMPLETED, $present->objectives['build']['status']);
 
         // A crossing waits only while A is present: A leaves at 11 and contributes alone at 12 (own copy, 79 + 20).
         $left = self::run(['present' => [[0, 11]]] + $room, [self::wood(12)], 12.0);
-        $this->assertSame(evaluator::OBJECTIVE_COMPLETED, $left->objectives['build']['status'],
-            'alone again, A\'s own copy crossing 80 is a room of one: it completes as a personal task');
+        $this->assertSame(
+            evaluator::OBJECTIVE_COMPLETED,
+            $left->objectives['build']['status'],
+            'alone again, A\'s own copy crossing 80 is a room of one: it completes as a personal task'
+        );
         $this->assertSame([], $left->shared['contributed']);
     }
 

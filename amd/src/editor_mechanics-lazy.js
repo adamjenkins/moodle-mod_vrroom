@@ -283,6 +283,21 @@ export const collectInto = (graph, o) => {
 };
 
 /**
+ * Set a meter's scope in a live room. Each their own is the default: no scope stored, so a meter left so is unchanged
+ * in the graph.
+ *
+ * @param {Object} meter (changed in place)
+ * @param {string} value room or personal
+ */
+const setScope = (meter, value) => {
+    if (value === 'room') {
+        meter.scope = 'room';
+    } else if (value === 'personal') {
+        delete meter.scope;
+    }
+};
+
+/**
  * Change one field of a meter, keeping it valid: min below max, start and thresholds within them.
  *
  * @param {Object} meter (changed in place)
@@ -302,12 +317,7 @@ export const setMeterField = (meter, field, value) => {
             }
             break;
         case 'scope':
-            // Each their own is the default: no scope stored, so a meter left so is unchanged in the graph.
-            if (value === 'room') {
-                meter.scope = 'room';
-            } else if (value === 'personal') {
-                delete meter.scope;
-            }
+            setScope(meter, value);
             break;
         case 'start':
             meter.start = bounded(value, meter.start, min, max);
