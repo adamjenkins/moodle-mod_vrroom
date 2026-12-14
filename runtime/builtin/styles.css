@@ -121,6 +121,20 @@ html.vrroom-noscroll body {
     display: none;
 }
 
+.vrroom-gbtn.vrroom-hud-livejoin {
+    display: none;
+}
+
+/* Fullscreen in a live room before joining: the live room panel is folded away behind the HUD's "Join the live room"
+   button (stagebar.js), which opens it, what joining shares and Join, under the room; once joined both go. */
+.vrroom-viewport.vrroom-fullscreen:not(.vrroom-live-joined):has(> .vrroom-liveroom:not(.d-none)) .vrroom-gbtn.vrroom-hud-livejoin {
+    display: inline-flex;
+}
+
+.vrroom-viewport.vrroom-fullscreen:not(.vrroom-live-joined) > .vrroom-liveroom:not(.vrroom-liveroom-open) {
+    display: none;
+}
+
 .vrroom-hud-live {
     display: none;
     align-items: center;

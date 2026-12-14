@@ -1,0 +1,57 @@
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+/**
+ * In fullscreen before joining, the live room panel no longer takes the bottom of the screen: it is folded away
+ * behind a "Join the live room" HUD button that opens it (what joining shares, then Join), and once joined both go.
+ * The browser check is dev-docs live-fullscreen-trial/fullscreen-join.py.
+ *
+ * Run from the repository root:
+ * node --import ./tests/js/support/amd-names.mjs --test tests/js/live_fullscreen.test.mjs
+ *
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+
+const read = (path) => readFileSync(new URL('../../runtime/builtin/' + path, import.meta.url), 'utf8');
+
+test('bug: in fullscreen before joining, the live room panel is folded away until opened', () => {
+    const css = read('styles.css');
+    assert.match(css, /\.vrroom-viewport\.vrroom-fullscreen:not\(\.vrroom-live-joined\) > \.vrroom-liveroom:not\(\.vrroom-liveroom-open\) \{\s*display: none;/,
+        'the panel is hidden in fullscreen until its button opens it');
+    assert.match(css, /\.vrroom-viewport\.vrroom-fullscreen\.vrroom-live-joined > \.vrroom-liveroom \{\s*display: none;/,
+        'once joined, it stays hidden (the HUD has the live controls)');
+});
+
+test('a "Join the live room" HUD button opens the panel, only in fullscreen before joining', () => {
+    const shell = read('templates/shell.mustache');
+    const button = shell.match(/<button[^>]*data-action="vrroom-hud-livejoin"[^>]*>/);
+    assert.ok(button, 'the button is in the HUD');
+    assert.match(button[0], /aria-expanded="false"/);
+    assert.match(button[0], /aria-controls="vrroom-liveroom-\{\{cmid\}\}"/);
+    assert.match(shell, /<section[^>]*id="vrroom-liveroom-\{\{cmid\}\}"[^>]*data-region="vrroom-liveroom"/);
+    const css = read('styles.css');
+    assert.match(css, /\n\.vrroom-gbtn\.vrroom-hud-livejoin \{\s*display: none;/, 'hidden by default');
+    assert.match(css, /\.vrroom-viewport\.vrroom-fullscreen:not\(\.vrroom-live-joined\):has\(> \.vrroom-liveroom:not\(\.d-none\)\) \.vrroom-gbtn\.vrroom-hud-livejoin \{\s*display: inline-flex;/,
+        'shown in fullscreen, in a live room, before joining');
+    const js = read('amd/src/stagebar.js');
+    assert.match(js, /liveroom\.classList\.toggle\('vrroom-liveroom-open', open\)/, 'the button opens and closes it');
+    assert.match(js, /setLiveOpen\(false\);\s*liveroom\.classList\.remove\(\.\.\.LIVE_FULLSCREEN_CLASSES\)/,
+        'leaving fullscreen folds it again');
+});

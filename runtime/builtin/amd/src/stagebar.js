@@ -931,6 +931,19 @@ export const createStagebar = (root, controls, look) => {
     const liveroom = region(root, 'vrroom-liveroom');
     // Where the live room panel goes back to after fullscreen.
     let liveplace = null;
+    // In fullscreen before joining, the panel is folded away behind this HUD button (the stylesheet shows it).
+    const livejoin = root.querySelector('[data-action="vrroom-hud-livejoin"]');
+    const setLiveOpen = (open) => {
+        if (!liveroom || !livejoin) {
+            return;
+        }
+        liveroom.classList.toggle('vrroom-liveroom-open', open);
+        livejoin.setAttribute('aria-expanded', open ? 'true' : 'false');
+    };
+    const onLiveJoin = (e) => {
+        e.preventDefault();
+        setLiveOpen(!!liveroom && !liveroom.classList.contains('vrroom-liveroom-open'));
+    };
     const save = (name, on) => {
         Promise.resolve(setUserPreference(name, on ? 1 : 0)).catch((error) => Log.debug(error));
     };
@@ -962,6 +975,7 @@ export const createStagebar = (root, controls, look) => {
                 liveplace.parentNode.removeChild(liveplace);
             }
             liveplace = null;
+            setLiveOpen(false);
             liveroom.classList.remove(...LIVE_FULLSCREEN_CLASSES);
             liveroom.style.maxHeight = '';
             if (refocus && typeof refocus.focus === 'function') {
@@ -1016,6 +1030,9 @@ export const createStagebar = (root, controls, look) => {
         // Every browser gets the button: without the Fullscreen API it is pseudo fullscreen.
         button.classList.remove('d-none');
         button.addEventListener('click', onClick);
+        if (livejoin) {
+            livejoin.addEventListener('click', onLiveJoin);
+        }
         if (togglebar) {
             togglebar.addEventListener('click', onToggle);
         }
@@ -1062,6 +1079,9 @@ export const createStagebar = (root, controls, look) => {
             unpin();
             if (button) {
                 button.removeEventListener('click', onClick);
+                if (livejoin) {
+                    livejoin.removeEventListener('click', onLiveJoin);
+                }
             }
             if (togglebar) {
                 togglebar.removeEventListener('click', onToggle);
