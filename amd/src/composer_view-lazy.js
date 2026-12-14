@@ -655,7 +655,7 @@ export const createView = (region, handlers) => {
         shot.lookAt(cx, 0.8, cz);
         const visible = [grid.visible, overlaygroup.visible, markergroup.visible, helpergroup.visible];
         grid.visible = overlaygroup.visible = markergroup.visible = helpergroup.visible = false;
-        // showLevels(null) below also clears the outline of the level below.
+        // Calling showLevels(null) below also clears the outline of the level below.
         // The whole room, every level, as visitors see it.
         showLevels(null);
         const ratio = renderer.getPixelRatio();

@@ -2381,7 +2381,7 @@ const start = (root, api, response, strings) => {
 
     const outline = initOutline(region(root, 'vrroom-editor-outline'), model, context);
     const inspector = initInspector(region(root, 'vrroom-editor-inspector'), model, context);
-    // editor_roomlabels open(id) (the Story tab's Edit on a label's problem) works in this editor.
+    // The editor_roomlabels open(id) (the Story tab's Edit on a label's problem) works in this editor.
     bindRoomLabels(model, context.actions);
     // The room's picture slots below the 3D view. A dropped picture file is stored as one of VR room's own
     // assets, so only VR room's own editor takes them (not an editor another plugin runs with its backend).
@@ -2400,7 +2400,7 @@ const start = (root, api, response, strings) => {
         keyboardkeys.forEach((key, i) => {
             words[key] = values[i];
         });
-        // editorskipto keeps its "{$a}" (no value given), filled per panel by editor_keyboard.
+        // The editorskipto string keeps its "{$a}" (no value given), filled per panel by editor_keyboard.
         initKeyboard(root, words);
         return null;
     }).catch(Notification.exception);
