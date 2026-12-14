@@ -122,6 +122,6 @@ test('the browser helpers: roles of the graph, the spot key, the panel rows', ()
     assert.equal(spotKey('Head#a'), 'roleplay:Head:a');
     assert.equal(spotKey('nohash'), '');
     assert.deepEqual(roleRows([{id: 'a', name: 'A', held: true}, {id: 'b', name: 'B'}]),
-        {rows: [{id: 'a', name: 'A', prompt: '', held: true, claimed: false, take: true},
-            {id: 'b', name: 'B', prompt: '', held: false, claimed: false, take: true}], anyheld: true});
+        {rows: [{id: 'a', name: 'A', prompt: '', held: true, claimed: false, takenby: null, take: true},
+            {id: 'b', name: 'B', prompt: '', held: false, claimed: false, takenby: null, take: true}], anyheld: true});
 });
