@@ -93,6 +93,11 @@ final class checker_test extends \basic_testcase {
         // The security lane lies inside the landside hall; the two rules are never in force together (the lane's
         // rule is cleared by checking in, the hall's comes into force only after security, which needs the check-in).
         'warning zone_nested houserule:hr-checkin-first,houserule:hr-no-return,zone:security_lane,zone:landside',
+        // Seats a visitor can take stand in the airside hall (the gate seats), closed until security, and in the
+        // landside hall, closed after it. A seat is taken by clicking it wherever it can be seen (seats.js), and the
+        // room's own move is no strike (3e92b01), so a student can sit their way into either closed hall.
+        'warning arrival_closed houserule:hr-security,zone:airside',
+        'warning arrival_closed houserule:hr-no-return,zone:landside',
         // The gate agent's "closed" opening needs the departure time to have come, but the departure ends the
         // attempt (missed flight) at that moment, and with time pressure off it never comes.
         'warning start_never person:c-airport-gate-agent,line:c-airport-gate-agent/closed',
@@ -126,27 +131,35 @@ final class checker_test extends \basic_testcase {
     public function test_a_pole_landing_in_a_closed_zone(): void {
         // The fire station with its helmet rule's zone moved over the foot of the fire pole (vrroom/fire-station
         // slides: fire_pole, bottom [1.6, 0, -0.5]): the pole sets the student down in a zone closed until they have
-        // a helmet. The working fire station's zone lies away from the pole (test_working_showcase_rooms).
+        // a helmet. The working fire station's zone lies away from the pole (test_working_showcase_rooms). The rule is
+        // kept in force for good: the walk takes the helmet at once (nothing makes taking it risky), so as it stands
+        // the rule is never in force in a walked state.
         $story = self::showcase(1147);
+        self::houserule($story, 'hr-helmet')['until'] = [];
         $story['scenes'][0]['zones'][0]['center'] = [1.6, 1.15, -0.5];
         $story['scenes'][0]['zones'][0]['size'] = [3, 2.7, 3];
         $this->assertContains('warning arrival_closed houserule:hr-helmet,zone:engine_bay', self::found($story));
         $problem = self::problem($story, 'arrival_closed');
-        $this->assertStringContainsString('the pole "fire pole" comes down inside Helmet in the engine bay',
-            $problem['message']);
+        $this->assertStringContainsString(
+            'the pole "fire pole" comes down inside Helmet in the engine bay',
+            $problem['message']
+        );
     }
 
     public function test_seats_in_a_closed_zone(): void {
         // The helmet rule's zone moved over the three benches by the door (bench_1 to bench_3 at z 6.9): sitting on
-        // one sets the student down inside it. One warning for the three, naming them.
+        // one sets the student down inside it. One warning for the three, naming them. In force for good, as above.
         $story = self::showcase(1147);
+        self::houserule($story, 'hr-helmet')['until'] = [];
         $story['scenes'][0]['zones'][0]['center'] = [6.2, 1.15, 6.9];
         $story['scenes'][0]['zones'][0]['size'] = [3, 2.7, 1.5];
         $found = self::found($story);
         $this->assertContains('warning arrival_closed houserule:hr-helmet,zone:engine_bay', $found);
         $this->assertCount(1, array_filter($found, fn($line) => str_contains($line, 'arrival_closed')));
-        $this->assertStringContainsString('3 seats (bench 1, bench 2, bench 3) stand inside Helmet in the engine bay',
-            self::problem($story, 'arrival_closed')['message']);
+        $this->assertStringContainsString(
+            '3 seats (bench 1, bench 2, bench 3) stand inside Helmet in the engine bay',
+            self::problem($story, 'arrival_closed')['message']
+        );
     }
 
     /**
