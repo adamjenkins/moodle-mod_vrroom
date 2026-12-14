@@ -567,7 +567,7 @@ final class attempt_manager {
                 'notyours' => array_values(array_map('strval', $result->roles['notyours'] ?? [])),
                 'claimed' => (string)($result->roles['claimed'] ?? ''),
                 'alone' => (bool)($result->roles['alone'] ?? true),
-                'full' => self::full_roles_named($result->roles['full'] ?? []),
+                'full' => self::full_roles_named($result->roles['full'] ?? [], $attemptid),
             ],
             'timedue' => max(0, $timedue),
             'servertime' => time(),
@@ -674,14 +674,19 @@ final class attempt_manager {
 
     /**
      * The roles full for the student, with the names of who holds them (the roles panel: "Taken by <name>", or "Full"):
-     * the evaluator's holders are other attempts ("a<attemptid>") in the same live room, so the student sees their names
-     * there already.
+     * the evaluator names only holders with an event in the student's current live session ("a<attemptid>"), whose
+     * name tags the student sees there already; a holder it cannot place there ('') or find leaves the role's names
+     * empty ("Full", no name). Names as the live room's roster gives them (fullname(), viewfullnames in the activity).
      *
-     * @param array $full role id => holders' by ids (evaluator full_roles())
-     * @return array [['role' => id, 'names' => [full name, ...]], ...]
+     * @param array $full role id => holders' by ids or '' (evaluator full_roles())
+     * @param int $attemptid the student's attempt (for the activity's context)
+     * @return array [['role' => id, 'names' => [full name, ...] or []], ...]
      */
-    private static function full_roles_named(array $full): array {
+    private static function full_roles_named(array $full, int $attemptid): array {
         global $DB;
+        if ($full === []) {
+            return [];
+        }
         $attemptids = [];
         foreach ($full as $holders) {
             foreach ($holders as $by) {
@@ -692,20 +697,25 @@ final class attempt_manager {
         }
         $names = [];
         if ($attemptids) {
+            $vrroomid = (int)$DB->get_field('vrroom_attempts', 'vrroomid', ['id' => $attemptid], MUST_EXIST);
+            $cm = get_coursemodule_from_instance('vrroom', $vrroomid, 0, false, MUST_EXIST);
+            $viewfullnames = has_capability('moodle/site:viewfullnames', \context_module::instance($cm->id));
             [$insql, $params] = $DB->get_in_or_equal(array_keys($attemptids), SQL_PARAMS_NAMED);
             $fields = \core_user\fields::for_name()->get_sql('u', false, '', '', false)->selects;
             $rows = $DB->get_records_sql("SELECT a.id AS attemptid, u.id, $fields
                                             FROM {vrroom_attempts} a
                                             JOIN {user} u ON u.id = a.userid
-                                           WHERE a.id $insql", $params);
+                                           WHERE a.id $insql AND a.vrroomid = :vrroomid",
+                $params + ['vrroomid' => $vrroomid]);
             foreach ($rows as $row) {
-                $names['a' . $row->attemptid] = fullname($row);
+                $names['a' . $row->attemptid] = fullname($row, $viewfullnames);
             }
         }
         $out = [];
         foreach ($full as $role => $holders) {
             $named = array_map(fn($by) => $names[(string)$by] ?? '', $holders);
-            $out[] = ['role' => (string)$role, 'names' => array_values(array_filter($named, fn($name) => $name !== ''))];
+            // One holder not placed in the room or not found: no names at all ("Full").
+            $out[] = ['role' => (string)$role, 'names' => in_array('', $named, true) ? [] : array_values($named)];
         }
         return $out;
     }

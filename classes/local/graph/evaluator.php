@@ -1596,22 +1596,33 @@ final class evaluator {
     /**
      * The roles full for this attempt now (the roles panel shows who has them, with no "Take this role"): in a live
      * room, present, a role it does not hold that at least max others hold (others_roles(), as a claim would be
-     * refused for "full").
+     * refused for "full"). A holder is named (its by) only when it has an event in this attempt's current session, so
+     * its name tag is in this student's room now; else '' (the panel says "Full", no name).
      *
-     * @return array role id => the holders' by ids (sorted)
+     * @return array role id => the holders' by ids or '' (sorted)
      */
     private function full_roles(): array {
         if ($this->shared === null || $this->alone || !$this->present_at($this->clock)) {
             return [];
         }
         $others = $this->others_roles($this->clock);
+        $k = $this->session_at($this->clock);
+        $here = [];
+        if ($k !== null) {
+            [$from, $to] = $this->shared['sessions'][$k];
+            foreach ($this->shared['others'] as $other) {
+                if ($other['t'] >= $from && $other['t'] < $to && ($other['by'] ?? '') !== '') {
+                    $here[$other['by']] = true;
+                }
+            }
+        }
         $full = [];
         foreach ($this->roles as $id => $max) {
             $id = (string)$id;
             if ($max <= 0 || $this->claimed === $id) {
                 continue;
             }
-            $by = array_map('strval', array_keys($others, $id, true));
+            $by = array_map(fn($who) => isset($here[$who]) ? (string)$who : '', array_keys($others, $id, true));
             if ($by !== [] && count($by) >= $max) {
                 sort($by, SORT_STRING);
                 $full[$id] = $by;

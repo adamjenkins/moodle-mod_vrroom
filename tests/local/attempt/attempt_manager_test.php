@@ -518,13 +518,25 @@ final class attempt_manager_test extends \advanced_testcase {
      * as the students' full names; an unknown holder is left out.
      */
     public function test_full_roles_named(): void {
+        global $DB;
         $fx = $this->setup_activity();
         $names = ['firstname' => 'Leo', 'lastname' => 'Fischer'];
         $other = $this->getDataGenerator()->create_and_enrol($fx->course, 'student', $names);
         [$attempt] = attempt_manager::start_or_resume($fx->cm, $fx->vrroom, (int)$other->id);
         $method = new \ReflectionMethod(attempt_manager::class, 'full_roles_named');
-        $named = $method->invoke(null, ['keeper' => ['a' . $attempt->id, 'a999999']]);
+        $viewer = attempt_manager::start_or_resume($fx->cm, $fx->vrroom, (int)$fx->student->id)[0];
+        $named = $method->invoke(null, ['keeper' => ['a' . $attempt->id]], (int)$viewer->id);
         $this->assertSame([['role' => 'keeper', 'names' => ['Leo Fischer']]], $named);
-        $this->assertSame([], $method->invoke(null, []));
+        // A holder the evaluator could not place in the viewer's room (''), an unknown attempt, or an attempt of another
+        // activity: the role is full with no name.
+        $elsewhere = $this->getDataGenerator()->create_module('vrroom', ['course' => $fx->course->id]);
+        $othercm = get_fast_modinfo($fx->course)->get_cm($elsewhere->cmid);
+        $othervrroom = $DB->get_record('vrroom', ['id' => $elsewhere->id]);
+        $outside = attempt_manager::start_or_resume($othercm, $othervrroom, (int)$other->id)[0];
+        foreach (['', 'a999999', 'a' . $outside->id] as $holder) {
+            $unnamed = $method->invoke(null, ['keeper' => [$holder]], (int)$viewer->id);
+            $this->assertSame([['role' => 'keeper', 'names' => []]], $unnamed, $holder);
+        }
+        $this->assertSame([], $method->invoke(null, [], (int)$viewer->id));
     }
 }

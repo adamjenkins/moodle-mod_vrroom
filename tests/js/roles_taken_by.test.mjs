@@ -45,13 +45,14 @@ test('more than one holder (max 2): "Full"', () => {
     assert.equal(takenText(rows[0].takenby, labels), 'Full');
 });
 
-test('the role taken here is "Your role", never taken by another; an empty holder list is not full', () => {
+test('the role taken here is "Your role", never taken by another; full with no name (not in the room now): "Full"', () => {
     const {rows} = roleRows([
         {id: 'keeper', name: 'Fire-keeper', held: true, claimed: true, takenby: ['Leo Fischer']},
         {id: 'carrier', name: 'Wood-carrier', held: false, claimed: false, takenby: []},
     ]);
     assert.equal(rows[0].takenby, null);
     assert.equal(rows[0].take, false);
-    assert.equal(rows[1].takenby, null);
-    assert.equal(rows[1].take, true);
+    assert.deepEqual(rows[1].takenby, []);
+    assert.equal(rows[1].take, false, 'no button on a full role, named or not');
+    assert.equal(takenText(rows[1].takenby, labels), 'Full');
 });

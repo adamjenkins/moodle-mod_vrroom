@@ -36,7 +36,8 @@
  */
 export const roleRows = (roles) => {
     const rows = (Array.isArray(roles) ? roles : []).map((r) => {
-        const takenby = !r.claimed && Array.isArray(r.takenby) && r.takenby.length ? r.takenby.map(String) : null;
+        // Full (an array, maybe empty: the server names a holder only when it shares this student's room now).
+        const takenby = !r.claimed && Array.isArray(r.takenby) ? r.takenby.map(String) : null;
         return {id: String(r.id), name: String(r.name || r.id), prompt: String(r.prompt || ''), held: !!r.held,
             claimed: !!r.claimed, takenby, take: !r.claimed && !takenby};
     });
@@ -44,7 +45,7 @@ export const roleRows = (roles) => {
 };
 
 /**
- * What a full role says: who holds it, or "Full" when more than one does.
+ * What a full role says: who holds it, or "Full" when more than one does or the server gave no name.
  *
  * @param {string[]} names
  * @param {Object} labels {takenby ("... {$a}"), full}

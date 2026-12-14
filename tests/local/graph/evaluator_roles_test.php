@@ -395,6 +395,11 @@ final class evaluator_roles_test extends \basic_testcase {
         $shared = $here + ['meters' => [], 'objectives' => [], 'others' => [self::claim('waiter', 5, 'a2')]];
         $roomy = (new evaluator($graph, ['now' => 200.0, 'shared' => $shared]))->evaluate([]);
         $this->assertArrayNotHasKey('full', $roomy->roles);
+        // The holder's claim was in an earlier session of the room (0 to 50), this student is now in a later one (60 to
+        // 300) where the holder has done nothing: still full, but no name (its name tag is not in this room now).
+        $earlier = ['present' => [[0, 300]], 'sessions' => [[0, 50], [60, 300]], 'pressure' => [[0, 1.0]]];
+        $gone = self::run_kitchen([], $earlier + ['others' => [self::claim('waiter', 5, 'a2')]]);
+        $this->assertSame(['waiter' => ['']], $gone->roles['full']);
         // Not in the room now (present until 100, now 200): none.
         $left = self::run_kitchen([], self::LIVE + ['others' => [self::claim('waiter', 5, 'a2')]]);
         $this->assertArrayNotHasKey('full', $left->roles);
