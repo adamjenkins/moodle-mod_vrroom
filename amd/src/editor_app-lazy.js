@@ -1206,6 +1206,13 @@ const start = (root, api, response, strings) => {
         }).catch(Notification.exception);
     };
 
+    // The room's own props (room_looks; the airport's suitcase), which a model thing can be.
+    const roomPropsOf = (scene) => {
+        const env = scene && scene.environment;
+        const def = env && env.type === 'pack' ? (context.presets || {})[`${env.pack}/${env.room}`] : null;
+        return def && Array.isArray(def.props) ? def.props.filter((p) => p && typeof p.name === 'string') : [];
+    };
+
     /**
      * Add an object to the room being edited.
      *
@@ -1215,14 +1222,7 @@ const start = (root, api, response, strings) => {
      * @param {string} [presetname] A physical thing of the Add menu (a PHYSICAL key; kind is its kind).
      * @param {string} [roomprop] One of the room's own props (a model drawn from the room's file, no file chosen).
      */
-    // The room's own props (room_looks; the airport's suitcase), which a model thing can be.
-    const roomPropsOf = (scene) => {
-        const env = scene && scene.environment;
-        const def = env && env.type === 'pack' ? (context.presets || {})[`${env.pack}/${env.room}`] : null;
-        return def && Array.isArray(def.props) ? def.props.filter((p) => p && typeof p.name === 'string') : [];
-    };
-
-    const addObject = (kind, media, trigger, presetname, roomprop) => {
+    const addObject = (kind, media, trigger, presetname, roomprop) => { // eslint-disable-line complexity
         // A role-play pair and a "No entry until..." block are added their own way.
         const special = {roleplay: addRolePair, barrier: addBarrier, roomlabel: addRoomLabel}[kind];
         if (special) {

@@ -49,7 +49,8 @@ import {registerAtoms as registerItemAtoms, replyControls} from 'mod_vrroom/edit
 registerItemAtoms(registerAtom);
 
 /** @var {string[]} Lang strings (mod_vrroom). */
-const STRINGS = ['editorcharacterlook', 'editorcharacterlookdefault', 'editorcharactercrowded', 'editorpositionx', 'editorpositiony', 'editorpositionz', 'editoryaw',
+const STRINGS = ['editorcharacterlook', 'editorcharacterlookdefault', 'editorcharactercrowded', 'editorpositionx',
+    'editorpositiony', 'editorpositionz', 'editoryaw',
     'editorcharacters', 'editorcharacters_help', 'editorcharacteradd', 'editorcharactername',
     'editorcharactercostume', 'editorcharacterplace', 'editorcharacterhere', 'editorcharacterline', 'editorcharacterremove',
     'editorcharacterdefaultline', 'editorcharacterstaff', 'editorcats', 'editorcats_help', 'editorcatcount',
@@ -360,6 +361,7 @@ export const init = (region, model, context, deps) => {
      * @param {Object} c The person (in the draft).
      * @param {string} field routine, addpoint, removepoint or pause.
      * @param {*} value The new value.
+     * @returns {boolean} False when nothing could change (a typed point that is not a number).
      */
     const editRoutine = (c, field, value) => {
         if (field === 'routine') {
@@ -377,10 +379,11 @@ export const init = (region, model, context, deps) => {
         } else if (field === 'pause') {
             c.routine.pause = Math.max(0, Math.min(120, Number(value) || 0));
         }
+        return true;
     };
 
     const edit = (id, field, value) => {
-        change(str.editorcharacters, (characters) => {
+        change(str.editorcharacters, (characters) => { // eslint-disable-line complexity
             const c = characters.find((x) => x.id === id);
             if (!c) {
                 return false;
@@ -824,7 +827,8 @@ export const init = (region, model, context, deps) => {
             } else {
                 input = document.createElement('select');
                 input.className = 'form-select form-select-sm';
-                (part.options || []).forEach((o) => input.add(new Option(o.label, o.value, false, String(now[part.key]) === o.value)));
+                (part.options || []).forEach((o) => input.add(new Option(o.label, o.value, false,
+                    String(now[part.key]) === o.value)));
                 input.addEventListener('change', () => edit(c.id, 'look:' + part.key, input.value));
             }
             input.dataset.key = `${c.id}|look|${part.key}`;
